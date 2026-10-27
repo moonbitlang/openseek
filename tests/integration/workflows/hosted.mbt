@@ -72,7 +72,7 @@ fn FakeHost::answer(
         label.has_prefix("simplify:review-") {
         return reply("error: script start quota exhausted", is_error=true)
       }
-      if self.name == "simplify" && self.running.length() >= 16 {
+      if self.name is ("simplify" | "shrink") && self.running.length() >= 16 {
         assert_true(
           !self.fixture.contains("capacity refusal"),
           msg="submitted another full brief while full",
@@ -106,6 +106,8 @@ fn FakeHost::answer(
         self.simplify_child(job, arguments)
       } else if self.name == "dream" {
         dream_child(self.mode, arguments)
+      } else if self.name == "shrink" {
+        self.shrink_child(job, arguments)
       } else {
         child_report(self.name, self.mode, job, arguments)
       }
@@ -120,7 +122,7 @@ fn FakeHost::answer(
       let waiting = [
         for id in ids if id is String(id) && self.running.contains(id) => id
       ]
-      if self.name != "simplify" {
+      if !(self.name is ("simplify" | "shrink")) {
         self.running.clear()
       } else if self.mode == "simplify-transient" &&
         self.running.contains("unrelated-0") &&
