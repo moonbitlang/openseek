@@ -933,6 +933,22 @@ fn main {
       emit.map(msg => QuickOpen(msg)),
       state.map(model => model.locale),
     )
+    let changes_menu_html = @action_menu.component(
+      state.map(model => model.changes_menu_input()),
+      (input, target) => {
+        let (locale, overview, changes) = input
+        guard overview is Some((key, checkout)) else { return None }
+        @session_changes.menu(
+          locale~,
+          key,
+          checkout,
+          changes,
+          emit.map(msg => Changes(msg)),
+          open_link=url => emit(ExternalLinkClicked(url)),
+          target,
+        )
+      },
+    )
     // The floating reply for selected text is a shell overlay like the
     // context menu; they share one slot. It is bound to the composer under
     // the transcript on screen, so a reply opened over one conversation can
@@ -1132,12 +1148,17 @@ fn main {
         }
       }),
     )
+    let extra_overlays = @rabbita.Val::map2(
+      project_source_html,
+      changes_menu_html,
+      (project_source, changes_menu) => (project_source, changes_menu),
+    )
     let shell_overlays = @rabbita.Val::map3(
       quick_open_html,
       selection_actions_html,
-      project_source_html,
-      (quick_open, selection_actions, project_source) => {
-        (quick_open, selection_actions, project_source)
+      extra_overlays,
+      (quick_open, selection_actions, extra) => {
+        (quick_open, selection_actions, extra)
       },
     )
     let shell = state.view8(

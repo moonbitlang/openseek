@@ -6,6 +6,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "moonbitlang/github_workspace/types",
+  "openseek_desktop/frontend/action_menu",
   "openseek_desktop/frontend/github",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
@@ -13,6 +14,8 @@ import {
 }
 
 // Values
+pub fn menu(locale? : @i18n.Locale, @interop.ConversationIdentity, Checkout?, State, @cmd.Emit[Msg], open_link~ : (String) -> @cmd.Cmd, String) -> @action_menu.Definition?
+
 pub fn rows(locale? : @i18n.Locale, @interop.ConversationIdentity, Checkout?, State, @cmd.Emit[Msg]) -> Array[@html.Html]
 
 pub fn summary(locale? : @i18n.Locale, @interop.ConversationIdentity, Checkout?, State) -> String?
@@ -27,6 +30,14 @@ pub(all) struct Checkout {
   branch : String
   pull_request : PullRequest?
   diff : Diff?
+  compare_url : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Checks {
+  passed : Int32
+  failed : Int32
+  pending : Int32
 }
 
 #derive(Eq, @debug.Debug)
@@ -51,6 +62,7 @@ pub(all) enum Msg {
   Remove(@interop.ConversationIdentity, @protocol.SessionArtifact)
   RemoveAll(@interop.ConversationIdentity, Array[@protocol.SessionArtifact])
   Removed(@interop.ConversationIdentity, @protocol.SessionArtifact, Result[@protocol.SessionArtifacts, String])
+  ShowAll(Bool)
   Summarized(key~ : String, generation~ : Int32, Result[@types.GitPullRequest?, String])
   BatchLookup(host~ : @github.GithubHost, urls~ : Array[String], force~ : Bool)
   BatchSummarized(@interop.ConversationIdentity?, Result[@protocol.GithubPullRequestSummariesReply, String])
@@ -72,6 +84,9 @@ pub(all) struct PullRequest {
   title : String
   state : PullRequestState
   url : String
+  additions : Int32
+  deletions : Int32
+  checks : Checks?
 }
 
 #derive(Eq, @debug.Debug)
@@ -93,6 +108,7 @@ pub struct State {
   merged_open : Bool
   lookups : Map[String, Lookup]
   generation : Int32
+  expanded : Bool
 }
 pub fn State::initial() -> Self
 pub fn State::phase_for(Self, @interop.ConversationIdentity) -> Phase

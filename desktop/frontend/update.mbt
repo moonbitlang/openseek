@@ -6467,6 +6467,13 @@ fn update_device_msg(
               PullRequestClosed => Closed
             },
             url: pr.url,
+            additions: pr.additions,
+            deletions: pr.deletions,
+            checks: pr.checks.map(checks => {
+              passed: checks.passed,
+              failed: checks.failed,
+              pending: checks.pending,
+            }),
           }),
           model.changes,
         )
