@@ -97,6 +97,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|</script>
           #|      #|```
           #|      #|
+          #|      #|### Host theme and locale
+          #|      #|
+          #|      #|The preview host sets `data-theme="light"` or `"dark"` and the matching `color-scheme` on `<html>`, and updates them live when the user switches the application theme. Use CSS `light-dark(...)` and `[data-theme]` rules so controls and chart chrome follow the app theme instead of only the OS setting. Scripts can also read `window.openseekArtifact?.hostContext` (`{ theme, locale }`) and subscribe via `window.openseekArtifact?.onHostContextChange(fn)`.
+          #|      #|
           #|      #|## Self-contained HTML
           #|      #|
           #|      #|Embed the scripts, styles, data, images and fonts needed to reopen the file. External requests and relative asset loads are unavailable in the isolated preview. The iframe has an opaque origin, scripts enabled and a restrictive content security policy. The inline preview limit is 8 MiB.
