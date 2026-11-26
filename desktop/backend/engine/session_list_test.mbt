@@ -87,45 +87,72 @@ async test "live and archived listings read stores without an engine executable"
   let title_hits = @engine.search_sessions({
     query: "  EXPLICIT  ",
     include_archived: false,
+    generation: None,
+    limit: None,
   })
   assert_eq(title_hits.hits.length(), 1)
   assert_eq(title_hits.hits[0].session, "renamed")
+  assert_true(title_hits.hits[0].title_matched)
+  assert_eq(title_hits.hits[0].excerpt, None)
   assert_eq(title_hits.errors.length(), 1)
   assert_false(title_hits.has_more)
-  // The first prompt contains this word, but an explicit title replaced it.
+  // Without a MoonxProvider, search_sessions runs title-only.
   let body_only = @engine.search_sessions({
     query: "original",
     include_archived: false,
+    generation: None,
+    limit: None,
   })
   assert_eq(body_only.hits.length(), 0)
   let id_only = @engine.search_sessions({
     query: "renamed",
     include_archived: false,
+    generation: None,
+    limit: None,
   })
   assert_eq(id_only.hits.length(), 0)
   let live_only = @engine.search_sessions({
     query: "Archived title",
     include_archived: false,
+    generation: None,
+    limit: None,
   })
   assert_eq(live_only.hits.length(), 0)
   let with_archived = @engine.search_sessions({
     query: "Archived title",
     include_archived: true,
+    generation: None,
+    limit: None,
   })
   assert_eq(with_archived.hits.length(), 1)
   assert_true(with_archived.hits[0].archived)
-  let blank = @engine.search_sessions({ query: "  ", include_archived: true, })
+  let blank = @engine.search_sessions({
+    query: "  ",
+    include_archived: true,
+    generation: None,
+    limit: None,
+  })
   assert_eq(blank.hits.length(), 0)
   assert_eq(blank.errors.length(), 0)
   // Other writers, including CLI sessions and archive moves, must remain
   // visible after Desktop has already listed the same session.
   store.set_title(SessionId("renamed"), "Updated title")
   assert_eq(
-    @engine.search_sessions({ query: "explicit", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "explicit",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     0,
   )
   assert_eq(
-    @engine.search_sessions({ query: "updated title", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "updated title",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     1,
   )
   store.create(
@@ -134,11 +161,21 @@ async test "live and archived listings read stores without an engine executable"
     ),
   )
   assert_eq(
-    @engine.search_sessions({ query: "rewritten", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "rewritten",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     0,
   )
   assert_eq(
-    @engine.search_sessions({ query: "first line", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "first line",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     1,
   )
   @fs.rename(
@@ -146,12 +183,19 @@ async test "live and archived listings read stores without an engine executable"
     workspace + "/.openseek/archived/sessions/prompt",
   )
   assert_eq(
-    @engine.search_sessions({ query: "first line", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "first line",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     0,
   )
   let moved = @engine.search_sessions({
     query: "first line",
     include_archived: true,
+    generation: None,
+    limit: None,
   })
   assert_eq(moved.hits.length(), 1)
   assert_true(moved.hits[0].archived)
@@ -159,17 +203,32 @@ async test "live and archived listings read stores without an engine executable"
   let recreated = @agent_session.Session(SessionId("prompt"), system_prompt="")
   store.create(recreated.append(User(UserMessage(Content([Text("Before")])))))
   assert_eq(
-    @engine.search_sessions({ query: "before", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "before",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     1,
   )
   // A same-ID transcript replacement preserves the saved title.
   store.create(recreated.append(User(UserMessage(Content([Text("After!")])))))
   assert_eq(
-    @engine.search_sessions({ query: "before", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "before",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     1,
   )
   assert_eq(
-    @engine.search_sessions({ query: "after!", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "after!",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     0,
   )
   @fs.remove(store.session_file(SessionId("prompt")))
@@ -189,19 +248,160 @@ async test "live and archived listings read stores without an engine executable"
     recreated.append(User(UserMessage(Content([Text("Recovered")])))),
   )
   assert_eq(
-    @engine.search_sessions({ query: "recovered", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "recovered",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     1,
   )
   @fs.remove(workspace + "/.openseek/sessions/prompt", recursive=true)
   assert_eq(
-    @engine.search_sessions({ query: "recovered", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "recovered",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     0,
   )
   store.create(
     recreated.append(User(UserMessage(Content([Text("New session")])))),
   )
   assert_eq(
-    @engine.search_sessions({ query: "new session", include_archived: false, }).hits.length(),
+    @engine.search_sessions({
+      query: "new session",
+      include_archived: false,
+      generation: None,
+      limit: None,
+    }).hits.length(),
     1,
   )
+  verify_engine_body_search()
+}
+
+///|
+#cfg(not(platform="windows"))
+async fn verify_engine_body_search() -> Unit {
+  let dir = @fs.tmpdir(prefix="openseek-engine-body-search-")
+  defer @fs.remove(dir, recursive=true)
+  let previous = @sys.get_env_var("HOME")
+  @sys.set_env_var("HOME", dir)
+  defer (match previous {
+    Some(value) => @sys.set_env_var("HOME", value)
+    None => @sys.unset_env_var("HOME")
+  })
+  let workspace = dir + "/project"
+  let retired_root = dir + "/retired_chats"
+  let retired_chat = retired_root + "/managed"
+  @fs.mkdir(dir + "/.openseek", recursive=true)
+  @fs.mkdir(retired_root, recursive=true)
+  let canonical_retired_root = @pathx.Path(@fs.realpath(retired_root))
+    .resolve()
+    .resource_path()
+  @fs.write_text(
+    dir + "/.openseek/workspaces.json",
+    ({ "workspaces": [workspace, retired_chat] } : Json).stringify(),
+    create_mode=CreateOrTruncate,
+  )
+  let store = @store.SessionStore(workspace + "/.openseek")
+  // Acceptance example: title doesn't match, assistant message does.
+  let release = @agent_session.Session(SessionId("release"), system_prompt="")
+    .append(User(UserMessage(Content([Text("Prep checklist")]))))
+    .append(Assistant(AssistantMessage("Use the ceramic gasket.")))
+  store.create(release)
+  store.set_title(SessionId("release"), "Release notes")
+  // Both title and body match -> must appear once with title_matched=true + excerpt.
+  let both = @agent_session.Session(SessionId("both"), system_prompt="").append(
+    User(UserMessage(Content([Text("Buy ceramic gasket spares")]))),
+  )
+  store.create(both)
+  store.set_title(SessionId("both"), "Ceramic gasket order")
+  // Archived body match -> excluded when include_archived=false, included when true.
+  let archive = @store.SessionStore(workspace + "/.openseek/archived")
+  archive.create(
+    @agent_session.Session(SessionId("old"), system_prompt="").append(
+      Assistant(AssistantMessage("Old ceramic gasket note")),
+    ),
+  )
+  archive.set_title(SessionId("old"), "Old hardware")
+  // Retired chat workspace -> excluded by exclude_chat_root.
+  let retired = @store.SessionStore(retired_chat + "/.openseek")
+  retired.create(
+    @agent_session.Session(SessionId("retired"), system_prompt="").append(
+      Assistant(AssistantMessage("Retired ceramic gasket")),
+    ),
+  )
+  let moonx = @moonbit.MoonxProvider(
+    engine="unused",
+    runtime_dir=None,
+    source=External,
+  )
+  let reply = @engine.search_sessions(
+    {
+      query: "ceramic gasket",
+      include_archived: false,
+      generation: Some(4),
+      limit: Some(10),
+    },
+    moonx~,
+    exclude_chat_root=canonical_retired_root,
+  )
+  assert_eq(reply.generation, 4)
+  assert_false(reply.cancelled)
+  assert_eq(reply.body_error, None)
+  assert_eq(reply.hits.length(), 2)
+  let by_id = Map::from_array(reply.hits.map(hit => (hit.session, hit)))
+  guard by_id.get("release") is Some(release_hit) else {
+    fail("expected release body hit")
+  }
+  assert_eq(release_hit.title, "Release notes")
+  assert_false(release_hit.title_matched)
+  guard release_hit.excerpt is Some(excerpt) else { fail("expected excerpt") }
+  assert_eq(excerpt.role, Assistant)
+  assert_eq(excerpt.text, "Use the ceramic gasket.")
+  guard by_id.get("both") is Some(both_hit) else {
+    fail("expected deduplicated both hit")
+  }
+  assert_true(both_hit.title_matched)
+  assert_true(both_hit.excerpt is Some(_))
+  // With include_archived=true, archived body match is included too.
+  let with_archived = @engine.search_sessions(
+    {
+      query: "ceramic gasket",
+      include_archived: true,
+      generation: Some(5),
+      limit: Some(10),
+    },
+    moonx~,
+    exclude_chat_root=canonical_retired_root,
+  )
+  assert_eq(with_archived.hits.length(), 3)
+  assert_true(
+    with_archived.hits.any(hit => hit.session == "old" && hit.archived),
+  )
+  // Unavailable toolchain reports body_error while preserving title hits.
+  let broken_moonx = @moonbit.MoonxProvider(
+    engine="/nonexistent/engine",
+    runtime_dir=Some(Path(dir + "/missing-runtime")),
+    source=Bundled(
+      platform="missing",
+      seed_dir=@pathx.Path(dir + "/missing-seed").resolve(),
+    ),
+  )
+  let degraded = @engine.search_sessions(
+    {
+      query: "ceramic gasket",
+      include_archived: false,
+      generation: Some(6),
+      limit: Some(10),
+    },
+    moonx=broken_moonx,
+    exclude_chat_root=canonical_retired_root,
+  )
+  assert_true(degraded.body_error is Some(_))
+  assert_eq(degraded.hits.length(), 1)
+  assert_eq(degraded.hits[0].session, "both")
+  assert_true(degraded.hits[0].title_matched)
 }

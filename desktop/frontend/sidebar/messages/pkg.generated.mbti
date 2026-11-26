@@ -46,6 +46,11 @@ pub(all) enum Message {
   SignOut
   DownloadApps
   AddDevice
+  SearchingMessages
+  BodySearchUnavailable
+  SearchTitlesOnlyCloud
+  SearchCoverageCodexTitlesOnly
+  SearchMoreMatches
 }
 
 // Type aliases

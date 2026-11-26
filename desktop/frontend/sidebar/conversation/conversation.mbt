@@ -208,11 +208,56 @@ pub(all) struct Actions {
 }
 
 ///|
+#derive(Debug, Eq)
+pub(all) enum ExcerptRole {
+  User
+  Assistant
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) struct SearchExcerpt {
+  text : String
+  role : ExcerptRole
+  match_start : Int32
+  match_end : Int32
+}
+
+///|
 /// Search presentation is separate from the row's domain identity and state.
 #derive(Eq)
 pub(all) struct Search {
   query : String
   selected : Id?
+  excerpts : Map[Id, SearchExcerpt]
+}
+
+///|
+fn highlighted_excerpt(
+  locale : @i18n.Locale,
+  excerpt : SearchExcerpt,
+) -> @html.Html {
+  let len = excerpt.text.length()
+  let start = excerpt.match_start.max(0).min(len)
+  let end = excerpt.match_end.max(start).min(len)
+  let children : Array[@html.Html] = []
+  if excerpt.role is User {
+    children.push(
+      @html.span(class="conversation-search-role", ui(locale, YouPrefix)),
+    )
+  }
+  if start > 0 {
+    children.push(@html.span(excerpt.text.clamped_view(end=start).to_owned()))
+  }
+  if end > start {
+    children.push(
+      @html.strong(excerpt.text.clamped_view(start~, end~).to_owned()),
+    )
+  }
+  if end < len {
+    children.push(@html.span(excerpt.text.clamped_view(start=end).to_owned()))
+  }
+  @html.span(class="conversation-search-excerpt", children)
 }
 
 ///|
@@ -576,7 +621,15 @@ pub fn component(
   let input = input.map2(menu, (input, menu) => (input, menu))
   let rendered = input.map3(locale, search, (pair, locale, search) => {
     let (input, menu) = pair
+    let excerpt = if search.query.is_blank() {
+      None
+    } else {
+      search.excerpts.get(input.id)
+    }
     let mut class = "conversation-row"
+    if excerpt is Some(_) {
+      class += " has-search-excerpt"
+    }
     if input.nested {
       class += " nested"
     }
@@ -629,7 +682,17 @@ pub fn component(
               }
               @cmd.none
             }),
-          highlighted(input.label, search.query),
+          match excerpt {
+            None => highlighted(input.label, search.query)
+            Some(excerpt) =>
+              @html.span(class="conversation-open-body", [
+                @html.span(
+                  class="conversation-open-title",
+                  highlighted(input.label, search.query),
+                ),
+                highlighted_excerpt(locale, excerpt),
+              ])
+          },
         )
       } else {
         @html.span(class="sidebar-label", input.label)

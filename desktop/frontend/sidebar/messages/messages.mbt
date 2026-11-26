@@ -37,6 +37,11 @@ pub(all) enum Message {
   SignOut
   DownloadApps
   AddDevice
+  SearchingMessages
+  BodySearchUnavailable
+  SearchTitlesOnlyCloud
+  SearchCoverageCodexTitlesOnly
+  SearchMoreMatches
 }
 
 ///|
@@ -223,5 +228,44 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, AddDevice) => "添加设备"
     (TraditionalChinese, AddDevice) => "新增裝置"
     (Japanese, AddDevice) => "デバイスを追加"
+    (English, SearchingMessages) => "Searching messages…"
+    (Spanish, SearchingMessages) => "Buscando en mensajes…"
+    (SimplifiedChinese, SearchingMessages) => "正在搜索消息内容…"
+    (TraditionalChinese, SearchingMessages) => "正在搜尋訊息內容…"
+    (Japanese, SearchingMessages) => "メッセージを検索中…"
+    (English, BodySearchUnavailable) => "Message search unavailable"
+    (Spanish, BodySearchUnavailable) => "Búsqueda de mensajes no disponible"
+    (SimplifiedChinese, BodySearchUnavailable) => "消息搜索不可用"
+    (TraditionalChinese, BodySearchUnavailable) => "訊息搜尋無法使用"
+    (Japanese, BodySearchUnavailable) =>
+      "メッセージ検索を利用できません"
+    (English, SearchTitlesOnlyCloud) => "Searching titles only (Cloud)"
+    (Spanish, SearchTitlesOnlyCloud) => "Buscando solo títulos (Cloud)"
+    (SimplifiedChinese, SearchTitlesOnlyCloud) =>
+      "仅搜索标题（云端对话）"
+    (TraditionalChinese, SearchTitlesOnlyCloud) =>
+      "僅搜尋標題（雲端對話）"
+    (Japanese, SearchTitlesOnlyCloud) =>
+      "タイトルのみを検索中（Cloud）"
+    (English, SearchCoverageCodexTitlesOnly) =>
+      "Message search covers OpenSeek; Codex matches titles only"
+    (Spanish, SearchCoverageCodexTitlesOnly) =>
+      "La búsqueda de mensajes cubre OpenSeek; Codex solo busca títulos"
+    (SimplifiedChinese, SearchCoverageCodexTitlesOnly) =>
+      "消息搜索覆盖 OpenSeek；Codex 仅匹配标题"
+    (TraditionalChinese, SearchCoverageCodexTitlesOnly) =>
+      "訊息搜尋涵蓋 OpenSeek；Codex 僅比對標題"
+    (Japanese, SearchCoverageCodexTitlesOnly) =>
+      "メッセージ検索は OpenSeek が対象です（Codex はタイトルのみ）"
+    (English, SearchMoreMatches) =>
+      "Showing top matches — refine your search for more"
+    (Spanish, SearchMoreMatches) =>
+      "Mostrando los primeros resultados — afina tu búsqueda para ver más"
+    (SimplifiedChinese, SearchMoreMatches) =>
+      "仅显示靠前的匹配项 — 缩小关键词以查看更多"
+    (TraditionalChinese, SearchMoreMatches) =>
+      "僅顯示靠前的比對結果 — 縮小關鍵字以查看更多"
+    (Japanese, SearchMoreMatches) =>
+      "上位の一致を表示中 — さらに絞り込んで検索してください"
   }
 }

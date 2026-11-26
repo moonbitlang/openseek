@@ -65,7 +65,7 @@ pub fn remote_server_base() -> String
 
 pub async fn rename_session(EngineManager, @protocol.SessionRenamePayload) -> Unit
 
-pub async fn search_sessions(@protocol.SessionSearchPayload) -> @protocol.SessionSearchReply
+pub async fn search_sessions(@protocol.SessionSearchPayload, moonx? : @moonbit.MoonxProvider, exclude_chat_root? : String) -> @protocol.SessionSearchReply
 
 pub async fn session_artifacts_update(EngineManager, String, update~ : (@protocol.SessionArtifacts) -> @protocol.SessionArtifacts, on_committed~ : (@protocol.SessionArtifacts) -> Unit) -> @protocol.SessionArtifacts
 

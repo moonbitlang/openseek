@@ -254,6 +254,18 @@ fn Model::push_group_component_inputs(
       items.push(item)
     }
   }
+  for
+    item in self.unlisted_search_hit_items(
+      dev,
+      workspace,
+      listed~,
+      archived~,
+      existing=items,
+    ) {
+    if @transcript.subrun_parent(item.id) is None {
+      items.push(item)
+    }
+  }
   for item in items {
     let stamp = if local_worktrees.contains(item.id) {
       ComposingNow
@@ -616,6 +628,7 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
   }
   @sidebar.Input::{
     search: self.session_search,
+    search_state: self.sidebar_search_state(work_sections),
     notices,
     locale: self.locale,
     mode: self.sidebar_mode,

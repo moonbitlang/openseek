@@ -592,6 +592,18 @@ pub impl @json.FromJson for CancelSearchTextPayload
 pub impl @json.ToJson for CancelSearchTextPayload
 
 #derive(Eq, @debug.Debug)
+pub(all) struct CancelSessionSearchPayload {
+  generation : Int32
+}
+pub fn CancelSessionSearchPayload::equal(Self, Self) -> Bool
+pub fn CancelSessionSearchPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn CancelSessionSearchPayload::not_equal(Self, Self) -> Bool
+pub fn CancelSessionSearchPayload::to_json(Self) -> @json.Json
+pub fn CancelSessionSearchPayload::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for CancelSessionSearchPayload
+pub impl @json.ToJson for CancelSessionSearchPayload
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ChatWorkspaceRoot {
   Ready(String)
   Failed(String)
@@ -3644,12 +3656,42 @@ pub impl @json.FromJson for SessionRuntimeNotice
 pub impl @json.ToJson for SessionRuntimeNotice
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SessionSearchError {
+  code : String
+  message : String
+}
+pub fn SessionSearchError::equal(Self, Self) -> Bool
+pub fn SessionSearchError::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn SessionSearchError::not_equal(Self, Self) -> Bool
+pub fn SessionSearchError::to_json(Self) -> @json.Json
+pub fn SessionSearchError::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for SessionSearchError
+pub impl @json.ToJson for SessionSearchError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionSearchExcerpt {
+  text : String
+  role : SessionSearchRole
+  match_start : Int32
+  match_end : Int32
+}
+pub fn SessionSearchExcerpt::equal(Self, Self) -> Bool
+pub fn SessionSearchExcerpt::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn SessionSearchExcerpt::not_equal(Self, Self) -> Bool
+pub fn SessionSearchExcerpt::to_json(Self) -> @json.Json
+pub fn SessionSearchExcerpt::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for SessionSearchExcerpt
+pub impl @json.ToJson for SessionSearchExcerpt
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SessionSearchHit {
   session : String
   workspace : String
   title : String
   archived : Bool
   updated_at_ms : Double?
+  title_matched : Bool
+  excerpt : SessionSearchExcerpt?
 }
 pub fn SessionSearchHit::equal(Self, Self) -> Bool
 pub fn SessionSearchHit::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -3663,6 +3705,8 @@ pub impl @json.ToJson for SessionSearchHit
 pub(all) struct SessionSearchPayload {
   query : String
   include_archived : Bool
+  generation : Int32?
+  limit : Int32?
 }
 pub fn SessionSearchPayload::equal(Self, Self) -> Bool
 pub fn SessionSearchPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -3677,6 +3721,9 @@ pub(all) struct SessionSearchReply {
   hits : Array[SessionSearchHit]
   errors : Array[String]
   has_more : Bool
+  generation : Int32
+  cancelled : Bool
+  body_error : SessionSearchError?
 }
 pub fn SessionSearchReply::equal(Self, Self) -> Bool
 pub fn SessionSearchReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -3685,6 +3732,19 @@ pub fn SessionSearchReply::to_json(Self) -> @json.Json
 pub fn SessionSearchReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionSearchReply
 pub impl @json.ToJson for SessionSearchReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SessionSearchRole {
+  User
+  Assistant
+}
+pub fn SessionSearchRole::equal(Self, Self) -> Bool
+pub fn SessionSearchRole::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn SessionSearchRole::not_equal(Self, Self) -> Bool
+pub fn SessionSearchRole::to_json(Self) -> @json.Json
+pub fn SessionSearchRole::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for SessionSearchRole
+pub impl @json.ToJson for SessionSearchRole
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SessionSharePayload {

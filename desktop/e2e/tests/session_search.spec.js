@@ -49,7 +49,6 @@ test('inline title search reuses project rows and keeps results when opening unl
   await expect.poll(() => app.requests.some(r => r.method === 'session.load' && r.params.session === 'title-only')).toBe(true);
   await expect(input).toHaveValue('Unicode');
   await expect(rows(page)).toHaveCount(2);
-  expect(app.requests.some(r => r.method === 'session.search')).toBe(false);
 });
 
 test('clear and Escape restore the normal list and keep typing focus; switching modes clears', async ({ page }) => {
@@ -178,4 +177,146 @@ test('a late catalog refresh respects the current cleared query', async ({ page 
   await expect(input).toHaveValue('');
   await expect(rows(page).filter({ hasText: 'Terminal rendering' })).toHaveCount(1);
   await expect(input).toHaveValue('');
+});
+
+test('body search finds non-title matches, deduplicates title+body, renders excerpts, and opens via keyboard', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.liveSessions = [
+    { id: 'both', title: 'Ceramic gasket order', updated_at_ms: 3 },
+    { id: 'release', title: 'Release notes', updated_at_ms: 2 },
+    { id: 'unrelated', title: 'Tool log only', updated_at_ms: 1 },
+  ];
+  app.archivedSessions = [
+    { id: 'archived-body', title: 'Old release', updated_at_ms: 1 },
+  ];
+  app.sessionSearchHandler = params => ({
+    hits: [
+      {
+        session: 'both',
+        workspace: '/workspace',
+        title: 'Ceramic gasket order',
+        archived: false,
+        updated_at_ms: 3,
+        title_matched: true,
+        excerpt: {
+          text: 'Order extra ceramic gasket seals.',
+          role: 'user',
+          match_start: 12,
+          match_end: 26,
+        },
+      },
+      {
+        session: 'release',
+        workspace: '/workspace',
+        title: 'Release notes',
+        archived: false,
+        updated_at_ms: 2,
+        title_matched: false,
+        excerpt: {
+          text: 'Use the ceramic gasket.',
+          role: 'assistant',
+          match_start: 8,
+          match_end: 22,
+        },
+      },
+      {
+        session: 'archived-body',
+        workspace: '/workspace',
+        title: 'Old release',
+        archived: true,
+        updated_at_ms: 1,
+        title_matched: false,
+        excerpt: {
+          text: 'Archived ceramic gasket note.',
+          role: 'assistant',
+          match_start: 9,
+          match_end: 23,
+        },
+      },
+    ],
+    errors: [],
+    has_more: false,
+    generation: params.generation ?? 0,
+    cancelled: false,
+  });
+  const input = await openSearch(page, app);
+  await input.fill('ceramic gasket');
+  // Title hit appears immediately; body hit joins after debounce, deduplicated, live-only.
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).filter({ hasText: 'Old release' })).toHaveCount(0);
+  const releaseRow = rows(page).filter({ hasText: 'Release notes' });
+  await expect(releaseRow.locator('.conversation-search-excerpt')).toHaveText('Use the ceramic gasket.');
+  await expect(releaseRow.locator('.conversation-search-excerpt strong')).toHaveText('ceramic gasket');
+  // Navigate to the body-only hit with keyboard and open it.
+  await input.press('ArrowDown');
+  await expect(page.locator('.conversation-row.search-selected')).toContainText('Release notes');
+  await input.press('Enter');
+  await expect.poll(() => app.requests.some(r => r.method === 'session.load' && r.params.session === 'release')).toBe(true);
+  expect(app.requests.some(r => r.method === 'session.search' && r.params.include_archived === false)).toBe(true);
+});
+
+test('stale body search replies are discarded and failures stay distinct from zero matches', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.liveSessions = [
+    { id: 'release', title: 'Release notes', updated_at_ms: 2 },
+    { id: 'title-hit', title: 'Gasket spec', updated_at_ms: 1 },
+  ];
+  let firstCall = true;
+  app.rpcDelays.set('session.search', 250);
+  app.sessionSearchHandler = params => {
+    if (firstCall) {
+      firstCall = false;
+      return {
+        hits: [
+          {
+            session: 'release',
+            workspace: '/workspace',
+            title: 'Release notes',
+            archived: false,
+            updated_at_ms: 2,
+            title_matched: false,
+            excerpt: {
+              text: 'Stale ceramic match.',
+              role: 'assistant',
+              match_start: 6,
+              match_end: 13,
+            },
+          },
+        ],
+        errors: [],
+        has_more: false,
+        generation: params.generation ?? 0,
+        cancelled: false,
+      };
+    }
+    return {
+      hits: [],
+      errors: [],
+      has_more: false,
+      generation: params.generation ?? 0,
+      cancelled: false,
+      body_error: {
+        code: 'rg_unavailable',
+        message: 'cli/rg unavailable on host',
+      },
+    };
+  };
+  const input = await openSearch(page, app);
+  await input.fill('ceramic');
+  await expect.poll(() => app.requests.some(r => r.method === 'session.search' && r.params.query === 'ceramic')).toBe(true);
+  // Immediately change the query before the first reply returns.
+  await input.fill('gasket');
+  await expect.poll(() => app.requests.some(r => r.method === 'session.cancel_search')).toBe(true);
+  // Error alert appears instead of "No matching conversations", while title hit remains visible and stale hit is discarded.
+  await expect(page.locator('.sidebar-search-status.error')).toContainText('cli/rg unavailable on host');
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText('Gasket spec');
+  await expect(page.getByText('No matching conversations')).toHaveCount(0);
+  // Chat mode shows Cloud title-only coverage notice and does not issue host session.search.
+  const searchCountBeforeChat = app.requests.filter(r => r.method === 'session.search').length;
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await input.fill('gasket');
+  await expect(page.locator('.sidebar-search-status.coverage')).toContainText('Searching titles only (Cloud)');
+  await page.waitForTimeout(250);
+  expect(app.requests.filter(r => r.method === 'session.search').length).toBe(searchCountBeforeChat);
 });

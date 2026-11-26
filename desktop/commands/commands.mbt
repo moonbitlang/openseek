@@ -989,6 +989,12 @@ pub let session_search : Command[
 ] = Command("session.search")
 
 ///|
+pub let session_cancel_search : Command[
+  @protocol.CancelSessionSearchPayload,
+  @protocol.EmptyReply,
+] = Command("session.cancel_search")
+
+///|
 pub let user_questions_list : Command[
   @protocol.EmptyPayload,
   @protocol.UserQuestionSnapshot,

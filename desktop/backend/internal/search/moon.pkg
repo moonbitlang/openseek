@@ -5,6 +5,8 @@ import {
   "openseek_desktop/backend/moonbit",
   "openseek_desktop/backend/pathx",
   "openseek_desktop/protocol",
+  "openseek_desktop/protocol/message_context",
+  "moonbitlang/openseek_protocol/command_context",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
