@@ -1204,6 +1204,7 @@ fn update_check_controls(
 fn provider_hint(model : ApiSettingsInput, provider : ApiProvider) -> String {
   match provider {
     Deepseek => @settings.text(model.locale, DeepseekHint)
+    MoonBit365 => @settings.text(model.locale, MoonBit365Hint)
     Glm => @settings.text(model.locale, GlmHint)
     OpenRouter => @settings.text(model.locale, OpenRouterHint)
     Custom => @settings.text(model.locale, CustomHint)
@@ -1253,6 +1254,11 @@ fn byok_setup_guide(
         step(1, @settings.text(model.locale, DeepseekStepOne)),
         step(2, @settings.text(model.locale, CreateKey)),
         step(3, @settings.text(model.locale, DeepseekPasteKey)),
+      ]
+    MoonBit365 =>
+      [
+        step(1, @settings.text(model.locale, MoonBit365StepOne)),
+        step(2, @settings.text(model.locale, MoonBit365StepTwo)),
       ]
     Glm =>
       [
@@ -1341,6 +1347,7 @@ fn api_settings_rows(
               value="deepseek",
               label=@settings.text(model.locale, DeepseekOfficial),
             ),
+            @select_control.ViewOption(value="moonbit365", label="MoonBit 365"),
             @select_control.ViewOption(
               value="glm",
               label=@settings.text(model.locale, GlmOfficial),
@@ -1393,8 +1400,9 @@ fn api_settings_rows(
   // The key lives on the host and is never echoed back — the page only
   // knows one is saved; saving a new one overwrites it.
   {
+    let is_moonbit365 = model.provider is MoonBit365
     let key_label = match model.provider {
-      Deepseek => @settings.text(model.locale, DeepseekApiKey)
+      Deepseek | MoonBit365 => @settings.text(model.locale, DeepseekApiKey)
       Glm => @settings.text(model.locale, GlmApiKey)
       OpenRouter => @settings.text(model.locale, OpenRouterApiKey)
       Custom => @settings.text(model.locale, CustomApiKey)
@@ -1422,6 +1430,44 @@ fn api_settings_rows(
         ],
         desc=@settings.text(model.locale, KeyStorageDescription),
         stack=true,
+        hidden=is_moonbit365,
+      ),
+    )
+    rows.push(
+      @ui.form_row(
+        @settings.text(model.locale, Account),
+        [
+          @html.span(
+            class="form-row-description",
+            if model.key_saved {
+              @settings.text(model.locale, MoonBit365AccountSignedIn)
+            } else {
+              @settings.text(model.locale, MoonBit365AccountSignIn)
+            },
+          ),
+          @html.div(class="api-key-actions", [
+            connection_probe_status_line(model),
+            @html.div(
+              class="api-key-buttons",
+              if model.key_saved {
+                [connection_test_button(dispatch, model, compact=false)]
+              } else {
+                [
+                  @html.button(
+                    class="button primary",
+                    type_="button",
+                    disabled=model.remote_connecting,
+                    on_click=dispatch(RemoteConnectClicked),
+                    @settings.text(model.locale, SignIn),
+                  ),
+                ]
+              },
+            ),
+          ]),
+        ],
+        desc=@settings.text(model.locale, MoonBit365AccountDescription),
+        stack=true,
+        hidden=!is_moonbit365,
       ),
     )
   }
@@ -2757,6 +2803,7 @@ fn api_setup_modal(
     .map(model => {
       let title = match model.provider {
         Deepseek => shell_text(model.locale, SetupDeepSeek)
+        MoonBit365 => shell_text(model.locale, SetupMoonBit365)
         Glm => shell_text(model.locale, SetupGlm)
         OpenRouter => shell_text(model.locale, SetupOpenRouter)
         Custom => shell_text(model.locale, SetupEndpoint)

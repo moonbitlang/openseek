@@ -53,7 +53,7 @@ pub fn mcp_status(EngineManager, @protocol.McpStatusPayload) -> @protocol.McpSta
 
 pub async fn migrate_global_store() -> Int32
 
-pub fn new_engine_actor(String, runtime_dir? : @pathx.Path, host_mcp? : @mcp.Server, skills_dir? : @pathx.Path, moonbit? : @moonbit.ToolchainSource) -> EngineActor
+pub fn new_engine_actor(String, runtime_dir? : @pathx.Path, host_mcp? : @mcp.Server, skills_dir? : @pathx.Path, moonbit? : @moonbit.ToolchainSource, account_session? : () -> ProxyAccount?) -> EngineActor
 
 pub async fn pattern_repair_environment(EngineManager, model~ : String) -> PatternRepairEnvironment
 
@@ -148,6 +148,11 @@ pub enum PatternRepairEnvironment {
   Unavailable
 }
 pub fn PatternRepairEnvironment::to_repr(Self) -> @debug.Repr
+
+pub(all) struct ProxyAccount {
+  server_url : String
+  token : String
+}
 
 type Schedules
 pub fn Schedules::Schedules(EngineManager, @pathx.Path?) -> Self

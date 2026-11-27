@@ -118,6 +118,7 @@ fn settings_section_component(
         } else {
           match api.provider {
             Deepseek => @settings.DeepseekKey
+            MoonBit365 => @settings.MoonBit365AccountSignIn
             Glm => @settings.GlmKey
             OpenRouter => @settings.OpenRouterKey
             Custom => @settings.CustomEndpoint
