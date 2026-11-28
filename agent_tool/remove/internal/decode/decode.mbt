@@ -32,8 +32,3 @@ pub fn decode(arguments : Json) -> RemoveInput raise {
     _ => fail("object arguments")
   }
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend RemoveInput with Debug::{to_repr}

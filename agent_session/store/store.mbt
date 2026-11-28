@@ -975,16 +975,6 @@ pub async fn SessionStore::compact(
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend SessionListing with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SessionStore with Debug::{to_repr}
-
-///|
 /// Return the prospective job directory without creating a session. The
 /// runtime creates it on first execution, after the first durable append.
 /// Logs move with archives and are removed with explicit session deletion.

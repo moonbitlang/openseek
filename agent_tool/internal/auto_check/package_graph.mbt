@@ -263,11 +263,6 @@ pub fn PackageGraph::depends_on(
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend PackageGraph with Debug::{to_repr}
-
-///|
 /// A four-package graph in moon's own shape: `b` imports `a`, `c` imports
 /// `d`, plus a registry dependency without a directory.
 fn sample_graph_json() -> String {

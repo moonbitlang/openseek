@@ -447,31 +447,6 @@ test "Tools::Tools accepts an empty registry" {
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend AgentControl with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend AgentToolDefinition with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend JsonSchema with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend ToolAction with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend ToolOutput with Debug::{to_repr}
-
-///|
 /// Request event-driven waiting inside the current agent loop.
 pub fn ToolAction::wait_jobs(ids : Array[String]) -> ToolAction {
   Control(WaitJobs(ids.copy()))

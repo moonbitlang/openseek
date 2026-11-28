@@ -441,8 +441,3 @@ async fn Client::chat_stream_attempt(
     on_reasoning_delta=stream.on_reasoning_delta,
   )
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend Client with Debug::{to_repr}

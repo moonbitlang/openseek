@@ -1,5 +1,4 @@
 import {
-  "moonbitlang/core/debug",
   "moonbitlang/editor/base/common" @base_common,
   "moonbit-community/rabbita/dom" @rdom,
   "moonbit-community/rabbita/js",

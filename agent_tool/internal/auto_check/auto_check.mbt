@@ -560,21 +560,6 @@ test "a plan failure document carries moon's message and no diagnostics" {
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend CheckErrors with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend ErrorSite with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend ErrorSite with Eq::{equal, not_equal}
-
-///|
 /// Standalone scripts use the same Wasm target as mbtx execution, without
 /// executing their entry point. Project checks retain their configured target.
 fn check_args(path : String, options : Array[String]) -> Array[String] {

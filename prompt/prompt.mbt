@@ -7,11 +7,6 @@ pub(all) enum Prompt {
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend Prompt with Eq::{equal, not_equal}
-
-///|
 /// Assemble the complete base system prompt for the selected model.
 /// Supported models currently share the same working and tool instructions.
 /// Empty custom text retains those instructions without optional content.

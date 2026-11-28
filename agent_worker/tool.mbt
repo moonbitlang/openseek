@@ -230,13 +230,3 @@ pub async fn run_child(
   )
   Ok(report)
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend WorkerInput with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend WorkerInput with Eq::{equal, not_equal}
