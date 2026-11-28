@@ -475,6 +475,10 @@ class Build {
     await cp(join(this.repo, `_build/js/${profile}/build/moonbitlang/openseek-viz-app/openseek-viz-app.js`), join(root, "web/viz/viz_app.js"));
     const suffix = this.command === "windows" ? ".exe" : "";
     await cp(engine, join(root, `bin/openseek${suffix}`));
+    const manifest = await readFile(join(this.repo, "moon.mod"), "utf8");
+    const engineVersion = /^version = "([^"\r\n]+)"$/m.exec(manifest)?.[1];
+    if (!engineVersion) throw new Error("missing openseek version in moon.mod");
+    await writeFile(join(root, "bin/openseek.version"), `${engineVersion}\n`);
     // OpenSeek locates resources relative to its own executable.
     await stageResources(join(this.repo, "share"), join(root, "share"));
     await cp(vendors.seed, join(root, `toolchains/moonbit/${this.host.platform}`), { recursive: true, dereference: true });

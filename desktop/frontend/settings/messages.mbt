@@ -154,7 +154,9 @@ pub(all) enum Message {
   GlmKey
   OpenRouterKey
   CustomEndpoint
-  CurrentVersion(String)
+  DesktopAppVersion(String)
+  BundledEngineVersion
+  UnknownVersion
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId
@@ -1203,14 +1205,26 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "輸入 chat-completions 端點 URL 以開始使用。"
     (Japanese, CustomEndpoint) =>
       "利用を開始するには chat-completions エンドポイント URL を入力してください。"
-    (English, CurrentVersion(version)) => "Current version: \{version}."
-    (Spanish, CurrentVersion(version)) => "Versión actual: \{version}."
-    (SimplifiedChinese, CurrentVersion(version)) =>
-      "当前版本：\{version}。"
-    (TraditionalChinese, CurrentVersion(version)) =>
-      "當前版本：\{version}。"
-    (Japanese, CurrentVersion(version)) =>
-      "現在のバージョン：\{version}。"
+    (English, DesktopAppVersion(version)) => "Desktop app version: \{version}."
+    (Spanish, DesktopAppVersion(version)) =>
+      "Versión de la aplicación de escritorio: \{version}."
+    (SimplifiedChinese, DesktopAppVersion(version)) =>
+      "桌面应用版本：\{version}。"
+    (TraditionalChinese, DesktopAppVersion(version)) =>
+      "桌面應用程式版本：\{version}。"
+    (Japanese, DesktopAppVersion(version)) =>
+      "デスクトップアプリのバージョン：\{version}。"
+    (English, BundledEngineVersion) => "Bundled OpenSeek engine version"
+    (Spanish, BundledEngineVersion) => "Versión del motor OpenSeek incluido"
+    (SimplifiedChinese, BundledEngineVersion) => "内置 OpenSeek 引擎版本"
+    (TraditionalChinese, BundledEngineVersion) => "內建 OpenSeek 引擎版本"
+    (Japanese, BundledEngineVersion) =>
+      "同梱の OpenSeek エンジンのバージョン"
+    (English, UnknownVersion) => "Unknown"
+    (Spanish, UnknownVersion) => "Desconocida"
+    (SimplifiedChinese, UnknownVersion) => "未知"
+    (TraditionalChinese, UnknownVersion) => "未知"
+    (Japanese, UnknownVersion) => "不明"
     (English, LanguageStorageFailed(detail)) =>
       "Could not access the language preference: \{detail}"
     (Spanish, LanguageStorageFailed(detail)) =>

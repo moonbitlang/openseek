@@ -145,6 +145,7 @@ pub impl @json.ToJson for AppFocusedBrowserReply
 #derive(Eq, @debug.Debug)
 pub(all) struct AppInfoReply {
   version : String
+  bundled_engine_version : String?
   console_url : String?
 }
 pub fn AppInfoReply::equal(Self, Self) -> Bool

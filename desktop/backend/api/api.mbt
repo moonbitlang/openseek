@@ -32,6 +32,7 @@ struct ApiState {
   auth : @auth.AuthStore
   // Installed package version read from Proton's generated package manifest.
   app_version : String
+  bundled_engine_version : String?
   // A development build's console entry URL (`internal/remote` serves the
   // frontend on loopback for the system browser); a release build has none.
   console_url : String?
@@ -276,6 +277,7 @@ pub fn ApiState::ApiState(
   executable? : String,
   auth? : @auth.AuthStore,
   app_version~ : String = "development",
+  bundled_engine_version? : String,
   console_url? : String,
   resources~ : @host.HostResources = @host.HostResources::from_path(),
   host_mcp? : @mcp.Server,
@@ -310,6 +312,7 @@ pub fn ApiState::ApiState(
       None => @auth.AuthStore::empty()
     },
     app_version,
+    bundled_engine_version,
     console_url,
     host_mcp,
     cloud_browser,
@@ -687,6 +690,7 @@ pub fn endpoints(
     }),
     @endpoint.Endpoint::sync(@commands.app_info, _ => {
       version: state.app_version,
+      bundled_engine_version: state.bundled_engine_version,
       console_url: state.console_url,
     }),
     Endpoint(@commands.settings_set, payload => {

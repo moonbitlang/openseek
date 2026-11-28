@@ -1763,26 +1763,32 @@ pub const HostProtocolRevision : Int32 = 15
 #derive(Debug, Eq)
 pub(all) struct AppInfoReply {
   version : String
+  // The bundled OpenSeek executable's version, when packaging supplied it.
+  bundled_engine_version : String?
   // A development build's console entry URL, the loopback origin the host
   // serves its own frontend on for the system browser. Absent in a release.
   console_url : String?
 }
 
 ///|
-/// `version` is required; `console_url` reads as absent when missing or
-/// null. Unknown fields are ignored.
+/// `version` is required; missing or null optional fields read as absent.
+/// Unknown fields are ignored.
 pub impl FromJson for AppInfoReply with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "app info reply")
   {
     version: object.required_string("version"),
+    bundled_engine_version: object.optional_string("bundled_engine_version"),
     console_url: object.optional_string("console_url"),
   }
 }
 
 ///|
-/// A release build omits `console_url` rather than sending null.
+/// Omit absent metadata rather than sending null.
 pub impl ToJson for AppInfoReply with fn to_json(self) {
   let object : Map[String, Json] = { "version": Json(self.version) }
+  if self.bundled_engine_version is Some(version) {
+    object["bundled_engine_version"] = Json(version)
+  }
   if self.console_url is Some(url) {
     object["console_url"] = Json(url)
   }

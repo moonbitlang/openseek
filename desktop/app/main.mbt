@@ -166,6 +166,7 @@ async fn main {
     executable~,
     auth~,
     app_version~,
+    bundled_engine_version?=@engine.bundled_engine_version(resources),
     console_url?=console.map(console => console.entry_url()),
     resources=@host.desktop_resources(resources),
     host_mcp~,
