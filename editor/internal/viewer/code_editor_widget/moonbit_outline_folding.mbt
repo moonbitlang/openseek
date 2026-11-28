@@ -206,12 +206,6 @@ fn is_moonbit_plain_comment_line(line : String) -> Bool {
 }
 
 ///|
-/// Type declarations whose brace body folds like a function body.
-fn is_moonbit_outline_type_keyword(word : StringView) -> Bool {
-  word is ("struct" | "enum" | "trait" | "suberror")
-}
-
-///|
 /// Finds brace-bodied top-level MoonBit functions and top-level plain-comment
 /// runs without treating braces in comments, strings, interpolations, or raw
 /// lines as source delimiters. Brace-bodied `struct`, `enum`, `trait`, and
@@ -471,7 +465,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
             pending_impl_start_line = 0
             pending_impl_saw_with = false
           } else if !line_saw_equals &&
-            (word == "fn" || is_moonbit_outline_type_keyword(word)) {
+            word is ("fn" | "struct" | "enum" | "trait" | "suberror") {
             function_keyword_line = if pending_function_prefix_line > 0 {
               pending_function_prefix_line
             } else {
