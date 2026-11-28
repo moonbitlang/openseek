@@ -13,7 +13,7 @@ import {
 /// Embeds each INPUT script into OUTPUT as one arm of `bundled_workflow`,
 /// keyed by its basename — the name after `@builtin/`. The files on disk stay
 /// the editable source; the generated copy is what the binary runs.
-async fn main {
+fn main {
   guard @env.args() is [_, output, .. inputs] && !inputs.is_empty() else {
     fail("usage: mbtx_bundle.mbtx OUTPUT INPUT...")
   }

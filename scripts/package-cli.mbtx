@@ -10,7 +10,7 @@ import {
 
 ///|
 /// Package the already-built native CLI. Run from the repository root.
-async fn main {
+fn main {
   guard @env.args() is [_, platform, output] else {
     fail(
       "Usage: moon run scripts/package-cli.mbtx <platform> <output-directory>",

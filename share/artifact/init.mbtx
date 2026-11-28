@@ -9,7 +9,7 @@ import {
 ---
 
 ///|
-async fn main {
+fn main {
   guard @env.args()[1:] is [scratch, starter, name] else {
     fail(
       "Usage: init.mbtx SCRATCH_DIRECTORY STARTER_DIRECTORY NEW_PROJECT_NAME",

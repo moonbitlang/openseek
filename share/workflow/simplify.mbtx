@@ -122,7 +122,7 @@ const Guidance : String =
   #|confirms a method resolves on the receiver's type before you call it.
 
 ///|
-async fn main {
+fn main {
   let paths : Array[String] = []
   let mut scouts = DefaultScouts
   let mut max_prs = DefaultPrs

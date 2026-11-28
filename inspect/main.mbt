@@ -126,7 +126,7 @@ fn viz_config_from_matches(matches : @argparse.Matches) -> VizConfig raise {
 }
 
 ///|
-async fn main {
+fn main {
   let matches = cli_command().parse(env=@env.get_env_vars())
   let config = viz_config_from_matches(matches)
   // Keep main's fix (f26def11): an explicit --session-root drops the default

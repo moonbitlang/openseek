@@ -31,7 +31,7 @@ async fn resolved_browser_build_dir() -> String {
 }
 
 ///|
-async fn main {
+fn main {
   let build_dir = resolved_browser_build_dir()
   let source_dir = build_dir + "/runner"
   let generated_js = @fs.read_file(source_dir + "/runner.js").text()

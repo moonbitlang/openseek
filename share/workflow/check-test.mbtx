@@ -5,7 +5,7 @@ import {
 }
 ---
 
-async fn main {
+fn main {
   for command in ["check", "test"] {
     let mut code = 0
     @async.with_task_group(group => {

@@ -29,7 +29,7 @@ async test "background PTC images survive source removal job completion repeat r
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
-            #|async fn main {
+            #|fn main {
             #|  @async.sleep(150)
             #|  let result = @tools.call("image", { "path": "picture" })
             #|  if result.is_error { fail(result.content) }
@@ -119,7 +119,7 @@ async test "foreground PTC retires image files and trace paths on success failur
             $|---
             $|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             $|---
-            $|async fn main {
+            $|fn main {
             $|  let result = @tools.call("image", { "path": "picture" })
             $|  if result.is_error { fail(result.content) }
             $|  ignore(@tools.call("ready", {}))

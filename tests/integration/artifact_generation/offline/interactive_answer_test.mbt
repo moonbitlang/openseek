@@ -38,7 +38,7 @@ async test "interactive answer generation repairs script and component diagnosti
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---
-        #|async fn main {
+        #|fn main {
         #|  let args = @env.args()
         #|  @fs.mkdir(args[1], recursive=true)
         #|  for index, name in ["moon.mod", "moon.pkg", "main.mbt", "model.mbt", "model_wbtest.mbt", "bridge.mbt", "index.html"] {
@@ -50,7 +50,7 @@ async test "interactive answer generation repairs script and component diagnosti
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---
-        #|async fn main {
+        #|fn main {
         #|  @fs.write_text(@env.args()[1], "must not execute")
         #|  missing_mbtx_function()
         #|}
@@ -58,7 +58,7 @@ async test "interactive answer generation repairs script and component diagnosti
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---
-        #|async fn main {
+        #|fn main {
         #|  let args = @env.args()
         #|  @fs.write_text(args[1] + "/main.mbt", args[2], create_mode=CreateOrTruncate)
         #|}

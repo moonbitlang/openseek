@@ -41,7 +41,7 @@ let usage : String =
   #|args=["-h"] prints rg's own flag summary.
 
 ///|
-async fn main {
+fn main {
   let args = @env.args()[1:]
   if args is ([] | ["--help"]) {
     println(usage)

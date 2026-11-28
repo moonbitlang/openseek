@@ -350,7 +350,7 @@ async test "a finished background job queues a notice and wakes the controller" 
       #|import { "moonbitlang/async" }
       #|---
       #|
-      #|async fn main {
+      #|fn main {
       #|  @async.sleep(10_500)
       #|  println(1)
       #|}

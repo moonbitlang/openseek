@@ -150,7 +150,7 @@ fn utf16_offset(line : String, col : Int32) -> Int32 {
 }
 
 ///|
-async fn main {
+fn main {
   let mut dry_run = false
   let mut limit = 500
   let args = @env.args()[1:]

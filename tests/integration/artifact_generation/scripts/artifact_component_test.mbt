@@ -25,7 +25,7 @@ async test "mbtx builds a Rabbita answer and can revise it from retained source 
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---
-        #|async fn main {
+        #|fn main {
         #|  let args = @env.args()
         #|  let project = args[1]
         #|  @fs.mkdir(project, recursive=true)

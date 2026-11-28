@@ -22,7 +22,7 @@ fn cli_command() -> @argparse.Command {
 }
 
 ///|
-async fn main {
+fn main {
   let parsed = cli_command().parse()
   guard parsed.values is { "input": [input, ..], "output": [output, ..], .. } else {
     fail("missing parsed arguments")

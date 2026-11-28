@@ -11,7 +11,7 @@ import {
 /// Run with mbtx(description="Map repository architecture", filename="@builtin/repo-map.mbtx").
 /// Two read-only explore subagents plus exact validation recipes; no retries
 /// or automatic edits.
-async fn main {
+fn main {
   println("# Repository map")
   let root = @fs.realpath(".")
   let (context, validation) = repository_context()

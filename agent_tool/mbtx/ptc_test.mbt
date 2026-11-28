@@ -28,7 +28,7 @@ async test "PTC real script edits and receives reply without deadlock" {
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
-            #|async fn main {
+            #|fn main {
             #|  let result = @tools.call("edit", { "path": "note.txt", "start_line": 1, "old_string": "old", "new_string": "new" })
             #|  if result.is_error { fail(result.content) }
             #|  let batch = @tools.call("multi_edit", { "edits": [
@@ -100,7 +100,7 @@ async test "PTC real script preserves imports and structured results" {
           #|---
           #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async", "moonbitlang/core/async/fs" @files, }
           #|---
-          #|async fn main {
+          #|fn main {
           #|  let result = @tools.call("web_search", { "query": "query" })
           #|  guard result.data is Some({ "sources": [{ "url": String(url), .. }], .. }) else { fail("missing data") }
           #|  println(url)
@@ -131,7 +131,7 @@ async test "PTC without a job runtime stays foreground and saves reusable origin
         #|---
         #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" @a, "moonbitlang/core/async/http" @h, "moonbitlang/core/json" @j, "moonbitlang/core/env" @e }
         #|---
-        #|async fn main {
+        #|fn main {
         #|  @a.sleep(50)
         #|  let denied = @tools.call("mbtx", {})
         #|  if !denied.is_error { fail("recursive call allowed") }
@@ -188,7 +188,7 @@ async test "PTC foreground timeout stops the active host call before returning" 
           ),
           {
             "ptc": true,
-            "source": "---\nimport { \"moonbitlang/openseek_tools@0.4.2\" @tools, \"moonbitlang/core/async\" }\n---\nasync fn main { @tools.call(\"block\", {}).content |> println }",
+            "source": "---\nimport { \"moonbitlang/openseek_tools@0.4.2\" @tools, \"moonbitlang/core/async\" }\n---\nfn main { @tools.call(\"block\", {}).content |> println }",
           },
         )
       })
@@ -295,7 +295,7 @@ async test "PTC write and remove preserve existing permissions and deletion appr
               #|---
               #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async", "moonbitlang/core/async/fs" }
               #|---
-              #|async fn main {
+              #|fn main {
               #|  let made = @tools.call("write", { "path": "allowed/new.txt", "content": "created" })
               #|  if made.is_error { fail(made.content) }
               #|  for path in ["allowed/new.txt", "allowed/existing.txt"] {
@@ -376,7 +376,7 @@ async test "PTC write and remove approve individual scope escapes without liftin
               #|---
               #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async", "moonbitlang/core/async/fs" }
               #|---
-              #|async fn main {
+              #|fn main {
               #|  let made = @tools.call("write", { "path": "outside.txt", "content": "created" })
               #|  if made.is_error { fail(made.content) }
               #|  let removed = @tools.call("remove", { "path": "outside.txt", "reason": "cleanup" })

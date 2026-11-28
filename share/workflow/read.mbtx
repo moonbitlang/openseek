@@ -178,7 +178,7 @@ async fn read(input : Request, body~ : Int32, bytes~ : Int32) -> (String, Bool) 
 }
 
 ///|
-async fn main {
+fn main {
   let args = @env.args()[1:]
   let requests : Array[Request] = []
   let mut per_file = 12_000

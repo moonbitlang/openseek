@@ -1,5 +1,5 @@
 ///|
-async fn main {
+fn main {
   match @env.args() {
     _ =>
       match @env.get_env_var("OPENSEEK_CI_FIXTURE") {

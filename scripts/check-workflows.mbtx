@@ -11,7 +11,7 @@ import {
 /// Type-check bundled workflows and the verified examples without executing
 /// their main functions. Run from the repository root, as with the other
 /// maintenance scripts.
-async fn main {
+fn main {
   let temporary = @fs.tmpdir(prefix="bundled-check-")
   defer (@fs.remove(temporary, recursive=true) catch { _ => () })
   let mut checked = 0

@@ -1,5 +1,5 @@
 ///|
-async fn main {
+fn main {
   let matches = @argparse.parse(cli_command())
   if flag(matches, "analyze-only") {
     let out_dir = @cli.value(matches, "out")

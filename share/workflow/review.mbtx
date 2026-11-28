@@ -39,7 +39,7 @@ const Usage : String =
   #|A lens that did not report makes the run incomplete, which fails it.
 
 ///|
-async fn main {
+fn main {
   let mut sha : String? = None
   let mut dirty = false
   let criteria : Array[String] = []

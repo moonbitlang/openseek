@@ -113,7 +113,7 @@ let fan_out : String =
   #|  @json.parse(text.to_string())
   #|}
   #|
-  #|async fn main {
+  #|fn main {
   #|  let ids = [
   #|    start("MARK-A where is the answer defined?", "script A"),
   #|    start("MARK-B what is the answer's value?", "script B"),
@@ -329,7 +329,7 @@ async fn run_case(executable : String, script~ : Bool) -> Unit {
 }
 
 ///|
-async fn main {
+fn main {
   guard @env.args() is [_, executable] else {
     fail("Usage: moon run tests/integration/subagents.mbtx EXE")
   }
