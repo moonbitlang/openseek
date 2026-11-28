@@ -6,22 +6,10 @@
 /// own `version` moves in lockstep with it, so `openseek_tui@X` always runs
 /// `openseek@X`. Moon runs tests from the module root, where `moon.mod` lives.
 async test "EngineModuleVersion matches the moonbitlang/openseek import and the module version" {
-  let lines = @fs.read_text("moon.mod")
-    .split("\n")
-    .map(line => line.trim())
-    .to_array()
-  // The quoted value after `prefix` on every manifest line that starts with it.
-  let quoted_after = (prefix : String) => {
-    lines
-    .iter()
-    .filter_map(line => {
-      guard line.has_prefix(prefix) else { return None }
-      line[prefix.length():].split("\"").next().map(value => value.to_owned())
-    })
-    .to_array()
+  let manifest = @fs.read_text("moon.mod")
+  let has_line = expected => {
+    manifest.split("\n").any(line => line.trim() == expected)
   }
-  @debug.assert_eq(quoted_after("\"moonbitlang/openseek@"), [
-    EngineModuleVersion,
-  ])
-  @debug.assert_eq(quoted_after("version = \""), [TuiModuleVersion])
+  assert_true(has_line("\"moonbitlang/openseek@\{EngineModuleVersion}\","))
+  assert_true(has_line("version = \"\{TuiModuleVersion}\""))
 }

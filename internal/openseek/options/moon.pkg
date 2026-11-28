@@ -13,7 +13,6 @@ import {
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
-  "moonbitlang/core/debug",
 } for "wbtest"
 
 warnings = "+unnecessary_annotation"
