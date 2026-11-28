@@ -3276,16 +3276,6 @@ pub fn subrun_child_ids(
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend ViewMode with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend ViewMode with Eq::{equal, not_equal}
-
-///|
 /// Render provider content without exposing image URLs or base64 payloads.
 /// Assistant text may additionally project workspace-file fences into static
 /// cards; the other roles keep the raw viewer presentation.
