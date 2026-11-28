@@ -971,6 +971,9 @@ test "folding: MoonBit outline folds brace-bodied types like function bodies" {
     #|fn after() -> Int {
     #|  1
     #|}
+    #|suberror ParseError {
+    #|  UnexpectedEnd
+    #|}
   let model = test_model(text, language_id="moonbit")
   let folds = moonbit_source_folds(model.snapshot).bodies
   let spans = folds.map(fold => {
@@ -980,7 +983,13 @@ test "folding: MoonBit outline folds brace-bodied types like function bodies" {
       fold.fold_end_line_number,
     )
   })
-  assert_eq(spans, [(1, 1, 3), (5, 5, 7), (9, 9, 11), (13, 13, 15)])
+  assert_eq(spans, [
+    (1, 1, 3),
+    (5, 5, 7),
+    (9, 9, 11),
+    (13, 13, 15),
+    (16, 16, 18),
+  ])
 }
 
 ///|
@@ -1106,6 +1115,11 @@ test "folding: shared closing lines preserve signatures and leading operators" {
     #|fn one(
     #|  x : Int,
     #|) -> Int { x }; let next = 2
+    #|#schema.struct
+    #|pub fn get() ->
+    #|  Int {
+    #|  1
+    #|}
     #|pub extenum Event
     #|extenum Event
     #|  += {
@@ -1127,9 +1141,9 @@ test "folding: shared closing lines preserve signatures and leading operators" {
       for n in 1..<=view.line_count() => view.lines().get_view_line_content(n)
     ],
     [
-      "fn one(", "  x : Int,", ") -> Int { x }; let next = 2", "pub extenum Event",
-      "extenum Event", "  += {", "  }; #derive(Eq)", "struct Named {", "trait Label",
-      "  : Eq {",
+      "fn one(", "  x : Int,", ") -> Int { x }; let next = 2", "#schema.struct",
+      "pub fn get() ->", "  Int {", "pub extenum Event", "extenum Event", "  += {",
+      "  }; #derive(Eq)", "struct Named {", "trait Label", "  : Eq {",
     ],
   )
   viewer.dispose()

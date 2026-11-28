@@ -382,6 +382,9 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
         }
       } else if code == '/' && next == '/' {
         break
+      } else if code == '#' && is_moonbit_outline_identifier_start(next) {
+        // The attribute name and its payload form one token through end of line.
+        break
       } else if (code == '#' || code == '$') && next == '|' {
         function_keyword_line = 0
         pending_function_prefix_line = 0
