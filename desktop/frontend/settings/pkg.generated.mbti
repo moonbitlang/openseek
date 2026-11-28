@@ -163,7 +163,8 @@ pub(all) enum Message {
   GlmKey
   OpenRouterKey
   CustomEndpoint
-  CurrentVersion(String)
+  DesktopAppVersion(String)
+  EngineVersion
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId

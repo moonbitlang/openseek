@@ -1763,8 +1763,11 @@ fn settings_updates_group(
     @ui.form_row(
       @settings.text(locale, CheckUpdates),
       update_check_controls(dispatch, model),
-      desc=@settings.text(locale, CurrentVersion(model.app_version)),
+      desc=@settings.text(locale, DesktopAppVersion(model.app_version)),
     ),
+    @ui.form_row(@settings.text(locale, EngineVersion), [
+      @html.span(@version.VERSION),
+    ]),
   ])
 }
 

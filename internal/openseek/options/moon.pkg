@@ -2,6 +2,7 @@ import {
   "moonbitlang/core/argparse",
   "moonbitlang/openseek/cli",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/version",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
 }
@@ -13,7 +14,6 @@ import {
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
-  "moonbitlang/core/debug",
 } for "wbtest"
 
 warnings = "+unnecessary_annotation"

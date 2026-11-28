@@ -154,7 +154,8 @@ pub(all) enum Message {
   GlmKey
   OpenRouterKey
   CustomEndpoint
-  CurrentVersion(String)
+  DesktopAppVersion(String)
+  EngineVersion
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId
@@ -1203,14 +1204,20 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "輸入 chat-completions 端點 URL 以開始使用。"
     (Japanese, CustomEndpoint) =>
       "利用を開始するには chat-completions エンドポイント URL を入力してください。"
-    (English, CurrentVersion(version)) => "Current version: \{version}."
-    (Spanish, CurrentVersion(version)) => "Versión actual: \{version}."
-    (SimplifiedChinese, CurrentVersion(version)) =>
-      "当前版本：\{version}。"
-    (TraditionalChinese, CurrentVersion(version)) =>
-      "當前版本：\{version}。"
-    (Japanese, CurrentVersion(version)) =>
-      "現在のバージョン：\{version}。"
+    (English, DesktopAppVersion(version)) => "Desktop app version: \{version}."
+    (Spanish, DesktopAppVersion(version)) =>
+      "Versión de la aplicación de escritorio: \{version}."
+    (SimplifiedChinese, DesktopAppVersion(version)) =>
+      "桌面应用版本：\{version}。"
+    (TraditionalChinese, DesktopAppVersion(version)) =>
+      "桌面應用程式版本：\{version}。"
+    (Japanese, DesktopAppVersion(version)) =>
+      "デスクトップアプリのバージョン：\{version}。"
+    (English, EngineVersion) => "Engine version"
+    (Spanish, EngineVersion) => "Versión del motor"
+    (SimplifiedChinese, EngineVersion) => "引擎版本"
+    (TraditionalChinese, EngineVersion) => "引擎版本"
+    (Japanese, EngineVersion) => "エンジンのバージョン"
     (English, LanguageStorageFailed(detail)) =>
       "Could not access the language preference: \{detail}"
     (Spanish, LanguageStorageFailed(detail)) =>
