@@ -1042,3 +1042,59 @@ test "folding: keep supertraits and declarations sharing a closing line visible"
   )
   viewer.dispose()
 }
+
+///|
+test "folding: extenum declarations and extensions, including a file BOM" {
+  let text =
+    #|enum State {
+    #|  Start
+    #|}
+    #|pub extenum Event
+    #|extenum Event +=
+    #|{
+    #|  Tick
+    #|}
+  let model = test_model("\uFEFF" + text, language_id="moonbit")
+  let folds = moonbit_source_folds(model.snapshot).function_bodies
+  assert_eq(
+    folds.map(f => {
+      (
+        f.declaration_start_line_number,
+        f.body_start_line_number,
+        f.body_end_line_number,
+      )
+    }),
+    [(1, 1, 3), (5, 6, 8)],
+  )
+}
+
+///|
+test "folding: a semicolon starts a fresh declaration on a shared line" {
+  let text =
+    #|fn one() -> Int {
+    #|  1
+    #|}; struct X {
+    #|  value : Int
+    #|}
+    #|suberror Oops; fn after() ->
+    #|  Int {
+    #|  2
+    #|}
+    #|let first = 1; struct Y {
+    #|  value : Int
+    #|}
+  let viewer = CodeEditorWidget::CodeEditorWidget()
+  viewer.set_model(Some(test_model(text, language_id="moonbit")))
+  viewer.fold_top_level()
+  let view = viewer.test_view_model()
+  assert_eq(
+    [
+      for n in 1..<=view.line_count() => view.lines().get_view_line_content(n)
+    ],
+    [
+      "fn one() -> Int {", "}; struct X {", "suberror Oops; fn after() ->", "  Int {",
+      "let first = 1; struct Y {",
+    ],
+  )
+  viewer.dispose()
+}

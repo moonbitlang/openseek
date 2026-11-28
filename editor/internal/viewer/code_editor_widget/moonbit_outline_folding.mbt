@@ -208,7 +208,7 @@ fn is_moonbit_plain_comment_line(line : String) -> Bool {
 ///|
 /// Finds brace-bodied top-level MoonBit functions and top-level plain-comment
 /// runs without treating braces in comments, strings, interpolations, or raw
-/// lines as source delimiters. Brace-bodied `struct`, `enum`, `trait`, and
+/// lines as source delimiters. Brace-bodied `struct`, `enum`, `extenum`, `trait`, and
 /// `suberror` declarations fold the same way. A leading `#derive(...)`
 /// stays above the fold. The function scan is intentionally
 /// declaration-specific: `declare` and `=`-backed functions have no MoonBit
@@ -269,7 +269,11 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
       !pending_binding_declaration &&
       !pending_extern_declaration &&
       is_moonbit_plain_comment_line(line)
-    let mut index = 0
+    let mut index = if line_number == 1 && line is ['\uFEFF', ..] {
+      1
+    } else {
+      0
+    }
     let mut quote = 0
     let mut escaped = false
     let mut interpolation_depth = 0
@@ -465,7 +469,8 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
             pending_impl_start_line = 0
             pending_impl_saw_with = false
           } else if !line_saw_equals &&
-            word is ("fn" | "struct" | "enum" | "trait" | "suberror") {
+            word
+            is ("fn" | "struct" | "enum" | "extenum" | "trait" | "suberror") {
             function_keyword_line = if pending_function_prefix_line > 0 {
               pending_function_prefix_line
             } else {
@@ -494,6 +499,16 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
           pending_extern_declaration = false
         }
       } else {
+        if code == ';' && brace_depth == 0 && expression_nesting_depth == 0 {
+          // The next token starts a new top-level declaration on this line.
+          declaration_start_line = 0
+          declaration_is_type = false
+          line_saw_equals = false
+          pending_binding_declaration = false
+          pending_bodyless_declaration = false
+          pending_bodyless_saw_fn = false
+          pending_extern_declaration = false
+        }
         if function_keyword_line > 0 {
           match code {
             '[' => function_keyword_bracket_depth += 1
@@ -536,7 +551,10 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
             ')' => if paren_depth > 0 { paren_depth -= 1 }
             '[' => bracket_depth += 1
             ']' => if bracket_depth > 0 { bracket_depth -= 1 }
-            '=' if paren_depth == 0 && bracket_depth == 0 => {
+            // An extenum extension uses `+=` to introduce its body.
+            '=' if !declaration_is_type &&
+              paren_depth == 0 &&
+              bracket_depth == 0 => {
               declaration_start_line = 0
               declaration_is_type = false
               pending_function_prefix_line = 0
@@ -586,8 +604,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
           brace_depth -= 1
           if brace_depth == 0 && body_start_line > 0 {
             // A whole-line fold would hide the next declaration in `}; let …`.
-            let shares_closing_line = declaration_is_type &&
-              line[index + 1:].trim() is [';', .. rest] &&
+            let shares_closing_line = line[index + 1:].trim() is [';', .. rest] &&
               !(rest.trim() is ([] | ['/', '/', ..]))
             if !shares_closing_line {
               folds.push({
@@ -612,8 +629,8 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
         index += 1
       }
     }
-    // A trait's supertrait list can continue after `:` or `+`, including
-    // across comment lines. Release completed bodyless types such as
+    // Supertrait lists, qualified names and extenum extension headers can
+    // continue across lines. Release completed bodyless types such as
     // `struct P(Int)` so they cannot claim a later declaration's body.
     if declaration_is_type &&
       declaration_start_line > 0 &&
@@ -621,7 +638,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
       paren_depth == 0 &&
       bracket_depth == 0 &&
       block_comment_depth == 0 &&
-      !(line_last_code is (0 | ':' | '+')) {
+      !(line_last_code is (0 | ':' | '+' | '.' | '=')) {
       declaration_start_line = 0
       declaration_is_type = false
     }
