@@ -212,14 +212,6 @@ fn is_moonbit_outline_type_keyword(word : StringView) -> Bool {
 }
 
 ///|
-/// Whether `line` has code after `start`, ignoring whitespace and a trailing
-/// `//` comment.
-fn moonbit_line_has_code_after(line : String, start : Int32) -> Bool {
-  let rest = line[start:].trim(chars=" \t")
-  !(rest.is_empty() || rest.has_prefix("//"))
-}
-
-///|
 /// Finds brace-bodied top-level MoonBit functions and top-level plain-comment
 /// runs without treating braces in comments, strings, interpolations, or raw
 /// lines as source delimiters. Brace-bodied `struct`, `enum`, `trait`, and
@@ -599,15 +591,11 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
         } else if code == '}' && brace_depth > 0 {
           brace_depth -= 1
           if brace_depth == 0 && body_start_line > 0 {
-            // Keep any source following the type's closing brace visible.
-            if !(declaration_is_type &&
-              moonbit_line_has_code_after(line, index + 1)) {
-              folds.push({
-                declaration_start_line_number: declaration_start_line,
-                body_start_line_number: body_start_line,
-                body_end_line_number: line_number,
-              })
-            }
+            folds.push({
+              declaration_start_line_number: declaration_start_line,
+              body_start_line_number: body_start_line,
+              body_end_line_number: line_number,
+            })
             declaration_is_type = false
             function_keyword_line = 0
             function_keyword_bracket_depth = 0
