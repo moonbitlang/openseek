@@ -28,11 +28,39 @@ const COMMENT_RUN_FOLDING_RANGE_TYPE : String = "editor.commentRun"
 const BODY_CONTENTS_FOLDING_RANGE_TYPE : String = "editor.outlineBodyContents"
 
 ///|
+/// Horizontal trivia accepted by the MoonBit lexer, including BOM.
+fn is_moonbit_outline_space(code : Int32) -> Bool {
+  code
+  is (' '
+  | '\t'
+  | '\u000B'
+  | '\u000C'
+  | '\r'
+  | '\u00A0'
+  | '\u1680'
+  | '\u2000'..<='\u200A'
+  | '\u202F'
+  | '\u205F'
+  | '\u3000'
+  | '\uFEFF')
+}
+
+///|
+fn moonbit_outline_trim_start(text : StringView) -> StringView {
+  for i in 0..<text.length() {
+    if !is_moonbit_outline_space(text[i].to_int()) {
+      return text[i:]
+    }
+  }
+  text[text.length():]
+}
+
+///|
 fn is_moonbit_outline_identifier_start(code : Int32) -> Bool {
   (code >= 'a' && code <= 'z') ||
   (code >= 'A' && code <= 'Z') ||
   code == '_' ||
-  code >= 0x80
+  (code >= 0x80 && !is_moonbit_outline_space(code))
 }
 
 ///|
@@ -83,7 +111,7 @@ fn is_moonbit_leading_continuation_line(line : String) -> Bool {
   let mut index = 0
   while index < line.length() {
     let code = line[index].to_int()
-    if code == ' ' || code == '\t' || code == 0xFEFF {
+    if is_moonbit_outline_space(code) {
       index += 1
       continue
     }
@@ -186,17 +214,8 @@ fn moonbit_line_ends_with_continuation_word(
 /// declaration and never join a comment run. A byte-order mark — present on
 /// a BOM-prefixed file's first line — is ignorable like whitespace.
 fn is_moonbit_plain_comment_line(line : String) -> Bool {
-  for index in 0..<line.length() {
-    let code = line[index].to_int()
-    if code == ' ' || code == '\t' || code == 0xFEFF {
-      continue
-    }
-    return code == '/' &&
-      index + 1 < line.length() &&
-      line[index + 1].to_int() == '/' &&
-      !(index + 2 < line.length() && line[index + 2].to_int() == '/')
-  }
-  false
+  let text = moonbit_outline_trim_start(line)
+  text.has_prefix("//") && !text.has_prefix("///")
 }
 
 ///|
@@ -208,7 +227,7 @@ fn next_line_continues_type_header(
   line_number : Int32,
 ) -> Bool {
   for n in (line_number + 1)..<=snapshot.line_count() {
-    match snapshot.get_line_content(n).trim() {
+    match moonbit_outline_trim_start(snapshot.get_line_content(n)) {
       [] | ['/', '/', ..] => continue
       ['{' | ':' | '+' | '.' | '[' | '(', ..] => return true
       _ => return false
@@ -278,11 +297,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
       !pending_binding_declaration &&
       !pending_extern_declaration &&
       is_moonbit_plain_comment_line(line)
-    let mut index = if line_number == 1 && line is ['\uFEFF', ..] {
-      1
-    } else {
-      0
-    }
+    let mut index = 0
     let mut quote = 0
     let mut escaped = false
     let mut interpolation_depth = 0
@@ -292,6 +307,10 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
     let mut line_last_code_index = -1
     while index < line.length() {
       let code = line[index].to_int()
+      if quote == 0 && is_moonbit_outline_space(code) {
+        index += 1
+        continue
+      }
       let next = if index + 1 < line.length() {
         line[index + 1].to_int()
       } else {
@@ -301,8 +320,6 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
       // comments, trailing `//` comments, and raw-line markers, feeds the
       // binding-continuation heuristic below.
       if block_comment_depth == 0 &&
-        code != ' ' &&
-        code != '\t' &&
         !(quote == 0 && code == '/' && (next == '/' || next == '*')) &&
         !(quote == 0 && (code == '#' || code == '$') && next == '|') {
         line_last_code = code
@@ -521,9 +538,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
             ']' if function_keyword_bracket_depth > 0 =>
               function_keyword_bracket_depth -= 1
             '@' if function_keyword_bracket_depth == 0 => ()
-            _ if code != ' ' &&
-              code != '\t' &&
-              function_keyword_bracket_depth == 0 => {
+            _ if function_keyword_bracket_depth == 0 => {
               function_keyword_line = 0
               function_keyword_bracket_depth = 0
             }
@@ -535,11 +550,10 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
             '(' => pending_function_prefix_paren_depth += 1
             ')' if pending_function_prefix_paren_depth > 0 =>
               pending_function_prefix_paren_depth -= 1
-            _ if code != ' ' && code != '\t' => {
+            _ => {
               pending_function_prefix_line = 0
               pending_function_prefix_paren_depth = 0
             }
-            _ => ()
           }
         }
         if pending_impl_start_line > 0 && function_keyword_line == 0 {
@@ -609,8 +623,11 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
           brace_depth -= 1
           if brace_depth == 0 && body_start_line > 0 {
             // A whole-line fold would hide the next declaration in `}; let …`.
-            let shares_closing_line = line[index + 1:].trim() is [';', .. rest] &&
-              !(rest.trim() is ([] | ['/', '/', ..]))
+            let shares_closing_line = moonbit_outline_trim_start(
+                line[index + 1:],
+              )
+              is [';', .. rest] &&
+              !(moonbit_outline_trim_start(rest) is ([] | ['/', '/', ..]))
             let (end_line, range_type) = if shares_closing_line {
               (
                 (line_number - 1).max(body_start_line),

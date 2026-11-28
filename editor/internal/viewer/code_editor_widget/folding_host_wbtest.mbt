@@ -1070,19 +1070,20 @@ test "folding: extenum declarations and extensions, including a file BOM" {
 
 ///|
 test "folding: a semicolon starts a fresh declaration on a shared line" {
+  let shared_line = "}\u00A0;\u2003struct\u2003X {"
   let text =
-    #|fn one() -> Int {
-    #|  1
-    #|}; struct X {
-    #|  value : Int
-    #|}
-    #|suberror Oops; fn after() ->
-    #|  Int {
-    #|  2
-    #|}
-    #|let first = 1; struct Y {
-    #|  value : Int
-    #|}
+    $|fn one() -> Int {
+    $|  1
+    $|\{shared_line}
+    $|  value : Int
+    $|}
+    $|suberror Oops; fn after() ->
+    $|  Int {
+    $|  2
+    $|}
+    $|let first = 1; struct Y {
+    $|  value : Int
+    $|}
   let viewer = CodeEditorWidget::CodeEditorWidget()
   viewer.set_model(Some(test_model(text, language_id="moonbit")))
   viewer.fold_top_level()
@@ -1092,7 +1093,7 @@ test "folding: a semicolon starts a fresh declaration on a shared line" {
       for n in 1..<=view.line_count() => view.lines().get_view_line_content(n)
     ],
     [
-      "fn one() -> Int {", "}; struct X {", "suberror Oops; fn after() ->", "  Int {",
+      "fn one() -> Int {", shared_line, "suberror Oops; fn after() ->", "  Int {",
       "let first = 1; struct Y {",
     ],
   )
