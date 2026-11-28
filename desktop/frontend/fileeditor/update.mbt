@@ -2840,8 +2840,55 @@ fn update_inner(
       (refresh_office_visual(next, ctx, dispatch), next)
     }
     OfficeSearchChanged(query) => {
-      let next = { ..state, office_query: query, }
-      (refresh_office_visual(next, ctx, dispatch), next)
+      let next = { ..state, office_query: query, office_search_match: None, }
+      let visual = refresh_office_visual(next, ctx, dispatch)
+      let search = match (ctx.active_history_diff, ctx.active_file) {
+        (None, Some(path)) if state.docs.get(path) is Some({ state: TabOffice(..), .. }) =>
+          office_search_command(dispatch, ctx.owner, next, path, 0, scroll=true)
+        _ => @cmd.none
+      }
+      (@cmd.batch([visual, search]), next)
+    }
+    OfficeFind(backward) => {
+      guard ctx.active_history_diff is None &&
+        ctx.active_file is Some(path) &&
+        state.docs.get(path) is Some({ state: TabOffice(..), .. }) &&
+        !state.office_query.trim().is_empty() else {
+        return (@cmd.none, state)
+      }
+      let next_index = match state.office_search_match {
+        Some((current, total)) if total > 0 =>
+          if backward {
+            current - 2
+          } else {
+            current
+          }
+        _ => 0
+      }
+      (
+        office_search_command(
+          dispatch,
+          ctx.owner,
+          state,
+          path,
+          next_index,
+          scroll=true,
+        ),
+        state,
+      )
+    }
+    OfficeSearchCounted(owner~, epoch~, path~, query~, current~, total~) => {
+      guard state.owner == Some(owner) &&
+        ctx.owner == owner &&
+        state.accepts_surface_epoch(ctx, owner, epoch) &&
+        ctx.active_history_diff is None &&
+        ctx.active_file == Some(path) &&
+        state.office_query == query &&
+        !query.trim().is_empty() &&
+        state.docs.get(path) is Some({ state: TabOffice(..), .. }) else {
+        return (@cmd.none, state)
+      }
+      (@cmd.none, { ..state, office_search_match: Some((current, total)), })
     }
     OfficeSystemFontsToggled => {
       let next = {

@@ -2135,10 +2135,49 @@ fn office_viewer_toolbar(
             on_input=dispatch.map(value => OfficeSearchChanged(value)),
             attrs=@html.Attrs::build()
               .aria_label(ui(locale, OfficeFind))
-              .data_set("focus-owner", ""),
+              .data_set("focus-owner", "")
+              .on_keydown(event => {
+                if event.key() == "Enter" && !event.is_composing() {
+                  event.prevent_default()
+                  if pdf {
+                    dispatch(PdfFind(event.shift_key()))
+                  } else {
+                    dispatch(OfficeFind(event.shift_key()))
+                  }
+                } else {
+                  @cmd.none
+                }
+              }),
           ),
         ],
       ),
+      ..if !pdf && !state.office_query.trim().is_empty() {
+        let (current, total) = state.office_search_match.unwrap_or((0, 0))
+        let no_matches = total <= 0
+        [
+          @html.span(class="office-search-count", "\{current} / \{total}"),
+          @html.button(
+            type_="button",
+            class="office-viewer-control",
+            disabled=no_matches,
+            title=ui(locale, PdfPreviousMatch),
+            attrs=@html.Attrs::build().aria_label(ui(locale, PdfPreviousMatch)),
+            on_click=dispatch(OfficeFind(true)),
+            "‹",
+          ),
+          @html.button(
+            type_="button",
+            class="office-viewer-control",
+            disabled=no_matches,
+            title=ui(locale, PdfNextMatch),
+            attrs=@html.Attrs::build().aria_label(ui(locale, PdfNextMatch)),
+            on_click=dispatch(OfficeFind(false)),
+            "›",
+          ),
+        ]
+      } else {
+        []
+      },
       @html.button(
         type_="button",
         class="office-viewer-control",

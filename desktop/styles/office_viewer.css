@@ -212,7 +212,8 @@
   text-align: center;
 }
 .pdf-page-total,
-.pdf-search-count {
+.pdf-search-count,
+.office-search-count {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -320,6 +321,12 @@
   stroke: #facc15;
   stroke-width: 4px;
   stroke-opacity: .45;
+}
+.word-page svg text.office-search-current {
+  paint-order: stroke;
+  stroke: #f97316;
+  stroke-width: 6px;
+  stroke-opacity: .75;
 }
 
 /* Reserve a separate gutter for annotations. Keep the paper and its font
@@ -752,6 +759,10 @@
   background: #e8f0ff !important;
 }
 .sheet-document td.office-search-hit { box-shadow: inset 0 0 0 2px #facc15; }
+.sheet-document td.office-search-current {
+  box-shadow: inset 0 0 0 2px #f97316;
+  background-image: linear-gradient(#fb923c38, #fb923c38);
+}
 .sheet-document td.office-cell-anchor { box-shadow: inset 3px 0 0 #2563eb; }
 .sheet-document .formula-pending,
 .sheet-document .truncated,

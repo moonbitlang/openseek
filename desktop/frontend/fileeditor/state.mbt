@@ -486,6 +486,7 @@ pub(all) struct State {
   office_zoom_preferences : Map[@common.Uri, OfficeZoomPreference]
   office_pages_open : Bool
   office_query : String
+  office_search_match : (Int32, Int32)?
   office_prefer_system_fonts : Bool
   office_navigation : OfficeCitationNavigation?
   // Browser selection is provisional until the user accepts its preview.
@@ -695,6 +696,7 @@ pub fn State::empty() -> State {
     office_zoom_preferences: Map([]),
     office_pages_open: false,
     office_query: "",
+    office_search_match: None,
     office_prefer_system_fonts: false,
     office_navigation: None,
     office_selection: None,
@@ -1051,6 +1053,15 @@ pub(all) enum Msg {
   OfficePagesToggled
   OfficeWidthFitted(@interop.ConversationIdentity, Int32, @common.Uri, Int32)
   OfficeSearchChanged(String)
+  OfficeFind(Bool)
+  OfficeSearchCounted(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    query~ : String,
+    current~ : Int32,
+    total~ : Int32,
+  )
   OfficeSystemFontsToggled
   PdfStateChanged(
     owner~ : @interop.ConversationIdentity,
