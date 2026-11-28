@@ -2843,7 +2843,8 @@ fn update_inner(
       let next = { ..state, office_query: query, office_search_match: None, }
       let visual = refresh_office_visual(next, ctx, dispatch)
       let search = match (ctx.active_history_diff, ctx.active_file) {
-        (None, Some(path)) if state.docs.get(path) is Some({ state: TabOffice(..), .. }) =>
+        (None, Some(path)) if state.docs.get(path)
+          is Some({ state: TabOffice(..), .. }) =>
           office_search_command(dispatch, ctx.owner, next, path, 0, scroll=true)
         _ => @cmd.none
       }
