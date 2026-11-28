@@ -160,11 +160,11 @@ test "folding: MoonBit outline scan ignores bodyless functions and literal brace
     #|}
   let model = test_model(text, language_id="moonbit")
   let source_folds = moonbit_source_folds(model.snapshot)
-  let folds = source_folds.function_bodies
+  let folds = source_folds.bodies
   assert_eq(folds.length(), 1)
-  assert_eq(folds[0].declaration_start_line_number, 7)
-  assert_eq(folds[0].body_start_line_number, 7)
-  assert_eq(folds[0].body_end_line_number, 15)
+  assert_eq(folds[0].protected_start_line_number, 7)
+  assert_eq(folds[0].fold_start_line_number, 7)
+  assert_eq(folds[0].fold_end_line_number, 15)
   assert_eq(source_folds.comment_runs.length(), 0)
 }
 
@@ -216,14 +216,14 @@ test "folding: comments inside an in-progress declaration never form a run" {
   let model = test_model(text, language_id="moonbit")
   let source_folds = moonbit_source_folds(model.snapshot)
   assert_eq(source_folds.comment_runs.length(), 0)
-  let folds = source_folds.function_bodies
+  let folds = source_folds.bodies
   assert_eq(folds.length(), 2)
-  assert_eq(folds[0].declaration_start_line_number, 1)
-  assert_eq(folds[0].body_start_line_number, 4)
-  assert_eq(folds[0].body_end_line_number, 6)
-  assert_eq(folds[1].declaration_start_line_number, 7)
-  assert_eq(folds[1].body_start_line_number, 10)
-  assert_eq(folds[1].body_end_line_number, 12)
+  assert_eq(folds[0].protected_start_line_number, 1)
+  assert_eq(folds[0].fold_start_line_number, 4)
+  assert_eq(folds[0].fold_end_line_number, 6)
+  assert_eq(folds[1].protected_start_line_number, 7)
+  assert_eq(folds[1].fold_start_line_number, 10)
+  assert_eq(folds[1].fold_end_line_number, 12)
 }
 
 ///|
@@ -248,7 +248,7 @@ test "folding: comments inside binding continuations never form a run" {
     #|// trailing b
   let model = test_model(text, language_id="moonbit")
   let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.function_bodies.length(), 0)
+  assert_eq(source_folds.bodies.length(), 0)
   let runs = source_folds.comment_runs
   assert_eq(runs.length(), 1)
   assert_eq(runs[0].start_line_number, 16)
@@ -272,7 +272,7 @@ test "folding: bodyless declarations and raw literals release comment runs" {
     #|// optional b
   let model = test_model(text, language_id="moonbit")
   let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.function_bodies.length(), 0)
+  assert_eq(source_folds.bodies.length(), 0)
   let runs = source_folds.comment_runs
   assert_eq(runs.length(), 2)
   assert_eq(runs[0].start_line_number, 8)
@@ -296,7 +296,7 @@ test "folding: split bindings and declare signatures keep their comments" {
     #|// tail b
   let model = test_model(text, language_id="moonbit")
   let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.function_bodies.length(), 0)
+  assert_eq(source_folds.bodies.length(), 0)
   let runs = source_folds.comment_runs
   assert_eq(runs.length(), 1)
   assert_eq(runs[0].start_line_number, 9)
@@ -320,7 +320,7 @@ test "folding: aliases release runs while split constructs keep theirs" {
     #|-> Int
   let model = test_model(text, language_id="moonbit")
   let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.function_bodies.length(), 0)
+  assert_eq(source_folds.bodies.length(), 0)
   let runs = source_folds.comment_runs
   assert_eq(runs.length(), 1)
   assert_eq(runs[0].start_line_number, 2)
@@ -395,7 +395,7 @@ test "folding: queued gap runs and keyword tails stay with their construct" {
     #|// final b
   let model = test_model(text, language_id="moonbit")
   let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.function_bodies.length(), 0)
+  assert_eq(source_folds.bodies.length(), 0)
   let runs = source_folds.comment_runs
   assert_eq(runs.length(), 1)
   assert_eq(runs[0].start_line_number, 12)
@@ -425,7 +425,7 @@ test "folding: prefixed continuations and split declarations keep comments" {
     #|// tail b
   let model = test_model(text, language_id="moonbit")
   let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.function_bodies.length(), 0)
+  assert_eq(source_folds.bodies.length(), 0)
   let runs = source_folds.comment_runs
   assert_eq(runs.length(), 1)
   assert_eq(runs[0].start_line_number, 17)
@@ -972,12 +972,12 @@ test "folding: MoonBit outline folds brace-bodied types like function bodies" {
     #|  1
     #|}
   let model = test_model(text, language_id="moonbit")
-  let folds = moonbit_source_folds(model.snapshot).function_bodies
+  let folds = moonbit_source_folds(model.snapshot).bodies
   let spans = folds.map(fold => {
     (
-      fold.declaration_start_line_number,
-      fold.body_start_line_number,
-      fold.body_end_line_number,
+      fold.protected_start_line_number,
+      fold.fold_start_line_number,
+      fold.fold_end_line_number,
     )
   })
   assert_eq(spans, [(1, 1, 3), (5, 5, 7), (9, 9, 11), (13, 13, 15)])
@@ -1055,13 +1055,13 @@ test "folding: extenum declarations and extensions, including a file BOM" {
     #|  Tick
     #|}
   let model = test_model("\uFEFF" + text, language_id="moonbit")
-  let folds = moonbit_source_folds(model.snapshot).function_bodies
+  let folds = moonbit_source_folds(model.snapshot).bodies
   assert_eq(
     folds.map(f => {
       (
-        f.declaration_start_line_number,
-        f.body_start_line_number,
-        f.body_end_line_number,
+        f.protected_start_line_number,
+        f.fold_start_line_number,
+        f.fold_end_line_number,
       )
     }),
     [(1, 1, 3), (5, 6, 8)],
@@ -1094,6 +1094,41 @@ test "folding: a semicolon starts a fresh declaration on a shared line" {
     [
       "fn one() -> Int {", "}; struct X {", "suberror Oops; fn after() ->", "  Int {",
       "let first = 1; struct Y {",
+    ],
+  )
+  viewer.dispose()
+}
+
+///|
+test "folding: shared closing lines preserve signatures and leading operators" {
+  let text =
+    #|fn one(
+    #|  x : Int,
+    #|) -> Int { x }; let next = 2
+    #|pub extenum Event
+    #|extenum Event
+    #|  += {
+    #|    Tick
+    #|  }; #derive(Eq)
+    #|struct Named {
+    #|  name : String
+    #|}
+    #|trait Label
+    #|  : Eq {
+    #|  label(Self) -> String
+    #|}
+  let viewer = CodeEditorWidget::CodeEditorWidget()
+  viewer.set_model(Some(test_model(text, language_id="moonbit")))
+  viewer.fold_top_level()
+  let view = viewer.test_view_model()
+  assert_eq(
+    [
+      for n in 1..<=view.line_count() => view.lines().get_view_line_content(n)
+    ],
+    [
+      "fn one(", "  x : Int,", ") -> Int { x }; let next = 2", "pub extenum Event",
+      "extenum Event", "  += {", "  }; #derive(Eq)", "struct Named {", "trait Label",
+      "  : Eq {",
     ],
   )
   viewer.dispose()

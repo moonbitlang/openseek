@@ -1,15 +1,4 @@
 ///|
-/// A brace-delimited top-level MoonBit function or type (`struct`, `enum`,
-/// `trait`, `suberror`) body. The declaration prefix through
-/// `body_start_line_number` remains visible when its outline is collapsed;
-/// the fold hides the following body lines and closing brace.
-priv struct MoonbitFunctionBodyFold {
-  declaration_start_line_number : Int32
-  body_start_line_number : Int32
-  body_end_line_number : Int32
-}
-
-///|
 /// A run of two or more consecutive top-level plain `//` comment lines —
 /// typically a copyright or file-header block. The first line stays visible
 /// when the run is collapsed; the fold hides the continuation lines.
@@ -19,11 +8,11 @@ priv struct MoonbitCommentRunFold {
 }
 
 ///|
-/// The lexical scan's combined result over one snapshot: brace-bodied
-/// top-level function bodies and top-level plain-comment runs, each array in
+/// The lexical scan's combined result over one snapshot: top-level function
+/// and type bodies and plain-comment runs, each array in
 /// document order and every construct mutually disjoint.
 priv struct MoonbitSourceFolds {
-  function_bodies : Array[MoonbitFunctionBodyFold]
+  bodies : Array[MoonbitOutlineFold]
   comment_runs : Array[MoonbitCommentRunFold]
 }
 
@@ -32,6 +21,11 @@ priv struct MoonbitSourceFolds {
 /// `OUTLINE_BODY_FOLDING_RANGE_TYPE`, a collapsed comment run keeps the
 /// ordinary trailing ellipsis after its first line.
 const COMMENT_RUN_FOLDING_RANGE_TYPE : String = "editor.commentRun"
+
+///|
+/// A body whose closing line also starts the next declaration. Its plain
+/// ellipsis leaves the real closing brace visible on the following row.
+const BODY_CONTENTS_FOLDING_RANGE_TYPE : String = "editor.outlineBodyContents"
 
 ///|
 fn is_moonbit_outline_identifier_start(code : Int32) -> Bool {
@@ -206,6 +200,24 @@ fn is_moonbit_plain_comment_line(line : String) -> Bool {
 }
 
 ///|
+/// Type headers can continue with a leading operator or delimiter even
+/// when the previous line ends in a name. Ignore blank and comment lines
+/// between the two parts of the declaration.
+fn next_line_continues_type_header(
+  snapshot : @model.TextSnapshot,
+  line_number : Int32,
+) -> Bool {
+  for n in (line_number + 1)..<=snapshot.line_count() {
+    match snapshot.get_line_content(n).trim() {
+      [] | ['/', '/', ..] => continue
+      ['{' | ':' | '+' | '.' | '[' | '(', ..] => return true
+      _ => return false
+    }
+  }
+  false
+}
+
+///|
 /// Finds brace-bodied top-level MoonBit functions and top-level plain-comment
 /// runs without treating braces in comments, strings, interpolations, or raw
 /// lines as source delimiters. Brace-bodied `struct`, `enum`, `extenum`, `trait`, and
@@ -221,7 +233,7 @@ fn is_moonbit_plain_comment_line(line : String) -> Bool {
 /// whole body by comments (`typealias` / comments / `Int as Id`) has no
 /// lexical terminator to track, so those comments still fold.
 fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
-  let folds : Array[MoonbitFunctionBodyFold] = []
+  let folds : Array[MoonbitOutlineFold] = []
   let comment_runs : Array[MoonbitCommentRunFold] = []
   let mut comment_run_start_line = 0
   let deferred_comment_runs : Array[MoonbitCommentRunFold] = []
@@ -229,10 +241,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
   let mut brace_depth = 0
   let mut function_keyword_line = 0
   let mut function_keyword_bracket_depth = 0
-  // Whether the pending keyword, and then the declaration it names, is a
-  // type rather than a function: formatted types open their body on the
-  // declaration line.
-  let mut function_keyword_is_type = false
+  // Set by the keyword that starts each function or type declaration.
   let mut declaration_is_type = false
   let mut pending_function_prefix_line = 0
   let mut pending_function_prefix_paren_depth = 0
@@ -430,8 +439,6 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
           } else if function_keyword_line > 0 &&
             function_keyword_bracket_depth == 0 {
             declaration_start_line = function_keyword_line
-            declaration_is_type = function_keyword_is_type
-            function_keyword_is_type = false
             function_keyword_line = 0
             paren_depth = 0
             bracket_depth = 0
@@ -465,7 +472,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
               line_number
             }
             function_keyword_bracket_depth = 0
-            function_keyword_is_type = false
+            declaration_is_type = false
             pending_impl_start_line = 0
             pending_impl_saw_with = false
           } else if !line_saw_equals &&
@@ -477,7 +484,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
               line_number
             }
             function_keyword_bracket_depth = 0
-            function_keyword_is_type = word != "fn"
+            declaration_is_type = word != "fn"
             pending_function_prefix_line = 0
             pending_function_prefix_paren_depth = 0
           } else if word == "let" || word == "const" {
@@ -502,7 +509,6 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
         if code == ';' && brace_depth == 0 && expression_nesting_depth == 0 {
           // The next token starts a new top-level declaration on this line.
           declaration_start_line = 0
-          declaration_is_type = false
           line_saw_equals = false
           pending_binding_declaration = false
           pending_bodyless_declaration = false
@@ -556,7 +562,6 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
               paren_depth == 0 &&
               bracket_depth == 0 => {
               declaration_start_line = 0
-              declaration_is_type = false
               pending_function_prefix_line = 0
               pending_function_prefix_paren_depth = 0
               pending_impl_start_line = 0
@@ -606,14 +611,20 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
             // A whole-line fold would hide the next declaration in `}; let …`.
             let shares_closing_line = line[index + 1:].trim() is [';', .. rest] &&
               !(rest.trim() is ([] | ['/', '/', ..]))
-            if !shares_closing_line {
-              folds.push({
-                declaration_start_line_number: declaration_start_line,
-                body_start_line_number: body_start_line,
-                body_end_line_number: line_number,
-              })
+            let (end_line, range_type) = if shares_closing_line {
+              (
+                (line_number - 1).max(body_start_line),
+                BODY_CONTENTS_FOLDING_RANGE_TYPE,
+              )
+            } else {
+              (line_number, @folding_browser.OUTLINE_BODY_FOLDING_RANGE_TYPE)
             }
-            declaration_is_type = false
+            folds.push({
+              protected_start_line_number: declaration_start_line,
+              fold_start_line_number: body_start_line,
+              fold_end_line_number: end_line,
+              range_type,
+            })
             function_keyword_line = 0
             function_keyword_bracket_depth = 0
             pending_function_prefix_line = 0
@@ -638,9 +649,9 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
       paren_depth == 0 &&
       bracket_depth == 0 &&
       block_comment_depth == 0 &&
-      !(line_last_code is (0 | ':' | '+' | '.' | '=')) {
+      !(line_last_code is (0 | ':' | '+' | '.' | '=')) &&
+      !next_line_continues_type_header(snapshot, line_number) {
       declaration_start_line = 0
-      declaration_is_type = false
     }
     if joins_comment_run {
       if comment_run_start_line == 0 {
@@ -704,7 +715,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
       end_line_number: snapshot.line_count(),
     })
   }
-  { function_bodies: folds, comment_runs, }
+  { bodies: folds, comment_runs, }
 }
 
 ///|
@@ -718,7 +729,8 @@ fn has_moonbit_outline_folding_ranges(
     if regions.get_type(index) is Some(range_type) &&
       (
         range_type == @folding_browser.OUTLINE_BODY_FOLDING_RANGE_TYPE ||
-        range_type == COMMENT_RUN_FOLDING_RANGE_TYPE
+        range_type == COMMENT_RUN_FOLDING_RANGE_TYPE ||
+        range_type == BODY_CONTENTS_FOLDING_RANGE_TYPE
       ) {
       return true
     }
@@ -727,7 +739,7 @@ fn has_moonbit_outline_folding_ranges(
 }
 
 ///|
-/// One host-computed outline fold in document order. Function bodies protect
+/// One host-computed outline fold in document order. Declaration bodies protect
 /// their declaration lines and fold from the opening-brace line; comment runs
 /// protect only their own span and fold from their first line.
 priv struct MoonbitOutlineFold {
@@ -760,21 +772,16 @@ fn moonbit_outline_folds(
 ) -> Array[MoonbitOutlineFold] {
   let outline_folds : Array[MoonbitOutlineFold] = []
   let mut comment_index = 0
-  for body_fold in source_folds.function_bodies {
+  for body_fold in source_folds.bodies {
     while comment_index < source_folds.comment_runs.length() &&
           source_folds.comment_runs[comment_index].start_line_number <
-          body_fold.declaration_start_line_number {
+          body_fold.protected_start_line_number {
       outline_folds.push(
         source_folds.comment_runs[comment_index].to_outline_fold(),
       )
       comment_index += 1
     }
-    outline_folds.push({
-      protected_start_line_number: body_fold.declaration_start_line_number,
-      fold_start_line_number: body_fold.body_start_line_number,
-      fold_end_line_number: body_fold.body_end_line_number,
-      range_type: @folding_browser.OUTLINE_BODY_FOLDING_RANGE_TYPE,
-    })
+    outline_folds.push(body_fold)
   }
   while comment_index < source_folds.comment_runs.length() {
     outline_folds.push(
