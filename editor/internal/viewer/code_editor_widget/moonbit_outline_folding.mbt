@@ -585,11 +585,17 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
         } else if code == '}' && brace_depth > 0 {
           brace_depth -= 1
           if brace_depth == 0 && body_start_line > 0 {
-            folds.push({
-              declaration_start_line_number: declaration_start_line,
-              body_start_line_number: body_start_line,
-              body_end_line_number: line_number,
-            })
+            // A whole-line fold would hide the next declaration in `}; let …`.
+            let shares_closing_line = declaration_is_type &&
+              line[index + 1:].trim() is [';', .. rest] &&
+              !(rest.trim() is ([] | ['/', '/', ..]))
+            if !shares_closing_line {
+              folds.push({
+                declaration_start_line_number: declaration_start_line,
+                body_start_line_number: body_start_line,
+                body_end_line_number: line_number,
+              })
+            }
             declaration_is_type = false
             function_keyword_line = 0
             function_keyword_bracket_depth = 0
@@ -606,15 +612,16 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
         index += 1
       }
     }
-    // A type that reaches the end of its declaration line with no body open
-    // is a tuple, abstract, or bodyless type (`struct P(Int)`, `suberror E`).
-    // Release it so a later top-level `{` cannot become its body.
+    // A trait's supertrait list can continue after `:` or `+`, including
+    // across comment lines. Release completed bodyless types such as
+    // `struct P(Int)` so they cannot claim a later declaration's body.
     if declaration_is_type &&
       declaration_start_line > 0 &&
       body_start_line == 0 &&
       paren_depth == 0 &&
       bracket_depth == 0 &&
-      block_comment_depth == 0 {
+      block_comment_depth == 0 &&
+      !(line_last_code is (0 | ':' | '+')) {
       declaration_start_line = 0
       declaration_is_type = false
     }

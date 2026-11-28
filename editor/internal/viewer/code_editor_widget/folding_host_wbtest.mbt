@@ -1012,3 +1012,33 @@ test "folding: folded MoonBit types render on one line like functions" {
   assert_eq(view_model.lines().get_view_line_content(4), "tail")
   viewer.dispose()
 }
+
+///|
+test "folding: keep supertraits and declarations sharing a closing line visible" {
+  let text =
+    #|pub trait Named:
+    #|  Eq +
+    #|  // The second supertrait.
+    #|  Show {
+    #|  name(Self) -> String
+    #|}
+    #|struct Pair {
+    #|  value : Int
+    #|}; let next = 1
+  let viewer = CodeEditorWidget::CodeEditorWidget()
+  viewer.set_model(Some(test_model(text, language_id="moonbit")))
+  viewer.fold_top_level()
+  let lines = viewer.test_view_model().lines()
+  assert_eq(
+    [
+      for n in 1..<=viewer.test_view_model().line_count() => {
+        lines.get_view_line_content(n)
+      }
+    ],
+    [
+      "pub trait Named:", "  Eq +", "  // The second supertrait.", "  Show {", "struct Pair {",
+      "}; let next = 1",
+    ],
+  )
+  viewer.dispose()
+}
