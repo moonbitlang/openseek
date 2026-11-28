@@ -106,7 +106,7 @@ async fn read_job_record(
   }
   let size = file.size()
   guard size <= @wire.MaxJobRecordBytes else {
-    raise EngineError("job metadata exceeds 2 MiB")
+    raise EngineError("job metadata exceeds 8 MiB")
   }
   let bytes = file.at(0L).read_exactly(size.to_int())
   let record : @wire.JobRecord = @json.from_json(

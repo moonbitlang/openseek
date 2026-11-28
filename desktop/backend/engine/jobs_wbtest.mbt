@@ -120,18 +120,21 @@ async test "job history distinguishes dead owner from disconnected client and ma
 }
 
 ///|
-async test "Desktop reads job metadata up to 2 MiB" {
+async test "Desktop reads job metadata up to 8 MiB" {
   let root = @fs.tmpdir(prefix="job-record-size-")
   defer @fs.remove(root, recursive=true)
   @fs.mkdir("\{root}/gen-1")
   let record = job_record_fixture()
   let path = "\{root}/gen-1/bg-1.json"
   let json = record.to_json().stringify()
-  @fs.write_text(path, json + " ".repeat(2 * 1024 * 1024 - json.length()))
+  @fs.write_text(
+    path,
+    json + " ".repeat(@wire.MaxJobRecordBytes.to_int() - json.length()),
+  )
   assert_eq(read_job_record(root, "gen-1", "bg-1"), record)
   @fs.write_text(path, " ", append=true)
   try read_job_record(root, "gen-1", "bg-1") catch {
-    EngineError(message) => assert_eq(message, "job metadata exceeds 2 MiB")
+    EngineError(message) => assert_eq(message, "job metadata exceeds 8 MiB")
     error => fail("unexpected error: \{error}")
   } noraise {
     _ => fail("accepted oversized job metadata")
