@@ -31,29 +31,38 @@ fn legacy_builtin_slug(identity : RegistrySkillIdentity) -> String? {
 }
 
 ///|
-fn is_builtin(identity : RegistrySkillIdentity) -> Bool {
+/// Whether `identity` is one of OpenSeek's registry-synced built-in skills.
+pub fn is_builtin(identity : RegistrySkillIdentity) -> Bool {
   builtin_skills().contains(identity)
 }
 
 ///|
-priv struct BuiltinSkillError {
+/// A recorded sync failure for one built-in skill.
+#derive(Eq, Debug)
+pub(all) struct BuiltinSkillError {
+  /// The built-in skill that failed to sync.
   registry : RegistrySkillIdentity
+  /// Human-readable reason for the failure.
   message : String
 }
 
 ///|
+/// Tracks the built-in skills managed by an OpenSeek host and any sync errors
+/// encountered while installing or updating them.
 struct BuiltinSkills {
   entries : Array[RegistrySkillIdentity]
   mut errors : Array[BuiltinSkillError]
 }
 
 ///|
+/// Create a built-in skills tracker for OpenSeek's default built-in catalog.
 pub fn BuiltinSkills::BuiltinSkills() -> BuiltinSkills {
   { entries: builtin_skills(), errors: [], }
 }
 
 ///|
-fn BuiltinSkills::errors(self : BuiltinSkills) -> Array[BuiltinSkillError] {
+/// Current built-in sync failures (copy).
+pub fn BuiltinSkills::errors(self : BuiltinSkills) -> Array[BuiltinSkillError] {
   self.errors.copy()
 }
 
@@ -74,7 +83,7 @@ fn BuiltinSkills::record_error(
   self : BuiltinSkills,
   identity : RegistrySkillIdentity,
   error : Error,
-  on_changed : () -> Unit,
+  on_changed : (() -> Unit)?,
 ) -> Unit {
   let message = "\{error}"
   self.clear_error(
@@ -82,7 +91,9 @@ fn BuiltinSkills::record_error(
     package_path=identity.package_path,
   )
   self.errors.push({ registry: identity, message, })
-  on_changed()
+  if on_changed is Some(callback) {
+    callback()
+  }
 }
 
 ///|
@@ -93,19 +104,48 @@ fn installed_source(
   skills
   .iter()
   .find_first(skill => skill.registry == Some(identity))
-  .map(skill => skill.source)
+  .bind(skill => skill.source)
 }
 
 ///|
-/// Each host runs this once on its lifetime task group. The catalog guarantees
-/// increasing published versions, so matching sources need no download.
+/// Install a registry skill and clear any recorded built-in sync failure for
+/// that skill before `on_committed` runs.
+pub async fn BuiltinSkills::install(
+  self : BuiltinSkills,
+  module_name~ : String,
+  version~ : String,
+  package_path~ : String,
+  registry~ : String = DefaultRegistry,
+  library_dir? : String,
+  on_committed? : () -> Unit,
+) -> InstalledSkill {
+  let library_dir = resolve_library_dir(library_dir)
+  install_skill_impl(
+    module_name~,
+    version~,
+    package_path~,
+    registry~,
+    library_dir~,
+    on_committed=() => {
+      self.clear_error(module_name~, package_path~)
+      if on_committed is Some(callback) {
+        callback()
+      }
+    },
+  ).unwrap()
+}
+
+///|
+/// Run one built-in skills sync pass and return the number of committed
+/// installs or updates. `on_changed` fires on both committed updates and newly
+/// recorded sync errors so UI hosts can invalidate their view.
 pub async fn BuiltinSkills::sync(
   self : BuiltinSkills,
   registry~ : String = DefaultRegistry,
-  library_dir? : @pathx.Path,
-  on_changed : () -> Unit,
-) -> Unit {
-  guard !self.entries.is_empty() else { return }
+  library_dir? : String,
+  on_changed? : () -> Unit,
+) -> Int32 {
+  guard !self.entries.is_empty() else { return 0 }
   let library_dir = match library_dir {
     Some(dir) => dir
     None =>
@@ -114,7 +154,7 @@ pub async fn BuiltinSkills::sync(
           for identity in self.entries {
             self.record_error(identity, error, on_changed)
           }
-          return
+          return 0
         }
       }
   }
@@ -123,7 +163,7 @@ pub async fn BuiltinSkills::sync(
       for identity in self.entries {
         self.record_error(identity, error, on_changed)
       }
-      return
+      return 0
     }
   }
   let catalog = fetch_catalog(registry~) catch {
@@ -135,9 +175,10 @@ pub async fn BuiltinSkills::sync(
           self.record_error(identity, error, on_changed)
         }
       }
-      return
+      return 0
     }
   }
+  let mut committed = 0
   for identity in self.entries {
     let expected = installed_source(before, identity)
     try {
@@ -175,7 +216,10 @@ pub async fn BuiltinSkills::sync(
               module_name=identity.module_name,
               package_path=identity.package_path,
             )
-            on_changed()
+            committed += 1
+            if on_changed is Some(callback) {
+              callback()
+            }
           },
         ),
       )
@@ -188,4 +232,5 @@ pub async fn BuiltinSkills::sync(
       }
     }
   }
+  committed
 }
