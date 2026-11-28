@@ -1214,12 +1214,11 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "桌面應用程式版本：\{version}。"
     (Japanese, DesktopAppVersion(version)) =>
       "デスクトップアプリのバージョン：\{version}。"
-    (English, BundledEngineVersion) => "Bundled OpenSeek engine version"
-    (Spanish, BundledEngineVersion) => "Versión del motor OpenSeek incluido"
-    (SimplifiedChinese, BundledEngineVersion) => "内置 OpenSeek 引擎版本"
-    (TraditionalChinese, BundledEngineVersion) => "內建 OpenSeek 引擎版本"
-    (Japanese, BundledEngineVersion) =>
-      "同梱の OpenSeek エンジンのバージョン"
+    (English, BundledEngineVersion) => "Engine version"
+    (Spanish, BundledEngineVersion) => "Versión del motor"
+    (SimplifiedChinese, BundledEngineVersion) => "引擎版本"
+    (TraditionalChinese, BundledEngineVersion) => "引擎版本"
+    (Japanese, BundledEngineVersion) => "エンジンのバージョン"
     (English, UnknownVersion) => "Unknown"
     (Spanish, UnknownVersion) => "Desconocida"
     (SimplifiedChinese, UnknownVersion) => "未知"
