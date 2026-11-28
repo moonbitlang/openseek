@@ -29,24 +29,6 @@ pub async fn engine_command(resources : @resources.Resources) -> String {
 }
 
 ///|
-/// The version stamped alongside the packaged engine, if available. The window
-/// host reads it for `app.info` without running the executable.
-pub async fn bundled_engine_version(
-  resources : @resources.Resources,
-) -> String? {
-  guard resources.packaged else { return None }
-  let text = @fs.read_text(
-    resources.dir.join("seekmoon/bin/openseek.version").to_string(),
-  ) catch {
-    error if @async.is_being_cancelled() => raise error
-    _ => return None
-  }
-  let version = text.trim()
-  guard !version.is_empty() else { return None }
-  Some(version.to_owned())
-}
-
-///|
 /// Forward only the selected local credential through the released CLI's
 /// existing key variables. The remote host keeps its own endpoint settings
 /// and uses this credential only where its normal environment fallback applies.

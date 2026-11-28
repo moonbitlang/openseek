@@ -3,6 +3,7 @@ import {
   "openseek_desktop/backend/mcp",
   "openseek_desktop/frontend/connectors",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/version",
   "openseek_desktop/frontend/prompt",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/account_failure",

@@ -2,6 +2,7 @@ import {
   "moonbitlang/core/argparse",
   "moonbitlang/openseek/cli",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/version",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
 }

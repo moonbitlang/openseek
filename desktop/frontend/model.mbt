@@ -1334,7 +1334,6 @@ priv struct Model {
   window_focused : Bool
   // Installed package version supplied by the native host's `app.info` op.
   app_version : String
-  bundled_engine_version : String?
   // From the same op: a development build's console entry URL, the loopback
   // origin the host serves this frontend on for the system browser. None in
   // a release build and in a browser page.
@@ -1836,8 +1835,8 @@ priv enum Msg {
   // A failed Remote access switch (success arrives as `RemoteStatusLoaded`
   // via the op's reply).
   RemoteAccessSetFailed(String)
-  // Installed package metadata returned by the native host.
-  AppInfoLoaded(@protocol.AppInfoReply)
+  // Proton package metadata returned by the native host.
+  AppInfoLoaded(version~ : String, console_url~ : String?)
   // A `check_update` reply (or its failure, folded into `Unreachable`).
   // `explicit` says a user asked, which is what decides how loudly each
   // outcome shows; an installable release starts downloading from here.
@@ -2816,7 +2815,6 @@ fn initial_model(
     is_android_app: android,
     window_focused: !desktop || @interop.page_has_focus(),
     app_version: "development",
-    bundled_engine_version: None,
     console_url: None,
     // Every page is the console. A browser page signs in against the relay
     // and verifies its selected device, if any, before that channel opens;

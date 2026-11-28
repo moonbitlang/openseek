@@ -3,11 +3,7 @@ async test "local console access does not require credentials" {
   let root = @fs.tmpdir(prefix="openseek-console-direct-")
   defer @fs.remove(root, recursive=true)
   let console = @remote.LocalConsole::bind(port=0)
-  let state = @api.ApiState(
-    engine="unused-test-engine",
-    runtime_dir=Path(root),
-    bundled_engine_version="0.8.1",
-  )
+  let state = @api.ApiState(engine="unused-test-engine", runtime_dir=Path(root))
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => {
       console.run(state, root~, entry="index.html")
@@ -58,15 +54,7 @@ async test "local console access does not require credentials" {
       )
       assert_true(
         @json.parse(ws.recv().text.read_all())
-        is {
-          "id": 1,
-          "result": {
-            "version": String(_),
-            "bundled_engine_version": "0.8.1",
-            ..
-          },
-          ..
-        },
+        is { "id": 1, "result": { "version": String(_), .. }, .. },
       )
     })
   })

@@ -164,8 +164,7 @@ pub(all) enum Message {
   OpenRouterKey
   CustomEndpoint
   DesktopAppVersion(String)
-  BundledEngineVersion
-  UnknownVersion
+  EngineVersion
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId

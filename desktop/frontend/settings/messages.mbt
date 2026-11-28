@@ -155,8 +155,7 @@ pub(all) enum Message {
   OpenRouterKey
   CustomEndpoint
   DesktopAppVersion(String)
-  BundledEngineVersion
-  UnknownVersion
+  EngineVersion
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId
@@ -1214,16 +1213,11 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "桌面應用程式版本：\{version}。"
     (Japanese, DesktopAppVersion(version)) =>
       "デスクトップアプリのバージョン：\{version}。"
-    (English, BundledEngineVersion) => "Engine version"
-    (Spanish, BundledEngineVersion) => "Versión del motor"
-    (SimplifiedChinese, BundledEngineVersion) => "引擎版本"
-    (TraditionalChinese, BundledEngineVersion) => "引擎版本"
-    (Japanese, BundledEngineVersion) => "エンジンのバージョン"
-    (English, UnknownVersion) => "Unknown"
-    (Spanish, UnknownVersion) => "Desconocida"
-    (SimplifiedChinese, UnknownVersion) => "未知"
-    (TraditionalChinese, UnknownVersion) => "未知"
-    (Japanese, UnknownVersion) => "不明"
+    (English, EngineVersion) => "Engine version"
+    (Spanish, EngineVersion) => "Versión del motor"
+    (SimplifiedChinese, EngineVersion) => "引擎版本"
+    (TraditionalChinese, EngineVersion) => "引擎版本"
+    (Japanese, EngineVersion) => "エンジンのバージョン"
     (English, LanguageStorageFailed(detail)) =>
       "Could not access the language preference: \{detail}"
     (Spanish, LanguageStorageFailed(detail)) =>

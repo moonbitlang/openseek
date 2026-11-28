@@ -1765,12 +1765,8 @@ fn settings_updates_group(
       update_check_controls(dispatch, model),
       desc=@settings.text(locale, DesktopAppVersion(model.app_version)),
     ),
-    @ui.form_row(@settings.text(locale, BundledEngineVersion), [
-      @html.span(
-        model.bundled_engine_version.unwrap_or(
-          @settings.text(locale, UnknownVersion),
-        ),
-      ),
+    @ui.form_row(@settings.text(locale, EngineVersion), [
+      @html.span(@version.VERSION),
     ]),
   ])
 }

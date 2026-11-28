@@ -1,8 +1,6 @@
 ///|
-/// Keep `ModuleVersion` in step with `version` in the root `moon.mod`, so
-/// `openseek --version` always reports the release built from this module.
-async test "ModuleVersion matches the root moon.mod version" {
+async test "shared release version matches the root moon.mod" {
   let manifest = @fs.read_text("moon.mod")
-  let expected = "version = \"\{ModuleVersion}\""
+  let expected = "version = \"\{@version.VERSION}\""
   assert_true(manifest.split("\n").any(line => line.trim() == expected))
 }

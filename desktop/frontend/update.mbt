@@ -4751,16 +4751,8 @@ fn update_msg(
     RemoteDisconnectClicked => sign_out_account(dispatch, model)
     RemoteAccessSetFailed(message) =>
       (@cmd.none, { ..model, remote_access_error: Some(message), })
-    AppInfoLoaded(info) =>
-      (
-        @cmd.none,
-        {
-          ..model,
-          app_version: info.version,
-          bundled_engine_version: info.bundled_engine_version,
-          console_url: info.console_url,
-        },
-      )
+    AppInfoLoaded(version~, console_url~) =>
+      (@cmd.none, { ..model, app_version: version, console_url, })
     CheckForUpdates =>
       // A user-initiated check; never stacks on an in-flight one, never
       // interrupts a download already underway, and never clobbers a staged
@@ -22518,20 +22510,17 @@ test "rejected compact delivery clears the queued notice and reports the error" 
 }
 
 ///|
-test "AppInfoLoaded replaces the displayed package and engine versions idempotently" {
+test "AppInfoLoaded replaces the displayed package version idempotently" {
   let dispatch = test_dispatch()
-  let info = AppInfoLoaded({
-    version: "0.2.0",
-    bundled_engine_version: Some("0.8.1"),
-    console_url: Some("http://127.0.0.1:27183/device/host/chat"),
-  })
+  let info = AppInfoLoaded(
+    version="0.2.0",
+    console_url=Some("http://127.0.0.1:27183/device/host/chat"),
+  )
   let (_, once) = update(dispatch, info, test_model())
   let (_, twice) = update(dispatch, info, once)
   assert_eq(once.app_version, "0.2.0")
-  assert_eq(once.bundled_engine_version, Some("0.8.1"))
   assert_eq(once.console_url, Some("http://127.0.0.1:27183/device/host/chat"))
   assert_eq(twice.app_version, once.app_version)
-  assert_eq(twice.bundled_engine_version, once.bundled_engine_version)
   assert_eq(twice.notification_seq, once.notification_seq)
 }
 
