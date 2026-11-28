@@ -223,9 +223,8 @@ fn moonbit_line_has_code_after(line : String, start : Int32) -> Bool {
 /// Finds brace-bodied top-level MoonBit functions and top-level plain-comment
 /// runs without treating braces in comments, strings, interpolations, or raw
 /// lines as source delimiters. Brace-bodied `struct`, `enum`, `trait`, and
-/// `suberror` declarations fold the same way, except a type closed by
-/// `} derive(...)`, whose closing line must stay visible. The function scan
-/// is intentionally
+/// `suberror` declarations fold the same way. A leading `#derive(...)`
+/// stays above the fold. The function scan is intentionally
 /// declaration-specific: `declare` and `=`-backed functions have no MoonBit
 /// body, while qualified methods and formatted `impl ... with fn ...`
 /// declarations are included. Comment runs require the line-start lexical
@@ -246,7 +245,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
   let mut function_keyword_bracket_depth = 0
   // Whether the pending keyword, and then the declaration it names, is a
   // type rather than a function: formatted types open their body on the
-  // declaration line and may close it with `} derive(...)`.
+  // declaration line.
   let mut function_keyword_is_type = false
   let mut declaration_is_type = false
   let mut pending_function_prefix_line = 0
@@ -600,9 +599,7 @@ fn moonbit_source_folds(snapshot : @model.TextSnapshot) -> MoonbitSourceFolds {
         } else if code == '}' && brace_depth > 0 {
           brace_depth -= 1
           if brace_depth == 0 && body_start_line > 0 {
-            // A type's closing line may carry `derive(...)`; folding that
-            // line would hide the derive list, so such a type keeps the
-            // provider's fold, which leaves the closing line visible.
+            // Keep any source following the type's closing brace visible.
             if !(declaration_is_type &&
               moonbit_line_has_code_after(line, index + 1)) {
               folds.push({

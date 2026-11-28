@@ -959,9 +959,10 @@ test "folding: MoonBit outline folds brace-bodied types like function bodies" {
     #|priv struct Content {
     #|  size : Int
     #|}
+    #|#derive(Eq)
     #|pub(all) enum Color {
     #|  Red
-    #|} derive(Eq)
+    #|}
     #|struct Pair(Int, Int)
     #|pub(open) trait Render {
     #|  render(Self) -> String
@@ -979,10 +980,7 @@ test "folding: MoonBit outline folds brace-bodied types like function bodies" {
       fold.body_end_line_number,
     )
   })
-  // `} derive(Eq)` keeps the provider fold so the derive list stays visible;
-  // the tuple struct and bodyless suberror are released at their line end, so
-  // neither claims `after`'s body.
-  assert_eq(spans, [(1, 1, 3), (8, 8, 10), (12, 12, 14)])
+  assert_eq(spans, [(1, 1, 3), (5, 5, 7), (9, 9, 11), (13, 13, 15)])
 }
 
 ///|
@@ -992,26 +990,25 @@ test "folding: folded MoonBit types render on one line like functions" {
     #|  size : Int
     #|  lines : Array[String]
     #|}
+    #|#derive(Eq)
     #|pub(all) enum Color {
     #|  Red
-    #|} derive(Eq)
+    #|}
     #|tail
   let viewer = CodeEditorWidget::CodeEditorWidget()
   viewer.set_model(Some(test_model(text, language_id="moonbit")))
   viewer.fold_top_level()
   let view_model = viewer.test_view_model()
-  // The struct's closing brace folds into its header line; the derive enum
-  // keeps the provider fold, which leaves `} derive(Eq)` on its own line.
   assert_eq(view_model.line_count(), 4)
   assert_eq(
     view_model.lines().get_view_line_content(1),
     "priv struct Content {",
   )
+  assert_eq(view_model.lines().get_view_line_content(2), "#derive(Eq)")
   assert_eq(
-    view_model.lines().get_view_line_content(2),
+    view_model.lines().get_view_line_content(3),
     "pub(all) enum Color {",
   )
-  assert_eq(view_model.lines().get_view_line_content(3), "} derive(Eq)")
   assert_eq(view_model.lines().get_view_line_content(4), "tail")
   viewer.dispose()
 }
