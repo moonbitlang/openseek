@@ -6,7 +6,7 @@ import {
 ---
 
 ///|
-async fn main {
+fn main {
   guard @env.args() is [_, .. files, script_output] && !files.is_empty() else {
     fail("usage: agent_guide.mbtx GUIDE.md... SCRIPT_OUTPUT")
   }

@@ -1,5 +1,5 @@
 ///|
-async fn main {
+fn main {
   let config = @argparse.parse(cli_command()) |> config_from_matches
   let report = @harness.run_suite(config)
   println(report.markdown())

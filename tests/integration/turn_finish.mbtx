@@ -112,7 +112,7 @@ async fn run_case(
     $|---
     $|import { "moonbitlang/async", "moonbitlang/async/fs" }
     $|---
-    $|async fn main {
+    $|fn main {
     $|\{prefix}  while !@fs.exists("release") { @async.sleep(10) }
     $|  println("BACKGROUND-RESULT")
     $|}
@@ -534,7 +534,7 @@ async fn run_case(
 }
 
 ///|
-async fn main {
+fn main {
   guard @env.args() is [_, executable] else {
     fail("Usage: moon run tests/integration/turn_finish.mbtx EXE")
   }

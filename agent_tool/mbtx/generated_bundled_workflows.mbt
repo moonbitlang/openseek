@@ -792,7 +792,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// Run with mbtx(description="Review working-tree changes", filename="@builtin/change-review.mbtx").
           #|/// Three read-only explore subagents, one per lens; no retries or automatic
           #|/// edits.
-          #|async fn main {
+          #|fn main {
           #|  let lenses = [
           #|    (
           #|      "correctness", "Find concrete correctness regressions: boundary cases, state transitions, error propagation, and resource lifetimes.",
@@ -975,7 +975,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|---
           #|
-          #|async fn main {
+          #|fn main {
           #|  let mut code = 0
           #|  @async.with_task_group(group => {
           #|    let proc = @process.spawn(
@@ -1006,7 +1006,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|---
           #|
-          #|async fn main {
+          #|fn main {
           #|  for command in ["check", "test"] {
           #|    let mut code = 0
           #|    @async.with_task_group(group => {
@@ -1119,7 +1119,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|async fn main {
+          #|fn main {
           #|  let command = @argparse.Command(
           #|    "ci-watch.mbtx",
           #|    about="Monitor observed GitHub PR checks, not merge readiness. Requires authenticated gh. Read-only; no reruns or merges.",
@@ -1527,7 +1527,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|async fn main {
+          #|fn main {
           #|  let roots : Array[String] = []
           #|  let mut all_workspaces = false
           #|  let mut since_days : Int32? = None
@@ -3171,7 +3171,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|async fn main {
+          #|fn main {
           #|  let mut dry_run = false
           #|  let mut limit = 500
           #|  let args = @env.args()[1:]
@@ -4193,7 +4193,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|async fn main {
+          #|fn main {
           #|  let args = @env.args()[1:]
           #|  let paths : Array[String] = []
           #|  let selects : Array[String] = []
@@ -4457,7 +4457,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|async fn main {
+          #|fn main {
           #|  let args = @env.args()[1:]
           #|  let requests : Array[Request] = []
           #|  let mut per_file = 12_000
@@ -4546,7 +4546,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// Run with mbtx(description="Map repository architecture", filename="@builtin/repo-map.mbtx").
           #|/// Two read-only explore subagents plus exact validation recipes; no retries
           #|/// or automatic edits.
-          #|async fn main {
+          #|fn main {
           #|  println("# Repository map")
           #|  let root = @fs.realpath(".")
           #|  let (context, validation) = repository_context()
@@ -4965,7 +4965,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|A lens that did not report makes the run incomplete, which fails it.
           #|
           #|///|
-          #|async fn main {
+          #|fn main {
           #|  let mut sha : String? = None
           #|  let mut dirty = false
           #|  let criteria : Array[String] = []
@@ -5866,7 +5866,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|args=["-h"] prints rg's own flag summary.
           #|
           #|///|
-          #|async fn main {
+          #|fn main {
           #|  let args = @env.args()[1:]
           #|  if args is ([] | ["--help"]) {
           #|    println(usage)
@@ -6046,7 +6046,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|confirms a method resolves on the receiver's type before you call it.
           #|
           #|///|
-          #|async fn main {
+          #|fn main {
           #|  let paths : Array[String] = []
           #|  let mut scouts = DefaultScouts
           #|  let mut max_prs = DefaultPrs
@@ -7092,7 +7092,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|---
           #|
-          #|async fn main {
+          #|fn main {
           #|  let mut code = 0
           #|  @async.with_task_group(group => {
           #|    let proc = @process.spawn(

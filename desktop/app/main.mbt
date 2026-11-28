@@ -1,5 +1,5 @@
 ///|
-async fn main {
+fn main {
   if @env.get_env_var("SEEKMOON_ASKPASS") == Some("1") {
     @ssh.askpass_main()
     return

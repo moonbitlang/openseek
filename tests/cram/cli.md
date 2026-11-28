@@ -613,7 +613,7 @@ $ sh <<'EOF'
 > PKG
 > cat > "$tmp/cmd/echoargs/main.mbt" <<'MBT'
 > ///|
-> fn main raise {
+> fn main {
 >   let matches = @argparse.parse(
 >     Command(
 >       "echoargs",

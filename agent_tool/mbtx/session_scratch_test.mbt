@@ -12,7 +12,7 @@ async test "session scratch permits raw file IO and script saving outside the wo
       #|  "moonbitlang/core/env",
       #|}
       #|---
-      #|async fn main {
+      #|fn main {
       #|  let args = @env.args()
       #|  let dir = args[1]
       #|  @fs.mkdir("\{dir}/data", recursive=true)
@@ -44,7 +44,7 @@ async test "session scratch permits raw file IO and script saving outside the wo
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---
-        #|async fn main {
+        #|fn main {
         #|  let dir = @env.args()[1]
         #|  guard @fs.read_binary("\{dir}/data/value.bin") == b"\x00\xff" else { fail("lost bytes") }
         #|  @fs.remove("\{dir}/data/value.bin")
@@ -93,7 +93,7 @@ async test "session scratch cannot grant writes through an escaping symlink" {
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---
-        #|async fn main { @fs.write_text(@env.args()[1], "escaped") }
+        #|fn main { @fs.write_text(@env.args()[1], "escaped") }
       ),
       "args": ["\{scratch}/link/escaped.txt"],
       "ptc": false,

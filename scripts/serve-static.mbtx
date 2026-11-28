@@ -71,7 +71,7 @@ async fn respond(
 
 ///|
 /// Loopback-only static asset server for the Desktop and session-viewer tests.
-async fn main {
+fn main {
   guard @env.args() is [_, directory, port] else {
     fail("Usage: moon run scripts/serve-static.mbtx DIRECTORY PORT")
   }

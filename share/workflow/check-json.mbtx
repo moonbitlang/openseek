@@ -5,7 +5,7 @@ import {
 }
 ---
 
-async fn main {
+fn main {
   let mut code = 0
   @async.with_task_group(group => {
     let proc = @process.spawn(

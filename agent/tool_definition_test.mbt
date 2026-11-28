@@ -103,7 +103,7 @@ async test "registered mbtx receives the session scratch write permission" {
             #|---
             #|import { "moonbitlang/async", "moonbitlang/async/fs", "moonbitlang/core/env" }
             #|---
-            #|async fn main { @fs.write_file(@env.args()[1], "retained") }
+            #|fn main { @fs.write_file(@env.args()[1], "retained") }
           ),
           "filename": "\{scratch}/helper.mbtx",
           "args": ["\{scratch}/value.txt"],

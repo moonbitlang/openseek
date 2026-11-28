@@ -17,8 +17,9 @@ external tool such as `jq`, we parse that log with MoonBit itself: the published
 [`moonbitlang/jsonl`](https://mooncakes.io/docs/moonbitlang/jsonl) package reads stdin
 and hands back typed `Json` values, so the assertions are plain MoonBit `is`
 pattern matches. Its `read_stdin` helper encapsulates `moonbitlang/async/stdio`,
-so each script imports only `moonbitlang/jsonl` plus `moonbitlang/async` — the
-latter is unavoidable because `async fn main` requires it. The `grep '='` only
+so each script imports only `moonbitlang/jsonl` plus the `moonbitlang/async`
+runtime that `read_stdin` drives; the entry point itself is a plain `fn main`,
+whose async effect `moon` infers. The `grep '='` only
 drops `moon`'s own dependency-resolution chatter, not any log content.
 
 Every example gives the cheap Flash model a trivial, self-contained task and a
@@ -58,7 +59,7 @@ $ printf '%s\n' '{"command":"prompt","content":"Call the finish tool immediately
 > }
 > ---
 > 
-> async fn main {
+> fn main {
 >   let mut tokens_ok = false
 >   let mut finished = false
 >   for value in @jsonl.read_stdin() {
@@ -94,7 +95,7 @@ $ printf '%s\n' '{"command":"prompt","content":"Call the finish tool immediately
 > }
 > ---
 > 
-> async fn main {
+> fn main {
 >   let lifecycle = ["agent_step", "usage", "agent_finished"]
 >   let events = Set::new()
 >   for value in @jsonl.read_stdin() {
@@ -123,7 +124,7 @@ $ printf '%s\n' '{"command":"prompt","content":"Call the finish tool immediately
 > }
 > ---
 > 
-> async fn main {
+> fn main {
 >   for value in @jsonl.read_stdin() {
 >     if value is { "event": String("agent_finished"), "answer": String(answer), .. } {
 >       println("final_answer=\{answer}")
@@ -151,7 +152,7 @@ $ printf '%s\n' '{"command":"prompt","content":"Use the mbtx tool to run a snipp
 > }
 > ---
 > 
-> async fn main {
+> fn main {
 >   let mut used_mbtx = false
 >   let mut mbtx_output_seen = false
 >   for value in @jsonl.read_stdin() {

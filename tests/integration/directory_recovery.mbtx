@@ -105,7 +105,7 @@ async fn worker_recorded(store_root : String) -> Bool {
 }
 
 ///|
-async fn main {
+fn main {
   guard @env.args() is [_, executable] else {
     fail("Usage: moon run tests/integration/directory_recovery.mbtx EXE")
   }

@@ -116,7 +116,7 @@ async fn git(cwd : String, args : Array[String]) -> Unit {
 }
 
 ///|
-async fn main {
+fn main {
   guard @env.args() is [_, executable] else {
     fail("Usage: moon run tests/integration/review_workflow.mbtx EXE")
   }

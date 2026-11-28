@@ -1,4 +1,4 @@
 ///|
-async fn main {
+fn main {
   @cli.run("dev")
 }

@@ -627,7 +627,7 @@ async fn render(listing : Listing) -> Unit {
 }
 
 ///|
-async fn main {
+fn main {
   let args = @env.args()[1:]
   let paths : Array[String] = []
   let selects : Array[String] = []

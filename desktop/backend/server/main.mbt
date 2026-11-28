@@ -1,5 +1,5 @@
 ///|
-async fn main {
+fn main {
   let executable = @executable.current_exe()
   let suffix = if executable.has_suffix(".exe") { ".exe" } else { "" }
   let engine = @env.get_env_var("OPENSEEK_ENGINE").unwrap_or(

@@ -104,7 +104,7 @@ let restore : String =
   #|}
   #|---
   #|
-  #|async fn main {
+  #|fn main {
   #|  let code = @shell.Cmd("git", ["restore", "lib/a.txt"]).each_line(line => println(line))
   #|  if code != 0 { fail("git restore failed (exit=\{code})") }
   #|  println("RESTORED-A")
@@ -149,7 +149,7 @@ async fn git(cwd : String, args : Array[String]) -> String {
 }
 
 ///|
-async fn main {
+fn main {
   guard @env.args() is [_, executable] else {
     fail("Usage: moon run tests/integration/directory_workers.mbtx EXE")
   }

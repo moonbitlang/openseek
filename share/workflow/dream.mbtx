@@ -170,7 +170,7 @@ priv struct ApplyReport {
 }
 
 ///|
-async fn main {
+fn main {
   let roots : Array[String] = []
   let mut all_workspaces = false
   let mut since_days : Int32? = None

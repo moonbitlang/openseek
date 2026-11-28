@@ -4,7 +4,7 @@
 /// argv, and hands the parsed `Matches` to `@tui.run`. The headless engine is the
 /// separate `openseek` binary, which this UI spawns per session (unless
 /// overridden with `--engine`).
-async fn main {
+fn main {
   run() catch {
     error => {
       @stdio.stderr.text.write("error: \{@cli.failure_message("\{error}")}\n") catch {
