@@ -2070,6 +2070,21 @@ fn office_viewer_toolbar(
   } else {
     dispatch(OfficeZoomChanged((config.zoom + 10).to_string()))
   }
+  let fit_active = !pdf &&
+    ctx.active_file
+    .map(path => {
+      office_zoom_preference(state, path, config.kind.unwrap_or(Word)).fit_width
+    })
+    .unwrap_or(false)
+  let slide_count = if config.kind == Some(PowerPoint) &&
+    ctx.active_file is Some(path) {
+    match state.docs.get(path) {
+      Some({ state: TabOffice(document~, ..), .. }) => document.item_count
+      _ => 0
+    }
+  } else {
+    0
+  }
   @html.div(
     class="office-viewer-toolbar",
     attrs=@html.Attrs::build()
@@ -2097,6 +2112,30 @@ fn office_viewer_toolbar(
         )
       } else {
         @html.nothing
+      },
+      ..if config.kind == Some(PowerPoint) && slide_count > 1 {
+        [
+          @html.button(
+            type_="button",
+            class="office-viewer-control",
+            title=ui(locale, OfficePreviousSlide),
+            attrs=@html.Attrs::build().aria_label(
+              ui(locale, OfficePreviousSlide),
+            ),
+            on_click=dispatch(OfficeSlideStepped(-1)),
+            "‹",
+          ),
+          @html.button(
+            type_="button",
+            class="office-viewer-control",
+            title=ui(locale, OfficeNextSlide),
+            attrs=@html.Attrs::build().aria_label(ui(locale, OfficeNextSlide)),
+            on_click=dispatch(OfficeSlideStepped(1)),
+            "›",
+          ),
+        ]
+      } else {
+        []
       },
       @html.button(
         type_="button",
@@ -2180,7 +2219,15 @@ fn office_viewer_toolbar(
         attrs=@html.Attrs::build().aria_label(ui(locale, OfficeZoomOut)),
         "−",
       ),
-      @html.span(class="office-viewer-zoom-value", "\{config.zoom}%"),
+      @html.button(
+        type_="button",
+        class="office-viewer-control office-viewer-zoom-value",
+        title=ui(locale, OfficeZoomReset),
+        disabled=config.zoom == 100 && !fit_active,
+        on_click=dispatch(OfficeZoomChanged("100")),
+        attrs=@html.Attrs::build().aria_label(ui(locale, OfficeZoomReset)),
+        "\{config.zoom}%",
+      ),
       @html.button(
         type_="button",
         class="office-viewer-control",

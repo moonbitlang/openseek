@@ -2249,11 +2249,16 @@ button.git-history-file.selected {
   opacity: .45;
 }
 .office-viewer-zoom-value {
+  width: auto;
   min-width: 38px;
+  padding: 0 4px;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+.office-viewer-control.office-viewer-zoom-value:disabled {
+  opacity: 1;
 }
 
 .breadcrumb-picker {

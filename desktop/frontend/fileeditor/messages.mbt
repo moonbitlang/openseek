@@ -24,7 +24,10 @@ priv enum UiMessage {
   OfficePageUnavailable
   OfficeFind
   OfficeZoomOut
+  OfficeZoomReset
   OfficeZoomIn
+  OfficePreviousSlide
+  OfficeNextSlide
   OfficeBundledFonts
   OfficeInstalledFonts
   OfficeFontSource
@@ -332,11 +335,26 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, OfficeZoomOut) => "縮小"
     (Japanese, OfficeZoomOut) => "縮小"
     (Spanish, OfficeZoomOut) => "Alejar"
+    (English, OfficeZoomReset) => "Reset zoom to 100%"
+    (SimplifiedChinese, OfficeZoomReset) => "重置缩放为 100%"
+    (TraditionalChinese, OfficeZoomReset) => "重設縮放為 100%"
+    (Japanese, OfficeZoomReset) => "ズームを 100% にリセット"
+    (Spanish, OfficeZoomReset) => "Restablecer el zoom al 100%"
     (English, OfficeZoomIn) => "Zoom in"
     (SimplifiedChinese, OfficeZoomIn) => "放大"
     (TraditionalChinese, OfficeZoomIn) => "放大"
     (Japanese, OfficeZoomIn) => "拡大"
     (Spanish, OfficeZoomIn) => "Acercar"
+    (English, OfficePreviousSlide) => "Previous slide"
+    (SimplifiedChinese, OfficePreviousSlide) => "上一张幻灯片"
+    (TraditionalChinese, OfficePreviousSlide) => "上一張投影片"
+    (Japanese, OfficePreviousSlide) => "前のスライド"
+    (Spanish, OfficePreviousSlide) => "Diapositiva anterior"
+    (English, OfficeNextSlide) => "Next slide"
+    (SimplifiedChinese, OfficeNextSlide) => "下一张幻灯片"
+    (TraditionalChinese, OfficeNextSlide) => "下一張投影片"
+    (Japanese, OfficeNextSlide) => "次のスライド"
+    (Spanish, OfficeNextSlide) => "Diapositiva siguiente"
     (English, OfficeBundledFonts) => "Use bundled Office fonts"
     (SimplifiedChinese, OfficeBundledFonts) => "使用随应用提供的字体"
     (TraditionalChinese, OfficeBundledFonts) =>

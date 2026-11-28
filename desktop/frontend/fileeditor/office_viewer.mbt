@@ -275,3 +275,24 @@ fn cancel_office_fit() -> @cmd.Cmd {
     enabled=false,
   )
 }
+
+///|
+extern "js" fn step_office_slide(surface_id : String, delta : Int32) -> Unit =
+  #|(id, delta) => {
+  #|  const host = typeof document === "object" ? document.getElementById(id) : null;
+  #|  if (!host) return;
+  #|  const slides = Array.from(host.querySelectorAll(".pptx-slide[data-page]"));
+  #|  if (slides.length <= 1) return;
+  #|  const anchor = host.getBoundingClientRect().top + 16;
+  #|  let current = 0;
+  #|  let bestDistance = Infinity;
+  #|  for (let i = 0; i < slides.length; i += 1) {
+  #|    const distance = Math.abs(slides[i].getBoundingClientRect().top - anchor);
+  #|    if (distance < bestDistance) {
+  #|      bestDistance = distance;
+  #|      current = i;
+  #|    }
+  #|  }
+  #|  const next = Math.min(slides.length - 1, Math.max(0, current + delta));
+  #|  slides[next].scrollIntoView({ behavior: "smooth", block: "start" });
+  #|}
