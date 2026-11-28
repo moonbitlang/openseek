@@ -87,33 +87,3 @@ pub fn session_from_parse(
     events=@vector.from_array(parsed.events),
   )
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend HeaderParse with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend LineError with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend LineError with Eq::{equal, not_equal}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SessionFileHeader with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SessionFileHeader with Eq::{equal, not_equal}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SessionFileHeader with ToJson::{to_json}

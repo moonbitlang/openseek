@@ -159,13 +159,3 @@ test "gitlink introductions are detected from raw -z records" {
     "vendor/embedded", "lib/swapped",
   ])
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend Change with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend Change with Eq::{equal, not_equal}

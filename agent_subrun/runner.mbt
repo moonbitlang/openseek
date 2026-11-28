@@ -357,18 +357,3 @@ fn status_of(terminal : SubrunTerminal) -> String {
     Failed(_) => "failed"
   }
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SubrunResult with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SubrunTerminal with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SubrunTerminal with Eq::{equal, not_equal}

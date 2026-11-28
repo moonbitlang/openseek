@@ -12,21 +12,6 @@ pub(all) struct SessionModel {
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend SessionModel with Eq::{equal, not_equal}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SessionModel with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SessionModel with ToJson::{to_json}
-
-///|
 /// Store the model's wire name and thinking mode, and pin the window for a
 /// custom model so a resumed or forked session can use the same budget.
 pub impl ToJson for SessionModel with fn to_json(self) {

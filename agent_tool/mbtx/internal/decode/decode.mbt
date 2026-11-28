@@ -31,11 +31,6 @@ pub struct MbtxInput {
 }
 
 ///|
-#deprecated("the derived Debug impl is the API")
-#doc(hidden)
-pub extend Program with Debug::{to_repr}
-
-///|
 /// Decode `mbtx` tool-call arguments. At least one of `source` and `filename`
 /// is required; both means save and run a writable script. `source` is a string
 /// holding a full `.mbtx` program (optional leading `---` front matter with
@@ -145,11 +140,3 @@ fn optional_string(fields : Map[String, Json], name : String) -> String? raise {
     _ => fail("arguments.\{name} to be a string")
   }
 }
-
-///|
-/// Re-export the derived `Debug` representation as a trait extension so the
-/// method stays callable. Deliberately not promoted into a method on
-/// `MbtxInput` — the derived `Debug` impl is the real API.
-#deprecated("the derived Debug impl is the API; use @debug.repr or the trait directly")
-#doc(hidden)
-pub extend MbtxInput with Debug::{to_repr}

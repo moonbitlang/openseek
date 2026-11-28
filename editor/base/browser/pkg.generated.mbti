@@ -117,8 +117,6 @@ pub(all) enum StorageFailure {
   Unavailable
   AccessFailed(String)
 }
-#deprecated
-pub fn StorageFailure::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

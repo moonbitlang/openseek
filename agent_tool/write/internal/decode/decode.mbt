@@ -47,8 +47,3 @@ pub fn decode(arguments : Json) -> WriteInput raise {
     _ => fail("arguments.content")
   }
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend WriteInput with Debug::{to_repr}

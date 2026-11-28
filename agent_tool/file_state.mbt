@@ -333,16 +333,6 @@ test "distinct path spellings are distinct keys (a safe under-approximation)" {
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend FileState with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend FileState with Eq::{equal, not_equal}
-
-///|
 test "targeted edits do not grant Created provenance to other paths" {
   let state = FileStateMap::FileStateMap()
   let before = content_digest("before")

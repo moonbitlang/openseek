@@ -37,11 +37,6 @@ pub impl Show for SearchPage with fn output(self, logger) {
 }
 
 ///|
-#deprecated
-#doc(hidden)
-pub extend SearchPage with Show::{to_string, output}
-
-///|
 /// An MCP tool as its server describes it. `server` and `name` are what
 /// `call` takes.
 pub struct Tool {
