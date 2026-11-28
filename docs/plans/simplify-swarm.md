@@ -37,7 +37,7 @@ reviewing it. The host already provides everything the script needs:
   report (`status` `done`, `partial` or `failed`, `summary`,
   `verification`). See [subagents](subagents.md), "As built", PR 7.
 - At most 16 children run at once per session, including workers,
-  and a script may start at most 64. A start past a limit is refused with a reason, never
+  and a script may start at most 128. A start past a limit is refused with a reason, never
   queued.
 - The mbtx policy admits every command the script runs: `git rev-parse`,
   `git status`, `git ls-files`, `git merge-base`, `git push`, `gh repo view`,
@@ -312,7 +312,7 @@ and confirm the generated `.mbti` is unchanged.
 ## Budget
 
 - **Children:** at most 16 scouts, 16 workers and 16 reviewers, so 48 starts,
-  inside the 64-start quota. Up to 16 scouts run first. Workers then use up
+  inside the 128-start quota. Up to 16 scouts run first. Workers then use up
   to 16 slots, and a reviewer takes its worker's slot after capture finishes.
 - **Steps:** scouts 80, workers the kind's default (300), reviewers 60.
 - **Tokens:** each child's usage is summed and printed. There is no token

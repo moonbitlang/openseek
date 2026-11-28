@@ -26,8 +26,8 @@ const SendTimeoutMs : Int32 = 5000
 const MaxReplyChars : Int32 = 65536
 
 ///|
-/// Leave room for job metadata inside the 2 MiB durable record.
-const MaxTraceBytes : Int32 = 1024 * 1024
+/// Leave room for job metadata inside the 8 MiB durable record.
+const MaxTraceBytes : Int32 = 4 * 1024 * 1024
 
 ///|
 /// Per-entry headroom reserved for a terminal status and an omitted-result

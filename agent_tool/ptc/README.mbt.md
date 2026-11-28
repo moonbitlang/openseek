@@ -152,7 +152,7 @@ Version 1 accepts `{version: 1, name, arguments}` and returns
   approval waits to work end to end.
 - 64K characters per serialized result. Oversized output becomes an explicit
   error saying execution occurred; the host does not retry it.
-- 1 MiB retained trace plus JSON framing. Full results still reach the client;
+- 4 MiB retained trace plus JSON framing. Full results still reach the client;
   omitted retained results carry an explicit truncation marker. Requests that
   cannot reserve trace space are rejected before tool execution.
 

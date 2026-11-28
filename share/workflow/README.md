@@ -221,7 +221,7 @@ as a pull request whose base is the previous round's branch. The next round
 starts from that commit. A package whose change was not accepted, or whose
 accepted change left an item it was given, is not offered again in the run, so
 the rounds end. The run ends at the fixed point, at `--rounds N`, or when the
-64-start quota cannot fit another round, and prints the arguments that
+128-start quota cannot fit another round, and prints the arguments that
 continue it. It checks out each round's commit in the session's checkout and
 checks out the starting branch again at the end, so run it in a checkout of
 its own. The design is in
