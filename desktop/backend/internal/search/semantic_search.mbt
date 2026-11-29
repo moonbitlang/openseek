@@ -566,7 +566,7 @@ fn bounded_semantic_error_message(message : String) -> String {
   guard message.length() > MaxSemanticSearchErrorMessageUnits else {
     return message
   }
-  message[:MaxSemanticSearchErrorMessageUnits].to_owned() + "…"
+  "\{message[:MaxSemanticSearchErrorMessageUnits]}…"
 }
 
 ///|
