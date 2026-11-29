@@ -1135,17 +1135,16 @@ fn git_graph_placeholder(
   highlight_index : Int32?,
 ) -> @html.Html {
   let graph_width = 11 * (columns.length() + 1)
-  let paths : Array[@svg.Svg] = []
-  for lane, column in columns {
-    let x = graph_lane_x(lane)
-    let highlight_class = if highlight_index is Some(highlight) &&
-      highlight == lane {
-      " git-graph-edge-highlight"
-    } else {
-      ""
-    }
-    let path_class = "git-graph-edge \{graph_color_class(column.color)}\{highlight_class}"
-    paths.push(
+  let paths : Array[@svg.Svg] = [
+    for lane, column in columns => {
+      let x = graph_lane_x(lane)
+      let highlight_class = if highlight_index is Some(highlight) &&
+        highlight == lane {
+        " git-graph-edge-highlight"
+      } else {
+        ""
+      }
+      let path_class = "git-graph-edge \{graph_color_class(column.color)}\{highlight_class}"
       @svg.path(
         class=path_class,
         d="M\{x} 0 V22",
@@ -1158,9 +1157,9 @@ fn git_graph_placeholder(
             },
           )
           .stroke_linecap("round"),
-      ),
-    )
-  }
+      )
+    }
+  ]
   @html.span(
     class="git-history-graph-placeholder",
     attrs=@html.Attrs::build().aria_hidden("true"),
