@@ -133,7 +133,7 @@ fn detached_line_class(extra : String) -> String {
   if extra.is_empty() {
     @viewer_common.render_line_class()
   } else {
-    @viewer_common.render_line_class() + " " + extra
+    "\{@viewer_common.render_line_class()} \{extra}"
   }
 }
 

@@ -6,9 +6,8 @@ fn CodeEditorWidget::emit_view_event(
   self : CodeEditorWidget,
   event : @view.ViewEvent,
 ) -> Unit {
-  match self.current_code_view() {
-    Some(view) => view.emit_view_event(event)
-    None => ()
+  if self.current_code_view() is Some(view) {
+    view.emit_view_event(event)
   }
 }
 
@@ -30,9 +29,8 @@ fn CodeEditorWidget::begin_view_event_batch(
 
 ///|
 fn end_view_event_batch(view : @view.View?) -> Unit {
-  match view {
-    Some(view) => view.end_view_event_batch()
-    None => ()
+  if view is Some(view) {
+    view.end_view_event_batch()
   }
 }
 
@@ -44,11 +42,11 @@ fn end_view_event_batch(view : @view.View?) -> Unit {
 fn view_tokens_changed_event(
   changed_ranges : Array[(Int32, Int32)],
 ) -> @view.ViewTokensChangedEvent {
-  let ranges : Array[@view.ViewTokenChangeRange] = []
-  for (from_line_number, to_line_number) in changed_ranges {
-    ranges.push(ViewTokenChangeRange(from_line_number, to_line_number))
-  }
-  ViewTokensChangedEvent(ranges)
+  ViewTokensChangedEvent(
+    [
+      for (from, to) in changed_ranges => ViewTokenChangeRange(from, to)
+    ],
+  )
 }
 
 ///|
