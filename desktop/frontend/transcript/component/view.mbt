@@ -477,11 +477,11 @@ fn tool_request_view(
     body.push(@html.div(class="tool-call-section", nested))
   }
   if body.is_empty() {
-    @html.div(class="tool-call-label" + error_class, line)
+    @html.div(class="tool-call-label\{error_class}", line)
   } else {
     line.push(disclosure_icon())
     @html.details(
-      class="tool-call" + error_class,
+      class="tool-call\{error_class}",
       [
         // The full label as the row's tooltip: a brief longer than the pane
         // is ellipsized by the stylesheet, and the body holds the arguments
@@ -611,7 +611,7 @@ fn result_row_view(
         ImageUrl(url~) => body.push(image_content_view(locale~, url))
         File(file_id~) =>
           body.push(
-            @html.div(class="tool-call-section", "Image file: " + file_id),
+            @html.div(class="tool-call-section", "Image file: \{file_id}"),
           )
         Text(text) => {
           let output = tool_output_tabs(locale~, name, text)
@@ -634,11 +634,11 @@ fn result_row_view(
     }
   }
   let result = if body.is_empty() {
-    @html.div(class="tool-result-label" + error_class + pending_class, line)
+    @html.div(class="tool-result-label\{error_class}\{pending_class}", line)
   } else {
     line.push(disclosure_icon())
     @html.details(
-      class="tool-result" + error_class + pending_class,
+      class="tool-result\{error_class}\{pending_class}",
       [@html.summary(class="tool-result-summary", title=label, line), ..body],
     )
   }
@@ -1014,7 +1014,7 @@ fn user_message_view(
       ImageUrl(url~) => body.push(image_content_view(locale~, url))
       File(file_id~) =>
         body.push(
-          @html.div(class="tool-call-section", "Image file: " + file_id),
+          @html.div(class="tool-call-section", "Image file: \{file_id}"),
         )
     }
   }
@@ -1105,7 +1105,7 @@ fn clock_label(locale~ : @i18n.Locale = English, unix_ms : Double) -> String {
     locales,
     date_options.to_value(),
   ])
-  date + " " + clock
+  "\{date} \{clock}"
 }
 
 ///|

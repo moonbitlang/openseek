@@ -204,12 +204,9 @@ test "a streaming delta changes only the live block" {
     streaming_response: Some("partial answer"),
   }).to_array()
   assert_eq(after.length(), before.length())
-  let changed : Array[String] = []
-  for index, block in before {
-    if block != after[index] {
-      changed.push(block.key.wire())
-    }
-  }
+  let changed = [
+    for index, block in before if block != after[index] => block.key.wire()
+  ]
   assert_eq(changed, ["live\u{0}r7"])
 }
 
