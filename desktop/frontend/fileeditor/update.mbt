@@ -2805,6 +2805,21 @@ fn update_inner(
       let next = { ..state, office_pages_open: !state.office_pages_open, }
       (refresh_office_pages(next, ctx), next)
     }
+    OfficeSlideStepped(delta) => {
+      guard ctx.active_history_diff is None &&
+        ctx.active_file is Some(path) &&
+        state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&
+        document.kind == PowerPoint else {
+        return (@cmd.none, state)
+      }
+      (
+        @cmd.custom_cmd(
+          _ => step_office_slide(OfficeSurfaceId, delta),
+          kind=@cmd.after_render,
+        ),
+        state,
+      )
+    }
     OfficeFitWidth => {
       guard ctx.active_file is Some(path) &&
         state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) else {
