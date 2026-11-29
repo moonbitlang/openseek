@@ -6,7 +6,7 @@ import {
   "moonbitlang/async/fs",
   "moonbitlang/async/shell",
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/env",
+  "moonbitlang/core/argparse",
   "moonbitlang/core/json",
   "moonbitlang/core/path",
 }
@@ -19,40 +19,67 @@ import {
 /// exported item no other package uses, a fresh explore child reviews each
 /// change, and each round becomes one pull request stacked on the previous
 /// round's, never merged (docs/plans/shrink-fixed-point.md).
-const Usage : String =
-  #|usage: @builtin/shrink.mbtx [--path DIR ...] [--exclude DIR ...]
-  #|                            [--skip DIR ...] [--max-packages N] [--rounds N]
-  #|                            [--check-target T ...] [--check-in DIR ...]
-  #|                            [--stack-on BRANCH] [--no-pr] [--] [FOCUS...]
-  #|
-  #|Shrinks this workspace's public API until `moon ide analyze` reports no
-  #|exported item without a production use in another package. Each round
-  #|analyzes the workspace, gives each of the packages with the most
-  #|candidates one worker in its own worktree, has a fresh reviewer read each
-  #|change, combines the accepted ones, checks the whole workspace, and opens
-  #|one pull request stacked on the previous round's. Nothing is merged.
-  #|
-  #|Run it from the repository root with no uncommitted changes to tracked
-  #|files, ideally in a checkout of its own: each round checks out its commit
-  #|(detached), and HEAD is restored at the end. Unless --no-pr, HEAD must be
-  #|an ancestor of origin/HEAD (with --stack-on, exactly origin/BRANCH) and
-  #|gh must be signed in.
-  #|
-  #|--path DIR (repeatable) shrinks only packages under DIR. --exclude DIR
-  #|(repeatable) leaves packages under DIR alone. --skip DIR (repeatable)
-  #|leaves the one package in DIR alone. --max-packages N changes at
-  #|most N packages per round (default 8, at most 16; fewer when the start
-  #|quota or the host's trace budget is short). --rounds N stops after
-  #|N rounds. --check-target T (repeatable) checks each combined round with
-  #|`moon check --deny-warn --no-mbti --target T` (default: once, with no
-  #|--target). --check-in DIR (repeatable) also runs that check in DIR, a
-  #|separate workspace that imports this one. --stack-on BRANCH opens the first round's pull request against
-  #|BRANCH, to continue an earlier run's stack. --no-pr keeps each round on a
-  #|local branch. FOCUS, joined with spaces, is an emphasis for workers; a
-  #|word of it that starts with `-` must follow `--`.
-  #|
-  #|A run that stops short, or gives packages up, prints the mbtx args as a
-  #|JSON array to continue from its last round's branch.
+let shrink_command : @argparse.Command = @argparse.Command(
+  "@builtin/shrink.mbtx",
+  about=(
+    #|Shrink the workspace's public API until moon ide analyze finds no more candidates.
+    #|Each round checks the accepted changes together and opens one stacked pull request.
+    #|Run from a clean repository root. Each round checks out its commit and the run
+    #|restores the starting checkout. Publishing requires gh authentication and a
+    #|starting commit on the default branch or at the exact --stack-on tip.
+    #|A continuation line gives the branch and the JSON args for the next mbtx call.
+  ),
+  flags=[@argparse.FlagArg("no-pr", about="Keep each round on a local branch.")],
+  options=[
+    @argparse.OptionArg(
+      "path",
+      action=Append,
+      about="Shrink only packages under this directory (repeatable).",
+    ),
+    @argparse.OptionArg(
+      "exclude",
+      action=Append,
+      about="Exclude a directory and its descendants (repeatable).",
+    ),
+    @argparse.OptionArg(
+      "skip",
+      action=Append,
+      about="Skip exactly one package directory (repeatable).",
+    ),
+    @argparse.OptionArg(
+      "max-packages",
+      action=Append,
+      about="Packages per round (1–16, default 8).",
+    ),
+    @argparse.OptionArg(
+      "rounds",
+      action=Append,
+      about="Stop after this many rounds (1–99).",
+    ),
+    @argparse.OptionArg(
+      "check-target",
+      action=Append,
+      about="Check the combined round for this Moon target (repeatable).",
+    ),
+    @argparse.OptionArg(
+      "check-in",
+      action=Append,
+      about="Also check this separate workspace (repeatable).",
+    ),
+    @argparse.OptionArg(
+      "stack-on",
+      action=Append,
+      about="Target this branch for the first pull request.",
+    ),
+  ],
+  positionals=[
+    @argparse.PositionArg(
+      "focus",
+      num_args=@argparse.ValueRange(lower=0),
+      about="Emphasis for workers. Put focus starting with a dash after --.",
+    ),
+  ],
+)
 
 ///|
 const DefaultPackages : Int = 8
@@ -267,102 +294,45 @@ const Guidance : String =
   #|`pub(all)` to `pub`.
 
 ///|
+fn shrink_options(matches : @argparse.Matches) -> Options raise {
+  let values = (key : String) => matches.values.get_or_default(key, [])
+  // Validate every supplied count. The last occurrence sets the limit.
+  let max_packages = values("max-packages")
+    .map(v => count("--max-packages", v, MaxPackages))
+    .last()
+  let rounds = values("rounds").map(v => count("--rounds", v, 99)).last()
+  {
+    paths: values("path").map(directory),
+    excludes: values("exclude").map(directory),
+    skips: values("skip").map(directory),
+    max_packages: max_packages.unwrap_or(DefaultPackages),
+    rounds,
+    checks: values("check-target"),
+    check_dirs: values("check-in").map(directory),
+    stack_on: values("stack-on").last(),
+    publish: !(matches.flags is { "no-pr": true, .. }),
+    focus: values("focus").join(" ").trim().to_owned(),
+  }
+}
+
+///|
+test "shrink accepts repeated options and literal focus after the delimiter" {
+  let options = shrink_options(
+    shrink_command.parse(argv=[
+      "first", "--path", "./src/", "--path", "other", "--rounds", "3", "--rounds",
+      "1", "--no-pr", "--", "--help", "last",
+    ]),
+  )
+  assert_eq(options.paths, ["src", "other"])
+  assert_eq(options.rounds, Some(1))
+  assert_eq(options.max_packages, DefaultPackages)
+  assert_false(options.publish)
+  assert_eq(options.focus, "first --help last")
+}
+
+///|
 async fn main {
-  let options = {
-    paths: [],
-    excludes: [],
-    skips: [],
-    max_packages: DefaultPackages,
-    rounds: None,
-    checks: [],
-    check_dirs: [],
-    stack_on: None,
-    publish: true,
-    focus: "",
-  }
-  let words : Array[String] = []
-  for args = @env.args()[1:] {
-    match args {
-      [] => break
-      ["--help" | "-h", ..] => {
-        println(Usage)
-        return
-      }
-      // A flag's value is never another option: `--exclude --no-pr` would
-      // otherwise exclude a directory named `--no-pr` and still publish.
-      [
-        "--path"
-        | "--exclude"
-        | "--skip"
-        | "--max-packages"
-        | "--rounds"
-        | "--check-target"
-        | "--check-in"
-        | "--stack-on" as flag,
-        value,
-        ..,
-      ] if value.has_prefix("-") =>
-        fail("\{flag} needs a value, not \{value}\n\{Usage}")
-      ["--path", dir, .. rest] => {
-        options.paths.push(directory(dir))
-        continue rest
-      }
-      ["--exclude", dir, .. rest] => {
-        options.excludes.push(directory(dir))
-        continue rest
-      }
-      ["--skip", dir, .. rest] => {
-        options.skips.push(directory(dir))
-        continue rest
-      }
-      ["--max-packages", value, .. rest] => {
-        options.max_packages = count("--max-packages", value, MaxPackages)
-        continue rest
-      }
-      ["--rounds", value, .. rest] => {
-        options.rounds = Some(count("--rounds", value, 99))
-        continue rest
-      }
-      ["--check-target", target, .. rest] => {
-        options.checks.push(target)
-        continue rest
-      }
-      ["--check-in", dir, .. rest] => {
-        options.check_dirs.push(directory(dir))
-        continue rest
-      }
-      ["--stack-on", branch, .. rest] => {
-        options.stack_on = Some(branch)
-        continue rest
-      }
-      ["--no-pr", .. rest] => {
-        options.publish = false
-        continue rest
-      }
-      [
-        "--path"
-        | "--exclude"
-        | "--skip"
-        | "--max-packages"
-        | "--rounds"
-        | "--check-target"
-        | "--check-in"
-        | "--stack-on" as flag,
-      ] => fail("\{flag} needs a value\n\{Usage}")
-      ["--", .. rest] => {
-        words.append(rest.to_owned())
-        break
-      }
-      // A mistyped option is an error, not focus text.
-      [word, ..] if word.has_prefix("-") =>
-        fail("unknown option \{word}; focus text that starts with - goes after --\n\{Usage}")
-      [word, .. rest] => {
-        words.push(word)
-        continue rest
-      }
-    }
-  }
-  options.focus = words.join(" ").trim().to_owned()
+  let options = shrink_options(shrink_command.parse())
   // Preflight: everything that would stop the run is checked before any
   // child starts, so a run that cannot finish spends no tokens.
   let prefix = run("git", ["rev-parse", "--show-prefix"]).trim()
@@ -420,14 +390,14 @@ priv struct Options {
   excludes : Array[String]
   /// Single packages left alone.
   skips : Array[String]
-  mut max_packages : Int
-  mut rounds : Int?
+  max_packages : Int
+  rounds : Int?
   checks : Array[String]
   /// Separate workspaces whose check also gates a combined round.
   check_dirs : Array[String]
-  mut stack_on : String?
-  mut publish : Bool
-  mut focus : String
+  stack_on : String?
+  publish : Bool
+  focus : String
 }
 
 ///|
@@ -2018,19 +1988,12 @@ async fn finish(id : String) -> End {
 
 ///|
 /// A count argument from 1 to `maximum`.
-fn count(flag : String, value : String, maximum : Int) -> Int raise {
-  let mut result = 0
-  guard !value.is_empty() && value.length() <= 2 else {
-    fail("\{flag} takes a number from 1 to \{maximum}\n\{Usage}")
-  }
-  for char in value {
-    guard char >= '0' && char <= '9' else {
-      fail("\{flag} takes a number from 1 to \{maximum}\n\{Usage}")
-    }
-    result = result * 10 + char.to_int() - '0'.to_int()
-  }
-  guard result >= 1 && result <= maximum else {
-    fail("\{flag} takes a number from 1 to \{maximum}\n\{Usage}")
+fn count(flag : String, value : String, maximum : Int32) -> Int32 raise {
+  guard value.length() <= 2 &&
+    number(value) is Some(result) &&
+    result >= 1 &&
+    result <= maximum else {
+    fail("\{flag} takes a number from 1 to \{maximum}")
   }
   result
 }
