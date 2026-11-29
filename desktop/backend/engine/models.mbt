@@ -151,10 +151,9 @@ test "custom model normalization enforces bounds, duplicates, and cap" {
     ])
     is Some(_),
   )
-  let overflow : Array[@protocol.CustomModel] = []
-  for i in 0..<=@protocol.MaxCustomModels {
-    overflow.push({ ..valid, id: "m-\{i}", })
-  }
+  let overflow : Array[@protocol.CustomModel] = [
+    for i in 0..<=@protocol.MaxCustomModels => { ..valid, id: "m-\{i}", }
+  ]
   assert_true(err_of(overflow) is Some(_))
 }
 

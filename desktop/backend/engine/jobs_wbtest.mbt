@@ -418,7 +418,7 @@ async test "the first page lists every running job and paging never skips one" {
   assert_eq(first.jobs[:3].to_owned().map(view => view.job.id), [
     "bg-249", "bg-120", "bg-1",
   ])
-  assert_true(first.jobs[:3].iter().all(view => view.controllable))
+  assert_true(first.jobs[:3].all(view => view.controllable))
   assert_eq(first.jobs[3].job.id, "bg-250")
   assert_eq(first.jobs[4].job.id, "bg-248")
   assert_eq(first.jobs.length(), 102)
@@ -449,6 +449,6 @@ async test "the first page lists every running job and paging never skips one" {
     live["gen-1/bg-\{index}"] = { ..job_record_fixture(), id: "bg-\{index}", }
   }
   let crowded = job_history_page(root, live, 0, [])
-  assert_true(crowded.jobs[:111].iter().all(view => view.controllable))
+  assert_true(crowded.jobs[:111].all(view => view.controllable))
   assert_eq(crowded.jobs.length(), 111 + 99)
 }

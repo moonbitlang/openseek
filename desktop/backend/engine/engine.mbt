@@ -498,11 +498,9 @@ fn SteerRunTracker::record_terminal(
   run_id : String,
 ) -> Unit {
   self.settling_steers.clear()
-  if self.open_steers.length() > 0 {
+  if !self.open_steers.is_empty() {
     self.settling_run = Some(run_id)
-    for id in self.open_steers {
-      self.settling_steers.push(id)
-    }
+    self.settling_steers.append(self.open_steers)
   } else {
     self.settling_run = None
   }

@@ -891,12 +891,7 @@ pub async fn detach_workspace(
 ///|
 #cfg(not(platform="windows"))
 fn has_finished_run(events : Array[EngineEvent], run_id : String) -> Bool {
-  for event in events {
-    if event is Finished(payload) && payload.run_id == run_id {
-      return true
-    }
-  }
-  false
+  events.any(event => event is Finished(payload) && payload.run_id == run_id)
 }
 
 ///|
