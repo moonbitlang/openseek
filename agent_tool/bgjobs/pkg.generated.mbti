@@ -24,6 +24,7 @@ pub fn BgJobRuntime::BgJobRuntime(@agent_runtime.AgentTaskScope, spill_dir? : St
 pub async fn BgJobRuntime::adopt(Self, @shell_exec.ShellExecution, command~ : String, description? : String, sandboxed_command? : @sandbox.SandboxedCommand, read_only_review? : Bool, output_rewrites? : Array[(String, String)], moonrun_policy_active? : Bool, on_terminal? : async () -> Unit, data? : () -> @json.Json, image_output? : () -> ImageOutput, pinned? : () -> Bool) -> String
 pub async fn BgJobRuntime::finalize(Self) -> Unit
 pub fn BgJobRuntime::generation(Self) -> String
+pub fn BgJobRuntime::is_published(Self, String) -> Bool
 pub fn BgJobRuntime::list(Self) -> Array[BgJobSnapshot]
 pub async fn BgJobRuntime::metadata_changed(Self, String) -> Unit
 pub async fn BgJobRuntime::output_directory(Self) -> String?

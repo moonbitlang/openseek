@@ -165,10 +165,10 @@ the sweep can fill newly available slots without resending briefs while the
 session stays full. Other refusals are recorded immediately,
 as is a full session when the sweep has no live child to wait for.
 
-The host reports a worker ended as soon as its outcome is recorded, and
-captures its worktree only after that, so `job_output` can still show the
-worktree `working`. Such a worker is not done: it stays in the wait set (and
-keeps its slot, as it does on the host) until a later read shows the capture.
+A child's outcome can be recorded before its slot is released. The script's
+`job_wait` keeps the child running until its terminal record is published,
+including worktree capture for workers. A direct `job_output` read during
+capture can still show the worktree as `working`.
 
 A change moves on to review only when all of these hold. Otherwise it stops
 here, and the reason is printed:

@@ -204,7 +204,15 @@ async fn wait(
     waiting.val = false
   }
   ignore(@async.with_timeout_opt(ProgramWaitMs, () => runtime.wait_any(ids)))
-  let jobs = Json::array(ids.map(id => job_state(runtime, id)))
+  let jobs = Json::array(
+    ids.map(id => {
+      if runtime.is_published(id) {
+        job_state(runtime, id)
+      } else {
+        { "job_id": id, "state": "running" }
+      }
+    }),
+  )
   @agent_tool.respond(jobs.stringify(), data={
     "jobs": jobs,
     "free_slots": launcher.max_live() - launcher.live(),
