@@ -13,11 +13,10 @@ struct FakeHost {
   starts : Array[Json]
   // Each started child's report, or why it has none.
   reports : Map[String, Result[Json, String]]
-  // The simplify sweep's host: jobs still running, which of them are
-  // workers, each worker's worktree record, and the commits the scripted
-  // workers report (by package directory, plus "head").
+  // The simplify sweep's host: jobs still running, the peak number of live
+  // workers, each worker's worktree record and the fixture commits.
   running : Array[String]
-  workers : Array[String]
+  mut peak_workers : Int32
   workspaces : Map[String, Json]
   fixture : Map[String, String]
 }
@@ -73,17 +72,18 @@ fn FakeHost::answer(
         label.has_prefix("simplify:review-") {
         return reply("error: 16 subagents are already running", is_error=true)
       }
-      // The engine runs at most 8 workers at once and refuses a ninth.
-      if self.name == "simplify" &&
-        arguments is { "kind": "worker", .. } &&
-        self.workers.filter(id => self.running.contains(id)).length() >= 8 {
-        return reply("error: 8 workers are already running", is_error=true)
+      if self.name == "simplify" && self.running.length() >= 16 {
+        return reply("error: 16 subagents are already running", is_error=true)
       }
       self.starts.push(arguments)
       let job = "job-\{self.starts.length()}"
       self.running.push(job)
       if arguments is { "kind": "worker", .. } {
-        self.workers.push(job)
+        let workers = self.running
+          .filter(id => self.workspaces.contains(id))
+          .length() +
+          1
+        self.peak_workers = self.peak_workers.max(workers)
       }
       self.reports[job] = if self.name == "simplify" {
         self.simplify_child(job, arguments)
@@ -394,7 +394,7 @@ fn fake_host(name : String, mode : String, audit~ : Json = null) -> FakeHost {
     starts: [],
     reports: Map([]),
     running: [],
-    workers: [],
+    peak_workers: 0,
     workspaces: Map([]),
     fixture: Map([]),
   }
