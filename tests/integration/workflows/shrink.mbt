@@ -373,6 +373,15 @@ fn pinned_env() -> Map[String, String] {
 /// The rounds against the fake host, in a real repository whose `origin` is
 /// a local bare repository and whose `gh` and `moon` are stubs.
 async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
+  ignore(
+    @process.run(
+      "moon",
+      ["test", "--target", "wasm", "share/workflow/shrink.mbtx"],
+      cwd=root,
+      stdin=Empty,
+      accepted_exit_code=code => code == 0,
+    ),
+  )
   let artifact = compile(root, temp, "shrink")
   let repo = temp + "/shrink-repo"
   let origin = temp + "/shrink-origin.git"
@@ -389,10 +398,11 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
   )
   write(
     repo + "/alpha/moon.pkg",
-    "import {\n  \"fx/app/kit\",\n} for \"test\"\n",
+    "import { \"fx/app/kit\" @fixtures } for \"test\"\n",
   )
   write(repo + "/kit/moon.pkg", "")
-  write(repo + "/gamma/moon.pkg", "")
+  // Alpha also has a production import, so its test-only seam remains eligible.
+  write(repo + "/gamma/moon.pkg", "import { \"fx/app/alpha\" }\n")
   write(repo + "/gamma/g.mbt", "pub fn g() -> Int {\n  8\n}\n")
   write(repo + "/kit/k.mbt", "pub fn stray() -> Int {\n  7\n}\n")
   write(repo + "/alpha/a.mbt", "pub fn dead() -> Int {\n  1\n}\n")
@@ -410,7 +420,10 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
   )
   write(repo + "/alpha/nested/moon.pkg", "")
   write(repo + "/alpha/nested/n.mbt", "pub fn n() -> Int {\n  4\n}\n")
-  write(repo + "/beta/moon.pkg", "")
+  write(
+    repo + "/beta/moon.pkg",
+    "import {\n  \"fx/app/alpha\",\n} for \"wbtest\"\n",
+  )
   write(repo + "/beta/b.mbt", "pub fn b() -> Int {\n  5\n}\n")
   write(repo + "/sub/src/delta/moon.pkg", "")
   write(repo + "/sub/src/delta/d.mbt", "pub fn d() -> Int {\n  6\n}\n")
@@ -602,11 +615,12 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
           "--exclude", "sub", "--", "keep", "the", "protocol",
         ]
       // Exactly what the bounded run printed.
-      "shrink-continue" =>
-        continued.split(" ").map(arg => arg.to_owned()).collect()
+      "shrink-continue" => @json.from_json(@json.parse(continued))
       "shrink-check-fails" | "shrink-conflict" => ["--no-pr"]
-      // A directory that starts with `-` must replay as one, not as an option.
-      "shrink-rounds" => ["--no-pr", "--rounds", "1", "--exclude", "./-vendor"]
+      "shrink-rounds" =>
+        [
+          "--no-pr", "--rounds", "1", "--exclude", "./-vendor libs", "--", "keep \"this\"\nAPI",
+        ]
       "shrink-none"
       | "shrink-workspace-above"
       | "shrink-workspace-sibling"
@@ -805,7 +819,9 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
             "stack: \{branch1} https://github.com/example/repo/pull/7",
             "  alpha: unresolved after its change: pub fn cascade() -> Int",
             "fixed point except alpha beta kit sub/src/delta: rounds=2 starts=9 tokens=108",
-            "continue from \{branch2}: --check-target native --check-target js --check-in sub --stack-on \{branch2} --exclude sub --skip beta --skip kit --skip alpha -- keep the protocol",
+            (
+              $|continue from \{branch2}: ["--check-target","native","--check-target","js","--check-in","sub","--stack-on","\{branch2}","--exclude","sub","--skip","beta","--skip","kit","--skip","alpha","--","keep the protocol"]
+            ),
           ],
         )
       }
@@ -842,12 +858,16 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
           fail("no continuation line\n\{output}")
         }
         continued = rest.to_owned()
+        let replay : Array[String] = @json.from_json(@json.parse(continued))
+        assert_eq(replay, [
+          "--no-pr", "--rounds", "1", "--exclude", "./-vendor libs", "--skip", "beta",
+          "--skip", "kit", "--skip", "sub/src/delta", "--", "keep \"this\"\nAPI",
+        ])
         (
           true,
           [
             "round 1: accepted=2 tip=\{tip1[:10]} api: pkg.generated.mbti -1 +0, exports.mbt +5 pr=branch \{branch1}",
             "stopped: --rounds 1: rounds=1",
-            "\{prefix}--no-pr --rounds 1 --exclude ./-vendor --skip beta --skip kit --skip sub/src/delta",
           ],
         )
       }
@@ -880,8 +900,11 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
         (
           true,
           [
-            "round 1: nothing accepted", "fixed point except beta: rounds=1 starts=2",
-            "continue from main: --path beta --no-pr --skip beta",
+            "round 1: nothing accepted",
+            "fixed point except beta: rounds=1 starts=2",
+            (
+              #|continue from main: ["--path","beta","--no-pr","--skip","beta"]
+            ),
           ],
         )
       }
@@ -892,7 +915,11 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
         (
           true,
           [
-            "round 1: packages=1 chosen=1", "stopped: --rounds 1", "continue from main: --no-pr --rounds 1 --skip alpha --skip alpha/nested",
+            "round 1: packages=1 chosen=1",
+            "stopped: --rounds 1",
+            (
+              #|continue from main: ["--no-pr","--rounds","1","--skip","alpha","--skip","alpha/nested"]
+            ),
           ],
         )
       }
@@ -944,7 +971,9 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
           ends,
           [
             "stopped: the host refused a call in round 1: rounds=1 starts=5 tokens=0",
-            "continue from main: --no-pr --rounds 2",
+            (
+              #|continue from main: ["--no-pr","--rounds","2"]
+            ),
           ],
           msg=output,
         )

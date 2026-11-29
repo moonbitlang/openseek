@@ -5925,12 +5925,14 @@ fn bundled_workflow(name : StringView) -> String? {
           #|---
           #|import {
           #|  "moonbitlang/openseek_tools@0.2.0" @tools,
+          #|  "moonbitlang/moon_config@0.4.6",
           #|  "moonbitlang/async",
           #|  "moonbitlang/async/fs",
           #|  "moonbitlang/async/shell",
           #|  "moonbitlang/core/encoding/utf8",
           #|  "moonbitlang/core/env",
           #|  "moonbitlang/core/json",
+          #|  "moonbitlang/core/path",
           #|}
           #|---
           #|
@@ -5973,8 +5975,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|local branch. FOCUS, joined with spaces, is an emphasis for workers; a
           #|  #|word of it that starts with `-` must follow `--`.
           #|  #|
-          #|  #|A run that stops short, or gives packages up, prints the arguments that
-          #|  #|continue it from its last round's branch.
+          #|  #|A run that stops short, or gives packages up, prints the mbtx args as a
+          #|  #|JSON array to continue from its last round's branch.
           #|
           #|///|
           #|const DefaultPackages : Int = 8
@@ -6629,7 +6631,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  if !options.focus.is_empty() {
           #|    args.append(["--", options.focus])
           #|  }
-          #|  args.join(" ")
+          #|  Json::array(args.map(Json::string)).stringify()
           #|}
           #|
           #|///|
@@ -6829,27 +6831,15 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let production : Array[String] = []
           #|  let tests : Array[String] = []
           #|  for entry in manifests(["moon.pkg"]) {
-          #|    // `import { "a", "b" @b, } for "test"`: the names up to the closing
-          #|    // brace, and what follows it.
-          #|    let mut block : Array[String]? = None
-          #|    for line in entry.1.split("\n") {
-          #|      let line = line.trim()
-          #|      match block {
-          #|        None if line.has_prefix("import") && line.has_suffix("{") =>
-          #|          block = Some([])
-          #|        None => ()
-          #|        Some(names) if line.has_prefix("}") => {
-          #|          if line.contains("for \"test\"") || line.contains("for \"wbtest\"") {
-          #|            tests.append(names)
-          #|          } else {
-          #|            production.append(names)
-          #|          }
-          #|          block = None
-          #|        }
-          #|        Some(names) =>
-          #|          if line is ['"', .. rest] && rest.split_once("\"") is Some((name, _)) {
-          #|            names.push(name.to_owned())
-          #|          }
+          #|    let parsed = @moon_config.parse_moon_pkg(entry.1, validate=false)
+          #|    for statement in parsed.ast.0 {
+          #|      guard statement is Import(items~, kind~, ..) else { continue }
+          #|      let imports = match kind {
+          #|        Normal => production
+          #|        Test | Wbtest => tests
+          #|      }
+          #|      for item in items {
+          #|        imports.push(item.path)
           #|      }
           #|    }
           #|  }
@@ -6905,9 +6895,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// is not (a dependency, or a `moon.work` member beside the checkout) is
           #|/// left out.
           #|async fn package_dirs() -> Map[String, String] {
-          #|  let root = @fs.realpath(
-          #|    run("git", ["rev-parse", "--show-toplevel"]).trim(),
-          #|  )
+          #|  let root = @fs.realpath(run("git", ["rev-parse", "--show-toplevel"]).trim())
           #|  let packages : Array[(String, Array[String])] = []
           #|  let seen : Set[String] = Set([])
           #|  for line in run("moon", ["check", "--dry-run"]).split("\n") {
@@ -6932,7 +6920,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let sample : Array[String] = []
           #|  for entry in packages {
           #|    for file in entry.1 {
-          #|      if sample.length() < 400 && !file.has_prefix("/") {
+          #|      if sample.length() < 400 && !@path.Path(file).is_absolute() {
           #|        sample.push(file)
           #|      }
           #|    }
@@ -6951,26 +6939,74 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      base = dir
           #|      most = found
           #|    }
-          #|    match dir.rev_split_once("/") {
-          #|      Some((parent, _)) if !parent.is_empty() => dir = parent.to_owned()
-          #|      _ => break
+          #|    let parent = @path.Path(dir).dirname().to_string()
+          #|    if parent == dir {
+          #|      break
           #|    }
+          #|    dir = parent
           #|  }
           #|  let dirs : Map[String, String] = Map([])
           #|  for entry in packages {
           #|    let (name, files) = entry
           #|    for file in files {
-          #|      let path = if file.has_prefix("/") { file } else { "\{base}/\{file}" }
+          #|      let path = if @path.Path(file).is_absolute() {
+          #|        file
+          #|      } else {
+          #|        "\{base}/\{file}"
+          #|      }
           #|      guard @fs.exists(path) else { continue }
           #|      let real = @fs.realpath(path)
-          #|      if real.strip_prefix("\{root}/") is Some(inside) &&
-          #|        !inside.has_prefix(".mooncakes/") {
-          #|        dirs[name] = parts(inside.to_owned()).0
+          #|      if checkout_package_dir(root, real, @path.sep) is Some(dir) {
+          #|        dirs[name] = dir
           #|      }
           #|      break
           #|    }
           #|  }
           #|  dirs
+          #|}
+          #|
+          #|///|
+          #|/// Compare canonical host paths and return the package directory as Git spells it.
+          #|fn checkout_package_dir(
+          #|  root : String,
+          #|  file : String,
+          #|  separator : Char,
+          #|) -> String? {
+          #|  let slash = (path : String) => {
+          #|    if separator == '\\' {
+          #|      path.replace_all(old="\\", new="/")
+          #|    } else {
+          #|      path
+          #|    }
+          #|  }
+          #|  let prefix = "\{slash(root).trim_end(chars="/")}/"
+          #|  guard slash(file).strip_prefix(prefix) is Some(inside) &&
+          #|    !inside.has_prefix(".mooncakes/") else {
+          #|    return None
+          #|  }
+          #|  Some(parts(inside.to_owned()).0)
+          #|}
+          #|
+          #|///|
+          #|test "checkout package directories use Git separators" {
+          #|  assert_eq(
+          #|    checkout_package_dir("C:\\work", "C:\\work\\src\\x.mbt", '\\'),
+          #|    Some("src"),
+          #|  )
+          #|  assert_eq(checkout_package_dir("C:\\", "C:\\x.mbt", '\\'), Some(""))
+          #|  assert_eq(
+          #|    checkout_package_dir("\\\\host\\share", "\\\\host\\share\\pkg\\x.mbt", '\\'),
+          #|    Some("pkg"),
+          #|  )
+          #|  assert_eq(checkout_package_dir("C:\\work", "C:\\worktree\\x.mbt", '\\'), None)
+          #|  assert_eq(
+          #|    checkout_package_dir("C:\\work", "C:\\work\\.mooncakes\\dep\\x.mbt", '\\'),
+          #|    None,
+          #|  )
+          #|  assert_eq(
+          #|    checkout_package_dir("/work", "/work/a\\b/x.mbt", '/'),
+          #|    Some("a\\b"),
+          #|  )
           #|}
           #|
           #|///|

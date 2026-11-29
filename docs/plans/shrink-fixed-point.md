@@ -276,8 +276,8 @@ to. Run it in a checkout of its own: a worktree at the default branch.
 - Live: at most 8 workers plus their reviewers (16 children).
 - A run that stops short (`--rounds`, the start quota, the trace budget) or
   gives packages up prints
-  `continue from <branch>: <arguments>`: check out that branch and run again
-  with them. The arguments keep `--path`, `--max-packages`,
+  `continue from <branch>: <JSON array>`. Check out that branch and pass
+  the array as `args` to mbtx. The arguments keep `--path`, `--max-packages`,
   `--check-target`, `--check-in`, `--rounds`, `--no-pr` or `--stack-on <branch>`,
   `--exclude`, every skipped package (given and given-up, as exact
   `--skip`) and the focus. Desktop shows the line; it never continues by
