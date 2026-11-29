@@ -769,8 +769,5 @@ fn CodeEditorWidget::is_current_model(
   self : CodeEditorWidget,
   model : @model.TextModel,
 ) -> Bool {
-  match self.get_model() {
-    Some(current) => current.same(model)
-    None => false
-  }
+  self.get_model() is Some(current) && current.same(model)
 }

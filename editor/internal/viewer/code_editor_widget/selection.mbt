@@ -27,10 +27,9 @@ fn CodeEditorWidget::view_selection(
   self : CodeEditorWidget,
 ) -> @core.Selection? {
   guard self.is_code_presentation() else { return None }
-  match self.get_view_model() {
-    Some(view_model) => Some(view_model.cursor.get_view_selection())
-    None => None
-  }
+  self
+  .get_view_model()
+  .map(view_model => view_model.cursor.get_view_selection())
 }
 
 ///|

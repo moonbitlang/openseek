@@ -409,14 +409,7 @@ fn CodeEditorWidget::managed_view_zone_top(
   }
   guard self.get_view_model() is Some(view_model) else { return None }
   let whitespaces = view_model.get_whitespaces()
-  let mut target_index = -1
-  for index in 0..<whitespaces.length() {
-    if whitespaces[index].id == zone_id {
-      target_index = index
-      break
-    }
-  }
-  if target_index < 0 {
+  guard whitespaces.search_by(w => w.id == zone_id) is Some(target_index) else {
     return None
   }
   let after_view_line_number = whitespaces[target_index].after_line_number

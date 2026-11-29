@@ -268,10 +268,7 @@ pub fn CodeEditorWidget::get_visible_column_from_position(
 pub fn CodeEditorWidget::get_selections(
   self : CodeEditorWidget,
 ) -> Array[@core.Selection]? {
-  match self.get_selection() {
-    Some(selection) => Some([selection])
-    None => None
-  }
+  self.get_selection().map(selection => [selection])
 }
 
 ///|

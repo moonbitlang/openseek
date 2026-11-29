@@ -125,10 +125,7 @@ fn CodeBrowserData::contains_active_element(self : CodeBrowserData) -> Bool {
 fn CodeEditorWidget::current_code_browser_data(
   self : CodeEditorWidget,
 ) -> CodeBrowserData? {
-  match self.model_slot.current {
-    Some(model_data) => model_data.browser
-    None => None
-  }
+  self.model_slot.current.bind(model_data => model_data.browser)
 }
 
 ///|

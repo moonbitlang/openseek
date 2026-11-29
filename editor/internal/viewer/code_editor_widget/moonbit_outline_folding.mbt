@@ -47,8 +47,8 @@ fn is_moonbit_outline_space(code : Int32) -> Bool {
 
 ///|
 fn moonbit_outline_trim_start(text : StringView) -> StringView {
-  for i in 0..<text.length() {
-    if !is_moonbit_outline_space(text[i].to_int()) {
+  for i, c in text {
+    if !is_moonbit_outline_space(c.to_int()) {
       return text[i:]
     }
   }

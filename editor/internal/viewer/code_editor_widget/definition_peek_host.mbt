@@ -291,10 +291,8 @@ fn CodeEditorWidget::references_action_available(
   self : CodeEditorWidget,
 ) -> Bool {
   guard self.references_peek_available() else { return false }
-  match self.get_model() {
-    Some(model) => self.services.languages.has_references_provider(model)
-    None => false
-  }
+  self.get_model() is Some(model) &&
+  self.services.languages.has_references_provider(model)
 }
 
 ///|
