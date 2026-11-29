@@ -378,10 +378,9 @@ fn CodeEditorWidget::build_view_model(
     now=@base_browser.wall_clock_now_ms,
     attached_view~,
     emit_view_tokens_changed=ranges => {
-      let changed_ranges : Array[(Int32, Int32)] = []
-      for range in ranges {
-        changed_ranges.push((range.from_line_number, range.to_line_number))
-      }
+      let changed_ranges : Array[(Int32, Int32)] = [
+        for range in ranges => (range.from_line_number, range.to_line_number)
+      ]
       self.emit_view_event(
         ViewTokensChanged(view_tokens_changed_event(changed_ranges)),
       )

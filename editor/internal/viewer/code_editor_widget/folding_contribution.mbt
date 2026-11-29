@@ -81,9 +81,8 @@ fn CodeEditorWidget::folding_selected_lines(
 /// The `FoldingAction.runEditorCommand` tail (`folding.ts:562-566`): after
 /// the state change, keep the selection's start on screen.
 fn CodeEditorWidget::folding_reveal_selection(self : CodeEditorWidget) -> Unit {
-  match self.get_selection() {
-    Some(selection) => self.folding_reveal(selection.start())
-    None => ()
+  if self.get_selection() is Some(selection) {
+    self.folding_reveal(selection.start())
   }
 }
 
