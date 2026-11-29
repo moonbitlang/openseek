@@ -757,10 +757,7 @@ fn CodeEditorWidget::markdown_comment_refresh_is_current(
   if self.disposed || state.generation != generation {
     return false
   }
-  match self.get_model() {
-    Some(current_model) => current_model.same(model)
-    None => false
-  }
+  self.get_model() is Some(current_model) && current_model.same(model)
 }
 
 ///|
