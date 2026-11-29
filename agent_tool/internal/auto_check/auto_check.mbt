@@ -20,7 +20,7 @@ async fn auto_check_summary(path : String) -> String? {
     return None
   }
   guard check_cwd(path) is Some(cwd) else { return None }
-  let result = @async.with_timeout_opt(check_timeout_ms(path), () => {
+  let result = @async.with_timeout_opt(@moon_check.TimeoutMs, () => {
     collect_process_output(
       "moon",
       check_args(path, ["--diagnostic-limit", "1"]),
@@ -319,9 +319,10 @@ pub(all) enum CheckOutcome {
 ///|
 /// Run `moon check --json` for the project containing `path`, or for the
 /// standalone .mbtx script itself, and tally its diagnostics.
-pub async fn check(path : String) -> CheckOutcome {
+pub async fn check(path : String, project_timeout_ms? : Int32) -> CheckOutcome {
   guard check_cwd(path) is Some(cwd) else { return NotApplicable }
-  let result = @async.with_timeout_opt(check_timeout_ms(path), () => {
+  let timeout_ms = check_timeout_ms(path, project_timeout_ms)
+  let result = @async.with_timeout_opt(timeout_ms, () => {
     collect_process_output(
       "moon",
       check_args(path, [
@@ -578,11 +579,11 @@ fn check_args(path : String, options : Array[String]) -> Array[String] {
 
 ///|
 /// A project check can compile the whole workspace from a cold worker worktree.
-fn check_timeout_ms(path : String) -> Int32 {
+fn check_timeout_ms(path : String, project_timeout_ms : Int32?) -> Int32 {
   if path.has_suffix(".mbtx") {
     @moon_check.TimeoutMs
   } else {
-    @moon_check.ProjectTimeoutMs
+    project_timeout_ms.unwrap_or(@moon_check.TimeoutMs)
   }
 }
 

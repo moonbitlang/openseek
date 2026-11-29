@@ -1,10 +1,6 @@
 ///|
-/// Short deadline for a standalone script check or package graph lookup.
+/// Default deadline for automatic checks and package graph lookups.
 pub const TimeoutMs : Int32 = 30000
-
-///|
-/// Full project checks can compete with other workers' cold builds.
-pub const ProjectTimeoutMs : Int32 = 180_000
 
 ///|
 /// Maximum number of characters captured from a follow-up `moon check`.

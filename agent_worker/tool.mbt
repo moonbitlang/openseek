@@ -201,7 +201,10 @@ pub async fn run_child(
           workspace_root=input.worker_root,
           file_state~,
           write_scope~,
-          on_post_check_timeout=() => post_edit_check_timeouts += 1,
+          post_check={
+            project_timeout_ms: 120_000,
+            on_timeout: () => post_edit_check_timeouts += 1,
+          },
         ),
         @multi_edit.definition(
           workspace_root=input.worker_root,

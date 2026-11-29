@@ -1,8 +1,11 @@
 ///|
 test "post-edit checks use the deadline for their compilation scope" {
-  assert_eq(check_timeout_ms("pkg/lib.mbt"), @moon_check.ProjectTimeoutMs)
-  assert_eq(check_timeout_ms("pkg/moon.pkg"), @moon_check.ProjectTimeoutMs)
-  assert_eq(check_timeout_ms("tools/run.mbtx"), @moon_check.TimeoutMs)
+  assert_eq(check_timeout_ms("pkg/lib.mbt", None), @moon_check.TimeoutMs)
+  assert_eq(check_timeout_ms("pkg/lib.mbt", Some(120_000)), 120_000)
+  assert_eq(
+    check_timeout_ms("tools/run.mbtx", Some(120_000)),
+    @moon_check.TimeoutMs,
+  )
 }
 
 ///|

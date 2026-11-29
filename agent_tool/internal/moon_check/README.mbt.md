@@ -13,16 +13,15 @@ This package holds no policy about *when* to check — only what the check is.
 
 ```mbt check
 ///|
-test "the check bounds are constants, not caller choices" {
+test "default check bounds" {
   inspect(@moon_check.TimeoutMs, content="30000")
-  inspect(@moon_check.ProjectTimeoutMs, content="180000")
   inspect(@moon_check.MaxOutputChars, content="12000")
 }
 ```
 
-Standalone script checks and package graph discovery have a 30-second ceiling.
-Project checks get three minutes to compile dependencies in cold worker
-worktrees. Plain write feedback captures at most 12000 characters.
+Checks default to 30 seconds. A worker's direct `edit` allows 120 seconds
+for a post-write project check in its cold worktree. Plain write feedback
+captures at most 12000 characters.
 
 ## `format_output` — success is the absence of an exit line
 
