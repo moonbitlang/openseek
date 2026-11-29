@@ -91,12 +91,7 @@ fn observe(
   emit : @cmd.Emit[Msg],
 ) -> @sub.Sub {
   @sub.custom_sub(
-    "cloud-events-" +
-    epoch.to_string() +
-    ":" +
-    id +
-    ":" +
-    conversation.watch_request.to_string(),
+    "cloud-events-\{epoch}:\{id}:\{conversation.watch_request}",
     Local,
     Observation,
     (_, scheduler) => {
