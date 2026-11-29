@@ -7,7 +7,7 @@ const GitHistoryPageSize = 50
 
 ///|
 fn history_diff_key(diff : @dock.GitHistoryDiff) -> String {
-  diff.commit + "\u{0}" + diff.path.0
+  "\{diff.commit}\u{0}\{diff.path.0}"
 }
 
 ///|

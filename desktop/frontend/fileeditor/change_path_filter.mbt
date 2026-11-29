@@ -162,7 +162,7 @@ fn change_extension_options(state : State) -> Array[(String?, Int32)] {
       }
     }
   }
-  let options = counts.iter().to_array()
+  let options = counts.to_array()
   options.sort_by((a, b) => {
     extension_label(a.0).lexical_compare(extension_label(b.0))
   })
