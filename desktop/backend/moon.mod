@@ -5,7 +5,7 @@ version = "0.1.5"
 import {
   "tonyfettes/url@0.3.5",
   "moonbitlang/jsonl@0.2.1",
-  "moonbitlang/openseek_protocol@0.4.3",
+  "moonbitlang/openseek_protocol@0.4.4",
   "moonbit-community/pty@0.4.4",
   "moonbit-community/flate@0.10.0",
   "moonbit-community/skills@0.2.0",
