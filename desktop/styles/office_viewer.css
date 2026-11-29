@@ -863,7 +863,7 @@
   .office-presentation-layout { grid-template-columns: 92px minmax(0, 1fr); }
 }
 /* Citation targets are independent of text/cell selection and Agent feedback. */
-#openseek-office-surface .office-citation-target:is(td, .page) {
+#openseek-office-surface .office-citation-target:is(td, .page, .pptx-slide) {
   outline: 3px solid #e8a020;
   outline-offset: -3px;
   box-shadow: inset 0 0 0 2px #fff8;

@@ -6,6 +6,7 @@ pub(all) enum Target {
   WordHeading(String)
   WordParagraph(String)
   ExcelRange(sheet~ : String, range~ : String)
+  PowerPointSlide(Int32)
 }
 
 ///|
@@ -116,6 +117,11 @@ pub fn parse(reference : String) -> Reference? {
     fields.get("range") is Some(range) &&
     range_bounds(range) is Some(_) {
     ExcelRange(sheet~, range~)
+  } else if lower.has_suffix(".pptx") &&
+    fields.length() == 1 &&
+    fields.get("slide") is Some(slide) &&
+    positive(slide, maximum=2147483647) is Some(slide) {
+    PowerPointSlide(slide)
   } else {
     return None
   }
@@ -123,12 +129,14 @@ pub fn parse(reference : String) -> Reference? {
 }
 
 ///|
-/// Keep the original citation format's explicit PDF page labels useful in
-/// saved answers. Other prose is presentation; new links carry explicit targets.
+/// Keep the original citation format's explicit PDF page and PowerPoint slide
+/// labels useful in saved answers. Other prose is presentation; new links carry
+/// explicit targets.
 pub fn citation_destination(path : String, summary : String) -> String {
-  guard !path.contains("#") && path.to_lower().has_suffix(".pdf") else {
-    return path
-  }
+  let lower = path.to_lower()
+  let pdf = lower.has_suffix(".pdf")
+  let pptx = lower.has_suffix(".pptx")
+  guard !path.contains("#") && (pdf || pptx) else { return path }
   let split = match summary.rev_split_once("—") {
     Some(_) as split => split
     None => summary.rev_split_once("–")
@@ -140,10 +148,12 @@ pub fn citation_destination(path : String, summary : String) -> String {
   let chinese = metadata.has_prefix("第")
   let number = if chinese {
     metadata[1:].trim_start().to_owned()
-  } else if metadata.to_lower().has_prefix("page ") {
+  } else if pdf && metadata.to_lower().has_prefix("page ") {
     metadata[5:].trim_start().to_owned()
-  } else if metadata.has_prefix("p.") {
+  } else if pdf && metadata.has_prefix("p.") {
     metadata[2:].trim_start().to_owned()
+  } else if pptx && metadata.to_lower().has_prefix("slide ") {
+    metadata[6:].trim_start().to_owned()
   } else {
     return path
   }
@@ -157,7 +167,7 @@ pub fn citation_destination(path : String, summary : String) -> String {
   guard length > 0 else { return path }
   let tail = number[length:].trim_start()
   guard (if chinese {
-    tail.has_prefix("页")
+    tail.has_prefix("页") || (pptx && tail.has_prefix("张"))
   } else {
     tail.is_empty() ||
     tail.has_prefix(",") ||
@@ -167,9 +177,14 @@ pub fn citation_destination(path : String, summary : String) -> String {
   }) else {
     return path
   }
-  let page = positive(number[:length], maximum=2147483647)
-  match page {
-    Some(page) => "\{path}#page=\{page}"
+  let index = positive(number[:length], maximum=2147483647)
+  match index {
+    Some(index) =>
+      if pptx {
+        "\{path}#slide=\{index}"
+      } else {
+        "\{path}#page=\{index}"
+      }
     None => path
   }
 }
