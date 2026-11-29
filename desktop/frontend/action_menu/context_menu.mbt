@@ -312,14 +312,11 @@ fn context_definition(
     }
   }
   guard !navigation.is_empty() || !clipboard.is_empty() else { return None }
-  let entries = navigation
   if !navigation.is_empty() && !clipboard.is_empty() {
-    entries.push(Separator)
+    navigation.push(Separator)
   }
-  for entry in clipboard {
-    entries.push(entry)
-  }
-  Some({ label: ui(locale, ContextMenu), entries, })
+  navigation.append(clipboard)
+  Some({ label: ui(locale, ContextMenu), entries: navigation, })
 }
 
 ///|
