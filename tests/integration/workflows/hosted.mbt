@@ -110,16 +110,6 @@ fn FakeHost::answer(
       let waiting = [
         for id in ids if id is String(id) && self.running.contains(id) => id
       ]
-      // A worker reported ended before its capture finished: every read
-      // until the next wait sees its worktree still working.
-      for id in ids {
-        if id is String(id) &&
-          !waiting.contains(id) &&
-          self.fixture.get("capture:\{id}") is Some(captured) {
-          self.fixture.remove("capture:\{id}")
-          self.workspaces[id] = @json.parse(captured)
-        }
-      }
       if self.name != "simplify" {
         self.running.clear()
       } else if self.mode == "simplify-transient" &&
@@ -129,7 +119,17 @@ fn FakeHost::answer(
         self.running.retain(id => !id.has_prefix("unrelated-"))
       } else if waiting is [first, ..] &&
         self.running.search(first) is Some(index) {
-        ignore(self.running.remove(index))
+        if self.fixture.get("capture:\{first}") is Some(captured) {
+          // One wait times out during capture; the worker still owns its slot.
+          self.fixture.remove("capture:\{first}")
+          self.fixture["publish:\{first}"] = captured
+        } else {
+          if self.fixture.get("publish:\{first}") is Some(captured) {
+            self.workspaces[first] = @json.parse(captured)
+            self.fixture.remove("publish:\{first}")
+          }
+          ignore(self.running.remove(index))
+        }
       }
       let jobs : Array[Json] = ids.map(id => {
         "job_id": id,

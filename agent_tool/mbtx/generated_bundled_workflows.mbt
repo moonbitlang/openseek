@@ -6228,20 +6228,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    for id in wait_any(live.keys().collect(), slots) {
           #|      guard live.get(id) is Some(role) else { continue }
           #|      let end = finish(id)
-          #|      // The host reports a worker ended once its outcome is recorded, and
-          #|      // captures its worktree after that: until the capture is done, it is
-          #|      // still running, and it still holds one of the host's worker slots.
-          #|      if role is Worker(_) &&
-          #|        end.subagent
-          #|        is {
-          #|          "workspace": {
-          #|            "worktree": { "state": { "kind": "working", .. }, .. },
-          #|            ..
-          #|          },
-          #|          ..
-          #|        } {
-          #|        continue
-          #|      }
           #|      live.remove(id)
           #|      tokens += end.tokens
           #|      match role {

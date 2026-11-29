@@ -161,7 +161,7 @@ fn FakeHost::simplify_child(
           } : Json)
       }
       self.workspaces[job] = workspace(state)
-      // Beta's first read races its capture.
+      // Beta holds its slot through a simulated slow capture.
       if dir == "beta" {
         self.workspaces[job] = workspace({ "kind": "working" })
         self.fixture["capture:\{job}"] = workspace(state).stringify()

@@ -352,8 +352,8 @@ repository as `origin` and a stub `gh` (the same executable trick the
 - Only a `committed` capture on the pinned base with a `done` report reaches
   review. `partial`, `no_changes`, `unmergeable`, a moved base and a worker
   without a report do not.
-- A worker reported ended while its worktree is still `working` is waited for
-  again, and its change still reaches review.
+- A wait that times out during capture keeps the worker running. The next
+  wait returns the published change, which reaches review.
 - `ACCEPT` publishes. `REJECT`, a hedged verdict, a refused reviewer and a
   reviewer without a report do not; the last two fail the run.
 - An accepted change is pushed to the bare `origin` under
@@ -390,7 +390,7 @@ Implementation review (Codex, high, whole branch):
 
 | Codex finding | Resolution |
 |---|---|
-| HIGH: a worker can read as ended before its capture finishes, so a valid change is skipped and a slot freed early | A worker still `working` stays in the wait set; the fake host now races capture the same way |
+| HIGH: a worker can report before its capture finishes | Script waits return it as ended only after publication releases its slot; the fixture covers a timeout during capture |
 | MEDIUM: `gh repo view` may name a repository other than `origin` | `--repo` is resolved from `origin`'s URL |
 | MEDIUM: remote branch names collide across sweeps | The branch carries the commit's first 8 characters |
 | MEDIUM: a push or `gh` timeout aborts the remaining packages | Caught per package; the run still prints its report |
