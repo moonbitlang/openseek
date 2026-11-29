@@ -929,7 +929,7 @@ fn bounded_text_search_error_message(message : String) -> String {
     return message
   }
   let end = safe_utf16_start(message, MaxTextSearchErrorMessageUnits)
-  message[:end].to_owned() + "…"
+  "\{message[:end]}…"
 }
 
 ///|
