@@ -146,7 +146,7 @@ async test "retained trace stays within job record bounds without truncating cli
     let tool = leaf(name="large", execute=Sync(_ => @agent_tool.respond(text)))
     let service = Service::start(group, Tools([tool]))
     let program = service.register()
-    for _ in 0..<16 {
+    for _ in 0..<32 {
       assert_true(
         request(program.env(), "large", {})
         is { "content": String(content), .. } &&
@@ -154,11 +154,12 @@ async test "retained trace stays within job record bounds without truncating cli
       )
     }
     let trace = program.trace()
-    assert_true(@utf8.encode(trace.stringify()).length() < 530000)
+    let bytes = @utf8.encode(trace.stringify()).length()
+    assert_true(bytes > 512 * 1024 && bytes <= MaxTraceBytes + 1024)
     guard trace is { "ptc_calls": Array(calls), .. } else {
       fail("missing calls")
     }
-    assert_eq(calls.length(), 16)
+    assert_eq(calls.length(), 32)
     assert_true(
       calls.any(call => {
         call is { "result": { "trace_truncated": true, .. }, .. }

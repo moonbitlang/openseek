@@ -36,8 +36,7 @@ reviewing it. The host already provides everything the script needs:
   `unmergeable {defects}` or `capture_failed {reasons}`, plus the worker's own
   report (`status` `done`, `partial` or `failed`, `summary`,
   `verification`). See [subagents](subagents.md), "As built", PR 7.
-- At most 16 children run at once per session, 8 of them workers (raised from
-  4 by this change, so a sweep's workers and their reviewers fit together),
+- At most 16 children run at once per session, including workers,
   and a script may start at most 64. A start past a limit is refused with a reason, never
   queued.
 - The mbtx policy admits every command the script runs: `git rev-parse`,
@@ -53,9 +52,9 @@ reviewing it. The host already provides everything the script needs:
 
 - `--path DIR` (repeatable): sweep only packages under these directories.
   Default: the whole repository.
-- `--scouts N`: how many scouts run in parallel (default 8, at most 16).
+- `--scouts N`: how many scouts run in parallel (default and maximum 16).
 - `--max-prs N`: at most this many packages are changed, one PR each (default
-  8, at most 16).
+  and maximum 16).
 - `--no-pr`: stop after review; accepted changes stay on their local branches
   and are listed. Nothing is pushed.
 - `FOCUS`: free text joined with spaces, e.g. `pattern matching in parsers`.
@@ -159,14 +158,17 @@ default step budget), with:
   - Report `done` only when every required check passed, and name each
     command and its result in `verification`.
 
-At most 8 workers run at once. The script starts up to 8, then starts the next
-whenever one ends (`job_wait` returns when any ends). A refused start is
-recorded for that package, and the queue continues.
+The script starts one worker for each selected package, up to 16 in parallel.
+If the session is full, the sweep keeps the package pending. Each job wait
+reports free session and worker slots, including when the wait times out, so
+the sweep can fill newly available slots without resending briefs while the
+session stays full. Other refusals are recorded immediately,
+as is a full session when the sweep has no live child to wait for.
 
-The host reports a worker ended as soon as its outcome is recorded, and
-captures its worktree only after that, so `job_output` can still show the
-worktree `working`. Such a worker is not done: it stays in the wait set (and
-keeps its slot, as it does on the host) until a later read shows the capture.
+A child's outcome can be recorded before its slot is released. The script's
+`job_wait` keeps the child running until its terminal record is published,
+including worktree capture for workers. A direct `job_output` read during
+capture can still show the worktree as `working`.
 
 A change moves on to review only when all of these hold. Otherwise it stops
 here, and the reason is printed:
@@ -299,9 +301,8 @@ and confirm the generated `.mbti` is unchanged.
 ## Budget
 
 - **Children:** at most 16 scouts, 16 workers and 16 reviewers, so 48 starts,
-  inside the 64-start quota. Live at once: at most 16 scouts (the whole
-  session's allowance, so the default is 8), then at most 8 workers plus their
-  reviewers, which also fits in 16.
+  inside the 64-start quota. Up to 16 scouts run first. Workers then use up
+  to 16 slots, and a reviewer takes its worker's slot after capture finishes.
 - **Steps:** scouts 80, workers the kind's default (300), reviewers 60.
 - **Tokens:** each child's usage is summed and printed. There is no token
   budget flag in the first version; `--max-prs` and `--scouts` are the cost
@@ -346,15 +347,13 @@ repository as `origin` and a stub `gh` (the same executable trick the
 - Scouts get the right slices, labels, step budgets and guidance.
 - Citations map to packages; citations naming other files, and duplicates,
   are dropped; the top `--max-prs` packages are chosen in rank order.
-- Workers get valid, distinct names and disjoint file lists, and never more
-  than 8 run at once: nine packages queue past the cap, and the fake host
-  refuses a ninth live worker, as the real one does. A refused worker is
-  reported, and the rest continue.
+- Workers get valid, distinct names and disjoint file lists. With 16 candidate
+  packages and default arguments, 16 scouts start and 16 workers run at once.
 - Only a `committed` capture on the pinned base with a `done` report reaches
   review. `partial`, `no_changes`, `unmergeable`, a moved base and a worker
   without a report do not.
-- A worker reported ended while its worktree is still `working` is waited for
-  again, and its change still reaches review.
+- A wait that times out during capture keeps the worker running. The next
+  wait returns the published change, which reaches review.
 - `ACCEPT` publishes. `REJECT`, a hedged verdict, a refused reviewer and a
   reviewer without a report do not; the last two fail the run.
 - An accepted change is pushed to the bare `origin` under
@@ -391,7 +390,7 @@ Implementation review (Codex, high, whole branch):
 
 | Codex finding | Resolution |
 |---|---|
-| HIGH: a worker can read as ended before its capture finishes, so a valid change is skipped and a slot freed early | A worker still `working` stays in the wait set; the fake host now races capture the same way |
+| HIGH: a worker can report before its capture finishes | Script waits return it as ended only after publication releases its slot; the fixture covers a timeout during capture |
 | MEDIUM: `gh repo view` may name a repository other than `origin` | `--repo` is resolved from `origin`'s URL |
 | MEDIUM: remote branch names collide across sweeps | The branch carries the commit's first 8 characters |
 | MEDIUM: a push or `gh` timeout aborts the remaining packages | Caught per package; the run still prints its report |

@@ -277,15 +277,41 @@ async test "workers are capped apart from the other subagents" {
     guard h.start_worker("one", ["lib"]) is Started(job_id~, ..) else {
       fail("the worker did not start")
     }
-    guard h.start_worker("two", ["other"]) is Unavailable(reason) else {
+    guard h.start_worker("two", ["other"]) is WorkersBusy(1) else {
       fail("a second worker started past the cap")
     }
-    assert_true(reason.contains("1 workers are already running"), msg=reason)
-    let (scout, _) = h.start()
+    assert_eq(h.launcher.available_workers(), 0)
+    let launch : @protocol.SubagentLaunch = Script(
+      program="finished-script",
+      call=0,
+    )
+    guard h.launcher.start(
+        kind="explore",
+        input={ "query": "q" },
+        label="scout",
+        launch~,
+        validate=accept,
+      )
+      is Started(job_id=scout, ..) else {
+      fail("a read-only child should fit")
+    }
+    h.launcher.close_owner("finished-script")
+    assert_true(
+      h.launcher.start(
+        kind="worker",
+        input={ "task": "t" },
+        label="closed",
+        launch=Script(program="finished-script", call=1),
+        validate=accept,
+        workplace=Worktree({ name: "closed", allowed_paths: ["other"], }),
+      )
+      is Unavailable(_),
+    )
     ignore(h.runtime.stop(job_id))
-    ignore(h.runtime.stop(scout))
+    ignore(h.settled(scout))
     ignore(h.settled(job_id))
     // Its slot is back once it has ended.
+    assert_eq(h.launcher.available_workers(), 1)
     guard h.start_worker("two", ["other"]) is Started(job_id~, ..) else {
       fail("the freed worker slot was refused")
     }

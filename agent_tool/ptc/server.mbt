@@ -26,8 +26,8 @@ const SendTimeoutMs : Int32 = 5000
 const MaxReplyChars : Int32 = 65536
 
 ///|
-/// Retained trace budget, below the durable job reader's 1 MiB cap.
-const MaxTraceBytes : Int32 = 524288
+/// Leave room for job metadata inside the 2 MiB durable record.
+const MaxTraceBytes : Int32 = 1024 * 1024
 
 ///|
 /// Per-entry headroom reserved for a terminal status and an omitted-result
@@ -670,7 +670,7 @@ async fn Program::execute(
     self.calls[index] = entry
   } else {
     // The client still receives the full bounded response. Retained job
-    // metadata must fit the existing 1 MiB durable-record reader.
+    // metadata must fit the durable-record reader.
     self.calls[index] = call_entry(name, arguments, "done", result={
       "version": 1,
       "content": "Result omitted from retained trace: trace size limit reached",

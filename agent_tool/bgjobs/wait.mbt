@@ -23,7 +23,13 @@ pub async fn BgJobRuntime::wait_any(
       fail("no background job with id \{id}")
     }
   }
-  while !ids.any(id => self.jobs.get(id) is Some(job) && job.phase == Published) {
+  while !ids.any(id => self.is_published(id)) {
     self.settled.wait()
   }
+}
+
+///|
+/// Whether the job's terminal record and completion notice have been published.
+pub fn BgJobRuntime::is_published(self : BgJobRuntime, id : String) -> Bool {
+  self.jobs.get(id) is Some(job) && job.phase == Published
 }

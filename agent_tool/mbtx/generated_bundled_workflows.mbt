@@ -5954,25 +5954,15 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|start subagents.
           #|  #|
           #|  #|--path DIR (repeatable) sweeps only packages under DIR. --scouts N runs N
-          #|  #|scouts (default 8, at most 16). --max-prs N changes at most N packages
-          #|  #|(default 8, at most 16), at most 8 at once. --no-pr keeps accepted changes on their local
-          #|  #|branches. FOCUS, joined with spaces, is an emphasis for scouts and workers.
-          #|
-          #|///|
-          #|const DefaultScouts : Int32 = 8
+          #|  #|scouts (default and maximum 16). --max-prs N changes at most N packages
+          #|  #|in parallel (default and maximum 16). --no-pr keeps accepted changes on
+          #|  #|their local branches. FOCUS, joined with spaces, is an emphasis for scouts and workers.
           #|
           #|///|
           #|const MaxScouts : Int32 = 16
           #|
           #|///|
-          #|const DefaultPrs : Int32 = 8
-          #|
-          #|///|
           #|const MaxPrs : Int32 = 16
-          #|
-          #|///|
-          #|/// Workers the engine runs at once; a ninth start is refused, not queued.
-          #|const LiveWorkers : Int32 = 8
           #|
           #|///|
           #|const ScoutSteps : Int32 = 80
@@ -6048,8 +6038,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|fn main {
           #|  let paths : Array[String] = []
-          #|  let mut scouts = DefaultScouts
-          #|  let mut max_prs = DefaultPrs
+          #|  let mut scouts = MaxScouts
+          #|  let mut max_prs = MaxPrs
           #|  let mut publish = true
           #|  let words : Array[String] = []
           #|  for args = @env.args()[1:] {
@@ -6111,17 +6101,38 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  // Scout.
           #|  let groups = slices(packages, scouts)
           #|  let launches : Array[Launch] = []
+          #|  let mut scouts_live : Array[String] = []
+          #|  let slots : Slots = { total: MaxPrs, workers: MaxPrs, }
           #|  for index, group in groups {
-          #|    launches.push(
-          #|      start(
+          #|    for ;; {
+          #|      if slots.total <= 0 && !scouts_live.is_empty() {
+          #|        let ended = wait_any(scouts_live, slots)
+          #|        scouts_live = scouts_live.filter(id => !ended.contains(id))
+          #|        continue
+          #|      }
+          #|      let launch = start(
           #|        "explore",
           #|        scout_input(group, focus),
           #|        "simplify:scout-\{index + 1}",
           #|        ScoutSteps,
-          #|      ),
-          #|    )
+          #|      )
+          #|      match launch {
+          #|        Busy(_) if !scouts_live.is_empty() => slots.total = 0
+          #|        _ => {
+          #|          if launch is Running(id) {
+          #|            scouts_live.push(id)
+          #|            slots.total -= 1
+          #|          }
+          #|          launches.push(launch)
+          #|          break
+          #|        }
+          #|      }
+          #|    }
           #|  }
-          #|  wait_all(launches)
+          #|  while !scouts_live.is_empty() {
+          #|    let ended = wait_any(scouts_live, slots)
+          #|    scouts_live = scouts_live.filter(id => !ended.contains(id))
+          #|  }
           #|  let failures : Array[String] = []
           #|  let mut tokens = 0
           #|  let found : Array[Candidate] = []
@@ -6131,7 +6142,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    let name = "scout \{index + 1}"
           #|    let id = match launch {
           #|      Running(id) => id
-          #|      Refused(why) => {
+          #|      Refused(why) | Busy(why) => {
           #|        println("\{name}: not started: \{why}")
           #|        failures.push("\{name} was not started")
           #|        continue
@@ -6156,45 +6167,67 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  }
           #|  // Select: the packages with the most candidates, one unit of work each.
           #|  let works = select(packages, found, max_prs)
-          #|  // Work and review: at most `LiveWorkers` workers at once, and each change
-          #|  // that passes the gate is reviewed as soon as its worker ends.
+          #|  // Each selected package occupies one slot, first as a worker and then,
+          #|  // if its change passes the gate, as a reviewer.
           #|  let live : Map[String, Role] = Map([])
-          #|  let mut next = 0
-          #|  for ;; {
-          #|    while next < works.length() &&
-          #|          live.values().filter(role => role is Worker(_)).count() < LiveWorkers {
-          #|      let index = next
-          #|      next += 1
-          #|      match start_worker(works[index], focus) {
-          #|        Running(id) => live[id] = Worker(index)
-          #|        Refused(why) => {
-          #|          works[index].worker = "not started: \{why}"
-          #|          failures.push(
-          #|            "the worker for \{shown(works[index].pkg.dir)} was not started",
-          #|          )
-          #|        }
+          #|  let pending : Array[Role] = [
+          #|    for index in works.length()>..0 => Worker(index)
+          #|  ]
+          #|  while !pending.is_empty() || !live.is_empty() {
+          #|    while pending.last() is Some(role) {
+          #|      if !live.is_empty() &&
+          #|        (slots.total <= 0 || (role is Worker(_) && slots.workers <= 0)) {
+          #|        break
           #|      }
+          #|      let index = match role {
+          #|        Worker(i) | Reviewer(i) => i
+          #|      }
+          #|      let work = works[index]
+          #|      let launch = match role {
+          #|        Worker(_) => start_worker(work, focus)
+          #|        Reviewer(_) =>
+          #|          start(
+          #|            "explore",
+          #|            review_input(work, work.change.unwrap()),
+          #|            "simplify:review-\{index + 1}",
+          #|            ReviewSteps,
+          #|          )
+          #|      }
+          #|      match launch {
+          #|        Running(id) => {
+          #|          live[id] = role
+          #|          slots.total -= 1
+          #|          if role is Worker(_) {
+          #|            slots.workers -= 1
+          #|          }
+          #|        }
+          #|        Busy(_) if !live.is_empty() =>
+          #|          // Capacity changed between the last wait and this start.
+          #|          break
+          #|        Refused(why) | Busy(why) =>
+          #|          match role {
+          #|            Worker(_) => {
+          #|              work.worker = "not started: \{why}"
+          #|              failures.push(
+          #|                "the worker for \{shown(work.pkg.dir)} was not started",
+          #|              )
+          #|            }
+          #|            Reviewer(_) => {
+          #|              work.review = Unreviewed("not started: \{why}")
+          #|              failures.push(
+          #|                "the review of \{shown(work.pkg.dir)} was not started",
+          #|              )
+          #|            }
+          #|          }
+          #|      }
+          #|      ignore(pending.pop())
           #|    }
           #|    if live.is_empty() {
           #|      break
           #|    }
-          #|    for id in wait_any(live.keys().collect()) {
+          #|    for id in wait_any(live.keys().collect(), slots) {
           #|      guard live.get(id) is Some(role) else { continue }
           #|      let end = finish(id)
-          #|      // The host reports a worker ended once its outcome is recorded, and
-          #|      // captures its worktree after that: until the capture is done, it is
-          #|      // still running, and it still holds one of the host's worker slots.
-          #|      if role is Worker(_) &&
-          #|        end.subagent
-          #|        is {
-          #|          "workspace": {
-          #|            "worktree": { "state": { "kind": "working", .. }, .. },
-          #|            ..
-          #|          },
-          #|          ..
-          #|        } {
-          #|        continue
-          #|      }
           #|      live.remove(id)
           #|      tokens += end.tokens
           #|      match role {
@@ -6210,21 +6243,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|            Ok(change) => {
           #|              work.worker = "committed \{short(change.commit)}"
           #|              work.change = Some(change)
-          #|              let launch = start(
-          #|                "explore",
-          #|                review_input(work, change),
-          #|                "simplify:review-\{index + 1}",
-          #|                ReviewSteps,
-          #|              )
-          #|              match launch {
-          #|                Running(id) => live[id] = Reviewer(index)
-          #|                Refused(why) => {
-          #|                  work.review = Unreviewed("not started: \{why}")
-          #|                  failures.push(
-          #|                    "the review of \{shown(work.pkg.dir)} was not started",
-          #|                  )
-          #|                }
-          #|              }
+          #|              pending.push(Reviewer(index))
           #|            }
           #|          }
           #|        }
@@ -6256,7 +6275,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|            // The change lives on origin now; the worker's local branch is
           #|            // only clutter in the repository.
           #|            ignore(
-          #|              run_output("git", ["branch", "-D", change.branch], timeout_ms=30000),
+          #|              run_output(
+          #|                "git",
+          #|                ["branch", "-D", change.branch],
+          #|                timeout_ms=30000,
+          #|              ),
           #|            ) catch {
           #|              _ => ()
           #|            }
@@ -6660,6 +6683,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  })
           #|  match started.data {
           #|    Some({ "job_id": String(id), .. }) => Running(id)
+          #|    Some({ "reason": "capacity", .. }) => Busy(started.content)
           #|    _ => Refused(started.content)
           #|  }
           #|}
@@ -6911,6 +6935,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// One child's launch: running as a job, or refused with the reason.
           #|priv enum Launch {
           #|  Running(String)
+          #|  Busy(String)
           #|  Refused(String)
           #|}
           #|
@@ -6937,30 +6962,37 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  })
           #|  match started.data {
           #|    Some({ "job_id": String(id), .. }) => Running(id)
+          #|    Some({ "reason": "capacity", .. }) => Busy(started.content)
           #|    _ => Refused(started.content)
           #|  }
           #|}
           #|
           #|///|
-          #|/// Wait until every running child has ended.
-          #|async fn wait_all(launches : Array[Launch]) -> Unit {
-          #|  let mut pending = [ for launch in launches if launch is Running(id) => id ]
-          #|  while pending is [_, ..] {
-          #|    let ended = wait_any(pending)
-          #|    pending = pending.filter(id => !ended.contains(id))
-          #|  }
+          #|priv struct Slots {
+          #|  mut total : Int32
+          #|  mut workers : Int32
           #|}
           #|
           #|///|
           #|/// Wait until at least one of `ids` has ended, or a minute has passed, and
           #|/// return the ones that ended.
-          #|async fn wait_any(ids : Array[String]) -> Array[String] {
+          #|async fn wait_any(ids : Array[String], slots : Slots) -> Array[String] {
           #|  let waited = @tools.call("job_wait", {
           #|    "job_ids": Json::array(ids.map(Json::string)),
           #|  })
-          #|  guard waited.data is Some({ "jobs": Array(jobs), .. }) else {
+          #|  guard waited.data
+          #|    is Some(
+          #|      {
+          #|        "jobs": Array(jobs),
+          #|        "free_slots": Number(total, ..),
+          #|        "free_workers": Number(workers, ..),
+          #|        ..
+          #|      },
+          #|    ) else {
           #|    fail(waited.content)
           #|  }
+          #|  slots.total = total.to_int()
+          #|  slots.workers = workers.to_int()
           #|  [
           #|    for job in jobs if !(job is { "state": "running", .. }) &&
           #|    job is { "job_id": String(id), .. } => id

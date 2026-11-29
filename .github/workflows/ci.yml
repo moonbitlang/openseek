@@ -97,6 +97,14 @@ jobs:
         # stable denies warnings across the complete integrated workspace.
         run: moon check --target ${{ matrix.target }} ${{ matrix.deny-warn }}
 
+      - name: Check standalone OpenSeek CLI against published dependencies
+        if: matrix.target == 'native'
+        run: |
+          staged="$RUNNER_TEMP/openseek-standalone"
+          node scripts/publish.mjs root --stage-only "$staged"
+          cd "$staged"
+          MOON_WORK=off moon check --target native .
+
       - name: Check generated interfaces
         # Generated interfaces are toolchain-versioned, so compare them only
         # with the stable channel that owns the committed `.mbti`. This covers
