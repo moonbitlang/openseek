@@ -3583,11 +3583,11 @@ pub impl FromJson for StartReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for StartReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["run_id"] = Json(self.run_id)
-  fields["status"] = Json(self.status)
-  fields["exit_code"] = Json(self.exit_code)
-  Json(fields)
+  {
+    "run_id": Json(self.run_id),
+    "status": Json(self.status),
+    "exit_code": Json(self.exit_code),
+  }
 }
 
 ///|
@@ -3663,13 +3663,13 @@ pub impl FromJson for SessionGroup with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionGroup with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["workspace"] = Json(self.workspace)
-  fields["name"] = Json(self.name)
-  fields["session_root"] = Json(self.session_root)
-  fields["sessions"] = Json(self.sessions)
-  fields["error"] = Json(self.error)
-  Json(fields)
+  {
+    "workspace": Json(self.workspace),
+    "name": Json(self.name),
+    "session_root": Json(self.session_root),
+    "sessions": Json(self.sessions),
+    "error": Json(self.error),
+  }
 }
 
 ///|
@@ -3685,9 +3685,7 @@ pub impl FromJson for SessionsReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionsReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["groups"] = Json(self.groups)
-  Json(fields)
+  { "groups": Json(self.groups) }
 }
 
 ///|
@@ -3711,11 +3709,11 @@ pub impl FromJson for ArchiveNeedsForceReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for ArchiveNeedsForceReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["worktree"] = Json(self.worktree)
-  fields["dirty_paths"] = Json(self.dirty_paths)
-  fields["dirty_path_count"] = Json(self.dirty_path_count)
-  Json(fields)
+  {
+    "worktree": Json(self.worktree),
+    "dirty_paths": Json(self.dirty_paths),
+    "dirty_path_count": Json(self.dirty_path_count),
+  }
 }
 
 ///|
@@ -3736,11 +3734,11 @@ pub impl FromJson for SessionToolCall with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionToolCall with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["id"] = Json(self.id)
-  fields["name"] = Json(self.name)
-  fields["arguments"] = Json(self.arguments)
-  Json(fields)
+  {
+    "id": Json(self.id),
+    "name": Json(self.name),
+    "arguments": Json(self.arguments),
+  }
 }
 
 ///|
@@ -3764,11 +3762,11 @@ pub impl FromJson for SessionSummary with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionSummary with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["content"] = Json(self.content)
-  fields["from_sequence"] = Json(self.from_sequence)
-  fields["to_sequence"] = Json(self.to_sequence)
-  Json(fields)
+  {
+    "content": Json(self.content),
+    "from_sequence": Json(self.from_sequence),
+    "to_sequence": Json(self.to_sequence),
+  }
 }
 
 ///|
@@ -3856,9 +3854,7 @@ pub impl FromJson for WorktreesReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for WorktreesReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["worktrees"] = Json(self.worktrees)
-  Json(fields)
+  { "worktrees": Json(self.worktrees) }
 }
 
 ///|
@@ -3878,10 +3874,7 @@ pub impl FromJson for WorktreeCreateReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for WorktreeCreateReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["name"] = Json(self.name)
-  fields["worktrees"] = Json(self.worktrees)
-  Json(fields)
+  { "name": Json(self.name), "worktrees": Json(self.worktrees) }
 }
 
 ///|
@@ -3897,9 +3890,7 @@ pub impl FromJson for OpenPathDirectoryTarget with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for OpenPathDirectoryTarget with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["path"] = Json(self.path)
-  Json(fields)
+  { "path": Json(self.path) }
 }
 
 ///|
@@ -3915,9 +3906,7 @@ pub impl FromJson for ApplyUpdateReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for ApplyUpdateReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["applied"] = Json(self.applied)
-  Json(fields)
+  { "applied": Json(self.applied) }
 }
 
 ///|
@@ -3957,15 +3946,15 @@ pub impl FromJson for MarketSkill with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for MarketSkill with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["name"] = Json(self.name)
-  fields["module_name"] = Json(self.module_name)
-  fields["package_path"] = Json(self.package_path)
-  fields["version"] = Json(self.version)
-  fields["description"] = Json(self.description)
-  fields["author"] = Json(self.author)
-  fields["repository"] = Json(self.repository)
-  Json(fields)
+  {
+    "name": Json(self.name),
+    "module_name": Json(self.module_name),
+    "package_path": Json(self.package_path),
+    "version": Json(self.version),
+    "description": Json(self.description),
+    "author": Json(self.author),
+    "repository": Json(self.repository),
+  }
 }
 
 ///|
@@ -4096,11 +4085,11 @@ pub impl FromJson for GitChecks with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for GitChecks with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["passed"] = Json(self.passed)
-  fields["failed"] = Json(self.failed)
-  fields["pending"] = Json(self.pending)
-  Json(fields)
+  {
+    "passed": Json(self.passed),
+    "failed": Json(self.failed),
+    "pending": Json(self.pending),
+  }
 }
 
 ///|
@@ -4296,10 +4285,7 @@ pub impl FromJson for DirEntry with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for DirEntry with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["name"] = Json(self.name)
-  fields["is_dir"] = Json(self.is_dir)
-  Json(fields)
+  { "name": Json(self.name), "is_dir": Json(self.is_dir) }
 }
 
 ///|
@@ -4315,9 +4301,7 @@ pub impl FromJson for ReadDirReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for ReadDirReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["entries"] = Json(self.entries)
-  Json(fields)
+  { "entries": Json(self.entries) }
 }
 
 ///|
@@ -4345,12 +4329,12 @@ pub impl FromJson for SearchFilesReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SearchFilesReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["files"] = Json(self.files)
-  fields["from_cache"] = Json(self.from_cache)
-  fields["limit_hit"] = Json(self.limit_hit)
-  fields["cancelled"] = Json(self.cancelled)
-  Json(fields)
+  {
+    "files": Json(self.files),
+    "from_cache": Json(self.from_cache),
+    "limit_hit": Json(self.limit_hit),
+    "cancelled": Json(self.cancelled),
+  }
 }
 
 ///|
@@ -4379,11 +4363,11 @@ pub impl FromJson for MaterializeSemanticSelectionReply with fn from_json(
 
 ///|
 pub impl ToJson for MaterializeSemanticSelectionReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["path"] = Json(self.path)
-  fields["match_count"] = Json(self.match_count)
-  fields["file_count"] = Json(self.file_count)
-  Json(fields)
+  {
+    "path": Json(self.path),
+    "match_count": Json(self.match_count),
+    "file_count": Json(self.file_count),
+  }
 }
 
 ///|
@@ -4399,9 +4383,7 @@ pub impl FromJson for MoonIdeLocationsReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for MoonIdeLocationsReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["locations"] = Json(self.locations)
-  Json(fields)
+  { "locations": Json(self.locations) }
 }
 
 ///|
@@ -4421,10 +4403,7 @@ pub impl FromJson for LspPosition with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for LspPosition with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["line"] = Json(self.line)
-  fields["character"] = Json(self.character)
-  Json(fields)
+  { "line": Json(self.line), "character": Json(self.character) }
 }
 
 ///|
@@ -4441,10 +4420,7 @@ pub impl FromJson for LspRange with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for LspRange with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["start"] = self.start.to_json()
-  fields["end"] = self.end.to_json()
-  Json(fields)
+  { "start": self.start.to_json(), "end": self.end.to_json() }
 }
 
 ///|
@@ -4542,15 +4518,15 @@ pub impl FromJson for LspHoverReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for LspHoverReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["value"] = Json(self.value)
-  fields["markdown"] = Json(self.markdown)
-  fields["has_range"] = Json(self.has_range)
-  fields["start_line"] = Json(self.start_line)
-  fields["start_character"] = Json(self.start_character)
-  fields["end_line"] = Json(self.end_line)
-  fields["end_character"] = Json(self.end_character)
-  Json(fields)
+  {
+    "value": Json(self.value),
+    "markdown": Json(self.markdown),
+    "has_range": Json(self.has_range),
+    "start_line": Json(self.start_line),
+    "start_character": Json(self.start_character),
+    "end_line": Json(self.end_line),
+    "end_character": Json(self.end_character),
+  }
 }
 
 ///|
@@ -4567,10 +4543,7 @@ pub impl FromJson for SymbolPosition with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SymbolPosition with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["line"] = Json(self.line)
-  fields["col"] = Json(self.col)
-  Json(fields)
+  { "line": Json(self.line), "col": Json(self.col) }
 }
 
 ///|
@@ -4587,10 +4560,7 @@ pub impl FromJson for SymbolRange with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SymbolRange with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["start"] = self.start.to_json()
-  fields["end"] = self.end.to_json()
-  Json(fields)
+  { "start": self.start.to_json(), "end": self.end.to_json() }
 }
 
 ///|
@@ -4649,9 +4619,7 @@ pub impl FromJson for WorkspaceSymbolsReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for WorkspaceSymbolsReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["symbols"] = Json(self.symbols)
-  Json(fields)
+  { "symbols": Json(self.symbols) }
 }
 
 ///|
@@ -4667,9 +4635,7 @@ pub impl FromJson for DownloadUpdateAcceptedReply with fn from_json(json, path) 
 
 ///|
 pub impl ToJson for DownloadUpdateAcceptedReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["accepted"] = Json(self.accepted)
-  Json(fields)
+  { "accepted": Json(self.accepted) }
 }
 
 ///|
@@ -4685,7 +4651,5 @@ pub impl FromJson for OpenExternalReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for OpenExternalReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["opened"] = Json(self.opened)
-  Json(fields)
+  { "opened": Json(self.opened) }
 }
