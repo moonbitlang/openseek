@@ -19,9 +19,7 @@ impl Show for OpenExternalError with fn output(self, logger) {
 /// lowercase allowlist is both sufficient and intentionally rejects every
 /// local, app-owned, executable, or otherwise unknown scheme.
 fn allowed_external_url(url : String) -> Bool {
-  ["https://", "http://", "mailto:"].any(scheme => {
-    url.strip_prefix(scheme) is Some(rest) && !rest.is_empty()
-  })
+  url =~ (re"^(?:https?://|mailto:)", after~) && !after.is_empty()
 }
 
 ///|
@@ -53,4 +51,7 @@ test "external link policy allows browser schemes only" {
   assert_false(allowed_external_url("file:///tmp/secret"))
   assert_false(allowed_external_url("proton://app/"))
   assert_false(allowed_external_url("https://"))
+  assert_false(allowed_external_url("mailto:"))
+  assert_false(allowed_external_url("HTTPS://example.com/"))
+  assert_false(allowed_external_url("about:mailto:hello@example.com"))
 }
