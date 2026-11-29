@@ -434,7 +434,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-limit" => {
         assert_eq(
           labels.filter(label => !label.has_prefix("simplify:scout-")),
-          ["simplify:alpha", "simplify:alpha/nested", "simplify:review-1"],
+          ["simplify:alpha", "simplify:review-1", "simplify:alpha/nested"],
         )
         assert_eq(gh_calls.length(), 0, msg=output)
         (

@@ -84,8 +84,18 @@ fn FakeHost::answer(
       }
       self.starts.push(arguments)
       let job = "job-\{self.starts.length()}"
+      if self.mode == "simplify-limit" &&
+        arguments is { "label": String(label), .. } {
+        self.fixture[job] = label
+      }
       self.running.push(job)
       if arguments is { "kind": "worker", .. } {
+        if self.mode == "simplify-limit" {
+          assert_false(
+            self.running.contains("external-worker"),
+            msg="worker started while its pool was full",
+          )
+        }
         let workers = self.running
           .filter(id => self.workspaces.contains(id))
           .length() +
@@ -129,6 +139,16 @@ fn FakeHost::answer(
             self.fixture.remove("publish:\{first}")
           }
           ignore(self.running.remove(index))
+          if self.mode == "simplify-limit" {
+            // Another worker occupies the one worker slot between alpha
+            // finishing and its read-only reviewer publishing.
+            match self.fixture.get(first) {
+              Some("simplify:alpha") => self.running.push("external-worker")
+              Some("simplify:review-1") =>
+                self.running.retain(id => id != "external-worker")
+              _ => ()
+            }
+          }
         }
       }
       let jobs : Array[Json] = ids.map(id => {
@@ -144,7 +164,17 @@ fn FakeHost::answer(
       reply("waited", data={
         "jobs": Json::array(jobs),
         "free_slots": free,
-        "free_workers": free,
+        "free_workers": if self.mode == "simplify-limit" {
+          if self.running.any(id => {
+              id == "external-worker" || self.workspaces.contains(id)
+            }) {
+            0
+          } else {
+            1
+          }
+        } else {
+          free
+        },
       })
     }
     "job_output" => {
