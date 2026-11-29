@@ -250,16 +250,11 @@ fn update_cloud(
     let (panel, clear) = @fileeditor.forget_cloud_files(file_panel, account)
     file_panel = panel
     file_commands.push(clear)
-    for owner in pending_previews.keys().to_array() {
-      if owner is @interop.Cloud(account=current, ..) && current == account {
-        pending_previews.remove(owner)
-      }
+    fn keep(owner : @interop.ConversationIdentity) -> Bool {
+      !(owner is @interop.Cloud(account=current, ..) && current == account)
     }
-    for owner in docks.keys().to_array() {
-      if owner is @interop.Cloud(account=current, ..) && current == account {
-        docks.remove(owner)
-      }
-    }
+    pending_previews.retain((owner, _) => keep(owner))
+    docks.retain((owner, _) => keep(owner))
   }
   if before.user_id is Some(account) {
     for session in removed {

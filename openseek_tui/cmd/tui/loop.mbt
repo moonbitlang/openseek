@@ -981,11 +981,7 @@ async fn run_message_loop(
     }
     // A command that has reported is no longer tracked by `state`; drop its
     // task handle with it.
-    for id in command_tasks.keys().to_array() {
-      if !state.commands.any(shell => shell.id == id) {
-        command_tasks.remove(id)
-      }
-    }
+    command_tasks.retain((id, _) => state.commands.any(shell => shell.id == id))
     refresh_ui(ui, state)
   }
 }
