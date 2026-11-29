@@ -76,8 +76,9 @@ fn FakeHost::simplify_child(
             "answer": if self.mode == "simplify-limit" {
               "VERDICT: ACCEPT probably\nlooks fine"
             } else {
-              "VERDICT: ACCEPT.\nbehavior unchanged\nboth rewrites keep the order"
+              "VERDICT: ACCEPT.\nbehavior unchanged\nboth rewrites keep the order\nValidation: subprocess test denied on both base and head\nPackage check passed."
             },
+            "unresolved": "could not verify subprocess behavior",
             "citations": [],
           })
         "beta" =>
@@ -174,7 +175,18 @@ fn FakeHost::simplify_child(
           "done"
         },
         "summary": "simplified \{dir}",
-        "verification": "moon check: pass; moon test: pass",
+        "verification": if dir == "alpha" {
+          "moon check: pass; moon test: pass\nValidation: package checks passed on retry"
+        } else if dir == "alpha/nested" {
+          "moon test blocked by missing executable"
+        } else {
+          "moon check: pass; moon test: pass"
+        },
+        "post_edit_check_timeouts": if dir == "alpha" {
+          2
+        } else {
+          null
+        },
       })
     }
     _ => fail("unexpected start: \{arguments.stringify()}")
@@ -421,6 +433,11 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
           [
             "alpha: candidates=2 worker=committed \{commits["alpha"][:10]} review=accepted pr=https://github.com/example/repo/pull/7",
             "alpha/nested: candidates=1 worker=reported partial: simplified alpha/nested review=- pr=-",
+            "validation (alpha): worker: automatic post-edit moon check timed out on 2 edit(s)",
+            "validation (alpha): worker: package checks passed on retry",
+            "validation (alpha): reviewer: subprocess test denied on both base and head\nPackage check passed.",
+            "validation (alpha): reviewer unresolved: could not verify subprocess behavior",
+            "validation (alpha/nested): worker: moon test blocked by missing executable",
             "beta: candidates=1 worker=committed",
             "review=rejected",
             "  rejected: loosens an invariant\n  - beta/b.mbt:1: adds mut",

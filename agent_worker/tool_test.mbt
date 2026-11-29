@@ -139,6 +139,9 @@ async test "run_child runs a confined worker to a captured report" {
         fail("expected a captured report")
       }
       assert_eq(report.status, "done")
+      assert_true(
+        ToJson::to_json(report) is { "post_edit_check_timeouts": 0, .. },
+      )
       // The in-scope edit really landed.
       guard input is { "worker_root": String(worker_root), .. } else {
         fail("fixture input")

@@ -55,6 +55,7 @@ pub fn definition(
   workspace_root~ : String = ".",
   file_state~ : @agent_tool.FileStateMap = FileStateMap(),
   write_scope? : @write_scope.WriteScope,
+  on_post_check_timeout? : () -> Unit,
 ) -> @agent_tool.AgentToolDefinition {
   AgentToolDefinition(
     program_callable=true,
@@ -177,6 +178,7 @@ pub fn definition(
         file_state,
         arguments,
         write_scope?,
+        on_post_check_timeout?,
       )
     }),
   )
@@ -188,6 +190,7 @@ async fn execute_with_workspace(
   file_state : @agent_tool.FileStateMap,
   arguments : Json,
   write_scope? : @write_scope.WriteScope,
+  on_post_check_timeout? : () -> Unit,
 ) -> @agent_tool.ToolAction {
   let input = @decode.decode(arguments) catch {
     error => {
@@ -215,7 +218,7 @@ async fn execute_with_workspace(
   }
   // A filesystem failure (a missing or unreadable file) is an outcome of
   // this tool, with data, not a raise for the dispatcher to render without.
-  edit_file(input, path~, file_state~, write_scope?) catch {
+  edit_file(input, path~, file_state~, write_scope?, on_post_check_timeout?) catch {
     error =>
       failure(
         path,
@@ -232,6 +235,7 @@ async fn edit_file(
   path~ : String,
   file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
+  on_post_check_timeout? : () -> Unit,
 ) -> @agent_tool.ToolAction {
   // Every failure names the file it tried to edit so the viz can show
   // `→ edit · edit <file> 🚩` on the folded call line.
@@ -304,6 +308,7 @@ async fn edit_file(
       ok_brief~,
       file_state~,
       write_scope?,
+      on_post_check_timeout?,
     )
   }
   let (norm_content, offset_map) = @matching.normalize_content_for_matching(
@@ -357,6 +362,7 @@ async fn edit_file(
     ok_brief="edited \{@agent_tool.brief_basename(path)}:\{match_line} (1×)",
     file_state~,
     write_scope?,
+    on_post_check_timeout?,
   )
 }
 
@@ -758,6 +764,7 @@ async fn commit_edit(
   ok_brief~ : String,
   file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
+  on_post_check_timeout? : () -> Unit,
 ) -> @agent_tool.ToolAction {
   if @manifest_error.write_error(path, new_content) is Some(message) {
     return failure(path, message, fail_brief, outcome="error")
@@ -929,6 +936,9 @@ async fn commit_edit(
     record()
   }
   let after = check_tree()
+  if after is Unavailable("timed out") && on_post_check_timeout is Some(notify) {
+    notify()
+  }
   // The identity pinned before the baseline must still hold after the check:
   // a link or project replaced meanwhile makes the tally about another tree.
   let after = if baseline is Some(_) &&

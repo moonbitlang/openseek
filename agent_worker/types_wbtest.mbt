@@ -5,6 +5,7 @@ fn sample_worker_report() -> WorkerReport {
     status: "done",
     summary: "Replaced the deprecated to_repr calls in lib/ and cmd/.",
     verification: "moon check clean (0 warnings in scope); moon test lib: 12/12.",
+    post_edit_check_timeouts: None,
   }
 }
 
@@ -53,4 +54,14 @@ test "worker report round-trips through json" {
     fail("parse failed")
   }
   assert_eq(parsed, report)
+  guard WorkerReport::parse_validated({
+      "schema_version": 1,
+      "status": "done",
+      "summary": "simplified the package",
+      "verification": "moon check passed",
+    })
+    is Ok(legacy) else {
+    fail("expected a report without timeout telemetry to remain readable")
+  }
+  assert_eq(legacy.post_edit_check_timeouts, None)
 }

@@ -530,7 +530,7 @@ const SimplifyPrompt : String =
   #|
   #|1. Call the `mbtx` tool with `filename: "@builtin/simplify.mbtx"` and `args: ["--", <focus>]`, where the focus is the Focus text below; when it is empty, pass no args.
   #|2. Wait for the job with `job_wait` and read it with `job_output`. If the sweep stops before starting (not at the repository root, uncommitted changes, HEAD not on the default branch, gh not signed in), report why and stop: do not commit, stash or push anything to get past it.
-  #|3. Report the pull requests it opened, the changes the reviewers rejected, and the packages it skipped and why.
+  #|3. Report the pull requests it opened, rejected changes, skipped packages and their reasons. Include worker and reviewer validation issues for each affected package, even after a successful retry or an accepted review.
   #|
   #|Focus:
 

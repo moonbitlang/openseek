@@ -319,7 +319,17 @@ fn main {
       match role {
         Worker(index) => {
           let work = works[index]
-          if end.report is None {
+          if end.report is Some(report) {
+            if report is { "post_edit_check_timeouts": Number(count, ..), .. } &&
+              count > 0 {
+              work.validation.push(
+                "worker: automatic post-edit moon check timed out on \{count.to_int()} edit(s)",
+              )
+            }
+            work.validation.push(
+              "worker: \{validation_summary(text_field(report, "verification"))}",
+            )
+          } else {
             failures.push(
               "the worker for \{shown(work.pkg.dir)} did not report",
             )
@@ -336,7 +346,18 @@ fn main {
         Reviewer(index) => {
           let work = works[index]
           work.review = match end.report {
-            Some(report) => verdict(report)
+            Some(report) => {
+              let answer = text_field(report, "answer").replace_all(
+                old="\\n",
+                new="\n",
+              )
+              work.validation.push("reviewer: \{validation_summary(answer)}")
+              if report is { "unresolved": String(detail), .. } &&
+                !detail.is_blank() {
+                work.validation.push("reviewer unresolved: \{detail}")
+              }
+              verdict(report, answer)
+            }
             None => {
               failures.push(
                 "the review of \{shown(work.pkg.dir)} did not report",
@@ -635,6 +656,7 @@ priv struct Work {
   pkg : Package
   candidates : Array[Candidate]
   name : String
+  validation : Array[String]
   mut worker : String
   mut change : Change?
   mut review : Review
@@ -672,6 +694,7 @@ fn select(
         pkg: entry.0,
         candidates: entry.1,
         name: worktree_name(entry.0.dir),
+        validation: [],
         worker: "not started",
         change: None,
         review: Pending,
@@ -758,6 +781,8 @@ async fn start_worker(work : Work, focus : String) -> Launch {
     $|- First read the AGENTS.md files on the path from the repository root to `\{dir}`, and the guidance they link, and run the validation they require for this package.
     $|- At least run `moon check` and `moon test` for the package in its module or workspace, with the target it needs. Then run `moon fmt` with the package path only, never over the whole module (a newer toolchain can rewrite other packages' files), and confirm pkg.generated.mbti is unchanged.
     $|- Report status done only when every required check passed, and name each command and its result in verification. If you change nothing, say why.
+    $|- End verification with the validation summary described below, even for partial or unchanged work.
+    $|\{ValidationSummaryInstructions}
   let started = @tools.call("subagent", {
     "kind": "worker",
     "input": { "task": task, "context": Guidance },
@@ -832,6 +857,7 @@ fn review_input(work : Work, change : Change) -> Json {
     $|
     $|## The author's summary (a claim, not evidence)
     $|\{change.summary}
+    $|Worker verification: \{change.verification}
     $|
     $|## The criteria
     $|- Behavior is unchanged, including error paths, side-effect order and timing.
@@ -844,6 +870,8 @@ fn review_input(work : Work, change : Change) -> Json {
     $|VERDICT: ACCEPT
     $|VERDICT: REJECT
     $|followed by your reasoning. Cite each problem with its file, line and a short note.
+    $|End your answer with the validation summary described below. Include limitations even when accepting the change.
+    $|\{ValidationSummaryInstructions}
   { "query": query, "hints": Guidance }
 }
 
@@ -851,8 +879,7 @@ fn review_input(work : Work, change : Change) -> Json {
 /// The reviewer's verdict, read strictly: the answer's first line must be
 /// the verdict token alone (trailing periods aside). A literal `\n` also ends
 /// the line, as live children sometimes write one instead of a newline.
-fn verdict(report : Json) -> Review {
-  let answer = text_field(report, "answer").replace_all(old="\\n", new="\n")
+fn verdict(report : Json, answer : String) -> Review {
   let (head, reasoning) = match answer.trim().split("\n").to_array() {
     [] => ("", "")
     [head, .. rest] =>
@@ -967,8 +994,25 @@ async fn open_pr(
 }
 
 ///|
-/// Print one line per chosen package, a rejected change's reasons, and the
-/// totals; fail when the run was incomplete.
+const ValidationSummaryInstructions : String =
+  #|On a separate line beginning "Validation: ", list checks that failed, timed out, could not run, or were skipped, including automatic checks after edits. Give the cause and the result of any retry or baseline comparison. Keep recovered issues in this line. If checks passed on the first try, name them briefly. If you ran no checks, say so.
+
+///|
+/// Older or free-form reports still carry evidence. Keep it when the child
+/// didn't supply the compact line instead of inferring that validation passed.
+fn validation_summary(text : String) -> String {
+  let summary = match text.strip_prefix("Validation:") {
+    Some(detail) => Some(detail)
+    None => text.split_once("\nValidation:").map(pair => pair.1)
+  }
+  match summary {
+    Some(detail) if !detail.is_blank() => detail.trim().to_owned()
+    _ => text
+  }
+}
+
+///|
+/// Print each package's outcome and validation, then the sweep totals.
 fn report(
   packages : Array[Package],
   works : Array[Work],
@@ -1000,6 +1044,9 @@ fn report(
     println(
       "\{shown(work.pkg.dir)}: candidates=\{work.candidates.length()} worker=\{work.worker} review=\{review} pr=\{work.pr}",
     )
+    for detail in work.validation {
+      println("  validation (\{shown(work.pkg.dir)}): \{detail}")
+    }
     if work.review is Rejected(why) {
       println("  rejected: \{why}")
     }

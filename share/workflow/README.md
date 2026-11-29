@@ -185,7 +185,10 @@ is pushed to `simplify/<name>-<commit>` on `origin` and opened as a pull request
 against the default branch, and its worker's local branch is deleted; nothing
 is merged. Scouts and workers carry
 built-in MoonBit guidance: what to simplify, and what not to. The script prints
-a line per scout and per chosen package, then
+a line per scout and per chosen package, followed by the worker's and
+reviewer's validation results. These include observed post-edit check
+timeouts and reported failures, skipped checks, and retry outcomes even when
+a change was accepted. The last line gives
 `packages=N chosen=K prs=P accepted=A rejected=R skipped=S tokens=T`. It fails
 when any start was refused, any child ended without a report, or a push or
 pull request failed. The design is in
