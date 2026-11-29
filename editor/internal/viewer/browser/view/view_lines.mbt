@@ -818,12 +818,11 @@ fn ViewLines::raw_lines_visible_ranges_for_range(
         }
       }
     }
-    let rounded_ranges : Array[(Int32, Int32)] = []
-    for range in float_ranges {
-      rounded_ranges.push(
-        (js_math_round(range.0).to_int(), js_math_round(range.1).to_int()),
-      )
-    }
+    let rounded_ranges : Array[(Int32, Int32)] = [
+      for range in float_ranges => {
+        (js_math_round(range.0).to_int(), js_math_round(range.1).to_int())
+      }
+    ]
     result.push((line_number, rounded_ranges))
   }
   self.update_line_widths_slow_if_dom_did_layout(context)
