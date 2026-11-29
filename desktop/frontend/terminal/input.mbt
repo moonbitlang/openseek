@@ -56,8 +56,7 @@ fn pause_input(
   tab : Tab,
   message : String,
 ) -> (@cmd.Cmd, Tab) {
-  let message = message +
-    "; input is paused. Close this terminal and open a new one."
+  let message = "\{message}; input is paused. Close this terminal and open a new one."
   (
     dispatch(InputFailed(message~)),
     {
