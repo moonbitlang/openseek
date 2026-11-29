@@ -3606,9 +3606,7 @@ fn CodexItem::user_content(self : CodexItem) -> @deepseek.Content {
           if !parsed.task.is_empty() {
             texts.push(parsed.task)
           }
-          for mention in parsed.mentions {
-            mentions.push(mention)
-          }
+          mentions.append(parsed.mentions)
         }
         None => texts.push(text)
       }
