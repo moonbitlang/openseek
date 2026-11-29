@@ -242,7 +242,7 @@ and the run ends nonzero.
 
 ## MoonBit guidance
 
-The guidance is a constant in the script, given to scouts and workers. It holds
+The guidance is a constant in the script, given to scouts, workers and reviewers. It holds
 what past sweeps learned:
 
 **Bar.** A rewrite must be strictly simpler, with identical behavior and
@@ -265,8 +265,19 @@ Never trade an invariant for fewer lines.
 - **Slices** for prefixes and suffixes: `xs[:n]`, `s[i:]`.
 - **Direct container methods:** `xs.any(p)`, not `xs.iter().any(p)`;
   `xs.length()`, not `xs.iter().count()`.
+- **Map and Set pruning.** When a snapshot exists solely to delete matching
+  keys, use `retain` with a pure keep predicate independent of the changing
+  collection. Use `filter` when a caller needs a filtered copy. A filtered
+  Set adds a hash table when an array snapshot would serve a single traversal.
+  [Example and review](https://github.com/moonbitlang/openseek/pull/2747)
 - **String helpers:** `split_once`, `rev_split_once` and `strip_prefix` instead
   of index arithmetic around `find`.
+- **Scheme prefixes.** An anchored MoonBit regex can combine literal prefix
+  alternatives and bind the original suffix with `after~`. A named capture
+  can extract the path up to the first query or fragment delimiter. Scope case folding
+  to the part originally matched case-insensitively. Check mixed case, empty
+  suffixes and embedded schemes against the original behavior.
+  [Examples](https://github.com/moonbitlang/openseek/pull/2761)
 - **Interpolation** `"\{a}/\{b}"` over `+` chains of strings, when the result
   fits on one line of about 100 columns. `moon fmt` never wraps a string
   literal, so a chain that splits a long string across lines stays.
