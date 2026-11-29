@@ -1270,7 +1270,7 @@ test "unknown slash command reports an error" {
 ///|
 test "/status shows tui and openseek versions and rejects arguments" {
   let state = drain_test_state()
-  assert_true(tui_slash_commands().iter().any(spec => spec.name() == "status"))
+  assert_true(tui_slash_commands().any(spec => spec.name() == "status"))
   assert_eq(
     status_banner(state.config),
     "OpenSeek TUI v\{TuiModuleVersion} · openseek v\{EngineModuleVersion} · session test",
