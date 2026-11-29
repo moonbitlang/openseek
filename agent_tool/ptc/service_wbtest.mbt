@@ -146,7 +146,7 @@ async test "retained trace stays within job record bounds without truncating cli
     let tool = leaf(name="large", execute=Sync(_ => @agent_tool.respond(text)))
     let service = Service::start(group, Tools([tool]))
     let program = service.register()
-    for _ in 0..<16 {
+    for _ in 0..<32 {
       assert_true(
         request(program.env(), "large", {})
         is { "content": String(content), .. } &&
@@ -154,59 +154,17 @@ async test "retained trace stays within job record bounds without truncating cli
       )
     }
     let trace = program.trace()
-    assert_true(@utf8.encode(trace.stringify()).length() < 530000)
+    let bytes = @utf8.encode(trace.stringify()).length()
+    assert_true(bytes > 512 * 1024 && bytes <= MaxTraceBytes + 1024)
     guard trace is { "ptc_calls": Array(calls), .. } else {
       fail("missing calls")
     }
-    assert_eq(calls.length(), 16)
+    assert_eq(calls.length(), 32)
     assert_true(
       calls.any(call => {
         call is { "result": { "trace_truncated": true, .. }, .. }
       }),
     )
-    program.close()
-  })
-}
-
-///|
-async test "a full child report trace still admits the next worker brief" {
-  @async.with_task_group(group => {
-    let report = "x".repeat(50000)
-    let tools = @agent_tool.Tools([
-      leaf(name="job_output", execute=Sync(_ => @agent_tool.respond(report))),
-      leaf(name="subagent", execute=Sync(_ => @agent_tool.respond("started"))),
-    ])
-    let service = Service::start(group, Tools([]), bind=_ => {
-      tools,
-      close: () => (),
-      pinned: () => false,
-    })
-    let program = service.register()
-    for index in 0..<10 {
-      assert_true(
-        request(program.env(), "job_output", { "job_id": "job-\{index}" })
-        is { "content": String(content), .. } &&
-        content == report,
-      )
-    }
-    let brief : Json = { "input": Json("w".repeat(30000)) }
-    assert_true(
-      request(program.env(), "subagent", brief) is { "content": "started", .. },
-    )
-    assert_true(
-      program.calls[0]
-      is {
-        "arguments": { "job_id": "job-0", .. },
-        "status": "done",
-        "result": { "trace_truncated": true, .. },
-        ..
-      },
-    )
-    assert_true(
-      program.calls[10] is { "arguments": args, "status": "done", .. } &&
-      args == brief,
-    )
-    assert_true(@utf8.encode(program.trace().stringify()).length() < 530000)
     program.close()
   })
 }

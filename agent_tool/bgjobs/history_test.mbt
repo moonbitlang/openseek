@@ -57,7 +57,16 @@ async test "earlier job records are read from generations whose engine is gone" 
     group.add_defer(() => @fs.remove(root, recursive=true))
     // A dead engine's generation: its lock is free.
     store_record(root, history_record("gen-dead", "uuid-1"))
-    store_record(root, history_record("gen-dead", "uuid-2"))
+    // A full 1 MiB trace plus its record header survives a restart.
+    store_record(root, {
+      ..history_record("gen-dead", "uuid-2"),
+      data: Some(Json("x".repeat(1024 * 1024))),
+    })
+    // A valid record larger than the metadata cap is skipped.
+    store_record(root, {
+      ..history_record("gen-dead", "uuid-7"),
+      data: Some(Json("x".repeat(2 * 1024 * 1024))),
+    })
     owner_lock(root, "gen-dead").close()
     // A record stored under another job's name is not this file's.
     @fs.write_text(

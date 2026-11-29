@@ -59,7 +59,7 @@ marked *(#1872 rN)*.
 - `job_wait` is a loop control with no timeout; user input interrupts it. PTC
   rejects loop controls.
 - PTC per program: 120 s per call (server), 125 s (SDK), four active calls,
-  1,024 calls, 512 KiB retained trace, 64 K-character replies; sixteen
+  1,024 calls, 1 MiB retained trace, 64 K-character replies; sixteen
   connections per session. One registry serves every program
   (`agent_tool/ptc/server.mbt:558`); a program's job id is `None` until
   adoption (`server.mbt:285`, `:375`).
@@ -289,7 +289,7 @@ agent-specific policy:
     *(#1872 r2)*; concurrent-safe; one wait in flight per program;
   - program registrations of `job_output` and `job_stop`, limited to the
     program's own subagents.
-  Waits and reads count against the program's 1,024 calls and 512 KiB trace;
+  Waits and reads count against the program's 1,024 calls and 1 MiB trace;
   the taught example waits on all its children in one call and reads each
   report once.
 

@@ -152,12 +152,9 @@ Version 1 accepts `{version: 1, name, arguments}` and returns
   approval waits to work end to end.
 - 64K characters per serialized result. Oversized output becomes an explicit
   error saying execution occurred; the host does not retry it.
-- 512 KiB retained trace plus JSON framing. Full results still reach the client;
-  omitted retained results carry an explicit truncation marker. If a new
-  request would exceed the budget, the host can omit earlier completed
-  replies to the program's own `job_wait` and `job_output` calls. Their
-  arguments and status stay in the trace. Requests that still cannot reserve
-  space are rejected before tool execution.
+- 1 MiB retained trace plus JSON framing. Full results still reach the client;
+  omitted retained results carry an explicit truncation marker. Requests that
+  cannot reserve trace space are rejected before tool execution.
 
 The trace therefore has bounded entries and payloads. RPC errors remain separate
 from script failures. The SDK import pins an immutable version; the host explicitly checks wire protocol version 1.
