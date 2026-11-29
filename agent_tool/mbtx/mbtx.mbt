@@ -1258,7 +1258,8 @@ fn is_artifact_report(line : StringView) -> Bool {
 /// removed: what remains — compiler warnings under `warning: "on"`, usually
 /// nothing — is for the model to read.
 fn strip_artifact_report(text : String) -> String {
-  [..text.split("\n")]
+  text
+  .split("\n")
   .filter(line => !is_artifact_report(line.trim()))
   .join("\n")
   .trim()
