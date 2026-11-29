@@ -203,7 +203,7 @@ fn request_file(emit : @cmd.Emit[Msg], state : State) -> (@cmd.Cmd, State) {
     state.review is Some(review) else {
     return (@cmd.none, state)
   }
-  if state.files.iter().filter(item => item.0 == path).next() is Some((_, file)) {
+  if state.files.iter().find_first(item => item.0 == path) is Some((_, file)) {
     return (@cmd.none, { ..state, file: Some(Ok(file)), })
   }
   let epoch = state.file_epoch + 1
@@ -227,8 +227,7 @@ fn request_file(emit : @cmd.Emit[Msg], state : State) -> (@cmd.Cmd, State) {
 pub fn State::draft_body(self : State, target : GithubDraftTarget) -> String {
   self.drafts
   .iter()
-  .filter(draft => draft.target == target)
-  .next()
+  .find_first(draft => draft.target == target)
   .map(draft => draft.body)
   .unwrap_or("")
 }
@@ -444,7 +443,7 @@ pub fn update(
     Send(target) => {
       guard !state.busy &&
         state.review is Some(review) &&
-        state.drafts.iter().filter(draft => draft.target == target).next()
+        state.drafts.iter().find_first(draft => draft.target == target)
         is Some(draft) &&
         !draft.body.trim().is_empty() else {
         return (@cmd.none, state)
