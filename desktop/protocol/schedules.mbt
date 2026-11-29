@@ -461,10 +461,7 @@ pub impl FromJson for SchedulesReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SchedulesReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["entries"] = Json(self.entries)
-  fields["runs"] = Json(self.runs)
-  Json(fields)
+  { "entries": Json(self.entries), "runs": Json(self.runs) }
 }
 
 ///|
@@ -527,10 +524,7 @@ pub impl FromJson for ScheduleActionPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for ScheduleActionPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["id"] = Json(self.id)
-  fields["action"] = self.action.to_json()
-  Json(fields)
+  { "id": Json(self.id), "action": self.action.to_json() }
 }
 
 ///|
