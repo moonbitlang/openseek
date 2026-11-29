@@ -78,9 +78,9 @@ test "an image's size is what its base64 decodes to" {
   // One byte past the limit and the limit itself take as many characters;
   // only the padding tells them apart.
   let groups = "A".repeat((@protocol.MaxImageBytes - 2) / 3 * 4)
-  let at_limit = groups + "AAA="
+  let at_limit = "\{groups}AAA="
   assert_eq(decoded_length(at_limit), @protocol.MaxImageBytes)
-  let past_limit = groups + "AAAA"
+  let past_limit = "\{groups}AAAA"
   assert_eq(past_limit.length(), at_limit.length())
   assert_eq(decoded_length(past_limit), @protocol.MaxImageBytes + 1)
 }
