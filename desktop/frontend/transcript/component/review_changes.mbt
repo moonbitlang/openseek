@@ -21,7 +21,7 @@ fn Block::changes_id(self : Block) -> String? {
     item.kind is User(content~) &&
     @mention_context.parse(content.text()) is Some(parsed) &&
     parsed.mentions.any(mention => mention is @mention_context.ReviewChanges(_)) {
-    Some(anchor + "-changes")
+    Some("\{anchor}-changes")
   } else {
     None
   }
