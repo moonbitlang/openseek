@@ -110,7 +110,7 @@ fn GitPresentation::summary(
 ) -> String {
   if self.pull_request is Some(pull_request) {
     pull_request.checks
-    .map(checks => pull_request.title + " — CI " + checks.summary(locale~))
+    .map(checks => "\{pull_request.title} — CI \{checks.summary(locale~)}")
     .unwrap_or(pull_request.title)
   } else {
     dynamic_text(locale, DOnBranch(self.branch.to_string()))
