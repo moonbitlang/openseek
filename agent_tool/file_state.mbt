@@ -233,7 +233,7 @@ pub fn FileStateMap::forget_tree(self : FileStateMap, path : String) -> Unit {
   for key in self.entries.keys().filter(removed).collect() {
     self.entries.remove(key)
   }
-  for key in self.created_directories.iter().filter(removed).collect() {
+  for key in self.created_directories.filter(removed) {
     self.created_directories.remove(key)
   }
 }
