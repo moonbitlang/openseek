@@ -412,6 +412,8 @@ pub(all) enum Msg {
   OfficeFitWidth
   OfficePagesToggled
   OfficeSlideStepped(Int32)
+  OfficeSlideChanged(String)
+  OfficeSlideReported(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, slide~ : Int32)
   OfficeWidthFitted(@interop.ConversationIdentity, Int32, @common.Uri, Int32)
   OfficeSearchChanged(String)
   OfficeFind(Bool)
@@ -788,6 +790,7 @@ pub(all) struct State {
   tree_open : Bool
   office_zoom : Int32
   office_zoom_preferences : Map[@common.Uri, OfficeZoomPreference]
+  office_slides : Map[@common.Uri, Int32]
   office_pages_open : Bool
   office_query : String
   office_search_match : (Int32, Int32)?

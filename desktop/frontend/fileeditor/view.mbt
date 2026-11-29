@@ -2114,23 +2114,44 @@ fn office_viewer_toolbar(
         @html.nothing
       },
       ..if config.kind == Some(PowerPoint) && slide_count > 1 {
+        let current_slide = ctx.active_file
+          .bind(path => state.office_slides.get(path))
+          .unwrap_or(1)
+          .clamp(min=1, max=slide_count)
         [
           @html.button(
             type_="button",
             class="office-viewer-control",
+            disabled=current_slide <= 1,
             title=ui(locale, OfficePreviousSlide),
             attrs=@html.Attrs::build().aria_label(
               ui(locale, OfficePreviousSlide),
             ),
-            on_click=dispatch(OfficeSlideStepped(-1)),
+            on_click=dispatch(
+              OfficeSlideChanged((current_slide - 1).to_string()),
+            ),
             "‹",
           ),
+          @html.input(
+            input_type=Number,
+            class="office-slide-input",
+            min=1,
+            value=current_slide.to_string(),
+            on_change=dispatch.map(value => OfficeSlideChanged(value)),
+            attrs=@html.Attrs::build()
+              .aria_label(ui(locale, OfficeSlideNumber))
+              .attribute("max", slide_count.to_string()),
+          ),
+          @html.span(class="office-slide-total", "/ \{slide_count}"),
           @html.button(
             type_="button",
             class="office-viewer-control",
+            disabled=current_slide >= slide_count,
             title=ui(locale, OfficeNextSlide),
             attrs=@html.Attrs::build().aria_label(ui(locale, OfficeNextSlide)),
-            on_click=dispatch(OfficeSlideStepped(1)),
+            on_click=dispatch(
+              OfficeSlideChanged((current_slide + 1).to_string()),
+            ),
             "›",
           ),
         ]

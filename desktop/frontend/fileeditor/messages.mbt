@@ -27,6 +27,7 @@ priv enum UiMessage {
   OfficeZoomReset
   OfficeZoomIn
   OfficePreviousSlide
+  OfficeSlideNumber
   OfficeNextSlide
   OfficeBundledFonts
   OfficeInstalledFonts
@@ -350,6 +351,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, OfficePreviousSlide) => "上一張投影片"
     (Japanese, OfficePreviousSlide) => "前のスライド"
     (Spanish, OfficePreviousSlide) => "Diapositiva anterior"
+    (English, OfficeSlideNumber) => "Slide number"
+    (SimplifiedChinese, OfficeSlideNumber) => "幻灯片页码"
+    (TraditionalChinese, OfficeSlideNumber) => "投影片頁碼"
+    (Japanese, OfficeSlideNumber) => "スライド番号"
+    (Spanish, OfficeSlideNumber) => "Número de diapositiva"
     (English, OfficeNextSlide) => "Next slide"
     (SimplifiedChinese, OfficeNextSlide) => "下一张幻灯片"
     (TraditionalChinese, OfficeNextSlide) => "下一張投影片"

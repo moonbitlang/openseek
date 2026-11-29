@@ -98,6 +98,7 @@ fn show_office_document(
     office_pinch_command(dispatch, config),
     office_fit_command(dispatch, owner, state, path, document),
     office_pages_command(state, config),
+    office_slide_observer_command(dispatch, owner, state, path, document),
     office_search_command(dispatch, owner, state, path, 0, scroll=false),
   ])
 }
@@ -215,6 +216,7 @@ fn refresh_office_visual(
 fn clear_office_surface() -> @cmd.Cmd {
   @cmd.batch([
     dispose_office_pages(),
+    after_render_effect(() => dispose_office_slide_observer(OfficeSurfaceId)),
     @office_capture.cancel(OfficeSurfaceId),
     @pdf_capture.cancel(OfficeSurfaceId),
     hide_pdf_capture_feedback(),
@@ -277,22 +279,124 @@ fn cancel_office_fit() -> @cmd.Cmd {
 }
 
 ///|
-extern "js" fn step_office_slide(surface_id : String, delta : Int32) -> Unit =
-  #|(id, delta) => {
+fn office_slide_observer_command(
+  dispatch : @cmd.Emit[Msg],
+  owner : @interop.ConversationIdentity,
+  state : State,
+  path : @common.Uri,
+  document : @office_viewer.RenderedDocument,
+) -> @cmd.Cmd {
+  if document.kind != PowerPoint {
+    return after_render_effect(() => {
+      dispose_office_slide_observer(OfficeSurfaceId)
+    })
+  }
+  let epoch = state.surface_epoch(owner)
+  @cmd.custom_cmd(
+    scheduler => {
+      observe_office_slide(OfficeSurfaceId, OfficeSlideListId, slide => {
+        scheduler.add(
+          dispatch(OfficeSlideReported(owner~, epoch~, path~, slide~)),
+        )
+      })
+    },
+    kind=@cmd.after_render,
+  )
+}
+
+///|
+extern "js" fn scroll_office_slide(surface_id : String, slide : Int32) -> Unit =
+  #|(id, slide) => {
   #|  const host = typeof document === "object" ? document.getElementById(id) : null;
   #|  if (!host) return;
-  #|  const slides = Array.from(host.querySelectorAll(".pptx-slide[data-page]"));
-  #|  if (slides.length <= 1) return;
-  #|  const anchor = host.getBoundingClientRect().top + 16;
-  #|  let current = 0;
-  #|  let bestDistance = Infinity;
-  #|  for (let i = 0; i < slides.length; i += 1) {
-  #|    const distance = Math.abs(slides[i].getBoundingClientRect().top - anchor);
-  #|    if (distance < bestDistance) {
-  #|      bestDistance = distance;
-  #|      current = i;
-  #|    }
+  #|  const thumbs = host.__officeViewerPageThumbnails;
+  #|  if (thumbs && typeof thumbs.navigate === "function") {
+  #|    thumbs.navigate(slide);
+  #|    return;
   #|  }
-  #|  const next = Math.min(slides.length - 1, Math.max(0, current + delta));
-  #|  slides[next].scrollIntoView({ behavior: "smooth", block: "start" });
+  #|  const target = host.querySelector(`.pptx-slide[data-page="${slide}"]`);
+  #|  if (target) {
+  #|    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  #|  }
+  #|}
+
+///|
+extern "js" fn observe_office_slide(
+  surface_id : String,
+  list_id : String,
+  on_change : (Int32) -> Unit,
+) -> Unit =
+  #|(surfaceId, listId, onChange) => {
+  #|  if (typeof document !== "object") return;
+  #|  const host = document.getElementById(surfaceId);
+  #|  if (!host) return;
+  #|  if (typeof host.__openSeekSlideObserver === "function") {
+  #|    host.__openSeekSlideObserver();
+  #|  }
+  #|  let last = 0;
+  #|  let frame = 0;
+  #|  const readSlide = () => {
+  #|    const list = document.getElementById(listId);
+  #|    const active = list?.querySelector('button[aria-current="page"]');
+  #|    const fromThumb = active ? Number.parseInt(active.dataset.page || "", 10) : NaN;
+  #|    if (Number.isInteger(fromThumb) && fromThumb >= 1) return fromThumb;
+  #|    const slides = Array.from(host.querySelectorAll(".pptx-slide[data-page]"));
+  #|    if (!slides.length) return 0;
+  #|    const anchor = host.getBoundingClientRect().top + 24;
+  #|    let best = 1;
+  #|    let bestDistance = Infinity;
+  #|    for (const slide of slides) {
+  #|      const page = Number.parseInt(slide.dataset.page || "", 10);
+  #|      if (!Number.isInteger(page) || page < 1) continue;
+  #|      const distance = Math.abs(slide.getBoundingClientRect().top - anchor);
+  #|      if (distance < bestDistance) {
+  #|        bestDistance = distance;
+  #|        best = page;
+  #|      }
+  #|    }
+  #|    return best;
+  #|  };
+  #|  const sync = () => {
+  #|    const current = readSlide();
+  #|    if (current >= 1 && current !== last) {
+  #|      last = current;
+  #|      onChange(current);
+  #|    }
+  #|  };
+  #|  const schedule = () => {
+  #|    if (frame) return;
+  #|    frame = requestAnimationFrame(() => {
+  #|      frame = 0;
+  #|      sync();
+  #|    });
+  #|  };
+  #|  host.addEventListener("scroll", schedule, { passive: true });
+  #|  const list = document.getElementById(listId);
+  #|  let observer = null;
+  #|  if (list && typeof MutationObserver === "function") {
+  #|    observer = new MutationObserver(sync);
+  #|    observer.observe(list, {
+  #|      subtree: true,
+  #|      childList: true,
+  #|      attributes: true,
+  #|      attributeFilter: ["aria-current"],
+  #|    });
+  #|  }
+  #|  host.__openSeekSlideObserver = () => {
+  #|    if (frame) cancelAnimationFrame(frame);
+  #|    frame = 0;
+  #|    host.removeEventListener("scroll", schedule);
+  #|    if (observer) observer.disconnect();
+  #|    delete host.__openSeekSlideObserver;
+  #|  };
+  #|  sync();
+  #|}
+
+///|
+extern "js" fn dispose_office_slide_observer(surface_id : String) -> Unit =
+  #|id => {
+  #|  const host = typeof document === "object" ? document.getElementById(id) : null;
+  #|  if (host && typeof host.__openSeekSlideObserver === "function") {
+  #|    host.__openSeekSlideObserver();
+  #|  }
   #|}
