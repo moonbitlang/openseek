@@ -2900,7 +2900,7 @@ fn update_inner(
         max=if pdf { 400 } else { 200 },
       )
       let preferences = state.office_zoom_preferences.copy()
-      if !pdf && ctx.active_file is Some(path) {
+      if ctx.active_file is Some(path) {
         preferences[path] = { fit_width: false, zoom: bounded, }
       }
       let next = {

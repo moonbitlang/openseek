@@ -5,10 +5,11 @@ fn pdf_viewer_toolbar(
   state : State,
   ctx : Ctx,
 ) -> @html.Html {
-  guard active_pdf_document(state, ctx) is Some((_, document, _)) else {
+  guard active_pdf_document(state, ctx) is Some((path, document, _)) else {
     return @html.nothing
   }
   let ready = document.status is PdfReady
+  let fit_active = office_zoom_preference(state, path, @office_viewer.Pdf).fit_width
   let annotation_pending = state.has_pinned_office_selection(ctx) ||
     state.pending_pdf_capture(ctx) is Some(_)
   let pages = document.pages.map(pages => pages.to_string()).unwrap_or("…")
@@ -45,10 +46,16 @@ fn pdf_viewer_toolbar(
     ),
     @html.button(
       type_="button",
-      class="office-viewer-control",
+      class=if fit_active {
+        "office-viewer-control active"
+      } else {
+        "office-viewer-control"
+      },
       disabled=!ready,
       title=ui(locale, PdfFitWidth),
-      attrs=@html.Attrs::build().aria_label(ui(locale, PdfFitWidth)),
+      attrs=@html.Attrs::build()
+        .aria_label(ui(locale, PdfFitWidth))
+        .aria_pressed(fit_active.to_string()),
       on_click=dispatch(PdfFitWidth),
       "↔",
     ),

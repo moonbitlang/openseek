@@ -2070,8 +2070,7 @@ fn office_viewer_toolbar(
   } else {
     dispatch(OfficeZoomChanged((config.zoom + 10).to_string()))
   }
-  let fit_active = !pdf &&
-    ctx.active_file
+  let fit_active = ctx.active_file
     .map(path => {
       office_zoom_preference(state, path, config.kind.unwrap_or(Word)).fit_width
     })
