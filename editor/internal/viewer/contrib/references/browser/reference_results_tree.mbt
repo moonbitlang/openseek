@@ -155,11 +155,8 @@ fn ReferenceResultsTree::set_results(
       resource_path_label=self.resource_path_label,
     ),
   )
-  match selected_item {
-    Some(item) if item.is_test != Some(true) =>
-      self.request_group(item.group_index)
-    Some(_) => ()
-    None => ()
+  if selected_item is Some(item) && item.is_test != Some(true) {
+    self.request_group(item.group_index)
   }
 }
 
@@ -251,8 +248,8 @@ fn ReferenceResultsTree::dispose(self : ReferenceResultsTree) -> Unit {
     return
   }
   self.disposed = true
-  while self.listeners.length() > 0 {
-    self.listeners.remove(self.listeners.length() - 1).dispose()
+  while self.listeners.pop() is Some(listener) {
+    listener.dispose()
   }
 }
 
@@ -265,13 +262,9 @@ fn ReferenceResultsTree::render(self : ReferenceResultsTree) -> Unit {
   self.group_children = []
   self.reference_rows = []
   guard self.model is Some(model) else { return }
-  for _ in model.groups {
-    self.group_rows.push(None)
-    self.group_children.push(None)
-  }
-  for _ in model.references {
-    self.reference_rows.push(None)
-  }
+  self.group_rows = Array::make(model.groups.length(), None)
+  self.group_children = Array::make(model.groups.length(), None)
+  self.reference_rows = Array::make(model.references.length(), None)
   if model.groups.length() == 1 && !model.groups[0].is_test {
     self.group_children[0] = Some(self.node)
     self.render_group_references(0, self.node)
@@ -1155,21 +1148,21 @@ fn reference_group_accessible_label(
       let result = "\{basename} 中的 \{count} 个结果"
       return match parent {
         None => result
-        Some(parent) => result + "，完整路径：" + parent
+        Some(parent) => "\{result}，完整路径：\{parent}"
       }
     }
     TraditionalChinese => {
       let result = "\{basename} 中的 \{count} 個結果"
       return match parent {
         None => result
-        Some(parent) => result + "，完整路徑：" + parent
+        Some(parent) => "\{result}，完整路徑：\{parent}"
       }
     }
     Japanese => {
       let result = "\{basename} 内の \{count} 件の結果"
       return match parent {
         None => result
-        Some(parent) => result + "、完全なパス：" + parent
+        Some(parent) => "\{result}、完全なパス：\{parent}"
       }
     }
     Spanish => {
@@ -1180,19 +1173,19 @@ fn reference_group_accessible_label(
       }
       return match parent {
         None => result
-        Some(parent) => result + ", ruta completa: " + parent
+        Some(parent) => "\{result}, ruta completa: \{parent}"
       }
     }
     English => ()
   }
   let result = if count == 1 {
-    "1 result in " + basename
+    "1 result in \{basename}"
   } else {
-    count.to_string() + " results in " + basename
+    "\{count} results in \{basename}"
   }
   match parent {
     None => result
-    Some(parent) => result + ", full path " + parent
+    Some(parent) => "\{result}, full path \{parent}"
   }
 }
 
@@ -1203,11 +1196,7 @@ fn reference_results_summary(
   resource_path_label~ : (@base_common.Uri) -> String? = _ => None,
 ) -> String {
   let reference_count = model.references.length()
-  let files : Set[String] = Set([])
-  for group in model.groups {
-    files.insert(group.uri_string)
-  }
-  let group_count = files.length()
+  let group_count = Set::from_array(model.groups.map(group => group.uri_string)).length()
   if reference_count > 0 {
     match localization.language() {
       Spanish => {
