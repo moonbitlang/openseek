@@ -195,6 +195,12 @@ async fn gh_child(dir : String) -> Unit {
     [_, "auth", "status", ..] => ()
     [_, "pr", "create", ..] if @fs.exists(dir + "/fail-pr") =>
       fail("HTTP 502: bad gateway")
+    [_, "pr", "create", .., "--body-file", "-"] => {
+      let body = @stdio.stdin.text.read_all()
+      assert_true(body.length() <= 65_536)
+      append(dir + "/pr-bodies.jsonl", Json::string(body).stringify())
+      println("https://github.com/example/repo/pull/7")
+    }
     [_, "pr", "create", ..] => println("https://github.com/example/repo/pull/7")
     _ => fail("unexpected gh call: \{args.join(" ")}")
   }
