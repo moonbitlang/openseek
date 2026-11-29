@@ -169,6 +169,49 @@ async test "retained trace stays within job record bounds without truncating cli
 }
 
 ///|
+async test "a full child report trace still admits the next worker brief" {
+  @async.with_task_group(group => {
+    let report = "x".repeat(50000)
+    let tools = @agent_tool.Tools([
+      leaf(name="job_output", execute=Sync(_ => @agent_tool.respond(report))),
+      leaf(name="subagent", execute=Sync(_ => @agent_tool.respond("started"))),
+    ])
+    let service = Service::start(group, Tools([]), bind=_ => {
+      tools,
+      close: () => (),
+      pinned: () => false,
+    })
+    let program = service.register()
+    for index in 0..<10 {
+      assert_true(
+        request(program.env(), "job_output", { "job_id": "job-\{index}" })
+        is { "content": String(content), .. } &&
+        content == report,
+      )
+    }
+    let brief : Json = { "input": Json("w".repeat(30000)) }
+    assert_true(
+      request(program.env(), "subagent", brief) is { "content": "started", .. },
+    )
+    assert_true(
+      program.calls[0]
+      is {
+        "arguments": { "job_id": "job-0", .. },
+        "status": "done",
+        "result": { "trace_truncated": true, .. },
+        ..
+      },
+    )
+    assert_true(
+      program.calls[10] is { "arguments": args, "status": "done", .. } &&
+      args == brief,
+    )
+    assert_true(@utf8.encode(program.trace().stringify()).length() < 530000)
+    program.close()
+  })
+}
+
+///|
 async test "synchronous revocation prevents queued mutation before asynchronous close" {
   @async.with_timeout(3000, () => {
     @async.with_task_group(group => {

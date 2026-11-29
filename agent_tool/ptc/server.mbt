@@ -127,6 +127,56 @@ fn call_entry(
 }
 
 ///|
+fn omitted_result(result : Json) -> Json {
+  {
+    "version": 1,
+    "content": "Result omitted from retained trace: trace size limit reached",
+    "is_error": result is { "is_error": true, .. },
+    "trace_truncated": true,
+  }
+}
+
+///|
+/// A large swarm can fill the trace with reads of its own jobs. Reclaim
+/// those completed replies only when the next call would otherwise fail.
+/// The child records retain the reports. Keep every request and its status.
+fn Program::can_reserve_trace(self : Program, bytes : Int32) -> Bool {
+  if self.trace_bytes + bytes <= MaxTraceBytes {
+    return true
+  }
+  guard self.binding is Some(binding) else { return false }
+  for index, call in self.calls {
+    guard call
+      is {
+        "name": String("job_wait" | "job_output" as name),
+        "arguments": arguments,
+        "status": "done",
+        "result": result,
+        ..
+      } &&
+      binding.tools.find(name) is Some(_) &&
+      !(result is { "trace_truncated": true, .. }) else {
+      continue
+    }
+    let entry = call_entry(
+      name,
+      arguments,
+      "done",
+      result=omitted_result(result),
+    )
+    let size = @utf8.encode(entry.stringify()).length()
+    guard size < self.reservations[index] else { continue }
+    self.trace_bytes += size - self.reservations[index]
+    self.reservations[index] = size
+    self.calls[index] = entry
+    if self.trace_bytes + bytes <= MaxTraceBytes {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// Start a listener on the existing session task group. No agent-loop dispatch
 /// or file lock is held while the listener waits for requests.
 pub async fn Service::start(
@@ -216,7 +266,7 @@ pub async fn Service::start(
       let entry = call_entry(name, arguments, "running")
       let reservation = @utf8.encode(entry.stringify()).length() +
         TraceEntryReserveBytes
-      guard program.trace_bytes + reservation <= MaxTraceBytes else {
+      guard program.can_reserve_trace(reservation) else {
         send(conn, error_result("PTC trace budget exhausted; no tool executed"))
         return
       }
@@ -671,15 +721,12 @@ async fn Program::execute(
   } else {
     // The client still receives the full bounded response. Retained job
     // metadata must fit the existing 1 MiB durable-record reader.
-    self.calls[index] = call_entry(name, arguments, "done", result={
-      "version": 1,
-      "content": "Result omitted from retained trace: trace size limit reached",
-      "is_error": match response {
-        { "is_error": value, .. } => value
-        _ => true
-      },
-      "trace_truncated": true,
-    })
+    self.calls[index] = call_entry(
+      name,
+      arguments,
+      "done",
+      result=omitted_result(response),
+    )
   }
   self.publish_trace()
   response
