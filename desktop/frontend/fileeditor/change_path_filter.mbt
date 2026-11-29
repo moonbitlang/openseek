@@ -27,13 +27,10 @@ fn ReviewFileFilter::matches(
   original : @pathx.Relative?,
 ) -> Bool {
   change_path_matches(path, original, self.query) &&
-  (
-    self.extensions is None ||
-    (
-      self.extensions is Some(selected) &&
-      selected.contains(change_extension(path))
-    )
-  )
+  (match self.extensions {
+    None => true
+    Some(selected) => selected.contains(change_extension(path))
+  })
 }
 
 ///|

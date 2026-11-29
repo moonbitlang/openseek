@@ -1551,10 +1551,7 @@ fn State::watched_paths(self : State, ctx : Ctx) -> WatchedPaths? {
     files
   }
   let directories = if ctx.panel_open {
-    let directories = []
-    if !directories.contains(@pathx.Relative::root()) {
-      directories.push(@pathx.Relative::root())
-    }
+    let directories = [@pathx.Relative::root()]
     for directory in self.expanded {
       if !directories.contains(directory) {
         directories.push(directory)
