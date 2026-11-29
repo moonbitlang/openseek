@@ -566,7 +566,7 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
     if mode == "shrink-skip" {
       write(calls + "/analyze-1.txt", NestedAnalysis)
     }
-    for file in ["gh.jsonl", "moon.jsonl"] {
+    for file in ["gh.jsonl", "moon.jsonl", "pr-bodies.jsonl"] {
       if @fs.exists(calls + "/" + file) {
         @fs.remove(calls + "/" + file)
       }
@@ -746,6 +746,8 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
           tip2,
         )
         assert_eq(gh_calls.length(), 4, msg=output)
+        let bodies = read_calls(calls + "/pr-bodies.jsonl")
+        assert_eq(bodies.length(), 2)
         assert_true(
           gh_calls[0] is ["repo", "view", String(url), ..] && url == origin,
           msg=gh_calls[0].stringify(),
@@ -768,9 +770,10 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
               String(got_head),
               "--title",
               String(got_title),
-              "--body",
-              String(body),
+              "--body-file",
+              "-",
             ] &&
+            bodies[index] is String(body) &&
             got_base == base &&
             got_head == head_branch &&
             got_title == title &&
