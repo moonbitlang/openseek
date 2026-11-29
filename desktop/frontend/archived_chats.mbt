@@ -95,9 +95,7 @@ fn Model::archived_chat_groups(self : Model) -> Array[@archived_chats.Group] {
     }
   }
   // Cloud chats belong to the signed-in account rather than to a device.
-  for row in ordered_by_recency(self.cloud_chat_rows(archived=true)) {
-    chats.push(row)
-  }
+  chats.append(ordered_by_recency(self.cloud_chat_rows(archived=true)))
   let groups : Array[@archived_chats.Group] = []
   if !chats.is_empty() {
     groups.push({ kind: Chats, rows: chats, })

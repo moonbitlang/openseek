@@ -775,7 +775,7 @@ fn retry_session_snapshot(
       let blocking_failure = !next.selected_conversation_loaded()
       let (toast, next) = next.notify_error(
         dispatch,
-        TranscriptRefreshFailedNotice + " (" + message + ")",
+        "\{TranscriptRefreshFailedNotice} (\{message})",
       )
       let (sessions, next) = if conv.is_archived_read_only() {
         request_archived_refresh(dispatch, channel, next)
