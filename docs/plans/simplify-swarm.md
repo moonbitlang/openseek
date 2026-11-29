@@ -159,8 +159,10 @@ default step budget), with:
     command and its result in `verification`.
 
 The script starts one worker for each selected package, up to 16 in parallel.
-If the session is full, the sweep keeps the package pending and reuses its own
-slots as workers and reviewers finish. Other refusals are recorded immediately,
+If the session is full, the sweep keeps the package pending. Each job wait
+reports free session and worker slots, including when the wait times out, so
+the sweep can fill newly available slots without resending briefs while the
+session stays full. Other refusals are recorded immediately,
 as is a full session when the sweep has no live child to wait for.
 
 The host reports a worker ended as soon as its outcome is recorded, and

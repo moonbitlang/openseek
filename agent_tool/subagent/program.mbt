@@ -63,8 +63,9 @@ pub fn program_binding(
         "job_wait",
         (
           #|Wait until any of `job_ids` (children this script started) has ended,
-          #|or at most 60 s; data.jobs gives each one's state. Remove ended ids
-          #|before waiting again.
+          #|or at most 60 s; data.jobs gives each one's state. data.free_slots
+          #|and data.free_workers give the capacity available as the wait returns.
+          #|Remove ended ids before waiting again.
         ),
         {
           "type": "object",
@@ -204,7 +205,11 @@ async fn wait(
   }
   ignore(@async.with_timeout_opt(ProgramWaitMs, () => runtime.wait_any(ids)))
   let jobs = Json::array(ids.map(id => job_state(runtime, id)))
-  @agent_tool.respond(jobs.stringify(), data={ "jobs": jobs })
+  @agent_tool.respond(jobs.stringify(), data={
+    "jobs": jobs,
+    "free_slots": launcher.max_live() - launcher.live(),
+    "free_workers": launcher.available_workers(),
+  })
 }
 
 ///|

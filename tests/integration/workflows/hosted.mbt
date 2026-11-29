@@ -73,6 +73,11 @@ fn FakeHost::answer(
         return reply("error: script start quota exhausted", is_error=true)
       }
       if self.name == "simplify" && self.running.length() >= 16 {
+        assert_true(
+          !self.fixture.contains("capacity refusal"),
+          msg="submitted another full brief while full",
+        )
+        self.fixture["capacity refusal"] = "seen"
         return reply("error: 16 subagents are already running", is_error=true, data={
           "reason": "capacity",
         })
@@ -105,9 +110,6 @@ fn FakeHost::answer(
       let waiting = [
         for id in ids if id is String(id) && self.running.contains(id) => id
       ]
-      if self.mode == "simplify-transient" && self.peak_workers == 1 {
-        self.running.retain(id => !id.has_prefix("unrelated-"))
-      }
       // A worker reported ended before its capture finished: every read
       // until the next wait sees its worktree still working.
       for id in ids {
@@ -120,6 +122,11 @@ fn FakeHost::answer(
       }
       if self.name != "simplify" {
         self.running.clear()
+      } else if self.mode == "simplify-transient" &&
+        self.running.contains("unrelated-0") &&
+        self.peak_workers == 1 {
+        // The wait timed out. Only unrelated children finished.
+        self.running.retain(id => !id.has_prefix("unrelated-"))
       } else if waiting is [first, ..] &&
         self.running.search(first) is Some(index) {
         ignore(self.running.remove(index))
@@ -133,7 +140,12 @@ fn FakeHost::answer(
         },
         "outcome": "reported",
       })
-      reply("waited", data={ "jobs": Json::array(jobs) })
+      let free = 16 - self.running.length()
+      reply("waited", data={
+        "jobs": Json::array(jobs),
+        "free_slots": free,
+        "free_workers": free,
+      })
     }
     "job_output" => {
       guard arguments is { "job_id": String(job), .. } &&

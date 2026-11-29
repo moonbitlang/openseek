@@ -280,6 +280,7 @@ async test "workers are capped apart from the other subagents" {
     guard h.start_worker("two", ["other"]) is WorkersBusy(1) else {
       fail("a second worker started past the cap")
     }
+    assert_eq(h.launcher.available_workers(), 0)
     let launch : @protocol.SubagentLaunch = Script(
       program="finished-script",
       call=0,
@@ -310,6 +311,7 @@ async test "workers are capped apart from the other subagents" {
     ignore(h.settled(scout))
     ignore(h.settled(job_id))
     // Its slot is back once it has ended.
+    assert_eq(h.launcher.available_workers(), 1)
     guard h.start_worker("two", ["other"]) is Started(job_id~, ..) else {
       fail("the freed worker slot was refused")
     }

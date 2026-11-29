@@ -493,10 +493,10 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
         )
         assert_eq(
           host.peak_workers,
-          if mode == "simplify-parallel" {
-            16
-          } else {
+          if mode == "simplify-contended" {
             15
+          } else {
+            16
           },
         )
         let workers = labels.filter(label => label.has_prefix("simplify:queue/"))

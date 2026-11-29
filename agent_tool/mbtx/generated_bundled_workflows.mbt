@@ -6102,8 +6102,14 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let groups = slices(packages, scouts)
           #|  let launches : Array[Launch] = []
           #|  let mut scouts_live : Array[String] = []
+          #|  let slots : Slots = { total: MaxPrs, workers: MaxPrs, }
           #|  for index, group in groups {
           #|    for ;; {
+          #|      if slots.total <= 0 && !scouts_live.is_empty() {
+          #|        let ended = wait_any(scouts_live, slots)
+          #|        scouts_live = scouts_live.filter(id => !ended.contains(id))
+          #|        continue
+          #|      }
           #|      let launch = start(
           #|        "explore",
           #|        scout_input(group, focus),
@@ -6111,13 +6117,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        ScoutSteps,
           #|      )
           #|      match launch {
-          #|        Busy(_) if !scouts_live.is_empty() => {
-          #|          let ended = wait_for_end(scouts_live)
-          #|          scouts_live = scouts_live.filter(id => !ended.contains(id))
-          #|        }
+          #|        Busy(_) if !scouts_live.is_empty() => slots.total = 0
           #|        _ => {
           #|          if launch is Running(id) {
           #|            scouts_live.push(id)
+          #|            slots.total -= 1
           #|          }
           #|          launches.push(launch)
           #|          break
@@ -6126,7 +6130,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|  }
           #|  while !scouts_live.is_empty() {
-          #|    let ended = wait_for_end(scouts_live)
+          #|    let ended = wait_any(scouts_live, slots)
           #|    scouts_live = scouts_live.filter(id => !ended.contains(id))
           #|  }
           #|  let failures : Array[String] = []
@@ -6171,6 +6175,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  ]
           #|  while !pending.is_empty() || !live.is_empty() {
           #|    while pending.last() is Some(role) {
+          #|      if !live.is_empty() &&
+          #|        (slots.total <= 0 || (role is Worker(_) && slots.workers <= 0)) {
+          #|        break
+          #|      }
           #|      let index = match role {
           #|        Worker(i) | Reviewer(i) => i
           #|      }
@@ -6186,10 +6194,15 @@ fn bundled_workflow(name : StringView) -> String? {
           #|          )
           #|      }
           #|      match launch {
-          #|        Running(id) => live[id] = role
+          #|        Running(id) => {
+          #|          live[id] = role
+          #|          slots.total -= 1
+          #|          if role is Worker(_) {
+          #|            slots.workers -= 1
+          #|          }
+          #|        }
           #|        Busy(_) if !live.is_empty() =>
-          #|          // Keep this job pending until a child finishes, then try to fill
-          #|          // every slot the session has available.
+          #|          // Capacity changed between the last wait and this start.
           #|          break
           #|        Refused(why) | Busy(why) =>
           #|          match role {
@@ -6212,7 +6225,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    if live.is_empty() {
           #|      break
           #|    }
-          #|    for id in wait_for_end(live.keys().collect()) {
+          #|    for id in wait_any(live.keys().collect(), slots) {
           #|      guard live.get(id) is Some(role) else { continue }
           #|      let end = finish(id)
           #|      // The host reports a worker ended once its outcome is recorded, and
@@ -6969,26 +6982,31 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// A wait can time out with every child still running.
-          #|async fn wait_for_end(ids : Array[String]) -> Array[String] {
-          #|  for ;; {
-          #|    let ended = wait_any(ids)
-          #|    if !ended.is_empty() {
-          #|      return ended
-          #|    }
-          #|  }
+          #|priv struct Slots {
+          #|  mut total : Int32
+          #|  mut workers : Int32
           #|}
           #|
           #|///|
           #|/// Wait until at least one of `ids` has ended, or a minute has passed, and
           #|/// return the ones that ended.
-          #|async fn wait_any(ids : Array[String]) -> Array[String] {
+          #|async fn wait_any(ids : Array[String], slots : Slots) -> Array[String] {
           #|  let waited = @tools.call("job_wait", {
           #|    "job_ids": Json::array(ids.map(Json::string)),
           #|  })
-          #|  guard waited.data is Some({ "jobs": Array(jobs), .. }) else {
+          #|  guard waited.data
+          #|    is Some(
+          #|      {
+          #|        "jobs": Array(jobs),
+          #|        "free_slots": Number(total, ..),
+          #|        "free_workers": Number(workers, ..),
+          #|        ..
+          #|      },
+          #|    ) else {
           #|    fail(waited.content)
           #|  }
+          #|  slots.total = total.to_int()
+          #|  slots.workers = workers.to_int()
           #|  [
           #|    for job in jobs if !(job is { "state": "running", .. }) &&
           #|    job is { "job_id": String(id), .. } => id

@@ -177,6 +177,14 @@ pub fn Launcher::live(self : Launcher) -> Int32 {
 }
 
 ///|
+/// How many more workers can start under both the worker and session caps.
+pub fn Launcher::available_workers(self : Launcher) -> Int32 {
+  (self.max_workers - self.working.length() - self.admitting).min(
+    self.max_live - self.live,
+  )
+}
+
+///|
 /// The report a child of this engine captured, by its session; `None` when
 /// it captured none.
 pub fn Launcher::report(self : Launcher, session : String) -> Json? {
