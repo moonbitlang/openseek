@@ -260,14 +260,13 @@ fn inventory(
     ),
   ]
   if state.pulls_expanded {
-    let groups : Array[@html.Html] = []
-    for
-      (kind, label) in [
-        (@protocol.CreatedByMe, ui(locale, CreatedByMeLabel)),
-        (@protocol.AllOpen, ui(locale, AllOpenLabel)),
-      ] {
-      let group = state.group(kind)
-      groups.push(
+    let groups = [
+      for
+        (kind, label) in [
+          (@protocol.CreatedByMe, ui(locale, CreatedByMeLabel)),
+          (@protocol.AllOpen, ui(locale, AllOpenLabel)),
+        ] => {
+        let group = state.group(kind)
         @html.div(class="github-group", [
           disclosure(label, group.expanded, emit(Toggle(kind))),
           if group.expanded {
@@ -275,9 +274,9 @@ fn inventory(
           } else {
             @html.nothing
           },
-        ]),
-      )
-    }
+        ])
+      }
+    ]
     pulls.push(@html.div(class="github-section-body", groups))
   }
   @html.div(class="github-inventory", [
