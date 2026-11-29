@@ -16,15 +16,8 @@ fn ascii_lower(text : String) -> String {
 /// The authority part of an http(s) URL: everything between `scheme://` and
 /// the first `/`, `?`, or `#`. `None` for any other scheme.
 fn authority_of(url : String) -> String? {
-  let lower = ascii_lower(url)
-  let offset = if lower.has_prefix("http://") {
-    "http://".length()
-  } else if lower.has_prefix("https://") {
-    "https://".length()
-  } else {
-    return None
-  }
-  Some(head_of(url.exact_view(start=offset)))
+  guard url =~ (re"^(?i:https?)://", after~) else { return None }
+  Some(head_of(after))
 }
 
 ///|
@@ -150,8 +143,7 @@ pub fn normalize_url(input : String) -> String? {
   if trimmed.contains_any(chars=" \t") {
     return None
   }
-  let lower = ascii_lower(trimmed)
-  let candidate = if lower.has_prefix("http://") || lower.has_prefix("https://") {
+  let candidate = if trimmed =~ re"^(?i:https?)://" {
     trimmed
   } else {
     // A colon before any slash is either a port (digits) or a foreign scheme.
