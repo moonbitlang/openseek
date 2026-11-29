@@ -19,20 +19,20 @@ pub fn MarkerData::MarkerData(
   tags? : Array[MarkerTag],
   origin? : String,
 ) -> MarkerData {
-  new_marker_data(
-    severity~,
-    message~,
-    start_line_number~,
-    start_column~,
-    end_line_number~,
-    end_column~,
-    code?,
-    source?,
-    model_version_id?,
-    related_information?,
-    tags?,
-    origin?,
-  )
+  {
+    code,
+    severity,
+    message,
+    source,
+    start_line_number,
+    start_column,
+    end_line_number,
+    end_column,
+    model_version_id,
+    related_information,
+    tags,
+    origin,
+  }
 }
 
 ///|
