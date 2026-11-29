@@ -644,10 +644,8 @@ pub async fn BgJobRuntime::read_output(
   self : BgJobRuntime,
   id : String,
 ) -> String? {
-  match self.jobs.get(id) {
-    Some(job) => Some(job.exec.read_all())
-    None => None
-  }
+  guard self.jobs.get(id) is Some(job) else { return None }
+  Some(job.exec.read_all())
 }
 
 ///|
@@ -659,10 +657,8 @@ pub async fn BgJobRuntime::read_output_tail(
   id : String,
   n : Int32,
 ) -> String? {
-  match self.jobs.get(id) {
-    Some(job) => Some(job.exec.read_tail(n))
-    None => None
-  }
+  guard self.jobs.get(id) is Some(job) else { return None }
+  Some(job.exec.read_tail(n))
 }
 
 ///|
