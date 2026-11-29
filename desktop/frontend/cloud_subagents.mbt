@@ -41,7 +41,7 @@ async fn read_cloud_subagents(
     Some(id) => {
       let body = @cloud_client.request(
         @cloud_client.CloudOrigin,
-        path + "/" + @uri.encode_component(id),
+        "\{path}/\{@uri.encode_component(id)}",
         Get,
         token~,
       )

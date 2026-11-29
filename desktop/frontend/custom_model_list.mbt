@@ -16,9 +16,7 @@ fn custom_model_rows(
       _ => false
     }
     if replaces_this {
-      for row in custom_model_editor_rows(dispatch, model) {
-        rows.push(row)
-      }
+      rows.append(custom_model_editor_rows(dispatch, model))
     } else {
       rows.push(custom_model_entry_row(dispatch, model, entry))
     }
@@ -27,9 +25,7 @@ fn custom_model_rows(
     rows.push(@ui.form_row("", [], desc=@settings.text(locale, NoCustomModels)))
   }
   if editing is Some({ original: None, .. }) {
-    for row in custom_model_editor_rows(dispatch, model) {
-      rows.push(row)
-    }
+    rows.append(custom_model_editor_rows(dispatch, model))
   } else {
     rows.push(
       @ui.form_row("", [

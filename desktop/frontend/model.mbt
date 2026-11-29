@@ -4552,10 +4552,7 @@ fn Conversation::restore_submission(
   } else {
     draft + "\n\n" + self.task
   }
-  let mentions = submitted_mentions.copy()
-  for mention in self.mentions {
-    mentions.push(mention)
-  }
+  let mentions = [..submitted_mentions, ..self.mentions]
   { ..self, task, mentions, images: [..submitted_images, ..self.images], }
 }
 
