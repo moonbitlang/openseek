@@ -282,10 +282,7 @@ async test "Git recognizes only origin HEAD's branch as the default" {
   git_test_run(dir, ["init", "--quiet"])
   @fs.write_text("\{dir}/tracked.txt", "first\n", create_mode=CreateOrTruncate)
   git_test_run(dir, ["add", "tracked.txt"])
-  git_test_run(dir, [
-    "-c", "user.name=OpenSeek Test", "-c", "user.email=openseek@example.invalid",
-    "-c", "commit.gpgSign=false", "commit", "--quiet", "-m", "first",
-  ])
+  git_test_commit(dir, "first")
   // A branch spelling alone proves nothing until the remote declares its
   // default. Once it does, only that exact name is suppressed from PR lookup.
   assert_false(is_default_branch(repo, branch="main"))
@@ -457,10 +454,7 @@ async test "checkout reviews retain committed changes and follow rebases" {
   git_test_run(dir, ["init", "--quiet"])
   @fs.write_text("\{dir}/review.txt", "first\n", create_mode=CreateOrTruncate)
   git_test_run(dir, ["add", "review.txt"])
-  git_test_run(dir, [
-    "-c", "user.name=OpenSeek Test", "-c", "user.email=openseek@example.invalid",
-    "-c", "commit.gpgSign=false", "commit", "--quiet", "-m", "first",
-  ])
+  git_test_commit(dir, "first")
   let first = revision_commit(repo, "HEAD").unwrap()
   git_test_run(dir, ["update-ref", "refs/remotes/origin/main", first])
   git_test_run(dir, [
@@ -480,10 +474,7 @@ async test "checkout reviews retain committed changes and follow rebases" {
     is [{ path: "review.txt", index_status: " ", worktree_status: "M", .. }],
   )
   git_test_run(dir, ["add", "review.txt"])
-  git_test_run(dir, [
-    "-c", "user.name=OpenSeek Test", "-c", "user.email=openseek@example.invalid",
-    "-c", "commit.gpgSign=false", "commit", "--quiet", "-m", "second",
-  ])
+  git_test_commit(dir, "second")
   let second = revision_commit(repo, "HEAD").unwrap()
   let (after_head, after_base, _, _, _, _, after_changes) = git_change_snapshot(
     repo,
