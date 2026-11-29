@@ -214,16 +214,16 @@ pub async fn Launcher::start(
   guard workplace is None || input is Object(_) else {
     return Unavailable("a worker's input must be an object")
   }
-  guard workplace is None ||
-    self.working.length() + self.admitting < self.max_workers else {
-    return WorkersBusy(self.max_workers)
-  }
   let owner = self.owner(launch)
   guard !owner.closed else {
     return Unavailable("its owner has ended and can start nothing more")
   }
   guard !(launch is Script(_)) || owner.starts < ScriptQuota else {
     return Unavailable("a script may start at most \{ScriptQuota} subagents")
+  }
+  guard workplace is None ||
+    self.working.length() + self.admitting < self.max_workers else {
+    return WorkersBusy(self.max_workers)
   }
   guard self.live < self.max_live else { return Busy }
   self.live += 1

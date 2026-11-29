@@ -6169,9 +6169,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let pending : Array[Role] = [
           #|    for index in works.length()>..0 => Worker(index)
           #|  ]
-          #|  let mut slots = MaxPrs
           #|  while !pending.is_empty() || !live.is_empty() {
-          #|    while pending.last() is Some(role) && live.length() < slots {
+          #|    while pending.last() is Some(role) {
           #|      let index = match role {
           #|        Worker(i) | Reviewer(i) => i
           #|      }
@@ -6188,12 +6187,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      }
           #|      match launch {
           #|        Running(id) => live[id] = role
-          #|        Busy(_) if !live.is_empty() => {
-          #|          // An unrelated child occupies a slot. Keep this job pending and
-          #|          // reuse the slots this sweep owns as its children finish.
-          #|          slots = live.length()
+          #|        Busy(_) if !live.is_empty() =>
+          #|          // Keep this job pending until a child finishes, then try to fill
+          #|          // every slot the session has available.
           #|          break
-          #|        }
           #|        Refused(why) | Busy(why) =>
           #|          match role {
           #|            Worker(_) => {
@@ -6215,7 +6212,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    if live.is_empty() {
           #|      break
           #|    }
-          #|    for id in wait_any(live.keys().collect()) {
+          #|    for id in wait_for_end(live.keys().collect()) {
           #|      guard live.get(id) is Some(role) else { continue }
           #|      let end = finish(id)
           #|      // The host reports a worker ended once its outcome is recorded, and

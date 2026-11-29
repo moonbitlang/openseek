@@ -26,7 +26,8 @@ fn FakeHost::simplify_child(
       }
       // Every scout cites everything; the script keeps a citation only from
       // the scout whose packages own its file.
-      if self.mode is ("simplify-parallel" | "simplify-contended") {
+      if self.mode
+        is ("simplify-parallel" | "simplify-contended" | "simplify-transient") {
         return Ok({
           "answer": "one candidate per queued package",
           "citations": [
@@ -290,8 +291,8 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
     mode in [
       "simplify-publish", "simplify-limit", "simplify-incomplete", "simplify-unmergeable",
       "simplify-refused", "simplify-review-missing", "simplify-pr-fails", "simplify-parallel",
-      "simplify-contended", "simplify-bad-number", "simplify-subdir", "simplify-dirty",
-      "simplify-ahead",
+      "simplify-contended", "simplify-transient", "simplify-bad-number", "simplify-subdir",
+      "simplify-dirty", "simplify-ahead",
     ] {
     let host = fake_host("simplify", mode)
     host.fixture["head"] = head
@@ -303,6 +304,10 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
     }
     match mode {
       "simplify-contended" => host.running.push("unrelated-job")
+      "simplify-transient" =>
+        for index in 0..<15 {
+          host.running.push("unrelated-\{index}")
+        }
       "simplify-dirty" => append(repo + "/alpha/a.mbt", "// local edit")
       "simplify-pr-fails" => write(calls + "/fail-pr", "")
       "simplify-ahead" => {
@@ -319,7 +324,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-unmergeable" => ["--no-pr", "--path", "delta"]
       "simplify-refused" | "simplify-review-missing" =>
         ["--no-pr", "--path", "alpha"]
-      "simplify-parallel" | "simplify-contended" =>
+      "simplify-parallel" | "simplify-contended" | "simplify-transient" =>
         ["--no-pr", "--path", "queue"]
       "simplify-bad-number" => ["--max-prs", "17"]
       _ => []
@@ -461,7 +466,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
         (
           false,
           [
-            "review=unreviewed: not started: error: 16 subagents are already running",
+            "review=unreviewed: not started: error: script start quota exhausted",
             "the review of alpha was not started",
           ],
         )
@@ -481,17 +486,17 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
             "the sweep is incomplete: alpha: pushed to simplify/",
           ],
         )
-      "simplify-parallel" | "simplify-contended" => {
+      "simplify-parallel" | "simplify-contended" | "simplify-transient" => {
         assert_eq(
           labels.filter(label => label.has_prefix("simplify:scout-")).length(),
           16,
         )
         assert_eq(
           host.peak_workers,
-          if mode == "simplify-contended" {
-            15
-          } else {
+          if mode == "simplify-parallel" {
             16
+          } else {
+            15
           },
         )
         let workers = labels.filter(label => label.has_prefix("simplify:queue/"))

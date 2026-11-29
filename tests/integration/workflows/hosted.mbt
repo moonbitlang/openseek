@@ -70,7 +70,7 @@ fn FakeHost::answer(
       if self.mode == "simplify-refused" &&
         arguments is { "label": String(label), .. } &&
         label.has_prefix("simplify:review-") {
-        return reply("error: 16 subagents are already running", is_error=true)
+        return reply("error: script start quota exhausted", is_error=true)
       }
       if self.name == "simplify" && self.running.length() >= 16 {
         return reply("error: 16 subagents are already running", is_error=true, data={
@@ -105,6 +105,9 @@ fn FakeHost::answer(
       let waiting = [
         for id in ids if id is String(id) && self.running.contains(id) => id
       ]
+      if self.mode == "simplify-transient" && self.peak_workers == 1 {
+        self.running.retain(id => !id.has_prefix("unrelated-"))
+      }
       // A worker reported ended before its capture finished: every read
       // until the next wait sees its worktree still working.
       for id in ids {
