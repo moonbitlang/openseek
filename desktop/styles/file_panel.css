@@ -2260,6 +2260,28 @@ button.git-history-file.selected {
 .office-viewer-control.office-viewer-zoom-value:disabled {
   opacity: 1;
 }
+.office-viewer-toolbar input.office-slide-input {
+  box-sizing: border-box;
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.office-slide-total {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 
 .breadcrumb-picker {
   position: absolute;

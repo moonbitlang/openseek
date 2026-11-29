@@ -2718,6 +2718,16 @@ fn update_inner(
     OfficeCitationLocated(navigation, found) =>
       if navigation.is_current(state, ctx) && !found {
         (@cmd.none, { ..state, error: Some(OfficeCitationUnavailable), })
+      } else if navigation.is_current(state, ctx) &&
+        found &&
+        navigation.target is PowerPointSlide(slide) &&
+        state.docs.get(navigation.path)
+        is Some({ state: TabOffice(document~, ..), .. }) &&
+        document.kind == PowerPoint &&
+        document.item_count > 0 {
+        let slides = state.office_slides.copy()
+        slides[navigation.path] = slide.clamp(min=1, max=document.item_count)
+        (@cmd.none, { ..state, office_slides: slides, })
       } else {
         (@cmd.none, state)
       }
@@ -2809,16 +2819,65 @@ fn update_inner(
       guard ctx.active_history_diff is None &&
         ctx.active_file is Some(path) &&
         state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&
-        document.kind == PowerPoint else {
+        document.kind == PowerPoint &&
+        document.item_count > 0 else {
         return (@cmd.none, state)
       }
+      let current = state.office_slides
+        .get(path)
+        .unwrap_or(1)
+        .clamp(min=1, max=document.item_count)
+      let bounded = (current + delta).clamp(min=1, max=document.item_count)
+      let slides = state.office_slides.copy()
+      slides[path] = bounded
       (
         @cmd.custom_cmd(
-          _ => step_office_slide(OfficeSurfaceId, delta),
+          _ => scroll_office_slide(OfficeSurfaceId, bounded),
           kind=@cmd.after_render,
         ),
-        state,
+        { ..state, office_slides: slides, },
       )
+    }
+    OfficeSlideChanged(raw) => {
+      guard ctx.active_history_diff is None &&
+        ctx.active_file is Some(path) &&
+        state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&
+        document.kind == PowerPoint &&
+        document.item_count > 0 else {
+        return (@cmd.none, state)
+      }
+      let parsed = @string.parse_int(raw.trim()) catch {
+        _ => return (@cmd.none, state)
+      }
+      let bounded = parsed.clamp(min=1, max=document.item_count)
+      let slides = state.office_slides.copy()
+      slides[path] = bounded
+      (
+        @cmd.custom_cmd(
+          _ => scroll_office_slide(OfficeSurfaceId, bounded),
+          kind=@cmd.after_render,
+        ),
+        { ..state, office_slides: slides, },
+      )
+    }
+    OfficeSlideReported(owner~, epoch~, path~, slide~) => {
+      guard state.owner == Some(owner) &&
+        ctx.owner == owner &&
+        state.accepts_surface_epoch(ctx, owner, epoch) &&
+        ctx.active_history_diff is None &&
+        ctx.active_file == Some(path) &&
+        state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&
+        document.kind == PowerPoint &&
+        document.item_count > 0 else {
+        return (@cmd.none, state)
+      }
+      let bounded = slide.clamp(min=1, max=document.item_count)
+      if state.office_slides.get(path) == Some(bounded) {
+        return (@cmd.none, state)
+      }
+      let slides = state.office_slides.copy()
+      slides[path] = bounded
+      (@cmd.none, { ..state, office_slides: slides, })
     }
     OfficeFitWidth => {
       guard ctx.active_file is Some(path) &&

@@ -484,6 +484,7 @@ pub(all) struct State {
   // across conversation switches. Search and font preferences remain shared.
   office_zoom : Int32
   office_zoom_preferences : Map[@common.Uri, OfficeZoomPreference]
+  office_slides : Map[@common.Uri, Int32]
   office_pages_open : Bool
   office_query : String
   office_search_match : (Int32, Int32)?
@@ -694,6 +695,7 @@ pub fn State::empty() -> State {
     tree_open: false,
     office_zoom: 100,
     office_zoom_preferences: Map([]),
+    office_slides: Map([]),
     office_pages_open: false,
     office_query: "",
     office_search_match: None,
@@ -1052,6 +1054,13 @@ pub(all) enum Msg {
   OfficeFitWidth
   OfficePagesToggled
   OfficeSlideStepped(Int32)
+  OfficeSlideChanged(String)
+  OfficeSlideReported(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    slide~ : Int32,
+  )
   OfficeWidthFitted(@interop.ConversationIdentity, Int32, @common.Uri, Int32)
   OfficeSearchChanged(String)
   OfficeFind(Bool)
