@@ -945,9 +945,7 @@ async fn git_change_snapshot(
       tree_args.push("-z")
       tree_args.push(commit)
       tree_args.push("--")
-      for path in batch {
-        tree_args.push(path)
-      }
+      tree_args.append(batch)
       let comparison_metadata = @gitx.output(dir, tree_args)
       let comparison_gitlinks = parse_git_mode_paths(
         comparison_metadata, workspace_prefix, "160000",
@@ -1195,9 +1193,7 @@ async fn validate_git_history_snapshot(
     raise Failed("Git history snapshot contains too many refs")
   }
   for tip in snapshot.tips {
-    guard valid_commit_identity(tip) &&
-      revision_commit(dir, tip) is Some(resolved) &&
-      resolved == tip else {
+    guard valid_commit_identity(tip) && revision_commit(dir, tip) == Some(tip) else {
       raise Failed("Git history snapshot contains an unavailable commit")
     }
   }
@@ -1205,16 +1201,14 @@ async fn validate_git_history_snapshot(
     guard ref_.name.length() <= 512 &&
       ["current", "upstream", "base", "head"].contains(ref_.kind) &&
       valid_commit_identity(ref_.revision) &&
-      revision_commit(dir, ref_.revision) is Some(resolved) &&
-      resolved == ref_.revision &&
+      revision_commit(dir, ref_.revision) == Some(ref_.revision) &&
       snapshot.tips.contains(ref_.revision) else {
       raise Failed("Git history snapshot contains an invalid ref")
     }
   }
   if snapshot.head is Some(head) {
     guard valid_commit_identity(head) &&
-      revision_commit(dir, head) is Some(resolved) &&
-      resolved == head else {
+      revision_commit(dir, head) == Some(head) else {
       raise Failed("Git history snapshot contains an unavailable HEAD")
     }
   }
@@ -1271,9 +1265,7 @@ async fn git_history_page(
     "-n",
     (limit + 1).to_string(),
   ]
-  for tip in snapshot.tips {
-    args.push(tip)
-  }
+  args.append(snapshot.tips)
   args.push("--")
   let commits = parse_git_history_z(@gitx.output(dir, args))
   let has_more = commits.length() > limit
