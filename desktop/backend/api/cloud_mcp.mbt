@@ -17,11 +17,7 @@ fn ApiState::cloud_mcp_client(
   }
   // A changed account retires all old question state. In-flight callbacks also
   // check the client identity before publishing or delivering anything.
-  for old in self.cloud_clients.keys().to_array() {
-    if old != account {
-      self.cloud_clients.remove(old)
-    }
-  }
+  self.cloud_clients.retain((id, _) => id == account)
   if self.cloud_clients.get(account) is Some(client) &&
     client.token == credentials.token {
     return client

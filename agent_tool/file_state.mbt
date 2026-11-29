@@ -226,16 +226,12 @@ pub fn FileStateMap::forget_tree(self : FileStateMap, path : String) -> Unit {
   }
   let root = spelling(path)
   let prefix = root + "/"
-  fn removed(key : String) -> Bool {
+  fn keep(key : String) -> Bool {
     let key = spelling(key)
-    key == root || key.has_prefix(prefix)
+    key != root && !key.has_prefix(prefix)
   }
-  for key in self.entries.keys().filter(removed).collect() {
-    self.entries.remove(key)
-  }
-  for key in self.created_directories.filter(removed) {
-    self.created_directories.remove(key)
-  }
+  self.entries.retain((key, _) => keep(key))
+  self.created_directories.retain(keep)
 }
 
 ///|
