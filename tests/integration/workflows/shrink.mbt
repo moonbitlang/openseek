@@ -935,14 +935,8 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
         (false, ["commit or stash the changes to tracked files first"])
       "shrink-stack-on" =>
         (false, ["HEAD is not origin/other: check out the last round's branch"])
-      "shrink-option-value" => (false, ["--exclude needs a value, not --no-pr"])
-      "shrink-unknown-option" =>
-        (
-          false,
-          [
-            "unknown option --bogus; focus text that starts with - goes after --",
-          ],
-        )
+      "shrink-option-value" => (false, ["a value is required for '--exclude'"])
+      "shrink-unknown-option" => (false, ["unexpected argument '--bogus'"])
       "shrink-merging" =>
         (
           false,
