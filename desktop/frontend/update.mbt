@@ -1443,8 +1443,8 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // a reloaded frontend cannot reuse the outgoing page's watcher token.
     watch_namespace: model.page_namespace + "-watch",
     placement: file_placement,
-    dark_mode: model.theme.is_dark(model.system_dark),
-    tree_layout: model.tree_layout,
+    dark_mode: model.display.theme.is_dark(model.system_dark),
+    tree_layout: model.display.tree_layout,
     narrow: model.narrow,
     // The dock's projection: strip membership and the active tab are the
     // dock's truth, handed to the file subsystem read-only.
@@ -1485,7 +1485,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
         Some(account) &&
         model.cloud.can_compose(session) &&
         !model.cloud.retired.contains(session),
-      dark_mode=model.theme.is_dark(model.system_dark),
+      dark_mode=model.display.theme.is_dark(model.system_dark),
     )
   }
   if model.cloud_selected() {
@@ -1493,7 +1493,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
       channel=model.focused,
       session="",
       placement=None,
-      dark_mode=model.theme.is_dark(model.system_dark),
+      dark_mode=model.display.theme.is_dark(model.system_dark),
       connected=false,
     )
   }
@@ -1522,7 +1522,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
     channel=active.owner.channel,
     session=active.owner.session,
     placement=active.placement,
-    dark_mode=model.theme.is_dark(model.system_dark),
+    dark_mode=model.display.theme.is_dark(model.system_dark),
     connected~,
   )
 }
@@ -1630,7 +1630,7 @@ fn browser_geometry(model : Model) -> BrowserGeometry {
     narrow: model.narrow,
     terminal_open: model.terminal.is_open(),
     right_panel_expanded: model.right_panel_expanded,
-    tree_layout: model.tree_layout,
+    tree_layout: model.display.tree_layout,
   }
 }
 
@@ -1819,7 +1819,11 @@ fn update(
     (cmd, model)
   }
   let model = match model.management_dialog {
-    Some(Settings(section)) if !section.available(model) =>
+    Some(Settings(section)) if !section.available(
+        desktop=model.is_desktop,
+        host=model.has_host(),
+        account=model.account is Some(_),
+      ) =>
       {
         ..model,
         management_dialog: Some(Settings(General)),
@@ -2480,7 +2484,7 @@ fn update_msg(
       let locale = language.resolve(languages)
       (
         apply_language(is_desktop=model.is_desktop, dispatch, locale),
-        { ..model, language, locale, },
+        { ..model, display: { ..model.display, language, }, locale, },
       )
     }
     LanguageChanged(value, languages) => {
@@ -2493,14 +2497,19 @@ fn update_msg(
           apply_language(is_desktop=model.is_desktop, dispatch, locale),
           save_language(is_desktop=model.is_desktop, language, dispatch),
         ]),
-        { ..model, language, locale, select_menu: None, },
+        {
+          ..model,
+          display: { ..model.display, language, },
+          locale,
+          select_menu: None,
+        },
       )
     }
     LanguageStorageFailed(message) =>
       // Report the failure without discarding the working in-memory choice.
       model.notify_notice(dispatch, LanguageStorageFailure(message))
     SystemLanguagesChanged(languages) => {
-      let locale = model.language.resolve(languages)
+      let locale = model.display.language.resolve(languages)
       (
         apply_language(is_desktop=model.is_desktop, dispatch, locale),
         { ..model, locale, },
@@ -2531,11 +2540,11 @@ fn update_msg(
       glm_effort~,
     ) => {
       let theme = theme
-        .map(value => Theme::parse(value, model.theme))
-        .unwrap_or(model.theme)
+        .map(value => Theme::parse(value, model.display.theme))
+        .unwrap_or(model.display.theme)
       let app_font_size = match font_size.bind(AppFontSize::parse) {
         Some(size) => Some(size)
-        None => model.app_font_size
+        None => model.display.app_font_size
       }
       // Startup runs before any conversation exists, so adopting the stored
       // tiers here is enough — every conversation minted afterwards reads
@@ -2584,16 +2593,19 @@ fn update_msg(
       }
       let next = {
         ..model,
-        notification_corner: notification_corner
-        .map(NotificationCorner::parse)
-        .unwrap_or(model.notification_corner),
-        tree_layout: tree_layout
-        .map(@fileeditor.TreeLayout::parse)
-        .unwrap_or(model.tree_layout),
-        theme,
-        app_font_size,
+        display: {
+          ..model.display,
+          notification_corner: notification_corner
+          .map(NotificationCorner::parse)
+          .unwrap_or(model.display.notification_corner),
+          tree_layout: tree_layout
+          .map(@fileeditor.TreeLayout::parse)
+          .unwrap_or(model.display.tree_layout),
+          theme,
+          app_font_size,
+          minimal_transcript,
+        },
         fps_overlay_enabled,
-        minimal_transcript,
         default_model,
         default_agent,
         conversation_approval_modes: conversation_approvals
@@ -2728,7 +2740,8 @@ fn update_msg(
         _ => codex_composer_action(dispatch, model, action)
       }
     ComposerAction(@composer.FeedbackSignIn(identity~, draft~, held~)) => {
-      guard model.accepts_composer_action(identity) && !model.remote_connecting else {
+      guard model.accepts_composer_action(identity) &&
+        !model.account_controls.connecting else {
         return (@cmd.none, model)
       }
       if !model.is_desktop {
@@ -3028,7 +3041,7 @@ fn update_msg(
                 if conv.prompt_ready() {
                   OpenApiSetup
                 } else {
-                  SettingsSectionSelected(Engine)
+                  OpenSettingsAt(Engine)
                 },
                 model,
               )
@@ -4417,7 +4430,7 @@ fn update_msg(
           // The Codex group's placeholder row: not a model, a doorway.
           // Sign-in and connection state live in the Settings page's Codex
           // group.
-          update_msg(dispatch, SettingsSectionSelected(Engine), model)
+          update_msg(dispatch, OpenSettingsAt(Engine), model)
       }
     }
     CodexEffortPicked(value) => {
@@ -4605,7 +4618,11 @@ fn update_msg(
       let corner = NotificationCorner::parse(value)
       (
         save_notification_corner(corner),
-        { ..model, notification_corner: corner, select_menu: None, },
+        {
+          ..model,
+          display: { ..model.display, notification_corner: corner, },
+          select_menu: None,
+        },
       )
     }
     TreeLayoutChanged(value) => {
@@ -4618,7 +4635,11 @@ fn update_msg(
           save_tree_layout(layout),
           @fileeditor.mount_cmds(dispatch.map(msg => FileEditor(msg))),
         ]),
-        { ..model, tree_layout: layout, select_menu: None, },
+        {
+          ..model,
+          display: { ..model.display, tree_layout: layout, },
+          select_menu: None,
+        },
       )
     }
     NotificationExpired(id) | DismissNotification(id) =>
@@ -4643,12 +4664,15 @@ fn update_msg(
     WebPush(msg) => {
       // Relay calls are the account's; a reply after sign-out has none.
       guard model.account is Some(account) else { return (@cmd.none, model) }
-      let (web_push, command) = model.web_push.update(
+      let (web_push, command) = model.account_controls.web_push.update(
         msg,
         { token: account.token, locale: model.locale.tag(), },
         dispatch.map(msg => WebPush(msg)),
       )
-      (command, { ..model, web_push, })
+      (
+        command,
+        { ..model, account_controls: { ..model.account_controls, web_push, }, },
+      )
     }
     DeviceAccountExpired(channel, epoch, token) => {
       guard model.account.map(account => account.token) == Some(token) &&
@@ -4660,7 +4684,7 @@ fn update_msg(
     }
     RemoteStatusLoaded(status) =>
       (
-        if model.is_desktop && !model.remote_connecting {
+        if model.is_desktop && !model.account_controls.connecting {
           fetch_account(dispatch, true, model.account_epoch)
         } else {
           @cmd.none
@@ -4674,7 +4698,9 @@ fn update_msg(
       )
     RemoteConnectClicked => begin_account_login(dispatch, model)
     AccountRetryClicked => {
-      guard !model.remote_connecting else { return (@cmd.none, model) }
+      guard !model.account_controls.connecting else {
+        return (@cmd.none, model)
+      }
       let epoch = model.account_epoch + 1
       (
         fetch_account(
@@ -4683,68 +4709,91 @@ fn update_msg(
           epoch,
           local_console=model.is_local_console(),
         ),
-        { ..model, account_epoch: epoch, account_error: None, },
+        {
+          ..model,
+          account_epoch: epoch,
+          account_controls: { ..model.account_controls, error: None, },
+        },
       )
     }
     RemoteCancelClicked => {
-      guard model.is_desktop && model.account_login is Some(Waiting) else {
+      guard model.is_desktop && model.account_controls.login is Some(Waiting) else {
         return (@cmd.none, model)
       }
       (
         cancel_remote(dispatch, model.account_epoch),
         {
           ..model,
-          account_login: Some(
-            Cancelling(connect_pending=true, cancel_pending=true),
-          ),
-          account_error: None,
+          account_controls: {
+            ..model.account_controls,
+            login: Some(Cancelling(connect_pending=true, cancel_pending=true)),
+            error: None,
+          },
         },
       )
     }
     AccountLoginCancelled(epoch) => {
-      guard model.account_login is Some(_) else { return (@cmd.none, model) }
+      guard model.account_controls.login is Some(_) else {
+        return (@cmd.none, model)
+      }
       account_loaded(dispatch, model, epoch, Ok(None))
     }
     AccountLoginTimedOut(epoch) => {
-      guard model.account_login is Some(_) else { return (@cmd.none, model) }
+      guard model.account_controls.login is Some(_) else {
+        return (@cmd.none, model)
+      }
       account_loaded(dispatch, model, epoch, Err(SignInTimedOut))
     }
     AccountCancelFailed(epoch, failure) => {
       guard epoch == model.account_epoch &&
-        model.account_login is Some(Cancelling(connect_pending~, ..)) else {
+        model.account_controls.login is Some(Cancelling(connect_pending~, ..)) else {
         return (@cmd.none, model)
       }
       if !connect_pending {
         return account_loaded(
           dispatch,
-          { ..model, account_login: None, },
+          {
+            ..model,
+            account_controls: { ..model.account_controls, login: None, },
+          },
           epoch,
           Err(failure),
         )
       }
       (
         @cmd.none,
-        { ..model, account_login: Some(Waiting), account_error: Some(failure), },
+        {
+          ..model,
+          account_controls: {
+            ..model.account_controls,
+            login: Some(Waiting),
+            error: Some(failure),
+          },
+        },
       )
     }
     AccountCancelFinished(epoch) => {
       guard epoch == model.account_epoch &&
-        model.account_login is Some(Cancelling(connect_pending~, ..)) else {
+        model.account_controls.login is Some(Cancelling(connect_pending~, ..)) else {
         return (@cmd.none, model)
       }
       if !connect_pending {
         return (
           fetch_account(dispatch, true, epoch),
-          { ..model, account_login: None, },
+          {
+            ..model,
+            account_controls: { ..model.account_controls, login: None, },
+          },
         )
       }
       (
         @cmd.none,
         {
           ..model,
-          account_login: Some(
-            Cancelling(connect_pending=true, cancel_pending=false),
-          ),
+          account_controls: {
+            ..model.account_controls,
+            login: Some(Cancelling(connect_pending=true, cancel_pending=false)),
+          },
         },
       )
     }
@@ -4991,24 +5040,6 @@ fn update_msg(
           select_menu: None,
         },
       )
-    SettingsSectionSelected(Connectors) => {
-      let (cmd, connectors) = @connectors.update(
-        dispatch.map(msg => Connectors(msg)),
-        @connectors.Refresh,
-        model.connectors,
-        open_external=url => open_external_link(dispatch, url),
-      )
-      (
-        @cmd.batch([cmd, @dialog.close("api-setup-dialog")]),
-        {
-          ..model,
-          connectors,
-          management_dialog: Some(Settings(Connectors)),
-          api_setup_open: false,
-          select_menu: None,
-        },
-      )
-    }
     Connectors(msg) => {
       let (cmd, connectors) = @connectors.update(
         dispatch.map(msg => Connectors(msg)),
@@ -5018,7 +5049,7 @@ fn update_msg(
       )
       (cmd, { ..model, connectors, })
     }
-    SettingsSectionSelected(section) =>
+    OpenSettingsAt(section) =>
       (
         @dialog.close("api-setup-dialog"),
         {
@@ -6610,7 +6641,7 @@ fn update_msg(
     }
     ColorSchemeChanged(dark) => {
       let model = { ..model, system_dark: dark, }
-      match model.theme {
+      match model.display.theme {
         System =>
           (
             @cmd.batch([
@@ -6625,14 +6656,14 @@ fn update_msg(
     MinimalTranscriptChanged(enabled) =>
       (
         save_minimal_transcript(enabled),
-        { ..model, minimal_transcript: enabled, },
+        { ..model, display: { ..model.display, minimal_transcript: enabled, }, },
       )
     FpsOverlayChanged(enabled) =>
       (save_fps_overlay(enabled), { ..model, fps_overlay_enabled: enabled, })
     ThemeChanged(value) => {
-      let theme = Theme::parse(value, model.theme)
+      let theme = Theme::parse(value, model.display.theme)
       let model = { ..model, select_menu: None, }
-      if theme == model.theme {
+      if theme == model.display.theme {
         (@cmd.none, model)
       } else {
         (
@@ -6645,7 +6676,7 @@ fn update_msg(
             ),
             theme.save(),
           ]),
-          { ..model, theme, },
+          { ..model, display: { ..model.display, theme, }, },
         )
       }
     }
@@ -6665,7 +6696,7 @@ fn update_msg(
       guard AppFontSize::parse(value) is Some(app_font_size) else {
         return (@cmd.none, model)
       }
-      if Some(app_font_size) == model.app_font_size {
+      if Some(app_font_size) == model.display.app_font_size {
         (@cmd.none, model)
       } else {
         (
@@ -6673,7 +6704,10 @@ fn update_msg(
             apply_app_font_size(Some(app_font_size)),
             app_font_size.save(),
           ]),
-          { ..model, app_font_size: Some(app_font_size), },
+          {
+            ..model,
+            display: { ..model.display, app_font_size: Some(app_font_size), },
+          },
         )
       }
     }
@@ -7247,7 +7281,7 @@ fn update_msg(
           browser_set_theme(
             dispatch,
             id,
-            model.theme.is_dark(model.system_dark),
+            model.display.theme.is_dark(model.system_dark),
           )
         @preview.Msg::LoadingChanged(id~, loading~) =>
           if loading {
@@ -7256,7 +7290,7 @@ fn update_msg(
             browser_set_theme(
               dispatch,
               id,
-              model.theme.is_dark(model.system_dark),
+              model.display.theme.is_dark(model.system_dark),
             )
           }
         _ => @cmd.none
@@ -7291,7 +7325,7 @@ fn update_msg(
           dispatch,
           id,
           url,
-          model.theme.is_dark(model.system_dark),
+          model.display.theme.is_dark(model.system_dark),
           Some({ channel: Local, session, }),
           request~,
         ),
@@ -7483,7 +7517,7 @@ fn update_msg(
             dispatch,
             id,
             url,
-            model.theme.is_dark(model.system_dark),
+            model.display.theme.is_dark(model.system_dark),
             model.dock_owner().host(),
           ),
           { shown: None, rect: None, geo: None, },
@@ -7496,7 +7530,7 @@ fn update_msg(
             dispatch,
             id,
             url,
-            model.theme.is_dark(model.system_dark),
+            model.display.theme.is_dark(model.system_dark),
             model.dock_owner().host(),
           ),
           model.browser_pane,
@@ -7822,7 +7856,9 @@ fn update_msg(
       let file = msg is FileShareDialog(_)
       let (login, model) = if message is @export_dialog.SignIn {
         // Leave the dialog retryable while the rejected account is clearing.
-        guard !model.remote_connecting else { return (@cmd.none, model) }
+        guard !model.account_controls.connecting else {
+          return (@cmd.none, model)
+        }
         begin_account_login(dispatch, model)
       } else {
         (@cmd.none, model)
@@ -7920,7 +7956,7 @@ fn open_user_link(
             dispatch,
             id,
             url,
-            model.theme.is_dark(model.system_dark),
+            model.display.theme.is_dark(model.system_dark),
             model.dock_owner().host(),
           ),
           {
@@ -16664,9 +16700,9 @@ test "loaded UI preferences parse their wire names" {
     ),
     test_model(),
   )
-  assert_true(restored.notification_corner is TopLeft)
-  assert_true(restored.theme is Dark)
-  assert_eq(restored.app_font_size, Some(AppFontSize(15)))
+  assert_true(restored.display.notification_corner is TopLeft)
+  assert_true(restored.display.theme is Dark)
+  assert_eq(restored.display.app_font_size, Some(AppFontSize(15)))
   assert_true(restored.default_model is Deepseek(V4Flash))
   assert_true(restored.default_agent is CodexAgent)
   assert_true(restored.openseek_reasoning is ThinkingHigh)
@@ -16699,8 +16735,8 @@ test "loaded UI preferences parse their wire names" {
     ),
     test_model(),
   )
-  assert_true(unknown.notification_corner is BottomRight)
-  assert_true(unknown.theme is System)
+  assert_true(unknown.display.notification_corner is BottomRight)
+  assert_true(unknown.display.theme is System)
   assert_true(unknown.default_model is Deepseek(V4Flash))
   assert_true(unknown.openseek_reasoning is ThinkingHigh)
   assert_true(unknown.glm_reasoning is ThinkingOff)
@@ -18314,13 +18350,13 @@ test "the notification-corner setting parses its wire names" {
     NotificationCornerChanged("top-right"),
     test_model(),
   )
-  assert_true(moved.notification_corner is TopRight)
+  assert_true(moved.display.notification_corner is TopRight)
   let (_, unknown) = update(
     dispatch,
     NotificationCornerChanged("nowhere"),
     moved,
   )
-  assert_true(unknown.notification_corner is BottomRight)
+  assert_true(unknown.display.notification_corner is BottomRight)
 }
 
 ///|
@@ -18331,10 +18367,10 @@ test "the tree-layout setting parses its wire names" {
     TreeLayoutChanged("bottom-panel"),
     test_model(),
   )
-  assert_true(docked.tree_layout is BottomPanel)
+  assert_true(docked.display.tree_layout is BottomPanel)
   // An unknown stored value falls back to the default right sidebar.
   let (_, unknown) = update(dispatch, TreeLayoutChanged("floating"), docked)
-  assert_true(unknown.tree_layout is RightSidebar)
+  assert_true(unknown.display.tree_layout is RightSidebar)
 }
 
 ///|
@@ -18893,7 +18929,7 @@ test "custom select menus switch and dismiss deterministically" {
   )
   assert_true(settings_open.select_menu == Some(ThemeMenu))
   let (_, theme_picked) = update(dispatch, ThemeChanged("dark"), settings_open)
-  assert_true(theme_picked.theme is Dark)
+  assert_true(theme_picked.display.theme is Dark)
   assert_true(theme_picked.select_menu is None)
   let (_, open_before_switch) = update(
     dispatch,
@@ -20605,32 +20641,32 @@ test "toast ids only ever grow, so timers and toasts stay paired" {
 ///|
 test "the color-scheme watcher only changes a system-following theme" {
   let dispatch = test_dispatch()
-  let system = { ..test_model(), theme: System, system_dark: false, }
+  let system = { ..test_model(), system_dark: false, }
   let (_, dark) = update(dispatch, ColorSchemeChanged(true), system)
-  assert_true(dark.theme is System)
+  assert_true(dark.display.theme is System)
   assert_true(dark.system_dark)
-  let fixed = { ..dark, theme: Light, }
+  let fixed = { ..dark, display: { ..dark.display, theme: Light, }, }
   let (_, changed_host) = update(dispatch, ColorSchemeChanged(false), fixed)
-  assert_true(changed_host.theme is Light)
+  assert_true(changed_host.display.theme is Light)
   assert_false(changed_host.system_dark)
 }
 
 ///|
 test "theme settings switch fixed palettes and are idempotent" {
   let dispatch = test_dispatch()
-  let system = { ..test_model(), theme: System, system_dark: true, }
+  let system = { ..test_model(), system_dark: true, }
   let (_, first) = update(dispatch, ThemeChanged("dark"), system)
   let (_, repeated) = update(dispatch, ThemeChanged("dark"), first)
-  assert_true(first.theme is Dark)
-  assert_true(repeated.theme is Dark)
+  assert_true(first.display.theme is Dark)
+  assert_true(repeated.display.theme is Dark)
   assert_true(first.system_dark && repeated.system_dark)
   let (_, following) = update(dispatch, ThemeChanged("system"), first)
-  assert_true(following.theme is System)
+  assert_true(following.display.theme is System)
   assert_true(following.system_dark)
   let (_, light) = update(dispatch, ThemeChanged("light"), first)
-  assert_true(light.theme is Light)
+  assert_true(light.display.theme is Light)
   let (_, unchanged) = update(dispatch, ThemeChanged("unknown"), system)
-  assert_true(unchanged.theme is System)
+  assert_true(unchanged.display.theme is System)
 }
 
 ///|
@@ -23785,21 +23821,21 @@ test "remote access walks connect states and dedups clicks" {
     seeded.remote_access is Some({ connected: false, device_url: None, .. }),
   )
   let (_, connecting) = update(dispatch, RemoteConnectClicked, seeded)
-  assert_true(connecting.remote_connecting)
+  assert_true(connecting.account_controls.connecting)
   // A second click while the browser round-trip is pending is a no-op.
   let (second_cmd, second) = update(dispatch, RemoteConnectClicked, connecting)
-  assert_true(second.remote_connecting)
+  assert_true(second.account_controls.connecting)
   ignore(second_cmd)
   let (_, failed) = update(
     dispatch,
     AccountLoaded(connecting.account_epoch, Err(Diagnostic("nope"))),
     connecting,
   )
-  assert_false(failed.remote_connecting)
-  assert_true(failed.account_error is Some(Diagnostic("nope")))
+  assert_false(failed.account_controls.connecting)
+  assert_true(failed.account_controls.error is Some(Diagnostic("nope")))
   let signed_in : RemoteAccess = { ..signed_out, connected: true, }
   let (_, done) = update(dispatch, RemoteStatusLoaded(signed_in), connecting)
-  assert_true(done.remote_connecting)
+  assert_true(done.account_controls.connecting)
   assert_true(done.remote_access is Some({ connected: true, .. }))
   // A broadcast keeps the mirror fresh without touching the pending flag.
   let (_, broadcast) = update(
@@ -23807,7 +23843,7 @@ test "remote access walks connect states and dedups clicks" {
     RemoteStatusLoaded(signed_out),
     connecting,
   )
-  assert_true(broadcast.remote_connecting)
+  assert_true(broadcast.account_controls.connecting)
 }
 
 ///|

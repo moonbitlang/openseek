@@ -1,3 +1,14 @@
+///|
+fn focused_device_value(
+  state : @rabbita.Val[Model],
+) -> @rabbita.Val[DeviceState?] {
+  state
+  .map(model => model.devices)
+  .map2(state.map(model => model.focused), (devices, channel) => {
+    devices.iter().find_first(dev => dev.channel == channel)
+  })
+}
+
 // The app's entry: the frontend package is the executable, moon emits it as
 // `frontend.js`, and one bundle with one document serves both the proton
 // window and the console page openseek-api hosts. The proton window carries
@@ -541,7 +552,7 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     open_schedules: self.emit(OpenSchedules),
     open_skills: self.emit(OpenSkills),
     open_settings: self.emit(OpenSetup),
-    open_account: self.emit(SettingsSectionSelected(Account)),
+    open_account: self.emit(OpenSettingsAt(Account)),
     sign_in: self.emit(RemoteConnectClicked),
     cancel_sign_in: self.emit(RemoteCancelClicked),
     open_downloads: self.emit(OpenDownloads),
@@ -754,8 +765,8 @@ fn main {
           )
           subs.push(
             window_titlebar_subscription(
-              model.theme.is_dark(model.system_dark),
-              model.app_font_size,
+              model.display.theme.is_dark(model.system_dark),
+              model.display.app_font_size,
               emit.map((_ : Unit) => AppToggleMaximizedRequested),
             ),
           )
@@ -1222,15 +1233,21 @@ fn main {
     let subagents = state
       .map(model => (model.locale, model.cloud_subagents))
       .map(input => cloud_subagents_dialog(emit, input.0, input.1))
-    let management = management_dialogs(state, emit)
+    let device = focused_device_value(state)
+    let api = api_settings_value(state, device)
+    let management = management_dialogs(state, device, api, emit)
     let api_setup = state
-      .map(model => {
-        if model.api_setup_open {
-          Some(model.api_settings_input())
-        } else {
-          None
-        }
-      })
+      .map(model => model.api_setup_open)
+      .switch_by(
+        open => {
+          if open {
+            api.map(input => Some(input))
+          } else {
+            @rabbita.Val::constant(None)
+          }
+        },
+        by=open => open.to_string(),
+      )
       .view(input => {
         @action_menu.content_region("api-setup", api_setup_modal(emit, input))
       })

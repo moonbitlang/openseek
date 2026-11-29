@@ -7,7 +7,7 @@ fn Model::codex_work_selected(self : Model) -> Bool {
 #derive(Eq)
 priv enum ManagementSurface {
   Closed
-  SettingsPage
+  SettingsPage(SettingsSection)
   SkillsPage
   SchedulesPage
   IncompatibleHost
@@ -17,7 +17,7 @@ priv enum ManagementSurface {
 impl @rabbita.Enumerate for ManagementSurface with fn tag(self) {
   match self {
     Closed => "closed"
-    SettingsPage => "settings"
+    SettingsPage(entry) => "settings/" + entry.id()
     SkillsPage => "skills"
     SchedulesPage => "schedules"
     IncompatibleHost => "gate"
@@ -25,12 +25,15 @@ impl @rabbita.Enumerate for ManagementSurface with fn tag(self) {
 }
 
 ///|
-fn Model::management_surface(self : Model) -> ManagementSurface {
-  match self.management_dialog {
+fn management_surface(
+  dialog : ManagementDialog?,
+  incompatible : Bool,
+) -> ManagementSurface {
+  match dialog {
     None => Closed
     Some(Skills) => SkillsPage
-    Some(_) if self.host_incompatible() => IncompatibleHost
-    Some(Settings(_)) => SettingsPage
+    Some(_) if incompatible => IncompatibleHost
+    Some(Settings(entry)) => SettingsPage(entry)
     Some(Schedules) => SchedulesPage
   }
 }
@@ -38,10 +41,16 @@ fn Model::management_surface(self : Model) -> ManagementSurface {
 ///|
 fn management_dialogs(
   state : @rabbita.Val[Model],
+  device : @rabbita.Val[DeviceState?],
+  api : @rabbita.Val[ApiSettingsInput],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
   let locale = state.map(model => model.locale)
-  let surface = state.map(Model::management_surface)
+  let route = state.map(model => model.management_dialog)
+  let surface = route.map2(
+    device.map(dev => dev is Some({ bridge: HostIncompatible, .. })),
+    management_surface,
+  )
   let pages = surface.switch(surface => {
     match surface {
       Closed => @rabbita.Val::constant((@html.nothing, @html.nothing))
@@ -53,25 +62,25 @@ fn management_dialogs(
           @rabbita.Val::constant(true),
           emit.map(msg => Skills(msg)),
         )
-      SettingsPage =>
-        settings_component(state, emit).map(page => (page, @html.nothing))
+      SettingsPage(entry) =>
+        settings_component(state, device, api, entry, emit).map(page => {
+          (page, @html.nothing)
+        })
       SchedulesPage => {
         let schedule = state.map(model => model.schedules)
-        let projects = state.map(model => {
-          model.focused_device().map_or([], dev => dev.projects)
-        })
+        let projects = device.map(dev => dev.map_or([], dev => dev.projects))
+        let name = state
+          .map(m => m.focused)
+          .map2(state.map(m => m.console.roster), roster_device_name)
         schedule
-        .view4(locale, state.map(Model::focused_device_name), projects, (
-          page,
-          locale,
-          name,
-          projects,
-        ) => schedules_page(emit, locale, page, name, projects))
+        .view4(locale, name, projects, (page, locale, name, projects) => {
+          schedules_page(emit, locale, page, name, projects)
+        })
         .map(page => (page, @html.nothing))
       }
       IncompatibleHost =>
         state
-        .map(model => (model.console, model.account_error))
+        .map(model => (model.console, model.account_controls.error))
         .view2(locale, (input, locale) => {
           console_gate_view(
             locale~,
@@ -84,11 +93,11 @@ fn management_dialogs(
         .map(page => (page, @html.nothing))
     }
   })
-  let title = state.map(model => {
-    match model.management_dialog {
-      Some(Settings(_)) => @settings.text(model.locale, Settings)
-      Some(Skills) => @sidebar_messages.text(model.locale, Skills)
-      Some(Schedules) => ui(model.locale, ScheduledTasks)
+  let title = route.map2(locale, (route, locale) => {
+    match route {
+      Some(Settings(_)) => @settings.text(locale, Settings)
+      Some(Skills) => @sidebar_messages.text(locale, Skills)
+      Some(Schedules) => ui(locale, ScheduledTasks)
       None => ""
     }
   })
@@ -118,7 +127,7 @@ fn management_dialogs(
               @rui.dialog_title(id="management-dialog-title", title),
             ]),
             @html.div(
-              class=if surface is (SkillsPage | SettingsPage) {
+              class=if surface is (SkillsPage | SettingsPage(_)) {
                 "dialog-scroll-body dialog-pane-container"
               } else {
                 "dialog-scroll-body dialog-content"

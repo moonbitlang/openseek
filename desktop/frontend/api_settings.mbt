@@ -1,0 +1,66 @@
+///|
+#derive(Eq)
+priv struct ApiSettingsInput {
+  locale : @i18n.Locale
+  focused : @interop.ChannelId
+  is_desktop : Bool
+  select_menu : SelectMenu?
+  provider : ApiProvider
+  ready : Bool
+  loaded : Bool
+  custom_url : String
+  key_saved : Bool
+  setup_api_key : String
+  custom_model : CustomModelDraft?
+  models : Array[@protocol.CustomModel]
+  can_probe : Bool
+  probe : ApiConnectionProbe?
+}
+
+///|
+fn api_settings_value(
+  state : @rabbita.Val[Model],
+  device : @rabbita.Val[DeviceState?],
+) -> @rabbita.Val[ApiSettingsInput] {
+  let host = device.map(dev => {
+    dev.map(d => (d.host_settings, d.bridge, d.connection_generation))
+  })
+  host.map8(
+    state.map(m => m.focused),
+    state.map(m => m.setup_api_key),
+    state.map(m => m.api_connection_probe),
+    state.map(m => m.custom_model),
+    state.map(m => m.select_menu),
+    state.map(m => m.locale),
+    state.map(m => m.is_desktop),
+    (host, focused, key, probe, custom_model, select_menu, locale, is_desktop) => {
+      let settings = host.bind(h => h.0.current)
+      {
+        focused,
+        locale,
+        is_desktop,
+        select_menu,
+        provider: settings.map_or(Deepseek, s => s.endpoint.provider),
+        ready: settings is Some(s) && s.endpoint.ready(),
+        loaded: settings is Some(_),
+        custom_url: settings
+        .bind(s => s.endpoint.config(Custom).api_url)
+        .unwrap_or(""),
+        key_saved: settings is Some(s) && s.endpoint.key_saved(),
+        setup_api_key: key,
+        custom_model,
+        models: settings.map_or([], s => s.models),
+        can_probe: host is Some((mirror, bridge, _)) &&
+        mirror.probe_payload(bridge, key) is Some(_),
+        probe: probe.filter(p => {
+          host is Some((mirror, bridge, generation)) &&
+          p.matches(
+            focused,
+            generation,
+            mirror.probe_payload(bridge, key, model_id=p.payload.model),
+          )
+        }),
+      }
+    },
+  )
+}

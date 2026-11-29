@@ -931,17 +931,7 @@ priv enum ManagementDialog {
 }
 
 ///|
-#derive(Eq, Hash)
-priv enum SettingsSection {
-  General
-  Engine
-  Account
-  Devices
-  Connections
-  Connectors
-  ArchivedChats
-  SystemSettings
-}
+type SettingsSection = @settings_tabs.Section
 
 ///|
 /// One accepted mention, shown as a chip above the composer and folded into
@@ -1245,6 +1235,17 @@ priv enum ChatSelection {
 
 ///|
 #derive(Eq)
+priv struct DisplayPreferences {
+  theme : Theme
+  language : @i18n.Preference
+  app_font_size : AppFontSize?
+  minimal_transcript : Bool
+  notification_corner : NotificationCorner
+  tree_layout : @fileeditor.TreeLayout
+}
+
+///|
+#derive(Eq)
 priv struct Model {
   pending_previews : Map[
     @interop.ConversationIdentity,
@@ -1346,15 +1347,8 @@ priv struct Model {
   // The latest host preference is retained even while a fixed theme is
   // selected, so switching Settings back to System applies the current value.
   system_dark : Bool
-  // The Settings selection. Its effective palette drives the app root,
-  // embedded viewer, and terminal together.
-  theme : Theme
-  language : @i18n.Preference
+  display : DisplayPreferences
   locale : @i18n.Locale
-  // No preference leaves the shared app/editor/terminal type scale to CSS.
-  app_font_size : AppFontSize?
-  // One local display preference shared by OpenSeek and Codex transcripts.
-  minimal_transcript : Bool
   fps_overlay_enabled : Bool
   // Whether the viewport is phone-narrow (at most `NarrowBreakpoint` wide).
   // Seeded from the window at startup and kept fresh by the resize
@@ -1539,10 +1533,6 @@ priv struct Model {
   // collide with a later toast.
   notifications : Array[Notification]
   notification_seq : Int32
-  // Which window corner toasts pop up in; a Settings choice, persisted.
-  notification_corner : NotificationCorner
-  // Where the editor panel's file tree docks; a Settings choice, persisted.
-  tree_layout : @fileeditor.TreeLayout
   // Where the self-update flow stands, from "never checked" through the
   // download to the restart. One enum, so "checking", "downloading" and
   // "confirming" cannot overlap. The channel is always production: the
@@ -1553,22 +1543,34 @@ priv struct Model {
   // broadcast), None until the first reply. Desktop-window-only UI.
   account : @protocol.AccountSession?
   account_epoch : Int32
-  account_preferences : AccountPreferences
+  account_controls : AccountControls
   remote_access : RemoteAccess?
-  // A pending account sign-in or sign-out.
-  remote_connecting : Bool
-  account_login : AccountLogin?
   // Whether an account read has settled since the page started, so the Cloud
   // home can tell an account it has not heard about from a signed-out one.
   account_checked : Bool
-  // The last Cloud account failure in any environment: a failed read,
-  // sign-in, cancellation, sign-out or disconnect, or an expired session.
-  account_error : @account_failure.Failure?
   // The last failure of the Remote access switch, shown in Connections.
   remote_access_error : String?
-  // Whether this browser receives Web Push for the signed-in account; the
-  // account area shows and toggles it. Never leaves Checking in the window.
+}
+
+///|
+#derive(Eq)
+priv struct AccountControls {
+  connecting : Bool
+  login : AccountLogin?
+  error : @account_failure.Failure?
+  preferences : AccountPreferences
   web_push : @web_push.State
+}
+
+///|
+fn AccountControls::initial() -> AccountControls {
+  {
+    connecting: false,
+    login: None,
+    error: None,
+    preferences: AccountPreferences::empty(),
+    web_push: @web_push.State(),
+  }
 }
 
 ///|
@@ -1861,7 +1863,7 @@ priv enum Msg {
   // The host swapped the bundle; close the window so `main` can relaunch.
   UpdateApplied
   OpenSetup
-  SettingsSectionSelected(SettingsSection)
+  OpenSettingsAt(SettingsSection)
   CloseManagementDialog
   OpenLocalApiSettings
   Navigation(NavigationMsg)
@@ -2826,12 +2828,16 @@ fn initial_model(
       empty_console_state(page_device, preselect_project, login_return_to~)
     },
     system_dark: host_prefers_dark(desktop),
-    theme: System,
-    language: System,
+    display: {
+      theme: System,
+      language: System,
+      app_font_size: None,
+      minimal_transcript: true,
+      notification_corner: BottomRight,
+      tree_layout: RightSidebar,
+    },
     locale: English,
-    app_font_size: None,
     fps_overlay_enabled: false,
-    minimal_transcript: true,
     narrow,
     sidebar_open: !narrow,
     sidebar_mode: if !desktop && page_device is None {
@@ -2899,8 +2905,6 @@ fn initial_model(
     browser_annotation_generation: 0,
     notifications: [],
     notification_seq: 0,
-    notification_corner: BottomRight,
-    tree_layout: RightSidebar,
     update_ux: UpdateUnknown,
     api_setup_open: false,
     session_search: @session_search.Model(),
@@ -2914,14 +2918,10 @@ fn initial_model(
     api_setup_dismissed: false,
     account: None,
     account_epoch: 0,
-    account_preferences: AccountPreferences::empty(),
+    account_controls: AccountControls::initial(),
     remote_access: None,
-    remote_connecting: false,
-    account_login: None,
     account_checked: false,
-    account_error: None,
     remote_access_error: None,
-    web_push: @web_push.State(),
   }
 }
 
@@ -3026,8 +3026,16 @@ fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
 ///|
 /// The focused device's roster name — the console banner's subject.
 fn Model::focused_device_name(self : Model) -> String {
-  let id = self.focused.device_id()
-  for meta in self.console.roster {
+  roster_device_name(self.focused, self.console.roster)
+}
+
+///|
+fn roster_device_name(
+  channel : @interop.ChannelId,
+  roster : Array[DeviceMeta],
+) -> String {
+  let id = channel.device_id()
+  for meta in roster {
     if meta.id == id {
       return meta.name
     }
@@ -3416,11 +3424,14 @@ fn Model::settle_api_setup(self : Model) -> Model {
 /// OpenRouter uses the same model selector as the official DeepSeek endpoint.
 /// The credentials themselves live on the host; a start carries none.
 fn Model::api_ready(self : Model) -> Bool {
-  guard self.host_settings() is Some({ endpoint, .. }) else { return false }
-  match endpoint.provider {
-    Deepseek | Glm | OpenRouter => endpoint.key_saved()
-    Custom =>
-      plausible_endpoint_url(endpoint.config(Custom).api_url.unwrap_or(""))
+  self.host_settings() is Some(settings) && settings.endpoint.ready()
+}
+
+///|
+fn HostEndpoint::ready(self : HostEndpoint) -> Bool {
+  match self.provider {
+    Deepseek | Glm | OpenRouter => self.key_saved()
+    Custom => plausible_endpoint_url(self.config(Custom).api_url.unwrap_or(""))
   }
 }
 

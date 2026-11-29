@@ -589,7 +589,7 @@ test "remote toggle preserves Cloud while account sign-out clears it" {
   let (_, signed_out) = update(test_dispatch(), RemoteDisconnectClicked, model)
   assert_true(signed_out.account is None)
   assert_true(signed_out.remote_access == model.remote_access)
-  assert_true(signed_out.remote_connecting)
+  assert_true(signed_out.account_controls.connecting)
 }
 
 ///|

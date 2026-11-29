@@ -6,7 +6,7 @@ test "language restore and selection project the effective locale into child inp
     LanguageLoaded(Some(SimplifiedChinese), ["en"]),
     test_model(),
   )
-  assert_eq(restored.language, @i18n.Preference::SimplifiedChinese)
+  assert_eq(restored.display.language, @i18n.Preference::SimplifiedChinese)
   assert_eq(restored.locale, @i18n.Locale::SimplifiedChinese)
   assert_eq(restored.sidebar_component_input().locale, restored.locale)
   let (_, selected) = update(dispatch, LanguageChanged("en", ["zh-CN"]), {
@@ -20,7 +20,7 @@ test "language restore and selection project the effective locale into child inp
     LanguageChanged("invalid", ["zh-CN"]),
     selected,
   )
-  assert_eq(invalid.language, selected.language)
+  assert_eq(invalid.display.language, selected.display.language)
   assert_eq(invalid.locale, selected.locale)
 }
 
@@ -29,7 +29,7 @@ test "system language changes preserve explicit choices and unrelated applicatio
   let dispatch = @cmd.Emit(_ => @cmd.none)
   let initial = test_model()
   let (_, system) = update(dispatch, LanguageLoaded(None, ["zh-CN"]), initial)
-  assert_eq(system.language, @i18n.Preference::System)
+  assert_eq(system.display.language, @i18n.Preference::System)
   assert_eq(system.locale, @i18n.Locale::SimplifiedChinese)
   let (_, changed) = update(dispatch, SystemLanguagesChanged(["en-US"]), system)
   assert_eq(changed.locale, @i18n.Locale::English)
@@ -39,7 +39,7 @@ test "system language changes preserve explicit choices and unrelated applicatio
   let (_, unchanged) = update(dispatch, SystemLanguagesChanged(["en"]), fixed)
   assert_eq(unchanged.locale, @i18n.Locale::SimplifiedChinese)
   let (_, failed) = update(dispatch, LanguageStorageFailed("denied"), unchanged)
-  assert_eq(failed.language, @i18n.Preference::SimplifiedChinese)
+  assert_eq(failed.display.language, @i18n.Preference::SimplifiedChinese)
   assert_eq(failed.locale, @i18n.Locale::SimplifiedChinese)
   assert_eq(failed.notifications.length(), unchanged.notifications.length() + 1)
 }

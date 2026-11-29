@@ -13,16 +13,27 @@ fn Model::api_connection_probe_payload(
   self : Model,
   model_id~ : String? = None,
 ) -> @protocol.ApiConnectionProbePayload? {
-  guard self.bridge_state() is Connected &&
-    self.setup_api_key.is_blank() &&
-    self.focused_device()
-    is Some({ host_settings: { saves: 0, current: Some(settings), .. }, .. }) &&
-    self.api_ready() else {
+  guard self.focused_device() is Some(dev) else { return None }
+  dev.host_settings.probe_payload(dev.bridge, self.setup_api_key, model_id~)
+}
+
+///|
+fn HostSettingsMirror::probe_payload(
+  self : HostSettingsMirror,
+  bridge : BridgeState,
+  key : String,
+  model_id~ : String? = None,
+) -> @protocol.ApiConnectionProbePayload? {
+  guard bridge is Connected &&
+    key.is_blank() &&
+    self.saves == 0 &&
+    self.current is Some(settings) &&
+    settings.endpoint.ready() else {
     return None
   }
   if model_id is Some(id) {
-    guard self.api_provider() is Custom &&
-      self.custom_models().any(entry => entry.id == id) else {
+    guard settings.endpoint.provider is Custom &&
+      settings.models.any(entry => entry.id == id) else {
       return None
     }
   }
@@ -34,13 +45,25 @@ fn Model::current_api_connection_probe(
   self : Model,
   model_id~ : String? = None,
 ) -> ApiConnectionProbe? {
-  guard self.api_connection_probe is Some(probe) &&
-    probe.channel == self.focused &&
-    probe.connection_generation == self.focused_connection_generation() &&
-    self.api_connection_probe_payload(model_id~) == Some(probe.payload) else {
-    return None
-  }
-  Some(probe)
+  self.api_connection_probe.filter(probe => {
+    probe.matches(
+      self.focused,
+      self.focused_connection_generation(),
+      self.api_connection_probe_payload(model_id~),
+    )
+  })
+}
+
+///|
+fn ApiConnectionProbe::matches(
+  self : ApiConnectionProbe,
+  channel : @interop.ChannelId,
+  generation : Int32,
+  payload : @protocol.ApiConnectionProbePayload?,
+) -> Bool {
+  self.channel == channel &&
+  self.connection_generation == generation &&
+  payload == Some(self.payload)
 }
 
 ///|

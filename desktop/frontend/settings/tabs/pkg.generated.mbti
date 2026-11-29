@@ -1,0 +1,34 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/settings/tabs"
+
+import {
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/html",
+  "openseek_desktop/frontend/i18n",
+}
+
+// Values
+pub fn component(Section, @rabbita.Val[@i18n.Locale], @rabbita.Val[Bool], @rabbita.Val[Array[Section]], @rabbita.Val[Bool], @cmd.Cmd, (Section) -> @cmd.Cmd, (Section, @cmd.Emit[Section]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
+
+// Errors
+
+// Types and methods
+#derive(Eq, Hash)
+pub(all) enum Section {
+  General
+  Engine
+  Account
+  Devices
+  Connections
+  Connectors
+  ArchivedChats
+  SystemSettings
+}
+pub fn Section::available(Self, desktop~ : Bool, host~ : Bool, account~ : Bool) -> Bool
+pub fn Section::id(Self) -> String
+pub fn Section::label(Self, @i18n.Locale) -> String
+
+// Type aliases
+
+// Traits

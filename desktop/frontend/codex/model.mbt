@@ -506,21 +506,36 @@ pub fn Msg::is_account_action(self : Msg) -> Bool {
 }
 
 ///|
+#derive(Eq)
+pub struct AccountStatus {
+  priv connection : CodexConnection
+  priv account : CodexAccount
+  priv running : Bool
+  busy : Bool
+  auth_url : String?
+}
+
+///|
+pub fn State::account_status(self : State) -> AccountStatus {
+  {
+    connection: self.connection,
+    account: self.account,
+    running: self.connection is CodexReady && self.is_running(),
+    busy: self.loading,
+    auth_url: self.auth_url,
+  }
+}
+
+///|
 /// Whether a ChatGPT account is signed in on the app-server.
-pub fn State::signed_in(self : State) -> Bool {
+pub fn AccountStatus::signed_in(self : AccountStatus) -> Bool {
   self.account is CodexSignedIn(..)
 }
 
 ///|
 /// Whether the app-server is waiting for a sign-in before Codex can work.
-pub fn State::sign_in_required(self : State) -> Bool {
+pub fn AccountStatus::sign_in_required(self : AccountStatus) -> Bool {
   self.account is CodexSignedOut(true)
-}
-
-///|
-/// The browser sign-in page of a login attempt still in flight.
-pub fn State::pending_auth_url(self : State) -> String? {
-  self.auth_url
 }
 
 ///|

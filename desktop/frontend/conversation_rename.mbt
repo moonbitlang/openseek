@@ -50,11 +50,16 @@ fn Model::conversation_rename_input(
   self : Model,
   id : @conversation.Id,
 ) -> @conversation.Rename? {
-  match self.conversation_rename {
-    Some(rename) if rename.id == id =>
-      Some(@conversation.Rename::{ draft: rename.draft, saving: rename.saving, })
-    _ => None
-  }
+  self.conversation_rename.bind(rename => rename.row_input(id))
+}
+
+///|
+fn ConversationRename::row_input(
+  self : ConversationRename,
+  id : @conversation.Id,
+) -> @conversation.Rename? {
+  guard self.id == id else { return None }
+  Some({ draft: self.draft, saving: self.saving, })
 }
 
 ///|

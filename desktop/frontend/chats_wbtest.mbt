@@ -1,4 +1,49 @@
 ///|
+fn Model::archived_chat_groups(self : Model) -> Array[@archived_chats.Group] {
+  archived_groups(
+    self.devices.map(DeviceState::archive),
+    self.focused,
+    self.is_desktop,
+    self.console.roster,
+    self.codex.archived_catalog(),
+    ordered_by_recency(self.cloud_chat_rows(archived=true)),
+    self.locale,
+  )
+}
+
+///|
+test "archived families collapse while live subrun transcripts stay hidden" {
+  let archived_model = test_model().with_dev(dev => {
+    ..dev,
+    archived: [archived_item("chat"), archived_item("chat-sr-1")],
+  })
+  // The archived family is one row on the archived page, filed under the
+  // project its record belongs to.
+  guard archived_model.archived_chat_groups()
+    is [{ kind: Project(_), rows: [archived], }] else {
+    fail("expected one archived parent conversation")
+  }
+  assert_eq(archived.id().conversation(), "chat")
+  assert_true(
+    archived.trailing is [@conversation.Restore(_), @conversation.Delete(_)],
+  )
+  let orphan_model = test_model().with_dev(dev => {
+    ..dev,
+    sessions: [placed_archived_item("chat-sr-1")],
+  })
+  let orphan_sections = orphan_model.work_sidebar_sections(orphan_model.dev())
+  for section in orphan_sections {
+    guard section.id().source() == "openseek.projects" else { continue }
+    for entry in section.entries {
+      guard entry is @section.Project(project) else { continue }
+      for row in project.conversations {
+        assert_true(row.id().conversation() != "chat-sr-1")
+      }
+    }
+  }
+}
+
+///|
 test "Chats exclude retired local history and user named workspaces remain projects" {
   let channel = @interop.ChannelId::Local
   let root = channel.test_resource("/app-data/workspaces")

@@ -34,7 +34,7 @@ fn open_browser_tab(
       dispatch,
       id,
       url,
-      model.theme.is_dark(model.system_dark),
+      model.display.theme.is_dark(model.system_dark),
       owner,
       request?,
     )

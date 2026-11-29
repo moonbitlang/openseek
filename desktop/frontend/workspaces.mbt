@@ -1430,9 +1430,18 @@ fn DeviceState::is_chat_workspace(
   self : DeviceState,
   path : @common.Uri,
 ) -> Bool {
-  guard self.chat_root is Some(Ok(root)) &&
-    @resource.belongs_to(root, self.channel) &&
-    @resource.belongs_to(path, self.channel) else {
+  is_chat_workspace(self.channel, self.chat_root, path)
+}
+
+///|
+fn is_chat_workspace(
+  channel : @interop.ChannelId,
+  chat_root : Result[@common.Uri, String]?,
+  path : @common.Uri,
+) -> Bool {
+  guard chat_root is Some(Ok(root)) &&
+    @resource.belongs_to(root, channel) &&
+    @resource.belongs_to(path, channel) else {
     return false
   }
   path.path.has_prefix(root.path + "/")

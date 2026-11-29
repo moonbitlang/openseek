@@ -28,7 +28,8 @@ test "a relay account read failure is an account error, not a page-access error"
     model,
   )
   assert_true(
-    failed.account_error is Some(Diagnostic("the relay is unreachable")),
+    failed.account_controls.error
+    is Some(Diagnostic("the relay is unreachable")),
   )
   assert_true(failed.console.access_error is None)
   assert_true(failed.account_checked)
@@ -45,7 +46,7 @@ test "the local console keeps host sign-in failures apart from the Cloud account
     model,
   )
   assert_true(failed.console.access_error is Some(SignInCheckHttp(500)))
-  assert_true(failed.account_error is None)
+  assert_true(failed.account_controls.error is None)
   // A Cloud account read says nothing about the host's sign-in.
   let (_, loaded) = update(
     dispatch,
@@ -79,7 +80,9 @@ test "a failed sign-out lands on the login it was for" {
     Console(SignOutFailed(Diagnostic("logout failed"), token=Some("ts_A"))),
     cloud,
   )
-  assert_true(failed.account_error is Some(Diagnostic("logout failed")))
+  assert_true(
+    failed.account_controls.error is Some(Diagnostic("logout failed")),
+  )
   assert_true(failed.console.access_error is None)
   assert_false(failed.console.busy)
   let host = { ..cloud, account: None, }
@@ -89,7 +92,7 @@ test "a failed sign-out lands on the login it was for" {
     host,
   )
   assert_true(failed.console.access_error is Some(Diagnostic("logout failed")))
-  assert_true(failed.account_error is None)
+  assert_true(failed.account_controls.error is None)
   assert_false(failed.console.busy)
 }
 
@@ -98,7 +101,10 @@ test "starting a sign-out clears both kinds of failure" {
   let model = {
     ..local_console_test_model(),
     account: Some(account_error_test_account("ts_A")),
-    account_error: Some(Diagnostic("old account failure")),
+    account_controls: {
+      ..AccountControls::initial(),
+      error: Some(Diagnostic("old account failure")),
+    },
     console: {
       ..local_console_test_model().console,
       auth: AuthSignedIn(login="local", avatar=""),
@@ -107,7 +113,7 @@ test "starting a sign-out clears both kinds of failure" {
   }
   let (_, signing_out) = update(test_dispatch(), Console(SignOutClicked), model)
   assert_true(signing_out.console.busy)
-  assert_true(signing_out.account_error is None)
+  assert_true(signing_out.account_controls.error is None)
   assert_true(signing_out.console.access_error is None)
 }
 
@@ -115,14 +121,17 @@ test "starting a sign-out clears both kinds of failure" {
 test "the console retry clears both kinds of failure" {
   let model = {
     ..local_console_test_model(),
-    account_error: Some(Diagnostic("account storage is unavailable")),
+    account_controls: {
+      ..AccountControls::initial(),
+      error: Some(Diagnostic("account storage is unavailable")),
+    },
     console: {
       ..local_console_test_model().console,
       access_error: Some(Diagnostic("the relay is unreachable")),
     },
   }
   let (_, retried) = update(test_dispatch(), Console(RefreshClicked), model)
-  assert_true(retried.account_error is None)
+  assert_true(retried.account_controls.error is None)
   assert_true(retried.console.access_error is None)
 }
 
@@ -136,10 +145,13 @@ test "the account retry rereads the account in every environment" {
   for model in models {
     let model = {
       ..model,
-      account_error: Some(Diagnostic("could not read the account")),
+      account_controls: {
+        ..model.account_controls,
+        error: Some(Diagnostic("could not read the account")),
+      },
     }
     let (_, retried) = update(test_dispatch(), AccountRetryClicked, model)
-    assert_true(retried.account_error is None)
+    assert_true(retried.account_controls.error is None)
     assert_eq(retried.account_epoch, model.account_epoch + 1)
     // The retry's own reply settles; the read it replaced cannot.
     let (_, stale) = update(
@@ -147,7 +159,7 @@ test "the account retry rereads the account in every environment" {
       AccountLoaded(model.account_epoch, Err(Diagnostic("stale"))),
       retried,
     )
-    assert_true(stale.account_error is None)
+    assert_true(stale.account_controls.error is None)
   }
 }
 
@@ -156,12 +168,17 @@ test "the account retry waits for a sign-in in flight" {
   let model = {
     ..test_model(),
     is_desktop: true,
-    remote_connecting: true,
-    account_error: Some(Diagnostic("old failure")),
+    account_controls: {
+      ..AccountControls::initial(),
+      connecting: true,
+      error: Some(Diagnostic("old failure")),
+    },
   }
   let (_, unchanged) = update(test_dispatch(), AccountRetryClicked, model)
   assert_eq(unchanged.account_epoch, model.account_epoch)
-  assert_true(unchanged.account_error is Some(Diagnostic("old failure")))
+  assert_true(
+    unchanged.account_controls.error is Some(Diagnostic("old failure")),
+  )
 }
 
 ///|
@@ -174,7 +191,7 @@ test "the Cloud home learns the account once a read settles" {
     model,
   )
   assert_true(signed_out.account_checked)
-  assert_true(signed_out.account_error is None)
+  assert_true(signed_out.account_controls.error is None)
 }
 
 ///|
@@ -187,7 +204,7 @@ test "a Remote access failure stays out of the account" {
     model,
   )
   assert_eq(failed.remote_access_error, Some("bridge down"))
-  assert_true(failed.account_error is None)
+  assert_true(failed.account_controls.error is None)
   // An account read leaves the switch's failure in place.
   let (_, loaded) = update(
     dispatch,

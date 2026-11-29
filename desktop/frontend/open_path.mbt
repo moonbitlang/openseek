@@ -371,7 +371,7 @@ fn show_browser_path(
       dispatch,
       id,
       url,
-      model.theme.is_dark(model.system_dark),
+      model.display.theme.is_dark(model.system_dark),
       Some(active.owner),
     ),
     {

@@ -155,7 +155,7 @@ test "signed-out Cloud New stays disabled and sign-in does not resume creation" 
     is Some({ disabled: true, .. }),
   )
   let (_, ignored) = update(test_dispatch(), CloudAction(@cloud.Create), model)
-  assert_false(ignored.remote_connecting)
+  assert_false(ignored.account_controls.connecting)
   assert_true(ignored.cloud == model.cloud)
   let (_, login) = update(test_dispatch(), RemoteConnectClicked, ignored)
   let (_, signed_in) = update(
