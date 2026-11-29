@@ -105,8 +105,8 @@ async fn FileTail::poll(self : FileTail) -> Array[String] {
   let pending = self.carry + chunk
   let lines : Array[String] = []
   let mut line_start = 0
-  for index in 0..<pending.length() {
-    if pending[index] != b'\n' {
+  for index, byte in pending {
+    if byte != b'\n' {
       continue
     }
     let text = @utf8.decode_lossy(pending[line_start:index]).trim().to_owned()
@@ -344,6 +344,6 @@ pub fn display_label(label : String) -> String {
   if flat.length() <= 72 {
     flat
   } else {
-    flat.clamped_view(end=71).to_owned() + "…"
+    "\{flat.clamped_view(end=71)}…"
   }
 }
