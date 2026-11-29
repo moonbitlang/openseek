@@ -183,10 +183,7 @@ fn parse_config(matches : @argparse.Matches) -> AppConfig raise {
       )
     _ => fail("missing parsed TUI defaults")
   }
-  let cwd = match @env.current_dir() {
-    Some(cwd) => cwd
-    None => "."
-  }
+  let cwd = @env.current_dir().unwrap_or(".")
   let explicit_session = match session_input.trim() {
     "" => None
     session => Some(@agent_session.SessionId("\{session}"))
@@ -424,8 +421,7 @@ async fn probe_engine(
   args_prefix : Array[String],
 ) -> EngineProbe {
   try {
-    let args = args_prefix.copy()
-    args.push("--help")
+    let args = [..args_prefix, "--help"]
     let result = @process.run(
       engine,
       args,
@@ -456,7 +452,7 @@ fn output_tail(text : String) -> String {
     .filter(line => !line.is_empty())
     .to_array()
   let start = if lines.length() > 5 { lines.length() - 5 } else { 0 }
-  lines[start:].iter().map(line => "  \{line}").collect().join("\n")
+  lines[start:].map(line => "  \{line}").join("\n")
 }
 
 ///|
@@ -576,8 +572,7 @@ async fn probe_engine_version(
   engine : String,
   args_prefix : Array[String],
 ) -> String? {
-  let args = args_prefix.copy()
-  args.push("--version")
+  let args = [..args_prefix, "--version"]
   let outcome = @async.with_timeout_opt(EngineVersionProbeTimeoutMs, () => {
     @process.run(
       engine,

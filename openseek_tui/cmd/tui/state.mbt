@@ -64,13 +64,7 @@ fn AppConfig::engine_serve_args(self : AppConfig) -> Array[String] {
 
 ///|
 fn AppConfig::engine_display(self : AppConfig) -> String {
-  if self.engine_args_prefix.length() == 0 {
-    self.engine
-  } else {
-    let parts = [self.engine]
-    parts.append(self.engine_args_prefix)
-    parts.join(" ")
-  }
+  [self.engine, ..self.engine_args_prefix].join(" ")
 }
 
 ///|
