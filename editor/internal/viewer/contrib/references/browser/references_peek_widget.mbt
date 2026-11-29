@@ -310,8 +310,8 @@ pub fn ReferencesPeekWidget::dispose(self : ReferencesPeekWidget) -> Unit {
   self.disposed = true
   self.tree.dispose()
   self.results_scrollbar_input.dispose()
-  while self.listeners.length() > 0 {
-    self.listeners.remove(self.listeners.length() - 1).dispose()
+  while self.listeners.pop() is Some(listener) {
+    listener.dispose()
   }
 }
 
