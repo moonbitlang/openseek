@@ -168,8 +168,8 @@ fn excel_nodes(
   let sections = elements(host, "section[data-sheet]").filter(node => {
     attribute(node, "data-sheet") == Some(sheet)
   })
-  guard sections.length() == 1 else { return [] }
-  let cells = elements(sections[0], "td[data-cell]").filter_map(node => {
+  guard sections is [section] else { return [] }
+  let cells = elements(section, "td[data-cell]").filter_map(node => {
     guard attribute(node, "data-cell").bind(cell) is Some((row, col)) else {
       return None
     }
@@ -195,9 +195,9 @@ fn excel_nodes(
   let tabs = elements(host, "[data-excel-sheet-tab]").filter(node => {
     attribute(node, "data-excel-sheet-tab") == Some(sheet)
   })
-  guard tabs.length() == 1 else { return [] }
+  guard tabs is [tab] else { return [] }
   if !lazy_target {
-    tabs[0].apply_with_string("click", ([] : FixedArray[@js.Value]))
+    tab.apply_with_string("click", ([] : FixedArray[@js.Value]))
   }
   nodes
 }
