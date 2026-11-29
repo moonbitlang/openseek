@@ -62,10 +62,7 @@ pub async fn WriteScope::create(
   let canonical_root = @fs.realpath(root) catch {
     _ => raise UnresolvedRoot(root)
   }
-  let allowed : Array[Array[String]] = []
-  for prefix in allowed_paths {
-    allowed.push(validate_prefix(prefix))
-  }
+  let allowed = [ for prefix in allowed_paths => validate_prefix(prefix) ]
   {
     root: @workspace_path.strip_trailing_slash(canonical_root),
     allowed,
@@ -237,8 +234,9 @@ async fn resolve_existing_prefix(path : String) -> String? noraise {
   let suffix : Array[String] = []
   let mut prefix = path
   while !path_exists_no_follow(prefix) {
-    guard @workspace_path.parent_dir(prefix) is Some(parent) else { break }
-    guard parent != prefix else { break }
+    guard @workspace_path.parent_dir(prefix) is Some(parent) && parent != prefix else {
+      break
+    }
     suffix.push(@workspace_path.path_basename(prefix))
     prefix = parent
   }
