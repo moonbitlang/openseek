@@ -81,10 +81,9 @@ fn[T] ViewLayerRenderer::render(
     stop_line_number < ctx.rend_line_number_start {
     ctx.rend_line_number_start = start_line_number
     ctx.lines_length = stop_line_number - start_line_number + 1
-    ctx.lines = []
-    for _line_number in start_line_number..<=stop_line_number {
-      ctx.lines.push((self.create_line)())
-    }
+    ctx.lines = [
+      for _ in start_line_number..<=stop_line_number => (self.create_line)()
+    ]
     self.finish_rendering(ctx, true, delta_top)
     return ctx
   }
