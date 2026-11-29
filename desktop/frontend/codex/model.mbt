@@ -1706,9 +1706,7 @@ fn State::with_threads(
         updated_at_ms: carried_ms,
       },
     ]
-    for thread in threads {
-      visible.push(thread)
-    }
+    visible.append(threads)
     visible
   } else {
     threads
