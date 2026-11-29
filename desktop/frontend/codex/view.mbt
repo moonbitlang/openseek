@@ -74,10 +74,7 @@ pub fn State::reasoning_effort_chip(
     title: if description.is_empty() {
       ui(locale, ReasoningPrefix) + reasoning_label(locale, selected)
     } else {
-      ui(locale, ReasoningPrefix) +
-      reasoning_label(locale, selected) +
-      " — " +
-      description
+      "\{ui(locale, ReasoningPrefix)}\{reasoning_label(locale, selected)} — \{description}"
     },
   })
 }
