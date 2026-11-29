@@ -76,7 +76,7 @@ fn MermaidRuntime::enqueue(
 ///   H --> I
 /// ```
 fn MermaidRuntime::pump(self : MermaidRuntime) -> Unit {
-  if self.running || self.requests.length() == 0 {
+  if self.running || self.requests.is_empty() {
     return
   }
   self.running = true
@@ -178,10 +178,7 @@ fn MermaidRenderRequest::commit(
   |> ignore
   guard committed else { return }
   try_bind_mermaid_result(result, self.diagram.wrapper)
-  if self.is_current() {
-    match self.lifetime.on_size_changed {
-      Some(on_size_changed) => on_size_changed()
-      None => ()
-    }
+  if self.is_current() && self.lifetime.on_size_changed is Some(on_size_changed) {
+    on_size_changed()
   }
 }
