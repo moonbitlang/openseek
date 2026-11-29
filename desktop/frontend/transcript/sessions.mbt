@@ -199,9 +199,8 @@ pub fn subrun_child_sessions(
     // A brief carrying several children joins them with punctuation, so a
     // token can arrive as `sr-3,` or `sr-3)`.
     let token = raw.trim(chars=",()")
-    guard token.has_prefix("sr-") else { continue }
-    let digits = token.exact_view(start=3)
-    guard !digits.is_empty() &&
+    guard token.strip_prefix("sr-") is Some(digits) &&
+      !digits.is_empty() &&
       digits.length() <= 9 &&
       digits.all(c => c.is_ascii_digit()) else {
       continue
@@ -385,14 +384,12 @@ pub fn apply_session_item(
         })
       }
     }
-    @desktop_protocol.ToolResult(payload) => {
+    @desktop_protocol.ToolResult(payload) =>
       // A result answers the still-pending call recorded with its id. The
       // engine appends every response before running its calls, so the call
       // is always on record; a result nothing is waiting for changes nothing,
       // exactly as the engine's own replay projection drops it.
-      let mut index = items.length()
-      while index > 0 {
-        index -= 1
+      for index in items.length()>..0 {
         guard items[index].kind
           is Assistant(
             reasoning~,
@@ -442,7 +439,6 @@ pub fn apply_session_item(
         updated_existing = true
         break
       }
-    }
     @desktop_protocol.RuntimeNotice(payload) =>
       if !payload.content.is_blank() {
         match goal_marker(payload.content) {
@@ -643,9 +639,7 @@ fn interrupt_pending_calls(
   items : Array[TranscriptItem],
   reason : String,
 ) -> Unit {
-  let mut index = items.length()
-  while index > 0 {
-    index -= 1
+  for index in items.length()>..0 {
     let item = items[index]
     match item.kind {
       Answer(_)
