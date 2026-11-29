@@ -5975,8 +5975,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|const NameChars : Int32 = 40
           #|
           #|///|
-          #|/// What scouts and workers are told about simplifying MoonBit: what past
-          #|/// sweeps found worth doing, and what they found was not.
+          #|/// MoonBit guidance shared by scouts, workers and reviewers.
           #|const Guidance : String =
           #|  #|# Simplifying MoonBit safely
           #|  #|
@@ -6000,8 +5999,19 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|- Slices for prefixes and suffixes: `xs[:n]`, `s[i:]`.
           #|  #|- Container methods called directly: `xs.any(p)`, not `xs.iter().any(p)`;
           #|  #|  `xs.length()`, not `xs.iter().count()`.
+          #|  #|- When a loop snapshots Map or Set keys just to remove matches, keep the
+          #|  #|  survivors in place: `map.retain((k, _) => !drop(k))` or `set.retain(keep)`.
+          #|  #|  Use a pure predicate independent of the changing collection. If callers
+          #|  #|  need the original and a filtered copy, use `filter`. For a snapshot
+          #|  #|  traversed only once, building a filtered Set adds a second hash table.
           #|  #|- `split_once`, `rev_split_once` and `strip_prefix` instead of index
           #|  #|  arithmetic around `find`.
+          #|  #|- For literal prefix alternatives followed by slicing, an anchored pattern
+          #|  #|  can bind the original suffix: `url =~ (re"^(?i:https?)://", after~)`.
+          #|  #|  A capture such as `(re"/[^?#]*" as path)` can also replace a delimiter scan.
+          #|  #|  Omit `(?i:...)` for a lowercase-only allowlist. Keep any nonempty-suffix
+          #|  #|  guard (`!after.is_empty()`) and downstream URL validation.
+          #|  #|  Check mixed case, an empty suffix and a scheme embedded later in the input.
           #|  #|- Interpolation `"\{a}/\{b}"` instead of `+` chains of strings, when the
           #|  #|  result fits on one line of about 100 columns. `moon fmt` never wraps a
           #|  #|  string literal, so leave a chain that splits a long string across lines.
