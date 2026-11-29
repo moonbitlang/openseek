@@ -101,39 +101,6 @@ struct MarkerData {
 }
 
 ///|
-/// Builds marker input from the required fields, leaving the optional metadata
-/// (`code`, `source`, `tags`, …) defaulted to absent.
-fn new_marker_data(
-  severity~ : MarkerSeverity,
-  message~ : String,
-  start_line_number~ : Int32,
-  start_column~ : Int32,
-  end_line_number~ : Int32,
-  end_column~ : Int32,
-  code? : String,
-  source? : String,
-  model_version_id? : Int32,
-  related_information? : Array[RelatedInformation],
-  tags? : Array[MarkerTag],
-  origin? : String,
-) -> MarkerData {
-  {
-    code,
-    severity,
-    message,
-    source,
-    start_line_number,
-    start_column,
-    end_line_number,
-    end_column,
-    model_version_id,
-    related_information,
-    tags,
-    origin,
-  }
-}
-
-///|
 /// `IMarkerData` sanitize, `MarkerService._toMarker` (`markerService.ts:228`):
 /// drops markers with an empty message and clamps the line/column fields. The
 /// owner/resource are bound here as the static does.
