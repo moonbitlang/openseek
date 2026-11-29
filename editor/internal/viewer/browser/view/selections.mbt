@@ -125,8 +125,8 @@ fn enrich_visible_ranges_with_style(
   space_width : Double,
 ) -> Unit {
   let epsilon = space_width / 4.0
-  for i in 0..<lines.length() {
-    let cur = lines[i].ranges[0]
+  for i, line in lines {
+    let cur = line.ranges[0]
     let cur_left = cur.left
     let cur_right = cur.left + cur.width
     if i > 0 {
