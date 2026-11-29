@@ -27,10 +27,9 @@ pub struct CharacterMapping {
 ///|
 /// Creates a mapping with `length` column slots.
 pub fn CharacterMapping::CharacterMapping(length : Int32) -> CharacterMapping {
-  let entries : Array[CharacterMappingEntry] = []
-  for _ in 0..<length {
-    entries.push({ part_index: 0, char_index: 0, visible_column: 0, })
-  }
+  let entries : Array[CharacterMappingEntry] = [
+    for _ in 0..<length => { part_index: 0, char_index: 0, visible_column: 0, }
+  ]
   { length, entries, }
 }
 
