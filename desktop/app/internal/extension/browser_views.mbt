@@ -225,13 +225,10 @@ impl Show for BrowserViewError with fn output(self, logger) {
 /// frontend passes URLs as typed, so the check lowercases before matching.
 fn allowed_page_url(url : String) -> Bool {
   let lower = url.to_lower()
-  if lower.strip_prefix("https://") is Some(rest) {
-    !rest.is_empty()
-  } else if lower.strip_prefix("http://") is Some(rest) {
-    !rest.is_empty()
-  } else {
-    @uri.is_file_url(url)
-  }
+  ["https://", "http://"].any(scheme => {
+    lower.strip_prefix(scheme) is Some(rest) && !rest.is_empty()
+  }) ||
+  @uri.is_file_url(url)
 }
 
 ///|
