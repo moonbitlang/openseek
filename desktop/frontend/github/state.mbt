@@ -333,8 +333,8 @@ pub fn update(
     }
     UpdatePullRequest(url) => {
       guard !state.checkout_busy() else { return (@cmd.none, state) }
-      let parts = url.split("/").map(part => part.to_owned()).collect()
-      guard parts is ["https:", "", host, owner, repo, "pull", number] &&
+      guard [..url.split("/")]
+        is ["https:", "", host, owner, repo, "pull", number] &&
         !host.is_empty() &&
         !owner.is_empty() &&
         !repo.is_empty() else {
