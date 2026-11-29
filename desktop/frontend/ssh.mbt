@@ -1204,20 +1204,29 @@ fn ssh_connection_status(model : Model, id : String) -> String {
 
 ///|
 fn ssh_status(model : Model, id : String) -> @html.Html {
-  let progress = model.ssh_ui.connecting.get(id)
-  let online = model.ssh_online(id)
+  ssh_status_badge(
+    model.ssh_online(id),
+    model.ssh_ui.connecting.contains(id),
+    ssh_connection_status(model, id),
+  )
+}
+
+///|
+fn ssh_status_badge(
+  online : Bool,
+  connecting : Bool,
+  label : String,
+) -> @html.Html {
   @html.span(
     class=if online { "ssh-status online" } else { "ssh-status" },
-    attrs=@html.Attrs::build()
-      .role("status")
-      .aria_label(ssh_connection_status(model, id)),
-    title=ssh_connection_status(model, id),
+    attrs=@html.Attrs::build().role("status").aria_label(label),
+    title=label,
     [
       @html.span(
-        class=if progress is Some(_) { "ssh-dot pending" } else { "ssh-dot" },
+        class=if connecting { "ssh-dot pending" } else { "ssh-dot" },
         "",
       ),
-      @html.span(ssh_connection_status(model, id)),
+      @html.span(label),
     ],
   )
 }
@@ -1262,10 +1271,14 @@ fn ssh_connection_button(
 }
 
 ///|
-fn ssh_settings(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
+fn ssh_settings(
+  dispatch : @cmd.Emit[Msg],
+  model : ConnectionsSettingsInput,
+) -> @html.Html {
   let locale = model.locale
   let rows : Array[@html.Html] = []
-  for host in model.ssh_ui.hosts {
+  for row in model.hosts {
+    let host = row.host
     rows.push(
       @html.div(class="ssh-host-row", [
         @html.div(class="ssh-host-icon", @icons.icon(@icons.icon_server)),
@@ -1276,10 +1289,10 @@ fn ssh_settings(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
             host.display_label(),
           ),
           @html.div(class="ssh-host-address", host.connection_label()),
-          ssh_status(model, host.id),
+          ssh_status_badge(row.online, row.connecting, row.status),
         ]),
         @html.div(class="ssh-host-actions", [
-          if model.ssh_ui.authentication.contains(host.id) {
+          if row.authenticating {
             @html.button(
               class="button primary",
               on_click=dispatch(Ssh(Details(host.id))),
@@ -1288,7 +1301,7 @@ fn ssh_settings(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
           } else {
             @html.button(
               class="button secondary",
-              disabled=model.ssh_ui.connecting.contains(host.id),
+              disabled=row.connecting,
               on_click=dispatch(Ssh(Select(Remote(host.id)))),
               ssh_text(locale, AddProject),
             )
@@ -1320,7 +1333,7 @@ fn ssh_settings(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
       @html.span(ssh_text(locale, ConnectionsLocal)),
     ]),
   )
-  if model.ssh_ui.error is Some(error) {
+  if model.ssh_error is Some(error) {
     rows.push(
       @html.pre(
         class="ssh-error ssh-settings-error",

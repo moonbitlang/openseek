@@ -50,35 +50,20 @@ fn Model::settings_section(self : Model) -> SettingsSection {
 ///|
 fn settings_page(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
-  archived_chats_html : @html.Html,
+  locale : @i18n.Locale,
+  selected : SettingsSection,
+  narrow : Bool,
+  available : Array[SettingsSection],
+  contents : Map[SettingsSection, @html.Html],
 ) -> @html.Html {
-  let selected = model.settings_section()
-  let orientation = if model.narrow {
-    @rui.TabsHorizontal
-  } else {
-    @rui.TabsVertical
-  }
+  let orientation = if narrow { @rui.TabsHorizontal } else { @rui.TabsVertical }
   let triggers : Array[@html.Html] = []
   let panels : Array[@html.Html] = []
-  for
-    section in [
-      General,
-      Engine,
-      Account,
-      Devices,
-      Connections,
-      Connectors,
-      ArchivedChats,
-      SystemSettings,
-    ] {
-    if !section.available(model) {
-      continue
-    }
+  for section in available {
     let value = section.id()
     let trigger_id = "settings-tab-" + value
     let panel_id = "settings-panel-" + value
-    let label = section.label(model.locale)
+    let label = section.label(locale)
     triggers.push(
       @rui.tabs_trigger(
         value~,
@@ -95,64 +80,11 @@ fn settings_page(
         label,
       ),
     )
-    let content = match section {
-      General => [settings_general_group(dispatch, model)]
-      Account =>
-        [
-          @ui.form_section(
-            icon_key,
-            label,
-            settings_account_rows(dispatch, model),
-          ),
-        ]
-      Engine => {
-        let subtitle = if !model.host_settings_loaded() {
-          @settings.text(model.locale, LoadingSettings)
-        } else if model.api_ready() {
-          @settings.text(model.locale, RuntimeSettings)
-        } else {
-          match model.api_provider() {
-            Deepseek => @settings.text(model.locale, DeepseekKey)
-            Glm => @settings.text(model.locale, GlmKey)
-            OpenRouter => @settings.text(model.locale, OpenRouterKey)
-            Custom => @settings.text(model.locale, CustomEndpoint)
-          }
-        }
-        [
-          @html.div(class="page-subtitle", subtitle),
-          ..settings_runtime_groups(dispatch, model),
-        ]
-      }
-      Devices => [settings_devices(dispatch, model)]
-      Connectors =>
-        [
-          @connectors.view(
-            dispatch.map(msg => Connectors(msg)),
-            model.connectors,
-            model.locale,
-          ),
-        ]
-      Connections =>
-        [
-          ssh_settings(dispatch, model),
-          @ui.form_section(
-            icon_link_external,
-            @settings.text(model.locale, RemoteAccess),
-            remote_access_rows(dispatch, model),
-          ),
-        ]
-      ArchivedChats => [archived_chats_html]
-      SystemSettings =>
-        [
-          settings_updates_group(dispatch, model),
-          settings_diagnostics_group(dispatch, model),
-        ]
-    }
     panels.push(
       @rui.tabs_content(
         value~,
         selected=section == selected,
-        force_mount=true,
+        force_mount=contents.contains(section),
         id=panel_id,
         labelledby=trigger_id,
         class="settings-tab-panel dialog-content",
@@ -169,7 +101,7 @@ fn settings_page(
               } else {
                 []
               },
-              ..content,
+              contents.get(section).unwrap_or(@html.nothing),
             ],
           ),
         ],
@@ -186,7 +118,7 @@ fn settings_page(
     [
       @rui.tabs_list(
         orientation~,
-        aria_label=@settings.text(model.locale, Preferences),
+        aria_label=@settings.text(locale, Preferences),
         class="settings-tab-list",
         style=[
           "width:auto;min-width:0;min-height:0;flex:none;gap:var(--space-2);border-radius:0;padding:var(--space-4);overflow:auto;background:transparent;align-items:stretch",
@@ -199,27 +131,30 @@ fn settings_page(
 }
 
 ///|
-fn DeviceMeta::connection_label(self : DeviceMeta, model : Model) -> String {
-  let device = model.device_state(@interop.ChannelId::of_device(self.id))
-  match device {
-    Some({ bridge: Connected, .. }) => ssh_text(model.locale, Connected)
-    Some({ bridge: HostIncompatible, .. }) =>
-      @settings.text(model.locale, DeviceIncompatible)
+fn DeviceMeta::connection_label(
+  self : DeviceMeta,
+  model : DevicesSettingsInput,
+) -> String {
+  match model.bridges.get(self.id) {
+    Some(Connected) => ssh_text(model.locale, Connected)
+    Some(HostIncompatible) => @settings.text(model.locale, DeviceIncompatible)
     _ if !self.online => @settings.text(model.locale, DeviceOffline)
-    Some({ bridge: BridgeLost(_), .. }) => ssh_text(model.locale, Disconnected)
+    Some(BridgeLost(_)) => ssh_text(model.locale, Disconnected)
     _ => ssh_text(model.locale, Connecting)
   }
 }
 
 ///|
-fn settings_devices(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
+fn settings_devices(
+  dispatch : @cmd.Emit[Msg],
+  model : DevicesSettingsInput,
+) -> @html.Html {
   let rows : Array[@html.Html] = []
   for meta in model.console.roster {
     rows.push(
       @ui.form_row(meta.name, [
         @html.span(
-          class=if model.device_state(@interop.ChannelId::of_device(meta.id))
-            is Some({ bridge: Connected, .. }) {
+          class=if model.bridges.get(meta.id) is Some(Connected) {
             "form-row-status success"
           } else {
             "form-row-status"
@@ -227,7 +162,7 @@ fn settings_devices(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
           attrs=@html.Attrs::build().role("status"),
           meta.connection_label(model),
         ),
-        if model.is_relay_console() {
+        if model.relay {
           @html.button(
             class="button danger",
             disabled=model.console.device_removal is Removing(_),
@@ -285,7 +220,7 @@ fn settings_devices(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     @settings.text(model.locale, Devices),
     rows,
     actions=[
-      if model.is_relay_console() {
+      if model.relay {
         @html.button(
           class="button",
           on_click=dispatch(OpenAddDevice),

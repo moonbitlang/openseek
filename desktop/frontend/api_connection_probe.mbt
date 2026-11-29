@@ -101,12 +101,12 @@ fn Model::test_api_connection(
 
 ///|
 fn connection_probe_status_line(
-  model : Model,
+  model : ApiSettingsInput,
   model_id~ : String? = None,
 ) -> @html.Html {
   let locale = model.locale
   let (class, text, hidden) = match
-    model.current_api_connection_probe(model_id~) {
+    model.probe.filter(probe => probe.payload.model == model_id) {
     None => ("form-row-status", "", true)
     Some({ reply: None, .. }) =>
       ("form-row-status", @settings.text(locale, TestingConnection), false)
@@ -129,15 +129,14 @@ fn connection_probe_status_line(
 ///|
 fn connection_test_button(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : ApiSettingsInput,
   model_id~ : String? = None,
   compact~ : Bool = true,
 ) -> @html.Html {
   @html.button(
     class=if compact { "button secondary compact" } else { "button secondary" },
     type_="button",
-    disabled=model.api_connection_probe_payload(model_id~) is None ||
-      model.api_connection_probe_running(),
+    disabled=!model.can_probe || model.probe is Some({ reply: None, .. }),
     on_click=dispatch(TestApiConnection(model_id)),
     @settings.text(model.locale, TestConnection),
   )
@@ -146,12 +145,12 @@ fn connection_test_button(
 ///|
 fn api_key_actions(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : ApiSettingsInput,
   settings_loaded~ : Bool,
 ) -> @html.Html {
   let locale = model.locale
   let buttons : Array[@html.Html] = []
-  if !(model.api_provider() is Custom) {
+  if !(model.provider is Custom) {
     buttons.push(connection_test_button(dispatch, model, compact=false))
   }
   buttons.push(

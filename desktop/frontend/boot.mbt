@@ -1132,13 +1132,6 @@ fn main {
       ),
       (_, selection_actions) => selection_actions,
     )
-    let skills_views = @skills.component(
-      state.map(model => model.skills_input()),
-      state.map(model => model.skills),
-      state.map(model => model.locale),
-      state.map(model => model.management_dialog is Some(Skills)),
-      emit.map(msg => Skills(msg)),
-    )
     let workspace_settings_input = state.map(model => {
       model.workspace_settings_input()
     })
@@ -1156,30 +1149,6 @@ fn main {
         choose_submodule_timeout: (channel, workspace, value) => {
           emit(WorkspaceSubmoduleTimeoutChosen(channel, workspace, value))
         },
-      },
-    )
-    // `Val::view9` is rabbita's widest composition. Stable overlay pairs share
-    // one slot each without moving their state into the root model.
-    // Reset the filter between visits, but render the closed page too so its
-    // DOM is already mounted before the next opening.
-    let archived_chats_html = state
-      .map(model => model.management_dialog is Some(Settings(ArchivedChats)))
-      .switch_by(
-        _ => {
-          @archived_chats.component(
-            state.map(model => model.locale),
-            state.map(model => model.archived_chat_groups()),
-            archived_chats_actions(emit),
-          )
-        },
-        by=open => if open { "open" } else { "closed" },
-      )
-    let management_pages = @rabbita.Val::map3(
-      skills_views,
-      workspace_settings_html,
-      archived_chats_html,
-      (skills, workspace_settings, archived_chats) => {
-        (skills, workspace_settings, archived_chats)
       },
     )
     let project_source_html = @source_selector.component(
@@ -1209,7 +1178,7 @@ fn main {
       codex_composer_html,
       sidebar_html,
       shell_overlays,
-      management_pages,
+      workspace_settings_html,
       (
         model,
         terminal_html,
@@ -1219,7 +1188,7 @@ fn main {
         codex_composer_html,
         sidebar_html,
         shell_overlays,
-        management_pages,
+        workspace_settings_html,
       ) => {
         view(
           emit,
@@ -1233,7 +1202,7 @@ fn main {
           codex_composer_html,
           sidebar_html,
           shell_overlays,
-          management_pages,
+          workspace_settings_html,
         )
       },
     )
@@ -1253,10 +1222,28 @@ fn main {
     let subagents = state
       .map(model => (model.locale, model.cloud_subagents))
       .map(input => cloud_subagents_dialog(emit, input.0, input.1))
-    @rabbita.Val::map3(shell, context_menu, subagents, (shell, menu, dialog) => {
+    let management = management_dialogs(state, emit)
+    let api_setup = state
+      .map(model => {
+        if model.api_setup_open {
+          Some(model.api_settings_input())
+        } else {
+          None
+        }
+      })
+      .view(input => {
+        @action_menu.content_region("api-setup", api_setup_modal(emit, input))
+      })
+    shell.view5(context_menu, subagents, management, api_setup, (
+      shell,
+      menu,
+      dialog,
+      management,
+      api_setup,
+    ) => {
       @rui.theme(
         style=["display:contents"],
-        @html.fragment([shell, menu, dialog]),
+        @html.fragment([shell, menu, dialog, management, api_setup]),
       )
     })
   })

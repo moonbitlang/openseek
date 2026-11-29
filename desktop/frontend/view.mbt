@@ -15,7 +15,7 @@ fn token_label(locale~ : @i18n.Locale = English, tokens : Int32) -> String {
 fn SelectMenu::setting_control(
   self : SelectMenu,
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  menu : SelectMenu?,
   id~ : String,
   options~ : Array[@select_control.ViewOption],
   selected~ : String,
@@ -28,7 +28,7 @@ fn SelectMenu::setting_control(
     groups=[{ label: aria_label, options, }],
     selected~,
     disabled~,
-    open=model.select_menu is Some(menu) && menu == self,
+    open=menu == Some(self),
     toggle=dispatch(ToggleSelectMenu(self)),
     dismiss=dispatch(CloseSelectMenu),
     change~,
@@ -703,25 +703,24 @@ fn archived_read_only_view(
 /// account it holds.
 fn codex_account_rows(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : CodexAccountInput,
 ) -> Array[@html.Html] {
-  let codex = model.codex
   let channel = model.focused
   let rows : Array[@html.Html] = [
     @ui.form_row(
       @settings.text(model.locale, Status),
       [],
-      desc="\{codex.connection_label(locale=model.locale)} · \{codex.account_label(locale=model.locale)}",
+      desc="\{model.connection} · \{model.account}",
     ),
   ]
-  if codex.signed_in() {
+  if model.signed_in {
     rows.push(
       @ui.form_row(
         @settings.text(model.locale, Account),
         [
           @html.button(
             class="button secondary",
-            disabled=codex.is_busy() || model.codex_project_adoption_pending(),
+            disabled=model.busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::logout())),
             @settings.text(model.locale, SignOut),
           ),
@@ -729,14 +728,14 @@ fn codex_account_rows(
         desc=@settings.text(model.locale, SignOutDescription),
       ),
     )
-  } else if codex.sign_in_required() && !@interop.is_native_ssh(channel) {
+  } else if model.sign_in_required && !@interop.is_native_ssh(channel) {
     rows.push(
       @ui.form_row(
         @settings.text(model.locale, SignIn),
         [
           @html.button(
             class="button primary",
-            disabled=codex.is_busy() || model.codex_project_adoption_pending(),
+            disabled=model.busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::login())),
             @settings.text(model.locale, SignInChatGPT),
           ),
@@ -745,7 +744,7 @@ fn codex_account_rows(
       ),
     )
   }
-  if codex.pending_auth_url() is Some(url) {
+  if model.auth_url is Some(url) {
     rows.push(
       @ui.form_row(
         @settings.text(model.locale, SignInPage),
@@ -764,7 +763,7 @@ fn codex_account_rows(
           ),
           @html.button(
             class="button secondary",
-            disabled=codex.is_busy() || model.codex_project_adoption_pending(),
+            disabled=model.busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::cancel_login())),
             @settings.text(model.locale, CancelSignIn),
           ),
@@ -808,21 +807,21 @@ fn codex_account_rows(
 ///|
 fn settings_account_rows(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : AccountSettingsInput,
 ) -> Array[@html.Html] {
   let rows : Array[@html.Html] = []
   let controls : Array[@html.Html] = if model.account is Some(account) {
     [
-      if account.user.avatar_url.is_empty() {
+      if account.avatar_url.is_empty() {
         @html.nothing
       } else {
-        @html.img(src=account.user.avatar_url, alt="", class="console-avatar")
+        @html.img(src=account.avatar_url, alt="", class="console-avatar")
       },
-      @html.span(account.user.login),
+      @html.span(account.login),
       @html.button(
         class="button secondary",
         attrs=@html.Attrs::build().disabled(
-          model.remote_connecting || model.console.busy,
+          model.remote_connecting || model.busy,
         ),
         on_click=dispatch(RemoteDisconnectClicked),
         @settings.text(model.locale, SignOut),
@@ -873,9 +872,7 @@ fn settings_account_rows(
         @ui.switch_control(
           enabled~,
           label=@settings.text(model.locale, HelpImproveSeekMoon),
-          disabled=preferences.pending ||
-            model.remote_connecting ||
-            model.console.busy,
+          disabled=preferences.pending || model.remote_connecting || model.busy,
           on_click=dispatch(AccountPreferencesChanged(!enabled)),
         ),
       )
@@ -908,7 +905,7 @@ fn settings_account_rows(
       rows.push(row)
     }
   }
-  if model.settings_section() == Account && model.account_error is Some(failure) {
+  if model.account_error is Some(failure) {
     rows.push(
       @ui.form_row(
         @settings.text(model.locale, Problem),
@@ -925,7 +922,7 @@ fn settings_account_rows(
 /// the relay has no push; the window never probes, so it never shows.
 fn settings_notifications_row(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : AccountSettingsInput,
 ) -> @html.Html? {
   let locale = model.locale
   let switch = (enabled : Bool, msg : @web_push.Msg?) => {
@@ -994,11 +991,11 @@ fn settings_notifications_row(
 ///|
 fn remote_access_rows(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : ConnectionsSettingsInput,
 ) -> Array[@html.Html] {
   let rows : Array[@html.Html] = []
   // The development console uses loopback, independently of relay sign-in.
-  if model.is_desktop && model.console_url is Some(url) {
+  if model.console_url is Some(url) {
     rows.push(
       @ui.form_row(
         @settings.text(model.locale, LocalConsole),
@@ -1018,7 +1015,7 @@ fn remote_access_rows(
       ),
     )
   }
-  if model.is_desktop {
+  {
     let enabled = model.remote_access
       .map(status => status.device_url is Some(_) || status.managed_by_env)
       .unwrap_or(false)
@@ -1028,7 +1025,7 @@ fn remote_access_rows(
     let online = model.remote_access
       .map(status => status.connected)
       .unwrap_or(false)
-    if model.account is None && !managed {
+    if !model.signed_in && !managed {
       rows.push(
         @ui.form_row(
           @settings.text(model.locale, Account),
@@ -1053,9 +1050,7 @@ fn remote_access_rows(
             @ui.switch_control(
               enabled~,
               label=@settings.text(model.locale, RemoteControl),
-              disabled=model.account is None ||
-                managed ||
-                model.remote_connecting,
+              disabled=!model.signed_in || managed || model.remote_connecting,
               on_click=dispatch(RemoteAccessSet(!enabled)),
             ),
           ]
@@ -1085,8 +1080,7 @@ fn remote_access_rows(
       )
     }
   }
-  if model.settings_section() == Connections &&
-    model.remote_access_error is Some(message) {
+  if model.remote_access_error is Some(message) {
     rows.push(
       @ui.form_row(@settings.text(model.locale, Problem), [], desc=message),
     )
@@ -1101,7 +1095,7 @@ fn remote_access_rows(
 /// left, the Check button on the right.
 fn update_check_controls(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : SystemSettingsInput,
 ) -> Array[@html.Html] {
   let controls : Array[@html.Html] = []
   match model.update_ux {
@@ -1202,7 +1196,7 @@ fn update_check_controls(
 }
 
 ///|
-fn provider_hint(model : Model, provider : ApiProvider) -> String {
+fn provider_hint(model : ApiSettingsInput, provider : ApiProvider) -> String {
   match provider {
     Deepseek => @settings.text(model.locale, DeepseekHint)
     Glm => @settings.text(model.locale, GlmHint)
@@ -1217,8 +1211,11 @@ fn provider_hint(model : Model, provider : ApiProvider) -> String {
 /// request goes straight from this machine to the user's own model
 /// provider, so a key (official) or an endpoint URL (custom) must be
 /// configured first. The steps follow the selected provider.
-fn byok_setup_guide(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  let provider = model.api_provider()
+fn byok_setup_guide(
+  dispatch : @cmd.Emit[Msg],
+  model : ApiSettingsInput,
+) -> @html.Html {
+  let provider = model.provider
   // Account setup belongs in the user's system browser, even while this
   // guide is displayed over Chat. Bypass Rabbita's dock URL routing.
   let provider_link = (url, label) => {
@@ -1272,7 +1269,7 @@ fn byok_setup_guide(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
   }
   @html.div(
     class="setup-guide",
-    attrs=@html.Attrs::build().hidden(model.api_ready()),
+    attrs=@html.Attrs::build().hidden(model.ready),
     [
       @html.p(@settings.text(model.locale, OwnProviderDescription)),
       @html.div(class="setup-guide-steps", steps),
@@ -1304,7 +1301,7 @@ fn byok_setup_guide(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
 /// in place instead of a navigation.
 fn api_settings_rows(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : ApiSettingsInput,
   id_prefix~ : String,
 ) -> Array[@html.Html] {
   if @interop.is_native_ssh(model.focused) {
@@ -1322,7 +1319,7 @@ fn api_settings_rows(
       ),
     ]
   }
-  let settings_loaded = model.host_settings_loaded()
+  let settings_loaded = model.loaded
   let rows : Array[@html.Html] = [
     // Keep row positions stable: conditional removal can reuse a URL input
     // as the password input and retain its browser-owned value.
@@ -1332,7 +1329,7 @@ fn api_settings_rows(
       [
         ApiProviderMenu.setting_control(
           dispatch,
-          model,
+          model.select_menu,
           id=id_prefix + "-provider-select",
           options=[
             @select_control.ViewOption(
@@ -1349,13 +1346,13 @@ fn api_settings_rows(
               label=@settings.text(model.locale, CustomUrl),
             ),
           ],
-          selected=model.api_provider().wire(),
+          selected=model.provider.wire(),
           aria_label=@settings.text(model.locale, ApiEndpoint),
           change=dispatch.map(value => ProviderChanged(value)),
           disabled=!settings_loaded,
         ),
       ],
-      desc=provider_hint(model, model.api_provider()),
+      desc=provider_hint(model, model.provider),
     ),
   ]
   rows.push(
@@ -1365,12 +1362,7 @@ fn api_settings_rows(
         @html.input(
           class="setting-input field-surface",
           input_type=@html.InputType::Text,
-          value=model
-            .host_settings()
-            .map(settings => {
-              settings.endpoint.config(Custom).api_url.unwrap_or("")
-            })
-            .unwrap_or(""),
+          value=model.custom_url,
           placeholder="https://host/v1",
           on_change=dispatch.map(value => CustomApiUrlChanged(value)),
           attrs=@html.Attrs::build()
@@ -1390,15 +1382,13 @@ fn api_settings_rows(
       ],
       desc=@settings.text(model.locale, EndpointUrlDescription),
       stack=true,
-      hidden=!(model.api_provider() is Custom),
+      hidden=!(model.provider is Custom),
     ),
   )
   // The key lives on the host and is never echoed back — the page only
   // knows one is saved; saving a new one overwrites it.
   {
-    let key_saved = model.host_settings() is Some({ endpoint, .. }) &&
-      endpoint.key_saved()
-    let key_label = match model.api_provider() {
+    let key_label = match model.provider {
       Deepseek => @settings.text(model.locale, DeepseekApiKey)
       Glm => @settings.text(model.locale, GlmApiKey)
       OpenRouter => @settings.text(model.locale, OpenRouterApiKey)
@@ -1412,7 +1402,7 @@ fn api_settings_rows(
             class="setting-input field-surface",
             input_type=@html.InputType::Password,
             value=model.setup_api_key,
-            placeholder=if key_saved {
+            placeholder=if model.key_saved {
               @settings.text(model.locale, SavedKey)
             } else {
               "sk-..."
@@ -1432,7 +1422,7 @@ fn api_settings_rows(
   }
   // The custom models this endpoint serves close the section: one row each,
   // with the editor in place of the entry it changes.
-  if model.api_provider() is Custom {
+  if model.provider is Custom {
     rows.append(custom_model_rows(dispatch, model))
   }
   rows
@@ -1442,14 +1432,14 @@ fn api_settings_rows(
 /// The runtime settings share their controls with the API-setup guide.
 fn settings_runtime_groups(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : EngineSettingsInput,
 ) -> Array[@html.Html] {
-  let locale = model.locale
-  let settings_loaded = model.host_settings_loaded()
+  let locale = model.api.locale
+  let settings_loaded = model.api.loaded
   // All providers use the composer's model selector; API setup only chooses
   // the endpoint and credentials.
   let engine_rows : Array[@html.Html] = [
-    ..if model.host_settings_error() is Some(error) {
+    ..if model.host_error is Some(error) {
       [
         @ui.form_row(
           @settings.text(locale, LoadingSettings),
@@ -1469,8 +1459,8 @@ fn settings_runtime_groups(
       locale,
       dispatch.map(msg => Prompt(msg)),
       ready=settings_loaded,
-      saving=model.host_settings_saving(),
-      open=model.select_menu is Some(PromptMenu),
+      saving=model.saving,
+      open=model.api.select_menu is Some(PromptMenu),
       toggle=dispatch(ToggleSelectMenu(PromptMenu)),
       dismiss=dispatch(CloseSelectMenu),
     ),
@@ -1490,11 +1480,11 @@ fn settings_runtime_groups(
       ],
       desc=@settings.text(locale, MaxStepsDescription),
     ),
-    settings_followup_row(dispatch, model),
+    settings_followup_row(dispatch, model.followup),
   ]
   let api_rows : Array[@html.Html] = api_settings_rows(
     dispatch,
-    model,
+    model.api,
     id_prefix="settings-api",
   )
   [
@@ -1503,7 +1493,7 @@ fn settings_runtime_groups(
     @ui.form_section(
       icon_extensions,
       "Codex",
-      codex_account_rows(dispatch, model),
+      codex_account_rows(dispatch, model.codex),
     ),
   ]
 }
@@ -1513,7 +1503,7 @@ fn settings_runtime_groups(
 /// it in the browser.
 fn settings_followup_row(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : FollowupSettingsInput,
 ) -> @html.Html {
   let locale = model.locale
   @ui.form_row(
@@ -1521,7 +1511,7 @@ fn settings_followup_row(
     [
       FollowupBehaviorMenu.setting_control(
         dispatch,
-        model,
+        model.select_menu,
         id="followup-behavior-select",
         options=[
           @select_control.ViewOption(
@@ -1533,10 +1523,10 @@ fn settings_followup_row(
             label=@settings.text(locale, Queue),
           ),
         ],
-        selected=model.followup_behavior().wire(),
+        selected=model.behavior.wire(),
         aria_label=@settings.text(locale, Followup),
         change=dispatch.map(value => FollowupBehaviorChanged(value)),
-        disabled=model.has_host() && !model.host_settings_loaded(),
+        disabled=model.disabled,
       ),
     ],
     desc=@settings.text(locale, FollowupDescription),
@@ -1546,7 +1536,7 @@ fn settings_followup_row(
 ///|
 fn settings_general_group(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : GeneralSettingsInput,
 ) -> @html.Html {
   let locale = model.locale
   let rows : Array[@html.Html] = [
@@ -1585,7 +1575,7 @@ fn settings_general_group(
       [
         LanguageMenu.setting_control(
           dispatch,
-          model,
+          model.select_menu,
           id="language-select",
           options=[
             @select_control.ViewOption(
@@ -1609,17 +1599,15 @@ fn settings_general_group(
     ),
     // Without a host the Engine section is absent, so the Cloud preference is
     // offered here.
-    ..if model.has_host() {
-      []
-    } else {
-      [settings_followup_row(dispatch, model)]
-    },
+    ..model.followup.map_or([], input => {
+      [settings_followup_row(dispatch, input)]
+    }),
     @ui.form_row(
       @settings.text(locale, Theme),
       [
         ThemeMenu.setting_control(
           dispatch,
-          model,
+          model.select_menu,
           id="theme-select",
           options=[
             @select_control.ViewOption(
@@ -1647,7 +1635,7 @@ fn settings_general_group(
       [
         FontSizeMenu.setting_control(
           dispatch,
-          model,
+          model.select_menu,
           id="font-size-select",
           options=[
             for size in AppFontSizeMinPixels..<=AppFontSizeMaxPixels => {
@@ -1671,7 +1659,7 @@ fn settings_general_group(
       [
         NotificationCornerMenu.setting_control(
           dispatch,
-          model,
+          model.select_menu,
           id="notification-corner-select",
           options=[
             @select_control.ViewOption(
@@ -1703,7 +1691,7 @@ fn settings_general_group(
       [
         TreeLayoutMenu.setting_control(
           dispatch,
-          model,
+          model.select_menu,
           id="tree-layout-select",
           options=[
             @select_control.ViewOption(
@@ -1729,7 +1717,7 @@ fn settings_general_group(
 ///|
 fn settings_diagnostics_group(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : SystemSettingsInput,
 ) -> @html.Html {
   let locale = model.locale
   @ui.form_section(
@@ -1754,7 +1742,7 @@ fn settings_diagnostics_group(
 ///|
 fn settings_updates_group(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : SystemSettingsInput,
 ) -> @html.Html {
   let locale = model.locale
   @ui.form_section(icon_sync, @settings.text(locale, Updates), [
@@ -2226,15 +2214,10 @@ fn view(
   codex_composer_html : @html.Html,
   sidebar_html : @html.Html,
   shell_overlays : (@html.Html, @html.Html, @html.Html),
-  management_pages : ((@html.Html, @html.Html), @html.Html, @html.Html),
+  workspace_settings_html : @html.Html,
 ) -> @html.Html {
   let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
   let codex_emit = dispatch.map(msg => Codex(channel=model.focused, msg))
-  let (
-    (skills_list_html, skills_detail_html),
-    workspace_settings_html,
-    archived_chats_html,
-  ) = management_pages
   // Until the relay session and its device exist, the console frame —
   // sidebar, composer, overlays — stays unbuilt and inert Local cannot
   // receive UI work.
@@ -2583,9 +2566,6 @@ fn view(
       right_panel_html,
       terminal_html,
     ]),
-    management_dialog_view(
-      dispatch, model, skills_list_html, archived_chats_html,
-    ),
     remove_device_dialog(dispatch, model),
     delete_modal(
       locale=model.locale,
@@ -2593,7 +2573,6 @@ fn view(
       model.delete_confirm,
       model.cloud,
     ),
-    skills_detail_dialog_view(dispatch, model, skills_detail_html),
     workspace_settings_html,
     model.session_import_dialog.view(
       model.locale,
@@ -2622,7 +2601,6 @@ fn view(
     ),
     artifact_followup_dialog(dispatch, model),
     update_confirm_modal(locale=model.locale, dispatch, model.update_ux),
-    api_setup_modal(dispatch, model),
     @composer.worktree_archive_dialog(
       locale=model.locale,
       id="chat-worktree-archive-dialog",
@@ -2758,30 +2736,37 @@ fn update_confirm_modal(
 /// disappears the moment a usable endpoint arrives. shell_text(model.locale, NotNow) dismisses for
 /// the session; the composer's BYOK notice keeps the reminder — and the way
 /// back here — visible.
-fn api_setup_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  let title = match model.api_provider() {
-    Deepseek => shell_text(model.locale, SetupDeepSeek)
-    Glm => shell_text(model.locale, SetupGlm)
-    OpenRouter => shell_text(model.locale, SetupOpenRouter)
-    Custom => shell_text(model.locale, SetupEndpoint)
-  }
+fn api_setup_modal(
+  dispatch : @cmd.Emit[Msg],
+  input : ApiSettingsInput?,
+) -> @html.Html {
   @rui.dialog(
     id="api-setup-dialog",
     class="setup-modal dialog-size-medium",
     show_close=false,
     on_close=_ => dispatch(DismissApiSetup),
     attrs=@html.Attrs::build().aria_labelledby("api-setup-title"),
-    [
-      @rui.dialog_header(@rui.dialog_title(id="api-setup-title", title)),
-      @html.div(api_settings_rows(dispatch, model, id_prefix="setup-api")),
-      @rui.dialog_footer([
-        @html.button(
-          class="button secondary",
-          on_click=@dialog.close("api-setup-dialog"),
-          shell_text(model.locale, NotNow),
-        ),
-      ]),
-    ],
+    input
+    .map(model => {
+      let title = match model.provider {
+        Deepseek => shell_text(model.locale, SetupDeepSeek)
+        Glm => shell_text(model.locale, SetupGlm)
+        OpenRouter => shell_text(model.locale, SetupOpenRouter)
+        Custom => shell_text(model.locale, SetupEndpoint)
+      }
+      [
+        @rui.dialog_header(@rui.dialog_title(id="api-setup-title", title)),
+        @html.div(api_settings_rows(dispatch, model, id_prefix="setup-api")),
+        @rui.dialog_footer([
+          @html.button(
+            class="button secondary",
+            on_click=@dialog.close("api-setup-dialog"),
+            shell_text(model.locale, NotNow),
+          ),
+        ]),
+      ]
+    })
+    .unwrap_or([]),
   )
 }
 

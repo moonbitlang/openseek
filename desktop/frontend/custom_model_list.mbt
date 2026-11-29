@@ -4,11 +4,11 @@
 ///|
 fn custom_model_rows(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : ApiSettingsInput,
 ) -> Array[@html.Html] {
   let locale = model.locale
   let rows : Array[@html.Html] = []
-  let entries = model.custom_models()
+  let entries = model.models
   let editing = model.custom_model
   for entry in entries {
     let replaces_this = match editing {
@@ -44,7 +44,7 @@ fn custom_model_rows(
 ///|
 fn custom_model_entry_row(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : ApiSettingsInput,
   entry : @protocol.CustomModel,
 ) -> @html.Html {
   let locale = model.locale
@@ -73,11 +73,11 @@ fn custom_model_entry_row(
 ///|
 fn custom_model_editor_rows(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : ApiSettingsInput,
 ) -> Array[@html.Html] {
   let locale = model.locale
   guard model.custom_model is Some(draft) else { return [] }
-  let existing = model.custom_models()
+  let existing = model.models
   let field = (
     value : String,
     placeholder : String,

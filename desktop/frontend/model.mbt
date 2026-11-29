@@ -931,7 +931,7 @@ priv enum ManagementDialog {
 }
 
 ///|
-#derive(Eq)
+#derive(Eq, Hash)
 priv enum SettingsSection {
   General
   Engine

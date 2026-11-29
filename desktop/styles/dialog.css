@@ -30,10 +30,6 @@ dialog.dialog-surface {
   font-size: var(--font-size-md);
 }
 
-.management-dialog-pane:not([hidden]) {
-  display: contents;
-}
-
 dialog.dialog-scroll-layout {
   padding: 0 !important;
   overflow: hidden !important;
