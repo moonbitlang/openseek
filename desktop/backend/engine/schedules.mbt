@@ -366,9 +366,9 @@ async fn Schedules::take_due(
     let state = self.load()
     let now = at.unwrap_or_else(@async.now)
     // Most ticks find nothing to start; skip the copies below for them.
-    guard state.entries
-      .iter()
-      .any(entry => entry.run_requested || schedule_due(entry, now)) else {
+    guard state.entries.any(entry => {
+      entry.run_requested || schedule_due(entry, now)
+    }) else {
       return []
     }
     let entries = state.entries.copy()
