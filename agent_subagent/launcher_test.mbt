@@ -93,6 +93,7 @@ async fn Harness::start(
     ) {
     Started(job_id~, session~) => (job_id, session)
     Busy => fail("unexpected Busy")
+    WorkersBusy(_) => fail("unexpected worker limit")
     Unavailable(reason) => fail("unexpected Unavailable: \{reason}")
   }
 }

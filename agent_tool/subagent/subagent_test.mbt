@@ -135,6 +135,7 @@ async test "subagent says when the session's slots are full" {
     }
     let second = call(tool, { "kind": "explore", "input": { "query": "b" } })
     assert_true(second.is_error)
+    assert_true(second.data is Some({ "reason": "capacity", .. }))
     assert_true(second.content.contains("Nothing was started"))
     assert_true(runtime.stop(job_id))
   })

@@ -26,7 +26,7 @@ fn FakeHost::simplify_child(
       }
       // Every scout cites everything; the script keeps a citation only from
       // the scout whose packages own its file.
-      if self.mode == "simplify-parallel" {
+      if self.mode is ("simplify-parallel" | "simplify-contended") {
         return Ok({
           "answer": "one candidate per queued package",
           "citations": [
@@ -290,7 +290,8 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
     mode in [
       "simplify-publish", "simplify-limit", "simplify-incomplete", "simplify-unmergeable",
       "simplify-refused", "simplify-review-missing", "simplify-pr-fails", "simplify-parallel",
-      "simplify-bad-number", "simplify-subdir", "simplify-dirty", "simplify-ahead",
+      "simplify-contended", "simplify-bad-number", "simplify-subdir", "simplify-dirty",
+      "simplify-ahead",
     ] {
     let host = fake_host("simplify", mode)
     host.fixture["head"] = head
@@ -301,6 +302,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       @fs.remove(calls + "/gh.jsonl")
     }
     match mode {
+      "simplify-contended" => host.running.push("unrelated-job")
       "simplify-dirty" => append(repo + "/alpha/a.mbt", "// local edit")
       "simplify-pr-fails" => write(calls + "/fail-pr", "")
       "simplify-ahead" => {
@@ -317,7 +319,8 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-unmergeable" => ["--no-pr", "--path", "delta"]
       "simplify-refused" | "simplify-review-missing" =>
         ["--no-pr", "--path", "alpha"]
-      "simplify-parallel" => ["--no-pr", "--path", "queue"]
+      "simplify-parallel" | "simplify-contended" =>
+        ["--no-pr", "--path", "queue"]
       "simplify-bad-number" => ["--max-prs", "17"]
       _ => []
     }
@@ -478,12 +481,24 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
             "the sweep is incomplete: alpha: pushed to simplify/",
           ],
         )
-      "simplify-parallel" => {
+      "simplify-parallel" | "simplify-contended" => {
         assert_eq(
           labels.filter(label => label.has_prefix("simplify:scout-")).length(),
           16,
         )
-        assert_eq(host.peak_workers, 16)
+        assert_eq(
+          host.peak_workers,
+          if mode == "simplify-contended" {
+            15
+          } else {
+            16
+          },
+        )
+        let workers = labels.filter(label => label.has_prefix("simplify:queue/"))
+        assert_eq(workers.length(), 16)
+        for index in 1..<=16 {
+          assert_true(workers.contains("simplify:queue/p\{index}"))
+        }
         (true, ["packages=16 chosen=16 prs=0 accepted=0 rejected=0 skipped=16"])
       }
       "simplify-bad-number" =>

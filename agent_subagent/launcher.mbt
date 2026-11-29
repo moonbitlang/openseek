@@ -129,6 +129,8 @@ pub(all) enum StartResult {
   /// As many subagents as the session may have are live; nothing was
   /// started and nothing was spent. Retry after one ends.
   Busy
+  /// All worker slots are occupied; a read-only child may still fit.
+  WorkersBusy(Int32)
   /// The child could not be started, with the reason.
   Unavailable(String)
 }
@@ -214,9 +216,7 @@ pub async fn Launcher::start(
   }
   guard workplace is None ||
     self.working.length() + self.admitting < self.max_workers else {
-    return Unavailable(
-      "\{self.max_workers} workers are already running; wait for one to end (job_wait) and start this one again",
-    )
+    return WorkersBusy(self.max_workers)
   }
   let owner = self.owner(launch)
   guard !owner.closed else {

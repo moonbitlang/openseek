@@ -209,7 +209,13 @@ async fn start(
       @agent_tool.respond(
         "\{left}error: \{launcher.max_live()} subagents are already running; wait for one to end (job_wait) and start this one again. Nothing was started.",
         is_error=true,
-        data={ "recovered": recovered_data },
+        data={ "recovered": recovered_data, "reason": "capacity" },
+      )
+    WorkersBusy(limit) =>
+      @agent_tool.respond(
+        "\{left}error: subagent not started: \{limit} workers are already running; wait for one to end (job_wait) and start this one again",
+        is_error=true,
+        data={ "recovered": recovered_data, "reason": "capacity" },
       )
     Unavailable(reason) =>
       @agent_tool.respond(

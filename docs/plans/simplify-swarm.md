@@ -159,7 +159,9 @@ default step budget), with:
     command and its result in `verification`.
 
 The script starts one worker for each selected package, up to 16 in parallel.
-A refused start is recorded for that package and the sweep continues.
+If the session is full, the sweep keeps the package pending and reuses its own
+slots as workers and reviewers finish. Other refusals are recorded immediately,
+as is a full session when the sweep has no live child to wait for.
 
 The host reports a worker ended as soon as its outcome is recorded, and
 captures its worktree only after that, so `job_output` can still show the

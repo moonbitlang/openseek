@@ -33,6 +33,7 @@ pub fn program_binding(
         (
           #|Start a child agent of `kind` on `input` in the background; returns
           #|data {job_id, session} at once. Up to 16 run at once in a session.
+          #|A full session or worker pool returns an error with data.reason="capacity".
         ),
         {
           "type": "object",

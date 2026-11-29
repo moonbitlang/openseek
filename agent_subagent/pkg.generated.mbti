@@ -54,6 +54,7 @@ pub(all) struct Slice {
 pub(all) enum StartResult {
   Started(job_id~ : String, session~ : String)
   Busy
+  WorkersBusy(Int32)
   Unavailable(String)
 }
 

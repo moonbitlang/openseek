@@ -177,17 +177,34 @@ fn main {
   // Scout.
   let groups = slices(packages, scouts)
   let launches : Array[Launch] = []
+  let mut scouts_live : Array[String] = []
   for index, group in groups {
-    launches.push(
-      start(
+    for ;; {
+      let launch = start(
         "explore",
         scout_input(group, focus),
         "simplify:scout-\{index + 1}",
         ScoutSteps,
-      ),
-    )
+      )
+      match launch {
+        Busy(_) if !scouts_live.is_empty() => {
+          let ended = wait_for_end(scouts_live)
+          scouts_live = scouts_live.filter(id => !ended.contains(id))
+        }
+        _ => {
+          if launch is Running(id) {
+            scouts_live.push(id)
+          }
+          launches.push(launch)
+          break
+        }
+      }
+    }
   }
-  wait_all(launches)
+  while !scouts_live.is_empty() {
+    let ended = wait_for_end(scouts_live)
+    scouts_live = scouts_live.filter(id => !ended.contains(id))
+  }
   let failures : Array[String] = []
   let mut tokens = 0
   let found : Array[Candidate] = []
@@ -197,7 +214,7 @@ fn main {
     let name = "scout \{index + 1}"
     let id = match launch {
       Running(id) => id
-      Refused(why) => {
+      Refused(why) | Busy(why) => {
         println("\{name}: not started: \{why}")
         failures.push("\{name} was not started")
         continue
@@ -225,16 +242,55 @@ fn main {
   // Each selected package occupies one slot, first as a worker and then,
   // if its change passes the gate, as a reviewer.
   let live : Map[String, Role] = Map([])
-  for index, work in works {
-    match start_worker(work, focus) {
-      Running(id) => live[id] = Worker(index)
-      Refused(why) => {
-        work.worker = "not started: \{why}"
-        failures.push("the worker for \{shown(work.pkg.dir)} was not started")
+  let pending : Array[Role] = [
+    for index in works.length()>..0 => Worker(index)
+  ]
+  let mut slots = MaxPrs
+  while !pending.is_empty() || !live.is_empty() {
+    while pending.last() is Some(role) && live.length() < slots {
+      let index = match role {
+        Worker(i) | Reviewer(i) => i
       }
+      let work = works[index]
+      let launch = match role {
+        Worker(_) => start_worker(work, focus)
+        Reviewer(_) =>
+          start(
+            "explore",
+            review_input(work, work.change.unwrap()),
+            "simplify:review-\{index + 1}",
+            ReviewSteps,
+          )
+      }
+      match launch {
+        Running(id) => live[id] = role
+        Busy(_) if !live.is_empty() => {
+          // An unrelated child occupies a slot. Keep this job pending and
+          // reuse the slots this sweep owns as its children finish.
+          slots = live.length()
+          break
+        }
+        Refused(why) | Busy(why) =>
+          match role {
+            Worker(_) => {
+              work.worker = "not started: \{why}"
+              failures.push(
+                "the worker for \{shown(work.pkg.dir)} was not started",
+              )
+            }
+            Reviewer(_) => {
+              work.review = Unreviewed("not started: \{why}")
+              failures.push(
+                "the review of \{shown(work.pkg.dir)} was not started",
+              )
+            }
+          }
+      }
+      ignore(pending.pop())
     }
-  }
-  while !live.is_empty() {
+    if live.is_empty() {
+      break
+    }
     for id in wait_any(live.keys().collect()) {
       guard live.get(id) is Some(role) else { continue }
       let end = finish(id)
@@ -267,21 +323,7 @@ fn main {
             Ok(change) => {
               work.worker = "committed \{short(change.commit)}"
               work.change = Some(change)
-              let launch = start(
-                "explore",
-                review_input(work, change),
-                "simplify:review-\{index + 1}",
-                ReviewSteps,
-              )
-              match launch {
-                Running(id) => live[id] = Reviewer(index)
-                Refused(why) => {
-                  work.review = Unreviewed("not started: \{why}")
-                  failures.push(
-                    "the review of \{shown(work.pkg.dir)} was not started",
-                  )
-                }
-              }
+              pending.push(Reviewer(index))
             }
           }
         }
@@ -721,6 +763,7 @@ async fn start_worker(work : Work, focus : String) -> Launch {
   })
   match started.data {
     Some({ "job_id": String(id), .. }) => Running(id)
+    Some({ "reason": "capacity", .. }) => Busy(started.content)
     _ => Refused(started.content)
   }
 }
@@ -972,6 +1015,7 @@ fn report(
 /// One child's launch: running as a job, or refused with the reason.
 priv enum Launch {
   Running(String)
+  Busy(String)
   Refused(String)
 }
 
@@ -998,17 +1042,19 @@ async fn start(
   })
   match started.data {
     Some({ "job_id": String(id), .. }) => Running(id)
+    Some({ "reason": "capacity", .. }) => Busy(started.content)
     _ => Refused(started.content)
   }
 }
 
 ///|
-/// Wait until every running child has ended.
-async fn wait_all(launches : Array[Launch]) -> Unit {
-  let mut pending = [ for launch in launches if launch is Running(id) => id ]
-  while pending is [_, ..] {
-    let ended = wait_any(pending)
-    pending = pending.filter(id => !ended.contains(id))
+/// A wait can time out with every child still running.
+async fn wait_for_end(ids : Array[String]) -> Array[String] {
+  for ;; {
+    let ended = wait_any(ids)
+    if !ended.is_empty() {
+      return ended
+    }
   }
 }
 

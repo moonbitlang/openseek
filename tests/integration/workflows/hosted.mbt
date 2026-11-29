@@ -73,7 +73,9 @@ fn FakeHost::answer(
         return reply("error: 16 subagents are already running", is_error=true)
       }
       if self.name == "simplify" && self.running.length() >= 16 {
-        return reply("error: 16 subagents are already running", is_error=true)
+        return reply("error: 16 subagents are already running", is_error=true, data={
+          "reason": "capacity",
+        })
       }
       self.starts.push(arguments)
       let job = "job-\{self.starts.length()}"

@@ -277,10 +277,9 @@ async test "workers are capped apart from the other subagents" {
     guard h.start_worker("one", ["lib"]) is Started(job_id~, ..) else {
       fail("the worker did not start")
     }
-    guard h.start_worker("two", ["other"]) is Unavailable(reason) else {
+    guard h.start_worker("two", ["other"]) is WorkersBusy(1) else {
       fail("a second worker started past the cap")
     }
-    assert_true(reason.contains("1 workers are already running"), msg=reason)
     let (scout, _) = h.start()
     ignore(h.runtime.stop(job_id))
     ignore(h.runtime.stop(scout))
