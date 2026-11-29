@@ -51,9 +51,7 @@ fn decode(text : String, imported : String) -> Array[Record] raise {
     }
     ids[id] = true
     let suffix = id.exact_view(start=parent.length()).to_owned()
-    guard suffix
-      .iter()
-      .all(c => c.is_ascii_digit() || c == '-' || c == 's' || c == 'r') else {
+    guard suffix.all(c => c.is_ascii_digit() || c == '-' || c == 's' || c == 'r') else {
       raise SessionImportError("Invalid subrun session id.")
     }
     let local_id = imported + suffix
