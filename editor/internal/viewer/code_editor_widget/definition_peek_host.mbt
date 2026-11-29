@@ -87,16 +87,13 @@ pub fn code_editor_references_preview_factory(
       )
       preview.attach(host)
       preview.set_model(Some(model))
-      let decorations : Array[@model.ModelDeltaDecoration] = []
-      for range in match_ranges {
-        decorations.push({
-          range: model.validate_range(range),
-          options: ModelDecorationOptions(
-            "moonbit-viewer-references-peek-reference-match",
-            description="peek-reference-match",
-          ),
-        })
-      }
+      let decorations : Array[@model.ModelDeltaDecoration] = match_ranges.map(range => {
+        range: model.validate_range(range),
+        options: ModelDecorationOptions(
+          "moonbit-viewer-references-peek-reference-match",
+          description="peek-reference-match",
+        ),
+      })
       let selected_range = model.validate_range(selected_range)
       decorations.push({
         range: selected_range,
