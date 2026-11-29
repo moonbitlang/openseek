@@ -311,18 +311,13 @@ async fn ensure_session_is_current(
   store : SessionStore,
   session : @agent_session.Session,
 ) -> Bool {
-  match store.marks.get(session.id().value()) {
-    Some(mark) if physical_equal(mark.session, session) =>
-      match file_fingerprint(store.session_file_path(session.id())) {
-        Some(fingerprint) =>
-          if fingerprint == mark.fingerprint {
-            // The store only ever syncs newline-terminated text, so an
-            // unchanged file needs no tail repair.
-            return false
-          }
-        None => ()
-      }
-    _ => ()
+  if store.marks.get(session.id().value()) is Some(mark) &&
+    physical_equal(mark.session, session) &&
+    file_fingerprint(store.session_file_path(session.id())) is Some(fingerprint) &&
+    fingerprint == mark.fingerprint {
+    // The store only ever syncs newline-terminated text, so an unchanged file
+    // needs no tail repair.
+    return false
   }
   let parsed = read_session_file(store, session.id()) catch {
     @os_error.OsError(NotFound, ..) => {
