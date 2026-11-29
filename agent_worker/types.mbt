@@ -29,6 +29,8 @@ pub struct WorkerReport {
   status : String
   summary : String
   verification : String
+  /// Counted by the edit tool during the run. Older reports omit this field.
+  priv post_edit_check_timeouts : Int32?
 }
 
 ///|

@@ -327,7 +327,8 @@ The script prints:
    it has no report.
 2. One line per chosen package: `<package>: candidates=C worker=<state>
    review=<accepted|rejected|unreviewed: reason> pr=<url|branch|reason>`,
-   followed by a rejected change's reasons.
+   followed by worker and reviewer validation, including recovered timeouts,
+   failed or skipped checks and retry results, and a rejected change's reasons.
 3. A totals line: `packages=N chosen=K prs=P accepted=A rejected=R
    skipped=S tokens=T`, where `skipped` counts changes that stopped at the
    step 4 gate.
@@ -343,8 +344,8 @@ or whose changes were all rejected, exits 0.
 `/simplify [focus]`, and sending expands it into a prompt. The prompt asks the
 agent to call `mbtx` with `filename: "@builtin/simplify.mbtx"` and `args:
 ["--", <focus>]` (no args when the focus is empty), to wait with `job_wait`,
-read with `job_output`, and report the PRs it opened and the changes it
-rejected. The menu detail says it opens pull requests and uses many tokens.
+read with `job_output`, and report the PRs, rejected changes, skipped packages,
+and validation issues, including any retries.
 
 ## Tests
 

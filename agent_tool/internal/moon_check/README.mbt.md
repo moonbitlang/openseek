@@ -3,9 +3,9 @@
 The shared vocabulary for running a follow-up `moon check`: its
 bounds, how its result is rendered, and where it should run from.
 
-`agent_tool/internal/auto_check` runs `moon check --diagnostic-limit 1` directly
-after editing tools change a MoonBit file. It uses these bounds and formatting
-helpers to present the compiler's feedback consistently.
+`agent_tool/internal/auto_check` runs `moon check` after editing tools change
+a MoonBit file. Plain writes request one diagnostic. Edits use JSON diagnostics
+to report errors and evaluate rollback guards.
 
 This package holds no policy about *when* to check — only what the check is.
 
@@ -13,16 +13,15 @@ This package holds no policy about *when* to check — only what the check is.
 
 ```mbt check
 ///|
-test "the check bounds are constants, not caller choices" {
+test "default check bounds" {
   inspect(@moon_check.TimeoutMs, content="30000")
   inspect(@moon_check.MaxOutputChars, content="12000")
 }
 ```
 
-`--diagnostic-limit 1` is the reason this is cheap enough to run after every
-write: the model needs to know *that* it broke the build and *where*, not the
-full cascade. A 30-second ceiling and a 12000-character capture keep a
-pathological project from stalling a tool call or flooding the conversation.
+Checks default to 30 seconds. A worker's direct `edit` allows 120 seconds
+for a post-write project check in its cold worktree. Plain write feedback
+captures at most 12000 characters.
 
 ## `format_output` — success is the absence of an exit line
 
