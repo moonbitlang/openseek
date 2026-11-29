@@ -202,7 +202,7 @@ pub fn DesktopFeedbackService::add_feedback(
   selected_text? : String,
 ) -> @agent_feedback_api.AgentFeedback {
   let feedback : @agent_feedback_api.AgentFeedback = {
-    id: "viewer-feedback-" + self.next_feedback_handle.to_string(),
+    id: "viewer-feedback-\{self.next_feedback_handle}",
     text,
     resource,
     range,
@@ -252,7 +252,7 @@ pub fn DesktopFeedbackService::remove_feedback(
 ) -> Unit {
   let key = resource.to_string()
   if self.navigation_anchor_by_resource.get(key) is Some(anchor) &&
-    (anchor == feedback_id || anchor == "agentFeedback:" + feedback_id) {
+    (anchor == feedback_id || anchor == "agentFeedback:\{feedback_id}") {
     self.navigation_anchor_by_resource.remove(key)
   }
   let items = self.items_for(resource)
@@ -307,8 +307,7 @@ fn DesktopFeedbackService::mark_feedback_submitted(
   let mut user_count = 0
   let mut agent_review_count = 0
   let mut reply_count = 0
-  for index in 0..<items.length() {
-    let item = items[index]
+  for index, item in items {
     guard item.state == Accepted else { continue }
     match item.kind {
       UserReview => user_count += 1
