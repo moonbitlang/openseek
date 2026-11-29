@@ -98,8 +98,91 @@ fn show_office_document(
     office_pinch_command(dispatch, config),
     office_fit_command(dispatch, owner, state, path, document),
     office_pages_command(state, config),
+    office_search_command(dispatch, owner, state, path, 0, scroll=false),
   ])
 }
+
+///|
+fn office_search_command(
+  dispatch : @cmd.Emit[Msg],
+  owner : @interop.ConversationIdentity,
+  state : State,
+  path : @common.Uri,
+  index : Int32,
+  scroll~ : Bool,
+) -> @cmd.Cmd {
+  let query = state.office_query
+  if query.trim().is_empty() {
+    return @cmd.custom_cmd(
+      _ => clear_office_search_current(OfficeSurfaceId),
+      kind=@cmd.after_render,
+    )
+  }
+  let epoch = state.surface_epoch(owner)
+  @cmd.custom_cmd(
+    scheduler => {
+      office_search_navigate(OfficeSurfaceId, index, scroll, (current, total) => {
+        scheduler.add(
+          dispatch(
+            OfficeSearchCounted(owner~, epoch~, path~, query~, current~, total~),
+          ),
+        )
+      })
+    },
+    kind=@cmd.after_render,
+  )
+}
+
+///|
+extern "js" fn clear_office_search_current(surface_id : String) -> Unit =
+  #|id => {
+  #|  const host = typeof document === "object" ? document.getElementById(id) : null;
+  #|  if (!host) return;
+  #|  for (const node of host.querySelectorAll(".office-search-current")) {
+  #|    node.classList.remove("office-search-current");
+  #|  }
+  #|}
+
+///|
+extern "js" fn office_search_navigate(
+  surface_id : String,
+  target_index : Int32,
+  scroll : Bool,
+  report : (Int32, Int32) -> Unit,
+) -> Unit =
+  #|(id, targetIndex, scroll, report) => {
+  #|  const host = typeof document === "object" ? document.getElementById(id) : null;
+  #|  if (!host) return;
+  #|  for (const node of host.querySelectorAll(".office-search-current")) {
+  #|    node.classList.remove("office-search-current");
+  #|  }
+  #|  const hits = Array.from(host.querySelectorAll(".office-search-hit"));
+  #|  if (hits.length === 0) {
+  #|    report(0, 0);
+  #|    return;
+  #|  }
+  #|  const index = ((targetIndex % hits.length) + hits.length) % hits.length;
+  #|  const hit = hits[index];
+  #|  hit.classList.add("office-search-current");
+  #|  if (scroll) {
+  #|    const section = hit.closest("section[data-sheet]");
+  #|    if (section && !section.classList.contains("is-active")) {
+  #|      const sheet = section.getAttribute("data-sheet");
+  #|      if (sheet !== null) {
+  #|        for (const tab of host.querySelectorAll("[data-excel-sheet-tab]")) {
+  #|          if (tab.getAttribute("data-excel-sheet-tab") === sheet) {
+  #|            tab.click();
+  #|            break;
+  #|          }
+  #|        }
+  #|      }
+  #|    }
+  #|    if (!hit.closest("table.office-virtual-table")) {
+  #|      hit.scrollIntoView({ block: "center", inline: "center" });
+  #|    }
+  #|  }
+  #|  report(index + 1, hits.length);
+  #|}
 
 ///|
 /// Reapply embedded Office controls after a state-only toolbar update. The
