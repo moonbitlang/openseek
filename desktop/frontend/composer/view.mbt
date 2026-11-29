@@ -1110,9 +1110,8 @@ fn CompletionView::render(
   pick : (Int32) -> @cmd.Cmd,
 ) -> @html.Html {
   ignore(locale)
-  let rows : Array[@html.Html] = []
-  for index, item in self.rows {
-    rows.push(
+  let rows : Array[@html.Html] = [
+    for index, item in self.rows => {
       @html.div(
         class=if index == self.selected {
           "menu-option completion-item selected"
@@ -1127,9 +1126,9 @@ fn CompletionView::render(
           @html.span(class="completion-label", item.label),
           @html.span(class="completion-detail", item.detail),
         ],
-      ),
-    )
-  }
+      )
+    }
+  ]
   if rows.is_empty() {
     rows.push(@html.div(class="completion-empty", self.empty))
   }

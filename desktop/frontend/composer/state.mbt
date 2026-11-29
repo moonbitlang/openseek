@@ -204,7 +204,7 @@ fn Draft::reconciled(self : Draft, source~ : Draft, incoming~ : Draft) -> Draft 
   } else if incoming.task.is_empty() || incoming.task == self.task {
     self.task
   } else {
-    incoming.task + "\n\n" + self.task
+    "\{incoming.task}\n\n\{self.task}"
   }
   let mentions = if incoming.mentions == source.mentions {
     self.mentions
