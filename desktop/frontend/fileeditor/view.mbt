@@ -58,10 +58,9 @@ fn focus_breadcrumb_entry_after_render(index : Int32) -> @cmd.Cmd {
       if @dom.document()
         .get_element_by_id(breadcrumb_entry_id(index))
         .to_option()
-        is Some(row) {
-        if row.to_html_element() is Some(element) {
-          element.focus()
-        }
+        is Some(row) &&
+        row.to_html_element() is Some(element) {
+        element.focus()
       }
     },
     kind=@cmd.after_render,
@@ -72,10 +71,9 @@ fn focus_breadcrumb_entry_after_render(index : Int32) -> @cmd.Cmd {
 fn focus_explorer_tab_after_render(id : String) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      if @dom.document().get_element_by_id(id).to_option() is Some(tab) {
-        if tab.to_html_element() is Some(element) {
-          element.focus()
-        }
+      if @dom.document().get_element_by_id(id).to_option() is Some(tab) &&
+        tab.to_html_element() is Some(element) {
+        element.focus()
       }
     },
     kind=@cmd.after_render,
@@ -985,10 +983,9 @@ fn focus_git_commit_after_render(index : Int32) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
       if @dom.document().get_element_by_id(git_commit_row_id(index)).to_option()
-        is Some(row) {
-        if row.to_html_element() is Some(element) {
-          element.focus()
-        }
+        is Some(row) &&
+        row.to_html_element() is Some(element) {
+        element.focus()
       }
     },
     kind=@cmd.after_render,
@@ -1113,9 +1110,7 @@ fn graph_row_width(row : GraphRow) -> Int32 {
 
 ///|
 fn find_last_graph_lane(lanes : Array[GraphLane], id : String) -> Int32? {
-  let mut index = lanes.length()
-  while index > 0 {
-    index -= 1
+  for index in lanes.length()>..0 {
     if lanes[index].id == id {
       return Some(index)
     }
@@ -1197,7 +1192,7 @@ fn git_graph_cell(
       if index != circle_index {
         children.push(
           @svg.path(
-            class="git-graph-edge " + graph_color_class(node.color),
+            class="git-graph-edge \{graph_color_class(node.color)}",
             d="M \{graph_lane_x(index)} 0 A 11 11 0 0 1 \{11 * index} 11 H \{circle_x}",
             attrs=@svg.Attrs::build().stroke_linecap("round"),
           ),
@@ -1216,7 +1211,7 @@ fn git_graph_cell(
       }
       children.push(
         @svg.path(
-          class="git-graph-edge " + graph_color_class(node.color),
+          class="git-graph-edge \{graph_color_class(node.color)}",
           d~,
           attrs=@svg.Attrs::build().stroke_linecap("round"),
         ),
@@ -1247,8 +1242,7 @@ fn git_graph_cell(
   if input_index is Some(index) {
     children.push(
       @svg.path(
-        class="git-graph-edge " +
-          graph_color_class(row.input_swimlanes[index].color),
+        class="git-graph-edge \{graph_color_class(row.input_swimlanes[index].color)}",
         d="M \{circle_x} 0 V 11",
         attrs=@svg.Attrs::build().stroke_linecap("round"),
       ),
@@ -1257,7 +1251,7 @@ fn git_graph_cell(
   if !commit.parent_ids.is_empty() {
     children.push(
       @svg.path(
-        class="git-graph-edge " + graph_color_class(circle_color),
+        class="git-graph-edge \{graph_color_class(circle_color)}",
         d="M \{circle_x} 11 V 22",
         attrs=@svg.Attrs::build().stroke_linecap("round"),
       ),
@@ -1268,7 +1262,7 @@ fn git_graph_cell(
   if head {
     children.push(
       @svg.circle(
-        class="git-graph-node git-graph-node-head-outer " + node_color,
+        class="git-graph-node git-graph-node-head-outer \{node_color}",
         cx=circle_x,
         cy=11,
         r=7,
@@ -1276,7 +1270,7 @@ fn git_graph_cell(
     )
     children.push(
       @svg.circle(
-        class="git-graph-node git-graph-node-head-inner " + node_color,
+        class="git-graph-node git-graph-node-head-inner \{node_color}",
         cx=circle_x,
         cy=11,
         r=2,
@@ -1286,7 +1280,7 @@ fn git_graph_cell(
   } else if commit.parent_ids.length() > 1 {
     children.push(
       @svg.circle(
-        class="git-graph-node git-graph-node-merge-outer " + node_color,
+        class="git-graph-node git-graph-node-merge-outer \{node_color}",
         cx=circle_x,
         cy=11,
         r=6,
@@ -1294,7 +1288,7 @@ fn git_graph_cell(
     )
     children.push(
       @svg.circle(
-        class="git-graph-node git-graph-node-merge-inner " + node_color,
+        class="git-graph-node git-graph-node-merge-inner \{node_color}",
         cx=circle_x,
         cy=11,
         r=3,
@@ -1303,7 +1297,7 @@ fn git_graph_cell(
   } else {
     children.push(
       @svg.circle(
-        class="git-graph-node git-graph-node-commit " + node_color,
+        class="git-graph-node git-graph-node-commit \{node_color}",
         cx=circle_x,
         cy=11,
         r=5,
@@ -1355,7 +1349,7 @@ fn git_commit_refs(
     }
     refs.push(
       @html.span(
-        class="git-ref git-ref-" + ref_.kind,
+        class="git-ref git-ref-\{ref_.kind}",
         title="\{ref_.kind}: \{ref_.name}",
         contents,
       ),
@@ -1537,7 +1531,7 @@ fn git_commit_files(
               git_graph_placeholder(columns, highlight_index),
               @html.span(class="git-history-file-path", file.path),
               @html.span(
-                class="git-history-file-status status-" + file.status,
+                class="git-history-file-status status-\{file.status}",
                 historical_status_label(file.status),
               ),
             ]
@@ -1732,7 +1726,7 @@ fn change_tree_row(
   let progress = change_tree_review_state(state, row.node.changes)
   let mut class = match item {
     ChangeDirectory(_) => "tree-row change-directory"
-    ChangeFile(change) => "tree-row change-row " + change.kind_class()
+    ChangeFile(change) => "tree-row change-row \{change.kind_class()}"
   }
   if selected {
     class += " selected"
@@ -1886,7 +1880,7 @@ fn change_tree_row(
       match item {
         ChangeFile(change) =>
           @html.span(
-            class="change-status " + change.kind_class(),
+            class="change-status \{change.kind_class()}",
             change.status_label(),
           )
         ChangeDirectory(_) => @html.nothing
@@ -3258,10 +3252,9 @@ fn breadcrumb_picker(
   let rows : Array[@html.Html] = match listed {
     Some(entries) if entries.is_empty() =>
       [@html.div(class="breadcrumb-picker-empty", ui(locale, EmptyFolder))]
-    Some(entries) => {
-      let rows : Array[@html.Html] = []
-      for index, entry in entries {
-        rows.push(
+    Some(entries) =>
+      [
+        for index, entry in entries => {
           breadcrumb_picker_row(
             dispatch,
             ctx,
@@ -3269,11 +3262,9 @@ fn breadcrumb_picker(
             entry,
             index,
             entries.length(),
-          ),
-        )
-      }
-      rows
-    }
+          )
+        }
+      ]
     None if state.loading.contains(directory) =>
       [@html.div(class="breadcrumb-picker-empty", ui(locale, LoadingLabel))]
     None =>
@@ -3629,7 +3620,7 @@ fn tree_row(
   let selected = ctx.active_file is Some(active) &&
     ctx.relative(active) == Some(entry.path)
   let attrs = @html.Attrs::build()
-    .id("workspace-tree-" + entry.path.0)
+    .id("workspace-tree-\{entry.path.0}")
     .role("treeitem")
     .aria_label(entry.name)
     .aria_level((depth + 1).to_string())
@@ -3793,10 +3784,9 @@ fn focus_change_filter_after_render() -> @cmd.Cmd {
       if @dom.document()
         .get_element_by_id("review-path-filter-input")
         .to_option()
-        is Some(input) {
-        if input.to_html_element() is Some(element) {
-          element.focus()
-        }
+        is Some(input) &&
+        input.to_html_element() is Some(element) {
+        element.focus()
       }
     },
     kind=@cmd.after_render,

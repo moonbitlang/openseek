@@ -866,7 +866,7 @@ fn show_diff_comparison(
     name,
     language,
     model_version,
-    "head-v" + model_version.to_string(),
+    "head-v\{model_version}",
     original_content,
   )
   let modified_model = @model.TextModel(
@@ -874,7 +874,7 @@ fn show_diff_comparison(
     name,
     language,
     model_version,
-    "diff-v" + model_version.to_string(),
+    "diff-v\{model_version}",
     modified_content,
   )
   let previous = diff_editor.set_model(
@@ -967,7 +967,7 @@ fn show_history_diff_in_viewer(
       name,
       language,
       version,
-      "history-original-v" + version.to_string(),
+      "history-original-v\{version}",
       original_content,
     )
     let modified_model = @model.TextModel(
@@ -975,7 +975,7 @@ fn show_history_diff_in_viewer(
       name,
       language,
       version,
-      "history-modified-v" + version.to_string(),
+      "history-modified-v\{version}",
       modified_content,
     )
     let previous = diff_editor.set_model(
@@ -1445,7 +1445,7 @@ fn show_file_in_viewer(
         name,
         language_id(name),
         version,
-        "v" + version.to_string(),
+        "v\{version}",
         content,
       )
       if show_markdown {
