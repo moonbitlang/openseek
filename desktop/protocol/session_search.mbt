@@ -124,6 +124,7 @@ pub(all) struct SessionSearchPayload {
   include_archived : Bool
   generation : Int32?
   limit : Int32?
+  include_titles : Bool?
 }
 
 ///|
@@ -134,6 +135,7 @@ pub impl FromJson for SessionSearchPayload with fn from_json(json, path) {
     include_archived: object.required_bool("include_archived"),
     generation: object.optional_int("generation"),
     limit: object.optional_int("limit"),
+    include_titles: object.optional_bool("include_titles"),
   }
 }
 
@@ -148,6 +150,9 @@ pub impl ToJson for SessionSearchPayload with fn to_json(self) {
   }
   if self.limit is Some(value) {
     fields["limit"] = ToJson::to_json(value)
+  }
+  if self.include_titles is Some(value) {
+    fields["include_titles"] = ToJson::to_json(value)
   }
   Json(fields)
 }

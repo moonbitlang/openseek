@@ -3707,6 +3707,7 @@ pub(all) struct SessionSearchPayload {
   include_archived : Bool
   generation : Int32?
   limit : Int32?
+  include_titles : Bool?
 }
 pub fn SessionSearchPayload::equal(Self, Self) -> Bool
 pub fn SessionSearchPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
