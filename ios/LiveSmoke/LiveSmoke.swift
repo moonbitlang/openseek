@@ -63,7 +63,7 @@ final class LiveSmoke: XCTestCase {
             login.tap()
             let alert = system.alerts.firstMatch.waitForExistence(timeout: 6) ? system.alerts.firstMatch : app.alerts.firstMatch
             XCTAssertTrue(alert.waitForExistence(timeout: 10), "Expected a system authentication prompt")
-            XCTAssertTrue(alert.label.localizedCaseInsensitiveContains("moonbitlang.com"), alert.label)
+            XCTAssertTrue(alert.label.localizedCaseInsensitiveContains("moonbit365.com"), alert.label)
             let cancel = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
             XCTAssertTrue(cancel.exists); cancel.tap()
             XCTAssertTrue(login.waitForExistence(timeout: 50))

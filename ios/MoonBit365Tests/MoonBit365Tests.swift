@@ -530,7 +530,7 @@ import XCTest
         let body = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(request.httpBody))
         XCTAssertEqual(body["code"], "test+value=")
         XCTAssertEqual(request.httpMethod, "POST")
-        XCTAssertEqual(request.url?.absoluteString, "https://seekmoon.moonbitlang.com/v2/auth/account/exchange")
+        XCTAssertEqual(request.url?.absoluteString, "https://moonbit365.com/v2/auth/account/exchange")
         let verifier = try XCTUnwrap(body["code_verifier"])
         let start = flow.startURL(port: port)
         let query = try XCTUnwrap(URLComponents(url: start, resolvingAgainstBaseURL: false)?.queryItems)

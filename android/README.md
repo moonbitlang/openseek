@@ -68,7 +68,7 @@ Older releases predating Android remain valid rollback targets.
 ## Self-update
 
 Release builds update themselves from the same manifest as Desktop
-(`https://seekmoon.moonbitlang.com/desktop/releases/latest.json`). Each
+(`https://moonbit365.com/desktop/releases/latest.json`). Each
 time the app comes to the foreground, at most once every six hours, it
 compares the manifest's `version` with its own `versionName`. When
 `platforms.android` names a newer APK, a dialog offers to update. The system
@@ -96,7 +96,7 @@ Debug builds (`.debug`) never check for updates.
 The app runs the same frontend as browsers without a new APK. Each time it
 comes to the foreground, at most once every 30 minutes, it reads which Browser
 release openseek-api serves at `/cloud`
-(`https://seekmoon.moonbitlang.com/browser/releases/current.json`). That may be
+(`https://moonbit365.com/browser/releases/current.json`). That may be
 a Desktop release (`0.2.52`) or a console-only one (`browser-3.1`). These kinds
 share no order, so the app follows whatever the server selects, rollbacks
 included. When that release differs from the one the app runs, the system
@@ -160,7 +160,7 @@ save any draft first. No notification/background-service guarantee is provided.
 
 ## Authentication and assets
 
-WebViewAssetLoader reserves `https://seekmoon.moonbitlang.com/console/android/`
+WebViewAssetLoader reserves `https://moonbit365.com/console/android/`
 for the app's frontend: the downloaded Browser release once one is ready (see
 Frontend updates), otherwise the APK bundle. The real Connect HTTP/WebSocket routes use that origin and
 the shared v2 account token; WebSocket connections use single-use Connect tickets.

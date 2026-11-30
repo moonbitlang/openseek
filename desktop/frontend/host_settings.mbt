@@ -264,9 +264,7 @@ test "MoonBit 365 proxy provider parses and projects account readiness" {
     provider: "moonbit365",
     providers: {
       "moonbit365": {
-        api_url: Some(
-          "https://seekmoon.moonbitlang.com/v1/deepseek/chat/completions",
-        ),
+        api_url: Some("https://moonbit365.com/v1/deepseek/chat/completions"),
         has_api_key: true,
       },
     },
@@ -279,7 +277,7 @@ test "MoonBit 365 proxy provider parses and projects account readiness" {
   assert_true(status.endpoint.key_saved())
   assert_eq(
     status.endpoint.config(MoonBit365).api_url,
-    Some("https://seekmoon.moonbitlang.com/v1/deepseek/chat/completions"),
+    Some("https://moonbit365.com/v1/deepseek/chat/completions"),
   )
 }
 

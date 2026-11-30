@@ -578,9 +578,7 @@ test "remote toggle preserves Cloud while account sign-out clears it" {
     remote_access: Some({
       connected: true,
       managed_by_env: false,
-      device_url: Some(
-        "https://seekmoon.moonbitlang.com/console/?device=fixture",
-      ),
+      device_url: Some("https://moonbit365.com/console/?device=fixture"),
     }),
   }
   let (_, disconnected) = update(test_dispatch(), RemoteAccessSet(false), model)
