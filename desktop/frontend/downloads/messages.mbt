@@ -6,6 +6,7 @@ priv enum Message {
   NotPublished
   NoTargets
   DownloadVersion(String)
+  RenameReinstallNotice
   GitHubReleases
   InstallStep
   SignInStep
@@ -40,6 +41,16 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, DownloadVersion(version)) => "下载 v\{version}"
     (TraditionalChinese, DownloadVersion(version)) => "下載 v\{version}"
     (Japanese, DownloadVersion(version)) => "v\{version} をダウンロード"
+    (English, RenameReinstallNotice) =>
+      "SeekMoon has been renamed to MoonBit 365. Existing SeekMoon users need to download and install MoonBit 365 instead of updating in place."
+    (Spanish, RenameReinstallNotice) =>
+      "SeekMoon ahora se llama MoonBit 365. Quienes usaban SeekMoon deben descargar e instalar MoonBit 365 en lugar de actualizar desde la versión anterior."
+    (SimplifiedChinese, RenameReinstallNotice) =>
+      "SeekMoon 已更名为 MoonBit 365。既有 SeekMoon 用户请重新下载安装 MoonBit 365，旧版应用无法直接原地更新。"
+    (TraditionalChinese, RenameReinstallNotice) =>
+      "SeekMoon 已更名為 MoonBit 365。既有 SeekMoon 使用者請重新下載安裝 MoonBit 365，舊版應用無法直接原地更新。"
+    (Japanese, RenameReinstallNotice) =>
+      "SeekMoon は MoonBit 365 に名称変更されました。旧 SeekMoon をお使いの方は、アプリ内更新ではなく MoonBit 365 を新しくダウンロードしてインストールしてください。"
     (English, GitHubReleases) => "All releases on GitHub"
     (Spanish, GitHubReleases) => "Todas las versiones en GitHub"
     (SimplifiedChinese, GitHubReleases) => "在 GitHub 查看全部版本"
