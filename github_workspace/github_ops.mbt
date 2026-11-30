@@ -27,16 +27,6 @@ const PullRequestCandidates : Int32 = 5
 const PullRequestFields : String = "number,title,state,url,baseRefName,isDraft,additions,deletions,changedFiles,statusCheckRollup,isCrossRepository"
 
 ///|
-/// FIXME: A Wasm artifact can run on a different OS than its build host.
-/// Select the gh filename and home directory from the runtime host.
-#cfg(platform="windows")
-const GhExecutable : String = "gh.exe"
-
-///|
-#cfg(not(platform="windows"))
-const GhExecutable : String = "gh"
-
-///|
 pub async fn current_pull_request(
   cwd : String,
   branch_hint? : String,
@@ -341,12 +331,13 @@ async fn resolve_gh() -> @path.Path? {
   if home_dir() is Some(home) {
     candidates.push(home.join(Path(".local/bin")))
   }
+  let executable_name = if @async.platform is Windows { "gh.exe" } else { "gh" }
   for candidate in candidates {
     // A relative path entry names something only from this process's own
     // working directory, which is not where gh would run.
     let dir = candidate
     guard dir.is_absolute() else { continue }
-    let executable = dir.join(Path(GhExecutable))
+    let executable = dir.join(Path(executable_name))
     if is_executable_file(executable) {
       return Some(executable)
     }

@@ -174,26 +174,12 @@ fn env_value(name : String) -> String? {
 }
 
 ///|
-/// The user's home directory: `USERPROFILE` on Windows, otherwise `HOME`.
-#cfg(platform="windows")
+/// Windows prefers USERPROFILE; HOME is also used when it is unset.
 fn home_dir() -> @path.Path? {
-  if env_value("USERPROFILE") is Some(userprofile) {
-    return Some(Path(userprofile))
+  if @async.platform is Windows && env_value("USERPROFILE") is Some(profile) {
+    return Some(Path(profile))
   }
-  if env_value("HOME") is Some(home) {
-    return Some(Path(home))
-  }
-  None
-}
-
-///|
-#cfg(not(platform="windows"))
-fn home_dir() -> @path.Path? {
-  if env_value("HOME") is Some(home) {
-    Some(Path(home))
-  } else {
-    None
-  }
+  env_value("HOME").map(home => Path(home))
 }
 
 ///|
