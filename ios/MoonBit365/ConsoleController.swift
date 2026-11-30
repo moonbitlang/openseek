@@ -37,7 +37,8 @@ import WebKit
         let storage = WKWebViewConfiguration()
         storage.websiteDataStore = config.websiteDataStore
         accountWeb = WKWebView(frame: .zero, configuration: storage)
-        config.applicationNameForUserAgent = "SeekMoonIOS/0.1.0"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+        config.applicationNameForUserAgent = "SeekMoonIOS/\(version)"
         web = WKWebView(frame: .zero, configuration: config)
         super.init(nibName: nil, bundle: nil)
     }
