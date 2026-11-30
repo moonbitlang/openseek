@@ -11,6 +11,8 @@ let pr = @workspace.current_pull_request(cwd, branch_hint?=state.branch)
 
 The `moonbitlang/github_workspace/types` package contains the shared data types and their JSON codecs for native, Wasm and JS callers.
 
+For concurrent workspaces with separate logins, pass a complete child environment to `pull_request_checks_batch(cwd, urls, env~)`. Its `PATH` selects the `gh` executable, and `HOME` or `GH_CONFIG_DIR` selects its configuration. Batch and paginated lookups use the same environment. Omit `env` to use the host's normal executable discovery and login.
+
 The host supplies Git and `gh` and manages authentication. The module uses the current `gh` login. Callers own session lookup, review drafts, polling and notifications.
 
 The module supports MoonBit native and Wasm with a host that provides filesystem and subprocess access.

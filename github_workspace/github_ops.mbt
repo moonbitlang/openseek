@@ -317,19 +317,33 @@ async fn gh_json(
 /// or launchd inherits a path that has never seen the user's shell
 /// configuration, so those constants are the rescue — the same shape the
 /// MoonBit toolchain resolver uses for `~/.moon/bin`.
-async fn resolve_gh() -> @path.Path? {
+async fn resolve_gh(env? : Map[String, String]) -> @path.Path? {
   let candidates : Array[@path.Path] = []
-  if env_value("PATH") is Some(value) {
+  let path = match env {
+    None => env_value("PATH")
+    Some(env) =>
+      if @async.platform is Windows {
+        env
+        .iter()
+        .find_first(entry => entry.0.to_upper() == "PATH")
+        .map(entry => entry.1)
+      } else {
+        env.get("PATH")
+      }
+  }
+  if path is Some(value) {
     for entry in value.split(@path.delimiter.to_string()) {
       if !entry.is_empty() {
         candidates.push(Path(entry.to_owned()))
       }
     }
   }
-  candidates.push(Path("/opt/homebrew/bin"))
-  candidates.push(Path("/usr/local/bin"))
-  if home_dir() is Some(home) {
-    candidates.push(home.join(Path(".local/bin")))
+  if env is None {
+    candidates.push(Path("/opt/homebrew/bin"))
+    candidates.push(Path("/usr/local/bin"))
+    if home_dir() is Some(home) {
+      candidates.push(home.join(Path(".local/bin")))
+    }
   }
   let executable_name = if @async.platform is Windows { "gh.exe" } else { "gh" }
   for candidate in candidates {
