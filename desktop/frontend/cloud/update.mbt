@@ -450,68 +450,6 @@ pub fn update(
       }
       (next, command, None)
     }
-    QuestionInput(account~, session~, text~, id~) => {
-      guard state.user_id == Some(account) &&
-        token is Some(token) &&
-        !state.retired.contains(session) else {
-        return (state, @cmd.none, None)
-      }
-      (
-        state,
-        run(emit, () => {
-          try deliver_question_input(token, session, text, id) catch {
-            @cloud_client.RequestError(failure) =>
-              QuestionInputFailed(
-                state.epoch,
-                session,
-                QuestionAnswerFailed(failure),
-              )
-            error =>
-              QuestionInputFailed(
-                state.epoch,
-                session,
-                QuestionAnswerDetail("\{error}"),
-              )
-          } noraise {
-            Accepted => QuestionInputDelivered(state.epoch, session)
-            Rejected(reason) =>
-              QuestionInputFailed(
-                state.epoch,
-                session,
-                QuestionAnswerDetail(reason),
-              )
-          }
-        }),
-        None,
-      )
-    }
-    QuestionInputDelivered(epoch, id) => {
-      guard epoch == state.epoch &&
-        state.conversations.get(id) is Some(conversation) else {
-        return (state, @cmd.none, None)
-      }
-      (
-        state.replace(id, {
-          ..conversation,
-          generating: true,
-          watch_status: Watching,
-          history_required: true,
-        }),
-        @cmd.none,
-        None,
-      )
-    }
-    QuestionInputFailed(epoch, id, error) => {
-      guard epoch == state.epoch &&
-        state.conversations.get(id) is Some(conversation) else {
-        return (state, @cmd.none, None)
-      }
-      (
-        state.replace(id, { ..conversation, notice: Some(error), }),
-        @cmd.none,
-        None,
-      )
-    }
     AccountChanged(user_id) => {
       let cache_catalog = user_id is Some(_) && token is Some(_)
       let next = {

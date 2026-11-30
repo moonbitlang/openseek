@@ -17,7 +17,7 @@ test('browser creates Cloud on first send through the existing composer and unif
   await expect(page.locator('#task')).toHaveValue('');
   expect(cloud.exchangeCount).toBe(0);
   const send = cloud.requests.find(request => request.method === 'POST' && request.path.endsWith('/commands'));
-  expect(JSON.parse(send.body)).toEqual({ command: { command: 'prompt', content: 'Calculate 1 + 1' } });
+  expect(JSON.parse(send.body)).toEqual({ session_questions: true, command: { command: 'prompt', content: 'Calculate 1 + 1' } });
   expect(cloud.hostRequests.filter(request => request.method === 'cloud.key')).toEqual([]);
   expect(send.headers.cookie).toBeUndefined();
   expect(send.headers.authorization).toMatch(/^Bearer ts_fixture-/);

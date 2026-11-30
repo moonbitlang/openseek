@@ -187,7 +187,6 @@ fn device_msg(
       @protocol.HostProtocolRevision => Some(BridgeReady)
     AgentConnected(_) => Some(HostMismatched)
     PreviewOpen(payload) => Some(PreviewRequested(payload))
-    CloudMcp(payload) => Some(CloudMcpEvent(payload))
     UserQuestions(payload) => Some(QuestionsChanged(payload))
     AgentApprovals(payload) =>
       Some(

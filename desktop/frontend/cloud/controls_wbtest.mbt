@@ -33,6 +33,7 @@ fn controls_fixture() -> State {
           steers: [],
           compact_queued: false,
           compacting: false,
+          questions: None,
           approval: None,
         }),
       },
@@ -208,6 +209,7 @@ test "Cloud paused queue permits edit and withdrawal but not addition or steerin
       steers: [],
       compact_queued: false,
       compacting: false,
+      questions: None,
       approval: None,
     }),
   }
@@ -318,6 +320,7 @@ test "Cloud HTTP reconciliation settles inputs without replacing SSE state" {
       steers: [],
       compact_queued: false,
       compacting: false,
+      questions: None,
       approval: None,
     },
   }

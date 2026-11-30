@@ -5704,35 +5704,17 @@ fn update_msg(
         (@cmd.none, model)
       }
     }
-    CloudMcpNotification(event) => {
-      guard model.is_desktop else { return (@cmd.none, model) }
-      match event {
-        Questions(account~, snapshot~) =>
-          update(
-            dispatch,
-            CloudQuestions(account~, @user_questions.Snapshot(snapshot)),
-            model,
-          )
-        Input(account~, session~, text~, id~) =>
-          update_cloud(
-            dispatch,
-            @cloud.QuestionInput(account~, session~, text~, id~),
-            model,
-          )
-      }
-    }
-    CloudQuestions(account~, msg) => {
-      guard model.account.map(a => a.user.user_id) == Some(account) else {
+    CloudQuestions(account~, session~, msg) => {
+      guard model.account is Some(credentials) &&
+        credentials.user.user_id == account &&
+        model.cloud.conversations.get(session) is Some(conversation) else {
         return (@cmd.none, model)
       }
-      let (command, questions) = model.cloud_questions.update(
+      let (command, questions) = conversation.questions.update(
         msg,
         Local,
-        dispatch.map(msg => CloudQuestions(account~, msg)),
+        dispatch.map(msg => CloudQuestions(account~, session~, msg)),
         submit=(answer, emit) => {
-          if model.browser_questions is Some(browser) {
-            return browser.answer(account, answer, dispatch, emit)
-          }
           @cmd.attempt(
             result => {
               match result {
@@ -5746,18 +5728,17 @@ fn update_msg(
                   )
               }
             },
-            () => {
-              let reply = @interop.bridge_request(
-                Local,
-                @commands.cloud_mcp,
-                @protocol.CloudMcpRequest::Answer(account~, answer~),
-              )
-              @json.from_json(reply)
-            },
+            () => @cloud.answer_question(credentials.token, answer),
           )
         },
       )
-      (command, { ..model, cloud_questions: questions, })
+      (
+        command,
+        {
+          ..model,
+          cloud: model.cloud.replace(session, { ..conversation, questions, }),
+        },
+      )
     }
     UserQuestions(channel~, connection_generation~, msg) => {
       guard model.device_state(channel) is Some(device) &&
@@ -10548,12 +10529,6 @@ fn update_device_msg(
     PreviewRequested(request) =>
       if channel == Local {
         update_msg(dispatch, PreviewOpenRequested(request), model)
-      } else {
-        (@cmd.none, model)
-      }
-    CloudMcpEvent(event) =>
-      if channel == Local {
-        update_msg(dispatch, CloudMcpNotification(event), model)
       } else {
         (@cmd.none, model)
       }

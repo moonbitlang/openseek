@@ -385,12 +385,14 @@ async fn check_native_command_requests() -> Unit {
       assert_eq(request.1, "POST")
       assert_eq(request.2, "Bearer token")
     }
-    assert_eq(@json.parse(requests[0].3), { "command": command.to_json() })
-    assert_eq(@json.parse(requests[1].3), {
-      "command": command.to_json(),
-      "task_id": "task",
-      "api_key": "key",
-    })
+    let expected : Map[String, Json] = { "command": command.to_json() }
+    if command is @wire.Prompt(..) {
+      expected["session_questions"] = true
+    }
+    assert_eq(@json.parse(requests[0].3), Json(expected))
+    expected["task_id"] = "task"
+    expected["api_key"] = "key"
+    assert_eq(@json.parse(requests[1].3), Json(expected))
   }
 }
 

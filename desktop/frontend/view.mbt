@@ -2402,12 +2402,13 @@ fn view(
             [
               transcript_html,
               if model.cloud_identity()
-                is Some(@interop.Cloud(account~, session~)) {
-                model.cloud_questions.view(
+                is Some(@interop.Cloud(account~, session~)) &&
+                model.cloud.conversations.get(session) is Some(conversation) {
+                conversation.questions.view(
                   session,
                   model.locale,
                   true,
-                  dispatch.map(msg => CloudQuestions(account~, msg)),
+                  dispatch.map(msg => CloudQuestions(account~, session~, msg)),
                 )
               } else {
                 @html.nothing

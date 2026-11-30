@@ -1258,8 +1258,6 @@ priv struct Model {
     @interop.ConversationIdentity,
     Array[@protocol.PreviewOpenRequest],
   ]
-  browser_questions : BrowserCloudQuestions?
-  cloud_questions : @user_questions.Model
   cloud : @cloud.State
   chat_navigation_generation : Int32
   ssh_ui : SshUi
@@ -2192,8 +2190,7 @@ priv enum Msg {
   // of that conversation's agent (`browser.event` kind `open_requested`).
   // The page allocates the tab, as it does every tab, and names `request`
   // in the `browser.open` that creates the view.
-  CloudMcpNotification(@protocol.CloudMcpEvent)
-  CloudQuestions(account~ : String, @user_questions.Msg)
+  CloudQuestions(account~ : String, session~ : String, @user_questions.Msg)
   CloudBrowserOpenRequested(
     account~ : String,
     request~ : String,
@@ -2281,7 +2278,6 @@ priv enum Msg {
 /// focused-scoped state stay on `Msg` itself.
 priv enum DeviceMsg {
   PreviewRequested(@protocol.PreviewOpenRequest)
-  CloudMcpEvent(@protocol.CloudMcpEvent)
   QuestionsChanged(@protocol.UserQuestionSnapshot)
   ApprovalsChanged(ApprovalMirror)
   BridgeReady
@@ -2816,8 +2812,6 @@ fn initial_model(
     // place from the start; a browser page starts empty and fills `devices`
     // from the fetched roster (`apply_roster`).
     pending_previews: Map([]),
-    browser_questions: None,
-    cloud_questions: @user_questions.Model(),
     cloud: @cloud.State::empty(),
     chat_navigation_generation: 0,
     devices: if desktop {

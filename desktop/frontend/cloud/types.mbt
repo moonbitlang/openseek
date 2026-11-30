@@ -134,6 +134,7 @@ pub(all) struct Conversation {
   client_tools_ready : Bool
   outgoing : PendingCommand?
   stream : StreamLease?
+  questions : @user_questions.Model
   control : ControlState?
   control_inputs : Array[ControlInput]
   queue_edit : String?
@@ -202,6 +203,7 @@ fn Conversation::empty() -> Conversation {
     client_tools_ready: false,
     outgoing: None,
     stream: None,
+    questions: @user_questions.Model(),
     control: None,
     control_inputs: [],
     queue_edit: None,
@@ -353,14 +355,6 @@ pub using @cloud_client {type Failure}
 ///|
 pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
-  QuestionInput(
-    account~ : String,
-    session~ : String,
-    text~ : String,
-    id~ : String,
-  )
-  QuestionInputDelivered(Int32, String)
-  QuestionInputFailed(Int32, String, Notice)
   AccountChanged(String?)
   Refresh
   Create

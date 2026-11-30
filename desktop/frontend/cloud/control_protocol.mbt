@@ -117,6 +117,7 @@ pub struct ControlState {
   steers : Array[SteerReceipt]
   compact_queued : Bool
   compacting : Bool
+  questions : @protocol.UserQuestionSnapshot?
   approval : ControlApproval?
 }
 
@@ -165,6 +166,11 @@ pub impl FromJson for ControlState with fn from_json(json, path) {
       Object(fields) =>
         @json.from_json(fields["compacting"], path=path.add_key("compacting"))
       _ => false
+    },
+    questions: match json {
+      { "questions": value, .. } if value != null =>
+        Some(@json.from_json(value, path=path.add_key("questions")))
+      _ => None
     },
     approval: match json {
       { "approval": Null, .. } => None
@@ -229,6 +235,9 @@ priv struct CommandRequest {
 ///|
 impl ToJson for CommandRequest with fn to_json(self) {
   let fields : Map[String, Json] = { "command": self.command.to_json() }
+  if self.command is @wire.Prompt(..) {
+    fields["session_questions"] = true
+  }
   if self.task_id is Some(task) {
     fields["task_id"] = Json(task)
   }

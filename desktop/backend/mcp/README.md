@@ -303,24 +303,16 @@ for `ready` before dispatching JSON-RPC or handing off a new prompt. Switching
 conversations keeps the socket alive; reconnect starts a fresh connection and
 never replays old calls or replies.
 
-The desktop-only `cloud.mcp` command passes the authenticated account and the
-socket's session to a separate `Dispatcher` catalog containing just
-`browser_open`, `preview_open`, and `ask_user`. It reuses the existing native
-browser tool, file viewers, and question service. Explicit browser opens join the owning Cloud conversation's
-dock and use its existing native-view positioning and visibility rules.
-Ordinary Cloud links keep their behavior.
+The desktop `cloud.mcp` dispatcher offers `browser_open` and `preview_open`.
+An explicit browser open joins its Cloud conversation's dock. Web and phone
+clients send ordinary chat messages without connecting to this tool relay.
 
-Cloud questions use the existing question cards, drafts, 30-second waiter and
-XML answer envelope. They do not load Local history or create Local sessions.
-Timely answers return over MCP. After timeout or socket detachment, later
-answers use the existing Cloud command transport: steer into the active task,
-or submit a prompt when idle. Every device owns its own questions and answers;
-there is no cross-device question settlement. Question state lasts only for
-the current host process and account login.
-
-Known follow-ups are marked beside their owners: bounded broadcast dispatch,
-acknowledgement across frontend disconnects, and manual retry after a delayed
-answer's delivery fails. Failed or ambiguous inputs are not replayed on reconnect.
+The Cloud host embeds the same MoonBit question service as Local. Its
+`seekmoon_questions` MCP server returns timely answers to the waiting tool
+and retains unanswered questions across the 30-second deadline and engine
+retirement. All clients render the same session control snapshot and post
+answers to the owning session. Late answers enter that conversation with a
+stable submission ID, including when the user reopens it on another device.
 
 ## Showing workspace files
 
