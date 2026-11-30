@@ -627,6 +627,8 @@ fn State::apply_composer_action(
     | @composer.ApprovalMenuToggled(..)
     | @composer.ApprovalSelected(..)
     | @composer.ApiSetupRequested(..)
+    | @composer.MoonBit365PrivacySettingsRequested(..)
+    | @composer.MoonBit365PrivacyDismissed(..)
     | @composer.FollowupSubmitted(..)
     | @composer.DraftAttachmentsSubmitted(..)
     | @composer.QueuedInputEditRequested(..)

@@ -177,6 +177,11 @@ const MinimalTranscriptStorageKey : String = "openseek.minimal_transcript"
 const OverviewStorageKey : String = "openseek.overview_open"
 
 ///|
+/// Whether the one-time privacy notice for the MoonBit 365 API provider has
+/// been dismissed on this browser profile.
+const MoonBit365PrivacyNoticeDismissedStorageKey : String = "openseek.moonbit365_privacy_notice_dismissed"
+
+///|
 /// The page-local type scale shared by the app chrome, editor, and terminal.
 const AppFontSizeStorageKey : String = "openseek.font_size"
 
@@ -347,6 +352,17 @@ fn FollowupBehavior::wire(self : FollowupBehavior) -> String {
     FollowupSteer => "steer"
     FollowupQueue => "queue"
   }
+}
+
+///|
+/// Lifecycle of the one-time composer privacy notice for the MoonBit 365
+/// provider. Stays `Pending` until localStorage is read on boot so a previously
+/// dismissed notice cannot flash on reload.
+#derive(Eq)
+priv enum MoonBit365PrivacyNoticeState {
+  Pending
+  Shown
+  Dismissed
 }
 
 ///|
@@ -1400,6 +1416,9 @@ priv struct Model {
   // the detailed transcript: it stays across conversation switches and
   // launches. The stylesheet decides whether it is a rail or a panel.
   overview_open : Bool
+  // Whether the one-time MoonBit 365 provider privacy notice above the Work
+  // composer is pending load, visible, or acknowledged.
+  moonbit365_privacy_notice : MoonBit365PrivacyNoticeState
   // Which overview cards are folded.
   overview : @conversation_overview.State
   github : @github.State
@@ -2139,6 +2158,7 @@ priv enum Msg {
   // at startup.
   ToggleOverview
   OverviewLoaded(Bool)
+  MoonBit365PrivacyNoticeLoaded(Bool)
   Overview(@conversation_overview.Msg)
   // Clicks away from a transient menu, one per menu, and Back on a narrow
   // layout's overlays. Each is separate from its toggle on purpose: a
@@ -2886,6 +2906,7 @@ fn initial_model(
     jobs: @jobs.State::empty(),
     changes: @session_changes.State::initial(),
     overview_open: false,
+    moonbit365_privacy_notice: Pending,
     overview: @conversation_overview.State::initial(),
     github: @github.State::empty(),
     terminal: @terminal.State::empty(),
@@ -3422,6 +3443,17 @@ fn Model::api_setup_banner_visible(self : Model) -> Bool {
   self.bridge_state() is Connected &&
   self.host_settings_loaded() &&
   !self.api_ready()
+}
+
+///|
+/// Whether the Work composer should show the one-time privacy notice for the
+/// MoonBit 365 provider: only once the host is ready to send through MoonBit
+/// 365 and the user has not dismissed the notice on this profile.
+fn Model::moonbit365_privacy_notice_visible(self : Model) -> Bool {
+  self.bridge_state() is Connected &&
+  self.api_provider() is MoonBit365 &&
+  self.api_ready() &&
+  self.moonbit365_privacy_notice is Shown
 }
 
 ///|
