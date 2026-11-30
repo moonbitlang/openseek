@@ -66,8 +66,9 @@ pub fn app_bundle_path(executable : String) -> String? {
 /// `/Applications/SeekMoon.app` fails to locate its renderer unless
 /// `PROTON_SUBPROCESS_PATH` points at the helper inside `Contents/Frameworks`.
 /// Returns `None` when the default helper already matches the outer bundle
-/// name, when not packaged inside a `.app` bundle, or when no unique base
-/// helper exists.
+/// name, when not packaged inside a `.app` bundle, when `Contents/Frameworks`
+/// is absent, or when no unique base helper exists. Raises `HostError` when an
+/// existing `Contents/Frameworks` directory cannot be read.
 ///
 /// Exported for the Desktop window host (`desktop/app/main.mbt`).
 pub async fn macos_bundle_subprocess_override(
@@ -90,11 +91,22 @@ pub async fn macos_bundle_subprocess_override(
     .join("Contents")
     .join("MacOS")
     .join(default_helper_name)
-  if @fs.exists(default_helper.to_string()) {
+  let frameworks_path = frameworks_dir.to_string()
+  let default_helper_exists = @fs.exists(default_helper.to_string()) catch {
+    error =>
+      raise HostError(
+        "could not inspect macOS Frameworks directory \{frameworks_path}: \{error}",
+      )
+  }
+  if default_helper_exists {
     return None
   }
-  let entries = @fs.readdir(frameworks_dir.to_string()) catch {
-    _ => return None
+  let entries = @fs.readdir(frameworks_path) catch {
+    @os_error.OsError(NotFound, ..) => return None
+    error =>
+      raise HostError(
+        "could not read macOS Frameworks directory \{frameworks_path}: \{error}",
+      )
   }
   let mut matched : String? = None
   for entry in entries {
@@ -108,7 +120,13 @@ pub async fn macos_bundle_subprocess_override(
       .join("MacOS")
       .join(helper_name.to_owned())
       .to_string()
-    if @fs.exists(candidate) {
+    let candidate_exists = @fs.exists(candidate) catch {
+      error =>
+        raise HostError(
+          "could not inspect macOS helper executable \{candidate}: \{error}",
+        )
+    }
+    if candidate_exists {
       if matched is Some(_) {
         return None
       }

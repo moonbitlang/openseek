@@ -134,3 +134,35 @@ async test "macos bundle subprocess override stays inactive when outer name matc
     None,
   )
 }
+
+///|
+async test "macos bundle subprocess override propagates Frameworks read errors" {
+  let root : @pathx.Path = @fs.tmpdir(prefix="openseek-macos-helper-err-")
+  defer @fs.remove(root.to_string(), recursive=true)
+  let contents = root.join("SeekMoon.app").join("Contents")
+  let resources = contents.join("Resources")
+  let frameworks = contents.join("Frameworks")
+  @fs.mkdir(resources.to_string(), recursive=true)
+  // Missing Frameworks directory is a normal absence (returns None).
+  assert_eq(
+    macos_bundle_subprocess_override({ dir: resources, packaged: true, }),
+    None,
+  )
+  // A regular file at `Contents/Frameworks` makes traversal/listing fail
+  // reliably (including under root in CI) instead of silently looking absent.
+  @fs.write_text(
+    frameworks.to_string(),
+    "not a directory",
+    create_mode=CreateOrTruncate,
+  )
+  let message = try {
+    ignore(
+      macos_bundle_subprocess_override({ dir: resources, packaged: true, }),
+    )
+    None
+  } catch {
+    HostError(message) => Some(message)
+    error => fail("expected HostError, got \{Repr(error)}")
+  }
+  assert_true(message is Some(text) && text.contains(frameworks.to_string()))
+}

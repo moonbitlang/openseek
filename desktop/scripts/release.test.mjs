@@ -526,6 +526,20 @@ test("rollback refuses a version that has no GitHub release", async t => {
   assert.equal(request.mock.callCount(), 0);
 });
 
+test("rollback refuses an unpublished draft even when it holds a complete legacy asset set", async t => {
+  const { release, releases, gh } = await githubFixture(t);
+  const draft = {
+    ...publicRelease("v0.1.8", file => Buffer.from(`legacy ${file}`), LegacyReleaseFiles),
+    draft: true,
+  };
+  releases.set("v0.1.8", draft);
+  const request = t.mock.method(release, "fetchJson", async () => assert.fail("must not publish"));
+  await assert.rejects(release.publish("v0.1.8", { fromCheckout: false }), /v0\.1\.8 is a draft and cannot be rolled back to/);
+  assert.equal(releases.get("v0.1.8").draft, true);
+  assert.equal(ghCalls(gh, "edit").length, 0);
+  assert.equal(request.mock.callCount(), 0);
+});
+
 test("release lookup finds drafts by tag and refuses ambiguous tags", t => {
   const release = new Release();
   t.mock.method(release, "repository", () => "owner/repo");

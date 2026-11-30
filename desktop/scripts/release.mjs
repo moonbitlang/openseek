@@ -376,6 +376,8 @@ export class Release {
       if (stale.length > 0) {
         throw new Error(`GitHub release ${version} has superseded assets: ${stale.map(asset => asset.name).join(", ")}`);
       }
+    } else if (release.draft) {
+      throw new Error(`GitHub release ${version} is a draft and cannot be rolled back to`);
     }
     const platforms = {};
     for (const artifact of Artifacts) {
