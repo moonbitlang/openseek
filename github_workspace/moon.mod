@@ -14,4 +14,4 @@ description = "Git workspace and GitHub pull request operations using git and gh
 
 preferred_target = "native"
 
-supported_targets = "native+wasm"
+supported_targets = "native+wasm+js"

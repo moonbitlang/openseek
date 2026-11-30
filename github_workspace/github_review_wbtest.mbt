@@ -15,22 +15,19 @@ test "GitHub review comments preserve large IDs, deleted authors and permissions
     assert_eq(comment.avatar_url, None)
     assert_true(comment.can_delete)
   }
-  let thread = decode_review_thread(
-    {
-      "id": "thread",
-      "path": "old.mbt",
-      "side": "LEFT",
-      "line": null,
-      "original_line": 3,
-      "resolved": true,
-      "outdated": true,
-      "can_reply": true,
-      "can_resolve": false,
-      "can_unresolve": true,
-      "comments": [],
-    },
-    [],
-  )
+  let thread : GithubReviewThread = @json.from_json({
+    "id": "thread",
+    "path": "old.mbt",
+    "side": "LEFT",
+    "line": null,
+    "original_line": 3,
+    "resolved": true,
+    "outdated": true,
+    "can_reply": true,
+    "can_resolve": false,
+    "can_unresolve": true,
+    "comments": [],
+  })
   assert_eq(thread.line, None)
   assert_eq(thread.original_line, Some(3))
   assert_true(thread.resolved && thread.outdated && thread.can_unresolve)

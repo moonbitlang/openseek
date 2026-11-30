@@ -4,6 +4,7 @@ package "openseek_desktop/commands"
 import {
   "moonbit-community/proton_contract",
   "moonbitlang/core/json",
+  "moonbitlang/github_workspace/types",
   "openseek_desktop/protocol",
 }
 
@@ -186,7 +187,7 @@ pub let fs_unwatch : Command[@protocol.EmptyPayload, @protocol.EmptyReply]
 
 pub let fs_watch : Command[@protocol.WatchWorkspacePayload, @protocol.EmptyReply]
 
-pub let git_branch : Command[@protocol.GitBranchPayload, @protocol.GitBranchReply]
+pub let git_branch : Command[@protocol.GitBranchPayload, @types.GitBranchReply]
 
 pub let git_changes : Command[@protocol.GitChangesPayload, @protocol.GitChangesReply]
 
@@ -196,29 +197,29 @@ pub let git_history : Command[@protocol.GitHistoryPayload, @protocol.GitHistoryR
 
 pub let git_original_file : Command[@protocol.GitOriginalFilePayload, @protocol.GitOriginalFileReply]
 
-pub let git_pull_request : Command[@protocol.GitPullRequestPayload, @protocol.GitPullRequestReply]
+pub let git_pull_request : Command[@protocol.GitPullRequestPayload, @types.GitPullRequestReply]
 
-pub let github_checkout : Command[@protocol.GithubCheckoutPayload, @protocol.GithubCheckoutReply]
+pub let github_checkout : Command[@types.GithubCheckoutPayload, @types.GithubCheckoutReply]
 
-pub let github_checkout_status : Command[@protocol.GithubWorkspacePayload, @protocol.GithubCheckoutStatus]
+pub let github_checkout_status : Command[@protocol.GithubWorkspacePayload, @types.GithubCheckoutStatus]
 
 pub let github_drafts_get : Command[@protocol.GithubDraftsKey, @protocol.GithubDrafts]
 
 pub let github_drafts_set : Command[@protocol.GithubDrafts, @protocol.EmptyReply]
 
-pub let github_list : Command[@protocol.GithubListPayload, @protocol.GithubListReply]
+pub let github_list : Command[@types.GithubListPayload, @types.GithubListReply]
 
-pub let github_pull_request : Command[@protocol.GithubPullRequestPayload, @protocol.GithubPullRequestDetail]
+pub let github_pull_request : Command[@types.GithubPullRequestPayload, @types.GithubPullRequestDetail]
 
 pub let github_pull_request_summaries : Command[@protocol.GithubPullRequestSummariesPayload, @protocol.GithubPullRequestSummariesReply]
 
 pub let github_pull_request_summary : Command[@protocol.GithubPullRequestSummaryPayload, @protocol.GithubPullRequestSummaryReply]
 
-pub let github_review : Command[@protocol.GithubWorkspacePayload, @protocol.GithubReviewReply]
+pub let github_review : Command[@protocol.GithubWorkspacePayload, @types.GithubReviewReply]
 
-pub let github_review_file : Command[@protocol.GithubReviewFilePayload, @protocol.GithubReviewFileReply]
+pub let github_review_file : Command[@types.GithubReviewFilePayload, @types.GithubReviewFileReply]
 
-pub let github_review_mutate : Command[@protocol.GithubReviewMutationPayload, @protocol.GithubReviewMutationReply]
+pub let github_review_mutate : Command[@types.GithubReviewMutationPayload, @types.GithubReviewMutationReply]
 
 pub let host_connect : Command[@protocol.EmptyPayload, @protocol.EmptyReply]
 

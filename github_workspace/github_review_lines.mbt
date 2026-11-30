@@ -93,17 +93,3 @@ fn github_review_commentable_files(
   }
   files
 }
-
-///|
-pub fn GithubReview::can_comment(
-  self : GithubReview,
-  path : String,
-  original : Bool,
-  line : Int32,
-) -> Bool {
-  line > 0 &&
-  self.commentable.any(file => {
-    file.path == path &&
-    (if original { file.left_lines } else { file.right_lines }).contains(line)
-  })
-}

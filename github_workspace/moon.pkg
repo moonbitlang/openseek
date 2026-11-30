@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/github_workspace/types",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",

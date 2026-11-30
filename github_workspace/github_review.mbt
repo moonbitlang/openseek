@@ -181,11 +181,13 @@ async fn github_review_thread(
     comments.append(nodes.map(github_review_comment))
     cursor = next
   }
-  let thread = decode_review_thread(raw, comments)
+  let normalized = fields.copy()
+  normalized["comments"] = []
+  let thread : GithubReviewThread = @json.from_json(Json(normalized))
   guard thread.side == "LEFT" || thread.side == "RIGHT" else {
     raise InvalidResponse("GitHub returned an unknown diff side.")
   }
-  thread
+  { ..thread, comments, }
 }
 
 ///|
@@ -498,52 +500,6 @@ pub async fn mutate_review(
     }
   } catch {
     error => ReviewMutationFailure("\{error}")
-  }
-}
-
-///|
-fn decode_review_thread(
-  raw : Json,
-  comments : Array[GithubReviewComment],
-) -> GithubReviewThread raise {
-  guard raw
-    is {
-      "id": String(id),
-      "path": String(path),
-      "side": String(side),
-      "resolved": resolved,
-      "outdated": outdated,
-      "can_reply": can_reply,
-      "can_resolve": can_resolve,
-      "can_unresolve": can_unresolve,
-      ..
-    } else {
-    raise InvalidResponse("GitHub returned an invalid review thread.")
-  }
-  {
-    id,
-    path,
-    side,
-    line: optional_review_line(raw, "line"),
-    original_line: optional_review_line(raw, "original_line"),
-    resolved: @json.from_json(resolved),
-    outdated: @json.from_json(outdated),
-    can_reply: @json.from_json(can_reply),
-    can_resolve: @json.from_json(can_resolve),
-    can_unresolve: @json.from_json(can_unresolve),
-    comments,
-  }
-}
-
-///|
-fn optional_review_line(raw : Json, key : String) -> Int32? raise {
-  match raw {
-    Object(fields) =>
-      match fields.get(key) {
-        None | Some(Null) => None
-        Some(value) => Some(@json.from_json(value))
-      }
-    _ => None
   }
 }
 

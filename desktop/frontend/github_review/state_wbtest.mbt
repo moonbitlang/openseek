@@ -89,7 +89,7 @@ test "shared checkout changes retire old discussions and file reads" {
     let (_, next) = reconcile(emit, old, current, Some("other.mbt"))
     let (_, ignored) = review_update(
       emit,
-      Loaded(old.epoch, Ok(@protocol.ReviewLoaded(old.review)), Ok([])),
+      Loaded(old.epoch, Ok(ReviewLoaded(old.review)), Ok([])),
       next,
       current~,
     )
@@ -196,7 +196,7 @@ test "shared revalidation preserves discussions and closure retires late loads" 
   )
   let (_, late) = review_update(
     emit,
-    Loaded(old.epoch, Ok(@protocol.ReviewLoaded(old.review)), Ok([])),
+    Loaded(old.epoch, Ok(ReviewLoaded(old.review)), Ok([])),
     retired,
     current=closed,
   )
@@ -222,7 +222,7 @@ test "shared revalidation preserves discussions and closure retires late loads" 
   assert_false(refreshed.refresh_pending)
   let (_, absent) = review_update(
     emit,
-    Loaded(old.epoch, Ok(@protocol.ReviewLoaded(None)), Ok([])),
+    Loaded(old.epoch, Ok(ReviewLoaded(None)), Ok([])),
     old,
   )
   assert_false(absent.enabled)
@@ -254,13 +254,7 @@ test "failed sends retain drafts and successful sends only clear the submitted b
   }
   let (_, failure) = review_update(
     emit,
-    Mutated(
-      6,
-      action,
-      Some(sent),
-      Ok(@protocol.ReviewMutationFailure("denied")),
-      Ok(()),
-    ),
+    Mutated(6, action, Some(sent), Ok(ReviewMutationFailure("denied")), Ok(())),
     state,
   )
   assert_true(failure.drafts == [sent])
@@ -268,7 +262,7 @@ test "failed sends retain drafts and successful sends only clear the submitted b
   assert_false(failure.busy)
   let (_, success) = review_update(
     emit,
-    Mutated(6, action, Some(sent), Ok(@protocol.ReviewMutationSuccess), Ok(())),
+    Mutated(6, action, Some(sent), Ok(ReviewMutationSuccess), Ok(())),
     { ..state, drafts: [changed], },
   )
   assert_true(success.drafts == [changed])
@@ -313,7 +307,7 @@ test "refresh preserves unsaved edits and does not resurrect sent drafts after s
   }
   let (_, refreshed) = review_update(
     emit,
-    Loaded(state.epoch, Ok(@protocol.ReviewLoaded(state.review)), Ok([])),
+    Loaded(state.epoch, Ok(ReviewLoaded(state.review)), Ok([])),
     state,
   )
   assert_true(refreshed.drafts == [draft])
@@ -330,14 +324,14 @@ test "refresh preserves unsaved edits and does not resurrect sent drafts after s
       state.mutation_epoch,
       action,
       Some(draft),
-      Ok(@protocol.ReviewMutationSuccess),
+      Ok(ReviewMutationSuccess),
       Err(SaveDraftsFailed("cannot remove draft")),
     ),
     state,
   )
   let (_, loaded) = review_update(
     emit,
-    Loaded(sent.epoch, Ok(@protocol.ReviewLoaded(sent.review)), Ok([draft])),
+    Loaded(sent.epoch, Ok(ReviewLoaded(sent.review)), Ok([draft])),
     sent,
   )
   assert_true(loaded.drafts.is_empty())
@@ -366,11 +360,7 @@ test "file navigation reuses the PR snapshot and rejects late local file reads" 
   assert_eq(back.file, Some(Ok(Some(first))))
   let (_, ignored) = review_update(
     emit,
-    FileLoaded(
-      other.file_epoch,
-      "other.mbt",
-      Ok(@protocol.ReviewFileLoaded(None)),
-    ),
+    FileLoaded(other.file_epoch, "other.mbt", Ok(ReviewFileLoaded(None))),
     back,
   )
   assert_true(ignored == back)
@@ -379,7 +369,7 @@ test "file navigation reuses the PR snapshot and rejects late local file reads" 
     emit,
     Loaded(
       back.epoch,
-      Ok(@protocol.ReviewLoaded(Some({ ..review, head: "newer-head", }))),
+      Ok(ReviewLoaded(Some({ ..review, head: "newer-head", }))),
       Ok([]),
     ),
     back,
