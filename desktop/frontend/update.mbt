@@ -2993,6 +2993,8 @@ fn update_msg(
         | @composer.ApprovalMenuToggled(..)
         | @composer.ApprovalSelected(..)
         | @composer.ApiSetupRequested(..)
+        | @composer.MoonBit365PrivacySettingsRequested(..)
+        | @composer.MoonBit365PrivacyDismissed(..)
         | @composer.QueuedInputEditRequested(..)
         | @composer.QueuedInputSteerRequested(..)
         | @composer.QueuedInputDeleteRequested(..)
@@ -3052,6 +3054,13 @@ fn update_msg(
                   OpenSettingsAt(Engine)
                 },
                 model,
+              )
+            @composer.MoonBit365PrivacySettingsRequested(..) =>
+              update_msg(dispatch, OpenSettingsAt(Engine), model)
+            @composer.MoonBit365PrivacyDismissed(..) =>
+              (
+                save_moonbit365_privacy_notice_dismissed(),
+                { ..model, moonbit365_privacy_notice: Dismissed, },
               )
             @composer.QueuedInputEditRequested(id~, ..) => {
               // The composer is frozen while a large semantic selection is
@@ -6852,6 +6861,14 @@ fn update_msg(
         (@cmd.none, model)
       }
     OverviewLoaded(overview_open) => (@cmd.none, { ..model, overview_open, })
+    MoonBit365PrivacyNoticeLoaded(dismissed) => {
+      let moonbit365_privacy_notice : MoonBit365PrivacyNoticeState = match
+        model.moonbit365_privacy_notice {
+        Dismissed => Dismissed
+        Pending | Shown => if dismissed { Dismissed } else { Shown }
+      }
+      (@cmd.none, { ..model, moonbit365_privacy_notice, })
+    }
     Overview(msg) =>
       (
         @cmd.none,

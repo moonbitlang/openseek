@@ -338,6 +338,7 @@ fn Entry::view(
       ConnectionBanner(..) => "connection"
       SubrunDock(..) => "subruns"
       ApiSetupNotice(..) => "api-setup"
+      MoonBit365PrivacyNotice => "moonbit365-privacy"
       ApprovalRequest(_) => "approval"
       CodexRequests(..) => "codex-requests"
       PendingSteerPanel(..) => "steers"
