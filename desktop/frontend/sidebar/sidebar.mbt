@@ -28,12 +28,37 @@ pub(all) enum Mode {
 }
 
 ///|
+/// Host body-search state attached to the active sidebar list.
+#derive(Debug, Eq)
+pub(all) struct SearchState {
+  searching_bodies : Bool
+  body_matches : Set[@conversation.Id]
+  excerpts : Map[@conversation.Id, @conversation.SearchExcerpt]
+  errors : Array[String]
+  has_more : Bool
+  coverage_note : String?
+}
+
+///|
+pub fn SearchState::empty() -> SearchState {
+  {
+    searching_bodies: false,
+    body_matches: Set([]),
+    excerpts: Map([]),
+    errors: [],
+    has_more: false,
+    coverage_note: None,
+  }
+}
+
+///|
 /// The complete plain input of the left sidebar component. Commands are kept
 /// in `Actions`, so this value remains comparable and can drive incremental
 /// Rabbita branches without embedding emitters in application data.
 #derive(Debug, Eq)
 pub(all) struct Input {
   search : @session_search.Model
+  search_state : SearchState
   locale : @i18n.Locale
   mode : Mode
   has_host : Bool
@@ -142,6 +167,11 @@ fn Actions::list_component(
       } else {
         results.get(input.search.selected(results.length()))
       },
+      excerpts: if input.mode == mode && !query.is_blank() {
+        input.search_state.excerpts
+      } else {
+        Map([])
+      },
     }
     @vector.from_array(
       input.sections(mode).map(section => (input.locale, section, search)),
@@ -171,16 +201,56 @@ fn Actions::list_component(
       let (key, row) = section.row
       rows[key] = row
     }
-    if !hidden &&
-      !input.search.query().is_blank() &&
-      input.search_results().is_empty() {
-      rows["search:empty"] = @html.div(
-        class="conversation-row placeholder",
-        @html.span(
-          class="sidebar-label sidebar-notice",
-          @messages.text(input.locale, NoMatchingConversations),
-        ),
-      )
+    if !hidden && !input.search.query().is_blank() {
+      let state = input.search_state
+      let results = input.search_results()
+      if state.searching_bodies {
+        rows["search:loading"] = @html.div(
+          class="conversation-row placeholder sidebar-search-status loading",
+          attrs=@html.Attrs::build().role("status").aria_live("polite"),
+          @html.span(
+            class="sidebar-label sidebar-notice",
+            @messages.text(input.locale, SearchingMessages),
+          ),
+        )
+      }
+      if !state.errors.is_empty() {
+        let detail = state.errors.join("; ")
+        rows["search:error"] = @html.div(
+          class="conversation-row placeholder sidebar-search-status error",
+          attrs=@html.Attrs::build().role("alert"),
+          @html.span(
+            class="sidebar-label sidebar-notice",
+            @messages.text(input.locale, BodySearchUnavailable) + ": " + detail,
+          ),
+        )
+      }
+      if results.is_empty() &&
+        !state.searching_bodies &&
+        state.errors.is_empty() {
+        rows["search:empty"] = @html.div(
+          class="conversation-row placeholder",
+          @html.span(
+            class="sidebar-label sidebar-notice",
+            @messages.text(input.locale, NoMatchingConversations),
+          ),
+        )
+      }
+      if state.has_more {
+        rows["search:more"] = @html.div(
+          class="conversation-row placeholder sidebar-search-status more",
+          @html.span(
+            class="sidebar-label sidebar-notice",
+            @messages.text(input.locale, SearchMoreMatches),
+          ),
+        )
+      }
+      if state.coverage_note is Some(note) {
+        rows["search:coverage"] = @html.div(
+          class="conversation-row placeholder sidebar-search-status coverage",
+          @html.span(class="sidebar-label sidebar-notice", note),
+        )
+      }
     }
     {
       tools: @html.div(class="sidebar-list-tools", hidden~, tools),

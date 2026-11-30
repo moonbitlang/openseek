@@ -268,6 +268,8 @@ pub let session_artifacts_list : Command[@protocol.SessionArtifactsChangedPayloa
 
 pub let session_artifacts_remove : Command[@protocol.SessionArtifactRemovePayload, @protocol.SessionArtifacts]
 
+pub let session_cancel_search : Command[@protocol.CancelSessionSearchPayload, @protocol.EmptyReply]
+
 pub let session_delete : Command[@protocol.SessionDeletePayload, @protocol.SessionDeleteReply]
 
 pub let session_delete_archived : Command[@protocol.ArchivedSessionPayload, @protocol.SessionsReply]

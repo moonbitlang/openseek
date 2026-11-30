@@ -45,6 +45,12 @@ pub fn ConversationSource::hash_combine(Self, Hasher) -> Unit
 pub fn ConversationSource::not_equal(Self, Self) -> Bool
 pub fn ConversationSource::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
+pub(all) enum ExcerptRole {
+  User
+  Assistant
+}
+
 #derive(Eq, Hash, @debug.Debug)
 pub(all) struct Id {
   source : ConversationSource
@@ -153,9 +159,18 @@ pub fn RunOutcome::not_equal(Self, Self) -> Bool
 pub(all) struct Search {
   query : String
   selected : Id?
+  excerpts : Map[Id, SearchExcerpt]
 }
 pub fn Search::equal(Self, Self) -> Bool
 pub fn Search::not_equal(Self, Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SearchExcerpt {
+  text : String
+  role : ExcerptRole
+  match_start : Int32
+  match_end : Int32
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TrailingAction {

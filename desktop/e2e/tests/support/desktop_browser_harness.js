@@ -111,6 +111,8 @@ export class DesktopBrowserHarness {
       },
     ];
     this.archivedSessions = [];
+    // Optional handler `(params) => SessionSearchReply` for `session.search`.
+    this.sessionSearchHandler = null;
     // The worktree checkout a live chat runs in, as `session.delete_check`
     // reports it (`{worktree, dirty_paths, dirty_path_count}`); null for a
     // chat without one. `session.delete` stops unless the request names that
@@ -762,6 +764,19 @@ export class DesktopBrowserHarness {
         return this.sessionGroups(this.liveSessions);
       case 'session.list_archived':
         return this.sessionGroups(this.archivedSessions);
+      case 'session.search':
+        if (this.sessionSearchHandler) {
+          return this.sessionSearchHandler(request.params || {});
+        }
+        return {
+          hits: [],
+          errors: [],
+          has_more: false,
+          generation: request.params?.generation ?? 0,
+          cancelled: false,
+        };
+      case 'session.cancel_search':
+        return {};
       case 'session.load':
       case 'session.load_archived':
         return {

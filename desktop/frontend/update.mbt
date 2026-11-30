@@ -2020,6 +2020,12 @@ fn update(
   } else {
     model
   }
+  let session_search_hosts = model.session_search_hosts.reconcile(
+    model.sidebar_mode,
+    model.session_search.query(),
+    model.devices,
+  )
+  let model = { ..model, session_search_hosts, }
   let sidebar_mode_cmd = if sidebar_mode_changed {
     @cmd.batch([
       save_sidebar_mode(model.sidebar_mode),
@@ -7777,6 +7783,16 @@ fn update_msg(
       }
       (@cmd.batch([cmd, command]), { ..model, session_search, })
     }
+    SessionSearchBodyLoaded(channel~, generation~, result~) =>
+      (
+        @cmd.none,
+        {
+          ..model,
+          session_search_hosts: model.session_search_hosts.apply_reply(
+            channel, generation, result,
+          ),
+        },
+      )
     OpenCloudTranscriptChild(owner, child) => {
       guard model.transcript_slot() is Some(CloudTranscriptSlot(active)) &&
         active == owner else {

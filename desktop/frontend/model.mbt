@@ -1310,6 +1310,7 @@ priv struct Model {
   // and it closes the moment a usable endpoint arrives.
   api_setup_open : Bool
   session_search : @session_search.Model
+  session_search_hosts : HostSessionSearchState
   session_import_dialog : @session_import.Model
   cloud_subagents : CloudSubagents?
   cloud_subagents_generation : Int32
@@ -2006,6 +2007,11 @@ priv enum Msg {
   // The export is already durable, but its default system application could
   // not be opened. The saved path remains useful in the transient toast.
   SessionSearch(@session_search.Msg)
+  SessionSearchBodyLoaded(
+    channel~ : @interop.ChannelId,
+    generation~ : Int32,
+    result~ : Result[@protocol.SessionSearchReply, @interop.BridgeProblem],
+  )
   ShareFile(String)
   PreviewOpenRequested(@protocol.PreviewOpenRequest)
   OpenNextPreview
@@ -2932,6 +2938,7 @@ fn initial_model(
     update_ux: UpdateUnknown,
     api_setup_open: false,
     session_search: @session_search.Model(),
+    session_search_hosts: HostSessionSearchState::empty(),
     session_import_dialog: @session_import.Model(),
     cloud_subagents: None,
     cloud_subagents_generation: 0,
