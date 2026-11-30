@@ -266,31 +266,35 @@ test "scroll_adjustment_for_delta ignores sub-pixel drift and clamps at zero" {
 
 ///|
 test "ScrollPosition compares logical anchors by value" {
-  let a : ScrollPosition = Unpinned({
-    row_id: Some("turn-s1"),
-    row: 1,
-    markdown: Some(0),
-    block: Some(42),
-    offset: -12.0,
-    fallback_top: 1200.0,
-  })
-  let same : ScrollPosition = Unpinned({
-    row_id: Some("turn-s1"),
-    row: 1,
-    markdown: Some(0),
-    block: Some(42),
-    offset: -12.0,
-    fallback_top: 1200.0,
-  })
-  let other_block : ScrollPosition = Unpinned({
-    row_id: Some("turn-s1"),
-    row: 1,
-    markdown: Some(0),
-    block: Some(43),
-    offset: -12.0,
-    fallback_top: 1200.0,
-  })
+  let a : ScrollPosition = Unpinned(
+    Element(
+      row_id=Some("turn-s1"),
+      row=1,
+      block=Some({ container: 0, child: 42, }),
+      offset=-12.0,
+      fallback_top=1200.0,
+    ),
+  )
+  let same : ScrollPosition = Unpinned(
+    Element(
+      row_id=Some("turn-s1"),
+      row=1,
+      block=Some({ container: 0, child: 42, }),
+      offset=-12.0,
+      fallback_top=1200.0,
+    ),
+  )
+  let other_block : ScrollPosition = Unpinned(
+    Element(
+      row_id=Some("turn-s1"),
+      row=1,
+      block=Some({ container: 0, child: 43, }),
+      offset=-12.0,
+      fallback_top=1200.0,
+    ),
+  )
   assert_true(a == same)
   assert_true(a != other_block)
+  assert_true(a != Unpinned(PixelOffset(1200.0)))
   assert_true(a != Pinned)
 }
