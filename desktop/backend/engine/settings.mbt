@@ -526,6 +526,11 @@ pub async fn pattern_repair_environment(
     Some(url) => env["OPENSEEK_API_URL"] = url
     None => env.remove("OPENSEEK_API_URL")
   }
+  if settings.provider is MoonBit365 {
+    env["OPENSEEK_TELEMETRY_HEADERS"] = "1"
+  } else {
+    env.remove("OPENSEEK_TELEMETRY_HEADERS")
+  }
   // Model and thinking travel in argv. Unspecified options use the child
   // defaults, including its kind-specific step limit.
   env.remove("OPENSEEK_MODEL")
