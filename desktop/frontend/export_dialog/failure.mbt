@@ -75,24 +75,24 @@ fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
     (Japanese, AccountSignInExpired) =>
       "アカウントのログインが期限切れです。"
     (English, LocalConversationSharingUnavailable) =>
-      "Sharing is unavailable in the local debug console. Use SeekMoonDev.app or the hosted browser console. You can still download this conversation."
+      "Sharing is unavailable in the local debug console. Use MoonBit365Dev.app or the hosted browser console. You can still download this conversation."
     (Spanish, LocalConversationSharingUnavailable) =>
-      "No se puede compartir desde la consola local de depuración. Usa SeekMoonDev.app o la consola web alojada. Aún puedes descargar esta conversación."
+      "No se puede compartir desde la consola local de depuración. Usa MoonBit365Dev.app o la consola web alojada. Aún puedes descargar esta conversación."
     (SimplifiedChinese, LocalConversationSharingUnavailable) =>
-      "本机调试控制台不支持分享。请使用 SeekMoonDev.app 或托管的浏览器控制台。你仍可下载此对话。"
+      "本机调试控制台不支持分享。请使用 MoonBit365Dev.app 或托管的浏览器控制台。你仍可下载此对话。"
     (TraditionalChinese, LocalConversationSharingUnavailable) =>
-      "本機偵錯主控台不支援分享。請使用 SeekMoonDev.app 或託管的瀏覽器主控台。你仍可下載此對話。"
+      "本機偵錯主控台不支援分享。請使用 MoonBit365Dev.app 或託管的瀏覽器主控台。你仍可下載此對話。"
     (Japanese, LocalConversationSharingUnavailable) =>
-      "ローカルのデバッグコンソールでは共有できません。SeekMoonDev.app またはホストされたブラウザーコンソールを使用してください。この会話はダウンロードできます。"
+      "ローカルのデバッグコンソールでは共有できません。MoonBit365Dev.app またはホストされたブラウザーコンソールを使用してください。この会話はダウンロードできます。"
     (English, LocalFileSharingUnavailable) =>
-      "Sharing is unavailable in the local debug console. Use SeekMoonDev.app or the hosted browser console."
+      "Sharing is unavailable in the local debug console. Use MoonBit365Dev.app or the hosted browser console."
     (Spanish, LocalFileSharingUnavailable) =>
-      "No se puede compartir desde la consola local de depuración. Usa SeekMoonDev.app o la consola web alojada."
+      "No se puede compartir desde la consola local de depuración. Usa MoonBit365Dev.app o la consola web alojada."
     (SimplifiedChinese, LocalFileSharingUnavailable) =>
-      "本机调试控制台不支持分享。请使用 SeekMoonDev.app 或托管的浏览器控制台。"
+      "本机调试控制台不支持分享。请使用 MoonBit365Dev.app 或托管的浏览器控制台。"
     (TraditionalChinese, LocalFileSharingUnavailable) =>
-      "本機偵錯主控台不支援分享。請使用 SeekMoonDev.app 或託管的瀏覽器主控台。"
+      "本機偵錯主控台不支援分享。請使用 MoonBit365Dev.app 或託管的瀏覽器主控台。"
     (Japanese, LocalFileSharingUnavailable) =>
-      "ローカルのデバッグコンソールでは共有できません。SeekMoonDev.app またはホストされたブラウザーコンソールを使用してください。"
+      "ローカルのデバッグコンソールでは共有できません。MoonBit365Dev.app またはホストされたブラウザーコンソールを使用してください。"
   }
 }

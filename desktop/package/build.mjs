@@ -44,7 +44,7 @@ const EsbuildVersion = "0.28.1";
 // `desktop/app/main.mbt` too.
 const DevelopmentSuffix = ".dev";
 const DevelopmentConfig = "proton.project.dev.json";
-const DevelopmentProduct = "SeekMoonDev";
+const DevelopmentProduct = "MoonBit365Dev";
 
 // Remove every `_build` directory under `root`. A packaged app must not carry
 // one: it is a local build's leftover, it perturbs the resource hash, and a
@@ -575,7 +575,7 @@ class Build {
     // release build can take it so the artifact keeps production speed while
     // staying a separate app from the shipped one.
     const devIdentity = !options.release || options.devIdentity;
-    const product = devIdentity ? DevelopmentProduct : "SeekMoon";
+    const product = devIdentity ? DevelopmentProduct : "MoonBit365";
     await this.web(profile);
     const engine = await this.native(profile);
     const vendors = await this.vendors();
@@ -602,7 +602,7 @@ class Build {
       // LLDB may attach to a running development app. Keep get-task-allow
       // out of the shipped app by selecting its entitlements separately.
       env.PROTON_MACOS_ENTITLEMENTS = join(this.desktop, "package/macos",
-        devIdentity ? "SeekMoonDev.entitlements" : "SeekMoon.entitlements");
+        devIdentity ? "MoonBit365Dev.entitlements" : "MoonBit365.entitlements");
     }
     if (options.sign) env.PROTON_MACOS_SIGNING_IDENTITY = options.sign;
     if (options.notarize) env.PROTON_NOTARY_PROFILE = options.notarize;
@@ -623,7 +623,7 @@ class Build {
     try {
       const output = join(this.desktop, "dist");
       for (const entry of await readdir(output, { withFileTypes: true })) {
-        if (entry.isDirectory() && entry.name.startsWith(".seekmoon") && entry.name.endsWith(".staging")) {
+        if (entry.isDirectory() && (entry.name.startsWith(".moonbit365") || entry.name.startsWith(".seekmoon")) && entry.name.endsWith(".staging")) {
           await removeBuildTree(join(output, entry.name));
         }
       }

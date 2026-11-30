@@ -242,11 +242,11 @@ jobs:
       - name: Hand macOS archives to the publish job
         uses: actions/upload-artifact@v4
         with:
-          name: SeekMoon-macos-arm64-v${{ needs.release-needed.outputs.version }}-build
+          name: MoonBit365-macos-arm64-v${{ needs.release-needed.outputs.version }}-build
           overwrite: true
           path: |
-            desktop/dist/SeekMoon.app.zip
-            desktop/dist/SeekMoon.dmg
+            desktop/dist/MoonBit365.app.zip
+            desktop/dist/MoonBit365.dmg
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
@@ -322,7 +322,7 @@ jobs:
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          apk=desktop/dist/SeekMoon-android.apk
+          apk=desktop/dist/MoonBit365-android.apk
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/android-badging.txt"
           grep -F "package: name='com.moonbit.openseek.connect'" "$RUNNER_TEMP/android-badging.txt"
@@ -335,9 +335,9 @@ jobs:
       - name: Hand Android APK to the publish job
         uses: actions/upload-artifact@v4
         with:
-          name: SeekMoon-android-v${{ needs.release-needed.outputs.version }}-build
+          name: MoonBit365-android-v${{ needs.release-needed.outputs.version }}-build
           overwrite: true
-          path: desktop/dist/SeekMoon-android.apk
+          path: desktop/dist/MoonBit365-android.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
@@ -429,16 +429,16 @@ jobs:
       # the platform in the filename, matching the other download names.
       - name: Rename Windows installer
         shell: bash
-        run: mv desktop/dist/seekmoon-setup.exe desktop/dist/SeekMoon-windows-x64-setup.exe
+        run: mv desktop/dist/moonbit365-setup.exe desktop/dist/MoonBit365-windows-x64-setup.exe
 
       # Only a hand-off to the publish job, which attaches the archives to the
       # GitHub release.
       - name: Hand Windows installer to the publish job
         uses: actions/upload-artifact@v4
         with:
-          name: SeekMoon-windows-x64-v${{ needs.release-needed.outputs.version }}-build
+          name: MoonBit365-windows-x64-v${{ needs.release-needed.outputs.version }}-build
           overwrite: true
-          path: desktop/dist/SeekMoon-windows-x64-setup.exe
+          path: desktop/dist/MoonBit365-windows-x64-setup.exe
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
@@ -492,19 +492,19 @@ jobs:
       - name: Collect macOS archives
         uses: actions/download-artifact@v4
         with:
-          name: SeekMoon-macos-arm64-v${{ needs.release-needed.outputs.version }}-build
+          name: MoonBit365-macos-arm64-v${{ needs.release-needed.outputs.version }}-build
           path: desktop/dist
 
       - name: Collect Windows installer
         uses: actions/download-artifact@v4
         with:
-          name: SeekMoon-windows-x64-v${{ needs.release-needed.outputs.version }}-build
+          name: MoonBit365-windows-x64-v${{ needs.release-needed.outputs.version }}-build
           path: desktop/dist
 
       - name: Collect Android APK
         uses: actions/download-artifact@v4
         with:
-          name: SeekMoon-android-v${{ needs.release-needed.outputs.version }}-build
+          name: MoonBit365-android-v${{ needs.release-needed.outputs.version }}-build
           path: desktop/dist
 
       # Attach the archives to a draft GitHub release, tagged at this commit.

@@ -63,7 +63,7 @@ Windows installer builds require NSIS (`makensis.exe` on `PATH`). Only the
 release workflow installs NSIS 3.12.0 through Chocolatey; ordinary Windows CI
 builds and uploads the unpacked app. Both jobs set `CL=/bigobj` for MSVC.
 The release workflow builds the installer and publishes
-`SeekMoon-windows-x64-setup.exe`; `--target zip` remains available for local
+`MoonBit365-windows-x64-setup.exe`; `--target zip` remains available for local
 portable builds.
 
 Browser inputs and the standalone esbuild executable are fixed-version
@@ -124,7 +124,7 @@ seekmoon/
 `@proton.resource_dir()` and appends paths below this tree. The platform outer
 directories remain Proton details:
 
-- macOS: `SeekMoon.app/Contents/Resources/seekmoon/`
+- macOS: `MoonBit365.app/Contents/Resources/seekmoon/`
 - Linux: `usr/Resources/seekmoon/`
 - Windows: `Resources/seekmoon/`
 

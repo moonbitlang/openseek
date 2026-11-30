@@ -1,9 +1,9 @@
 import CryptoKit
 import WebKit
 import XCTest
-@testable import SeekMoon
+@testable import MoonBit365
 
-@MainActor final class SeekMoonTests: XCTestCase {
+@MainActor final class MoonBit365Tests: XCTestCase {
     func testPackagedConsoleRestoresAndReloadsDeviceRoutes() async throws {
         try await assertRouteRestored("/device/d/chat/session/a%2Fb")
     }

@@ -27,7 +27,7 @@ enum SignInError: LocalizedError, Equatable {
         case .unavailable: return "Unable to start system sign-in. Please try again."
         case .timeout: return "Sign-in timed out. Please try again."
         case .exchange(let status): return "The sign-in service returned HTTP \(status)."
-        case .account: return "The sign-in service did not return a valid SeekMoon account."
+        case .account: return "The sign-in service did not return a valid MoonBit 365 account."
         }
     }
 }

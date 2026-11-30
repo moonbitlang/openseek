@@ -6,7 +6,7 @@ final class LiveSmoke: XCTestCase {
         let app = XCUIApplication(bundleIdentifier: "com.moonbit.seekmoon.ios.prototype")
         app.launch()
         let login = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Sign in", "登录", "登入"])).firstMatch
-        XCTAssertTrue(login.waitForExistence(timeout: 100), "Use a signed-out simulator with access to SeekMoon")
+        XCTAssertTrue(login.waitForExistence(timeout: 100), "Use a signed-out simulator with access to MoonBit 365")
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for _ in 0..<2 {
             login.tap()

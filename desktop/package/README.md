@@ -68,11 +68,11 @@ closed rather than silently use a system copy.
 
 ## macOS debugger attachment
 
-Development packages use `macos/SeekMoonDev.entitlements`, which includes
+Development packages use `macos/MoonBit365Dev.entitlements`, which includes
 `com.apple.security.get-task-allow` so LLDB can attach after launch with
 `xcrun lldb -p <PID>`. Release packages (`--release`) use
-`macos/SeekMoon.entitlements` without this permission. Rebuild and relaunch
-SeekMoonDev to apply entitlement changes; they do not change an already
+`macos/MoonBit365.entitlements` without this permission. Rebuild and relaunch
+MoonBit365Dev to apply entitlement changes; they do not change an already
 running process. macOS must also authorize the debugger as a developer tool.
 
 ## Process environment
