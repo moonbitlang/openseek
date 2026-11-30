@@ -16,6 +16,8 @@ import WebKit
     private lazy var keyboardLimit = inputViewport.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
     private lazy var resizeWebForKeyboard = web.bottomAnchor.constraint(equalTo: inputViewport.bottomAnchor)
     private lazy var fixedWebBottom = web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+    private let launchRabbit = LaunchRabbitView()
+    private var isLaunching = true
     private let indicator = UIActivityIndicatorView(style: .medium)
     private let statusCover = UIView()
     private let statusText = UILabel()
@@ -26,14 +28,20 @@ import WebKit
     private var archiveNavigation: WKNavigation?
     private var pendingNavigation: WKNavigation?
     private var failedPage: URL?
+    private var restoringPage: URL?
+    private var unavailablePage: URL?
     private var loadingDocumentAt: URL?
     private var signIn: SignIn?
     private var downloads: [WKDownload: (temporaryFile: URL, filename: String)] = [:]
     private let lastPageKey = "console.lastPage"
+    private let pageDefaults: UserDefaults
 
-    init(websiteDataStore: WKWebsiteDataStore? = nil) {
+    convenience init() { self.init(websiteDataStore: .default(), pageDefaults: .standard) }
+
+    init(websiteDataStore: WKWebsiteDataStore, pageDefaults: UserDefaults) {
+        self.pageDefaults = pageDefaults
         let config = WKWebViewConfiguration()
-        if let websiteDataStore { config.websiteDataStore = websiteDataStore }
+        config.websiteDataStore = websiteDataStore
         let storage = WKWebViewConfiguration()
         storage.websiteDataStore = config.websiteDataStore
         accountWeb = WKWebView(frame: .zero, configuration: storage)
@@ -104,6 +112,7 @@ import WebKit
         }
         statusCover.backgroundColor = .systemBackground
         statusCover.accessibilityIdentifier = "console.loading"
+        statusCover.accessibilityViewIsModal = true
         statusCover.frame = view.bounds
         statusCover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(statusCover)
@@ -124,19 +133,20 @@ import WebKit
         statusText.textColor = .label
         statusText.font = .preferredFont(forTextStyle: .body)
         statusText.adjustsFontForContentSizeCategory = true
-        let status = UIStackView(arrangedSubviews: [indicator, statusText, recovery])
+        let status = UIStackView(arrangedSubviews: [launchRabbit, indicator, statusText, recovery])
         status.axis = .vertical
         status.spacing = 12
         status.alignment = .center
         status.translatesAutoresizingMaskIntoConstraints = false
         statusCover.addSubview(status)
         let safe = statusCover.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([status.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
+        NSLayoutConstraint.activate([status.centerYAnchor.constraint(equalTo: statusCover.centerYAnchor),
                                      status.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 24),
                                      status.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24)])
         NotificationCenter.default.addObserver(self, selector: #selector(rememberPage), name: UIApplication.didEnterBackgroundNotification, object: nil)
-        let saved = UserDefaults.standard.url(forKey: lastPageKey)
+        let saved = pageDefaults.url(forKey: lastPageKey)
         let destination = saved.flatMap { Console.isPage($0) ? $0 : nil } ?? Console.home
+        restoringPage = destination == Console.home ? nil : destination
         showLoading(for: destination)
         // This fixed local document opens WebKit's existing first-party storage.
         // No console scripts or network request are needed to show the login buttons.
@@ -238,8 +248,27 @@ import WebKit
            var parts = URLComponents(url: page, resolvingAgainstBaseURL: false) {
             parts.query = nil
             parts.fragment = nil
-            UserDefaults.standard.set(parts.url, forKey: lastPageKey)
+            let missing = page.path(percentEncoded: true) == unavailablePage?.path(percentEncoded: true)
+            pageDefaults.set(missing ? Console.home : parts.url, forKey: lastPageKey)
         }
+    }
+
+    func consoleDidRenderPage(_ page: URL, unavailable reason: String?, chat: Bool) {
+        let restored = page.path(percentEncoded: true) == restoringPage?.path(percentEncoded: true)
+        if let reason {
+            unavailablePage = page
+            pageDefaults.set(Console.home, forKey: lastPageKey)
+            restoringPage = nil
+            if restored {
+                loadPage(Console.home)
+            } else {
+                showError(reason, url: page)
+            }
+            return
+        }
+        if chat || !restored { restoringPage = nil }
+        unavailablePage = nil
+        consoleDidRender()
     }
 
     private func loadPage(_ page: URL?, preservingHistory: Bool = false) {
@@ -265,34 +294,71 @@ import WebKit
         }
     }
 
-    func showLoading(for page: URL) {
+    private func presentStatusCover() {
+        statusCover.layer.removeAllAnimations()
+        statusCover.alpha = 1
+        statusCover.isUserInteractionEnabled = true
+        statusCover.accessibilityElementsHidden = false
+        statusCover.isHidden = false
+        view.bringSubviewToFront(statusCover)
+    }
+
+    func showLoading(for page: URL, inline: Bool = false) {
         failedPage = page
         slowLoad?.cancel()
-        statusCover.isHidden = false
         recovery.isHidden = true
-        statusText.text = String(localized: "Opening MoonBit 365…")
-        indicator.startAnimating()
+        statusText.isHidden = true
+        launchRabbit.isHidden = !isLaunching
+        if inline && !isLaunching {
+            indicator.stopAnimating()
+            statusCover.isHidden = true
+        } else {
+            presentStatusCover()
+            if isLaunching { indicator.stopAnimating() } else { indicator.startAnimating() }
+        }
         slowLoad = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(12)) } catch { return }
-            self?.statusText.text = String(localized: "Loading is taking longer than usual. You can wait or retry.")
-            self?.recovery.isHidden = false
+            guard let self else { return }
+            presentStatusCover()
+            statusText.text = String(localized: "Loading is taking longer than usual. You can wait or retry.")
+            statusText.isHidden = false
+            recovery.isHidden = false
         }
     }
 
     func consoleDidRender() {
         slowLoad?.cancel()
         indicator.stopAnimating()
-        statusCover.isHidden = true
+        let fade = isLaunching && !UIAccessibility.isReduceMotionEnabled
+        isLaunching = false
+        if fade {
+            view.bringSubviewToFront(statusCover)
+            statusCover.isUserInteractionEnabled = false
+            statusCover.accessibilityElementsHidden = true
+            UIView.animate(withDuration: 0.16, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                self.statusCover.alpha = 0
+            } completion: { [weak self] _ in
+                guard let self, statusCover.alpha == 0 else { return }
+                statusCover.isHidden = true
+                launchRabbit.isHidden = true
+            }
+        } else {
+            statusCover.isHidden = true
+            launchRabbit.isHidden = true
+        }
     }
 
     private func showError(_ description: String, url: URL?) {
         slowLoad?.cancel()
         navigation.reset()
         if Console.isPage(url) { failedPage = url }
+        isLaunching = false
+        launchRabbit.isHidden = true
         indicator.stopAnimating()
         statusText.text = String(localized: "Couldn’t open MoonBit 365.") + "\n" + description
-        statusCover.isHidden = false
+        statusText.isHidden = false
         recovery.isHidden = false
+        presentStatusCover()
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -364,8 +430,8 @@ import WebKit
                     if account != nil || hasCookie {
                         loadPage(failedPage)
                     } else {
-                        consoleDidRender()
                         self.navigation.showWelcome(true)
+                        consoleDidRender()
                     }
                 } catch { showError(error.localizedDescription, url: failedPage) }
             }

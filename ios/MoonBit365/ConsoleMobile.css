@@ -26,10 +26,20 @@
 
 .cloud-home-downloads, #sidebar-menu-download { display: none !important; }
 
-/* Cover an in-document route transition on the same paint that swaps the
-   content. UIKit presents the loading and recovery controls above WebKit. */
-.app:has(> .content > main > :is(.cloud-home, .portal, .navigation-notice, .conversation-load-state)[aria-busy="true"]) {
+/* A fresh document stays behind UIKit until it can show the iPhone interface. */
+:root:not([data-ios-inline-loading]) .app:has(> .content > main > :is(.cloud-home, .portal, .navigation-notice, .conversation-load-state)[aria-busy="true"]),
+.app:has(> .content > main > .navigation-notice[data-route-unavailable]) {
     visibility: hidden;
+}
+:root[data-ios-inline-loading] .content > main { --color-bg-canvas: var(--ios-chat-canvas); }
+:root[data-ios-inline-loading] .content > main > [aria-busy="true"] {
+    grid-row: 2; min-height: 0; display: grid; place-content: center;
+    text-align: center; color: var(--color-text-secondary);
+}
+/* Reserve the idle editor's place until the destination owns a real draft. */
+:root[data-ios-pending-editor] .content > main:not(:has(> .composer))::after {
+    content: ""; grid-row: 3; height: 44px; margin: 0 var(--conversation-padding-inline) var(--space-4);
+    border-radius: 24px; background: var(--ios-glass); box-shadow: var(--ios-shadow); pointer-events: none;
 }
 
 .app.sidebar-collapsed:has(.sidebar-toggle[data-ios-navigation]) {

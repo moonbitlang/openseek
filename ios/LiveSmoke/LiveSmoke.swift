@@ -14,7 +14,13 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 5))
         let headerY = header.frame.midY
         let restingY = editor.frame.midY
-        let draft = editor.value as? String
+        func draftText() throws -> String {
+            // An empty WebKit editor reports its current suggestion as its accessibility value.
+            let field = try editor.snapshot()
+            let value = field.value as? String ?? ""
+            return value == field.placeholderValue ? "" : value
+        }
+        let draft = try draftText()
         for _ in 0..<3 {
             editor.tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -33,7 +39,7 @@ final class LiveSmoke: XCTestCase {
             XCTAssertEqual(app.webViews.textViews.count, 1)
             XCTAssertEqual(header.frame.midY, headerY, accuracy: 2)
             XCTAssertEqual(editor.frame.midY, restingY, accuracy: 2)
-            XCTAssertEqual(editor.value as? String, draft)
+            XCTAssertEqual(try draftText(), draft)
         }
         keepScreenshot(app, name: "Keyboard dismissed")
     }

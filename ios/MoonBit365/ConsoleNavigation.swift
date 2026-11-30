@@ -68,12 +68,14 @@ import WebKit
               Console.isPage(message.frameInfo.request.url), let page = web?.url, Console.isPage(page),
               let body = message.body as? [String: Any], let event = body["event"] as? String else { return }
         if event == "ready" {
+            guard let href = body["href"] as? String, let rendered = URL(string: href),
+                  Console.isPage(rendered), rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
             updateTransparency()
-            parent?.consoleDidRender()
+            parent?.consoleDidRenderPage(page, unavailable: body["unavailable"] as? String, chat: body["chat"] as? Bool == true)
             return
         }
         if event == "loading" {
-            parent?.showLoading(for: page)
+            parent?.showLoading(for: page, inline: body["inline"] as? Bool == true)
             return
         }
         if event == "login", let visible = body["visible"] as? Bool {
