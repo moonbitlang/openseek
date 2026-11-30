@@ -2,6 +2,7 @@ import {
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbit-community/rui",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/icons",
   "openseek_desktop/frontend/ui",

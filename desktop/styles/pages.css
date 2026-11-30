@@ -207,7 +207,12 @@ h2 {
 }
 
 button.archived-chat-open {
-  cursor: pointer;
+  --rui-button-padding-inline-start: 0;
+  --rui-button-padding-inline-end: 0;
+  --rui-control-border-width: 0;
+  --rui-button-fg: var(--color-text-primary);
+  --rui-button-bg: transparent;
+  cursor: pointer !important;
 }
 
 button.archived-chat-open:hover .archived-chat-title {
@@ -825,10 +830,7 @@ button.archived-chat-open:hover .archived-chat-title {
 .schedule-meta { color: var(--color-text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .schedule-task { white-space: pre-wrap; overflow-wrap: anywhere; }
 .schedule-field { display: flex; flex-direction: column; gap: var(--space-3); margin: var(--space-5) 0; }
-.schedule-input { width: 100%; min-width: 0; padding: var(--space-4); border-radius: var(--radius-control); font: inherit; }
-textarea.schedule-input { min-height: 100px; resize: vertical; }
 .schedule-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5); }
-.schedule-error { padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius-surface); color: var(--color-danger); }
 .schedule-history-title { margin-top: 2.25rem; }
 @media (max-width: 640px) { .schedule-form-grid { grid-template-columns: 1fr; gap: 0; } }
 
