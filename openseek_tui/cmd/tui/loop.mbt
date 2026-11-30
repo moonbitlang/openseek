@@ -876,18 +876,16 @@ fn update(state : State, message : Msg) -> Array[Cmd] {
       )
     SkillsListed(Err(error)) =>
       cmds.push(AppendItem(Error("could not list skills: \{error}")))
-    SkillToggled(id~, enabled~, Ok(_)) =>
-      cmds.push(
-        AppendItem(
-          command_notice(
-            skill_toggled_message(
-              id~,
-              enabled~,
-              session_created=state.session_created,
-            ),
-          ),
-        ),
-      )
+    SkillToggled(id~, enabled~, Ok(_)) => {
+      let message = match (enabled, state.session_created) {
+        (true, true) => "Skill \{id} enabled (applies to new sessions)."
+        (true, false) => "Skill \{id} enabled."
+        (false, true) =>
+          "Skill \{id} disabled (moved immediately; omitted from new sessions)."
+        (false, false) => "Skill \{id} disabled."
+      }
+      cmds.push(AppendItem(command_notice(message)))
+    }
     SkillToggled(id~, enabled~, Err(error)) => {
       let verb = if enabled { "enable" } else { "disable" }
       cmds.push(AppendItem(Error("could not \{verb} skill \{id}: \{error}")))

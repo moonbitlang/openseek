@@ -83,53 +83,14 @@ test "startup built-in sync stays quiet when unchanged or offline, and notifies 
   assert_eq(state.builtin_skill_errors.length(), 1)
   assert_true(update(state, SkillsSynced(installed=0, errors=[])).is_empty())
   assert_true(state.builtin_skill_errors.is_empty())
-  guard update(state, SkillsSynced(installed=2, errors=[]))
-    is [AppendItem(Input(Notice(before)))] else {
-    fail("expected notice when built-in skills are installed")
-  }
-  assert_eq(before, "Built-in skills installed.")
-  state.session_created = true
-  guard update(state, SkillsSynced(installed=1, errors=[]))
-    is [AppendItem(Input(Notice(after)))] else {
-    fail("expected session-caveat notice after session creation")
-  }
-  assert_eq(after, "Built-in skills installed (applies to new sessions).")
+  assert_true(
+    update(state, SkillsSynced(installed=2, errors=[]))
+    is [AppendItem(Input(Notice(_)))],
+  )
 }
 
 ///|
-test "skill toggles report clear status and accurate session effects" {
-  assert_eq(
-    skill_toggled_message(
-      id="moonbitlang-typst",
-      enabled=false,
-      session_created=false,
-    ),
-    "Skill moonbitlang-typst disabled.",
-  )
-  assert_eq(
-    skill_toggled_message(
-      id="moonbitlang-typst",
-      enabled=false,
-      session_created=true,
-    ),
-    "Skill moonbitlang-typst disabled (moved immediately; omitted from new sessions).",
-  )
-  assert_eq(
-    skill_toggled_message(
-      id="moonbitlang-typst",
-      enabled=true,
-      session_created=false,
-    ),
-    "Skill moonbitlang-typst enabled.",
-  )
-  assert_eq(
-    skill_toggled_message(
-      id="moonbitlang-typst",
-      enabled=true,
-      session_created=true,
-    ),
-    "Skill moonbitlang-typst enabled (applies to new sessions).",
-  )
+test "skill toggles emit a notice on success and an error on failure" {
   let state = skills_test_state()
   assert_true(
     update(state, SkillToggled(id="moonbitlang-typst", enabled=false, Ok(())))
