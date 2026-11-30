@@ -78,11 +78,13 @@ test('session deep links wait for catalogs and distinguish missing from failed l
   await app.install(); await page.goto(path('chat/session/session-1'));
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
   await page.goto(path('chat/session/does-not-exist')); await expect(page.locator('.navigation-notice')).toContainText('no longer exists');
+  await expect(page.locator('.navigation-notice')).toHaveAttribute('data-route-unavailable', '');
   await page.goto(path('chat/draft/not-in-this-tab')); await expect(page).toHaveURL(new RegExp(path('chat/new') + '$'));
   await expect(page.locator('#task')).toHaveValue('');
   app.rpcErrors.set('session.list', 'catalog unavailable');
   await page.goto(path('chat/session/does-not-exist'));
   await expect(page.locator('.navigation-notice')).toContainText('catalog unavailable');
+  await expect(page.locator('.navigation-notice')).not.toHaveAttribute('data-route-unavailable', '');
   await expect(page.locator('.navigation-notice')).not.toContainText('no longer exists');
 });
 
