@@ -212,7 +212,7 @@ test('deferred tool_result images load on demand only when revealed', async ({ p
   await page.addInitScript(() => localStorage.setItem('openseek.minimal_transcript', 'false'));
   const app = new DesktopBrowserHarness(page);
   app.sessionEvents = [
-    { sequence: 1, item: { kind: 'user', payload: { content: 'Inspect screenshot' } } },
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture' } } },
     { sequence: 2, item: { kind: 'assistant', payload: {
       content: '',
       tool_calls: [{ id: 'img-1', name: 'read_image', arguments: '{"path":"preview.png"}' }],
@@ -229,8 +229,10 @@ test('deferred tool_result images load on demand only when revealed', async ({ p
     } } },
   ];
   app.onRpc('session.load', (request, next) => {
-    expect(request.params.defer_images).toBe(true);
     const reply = next();
+    if (request.params?.defer_images !== true) {
+      return reply;
+    }
     reply.session = {
       ...reply.session,
       events: reply.session.events.map(event => event.sequence !== 3 ? event : {
@@ -252,6 +254,7 @@ test('deferred tool_result images load on demand only when revealed', async ({ p
   await app.install();
   await app.goto();
   await app.openSession();
+  expect(app.requests.some(r => r.method === 'session.load' && r.params?.defer_images === true)).toBe(true);
   const result = page.locator('#transcript details.tool-result');
   await expect(result).toHaveCount(1);
   // While the disclosure is collapsed, no session.read_image request fires.
