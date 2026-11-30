@@ -297,24 +297,7 @@ fn main {
   // The actors run in Proton's application task group — they feed every
   // page/client rather than borrowing a `host.connect` request task as
   // their owner — and stop before Proton releases the runtime.
-  // An existing SeekMoon.app updated in place keeps its outer directory name
-  // while its Frameworks folder carries `MoonBit365 Helper.app`. Proton derives
-  // the default helper path from the outer `.app` name unless overridden here.
-  // Keep any synthesized override scoped to Proton runtime initialization so
-  // backend services, terminals, and other child processes never inherit it.
-  let previous_subprocess_path = @env.get_env_var("PROTON_SUBPROCESS_PATH")
-  let mut restore_subprocess_path = false
-  let restore_subprocess_env = () => {
-    if restore_subprocess_path {
-      restore_subprocess_path = false
-      match previous_subprocess_path {
-        Some(value) => @env.set_env_var("PROTON_SUBPROCESS_PATH", value)
-        None => @env.unset_env_var("PROTON_SUBPROCESS_PATH")
-      }
-    }
-  }
   app.setup(context => {
-    restore_subprocess_env()
     let group = context.task_group()
     is_primary = true
     // Before the bridge: it prepares the workspace registry first, and
@@ -352,13 +335,6 @@ fn main {
     ..write_object_field("single_instance", single_instance)
     .write_object_end()
   }
-  if @async.platform is MacOS &&
-    previous_subprocess_path.unwrap_or("").is_blank() &&
-    @host.macos_bundle_subprocess_override(resources) is Some(subprocess) {
-    @env.set_env_var("PROTON_SUBPROCESS_PATH", subprocess)
-    restore_subprocess_path = true
-  }
-  defer restore_subprocess_env()
   try {
     app.run()
     if !is_primary {
@@ -390,7 +366,6 @@ fn main {
         .write_object_end()
       }
   }
-  restore_subprocess_env()
   // A successful `update.apply` swapped the bundle on disk and left a
   // relaunch marker: reopen the new version now that the run loop is done.
   // `open -n` hands the launch to LaunchServices, so the new instance is

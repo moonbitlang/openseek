@@ -276,7 +276,7 @@ export class Release {
       if (!release) {
         this.gh(["release", "create", version, "--repo", repository, "--draft",
           "--target", commit, "--title", `MoonBit 365 ${version}`,
-          "--notes", `MoonBit 365 Desktop ${version}.`]);
+          "--notes", `MoonBit 365 Desktop ${version}.\n\nSeekMoon has been renamed to MoonBit 365. Existing SeekMoon users should download and install MoonBit 365 instead of updating in place.`]);
       } else {
         if (release.target_commitish !== commit) {
           this.gh(["release", "edit", version, "--repo", repository, "--target", commit]);
