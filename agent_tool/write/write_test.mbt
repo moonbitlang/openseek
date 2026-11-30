@@ -28,7 +28,7 @@ async test "write resolves relative paths under the workspace root" {
     guard result is Respond(output) else { fail("expected Respond") }
     let path = "\{dir}/note.txt"
     assert_false(output.is_error)
-    assert_eq(output.content, "ok: wrote 1 line (9 chars) to note.txt")
+    assert_eq(output.content, "ok: wrote 1 line (9 chars) to \{path}")
     assert_eq(output.brief, Some("wrote 1 line to note.txt"))
     assert_eq(@fs.read_text(path), "workspace")
     guard run_write(@write.definition(workspace_root=dir), {
@@ -40,9 +40,12 @@ async test "write resolves relative paths under the workspace root" {
     }
     assert_eq(
       updated.content,
-      "ok: wrote 1 line (7 chars) to note.txt (overwrote existing file)",
+      "ok: wrote 1 line (7 chars) to \{path} (overwrote existing file)",
     )
-    assert_eq(updated.brief, Some("overwrote note.txt (1 line)"))
+    assert_eq(
+      updated.brief,
+      Some(@agent_tool.brief_line("overwrote \{path} (1 line)")),
+    )
   })
 }
 
@@ -144,6 +147,7 @@ async test "a write scope confines write to its allowed paths" {
     }
     assert_true(blocked.is_error)
     assert_true(blocked.content.contains("write blocked"))
+    assert_eq(blocked.brief, Some("write other/new.txt"))
     assert_false(@fs.exists("\{dir}/other"))
   })
 }

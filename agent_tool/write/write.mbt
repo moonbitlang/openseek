@@ -106,21 +106,13 @@ async fn execute_with_workspace(
     }
   }
   let path = @workspace_path.resolve(workspace_root, input.path)
-  write_file(
-    input,
-    path~,
-    display_path=@workspace_path.display_path(workspace_root, path),
-    file_state~,
-    write_scope?,
-    approval?,
-  )
+  write_file(input, path~, file_state~, write_scope?, approval?)
 }
 
 ///|
 async fn write_file(
   input : @decode.WriteInput,
   path~ : String,
-  display_path~ : String,
   file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
   approval? : @agent_runtime.ApprovalChannel,
@@ -129,9 +121,9 @@ async fn write_file(
     // Every failure names the file it tried to write, as `edit`/`remove` do.
     // Built here rather than once per call: the success path never needs it.
     @agent_tool.respond(
-      "error writing \{display_path}: \{message}",
+      "error writing \{path}: \{message}",
       is_error=true,
-      brief="write \{@agent_tool.brief_basename(path)}",
+      brief=@agent_tool.brief_line("write \{input.path}"),
     )
   }
 
@@ -164,7 +156,7 @@ async fn write_file(
       if gate is Some(gate) && gate.errors.length() > 0 {
         let bound = if gate.truncated { "≥" } else { "" }
         return @agent_tool.respond(
-          write_reject_report(display_path, input.content, gate),
+          write_reject_report(path, input.content, gate),
           is_error=true,
           brief="write rejected (\{bound}\{gate.errors.length()} parse error(s))",
         )
@@ -224,15 +216,15 @@ async fn write_file(
   }
   let line_word = if lines == 1 { "line" } else { "lines" }
   let summary = if existed {
-    "ok: wrote \{lines} \{line_word} (\{chars} chars) to \{display_path} (overwrote existing file)"
+    "ok: wrote \{lines} \{line_word} (\{chars} chars) to \{path} (overwrote existing file)"
   } else {
-    "ok: wrote \{lines} \{line_word} (\{chars} chars) to \{display_path}"
+    "ok: wrote \{lines} \{line_word} (\{chars} chars) to \{path}"
   }
   let ok_brief = @agent_tool.brief_line(
     if existed {
-      "overwrote \{display_path} (\{lines} \{line_word})"
+      "overwrote \{input.path} (\{lines} \{line_word})"
     } else {
-      "wrote \{lines} \{line_word} to \{display_path}"
+      "wrote \{lines} \{line_word} to \{input.path}"
     },
   )
   let content = @auto_check.append_summary(path, summary)

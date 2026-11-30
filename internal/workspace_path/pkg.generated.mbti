@@ -2,8 +2,6 @@
 package "moonbitlang/openseek/internal/workspace_path"
 
 // Values
-pub fn display_path(String, String) -> String
-
 pub fn is_under_workspace_root(String, String) -> Bool
 
 pub fn join_child(String, String) -> String
