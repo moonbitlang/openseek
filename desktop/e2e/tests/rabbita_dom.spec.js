@@ -365,6 +365,37 @@ test('transcript overview previews failed turns and jumps among mounted messages
   await expect(overview.getByRole('tooltip')).toHaveCount(0);
 });
 
+test('quoting across Markdown list items keeps markers and clips to the selection', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = [
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture' } } },
+    { sequence: 2, item: { kind: 'assistant', payload: { content: '- first item\n- second item\n\nHeading\n\n3. skip me\n\n4. **first item**\n\n5. second item' } } },
+  ];
+  await app.install();
+  await app.goto();
+  await app.openSession();
+  const markdown = page.locator('.transcript .msg-content.markdown');
+  for (const [list, expected] of [['ul', '- first item\n- second item'], ['ol', '4. item\n5. second']]) {
+    await markdown.locator(list).evaluate(list => {
+      const [first, second] = Array.from(list.children).slice(-2);
+      const text = item => document.createTreeWalker(item, NodeFilter.SHOW_TEXT).nextNode();
+      first.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      const start = text(first), end = text(second);
+      if (list.tagName === 'UL') document.getSelection().setBaseAndExtent(start, 0, end, end.length);
+      else document.getSelection().setBaseAndExtent(end, 6, start, 6);
+      second.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+    });
+    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    const reply = page.getByRole('dialog', { name: 'Reply to selection' });
+    await expect(reply.locator('blockquote')).toHaveJSProperty('textContent', expected);
+    await reply.getByRole('checkbox', { name: 'Batch' }).check();
+    await reply.getByRole('button', { name: 'Add to message' }).click();
+    const task = page.locator('#task');
+    await expect(task).toHaveValue(expected.split('\n').map(line => '> ' + line).join('\n') + '\n\n');
+    await task.fill('');
+  }
+});
+
 test('selected transcript text can be quoted in a floating reply', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   const filler = Array.from({ length: 40 }, (_, index) => `Filler paragraph ${index + 1}.`);

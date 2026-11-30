@@ -23,7 +23,38 @@ extern "js" fn BrowserSelection::count(self : BrowserSelection) -> Int32 =
 
 ///|
 extern "js" fn BrowserSelection::text(self : BrowserSelection) -> String =
-  #| selection => selection.toString()
+  #| selection => {
+  #|   const range = selection.getRangeAt(0)
+  #|   const list = range.commonAncestorContainer
+  #|   if (!list.matches?.('.msg-content.markdown :is(ul, ol)')) return selection.toString()
+  #|
+  #|   // Native selection text has no list markers. Read just the selected
+  #|   // parts of each item, keeping the numbering of the rendered list.
+  #|   function read(node) {
+  #|     if (!range.intersectsNode(node)) return ''
+  #|     if (node.nodeType === Node.TEXT_NODE) {
+  #|       const start = node === range.startContainer ? range.startOffset : 0
+  #|       const end = node === range.endContainer ? range.endOffset : node.length
+  #|       return node.data.slice(start, end)
+  #|     }
+  #|     if (node.nodeType !== Node.ELEMENT_NODE) return ''
+  #|     if (node.matches('ol, ul')) {
+  #|       const lines = []
+  #|       for (const [index, item] of Array.from(node.children).entries()) {
+  #|         const text = read(item).trimEnd()
+  #|         if (!text.trim()) continue
+  #|         const marker = node.tagName === 'OL' ? (node.start + index) + '. ' : '- '
+  #|         lines.push(marker + text.replaceAll('\n', '\n' + ' '.repeat(marker.length)))
+  #|       }
+  #|       return lines.length ? '\n' + lines.join('\n') + '\n' : ''
+  #|     }
+  #|     if (node.tagName === 'BR') return '\n'
+  #|     if (node.matches('input.task-marker')) return '[' + node.dataset.taskMarker + ']'
+  #|     const text = Array.from(node.childNodes, read).join('')
+  #|     return node.tagName === 'P' && text ? text + '\n\n' : text
+  #|   }
+  #|   return read(list).trim()
+  #| }
 
 ///|
 extern "js" fn BrowserSelection::range(
