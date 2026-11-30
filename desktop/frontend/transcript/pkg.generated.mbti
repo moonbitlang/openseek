@@ -169,10 +169,22 @@ pub fn ToolCall::equal(Self, Self) -> Bool
 pub fn ToolCall::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
+pub(all) struct ToolContent(Array[ToolContentPart])
+pub fn ToolContent::text(Self) -> String
+
+#derive(Eq)
+pub(all) enum ToolContentPart {
+  Text(String)
+  File(file_id~ : String)
+  ImageUrl(url~ : String)
+  DeferredImage(sequence~ : Int32, part_index~ : Int32, media_type~ : String, byte_length~ : Int32)
+}
+
+#derive(Eq)
 pub(all) enum ToolOutcome {
   Snapshot(content~ : String)
   Pending(output~ : String?)
-  Done(content~ : @deepseek.Content, is_error~ : Bool, brief~ : String?)
+  Done(content~ : ToolContent, is_error~ : Bool, brief~ : String?)
 }
 pub fn ToolOutcome::equal(Self, Self) -> Bool
 pub fn ToolOutcome::not_equal(Self, Self) -> Bool

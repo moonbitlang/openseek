@@ -85,6 +85,7 @@ fn ApiState::session_tools(self : ApiState) -> Array[@mcp.Tool] {
         let loaded = @engine.load_session(self.manager, {
           session,
           workspace: None,
+          defer_images: None,
         })
         [Text(loaded.to_json().stringify())]
       },
@@ -158,6 +159,7 @@ async fn ApiState::send_session_message(
     let loaded = @engine.load_session(self.manager, {
       session,
       workspace: None,
+      defer_images: None,
     })
     guard loaded.session.events is Some(events) && !events.is_empty() else {
       raise @mcp.ToolError("conversation \{session} has no saved history")

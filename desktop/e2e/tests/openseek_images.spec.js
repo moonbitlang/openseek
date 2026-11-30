@@ -207,3 +207,70 @@ test('image and PTC results display images when committed and after reload', asy
   await app.openSession();
   await verify();
 });
+
+test('deferred tool_result images load on demand only when revealed', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('openseek.minimal_transcript', 'false'));
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = [
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Inspect screenshot' } } },
+    { sequence: 2, item: { kind: 'assistant', payload: {
+      content: '',
+      tool_calls: [{ id: 'img-1', name: 'read_image', arguments: '{"path":"preview.png"}' }],
+    } } },
+    { sequence: 3, item: { kind: 'tool_result', payload: {
+      tool_call_id: 'img-1',
+      tool_name: 'read_image',
+      is_error: false,
+      brief: 'read_image preview.png',
+      content: [
+        { type: 'text', text: 'Image: preview.png' },
+        { type: 'image', media_type: 'image/png', data: png },
+      ],
+    } } },
+  ];
+  app.onRpc('session.load', (request, next) => {
+    expect(request.params.defer_images).toBe(true);
+    const reply = next();
+    reply.session = {
+      ...reply.session,
+      events: reply.session.events.map(event => event.sequence !== 3 ? event : {
+        ...event,
+        item: {
+          ...event.item,
+          payload: {
+            ...event.item.payload,
+            content: [
+              { type: 'text', text: 'Image: preview.png' },
+              { type: 'image_ref', media_type: 'image/png', byte_length: 70 },
+            ],
+          },
+        },
+      }),
+    };
+    return reply;
+  });
+  await app.install();
+  await app.goto();
+  await app.openSession();
+  const result = page.locator('#transcript details.tool-result');
+  await expect(result).toHaveCount(1);
+  // While the disclosure is collapsed, no session.read_image request fires.
+  await page.waitForTimeout(150);
+  expect(app.requests.filter(r => r.method === 'session.read_image')).toHaveLength(0);
+  // Opening the disclosure triggers exactly one session.read_image request.
+  await result.locator('.tool-result-summary').click();
+  await expect(result.locator('.user-image')).toHaveAttribute('src', url);
+  await expect.poll(() => result.locator('.user-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  const imageRequests = app.requests.filter(r => r.method === 'session.read_image');
+  expect(imageRequests).toHaveLength(1);
+  expect(imageRequests[0].params).toMatchObject({
+    session: 'session-1',
+    sequence: 3,
+    part_index: 1,
+  });
+  // Closing and reopening uses the loaded node without another RPC.
+  await result.locator('.tool-result-summary').click();
+  await result.locator('.tool-result-summary').click();
+  await page.waitForTimeout(100);
+  expect(app.requests.filter(r => r.method === 'session.read_image')).toHaveLength(1);
+});

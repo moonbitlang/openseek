@@ -40,6 +40,7 @@ async test "import loads through the normal session API and joins the selected w
     let loaded = load_session(manager, {
       session: session_id,
       workspace: Some(workspace),
+      defer_images: None,
     })
     assert_eq(loaded.session.id, Some(session_id))
     assert_true(loaded.session.events is Some(events) && events.length() == 4)
@@ -48,11 +49,16 @@ async test "import loads through the normal session API and joins the selected w
       load_session(restarted, {
         session: session_id,
         workspace: Some(workspace),
+        defer_images: None,
       }),
       loaded,
     )
     assert_eq(
-      load_session(restarted, { session: session_id, workspace: None, }),
+      load_session(restarted, {
+        session: session_id,
+        workspace: None,
+        defer_images: None,
+      }),
       loaded,
     )
     let id : @agent_session.SessionId = SessionId(session_id)
@@ -67,6 +73,7 @@ async test "import loads through the normal session API and joins the selected w
     let reloaded = load_session(fresh, {
       session: session_id,
       workspace: Some(workspace),
+      defer_images: None,
     })
     assert_true(reloaded.session.events is Some(events) && events.length() == 5)
     rename_session(fresh, {

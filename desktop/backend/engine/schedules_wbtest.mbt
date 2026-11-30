@@ -596,6 +596,7 @@ async test "scheduled run Stop and timeout reap CLI processes" {
     let loaded = load_session(manager, {
       session: run.session,
       workspace: Some(workspace),
+      defer_images: None,
     })
     assert_true(loaded.watermark is Some(n) && n > 0)
     let blocked = try {

@@ -192,6 +192,10 @@ pub(all) struct LoadSessionPayload {
   session : String
   // The workspace holding the session, when the client already knows it.
   workspace : String?
+  // When true, the host may replace inline tool-result images with lightweight
+  // `image_ref` metadata that the client resolves on demand via
+  // `session.read_image`.
+  defer_images : Bool?
 }
 
 ///|
@@ -3081,6 +3085,7 @@ pub impl FromJson for LoadSessionPayload with fn from_json(json, path) {
       Some(value) =>
         Some(@json.from_json(value, path=path.add_key("workspace")))
     },
+    defer_images: object.optional_bool("defer_images"),
   }
 }
 
@@ -3090,6 +3095,9 @@ pub impl ToJson for LoadSessionPayload with fn to_json(self) {
   fields["session"] = Json(self.session)
   if self.workspace is Some(value) {
     fields["workspace"] = Json(value)
+  }
+  if self.defer_images is Some(value) {
+    fields["defer_images"] = Json(value)
   }
   Json(fields)
 }

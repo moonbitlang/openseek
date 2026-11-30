@@ -2748,7 +2748,7 @@ fn CodexItem::transcript_item(
       let output = self.tool_output()
       let outcome : @transcript.ToolOutcome = if self.tool_has_result() {
         Done(
-          content=Content([Text(output)]),
+          content=ToolContent([Text(output)]),
           is_error=self.tool_failed(),
           brief=self.tool_brief(locale~),
         )

@@ -34,7 +34,7 @@ fn shell_call(is_error : Bool) -> @transcript.ToolCall {
     name: "shell",
     arguments: Some("{}"),
     outcome: Done(
-      content=Content([Text(if is_error { "boom" } else { "fine" })]),
+      content=ToolContent([Text(if is_error { "boom" } else { "fine" })]),
       is_error~,
       brief=None,
     ),

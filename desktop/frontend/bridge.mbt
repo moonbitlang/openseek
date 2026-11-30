@@ -1172,11 +1172,13 @@ fn load_session_cmd(
           @interop.bridge_request(channel, @commands.session_load_archived, {
             session: session_id,
             workspace: workspace.map(path => path.path),
+            defer_images: Some(true),
           })
         } else {
           @interop.bridge_request(channel, @commands.session_load, {
             session: session_id,
             workspace: workspace.map(path => path.path),
+            defer_images: Some(true),
           })
         }
       } catch {

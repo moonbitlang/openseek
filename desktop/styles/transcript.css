@@ -2107,6 +2107,14 @@
   object-fit: contain;
   border-radius: var(--radius-surface);
 }
+.user-image.pending {
+  min-width: 120px;
+  min-height: 80px;
+  border: 1px solid var(--color-border);
+}
+.user-image.unavailable {
+  color: var(--color-text-muted);
+}
 
 .user-shell-command {
   display: grid;

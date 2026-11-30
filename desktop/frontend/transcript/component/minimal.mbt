@@ -1,5 +1,12 @@
 ///|
-/// A minimal call retains presentation text and image URLs, never edit
+#derive(Eq)
+priv enum MinimalImage {
+  Inline(String)
+  Deferred(sequence~ : Int32, part_index~ : Int32)
+}
+
+///|
+/// A minimal call retains presentation text and image references, never edit
 /// previews, raw parameters or text output. Categories describe the
 /// operation, not its success.
 #derive(Eq)
@@ -9,7 +16,7 @@ priv struct MinimalCall {
   category : String?
   caption : String
   status : ToolStatus
-  image_urls : Array[String]
+  images : Array[MinimalImage]
 }
 
 ///|
@@ -88,11 +95,15 @@ fn MinimalCall::from_tool(
   } else {
     call.name
   }
-  let image_urls : Array[String] = []
+  let images : Array[MinimalImage] = []
   if call.outcome is Done(content~, ..) {
     for part in content.0 {
-      if part is ImageUrl(url~) && supported_image_content_url(url) {
-        image_urls.push(url)
+      match part {
+        ImageUrl(url~) if supported_image_content_url(url) =>
+          images.push(Inline(url))
+        DeferredImage(sequence~, part_index~, ..) =>
+          images.push(Deferred(sequence~, part_index~))
+        _ => ()
       }
     }
   }
@@ -102,7 +113,7 @@ fn MinimalCall::from_tool(
     category,
     caption,
     status,
-    image_urls,
+    images,
   }
 }
 
@@ -650,7 +661,7 @@ fn MinimalActivity::render(
           call.icon(),
         ),
         @html.span(
-          class=if call.image_urls.is_empty() {
+          class=if call.images.is_empty() {
             "minimal-call-caption"
           } else {
             "minimal-call-caption minimal-summary-text"
@@ -658,7 +669,7 @@ fn MinimalActivity::render(
           title=call.caption,
           call.caption,
         ),
-        if call.image_urls.is_empty() {
+        if call.images.is_empty() {
           @html.nothing
         } else {
           @html.span(
@@ -682,7 +693,7 @@ fn MinimalActivity::render(
           "minimal-call"
         },
         [
-          ..if call.image_urls.is_empty() {
+          ..if call.images.is_empty() {
             heading
           } else {
             [
@@ -690,7 +701,17 @@ fn MinimalActivity::render(
                 @html.summary(class="minimal-activity-summary", heading),
                 @html.div(
                   class="minimal-image-body",
-                  call.image_urls.map(url => image_content_view(locale~, url)),
+                  call.images.map(image => {
+                    match image {
+                      Inline(url) => image_content_view(locale~, url)
+                      Deferred(sequence~, part_index~) =>
+                        deferred_image_content_view(
+                          locale~,
+                          sequence~,
+                          part_index~,
+                        )
+                    }
+                  }),
                 ),
               ]),
             ]

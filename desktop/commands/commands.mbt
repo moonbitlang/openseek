@@ -81,6 +81,12 @@ pub let session_load_archived : Command[
 ] = Command("session.load_archived")
 
 ///|
+pub let session_read_image : Command[
+  @protocol.ReadSessionImagePayload,
+  @protocol.ReadSessionImageReply,
+] = Command("session.read_image")
+
+///|
 /// Read-only export capture, also usable through the selected device channel.
 pub let session_snapshot : Command[
   @protocol.SessionExportPayload,

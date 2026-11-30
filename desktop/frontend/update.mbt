@@ -23389,7 +23389,7 @@ test "tool decode semantics wait for their durable error tool result" {
       data: None,
       tool_call_id: "c1",
       tool_name: "edit",
-      content: Content([Text("invalid arguments")]),
+      content: SessionContent([Text("invalid arguments")]),
       is_error: true,
       brief: None,
     }),
@@ -23405,7 +23405,7 @@ test "tool decode semantics wait for their durable error tool result" {
   }
   assert_true(
     edit.outcome
-    is Done(content=Content([Text("invalid arguments")]), is_error=true, ..),
+    is Done(content=ToolContent([Text("invalid arguments")]), is_error=true, ..),
   )
   let (_, called_first) = update_dev(dispatch, call, running_model())
   let (_, committed_first) = update_dev(dispatch, result, called_first)
@@ -23481,7 +23481,7 @@ test "a committed tool result visibly changes its existing call row" {
       data: None,
       tool_call_id: "c1",
       tool_name: "read",
-      content: Content([Text("module contents")]),
+      content: SessionContent([Text("module contents")]),
       is_error: false,
       brief: Some("read moon.mod"),
     }),
@@ -23494,7 +23494,7 @@ test "a committed tool result visibly changes its existing call row" {
   assert_true(
     call.outcome
     is Done(
-      content=Content([Text("module contents")]),
+      content=ToolContent([Text("module contents")]),
       brief=Some("read moon.mod"),
       ..
     ),

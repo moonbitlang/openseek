@@ -556,6 +556,9 @@ pub fn endpoints(
     Endpoint(@commands.session_load_archived, payload => {
       @engine.load_archived_session(state.manager, payload)
     }),
+    Endpoint(@commands.session_read_image, payload => {
+      @engine.read_session_image(state.manager, payload)
+    }),
     Endpoint(@commands.session_list_archived, _ => @engine.archived_sessions()),
     Endpoint(@commands.session_archive, payload => {
       let session = payload.canonical_session()
