@@ -173,6 +173,10 @@
   box-shadow: 0 3px 12px rgb(15 23 42 / 7%);
 }
 .office-page-rail.hidden { display: none; }
+.office-page-rail.is-outline {
+  flex: 0 0 236px;
+  width: 236px;
+}
 .office-page-rail[data-overlay="true"] {
   position: absolute;
   inset: 8px auto 8px 8px;
@@ -191,6 +195,120 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
+}
+.office-pages-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 0 10px 8px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-bg-subtle);
+  flex: 0 0 auto;
+}
+.office-pages-tab {
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.office-pages-tab:hover {
+  color: var(--color-text-primary);
+}
+.office-pages-tab.active {
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 10%);
+}
+.office-pages-tab:focus-visible {
+  outline: 2px solid var(--color-accent) !important;
+  outline-offset: -2px;
+}
+.office-pages-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.office-pages-pane.hidden {
+  display: none;
+}
+.office-outline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 8px 10px;
+}
+.office-outline-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  padding-left: calc(10px + var(--outline-depth, 0) * 14px);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.office-outline-item:hover:not(:disabled) {
+  background: var(--color-bg-subtle);
+}
+.office-outline-item.active {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.office-outline-item:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+.office-outline-item:focus-visible {
+  outline: 2px solid var(--color-accent) !important;
+  outline-offset: -2px;
+}
+.office-outline-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-outline-page {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+.office-outline-item.active .office-outline-page {
+  color: inherit;
+}
+.office-outline-empty {
+  padding: 20px 14px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  text-align: center;
 }
 .pdf-command-row {
   display: flex;

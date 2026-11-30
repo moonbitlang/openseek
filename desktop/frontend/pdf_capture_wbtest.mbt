@@ -30,6 +30,7 @@ fn pdf_capture_model(
       pages: Some(2),
       rotation: 0,
       search: None,
+      outline: [],
       password: "",
     }),
   }

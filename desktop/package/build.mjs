@@ -237,7 +237,7 @@ class Build {
   }
 
   officeViewerSource() {
-    return join(this.repo, ".mooncakes", "Lampese", "office-viewer");
+    return join(this.repo, ".mooncakes", "moonbit-community", "office-viewer");
   }
 
   officeFontSource() {

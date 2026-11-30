@@ -485,7 +485,9 @@ pub(all) struct State {
   office_zoom : Int32
   office_zoom_preferences : Map[@common.Uri, OfficeZoomPreference]
   office_slides : Map[@common.Uri, Int32]
+  office_outlines : Map[@common.Uri, Array[@office_viewer.WordOutlineEntry]]
   office_pages_open : Bool
+  office_pages_tab : OfficePagesTab
   office_query : String
   office_search_match : (Int32, Int32)?
   office_prefer_system_fonts : Bool
@@ -696,7 +698,9 @@ pub fn State::empty() -> State {
     office_zoom: 100,
     office_zoom_preferences: Map([]),
     office_slides: Map([]),
+    office_outlines: Map([]),
     office_pages_open: false,
+    office_pages_tab: PagesThumbnails,
     office_query: "",
     office_search_match: None,
     office_prefer_system_fonts: false,
@@ -823,7 +827,9 @@ pub fn State::prepare_owner(
     tree_open: self.tree_open,
     office_zoom: self.office_zoom,
     office_zoom_preferences: self.office_zoom_preferences,
+    office_outlines: self.office_outlines,
     office_pages_open: self.office_pages_open,
+    office_pages_tab: self.office_pages_tab,
     office_query: self.office_query,
     office_prefer_system_fonts: self.office_prefer_system_fonts,
     pdf_generation: self.pdf_generation,
@@ -1053,6 +1059,8 @@ pub(all) enum Msg {
   OfficeZoomChanged(String)
   OfficeFitWidth
   OfficePagesToggled
+  OfficePagesTabSelected(OfficePagesTab)
+  OfficeWordOutlineSelected(selector~ : String, path~ : String, title~ : String)
   OfficeSlideStepped(Int32)
   OfficeSlideChanged(String)
   OfficeSlideReported(

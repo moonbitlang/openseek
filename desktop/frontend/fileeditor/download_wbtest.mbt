@@ -16,6 +16,7 @@ test "download caches preserve original UTF-8 and binary source bytes" {
         pages: None,
         rotation: 0,
         search: None,
+        outline: [],
         password: "",
       },
       sig="etag",

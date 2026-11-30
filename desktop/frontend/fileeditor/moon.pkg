@@ -41,7 +41,7 @@ import {
   "moonbitlang/editor/viewer/common/model",
   "moonbitlang/editor/viewer/common/navigation_api",
   "moonbitlang/editor/viewer/common/quick_diff_api",
-  "Lampese/office-viewer/viewer" @office_viewer,
+  "moonbit-community/office-viewer/viewer" @office_viewer,
   "moonbitlang/editor/syntax/lang_moonbit",
   "moonbitlang/editor/syntax/lang_javascript",
   "moonbitlang/editor/syntax/lang_json",

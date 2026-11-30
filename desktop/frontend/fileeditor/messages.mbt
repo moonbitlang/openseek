@@ -19,6 +19,11 @@ priv enum UiMessage {
   OfficeControls
   OfficePages
   OfficeClosePages
+  OfficePagesTabThumbnails
+  OfficePagesTabOutline
+  OfficeOutlineTabs
+  OfficeOutlineList
+  OfficeOutlineEmpty
   OfficePageLabel
   OfficePageCount
   OfficePageUnavailable
@@ -321,6 +326,31 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, OfficePageUnavailable) =>
       "プレビューを表示できません"
     (Spanish, OfficePageUnavailable) => "Vista previa no disponible"
+    (English, OfficePagesTabThumbnails) => "Pages"
+    (SimplifiedChinese, OfficePagesTabThumbnails) => "页面"
+    (TraditionalChinese, OfficePagesTabThumbnails) => "頁面"
+    (Japanese, OfficePagesTabThumbnails) => "ページ"
+    (Spanish, OfficePagesTabThumbnails) => "Páginas"
+    (English, OfficePagesTabOutline) => "Outline"
+    (SimplifiedChinese, OfficePagesTabOutline) => "目录"
+    (TraditionalChinese, OfficePagesTabOutline) => "目錄"
+    (Japanese, OfficePagesTabOutline) => "アウトライン"
+    (Spanish, OfficePagesTabOutline) => "Esquema"
+    (English, OfficeOutlineTabs) => "Document navigation views"
+    (SimplifiedChinese, OfficeOutlineTabs) => "文档导航视图"
+    (TraditionalChinese, OfficeOutlineTabs) => "文件導覽檢視"
+    (Japanese, OfficeOutlineTabs) => "文書ナビゲーション表示"
+    (Spanish, OfficeOutlineTabs) => "Vistas de navegación del documento"
+    (English, OfficeOutlineList) => "Document outline"
+    (SimplifiedChinese, OfficeOutlineList) => "文档目录"
+    (TraditionalChinese, OfficeOutlineList) => "文件目錄"
+    (Japanese, OfficeOutlineList) => "文書アウトライン"
+    (Spanish, OfficeOutlineList) => "Esquema del documento"
+    (English, OfficeOutlineEmpty) => "No outline available"
+    (SimplifiedChinese, OfficeOutlineEmpty) => "暂无目录"
+    (TraditionalChinese, OfficeOutlineEmpty) => "尚無目錄"
+    (Japanese, OfficeOutlineEmpty) => "アウトラインはありません"
+    (Spanish, OfficeOutlineEmpty) => "Sin esquema disponible"
     (English, OfficeControls) => "Office viewer controls"
     (SimplifiedChinese, OfficeControls) => "文档预览控件"
     (TraditionalChinese, OfficeControls) => "文件預覽控制項"

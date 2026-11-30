@@ -2165,7 +2165,9 @@ pub fn sync(
         tree_open: state.tree_open,
         office_zoom: state.office_zoom,
         office_zoom_preferences: state.office_zoom_preferences,
+        office_outlines: state.office_outlines,
         office_pages_open: state.office_pages_open,
+        office_pages_tab: state.office_pages_tab,
         office_query: state.office_query,
         office_prefer_system_fonts: state.office_prefer_system_fonts,
         pdf_generation: state.pdf_generation,
@@ -2814,6 +2816,36 @@ fn update_inner(
     OfficePagesToggled => {
       let next = { ..state, office_pages_open: !state.office_pages_open, }
       (refresh_office_pages(next, ctx), next)
+    }
+    OfficePagesTabSelected(tab) => {
+      if state.office_pages_tab == tab {
+        return (@cmd.none, state)
+      }
+      let next = { ..state, office_pages_tab: tab, }
+      let cmd = if tab == PagesThumbnails && next.office_pages_open {
+        refresh_office_pages(next, ctx)
+      } else {
+        @cmd.none
+      }
+      (cmd, next)
+    }
+    OfficeWordOutlineSelected(selector~, path~, title~) => {
+      guard ctx.active_history_diff is None &&
+        ctx.active_file is Some(active_path) &&
+        state.docs.get(active_path)
+        is Some({ state: TabOffice(document~, ..), .. }) &&
+        document.kind == Word else {
+        return (@cmd.none, state)
+      }
+      (
+        @cmd.custom_cmd(
+          _ => {
+            scroll_word_outline_target(OfficeSurfaceId, selector, path, title)
+          },
+          kind=@cmd.after_render,
+        ),
+        state,
+      )
     }
     OfficeSlideStepped(delta) => {
       guard ctx.active_history_diff is None &&
@@ -4443,11 +4475,29 @@ fn update_inner(
         } else {
           @cmd.none
         }
+        let office_outlines = match doc_state {
+          TabOffice(document~, ..) if document.kind == Word => {
+            let outlines = state.office_outlines.copy()
+            outlines[path] = parse_word_outline_from_surface(
+              document.surface_html,
+            )
+            outlines
+          }
+          _ =>
+            if state.office_outlines.contains(path) {
+              let outlines = state.office_outlines.copy()
+              outlines.remove(path)
+              outlines
+            } else {
+              state.office_outlines
+            }
+        }
         (
           cmd,
           {
             ..state,
             docs,
+            office_outlines,
             pdf_generation: if doc_state is TabPdf(..) {
               state.pdf_generation + 1
             } else {
