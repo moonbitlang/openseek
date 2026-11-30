@@ -5,17 +5,19 @@
 pub fn State::overview_changes(
   self : State,
   locale : @i18n.Locale,
-) -> @conversation_overview.Changes {
-  {
+) -> @conversation_overview.Changes? {
+  guard self.git_graph
+    is (GitGraphReady(repository=true, ..) | GitGraphFailed(_)) ||
+    self.changes is (ChangeListReady(repository=true, ..) | ChangeListFailed(_)) else {
+    return None
+  }
+  Some({
     summary: match self.git_graph {
       GitGraphReady(repository=true, ..) =>
         git_graph_branch_label(locale~, self)
       _ => ""
     },
     rows: () => {
-      if self.changes is ChangeListReady(repository=false, ..) {
-        return [@html.span(ui(locale, GitUnavailable))]
-      }
       let rows : Array[@html.Html] = []
       match self.git_graph {
         GitGraphReady(repository=true, snapshot~, ..) => {
@@ -47,6 +49,7 @@ pub fn State::overview_changes(
         GitGraphReady(..) => ()
       }
       match self.changes {
+        ChangeListReady(repository=false, ..) => ()
         ChangeListReady(files~, ..) =>
           if files.is_empty() {
             rows.push(@html.span(ui(locale, NoChangedFiles)))
@@ -66,5 +69,5 @@ pub fn State::overview_changes(
       }
       rows
     },
-  }
+  })
 }
