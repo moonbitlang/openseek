@@ -7,7 +7,7 @@
     <!-- Frontend updates download in the background without a notification. -->
     <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" />
     <application
-        android:label="SeekMoon"
+        android:label="MoonBit 365"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme"

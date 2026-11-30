@@ -5,7 +5,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>SeekMoon · Theme Lab</title>
+    <title>MoonBit 365 · Theme Lab</title>
     <link rel="stylesheet" href="../styles/palette-light.css" />
     <link rel="stylesheet" href="../styles/palette-dark.css" />
     <style>
@@ -505,7 +505,7 @@
         <div class="logo" aria-hidden="true">◐</div>
         <div>
           <h1>
-            SeekMoon
+            MoonBit 365
             <span style="color: #8994a5; font-weight: 400">/ Theme Lab</span>
           </h1>
           <div class="subtitle">Choose a starting point and customize your light and dark palettes.</div>
@@ -538,16 +538,16 @@
             <h2 id="theme-name"></h2>
           </div>
           <label class="compare"
-            ><input id="compare" type="checkbox" />Compare with current SeekMoon colors</label
+            ><input id="compare" type="checkbox" />Compare with current MoonBit 365 colors</label
           >
         </div>
         <div class="preview-frame">
           <div id="preview-help">
-            <p>Run the real SeekMoon frontend with demo data:</p>
+            <p>Run the real MoonBit 365 frontend with demo data:</p>
             <code>node desktop/dev/theme-lab.mjs</code>
             <p>The launcher builds the current frontend and opens this editor in Chromium. No account, model, or running Host is needed.</p>
           </div>
-          <iframe id="preview" title="SeekMoon live palette preview" hidden></iframe>
+          <iframe id="preview" title="MoonBit 365 live palette preview" hidden></iframe>
         </div>
         <div class="preview-caption">
           <span>Real Rabbita components · Colors update live</span
@@ -571,7 +571,7 @@
       const PRESETS = [
         {
           id: "current",
-          name: "Current SeekMoon",
+          name: "Current MoonBit 365",
           description:
             "Loaded from palette-dark.css. Replace the file and refresh to see the updated baseline.",
           colors: {},
@@ -581,7 +581,7 @@
           id: "dracula",
           name: "Dracula",
           description:
-            "Classic purple-gray surfaces with purple accents, adapted from Dracula for SeekMoon.",
+            "Classic purple-gray surfaces with purple accents, adapted from Dracula for MoonBit 365.",
           colors: {
             "bg-canvas": "#282a36",
             "bg-surface": "#21222c",
@@ -755,7 +755,7 @@
           {
             id: "light-current",
             mode: "light",
-            name: "Current SeekMoon · Light",
+            name: "Current MoonBit 365 · Light",
             description:
               "Loaded from palette-light.css. Replace the file and refresh to see the updated baseline.",
             colors: {},
@@ -1187,7 +1187,7 @@
         const source = $("#source");
         source.replaceChildren();
         source.append(
-          "The preview runs the current SeekMoon frontend with demo data. Native window chrome and system dialogs are not included. Classic themes are adapted to application color roles.",
+          "The preview runs the current MoonBit 365 frontend with demo data. Native window chrome and system dialogs are not included. Classic themes are adapted to application color roles.",
         );
         if (p.source) {
           const a = document.createElement("a");
@@ -1224,7 +1224,7 @@
       };
       function cssExport() {
         return (
-          "/* SeekMoon " +
+          "/* MoonBit 365 " +
           mode() +
           " palette: " +
           preset().name +

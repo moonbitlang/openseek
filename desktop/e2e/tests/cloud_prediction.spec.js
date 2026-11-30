@@ -101,7 +101,7 @@ for (const [client, userAgent] of [
       await page.goto(`${authOrigin}/cloud/session/${sessionB}`);
       await expect(page.getByText('Done at 32', { exact: true }).first()).toBeVisible();
       const input = page.locator('#task');
-      await expect(input).toHaveAttribute('placeholder', 'Ask SeekMoon to inspect, edit, or explain this workspace.');
+      await expect(input).toHaveAttribute('placeholder', 'Ask MoonBit 365 to inspect, edit, or explain this workspace.');
       await input.press('Tab');
       await expect(input).toHaveValue('');
       await expect(input).not.toBeFocused();

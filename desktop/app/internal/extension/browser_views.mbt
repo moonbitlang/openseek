@@ -211,7 +211,7 @@ impl Show for BrowserViewError with fn output(self, logger) {
     WindowNotReady => logger.write_string("The desktop window is not ready")
     PageNotConnected =>
       logger.write_string(
-        "The SeekMoon window is still starting; try again in a moment",
+        "The MoonBit 365 window is still starting; try again in a moment",
       )
     UnknownView(id) => logger.write_string("Unknown browser view \{id}")
     BlockedURL(url) =>

@@ -4,7 +4,7 @@ Explanatory diagrams drawn with KaTeX boxes and arrows.
 
 KaTeX can draw a flowchart from ordinary boxes and arrows, with text, formulas, or both as labels. The same technique works for a few connected components. For specific diagram types and features beyond KaTeX, see `guide:diagrams`.
 
-In SeekMoon, put `$$` on separate opening and closing lines, with no code fence around the block.
+In MoonBit 365, put `$$` on separate opening and closing lines, with no code fence around the block.
 
 ## A short workflow
 

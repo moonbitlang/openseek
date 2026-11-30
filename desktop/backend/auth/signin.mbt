@@ -273,7 +273,7 @@ const SignInPageStyle : String =
 fn sign_in_done_page() -> String {
   "<!doctype html><meta charset=\"utf-8\"><title>Signed in</title>" +
   SignInPageStyle +
-  "<body><h1>You're signed in</h1><p>Return to SeekMoon. You can close this tab.</p>"
+  "<body><h1>You're signed in</h1><p>Return to MoonBit 365. You can close this tab.</p>"
 }
 
 ///|

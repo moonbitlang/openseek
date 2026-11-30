@@ -46,24 +46,25 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, GitHubReleases) => "在 GitHub 查看全部版本"
     (Japanese, GitHubReleases) => "GitHub ですべてのリリースを見る"
     (English, InstallStep) =>
-      "Install SeekMoon on the computer you want to use."
-    (Spanish, InstallStep) => "Instala SeekMoon en el equipo que quieras usar."
+      "Install MoonBit 365 on the computer you want to use."
+    (Spanish, InstallStep) =>
+      "Instala MoonBit 365 en el equipo que quieras usar."
     (SimplifiedChinese, InstallStep) =>
-      "在要使用的电脑上安装 SeekMoon。"
+      "在要使用的电脑上安装 MoonBit 365。"
     (TraditionalChinese, InstallStep) =>
-      "在要使用的電腦上安裝 SeekMoon。"
+      "在要使用的電腦上安裝 MoonBit 365。"
     (Japanese, InstallStep) =>
-      "使いたいコンピューターに SeekMoon をインストールします。"
+      "使いたいコンピューターに MoonBit 365 をインストールします。"
     (English, SignInStep) =>
       "Open it and sign in with this account under Settings → Account."
     (Spanish, SignInStep) =>
       "Ábrelo e inicia sesión con esta cuenta en Configuración → Cuenta."
     (SimplifiedChinese, SignInStep) =>
-      "打开 SeekMoon，在“设置 → 账户”中登录此账户。"
+      "打开 MoonBit 365，在“设置 → 账户”中登录此账户。"
     (TraditionalChinese, SignInStep) =>
-      "開啟 SeekMoon，在「設定 → 帳戶」中登入此帳戶。"
+      "開啟 MoonBit 365，在「設定 → 帳戶」中登入此帳戶。"
     (Japanese, SignInStep) =>
-      "SeekMoon を開き、「設定 → アカウント」でこのアカウントにログインします。"
+      "MoonBit 365 を開き、「設定 → アカウント」でこのアカウントにログインします。"
     (English, RemoteControlStep) =>
       "Turn on Remote control under Settings → Connections → Remote access."
     (Spanish, RemoteControlStep) =>
@@ -75,14 +76,14 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, RemoteControlStep) =>
       "「設定 → 接続 → リモートアクセス」でリモート操作を有効にします。"
     (English, ListedWhileRunning) =>
-      "The computer then appears online under Settings → Device whenever SeekMoon is running on it."
+      "The computer then appears online under Settings → Device whenever MoonBit 365 is running on it."
     (Spanish, ListedWhileRunning) =>
-      "Después, el equipo aparecerá en línea en Ajustes → Dispositivo mientras SeekMoon esté abierto en él."
+      "Después, el equipo aparecerá en línea en Ajustes → Dispositivo mientras MoonBit 365 esté abierto en él."
     (SimplifiedChinese, ListedWhileRunning) =>
-      "之后，只要这台电脑上的 SeekMoon 正在运行，它就会在设置 → 设备中显示为在线。"
+      "之后，只要这台电脑上的 MoonBit 365 正在运行，它就会在设置 → 设备中显示为在线。"
     (TraditionalChinese, ListedWhileRunning) =>
-      "之後，只要這台電腦上的 SeekMoon 正在執行，它就會在設定 → 裝置中顯示為在線。"
+      "之後，只要這台電腦上的 MoonBit 365 正在執行，它就會在設定 → 裝置中顯示為在線。"
     (Japanese, ListedWhileRunning) =>
-      "以降、そのコンピューターで SeekMoon が起動している間は設定 → デバイスにオンラインとして表示されます。"
+      "以降、そのコンピューターで MoonBit 365 が起動している間は設定 → デバイスにオンラインとして表示されます。"
   }
 }

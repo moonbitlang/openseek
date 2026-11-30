@@ -4861,7 +4861,7 @@ fn update_msg(
         CheckBroken(version~, reason~) => {
           // A broken package entry can only be the publisher's fault:
           // loud both ways.
-          let message = "SeekMoon \{version} is published but its package is unusable: \{reason}"
+          let message = "MoonBit 365 \{version} is published but its package is unusable: \{reason}"
           let (cmd, next) = if explicit {
             (@cmd.none, model)
           } else {
@@ -8414,15 +8414,15 @@ fn update_device_msg(
         BridgeLost(
           match model.locale {
             SimplifiedChinese =>
-              "无法连接 SeekMoon。请确认 SeekMoon 正在运行，然后重新打开此页面。"
+              "无法连接 MoonBit 365。请确认 MoonBit 365 正在运行，然后重新打开此页面。"
             TraditionalChinese =>
-              "無法連線 SeekMoon。請確認 SeekMoon 正在執行，然後重新開啟此頁面。"
+              "無法連線 MoonBit 365。請確認 MoonBit 365 正在執行，然後重新開啟此頁面。"
             Japanese =>
-              "SeekMoon に接続できません。SeekMoon が起動していることを確認して、このページを開き直してください。"
+              "MoonBit 365 に接続できません。MoonBit 365 が起動していることを確認して、このページを開き直してください。"
             English =>
-              "Can't reach SeekMoon. Make sure SeekMoon is running, then reopen this page."
+              "Can't reach MoonBit 365. Make sure MoonBit 365 is running, then reopen this page."
             Spanish =>
-              "No se puede conectar con SeekMoon. Comprueba que esté en ejecución y vuelve a abrir esta página."
+              "No se puede conectar con MoonBit 365. Comprueba que esté en ejecución y vuelve a abrir esta página."
           },
         )
       } else {

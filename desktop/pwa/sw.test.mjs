@@ -114,9 +114,9 @@ test("an unreadable push still shows a notification", async () => {
   assert.deepEqual(
     sw.shown.slice(0, 3).map((item) => [item.title, item.tag]),
     [
-      ["SeekMoon", "/cloud"],
-      ["SeekMoon", "/cloud"],
-      ["SeekMoon", "/cloud"],
+      ["MoonBit 365", "/cloud"],
+      ["MoonBit 365", "/cloud"],
+      ["MoonBit 365", "/cloud"],
     ],
   );
   // Only root-relative paths are followed.

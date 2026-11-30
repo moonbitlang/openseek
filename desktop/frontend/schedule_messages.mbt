@@ -417,15 +417,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, SkippedAutomaticFolderUnavailable) =>
       "スキップ：ホストがこのタスクの自動作成された作業ディレクトリを準備できませんでした"
     (English, RefusedForeignOwner) =>
-      "Schedules are run by another SeekMoon open on this computer; change them there"
+      "Schedules are run by another MoonBit 365 open on this computer; change them there"
     (Spanish, RefusedForeignOwner) =>
-      "Otra instancia de SeekMoon abierta en este equipo ejecuta las programaciones; cámbialas allí"
+      "Otra instancia de MoonBit 365 abierta en este equipo ejecuta las programaciones; cámbialas allí"
     (SimplifiedChinese, RefusedForeignOwner) =>
-      "计划由这台电脑上另一个打开的 SeekMoon 运行，请在那里修改"
+      "计划由这台电脑上另一个打开的 MoonBit 365 运行，请在那里修改"
     (TraditionalChinese, RefusedForeignOwner) =>
-      "計劃由這台電腦上另一個開啟的 SeekMoon 執行，請在那裡修改"
+      "計劃由這台電腦上另一個開啟的 MoonBit 365 執行，請在那裡修改"
     (Japanese, RefusedForeignOwner) =>
-      "スケジュールはこのコンピューターで開いている別の SeekMoon が実行しています。そちらで変更してください"
+      "スケジュールはこのコンピューターで開いている別の MoonBit 365 が実行しています。そちらで変更してください"
     (English, RefusedMissing) => "This schedule no longer exists"
     (Spanish, RefusedMissing) => "Esta programación ya no existe"
     (SimplifiedChinese, RefusedMissing) => "此计划已不存在"

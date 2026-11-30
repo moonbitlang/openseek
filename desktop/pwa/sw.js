@@ -15,7 +15,7 @@ const Text = {
     approvalTitle: "Permission required",
     approval: (tool, detail) => `${tool} is asking permission to ${detail}`,
     testTitle: "Notifications are on",
-    test: "SeekMoon will notify this device when a task needs you.",
+    test: "MoonBit 365 will notify this device when a task needs you.",
   },
   "zh-Hans": {
     finished: "任务已完成",
@@ -25,7 +25,7 @@ const Text = {
     approvalTitle: "需要授权",
     approval: (tool, detail) => `${tool} 请求授权：${detail}`,
     testTitle: "通知已开启",
-    test: "任务需要你处理时，SeekMoon 会通知这台设备。",
+    test: "任务需要你处理时，MoonBit 365 会通知这台设备。",
   },
   "zh-Hant": {
     finished: "任務已完成",
@@ -35,7 +35,7 @@ const Text = {
     approvalTitle: "需要授權",
     approval: (tool, detail) => `${tool} 請求授權：${detail}`,
     testTitle: "通知已開啟",
-    test: "任務需要你處理時，SeekMoon 會通知這台裝置。",
+    test: "任務需要你處理時，MoonBit 365 會通知這台裝置。",
   },
   ja: {
     finished: "タスクが完了しました",
@@ -45,7 +45,7 @@ const Text = {
     approvalTitle: "許可が必要です",
     approval: (tool, detail) => `${tool} が許可を要求しています：${detail}`,
     testTitle: "通知がオンになりました",
-    test: "タスクで対応が必要になると、SeekMoon がこのデバイスに通知します。",
+    test: "タスクで対応が必要になると、MoonBit 365 がこのデバイスに通知します。",
   },
   es: {
     finished: "Tarea finalizada",
@@ -55,7 +55,7 @@ const Text = {
     approvalTitle: "Se requiere permiso",
     approval: (tool, detail) => `${tool} solicita permiso para ${detail}`,
     testTitle: "Las notificaciones están activadas",
-    test: "SeekMoon avisará a este dispositivo cuando una tarea te necesite.",
+    test: "MoonBit 365 avisará a este dispositivo cuando una tarea te necesite.",
   },
 };
 
@@ -75,7 +75,7 @@ function finishTitle(text, kind, status) {
 // What a payload shows. Anything unreadable still shows a notification:
 // iOS revokes a subscription whose pushes show nothing.
 function present(payload) {
-  const fallback = { title: "SeekMoon", body: "", url: "/cloud" };
+  const fallback = { title: "MoonBit 365", body: "", url: "/cloud" };
   if (!payload || typeof payload !== "object" || payload.v !== 1) return fallback;
   const text = Text[payload.locale] ?? Text.en;
   const url = typeof payload.url === "string" && payload.url.startsWith("/") ? payload.url : "/cloud";

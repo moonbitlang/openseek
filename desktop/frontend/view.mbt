@@ -82,7 +82,7 @@ fn unlisted_conversation_label(
     if conv.composer_draft_present {
       shell_text(locale, NewChatLabel)
     } else {
-      "SeekMoon"
+      "MoonBit 365"
     }
   } else {
     task
@@ -2123,7 +2123,7 @@ fn console_gate_view(
   }
   @html.section(class="portal", [
     @html.div(class="portal-inner", [
-      @html.header(class="portal-header", [@html.h1("SeekMoon")]),
+      @html.header(class="portal-header", [@html.h1("MoonBit 365")]),
       @html.div(class="portal-card", card),
     ]),
   ])
@@ -2256,7 +2256,7 @@ fn view(
           @html.h1(
             class="topbar-title",
             if host_gated {
-              "SeekMoon"
+              "MoonBit 365"
             } else {
               model.cloud_title()
             },

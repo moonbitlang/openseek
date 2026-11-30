@@ -260,7 +260,7 @@ async test "the loopback listener takes the matching redirect and ignores strays
     let (granted, body) = browser.wait()
     let granted_page = body.text()
     assert_true(granted.code == 200)
-    assert_true(granted_page.contains("Return to SeekMoon"))
+    assert_true(granted_page.contains("Return to MoonBit 365"))
     assert_false(granted_page.contains("?device="))
     // The loopback page is self-contained, but its palette stays on the same
     // semantic contract as the app instead of reviving the retired short names.
