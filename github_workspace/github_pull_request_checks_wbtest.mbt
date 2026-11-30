@@ -1,7 +1,9 @@
 ///|
 #cfg(target="native")
 async test "concurrent workspaces use their own gh environment through pagination" {
-  guard @async.platform is not(Windows) else { return }
+  if @async.platform is Windows {
+    return
+  }
   let root = @fs.realpath(@fs.tmpdir(prefix="pr-checks-env"))
   defer @fs.remove(root, recursive=true)
   let head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
