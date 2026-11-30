@@ -653,6 +653,7 @@ fn follower_test_config(
     api_key: "test",
     key_env: "DEEPSEEK",
     api_url: None,
+    telemetry_headers: false,
     model: "test",
     context_window: None,
     thinking: ThinkingMax,

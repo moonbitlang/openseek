@@ -107,7 +107,11 @@ async fn run_serve(
       (
         None,
         Session(
-          SessionId("serve"),
+          @agent_session.SessionId::generated(
+            prefix="serve",
+            now_ms=@env.now().reinterpret_as_int64(),
+            salt=@setup.random_salt(),
+          ),
           system_prompt=@setup.configured_system_prompt(
             matches,
             model,
@@ -285,6 +289,7 @@ async fn run_serve(
       api_url?,
       thinking~,
       retry_attempts=1,
+      telemetry_headers={ "X-MoonBit-Session-Id": initial_session.id().value() },
     )
     fn cancel_prediction() {
       if prediction is Some((_, task)) {
