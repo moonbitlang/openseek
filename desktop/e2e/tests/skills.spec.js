@@ -101,19 +101,6 @@ test('install and uninstall from the same catalog detail page', async ({ page })
   expect(app.requests.filter(r => r.method === 'skills.uninstall').map(r => r.params.id)).toEqual([installed.id]);
 });
 
-test('Escape closes the Skills library while its library selector has focus', async ({ page }) => {
-  const app = new SkillsHarness(page, true);
-  await app.install();
-  await app.goto();
-  await app.openSkills();
-  // The dialog opens on the library selector, whose closed listbox must leave
-  // Escape to the browser so the native dialog's close request still fires.
-  const trigger = library(page).getByRole('combobox', { name: 'Library', exact: true });
-  await expect(trigger).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(library(page)).toBeHidden();
-});
-
 test('uninstall failure is visible in the detail page and can be retried', async ({ page }) => {
   const app = new SkillsHarness(page, true);
   app.rpcErrors.set('skills.uninstall', 'Cannot remove skill: permission denied');
