@@ -127,6 +127,8 @@ pub(all) enum Event {
   )
   AutoCompactionFailed(error~ : String)
   ContextYield(to_sequence~ : Int32, answer~ : String)
+  CeilingContinue
+  CeilingContinuePaused(reason~ : String)
 
   // ── subrun ─────────────────────────────────────────────────────────────
   /// A nested sub-run (a review, an explore) began inside this run. `id` is

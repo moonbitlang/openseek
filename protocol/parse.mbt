@@ -282,6 +282,9 @@ pub fn parse(line : Json) -> Event? {
       }
       Some(ContextYield(to_sequence~, answer~))
     }
+    "ceiling_continue" => Some(CeilingContinue)
+    "ceiling_continue_paused" =>
+      text(fields, "reason").map(reason => CeilingContinuePaused(reason~))
     "session_started" => {
       guard text(fields, "session") is Some(session) &&
         text(fields, "session_root") is Some(session_root) else {
