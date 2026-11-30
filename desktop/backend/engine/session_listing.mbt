@@ -50,35 +50,8 @@ async fn session_group(
     let unstamped : Array[@protocol.SessionListEntry] = []
     for id in store.list() {
       let path = store.session_file(id) catch { _ => continue }
-      let stamp = Some(file_stamp(@fs.mtime(path))) catch { _ => None }
-      let title = if store.title(id) is Some(title) {
-        title
-      } else if stamp is Some(_) {
-        // A damaged transcript must not hide the rest of the sidebar.
-        let title = store.backfill_title(id) catch {
-          @store.TitleBackfillError(title~, cause~) => {
-            if @xlog.warn() is Some(event) {
-              event
-              ..write_object_begin()
-              ..write_object_field(
-                "event", "desktop_session_title_backfill_failed",
-              )
-              ..write_object_field("session", id.value())
-              ..write_object_field("error", cause.to_string())
-              .write_object_end()
-            }
-            Some(title)
-          }
-          _ => None
-        }
-        title.unwrap_or("")
-      } else {
-        ""
-      }
-      let updated_at_ms = stamp.map(stamp => {
-        let (seconds, nanoseconds) = stamp
-        (seconds * 1000 + (nanoseconds / 1000000).to_int64()).to_double()
-      })
+      let (title, stamp) = session_title_and_stamp(store, id, path~)
+      let updated_at_ms = stamp.map(stamp_to_ms)
       // Like the model record: a damaged artifacts sidecar must not hide the
       // row; it simply renders without PR badges.
       let pull_requests : Array[String] = if artifacts {
@@ -124,6 +97,44 @@ async fn session_group(
     error => return failed("session list failed: \{error}")
   }
   { workspace, name, session_root: root, sessions, error: "", }
+}
+
+///|
+async fn session_title_and_stamp(
+  store : @store.SessionStore,
+  id : @agent_session.SessionId,
+  path~ : String,
+) -> (String, (Int64, Int32)?) {
+  let stamp = Some(file_stamp(@fs.mtime(path))) catch { _ => None }
+  let title = if store.title(id) is Some(title) {
+    title
+  } else if stamp is Some(_) {
+    // A damaged transcript must not hide the rest of the sidebar.
+    let title = store.backfill_title(id) catch {
+      @store.TitleBackfillError(title~, cause~) => {
+        if @xlog.warn() is Some(event) {
+          event
+          ..write_object_begin()
+          ..write_object_field("event", "desktop_session_title_backfill_failed")
+          ..write_object_field("session", id.value())
+          ..write_object_field("error", cause.to_string())
+          .write_object_end()
+        }
+        Some(title)
+      }
+      _ => None
+    }
+    title.unwrap_or("")
+  } else {
+    ""
+  }
+  (title, stamp)
+}
+
+///|
+fn stamp_to_ms(stamp : (Int64, Int32)) -> Double {
+  let (seconds, nanoseconds) = stamp
+  (seconds * 1000 + (nanoseconds / 1000000).to_int64()).to_double()
 }
 
 ///|
