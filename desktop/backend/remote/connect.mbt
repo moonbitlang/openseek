@@ -23,7 +23,26 @@ priv suberror RegistrationRefused {
 }
 
 ///|
-const ReconnectDelayMs = 3_000
+const ReconnectInitialDelayMs = 3_000
+
+///|
+const ReconnectMaxDelayMs = 60_000
+
+///|
+/// Exponential backoff (3s..60s) with equal jitter in `[base / 2, base]` so
+/// simultaneous disconnects (such as a relay deploy) spread retries across a
+/// window instead of retrying in lockstep.
+fn next_reconnect_delay_ms(failures : Int32) -> Int32 {
+  let shift = failures.clamp(min=0, max=5)
+  let scaled = ReconnectInitialDelayMs << shift
+  let base = if scaled > ReconnectMaxDelayMs {
+    ReconnectMaxDelayMs
+  } else {
+    scaled
+  }
+  let half = base / 2
+  half + @random.int32(limit=base - half + 1)
+}
 
 ///|
 /// Keep one control connection registered, retrying transient failures
@@ -34,8 +53,9 @@ async fn RelayActor::run_connector(
   self : RelayActor,
   config : @auth.ConnectorConfig,
 ) -> String {
+  let mut consecutive_failures = 0
   for ;; {
-    self.connect_once(config) catch {
+    self.connect_once(config, on_registered=() => consecutive_failures = 0) catch {
       RegistrationRefused(message) => {
         self.dropped()
         return message
@@ -50,7 +70,9 @@ async fn RelayActor::run_connector(
         }
     }
     self.dropped()
-    @async.sleep(ReconnectDelayMs)
+    let delay_ms = next_reconnect_delay_ms(consecutive_failures)
+    consecutive_failures += 1
+    @async.sleep(delay_ms)
   }
 }
 
@@ -60,6 +82,7 @@ async fn RelayActor::run_connector(
 async fn RelayActor::connect_once(
   self : RelayActor,
   config : @auth.ConnectorConfig,
+  on_registered? : () -> Unit,
 ) -> Unit {
   let control = @websocket.Conn::connect(config.relay_url)
   defer control.close()
@@ -78,6 +101,9 @@ async fn RelayActor::connect_once(
       raise ConnectorError("relay broke the control protocol")
   }
   self.registered(device)
+  if on_registered is Some(callback) {
+    callback()
+  }
   // Push triggers go out on this control socket while it stays registered.
   // Subscribing and reading the seed share one non-suspending turn, so no
   // event falls between them; a trigger raised while the tunnel is down is

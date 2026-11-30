@@ -1060,6 +1060,9 @@ priv struct DeviceState {
   // Drives the reconnect backoff and the BridgeLost threshold; always 0 for
   // the proton channel, whose bridge never reconnects.
   reconnect_failures : Int32
+  // A reconnect attempt was deferred because the browser document was hidden.
+  // Cleared and retried immediately when the document returns to the foreground.
+  reconnect_paused : Bool
   // Incremented at every BridgeReady. Session-list replies carry the value
   // captured when their request was issued, so a reply from a dead connection
   // cannot overwrite the lists rebuilt after reconnect.
@@ -1123,6 +1126,7 @@ fn empty_device_state(channel : @interop.ChannelId) -> DeviceState {
     websocket_epoch: 0,
     reconnect_attempt: 0,
     reconnect_failures: 0,
+    reconnect_paused: false,
     connection_generation: 0,
     approval_snapshot: None,
     questions: @user_questions.Model(),
@@ -1333,6 +1337,10 @@ priv struct Model {
   // has its own `focused` channel; both facts, together with `screen`, decide
   // whether a completed turn was actually visible to the reader.
   window_focused : Bool
+  // Whether the browser document is currently hidden (background tab, locked
+  // screen, or backgrounded mobile WebView). Gates background reconnect probes
+  // for offline remote devices until the page returns to the foreground.
+  page_hidden : Bool
   // Installed package version supplied by the native host's `app.info` op.
   app_version : String
   // From the same op: a development build's console entry URL, the loopback
@@ -1911,6 +1919,8 @@ priv enum Msg {
   // The native window gained or lost OS focus. This is deliberately distinct
   // from the selected device channel stored in `Model.focused`.
   WindowFocusChanged(Bool)
+  // The browser document moved between foreground and background visibility.
+  PageVisibilityChanged(hidden~ : Bool)
   TestApiConnection(String?)
   ApiConnectionProbed(Int32, @protocol.ApiConnectionProbeReply)
   SaveApiKey
@@ -2274,8 +2284,8 @@ priv enum DeviceMsg {
   // rejects a callback queued by an earlier occupant of the same device id.
   ChannelDown(websocket_epoch~ : Int32)
   // A scheduled reconnect attempt came due. Dropped harmlessly when the
-  // device was removed or re-added in the meantime.
-  ReconnectDue(websocket_epoch~ : Int32)
+  // device was removed, re-added, or already advanced to a newer attempt.
+  ReconnectDue(websocket_epoch~ : Int32, attempt~ : Int32)
   // A file-panel-scoped host push (`fs.changed`, `fs.watch_failed`,
   // `lsp.diagnostics`),
   // stamped with its channel: the panel serves the focused conversation,
@@ -2725,6 +2735,19 @@ fn empty_conversation(
 }
 
 ///|
+/// Read `document.hidden` once at startup so a console opened in a background
+/// tab starts paused; headless test runtimes have no document and default to
+/// visible.
+fn initial_page_hidden() -> Bool {
+  guard @interop.js_prop(@js.globalThis, "document") is Some(document) else {
+    return false
+  }
+  @interop.js_prop(document, "hidden")
+  .map(value => value.cast())
+  .unwrap_or(false)
+}
+
+///|
 /// `desktop` is whether this page runs inside the proton window rather than
 /// as a browser console: one bundle serves both, and `main` reads the
 /// difference once from the bridge the host installs before any page script.
@@ -2816,6 +2839,7 @@ fn initial_model(
     is_desktop: desktop,
     is_android_app: android,
     window_focused: !desktop || @interop.page_has_focus(),
+    page_hidden: !desktop && initial_page_hidden(),
     app_version: "development",
     console_url: None,
     // Every page is the console. A browser page signs in against the relay

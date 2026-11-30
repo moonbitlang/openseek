@@ -770,6 +770,12 @@ fn main {
               emit.map((_ : Unit) => AppToggleMaximizedRequested),
             ),
           )
+        } else {
+          subs.push(
+            @sub.on_visibility_change(
+              emit.map(hidden => PageVisibilityChanged(hidden~)),
+            ),
+          )
         }
         subs.push(
           rendered_external_link_subscription(
