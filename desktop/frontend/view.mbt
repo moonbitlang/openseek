@@ -2444,7 +2444,7 @@ fn view(
                 @conversation_overview.view(
                   locale=model.locale,
                   model.overview,
-                  changes=Some(model.file_panel.overview_changes(model.locale)),
+                  changes=model.file_panel.overview_changes(model.locale),
                   dispatch.map(msg => Overview(msg)),
                 )
               } else {
