@@ -29,24 +29,17 @@ const ReconnectInitialDelayMs = 3_000
 const ReconnectMaxDelayMs = 60_000
 
 ///|
-/// Exponential backoff base for consecutive relay connection failures:
-/// 3s, 6s, 12s, 24s, 48s, capped at 60s.
-fn reconnect_base_delay_ms(failures : Int32) -> Int32 {
+/// Exponential backoff (3s..60s) with equal jitter in `[base / 2, base]` so
+/// simultaneous disconnects (such as a relay deploy) spread retries across a
+/// window instead of retrying in lockstep.
+fn next_reconnect_delay_ms(failures : Int32) -> Int32 {
   let shift = failures.clamp(min=0, max=5)
   let scaled = ReconnectInitialDelayMs << shift
-  if scaled > ReconnectMaxDelayMs {
+  let base = if scaled > ReconnectMaxDelayMs {
     ReconnectMaxDelayMs
   } else {
     scaled
   }
-}
-
-///|
-/// Equal jitter in `[base / 2, base]` so simultaneous disconnects (such as a
-/// relay deploy) spread retries across a window instead of retrying in
-/// lockstep, while staying bounded by `ReconnectMaxDelayMs`.
-fn next_reconnect_delay_ms(failures : Int32) -> Int32 {
-  let base = reconnect_base_delay_ms(failures)
   let half = base / 2
   half + @random.int32(limit=base - half + 1)
 }
