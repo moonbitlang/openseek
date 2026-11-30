@@ -125,7 +125,7 @@ fn local_console_state(login_return_to~ : String) -> ConsoleState {
     roster: [
       {
         id: @interop.LocalDeviceId,
-        name: "SeekMoon",
+        name: "MoonBit 365",
         hostname: None,
         online: true,
       },

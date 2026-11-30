@@ -9,7 +9,7 @@ Committing, pushing, opening pull requests, and investigating GitHub CI.
 
 ## Attribution and session links
 
-- For commits you author, put `Co-Authored-By: SeekMoon <seekmoon@moonbitlang.com>` in its own final paragraph. End PR descriptions you write with `Generated with SeekMoon`. Add each marker once, only to your own work.
+- For commits you author, put `Co-Authored-By: OpenSeek <seekmoon@moonbitlang.com>` in its own final paragraph. End PR descriptions you write with `Generated with OpenSeek`. Add each marker once, only to your own work.
 - For each PR opened during the session, including by a script or workflow, attach it once if `seekmoon` MCP is available: `@mcp.call("seekmoon", "artifacts_attach", { "type": "pull_request", "url": pr_url })`.
 
 ## CI

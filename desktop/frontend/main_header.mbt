@@ -10,7 +10,7 @@ fn Model::selected_conversation_title(self : Model) -> String {
     return self.cloud_title()
   }
   guard self.conversation_selection() is Some(selected) else {
-    return "SeekMoon"
+    return "MoonBit 365"
   }
   if self.device_state(selected.channel) is Some(device) {
     let items = match selected.record {

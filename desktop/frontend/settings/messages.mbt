@@ -217,11 +217,11 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, SshHosts) => "SSH 主机"
     (TraditionalChinese, SshHosts) => "SSH 主機"
     (Japanese, SshHosts) => "SSH ホスト"
-    (English, HelpImproveSeekMoon) => "Help improve SeekMoon"
-    (Spanish, HelpImproveSeekMoon) => "Ayudar a mejorar SeekMoon"
-    (SimplifiedChinese, HelpImproveSeekMoon) => "帮助改进 SeekMoon"
-    (TraditionalChinese, HelpImproveSeekMoon) => "協助改進 SeekMoon"
-    (Japanese, HelpImproveSeekMoon) => "SeekMoon の改善に協力する"
+    (English, HelpImproveSeekMoon) => "Help improve MoonBit 365"
+    (Spanish, HelpImproveSeekMoon) => "Ayudar a mejorar MoonBit 365"
+    (SimplifiedChinese, HelpImproveSeekMoon) => "帮助改进 MoonBit 365"
+    (TraditionalChinese, HelpImproveSeekMoon) => "協助改進 MoonBit 365"
+    (Japanese, HelpImproveSeekMoon) => "MoonBit 365 の改善に協力する"
     (English, ContentImprovementDescription) =>
       "Allow us to use your Cloud chat content (including existing history) to evaluate and improve tools, including training and optimizing models. Turning this off will not affect chat features or history."
     (Spanish, ContentImprovementDescription) =>
@@ -794,15 +794,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, OptionalEndpointKey) =>
       "エンドポイントにキーが必要な場合は入力してください。"
     (English, OwnProviderDescription) =>
-      "SeekMoon does not provide a hosted API. Requests go straight from this machine to your own model provider, billed to your account. Your API key is stored only on this machine — SeekMoon never reads it."
+      "MoonBit 365 does not provide a hosted API. Requests go straight from this machine to your own model provider, billed to your account. Your API key is stored only on this machine — MoonBit 365 never reads it."
     (Spanish, OwnProviderDescription) =>
-      "SeekMoon no proporciona una API alojada. Las solicitudes se envían directamente desde este equipo a tu proveedor de modelos y se facturan a tu cuenta. Tu clave de API solo se almacena en este equipo; SeekMoon nunca la lee."
+      "MoonBit 365 no proporciona una API alojada. Las solicitudes se envían directamente desde este equipo a tu proveedor de modelos y se facturan a tu cuenta. Tu clave de API solo se almacena en este equipo; MoonBit 365 nunca la lee."
     (SimplifiedChinese, OwnProviderDescription) =>
-      "SeekMoon 不提供托管 API。请求从此设备直接发送至你选择的模型服务商，费用由你的账户承担。API 密钥仅保存在此设备上，SeekMoon 不会读取它。"
+      "MoonBit 365 不提供托管 API。请求从此设备直接发送至你选择的模型服务商，费用由你的账户承担。API 密钥仅保存在此设备上，MoonBit 365 不会读取它。"
     (TraditionalChinese, OwnProviderDescription) =>
-      "SeekMoon 不提供託管 API。請求從此裝置直接傳送至你選擇的模型服務商，費用由你的帳戶承擔。API 金鑰僅儲存在此裝置上，SeekMoon 不會讀取它。"
+      "MoonBit 365 不提供託管 API。請求從此裝置直接傳送至你選擇的模型服務商，費用由你的帳戶承擔。API 金鑰僅儲存在此裝置上，MoonBit 365 不會讀取它。"
     (Japanese, OwnProviderDescription) =>
-      "SeekMoon はホスト型 API を提供していません。リクエストはこのデバイスから選択したモデルプロバイダーに直接送信され、料金はあなたのアカウントに請求されます。API キーはこのデバイスにのみ保存され、SeekMoon が読み取ることはありません。"
+      "MoonBit 365 はホスト型 API を提供していません。リクエストはこのデバイスから選択したモデルプロバイダーに直接送信され、料金はあなたのアカウントに請求されます。API キーはこのデバイスにのみ保存され、MoonBit 365 が読み取ることはありません。"
     (English, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (Spanish, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (SimplifiedChinese, DeepseekKeysLink) =>
@@ -902,15 +902,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, SaveApiKey) => "儲存 API 金鑰"
     (Japanese, SaveApiKey) => "API キーを保存"
     (English, KeyStorageDescription) =>
-      "Stored on this machine and sent only with API requests. SeekMoon never reads it."
+      "Stored on this machine and sent only with API requests. MoonBit 365 never reads it."
     (Spanish, KeyStorageDescription) =>
-      "Se almacena en este equipo y solo se envía con las solicitudes de API. SeekMoon nunca la lee."
+      "Se almacena en este equipo y solo se envía con las solicitudes de API. MoonBit 365 nunca la lee."
     (SimplifiedChinese, KeyStorageDescription) =>
-      "保存在此设备上，仅随 API 请求发送。SeekMoon 不会读取它。"
+      "保存在此设备上，仅随 API 请求发送。MoonBit 365 不会读取它。"
     (TraditionalChinese, KeyStorageDescription) =>
-      "儲存在此裝置上，僅隨 API 請求傳送。SeekMoon 不會讀取它。"
+      "儲存在此裝置上，僅隨 API 請求傳送。MoonBit 365 不會讀取它。"
     (Japanese, KeyStorageDescription) =>
-      "このデバイスに保存され、API リクエストでのみ送信されます。SeekMoon が読み取ることはありません。"
+      "このデバイスに保存され、API リクエストでのみ送信されます。MoonBit 365 が読み取ることはありません。"
     (English, Language) => "Language"
     (Spanish, Language) => "Idioma"
     (SimplifiedChinese, Language) => "语言"
@@ -1164,12 +1164,12 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, LoadingSettings) => "正在加载运行设置…"
     (TraditionalChinese, LoadingSettings) => "正在載入執行設定…"
     (Japanese, LoadingSettings) => "実行設定を読み込み中…"
-    (English, RuntimeSettings) => "Runtime settings for the SeekMoon engine."
+    (English, RuntimeSettings) => "Runtime settings for the OpenSeek engine."
     (Spanish, RuntimeSettings) =>
-      "Configuración de ejecución del motor de SeekMoon."
-    (SimplifiedChinese, RuntimeSettings) => "SeekMoon 引擎的运行设置。"
-    (TraditionalChinese, RuntimeSettings) => "SeekMoon 引擎的執行設定。"
-    (Japanese, RuntimeSettings) => "SeekMoon エンジンの実行設定。"
+      "Configuración de ejecución del motor de OpenSeek."
+    (SimplifiedChinese, RuntimeSettings) => "OpenSeek 引擎的运行设置。"
+    (TraditionalChinese, RuntimeSettings) => "OpenSeek 引擎的執行設定。"
+    (Japanese, RuntimeSettings) => "OpenSeek エンジンの実行設定。"
     (English, DeepseekKey) => "Enter a DeepSeek API key to start."
     (Spanish, DeepseekKey) =>
       "Introduce una clave de API de DeepSeek para empezar."

@@ -8,7 +8,7 @@ async fn ApiState::deliver_actions_notice(
     Failed => "CI failed for"
     Passed => "Observed CI checks are green for"
   }
-  let message = "SeekMoon PR monitor: \{state} \{url} at commit \{head}. Continue the PR work in this conversation using this result."
+  let message = "MoonBit 365 PR monitor: \{state} \{url} at commit \{head}. Continue the PR work in this conversation using this result."
   self.deliver_session_input(session, message, @uuid.mint(), retry_dropped=true) catch {
     error => {
       if @xlog.warn() is Some(event) {

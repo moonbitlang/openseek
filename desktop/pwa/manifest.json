@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "SeekMoon",
-  "short_name": "SeekMoon",
+  "name": "MoonBit 365",
+  "short_name": "MoonBit 365",
   "start_url": "/cloud",
   "scope": "/",
   "display": "standalone",

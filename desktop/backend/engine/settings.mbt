@@ -258,7 +258,7 @@ pub async fn update_settings(
   let current = load_engine_settings(manager.runtime_dir)
   guard current.version <= EngineSettingsVersion else {
     raise EngineError(
-      "engine settings were written by a newer SeekMoon; update the app to change them",
+      "engine settings were written by a newer MoonBit 365; update the app to change them",
     )
   }
   let edits_json = patch.provider is Some(_) ||

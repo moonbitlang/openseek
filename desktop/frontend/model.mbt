@@ -3032,7 +3032,7 @@ fn Model::focused_device_name(self : Model) -> String {
       return meta.name
     }
   }
-  "SeekMoon"
+  "MoonBit 365"
 }
 
 ///|

@@ -27,7 +27,7 @@ test('unhandled rejection shows a crash page without interpreting HTML', async (
   await page.evaluate(() => window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', {
     promise: Promise.resolve(), reason: 'rejected <tag>',
   })));
-  await expect(page.getByRole('heading', { name: 'SeekMoon stopped unexpectedly' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'MoonBit 365 stopped unexpectedly' })).toBeVisible();
   const detail = page.locator('#frontend-crash-detail');
   await expect(detail).toHaveText('rejected <tag>');
   await expect(detail.locator('tag')).toHaveCount(0);
@@ -39,7 +39,7 @@ test('fallback presentation remains readable without the application stylesheet'
       .forEach(element => element.remove());
     window.dispatchEvent(new ErrorEvent('error', { error: new Error('stylesheet unavailable') }));
   });
-  await expect(page.getByRole('heading', { name: 'SeekMoon stopped unexpectedly' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'MoonBit 365 stopped unexpectedly' })).toBeVisible();
   await expect(page.locator('#frontend-crash')).toHaveCSS('display', 'grid');
   await expect(page.getByRole('button', { name: 'Reload', exact: true })).toHaveCSS('cursor', 'pointer');
 });

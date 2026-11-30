@@ -131,7 +131,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "diagrams" => (
-          #|      #|# Choosing diagrams and charts in SeekMoon
+          #|      #|# Choosing diagrams and charts in MoonBit 365
           #|      #|
           #|      #|Use a diagram when it makes a branch, boundary, dependency, or message order easier to grasp than prose. Use an ordered list for a simple series of steps or a Markdown table for a few exact values. Honor an explicitly requested format or one required by the project.
           #|      #|
@@ -147,7 +147,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|For trends, comparisons, distributions, or correlation in numeric data, see `guide:diagrams/charts`. If readers need to change inputs or filters, use an interactive HTML artifact (`guide:artifacts`).
           #|      #|
-          #|      #|Read only the selected guide. In the SeekMoon transcript, use complete Markdown fences with the exact lowercase language names for Mermaid, Diago, and PlantUML. Incomplete or invalid diagram fences stay as source. Use `$$` delimiters instead for KaTeX block math. Neither form needs an external renderer or image file.
+          #|      #|Read only the selected guide. In the MoonBit 365 transcript, use complete Markdown fences with the exact lowercase language names for Mermaid, Diago, and PlantUML. Incomplete or invalid diagram fences stay as source. Use `$$` delimiters instead for KaTeX block math. Neither form needs an external renderer or image file.
           #|      #|
           #|      #|Show only the elements that matter to the question. Explain what the reader should take away instead of repeating the labels in prose.
           #|      #|
@@ -246,7 +246,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|KaTeX can draw a flowchart from ordinary boxes and arrows, with text, formulas, or both as labels. The same technique works for a few connected components. For specific diagram types and features beyond KaTeX, see `guide:diagrams`.
           #|      #|
-          #|      #|In SeekMoon, put `$$` on separate opening and closing lines, with no code fence around the block.
+          #|      #|In MoonBit 365, put `$$` on separate opening and closing lines, with no code fence around the block.
           #|      #|
           #|      #|## A short workflow
           #|      #|
@@ -308,7 +308,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    "diagrams/plantuml" => (
           #|      #|# PlantUML: interactions and type relationships
           #|      #|
-          #|      #|Use a `plantuml` or `uml` fence, with `@startuml` and `@enduml` inside it. SeekMoon renders a subset of PlantUML; don't assume every extension or layout option in the standalone renderer is available.
+          #|      #|Use a `plantuml` or `uml` fence, with `@startuml` and `@enduml` inside it. MoonBit 365 renders a subset of PlantUML; don't assume every extension or layout option in the standalone renderer is available.
           #|      #|
           #|      #|## Sequence diagram
           #|      #|
@@ -348,7 +348,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|## Attribution and session links
           #|      #|
-          #|      #|- For commits you author, put `Co-Authored-By: SeekMoon <seekmoon@moonbitlang.com>` in its own final paragraph. End PR descriptions you write with `Generated with SeekMoon`. Add each marker once, only to your own work.
+          #|      #|- For commits you author, put `Co-Authored-By: OpenSeek <seekmoon@moonbitlang.com>` in its own final paragraph. End PR descriptions you write with `Generated with OpenSeek`. Add each marker once, only to your own work.
           #|      #|- For each PR opened during the session, including by a script or workflow, attach it once if `seekmoon` MCP is available: `@mcp.call("seekmoon", "artifacts_attach", { "type": "pull_request", "url": pr_url })`.
           #|      #|
           #|      #|## CI
@@ -515,13 +515,13 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|  Put exactly one path relative to the active workspace root on the line inside the fence. Do not use an absolute path, `file://`, `~`, or a path containing `..`; do not put file contents or multiple paths in this fence. Do not use this syntax for a file that has not been created or whose workspace location is unknown. When the user needs the contents in the answer, provide them directly; when citing a particular source file or line, use the ordinary Markdown link form above. Session-generated files use paths such as `scratch/artifact/answer.html` in this same fence. Add `artifact` after `openseek-file` to display a completed self-contained HTML/SVG file interactively inside the answer.
           #|      #|
-          #|      #|## Workspace File Previews in SeekMoon
+          #|      #|## Workspace File Previews in MoonBit 365
           #|      #|
           #|      #|When the user asks to view or preview a workspace file, or you finish a standalone visual deliverable such as an HTML page, PDF, image, or Office document, discover `preview_open` on the `seekmoon` MCP server and call it before your final response, unless the user requests otherwise. Save generated files first and pass the path relative to the workspace root. Keep a file reference in your response.
           #|      #|
           #|      #|Routine source-code edits do not require automatic preview. Inline interactive artifacts retain their existing inline rendering. If the tool is unavailable or fails, provide the file reference and briefly report the limitation. The result `opening` acknowledges acceptance, not successful rendering.
           #|      #|
-          #|      #|## Inline Diagrams in SeekMoon
+          #|      #|## Inline Diagrams in MoonBit 365
           #|      #|
           #|      #|When a diagram would make a workflow or relationship easier to understand, see `guide:diagrams` to choose a format.
           #|      #|

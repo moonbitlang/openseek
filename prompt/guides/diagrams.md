@@ -1,6 +1,6 @@
 Choosing between prose, tables, charts, and diagrams, and selecting a diagram format.
 
-# Choosing diagrams and charts in SeekMoon
+# Choosing diagrams and charts in MoonBit 365
 
 Use a diagram when it makes a branch, boundary, dependency, or message order easier to grasp than prose. Use an ordered list for a simple series of steps or a Markdown table for a few exact values. Honor an explicitly requested format or one required by the project.
 
@@ -16,6 +16,6 @@ Use Mermaid, PlantUML, or Diago/D2 only when the task calls for a specific diagr
 
 For trends, comparisons, distributions, or correlation in numeric data, see `guide:diagrams/charts`. If readers need to change inputs or filters, use an interactive HTML artifact (`guide:artifacts`).
 
-Read only the selected guide. In the SeekMoon transcript, use complete Markdown fences with the exact lowercase language names for Mermaid, Diago, and PlantUML. Incomplete or invalid diagram fences stay as source. Use `$$` delimiters instead for KaTeX block math. Neither form needs an external renderer or image file.
+Read only the selected guide. In the MoonBit 365 transcript, use complete Markdown fences with the exact lowercase language names for Mermaid, Diago, and PlantUML. Incomplete or invalid diagram fences stay as source. Use `$$` delimiters instead for KaTeX block math. Neither form needs an external renderer or image file.
 
 Show only the elements that matter to the question. Explain what the reader should take away instead of repeating the labels in prose.

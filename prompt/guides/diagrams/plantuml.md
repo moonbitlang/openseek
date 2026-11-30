@@ -2,7 +2,7 @@ Sequence and class diagrams with PlantUML.
 
 # PlantUML: interactions and type relationships
 
-Use a `plantuml` or `uml` fence, with `@startuml` and `@enduml` inside it. SeekMoon renders a subset of PlantUML; don't assume every extension or layout option in the standalone renderer is available.
+Use a `plantuml` or `uml` fence, with `@startuml` and `@enduml` inside it. MoonBit 365 renders a subset of PlantUML; don't assume every extension or layout option in the standalone renderer is available.
 
 ## Sequence diagram
 

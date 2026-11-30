@@ -11,7 +11,7 @@ test('Chinese covers feature pages, composer and dock after live switching', asy
     Object.defineProperty(navigator, 'languages', { configurable: true, value: ['zh-CN'] });
     window.dispatchEvent(new Event('languagechange'));
   });
-  await expect(page.locator('#task')).toHaveAttribute('placeholder', '让 SeekMoon 检查、编辑或解释此工作区。');
+  await expect(page.locator('#task')).toHaveAttribute('placeholder', '让 MoonBit 365 检查、编辑或解释此工作区。');
   await page.locator('#task').fill('检查工作区');
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible();
   await page.locator('#task').fill('');
@@ -51,7 +51,7 @@ test('language selection updates Settings and sidebar and persists across reload
   await expect(page.getByRole('button', { name: '保存 API 密钥', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '打开 config.toml', exact: true })).toBeVisible();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await expect(settings.getByText('保存在此设备上，仅随 API 请求发送。SeekMoon 不会读取它。')).toBeVisible();
+  await expect(settings.getByText('保存在此设备上，仅随 API 请求发送。MoonBit 365 不会读取它。')).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.language'))).toBe('zh-Hans');
   await settings.getByRole('button', { name: '关闭', exact: true }).click();
   const accountMenu = await openAccountMenu(page, '账户');
