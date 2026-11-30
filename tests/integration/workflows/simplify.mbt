@@ -131,7 +131,7 @@ fn FakeHost::simplify_child(
       if dir == "alpha" {
         assert_eq(Json::array(paths), ["alpha/a.mbt", "alpha/b.mbt"])
       }
-      if self.mode == "simplify-incomplete" {
+      if self.mode is ("simplify-incomplete" | "simplify-interrupted") {
         return Err("failed: step limit")
       }
       let head = self.fixture["head"]
@@ -323,7 +323,8 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-refused", "simplify-review-missing", "simplify-pr-fails", "simplify-parallel",
       "simplify-contended", "simplify-transient", "simplify-bad-number", "simplify-subdir",
       "simplify-dirty", "simplify-ahead", "simplify-master", "simplify-unavailable",
-      "simplify-local",
+      "simplify-rounds", "simplify-cap", "simplify-empty", "simplify-bad-rounds",
+      "simplify-interrupted", "simplify-local",
     ] {
     let host = fake_host("simplify", mode)
     host.fixture["head"] = head
@@ -379,6 +380,11 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
     let args = match mode {
       "simplify-publish" | "simplify-pr-fails" =>
         ["--pr", "--scouts", "2", "--max-prs", "8", "--", "pattern", "matching"]
+      "simplify-rounds" => ["2", "--rounds", "4", "--no-pr"]
+      "simplify-cap" | "simplify-interrupted" =>
+        ["1", "--rounds", "4", "--no-pr"]
+      "simplify-empty" => ["1", "--rounds", "4", "--no-pr", "--path", "queue"]
+      "simplify-bad-rounds" => ["--rounds", "5"]
       "simplify-limit" => ["--no-pr", "--max-prs", "2"]
       "simplify-dirty" | "simplify-local" =>
         ["--no-pr", "--path", "alpha", "--max-prs", "1"]
@@ -522,6 +528,53 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
             "packages=21 chosen=5 prs=1 accepted=1 rejected=1 skipped=3 tokens=108",
           ],
         )
+      }
+      "simplify-rounds" | "simplify-cap" => {
+        let cap = mode == "simplify-cap"
+        let workers = labels.filter(label => {
+          !label.has_prefix("simplify:scout-") &&
+          !label.has_prefix("simplify:review-")
+        })
+        let expected_workers = [
+          "simplify:alpha", "simplify:alpha/nested", "simplify:beta", "simplify:delta",
+        ]
+        if !cap {
+          expected_workers.push("simplify:gamma")
+        }
+        assert_eq(workers, expected_workers)
+        assert_eq(labels.filter(l => l.has_prefix("simplify:review-")), [
+          "simplify:review-1", "simplify:review-3",
+        ])
+        assert_eq(
+          labels.filter(l => l.has_prefix("simplify:scout-")).length(),
+          if cap {
+            1
+          } else {
+            2
+          },
+        )
+        (
+          true,
+          [
+            if cap {
+              "rounds=4 remaining=1 stop=round limit"
+            } else {
+              "rounds=3 remaining=0 stop=queue empty"
+            },
+          ],
+        )
+      }
+      "simplify-empty" => {
+        assert_eq(labels, ["simplify:scout-1"])
+        (true, ["rounds=0 remaining=0 stop=queue empty"])
+      }
+      "simplify-bad-rounds" => {
+        assert_eq(labels, [])
+        (false, ["--rounds takes a number from 1 to 4"])
+      }
+      "simplify-interrupted" => {
+        assert_eq(labels, ["simplify:scout-1", "simplify:alpha"])
+        (false, ["rounds=1 remaining=4 stop=incomplete"])
       }
       "simplify-limit" => {
         assert_eq(

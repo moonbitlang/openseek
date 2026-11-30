@@ -162,10 +162,14 @@ commit. `--pr` explicitly selects publication, the default. `--no-pr` uses cache
 `origin`. Publishing requires a signed-in `gh`. The packages are the directories of tracked `moon.pkg` files
 (`--path DIR`, repeatable, narrows them), each with its own non-generated
 `.mbt` files. Inventory counts source files using Git trees, so a partial clone can list packages without fetching their contents. Up to 16 read-only `explore` scouts (80 steps each) split the
-packages among them and cite candidates. The top 16 packages by candidate
-count each get a parallel `worker` in its own worktree, allowed to change only
+packages among them and cite candidates. Packages are ranked once by candidate
+count. In each round, up to 16 queued packages each get a parallel `worker` in its own worktree, allowed to change only
 that package's source files. Set `--scouts N` or `--max-prs N` to lower the
-scout or package count respectively. A change goes on to review only
+scout or per-round package count respectively. A leading width sets both.
+`--rounds N` allows 1 to 4 rounds (default 1). A package is tried once per
+sweep. An empty queue ends the sweep immediately. Each round reserves room
+for its reviewers within the host limit of 128 child starts. The report gives
+the rounds run, remaining candidate packages and stop reason. A change goes on to review only
 when its parent is the pinned commit and the worker reported `done`.
 Then a fresh `explore` child (60 steps) reads it as git objects and answers
 `VERDICT: ACCEPT` or `VERDICT: REJECT` on the first line. Each accepted change
