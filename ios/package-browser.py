@@ -43,7 +43,7 @@ def resource(path, url):
 
 # An empty main-resource URL lets WKWebView use the requested /cloud or
 # /device/... route as the document URL, including on a cold launch.
-origin = "https://seekmoon.moonbitlang.com/"
+origin = "https://moonbit365.com/"
 files = [browser / "sw.js", *sorted((browser / "assets").rglob("*"))]
 archive = {
     "WebMainResource": resource(browser / "index.html", ""),

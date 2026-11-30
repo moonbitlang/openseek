@@ -8,7 +8,7 @@ import {
 }
 
 // Values
-pub const AccountOrigin : String = "https://seekmoon.moonbitlang.com"
+pub const AccountOrigin : String = "https://moonbit365.com"
 
 // Errors
 pub suberror AuthError {
