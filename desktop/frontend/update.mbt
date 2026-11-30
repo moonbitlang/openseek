@@ -5201,6 +5201,27 @@ fn update_msg(
       }
       (cmd, model.mark_visible_conversation_read())
     }
+    PageVisibilityChanged(hidden~) =>
+      if hidden {
+        (@cmd.none, { ..model, page_hidden: true, })
+      } else {
+        let devices = model.devices.map(dev => {
+          if dev.reconnect_paused {
+            if dev.bridge is Connected || dev.bridge is HostIncompatible {
+              { ..dev, reconnect_paused: false, }
+            } else {
+              {
+                ..dev,
+                reconnect_attempt: dev.reconnect_attempt + 1,
+                reconnect_paused: false,
+              }
+            }
+          } else {
+            dev
+          }
+        })
+        (@cmd.none, { ..model, page_hidden: false, devices, })
+      }
     ViewportResized(width~) => {
       let narrow = width <= NarrowBreakpoint
       // The embedded viewer only learns its host's size through layout(),
@@ -8287,6 +8308,7 @@ fn update_device_msg(
         ..dev,
         bridge: Connected,
         reconnect_failures: 0,
+        reconnect_paused: false,
         connection_generation,
         approval_snapshot: None,
         questions: dev.questions.reconnecting(),
@@ -8397,7 +8419,14 @@ fn update_device_msg(
       if model.is_desktop && channel is Local {
         update_device_msg(dispatch, channel, BridgeReady, model)
       } else {
-        (@cmd.none, model.replace_device({ ..dev, bridge: HostIncompatible, }))
+        (
+          @cmd.none,
+          model.replace_device({
+            ..dev,
+            bridge: HostIncompatible,
+            reconnect_paused: false,
+          }),
+        )
       }
     ChannelDown(websocket_epoch~) => {
       // A close callback may already be queued when sign-out retires a
@@ -8428,25 +8457,56 @@ fn update_device_msg(
       } else {
         Connecting
       }
-      (
-        @cmd.delay(
-          dispatch(FromDevice(channel, ReconnectDue(websocket_epoch~))),
-          reconnect_delay(failures),
-        ),
-        model.replace_device({ ..dev, bridge, reconnect_failures: failures, }),
-      )
+      if model.page_hidden {
+        (
+          @cmd.none,
+          model.replace_device({
+            ..dev,
+            bridge,
+            reconnect_failures: failures,
+            reconnect_paused: true,
+          }),
+        )
+      } else {
+        (
+          @cmd.delay(
+            dispatch(
+              FromDevice(
+                channel,
+                ReconnectDue(websocket_epoch~, attempt=dev.reconnect_attempt),
+              ),
+            ),
+            reconnect_delay(failures),
+          ),
+          model.replace_device({
+            ..dev,
+            bridge,
+            reconnect_failures: failures,
+            reconnect_paused: false,
+          }),
+        )
+      }
     }
-    ReconnectDue(websocket_epoch~) => {
-      guard websocket_epoch == dev.websocket_epoch else {
+    ReconnectDue(websocket_epoch~, attempt~) => {
+      guard websocket_epoch == dev.websocket_epoch &&
+        attempt == dev.reconnect_attempt else {
         return (@cmd.none, model)
       }
-      (
-        @cmd.none,
-        model.replace_device({
-          ..dev,
-          reconnect_attempt: dev.reconnect_attempt + 1,
-        }),
-      )
+      guard !(dev.bridge is Connected || dev.bridge is HostIncompatible) else {
+        return (@cmd.none, model)
+      }
+      if model.page_hidden {
+        (@cmd.none, model.replace_device({ ..dev, reconnect_paused: true, }))
+      } else {
+        (
+          @cmd.none,
+          model.replace_device({
+            ..dev,
+            reconnect_attempt: dev.reconnect_attempt + 1,
+            reconnect_paused: false,
+          }),
+        )
+      }
     }
     FilePanel(msg) => {
       // The file panel serves the focused conversation; a background
@@ -13731,7 +13791,7 @@ test "socket losses mark the bridge lost at the third consecutive drop" {
   )
   let (_, due) = update(
     dispatch,
-    FromDevice(channel, ReconnectDue(websocket_epoch=0)),
+    FromDevice(channel, ReconnectDue(websocket_epoch=0, attempt=0)),
     one,
   )
   inspect(due.dev().reconnect_attempt, content="1")
@@ -13799,7 +13859,7 @@ test "late reconnect ticks cannot act on removed or re-added devices" {
   let model = test_model()
   let (_, next) = update(
     dispatch,
-    FromDevice(channel, ReconnectDue(websocket_epoch=1)),
+    FromDevice(channel, ReconnectDue(websocket_epoch=1, attempt=0)),
     model,
   )
   inspect(next.devices.length(), content="1")
@@ -13846,11 +13906,127 @@ test "late reconnect ticks cannot act on removed or re-added devices" {
   inspect(current_dev.websocket_epoch, content="2")
   let (_, stale) = update(
     dispatch,
-    FromDevice(same, ReconnectDue(websocket_epoch=1)),
+    FromDevice(same, ReconnectDue(websocket_epoch=1, attempt=0)),
     current,
   )
   assert_true(stale.devices == current.devices)
   inspect(stale.websocket_epoch, content="2")
+}
+
+///|
+test "hidden browser pages pause offline reconnects until returning to foreground" {
+  let scheduled : Array[Msg] = []
+  let dispatch = @cmd.Emit(msg => {
+    scheduled.push(msg)
+    @cmd.none
+  })
+  let offline : @interop.ChannelId = Remote("d_offline")
+  let online : @interop.ChannelId = Remote("d_online")
+  let incompatible : @interop.ChannelId = Remote("d_mismatch")
+  let model = {
+    ..initial_model(desktop=false),
+    devices: [
+      { ..empty_device_state(offline), bridge: Connected, websocket_epoch: 1, },
+      { ..empty_device_state(online), bridge: Connected, websocket_epoch: 2, },
+      {
+        ..empty_device_state(incompatible),
+        bridge: HostIncompatible,
+        websocket_epoch: 3,
+      },
+    ],
+    focused: offline,
+  }
+  // A drop while already hidden defers reconnection instead of scheduling a timer.
+  let (_, hidden) = update(dispatch, PageVisibilityChanged(hidden=true), model)
+  let (_, hidden_again) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=true),
+    hidden,
+  )
+  assert_true(hidden == hidden_again)
+  let (_, dropped_hidden) = update(
+    dispatch,
+    FromDevice(offline, ChannelDown(websocket_epoch=1)),
+    hidden,
+  )
+  assert_eq(scheduled.length(), 0)
+  guard dropped_hidden.device_state(offline) is Some(dev_paused) else {
+    fail("offline device missing")
+  }
+  assert_eq(dev_paused.reconnect_failures, 1)
+  assert_eq(dev_paused.reconnect_attempt, 0)
+  assert_true(dev_paused.reconnect_paused)
+  // Returning to the foreground resumes only the paused offline device once.
+  let (_, resumed) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=false),
+    dropped_hidden,
+  )
+  let (_, resumed_again) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=false),
+    resumed,
+  )
+  assert_true(resumed == resumed_again)
+  guard resumed.device_state(offline) is Some(dev_resumed) else {
+    fail("offline device missing after resume")
+  }
+  assert_eq(dev_resumed.reconnect_attempt, 1)
+  assert_false(dev_resumed.reconnect_paused)
+  guard resumed.device_state(online) is Some(dev_online) else {
+    fail("online device missing")
+  }
+  assert_eq(dev_online.reconnect_attempt, 0)
+  guard resumed.device_state(incompatible) is Some(dev_incompatible) else {
+    fail("incompatible device missing")
+  }
+  assert_eq(dev_incompatible.reconnect_attempt, 0)
+  // A timer scheduled before hiding defers when it fires while hidden, and a
+  // stale tick from the previous attempt is ignored after foreground resume.
+  let (_, dropped_visible) = update(
+    dispatch,
+    FromDevice(offline, ChannelDown(websocket_epoch=1)),
+    resumed,
+  )
+  assert_eq(scheduled.length(), 1)
+  assert_true(
+    scheduled[0]
+    is FromDevice(
+      Remote("d_offline"),
+      ReconnectDue(websocket_epoch=1, attempt=1),
+    ),
+  )
+  let (_, hidden_mid_backoff) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=true),
+    dropped_visible,
+  )
+  let (_, deferred) = update(
+    dispatch,
+    FromDevice(offline, ReconnectDue(websocket_epoch=1, attempt=1)),
+    hidden_mid_backoff,
+  )
+  guard deferred.device_state(offline) is Some(dev_deferred) else {
+    fail("deferred device missing")
+  }
+  assert_eq(dev_deferred.reconnect_attempt, 1)
+  assert_true(dev_deferred.reconnect_paused)
+  let (_, resumed_second) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=false),
+    deferred,
+  )
+  guard resumed_second.device_state(offline) is Some(dev_second) else {
+    fail("resumed device missing")
+  }
+  assert_eq(dev_second.reconnect_attempt, 2)
+  assert_false(dev_second.reconnect_paused)
+  let (_, stale_tick) = update(
+    dispatch,
+    FromDevice(offline, ReconnectDue(websocket_epoch=1, attempt=1)),
+    resumed_second,
+  )
+  assert_true(stale_tick.devices == resumed_second.devices)
 }
 
 ///|

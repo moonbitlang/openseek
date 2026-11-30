@@ -70,3 +70,34 @@ async test "a registered connector tells the relay about a settled run" {
     )
   })
 }
+
+///|
+test "relay reconnect backoff doubles and caps at 60s" {
+  assert_eq(reconnect_base_delay_ms(-1), 3_000)
+  assert_eq(reconnect_base_delay_ms(0), 3_000)
+  assert_eq(reconnect_base_delay_ms(1), 6_000)
+  assert_eq(reconnect_base_delay_ms(2), 12_000)
+  assert_eq(reconnect_base_delay_ms(3), 24_000)
+  assert_eq(reconnect_base_delay_ms(4), 48_000)
+  assert_eq(reconnect_base_delay_ms(5), 60_000)
+  assert_eq(reconnect_base_delay_ms(100), 60_000)
+}
+
+///|
+test "relay reconnect jitter stays within [base / 2, base]" {
+  for failures in 0..<=6 {
+    let base = reconnect_base_delay_ms(failures)
+    let half = base / 2
+    assert_eq(reconnect_delay_ms(failures, 0U), half)
+    assert_eq(
+      reconnect_delay_ms(failures, (base - half).reinterpret_as_uint()),
+      base,
+    )
+    for sample in [1U, 7U, 1_234U, 999_999U, 0xFFFF_FFFFU] {
+      let delay = reconnect_delay_ms(failures, sample)
+      assert_true(delay >= half && delay <= base)
+    }
+    let live = next_reconnect_delay_ms(failures)
+    assert_true(live >= half && live <= base)
+  }
+}
