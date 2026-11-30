@@ -120,8 +120,8 @@ fn skill_reference(
 
 ///|
 /// The client verifies the download's SHA-256, archive layout and metadata
-/// before writing a temporary ZIP. Decode it for our existing staging layer;
-/// only the complete staged directory is ever made live in the local library.
+/// before writing a temporary ZIP. Decode it and verify each entry's CRC-32
+/// before handing the files to the staging layer.
 async fn fetch_archive(
   registry : String,
   entry : String,
@@ -134,7 +134,7 @@ async fn fetch_archive(
       output="\{temporary}/skill.zip",
     )
     let bytes = @fs.read_binary(download.path)
-    let archive = @zip.read(
+    let archive = @zip.read_all(
       bytes,
       limits=archive_limits(bytes.length()),
       cancelled=@async.is_being_cancelled,
