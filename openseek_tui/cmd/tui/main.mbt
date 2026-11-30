@@ -367,6 +367,7 @@ fn tui_slash_commands() -> Array[@ui.SlashCommandSpec] {
       name="status",
       description="show TUI and openseek versions and session status",
     ),
+    SlashCommandSpec(name="skills", description="list installed skills"),
   ]
 }
 
@@ -379,9 +380,24 @@ async fn run_tui(config : AppConfig, initial : String?) -> Unit {
 }
 
 ///|
+/// Resolve a configured skills directory against `cwd` using the same
+/// platform-aware path rules as the engine (`internal/workspace_path`).
+fn resolve_skills_dir(cwd : String, path : String) -> String {
+  if @path.Path(path).is_absolute() {
+    path
+  } else {
+    @path.Path(cwd).join(Path(path)).normalize().to_string()
+  }
+}
+
+///|
 async fn run_app(config : AppConfig, initial : String?, ui : @ui.Ui) -> Unit {
   let state = State::State(config)
   let messages = @async.Queue(kind=Unbounded)
+  let builtins = @skill_library.BuiltinSkills()
+  let library_dir = @skill_library.global_library_dir().map(dir => {
+    resolve_skills_dir(config.cwd, dir)
+  })
   append_session_history(state, ui)
   // Show the status banner on startup (same line as `/status`) so the TUI and
   // openseek versions and generated session id are immediately visible.
@@ -390,11 +406,20 @@ async fn run_app(config : AppConfig, initial : String?, ui : @ui.Ui) -> Unit {
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true) <| () => { read_ui_events(ui, messages) }
     group.spawn_bg(no_wait=true) <| () => { tick_ui(messages) }
+    state.skills_syncing = true
+    group.spawn_bg(allow_failure=true, no_wait=true) <| () => {
+      let installed = builtins.sync(library_dir?)
+      ignore(
+        messages.try_put(SkillsSynced(installed~, errors=builtins.errors())) catch {
+          _ => false
+        },
+      )
+    }
     match initial {
       Some(task) => messages.put(UiInput(Steer(Prompt(task))))
       None => ()
     }
-    run_message_loop(state, ui, group, messages)
+    run_message_loop(state, ui, group, messages, library_dir)
   })
 }
 

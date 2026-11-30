@@ -58,6 +58,7 @@ fn EngineProcess::output_answered(
 priv struct EngineClient {
   config : AppConfig
   messages : @async.Queue[Msg]
+  library_dir : String?
   mut live : EngineProcess?
 }
 
@@ -65,8 +66,14 @@ priv struct EngineClient {
 fn EngineClient::EngineClient(
   config : AppConfig,
   messages : @async.Queue[Msg],
+  library_dir? : String,
 ) -> EngineClient {
-  { config, messages, live: None, }
+  { config, messages, library_dir, live: None, }
+}
+
+///|
+fn EngineClient::is_live(self : EngineClient) -> Bool {
+  self.live is Some(_)
 }
 
 ///|
@@ -82,6 +89,9 @@ async fn EngineClient::start(
   group : @async.TaskGroup,
 ) -> Unit {
   let child_env = engine_env(self.config, @env.get_env_vars())
+  if self.library_dir is Some(dir) {
+    child_env["OPENSEEK_GLOBAL_SKILLS_DIR"] = dir
+  }
   let proc = @process.spawn(
     group,
     self.config.engine,
