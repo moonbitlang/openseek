@@ -290,7 +290,7 @@ pub fn ApiState::ApiState(
     skills_dir?=resources.skills,
   )
   {
-    connectors: Service(resources.skills),
+    connectors: @connectors.create(resources.skills),
     codex: Actor(codex),
     codex_projects: ProjectCatalog(),
     codex_draft_threads: CodexDraftThreads(),

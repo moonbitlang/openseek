@@ -113,6 +113,14 @@ jobs:
           cd "$staged"
           MOON_WORK=off moon test --target native --deny-warn
 
+      - name: Test the standalone connector module
+        if: matrix.target == 'native'
+        run: |
+          staged="$RUNNER_TEMP/connectors-standalone"
+          node scripts/publish.mjs connectors --stage-only "$staged"
+          cd "$staged"
+          MOON_WORK=off moon test --target native --deny-warn
+
       - name: Check generated interfaces
         # Generated interfaces are toolchain-versioned, so compare them only
         # with the stable channel that owns the committed `.mbti`. This covers

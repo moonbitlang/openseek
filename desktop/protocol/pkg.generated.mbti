@@ -4,7 +4,6 @@ package "openseek_desktop/protocol"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
-  "moonbitlang/github_workspace/types",
   "moonbitlang/openseek_protocol",
 }
 
@@ -1208,65 +1207,6 @@ pub impl @json.FromJson for ConnectedPayload
 pub impl @json.ToJson for ConnectedPayload
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ConnectorAuthorization {
-  attempt : String
-  url : String
-  code : String?
-}
-pub fn ConnectorAuthorization::equal(Self, Self) -> Bool
-pub fn ConnectorAuthorization::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ConnectorAuthorization::not_equal(Self, Self) -> Bool
-pub fn ConnectorAuthorization::to_json(Self) -> @json.Json
-pub fn ConnectorAuthorization::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for ConnectorAuthorization
-pub impl @json.ToJson for ConnectorAuthorization
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ConnectorInfo {
-  id : String
-  name : String
-  skill : String
-  source : String
-  auth : String
-  connected : Bool
-  error : String?
-}
-pub fn ConnectorInfo::equal(Self, Self) -> Bool
-pub fn ConnectorInfo::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ConnectorInfo::not_equal(Self, Self) -> Bool
-pub fn ConnectorInfo::to_json(Self) -> @json.Json
-pub fn ConnectorInfo::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for ConnectorInfo
-pub impl @json.ToJson for ConnectorInfo
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ConnectorReply {
-  connectors : Array[ConnectorInfo]
-  authorization : ConnectorAuthorization?
-  error : String?
-}
-pub fn ConnectorReply::equal(Self, Self) -> Bool
-pub fn ConnectorReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ConnectorReply::not_equal(Self, Self) -> Bool
-pub fn ConnectorReply::to_json(Self) -> @json.Json
-pub fn ConnectorReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for ConnectorReply
-pub impl @json.ToJson for ConnectorReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ConnectorRequest {
-  id : String
-  attempt : String?
-}
-pub fn ConnectorRequest::equal(Self, Self) -> Bool
-pub fn ConnectorRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ConnectorRequest::not_equal(Self, Self) -> Bool
-pub fn ConnectorRequest::to_json(Self) -> @json.Json
-pub fn ConnectorRequest::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for ConnectorRequest
-pub impl @json.ToJson for ConnectorRequest
-
-#derive(Eq, @debug.Debug)
 pub(all) struct CreateDirectoryPayload {
   parent : String
   name : String
@@ -1753,7 +1693,7 @@ pub impl @json.ToJson for GithubPullRequestSummariesPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubPullRequestSummariesReply {
-  pull_requests : Map[String, @types.GitPullRequest]
+  pull_requests : Map[String, @moonbitlang/github_workspace/types.GitPullRequest]
 }
 pub fn GithubPullRequestSummariesReply::equal(Self, Self) -> Bool
 pub fn GithubPullRequestSummariesReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -1777,7 +1717,7 @@ pub impl @json.ToJson for GithubPullRequestSummaryPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubPullRequestSummaryReply {
-  pull_request : @types.GitPullRequest?
+  pull_request : @moonbitlang/github_workspace/types.GitPullRequest?
 }
 pub fn GithubPullRequestSummaryReply::equal(Self, Self) -> Bool
 pub fn GithubPullRequestSummaryReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -4859,62 +4799,70 @@ pub impl @json.FromJson for WorktreesReply
 pub impl @json.ToJson for WorktreesReply
 
 // Type aliases
-pub using @types {type GitBranchReply}
+pub using @moonbitlang/openseek_connectors/types {type ConnectorAuthorization}
 
-pub using @types {type GitChecks}
+pub using @moonbitlang/openseek_connectors/types {type ConnectorInfo}
 
-pub using @types {type GitDiffStat}
+pub using @moonbitlang/openseek_connectors/types {type ConnectorReply}
 
-pub using @types {type GitPullRequest}
+pub using @moonbitlang/openseek_connectors/types {type ConnectorRequest}
 
-pub using @types {type GitPullRequestReply}
+pub using @moonbitlang/github_workspace/types {type GitBranchReply}
 
-pub using @types {type GithubCheck}
+pub using @moonbitlang/github_workspace/types {type GitChecks}
 
-pub using @types {type GithubCheckoutChanges}
+pub using @moonbitlang/github_workspace/types {type GitDiffStat}
 
-pub using @types {type GithubCheckoutPayload}
+pub using @moonbitlang/github_workspace/types {type GitPullRequest}
 
-pub using @types {type GithubCheckoutReply}
+pub using @moonbitlang/github_workspace/types {type GitPullRequestReply}
 
-pub using @types {type GithubCheckoutStatus}
+pub using @moonbitlang/github_workspace/types {type GithubCheck}
 
-pub using @types {type GithubComment}
+pub using @moonbitlang/github_workspace/types {type GithubCheckoutChanges}
 
-pub using @types {type GithubCommentableFile}
+pub using @moonbitlang/github_workspace/types {type GithubCheckoutPayload}
 
-pub using @types {type GithubItem}
+pub using @moonbitlang/github_workspace/types {type GithubCheckoutReply}
 
-pub using @types {type GithubListKind}
+pub using @moonbitlang/github_workspace/types {type GithubCheckoutStatus}
 
-pub using @types {type GithubListPayload}
+pub using @moonbitlang/github_workspace/types {type GithubComment}
 
-pub using @types {type GithubListReply}
+pub using @moonbitlang/github_workspace/types {type GithubCommentableFile}
 
-pub using @types {type GithubPullRequestDetail}
+pub using @moonbitlang/github_workspace/types {type GithubItem}
 
-pub using @types {type GithubPullRequestPayload}
+pub using @moonbitlang/github_workspace/types {type GithubListKind}
 
-pub using @types {type GithubReview}
+pub using @moonbitlang/github_workspace/types {type GithubListPayload}
 
-pub using @types {type GithubReviewAction}
+pub using @moonbitlang/github_workspace/types {type GithubListReply}
 
-pub using @types {type GithubReviewComment}
+pub using @moonbitlang/github_workspace/types {type GithubPullRequestDetail}
 
-pub using @types {type GithubReviewFile}
+pub using @moonbitlang/github_workspace/types {type GithubPullRequestPayload}
 
-pub using @types {type GithubReviewFilePayload}
+pub using @moonbitlang/github_workspace/types {type GithubReview}
 
-pub using @types {type GithubReviewFileReply}
+pub using @moonbitlang/github_workspace/types {type GithubReviewAction}
 
-pub using @types {type GithubReviewMutationPayload}
+pub using @moonbitlang/github_workspace/types {type GithubReviewComment}
 
-pub using @types {type GithubReviewMutationReply}
+pub using @moonbitlang/github_workspace/types {type GithubReviewFile}
 
-pub using @types {type GithubReviewReply}
+pub using @moonbitlang/github_workspace/types {type GithubReviewFilePayload}
 
-pub using @types {type GithubReviewThread}
+pub using @moonbitlang/github_workspace/types {type GithubReviewFileReply}
 
-pub using @types {type GithubReviewer}
+pub using @moonbitlang/github_workspace/types {type GithubReviewMutationPayload}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewMutationReply}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewReply}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewThread}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewer}
 
 // Traits

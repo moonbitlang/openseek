@@ -1,5 +1,5 @@
 import {
-  "moonbitlang/openseek/agent_skill",
+  "moonbitlang/openseek_connectors" @shared,
   "moonbitlang/openseek/mcp/config",
   "moonbitlang/openseek/mcp/oauth",
   "moonbitlang/openseek/skill_library",
@@ -7,15 +7,16 @@ import {
   "openseek_desktop/uri",
   "openseek_desktop/backend/pathx",
   "openseek_desktop/backend/entropy",
-  "openseek_desktop/protocol",
   "moonbitlang/core/async",
-  "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",
-  "moonbitlang/core/async/os_error",
-  "moonbitlang/core/env",
-  "moonbitlang/core/json",
 }
+
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/json",
+  "moonbitlang/core/env",
+} for "test"
 
 supported_targets = "+native"
 
@@ -25,6 +26,5 @@ options(
     "moonbitlang/core/async/fs",
     "moonbitlang/core/async/http",
     "moonbitlang/core/async/socket",
-    "moonbitlang/core/async/os_error",
   ],
 )
