@@ -1,0 +1,427 @@
+---
+// Fix deprecation warnings mechanically, one guarded edit per site.
+//
+// Runs `moon check --output-json` in the current directory, keeps the
+// deprecation warnings whose message names a plain replacement identifier
+// ("use `len` instead"), and for each site — bottom-up per file, right to
+// left per line, so an earlier edit never shifts a later span — asks the
+// host to replace exactly the diagnosed span through `edit` with
+// revert_if_error_delta_greater_or_equal=1 and revert_if_warning_delta_greater_or_equal=0. Then it
+// reports what was fixed,
+// what the host reverted (and why), and what needs a human, and checks once
+// more for the remaining counts.
+//
+// Run through the mbtx tool with ptc on, from the module to fix:
+//   {"filename":"@builtin/fix-deprecations.mbtx","cwd":"<module>"}
+// Arguments: --dry-run   plan only, write nothing
+//            --limit N   stop after N fixes (default 500)
+import {
+  "moonbitlang/openseek_tools@0.4.2" @tools,
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+---
+
+///|
+/// One deprecation site the script knows how to fix.
+struct Site {
+  path : String
+  line : Int32
+  // 1-based, end exclusive, in Unicode code points — moon's column unit.
+  start_col : Int32
+  end_col : Int32
+  replacement : String
+}
+
+///|
+/// A diagnostic the script leaves to a human, with why.
+struct Skipped {
+  where_ : String
+  why : String
+}
+
+///|
+/// The replacement a deprecation message names, when it is a bare identifier
+/// the diagnosed span can be swapped for: the `x` of the last "use `x`
+/// instead" (or "Use `x` instead", the core library's spelling) in the
+/// message. Anchoring on the complete phrase keeps prose such as "Do not use
+/// `fast`; use `safe` instead" from naming `fast`. Anything else (a path like
+/// `@pkg.f`, a method like `Array::len`, prose, no replacement at all) is a
+/// human's call.
+fn replacement_in(message : String) -> String? {
+  guard message.rev_find("` instead") is Some(close) else { return None }
+  guard message[:close].rev_find("`") is Some(open) else { return None }
+  let lead = message[:open]
+  guard lead.has_suffix("use ") || lead.has_suffix("Use ") else { return None }
+  let name = message[open + 1:close].to_owned()
+  if name.is_empty() || !is_identifier(name) {
+    return None
+  }
+  Some(name)
+}
+
+///|
+fn is_identifier(text : String) -> Bool {
+  let mut first = true
+  for ch in text {
+    let ok = if first {
+      ch.is_ascii_alphabetic() || ch == '_'
+    } else {
+      ch.is_ascii_alphabetic() || ch.is_ascii_digit() || ch == '_'
+    }
+    if !ok {
+      return false
+    }
+    first = false
+  }
+  true
+}
+
+///|
+/// "14:3-14:9" → (14, 3, 14, 9); `None` for a shape the script does not
+/// handle (a module-level diagnostic has no span at all).
+fn parse_loc(loc : String) -> (Int32, Int32, Int32, Int32)? {
+  guard loc.split("-").collect() is [start, end] else { return None }
+  guard start.split(":").collect() is [l1, c1] &&
+    end.split(":").collect() is [l2, c2] else {
+    return None
+  }
+  guard parse_int(l1) is Some(a) &&
+    parse_int(c1) is Some(b) &&
+    parse_int(l2) is Some(c) &&
+    parse_int(c2) is Some(d) else {
+    return None
+  }
+  Some((a, b, c, d))
+}
+
+///|
+/// A positive decimal integer, or `None` for anything else.
+fn parse_int(text : StringView) -> Int32? {
+  guard !text.is_empty() else { return None }
+  let mut value = 0
+  for ch in text {
+    let digit = ch.to_int() - '0'.to_int()
+    guard digit >= 0 && digit <= 9 && value <= (2_147_483_647 - digit) / 10 else {
+      return None
+    }
+    value = value * 10 + digit
+  }
+  Some(value)
+}
+
+///|
+/// A span split at its last `.` or `::`: (`@a.`, `length`), (`Pile::`, `size`),
+/// or (``, `len`) for a bare name.
+fn split_qualified(span : String) -> (String, String) {
+  let by_dot = span.rev_find(".")
+  let by_path = span.rev_find("::")
+  match (by_dot, by_path) {
+    (Some(dot), Some(path)) =>
+      if dot > path {
+        (span[:dot + 1].to_owned(), span[dot + 1:].to_owned())
+      } else {
+        (span[:path + 2].to_owned(), span[path + 2:].to_owned())
+      }
+    (Some(dot), None) => (span[:dot + 1].to_owned(), span[dot + 1:].to_owned())
+    (None, Some(path)) =>
+      (span[:path + 2].to_owned(), span[path + 2:].to_owned())
+    (None, None) => ("", span)
+  }
+}
+
+///|
+/// UTF-16 offset of the 1-based code-point column `col` in `line`, clamped
+/// to the line's end.
+fn utf16_offset(line : String, col : Int32) -> Int32 {
+  let mut units = 0
+  let mut points = 1
+  for ch in line {
+    if points >= col {
+      break
+    }
+    units += if ch.to_int() > 0xFFFF { 2 } else { 1 }
+    points += 1
+  }
+  units
+}
+
+///|
+fn main {
+  let mut dry_run = false
+  let mut limit = 500
+  let args = @env.args()[1:]
+  let mut index = 0
+  while index < args.length() {
+    match args[index] {
+      "--dry-run" => dry_run = true
+      "--limit" => {
+        index += 1
+        guard index < args.length() &&
+          parse_int(args[index]) is Some(value) &&
+          value > 0 else {
+          fail("--limit needs a positive integer")
+        }
+        limit = value
+      }
+      other => fail("unknown argument \{other}; accepted: --dry-run, --limit N")
+    }
+    index += 1
+  }
+  let base = @env.current_dir().unwrap_or(".")
+  // moon names a file as it was invoked: absolute (POSIX `/…`, Windows
+  // `C:\…` or `\\server\…`) or relative to the check's directory.
+  fn absolute(path : String) -> String {
+    // `path[i]` is a UTF-16 unit: 58 is `:`, 92 is `\\`, 47 is `/`.
+    let letter = path.length() >= 1 &&
+      ((path[0] >= 65 && path[0] <= 90) || (path[0] >= 97 && path[0] <= 122))
+    let drive = path.length() >= 3 &&
+      letter &&
+      path[1] == 58 &&
+      (path[2] == 92 || path[2] == 47)
+    if path.has_prefix("/") || path.has_prefix("\\\\") || drive {
+      path
+    } else {
+      "\{base}/\{path}"
+    }
+  }
+
+  // 1. The diagnostics, from the script's own check.
+  let lines : Array[String] = []
+  let mut code = 0
+  @async.with_task_group(group => {
+    let proc = @process.spawn(
+      group,
+      "moon",
+      ["check", "--output-json"],
+      stdin=Empty,
+      stdout=Collect,
+      stderr=Inherit,
+    )
+    while proc.stdout.text.read_line() is Some(line) {
+      lines.push(line)
+    }
+    code = proc.wait()
+  })
+  let sites : Array[Site] = []
+  let skipped : Array[Skipped] = []
+  let mut errors = 0
+  let mut warnings = 0
+  for raw in lines {
+    if !raw.contains("\"level\"") {
+      continue
+    }
+    let json = @json.parse(raw) catch { _ => continue }
+    match json {
+      { "level": "error", .. } => errors += 1
+      {
+        "level": "warning",
+        "error_code": Number(20, ..),
+        "path": String(path),
+        "loc": String(loc),
+        "message": String(message),
+        ..
+      } => {
+        warnings += 1
+        let where_ = "\{path}:\{loc}"
+        match (parse_loc(loc), replacement_in(message)) {
+          (Some((l1, c1, l2, c2)), Some(replacement)) if l1 == l2 =>
+            sites.push({
+              path: absolute(path),
+              line: l1,
+              start_col: c1,
+              end_col: c2,
+              replacement,
+            })
+          (Some(_), Some(_)) =>
+            skipped.push({ where_, why: "multi-line span: \{message}", })
+          (None, _) => skipped.push({ where_, why: "no span: \{message}", })
+          (_, None) =>
+            skipped.push({
+              where_,
+              why: "no bare replacement named: \{message}",
+            })
+        }
+      }
+      { "level": "warning", .. } => warnings += 1
+      _ => ()
+    }
+  }
+  if code != 0 && errors == 0 {
+    fail("moon check exited \{code} without diagnostics; fix the build first")
+  }
+  println(
+    "fix-deprecations: \{errors} error(s), \{warnings} warning(s); \{sites.length()} deprecation site(s) with a bare replacement, \{skipped.length()} left to a human",
+  )
+  if errors > 0 {
+    println(
+      "note: the tree has errors, so moon may have skipped dependents; the list above covers what the build reached",
+    )
+  }
+  // 2. Bottom-up per file, right to left per line: an edit never moves a
+  // span the script has yet to touch.
+  sites.sort_by((a, b) => {
+    if a.path != b.path {
+      a.path.compare(b.path)
+    } else if a.line != b.line {
+      b.line.compare(a.line)
+    } else {
+      b.start_col.compare(a.start_col)
+    }
+  })
+  let cache : Map[String, Array[String]] = Map([])
+  // Files the host could not restore after a revert: their content on disk
+  // is no longer what the cache says, so no further edit goes there.
+  let poisoned : Map[String, Bool] = Map([])
+  let mut fixed = 0
+  let reverted : Array[String] = []
+  let mut planned = 0
+  for site in sites {
+    if fixed + reverted.length() + planned >= limit {
+      println("limit reached: \{limit} attempted; run again for the rest")
+      break
+    }
+    if poisoned.contains(site.path) {
+      skipped.push({
+        where_: "\{site.path}:\{site.line}",
+        why: "skipped: an earlier revert in this file could not be restored",
+      })
+      continue
+    }
+    let file_lines = match cache.get(site.path) {
+      Some(file_lines) => file_lines
+      None => {
+        let text = @fs.read_text(site.path) catch {
+          error => {
+            skipped.push({ where_: site.path, why: "cannot read: \{error}", })
+            continue
+          }
+        }
+        let file_lines = text.split("\n").map(view => view.to_owned()).collect()
+        cache[site.path] = file_lines
+        file_lines
+      }
+    }
+    guard site.line >= 1 && site.line <= file_lines.length() else {
+      skipped.push({
+        where_: "\{site.path}:\{site.line}",
+        why: "line out of range",
+      })
+      continue
+    }
+    let line = file_lines[site.line - 1]
+    let start = utf16_offset(line, site.start_col)
+    let end = utf16_offset(line, site.end_col)
+    let span = line[start:end].to_owned()
+    // The span may carry a qualifier — `@a.length` for a call into another
+    // package, `Pile::size` for a method by path — and only the name after
+    // it is deprecated, so the qualifier is kept and the name swapped.
+    let (qualifier, old_name) = split_qualified(span)
+    guard is_identifier(old_name) && old_name != site.replacement else {
+      skipped.push({
+        where_: "\{site.path}:\{site.line}:\{site.start_col}",
+        why: "span `\{span}` is not a name to swap for `\{site.replacement}`",
+      })
+      continue
+    }
+    // The whole line prefix through the span, so the first match at this line
+    // is exactly this occurrence and no earlier same-named text on the line.
+    let old_string = line[:end].to_owned()
+    let new_string = line[:start].to_owned() + qualifier + site.replacement
+    if dry_run {
+      planned += 1
+      println(
+        "plan: \{site.path}:\{site.line}:\{site.start_col} `\{old_name}` → `\{site.replacement}`",
+      )
+      continue
+    }
+    let result = @tools.call("edit", {
+      "path": site.path,
+      "start_line": site.line,
+      "end_line": site.line,
+      "old_string": old_string,
+      "new_string": new_string,
+      "revert_if_error_delta_greater_or_equal": 1,
+      "revert_if_warning_delta_greater_or_equal": 0,
+    })
+    match result.data {
+      Some({ "outcome": "applied", .. }) => {
+        fixed += 1
+        // Keep the cached line current for a second site on the same line
+        // (which sits to the LEFT, so its columns are unchanged).
+        file_lines[site.line - 1] = new_string + line[end:].to_owned()
+      }
+      Some({ "outcome": "reverted", "restore_failed": true, .. }) => {
+        // The rejected edit is still on disk: say so with the host's own
+        // words, and leave the rest of this file alone.
+        poisoned[site.path] = true
+        reverted.push(
+          "\{site.path}:\{site.line}:\{site.start_col} `\{old_name}` → `\{site.replacement}`: RESTORE FAILED — \{result.content}",
+        )
+      }
+      Some({ "outcome": "reverted", "reason": String(reason), .. }) =>
+        reverted.push(
+          "\{site.path}:\{site.line}:\{site.start_col} `\{old_name}` → `\{site.replacement}`: \{reason}",
+        )
+      _ =>
+        reverted.push(
+          "\{site.path}:\{site.line}:\{site.start_col} `\{old_name}` → `\{site.replacement}`: \{result.content}",
+        )
+    }
+  }
+  // 3. The report.
+  if dry_run {
+    println("dry run: \{planned} edit(s) planned, none written")
+  } else {
+    println("fixed: \{fixed}")
+  }
+  if !reverted.is_empty() {
+    println("reverted by the host: \{reverted.length()}")
+    for entry in reverted[:reverted.length().min(50)] {
+      println("  \{entry}")
+    }
+  }
+  if !skipped.is_empty() {
+    println("left to a human: \{skipped.length()}")
+    for entry in skipped[:skipped.length().min(50)] {
+      println("  \{entry.where_}: \{entry.why}")
+    }
+  }
+  if !dry_run && fixed > 0 {
+    let mut errors_after = 0
+    let mut warnings_after = 0
+    let mut code_after = 0
+    @async.with_task_group(group => {
+      let proc = @process.spawn(
+        group,
+        "moon",
+        ["check", "--output-json"],
+        stdin=Empty,
+        stdout=Collect,
+        stderr=Inherit,
+      )
+      while proc.stdout.text.read_line() is Some(line) {
+        if line.contains("\"level\":\"error\"") {
+          errors_after += 1
+        } else if line.contains("\"level\":\"warning\"") {
+          warnings_after += 1
+        }
+      }
+      code_after = proc.wait()
+    })
+    if code_after != 0 && errors_after == 0 {
+      // The same rule as the first check: a failed run with no diagnostic is
+      // not a clean tree, and the counts above say nothing.
+      println(
+        "after: moon check exited \{code_after} without diagnostics; the tree could not be verified (was \{errors}/\{warnings})",
+      )
+    } else {
+      println(
+        "after: \{errors_after} error(s), \{warnings_after} warning(s) (was \{errors}/\{warnings})",
+      )
+    }
+  }
+}

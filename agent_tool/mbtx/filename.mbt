@@ -20,7 +20,7 @@ fn bundled_source(filename : String) -> String? raise {
 }
 
 ///|
-let bundled_workflow_hint : String = " Bundled workflows: @builtin/agent-guide.mbtx (list guides or read one by ID), @builtin/read.mbtx (read text files in batches with line ranges). Agent workflows (they start subagents): @builtin/review.mbtx (independent worktree audit; criteria in args), @builtin/change-review.mbtx, @builtin/repo-map.mbtx, @builtin/simplify.mbtx (MoonBit simplification sweep; one pull request per package), @builtin/shrink.mbtx (shrinks the public API to a fixed point; one stacked pull request per round), @builtin/dream.mbtx (consolidate session lessons into .openseek/memory/MEMORY.md, topics/, and .openseek/memory/skills/). Ordinary filenames select workspace files."
+let bundled_workflow_hint : String = " Bundled workflows: @builtin/agent-guide.mbtx (list guides or read one by ID), @builtin/read.mbtx (read text files in batches with line ranges), @builtin/ci-watch.mbtx (GitHub CI status), @builtin/fix-deprecations.mbtx (ptc=true; one guarded edit per deprecation site). Agent workflows (they start subagents): @builtin/review.mbtx (independent worktree audit; criteria in args), @builtin/change-review.mbtx, @builtin/repo-map.mbtx, @builtin/simplify.mbtx (MoonBit simplification sweep; one pull request per package), @builtin/shrink.mbtx (shrinks the public API to a fixed point; one stacked pull request per round), @builtin/dream.mbtx (consolidate session lessons into .openseek/memory/MEMORY.md, topics/, and .openseek/memory/skills/). Ordinary filenames select workspace files."
 
 ///|
 test "only the builtin namespace selects bundled workflows" {

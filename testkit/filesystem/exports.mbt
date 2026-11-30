@@ -51,6 +51,7 @@ pub fn FileSystem::paths(self : FileSystem) -> Array[String] raise {
 /// `agent_tool/edit/edit_guard_test.mbt`,
 /// `agent_tool/edit/guard_consistency_test.mbt`,
 /// `agent_tool/mbtx/examples_test.mbt`,
+/// `agent_tool/mbtx/fix_deprecations_test.mbt`,
 /// `agent_tool/multi_edit/multi_edit_guard_test.mbt`,
 /// `agent_tool/multi_edit/multi_edit_reach_test.mbt`, and
 /// `internal/openseek/setup/session_test.mbt`.

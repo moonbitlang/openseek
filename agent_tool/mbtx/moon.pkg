@@ -50,7 +50,9 @@ dev_build(
   input: [
     "agent-guide.mbtx",
     "../../share/workflow/change-review.mbtx",
+    "../../share/workflow/ci-watch.mbtx",
     "../../share/workflow/dream.mbtx",
+    "../../share/workflow/fix-deprecations.mbtx",
     "../../share/workflow/read.mbtx",
     "../../share/workflow/repo-map.mbtx",
     "../../share/workflow/review.mbtx",

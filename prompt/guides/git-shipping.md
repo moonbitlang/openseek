@@ -14,6 +14,6 @@ Committing, pushing, opening pull requests, and investigating GitHub CI.
 
 ## CI
 
-- To check a PR's CI, run `gh pr checks` through `mbtx` (pass `--watch` after opening or updating a PR, or omit it for a status snapshot). A pass covers observed checks on that head, not missing checks or merge readiness.
-- For a failure, inspect the failed check's logs with `gh run view <run-id> --log-failed` or follow the failed check's URL. Read logs from that exact run, not the latest run on the branch.
+- To check a PR's CI, call `mbtx` with `filename="@builtin/ci-watch.mbtx"` and `args=["<PR number or URL>"]`. Watch after opening or updating a PR; add `--once` to `args` for a status snapshot only. The workflow is read-only. A pass covers observed checks on that head, not missing checks or merge readiness.
+- For a failure, use the reported `failure_logs_argv` or follow the failed check's URL. Read logs from that exact run, not the latest run on the branch.
 - If asked to fix CI, fix the cause and check the new head. Rerun a suspected infrastructure failure at most once when authorized, and report persistent failures or checks you could not verify.
