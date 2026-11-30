@@ -153,7 +153,10 @@
     min-height: 44px;
   }
   .composer-inner {
-    --composer-input-font-size: 16px;
+    --composer-control-size: max(2.25rem, 36px);
+  }
+  .composer-input > textarea {
+    font-size: max(var(--font-size-md), 16px);
   }
 
   .portal-header {
