@@ -46,15 +46,17 @@ reviewing it. The host already provides everything the script needs:
 ## Interface
 
 ```
-@builtin/simplify.mbtx [--path DIR ...] [--scouts N] [--max-prs N]
-                       [--pr | --no-pr] [--] [FOCUS...]
+@builtin/simplify.mbtx [width] [--path DIR ...] [--scouts N] [--max-prs N]
+                       [--rounds N] [--pr | --no-pr] [--] [FOCUS...]
 ```
 
 - `--path DIR` (repeatable): sweep only packages under these directories.
   Default: the whole repository.
 - `--scouts N`: how many scouts run in parallel (default and maximum 16).
-- `--max-prs N`: at most this many packages are changed, one PR each (default
+- `--max-prs N`: at most this many packages are attempted per round, one PR each (default
   and maximum 16).
+- A leading width sets both `--scouts` and `--max-prs`.
+- `--rounds N`: consume the ranked queue for up to N rounds (default 1, maximum 4).
 - `--pr`: publish accepted changes (default).
 - `--no-pr`: stop after review; accepted changes stay on their local branches
   and are listed. Nothing is pushed.
@@ -123,8 +125,8 @@ build-free.
 - Each citation is mapped to the package whose file list contains its file.
   Citations naming any other file (outside the slice, generated, untracked,
   missing) are dropped, and duplicates (same file and line) collapse.
-- Packages are ranked by candidate count (descending, ties by path), and the
-  top `--max-prs` are chosen. Each chosen package becomes one unit of work:
+- Packages are ranked by candidate count (descending, ties by path), once per sweep. Each round
+  takes the next batch and stops early if the queue is empty. Each chosen package becomes one unit of work:
   one worker, one review, one PR.
 
 ### 4. Work
@@ -310,13 +312,13 @@ and confirm the generated `.mbti` is unchanged.
 
 ## Budget
 
-- **Children:** at most 16 scouts, 16 workers and 16 reviewers, so 48 starts,
-  inside the 128-start quota. Up to 16 scouts run first. Workers then use up
+- **Children:** up to 16 scouts run once. Each round reserves two child starts
+  per package within the 128-start quota. A 16-wide sweep in which every worker
+  needs review can process 56 packages over four rounds. Workers then use up
   to 16 slots, and a reviewer takes its worker's slot after capture finishes.
 - **Steps:** scouts 80, workers the kind's default (300), reviewers 60.
 - **Tokens:** each child's usage is summed and printed. There is no token
-  budget flag in the first version; `--max-prs` and `--scouts` are the cost
-  knobs.
+  budget flag in the first version; `--max-prs`, `--scouts` and `--rounds` bound child starts.
 
 ## Output and exit
 
@@ -328,7 +330,8 @@ The script prints:
    review=<accepted|rejected|unreviewed: reason> pr=<url|branch|reason>`,
    followed by worker and reviewer validation, including recovered timeouts,
    failed or skipped checks and retry results, and a rejected change's reasons.
-3. A totals line: `packages=N chosen=K prs=P accepted=A rejected=R
+3. Completed rounds, remaining candidate packages and the stop reason.
+4. A totals line: `packages=N chosen=K prs=P accepted=A rejected=R
    skipped=S tokens=T`, where `skipped` counts changes that stopped at the
    step 4 gate.
 
@@ -341,8 +344,7 @@ or whose changes were all rejected, exits 0.
 
 `/simplify` is a prompt command, like `/ultrareview`: the composer keeps
 `/simplify [focus]`, and sending expands it into a prompt. The prompt asks the
-agent to call `mbtx` with `ptc: true`, `filename: "@builtin/simplify.mbtx"` and `args:
-["--", <focus>]` (no args when the focus is empty), to wait with `job_wait`,
+agent to call `mbtx` with `ptc: true`, `filename: "@builtin/simplify.mbtx"` and the supplied width and workflow options followed by optional `["--", <focus>]`, to wait with `job_wait`,
 read with `job_output`, and report the PRs, rejected changes, skipped packages,
 and validation issues, including any retries.
 
@@ -358,7 +360,8 @@ repository as `origin` and a stub `gh` (the same executable trick the
   the root stop before any child starts.
 - Scouts get the right slices, labels, step budgets and guidance.
 - Citations map to packages; citations naming other files, and duplicates,
-  are dropped; the top `--max-prs` packages are chosen in rank order.
+  are dropped. Rounds consume packages in rank order with no repeat scouts or
+  workers, stopping on an empty queue, an incomplete round or the configured cap.
 - Workers get valid, distinct names and disjoint file lists. With 16 candidate
   packages and default arguments, 16 scouts start and 16 workers run at once.
 - Only a `committed` capture on the pinned base with a `done` report reaches

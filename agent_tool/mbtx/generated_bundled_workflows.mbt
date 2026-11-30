@@ -8081,8 +8081,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// reviews each change, and each accepted one is pushed and opened as its own
           #|/// pull request, never merged (docs/plans/simplify-swarm.md).
           #|const Usage : String =
-          #|  #|usage: @builtin/simplify.mbtx [--path DIR ...] [--scouts N] [--max-prs N]
-          #|  #|                              [--pr | --no-pr] [--] [FOCUS...]
+          #|  #|usage: @builtin/simplify.mbtx [width] [--path DIR ...] [--scouts N] [--max-prs N]
+          #|  #|                              [--rounds N] [--pr | --no-pr] [--] [FOCUS...]
           #|  #|
           #|  #|Sweeps this repository's MoonBit packages for safe, obvious
           #|  #|simplifications. Scouts list candidates, one worker per chosen package
@@ -8094,7 +8094,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|
           #|  #|--path DIR (repeatable) sweeps only packages under DIR. --scouts N runs N
           #|  #|scouts (default and maximum 16). --max-prs N changes at most N packages
-          #|  #|in parallel (default and maximum 16). --pr publishes accepted changes
+          #|  #|per round (default and maximum 16). --rounds N consumes the ranked queue
+          #|  #|for up to N rounds (default 1, maximum 4), stopping when empty. A leading
+          #|  #|number sets both --scouts and --max-prs. --pr publishes accepted changes
           #|  #|(the default). --no-pr keeps accepted changes on
           #|  #|their local branches and reads cached origin refs (HEAD in a local-only
           #|  #|repository). FOCUS, joined with spaces, is an emphasis for scouts and workers.
@@ -8104,6 +8106,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|const MaxPrs : Int32 = 16
+          #|
+          #|///|
+          #|/// The engine's per-script subagent limit. Reserve one review per worker.
+          #|const StartQuota : Int32 = 128
           #|
           #|///|
           #|const ScoutSteps : Int32 = 80
@@ -8191,9 +8197,18 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let paths : Array[String] = []
           #|  let mut scouts = MaxScouts
           #|  let mut max_prs = MaxPrs
+          #|  let mut rounds = 1
           #|  let mut publish = true
           #|  let words : Array[String] = []
-          #|  for args = @env.args()[1:] {
+          #|  let args = match @env.args()[1:] {
+          #|    [n, .. rest] if !n.is_empty() && n.iter().all(c => c >= '0' && c <= '9') => {
+          #|      scouts = count("width", n, MaxScouts)
+          #|      max_prs = scouts
+          #|      rest
+          #|    }
+          #|    args => args
+          #|  }
+          #|  for args = args {
           #|    match args {
           #|      [] => break
           #|      ["--help" | "-h", ..] => {
@@ -8212,11 +8227,15 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        max_prs = count("--max-prs", value, MaxPrs)
           #|        continue rest
           #|      }
+          #|      ["--rounds", value, .. rest] => {
+          #|        rounds = count("--rounds", value, 4)
+          #|        continue rest
+          #|      }
           #|      ["--pr" | "--no-pr" as mode, .. rest] => {
           #|        publish = mode == "--pr"
           #|        continue rest
           #|      }
-          #|      ["--path" | "--scouts" | "--max-prs" as flag] =>
+          #|      ["--path" | "--scouts" | "--max-prs" | "--rounds" as flag] =>
           #|        fail("\{flag} needs a value\n\{Usage}")
           #|      ["--", .. rest] => {
           #|        words.append(rest.to_owned())
@@ -8247,7 +8266,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let groups = slices(packages, scouts)
           #|  let launches : Array[Launch] = []
           #|  let mut scouts_live : Array[String] = []
-          #|  let slots : Slots = { total: MaxPrs, workers: MaxPrs, }
+          #|  let slots : Slots = { total: MaxPrs, workers: MaxPrs, starts: 0, }
           #|  for index, group in groups {
           #|    for ;; {
           #|      if slots.total <= 0 && !scouts_live.is_empty() {
@@ -8265,6 +8284,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        Busy(_) if !scouts_live.is_empty() => slots.total = 0
           #|        _ => {
           #|          if launch is Running(id) {
+          #|            slots.starts += 1
           #|            scouts_live.push(id)
           #|            slots.total -= 1
           #|          }
@@ -8310,8 +8330,65 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  guard reported > 0 else {
           #|    fail("no scout reported: the sweep did not run (\{failures.join("; ")})")
           #|  }
-          #|  // Select: the packages with the most candidates, one unit of work each.
-          #|  let works = select(packages, found, max_prs)
+          #|  let queue = rank_packages(packages, found)
+          #|  let mut chosen = 0
+          #|  let mut completed = 0
+          #|  while completed < rounds && chosen < queue.length() {
+          #|    let room = (StartQuota - slots.starts) / 2
+          #|    if room == 0 {
+          #|      break
+          #|    }
+          #|    let end = chosen + max_prs.min(room).min(queue.length() - chosen)
+          #|    println("round=\{completed + 1} packages=\{end - chosen}")
+          #|    tokens += run_round(
+          #|      queue[chosen:end],
+          #|      chosen,
+          #|      focus,
+          #|      head,
+          #|      target,
+          #|      slots,
+          #|      failures,
+          #|    )
+          #|    for work in queue[chosen:end] {
+          #|      report_package(work)
+          #|    }
+          #|    chosen = end
+          #|    completed += 1
+          #|    if !failures.is_empty() {
+          #|      break
+          #|    }
+          #|  }
+          #|  let stop = if !failures.is_empty() {
+          #|    "incomplete"
+          #|  } else if chosen == queue.length() {
+          #|    "queue empty"
+          #|  } else if StartQuota - slots.starts < 2 {
+          #|    "subagent limit"
+          #|  } else {
+          #|    "round limit"
+          #|  }
+          #|  println(
+          #|    "rounds=\{completed} remaining=\{queue.length() - chosen} stop=\{stop}",
+          #|  )
+          #|  // Reviewers may build a change in a worktree inside their scratch lab;
+          #|  // the lab is gone once they end, and this drops the records left behind.
+          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
+          #|    _ => ()
+          #|  }
+          #|  report(packages, queue[:chosen], failures, tokens)
+          #|}
+          #|
+          #|///|
+          #|async fn run_round(
+          #|  works : ArrayView[Work],
+          #|  offset : Int32,
+          #|  focus : String,
+          #|  head : String,
+          #|  target : Target?,
+          #|  slots : Slots,
+          #|  failures : Array[String],
+          #|) -> Int32 {
+          #|  let mut tokens = 0
           #|  // Each selected package occupies one slot, first as a worker and then,
           #|  // if its change passes the gate, as a reviewer.
           #|  let live : Map[String, Role] = Map([])
@@ -8334,12 +8411,13 @@ fn bundled_workflow(name : StringView) -> String? {
           #|          start(
           #|            "explore",
           #|            review_input(work, work.change.unwrap()),
-          #|            "simplify:review-\{index + 1}",
+          #|            "simplify:review-\{offset + index + 1}",
           #|            ReviewSteps,
           #|          )
           #|      }
           #|      match launch {
           #|        Running(id) => {
+          #|          slots.starts += 1
           #|          live[id] = role
           #|          slots.total -= 1
           #|          if role is Worker(_) {
@@ -8458,12 +8536,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        }
           #|    }
           #|  }
-          #|  // Reviewers may build a change in a worktree inside their scratch lab;
-          #|  // the lab is gone once they end, and this drops the records left behind.
-          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
-          #|    _ => ()
-          #|  }
-          #|  report(packages, works, failures, tokens)
+          #|  tokens
           #|}
           #|
           #|///|
@@ -8775,11 +8848,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// The packages with the most candidates (ties by directory), at most `limit`.
-          #|fn select(
+          #|/// Rank each candidate package once, breaking ties by directory.
+          #|fn rank_packages(
           #|  packages : Array[Package],
           #|  found : Array[Candidate],
-          #|  limit : Int32,
           #|) -> Array[Work] {
           #|  let ranked : Array[(Package, Array[Candidate])] = []
           #|  for pkg in packages {
@@ -8795,16 +8867,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|  })
           #|  [
-          #|    for
-          #|      entry in ranked[:if ranked.length() < limit {
-          #|        ranked.length()
-          #|      } else {
-          #|        limit
-          #|      }] => {
+          #|    for (pkg, candidates) in ranked => {
           #|      {
-          #|        pkg: entry.0,
-          #|        candidates: entry.1,
-          #|        name: worktree_name(entry.0.dir),
+          #|        pkg,
+          #|        candidates,
+          #|        name: worktree_name(pkg.dir),
           #|        validation: [],
           #|        worker: "not started",
           #|        change: None,
@@ -9126,10 +9193,33 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// Print each package's outcome and validation, then the sweep totals.
+          #|/// Print a finished package before the next round starts.
+          #|fn report_package(work : Work) -> Unit {
+          #|  let review = match work.review {
+          #|    Pending => "-"
+          #|    Accepted(_) => "accepted"
+          #|    Rejected(_) => "rejected"
+          #|    Unreviewed(why) => "unreviewed: \{why}"
+          #|  }
+          #|  println(
+          #|    "\{shown(work.pkg.dir)}: candidates=\{work.candidates.length()} worker=\{work.worker} review=\{review} pr=\{work.pr}",
+          #|  )
+          #|  for detail in work.validation {
+          #|    println("  validation (\{shown(work.pkg.dir)}): \{detail}")
+          #|  }
+          #|  if work.review is Rejected(why) {
+          #|    println("  rejected: \{why}")
+          #|  }
+          #|  if work.change is Some(change) && !(work.review is Accepted(_)) {
+          #|    println("  kept locally: \{change.branch} (git branch -D \{change.branch})")
+          #|  }
+          #|}
+          #|
+          #|///|
+          #|/// Print the totals across all completed rounds.
           #|fn report(
           #|  packages : Array[Package],
-          #|  works : Array[Work],
+          #|  works : ArrayView[Work],
           #|  failures : Array[String],
           #|  tokens : Int32,
           #|) -> Unit raise {
@@ -9138,12 +9228,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let mut rejected = 0
           #|  let mut skipped = 0
           #|  for work in works {
-          #|    let review = match work.review {
-          #|      Pending => "-"
-          #|      Accepted(_) => "accepted"
-          #|      Rejected(_) => "rejected"
-          #|      Unreviewed(why) => "unreviewed: \{why}"
-          #|    }
           #|    match work.review {
           #|      Accepted(_) => accepted += 1
           #|      Rejected(_) => rejected += 1
@@ -9154,20 +9238,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|    if work.pr.has_prefix("https://") {
           #|      prs += 1
-          #|    }
-          #|    println(
-          #|      "\{shown(work.pkg.dir)}: candidates=\{work.candidates.length()} worker=\{work.worker} review=\{review} pr=\{work.pr}",
-          #|    )
-          #|    for detail in work.validation {
-          #|      println("  validation (\{shown(work.pkg.dir)}): \{detail}")
-          #|    }
-          #|    if work.review is Rejected(why) {
-          #|      println("  rejected: \{why}")
-          #|    }
-          #|    if work.change is Some(change) && !(work.review is Accepted(_)) {
-          #|      println(
-          #|        "  kept locally: \{change.branch} (git branch -D \{change.branch})",
-          #|      )
           #|    }
           #|  }
           #|  println(
@@ -9216,6 +9286,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|priv struct Slots {
+          #|  mut starts : Int32
           #|  mut total : Int32
           #|  mut workers : Int32
           #|}
