@@ -126,8 +126,16 @@ async fn send_command(
   api_key? : String,
 ) -> ControlResult {
   let body : CommandRequest = { command, task_id, api_key, }
+  // Older Cloud hosts ignore the capability query and still accept the prompt.
+  let query = if command is @wire.Prompt(..) {
+    "?session_questions=true"
+  } else {
+    ""
+  }
   let (response, data) = @http.request(
-    CloudOrigin + "/v1/sessions/\{@uri.encode_component(session)}/commands",
+    CloudOrigin +
+    "/v1/sessions/\{@uri.encode_component(session)}/commands" +
+    query,
     Post,
     { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
     ToJson::to_json(body).stringify(),

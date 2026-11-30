@@ -235,9 +235,6 @@ priv struct CommandRequest {
 ///|
 impl ToJson for CommandRequest with fn to_json(self) {
   let fields : Map[String, Json] = { "command": self.command.to_json() }
-  if self.command is @wire.Prompt(..) {
-    fields["session_questions"] = true
-  }
   if self.task_id is Some(task) {
     fields["task_id"] = Json(task)
   }
