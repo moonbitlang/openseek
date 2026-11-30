@@ -7799,9 +7799,8 @@ fn update_msg(
         active == owner else {
         return (@cmd.none, model)
       }
-      open_cloud_subagents(dispatch, model, Some(child))
+      open_cloud_subagent(dispatch, model, child)
     }
-    OpenCloudSubagents(child) => open_cloud_subagents(dispatch, model, child)
     CloudSubagentsLoaded(generation, result) => {
       guard model.cloud_subagents_generation == generation &&
         model.cloud_subagents is Some(page) else {

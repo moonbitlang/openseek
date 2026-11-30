@@ -2027,10 +2027,9 @@ priv enum Msg {
   DownloadFile(String)
   OpenExport(@interop.ChannelId, @protocol.SessionExportPayload)
   OpenCloudTranscriptChild(@interop.ConversationIdentity, String)
-  OpenCloudSubagents(String?)
   CloudSubagentsLoaded(
     Int32,
-    Result[CloudSubagentContent, @cloud_client.Failure],
+    Result[Array[@transcript.TranscriptItem], @cloud_client.Failure],
   )
   CloudSubagentMarkdown(Int32)
   CloudSubagentLink(String)
