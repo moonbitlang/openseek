@@ -1,4 +1,5 @@
 import { test, expect } from './support/test.js';
+import { readFile } from 'node:fs/promises';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 import { CloudHarness, authOrigin, sessionA } from './support/cloud_harness.js';
 
@@ -15,6 +16,57 @@ async function assertFits(page) {
 }
 
 test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true });
+
+test('bundled iPhone drawer and composer follow the shared console in both orientations', { tag: '@webkit-layout' }, async ({ page }) => {
+  const shell = new URL('../../../ios/MoonBit365/', import.meta.url);
+  const [surfaces, navigation, style] = await Promise.all(
+    ['ConsoleSurfaces.js', 'ConsoleNavigation.js', 'ConsoleMobile.css'].map(name => readFile(new URL(name, shell), 'utf8')),
+  );
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  // Supply the same app marker and WebKit message destination as the iPhone.
+  await page.addInitScript({ content: `
+    Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' SeekMoonIOS/0.1.0' });
+    window.iphone = {};
+    window.webkit = { messageHandlers: { consoleNavigation: { postMessage(message) {
+      window.iphone[message.event] = message;
+    } } } };
+    document.addEventListener('DOMContentLoaded', () => {
+      const mobile = {style: ${JSON.stringify(style)}, nativeMenu: true, glassMenu: true};
+      ${surfaces}
+      ${navigation}
+    }, { once: true });
+  ` });
+  await page.goto(authOrigin + '/cloud');
+  const act = (action, id = '') => page.evaluate(([a, i]) => window.consoleNavigationAction(a, i), [action, id]);
+  for (const viewport of [{ width: 393, height: 851 }, { width: 851, height: 393 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
+    await expect.poll(() => page.evaluate(() => window.iphone.update?.data)).toMatchObject({
+      account: 'octocat', canCreate: true, canImport: true,
+      tools: expect.arrayContaining([{id: 'skills', title: expect.any(String), enabled: true},
+        {id: 'settings', title: expect.any(String), enabled: true}]),
+    });
+    expect(await act('newCloud')).toBe(true);
+    const editor = page.locator('#task');
+    const emptyHeight = await editor.evaluate(e => e.offsetHeight);
+    expect(await editor.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
+    await editor.evaluate(e => e.placeholder = 'A long suggested follow-up question. '.repeat(10));
+    await expect.poll(() => editor.evaluate(e => e.offsetHeight)).toBe(emptyHeight);
+    await editor.fill('First line\nSecond line\nThird line');
+    expect(await editor.evaluate(e => e.offsetHeight)).toBeGreaterThan(emptyHeight);
+    await editor.fill('');
+  }
+  expect(await act('tool', 'skills')).toBe(true);
+  await expect(page.locator('html')).toHaveAttribute('data-ios-skills-bar', 'list');
+  await page.evaluate(() => window.consoleSkillsAction(window.iphone.skills.data.close.id));
+  await expect(page.locator('#management-dialog')).toBeHidden();
+  await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
+  expect(await act('tool', 'settings')).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.iphone.settings?.data)).toMatchObject({
+    overview: true, hosted: false, section: 'settings-panel-account', identity: {name: 'octocat'},
+  });
+});
 
 test('phone conversation sends once, stops, reconnects and keeps the composer visible when the available viewport height shrinks', async ({ page }) => {
   const app = await installConsole(page);

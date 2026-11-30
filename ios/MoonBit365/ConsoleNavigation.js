@@ -22,7 +22,7 @@
     let nativeAnchor;
     let lastPlacement;
     let lastGate;
-    let announcedReady = false;
+    let showingContent = false;
     let compactContent;
 
     function loginGate() {
@@ -57,45 +57,27 @@
         return row.querySelector('.workspace-actions button.row-archive:not(.workspace-menu-button)');
     }
 
-    function cloudChatTools() {
-        const section = document.querySelector(cloudGroup)?.closest('.sidebar-section.sessions');
-        const index = Array.from(document.querySelectorAll('aside .sidebar-section.sessions')).indexOf(section);
-        return document.querySelectorAll('aside .sidebar-list-tools')[index];
+    function cloudAction(action) {
+        const content = document.querySelector(cloudGroup);
+        return content && document.getElementById(content.id.slice(0, -':content'.length) + ':' + action);
     }
-
-    function cloudImportButton(tools) {
-        const labels = ['Import', '导入', '匯入', 'Importar', 'インポート',
-            'Import conversation', '导入对话', '匯入對話', 'Importar conversación', '会話をインポート'];
-        return Array.from(tools?.querySelectorAll('button') || []).find(button =>
-            labels.includes(button.getAttribute('aria-label') || button.title || button.textContent.trim()));
-    }
-
-    // The hosted footer exposes translated labels, without stable tool IDs.
-    const toolLabels = {
-        skills: ['Skills', 'Habilidades', '技能', 'スキル'],
-        scheduled: ['Scheduled', 'Tareas programadas', '定时任务', '定時任務', 'スケジュールタスク'],
-        settings: ['Settings', 'Configuración', '设置', '設定'],
-        download: ['Download apps', 'Descargar las apps', '下载客户端', '下載用戶端', 'アプリをダウンロード']
-    };
 
     function sidebarTools() {
-        return Array.from(document.querySelectorAll('aside .sidebar-footer button.sidebar-button:not(.console-account)'), button => {
-            const title = button.textContent.trim();
-            const id = Object.keys(toolLabels).find(key => toolLabels[key].includes(title)) ?? title;
-            button.toggleAttribute('data-ios-download', id === 'download');
-            return {id, title, button};
-        }).filter(tool => tool.id !== 'download');
+        return ['skills', 'scheduled', 'settings'].flatMap(id => {
+            const button = document.querySelector('#sidebar-account-menu-content #sidebar-menu-' + id);
+            return button ? [{id, title: button.textContent.trim(), button}] : [];
+        });
     }
 
     function avatarURL() {
-        const src = document.querySelector('aside .console-account img')?.getAttribute('src');
+        const src = document.getElementById('sidebar-account-avatar-image')?.getAttribute('src');
         if (!src || !URL.canParse(src, location.href)) return null;
         const url = new URL(src, location.href);
         return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
     }
 
     function accountIdentity() {
-        return {name: document.querySelector('aside .console-account .console-login')?.textContent.trim() || '', avatar: avatarURL()};
+        return {name: document.querySelector('#sidebar-account-menu-content [data-slot="dropdown-menu-label"]')?.textContent.trim() || '', avatar: avatarURL()};
     }
 
     function headerButtons(content) {
@@ -125,9 +107,8 @@
                 hasMore: Boolean(content.querySelector('.project-show-more'))
             }];
         });
-        const tools = cloudChatTools();
-        const create = tools?.querySelector('button:has(.codicon-add)');
-        const importButton = cloudImportButton(tools);
+        const create = cloudAction('primary');
+        const importButton = cloudAction('import');
         const identity = accountIdentity();
         return {
             chats: conversations(cloud), projects, canCreate: Boolean(create && !create.disabled),
@@ -141,11 +122,6 @@
     }
 
     function update(sidebarChanged) {
-        if (!isConsole()) return;
-        if (!announcedReady && document.body?.innerText.trim()) {
-            announcedReady = true;
-            bridge.postMessage({event: 'ready'});
-        }
         const gate = loginGate();
         if (gate !== lastGate) {
             lastGate = gate;
@@ -160,8 +136,6 @@
             home.textContent = chinese ? '返回云端对话' : 'Back to cloud chats';
             portal.append(home);
         }
-        // Strip the install promotion even when the hosted sidebar is the fallback.
-        if (!signedInCloudGroup()) sidebarTools();
         const button = document.querySelector(toggle);
         const cloud = signedInCloudGroup();
         if (button && cloud &&
@@ -256,8 +230,8 @@
             if (!button?.matches('aside button.conversation-open')) return false;
             break;
         case 'tool': button = sidebarTools().find(item => item.id === id)?.button; break;
-        case 'newCloud': button = cloudChatTools()?.querySelector('button:has(.codicon-add)'); break;
-        case 'importCloud': button = cloudImportButton(cloudChatTools()); break;
+        case 'newCloud': button = cloudAction('primary'); break;
+        case 'importCloud': button = cloudAction('import'); break;
         case 'newWork': button = row && newWorkspaceChat(row); break;
         case 'more': button = row && projectContent(row).querySelector('.project-show-more'); break;
         case 'retry': button = document.querySelector(cloudGroup)?.querySelector('.conversation-row.placeholder button'); break;
@@ -274,14 +248,27 @@
         return true;
     };
 
+    // The shared app mounts its sidebar and header before it resolves a restored
+    // route. Wait for the page itself, including a terminal error with recovery.
+    function render() {
+        if (!isConsole()) return;
+        update(sidebarChanged);
+        sidebarChanged = false;
+        const page = document.querySelector('.app > .content > main > :not(.topbar), body.frontend-crashed > #frontend-crash');
+        const ready = !!page && page.getAttribute('aria-busy') !== 'true';
+        if (ready !== showingContent) {
+            showingContent = ready;
+            bridge.postMessage({event: ready ? 'ready' : 'loading'});
+        }
+    }
+
     let frame;
-    let sidebarChanged = false;
+    let sidebarChanged = true;
     function scheduleUpdate() {
         if (frame) return;
         frame = requestAnimationFrame(() => {
             frame = null;
-            update(sidebarChanged);
-            sidebarChanged = false;
+            render();
         });
     }
     window.addEventListener('resize', scheduleUpdate);
@@ -296,9 +283,9 @@
         scheduleUpdate();
     }).observe(document.documentElement, {
         childList: true, subtree: true, characterData: true, attributes: true,
-        attributeFilter: ['class', 'hidden', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
+        attributeFilter: ['class', 'hidden', 'aria-busy', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
             'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
     });
     const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity);
-    update(true);
+    render();
 })();

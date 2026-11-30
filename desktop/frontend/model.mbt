@@ -2763,6 +2763,7 @@ fn initial_model(
   desktop~ : Bool,
   local_console~ : Bool = false,
   android~ : Bool = false,
+  native_sidebar~ : Bool = false,
 ) -> Model {
   // Read once here (main runs before the first render); afterwards the
   // resize subscription keeps the flag current through `ViewportResized`.
@@ -2871,8 +2872,9 @@ fn initial_model(
     locale: English,
     fps_overlay_enabled: false,
     narrow,
-    sidebar_open: !narrow,
-    sidebar_open_before_drawer: true,
+    // An iPhone keeps its native drawer when rotation exposes a wide viewport.
+    sidebar_open: !native_sidebar && !narrow,
+    sidebar_open_before_drawer: !native_sidebar,
     sidebar_mode: if !desktop && page_device is None {
       ChatMode
     } else {

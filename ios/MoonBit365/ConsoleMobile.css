@@ -24,7 +24,13 @@
     --ios-edge: var(--color-text-muted);
 }
 
-.cloud-home-downloads, .sidebar-footer [data-ios-download] { display: none !important; }
+.cloud-home-downloads, #sidebar-menu-download { display: none !important; }
+
+/* Cover an in-document route transition on the same paint that swaps the
+   content. UIKit presents the loading and recovery controls above WebKit. */
+.app:has(> .content > main > :is(.cloud-home, .portal, .navigation-notice, .conversation-load-state)[aria-busy="true"]) {
+    visibility: hidden;
+}
 
 .app.sidebar-collapsed:has(.sidebar-toggle[data-ios-navigation]) {
     --ios-navigation-size: max(36px, var(--titlebar-control-size));
@@ -236,7 +242,14 @@ html[data-ios-glass-composer] main > .composer .composer-inner {
 }
 html[data-ios-glass-composer] main > .composer .composer-inner::before { content: none; }
 main > .composer .composer-input > textarea#task {
-    background: transparent; box-shadow: none; border-color: transparent; font-size: max(16px, var(--composer-input-font-size));
+    background: transparent; box-shadow: none; border-color: transparent;
+    /* WebKit zooms focused fields below 16px, moving the entire chat viewport. */
+    font-size: max(16px, var(--font-size-md, 1em));
+}
+/* A prediction can replace the placeholder while the keyboard is moving.
+   Only the user's draft should grow the composer to a second line. */
+main > .composer .composer-input > textarea#task:placeholder-shown {
+    white-space: pre; overflow: hidden; text-overflow: ellipsis;
 }
 main > .composer #composer-followup-select {
     min-height: 44px; background: transparent; border: 0; box-shadow: none;
@@ -269,7 +282,7 @@ main > .composer #composer-followup-select:focus-visible { outline: 2px solid va
 .composer-inner[data-ios-sending] .composer-input:not(:focus-within)::after {
     content: var(--ios-sending, "Sending…"); pointer-events: none;
     position: absolute; inset: 0; display: flex; align-items: center; padding-inline: var(--space-2);
-    color: var(--color-text-muted); font-size: var(--composer-input-font-size);
+    color: var(--color-text-muted); font-size: max(16px, var(--font-size-md, 1em));
 }
 .composer:lang(zh) { --ios-sending: "正在发送…"; }
 .composer:is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK)) { --ios-sending: "正在傳送…"; }

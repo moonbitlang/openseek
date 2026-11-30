@@ -584,6 +584,7 @@ fn main {
     .bind(value => (@js.Cast::into(value) : String?))
     .unwrap_or("")
   let android = user_agent.contains(" SeekMoonAndroid/")
+  let native_sidebar = user_agent.contains(" SeekMoonIOS/")
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
   let mobile = !desktop && (android || user_agent.contains("Mobi"))
@@ -604,7 +605,10 @@ fn main {
       // Init flows through `update` like any other message, as
       // `with_init(dispatch(Init))` did before the 0.13 migration.
       init=emit => {
-        (initial_model(desktop~, local_console~, android~), emit(Init))
+        (
+          initial_model(desktop~, local_console~, android~, native_sidebar~),
+          emit(Init),
+        )
       },
       update=(model, msg, emit) => {
         let (cmd, next) = match msg {

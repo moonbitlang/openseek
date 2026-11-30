@@ -30,9 +30,22 @@ import XCTest
         await fulfillment(of: [waiting], timeout: 10)
         let stored = try await web.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')")
         XCTAssertEqual(stored as? String, "fixture")
-        _ = try await web.evaluateJavaScript("document.querySelector('#app').textContent = 'Conversation'")
+        let loadingHeader = try await web.callAsyncJavaScript("""
+            document.querySelector('#app').innerHTML = '<div class="app"><aside>MoonBit 365</aside><div class="content"><main><div class="topbar">New chat</div><section class="navigation-notice" aria-busy="true">Loading…</section></main></div></div>';
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return getComputedStyle(document.querySelector('.topbar')).visibility;
+            """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(loadingHeader as? String, "hidden")
+        XCTAssertFalse(cover.isHidden, "The shared sidebar and loading notice should stay behind the native cover")
+        _ = try await web.evaluateJavaScript("document.querySelector('.navigation-notice').outerHTML = '<section id=\"transcript\" class=\"transcript\">Conversation</section>'")
         let rendered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cover.isHidden }, object: nil)
         await fulfillment(of: [rendered], timeout: 10)
+        _ = try await web.evaluateJavaScript("document.querySelector('#transcript').outerHTML = '<div class=\"conversation-load-state\" aria-busy=\"true\">Loading…</div>'")
+        let switching = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !cover.isHidden }, object: nil)
+        await fulfillment(of: [switching], timeout: 5)
+        _ = try await web.evaluateJavaScript("document.querySelector('.conversation-load-state').outerHTML = '<div class=\"conversation-load-state failed\"><button>Retry</button></div>'")
+        let recoverable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cover.isHidden }, object: nil)
+        await fulfillment(of: [recoverable], timeout: 5)
         var white: CGFloat = 0
         XCTAssertTrue(web.underPageBackgroundColor.resolvedColor(with: web.traitCollection).getWhite(&white, alpha: nil))
         XCTAssertEqual(white, 25.0 / 255.0, accuracy: 0.005, "The status and home indicator areas should match the page canvas")
@@ -602,13 +615,13 @@ import XCTest
         let document = DocumentLoaded()
         web.navigationDelegate = document
         web.loadHTMLString("""
-            <aside><div class="sidebar-footer"><button class="sidebar-button">下载客户端</button></div></aside>
+            <aside><div class="sidebar-footer"><button id="sidebar-menu-download">下载客户端</button></div></aside>
             <section class="cloud-home-downloads">Download apps</section>
             <a download="chat.html" href="blob:fixture">Export chat</a>
             """, baseURL: Console.home)
         await fulfillment(of: [document.loaded], timeout: 10)
         let visible = try await web.evaluateJavaScript("""
-            ['.sidebar-button', '.cloud-home-downloads', 'a[download]'].map(s =>
+            ['#sidebar-menu-download', '.cloud-home-downloads', 'a[download]'].map(s =>
                 getComputedStyle(document.querySelector(s)).display !== 'none')
             """)
         XCTAssertEqual(visible as? [Bool], [false, false, true])

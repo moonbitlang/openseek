@@ -79,11 +79,13 @@ pub(all) enum SecondaryAction {
 
 ///|
 fn tool_button(
+  id : String,
   action : Action,
   icon : @html.Html,
   command : @cmd.Cmd,
 ) -> @html.Html {
   @html.button(
+    id~,
     class="sidebar-button sidebar-tool-button",
     type_="button",
     title=action.title,
@@ -107,6 +109,7 @@ fn SecondaryAction::button(
   match self {
     ImportConversation(disabled~) =>
       tool_button(
+        id.key() + ":import",
         { title: @messages.text(locale, Import), disabled, },
         @icons.icon(@icons.icon_chat_import),
         (actions.secondary)(id, self),
@@ -300,6 +303,7 @@ pub fn component(
     if input.label is None && input.action is Some(action) {
       tools.push(
         tool_button(
+          input.id.key() + ":primary",
           action,
           @icons.icon(@icons.icon_add),
           (actions.primary)(input.id),
