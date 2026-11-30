@@ -36,15 +36,18 @@ async test "a late poll or cancel cannot retire the replacement login" {
     service.attach(group)
     let id = service.list().connectors[0].id
     let request : @types.ConnectorRequest = { id, attempt: None, }
+    assert_false(service.has_pending_login())
     let first = service.action("connect", request).authorization.unwrap()
     let second = service.action("connect", request).authorization.unwrap()
     assert_not_eq(first.attempt, second.attempt)
     let stale = { ..request, attempt: Some(first.attempt), }
     assert_true(service.action("poll", stale).error is Some(_))
     assert_eq(service.action("cancel", stale).error, None)
+    assert_true(service.has_pending_login())
     let current = { ..request, attempt: Some(second.attempt), }
     assert_eq(service.action("poll", current).authorization, Some(second))
     assert_eq(service.action("cancel", current).error, None)
+    assert_false(service.has_pending_login())
     assert_true(service.action("poll", current).error is Some(_))
   })
 }

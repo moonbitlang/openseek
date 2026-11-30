@@ -57,6 +57,12 @@ pub fn Service::attach(self : Service, group : @async.TaskGroup) -> Unit {
 }
 
 ///|
+/// Whether the host must retain this service for a later poll or cancel.
+pub fn Service::has_pending_login(self : Service) -> Bool {
+  !self.attempts.is_empty()
+}
+
+///|
 priv struct Authorization {
   url : String
   code : String?
