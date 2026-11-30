@@ -625,7 +625,7 @@ pub async fn changes(
   let workspace_prefix = single_line(
     @gitx.output(root, ["rev-parse", "--show-prefix"]),
   )
-  let pr_base = pr_association(root).map(pr => pr.base)
+  let pr_base = @workspace.recorded_pull_request_base(root.to_string())
   let worktree_base = if pr_base is Some(_) {
     None
   } else {

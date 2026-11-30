@@ -39,6 +39,14 @@ async fn save_pr_association(
 }
 
 ///|
+/// Read the PR merge base recorded for the checked-out branch using local Git.
+/// A detached HEAD, a branch without a record, or a base outside HEAD's
+/// history returns None. Invalid records and Git failures raise.
+pub async fn recorded_pull_request_base(cwd : String) -> String? {
+  pr_association(workspace_path(cwd)).map(pr => pr.base)
+}
+
+///|
 async fn pr_association(dir : @path.Path) -> PullRequestAssociation? {
   guard current_branch(dir) is Some(branch) else { return None }
   let (code, stdout) = git_output_with_status(dir, [

@@ -13,15 +13,11 @@ pub async fn changes(@protocol.GitChangesPayload) -> @protocol.GitChangesReply
 
 pub async fn commit_changes(@protocol.GitCommitChangesPayload) -> @protocol.GitCommitChangesReply
 
-pub async fn current_branch(@pathx.Absolute) -> String?
-
 pub async fn history(@protocol.GitHistoryPayload) -> @protocol.GitHistoryReply
 
 pub async fn original_file(@protocol.GitOriginalFilePayload) -> @protocol.GitOriginalFileReply
 
 pub fn parse_diff_name_status_z(String) -> Array[@protocol.GitChange]
-
-pub async fn pr_association(@pathx.Absolute) -> PullRequestAssociation?
 
 pub async fn revision_commit(@pathx.Absolute, String) -> String?
 
@@ -40,10 +36,6 @@ pub fn GitError::to_string(Self) -> String
 pub impl Show for GitError
 
 // Types and methods
-pub struct PullRequestAssociation {
-  url : String
-  base : String
-}
 
 // Type aliases
 

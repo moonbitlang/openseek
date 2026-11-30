@@ -7,7 +7,7 @@ let state = @workspace.branch(cwd)
 let pr = @workspace.current_pull_request(cwd, branch_hint?=state.branch)
 ```
 
-`branch` reports the checked-out branch and diffstat. `current_pull_request` and `checkout_status` inspect the checkout. `list`, `pull_request`, `pull_request_summary` and `pull_request_summaries` read GitHub inventory and PR details. `checkout` accepts an explicit choice for local changes. `review`, `review_file` and `mutate_review` read and update reviews at the selected revision. `pull_request_checks_batch` reads a CI snapshot per PR URL.
+`branch` reports the checked-out branch and diffstat. `current_pull_request` and `checkout_status` inspect the checkout. `list`, `pull_request`, `pull_request_summary` and `pull_request_summaries` read GitHub inventory and PR details. `checkout` accepts an explicit choice for local changes. `recorded_pull_request_base` reads the current branch’s recorded PR merge base using local Git. `review`, `review_file` and `mutate_review` read and update reviews at the selected revision. `pull_request_checks_batch` reads a CI snapshot per PR URL.
 
 The host supplies Git and `gh` and manages authentication. The module uses the current `gh` login. Callers own session lookup, review drafts, polling and notifications.
 
