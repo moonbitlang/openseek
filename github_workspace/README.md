@@ -16,3 +16,5 @@ For concurrent workspaces with separate logins, pass a complete child environmen
 The host supplies Git and `gh` and manages authentication. The module uses the current `gh` login. Callers own session lookup, review drafts, polling and notifications.
 
 The module supports MoonBit native and Wasm with a host that provides filesystem and subprocess access.
+
+The `moonbitlang/github_workspace/monitor` package tracks the PRs attached to one session. The host supplies a monotonic millisecond clock, executes the queries returned by `due`, and passes their snapshots to `record`. Each notice has its own delivery ticket. Call `settle` when delivery completes. While one PR waits for a receipt, the other PRs continue polling and reporting. Separate monitor instances can share a batch query when their GitHub credentials match.

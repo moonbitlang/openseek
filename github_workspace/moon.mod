@@ -1,6 +1,6 @@
 name = "moonbitlang/github_workspace"
 
-version = "0.1.1"
+version = "0.1.2"
 
 import {
   "moonbitlang/x@0.5.7",

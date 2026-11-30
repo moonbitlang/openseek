@@ -1,4 +1,5 @@
 ///|
+#derive(ToJson, FromJson)
 pub(all) enum PullRequestCheckSnapshot {
   ChecksOpen(head~ : String, checks~ : PullRequestChecks)
   ChecksClosed
