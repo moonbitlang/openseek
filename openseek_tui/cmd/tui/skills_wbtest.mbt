@@ -199,9 +199,18 @@ async test "format_skills_summary preserves workspace skills and sync errors whe
 
 ///|
 test "resolve_skills_dir matches platform-aware path semantics" {
-  assert_eq(resolve_skills_dir("/work/proj", "skills"), "/work/proj/skills")
-  assert_eq(resolve_skills_dir("/work/proj", "/abs/skills"), "/abs/skills")
-  if !(@async.platform is Windows) {
+  if @async.platform is Windows {
+    assert_eq(
+      resolve_skills_dir("C:\\work\\proj", "skills"),
+      "C:\\work\\proj\\skills",
+    )
+    assert_eq(
+      resolve_skills_dir("C:\\work\\proj", "D:\\abs\\skills"),
+      "D:\\abs\\skills",
+    )
+  } else {
+    assert_eq(resolve_skills_dir("/work/proj", "skills"), "/work/proj/skills")
+    assert_eq(resolve_skills_dir("/work/proj", "/abs/skills"), "/abs/skills")
     assert_eq(
       resolve_skills_dir("/work/proj", "C:skills"),
       "/work/proj/C:skills",
