@@ -105,6 +105,14 @@ jobs:
           cd "$staged"
           MOON_WORK=off moon check --target native .
 
+      - name: Test the standalone GitHub workspace module
+        if: matrix.target == 'native'
+        run: |
+          staged="$RUNNER_TEMP/github-workspace-standalone"
+          node scripts/publish.mjs github_workspace --stage-only "$staged"
+          cd "$staged"
+          MOON_WORK=off moon test --target native --deny-warn
+
       - name: Check generated interfaces
         # Generated interfaces are toolchain-versioned, so compare them only
         # with the stable channel that owns the committed `.mbti`. This covers

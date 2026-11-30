@@ -1,0 +1,16 @@
+# GitHub workspace
+
+`moonbitlang/github_workspace` runs Git and GitHub pull request operations for a caller-supplied working directory. Import it as `@workspace` and pass an absolute native path.
+
+```moonbit
+let state = @workspace.branch(cwd)
+let pr = @workspace.current_pull_request(cwd, branch_hint?=state.branch)
+```
+
+`branch` reports the checked-out branch and diffstat. `current_pull_request` and `checkout_status` inspect the checkout. `list`, `pull_request`, `pull_request_summary` and `pull_request_summaries` read GitHub inventory and PR details. `checkout` accepts an explicit choice for local changes. `recorded_pull_request_base` reads the current branch’s recorded PR merge base using local Git. `review`, `review_file` and `mutate_review` read and update reviews at the selected revision. `pull_request_checks_batch` reads a CI snapshot per PR URL.
+
+The `moonbitlang/github_workspace/types` package contains the shared data types and their JSON codecs for native, Wasm and JS callers.
+
+The host supplies Git and `gh` and manages authentication. The module uses the current `gh` login. Callers own session lookup, review drafts, polling and notifications.
+
+The module supports MoonBit native and Wasm with a host that provides filesystem and subprocess access.

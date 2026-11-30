@@ -5,6 +5,7 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
+  "moonbitlang/github_workspace/types",
   "openseek_desktop/frontend/github",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/protocol",
@@ -15,9 +16,9 @@ pub fn composer(locale~ : @i18n.Locale, State, @cmd.Emit[Msg], @protocol.GithubD
 
 pub fn reconcile(@cmd.Emit[Msg], State, @github.State, String?) -> (@cmd.Cmd, State)
 
-pub fn status_view(locale~ : @i18n.Locale, State, @cmd.Emit[Msg], Bool, Array[@protocol.GithubReviewThread], Array[@protocol.GithubDraftTarget], update_pr~ : @cmd.Cmd, updating~ : Bool, current~ : @github.State) -> @html.Html
+pub fn status_view(locale~ : @i18n.Locale, State, @cmd.Emit[Msg], Bool, Array[@types.GithubReviewThread], Array[@protocol.GithubDraftTarget], update_pr~ : @cmd.Cmd, updating~ : Bool, current~ : @github.State) -> @html.Html
 
-pub fn thread_view(locale~ : @i18n.Locale, State, @cmd.Emit[Msg], @protocol.GithubReviewThread) -> @html.Html
+pub fn thread_view(locale~ : @i18n.Locale, State, @cmd.Emit[Msg], @types.GithubReviewThread) -> @html.Html
 
 pub fn toolbar(locale~ : @i18n.Locale, State, @cmd.Emit[Msg], current~ : @github.State) -> @html.Html
 
@@ -44,8 +45,8 @@ pub(all) enum Msg {
   CheckAvailability
   Toggle
   Refresh
-  Loaded(Int32, Result[@protocol.GithubReviewReply, String], Result[Array[@protocol.GithubDraft], Failure])
-  FileLoaded(Int32, String, Result[@protocol.GithubReviewFileReply, String])
+  Loaded(Int32, Result[@types.GithubReviewReply, String], Result[Array[@protocol.GithubDraft], Failure])
+  FileLoaded(Int32, String, Result[@types.GithubReviewFileReply, String])
   Compose(@protocol.GithubDraftTarget)
   Edit(@protocol.GithubDraftTarget, String)
   Cancel(@protocol.GithubDraftTarget)
@@ -55,7 +56,7 @@ pub(all) enum Msg {
   DeleteConfirmed(String)
   Resolve(String, Bool)
   Expand(String)
-  Mutated(Int32, @protocol.GithubReviewAction, @protocol.GithubDraft?, Result[@protocol.GithubReviewMutationReply, String], Result[Unit, Failure])
+  Mutated(Int32, @types.GithubReviewAction, @protocol.GithubDraft?, Result[@types.GithubReviewMutationReply, String], Result[Unit, Failure])
   StorageSaved(String, Result[Unit, Failure])
 }
 
@@ -67,9 +68,9 @@ pub(all) struct State {
   enabled : Bool
   epoch : Int32
   loading : Bool
-  review : @protocol.GithubReview?
-  file : Result[@protocol.GithubReviewFile?, String]?
-  files : Array[(String, @protocol.GithubReviewFile?)]
+  review : @types.GithubReview?
+  file : Result[@types.GithubReviewFile?, String]?
+  files : Array[(String, @types.GithubReviewFile?)]
   file_epoch : Int32
   file_loading : Bool
   error : String?

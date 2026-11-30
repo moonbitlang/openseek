@@ -1,11 +1,11 @@
 ///|
 pub async fn pull_request(
-  payload : @protocol.GithubPullRequestPayload,
-) -> @protocol.GithubPullRequestDetail {
+  payload : GithubPullRequestPayload,
+) -> GithubPullRequestDetail {
   guard payload.number > 0 && payload.repository_url.has_prefix("https://") else {
     raise InvalidRequest("Select a pull request from a GitHub repository.")
   }
-  let dir = @pathx.Absolute::parse_resource_path(payload.cwd)
+  let dir = workspace_path(payload.cwd)
   guard resolve_gh() is Some(gh) else {
     raise Unavailable(
       "Install GitHub CLI (gh) and run gh auth login to load pull requests.",
@@ -25,9 +25,9 @@ pub async fn pull_request(
 
 ///|
 async fn github_pull_request(
-  payload : @protocol.GithubPullRequestPayload,
+  payload : GithubPullRequestPayload,
   query : async (Array[String]) -> Json,
-) -> @protocol.GithubPullRequestDetail {
+) -> GithubPullRequestDetail {
   // gh supplies the existing metadata shape, but its JSON field selection
   // does not expose bodyHTML. Fetch every displayed body through GraphQL.
   let raw = query([
@@ -51,9 +51,9 @@ async fn github_pull_request(
 async fn github_pull_request_content(
   identity : GithubReviewIdentity,
   query : async (Array[String]) -> Json,
-) -> (String, Array[@protocol.GithubComment]) {
+) -> (String, Array[GithubComment]) {
   let query_text = "query($owner:String!,$repo:String!,$number:Int!,$after:String){repository(owner:$owner,name:$repo){pullRequest(number:$number){bodyHTML comments(first:100,after:$after){nodes{author{login} bodyHTML url createdAt} pageInfo{hasNextPage endCursor}}}}}"
-  let comments : Array[@protocol.GithubComment] = []
+  let comments : Array[GithubComment] = []
   let seen : Array[String] = []
   let mut body_html : String? = None
   let mut cursor : String? = None
@@ -118,7 +118,7 @@ fn github_comment_author(raw : Json) -> String? raise {
 }
 
 ///|
-fn github_detail_comment(raw : Json) -> @protocol.GithubComment raise {
+fn github_detail_comment(raw : Json) -> GithubComment raise {
   guard raw
     is {
       "author": author,
@@ -144,7 +144,7 @@ fn github_check_url(raw : Json) -> String? raise {
 }
 
 ///|
-fn github_detail_check(raw : Json) -> @protocol.GithubCheck raise {
+fn github_detail_check(raw : Json) -> GithubCheck raise {
   match raw {
     {
       "__typename": String("CheckRun"),
@@ -192,8 +192,8 @@ fn github_detail_check(raw : Json) -> @protocol.GithubCheck raise {
 fn github_pull_request_detail(
   raw : Json,
   body_html : String,
-  comments : Array[@protocol.GithubComment],
-) -> @protocol.GithubPullRequestDetail raise {
+  comments : Array[GithubComment],
+) -> GithubPullRequestDetail raise {
   let item = github_panel_item(raw, AllOpen, Map([]))
   guard raw
     is {
@@ -258,8 +258,8 @@ fn github_pull_request_detail(
 fn github_detail_reviewers(
   reviews : Array[Json],
   requests : Array[Json],
-) -> Array[@protocol.GithubReviewer] raise {
-  let reviewers : Map[String, @protocol.GithubReviewer] = Map([])
+) -> Array[GithubReviewer] raise {
+  let reviewers : Map[String, GithubReviewer] = Map([])
   for review in reviews {
     guard review is { "author": author, "state": String(state), .. } else {
       raise InvalidResponse("GitHub returned an invalid review.")

@@ -27,50 +27,32 @@ const PullRequestCandidates : Int32 = 5
 const PullRequestFields : String = "number,title,state,url,baseRefName,isDraft,additions,deletions,changedFiles,statusCheckRollup,isCrossRepository"
 
 ///|
-#cfg(platform="windows")
-const GhExecutable : String = "gh.exe"
-
-///|
-#cfg(not(platform="windows"))
-const GhExecutable : String = "gh"
-
-///|
 pub async fn current_pull_request(
-  payload : @protocol.GitPullRequestPayload,
-) -> @protocol.GitPullRequestReply {
-  let nothing : @protocol.GitPullRequestReply = {
+  cwd : String,
+  branch_hint? : String,
+) -> GitPullRequestReply {
+  let nothing : GitPullRequestReply = {
     pull_request: None,
     compare_url: None,
     branch: None,
   }
-  // Addressed exactly like `git.branch`, so the two chips can never end up
-  // describing different branches.
-  let base = if payload.cwd is Some(cwd) {
-    @pathx.Absolute::parse_resource_path(cwd) catch {
-      InvalidResourcePath => return nothing
-    }
-  } else {
-    guard @work_dir.session_cwd(payload.session) is Some(base) else {
-      return nothing
-    }
-    base
-  }
+  let base = workspace_path(cwd) catch { _ => return nothing }
   // Read from `HEAD` rather than blindly trusting the caller. Codex-managed
   // worktrees are normally detached, though, so recover a branch only when it
   // demonstrably names the same commit: first app-server's creation-time hint,
   // then the one unambiguous local branch pointing exactly at HEAD.
-  guard @git.head_branch(base) is Some(checkout) else { return nothing }
-  let mut head = @git.symbolic_branch(base)
-  if head is None && payload.branch_hint is Some(hint) {
-    let valid_hint = @gitx.probe(base, ["check-ref-format", "--branch", hint])
-    let current = @git.revision_commit(base, "HEAD")
-    let hinted = @git.revision_commit(base, "refs/heads/\{hint}")
+  guard head_branch(base) is Some(checkout) else { return nothing }
+  let mut head = symbolic_branch(base)
+  if head is None && branch_hint is Some(hint) {
+    let valid_hint = git_probe(base, ["check-ref-format", "--branch", hint])
+    let current = revision_commit(base, "HEAD")
+    let hinted = revision_commit(base, "refs/heads/\{hint}")
     if valid_hint is Some(_) && current is Some(_) && current == hinted {
       head = Some(hint)
     }
   }
   if head is None &&
-    @gitx.probe(base, [
+    git_probe(base, [
       "for-each-ref", "--format=%(refname:short)", "--points-at", "HEAD", "refs/heads",
     ])
     is Some(output) {
@@ -86,10 +68,7 @@ pub async fn current_pull_request(
     }
   }
   let branch = head.unwrap_or(checkout)
-  let unanswered : @protocol.GitPullRequestReply = {
-    ..nothing,
-    branch: Some(branch),
-  }
+  let unanswered : GitPullRequestReply = { ..nothing, branch: Some(branch), }
   // A hash remains useful display text but must never become a gh branch
   // filter when no exact local ref was recovered.
   guard head is Some(head) else { return unanswered }
@@ -99,7 +78,7 @@ pub async fn current_pull_request(
   // named `main`; showing that merged request here makes the current main
   // branch look like the historical fork. Stop before resolving gh so neither
   // that chip nor a create-pull-request link can appear on the default branch.
-  if @git.is_default_branch(base, branch=head) {
+  if is_default_branch(base, branch=head) {
     return unanswered
   }
   guard resolve_gh() is Some(gh) else { return unanswered }
@@ -112,10 +91,10 @@ pub async fn current_pull_request(
 ///|
 /// Ask GitHub what it knows about `branch`.
 async fn branch_pull_request(
-  gh : @pathx.Absolute,
-  dir : @pathx.Absolute,
+  gh : @path.Path,
+  dir : @path.Path,
   branch : String,
-) -> @protocol.GitPullRequestReply {
+) -> GitPullRequestReply {
   let listing = gh_json(gh, dir, [
     "pr",
     "list",
@@ -128,7 +107,7 @@ async fn branch_pull_request(
     "--json",
     PullRequestFields,
   ])
-  let nothing : @protocol.GitPullRequestReply = {
+  let nothing : GitPullRequestReply = {
     pull_request: None,
     compare_url: None,
     branch: Some(branch),
@@ -149,7 +128,7 @@ async fn branch_pull_request(
   // with the commits. That is the ordinary state of a branch an agent just
   // made, which is exactly when the offer would be most tempting to click —
   // and the remote-tracking refs settle it without touching the network.
-  guard @git.branch_on_remote(dir, branch) else { return nothing }
+  guard branch_on_remote(dir, branch) else { return nothing }
   // Some remote having it is not enough. The link names one repository, and
   // gh's pick is not always the one that was pushed to: gh prefers a remote
   // called `upstream` over `origin`, so a fork checkout resolves to the parent
@@ -187,7 +166,7 @@ async fn branch_pull_request(
 /// someone else's work; those are dropped unless dropping them leaves nothing,
 /// which is exactly what a fork checkout looks like, every pull request in it
 /// being cross-repository.
-fn pick_pull_request(candidates : Array[Json]) -> @protocol.GitPullRequest? {
+fn pick_pull_request(candidates : Array[Json]) -> GitPullRequest? {
   let own = candidates.filter(candidate => {
     candidate is Object(fields) &&
     fields.get("isCrossRepository") is Some(False)
@@ -206,7 +185,7 @@ fn pick_pull_request(candidates : Array[Json]) -> @protocol.GitPullRequest? {
 /// Decode one `gh pr list` element. Every field the chip renders is required:
 /// a record missing one is a gh version whose output this does not understand,
 /// which is worth showing nothing for rather than a half-filled chip.
-fn parse_pull_request(json : Json) -> @protocol.GitPullRequest? {
+fn parse_pull_request(json : Json) -> GitPullRequest? {
   guard json is Object(fields) else { return None }
   guard fields.get("title") is Some(String(title)) else { return None }
   guard fields.get("url") is Some(String(url)) else { return None }
@@ -249,7 +228,7 @@ fn json_count(fields : Map[String, Json], key : String) -> Int32? {
 ///|
 /// Summarize the head commit's checks. None when the commit reports none at
 /// all — no checks configured is not the same as checks that have not run.
-fn parse_checks(rollup : Json?) -> @protocol.GitChecks? {
+fn parse_checks(rollup : Json?) -> GitChecks? {
   guard rollup is Some(Array(entries)) && !entries.is_empty() else {
     return None
   }
@@ -311,15 +290,15 @@ fn check_state(fields : Map[String, Json]) -> CheckState {
 /// there is nothing to show. The Git environment scrub applies to gh too, so a
 /// stray `GIT_DIR` cannot redirect which repository it answers about.
 async fn gh_json(
-  gh : @pathx.Absolute,
-  dir : @pathx.Absolute,
+  gh : @path.Path,
+  dir : @path.Path,
   args : Array[String],
 ) -> Json? {
-  let result = @processx.collect_output_no_stdin(
+  let result = collect_output_no_stdin(
     gh.0,
     args,
     cwd=dir.0,
-    extra_env=@gitx.environment(),
+    extra_env=git_environment(),
     inherit_env=false,
   ) catch {
     _ => return None
@@ -338,10 +317,10 @@ async fn gh_json(
 /// or launchd inherits a path that has never seen the user's shell
 /// configuration, so those constants are the rescue — the same shape the
 /// MoonBit toolchain resolver uses for `~/.moon/bin`.
-async fn resolve_gh() -> @pathx.Absolute? {
-  let candidates : Array[@pathx.Path] = []
-  if @env.get("PATH") is Some(value) {
-    for entry in value.split(@env.path_sep) {
+async fn resolve_gh() -> @path.Path? {
+  let candidates : Array[@path.Path] = []
+  if env_value("PATH") is Some(value) {
+    for entry in value.split(@path.delimiter.to_string()) {
       if !entry.is_empty() {
         candidates.push(Path(entry.to_owned()))
       }
@@ -349,15 +328,17 @@ async fn resolve_gh() -> @pathx.Absolute? {
   }
   candidates.push(Path("/opt/homebrew/bin"))
   candidates.push(Path("/usr/local/bin"))
-  if @home.dir() is Some(home) {
-    candidates.push(home.join(Relative(".local/bin")))
+  if home_dir() is Some(home) {
+    candidates.push(home.join(Path(".local/bin")))
   }
+  let executable_name = if @async.platform is Windows { "gh.exe" } else { "gh" }
   for candidate in candidates {
     // A relative path entry names something only from this process's own
     // working directory, which is not where gh would run.
-    guard candidate.to_absolute() is Some(dir) else { continue }
-    let executable = dir.join(Relative(GhExecutable))
-    if @fsx.is_executable_file(executable.to_path()) {
+    let dir = candidate
+    guard dir.is_absolute() else { continue }
+    let executable = dir.join(Path(executable_name))
+    if is_executable_file(executable) {
       return Some(executable)
     }
   }

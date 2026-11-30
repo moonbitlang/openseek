@@ -2,17 +2,17 @@
 /// Unlike the composer's optional PR decoration, an explicit GitHub request
 /// must preserve CLI/auth/network failures so the panel can offer a retry.
 async fn github_command(
-  gh : @pathx.Absolute,
-  dir : @pathx.Absolute,
+  gh : @path.Path,
+  dir : @path.Path,
   args : Array[String],
   env? : Map[String, String],
   allow_partial_graphql~ : Bool = false,
 ) -> String {
-  let result = @processx.collect_output_no_stdin(
+  let result = collect_output_no_stdin(
     gh.0,
     args,
     cwd=dir.0,
-    extra_env=env.unwrap_or_else(@gitx.environment),
+    extra_env=env.unwrap_or_else(git_environment),
     inherit_env=false,
   ) catch {
     error => raise Unavailable("Could not run GitHub CLI: \{error}")
@@ -46,8 +46,8 @@ async fn github_command(
 
 ///|
 async fn github_panel_json(
-  gh : @pathx.Absolute,
-  dir : @pathx.Absolute,
+  gh : @path.Path,
+  dir : @path.Path,
   args : Array[String],
 ) -> Json {
   let output = github_command(gh, dir, args)
@@ -58,7 +58,7 @@ async fn github_panel_json(
 
 ///|
 fn github_list_args(
-  kind : @protocol.GithubListKind,
+  kind : GithubListKind,
   repository_url : String,
   limit : Int32,
 ) -> Array[String] {
@@ -91,9 +91,9 @@ fn github_list_args(
 ///|
 fn github_panel_item(
   raw : Json,
-  kind : @protocol.GithubListKind,
+  kind : GithubListKind,
   avatars : Map[String, String],
-) -> @protocol.GithubItem raise {
+) -> GithubItem raise {
   guard raw
     is {
       "number": number,
@@ -185,13 +185,11 @@ async fn github_avatar_urls(
 }
 
 ///|
-pub async fn list(
-  payload : @protocol.GithubListPayload,
-) -> @protocol.GithubListReply {
+pub async fn list(payload : GithubListPayload) -> GithubListReply {
   guard payload.limit > 0 && payload.limit <= 1000 else {
     raise InvalidRequest("GitHub list size must be between 1 and 1000.")
   }
-  let dir = @pathx.Absolute::parse_resource_path(payload.cwd)
+  let dir = workspace_path(payload.cwd)
   guard resolve_gh() is Some(gh) else {
     raise Unavailable(
       "Install GitHub CLI (gh) and run gh auth login to load pull requests and issues.",
@@ -202,11 +200,11 @@ pub async fn list(
 
 ///|
 async fn github_list(
-  payload : @protocol.GithubListPayload,
+  payload : GithubListPayload,
   query : async (Array[String]) -> Json,
   inventory_timeout~ : Int32 = 20000,
   avatar_timeout~ : Int32 = 5000,
-) -> @protocol.GithubListReply {
+) -> GithubListReply {
   let inventory = @async.with_timeout_opt(inventory_timeout, () => {
     // Keep repository resolution in gh: it understands enterprise hosts,
     // default remotes and fork parents. Pin the subsequent list to that URL.
@@ -239,7 +237,7 @@ async fn github_list(
   } catch {
     error => (Map([]), Some("Could not load GitHub avatars: \{error}"))
   }
-  let items : Array[@protocol.GithubItem] = []
+  let items : Array[GithubItem] = []
   for raw in raw_items.iter().take(payload.limit) {
     items.push(github_panel_item(raw, payload.kind, avatars))
   }

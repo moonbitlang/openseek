@@ -1,6 +1,7 @@
 members = [
   ".",
   "./protocol",
+  "./github_workspace",
   "./indexeddb",
   "./tools_sdk",
   "./cmd/viz_app",

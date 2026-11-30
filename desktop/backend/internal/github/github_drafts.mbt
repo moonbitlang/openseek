@@ -1,7 +1,16 @@
 ///|
 fn github_drafts_path(runtime_dir : String?, url : String) -> @pathx.Path raise {
   guard runtime_dir is Some(dir) else { raise DraftsUnavailable }
-  github_review_identity(url) |> ignore
+  let parts = url.split("/").collect()
+  guard parts is ["https:", "", host, owner, repo, "pull", number] &&
+    !host.is_empty() &&
+    !owner.is_empty() &&
+    !repo.is_empty() else {
+    raise InvalidRequest("Select a GitHub pull request.")
+  }
+  guard @string.parse_int(number) > 0 else {
+    raise InvalidRequest("Invalid pull request number.")
+  }
   // Encoding makes the complete PR URL the identity without treating URL
   // segments as filesystem paths. Bound each component for long enterprise URLs.
   let encoded = @base64.encode(@utf8.encode(url), padding=false)

@@ -31,7 +31,7 @@ fn git_test_repo(dir : String) -> @pathx.Absolute raise {
 
 ///|
 #skip("flaky: moonbitlang/async 0.22.x raises EAGAIN on a spurious process-read wake-up; unskip after bumping to a release with moonbitlang/async#634")
-async test "PR review uses its merge base and association follows the checked out branch" {
+async test "PR review uses the recorded merge base for its diff" {
   let dir = @fs.tmpdir(prefix="openseek-checkout-review-")
   let repo = git_test_repo(dir)
   let _ = {
@@ -63,22 +63,15 @@ async test "PR review uses its merge base and association follows the checked ou
       "branch.pr/feature.openseek-pr",
       metadata.stringify(),
     ])
-    let association = pr_association(repo).unwrap()
-    assert_eq(association.url, url)
+    let pr_base = @workspace.recorded_pull_request_base(dir)
     let (_, comparison, _, _, _, _, changes) = git_change_snapshot(
       repo,
       "",
       retries_left=2,
-      pr_base=association.base,
+      pr_base?,
     )
     assert_eq(comparison, Some(base))
     assert_eq(changes.map(change => change.path), ["pr.txt"])
-    git_test_run(dir, ["switch", "--detach", base])
-    assert_true(pr_association(repo) is None)
-    git_test_run(dir, ["switch", "-c", "other"])
-    assert_true(pr_association(repo) is None)
-    git_test_run(dir, ["switch", "pr/feature"])
-    assert_eq(pr_association(repo).unwrap().url, url)
   }
 }
 
@@ -272,26 +265,6 @@ async test "Git history paginates fifty commits and describes detached HEAD" {
     assert_eq(last_page.length(), 2)
     assert_false(last_has_more)
   }
-}
-
-///|
-async test "Git recognizes only origin HEAD's branch as the default" {
-  let dir = @fs.tmpdir(prefix="openseek-git-default-branch-")
-  let repo = git_test_repo(dir)
-  defer git_test_cleanup(dir)
-  git_test_run(dir, ["init", "--quiet"])
-  @fs.write_text("\{dir}/tracked.txt", "first\n", create_mode=CreateOrTruncate)
-  git_test_run(dir, ["add", "tracked.txt"])
-  git_test_commit(dir, "first")
-  // A branch spelling alone proves nothing until the remote declares its
-  // default. Once it does, only that exact name is suppressed from PR lookup.
-  assert_false(is_default_branch(repo, branch="main"))
-  git_test_run(dir, ["update-ref", "refs/remotes/origin/main", "HEAD"])
-  git_test_run(dir, [
-    "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main",
-  ])
-  assert_true(is_default_branch(repo, branch="main"))
-  assert_false(is_default_branch(repo, branch="feature/from-main"))
 }
 
 ///|

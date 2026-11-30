@@ -20,7 +20,7 @@ test "GitHub patch coordinates keep deletions context and unavailable sides dist
   assert_eq(files[2].right_lines, [1])
   assert_eq(files[3].left_lines, [1])
   assert_eq(files[3].right_lines, [])
-  let review : @protocol.GithubReview = {
+  let review : GithubReview = {
     url: "https://github.com/o/r/pull/1",
     base: "base",
     head: "head",
@@ -33,8 +33,6 @@ test "GitHub patch coordinates keep deletions context and unavailable sides dist
   assert_false(review.can_comment("renamed file.mbt", false, 24))
   assert_false(review.can_comment("empty.mbt", false, 1))
   assert_false(review.can_comment("absent.mbt", false, 1))
-  let decoded : @protocol.GithubReview = @json.from_json(review.to_json())
-  assert_true(decoded == review)
   let invalid : Array[Json] = [
     [[{ "filename": "bad.mbt", "patch": 3 }]],
     [[{ "filename": "bad.mbt", "patch": "@@ -bad +1 @@\n+x" }]],

@@ -5,7 +5,7 @@ async test "current PR status skips GitHub for a local checkout without remotes"
   let _ = {
     defer git_test_cleanup(dir)
     git_test_run(dir, ["init", "--quiet"])
-    let branch = @git.current_branch(repo).unwrap()
+    let branch = current_branch(repo).unwrap()
     let status = github_checkout_status(repo, _ => {
       fail("A local checkout without remotes must not query GitHub")
     })
@@ -26,8 +26,8 @@ async test "current PR status verifies remote lifecycle even for saved branch as
     @fs.write_text("\{dir}/file.txt", "content", create_mode=CreateOrTruncate)
     git_test_run(dir, ["add", "."])
     git_test_commit(dir, "initial")
-    let branch = @git.current_branch(repo).unwrap()
-    let base = @git.revision_commit(repo, "HEAD").unwrap()
+    let branch = current_branch(repo).unwrap()
+    let base = revision_commit(repo, "HEAD").unwrap()
     let url = "https://github.example/owner/repo/pull/42"
     git_test_run(dir, [
       "remote", "add", "origin", "https://github.example/owner/repo.git",
@@ -158,24 +158,18 @@ async test "checkout choices preserve edits until chosen and stash retains index
     )
     assert_false(github_prepare_checkout(repo, 42, Ask))
     assert_true(github_prepare_checkout(repo, 42, Carry))
-    assert_eq(@gitx.output(repo, ["show", ":tracked.txt"]), "staged\n")
+    assert_eq(git_output(repo, ["show", ":tracked.txt"]), "staged\n")
     assert_eq(@fs.read_text("\{dir}/tracked.txt"), "working\n")
     assert_true(github_prepare_checkout(repo, 42, Stash))
     assert_eq(@fs.read_text("\{dir}/tracked.txt"), "original\n")
-    assert_eq(
-      @gitx.output(repo, ["show", "stash@{0}:tracked.txt"]),
-      "working\n",
-    )
-    assert_eq(
-      @gitx.output(repo, ["show", "stash@{0}^2:tracked.txt"]),
-      "staged\n",
-    )
+    assert_eq(git_output(repo, ["show", "stash@{0}:tracked.txt"]), "working\n")
+    assert_eq(git_output(repo, ["show", "stash@{0}^2:tracked.txt"]), "staged\n")
     assert_eq(@fs.read_text("\{dir}/untracked.txt"), "keep\n")
     assert_true(github_prepare_checkout(repo, 42, Ask))
     git_test_run(dir, ["stash", "apply", "--index"])
     assert_true(github_prepare_checkout(repo, 42, Discard))
     assert_eq(@fs.read_text("\{dir}/tracked.txt"), "original\n")
-    assert_eq(@gitx.output(repo, ["show", ":tracked.txt"]), "original\n")
+    assert_eq(git_output(repo, ["show", ":tracked.txt"]), "original\n")
     assert_eq(@fs.read_text("\{dir}/untracked.txt"), "keep\n")
   }
 }
@@ -238,12 +232,12 @@ async fn git_test_commit(dir : String, message : String) -> Unit {
 
 ///|
 async fn git_test_run(dir : String, args : Array[String]) -> Unit {
-  let _ = @gitx.output(git_test_repo(dir), args) catch {
+  let _ = git_output(git_test_repo(dir), args) catch {
     error => fail("Git fixture command failed: \{error}")
   }
 }
 
 ///|
-fn git_test_repo(dir : String) -> @pathx.Absolute raise {
-  @pathx.Absolute::parse_resource_path(dir)
+fn git_test_repo(dir : String) -> @path.Path raise {
+  workspace_path(dir)
 }

@@ -1,15 +1,15 @@
 ///|
 async fn github_pull_request_merge_base(
-  gh : @pathx.Absolute,
-  dir : @pathx.Absolute,
+  gh : @path.Path,
+  dir : @path.Path,
   host : String,
   owner : String,
   repo : String,
   base : String,
   head : String,
 ) -> String {
-  if @gitx.probe(dir, ["merge-base", base, head]) is Some(local_base) &&
-    @git.valid_commit_identity(local_base) {
+  if git_probe(dir, ["merge-base", base, head]) is Some(local_base) &&
+    valid_commit_identity(local_base) {
     return local_base
   }
   // A newly pushed revision might not have been fetched locally yet. Resolve
@@ -24,7 +24,7 @@ async fn github_pull_request_merge_base(
     ])
     .trim()
     .to_owned()
-  guard @git.valid_commit_identity(remote) else {
+  guard valid_commit_identity(remote) else {
     raise InvalidResponse("GitHub returned an invalid merge base.")
   }
   remote

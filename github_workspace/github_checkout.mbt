@@ -1,7 +1,5 @@
 ///|
-pub async fn checkout(
-  payload : @protocol.GithubCheckoutPayload,
-) -> @protocol.GithubCheckoutReply {
+pub async fn checkout(payload : GithubCheckoutPayload) -> GithubCheckoutReply {
   // Proton redacts raised handler errors. Carry actionable Git diagnostics in
   // a typed reply so local and remote clients receive the same explanation.
   checkout_pull_request(payload) catch {
@@ -11,20 +9,20 @@ pub async fn checkout(
 
 ///|
 async fn checkout_pull_request(
-  payload : @protocol.GithubCheckoutPayload,
-) -> @protocol.GithubCheckoutReply {
+  payload : GithubCheckoutPayload,
+) -> GithubCheckoutReply {
   guard payload.number > 0 && payload.repository_url.has_prefix("https://") else {
     raise InvalidRequest("Select a pull request from a GitHub repository.")
   }
-  let dir = @pathx.Absolute::parse_resource_path(payload.cwd)
+  let dir = workspace_path(payload.cwd)
   guard resolve_gh() is Some(gh) else {
     raise Unavailable(
       "Install GitHub CLI (gh) and run gh auth login to check out pull requests.",
     )
   }
-  let reply : @protocol.GithubCheckoutReply? = @async.with_timeout_opt(120000, () => {
+  let reply : GithubCheckoutReply? = @async.with_timeout_opt(120000, () => {
     let branch = if payload.update {
-      let current = checkout_status({ cwd: payload.cwd, })
+      let current = checkout_status(payload.cwd)
       guard current.branch is Some(branch) &&
         current.pull_request_url ==
         Some("\{payload.repository_url}/pull/\{payload.number}") else {
@@ -52,7 +50,7 @@ async fn checkout_pull_request(
       payload.repository_url,
     ]
     if branch is Some(branch) {
-      guard @git.current_branch(dir) == Some(branch) else {
+      guard current_branch(dir) == Some(branch) else {
         raise Stale(
           "The branch changed before updating. Refresh GitHub to retry.",
         )
@@ -62,7 +60,7 @@ async fn checkout_pull_request(
       args.append(["--branch", branch])
     }
     let _ = github_command(gh, dir, args)
-    guard @git.current_branch(dir) is Some(branch) else {
+    guard current_branch(dir) is Some(branch) else {
       raise GitFailed(
         "Checkout completed, but the current branch could not be read. Refresh the repository to check its state.",
       )
@@ -70,7 +68,7 @@ async fn checkout_pull_request(
     // The PR's merge base belongs to the fetched head history. Persist the
     // association on this branch, like VS Code does, so Review survives a
     // restart and does not inherit the task's previous comparison boundary.
-    @git.save_pr_association(dir, branch~, association) catch {
+    save_pr_association(dir, branch~, association) catch {
       error =>
         raise GitFailed(
           "Checked out PR #\{payload.number} on \{branch}, but could not prepare Review: \{error}",
@@ -91,13 +89,11 @@ async fn checkout_pull_request(
 /// Only the explicit dialog choice can stash or discard. Ordinary checkout
 /// lets Git keep non-conflicting edits and refuse overwrites; it never forces.
 async fn github_prepare_checkout(
-  dir : @pathx.Absolute,
+  dir : @path.Path,
   number : Int32,
-  changes : @protocol.GithubCheckoutChanges,
+  changes : GithubCheckoutChanges,
 ) -> Bool {
-  let status = @gitx.output(dir, [
-    "status", "--porcelain", "--untracked-files=no",
-  ])
+  let status = git_output(dir, ["status", "--porcelain", "--untracked-files=no"])
   if status.is_empty() {
     return true
   }
@@ -105,7 +101,7 @@ async fn github_prepare_checkout(
     Ask => false
     Carry => true
     Stash => {
-      let _ = @gitx.output(dir, [
+      let _ = git_output(dir, [
         "stash",
         "push",
         "--message",
@@ -114,7 +110,7 @@ async fn github_prepare_checkout(
       true
     }
     Discard => {
-      let _ = @gitx.output(dir, [
+      let _ = git_output(dir, [
         "restore", "--source=HEAD", "--staged", "--worktree", "--", ":/",
       ])
       true
@@ -123,7 +119,7 @@ async fn github_prepare_checkout(
 }
 
 ///|
-fn github_checkout_failure(details : String) -> @protocol.GithubCheckoutReply {
+fn github_checkout_failure(details : String) -> GithubCheckoutReply {
   let message = if details.contains(
       "untracked working tree files would be overwritten",
     ) {
@@ -161,10 +157,8 @@ fn github_checkout_failure(details : String) -> @protocol.GithubCheckoutReply {
 }
 
 ///|
-pub async fn checkout_status(
-  payload : @protocol.GithubWorkspacePayload,
-) -> @protocol.GithubCheckoutStatus {
-  let dir = @pathx.Absolute::parse_resource_path(payload.cwd)
+pub async fn checkout_status(cwd : String) -> GithubCheckoutStatus {
+  let dir = workspace_path(cwd)
   let result = @async.with_timeout_opt(GithubRequestTimeoutMs, () => {
     github_checkout_status(dir, args => {
       guard resolve_gh() is Some(gh) else {
@@ -185,25 +179,25 @@ pub async fn checkout_status(
 
 ///|
 async fn github_checkout_status(
-  dir : @pathx.Absolute,
+  dir : @path.Path,
   query : async (Array[String]) -> Json,
-) -> @protocol.GithubCheckoutStatus {
+) -> GithubCheckoutStatus {
   // pr status resolves the current local branch (including fork tracking) and
   // represents a branch with no PR by omitting currentBranch. CLI failures
   // remain errors rather than being mistaken for a successful empty lookup.
-  let branch = @git.current_branch(dir)
+  let branch = current_branch(dir)
   guard branch is Some(_) else {
     return { branch, pull_request_url: None, has_open_pull_request: false, }
   }
   // Local metadata identifies the PR even after a branch rename. Its lifecycle
   // still belongs to GitHub: a saved association may have closed or merged.
-  let pr = if @git.pr_association(dir) is Some(association) {
+  let pr = if pr_association(dir) is Some(association) {
     let result = query(["pr", "view", association.url, "--json", "url,state"])
     guard result is Object(_) else {
       raise InvalidResponse("GitHub returned an invalid current pull request.")
     }
     Some(result)
-  } else if @gitx.run(dir, ["remote"]).is_empty() {
+  } else if git_run(dir, ["remote"]).is_empty() {
     // A local-only checkout has no repository for gh to discover. This is an
     // ordinary absence, while Git failures and GitHub query failures remain
     // errors. A saved PR URL above can still be checked without a remote.
@@ -225,7 +219,7 @@ async fn github_checkout_status(
     _ =>
       raise InvalidResponse("GitHub returned an invalid current pull request.")
   }
-  guard @git.current_branch(dir) == branch else {
+  guard current_branch(dir) == branch else {
     raise Stale(
       "The branch changed while reading its pull request. Refresh GitHub to retry.",
     )
@@ -235,10 +229,10 @@ async fn github_checkout_status(
 
 ///|
 async fn github_checkout_association(
-  gh : @pathx.Absolute,
-  dir : @pathx.Absolute,
-  payload : @protocol.GithubCheckoutPayload,
-) -> @git.PullRequestAssociation {
+  gh : @path.Path,
+  dir : @path.Path,
+  payload : GithubCheckoutPayload,
+) -> PullRequestAssociation {
   let parts = [
     for part in payload.repository_url.split("/") => part.to_owned()
   ]
@@ -258,8 +252,8 @@ async fn github_checkout_association(
       "html_url": String(url),
       ..
     } &&
-    @git.valid_commit_identity(base) &&
-    @git.valid_commit_identity(head) else {
+    valid_commit_identity(base) &&
+    valid_commit_identity(head) else {
     raise InvalidResponse("GitHub returned an invalid pull request comparison.")
   }
   let merge_base = github_pull_request_merge_base(
