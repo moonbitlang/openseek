@@ -23,13 +23,19 @@ fn office_pages_view(
   } else {
     None
   }
+  let is_outline = state.office_pages_tab == PagesOutline
+  let rail_class = if state.office_pages_open && pages is Some(_) {
+    if is_outline {
+      "office-page-rail is-outline"
+    } else {
+      "office-page-rail"
+    }
+  } else {
+    "office-page-rail hidden"
+  }
   @html.div(
     id=OfficePagesId,
-    class=if state.office_pages_open && pages is Some(_) {
-      "office-page-rail"
-    } else {
-      "office-page-rail hidden"
-    },
+    class=rail_class,
     attrs=@html.Attrs::build()
       .role("navigation")
       .aria_label(ui(locale, OfficePages)),
@@ -51,11 +57,61 @@ fn office_pages_view(
           @icons.icon(@icons.icon_layout_sidebar_left),
         ),
       ]),
-      @office_viewer.render_page_thumbnails(
-        OfficePageListId,
-        page_label=ui(locale, OfficePageLabel),
-        unavailable_label=ui(locale, OfficePageUnavailable),
+      @html.div(
+        class="office-pages-tabs",
+        attrs=@html.Attrs::build()
+          .role("tablist")
+          .aria_label(ui(locale, OfficeOutlineTabs)),
+        [
+          @html.button(
+            type_="button",
+            class=if !is_outline {
+              "office-pages-tab active"
+            } else {
+              "office-pages-tab"
+            },
+            attrs=@html.Attrs::build()
+              .role("tab")
+              .aria_selected((!is_outline).to_string()),
+            on_click=dispatch(OfficePagesTabSelected(PagesThumbnails)),
+            ui(locale, OfficePagesTabThumbnails),
+          ),
+          @html.button(
+            type_="button",
+            class=if is_outline {
+              "office-pages-tab active"
+            } else {
+              "office-pages-tab"
+            },
+            attrs=@html.Attrs::build()
+              .role("tab")
+              .aria_selected(is_outline.to_string()),
+            on_click=dispatch(OfficePagesTabSelected(PagesOutline)),
+            ui(locale, OfficePagesTabOutline),
+          ),
+        ],
       ),
+      @html.div(
+        class=if is_outline {
+          "office-pages-pane hidden"
+        } else {
+          "office-pages-pane"
+        },
+        [
+          @office_viewer.render_page_thumbnails(
+            OfficePageListId,
+            page_label=ui(locale, OfficePageLabel),
+            unavailable_label=ui(locale, OfficePageUnavailable),
+          ),
+        ],
+      ),
+      if is_outline {
+        @html.div(class="office-pages-pane", [
+          office_outline_view(locale~, dispatch, state, ctx),
+        ])
+      } else {
+        @html.nothing
+      },
     ],
   )
 }

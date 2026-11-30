@@ -2,7 +2,7 @@
 package "openseek_desktop/frontend/fileeditor"
 
 import {
-  "Lampese/office-viewer/viewer",
+  "moonbit-community/office-viewer/viewer",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
@@ -411,6 +411,8 @@ pub(all) enum Msg {
   OfficeZoomChanged(String)
   OfficeFitWidth
   OfficePagesToggled
+  OfficePagesTabSelected(OfficePagesTab)
+  OfficeWordOutlineSelected(selector~ : String, path~ : String, title~ : String)
   OfficeSlideStepped(Int32)
   OfficeSlideChanged(String)
   OfficeSlideReported(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, slide~ : Int32)
@@ -530,6 +532,14 @@ pub fn OfficeCitationNavigation::not_equal(Self, Self) -> Bool
 pub fn OfficeCitationNavigation::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
+pub(all) enum OfficePagesTab {
+  PagesThumbnails
+  PagesOutline
+}
+pub fn OfficePagesTab::equal(Self, Self) -> Bool
+pub fn OfficePagesTab::not_equal(Self, Self) -> Bool
+
+#derive(Eq)
 pub(all) struct OfficeRegionDraft {
   preview : OfficeRegionPreview
   comment : String
@@ -619,10 +629,20 @@ pub(all) struct PdfDocument {
   pages : Int32?
   rotation : Int32
   search : (Int32, Int32)?
+  outline : Array[PdfOutlineItem]
   password : String
 }
 pub fn PdfDocument::equal(Self, Self) -> Bool
 pub fn PdfDocument::not_equal(Self, Self) -> Bool
+
+#derive(Eq)
+pub(all) struct PdfOutlineItem {
+  title : String
+  page : Int32?
+  items : Array[PdfOutlineItem]
+}
+pub fn PdfOutlineItem::equal(Self, Self) -> Bool
+pub fn PdfOutlineItem::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum PdfStatus {
@@ -791,7 +811,9 @@ pub(all) struct State {
   office_zoom : Int32
   office_zoom_preferences : Map[@common.Uri, OfficeZoomPreference]
   office_slides : Map[@common.Uri, Int32]
+  office_outlines : Map[@common.Uri, Array[@viewer.WordOutlineEntry]]
   office_pages_open : Bool
+  office_pages_tab : OfficePagesTab
   office_query : String
   office_search_match : (Int32, Int32)?
   office_prefer_system_fonts : Bool

@@ -8,7 +8,7 @@ import {
   "moonbit-community/fuzzy_match@0.2.6",
   "moonbit-community/rabbita@0.17.0",
   "moonbit-community/rui@0.5.2",
-  "Lampese/office-viewer@0.2.6",
+  "moonbit-community/office-viewer@0.3.0",
   "moonbitlang/editor@0.4.6",
   "moonbitlang/x@0.5.7",
   "moonbitlang/openseek@0.8.1",

@@ -22,6 +22,7 @@ pub(all) struct PdfDocument {
   pages : Int32?
   rotation : Int32
   search : (Int32, Int32)?
+  outline : Array[PdfOutlineItem]
   password : String
 }
 
@@ -44,6 +45,7 @@ fn decode_pdf_document(
     pages: None,
     rotation: 0,
     search: None,
+    outline: [],
     password: "",
   })
 }
@@ -183,6 +185,7 @@ fn Doc::prepare_pdf_runtime(self : Doc, generation : Int32) -> Doc {
         ..document,
         generation,
         status: PdfLoading,
+        outline: [],
         password: "",
       }
       { ..self, state: TabPdf(document~, sig~), }
@@ -284,6 +287,8 @@ fn apply_pdf_event(
       }
       { ..document, search: Some((current, total)), }
     }
+    { "status": String("outline"), "items": Array(raw_items), .. } =>
+      { ..document, outline: parse_pdf_outline(raw_items), }
     { "status": String("password"), "incorrect": True, .. } => {
       command = @dialog.show("pdf-password-dialog")
       { ..document, status: PdfPasswordRequired(incorrect=true), password: "", }
