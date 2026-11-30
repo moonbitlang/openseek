@@ -19,8 +19,8 @@ pub fn definition(
       #|{"goal": "..."} (the worktree against a goal) or {"base": "<ref>"} (the
       #|base...HEAD diff). kind "worker": makes a change, input {"task": "...",
       #|"context"?: "..."}, plus where, one of: worktree {"name": "<slug>",
-      #|"allowed_paths": [...]}: it works in a new git worktree forked from HEAD (commit
-      #|what it needs first) and may change only allowed_paths, disjoint from other live
+      #|"allowed_paths": [...], "base"?: "<commit>"}: it works in a new git worktree
+      #|forked from base (default HEAD) and may change only allowed_paths, disjoint from other live
       #|workers'; or directory "<path>": it works in place in that directory below this
       #|checkout (one repository, or one module), which no other live worker's may
       #|overlap, and leaves its change there uncommitted, for you to review and commit.
@@ -139,6 +139,15 @@ async fn start(
       )
     (false, _) => None
   }
+  let worktree_base = match arguments {
+    { "worktree": { "base": String(base), .. }, .. } => Some(base)
+    { "worktree": { "base": _, .. }, .. } =>
+      return @agent_tool.respond(
+        "error: worktree base must name a commit",
+        is_error=true,
+      )
+    _ => None
+  }
   let label = match arguments {
     { "label": String(label), .. } if !label.is_blank() =>
       @agent_tool.brief_line(label, limit=72)
@@ -175,6 +184,7 @@ async fn start(
     launch~,
     validate=kind.validate,
     workplace?,
+    worktree_base?,
   )
   // The response below carries what was recovered: from here it is
   // delivered, and a start cut short before here reports it again.
@@ -306,6 +316,10 @@ let worktree_schema : Json = {
   "description": "A worker's worktree: a short lowercase slug naming it, and the repository-relative path prefixes it may change.",
   "properties": {
     "name": { "type": "string" },
+    "base": {
+      "type": "string",
+      "description": "Start the worktree at this commit. Defaults to HEAD.",
+    },
     "allowed_paths": { "type": "array", "items": { "type": "string" } },
   },
   "required": ["name", "allowed_paths"],

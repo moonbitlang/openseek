@@ -58,6 +58,7 @@ async fn Launcher::provision(
   self : Launcher,
   slice : Slice,
   claimed : @agent_subrun.ClaimedChild,
+  base? : String,
 ) -> Result[@subtask.Provisioned, String] {
   guard self.cwd is Some(root) else {
     return Err("this session has no checkout to fork a worktree from")
@@ -66,6 +67,7 @@ async fn Launcher::provision(
     root,
     name=slice.name,
     allowed_paths=slice.allowed_paths,
+    base?,
     nonce="\{self.nonce_prefix()}\{claimed.subrun_id}",
     parent_session=self.children.parent(),
   )

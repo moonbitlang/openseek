@@ -28,6 +28,7 @@ pub async fn provision(
   allowed_paths~ : Array[String],
   nonce~ : String,
   parent_session? : String,
+  base? : String,
 ) -> Result[Provisioned, String] {
   guard is_valid_name(name) else {
     return Err(
@@ -48,7 +49,14 @@ pub async fn provision(
   // releases; a cached locked mutex would wedge the repository for the
   // rest of the process.
   defer mutex.release()
-  provision_locked(geometry, name~, allowed_paths~, nonce~, parent_session?)
+  provision_locked(
+    geometry,
+    name~,
+    allowed_paths~,
+    nonce~,
+    parent_session?,
+    base=base.unwrap_or("HEAD"),
+  )
 }
 
 ///|
@@ -58,6 +66,7 @@ async fn provision_locked(
   allowed_paths~ : Array[String],
   nonce~ : String,
   parent_session? : String,
+  base~ : String,
 ) -> Result[Provisioned, String] {
   let origin = geometry.origin_root
   // 1. Reservation check against every non-terminal registry entry.
@@ -79,7 +88,11 @@ async fn provision_locked(
   }
   // 2. Base is pinned BEFORE the worktree exists and passed to git
   //    explicitly, so a HEAD move between steps cannot skew evidence.
-  let base_oid = match git_require(["rev-parse", "HEAD"], cwd=origin) {
+  let base_oid = match
+    git_require(
+      ["rev-parse", "--verify", "--end-of-options", "\{base}^{commit}"],
+      cwd=origin,
+    ) {
     Ok(output) => output.trim().to_owned()
     Err(reason) => return Err(reason)
   }

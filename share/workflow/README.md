@@ -175,21 +175,24 @@ Repo-map runs two scouts, allowing 12 steps each, and displays the root
 commands. Recipes are marked as not executed; a missing `justfile` is reported
 explicitly. Long recipe files are visibly truncated.
 
-`simplify.mbtx` runs from the repository root with no uncommitted changes to
-tracked files. Unless `--no-pr` is given, HEAD must be an ancestor of
-`origin/HEAD` and `gh` must be signed in; all of this is checked before any
-child starts. The packages are the directories of tracked `moon.pkg` files
+`simplify.mbtx` runs from the repository root, including dirty checkouts and
+feature branches. It fetches the remote base and prints the branch and pinned
+commit. It honors the default when it is `main` or `master`, otherwise it
+prefers `main`, then `master`, then another advertised default. Scouts read
+that commit as Git objects and each worker gets its own worktree at that
+commit. `--pr` explicitly selects publication, the default. `--no-pr` uses cached origin refs offline, or `HEAD` when there is no
+`origin`. Publishing requires a signed-in `gh`. The packages are the directories of tracked `moon.pkg` files
 (`--path DIR`, repeatable, narrows them), each with its own non-generated
 `.mbt` files. Up to 16 read-only `explore` scouts (80 steps each) split the
 packages among them and cite candidates. The top 16 packages by candidate
 count each get a parallel `worker` in its own worktree, allowed to change only
 that package's source files. Set `--scouts N` or `--max-prs N` to lower the
 scout or package count respectively. A change goes on to review only
-when it is committed on the pinned HEAD by a worker that reported `done`.
+when its parent is the pinned commit and the worker reported `done`.
 Then a fresh `explore` child (60 steps) reads it as git objects and answers
 `VERDICT: ACCEPT` or `VERDICT: REJECT` on the first line. Each accepted change
 is pushed to `simplify/<name>-<commit>` on `origin` and opened as a pull request
-against the default branch, and its worker's local branch is deleted; nothing
+against the selected base branch, and its worker's local branch is deleted; nothing
 is merged. Scouts and workers carry
 built-in MoonBit guidance: what to simplify, and what not to. The script prints
 a line per scout and per chosen package, followed by the worker's and
@@ -201,7 +204,8 @@ when any start was refused, any child ended without a report, or a push or
 pull request failed. The design is in
 [docs/plans/simplify-swarm.md](../../docs/plans/simplify-swarm.md).
 
-`shrink.mbtx` has the same preflight as `simplify.mbtx` (with `--stack-on
+`shrink.mbtx` requires a repository-root checkout with clean tracked files.
+For publication HEAD must be an ancestor of `origin/HEAD` (with `--stack-on
 BRANCH`, HEAD must be exactly `origin/BRANCH`). Each round runs
 `moon ide analyze` over the workspace. A candidate is an exported top-level
 item with no production use in another package (`usage: N (N in test)`), or a
