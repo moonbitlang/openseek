@@ -307,6 +307,67 @@ import XCTest
         try await assertRouteRestored("/cloud/session/a%2Fb")
     }
 
+    func testRetryLoadsSlowConversationSelectedInPage() async throws {
+        try await assertNativeRetryLoadsConversation { _, web, destination in
+            let href = try await web.callAsyncJavaScript("""
+                history.pushState(null, '', url);
+                document.querySelector('main > section').setAttribute('aria-busy', 'true');
+                return location.href;
+                """, arguments: ["url": destination.absoluteString], in: nil, contentWorld: .page)
+            XCTAssertEqual(href as? String, destination.absoluteString)
+        }
+    }
+
+    func testRetryLoadsFailedDestinationBeforeNavigationCommits() async throws {
+        try await assertNativeRetryLoadsConversation { controller, web, destination in
+            let error = URLError(.timedOut, userInfo: [NSURLErrorFailingURLErrorKey: destination])
+            controller.webView(web, didFailProvisionalNavigation: nil, withError: error)
+            XCTAssertEqual(web.url, Console.home)
+        }
+    }
+
+    private func assertNativeRetryLoadsConversation(
+        _ begin: (ConsoleController, WKWebView, URL) async throws -> Void
+    ) async throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.url(forKey: "console.lastPage")
+        defaults.set(Console.home, forKey: "console.lastPage")
+        defer { defaults.set(previous, forKey: "console.lastPage") }
+
+        let controller = ConsoleController(websiteDataStore: .nonPersistent())
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
+        let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+        let welcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            controller.conversationView.accessibilityElementsHidden && cover.isHidden
+        }, object: nil)
+        await fulfillment(of: [welcome], timeout: 10)
+        controller.loadLocalHTML("""
+            <div class="app"><div class="content"><main><section>Ready</section></main></div></div>
+            """, at: Console.home)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            web.url == Console.home && !web.isLoading && !controller.conversationView.accessibilityElementsHidden && cover.isHidden
+        }, object: nil)
+        await fulfillment(of: [ready], timeout: 10)
+
+        let destination = try XCTUnwrap(URL(string: "/cloud/session/a%2Fb", relativeTo: Console.origin)?.absoluteURL)
+        try await begin(controller, web, destination)
+        let status = try XCTUnwrap(cover.subviews.compactMap { $0 as? UIStackView }.first)
+        let recovery = try XCTUnwrap(status.arrangedSubviews.compactMap { $0 as? UIStackView }.first)
+        let offered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !cover.isHidden && !recovery.isHidden
+        }, object: nil)
+        await fulfillment(of: [offered], timeout: 20)
+        let buttons = recovery.arrangedSubviews.compactMap { $0 as? UIButton }
+        let retry = try XCTUnwrap(buttons.first { $0.title(for: .normal) == String(localized: "Retry") })
+        retry.sendActions(for: .touchUpInside)
+        try await waitForFrontend(web, at: destination)
+    }
+
     private func assertRouteRestored(_ path: String) async throws {
         let store = WKWebsiteDataStore.nonPersistent()
         let cookie = try XCTUnwrap(HTTPCookie(properties: [

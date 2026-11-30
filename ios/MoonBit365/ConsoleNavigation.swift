@@ -65,7 +65,7 @@ import WebKit
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.webView === web,
-              Console.isPage(message.frameInfo.request.url), Console.isPage(web?.url),
+              Console.isPage(message.frameInfo.request.url), let page = web?.url, Console.isPage(page),
               let body = message.body as? [String: Any], let event = body["event"] as? String else { return }
         if event == "ready" {
             updateTransparency()
@@ -73,7 +73,7 @@ import WebKit
             return
         }
         if event == "loading" {
-            parent?.showLoading()
+            parent?.showLoading(for: page)
             return
         }
         if event == "login", let visible = body["visible"] as? Bool {

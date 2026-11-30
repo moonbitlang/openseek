@@ -136,8 +136,7 @@ import WebKit
         NotificationCenter.default.addObserver(self, selector: #selector(rememberPage), name: UIApplication.didEnterBackgroundNotification, object: nil)
         let saved = UserDefaults.standard.url(forKey: lastPageKey)
         let destination = saved.flatMap { Console.isPage($0) ? $0 : nil } ?? Console.home
-        failedPage = destination
-        showLoading()
+        showLoading(for: destination)
         // This fixed local document opens WebKit's existing first-party storage.
         // No console scripts or network request are needed to show the login buttons.
         accountWeb.navigationDelegate = self
@@ -244,9 +243,8 @@ import WebKit
 
     private func loadPage(_ page: URL?, preservingHistory: Bool = false) {
         let url = page.flatMap { Console.isPage($0) ? $0 : nil } ?? Console.home
-        failedPage = url
         navigation.reset()
-        showLoading()
+        showLoading(for: url)
         do {
             guard let archive = Bundle.main.url(forResource: "Console", withExtension: "webarchive") else {
                 throw CocoaError(.fileNoSuchFile)
@@ -266,7 +264,8 @@ import WebKit
         }
     }
 
-    func showLoading() {
+    func showLoading(for page: URL) {
+        failedPage = page
         slowLoad?.cancel()
         statusCover.isHidden = false
         recovery.isHidden = true
@@ -342,11 +341,8 @@ import WebKit
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard webView === web else { return }
-        if navigation !== pendingNavigation {
-            if Console.isPage(webView.url) {
-                failedPage = webView.url
-                showLoading()
-            }
+        if navigation !== pendingNavigation, let page = webView.url, Console.isPage(page) {
+            showLoading(for: page)
         }
         pendingNavigation = navigation
         self.navigation.reset()
