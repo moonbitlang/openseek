@@ -236,7 +236,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
     })
     return @transcript_component.Input(
       locale=self.locale,
-      dark_mode=self.theme.is_dark(self.system_dark),
+      dark_mode=self.display.theme.is_dark(self.system_dark),
       minimal=self.minimal_transcript_effective(),
       source=OpenSeek,
       identity=owner.key(),
@@ -263,7 +263,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
     )
     return @transcript_component.Input(
       locale=self.locale,
-      dark_mode=self.theme.is_dark(self.system_dark),
+      dark_mode=self.display.theme.is_dark(self.system_dark),
       minimal=self.minimal_transcript_effective(),
       source=OpenSeek,
       identity=owner.key(),
@@ -303,7 +303,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
   }
   @transcript_component.Input(
     locale=self.locale,
-    dark_mode=self.theme.is_dark(self.system_dark),
+    dark_mode=self.display.theme.is_dark(self.system_dark),
     minimal=self.minimal_transcript_effective(),
     source=content.source,
     focused=self.focused,

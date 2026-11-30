@@ -15,7 +15,7 @@ fn token_label(locale~ : @i18n.Locale = English, tokens : Int32) -> String {
 fn SelectMenu::setting_control(
   self : SelectMenu,
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  menu : SelectMenu?,
   id~ : String,
   options~ : Array[@select_control.ViewOption],
   selected~ : String,
@@ -28,7 +28,7 @@ fn SelectMenu::setting_control(
     groups=[{ label: aria_label, options, }],
     selected~,
     disabled~,
-    open=model.select_menu is Some(menu) && menu == self,
+    open=menu == Some(self),
     toggle=dispatch(ToggleSelectMenu(self)),
     dismiss=dispatch(CloseSelectMenu),
     change~,
@@ -290,6 +290,7 @@ fn Model::push_group_component_inputs(
 /// durable stamps them yet), stamped rows follow newest-first, and rows whose
 /// stamp could not be read keep the tail — the same place the engine's own
 /// listing puts them.
+#derive(Eq)
 priv enum RowStamp {
   ComposingNow
   ActiveAt(Double)
@@ -630,10 +631,10 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
     account: self.sidebar_account(),
     account_action: if self.sidebar_account() is Some(_) {
       OpenSettings
-    } else if self.is_desktop && self.account_login is Some(_) {
-      CancelSignIn(disabled=self.account_login is Some(Cancelling(..)))
+    } else if self.is_desktop && self.account_controls.login is Some(_) {
+      CancelSignIn(disabled=self.account_controls.login is Some(Cancelling(..)))
     } else {
-      SignIn(disabled=self.remote_connecting)
+      SignIn(disabled=self.account_controls.connecting)
     },
   }.filtered()
 }
@@ -703,52 +704,54 @@ fn archived_read_only_view(
 /// account it holds.
 fn codex_account_rows(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : @codex.AccountStatus,
+  locale : @i18n.Locale,
+  channel : @interop.ChannelId,
+  adopting : Bool,
 ) -> Array[@html.Html] {
-  let codex = model.codex
-  let channel = model.focused
+  let busy = model.busy || adopting
   let rows : Array[@html.Html] = [
     @ui.form_row(
-      @settings.text(model.locale, Status),
+      @settings.text(locale, Status),
       [],
-      desc="\{codex.connection_label(locale=model.locale)} · \{codex.account_label(locale=model.locale)}",
+      desc="\{model.connection_label(locale~)} · \{model.account_label(locale~)}",
     ),
   ]
-  if codex.signed_in() {
+  if model.signed_in() {
     rows.push(
       @ui.form_row(
-        @settings.text(model.locale, Account),
+        @settings.text(locale, Account),
         [
           @html.button(
             class="button secondary",
-            disabled=codex.is_busy() || model.codex_project_adoption_pending(),
+            disabled=busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::logout())),
-            @settings.text(model.locale, SignOut),
+            @settings.text(locale, SignOut),
           ),
         ],
-        desc=@settings.text(model.locale, SignOutDescription),
+        desc=@settings.text(locale, SignOutDescription),
       ),
     )
-  } else if codex.sign_in_required() && !@interop.is_native_ssh(channel) {
+  } else if model.sign_in_required() && !@interop.is_native_ssh(channel) {
     rows.push(
       @ui.form_row(
-        @settings.text(model.locale, SignIn),
+        @settings.text(locale, SignIn),
         [
           @html.button(
             class="button primary",
-            disabled=codex.is_busy() || model.codex_project_adoption_pending(),
+            disabled=busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::login())),
-            @settings.text(model.locale, SignInChatGPT),
+            @settings.text(locale, SignInChatGPT),
           ),
         ],
-        desc=@settings.text(model.locale, CodexAccountDescription),
+        desc=@settings.text(locale, CodexAccountDescription),
       ),
     )
   }
-  if codex.pending_auth_url() is Some(url) {
+  if model.auth_url is Some(url) {
     rows.push(
       @ui.form_row(
-        @settings.text(model.locale, SignInPage),
+        @settings.text(locale, SignInPage),
         [
           // The shared external-link listener keeps the desktop webview in
           // place and hands this URL to the system browser.
@@ -757,49 +760,46 @@ fn codex_account_rows(
             href=url,
             target=Blank,
             rel="noopener noreferrer",
-            [
-              icon(icon_link_external),
-              @html.span(@settings.text(model.locale, Open)),
-            ],
+            [icon(icon_link_external), @html.span(@settings.text(locale, Open))],
           ),
           @html.button(
             class="button secondary",
-            disabled=codex.is_busy() || model.codex_project_adoption_pending(),
+            disabled=busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::cancel_login())),
-            @settings.text(model.locale, CancelSignIn),
+            @settings.text(locale, CancelSignIn),
           ),
         ],
-        desc=@settings.text(model.locale, FinishSignIn),
+        desc=@settings.text(locale, FinishSignIn),
       ),
     )
   }
   if @interop.is_native_ssh(channel) {
     rows.push(
       @ui.form_row(
-        @settings.text(model.locale, RemoteCodex),
+        @settings.text(locale, RemoteCodex),
         [
           @html.button(
             class="button secondary",
             on_click=dispatch(Codex(channel~, @codex.Msg::refresh())),
-            @settings.text(model.locale, RefreshAccount),
+            @settings.text(locale, RefreshAccount),
           ),
         ],
-        desc=@settings.text(model.locale, RemoteCodexDescription),
+        desc=@settings.text(locale, RemoteCodexDescription),
       ),
     )
     return rows
   }
   rows.push(
     @ui.form_row(
-      @settings.text(model.locale, Configuration),
+      @settings.text(locale, Configuration),
       [
         @html.button(
           class="button secondary",
           on_click=dispatch(OpenCodexConfig),
-          @settings.text(model.locale, OpenConfig),
+          @settings.text(locale, OpenConfig),
         ),
       ],
-      desc=@settings.text(model.locale, ConfigDescription),
+      desc=@settings.text(locale, ConfigDescription),
     ),
   )
   rows
@@ -808,27 +808,29 @@ fn codex_account_rows(
 ///|
 fn settings_account_rows(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : AccountControls,
+  account : @protocol.AccountUser?,
+  desktop : Bool,
+  busy : Bool,
+  locale : @i18n.Locale,
 ) -> Array[@html.Html] {
   let rows : Array[@html.Html] = []
-  let controls : Array[@html.Html] = if model.account is Some(account) {
+  let controls : Array[@html.Html] = if account is Some(account) {
     [
-      if account.user.avatar_url.is_empty() {
+      if account.avatar_url.is_empty() {
         @html.nothing
       } else {
-        @html.img(src=account.user.avatar_url, alt="", class="console-avatar")
+        @html.img(src=account.avatar_url, alt="", class="console-avatar")
       },
-      @html.span(account.user.login),
+      @html.span(account.login),
       @html.button(
         class="button secondary",
-        attrs=@html.Attrs::build().disabled(
-          model.remote_connecting || model.console.busy,
-        ),
+        attrs=@html.Attrs::build().disabled(model.connecting || busy),
         on_click=dispatch(RemoteDisconnectClicked),
-        @settings.text(model.locale, SignOut),
+        @settings.text(locale, SignOut),
       ),
     ]
-  } else if model.remote_connecting {
+  } else if model.connecting {
     [
       @html.span(
         class="conversation-load-spinner",
@@ -838,10 +840,10 @@ fn settings_account_rows(
       @html.span(
         class="form-row-description",
         attrs=@html.Attrs::build().role("status"),
-        if model.account_login is Some(Cancelling(..)) {
-          shell_text(model.locale, StatusCancelling)
+        if model.login is Some(Cancelling(..)) {
+          shell_text(locale, StatusCancelling)
         } else {
-          @settings.text(model.locale, WaitingBrowser)
+          @settings.text(locale, WaitingBrowser)
         },
       ),
     ]
@@ -850,48 +852,46 @@ fn settings_account_rows(
       @html.button(
         class="button primary",
         on_click=dispatch(RemoteConnectClicked),
-        @settings.text(model.locale, SignIn),
+        @settings.text(locale, SignIn),
       ),
     ]
   }
-  if model.is_desktop && model.account_login is Some(_) {
+  if desktop && model.login is Some(_) {
     controls.push(
       @html.button(
         class="button secondary",
-        disabled=model.account_login is Some(Cancelling(..)),
+        disabled=model.login is Some(Cancelling(..)),
         on_click=dispatch(RemoteCancelClicked),
-        @settings.text(model.locale, Cancel),
+        @settings.text(locale, Cancel),
       ),
     )
   }
-  rows.push(@ui.form_row(@settings.text(model.locale, Account), controls))
-  if model.account is Some(_) {
-    let preferences = model.account_preferences
+  rows.push(@ui.form_row(@settings.text(locale, Account), controls))
+  if account is Some(_) {
+    let preferences = model.preferences
     let controls : Array[@html.Html] = []
     if preferences.value is Some(enabled) {
       controls.push(
         @ui.switch_control(
           enabled~,
-          label=@settings.text(model.locale, HelpImproveSeekMoon),
-          disabled=preferences.pending ||
-            model.remote_connecting ||
-            model.console.busy,
+          label=@settings.text(locale, HelpImproveSeekMoon),
+          disabled=preferences.pending || model.connecting || busy,
           on_click=dispatch(AccountPreferencesChanged(!enabled)),
         ),
       )
     } else if preferences.pending {
-      controls.push(@html.span(@settings.text(model.locale, LoadingSettings)))
+      controls.push(@html.span(@settings.text(locale, LoadingSettings)))
     }
     if preferences.error is Some(error) {
       controls.push(
         @html.span(
           attrs=@html.Attrs::build().role("alert"),
           @settings.text(
-            model.locale,
+            locale,
             if preferences.value is Some(_) {
-              PreferencesSaveFailed(error.text(model.locale))
+              PreferencesSaveFailed(error.text(locale))
             } else {
-              PreferencesReadFailed(error.text(model.locale))
+              PreferencesReadFailed(error.text(locale))
             },
           ),
         ),
@@ -899,21 +899,21 @@ fn settings_account_rows(
     }
     rows.push(
       @ui.form_row(
-        @settings.text(model.locale, HelpImproveSeekMoon),
+        @settings.text(locale, HelpImproveSeekMoon),
         controls,
-        desc=@settings.text(model.locale, ContentImprovementDescription),
+        desc=@settings.text(locale, ContentImprovementDescription),
       ),
     )
-    if settings_notifications_row(dispatch, model) is Some(row) {
+    if settings_notifications_row(dispatch, locale, model.web_push) is Some(row) {
       rows.push(row)
     }
   }
-  if model.settings_section() == Account && model.account_error is Some(failure) {
+  if model.error is Some(failure) {
     rows.push(
       @ui.form_row(
-        @settings.text(model.locale, Problem),
+        @settings.text(locale, Problem),
         [],
-        desc=failure.text(model.locale),
+        desc=failure.text(locale),
       ),
     )
   }
@@ -925,9 +925,9 @@ fn settings_account_rows(
 /// the relay has no push; the window never probes, so it never shows.
 fn settings_notifications_row(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  locale : @i18n.Locale,
+  push : @web_push.State,
 ) -> @html.Html? {
-  let locale = model.locale
   let switch = (enabled : Bool, msg : @web_push.Msg?) => {
     @ui.switch_control(
       enabled~,
@@ -950,7 +950,7 @@ fn settings_notifications_row(
   }
   // The switch keeps the first slot so the test button never takes its node.
   let (controls, desc, error) : (Array[@html.Html], @settings.Message, String?) = match
-    model.web_push {
+    push {
     Checking | Unavailable => return None
     // Off and disabled where only the browser can change it, so the row
     // reads like its neighbours.
@@ -992,106 +992,107 @@ fn settings_notifications_row(
 }
 
 ///|
-fn remote_access_rows(
+fn remote_access_settings(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> Array[@html.Html] {
+  locale : @i18n.Locale,
+  console_url : String?,
+  remote_access : RemoteAccess?,
+  remote_access_error : String?,
+  signed_in : Bool,
+  remote_connecting : Bool,
+  open_account : @cmd.Cmd,
+) -> @html.Html {
   let rows : Array[@html.Html] = []
   // The development console uses loopback, independently of relay sign-in.
-  if model.is_desktop && model.console_url is Some(url) {
+  if console_url is Some(url) {
     rows.push(
       @ui.form_row(
-        @settings.text(model.locale, LocalConsole),
+        @settings.text(locale, LocalConsole),
         [
           @html.a(
             class="button secondary setting-link",
             href=url,
             target=Blank,
             rel="noopener noreferrer",
-            [
-              icon(icon_link_external),
-              @html.span(@settings.text(model.locale, Open)),
-            ],
+            [icon(icon_link_external), @html.span(@settings.text(locale, Open))],
           ),
         ],
-        desc=@settings.text(model.locale, LocalConsoleDescription),
+        desc=@settings.text(locale, LocalConsoleDescription),
       ),
     )
   }
-  if model.is_desktop {
-    let enabled = model.remote_access
+  {
+    let enabled = remote_access
       .map(status => status.device_url is Some(_) || status.managed_by_env)
       .unwrap_or(false)
-    let managed = model.remote_access
+    let managed = remote_access
       .map(status => status.managed_by_env)
       .unwrap_or(false)
-    let online = model.remote_access
-      .map(status => status.connected)
-      .unwrap_or(false)
-    if model.account is None && !managed {
+    let online = remote_access.map(status => status.connected).unwrap_or(false)
+    if !signed_in && !managed {
       rows.push(
         @ui.form_row(
-          @settings.text(model.locale, Account),
+          @settings.text(locale, Account),
           [
             @html.button(
               class="button secondary",
-              on_click=dispatch(SettingsSectionSelected(Account)),
-              @settings.text(model.locale, SignIn),
+              on_click=open_account,
+              @settings.text(locale, SignIn),
             ),
           ],
-          desc=@settings.text(model.locale, RemoteAccessSignInRequired),
+          desc=@settings.text(locale, RemoteAccessSignInRequired),
         ),
       )
     }
     rows.push(
       @ui.form_row(
-        @settings.text(model.locale, RemoteControl),
+        @settings.text(locale, RemoteControl),
         if managed {
           []
         } else {
           [
             @ui.switch_control(
               enabled~,
-              label=@settings.text(model.locale, RemoteControl),
-              disabled=model.account is None ||
-                managed ||
-                model.remote_connecting,
+              label=@settings.text(locale, RemoteControl),
+              disabled=!signed_in || managed || remote_connecting,
               on_click=dispatch(RemoteAccessSet(!enabled)),
             ),
           ]
         },
         desc=if managed {
-          @settings.text(model.locale, EnvironmentRelay)
+          @settings.text(locale, EnvironmentRelay)
         } else if online {
-          @settings.text(model.locale, OnlineRelay)
+          @settings.text(locale, OnlineRelay)
         } else if enabled {
-          @settings.text(model.locale, ConnectingRelay)
+          @settings.text(locale, ConnectingRelay)
         } else {
-          @settings.text(model.locale, Off)
+          @settings.text(locale, Off)
         },
       ),
     )
-    if model.remote_access is Some({ device_url: Some(url), .. }) {
+    if remote_access is Some({ device_url: Some(url), .. }) {
       rows.push(
-        @ui.form_row(@settings.text(model.locale, DevicePage), [
+        @ui.form_row(@settings.text(locale, DevicePage), [
           @html.a(
             href=url,
             target=Blank,
             rel="noopener noreferrer",
             class="button secondary setting-link",
-            @settings.text(model.locale, Open),
+            @settings.text(locale, Open),
           ),
         ]),
       )
     }
   }
-  if model.settings_section() == Connections &&
-    model.remote_access_error is Some(message) {
-    rows.push(
-      @ui.form_row(@settings.text(model.locale, Problem), [], desc=message),
-    )
+  if remote_access_error is Some(message) {
+    rows.push(@ui.form_row(@settings.text(locale, Problem), [], desc=message))
   }
-  rows
+
+  @ui.form_section(
+    icon_link_external,
+    @settings.text(locale, RemoteAccess),
+    rows,
+  )
 }
 
 ///|
@@ -1101,24 +1102,22 @@ fn remote_access_rows(
 /// left, the Check button on the right.
 fn update_check_controls(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  locale : @i18n.Locale,
+  update_ux : UpdateUx,
 ) -> Array[@html.Html] {
   let controls : Array[@html.Html] = []
-  match model.update_ux {
+  match update_ux {
     UpdateUnknown => ()
     CheckingForUpdate =>
       controls.push(
         @html.span(
           class="update-status",
-          @settings.text(model.locale, CheckingUpdate),
+          @settings.text(locale, CheckingUpdate),
         ),
       )
     UpToDate =>
       controls.push(
-        @html.span(
-          class="update-status",
-          @settings.text(model.locale, UpToDate),
-        ),
+        @html.span(class="update-status", @settings.text(locale, UpToDate)),
       )
     UpdateAvailable(version~, installable~) =>
       if installable {
@@ -1126,14 +1125,14 @@ fn update_check_controls(
           @html.button(
             class="button primary",
             on_click=dispatch(UpdateClicked),
-            @settings.text(model.locale, UpdateTo(version)),
+            @settings.text(locale, UpdateTo(version)),
           ),
         )
       } else {
         controls.push(
           @html.span(
             class="update-status",
-            @settings.text(model.locale, CannotInstallUpdate(version)),
+            @settings.text(locale, CannotInstallUpdate(version)),
           ),
         )
       }
@@ -1143,7 +1142,7 @@ fn update_check_controls(
         @html.button(
           class="button primary",
           on_click=dispatch(UpdateClicked),
-          @settings.text(model.locale, RestartToInstall(version)),
+          @settings.text(locale, RestartToInstall(version)),
         ),
       )
     ConfirmingRestart(version~) =>
@@ -1152,7 +1151,7 @@ fn update_check_controls(
       controls.push(
         @html.button(
           class="button primary",
-          @settings.text(model.locale, RestartToInstall(version)),
+          @settings.text(locale, RestartToInstall(version)),
         ),
       )
     DownloadingUpdate(version~, progress~) => {
@@ -1165,7 +1164,7 @@ fn update_check_controls(
         @html.div(class="update-progress", [
           @html.span(
             class="update-status",
-            progress.status_text(version, locale=model.locale),
+            progress.status_text(version, locale~),
           ),
           // The runtime supplies only the measured percentage. CSS owns the
           // width property and appearance; the adjacent text is the
@@ -1180,7 +1179,7 @@ fn update_check_controls(
       controls.push(
         @html.span(
           class="update-status",
-          @settings.text(model.locale, RestartingVersion(version)),
+          @settings.text(locale, RestartingVersion(version)),
         ),
       )
     UpdateCheckFailed(message~) =>
@@ -1189,20 +1188,20 @@ fn update_check_controls(
   controls.push(
     @html.button(
       class="button secondary",
-      disabled=model.update_ux
+      disabled=update_ux
         is (CheckingForUpdate
         | DownloadingUpdate(..)
         | UpdateReady(..)
         | RestartingForUpdate(..)),
       on_click=dispatch(CheckForUpdates),
-      @settings.text(model.locale, CheckUpdates),
+      @settings.text(locale, CheckUpdates),
     ),
   )
   controls
 }
 
 ///|
-fn provider_hint(model : Model, provider : ApiProvider) -> String {
+fn provider_hint(model : ApiSettingsInput, provider : ApiProvider) -> String {
   match provider {
     Deepseek => @settings.text(model.locale, DeepseekHint)
     Glm => @settings.text(model.locale, GlmHint)
@@ -1217,8 +1216,11 @@ fn provider_hint(model : Model, provider : ApiProvider) -> String {
 /// request goes straight from this machine to the user's own model
 /// provider, so a key (official) or an endpoint URL (custom) must be
 /// configured first. The steps follow the selected provider.
-fn byok_setup_guide(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  let provider = model.api_provider()
+fn byok_setup_guide(
+  dispatch : @cmd.Emit[Msg],
+  model : ApiSettingsInput,
+) -> @html.Html {
+  let provider = model.provider
   // Account setup belongs in the user's system browser, even while this
   // guide is displayed over Chat. Bypass Rabbita's dock URL routing.
   let provider_link = (url, label) => {
@@ -1272,7 +1274,7 @@ fn byok_setup_guide(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
   }
   @html.div(
     class="setup-guide",
-    attrs=@html.Attrs::build().hidden(model.api_ready()),
+    attrs=@html.Attrs::build().hidden(model.ready),
     [
       @html.p(@settings.text(model.locale, OwnProviderDescription)),
       @html.div(class="setup-guide-steps", steps),
@@ -1304,7 +1306,7 @@ fn byok_setup_guide(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
 /// in place instead of a navigation.
 fn api_settings_rows(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : ApiSettingsInput,
   id_prefix~ : String,
 ) -> Array[@html.Html] {
   if @interop.is_native_ssh(model.focused) {
@@ -1322,7 +1324,7 @@ fn api_settings_rows(
       ),
     ]
   }
-  let settings_loaded = model.host_settings_loaded()
+  let settings_loaded = model.loaded
   let rows : Array[@html.Html] = [
     // Keep row positions stable: conditional removal can reuse a URL input
     // as the password input and retain its browser-owned value.
@@ -1332,7 +1334,7 @@ fn api_settings_rows(
       [
         ApiProviderMenu.setting_control(
           dispatch,
-          model,
+          model.select_menu,
           id=id_prefix + "-provider-select",
           options=[
             @select_control.ViewOption(
@@ -1349,13 +1351,13 @@ fn api_settings_rows(
               label=@settings.text(model.locale, CustomUrl),
             ),
           ],
-          selected=model.api_provider().wire(),
+          selected=model.provider.wire(),
           aria_label=@settings.text(model.locale, ApiEndpoint),
           change=dispatch.map(value => ProviderChanged(value)),
           disabled=!settings_loaded,
         ),
       ],
-      desc=provider_hint(model, model.api_provider()),
+      desc=provider_hint(model, model.provider),
     ),
   ]
   rows.push(
@@ -1365,12 +1367,7 @@ fn api_settings_rows(
         @html.input(
           class="setting-input field-surface",
           input_type=@html.InputType::Text,
-          value=model
-            .host_settings()
-            .map(settings => {
-              settings.endpoint.config(Custom).api_url.unwrap_or("")
-            })
-            .unwrap_or(""),
+          value=model.custom_url,
           placeholder="https://host/v1",
           on_change=dispatch.map(value => CustomApiUrlChanged(value)),
           attrs=@html.Attrs::build()
@@ -1390,15 +1387,13 @@ fn api_settings_rows(
       ],
       desc=@settings.text(model.locale, EndpointUrlDescription),
       stack=true,
-      hidden=!(model.api_provider() is Custom),
+      hidden=!(model.provider is Custom),
     ),
   )
   // The key lives on the host and is never echoed back — the page only
   // knows one is saved; saving a new one overwrites it.
   {
-    let key_saved = model.host_settings() is Some({ endpoint, .. }) &&
-      endpoint.key_saved()
-    let key_label = match model.api_provider() {
+    let key_label = match model.provider {
       Deepseek => @settings.text(model.locale, DeepseekApiKey)
       Glm => @settings.text(model.locale, GlmApiKey)
       OpenRouter => @settings.text(model.locale, OpenRouterApiKey)
@@ -1412,7 +1407,7 @@ fn api_settings_rows(
             class="setting-input field-surface",
             input_type=@html.InputType::Password,
             value=model.setup_api_key,
-            placeholder=if key_saved {
+            placeholder=if model.key_saved {
               @settings.text(model.locale, SavedKey)
             } else {
               "sk-..."
@@ -1432,7 +1427,7 @@ fn api_settings_rows(
   }
   // The custom models this endpoint serves close the section: one row each,
   // with the editor in place of the entry it changes.
-  if model.api_provider() is Custom {
+  if model.provider is Custom {
     rows.append(custom_model_rows(dispatch, model))
   }
   rows
@@ -1440,16 +1435,20 @@ fn api_settings_rows(
 
 ///|
 /// The runtime settings share their controls with the API-setup guide.
-fn settings_runtime_groups(
+fn engine_preferences_section(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> Array[@html.Html] {
-  let locale = model.locale
-  let settings_loaded = model.host_settings_loaded()
+  locale : @i18n.Locale,
+  host : HostSettingsMirror?,
+  default_prompt : @prompt.Model,
+  max_steps : String,
+  menu : SelectMenu?,
+) -> @html.Html {
+  let settings = host.bind(h => h.current)
+  let settings_loaded = settings is Some(_)
   // All providers use the composer's model selector; API setup only chooses
   // the endpoint and credentials.
   let engine_rows : Array[@html.Html] = [
-    ..if model.host_settings_error() is Some(error) {
+    ..if host is Some({ error: Some(error), .. }) {
       [
         @ui.form_row(
           @settings.text(locale, LoadingSettings),
@@ -1465,12 +1464,12 @@ fn settings_runtime_groups(
         ),
       ]
     },
-    ..model.default_prompt.view(
+    ..default_prompt.view(
       locale,
       dispatch.map(msg => Prompt(msg)),
       ready=settings_loaded,
-      saving=model.host_settings_saving(),
-      open=model.select_menu is Some(PromptMenu),
+      saving=host is Some(h) && h.saves > 0,
+      open=menu is Some(PromptMenu),
       toggle=dispatch(ToggleSelectMenu(PromptMenu)),
       dismiss=dispatch(CloseSelectMenu),
     ),
@@ -1480,7 +1479,7 @@ fn settings_runtime_groups(
         @html.input(
           class="setting-input field-surface",
           input_type=@html.InputType::Number,
-          value=model.max_steps,
+          value=max_steps,
           placeholder="1000",
           on_input=dispatch.map(value => MaxStepsChanged(value)),
           attrs=@html.Attrs::build()
@@ -1490,22 +1489,15 @@ fn settings_runtime_groups(
       ],
       desc=@settings.text(locale, MaxStepsDescription),
     ),
-    settings_followup_row(dispatch, model),
-  ]
-  let api_rows : Array[@html.Html] = api_settings_rows(
-    dispatch,
-    model,
-    id_prefix="settings-api",
-  )
-  [
-    @ui.form_section(icon_sparkle, @settings.text(locale, Engine), engine_rows),
-    @ui.form_section(icon_key, "API", api_rows),
-    @ui.form_section(
-      icon_extensions,
-      "Codex",
-      codex_account_rows(dispatch, model),
+    settings_followup_row(
+      dispatch,
+      locale,
+      menu,
+      settings.map_or(FollowupSteer, s => s.endpoint.followup_behavior),
+      disabled=!settings_loaded,
     ),
   ]
+  @ui.form_section(icon_sparkle, @settings.text(locale, Engine), engine_rows)
 }
 
 ///|
@@ -1513,15 +1505,17 @@ fn settings_runtime_groups(
 /// it in the browser.
 fn settings_followup_row(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  locale : @i18n.Locale,
+  menu : SelectMenu?,
+  behavior : FollowupBehavior,
+  disabled~ : Bool = false,
 ) -> @html.Html {
-  let locale = model.locale
   @ui.form_row(
     @settings.text(locale, Followup),
     [
       FollowupBehaviorMenu.setting_control(
         dispatch,
-        model,
+        menu,
         id="followup-behavior-select",
         options=[
           @select_control.ViewOption(
@@ -1533,10 +1527,10 @@ fn settings_followup_row(
             label=@settings.text(locale, Queue),
           ),
         ],
-        selected=model.followup_behavior().wire(),
+        selected=behavior.wire(),
         aria_label=@settings.text(locale, Followup),
         change=dispatch.map(value => FollowupBehaviorChanged(value)),
-        disabled=model.has_host() && !model.host_settings_loaded(),
+        disabled~,
       ),
     ],
     desc=@settings.text(locale, FollowupDescription),
@@ -1546,9 +1540,11 @@ fn settings_followup_row(
 ///|
 fn settings_general_group(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  model : DisplayPreferences,
+  locale : @i18n.Locale,
+  menu : SelectMenu?,
+  cloud_followup : FollowupBehavior?,
 ) -> @html.Html {
-  let locale = model.locale
   let rows : Array[@html.Html] = [
     @ui.form_row(
       @settings.text(locale, TranscriptView),
@@ -1585,7 +1581,7 @@ fn settings_general_group(
       [
         LanguageMenu.setting_control(
           dispatch,
-          model,
+          menu,
           id="language-select",
           options=[
             @select_control.ViewOption(
@@ -1609,17 +1605,15 @@ fn settings_general_group(
     ),
     // Without a host the Engine section is absent, so the Cloud preference is
     // offered here.
-    ..if model.has_host() {
-      []
-    } else {
-      [settings_followup_row(dispatch, model)]
-    },
+    ..cloud_followup.map_or([], behavior => {
+      [settings_followup_row(dispatch, locale, menu, behavior)]
+    }),
     @ui.form_row(
       @settings.text(locale, Theme),
       [
         ThemeMenu.setting_control(
           dispatch,
-          model,
+          menu,
           id="theme-select",
           options=[
             @select_control.ViewOption(
@@ -1647,7 +1641,7 @@ fn settings_general_group(
       [
         FontSizeMenu.setting_control(
           dispatch,
-          model,
+          menu,
           id="font-size-select",
           options=[
             for size in AppFontSizeMinPixels..<=AppFontSizeMaxPixels => {
@@ -1671,7 +1665,7 @@ fn settings_general_group(
       [
         NotificationCornerMenu.setting_control(
           dispatch,
-          model,
+          menu,
           id="notification-corner-select",
           options=[
             @select_control.ViewOption(
@@ -1703,7 +1697,7 @@ fn settings_general_group(
       [
         TreeLayoutMenu.setting_control(
           dispatch,
-          model,
+          menu,
           id="tree-layout-select",
           options=[
             @select_control.ViewOption(
@@ -1729,9 +1723,9 @@ fn settings_general_group(
 ///|
 fn settings_diagnostics_group(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  locale : @i18n.Locale,
+  fps_overlay_enabled : Bool,
 ) -> @html.Html {
-  let locale = model.locale
   @ui.form_section(
     @icons.icon_settings_gear,
     @settings.text(locale, Diagnostics),
@@ -1740,9 +1734,9 @@ fn settings_diagnostics_group(
         @settings.text(locale, FpsOverlay),
         [
           @ui.switch_control(
-            enabled=model.fps_overlay_enabled,
+            enabled=fps_overlay_enabled,
             label=@settings.text(locale, FpsOverlay),
-            on_click=dispatch(FpsOverlayChanged(!model.fps_overlay_enabled)),
+            on_click=dispatch(FpsOverlayChanged(!fps_overlay_enabled)),
           ),
         ],
         desc=@settings.text(locale, FpsDescription),
@@ -1754,14 +1748,15 @@ fn settings_diagnostics_group(
 ///|
 fn settings_updates_group(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  locale : @i18n.Locale,
+  app_version : String,
+  update_ux : UpdateUx,
 ) -> @html.Html {
-  let locale = model.locale
   @ui.form_section(icon_sync, @settings.text(locale, Updates), [
     @ui.form_row(
       @settings.text(locale, CheckUpdates),
-      update_check_controls(dispatch, model),
-      desc=@settings.text(locale, DesktopAppVersion(model.app_version)),
+      update_check_controls(dispatch, locale, update_ux),
+      desc=@settings.text(locale, DesktopAppVersion(app_version)),
     ),
     @ui.form_row(@settings.text(locale, EngineVersion), [
       @html.span(@version.VERSION),
@@ -1879,7 +1874,7 @@ fn session_tooltip(model : Model, conv : Conversation) -> String {
 /// The narrow layout always renders the minimal transcript. The Settings
 /// preference is preserved for the wide layout.
 fn Model::minimal_transcript_effective(self : Model) -> Bool {
-  self.narrow || self.minimal_transcript
+  self.narrow || self.display.minimal_transcript
 }
 
 ///|
@@ -2226,15 +2221,10 @@ fn view(
   codex_composer_html : @html.Html,
   sidebar_html : @html.Html,
   shell_overlays : (@html.Html, @html.Html, @html.Html),
-  management_pages : ((@html.Html, @html.Html), @html.Html, @html.Html),
+  workspace_settings_html : @html.Html,
 ) -> @html.Html {
   let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
   let codex_emit = dispatch.map(msg => Codex(channel=model.focused, msg))
-  let (
-    (skills_list_html, skills_detail_html),
-    workspace_settings_html,
-    archived_chats_html,
-  ) = management_pages
   // Until the relay session and its device exist, the console frame —
   // sidebar, composer, overlays — stays unbuilt and inert Local cannot
   // receive UI work.
@@ -2352,7 +2342,7 @@ fn view(
             locale=model.locale,
             dispatch,
             model.console,
-            account_error=model.account_error.map(failure => {
+            account_error=model.account_controls.error.map(failure => {
               failure.text(model.locale)
             }),
             host_incompatible=model.host_incompatible(),
@@ -2480,7 +2470,7 @@ fn view(
         locale=model.locale,
         dispatch,
         model.console,
-        account_error=model.account_error.map(failure => {
+        account_error=model.account_controls.error.map(failure => {
           failure.text(model.locale)
         }),
         host_incompatible=true,
@@ -2583,9 +2573,6 @@ fn view(
       right_panel_html,
       terminal_html,
     ]),
-    management_dialog_view(
-      dispatch, model, skills_list_html, archived_chats_html,
-    ),
     remove_device_dialog(dispatch, model),
     delete_modal(
       locale=model.locale,
@@ -2593,7 +2580,6 @@ fn view(
       model.delete_confirm,
       model.cloud,
     ),
-    skills_detail_dialog_view(dispatch, model, skills_detail_html),
     workspace_settings_html,
     model.session_import_dialog.view(
       model.locale,
@@ -2622,7 +2608,6 @@ fn view(
     ),
     artifact_followup_dialog(dispatch, model),
     update_confirm_modal(locale=model.locale, dispatch, model.update_ux),
-    api_setup_modal(dispatch, model),
     @composer.worktree_archive_dialog(
       locale=model.locale,
       id="chat-worktree-archive-dialog",
@@ -2758,30 +2743,37 @@ fn update_confirm_modal(
 /// disappears the moment a usable endpoint arrives. shell_text(model.locale, NotNow) dismisses for
 /// the session; the composer's BYOK notice keeps the reminder — and the way
 /// back here — visible.
-fn api_setup_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  let title = match model.api_provider() {
-    Deepseek => shell_text(model.locale, SetupDeepSeek)
-    Glm => shell_text(model.locale, SetupGlm)
-    OpenRouter => shell_text(model.locale, SetupOpenRouter)
-    Custom => shell_text(model.locale, SetupEndpoint)
-  }
+fn api_setup_modal(
+  dispatch : @cmd.Emit[Msg],
+  input : ApiSettingsInput?,
+) -> @html.Html {
   @rui.dialog(
     id="api-setup-dialog",
     class="setup-modal dialog-size-medium",
     show_close=false,
     on_close=_ => dispatch(DismissApiSetup),
     attrs=@html.Attrs::build().aria_labelledby("api-setup-title"),
-    [
-      @rui.dialog_header(@rui.dialog_title(id="api-setup-title", title)),
-      @html.div(api_settings_rows(dispatch, model, id_prefix="setup-api")),
-      @rui.dialog_footer([
-        @html.button(
-          class="button secondary",
-          on_click=@dialog.close("api-setup-dialog"),
-          shell_text(model.locale, NotNow),
-        ),
-      ]),
-    ],
+    input
+    .map(model => {
+      let title = match model.provider {
+        Deepseek => shell_text(model.locale, SetupDeepSeek)
+        Glm => shell_text(model.locale, SetupGlm)
+        OpenRouter => shell_text(model.locale, SetupOpenRouter)
+        Custom => shell_text(model.locale, SetupEndpoint)
+      }
+      [
+        @rui.dialog_header(@rui.dialog_title(id="api-setup-title", title)),
+        @html.div(api_settings_rows(dispatch, model, id_prefix="setup-api")),
+        @rui.dialog_footer([
+          @html.button(
+            class="button secondary",
+            on_click=@dialog.close("api-setup-dialog"),
+            shell_text(model.locale, NotNow),
+          ),
+        ]),
+      ]
+    })
+    .unwrap_or([]),
   )
 }
 
@@ -2807,41 +2799,9 @@ fn notifications_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     )
   }
   @html.div(
-    class="notifications corner-\{model.notification_corner.wire()}",
+    class="notifications corner-\{model.display.notification_corner.wire()}",
     toasts,
   )
-}
-
-///|
-test "archived families collapse while live subrun transcripts stay hidden" {
-  let archived_model = test_model().with_dev(dev => {
-    ..dev,
-    archived: [archived_item("chat"), archived_item("chat-sr-1")],
-  })
-  // The archived family is one row on the archived page, filed under the
-  // project its record belongs to.
-  guard archived_model.archived_chat_groups()
-    is [{ kind: Project(_), rows: [archived], }] else {
-    fail("expected one archived parent conversation")
-  }
-  assert_eq(archived.id().conversation(), "chat")
-  assert_true(
-    archived.trailing is [@conversation.Restore(_), @conversation.Delete(_)],
-  )
-  let orphan_model = test_model().with_dev(dev => {
-    ..dev,
-    sessions: [placed_archived_item("chat-sr-1")],
-  })
-  let orphan_sections = orphan_model.work_sidebar_sections(orphan_model.dev())
-  for section in orphan_sections {
-    guard section.id().source() == "openseek.projects" else { continue }
-    for entry in section.entries {
-      guard entry is @section.Project(project) else { continue }
-      for row in project.conversations {
-        assert_true(row.id().conversation() != "chat-sr-1")
-      }
-    }
-  }
 }
 
 ///|
@@ -2951,12 +2911,12 @@ fn Model::chat_sidebar_sections(
   if self.account is None {
     entries.push(
       @section.Placeholder({
-        id: if self.is_desktop && self.account_login is Some(_) {
+        id: if self.is_desktop && self.account_controls.login is Some(_) {
           "cloud-sign-in-cancel"
         } else {
           "cloud-sign-in"
         },
-        label: match self.account_login {
+        label: match self.account_controls.login {
           Some(Cancelling(..)) => shell_text(self.locale, StatusCancelling)
           Some(Waiting) => @settings.text(self.locale, WaitingBrowser)
           None => @sidebar_messages.text(self.locale, CloudSignInHint)
@@ -2967,16 +2927,16 @@ fn Model::chat_sidebar_sections(
         action: Some({
           title: @settings.text(
             self.locale,
-            if self.is_desktop && self.account_login is Some(_) {
+            if self.is_desktop && self.account_controls.login is Some(_) {
               Cancel
             } else {
               SignIn
             },
           ),
-          disabled: if self.is_desktop && self.account_login is Some(_) {
-            self.account_login is Some(Cancelling(..))
+          disabled: if self.is_desktop && self.account_controls.login is Some(_) {
+            self.account_controls.login is Some(Cancelling(..))
           } else {
-            self.remote_connecting
+            self.account_controls.connecting
           },
         }),
       }),
@@ -3035,7 +2995,7 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
       @sidebar_messages.text(locale, CloudSignInHint),
     ),
   ]
-  if model.account_error is Some(failure) {
+  if model.account_controls.error is Some(failure) {
     children.push(@html.p(class="empty-detail", failure.text(locale)))
     children.push(
       @html.button(

@@ -21,14 +21,18 @@ fn schedule_finished(entry : @protocol.ScheduleEntry, now : Int64) -> Bool {
 }
 
 ///|
-fn schedules_page(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  let locale = model.locale
-  let page = model.schedules
+fn schedules_page(
+  dispatch : @cmd.Emit[Msg],
+  locale : @i18n.Locale,
+  page : SchedulePage,
+  device_name : String,
+  projects : Array[@common.Uri],
+) -> @html.Html {
   let emit = dispatch.map(msg => SchedulePage(msg))
   let now = schedule_client_now()
   let content : Array[@html.Html] = [
     @html.div(class="page-header", [
-      @html.div(class="page-eyebrow", model.focused_device_name()),
+      @html.div(class="page-eyebrow", device_name),
     ]),
     @html.div(class="schedule-toolbar", [
       @html.button(
@@ -56,14 +60,14 @@ fn schedules_page(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
   // A new schedule's form opens under the button that asked for it; an
   // edited schedule's form replaces that schedule's card.
   if page.form is Some(form) && form.id is None {
-    content.push(schedule_form_view(emit, model, form))
+    content.push(schedule_form_view(emit, locale, page, projects, form))
   }
   if page.snapshot.entries.is_empty() {
     content.push(@html.p(class="schedule-meta", ui(locale, EmptySchedules)))
   }
   for entry in page.snapshot.entries {
     if page.form is Some(form) && form.id == Some(entry.id) {
-      content.push(schedule_form_view(emit, model, form))
+      content.push(schedule_form_view(emit, locale, page, projects, form))
     } else {
       content.push(schedule_entry_card(emit, locale, page, entry, now))
     }
@@ -288,16 +292,14 @@ fn schedule_run_card(
 ///|
 fn schedule_form_view(
   emit : @cmd.Emit[SchedulePageMsg],
-  model : Model,
+  locale : @i18n.Locale,
+  page : SchedulePage,
+  projects : Array[@common.Uri],
   form : ScheduleForm,
 ) -> @html.Html {
-  let locale = model.locale
-  let page = model.schedules
   let options = [@html.option(value="auto", ui(locale, AutomaticallyCreate))]
-  if model.focused_device() is Some(dev) {
-    for project in dev.projects {
-      options.push(@html.option(value=project.path, project.path))
-    }
+  for project in projects {
+    options.push(@html.option(value=project.path, project.path))
   }
   fn field(
     label : String,

@@ -623,82 +623,101 @@ fn Model::cloud_chat_rows(
   .sidebar_sessions()
   .filter(item => item.archived == archived)
   .map(item => {
-    let confirmed = !self.cloud.sessions.is_empty()
-    let active = self.screen is Chat &&
-      self.cloud_identity() == Some(@interop.Cloud(account~, session=item.id))
-    let conversation = self.cloud.conversations.get(item.id)
-    let id = @conversation.Id(
-      source=if archived {
-        @conversation.CloudArchived
-      } else {
-        @conversation.CloudLive
-      },
-      channel=account,
-      conversation=item.id,
+    cloud_chat_row(
+      item,
+      account,
+      self.locale,
+      !self.cloud.sessions.is_empty(),
+      self.screen is Chat &&
+      self.cloud_identity() == Some(@interop.Cloud(account~, session=item.id)),
+      self.cloud.conversations.get(item.id),
+      self.cloud.deletions.contains(item.id) ||
+      self.cloud.metadata_saves.contains(item.id),
+      self.conversation_rename,
     )
-    (
-      item.updated_at.map_or(ComposingNow, ms => ActiveAt(ms)),
-      {
-        id,
-        title: item.title.unwrap_or(shell_text(self.locale, NewChatLabel)),
-        label: item.title.unwrap_or(shell_text(self.locale, NewChatLabel)),
-        nested: false,
-        active,
-        loading: active && conversation is Some({ loading: true, .. }),
-        load_failed: conversation.map_or(false, conversation => {
-          conversation.history_required && conversation.notice is Some(_)
-        }),
-        running: conversation.map_or(item.generating, conversation => {
-          conversation.sending || conversation.generating
-        }) ||
-        item.generating ||
-        self.cloud.deletions.contains(item.id) ||
-        self.cloud.metadata_saves.contains(item.id),
-        openable: true,
-        rename: if confirmed {
-          self.conversation_rename_input(id)
+  })
+}
+
+///|
+fn cloud_chat_row(
+  item : @cloud.Session,
+  account : String,
+  locale : @i18n.Locale,
+  confirmed : Bool,
+  active : Bool,
+  conversation : @cloud.Conversation?,
+  pending : Bool,
+  rename : ConversationRename?,
+) -> (RowStamp, @conversation.Input) {
+  let archived = item.archived
+  let id = @conversation.Id(
+    source=if archived {
+      @conversation.CloudArchived
+    } else {
+      @conversation.CloudLive
+    },
+    channel=account,
+    conversation=item.id,
+  )
+  (
+    item.updated_at.map_or(ComposingNow, ms => ActiveAt(ms)),
+    {
+      id,
+      title: item.title.unwrap_or(shell_text(locale, NewChatLabel)),
+      label: item.title.unwrap_or(shell_text(locale, NewChatLabel)),
+      nested: false,
+      active,
+      loading: active && conversation is Some({ loading: true, .. }),
+      load_failed: conversation.map_or(false, conversation => {
+        conversation.history_required && conversation.notice is Some(_)
+      }),
+      running: conversation.map_or(item.generating, conversation => {
+        conversation.sending || conversation.generating
+      }) ||
+      item.generating ||
+      pending,
+      openable: true,
+      rename: if confirmed {
+        rename.bind(r => r.row_input(id))
+      } else {
+        None
+      },
+      trailing: if confirmed {
+        [
+          if archived {
+            @conversation.Restore(title=shell_text(locale, RestoreHint))
+          } else {
+            @conversation.Archive(title=shell_text(locale, ArchiveHint))
+          },
+          @conversation.Delete(title=shell_text(locale, DeletePermanently)),
+        ]
+      } else {
+        []
+      },
+      pull_request: None,
+      run_mark: @conversation.RunMark::for_task(
+        running=item.generating ||
+          conversation.map_or(false, conversation => {
+            conversation.sending || conversation.generating
+          }),
+        needs_input=!archived &&
+          conversation.map_or(false, conversation => {
+            conversation.awaits_approval()
+          }),
+        unseen_outcome=if !archived &&
+          conversation is Some({ unseen_finish: true, .. } as conversation) {
+          Some(
+            match cloud_recorded_status(conversation) {
+              Finished(Completed) => @conversation.Completed
+              Failed | Errored => @conversation.Failed
+              Finished(Aborted) => @conversation.Stopped
+              _ => @conversation.Ended
+            },
+          )
         } else {
           None
         },
-        trailing: if confirmed {
-          [
-            if archived {
-              @conversation.Restore(title=shell_text(self.locale, RestoreHint))
-            } else {
-              @conversation.Archive(title=shell_text(self.locale, ArchiveHint))
-            },
-            @conversation.Delete(
-              title=shell_text(self.locale, DeletePermanently),
-            ),
-          ]
-        } else {
-          []
-        },
-        pull_request: None,
-        run_mark: @conversation.RunMark::for_task(
-          running=item.generating ||
-            conversation.map_or(false, conversation => {
-              conversation.sending || conversation.generating
-            }),
-          needs_input=!archived &&
-            conversation.map_or(false, conversation => {
-              conversation.awaits_approval()
-            }),
-          unseen_outcome=if !archived &&
-            conversation is Some({ unseen_finish: true, .. } as conversation) {
-            Some(
-              match cloud_recorded_status(conversation) {
-                Finished(Completed) => @conversation.Completed
-                Failed | Errored => @conversation.Failed
-                Finished(Aborted) => @conversation.Stopped
-                _ => @conversation.Ended
-              },
-            )
-          } else {
-            None
-          },
-        ),
-      },
-    )
-  })
+      ),
+    },
+  )
 }

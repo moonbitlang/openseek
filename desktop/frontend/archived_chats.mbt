@@ -4,6 +4,105 @@
 // The page groups all of them the way the sidebar groups live conversations.
 
 ///|
+#derive(Eq)
+priv struct DeviceArchive {
+  channel : @interop.ChannelId
+  chat_root : Result[@common.Uri, String]?
+  archived : Array[@transcript.SessionListItem]
+}
+
+///|
+fn DeviceState::archive(self : DeviceState) -> DeviceArchive {
+  { channel: self.channel, chat_root: self.chat_root, archived: self.archived, }
+}
+
+///|
+fn cloud_archive_value(
+  state : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
+) -> @rabbita.Val[Array[@conversation.Input]] {
+  let cloud = state.map(m => m.cloud)
+  let catalog = cloud.map(c => c.sidebar_sessions())
+  let sessions = catalog.map2(cloud.map(c => c.user_id), (catalog, account) => {
+    @vector.from_array(
+      if account is Some(account) {
+        catalog.filter_map(s => {
+          if s.archived {
+            Some((account, s))
+          } else {
+            None
+          }
+        })
+      } else {
+        []
+      },
+    )
+  })
+  let confirmed = cloud.map(c => !c.sessions.is_empty())
+  let active = state.map(m => {
+    if m.screen is Chat {
+      m.cloud_identity()
+    } else {
+      None
+    }
+  })
+  let histories = cloud.map(c => c.conversations)
+  let deletions = cloud.map(c => c.deletions)
+  let saves = cloud.map(c => c.metadata_saves)
+  let rename = state.map(m => m.conversation_rename)
+  sessions
+  .assoc_by(
+    (key, session) => {
+      let (account, id) = key
+      let conversation = histories.map(histories => histories.get(id))
+      session.map7(
+        locale,
+        confirmed,
+        active.map(owner => owner == Some(@interop.Cloud(account~, session=id))),
+        conversation,
+        deletions
+        .map(d => d.contains(id))
+        .map2(saves.map(s => s.contains(id)), (d, s) => d || s),
+        rename,
+        (item, locale, confirmed, active, history, pending, rename) => {
+          cloud_chat_row(
+            item.1,
+            account,
+            locale,
+            confirmed,
+            active,
+            history,
+            pending,
+            rename,
+          )
+        },
+      )
+    },
+    by=pair => (pair.0, pair.1.id),
+  )
+  .map(rows => ordered_by_recency(rows.to_array()))
+}
+
+///|
+fn archive_groups_value(
+  state : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
+) -> @rabbita.Val[Array[@archived_chats.Group]] {
+  let devices = state
+    .map(m => m.devices)
+    .map(devices => devices.map(DeviceState::archive))
+  devices.map7(
+    state.map(m => m.focused),
+    state.map(m => m.is_desktop),
+    state.map(m => m.console.roster),
+    state.map(m => m.codex).map(c => c.archived_catalog()),
+    cloud_archive_value(state, locale),
+    locale,
+    archived_groups,
+  )
+}
+
+///|
 /// Every archived conversation this window can reach: Cloud chats first, then
 /// one group per project, then rows whose project could not be resolved. A parent
 /// and its archived sub-run records are one conversation, so only roots get a
@@ -11,11 +110,18 @@
 /// orphan child still owns a row and can therefore be restored. The desktop
 /// window lists every device, as its sidebar does; a browser page lists its
 /// own.
-fn Model::archived_chat_groups(self : Model) -> Array[@archived_chats.Group] {
-  let chats : Array[@conversation.Input] = []
+fn archived_groups(
+  devices : Array[DeviceArchive],
+  focused : @interop.ChannelId,
+  desktop : Bool,
+  roster : Array[DeviceMeta],
+  codex : @codex.Archive,
+  chats : Array[@conversation.Input],
+  locale : @i18n.Locale,
+) -> Array[@archived_chats.Group] {
   let other : Array[@conversation.Input] = []
   let projects : Array[(String, String, Array[@conversation.Input])] = []
-  let place = (dev : DeviceState, row : @conversation.Input) => {
+  let place = (dev : DeviceArchive, row : @conversation.Input) => {
     let workspace = row.id
       .root()
       .bind(path => @resource.of_path(dev.channel, path))
@@ -24,7 +130,7 @@ fn Model::archived_chat_groups(self : Model) -> Array[@archived_chats.Group] {
       return
     }
     // Retired standalone chats stay on disk but out of every catalog.
-    if dev.is_chat_workspace(workspace) {
+    if is_chat_workspace(dev.channel, dev.chat_root, workspace) {
       return
     }
     let key = dev.channel.uri_authority() + "\n" + workspace.path
@@ -34,10 +140,10 @@ fn Model::archived_chat_groups(self : Model) -> Array[@archived_chats.Group] {
         let label = @resource.label(workspace)
         // The desktop window lists several devices together; a browser page
         // shows only its own.
-        let label = if !self.is_desktop || dev.channel == Local {
+        let label = if !desktop || dev.channel == Local {
           label
         } else {
-          self.console.roster
+          roster
           .iter()
           .find_first(host => host.id == dev.channel.device_id())
           .map_or(label, host => host.name + " · " + label)
@@ -46,12 +152,8 @@ fn Model::archived_chat_groups(self : Model) -> Array[@archived_chats.Group] {
       }
     }
   }
-  let devices = if self.is_desktop && !self.devices.is_empty() {
-    self.devices
-  } else {
-    self.focused_device().map_or([], dev => [dev])
-  }
   for dev in devices {
+    guard desktop || dev.channel == focused else { continue }
     let channel = dev.channel.uri_authority()
     for tree in @transcript.session_tree(dev.archived) {
       let item = tree.item
@@ -74,28 +176,18 @@ fn Model::archived_chat_groups(self : Model) -> Array[@archived_chats.Group] {
         run_mark: @conversation.NoRunMark,
         pull_request: None,
         trailing: [
-          @conversation.Restore(title=shell_text(self.locale, RestoreHint)),
-          @conversation.Delete(
-            title=shell_text(self.locale, DeleteArchivedHint),
-          ),
+          @conversation.Restore(title=shell_text(locale, RestoreHint)),
+          @conversation.Delete(title=shell_text(locale, DeleteArchivedHint)),
         ],
       })
     }
     // Codex state mirrors the focused device only.
-    if dev.channel == self.focused {
-      for
-        entry in self.codex.archived_sidebar_entries(
-          locale=self.locale,
-          dev.channel,
-        ) {
-        if entry is @section.Conversation(row) {
-          place(dev, row)
-        }
+    if dev.channel == focused {
+      for row in codex.rows(locale~, focused) {
+        place(dev, row)
       }
     }
   }
-  // Cloud chats belong to the signed-in account rather than to a device.
-  chats.append(ordered_by_recency(self.cloud_chat_rows(archived=true)))
   let groups : Array[@archived_chats.Group] = []
   if !chats.is_empty() {
     groups.push({ kind: Chats, rows: chats, })

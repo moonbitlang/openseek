@@ -76,16 +76,19 @@ fn sync_account_preferences(
   let model = if changed {
     {
       ..model,
-      account_preferences: AccountPreferences::empty(
-        request=model.account_preferences.request + 1,
-      ),
+      account_controls: {
+        ..model.account_controls,
+        preferences: AccountPreferences::empty(
+          request=model.account_controls.preferences.request + 1,
+        ),
+      },
     }
   } else {
     model
   }
-  let preferences = model.account_preferences
+  let preferences = model.account_controls.preferences
   guard model.management_dialog is Some(Settings(_)) &&
-    !model.remote_connecting &&
+    !model.account_controls.connecting &&
     !model.console.busy &&
     !preferences.pending &&
     (
@@ -101,7 +104,10 @@ fn sync_account_preferences(
     request_account_preferences(dispatch, account.token, request, None),
     {
       ..model,
-      account_preferences: { request, value: None, pending: true, error: None, },
+      account_controls: {
+        ..model.account_controls,
+        preferences: { request, value: None, pending: true, error: None, },
+      },
     },
   )
 }
@@ -112,9 +118,9 @@ fn change_account_preferences(
   model : Model,
   enabled : Bool,
 ) -> (@cmd.Cmd, Model) {
-  let preferences = model.account_preferences
+  let preferences = model.account_controls.preferences
   guard model.account is Some(account) &&
-    !model.remote_connecting &&
+    !model.account_controls.connecting &&
     !model.console.busy &&
     !preferences.pending &&
     preferences.value is Some(current) &&
@@ -126,11 +132,9 @@ fn change_account_preferences(
     request_account_preferences(dispatch, account.token, request, Some(enabled)),
     {
       ..model,
-      account_preferences: {
-        ..preferences,
-        request,
-        pending: true,
-        error: None,
+      account_controls: {
+        ..model.account_controls,
+        preferences: { ..preferences, request, pending: true, error: None, },
       },
     },
   )
@@ -143,7 +147,7 @@ fn account_preferences_loaded(
   request : Int32,
   result : Result[Bool, @cloud_client.Failure],
 ) -> (@cmd.Cmd, Model) {
-  let preferences = model.account_preferences
+  let preferences = model.account_controls.preferences
   guard model.account is Some(_) &&
     preferences.pending &&
     preferences.request == request else {
@@ -151,12 +155,24 @@ fn account_preferences_loaded(
   }
   if result is Err(Unauthorized as error) {
     let (command, next) = expire_account(dispatch, model)
-    return (command, { ..next, account_error: Some(Cloud(error)), })
+    return (
+      command,
+      {
+        ..next,
+        account_controls: {
+          ..next.account_controls,
+          error: Some(Cloud(error)),
+        },
+      },
+    )
   }
   let preferences = match result {
     Ok(value) =>
       { ..preferences, value: Some(value), pending: false, error: None, }
     Err(error) => { ..preferences, pending: false, error: Some(error), }
   }
-  (@cmd.none, { ..model, account_preferences: preferences, })
+  (
+    @cmd.none,
+    { ..model, account_controls: { ..model.account_controls, preferences, }, },
+  )
 }

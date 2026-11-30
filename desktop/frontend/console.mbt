@@ -390,7 +390,7 @@ fn update_console_msg(
             roster_sync: RosterLoading,
             access_error: None,
           },
-          account_error: None,
+          account_controls: { ..model.account_controls, error: None, },
         },
       )
     }
@@ -414,7 +414,14 @@ fn update_console_msg(
       (
         @cmd.none,
         if token is Some(_) {
-          { ..model, console, account_error: Some(message), }
+          {
+            ..model,
+            console,
+            account_controls: {
+              ..model.account_controls,
+              error: Some(message),
+            },
+          }
         } else {
           { ..model, console: { ..console, access_error: Some(message), }, }
         },
@@ -1145,7 +1152,7 @@ test "a late browser logout result cannot clear a newer account" {
     model,
   )
   assert_true(unchanged.console.access_error is None)
-  assert_true(unchanged.account_error is None)
+  assert_true(unchanged.account_controls.error is None)
 }
 
 ///|
