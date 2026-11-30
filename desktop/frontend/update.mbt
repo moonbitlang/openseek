@@ -1774,8 +1774,8 @@ fn update(
     | OpenCodex
     | NewChatRequested
     | ExplorerRequested(_)
-    | NotificationLinkOpened(_)
-    | SidebarModeSelected(_) => true
+    | NotificationLinkOpened(_) => true
+    SidebarModeSelected(mode) => model.mode_switch_moves_column(mode)
     _ => false
   }
   let model = if navigates {
@@ -1992,9 +1992,11 @@ fn update(
   // On the narrow layout the sidebar is a full-screen drawer, so any
   // navigation that lands somewhere else — switching or creating a
   // conversation, opening Skills or Settings — closes it; centralizing the
-  // rule here keeps every navigation handler drawer-agnostic.
+  // rule here keeps every navigation handler drawer-agnostic. The Chat/Work
+  // switch is the exception so the newly picked list stays visible.
   let model = if model.narrow &&
     model.sidebar_open &&
+    !(msg is SidebarModeSelected(_)) &&
     (
       model.active_session != previous.active_session ||
       model.focused != previous.focused ||
@@ -5196,18 +5198,39 @@ fn update_msg(
     ToggleSidebar =>
       (@cmd.none, { ..model, sidebar_open: !model.sidebar_open, })
     CloseSidebar => (@cmd.none, { ..model, sidebar_open: false, })
-    SidebarModeSelected(sidebar_mode) =>
-      (
-        @cmd.none,
-        {
-          ..model,
-          sidebar_mode: if model.work_available() {
-            sidebar_mode
-          } else {
-            ChatMode
+    SidebarModeSelected(sidebar_mode) => {
+      guard model.work_available() else {
+        return (@cmd.none, { ..model, sidebar_mode: ChatMode, })
+      }
+      if model.mode_switch_moves_column(sidebar_mode) {
+        let location : @routes.Location = match sidebar_mode {
+          ChatMode => { device: None, target: Cloud, }
+          WorkMode => { device: model.console.page_device, target: ChatNew, }
+        }
+        let next = if sidebar_mode is WorkMode {
+          { ..model, selected_conversation: None, }
+        } else {
+          model
+        }
+        let (cmd, next) = enter_location(
+          dispatch,
+          next,
+          location,
+          replace=false,
+        )
+        (
+          cmd,
+          {
+            ..next,
+            sidebar_mode,
+            sidebar_revealed: None,
+            sidebar_open: model.sidebar_open,
           },
-        },
-      )
+        )
+      } else {
+        (@cmd.none, { ..model, sidebar_mode, })
+      }
+    }
     // A conversation already on screen has claimed the list, and a Cloud
     // destination shows the Chat list; the stored pick only decides what any
     // other empty page shows.
