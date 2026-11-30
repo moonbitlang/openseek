@@ -72,6 +72,10 @@ import WebKit
             parent?.consoleDidRender()
             return
         }
+        if event == "loading" {
+            parent?.showLoading()
+            return
+        }
         if event == "login", let visible = body["visible"] as? Bool {
             if visible { parent?.retireAccountIfSignedOut() }
             showWelcome(visible)

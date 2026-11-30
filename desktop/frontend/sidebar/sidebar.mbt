@@ -303,15 +303,19 @@ priv struct AccountMenu {
 ///|
 fn account_menu_item(
   scope : @rui.DropdownMenuScope,
+  id : String,
   label : String,
   icon : () -> @html.Html,
   command : @cmd.Cmd,
   disabled~ : Bool = false,
 ) -> @html.Html {
-  @rui.dropdown_menu_item(scope, on_select=command, disabled~, [
-    @icons.icon(icon),
-    @html.span(label),
-  ])
+  @rui.dropdown_menu_item(
+    scope,
+    on_select=command,
+    disabled~,
+    attrs=@html.Attrs::build().id("sidebar-menu-" + id),
+    [@icons.icon(icon), @html.span(label)],
+  )
 }
 
 ///|
@@ -322,8 +326,8 @@ fn Actions::account_menu(
 ) -> @html.Html {
   let account_title = @settings.text(menu.locale, Account)
   let settings_title = @messages.text(menu.locale, Settings)
-  let item = (label, icon, command) => {
-    account_menu_item(scope, label, icon, command)
+  let item = (id, label, icon, command) => {
+    account_menu_item(scope, id, label, icon, command)
   }
   let entries = []
   if menu.login is Some(login) {
@@ -332,11 +336,17 @@ fn Actions::account_menu(
     )
   }
   entries.push(
-    item(settings_title, @icons.icon_settings_gear, self.open_settings),
+    item(
+      "settings",
+      settings_title,
+      @icons.icon_settings_gear,
+      self.open_settings,
+    ),
   )
   if menu.skills_available {
     entries.push(
       item(
+        "skills",
         @messages.text(menu.locale, Skills),
         @icons.icon_extensions,
         self.open_skills,
@@ -346,6 +356,7 @@ fn Actions::account_menu(
   if menu.has_host {
     entries.push(
       item(
+        "scheduled",
         @messages.text(menu.locale, Scheduled),
         @icons.icon_clockface,
         self.open_schedules,
@@ -355,6 +366,7 @@ fn Actions::account_menu(
   if menu.downloads {
     entries.push(
       item(
+        "download",
         @messages.text(menu.locale, DownloadApps),
         @icons.icon_arrow_down,
         self.open_downloads,
@@ -365,6 +377,7 @@ fn Actions::account_menu(
     entries.push(
       account_menu_item(
         scope,
+        "update",
         label,
         @icons.icon_arrow_up,
         self.update,
@@ -391,7 +404,9 @@ fn Actions::account_menu(
     OpenSettings =>
       (account_title, @icons.icon_account, self.open_account, false)
   }
-  entries.push(account_menu_item(scope, label, icon, command, disabled~))
+  entries.push(
+    account_menu_item(scope, "account", label, icon, command, disabled~),
+  )
   @html.fragment([
     @rui.dropdown_menu_trigger(
       scope,

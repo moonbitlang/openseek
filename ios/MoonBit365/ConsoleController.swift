@@ -266,7 +266,7 @@ import WebKit
         }
     }
 
-    private func showLoading() {
+    func showLoading() {
         slowLoad?.cancel()
         statusCover.isHidden = false
         recovery.isHidden = true

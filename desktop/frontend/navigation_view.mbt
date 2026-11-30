@@ -14,17 +14,23 @@ fn navigation_notice(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html? {
     Failed(message) => message
   }
   Some(
-    @html.section(class="navigation-notice management-page", [
-      @html.p(message),
-      if !cloud && model.navigation.phase is (Failed(_) | Missing) {
-        @html.button(
-          class="button",
-          on_click=dispatch(Navigation(Retry)),
-          shell_text(model.locale, NavigationRetry),
-        )
-      } else {
-        @html.div(@html.nothing)
-      },
-    ]),
+    @html.section(
+      class="navigation-notice management-page",
+      attrs=@html.Attrs::build().aria_busy(
+        (model.navigation.phase is (Waiting | PreparingNew)).to_string(),
+      ),
+      [
+        @html.p(message),
+        if !cloud && model.navigation.phase is (Failed(_) | Missing) {
+          @html.button(
+            class="button",
+            on_click=dispatch(Navigation(Retry)),
+            shell_text(model.locale, NavigationRetry),
+          )
+        } else {
+          @html.div(@html.nothing)
+        },
+      ],
+    ),
   )
 }

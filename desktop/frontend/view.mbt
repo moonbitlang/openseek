@@ -2069,6 +2069,7 @@ fn console_gate_view(
   host_incompatible~ : Bool = false,
 ) -> @html.Html {
   let card : Array[@html.Html] = []
+  let mut checking = false
   let error = if console.access_error is Some(_) {
     console.access_error.map(failure => failure.text(locale))
   } else {
@@ -2082,6 +2083,7 @@ fn console_gate_view(
   } else if console.page_device is Some(id) {
     match console.auth {
       AuthChecking => {
+        checking = error is None
         card.push(@html.p(error.unwrap_or(shell_text(locale, CheckingSignIn))))
         if error is Some(_) {
           card.push(
@@ -2108,8 +2110,10 @@ fn console_gate_view(
       }
       AuthSignedIn(..) =>
         match console.roster_sync {
-          RosterLoading =>
+          RosterLoading => {
+            checking = error is None
             card.push(@html.p(shell_text(locale, CheckingDevice)))
+          }
           RosterFailed(message) => {
             card.push(@html.h2(shell_text(locale, CannotLoadDevice)))
             card.push(@html.p(message.text(locale)))
@@ -2127,6 +2131,7 @@ fn console_gate_view(
               .find_first(meta => meta.id == id)
             if selected is Some(meta) {
               if meta.online {
+                checking = error is None
                 card.push(
                   @html.h2(
                     dynamic_text(locale, DConnecting(meta.name.to_string())),
@@ -2174,12 +2179,16 @@ fn console_gate_view(
       card.push(@html.p(message))
     }
   }
-  @html.section(class="portal", [
-    @html.div(class="portal-inner", [
-      @html.header(class="portal-header", [@html.h1("MoonBit 365")]),
-      @html.div(class="portal-card", card),
-    ]),
-  ])
+  @html.section(
+    class="portal",
+    attrs=@html.Attrs::build().aria_busy(checking.to_string()),
+    [
+      @html.div(class="portal-inner", [
+        @html.header(class="portal-header", [@html.h1("MoonBit 365")]),
+        @html.div(class="portal-card", card),
+      ]),
+    ],
+  )
 }
 
 ///|
@@ -2234,6 +2243,7 @@ fn Model::selected_conversation_loaded(self : Model) -> Bool {
 fn conversation_loading_view(locale~ : @i18n.Locale = English) -> @html.Html {
   @html.div(
     class="conversation-load-state",
+    attrs=@html.Attrs::build().aria_busy("true"),
     shell_text(locale, LoadingConversation),
   )
 }
@@ -3081,9 +3091,12 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
       ),
     )
   }
-  @html.section(class="cloud-home management-page", [
-    @html.div(class="empty", children),
-  ])
+  let checking = !model.account_checked && model.account_controls.error is None
+  @html.section(
+    class="cloud-home management-page",
+    attrs=@html.Attrs::build().aria_busy(checking.to_string()),
+    [@html.div(class="empty", children)],
+  )
 }
 
 ///|
