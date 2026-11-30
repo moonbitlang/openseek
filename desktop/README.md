@@ -731,10 +731,10 @@ moon run package/macos -- --release --no-open --target dmg
 moon run package/macos -- --release --no-open --target zip
 ```
 
-- `dist/SeekMoon.dmg` is for first-time installation. It
+- `dist/MoonBit365.dmg` is for first-time installation. It
   contains the app and an `/Applications` shortcut so users can install by
   dragging the app into Applications.
-- `dist/SeekMoon.app.zip` carries the same app for in-app
+- `dist/MoonBit365.app.zip` carries the same app for in-app
   updates.
 
 `--target` is the compatible repeatable package option. The `dmg` and `zip`

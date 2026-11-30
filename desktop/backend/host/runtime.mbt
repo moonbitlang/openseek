@@ -38,9 +38,14 @@ fn app_runtime_dir(executable : String) -> @pathx.Path? {
 /// `engine-settings.json`: a newer schema written by one makes the other
 /// refuse to save.
 fn state_dir_name(executable : String) -> String {
-  // The debug package the build makes is `SeekMoonDev.app`; a release bundle
-  // copied aside for local verification is usually `SeekMoon-dev.app`.
-  if executable.contains("SeekMoonDev.app") ||
+  // The debug package the build makes is `MoonBit365Dev.app`; a release bundle
+  // copied aside for local verification is usually `MoonBit365-dev.app`. Keep
+  // recognizing legacy `SeekMoon*.app` bundles and keep the directory name
+  // unchanged until state-directory migration.
+  if executable.contains("MoonBit365Dev.app") ||
+    executable.contains("MoonBit365-dev.app") ||
+    executable.contains("MoonBit365 Dev.app") ||
+    executable.contains("SeekMoonDev.app") ||
     executable.contains("SeekMoon-dev.app") ||
     executable.contains("SeekMoon Dev.app") {
     "SeekMoon-dev"

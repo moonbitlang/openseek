@@ -118,7 +118,7 @@ internal class AppUpdater(private val activity: Activity) {
         if (activity.isFinishing || activity.isDestroyed || offerDialog?.isShowing == true) return
         offerDialog = AlertDialog.Builder(activity)
             .setTitle("Update available")
-            .setMessage("Version ${release.version} is available. Download and install it now? SeekMoon closes while it installs; open it again afterwards.")
+            .setMessage("Version ${release.version} is available. Download and install it now? MoonBit 365 closes while it installs; open it again afterwards.")
             .setPositiveButton("Update") { _, _ -> download(release) }
             .setNegativeButton("Later", null)
             .show()
@@ -130,10 +130,10 @@ internal class AppUpdater(private val activity: Activity) {
             return
         }
         val request = DownloadManager.Request(release.url.toUri())
-            .setTitle("SeekMoon ${release.version}")
+            .setTitle("MoonBit 365 ${release.version}")
             .setMimeType(APK_MIME_TYPE)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationInExternalFilesDir(activity, UPDATES_DIR, "SeekMoon-${release.version}.apk")
+            .setDestinationInExternalFilesDir(activity, UPDATES_DIR, "MoonBit365-${release.version}.apk")
         val id = downloads.enqueue(request)
         prefs.edit {
             putLong(KEY_ID, id)
@@ -222,7 +222,7 @@ internal class AppUpdater(private val activity: Activity) {
         if (activity.packageManager.canRequestPackageInstalls()) {
             install(apk)
         } else {
-            Toast.makeText(activity, "Allow installs from SeekMoon to update it", Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, "Allow installs from MoonBit 365 to update it", Toast.LENGTH_LONG).show()
         }
     }
 

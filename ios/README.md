@@ -1,10 +1,10 @@
-# SeekMoon for iPhone (local prototype)
+# MoonBit 365 for iPhone (local prototype)
 
-Install the repository’s Node.js and MoonBit build tools, then open `ios/SeekMoon.xcodeproj` in Xcode, select **SeekMoon** and an iPhone simulator (iOS 17.4 or newer), then press **⌘R**. No developer account is needed for the simulator. To run on your iPhone, select it as the destination and choose your own development team in Signing & Capabilities. There is no release workflow for this project.
+Install the repository’s Node.js and MoonBit build tools, then open `ios/MoonBit365.xcodeproj` in Xcode, select **MoonBit365** and an iPhone simulator (iOS 17.4 or newer), then press **⌘R**. No developer account is needed for the simulator. To run on your iPhone, select it as the destination and choose your own development team in Signing & Capabilities. There is no release workflow for this project.
 
 The Xcode build packages the shared Browser release as a WebArchive in the app. A persistent WKWebView loads its HTML, scripts, styles and other assets at the HTTPS Cloud or device URL. The page can open offline. Account, Cloud and Connect requests use their usual online endpoints. Cloud chats need no computer; for Connect, turn on Remote access in the desktop app, sign in with the same account and choose your online computer from the sidebar. The shared MoonBit/Rabbita page owns conversation history, streaming, approvals, stop and reconnection. The iPhone does not run an agent. A failed document load offers Retry and Open Cloud.
 
-Find exported conversations and downloaded workspace files in **Files → Browse → On My iPhone → SeekMoon**. Downloading the same filename again keeps both copies.
+Find exported conversations and downloaded workspace files in **Files → Browse → On My iPhone → MoonBit 365**. Downloading the same filename again keeps both copies.
 
 The shell appends `SeekMoonIOS/0.1.0` to the WebView user agent. The frontend comes from the checkout and ships with the app. The prototype has no native command bridge, frontend updater, native push or background socket service. Returning to the foreground keeps the current web view; after process termination the app reopens the last saved Cloud or device page (path only). Unsaved drafts across process termination are not guaranteed.
 
@@ -19,7 +19,7 @@ Keep the authentication sheet in the foreground while signing in. A dedicated, s
 From the repository root, list installed devices with `xcrun simctl list devices available`. Substitute an installed iPhone name for `iPhone 17` if necessary:
 
 ```sh
-xcodebuild -project ios/SeekMoon.xcodeproj -scheme SeekMoon \
+xcodebuild -project ios/MoonBit365.xcodeproj -scheme MoonBit365 \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
   -derivedDataPath ios/.artifacts/simulator -parallel-testing-enabled NO test
 ```

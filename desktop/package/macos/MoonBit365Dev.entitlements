@@ -6,7 +6,7 @@
   <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
   <key>com.apple.security.cs.disable-executable-page-protection</key><true/>
   <key>com.apple.security.cs.disable-library-validation</key><true/>
-  <!-- Permit debugger attachment to SeekMoonDev after it has launched. -->
+  <!-- Permit debugger attachment to MoonBit365Dev after it has launched. -->
   <key>com.apple.security.get-task-allow</key><true/>
 </dict>
 </plist>

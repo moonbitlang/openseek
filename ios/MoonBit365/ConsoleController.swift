@@ -96,7 +96,7 @@ import WebKit
     private func showError(_ description: String, url: URL?) {
         if Console.isPage(url) { failedPage = url }
         indicator.stopAnimating(); web.isHidden = true
-        errorText.text = "Couldn't open SeekMoon.\n\(description)"; errorView.isHidden = false
+        errorText.text = "Couldn't open MoonBit 365.\n\(description)"; errorView.isHidden = false
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,

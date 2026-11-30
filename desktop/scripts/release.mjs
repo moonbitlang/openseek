@@ -38,13 +38,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // dist/ and the asset name in the version's GitHub release; `label` names the
 // download in the release summary.
 const Artifacts = [
-  { platform: "macos-arm64", label: "Updater ZIP", file: "SeekMoon.app.zip" },
-  { platform: "macos-arm64-dmg", label: "Installer DMG", file: "SeekMoon.dmg" },
+  { platform: "macos-arm64", label: "Updater ZIP", file: "MoonBit365.app.zip" },
+  { platform: "macos-arm64-dmg", label: "Installer DMG", file: "MoonBit365.dmg" },
   // Also uploaded to the API: `/console/` serves it from the API origin.
+  // Keep `SeekMoon.browser.tar.gz` until existing Android installs no longer hardcode it.
   { platform: "browser", label: "Browser bundle", file: "SeekMoon.browser.tar.gz" },
-  { platform: "android", label: "Android APK", file: "SeekMoon-android.apk" },
-  // Renamed from Proton's `seekmoon-setup.exe` by the release workflow.
-  { platform: "windows-x64", label: "Windows installer", file: "SeekMoon-windows-x64-setup.exe" },
+  { platform: "android", label: "Android APK", file: "MoonBit365-android.apk" },
+  // Renamed from Proton's `moonbit365-setup.exe` by the release workflow.
+  { platform: "windows-x64", label: "Windows installer", file: "MoonBit365-windows-x64-setup.exe" },
 ];
 const Browser = Artifacts.find(artifact => artifact.platform === "browser");
 
@@ -259,8 +260,8 @@ export class Release {
       // this run's commit.
       if (!release) {
         this.gh(["release", "create", version, "--repo", repository, "--draft",
-          "--target", commit, "--title", `SeekMoon ${version}`,
-          "--notes", `SeekMoon Desktop ${version}.`]);
+          "--target", commit, "--title", `MoonBit 365 ${version}`,
+          "--notes", `MoonBit 365 Desktop ${version}.`]);
       } else if (release.target_commitish !== commit) {
         this.gh(["release", "edit", version, "--repo", repository, "--target", commit]);
       }
