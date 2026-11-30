@@ -3,7 +3,7 @@
 priv struct Model {
   serial_percent : Int32
   workers : Int32
-  hovered : @mathplotlib.HitPoint?
+  hovered : @moonplot.HitPoint?
 }
 
 ///|

@@ -36,7 +36,7 @@ For a fresh project, call `init.mbtx` with `args=["<session scratch>", "<bundled
 
 Write generated text to fresh files in a staging directory in scratch, using normal file tools or mbtx file I/O. Then call `write.mbtx` with `args=[SCRATCH_DIRECTORY, PROJECT, "model.mbt", MODEL_SOURCE_FILE, "main.mbt", VIEW_SOURCE_FILE, ...]`. Each `SOURCE_FILE` is the absolute path of an existing scratch file. Apply related files in one batch, then check the project. You can also use mbtx file I/O for scratch files and normal edit/write tools for workspace sources.
 
-1. Adapt the question, model and view in the scratch working project to the user's question. The `rabbita/` starter illustrates Amdahl's law with two inputs, an immediate answer and an interactive mathplotlib chart. Clicking a point selects its worker count for the answer and follow-up. Adapt the chart, data and state to the question.
+1. Adapt the question, model and view in the scratch working project to the user's question. The `rabbita/` starter illustrates Amdahl's law with two inputs, an immediate answer and an interactive MoonPlot chart. Clicking a point selects its worker count for the answer and follow-up. Adapt the chart, data and state to the question.
 2. Run `moon -C PROJECT check --target js --deny-warn` and relevant model tests (`moon -C PROJECT test --target js` when a JS runtime is available).
 3. Package the project with `build.mbtx` as described below, then insert its printed file fence where the component answers the question.
 
