@@ -64,12 +64,7 @@ fn Trigger::matches(self : Trigger, fields : Array[String]) -> Bool {
   if query.is_empty() {
     return true
   }
-  for field in fields {
-    if field.to_lower().contains(query) {
-      return true
-    }
-  }
-  false
+  fields.any(field => field.to_lower().contains(query))
 }
 
 ///|

@@ -11,10 +11,9 @@ fn Completion::view(
     Symbols => ui(locale, SymbolsLabel)
     Files => ui(locale, FilesLabel)
   }
-  let rows : Array[CompletionRow] = []
-  for _, item in self.menu {
-    rows.push({ label: item.label, detail: item.detail, })
-  }
+  let rows : Array[CompletionRow] = [
+    for _, item in self.menu => { label: item.label, detail: item.detail, }
+  ]
   CompletionView::{
     rows,
     selected: self.menu.selected(),
@@ -349,7 +348,13 @@ fn Entry::view(
       WorktreePlacementNotice => "worktree-placement"
       MissingWorktreeNoticeComponent(_) => "missing-worktree"
     }
-    if component.render(locale~, self.identity(), action_emit) is Some(html) {
+    if component.render(
+        locale~,
+        self.identity(),
+        action_emit,
+        holds_draft=self.holds_draft(),
+      )
+      is Some(html) {
       context[key] = html
     }
   }

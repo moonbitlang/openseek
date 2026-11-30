@@ -8,13 +8,13 @@ fn Model::skills_detail_dialog_open(self : Model) -> Bool {
 ///|
 fn skills_detail_dialog_view(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  locale : @i18n.Locale,
   content : @html.Html,
 ) -> @html.Html {
   @rui.dialog(
     id="skill-detail-dialog",
     class="dialog-size-medium dialog-scroll-layout",
-    close_label=shell_text(model.locale, DismissLabel),
+    close_label=shell_text(locale, DismissLabel),
     on_close=_ => {
       @cmd.batch([
         dispatch(Skills(@skills.BackToList)),
@@ -25,9 +25,7 @@ fn skills_detail_dialog_view(
           if doc.query_selector(".skills-page .skill-summary:focus").to_option()
             is None &&
             doc
-            .query_selector(
-              "#management-dialog:modal .management-dialog-pane:not([hidden]) #skills-search",
-            )
+            .query_selector("#management-dialog:modal #skills-search")
             .to_option()
             is Some(element) &&
             element.to_html_element() is Some(search) {
@@ -42,7 +40,7 @@ fn skills_detail_dialog_view(
       @rui.dialog_header([
         @rui.dialog_title(
           id="skill-detail-dialog-title",
-          @skills.detail_title(model.locale),
+          @skills.detail_title(locale),
         ),
       ]),
       @html.div(class="dialog-scroll-body dialog-content", [content]),

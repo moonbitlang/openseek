@@ -89,10 +89,10 @@ test("verify checks the current Browser bundle the API serves", async t => {
   t.after(() => fs.rm(release.dist, { recursive: true, force: true }));
   t.mock.method(release, "moduleVersion", async () => "0.1.9");
   const files = {
-    "macos-arm64": "SeekMoon.app.zip",
-    "macos-arm64-dmg": "SeekMoon.dmg",
-    browser: "SeekMoon.browser.tar.gz", android: "SeekMoon-android.apk",
-    "windows-x64": "SeekMoon-windows-x64-setup.exe",
+    "macos-arm64": "MoonBit365.app.zip",
+    "macos-arm64-dmg": "MoonBit365.dmg",
+    browser: "SeekMoon.browser.tar.gz", android: "MoonBit365-android.apk",
+    "windows-x64": "MoonBit365-windows-x64-setup.exe",
   };
   const bytes = Buffer.from("release artifact fixture");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -145,7 +145,7 @@ test("artifact checks preserve non-missing filesystem errors", async t => {
   const mocked = t.mock.method(fs, "stat", async () => { throw error; });
   syncBuiltinESMExports();
   t.after(() => { mocked.mock.restore(); syncBuiltinESMExports(); });
-  await assert.rejects(new Release().localArtifact({ file: "SeekMoon.app.zip" }), actual => actual === error);
+  await assert.rejects(new Release().localArtifact({ file: "MoonBit365.app.zip" }), actual => actual === error);
 });
 
 async function stampFixture(t) {
@@ -218,8 +218,8 @@ test("missing artifacts have a useful message and retain the filesystem cause", 
   const mocked = t.mock.method(fs, "stat", async () => { throw error; });
   syncBuiltinESMExports();
   t.after(() => { mocked.mock.restore(); syncBuiltinESMExports(); });
-  await assert.rejects(new Release().localArtifact({ file: "SeekMoon.app.zip" }), actual => {
-    assert.match(actual.message, /artifact not found: .*SeekMoon\.app\.zip/);
+  await assert.rejects(new Release().localArtifact({ file: "MoonBit365.app.zip" }), actual => {
+    assert.match(actual.message, /artifact not found: .*MoonBit365\.app\.zip/);
     assert.equal(actual.cause, error);
     return true;
   });
@@ -227,6 +227,14 @@ test("missing artifacts have a useful message and retain the filesystem cause", 
 
 
 const ReleaseFiles = {
+  "macos-arm64": "MoonBit365.app.zip",
+  "macos-arm64-dmg": "MoonBit365.dmg",
+  browser: "SeekMoon.browser.tar.gz",
+  android: "MoonBit365-android.apk",
+  "windows-x64": "MoonBit365-windows-x64-setup.exe",
+};
+
+const LegacyReleaseFiles = {
   "macos-arm64": "SeekMoon.app.zip",
   "macos-arm64-dmg": "SeekMoon.dmg",
   browser: "SeekMoon.browser.tar.gz",
@@ -276,6 +284,13 @@ async function githubFixture(t, { published = false } = {}) {
         found.assets = [...found.assets.filter(asset => asset.name !== uploaded.name), uploaded];
         return "";
       }
+      case "delete-asset": {
+        assert.ok(found.draft, "public assets are never deleted");
+        assert.ok(args.includes("--yes"));
+        const name = args[3];
+        found.assets = found.assets.filter(asset => asset.name !== name);
+        return "";
+      }
       case "download":
         for (const asset of found.assets) writeFileSync(join(args[args.indexOf("--dir") + 1], asset.name), asset.bytes);
         return "";
@@ -296,10 +311,10 @@ async function githubFixture(t, { published = false } = {}) {
   return { release, releases, gh, github };
 }
 
-function publicRelease(tag, bytesFor = file => Buffer.from(`canonical ${file}`)) {
+function publicRelease(tag, bytesFor = file => Buffer.from(`canonical ${file}`), files = ReleaseFiles) {
   return {
     tag_name: tag, target_commitish: "0123456789abcdef", draft: false,
-    assets: Object.values(ReleaseFiles).map(file => asset(file, bytesFor(file))),
+    assets: Object.values(files).map(file => asset(file, bytesFor(file))),
   };
 }
 
@@ -324,10 +339,10 @@ test("upload attaches every artifact to a new draft tagged at the built commit, 
   assert.equal(stage.mock.callCount(), 1);
 
   // A retry of an unpublished release replaces the draft's provisional assets.
-  await fs.writeFile(join(release.dist, "SeekMoon.dmg"), "rebuilt DMG");
+  await fs.writeFile(join(release.dist, "MoonBit365.dmg"), "rebuilt DMG");
   await release.run("upload", "v0.1.9");
   assert.equal(ghCalls(gh, "create").length, 1);
-  assert.equal(releases.get("v0.1.9").assets.find(asset => asset.name === "SeekMoon.dmg").bytes.toString(), "rebuilt DMG");
+  assert.equal(releases.get("v0.1.9").assets.find(asset => asset.name === "MoonBit365.dmg").bytes.toString(), "rebuilt DMG");
 });
 
 test("upload refuses assets GitHub reports differently before staging the Browser", async t => {
@@ -335,8 +350,8 @@ test("upload refuses assets GitHub reports differently before staging the Browse
   releases.set("v0.1.9", { tag_name: "v0.1.9", draft: true, assets: [] });
   gh.mock.mockImplementation(args => {
     const result = github(args);
-    if (args[1] === "upload" && basename(args[3]) === "SeekMoon-android.apk") {
-      releases.get("v0.1.9").assets.find(asset => asset.name === "SeekMoon-android.apk").digest = `sha256:${"b".repeat(64)}`;
+    if (args[1] === "upload" && basename(args[3]) === "MoonBit365-android.apk") {
+      releases.get("v0.1.9").assets.find(asset => asset.name === "MoonBit365-android.apk").digest = `sha256:${"b".repeat(64)}`;
     }
     return result;
   });
@@ -357,6 +372,26 @@ test("upload moves an earlier commit's draft to the built commit before replacin
   assert.ok(uploads.indexOf(edit) < uploads.findIndex(args => args[1] === "upload"), "the target moves before any asset");
   assert.equal(releases.get("v0.1.9").target_commitish, "0123456789abcdef");
   assert.deepEqual(releases.get("v0.1.9").assets.map(asset => asset.name), Object.values(ReleaseFiles));
+});
+
+test("upload removes superseded legacy assets when retrying a pre-rename draft", async t => {
+  const { release, releases, gh } = await githubFixture(t);
+  releases.set("v0.1.9", {
+    ...publicRelease("v0.1.9", file => Buffer.from(`legacy ${file}`), LegacyReleaseFiles),
+    target_commitish: "fedcba9876543210",
+    draft: true,
+  });
+  t.mock.method(release, "fetchJson", async (path, options) =>
+    ({ sha256: createHash("sha256").update(options.body).digest("hex") }));
+  await release.upload("v0.1.9");
+  const deleted = ghCalls(gh, "delete-asset").map(args => args[3]).sort();
+  assert.deepEqual(deleted, [
+    "SeekMoon-android.apk",
+    "SeekMoon-windows-x64-setup.exe",
+    "SeekMoon.app.zip",
+    "SeekMoon.dmg",
+  ]);
+  assert.deepEqual(releases.get("v0.1.9").assets.map(asset => asset.name).sort(), Object.values(ReleaseFiles).sort());
 });
 
 test("upload refuses a public release built from another commit", async t => {
@@ -402,15 +437,16 @@ test("publish makes the release public and latest before the API publishes GitHu
   await release.run("publish", "v0.1.9");
   assert.deepEqual(Object.keys(published.platforms).sort(), Object.keys(ReleaseFiles).sort());
   assert.equal(published.platforms.android.sha256,
-    createHash("sha256").update("built SeekMoon-android.apk").digest("hex"));
-  assert.equal(published.platforms.android.size, Buffer.byteLength("built SeekMoon-android.apk"));
+    createHash("sha256").update("built MoonBit365-android.apk").digest("hex"));
+  assert.equal(published.platforms.android.size, Buffer.byteLength("built MoonBit365-android.apk"));
   assert.equal(ghCalls(gh, "edit").length, 1);
 });
 
 for (const scenario of [
-  { name: "a missing asset", change: assets => assets.filter(asset => asset.name !== "SeekMoon-android.apk"), error: /has no SeekMoon-android\.apk/ },
+  { name: "a missing asset", change: assets => assets.filter(asset => asset.name !== "MoonBit365-android.apk"), error: /has no MoonBit365-android\.apk/ },
   { name: "an asset without a digest", change: assets => assets.map(asset => ({ ...asset, digest: null })), error: /no SHA-256 digest/ },
-  { name: "an asset other than the built one", change: assets => assets.map(asset => asset.name === "SeekMoon.dmg" ? { ...asset, size: 1 } : asset), error: /does not match the built artifact: macos-arm64-dmg/ },
+  { name: "an asset other than the built one", change: assets => assets.map(asset => asset.name === "MoonBit365.dmg" ? { ...asset, size: 1 } : asset), error: /does not match the built artifact: macos-arm64-dmg/ },
+  { name: "a superseded legacy asset", change: assets => [...assets, asset("SeekMoon.dmg", Buffer.from("legacy"))], error: /superseded assets: SeekMoon\.dmg/ },
 ]) {
   test(`publish refuses ${scenario.name} before making the release public`, async t => {
     const { release, releases, gh } = await githubFixture(t);
@@ -445,10 +481,61 @@ test("rollback republishes GitHub's metadata without local archives", async t =>
   assert.equal(ghCalls(gh, "edit")[0][2], "v0.1.8");
 });
 
+test("rollback republishes a pre-rename release using its legacy asset filenames", async t => {
+  const { release, releases, gh } = await githubFixture(t);
+  releases.set("v0.1.8", publicRelease("v0.1.8", file => Buffer.from(`legacy ${file}`), LegacyReleaseFiles));
+  const local = t.mock.method(release, "localArtifact", async () => assert.fail("rollback reads no local archives"));
+  let platforms, published;
+  t.mock.method(release, "fetchJson", async (path, options) => {
+    if (path === "/desktop/releases/v0.1.8/publish") {
+      platforms = JSON.parse(options.body).platforms;
+      published = { version: "0.1.8", platforms: Object.fromEntries(Object.entries(platforms).map(([platform, { file, sha256, size }]) =>
+        [platform, { url: `https://github.com/owner/repo/releases/download/v0.1.8/${file}`, sha256, size }])) };
+      return { published };
+    }
+    assert.equal(path, "/desktop/releases/latest.json");
+    return published;
+  });
+  await release.run("rollback", "v0.1.8");
+  assert.equal(local.mock.callCount(), 0);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(platforms).map(([platform, entry]) => [platform, entry.file])),
+    LegacyReleaseFiles,
+  );
+  assert.equal(platforms["macos-arm64"].sha256, createHash("sha256").update("legacy SeekMoon.app.zip").digest("hex"));
+  assert.equal(platforms["macos-arm64"].size, Buffer.byteLength("legacy SeekMoon.app.zip"));
+  assert.equal(ghCalls(gh, "edit")[0][2], "v0.1.8");
+});
+
+test("rollback refuses a release with both current and legacy filenames for one platform", async t => {
+  const { release, releases, gh } = await githubFixture(t);
+  const mixed = publicRelease("v0.1.8");
+  mixed.assets.push(asset("SeekMoon.dmg", Buffer.from("legacy SeekMoon.dmg")));
+  releases.set("v0.1.8", mixed);
+  const request = t.mock.method(release, "fetchJson", async () => assert.fail("must not publish"));
+  await assert.rejects(release.publish("v0.1.8", { fromCheckout: false }), /has both MoonBit365\.dmg and SeekMoon\.dmg/);
+  assert.equal(ghCalls(gh, "edit").length, 0);
+  assert.equal(request.mock.callCount(), 0);
+});
+
 test("rollback refuses a version that has no GitHub release", async t => {
   const { release, gh } = await githubFixture(t);
   const request = t.mock.method(release, "fetchJson", async () => assert.fail("must not publish"));
   await assert.rejects(release.publish("v0.1.7", { fromCheckout: false }), /v0\.1\.7 has no GitHub release/);
+  assert.equal(ghCalls(gh, "edit").length, 0);
+  assert.equal(request.mock.callCount(), 0);
+});
+
+test("rollback refuses an unpublished draft even when it holds a complete legacy asset set", async t => {
+  const { release, releases, gh } = await githubFixture(t);
+  const draft = {
+    ...publicRelease("v0.1.8", file => Buffer.from(`legacy ${file}`), LegacyReleaseFiles),
+    draft: true,
+  };
+  releases.set("v0.1.8", draft);
+  const request = t.mock.method(release, "fetchJson", async () => assert.fail("must not publish"));
+  await assert.rejects(release.publish("v0.1.8", { fromCheckout: false }), /v0\.1\.8 is a draft and cannot be rolled back to/);
+  assert.equal(releases.get("v0.1.8").draft, true);
   assert.equal(ghCalls(gh, "edit").length, 0);
   assert.equal(request.mock.callCount(), 0);
 });

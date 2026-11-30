@@ -4,6 +4,7 @@ package "openseek_desktop/frontend/cloud"
 import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/sub",
+  "moonbitlang/async/aqueue",
   "moonbitlang/async/http",
   "moonbitlang/core/json",
   "moonbitlang/openseek/deepseek",
@@ -220,6 +221,7 @@ pub fn Conversation::control_primary_action(Self, @composer.RunningSubmit) -> @c
 pub fn Conversation::equal(Self, Self) -> Bool
 pub fn Conversation::extends_history_backward(Self, Self) -> Bool
 pub fn Conversation::items(Self, @i18n.Locale) -> Array[@transcript.TranscriptItem]
+pub fn Conversation::job_connection(Self, String, String) -> JobConnection?
 pub fn Conversation::not_equal(Self, Self) -> Bool
 pub fn Conversation::prediction_source(Self, ready~ : Bool) -> Int32?
 pub fn Conversation::published_approval(Self, Self) -> ControlApproval?
@@ -280,6 +282,17 @@ pub struct HistoryWindow {
 }
 pub fn HistoryWindow::equal(Self, Self) -> Bool
 pub fn HistoryWindow::not_equal(Self, Self) -> Bool
+
+#derive(Eq)
+pub struct JobConnection {
+  token : String
+  session : String
+  stream : StreamLease
+}
+pub fn JobConnection::equal(Self, Self) -> Bool
+pub async fn JobConnection::list_jobs(Self) -> @protocol.JobsListReply
+pub fn JobConnection::not_equal(Self, Self) -> Bool
+pub async fn JobConnection::stop_job(Self, String, String) -> @protocol.JobStopReply
 
 #derive(Eq)
 pub struct MetadataSave {
@@ -425,7 +438,7 @@ pub fn SessionEdit::equal(Self, Self) -> Bool
 pub fn SessionEdit::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
-pub(all) enum SessionListStatus {
+pub enum SessionListStatus {
   Idle
   Retrying
   Failed
@@ -453,7 +466,6 @@ pub(all) struct State {
   creation : Creation?
   notice : Notice?
 }
-pub fn State::approval(Self, String) -> String
 pub fn State::can_choose_settings(Self, String) -> Bool
 pub fn State::can_compose(Self, String) -> Bool
 pub fn State::can_delete(Self, String) -> Bool
@@ -465,12 +477,10 @@ pub fn State::empty() -> Self
 pub fn State::equal(Self, Self) -> Bool
 pub fn State::is_archived(Self, String) -> Bool
 pub fn State::mark_read(Self, String) -> Self
-pub fn State::model(Self, String) -> @deepseek.DsVariant
 pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::replace(Self, String, Conversation) -> Self
 pub fn State::sidebar_sessions(Self) -> Array[Session]
 pub fn State::switch_history_view(Self, @protocol.CloudHistoryView, String?, Int32, String?, @cmd.Emit[Msg]) -> (Self, @cmd.Cmd)
-pub fn State::thinking(Self, String) -> @protocol.Thinking
 
 #derive(Eq)
 pub struct SteerReceipt {
@@ -495,6 +505,7 @@ pub fn SteerStatus::not_equal(Self, Self) -> Bool
 pub impl @json.FromJson for SteerStatus
 
 pub struct StreamLease {
+  job_replies : Map[String, @aqueue.Queue[@openseek_protocol.Event]]
   mut active : Bool
   mut client : @http.Client?
 }

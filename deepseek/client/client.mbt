@@ -42,6 +42,22 @@ impl Show for ImageRequestError with fn output(_self, logger) {
 }
 
 ///|
+/// Non-2xx HTTP status returned by the chat completions endpoint.
+/// `status` is the HTTP status code, `body` is the unmodified response body,
+/// and `detail` carries the full formatted diagnostic summary.
+#derive(Debug, Eq)
+pub(all) suberror HttpError {
+  HttpError(status~ : Int32, body~ : String, detail~ : String)
+}
+
+///|
+impl Show for HttpError with fn output(self, logger) {
+  match self {
+    HttpError(detail~, ..) => logger.write_string(detail)
+  }
+}
+
+///|
 /// Route OpenRouter DeepSeek requests to their dedicated encoder for model ids
 /// and reasoning fields. Other endpoints and model families use native encoding.
 fn encode_chat_request_for_endpoint(
@@ -214,8 +230,8 @@ fn retryable_status(code : Int32) -> Bool {
 }
 
 ///|
-/// These failures may be retried before any response data is received.
-/// The public chat boundary formats them as Failure messages.
+/// Internal chat failure variants tracked across retries. Retryability of
+/// `HttpStatusError` is decided in `with_retries` via `retryable_status`.
 priv suberror RetryableApiError {
   HttpStatusError(Int32, String)
   IdleTimeout(String, Int32)
@@ -272,7 +288,12 @@ async fn[T] Client::with_retries(
     max_retry=self.retry_attempts - 1,
     fatal_error=error => {
       let stopped = bail(error)
-      let fatal = stopped || error is (Failure::_ | @http.URIParseError::_)
+      let fatal = stopped ||
+        (match error {
+          HttpStatusError(code, _) => !retryable_status(code)
+          Failure::_ | @http.URIParseError::_ => true
+          _ => false
+        })
       if progress is Some(progress) {
         progress.stop_reason = if stopped {
           StreamStarted
@@ -305,8 +326,9 @@ async fn[T] Client::with_retries(
 /// the request in SSE streaming mode while still receiving the accumulated
 /// response as the return value. `max_tokens` optionally caps generated tokens
 /// for auxiliary requests; omitted requests retain the provider default.
-/// Streaming failures include request progress in the Failure message after
-/// retries stop. Cancellation propagates unchanged.
+/// Non-2xx HTTP responses raise `HttpError`. Streaming failures include
+/// request progress in the Failure message after retries stop. Cancellation
+/// propagates unchanged.
 pub async fn Client::chat(
   self : Client,
   messages : Array[@deepseek.ChatMessage],
@@ -351,15 +373,23 @@ pub async fn Client::chat(
             }
           },
         ) catch {
+          HttpStatusError(code, body) =>
+            raise HttpError(
+              status=code,
+              body~,
+              detail=progress.failure_message(self, HttpStatusError(code, body)),
+            )
           error => fail(progress.failure_message(self, error))
         }
       }
     }
   } catch {
-    HttpStatusError(code, body) => fail("DeepSeek API error \{code}: \{body}")
-    IdleTimeout(context, timeout_ms) =>
-      fail("\{context} idle for \{timeout_ms}ms")
-    StreamEnded => fail("DeepSeek stream ended before [DONE]")
+    HttpStatusError(code, body) =>
+      raise HttpError(
+        status=code,
+        body~,
+        detail="DeepSeek API error \{code}: \{body}",
+      )
     error => raise error
   }
 }
@@ -375,10 +405,7 @@ async fn Client::chat_attempt(
   })
   let text = data.text()
   guard resp.code >= 200 && resp.code < 300 else {
-    if retryable_status(resp.code) {
-      raise HttpStatusError(resp.code, text)
-    }
-    fail("DeepSeek API error \{resp.code}: \{text}")
+    raise HttpStatusError(resp.code, text)
   }
   // A 2xx body that fails to parse or decode is a final verdict, not a
   // transport error: the completion already ran (and billed), so retrying
@@ -424,10 +451,7 @@ async fn Client::chat_stream_attempt(
   guard resp.code >= 200 && resp.code < 300 else {
     progress.phase = ResponseBody
     let text = client.read_all().text()
-    if retryable_status(resp.code) {
-      raise HttpStatusError(resp.code, text)
-    }
-    fail("DeepSeek API error \{resp.code}: \{text}")
+    raise HttpStatusError(resp.code, text)
   }
   // The stream reader finalizes malformed SSE payloads at its parse site
   // (see decode_sse_data in stream.mbt), so a mid-stream transport error
@@ -441,8 +465,3 @@ async fn Client::chat_stream_attempt(
     on_reasoning_delta=stream.on_reasoning_delta,
   )
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend Client with Debug::{to_repr}

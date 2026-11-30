@@ -126,7 +126,7 @@ fn viz_config_from_matches(matches : @argparse.Matches) -> VizConfig raise {
 }
 
 ///|
-async fn main {
+fn main {
   let matches = cli_command().parse(env=@env.get_env_vars())
   let config = viz_config_from_matches(matches)
   // Keep main's fix (f26def11): an explicit --session-root drops the default
@@ -387,7 +387,7 @@ async fn local_lan_ip() -> String? {
   let probe = @socket.UdpClient(@socket.Addr::parse("8.8.8.8:53")) catch {
     _ => return None
   }
-  let addr = probe.addr
+  let addr = probe.local_addr()
   probe.close()
   // The probe forces an IPv4 route, so the local address is IPv4; bail on the
   // unexpected IPv6 case rather than mis-format it.
@@ -508,7 +508,7 @@ async fn send_reply(
     headers.set(@http.CaseInsensitiveString("Set-Cookie"), cookie)
   }
   conn.send_response(reply.code, reply.reason, extra_headers=headers)
-  conn.write_string(reply.body)
+  conn.text.write(reply.body)
   conn.end_response()
 }
 
@@ -732,7 +732,7 @@ async fn file_mtime(path : String) -> (Int64, Int32)? {
   let file = @fs.open(path, mode=ReadOnly) catch { _ => return None }
   defer file.close()
   let stamp = file.mtime() catch { _ => return None }
-  Some((stamp.sec(), stamp.nsec()))
+  Some((stamp.sec(), stamp.subsec_nanos()))
 }
 
 ///|
@@ -1147,7 +1147,7 @@ fn session_id_from_file_name(name : String) -> String? {
 ///|
 async fn session_file_stamp(path : String) -> (Int64?, Int32) {
   let stamp = @fs.mtime(path) catch { _ => return (None, 0) }
-  (Some(stamp.sec()), stamp.nsec())
+  (Some(stamp.sec()), stamp.subsec_nanos())
 }
 
 ///|
@@ -1281,10 +1281,8 @@ fn bundle_candidates(
   if web_dir_explicit || module_root is Some(_) {
     candidates.push("\{web_dir}/viz_app.js")
   }
-  if module_root is Some(_) {
-    candidates.append(build_outputs)
-  }
   if module_root is Some(root) {
+    candidates.append(build_outputs)
     candidates.push("\{root}/web/viz_app.js")
     for path in build_outputs {
       candidates.push("\{root}/\{path}")

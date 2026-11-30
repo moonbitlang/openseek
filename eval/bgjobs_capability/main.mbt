@@ -15,7 +15,7 @@
 /// non-zero only when the engine itself misbehaves. Run manually:
 ///
 ///   moon run --target native eval/bgjobs_capability
-async fn main {
+fn main {
   // `DEEPSEEK` is the engine's API-key env var; blank means the engine would
   // reject it at startup, so both count as unset.
   guard @env.get_env_var("DEEPSEEK") is Some(key) && !key.is_blank() else {

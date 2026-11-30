@@ -183,6 +183,7 @@ pub async fn run_child(
   // it: remove's automatic-deletion gate and edit's rebind detection only work
   // when all four tools share the record.
   let file_state = @agent_tool.FileStateMap()
+  let mut post_edit_check_timeouts = 0
   let report = @agent_kind.execute_kind(
     session_id~,
     append_item?,
@@ -200,6 +201,10 @@ pub async fn run_child(
           workspace_root=input.worker_root,
           file_state~,
           write_scope~,
+          post_check={
+            project_timeout_ms: 120_000,
+            on_timeout: () => post_edit_check_timeouts += 1,
+          },
         ),
         @multi_edit.definition(
           workspace_root=input.worker_root,
@@ -228,15 +233,10 @@ pub async fn run_child(
     retry_backoff_ms?,
     workspace_root=input.worker_root,
   )
-  Ok(report)
+  Ok(
+    report.map(report => {
+      ..report,
+      post_edit_check_timeouts: Some(post_edit_check_timeouts),
+    }),
+  )
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend WorkerInput with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend WorkerInput with Eq::{equal, not_equal}

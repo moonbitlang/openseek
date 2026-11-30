@@ -343,8 +343,7 @@ fn AgentFeedbackService::mark_feedback_submitted(
   let mut agent_review_count = 0
   let mut reply_count = 0
   let submitted : Array[@agent_feedback_api.AgentFeedback] = []
-  for index in 0..<items.length() {
-    let item = items[index]
+  for index, item in items {
     guard item.state == Accepted else { continue }
     match item.kind {
       UserReview => user_count += 1

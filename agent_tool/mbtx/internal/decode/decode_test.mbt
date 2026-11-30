@@ -54,7 +54,7 @@ test "decode rejects malformed arguments" {
     { "filename": 3 },
     { "filename": null },
     { "source": null },
-    { "source": "x", "filename": "@builtin/check.mbtx" },
+    { "source": "x", "filename": "@builtin/read.mbtx" },
     { "source": "x", "filename": null },
     { "source": null, "filename": "run.mbtx" },
     // An unknown warning value, a non-string cwd, an invalid description, a
@@ -79,13 +79,13 @@ test "decode rejects malformed arguments" {
 ///|
 test "decode rejects saving to a namespace with retry guidance" {
   try
-    @decode.decode({ "source": "fn main {}", "filename": "@builtin/check.mbtx" })
+    @decode.decode({ "source": "fn main {}", "filename": "@builtin/read.mbtx" })
   catch {
     error => {
       let message = error.to_string()
       assert_true(message.contains("Namespaced scripts are read-only"))
       assert_true(message.contains("without source"))
-      assert_true(message.contains("@builtin/check.mbtx"))
+      assert_true(message.contains("@builtin/read.mbtx"))
     }
   } noraise {
     _ => fail("expected namespace write to be rejected")

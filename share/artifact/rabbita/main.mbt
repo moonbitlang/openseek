@@ -1,6 +1,6 @@
 ///|
-fn speedup_chart(model : Model) -> @mathplotlib.Drawing raise {
-  let figure = @mathplotlib.figure(width=760, height=400)
+fn speedup_chart(model : Model) -> @moonplot.Drawing raise {
+  let figure = @moonplot.figure(width=760, height=400)
   figure.set_title("Parallel speedup")
   figure.set_x_label("Workers")
   let axes = figure.axes()

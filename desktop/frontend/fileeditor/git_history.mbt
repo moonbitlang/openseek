@@ -7,7 +7,7 @@ const GitHistoryPageSize = 50
 
 ///|
 fn history_diff_key(diff : @dock.GitHistoryDiff) -> String {
-  diff.commit + "\u{0}" + diff.path.0
+  "\{diff.commit}\u{0}\{diff.path.0}"
 }
 
 ///|
@@ -215,6 +215,7 @@ fn refresh_git_graph(
   dispatch : @cmd.Emit[Msg],
   state : State,
   ctx : Ctx,
+  background~ : Bool = false,
 ) -> (@cmd.Cmd, State) {
   let owner = ctx.owner
 
@@ -237,12 +238,16 @@ fn refresh_git_graph(
       cloud?=ctx.cloud_files,
       locale=ctx.locale,
     ),
-    {
-      ..state,
-      git_graph: GitGraphLoading,
-      git_graph_generation: generation,
-      git_graph_selected: None,
-      git_commit_files: GitCommitFilesIdle,
+    if background && state.git_graph is GitGraphReady(loading_more=false, ..) {
+      { ..state, git_graph_generation: generation, }
+    } else {
+      {
+        ..state,
+        git_graph: GitGraphLoading,
+        git_graph_generation: generation,
+        git_graph_selected: None,
+        git_commit_files: GitCommitFilesIdle,
+      }
     },
   )
 }
@@ -790,13 +795,3 @@ test "Git graph semantic colors follow refs through the pagination boundary" {
   assert_eq(rows[2].output_swimlanes.map(lane => lane.color), [GraphBaseColor])
   assert_eq(graph_ref_color(snapshot, "remote"), Some(GraphUpstreamColor))
 }
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend GraphLane with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend GraphRow with Eq::{equal, not_equal}

@@ -31,13 +31,13 @@ async fn worker_test_server(
         conn.send_response(200, "OK", extra_headers={
           "Content-Type": "text/event-stream",
         })
-        conn.write_string("data: \{payload}\n\n")
-        conn.write_string("data: [DONE]\n\n")
+        conn.text.write("data: \{payload}\n\n")
+        conn.text.write("data: [DONE]\n\n")
       },
       max_connections=8,
     )
   }
-  Some("http://127.0.0.1:\{server.addr.port}/chat/completions")
+  Some("http://127.0.0.1:\{server.local_addr().port}/chat/completions")
 }
 
 ///|
@@ -139,6 +139,9 @@ async test "run_child runs a confined worker to a captured report" {
         fail("expected a captured report")
       }
       assert_eq(report.status, "done")
+      assert_true(
+        ToJson::to_json(report) is { "post_edit_check_timeouts": 0, .. },
+      )
       // The in-scope edit really landed.
       guard input is { "worker_root": String(worker_root), .. } else {
         fail("fixture input")

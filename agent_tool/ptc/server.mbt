@@ -26,8 +26,8 @@ const SendTimeoutMs : Int32 = 5000
 const MaxReplyChars : Int32 = 65536
 
 ///|
-/// Retained trace budget, below the durable job reader's 1 MiB cap.
-const MaxTraceBytes : Int32 = 524288
+/// Leave room for job metadata inside the 8 MiB durable record.
+const MaxTraceBytes : Int32 = 4 * 1024 * 1024
 
 ///|
 /// Per-entry headroom reserved for a terminal status and an omitted-result
@@ -153,10 +153,7 @@ pub async fn Service::start(
     image_directory,
   }
   let worker = group.spawn(no_wait=true, () => {
-    server.run_forever(max_connections=MaxConnections, allow_failure=true, (
-      socket,
-      _,
-    ) => {
+    server.run_forever(max_connections=MaxConnections, allow_failure=true, socket => {
       let conn = @http.ServerConnection(socket)
       defer conn.close()
       let reader = @loopback_http.RequestReader(socket)
@@ -356,7 +353,7 @@ pub fn Program::env(self : Program) -> Map[String, String] {
     "OPENSEEK_PTC": (
       {
         "version": 1,
-        "url": "http://127.0.0.1:\{self.service.server.addr.port}/call",
+        "url": "http://127.0.0.1:\{self.service.server.local_addr().port}/call",
         "token": self.token,
         "approval_tools": Json(
           [
@@ -673,7 +670,7 @@ async fn Program::execute(
     self.calls[index] = entry
   } else {
     // The client still receives the full bounded response. Retained job
-    // metadata must fit the existing 1 MiB durable-record reader.
+    // metadata must fit the durable-record reader.
     self.calls[index] = call_entry(name, arguments, "done", result={
       "version": 1,
       "content": "Result omitted from retained trace: trace size limit reached",
@@ -715,7 +712,7 @@ async fn send(conn : @http.ServerConnection, result : Json) -> Unit {
     conn.send_response(200, "OK", extra_headers={
       "Content-Type": "application/json",
     })
-    conn.write_string(result.stringify())
+    conn.text.write(result.stringify())
     conn.end_response()
   })
 }

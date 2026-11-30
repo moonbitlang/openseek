@@ -85,7 +85,7 @@ pub fn browser_tools(views : BrowserViews) -> Array[@mcp.Tool] {
   [
     {
       name: "browser_tabs",
-      description: "List the browser tabs open beside this conversation in SeekMoon: each tab's id, URL, title, and whether it is the one currently shown to the user.",
+      description: "List the browser tabs open beside this conversation in MoonBit 365: each tab's id, URL, title, and whether it is the one currently shown to the user.",
       input_schema: {
         "type": "object",
         "properties": {},
@@ -436,7 +436,7 @@ async fn BrowserViews::open_tab(
   }
   guard @async.with_timeout_opt(OpenTimeoutMs, () => opened.get()) is Some(id) else {
     raise @mcp.ToolError(
-      "SeekMoon did not open the tab within \{OpenTimeoutMs / 1000} seconds.",
+      "MoonBit 365 did not open the tab within \{OpenTimeoutMs / 1000} seconds.",
     )
   }
   // The view is already loading what was asked for; there is nothing more
@@ -574,7 +574,7 @@ async test "browser tools refuse to run without a window" {
   // A tab can only be asked of a page that is there to open it: before one
   // has connected the tool says so at once instead of asking nobody.
   let starting = Some(
-    "The SeekMoon window is still starting; try again in a moment",
+    "The MoonBit 365 window is still starting; try again in a moment",
   )
   let open : Json = { "url": "https://example.com/" }
   assert_eq(refusal(views, "browser_open", "s-1", open), starting)
@@ -794,7 +794,7 @@ pub fn browser_open_tool(
 ) -> @mcp.Tool {
   {
     name: "browser_open",
-    description: "Open a new browser tab beside this conversation in SeekMoon and load an address in it. The user sees the tab. Answers with the tab once its page has loaded.",
+    description: "Open a new browser tab beside this conversation in MoonBit 365 and load an address in it. The user sees the tab. Answers with the tab once its page has loaded.",
     input_schema: {
       "type": "object",
       "properties": {

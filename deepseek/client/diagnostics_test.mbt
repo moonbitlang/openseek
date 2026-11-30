@@ -17,7 +17,11 @@ async test "stream failure diagnostics preserve HTTP error payload after exhaust
         stream=StreamHandler(on_content_delta=_ => ()),
       )
     catch {
-      Failure(message) => assert_true(message.contains("synthetic failure"))
+      @client.HttpError(status~, body~, detail~) => {
+        assert_eq(status, 503)
+        assert_true(body.contains("synthetic failure"))
+        assert_true(detail.contains("synthetic failure"))
+      }
       error => raise error
     } noraise {
       _ => fail("expected failure")
@@ -39,7 +43,7 @@ async test "stream never retries a non-retryable HTTP error" {
         stream=StreamHandler(on_content_delta=_ => ()),
       )
     catch {
-      Failure(_) => ()
+      @client.HttpError(status~, ..) => assert_eq(status, 400)
       error => raise error
     } noraise {
       _ => fail("expected failure")

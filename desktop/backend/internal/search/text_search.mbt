@@ -292,8 +292,8 @@ fn push_unique_text_search_glob(
 /// used by JavaScript's global regexp; do not recursively normalize `**/**`.
 fn expand_text_search_global_glob(pattern : String) -> Array[String] {
   [
-    ("**/" + pattern + "/**").replace_all(old="**/**", new="**"),
-    ("**/" + pattern).replace_all(old="**/**", new="**"),
+    "**/\{pattern}/**".replace_all(old="**/**", new="**"),
+    "**/\{pattern}".replace_all(old="**/**", new="**"),
   ]
 }
 
@@ -531,7 +531,7 @@ fn spread_text_search_glob_components(glob : String) -> Array[String] {
       current = if current.is_empty() {
         component
       } else {
-        current + "/" + component
+        "\{current}/\{component}"
       }
       spread.push(anchor_text_search_glob(current))
     }
@@ -929,7 +929,7 @@ fn bounded_text_search_error_message(message : String) -> String {
     return message
   }
   let end = safe_utf16_start(message, MaxTextSearchErrorMessageUnits)
-  message[:end].to_owned() + "…"
+  "\{message[:end]}…"
 }
 
 ///|
@@ -1078,7 +1078,7 @@ async fn run_text_search(
           let length = chunk
             .length()
             .min(MaxTextSearchStderrBytes - retained_bytes)
-          retained.write_bytes(chunk[:length])
+          retained.write_bytesview(chunk[:length])
           retained_bytes += length
         }
       }

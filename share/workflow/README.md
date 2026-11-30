@@ -6,39 +6,17 @@ alongside the official documentation in `share/doc/moonbit/`.
 this resource root's absolute path.
 
 - `read.mbtx` reads text files with numbered lines and per-file ranges (see below).
-- `ls.mbtx` lists directories and glob patterns (`src/**/*.mbt`) as
-  `COUNT PATH` lines: line counts, `NB` byte sizes for binary or large files,
-  `-` for directories. `-R`/`--depth N` recurse past build and dependency
-  directories (`--all` includes them), `-g GLOB` filters as in rg, and output
-  is bounded to 40000 bytes. See
-  [Listing files with `ls.mbtx`](../../tests/cram/ls-workflow.md).
-- `rg.mbtx` searches text with `moonx cli/rg`, the MoonBit port of ripgrep:
-  its arguments go to rg unchanged (ripgrep flags and Rust regex, not POSIX
-  grep; a PATH is required), output is `path:line:text` bounded to 40000
-  bytes, and no match exits zero with a note.
-- `ide.mbtx` runs `moon ide` with its arguments unchanged (`doc`, `outline`,
-  `peek-def`, `find-references`, `hover`, `workspace-symbols`), bounding
-  output to 40000 bytes.
-- `check.mbtx` runs `moon check`.
-- `test.mbtx` runs `moon test` without updating snapshots.
-- `check-test.mbtx` runs check then test, stopping on the first failure.
-- `fmt.mbtx` runs `moon fmt`, formatting MoonBit sources.
-- `check-json.mbtx` relays `moon check --output-json` diagnostics without filtering.
 - `fix-deprecations.mbtx` (needs `ptc=true`) fixes deprecation warnings whose
   message names a bare replacement (`use \`len\` instead`), one guarded `edit`
   per site, and lists what it left to a human; `--dry-run` plans only,
   `--limit N` stops after N fixes.
 
-See [Checking, testing, and formatting](../../tests/cram/validation-workflows.md)
-for executable examples of these validation scripts against a small project.
-For generated files and self-contained HTML, see the
-[file artifact contract](../visualization/artifacts.md).
+For generated files and self-contained HTML, query `@builtin/agent-guide.mbtx`
+with `args=["artifacts"]` and `ptc=false`.
 
-Call `mbtx(description="Check the workspace", filename="@builtin/check.mbtx")` (or another bundled name) and omit `source`. No file
-creation is needed. `cwd` selects the module to check or test, defaulting to
-the workspace. The commands use project/toolchain target defaults, stream
-output, and fail when the underlying command fails. Follow repository-specific
-validation commands when they differ from these defaults.
+Call `mbtx(description="Read project files", filename="@builtin/read.mbtx", args=["AGENTS.md"])` (or another bundled name) and omit `source`. No file
+creation is needed. `cwd` selects the working directory, defaulting to
+the workspace.
 
 Scripts use the ordinary mbtx sandbox and approval path. Read them with the
 read workflow to inspect their behavior; save a customized copy in the workspace
@@ -96,6 +74,9 @@ other colons. Paths with spaces are single args without shell quoting.
   extension points for a new contributor.
 - `simplify.mbtx` sweeps the repository's MoonBit packages for safe, obvious
   simplifications and opens one pull request per changed package (see below).
+- `shrink.mbtx` shrinks the workspace's public API in rounds until
+  `moon ide analyze` finds nothing left to shrink, one stacked pull request per
+  round (see below).
 - `dream.mbtx` consolidates high-signal lessons (user corrections, error-to-fix
   recoveries, and repeated workflows) from recorded OpenSeek sessions into the
   bounded `.openseek/memory/MEMORY.md` pointer index, `.openseek/memory/topics/`,
@@ -120,6 +101,10 @@ host with `@tools.call("subagent", ...)`:
 
 ```json
 {"description":"Simplify the project","filename":"@builtin/simplify.mbtx","args":["--max-prs","2","--","pattern matching"]}
+```
+
+```json
+{"description":"Shrink the public API","filename":"@builtin/shrink.mbtx","args":["--check-target","native","--check-target","js"]}
 ```
 
 ```json
@@ -173,11 +158,11 @@ tracked files. Unless `--no-pr` is given, HEAD must be an ancestor of
 `origin/HEAD` and `gh` must be signed in; all of this is checked before any
 child starts. The packages are the directories of tracked `moon.pkg` files
 (`--path DIR`, repeatable, narrows them), each with its own non-generated
-`.mbt` files. `--scouts N` read-only `explore` children (default 8, at most
-16, 80 steps each) split the packages among them and cite candidates. The
-packages with the most candidates, at most `--max-prs N` (default 8, at most
-16), each get one `worker` in its own worktree, allowed to change only that
-package's source files, at most 8 at once. A change goes on to review only
+`.mbt` files. Up to 16 read-only `explore` scouts (80 steps each) split the
+packages among them and cite candidates. The top 16 packages by candidate
+count each get a parallel `worker` in its own worktree, allowed to change only
+that package's source files. Set `--scouts N` or `--max-prs N` to lower the
+scout or package count respectively. A change goes on to review only
 when it is committed on the pinned HEAD by a worker that reported `done`.
 Then a fresh `explore` child (60 steps) reads it as git objects and answers
 `VERDICT: ACCEPT` or `VERDICT: REJECT` on the first line. Each accepted change
@@ -185,11 +170,41 @@ is pushed to `simplify/<name>-<commit>` on `origin` and opened as a pull request
 against the default branch, and its worker's local branch is deleted; nothing
 is merged. Scouts and workers carry
 built-in MoonBit guidance: what to simplify, and what not to. The script prints
-a line per scout and per chosen package, then
+a line per scout and per chosen package, followed by the worker's and
+reviewer's validation results. These include observed post-edit check
+timeouts and reported failures, skipped checks, and retry outcomes even when
+a change was accepted. The last line gives
 `packages=N chosen=K prs=P accepted=A rejected=R skipped=S tokens=T`. It fails
 when any start was refused, any child ended without a report, or a push or
 pull request failed. The design is in
 [docs/plans/simplify-swarm.md](../../docs/plans/simplify-swarm.md).
+
+`shrink.mbtx` has the same preflight as `simplify.mbtx` (with `--stack-on
+BRANCH`, HEAD must be exactly `origin/BRANCH`). Each round runs
+`moon ide analyze` over the workspace. A candidate is an exported top-level
+item with no production use in another package (`usage: N (N in test)`), or a
+type whose `pub(all)`/`pub(open)` can narrow; items in a package's
+`exports.mbt`, trait implementations, rows without a usage count, and a test
+kit's test-only items are not. The packages with the most candidates, at most
+`--max-packages N` (default 8, at most 16; `--exclude DIR` leaves a subtree
+out, `--skip DIR` one package), each get one `worker` that must
+resolve every candidate: drop `pub`, delete it, narrow it, or move it to
+`exports.mbt` with a stated reason. Each change passes the same gate and
+`explore` review as in `simplify.mbtx`. The accepted commits are cherry-picked
+onto the round's base, checked together with
+`moon check --deny-warn --no-mbti` (once per `--check-target T`, and in each
+`--check-in DIR` workspace), kept on a
+local `shrink/r<k>-<commit>` branch, and, unless `--no-pr`, pushed and opened
+as a pull request whose base is the previous round's branch. The next round
+starts from that commit. A package whose change was not accepted, or whose
+accepted change left an item it was given, is not offered again in the run, so
+the rounds end. The run ends at the fixed point, at `--rounds N`, or when the
+128-start quota cannot fit another round. Its continuation line gives the
+branch to check out and a JSON array to pass as the next mbtx call's `args`.
+It checks out each round's commit in the session's checkout and
+checks out the starting branch again at the end, so run it in a checkout of
+its own. The design is in
+[docs/plans/shrink-fixed-point.md](../../docs/plans/shrink-fixed-point.md).
 
 For MoonBit, scouts start with the selected package’s `moon.pkg` and
 `pkg.generated.mbti`, then use its dependencies and public API to choose
@@ -295,4 +310,4 @@ runs it in the independent `bundled workflow checks` job. Newly added scripts
 are discovered automatically.
 
 `just test-workflows` separately compiles and executes the review,
-repository mapping, change review, and CI watch scripts with offline fixtures.
+repository mapping, change review, CI watch, simplify, shrink, and dream scripts with offline fixtures.

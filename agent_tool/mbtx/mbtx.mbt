@@ -144,7 +144,7 @@ pub fn definition(
   let workspace_writes = if read_only || worker_sandbox is Some(_) {
     Denied
   } else {
-    ExceptSource
+    Allowed
   }
   // Deliberately NOT `concurrent_safe`: wasm builds for one session share
   // build directories (see `build_cache_root`), and a call copies its program
@@ -635,12 +635,11 @@ async fn execute(
   }
   // `cwd` is deliberately NOT a write root: naming where a program runs should
   // not also grant writing there, and reads are open, so a snippet can still
-  // work in a directory it may not modify. The workspace root is
-  // canonicalized because the policy's globs must be (see
-  // `wasm_policy_document`).
+  // work in a directory it may not modify. Resolve `workspace_root` up front so
+  // an invalid root fails clearly before moonrun loads the policy.
   let workspace_grant = match workspace_writes {
     Denied => None
-    ExceptSource =>
+    Allowed =>
       Some(
         @fs.realpath(workspace_root) catch {
           error =>
@@ -659,9 +658,6 @@ async fn execute(
   if program is Some(program) {
     injected.merge_in_place(program.env())
   }
-  // Canonical like the workspace root, so a scratch inside the workspace is
-  // recognized as such and stays writable for source (see
-  // `source_exclusions`).
   let extra_roots = match scratch_dir {
     Some(lab) => [@fs.realpath(lab) catch { _ => lab }]
     None => []
@@ -814,6 +810,7 @@ async fn execute(
   // description of what was approved and the only one the runtime can
   // express.
   let run_argv : Array[String] = [
+    "--daemon",
     ..if policy_active {
       ["--policy", policy_path]
     },
@@ -982,7 +979,10 @@ async fn execute(
   @fs.write_text(log, "", create_mode=CreateOrTruncate)
   let result = @async.with_timeout_opt(foreground_timeout_ms, () => {
     defer (if program is Some(program) { program.stop() })
-    let exit_code = @process.run(
+    let mut exit_code = 0
+    @async.with_task_group(group => {
+      let process = @process.spawn(
+        group,
         prog,
         argv,
         cwd=run_cwd.unwrap_or("."),
@@ -991,16 +991,13 @@ async fn execute(
         stdout=AppendFile(log),
         stderr=AppendFile(log),
         no_console_window=true,
-        cancel_handler?=program.map(program => {
-          let CancellationHandler(cancel) = @process.graceful_cancel(
-            timeout=5000,
-          )
-          CancellationHandler(pid => {
-            program.stop()
-            cancel(pid)
-          })
-        }),
-      ).exit_code
+        no_wait=true,
+      )
+      // Revoke PTC admission as soon as cancellation begins, before the child
+      // spends its graceful-cancel grace window winding down.
+      errdefer (if program is Some(program) { program.stop() })
+      exit_code = process.wait()
+    })
     // Revoke the moment the child is gone, before the log read suspends: an
     // accepted call must be marked interrupted, not allowed to finish under
     // a capability whose process has exited. The defer above covers the
@@ -1067,8 +1064,8 @@ priv enum WorkspaceWrites {
   /// Read-only roles, and workers (a whole-tree grant would ignore their write
   /// scope's allowed paths).
   Denied
-  /// The main agent: everything but sources, manifests, `.mbtx` and `.git`.
-  ExceptSource
+  /// The main agent: the workspace root is writable.
+  Allowed
 }
 
 ///|
@@ -1261,7 +1258,8 @@ fn is_artifact_report(line : StringView) -> Bool {
 /// removed: what remains — compiler warnings under `warning: "on"`, usually
 /// nothing — is for the model to read.
 fn strip_artifact_report(text : String) -> String {
-  [..text.split("\n")]
+  text
+  .split("\n")
   .filter(line => !is_artifact_report(line.trim()))
   .join("\n")
   .trim()
@@ -1615,7 +1613,7 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
             {
               "type": "string",
               "minLength": 1,
-              "description": "Script path. Ordinary paths resolve from the workspace root; @builtin/check.mbtx runs the workflow built into OpenSeek (source readable under <bundled-resources>/workflow/). Alone: read and run. With source: save and run inside the workspace or configured scratch directory, refusing to overwrite different content. Namespaced scripts are read-only; omit source for them. cwd controls execution only.",
+              "description": "Script path. Ordinary paths resolve from the workspace root; @builtin/read.mbtx runs a workflow built into OpenSeek (source readable under <bundled-resources>/workflow/). Alone: read and run. With source: save and run inside the workspace or configured scratch directory, refusing to overwrite different content. Namespaced scripts are read-only; omit source for them. cwd controls execution only.",
             },
           ),
           (
@@ -1728,7 +1726,7 @@ fn description(
   // File artifacts live under the session scratch directory, so the
   // instructions for producing them exist only where that directory does.
   let artifacts = if scratch_dir is Some(_) {
-    "File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. See <bundled-resources>/visualization/artifacts.md."
+    "File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. Read the artifacts guide with @builtin/agent-guide.mbtx (args=[\"artifacts\"], ptc=false)."
   } else {
     ""
   }
@@ -1798,22 +1796,17 @@ fn description(
     #|  To exercise working-tree code, add a `*_test.mbt` to that package and run
     #|  `moon test` as an admitted child process.
   let write_rule = match workspace_writes {
-    ExceptSource =>
+    Allowed =>
       (
-        #|- Direct filesystem IO READS anywhere. It WRITES anything in its own
-        #|  `@fs.tmpdir()` and the configured session scratch directory shown in
-        #|  Environment, MoonBit sources and manifests included, even when that
-        #|  directory sits inside the workspace. Elsewhere in the workspace it WRITES
-        #|  files — data, fixtures, logs, generated output — EXCEPT MoonBit sources and
-        #|  manifests (`*.mbt`, `*.mbti`, `*.mbt.md`, `moon.mod`/`moon.pkg`/`moon.work`
-        #|  and their `.json` forms, in any letter case), `*.mbtx` scripts (save one
-        #|  with `filename`) and `.git`. Use the actual scratch path for
-        #|  cross-call files, binary data, and command output. Temporary files must be
-        #|  consumed before the execution ends. Changing source is the file tools' job,
-        #|  or a command's — `moon fmt`, `git checkout` and friends are child processes
-        #|  and run normally. Deleting a workspace file is `remove`'s job. A write
-        #|  refusal is that rule firing, not a filesystem fault to debug or route
-        #|  around.
+        #|- Direct filesystem IO READS anywhere and WRITES inside the workspace, its
+        #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
+        #|  Environment. Use the actual scratch path for cross-call files, binary
+        #|  data, and command output. Temporary files must be consumed before the
+        #|  execution ends. Prefer `edit`/`multi_edit`, `write`, and `remove` for
+        #|  MoonBit source files, manifests, and deletions so changes stay
+        #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
+        #|  and `git checkout` run normally. Writing outside these roots is refused by
+        #|  policy — not a filesystem fault to debug or route around.
       )
     Denied =>
       (
@@ -1915,7 +1908,9 @@ fn description(
       #|perspectives), `@builtin/repo-map.mbtx` (maps architecture, validation and
       #|extension points), `@builtin/simplify.mbtx` (sweeps MoonBit packages for
       #|safe simplifications and opens one pull request per package; `--no-pr`
-      #|keeps them on local branches) and `@builtin/dream.mbtx` (consolidates
+      #|keeps them on local branches), `@builtin/shrink.mbtx` (shrinks the public
+      #|API in rounds until `moon ide analyze` finds nothing left; one stacked pull
+      #|request per round) and `@builtin/dream.mbtx` (consolidates
       #|high-signal lessons from session logs into `.openseek/memory/MEMORY.md`,
       #|`topics/*.md`, and reusable `.openseek/memory/skills/`; supports `--dry-run`
       #|and `--no-llm`).

@@ -215,24 +215,24 @@ export class CloudHarness {
       throw new Error(`Unexpected account request: ${path}`);
     });
     await this.page.route(`${cloudOrigin}/**`, route => this.cloudRequest(route));
-    if (this.desktop) {
-      await this.page.routeWebSocket('wss://cloud.moonbitlang.com/v1/sessions/*/mcp', socket => {
-        const session = new URL(socket.url()).pathname.split('/')[3];
-        this.mcpSockets.set(session, socket);
-        socket.onMessage(async raw => {
-          const frame = JSON.parse(raw);
-          this.mcpFrames.push({ session, frame });
-          if (frame.type === 'auth') {
-            if (this.pauseMcpReady) await this.pauseMcpReady;
-            socket.send(JSON.stringify({ type: 'ready' }));
-          } else {
-            this.onMcpReply?.(session, frame);
-          }
-        });
-        socket.onClose(() => {
-          if (this.mcpSockets.get(session) === socket) this.mcpSockets.delete(session);
-        });
+    await this.page.routeWebSocket('wss://cloud.moonbitlang.com/v1/sessions/*/mcp', socket => {
+      const session = new URL(socket.url()).pathname.split('/')[3];
+      this.mcpSockets.set(session, socket);
+      socket.onMessage(async raw => {
+        const frame = JSON.parse(raw);
+        this.mcpFrames.push({ session, frame });
+        if (frame.type === 'auth') {
+          if (this.pauseMcpReady) await this.pauseMcpReady;
+          socket.send(JSON.stringify({ type: 'ready' }));
+        } else {
+          this.onMcpReply?.(session, frame);
+        }
       });
+      socket.onClose(() => {
+        if (this.mcpSockets.get(session) === socket) this.mcpSockets.delete(session);
+      });
+    });
+    if (this.desktop) {
       await this.installDesktopBridge();
     }
   }
@@ -596,7 +596,7 @@ export class CloudHarness {
       this.controlSnapshots.set(session, { ...snapshot, data: { ...snapshot.data, compacting: false } });
     }
     const history = this.histories.get(session) || { messages: [], generating: false };
-    const transient = ['prediction_result', 'task_started', 'assistant_delta', 'reasoning_delta', 'reasoning_message', 'stream_retry', 'step', 'agent_finished', 'usage', 'compaction_started', 'compaction_finished', 'compaction_failed', 'auto_compaction_failed', 'auto_compaction_started', 'auto_compaction_finished', 'steer_applied', 'steer_dropped', 'goal_updated', 'goal_blocked', 'goal_unblocked', 'command_error', 'session_error', 'engine_failed'];
+    const transient = ['jobs_snapshot', 'job_stop_result', 'prediction_result', 'task_started', 'assistant_delta', 'reasoning_delta', 'reasoning_message', 'stream_retry', 'step', 'agent_finished', 'usage', 'compaction_started', 'compaction_finished', 'compaction_failed', 'auto_compaction_failed', 'auto_compaction_started', 'auto_compaction_finished', 'steer_applied', 'steer_dropped', 'goal_updated', 'goal_blocked', 'goal_unblocked', 'command_error', 'session_error', 'engine_failed'];
     if (!transient.includes(kind)) {
       this.histories.set(session, { ...history,
         messages: [...history.messages, { task_id: task, kind, data, created_at: 1000 + event.seq }],

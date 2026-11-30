@@ -413,6 +413,7 @@ fn ApprovalNotice::render(
 fn ContextComponent::render(
   locale~ : @i18n.Locale,
   self : ContextComponent,
+  holds_draft~ : Bool,
   identity : Identity,
   action_emit : @cmd.Emit[Action],
 ) -> @html.Html? {
@@ -647,7 +648,7 @@ fn ContextComponent::render(
       ]
       // Continuing sends a prompt of the composer's own making, so the offer
       // is only a button while nothing of the person's draft is in the way.
-      if continue_available {
+      if continue_available && !holds_draft {
         row.push(
           @html.button(
             class="composer-notice-btn",
@@ -1109,9 +1110,8 @@ fn CompletionView::render(
   pick : (Int32) -> @cmd.Cmd,
 ) -> @html.Html {
   ignore(locale)
-  let rows : Array[@html.Html] = []
-  for index, item in self.rows {
-    rows.push(
+  let rows : Array[@html.Html] = [
+    for index, item in self.rows => {
       @html.div(
         class=if index == self.selected {
           "menu-option completion-item selected"
@@ -1126,9 +1126,9 @@ fn CompletionView::render(
           @html.span(class="completion-label", item.label),
           @html.span(class="completion-detail", item.detail),
         ],
-      ),
-    )
-  }
+      )
+    }
+  ]
   if rows.is_empty() {
     rows.push(@html.div(class="completion-empty", self.empty))
   }
@@ -1224,37 +1224,7 @@ pub fn is_submit_shortcut(event : @dom.KeyboardEvent) -> Bool {
 }
 
 ///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend MissingWorktreeNotice with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend ModelGroup with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend ModelOption with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend ModelSelect with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend ReasoningSelect with Eq::{equal, not_equal}
-
-///|
 pub extend WorktreeChoice with Debug::{to_repr}
 
 ///|
 pub extend WorktreeChoice with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend WorktreeControl with Eq::{equal, not_equal}

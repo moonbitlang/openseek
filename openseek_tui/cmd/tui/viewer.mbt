@@ -203,7 +203,7 @@ test "/inspect starts the viewer, and its answer lands in the transcript" {
     UiInput(SlashCommand(name="inspect", arguments="now")),
   )
   assert_eq(error_item_count(rejected), 1)
-  assert_false(rejected.iter().any(cmd => cmd is OpenViewer))
+  assert_false(rejected.any(cmd => cmd is OpenViewer))
   let opened = update(
     state,
     ViewerOpened(Ok("http://127.0.0.1:41612/?t=abc#s=s1")),

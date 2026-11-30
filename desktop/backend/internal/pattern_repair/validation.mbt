@@ -74,7 +74,7 @@ fn pattern_repair_diagnostic(stderr : String) -> String {
   guard detail.length() > PatternRepairDumpMaxDiagnosticUnits else {
     return detail
   }
-  detail[:PatternRepairDumpMaxDiagnosticUnits].to_owned() + "..."
+  "\{detail[:PatternRepairDumpMaxDiagnosticUnits]}..."
 }
 
 ///|

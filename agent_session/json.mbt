@@ -234,7 +234,7 @@ pub impl FromJson for Session with fn from_json(
     }
     { "events": _, .. } =>
       json_decode_error(path.add_key("events"), "expected events array")
-    _ => @vector.new()
+    _ => @vector.Vector::empty()
   }
   Session(
     id,
@@ -242,28 +242,3 @@ pub impl FromJson for Session with fn from_json(
     events~,
   )
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend Session with FromJson::{from_json}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend Session with ToJson::{to_json}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SessionId with FromJson::{from_json}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SessionItem with FromJson::{from_json}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend TurnTerminal with FromJson::{from_json}

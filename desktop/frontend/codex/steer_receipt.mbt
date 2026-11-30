@@ -6,18 +6,12 @@ fn CodexThread::user_item_ids(
   self : CodexThread,
   turn_id : String,
 ) -> Array[String] {
-  let ids : Array[String] = []
-  for turn in self.turns {
-    if turn.id == turn_id {
-      for item in turn.items {
-        if item.kind == "userMessage" {
-          ids.push(item.id)
-        }
-      }
-      break
-    }
+  guard self.turns.iter().find_first(turn => turn.id == turn_id) is Some(turn) else {
+    return []
   }
-  ids
+  [
+    for item in turn.items if item.kind == "userMessage" => item.id
+  ]
 }
 
 ///|

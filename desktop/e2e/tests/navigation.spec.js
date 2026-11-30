@@ -1,4 +1,5 @@
 import { test, expect } from './support/test.js';
+import { selectAccountMenuItem } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 const path = suffix => `/device/device-a/${suffix}`;
@@ -18,7 +19,11 @@ test('management dialogs preserve the work surface, draft and browser entry', as
     ['Skills', 'Skills'],
     ['Scheduled', 'Scheduled tasks'],
   ]) {
-    await page.getByRole('button', { name: entry, exact: true }).click();
+    if (entry === 'Settings') {
+      await page.getByRole('button', { name: entry, exact: true }).click();
+    } else {
+      await selectAccountMenuItem(page, entry);
+    }
     await expect(dialog(page)).toHaveAccessibleName(title);
     await expect(dialog(page)).toBeVisible();
     await expect(page).toHaveURL(url);
@@ -186,10 +191,27 @@ test("Back closes the management dialog before it reaches the page", async ({ pa
   // when a layer took it.
   const hostBack = () => page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', { cancelable: true })));
   expect(await hostBack()).toBe(false);
-  await page.getByRole('button', { name: 'Skills', exact: true }).click();
+  await selectAccountMenuItem(page, 'Skills');
   await expect(dialog(page)).toHaveAccessibleName('Skills');
   expect(await hostBack()).toBe(true);
   await expect(dialog(page)).not.toBeVisible();
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
   expect(await hostBack()).toBe(false);
+});
+
+test('opening a Host subagent from a tool card adds a browser history entry', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('openseek.minimal_transcript', 'false'));
+  const app = new DesktopBrowserHarness(page);
+  const child = 'session-1-sr-2';
+  app.onRpc('session.load', (request, next) => request.params.session === child
+    ? { session: { version: 1, id: child, events: [] }, watermark: 0, prediction: null }
+    : next());
+  await app.install(); await app.goto(); await app.openSession();
+  const chip = page.locator('#transcript .subrun-chip');
+  await chip.locator('xpath=ancestor::details[1]/summary').click();
+  await chip.click();
+  await expect(page).toHaveURL(new RegExp(path('chat/session/' + child) + '$'));
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(path('chat/session/session-1') + '$'));
+  await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
 });

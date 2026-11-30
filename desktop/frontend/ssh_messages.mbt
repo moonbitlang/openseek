@@ -346,34 +346,34 @@ fn ssh_text(locale : @i18n.Locale, message : SshMessage) -> String {
     (TraditionalChinese, AuthKeys) => "按 Enter 繼續 · 按 Esc 取消"
     (Japanese, AuthKeys) => "Enter で続行 · Esc でキャンセル"
     (English, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "Cannot connect to SSH host “\{host}”: the local SeekMoon and remote openseek-app-server use incompatible protocol versions. Local requires: \{expected}; remote reported: \{remote}. Update SeekMoon on this computer to a version compatible with the remote server, then reconnect."
+      "Cannot connect to SSH host “\{host}”: the local MoonBit 365 and remote openseek-app-server use incompatible protocol versions. Local requires: \{expected}; remote reported: \{remote}. Update MoonBit 365 on this computer to a version compatible with the remote server, then reconnect."
     (Spanish, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "No se puede conectar al host SSH «\{host}»: SeekMoon local y openseek-app-server remoto usan versiones de protocolo incompatibles. Versión requerida localmente: \{expected}; indicada por el servidor: \{remote}. Actualiza SeekMoon en este equipo a una versión compatible con el servidor remoto y vuelve a conectar."
+      "No se puede conectar al host SSH «\{host}»: MoonBit 365 local y openseek-app-server remoto usan versiones de protocolo incompatibles. Versión requerida localmente: \{expected}; indicada por el servidor: \{remote}. Actualiza MoonBit 365 en este equipo a una versión compatible con el servidor remoto y vuelve a conectar."
     (SimplifiedChinese, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "无法连接 SSH 主机“\{host}”：本机 SeekMoon 与远端 openseek-app-server 的通信协议不兼容。本机需要协议版本：\{expected}；远端报告：\{remote}。请将本机 SeekMoon 更新到与远端服务兼容的版本，然后重新连接。"
+      "无法连接 SSH 主机“\{host}”：本机 MoonBit 365 与远端 openseek-app-server 的通信协议不兼容。本机需要协议版本：\{expected}；远端报告：\{remote}。请将本机 MoonBit 365 更新到与远端服务兼容的版本，然后重新连接。"
     (TraditionalChinese, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "無法連線 SSH 主機「\{host}」：本機 SeekMoon 與遠端 openseek-app-server 的通訊協定不相容。本機需要協定版本：\{expected}；遠端回報：\{remote}。請將本機 SeekMoon 更新至與遠端服務相容的版本，然後重新連線。"
+      "無法連線 SSH 主機「\{host}」：本機 MoonBit 365 與遠端 openseek-app-server 的通訊協定不相容。本機需要協定版本：\{expected}；遠端回報：\{remote}。請將本機 MoonBit 365 更新至與遠端服務相容的版本，然後重新連線。"
     (Japanese, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "SSH ホスト「\{host}」に接続できません。ローカルの SeekMoon とリモートの openseek-app-server の通信プロトコルに互換性がありません。ローカルが必要とするバージョン：\{expected}、リモートの報告：\{remote}。このコンピュータの SeekMoon をリモートサーバーと互換性のあるバージョンに更新して、再接続してください。"
+      "SSH ホスト「\{host}」に接続できません。ローカルの MoonBit 365 とリモートの openseek-app-server の通信プロトコルに互換性がありません。ローカルが必要とするバージョン：\{expected}、リモートの報告：\{remote}。このコンピュータの MoonBit 365 をリモートサーバーと互換性のあるバージョンに更新して、再接続してください。"
     (English, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "Cannot connect to SSH host “\{host}”: the local SeekMoon and remote openseek-app-server use incompatible protocol versions. Local requires: \{expected}; remote reported: \{remote}. Update the remote openseek-app-server to a version compatible with this SeekMoon build, then reconnect. If using a custom remote command, check which executable it starts."
+      "Cannot connect to SSH host “\{host}”: the local MoonBit 365 and remote openseek-app-server use incompatible protocol versions. Local requires: \{expected}; remote reported: \{remote}. Update the remote openseek-app-server to a version compatible with this MoonBit 365 build, then reconnect. If using a custom remote command, check which executable it starts."
     (Spanish, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "No se puede conectar al host SSH «\{host}»: SeekMoon local y openseek-app-server remoto usan versiones de protocolo incompatibles. Versión requerida localmente: \{expected}; indicada por el servidor: \{remote}. Actualiza openseek-app-server remoto a una versión compatible con esta compilación de SeekMoon y vuelve a conectar. Si usas un comando remoto personalizado, comprueba qué ejecutable inicia."
+      "No se puede conectar al host SSH «\{host}»: MoonBit 365 local y openseek-app-server remoto usan versiones de protocolo incompatibles. Versión requerida localmente: \{expected}; indicada por el servidor: \{remote}. Actualiza openseek-app-server remoto a una versión compatible con esta compilación de MoonBit 365 y vuelve a conectar. Si usas un comando remoto personalizado, comprueba qué ejecutable inicia."
     (SimplifiedChinese, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "无法连接 SSH 主机“\{host}”：本机 SeekMoon 与远端 openseek-app-server 的通信协议不兼容。本机需要协议版本：\{expected}；远端报告：\{remote}。请将远端 openseek-app-server 更新到与本机 SeekMoon 兼容的版本，然后重新连接。如果配置了自定义远端启动命令，请检查它实际启动的程序。"
+      "无法连接 SSH 主机“\{host}”：本机 MoonBit 365 与远端 openseek-app-server 的通信协议不兼容。本机需要协议版本：\{expected}；远端报告：\{remote}。请将远端 openseek-app-server 更新到与本机 MoonBit 365 兼容的版本，然后重新连接。如果配置了自定义远端启动命令，请检查它实际启动的程序。"
     (TraditionalChinese, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "無法連線 SSH 主機「\{host}」：本機 SeekMoon 與遠端 openseek-app-server 的通訊協定不相容。本機需要協定版本：\{expected}；遠端回報：\{remote}。請將遠端 openseek-app-server 更新至與本機 SeekMoon 相容的版本，然後重新連線。如果設定了自訂遠端啟動命令，請檢查它實際啟動的程式。"
+      "無法連線 SSH 主機「\{host}」：本機 MoonBit 365 與遠端 openseek-app-server 的通訊協定不相容。本機需要協定版本：\{expected}；遠端回報：\{remote}。請將遠端 openseek-app-server 更新至與本機 MoonBit 365 相容的版本，然後重新連線。如果設定了自訂遠端啟動命令，請檢查它實際啟動的程式。"
     (Japanese, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "SSH ホスト「\{host}」に接続できません。ローカルの SeekMoon とリモートの openseek-app-server の通信プロトコルに互換性がありません。ローカルが必要とするバージョン：\{expected}、リモートの報告：\{remote}。リモートの openseek-app-server をこの SeekMoon と互換性のあるバージョンに更新して、再接続してください。カスタムのリモート起動コマンドを使用している場合は、実際に起動する実行ファイルを確認してください。"
+      "SSH ホスト「\{host}」に接続できません。ローカルの MoonBit 365 とリモートの openseek-app-server の通信プロトコルに互換性がありません。ローカルが必要とするバージョン：\{expected}、リモートの報告：\{remote}。リモートの openseek-app-server をこの MoonBit 365 と互換性のあるバージョンに更新して、再接続してください。カスタムのリモート起動コマンドを使用している場合は、実際に起動する実行ファイルを確認してください。"
     (English, ProtocolVersionMissing(host, expected)) =>
-      "Cannot connect to SSH host “\{host}”: the local SeekMoon and remote openseek-app-server use incompatible protocol versions. Local requires: \{expected}; remote reported: not provided or invalid. Update the remote openseek-app-server to a version compatible with this SeekMoon build, then reconnect. If using a custom remote command, check which executable it starts."
+      "Cannot connect to SSH host “\{host}”: the local MoonBit 365 and remote openseek-app-server use incompatible protocol versions. Local requires: \{expected}; remote reported: not provided or invalid. Update the remote openseek-app-server to a version compatible with this MoonBit 365 build, then reconnect. If using a custom remote command, check which executable it starts."
     (Spanish, ProtocolVersionMissing(host, expected)) =>
-      "No se puede conectar al host SSH «\{host}»: SeekMoon local y openseek-app-server remoto usan versiones de protocolo incompatibles. Versión requerida localmente: \{expected}; indicada por el servidor: ausente o no válido. Actualiza openseek-app-server remoto a una versión compatible con esta compilación de SeekMoon y vuelve a conectar. Si usas un comando remoto personalizado, comprueba qué ejecutable inicia."
+      "No se puede conectar al host SSH «\{host}»: MoonBit 365 local y openseek-app-server remoto usan versiones de protocolo incompatibles. Versión requerida localmente: \{expected}; indicada por el servidor: ausente o no válido. Actualiza openseek-app-server remoto a una versión compatible con esta compilación de MoonBit 365 y vuelve a conectar. Si usas un comando remoto personalizado, comprueba qué ejecutable inicia."
     (SimplifiedChinese, ProtocolVersionMissing(host, expected)) =>
-      "无法连接 SSH 主机“\{host}”：本机 SeekMoon 与远端 openseek-app-server 的通信协议不兼容。本机需要协议版本：\{expected}；远端报告：未提供有效协议版本。请将远端 openseek-app-server 更新到与本机 SeekMoon 兼容的版本，然后重新连接。如果配置了自定义远端启动命令，请检查它实际启动的程序。"
+      "无法连接 SSH 主机“\{host}”：本机 MoonBit 365 与远端 openseek-app-server 的通信协议不兼容。本机需要协议版本：\{expected}；远端报告：未提供有效协议版本。请将远端 openseek-app-server 更新到与本机 MoonBit 365 兼容的版本，然后重新连接。如果配置了自定义远端启动命令，请检查它实际启动的程序。"
     (TraditionalChinese, ProtocolVersionMissing(host, expected)) =>
-      "無法連線 SSH 主機「\{host}」：本機 SeekMoon 與遠端 openseek-app-server 的通訊協定不相容。本機需要協定版本：\{expected}；遠端回報：未提供有效協定版本。請將遠端 openseek-app-server 更新至與本機 SeekMoon 相容的版本，然後重新連線。如果設定了自訂遠端啟動命令，請檢查它實際啟動的程式。"
+      "無法連線 SSH 主機「\{host}」：本機 MoonBit 365 與遠端 openseek-app-server 的通訊協定不相容。本機需要協定版本：\{expected}；遠端回報：未提供有效協定版本。請將遠端 openseek-app-server 更新至與本機 MoonBit 365 相容的版本，然後重新連線。如果設定了自訂遠端啟動命令，請檢查它實際啟動的程式。"
     (Japanese, ProtocolVersionMissing(host, expected)) =>
-      "SSH ホスト「\{host}」に接続できません。ローカルの SeekMoon とリモートの openseek-app-server の通信プロトコルに互換性がありません。ローカルが必要とするバージョン：\{expected}、リモートの報告：有効なバージョンがありません。リモートの openseek-app-server をこの SeekMoon と互換性のあるバージョンに更新して、再接続してください。カスタムのリモート起動コマンドを使用している場合は、実際に起動する実行ファイルを確認してください。"
+      "SSH ホスト「\{host}」に接続できません。ローカルの MoonBit 365 とリモートの openseek-app-server の通信プロトコルに互換性がありません。ローカルが必要とするバージョン：\{expected}、リモートの報告：有効なバージョンがありません。リモートの openseek-app-server をこの MoonBit 365 と互換性のあるバージョンに更新して、再接続してください。カスタムのリモート起動コマンドを使用している場合は、実際に起動する実行ファイルを確認してください。"
   }
 }

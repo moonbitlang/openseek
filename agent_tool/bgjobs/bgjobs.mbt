@@ -83,7 +83,6 @@ struct BgJobRuntime {
     Int32,
     String?,
     @process.ProcessInput?,
-    @process.CancellationHandler?,
     Map[String, String]?,
   ) -> @shell_exec.ShellExecution
   // Spawn a *retained* foreground execution (may be detached on timeout):
@@ -253,7 +252,6 @@ pub fn BgJobRuntime::BgJobRuntime(
       max_output_chars,
       spill_path,
       stdin,
-      cancel_handler,
       extra_env,
     ) => {
       // Background retention: inline preview up to the budget, full output to
@@ -269,7 +267,6 @@ pub fn BgJobRuntime::BgJobRuntime(
         hard_cap=hard_output_cap,
         spill_path?,
         kill_at_hard_cap=true,
-        cancel_handler?,
         extra_env?,
       )
     },
@@ -361,7 +358,6 @@ pub async fn BgJobRuntime::start(
   output_rewrites~ : Array[(String, String)] = [],
   moonrun_policy_active~ : Bool = false,
   stdin? : @process.ProcessInput,
-  cancel_handler? : @process.CancellationHandler,
   extra_env? : Map[String, String],
   on_end? : async (JobEnd) -> Unit,
   on_published? : () -> Unit,
@@ -376,7 +372,7 @@ pub async fn BgJobRuntime::start(
     "\{dir}/\{@protocol.job_storage_name(id)}.out"
   })
   let exec = (self.spawn_exec)(
-    program, args, cwd, max_output_chars, spill_path, stdin, cancel_handler, extra_env,
+    program, args, cwd, max_output_chars, spill_path, stdin, extra_env,
   )
   // A start that fails after the spawn returns once that process is gone,
   // so its caller never counts it as ended while it winds down.
@@ -648,10 +644,8 @@ pub async fn BgJobRuntime::read_output(
   self : BgJobRuntime,
   id : String,
 ) -> String? {
-  match self.jobs.get(id) {
-    Some(job) => Some(job.exec.read_all())
-    None => None
-  }
+  guard self.jobs.get(id) is Some(job) else { return None }
+  Some(job.exec.read_all())
 }
 
 ///|
@@ -663,10 +657,8 @@ pub async fn BgJobRuntime::read_output_tail(
   id : String,
   n : Int32,
 ) -> String? {
-  match self.jobs.get(id) {
-    Some(job) => Some(job.exec.read_tail(n))
-    None => None
-  }
+  guard self.jobs.get(id) is Some(job) else { return None }
+  Some(job.exec.read_tail(n))
 }
 
 ///|
@@ -1094,11 +1086,6 @@ async test "a requested stop is not blamed on the reaper" {
     assert_false(snapshot.killed_by_output_limit)
   })
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend BgJobStatus with Eq::{equal, not_equal}
 
 ///|
 /// Reserve durable storage lazily at the first execution, after the turn's

@@ -1,7 +1,10 @@
 ///|
 /// The downloads alone, for a page that shows them in place.
 pub fn Model::list(self : Model, locale : @i18n.Locale) -> @html.Html {
-  self.targets_list(locale, _ => true)
+  @html.div([
+    @html.p(class="downloads-migration", text(locale, RenameReinstallNotice)),
+    self.targets_list(locale, _ => true),
+  ])
 }
 
 ///|

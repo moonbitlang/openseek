@@ -16,4 +16,6 @@ provision worker slices (design history: `docs/plans/subtask-worker-subagents.md
 The report is advisory by design: the controller validates the worker's
 actual changed paths and diffs at the git level; `status`/`summary`/
 `verification` tell the delegating agent what the worker believes happened
-and how it checked.
+and how it checked. The worker host also records `post_edit_check_timeouts`,
+the number of automatic checks that timed out after an `edit` write during
+the run. Older reports can omit this count.

@@ -16,6 +16,7 @@ fn main {
             // Keep `seq=` in the URL hash while scrolling and make scrubber
             // segments jump, so a refresh restores the position.
             @cmd.effect(() => install_position_tracker()),
+            @cmd.effect(() => install_artifact_frame_host()),
           ]),
         )
       },

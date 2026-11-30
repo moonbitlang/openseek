@@ -7,14 +7,14 @@ pub(all) enum RouteError {
 
 ///|
 fn decode_segment(part : StringView) -> String? {
-  guard !part.iter().any(ch => ch == '\\' || ch == '?' || ch == '#') else {
+  guard !part.any(ch => ch == '\\' || ch == '?' || ch == '#') else {
     return None
   }
   let decoded = @percent.decode(part) catch { _ => return None }
   guard !decoded.is_empty() &&
     decoded != "." &&
     decoded != ".." &&
-    !decoded.iter().any(ch => ch.is_control()) else {
+    !decoded.any(ch => ch.is_control()) else {
     return None
   }
   Some(decoded)
@@ -46,9 +46,7 @@ pub fn device(path : String) -> String? {
 /// identities must be percent-encoded; query and fragment belong to the caller.
 pub fn parse(path : String) -> Result[Location, RouteError] {
   guard is_application_path(path) else { return Err(OutsideApplication) }
-  guard !path
-    .iter()
-    .any(ch => ch == '\\' || ch == '?' || ch == '#' || ch.is_control()) else {
+  guard !path.any(ch => ch == '\\' || ch == '?' || ch == '#' || ch.is_control()) else {
     return Err(InvalidRoute)
   }
   if path == "/cloud" {
@@ -97,7 +95,7 @@ pub fn parse(path : String) -> Result[Location, RouteError] {
 ///|
 /// Entering a device opens its Chat page.
 pub fn device_entry_path(device : String) -> String {
-  "/device/" + @percent.encode(device) + "/chat"
+  "/device/\{@percent.encode(device)}/chat"
 }
 
 ///|
@@ -106,8 +104,8 @@ pub fn Location::path(self : Location) -> String? {
   match self.target {
     Cloud => return Some("/cloud")
     CloudSession(session~, ..) =>
-      return Some("/cloud/session/" + @percent.encode(session))
-    CloudDraft(id~, ..) => return Some("/cloud/draft/" + @percent.encode(id))
+      return Some("/cloud/session/\{@percent.encode(session)}")
+    CloudDraft(id~, ..) => return Some("/cloud/draft/\{@percent.encode(id)}")
     _ => ()
   }
   guard self.device is Some(device) else { return None }
@@ -115,14 +113,14 @@ pub fn Location::path(self : Location) -> String? {
     Cloud | CloudSession(..) | CloudDraft(..) => return None
     Chat => "chat"
     ChatNew => "chat/new"
-    Session(id) => "chat/session/" + @percent.encode(id)
-    ChatDraft(id) => "chat/draft/" + @percent.encode(id)
+    Session(id) => "chat/session/\{@percent.encode(id)}"
+    ChatDraft(id) => "chat/draft/\{@percent.encode(id)}"
     Codex => "codex"
     CodexNew => "codex/new"
-    Thread(id) => "codex/thread/" + @percent.encode(id)
-    CodexDraft(id) => "codex/draft/" + @percent.encode(id)
+    Thread(id) => "codex/thread/\{@percent.encode(id)}"
+    CodexDraft(id) => "codex/draft/\{@percent.encode(id)}"
   }
-  Some("/device/" + @percent.encode(device) + "/" + suffix)
+  Some("/device/\{@percent.encode(device)}/\{suffix}")
 }
 
 ///|

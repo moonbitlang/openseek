@@ -104,16 +104,13 @@ pub fn CodeEditorServices::dispose(self : CodeEditorServices) -> Unit {
     return
   }
   self.disposed = true
-  match self.owned_marker_decorations {
-    Some(service) => service.dispose()
-    None => ()
+  if self.owned_marker_decorations is Some(service) {
+    service.dispose()
   }
-  match self.owned_markers {
-    Some(service) => service.dispose()
-    None => ()
+  if self.owned_markers is Some(service) {
+    service.dispose()
   }
-  match self.owned_agent_feedback {
-    Some(service) => service.dispose()
-    None => ()
+  if self.owned_agent_feedback is Some(service) {
+    service.dispose()
   }
 }

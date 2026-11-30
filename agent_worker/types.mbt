@@ -29,6 +29,8 @@ pub struct WorkerReport {
   status : String
   summary : String
   verification : String
+  /// Counted by the edit tool during the run. Older reports omit this field.
+  priv post_edit_check_timeouts : Int32?
 }
 
 ///|
@@ -85,23 +87,3 @@ pub fn WorkerReport::parse_validated(
 ) -> Result[WorkerReport, String] {
   parse_submission(json).map_err(problems => problems.join("; "))
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend WorkerReport with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend WorkerReport with FromJson::{from_json}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend WorkerReport with Eq::{equal, not_equal}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend WorkerReport with ToJson::{to_json}

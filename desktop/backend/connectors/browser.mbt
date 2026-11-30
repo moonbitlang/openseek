@@ -7,7 +7,7 @@ async fn begin_browser(
   resource : String,
   config : @config.AuthorizationCodeConfig,
   credential : @oauth.CredentialCommit,
-) -> Authorization {
+) -> (String, @async.Task[Unit]) {
   guard @entropy.random_hex(32) is Some(verifier) &&
     @entropy.random_hex(32) is Some(state) else {
     fail("Cannot obtain randomness for OAuth authorization")
@@ -15,7 +15,7 @@ async fn begin_browser(
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
   errdefer server.close()
   // The registered loopback path is stable. RFC 8252 permits an ephemeral port.
-  let redirect_uri = "http://127.0.0.1:\{server.addr.port}\{CallbackPath}"
+  let redirect_uri = "http://127.0.0.1:\{server.local_addr().port}\{CallbackPath}"
   let client = @oauth.discover_authorization_code(
     config,
     resource~,
@@ -34,7 +34,7 @@ async fn begin_browser(
       fail("Authorization expired; connect again")
     }
   })
-  { url, code: None, credential, task, }
+  (url, task)
 }
 
 ///|
@@ -94,7 +94,7 @@ async fn respond(
       "Referrer-Policy": "no-referrer",
       "Connection": "close",
     })
-    conn.write_string(message)
+    conn.text.write(message)
     conn.end_response()
   } catch {
     _ => ()
@@ -109,9 +109,9 @@ async fn wait_for_callback(
   state~ : String,
   verifier~ : String,
 ) -> Unit {
-  let host = "127.0.0.1:\{server.addr.port}"
+  let host = "127.0.0.1:\{server.local_addr().port}"
   for ;; {
-    let (conn, _) = server.accept()
+    let conn = server.accept()
     defer conn.close()
     let request = @async.with_timeout(2000, () => conn.read_request()) catch {
       _ => continue
@@ -120,19 +120,19 @@ async fn wait_for_callback(
       Unrelated => respond(conn, 404, "Not Found", "Not found")
       Denied => {
         respond(
-          conn, 200, "OK", "Authorization was declined. Return to SeekMoon.",
+          conn, 200, "OK", "Authorization was declined. Return to MoonBit 365.",
         )
         fail("Authorization was declined")
       }
       Granted(code) => {
         errdefer @async.protect_from_cancel(() => {
           respond(
-            conn, 400, "Bad Request", "Authorization failed. Return to SeekMoon.",
+            conn, 400, "Bad Request", "Authorization failed. Return to MoonBit 365.",
           )
         })
         credential.save(client.exchange(code~, verifier~))
         respond(
-          conn, 200, "OK", "Connected. Return to SeekMoon to use this connector.",
+          conn, 200, "OK", "Connected. Return to MoonBit 365 to use this connector.",
         )
         return
       }

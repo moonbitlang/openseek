@@ -1,5 +1,5 @@
 ///|
-/// Maximum time a follow-up `moon check` may run.
+/// Default deadline for automatic checks and package graph lookups.
 pub const TimeoutMs : Int32 = 30000
 
 ///|

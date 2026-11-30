@@ -23,9 +23,9 @@ test('Theme Lab applies palettes to the real app without remounting its draft or
   await presets.selectOption({ label: 'GitHub Light' });
   await page.getByRole('textbox', { name: 'Canvas HEX', exact: true }).fill('#fafbfc');
   await expect(preview.locator('body')).toHaveCSS('background-color', 'rgb(250, 251, 252)');
-  await page.getByRole('checkbox', { name: 'Compare with current SeekMoon colors' }).check();
+  await page.getByRole('checkbox', { name: 'Compare with current MoonBit 365 colors' }).check();
   await expect(preview.locator('body')).not.toHaveCSS('background-color', 'rgb(250, 251, 252)');
-  await page.getByRole('checkbox', { name: 'Compare with current SeekMoon colors' }).uncheck();
+  await page.getByRole('checkbox', { name: 'Compare with current MoonBit 365 colors' }).uncheck();
   await expect(preview.locator('body')).toHaveCSS('background-color', 'rgb(250, 251, 252)');
   await page.getByRole('button', { name: 'Reset preset', exact: true }).click();
   await expect(preview.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');

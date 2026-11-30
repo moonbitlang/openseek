@@ -54,7 +54,7 @@ async fn earlier_record(
   let record : @protocol.JobRecord = try {
     guard file.kind() is Regular else { return None }
     let size = file.size()
-    guard size <= 1048576L else { return None }
+    guard size <= @protocol.MaxJobRecordBytes else { return None }
     let bytes = file.at(0L).read_exactly(size.to_int())
     @json.from_json(@json.parse(@utf8.decode(bytes)))
   } catch {

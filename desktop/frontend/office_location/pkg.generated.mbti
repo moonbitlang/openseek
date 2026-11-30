@@ -32,6 +32,7 @@ pub(all) enum Target {
   WordHeading(String)
   WordParagraph(String)
   ExcelRange(sheet~ : String, range~ : String)
+  PowerPointSlide(Int32)
 }
 pub fn Target::equal(Self, Self) -> Bool
 pub fn Target::not_equal(Self, Self) -> Bool

@@ -1,0 +1,5 @@
+import {
+  "moonbitlang/github_workspace" @github,
+}
+
+supported_targets = "+native+wasm"

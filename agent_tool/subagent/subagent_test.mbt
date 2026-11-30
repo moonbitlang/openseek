@@ -56,7 +56,6 @@ async fn tool_and_runtime(
     args=["-c", script.unwrap_or(child), "sh"],
     result_dir="\{root}/results",
     max_live?,
-    grace_ms=100,
   )
   (@subagent.definition(launcher, kinds()), runtime)
 }
@@ -136,6 +135,7 @@ async test "subagent says when the session's slots are full" {
     }
     let second = call(tool, { "kind": "explore", "input": { "query": "b" } })
     assert_true(second.is_error)
+    assert_true(second.data is Some({ "reason": "capacity", .. }))
     assert_true(second.content.contains("Nothing was started"))
     assert_true(runtime.stop(job_id))
   })
@@ -222,7 +222,6 @@ async test "subagent_send refuses a kind that takes no instructions" {
       program="sh",
       args=["-c", "read line; cat >/dev/null", "sh"],
       result_dir="\{root}/results",
-      grace_ms=100,
     )
     let kinds : Array[@subagent.Kind] = [
       {

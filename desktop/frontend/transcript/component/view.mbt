@@ -477,11 +477,11 @@ fn tool_request_view(
     body.push(@html.div(class="tool-call-section", nested))
   }
   if body.is_empty() {
-    @html.div(class="tool-call-label" + error_class, line)
+    @html.div(class="tool-call-label\{error_class}", line)
   } else {
     line.push(disclosure_icon())
     @html.details(
-      class="tool-call" + error_class,
+      class="tool-call\{error_class}",
       [
         // The full label as the row's tooltip: a brief longer than the pane
         // is ellipsized by the stylesheet, and the body holds the arguments
@@ -611,7 +611,7 @@ fn result_row_view(
         ImageUrl(url~) => body.push(image_content_view(locale~, url))
         File(file_id~) =>
           body.push(
-            @html.div(class="tool-call-section", "Image file: " + file_id),
+            @html.div(class="tool-call-section", "Image file: \{file_id}"),
           )
         Text(text) => {
           let output = tool_output_tabs(locale~, name, text)
@@ -634,11 +634,11 @@ fn result_row_view(
     }
   }
   let result = if body.is_empty() {
-    @html.div(class="tool-result-label" + error_class + pending_class, line)
+    @html.div(class="tool-result-label\{error_class}\{pending_class}", line)
   } else {
     line.push(disclosure_icon())
     @html.details(
-      class="tool-result" + error_class + pending_class,
+      class="tool-result\{error_class}\{pending_class}",
       [@html.summary(class="tool-result-summary", title=label, line), ..body],
     )
   }
@@ -848,12 +848,14 @@ fn user_text_nodes(
         let label_text = @mention_context.label(mention)
         let label = @html.span(class="mention-label", label_text)
         let target = @mention_context.target(mention)
-        let title = if mention is Annotation(comment~, ..) {
-          comment
-        } else if mention is @mention_context.BrowserAnnotation(element~) {
-          element.url + "\n" + element.selector.unwrap_or(element.tag)
-        } else if target is Some(target) {
-          if target.range is Some(range) {
+        let comment = match mention {
+          Annotation(comment~, ..) => Some(comment)
+          _ => None
+        }
+        let chip = if target is Some(target) && on_jump is Some(jump) {
+          let title = if comment is Some(text) {
+            text
+          } else if target.range is Some(range) {
             dynamic_text(
               locale,
               DJumpLine(
@@ -864,10 +866,6 @@ fn user_text_nodes(
           } else {
             dynamic_text(locale, DJumpFile(target.file.to_string()))
           }
-        } else {
-          label_text
-        }
-        let chip = if target is Some(target) && on_jump is Some(jump) {
           @html.button(
             class="mention-jump",
             type_="button",
@@ -876,7 +874,7 @@ fn user_text_nodes(
             [glyph, label],
           )
         } else {
-          @html.span(class="mention-body", [glyph, label])
+          @html.span(class="mention-body", title?=comment, [glyph, label])
         }
         chips.push(@html.div(class="mention-chip", [chip]))
       }
@@ -890,7 +888,7 @@ fn user_text_nodes(
       }
       body.push(@html.div(class="mention-tray", chips))
       for mention in parsed.mentions {
-        if mention.comment() is Some(comment) {
+        if mention is OfficeSelection(_) && mention.comment() is Some(comment) {
           body.push(@html.div(class="msg-content", inline_code_nodes(comment)))
         }
       }
@@ -1016,7 +1014,7 @@ fn user_message_view(
       ImageUrl(url~) => body.push(image_content_view(locale~, url))
       File(file_id~) =>
         body.push(
-          @html.div(class="tool-call-section", "Image file: " + file_id),
+          @html.div(class="tool-call-section", "Image file: \{file_id}"),
         )
     }
   }
@@ -1107,7 +1105,7 @@ fn clock_label(locale~ : @i18n.Locale = English, unix_ms : Double) -> String {
     locales,
     date_options.to_value(),
   ])
-  date + " " + clock
+  "\{date} \{clock}"
 }
 
 ///|
@@ -1442,5 +1440,28 @@ pub fn program_calls_view(
       ),
       @html.div(class="tool-call-section", rows),
     ]),
+  )
+}
+
+///|
+/// A saved transcript in a read-only surface, using the same message and tool
+/// views as the main conversation without its edit, fork or subrun actions.
+pub fn saved_items_view(
+  locale : @i18n.Locale,
+  items : Array[@transcript.TranscriptItem],
+  on_open : (String) -> @cmd.Cmd,
+  preview~ : Int32?,
+  toggle~ : (Int32) -> @cmd.Cmd,
+) -> @html.Html {
+  @html.div(
+    class="stream",
+    [
+      for index, item in items => {
+        transcript_item_view(locale~, item, on_open, user_markdown={
+          previewing: preview == Some(index),
+          toggle: toggle(index),
+        })
+      }
+    ],
   )
 }

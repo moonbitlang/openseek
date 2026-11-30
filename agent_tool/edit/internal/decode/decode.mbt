@@ -154,8 +154,3 @@ fn required_positive_int(
     _ => fail("arguments.\{name} to be an integer")
   }
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend EditInput with Debug::{to_repr}

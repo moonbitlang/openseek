@@ -12,7 +12,7 @@ struct DevServerConfig {
 }
 
 ///|
-async fn main {
+fn main {
   let config = parse_args(@env.args()[1:])
   @host.run_native_editor_server(
     config.root,

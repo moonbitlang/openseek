@@ -195,12 +195,9 @@ fn MarkerService::change_one_impl(
     }
   } else {
     // insert marker for this (owner,resource)-tuple
-    let markers : Array[Marker] = []
-    for data in marker_data {
-      if data.to_marker(owner, resource) is Some(marker) {
-        markers.push(marker)
-      }
-    }
+    let markers : Array[Marker] = marker_data.filter_map(data => {
+      data.to_marker(owner, resource)
+    })
     self.data.set(resource, owner, markers)
     self.did_change_markers.fire([resource])
   }
@@ -288,11 +285,8 @@ fn MarkerService::read(
       // of one resource OR owner
       let iterable = match (owner, resource) {
         (None, None) => self.data.values_all()
-        _ =>
-          match resource {
-            Some(resource) => self.data.values_by_resource(resource)
-            None => self.data.values_by_owner(owner.unwrap())
-          }
+        (_, Some(resource)) => self.data.values_by_resource(resource)
+        (Some(owner), None) => self.data.values_by_owner(owner)
       }
       let result : Array[Marker] = []
       let filtered : Set[String] = Set([])
@@ -311,7 +305,7 @@ fn MarkerService::read(
           }
           if reasons is Some(r) && r.length() > 0 {
             result.push(MarkerService::create_filtered_marker(data.resource, r))
-            filtered.add(data.resource.to_string())
+            filtered.insert(data.resource.to_string())
           } else if MarkerService::accept(data, severities) {
             result.push(data)
           }
@@ -398,9 +392,8 @@ pub fn MarkerService::set_diagnostics(
   resource : @base_common.Uri,
   diagnostics : Array[@language.Diagnostic],
 ) -> Unit {
-  let data : Array[MarkerData] = []
-  for diagnostic in diagnostics {
-    data.push(
+  let data : Array[MarkerData] = [
+    for diagnostic in diagnostics => {
       MarkerData(
         severity=MarkerSeverity::from_diagnostic_severity(diagnostic.severity),
         message=diagnostic.message,
@@ -408,9 +401,9 @@ pub fn MarkerService::set_diagnostics(
         start_column=diagnostic.range.start_column,
         end_line_number=diagnostic.range.end_line_number,
         end_column=diagnostic.range.end_column,
-      ),
-    )
-  }
+      )
+    }
+  ]
   self.change_one(owner, resource, data)
 }
 

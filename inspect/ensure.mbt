@@ -33,10 +33,7 @@ async fn server_identity(
   session_root : String,
   search_dirs : Array[String],
 ) -> String {
-  let dirs = []
-  for dir in search_dirs {
-    dirs.push(canonical_path(dir))
-  }
+  let dirs = [ for dir in search_dirs => canonical_path(dir) ]
   dirs.sort()
   let key = [canonical_path(session_root), ..dirs].join("\n")
   fnv1a64(key).to_string(radix=16)

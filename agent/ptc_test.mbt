@@ -12,7 +12,7 @@ async test "agent PTC stores nested calls while only selected output reaches the
       #|---
       #|import { "moonbitlang/openseek_tools@0.2.0" @tools, "moonbitlang/async" }
       #|---
-      #|async fn main {
+      #|fn main {
       #|  let result = @tools.call("web_search", { "query": "documentation" })
       #|  if result.is_error { fail(result.content) }
       #|  guard result.data is Some({ "url": String(url), .. }) else { fail("no data") }
@@ -85,7 +85,7 @@ async fn cancel_after_picture(
     let bodies : Array[String] = []
     guard goal_check_test_server(group, bodies, [
         ptc_payload(
-          "---\nimport { \"moonbitlang/openseek_tools@0.2.0\" @tools, \"moonbitlang/async\" }\n---\nasync fn main { ignore(@tools.call(\"picture\", {})); @tools.call(\"block\", {}).content |> println }",
+          "---\nimport { \"moonbitlang/openseek_tools@0.2.0\" @tools, \"moonbitlang/async\" }\n---\nfn main { ignore(@tools.call(\"picture\", {})); @tools.call(\"block\", {}).content |> println }",
         ),
         // A build failure (for example, an unpublished SDK) can lead to one
         // more model request. End it without exhausting the mock responses.

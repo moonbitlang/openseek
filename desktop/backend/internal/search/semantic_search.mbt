@@ -474,7 +474,7 @@ fn parse_moongrep_error(line : String) -> (String, String)? {
     _ => ""
   }
   let code = project_moongrep_error_code(message)
-  Some((code, message + ": " + reason))
+  Some((code, "\{message}: \{reason}"))
 }
 
 ///|
@@ -545,22 +545,18 @@ fn first_semantic_diagnostic(detail : String) -> String {
   // end: skip indented continuation lines (stack frames) and return the
   // first non-indented, non-empty line as the actual error.
   let lines = detail.split("\n").to_array()
-  let mut i = lines.length() - 1
-  while i >= 0 {
+  for i in (lines.length() - 1)>=..0 {
     let line = lines[i].trim().to_owned()
     if !line.is_empty() && !line.has_prefix("  ") && !line.has_prefix("\t") {
       return line
     }
-    i -= 1
   }
   // Fallback: last non-empty line.
-  i = lines.length() - 1
-  while i >= 0 {
+  for i in (lines.length() - 1)>=..0 {
     let line = lines[i].trim().to_owned()
     if !line.is_empty() {
       return line
     }
-    i -= 1
   }
   "moongrep could not complete the search."
 }
@@ -570,7 +566,7 @@ fn bounded_semantic_error_message(message : String) -> String {
   guard message.length() > MaxSemanticSearchErrorMessageUnits else {
     return message
   }
-  message[:MaxSemanticSearchErrorMessageUnits].to_owned() + "…"
+  "\{message[:MaxSemanticSearchErrorMessageUnits]}…"
 }
 
 ///|
@@ -691,7 +687,7 @@ async fn run_semantic_search(
           let length = chunk
             .length()
             .min(MaxSemanticSearchStderrBytes - retained_bytes)
-          retained.write_bytes(chunk[:length])
+          retained.write_bytesview(chunk[:length])
           retained_bytes += length
         }
       }

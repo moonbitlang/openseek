@@ -38,7 +38,7 @@ async test "interactive answer generation repairs script and component diagnosti
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---
-        #|async fn main {
+        #|fn main {
         #|  let args = @env.args()
         #|  @fs.mkdir(args[1], recursive=true)
         #|  for index, name in ["moon.mod", "moon.pkg", "main.mbt", "model.mbt", "model_wbtest.mbt", "bridge.mbt", "index.html"] {
@@ -50,7 +50,7 @@ async test "interactive answer generation repairs script and component diagnosti
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---
-        #|async fn main {
+        #|fn main {
         #|  @fs.write_text(@env.args()[1], "must not execute")
         #|  missing_mbtx_function()
         #|}
@@ -58,7 +58,7 @@ async test "interactive answer generation repairs script and component diagnosti
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---
-        #|async fn main {
+        #|fn main {
         #|  let args = @env.args()
         #|  @fs.write_text(args[1] + "/main.mbt", args[2], create_mode=CreateOrTruncate)
         #|}
@@ -137,13 +137,13 @@ async test "interactive answer generation repairs script and component diagnosti
             conn.send_response(200, "OK", extra_headers={
               "Content-Type": "text/event-stream",
             })
-            conn.write_string("data: \{payload}\n\n")
-            conn.write_string("data: [DONE]\n\n")
+            conn.text.write("data: \{payload}\n\n")
+            conn.text.write("data: [DONE]\n\n")
           },
           max_connections=responses.length() * 3,
         )
       }
-      let url = "http://127.0.0.1:\{server.addr.port}/chat/completions"
+      let url = "http://127.0.0.1:\{server.local_addr().port}/chat/completions"
       let session = @async.with_timeout(120000, () => {
         @agent.run_turn_in_scope(
           runtime~,

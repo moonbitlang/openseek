@@ -96,7 +96,7 @@ let crash_markup : String =
   #|        <main id="frontend-crash" role="alert">
   #|          <section class="frontend-crash-card">
   #|            <div class="frontend-crash-mark" aria-hidden="true">!</div>
-  #|            <h1>SeekMoon stopped unexpectedly</h1>
+  #|            <h1>MoonBit 365 stopped unexpectedly</h1>
   #|            <p>Reload the page to continue. Unsaved input may be lost.</p>
   #|            <button id="frontend-crash-reload" type="button">Reload</button>
   #|            <details>

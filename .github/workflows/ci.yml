@@ -66,6 +66,15 @@ jobs:
         run: |
           moon version --all
 
+      - name: Cache MoonBit package archives
+        # Registry archives can be reused across build targets.
+        uses: actions/cache@v4
+        with:
+          path: ~/.moon/registry/cache
+          key: moon-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/.moonbit-version', '**/moon.work', '**/moon.mod') }}
+          restore-keys: |
+            moon-registry-v1-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Update MoonBit package registry
         run: moon update
 
@@ -87,6 +96,30 @@ jobs:
         # explicit also makes each matrix row own one complete check/test pair;
         # stable denies warnings across the complete integrated workspace.
         run: moon check --target ${{ matrix.target }} ${{ matrix.deny-warn }}
+
+      - name: Check standalone OpenSeek CLI against published dependencies
+        if: matrix.target == 'native'
+        run: |
+          staged="$RUNNER_TEMP/openseek-standalone"
+          node scripts/publish.mjs root --stage-only "$staged"
+          cd "$staged"
+          MOON_WORK=off moon check --target native .
+
+      - name: Test the standalone GitHub workspace module
+        if: matrix.target == 'native'
+        run: |
+          staged="$RUNNER_TEMP/github-workspace-standalone"
+          node scripts/publish.mjs github_workspace --stage-only "$staged"
+          cd "$staged"
+          MOON_WORK=off moon test --target native --deny-warn
+
+      - name: Test the standalone connector module
+        if: matrix.target == 'native'
+        run: |
+          staged="$RUNNER_TEMP/connectors-standalone"
+          node scripts/publish.mjs connectors --stage-only "$staged"
+          cd "$staged"
+          MOON_WORK=off moon test --target native --deny-warn
 
       - name: Check generated interfaces
         # Generated interfaces are toolchain-versioned, so compare them only
@@ -131,8 +164,8 @@ jobs:
       - name: Build and launch the wasm TUI
         if: matrix.target == 'wasm'
         run: |
-          moon build --target wasm --release openseek_tui/cmd/openseek_tui
-          moonrun _build/wasm/release/build/moonbitlang/openseek_tui/cmd/openseek_tui/openseek_tui.wasm -- --help
+          moon build --target wasm --release openseek_tui
+          moonrun _build/wasm/release/build/moonbitlang/openseek_tui/openseek_tui.wasm -- --help
 
       - name: openseek_tui versions in lockstep with openseek
         # openseek_tui@X runs openseek@X as its default engine; its own test

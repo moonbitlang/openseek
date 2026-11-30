@@ -3,15 +3,15 @@
 /// retain Proton's native key equivalents and responder-chain behavior.
 pub fn localized_menu(language : String) -> @proton.MenuBar {
   MenuBar(menus=[
-    @proton.Menu::role(Application, label="SeekMoon", items=[
+    @proton.Menu::role(Application, label="MoonBit 365", items=[
       @proton.MenuItem::role(
         Hide,
         label=match language {
-          "zh-Hans" => "隐藏 SeekMoon"
-          "zh-Hant" => "隱藏 SeekMoon"
-          "ja" => "SeekMoon を隠す"
-          "es" => "Ocultar SeekMoon"
-          _ => "Hide SeekMoon"
+          "zh-Hans" => "隐藏 MoonBit 365"
+          "zh-Hant" => "隱藏 MoonBit 365"
+          "ja" => "MoonBit 365 を隠す"
+          "es" => "Ocultar MoonBit 365"
+          _ => "Hide MoonBit 365"
         },
       ),
       @proton.MenuItem::role(
@@ -38,11 +38,11 @@ pub fn localized_menu(language : String) -> @proton.MenuBar {
       @proton.MenuItem::role(
         Quit,
         label=match language {
-          "zh-Hans" => "退出 SeekMoon"
-          "zh-Hant" => "結束 SeekMoon"
-          "ja" => "SeekMoon を終了"
-          "es" => "Salir de SeekMoon"
-          _ => "Quit SeekMoon"
+          "zh-Hans" => "退出 MoonBit 365"
+          "zh-Hant" => "結束 MoonBit 365"
+          "ja" => "MoonBit 365 を終了"
+          "es" => "Salir de MoonBit 365"
+          _ => "Quit MoonBit 365"
         },
       ),
     ]),

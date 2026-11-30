@@ -79,7 +79,7 @@ fn Model::with_cloud_baseline(self : Model, session : String) -> Model {
   conversations[session] = {
     ..conversations[session],
     last_seq: Some(0),
-    client_tools_ready: self.is_desktop,
+    client_tools_ready: true,
   }
   { ..self, cloud: { ..self.cloud, conversations, }, }
 }
@@ -345,7 +345,7 @@ test "Cloud uses the existing composer and transcript without a host workspace" 
   assert_true(input.shell_available)
   assert_true(input.presentation.images_enabled)
   assert_eq(input.slash_commands.map(command => command.command), [
-    "compact", "goal", "ultrareview", "simplify", "dream", "feedback",
+    "compact", "goal", "ultrareview", "simplify", "shrink", "dream", "feedback",
   ])
   assert_true(
     input.slash_commands == test_model().composer_input().slash_commands,
@@ -589,7 +589,7 @@ test "remote toggle preserves Cloud while account sign-out clears it" {
   let (_, signed_out) = update(test_dispatch(), RemoteDisconnectClicked, model)
   assert_true(signed_out.account is None)
   assert_true(signed_out.remote_access == model.remote_access)
-  assert_true(signed_out.remote_connecting)
+  assert_true(signed_out.account_controls.connecting)
 }
 
 ///|

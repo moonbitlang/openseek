@@ -775,7 +775,7 @@ fn retry_session_snapshot(
       let blocking_failure = !next.selected_conversation_loaded()
       let (toast, next) = next.notify_error(
         dispatch,
-        TranscriptRefreshFailedNotice + " (" + message + ")",
+        "\{TranscriptRefreshFailedNotice} (\{message})",
       )
       let (sessions, next) = if conv.is_archived_read_only() {
         request_archived_refresh(dispatch, channel, next)
@@ -1418,6 +1418,9 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // stable owner lets an interrupted changed-file review resume after Repair
     // without ever treating the project root as a fallback checkout.
     owner: model.dock_owner(),
+    cloud_overview_open: model.overview_open &&
+    model.screen is Chat &&
+    model.cloud_identity() is Some(_),
     feedback_enabled: model.editor_feedback_enabled(),
     cloud_files: if model.cloud_selected() &&
       model.cloud_identity() is Some(@interop.Cloud(account~, ..)) &&
@@ -1440,8 +1443,8 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // a reloaded frontend cannot reuse the outgoing page's watcher token.
     watch_namespace: model.page_namespace + "-watch",
     placement: file_placement,
-    dark_mode: model.theme.is_dark(model.system_dark),
-    tree_layout: model.tree_layout,
+    dark_mode: model.display.theme.is_dark(model.system_dark),
+    tree_layout: model.display.tree_layout,
     narrow: model.narrow,
     // The dock's projection: strip membership and the active tab are the
     // dock's truth, handed to the file subsystem read-only.
@@ -1482,7 +1485,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
         Some(account) &&
         model.cloud.can_compose(session) &&
         !model.cloud.retired.contains(session),
-      dark_mode=model.theme.is_dark(model.system_dark),
+      dark_mode=model.display.theme.is_dark(model.system_dark),
     )
   }
   if model.cloud_selected() {
@@ -1490,7 +1493,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
       channel=model.focused,
       session="",
       placement=None,
-      dark_mode=model.theme.is_dark(model.system_dark),
+      dark_mode=model.display.theme.is_dark(model.system_dark),
       connected=false,
     )
   }
@@ -1519,7 +1522,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
     channel=active.owner.channel,
     session=active.owner.session,
     placement=active.placement,
-    dark_mode=model.theme.is_dark(model.system_dark),
+    dark_mode=model.display.theme.is_dark(model.system_dark),
     connected~,
   )
 }
@@ -1567,6 +1570,7 @@ fn covering_overlay(model : Model) -> Bool {
   model.project_picker is Some(_) ||
   model.ssh_ui.editor_open ||
   model.ssh_ui.details is Some(_) ||
+  model.cloud_subagents is Some(_) ||
   model.export_dialog.is_open() ||
   model.file_share_dialog.is_open() ||
   model.session_import_dialog.is_open() ||
@@ -1626,7 +1630,7 @@ fn browser_geometry(model : Model) -> BrowserGeometry {
     narrow: model.narrow,
     terminal_open: model.terminal.is_open(),
     right_panel_expanded: model.right_panel_expanded,
-    tree_layout: model.tree_layout,
+    tree_layout: model.display.tree_layout,
   }
 }
 
@@ -1770,8 +1774,8 @@ fn update(
     | OpenCodex
     | NewChatRequested
     | ExplorerRequested(_)
-    | NotificationLinkOpened(_)
-    | SidebarModeSelected(_) => true
+    | NotificationLinkOpened(_) => true
+    SidebarModeSelected(mode) => model.mode_switch_moves_column(mode)
     _ => false
   }
   let model = if navigates {
@@ -1783,6 +1787,20 @@ fn update(
     model
   }
   let (cmd, model) = update_msg(dispatch, msg, model)
+  let (cmd, model) = if model.cloud_subagents is Some(page) &&
+    (
+      model.screen != Chat ||
+      model.cloud_identity() != Some(page.owner) ||
+      previous.account.map(a => a.token) != model.account.map(a => a.token) ||
+      model.cloud.epoch != page.epoch
+    ) {
+    (
+      @cmd.batch([cmd, @dialog.close(CloudSubagentsDialog)]),
+      { ..model, cloud_subagents: None, },
+    )
+  } else {
+    (cmd, model)
+  }
   let view : @protocol.CloudHistoryView = if model.minimal_transcript_effective() {
     Minimal
   } else {
@@ -1801,7 +1819,11 @@ fn update(
     (cmd, model)
   }
   let model = match model.management_dialog {
-    Some(Settings(section)) if !section.available(model) =>
+    Some(Settings(section)) if !section.available(
+        desktop=model.is_desktop,
+        host=model.has_host(),
+        account=model.account is Some(_),
+      ) =>
       {
         ..model,
         management_dialog: Some(Settings(General)),
@@ -1970,9 +1992,11 @@ fn update(
   // On the narrow layout the sidebar is a full-screen drawer, so any
   // navigation that lands somewhere else — switching or creating a
   // conversation, opening Skills or Settings — closes it; centralizing the
-  // rule here keeps every navigation handler drawer-agnostic.
+  // rule here keeps every navigation handler drawer-agnostic. The Chat/Work
+  // switch is the exception so the newly picked list stays visible.
   let model = if model.narrow &&
     model.sidebar_open &&
+    !(msg is SidebarModeSelected(_)) &&
     (
       model.active_session != previous.active_session ||
       model.focused != previous.focused ||
@@ -1998,6 +2022,12 @@ fn update(
   } else {
     model
   }
+  let session_search_hosts = model.session_search_hosts.reconcile(
+    model.sidebar_mode,
+    model.session_search.query(),
+    model.devices,
+  )
+  let model = { ..model, session_search_hosts, }
   let sidebar_mode_cmd = if sidebar_mode_changed {
     @cmd.batch([
       save_sidebar_mode(model.sidebar_mode),
@@ -2169,12 +2199,16 @@ fn update(
   )
   let model = { ..model, terminal, }
   let owner = model.jobs_owner()
-  let connected = owner is Some(owner) &&
-    model.devices.any(dev => {
-      dev.channel == owner.channel &&
-      dev.bridge is Connected &&
-      dev.reconnect_failures == 0
-    })
+  let connected = match owner {
+    Some(Cloud(_, connection)) => connection is Some(_)
+    Some(Host(channel, _)) =>
+      model.devices.any(dev => {
+        dev.channel == channel &&
+        dev.bridge is Connected &&
+        dev.reconnect_failures == 0
+      })
+    None => false
+  }
   // The Jobs panel reads the listing and the selected job's output; the
   // overview's background tasks card reads only the listing. Both describe
   // the conversation on screen, which is the jobs owner's.
@@ -2458,7 +2492,7 @@ fn update_msg(
       let locale = language.resolve(languages)
       (
         apply_language(is_desktop=model.is_desktop, dispatch, locale),
-        { ..model, language, locale, },
+        { ..model, display: { ..model.display, language, }, locale, },
       )
     }
     LanguageChanged(value, languages) => {
@@ -2471,14 +2505,19 @@ fn update_msg(
           apply_language(is_desktop=model.is_desktop, dispatch, locale),
           save_language(is_desktop=model.is_desktop, language, dispatch),
         ]),
-        { ..model, language, locale, select_menu: None, },
+        {
+          ..model,
+          display: { ..model.display, language, },
+          locale,
+          select_menu: None,
+        },
       )
     }
     LanguageStorageFailed(message) =>
       // Report the failure without discarding the working in-memory choice.
       model.notify_notice(dispatch, LanguageStorageFailure(message))
     SystemLanguagesChanged(languages) => {
-      let locale = model.language.resolve(languages)
+      let locale = model.display.language.resolve(languages)
       (
         apply_language(is_desktop=model.is_desktop, dispatch, locale),
         { ..model, locale, },
@@ -2509,11 +2548,11 @@ fn update_msg(
       glm_effort~,
     ) => {
       let theme = theme
-        .map(value => Theme::parse(value, model.theme))
-        .unwrap_or(model.theme)
+        .map(value => Theme::parse(value, model.display.theme))
+        .unwrap_or(model.display.theme)
       let app_font_size = match font_size.bind(AppFontSize::parse) {
         Some(size) => Some(size)
-        None => model.app_font_size
+        None => model.display.app_font_size
       }
       // Startup runs before any conversation exists, so adopting the stored
       // tiers here is enough — every conversation minted afterwards reads
@@ -2562,16 +2601,19 @@ fn update_msg(
       }
       let next = {
         ..model,
-        notification_corner: notification_corner
-        .map(NotificationCorner::parse)
-        .unwrap_or(model.notification_corner),
-        tree_layout: tree_layout
-        .map(@fileeditor.TreeLayout::parse)
-        .unwrap_or(model.tree_layout),
-        theme,
-        app_font_size,
+        display: {
+          ..model.display,
+          notification_corner: notification_corner
+          .map(NotificationCorner::parse)
+          .unwrap_or(model.display.notification_corner),
+          tree_layout: tree_layout
+          .map(@fileeditor.TreeLayout::parse)
+          .unwrap_or(model.display.tree_layout),
+          theme,
+          app_font_size,
+          minimal_transcript,
+        },
         fps_overlay_enabled,
-        minimal_transcript,
         default_model,
         default_agent,
         conversation_approval_modes: conversation_approvals
@@ -2706,7 +2748,8 @@ fn update_msg(
         _ => codex_composer_action(dispatch, model, action)
       }
     ComposerAction(@composer.FeedbackSignIn(identity~, draft~, held~)) => {
-      guard model.accepts_composer_action(identity) && !model.remote_connecting else {
+      guard model.accepts_composer_action(identity) &&
+        !model.account_controls.connecting else {
         return (@cmd.none, model)
       }
       if !model.is_desktop {
@@ -2755,6 +2798,22 @@ fn update_msg(
         let selected = model.cloud_identity() == Some(action.identity().owner) ||
           model.cloud_draft_identity() == Some(action.identity().owner)
         match action {
+          @composer.ContextContinueRequested(identity~) => {
+            guard selected &&
+              model.cloud_display_status() is Some(Finished(ContextYield)) &&
+              model.cloud_conversation() is Some({ queue_edit: None, .. }) else {
+              return (@cmd.none, model)
+            }
+            return update_cloud(
+              dispatch,
+              @cloud.Submit(identity.owner, {
+                task: shell_text(model.locale, ContinuePrompt),
+                mentions: [],
+                images: [],
+              }),
+              model,
+            )
+          }
           @composer.ShellCommandSubmitted(identity~, command~) =>
             return submit_cloud_shell(dispatch, model, identity.owner, command)
           @composer.ShellTerminalRequested(identity~, index~) => {
@@ -2990,7 +3049,7 @@ fn update_msg(
                 if conv.prompt_ready() {
                   OpenApiSetup
                 } else {
-                  SettingsSectionSelected(Engine)
+                  OpenSettingsAt(Engine)
                 },
                 model,
               )
@@ -4379,7 +4438,7 @@ fn update_msg(
           // The Codex group's placeholder row: not a model, a doorway.
           // Sign-in and connection state live in the Settings page's Codex
           // group.
-          update_msg(dispatch, SettingsSectionSelected(Engine), model)
+          update_msg(dispatch, OpenSettingsAt(Engine), model)
       }
     }
     CodexEffortPicked(value) => {
@@ -4556,7 +4615,7 @@ fn update_msg(
         ),
         model.edit_host_endpoint({
           ..endpoint,
-          providers: endpoint.providers.add(Custom, {
+          providers: endpoint.providers.insert(Custom, {
             ..endpoint.config(Custom),
             api_url: Some(value),
           }),
@@ -4567,7 +4626,11 @@ fn update_msg(
       let corner = NotificationCorner::parse(value)
       (
         save_notification_corner(corner),
-        { ..model, notification_corner: corner, select_menu: None, },
+        {
+          ..model,
+          display: { ..model.display, notification_corner: corner, },
+          select_menu: None,
+        },
       )
     }
     TreeLayoutChanged(value) => {
@@ -4580,7 +4643,11 @@ fn update_msg(
           save_tree_layout(layout),
           @fileeditor.mount_cmds(dispatch.map(msg => FileEditor(msg))),
         ]),
-        { ..model, tree_layout: layout, select_menu: None, },
+        {
+          ..model,
+          display: { ..model.display, tree_layout: layout, },
+          select_menu: None,
+        },
       )
     }
     NotificationExpired(id) | DismissNotification(id) =>
@@ -4605,12 +4672,15 @@ fn update_msg(
     WebPush(msg) => {
       // Relay calls are the account's; a reply after sign-out has none.
       guard model.account is Some(account) else { return (@cmd.none, model) }
-      let (web_push, command) = model.web_push.update(
+      let (web_push, command) = model.account_controls.web_push.update(
         msg,
         { token: account.token, locale: model.locale.tag(), },
         dispatch.map(msg => WebPush(msg)),
       )
-      (command, { ..model, web_push, })
+      (
+        command,
+        { ..model, account_controls: { ..model.account_controls, web_push, }, },
+      )
     }
     DeviceAccountExpired(channel, epoch, token) => {
       guard model.account.map(account => account.token) == Some(token) &&
@@ -4622,7 +4692,7 @@ fn update_msg(
     }
     RemoteStatusLoaded(status) =>
       (
-        if model.is_desktop && !model.remote_connecting {
+        if model.is_desktop && !model.account_controls.connecting {
           fetch_account(dispatch, true, model.account_epoch)
         } else {
           @cmd.none
@@ -4636,7 +4706,9 @@ fn update_msg(
       )
     RemoteConnectClicked => begin_account_login(dispatch, model)
     AccountRetryClicked => {
-      guard !model.remote_connecting else { return (@cmd.none, model) }
+      guard !model.account_controls.connecting else {
+        return (@cmd.none, model)
+      }
       let epoch = model.account_epoch + 1
       (
         fetch_account(
@@ -4645,68 +4717,91 @@ fn update_msg(
           epoch,
           local_console=model.is_local_console(),
         ),
-        { ..model, account_epoch: epoch, account_error: None, },
+        {
+          ..model,
+          account_epoch: epoch,
+          account_controls: { ..model.account_controls, error: None, },
+        },
       )
     }
     RemoteCancelClicked => {
-      guard model.is_desktop && model.account_login is Some(Waiting) else {
+      guard model.is_desktop && model.account_controls.login is Some(Waiting) else {
         return (@cmd.none, model)
       }
       (
         cancel_remote(dispatch, model.account_epoch),
         {
           ..model,
-          account_login: Some(
-            Cancelling(connect_pending=true, cancel_pending=true),
-          ),
-          account_error: None,
+          account_controls: {
+            ..model.account_controls,
+            login: Some(Cancelling(connect_pending=true, cancel_pending=true)),
+            error: None,
+          },
         },
       )
     }
     AccountLoginCancelled(epoch) => {
-      guard model.account_login is Some(_) else { return (@cmd.none, model) }
+      guard model.account_controls.login is Some(_) else {
+        return (@cmd.none, model)
+      }
       account_loaded(dispatch, model, epoch, Ok(None))
     }
     AccountLoginTimedOut(epoch) => {
-      guard model.account_login is Some(_) else { return (@cmd.none, model) }
+      guard model.account_controls.login is Some(_) else {
+        return (@cmd.none, model)
+      }
       account_loaded(dispatch, model, epoch, Err(SignInTimedOut))
     }
     AccountCancelFailed(epoch, failure) => {
       guard epoch == model.account_epoch &&
-        model.account_login is Some(Cancelling(connect_pending~, ..)) else {
+        model.account_controls.login is Some(Cancelling(connect_pending~, ..)) else {
         return (@cmd.none, model)
       }
       if !connect_pending {
         return account_loaded(
           dispatch,
-          { ..model, account_login: None, },
+          {
+            ..model,
+            account_controls: { ..model.account_controls, login: None, },
+          },
           epoch,
           Err(failure),
         )
       }
       (
         @cmd.none,
-        { ..model, account_login: Some(Waiting), account_error: Some(failure), },
+        {
+          ..model,
+          account_controls: {
+            ..model.account_controls,
+            login: Some(Waiting),
+            error: Some(failure),
+          },
+        },
       )
     }
     AccountCancelFinished(epoch) => {
       guard epoch == model.account_epoch &&
-        model.account_login is Some(Cancelling(connect_pending~, ..)) else {
+        model.account_controls.login is Some(Cancelling(connect_pending~, ..)) else {
         return (@cmd.none, model)
       }
       if !connect_pending {
         return (
           fetch_account(dispatch, true, epoch),
-          { ..model, account_login: None, },
+          {
+            ..model,
+            account_controls: { ..model.account_controls, login: None, },
+          },
         )
       }
       (
         @cmd.none,
         {
           ..model,
-          account_login: Some(
-            Cancelling(connect_pending=true, cancel_pending=false),
-          ),
+          account_controls: {
+            ..model.account_controls,
+            login: Some(Cancelling(connect_pending=true, cancel_pending=false)),
+          },
         },
       )
     }
@@ -4823,7 +4918,7 @@ fn update_msg(
         CheckBroken(version~, reason~) => {
           // A broken package entry can only be the publisher's fault:
           // loud both ways.
-          let message = "SeekMoon \{version} is published but its package is unusable: \{reason}"
+          let message = "MoonBit 365 \{version} is published but its package is unusable: \{reason}"
           let (cmd, next) = if explicit {
             (@cmd.none, model)
           } else {
@@ -4953,24 +5048,6 @@ fn update_msg(
           select_menu: None,
         },
       )
-    SettingsSectionSelected(Connectors) => {
-      let (cmd, connectors) = @connectors.update(
-        dispatch.map(msg => Connectors(msg)),
-        @connectors.Refresh,
-        model.connectors,
-        open_external=url => open_external_link(dispatch, url),
-      )
-      (
-        @cmd.batch([cmd, @dialog.close("api-setup-dialog")]),
-        {
-          ..model,
-          connectors,
-          management_dialog: Some(Settings(Connectors)),
-          api_setup_open: false,
-          select_menu: None,
-        },
-      )
-    }
     Connectors(msg) => {
       let (cmd, connectors) = @connectors.update(
         dispatch.map(msg => Connectors(msg)),
@@ -4980,7 +5057,7 @@ fn update_msg(
       )
       (cmd, { ..model, connectors, })
     }
-    SettingsSectionSelected(section) =>
+    OpenSettingsAt(section) =>
       (
         @dialog.close("api-setup-dialog"),
         {
@@ -5121,18 +5198,39 @@ fn update_msg(
     ToggleSidebar =>
       (@cmd.none, { ..model, sidebar_open: !model.sidebar_open, })
     CloseSidebar => (@cmd.none, { ..model, sidebar_open: false, })
-    SidebarModeSelected(sidebar_mode) =>
-      (
-        @cmd.none,
-        {
-          ..model,
-          sidebar_mode: if model.work_available() {
-            sidebar_mode
-          } else {
-            ChatMode
+    SidebarModeSelected(sidebar_mode) => {
+      guard model.work_available() else {
+        return (@cmd.none, { ..model, sidebar_mode: ChatMode, })
+      }
+      if model.mode_switch_moves_column(sidebar_mode) {
+        let location : @routes.Location = match sidebar_mode {
+          ChatMode => { device: None, target: Cloud, }
+          WorkMode => { device: model.console.page_device, target: ChatNew, }
+        }
+        let next = if sidebar_mode is WorkMode {
+          { ..model, selected_conversation: None, }
+        } else {
+          model
+        }
+        let (cmd, next) = enter_location(
+          dispatch,
+          next,
+          location,
+          replace=false,
+        )
+        (
+          cmd,
+          {
+            ..next,
+            sidebar_mode,
+            sidebar_revealed: None,
+            sidebar_open: model.sidebar_open,
           },
-        },
-      )
+        )
+      } else {
+        (@cmd.none, { ..model, sidebar_mode, })
+      }
+    }
     // A conversation already on screen has claimed the list, and a Cloud
     // destination shows the Chat list; the stored pick only decides what any
     // other empty page shows.
@@ -5163,7 +5261,30 @@ fn update_msg(
       }
       (cmd, model.mark_visible_conversation_read())
     }
+    PageVisibilityChanged(hidden~) =>
+      if hidden {
+        (@cmd.none, { ..model, page_hidden: true, })
+      } else {
+        let devices = model.devices.map(dev => {
+          if dev.reconnect_paused {
+            if dev.bridge is Connected || dev.bridge is HostIncompatible {
+              { ..dev, reconnect_paused: false, }
+            } else {
+              {
+                ..dev,
+                reconnect_attempt: dev.reconnect_attempt + 1,
+                reconnect_paused: false,
+              }
+            }
+          } else {
+            dev
+          }
+        })
+        (@cmd.none, { ..model, page_hidden: false, devices, })
+      }
     ViewportResized(width~) => {
+      // A minimized native window can report an empty client area.
+      guard width > 0 else { return (@cmd.none, model) }
       let narrow = width <= NarrowBreakpoint
       // The embedded viewer only learns its host's size through layout(),
       // so any resize while a document is up remeasures it — same-side
@@ -5185,10 +5306,21 @@ fn update_msg(
       let cmd = @cmd.batch(cmds)
       if narrow == model.narrow {
         (cmd, model)
+      } else if narrow {
+        (
+          cmd,
+          {
+            ..model,
+            narrow,
+            sidebar_open_before_drawer: model.sidebar_open,
+            sidebar_open: false,
+          },
+        )
       } else {
-        // Crossing the breakpoint resets the sidebar to the new layout's
-        // default: an open column on wide, a closed drawer on narrow.
-        (cmd, { ..model, narrow, sidebar_open: !narrow, })
+        (
+          cmd,
+          { ..model, narrow, sidebar_open: model.sidebar_open_before_drawer, },
+        )
       }
     }
     TestApiConnection(model_id) =>
@@ -5223,11 +5355,12 @@ fn update_msg(
           // modal optimistically; one that leaves it incomplete (Custom
           // with no URL yet) keeps the modal up mid-setup. A failed save
           // comes back as a toast.
+          MoonBit365 => (@cmd.none, model)
           Deepseek | Glm | OpenRouter | Custom as provider => {
             let next = {
               ..model.edit_host_endpoint({
                 ..endpoint,
-                providers: endpoint.providers.add(provider, {
+                providers: endpoint.providers.insert(provider, {
                   ..endpoint.config(provider),
                   has_api_key: true,
                 }),
@@ -5589,8 +5722,7 @@ fn update_msg(
       }
     }
     CloudQuestions(account~, msg) => {
-      guard model.is_desktop &&
-        model.account.map(a => a.user.user_id) == Some(account) else {
+      guard model.account.map(a => a.user.user_id) == Some(account) else {
         return (@cmd.none, model)
       }
       let (command, questions) = model.cloud_questions.update(
@@ -5598,6 +5730,9 @@ fn update_msg(
         Local,
         dispatch.map(msg => CloudQuestions(account~, msg)),
         submit=(answer, emit) => {
+          if model.browser_questions is Some(browser) {
+            return browser.answer(account, answer, dispatch, emit)
+          }
           @cmd.attempt(
             result => {
               match result {
@@ -6570,7 +6705,7 @@ fn update_msg(
     }
     ColorSchemeChanged(dark) => {
       let model = { ..model, system_dark: dark, }
-      match model.theme {
+      match model.display.theme {
         System =>
           (
             @cmd.batch([
@@ -6585,14 +6720,14 @@ fn update_msg(
     MinimalTranscriptChanged(enabled) =>
       (
         save_minimal_transcript(enabled),
-        { ..model, minimal_transcript: enabled, },
+        { ..model, display: { ..model.display, minimal_transcript: enabled, }, },
       )
     FpsOverlayChanged(enabled) =>
       (save_fps_overlay(enabled), { ..model, fps_overlay_enabled: enabled, })
     ThemeChanged(value) => {
-      let theme = Theme::parse(value, model.theme)
+      let theme = Theme::parse(value, model.display.theme)
       let model = { ..model, select_menu: None, }
-      if theme == model.theme {
+      if theme == model.display.theme {
         (@cmd.none, model)
       } else {
         (
@@ -6605,7 +6740,7 @@ fn update_msg(
             ),
             theme.save(),
           ]),
-          { ..model, theme, },
+          { ..model, display: { ..model.display, theme, }, },
         )
       }
     }
@@ -6625,7 +6760,7 @@ fn update_msg(
       guard AppFontSize::parse(value) is Some(app_font_size) else {
         return (@cmd.none, model)
       }
-      if Some(app_font_size) == model.app_font_size {
+      if Some(app_font_size) == model.display.app_font_size {
         (@cmd.none, model)
       } else {
         (
@@ -6633,7 +6768,10 @@ fn update_msg(
             apply_app_font_size(Some(app_font_size)),
             app_font_size.save(),
           ]),
-          { ..model, app_font_size: Some(app_font_size), },
+          {
+            ..model,
+            display: { ..model.display, app_font_size: Some(app_font_size), },
+          },
         )
       }
     }
@@ -6735,7 +6873,7 @@ fn update_msg(
         @cmd.none,
         {
           ..model,
-          transcript_scroll: model.transcript_scroll.add(slot, scroll),
+          transcript_scroll: model.transcript_scroll.insert(slot, scroll),
         },
       )
     ToggleRightPanel => {
@@ -7207,7 +7345,7 @@ fn update_msg(
           browser_set_theme(
             dispatch,
             id,
-            model.theme.is_dark(model.system_dark),
+            model.display.theme.is_dark(model.system_dark),
           )
         @preview.Msg::LoadingChanged(id~, loading~) =>
           if loading {
@@ -7216,7 +7354,7 @@ fn update_msg(
             browser_set_theme(
               dispatch,
               id,
-              model.theme.is_dark(model.system_dark),
+              model.display.theme.is_dark(model.system_dark),
             )
           }
         _ => @cmd.none
@@ -7251,7 +7389,7 @@ fn update_msg(
           dispatch,
           id,
           url,
-          model.theme.is_dark(model.system_dark),
+          model.display.theme.is_dark(model.system_dark),
           Some({ channel: Local, session, }),
           request~,
         ),
@@ -7282,10 +7420,8 @@ fn update_msg(
     // the archive, in the parent's workspace.
     Jobs(OpenSession(session_id)) =>
       match (model.jobs.owner, model.host_selection()) {
-        (
-          Some({ scope: { archived: true, session: parent, .. }, .. }),
-          Some(selected),
-        ) if selected.session == parent =>
+        (Some(Host(_, { archived: true, session: parent, .. })), Some(selected)) if selected.session ==
+          parent =>
           update(
             dispatch,
             OpenArchivedSession(
@@ -7445,7 +7581,7 @@ fn update_msg(
             dispatch,
             id,
             url,
-            model.theme.is_dark(model.system_dark),
+            model.display.theme.is_dark(model.system_dark),
             model.dock_owner().host(),
           ),
           { shown: None, rect: None, geo: None, },
@@ -7458,7 +7594,7 @@ fn update_msg(
             dispatch,
             id,
             url,
-            model.theme.is_dark(model.system_dark),
+            model.display.theme.is_dark(model.system_dark),
             model.dock_owner().host(),
           ),
           model.browser_pane,
@@ -7684,6 +7820,53 @@ fn update_msg(
       }
       (@cmd.batch([cmd, command]), { ..model, session_search, })
     }
+    SessionSearchBodyLoaded(channel~, generation~, result~) =>
+      (
+        @cmd.none,
+        {
+          ..model,
+          session_search_hosts: model.session_search_hosts.apply_reply(
+            channel, generation, result,
+          ),
+        },
+      )
+    OpenCloudTranscriptChild(owner, child) => {
+      guard model.transcript_slot() is Some(CloudTranscriptSlot(active)) &&
+        active == owner else {
+        return (@cmd.none, model)
+      }
+      open_cloud_subagent(dispatch, model, child)
+    }
+    CloudSubagentsLoaded(generation, result) => {
+      guard model.cloud_subagents_generation == generation &&
+        model.cloud_subagents is Some(page) else {
+        return (@cmd.none, model)
+      }
+      (
+        @cmd.none,
+        { ..model, cloud_subagents: Some({ ..page, content: Some(result), }), },
+      )
+    }
+    CloudSubagentMarkdown(index) => {
+      guard model.cloud_subagents is Some(page) else {
+        return (@cmd.none, model)
+      }
+      let preview = if page.preview == Some(index) { None } else { Some(index) }
+      (@cmd.none, { ..model, cloud_subagents: Some({ ..page, preview, }), })
+    }
+    CloudSubagentLink(path) => {
+      guard model.cloud_subagents is Some(page) &&
+        model.cloud_identity() == Some(page.owner) else {
+        return (@cmd.none, model)
+      }
+      let (open, model) = update_msg(dispatch, OpenFile(path), {
+        ..model,
+        cloud_subagents: None,
+      })
+      (@cmd.batch([@dialog.close(CloudSubagentsDialog), open]), model)
+    }
+    CloseCloudSubagents =>
+      (@dialog.close(CloudSubagentsDialog), { ..model, cloud_subagents: None, })
     OpenCloudExport => {
       guard model.cloud_identity() is Some(identity) else {
         return (@cmd.none, model)
@@ -7746,7 +7929,9 @@ fn update_msg(
       let file = msg is FileShareDialog(_)
       let (login, model) = if message is @export_dialog.SignIn {
         // Leave the dialog retryable while the rejected account is clearing.
-        guard !model.remote_connecting else { return (@cmd.none, model) }
+        guard !model.account_controls.connecting else {
+          return (@cmd.none, model)
+        }
         begin_account_login(dispatch, model)
       } else {
         (@cmd.none, model)
@@ -7844,7 +8029,7 @@ fn open_user_link(
             dispatch,
             id,
             url,
-            model.theme.is_dark(model.system_dark),
+            model.display.theme.is_dark(model.system_dark),
             model.dock_owner().host(),
           ),
           {
@@ -8211,6 +8396,7 @@ fn update_device_msg(
         ..dev,
         bridge: Connected,
         reconnect_failures: 0,
+        reconnect_paused: false,
         connection_generation,
         approval_snapshot: None,
         questions: dev.questions.reconnecting(),
@@ -8321,7 +8507,14 @@ fn update_device_msg(
       if model.is_desktop && channel is Local {
         update_device_msg(dispatch, channel, BridgeReady, model)
       } else {
-        (@cmd.none, model.replace_device({ ..dev, bridge: HostIncompatible, }))
+        (
+          @cmd.none,
+          model.replace_device({
+            ..dev,
+            bridge: HostIncompatible,
+            reconnect_paused: false,
+          }),
+        )
       }
     ChannelDown(websocket_epoch~) => {
       // A close callback may already be queued when sign-out retires a
@@ -8338,39 +8531,70 @@ fn update_device_msg(
         BridgeLost(
           match model.locale {
             SimplifiedChinese =>
-              "无法连接 SeekMoon。请确认 SeekMoon 正在运行，然后重新打开此页面。"
+              "无法连接 MoonBit 365。请确认 MoonBit 365 正在运行，然后重新打开此页面。"
             TraditionalChinese =>
-              "無法連線 SeekMoon。請確認 SeekMoon 正在執行，然後重新開啟此頁面。"
+              "無法連線 MoonBit 365。請確認 MoonBit 365 正在執行，然後重新開啟此頁面。"
             Japanese =>
-              "SeekMoon に接続できません。SeekMoon が起動していることを確認して、このページを開き直してください。"
+              "MoonBit 365 に接続できません。MoonBit 365 が起動していることを確認して、このページを開き直してください。"
             English =>
-              "Can't reach SeekMoon. Make sure SeekMoon is running, then reopen this page."
+              "Can't reach MoonBit 365. Make sure MoonBit 365 is running, then reopen this page."
             Spanish =>
-              "No se puede conectar con SeekMoon. Comprueba que esté en ejecución y vuelve a abrir esta página."
+              "No se puede conectar con MoonBit 365. Comprueba que esté en ejecución y vuelve a abrir esta página."
           },
         )
       } else {
         Connecting
       }
-      (
-        @cmd.delay(
-          dispatch(FromDevice(channel, ReconnectDue(websocket_epoch~))),
-          reconnect_delay(failures),
-        ),
-        model.replace_device({ ..dev, bridge, reconnect_failures: failures, }),
-      )
+      if model.page_hidden {
+        (
+          @cmd.none,
+          model.replace_device({
+            ..dev,
+            bridge,
+            reconnect_failures: failures,
+            reconnect_paused: true,
+          }),
+        )
+      } else {
+        (
+          @cmd.delay(
+            dispatch(
+              FromDevice(
+                channel,
+                ReconnectDue(websocket_epoch~, attempt=dev.reconnect_attempt),
+              ),
+            ),
+            reconnect_delay(failures),
+          ),
+          model.replace_device({
+            ..dev,
+            bridge,
+            reconnect_failures: failures,
+            reconnect_paused: false,
+          }),
+        )
+      }
     }
-    ReconnectDue(websocket_epoch~) => {
-      guard websocket_epoch == dev.websocket_epoch else {
+    ReconnectDue(websocket_epoch~, attempt~) => {
+      guard websocket_epoch == dev.websocket_epoch &&
+        attempt == dev.reconnect_attempt else {
         return (@cmd.none, model)
       }
-      (
-        @cmd.none,
-        model.replace_device({
-          ..dev,
-          reconnect_attempt: dev.reconnect_attempt + 1,
-        }),
-      )
+      guard !(dev.bridge is Connected || dev.bridge is HostIncompatible) else {
+        return (@cmd.none, model)
+      }
+      if model.page_hidden {
+        (@cmd.none, model.replace_device({ ..dev, reconnect_paused: true, }))
+      } else {
+        (
+          @cmd.none,
+          model.replace_device({
+            ..dev,
+            reconnect_attempt: dev.reconnect_attempt + 1,
+            reconnect_paused: false,
+          }),
+        )
+      }
     }
     FilePanel(msg) => {
       // The file panel serves the focused conversation; a background
@@ -10460,9 +10684,9 @@ fn update_device_msg(
         Err(_) => (@cmd.none, model)
       }
     JobsChanged(session) => {
-      let (jobs_cmd, model) = if model.jobs.owner is Some(owner) &&
-        owner.channel == channel &&
-        owner.scope.session == session {
+      let (jobs_cmd, model) = if model.jobs.owner is Some(Host(host, scope)) &&
+        host == channel &&
+        scope.session == session {
         let (cmd, jobs) = @jobs.update(
           locale=model.locale,
           dispatch.map(msg => Jobs(msg)),
@@ -11182,14 +11406,14 @@ fn Model::with_host_endpoint(
         let config = providers
           .get(name)
           .unwrap_or({ api_url: None, has_api_key: false, })
-        providers = providers.add(name, { ..config, has_api_key, })
+        providers = providers.insert(name, { ..config, has_api_key, })
       }
     }
     if custom_api_url is Some(url) {
       let config = providers
         .get(Custom)
         .unwrap_or({ api_url: None, has_api_key: false, })
-      providers = providers.add(Custom, { ..config, api_url: Some(url), })
+      providers = providers.insert(Custom, { ..config, api_url: Some(url), })
     }
     let endpoint = {
       provider: provider.unwrap_or(endpoint.provider),
@@ -11353,18 +11577,23 @@ test "sub-run completion reports only abnormal terminal status" {
 }
 
 ///|
-test "viewport resize flips the narrow flag and resets the sidebar" {
+test "viewport resize restores the wide sidebar independently of the narrow drawer" {
   let dispatch = test_dispatch()
-  let (_, narrow) = update(dispatch, ViewportResized(width=390), test_model())
-  assert_true(narrow.narrow)
-  assert_false(narrow.sidebar_open)
-  // Same side of the breakpoint: nothing moves (idempotent).
-  let (_, same) = update(dispatch, ViewportResized(width=390), narrow)
-  assert_true(same.narrow)
-  assert_false(same.sidebar_open)
-  let (_, wide) = update(dispatch, ViewportResized(width=1280), same)
-  assert_false(wide.narrow)
-  assert_true(wide.sidebar_open)
+  for open in [true, false] {
+    let wide = { ..test_model(), narrow: false, sidebar_open: open, }
+    let (_, minimized) = update(dispatch, ViewportResized(width=0), wide)
+    assert_false(minimized.narrow)
+    assert_eq(minimized.sidebar_open, open)
+    let (_, narrow) = update(dispatch, ViewportResized(width=760), minimized)
+    assert_true(narrow.narrow)
+    assert_false(narrow.sidebar_open)
+    let (_, drawer) = update(dispatch, ToggleSidebar, narrow)
+    let (_, resized) = update(dispatch, ViewportResized(width=390), drawer)
+    assert_true(resized.sidebar_open)
+    let (_, restored) = update(dispatch, ViewportResized(width=761), resized)
+    assert_false(restored.narrow)
+    assert_eq(restored.sidebar_open, open)
+  }
 }
 
 ///|
@@ -13655,7 +13884,7 @@ test "socket losses mark the bridge lost at the third consecutive drop" {
   )
   let (_, due) = update(
     dispatch,
-    FromDevice(channel, ReconnectDue(websocket_epoch=0)),
+    FromDevice(channel, ReconnectDue(websocket_epoch=0, attempt=0)),
     one,
   )
   inspect(due.dev().reconnect_attempt, content="1")
@@ -13723,7 +13952,7 @@ test "late reconnect ticks cannot act on removed or re-added devices" {
   let model = test_model()
   let (_, next) = update(
     dispatch,
-    FromDevice(channel, ReconnectDue(websocket_epoch=1)),
+    FromDevice(channel, ReconnectDue(websocket_epoch=1, attempt=0)),
     model,
   )
   inspect(next.devices.length(), content="1")
@@ -13770,11 +13999,127 @@ test "late reconnect ticks cannot act on removed or re-added devices" {
   inspect(current_dev.websocket_epoch, content="2")
   let (_, stale) = update(
     dispatch,
-    FromDevice(same, ReconnectDue(websocket_epoch=1)),
+    FromDevice(same, ReconnectDue(websocket_epoch=1, attempt=0)),
     current,
   )
   assert_true(stale.devices == current.devices)
   inspect(stale.websocket_epoch, content="2")
+}
+
+///|
+test "hidden browser pages pause offline reconnects until returning to foreground" {
+  let scheduled : Array[Msg] = []
+  let dispatch = @cmd.Emit(msg => {
+    scheduled.push(msg)
+    @cmd.none
+  })
+  let offline : @interop.ChannelId = Remote("d_offline")
+  let online : @interop.ChannelId = Remote("d_online")
+  let incompatible : @interop.ChannelId = Remote("d_mismatch")
+  let model = {
+    ..initial_model(desktop=false),
+    devices: [
+      { ..empty_device_state(offline), bridge: Connected, websocket_epoch: 1, },
+      { ..empty_device_state(online), bridge: Connected, websocket_epoch: 2, },
+      {
+        ..empty_device_state(incompatible),
+        bridge: HostIncompatible,
+        websocket_epoch: 3,
+      },
+    ],
+    focused: offline,
+  }
+  // A drop while already hidden defers reconnection instead of scheduling a timer.
+  let (_, hidden) = update(dispatch, PageVisibilityChanged(hidden=true), model)
+  let (_, hidden_again) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=true),
+    hidden,
+  )
+  assert_true(hidden == hidden_again)
+  let (_, dropped_hidden) = update(
+    dispatch,
+    FromDevice(offline, ChannelDown(websocket_epoch=1)),
+    hidden,
+  )
+  assert_eq(scheduled.length(), 0)
+  guard dropped_hidden.device_state(offline) is Some(dev_paused) else {
+    fail("offline device missing")
+  }
+  assert_eq(dev_paused.reconnect_failures, 1)
+  assert_eq(dev_paused.reconnect_attempt, 0)
+  assert_true(dev_paused.reconnect_paused)
+  // Returning to the foreground resumes only the paused offline device once.
+  let (_, resumed) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=false),
+    dropped_hidden,
+  )
+  let (_, resumed_again) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=false),
+    resumed,
+  )
+  assert_true(resumed == resumed_again)
+  guard resumed.device_state(offline) is Some(dev_resumed) else {
+    fail("offline device missing after resume")
+  }
+  assert_eq(dev_resumed.reconnect_attempt, 1)
+  assert_false(dev_resumed.reconnect_paused)
+  guard resumed.device_state(online) is Some(dev_online) else {
+    fail("online device missing")
+  }
+  assert_eq(dev_online.reconnect_attempt, 0)
+  guard resumed.device_state(incompatible) is Some(dev_incompatible) else {
+    fail("incompatible device missing")
+  }
+  assert_eq(dev_incompatible.reconnect_attempt, 0)
+  // A timer scheduled before hiding defers when it fires while hidden, and a
+  // stale tick from the previous attempt is ignored after foreground resume.
+  let (_, dropped_visible) = update(
+    dispatch,
+    FromDevice(offline, ChannelDown(websocket_epoch=1)),
+    resumed,
+  )
+  assert_eq(scheduled.length(), 1)
+  assert_true(
+    scheduled[0]
+    is FromDevice(
+      Remote("d_offline"),
+      ReconnectDue(websocket_epoch=1, attempt=1),
+    ),
+  )
+  let (_, hidden_mid_backoff) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=true),
+    dropped_visible,
+  )
+  let (_, deferred) = update(
+    dispatch,
+    FromDevice(offline, ReconnectDue(websocket_epoch=1, attempt=1)),
+    hidden_mid_backoff,
+  )
+  guard deferred.device_state(offline) is Some(dev_deferred) else {
+    fail("deferred device missing")
+  }
+  assert_eq(dev_deferred.reconnect_attempt, 1)
+  assert_true(dev_deferred.reconnect_paused)
+  let (_, resumed_second) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=false),
+    deferred,
+  )
+  guard resumed_second.device_state(offline) is Some(dev_second) else {
+    fail("resumed device missing")
+  }
+  assert_eq(dev_second.reconnect_attempt, 2)
+  assert_false(dev_second.reconnect_paused)
+  let (_, stale_tick) = update(
+    dispatch,
+    FromDevice(offline, ReconnectDue(websocket_epoch=1, attempt=1)),
+    resumed_second,
+  )
+  assert_true(stale_tick.devices == resumed_second.devices)
 }
 
 ///|
@@ -16588,9 +16933,9 @@ test "loaded UI preferences parse their wire names" {
     ),
     test_model(),
   )
-  assert_true(restored.notification_corner is TopLeft)
-  assert_true(restored.theme is Dark)
-  assert_eq(restored.app_font_size, Some(AppFontSize(15)))
+  assert_true(restored.display.notification_corner is TopLeft)
+  assert_true(restored.display.theme is Dark)
+  assert_eq(restored.display.app_font_size, Some(AppFontSize(15)))
   assert_true(restored.default_model is Deepseek(V4Flash))
   assert_true(restored.default_agent is CodexAgent)
   assert_true(restored.openseek_reasoning is ThinkingHigh)
@@ -16623,8 +16968,8 @@ test "loaded UI preferences parse their wire names" {
     ),
     test_model(),
   )
-  assert_true(unknown.notification_corner is BottomRight)
-  assert_true(unknown.theme is System)
+  assert_true(unknown.display.notification_corner is BottomRight)
+  assert_true(unknown.display.theme is System)
   assert_true(unknown.default_model is Deepseek(V4Flash))
   assert_true(unknown.openseek_reasoning is ThinkingHigh)
   assert_true(unknown.glm_reasoning is ThinkingOff)
@@ -18238,13 +18583,13 @@ test "the notification-corner setting parses its wire names" {
     NotificationCornerChanged("top-right"),
     test_model(),
   )
-  assert_true(moved.notification_corner is TopRight)
+  assert_true(moved.display.notification_corner is TopRight)
   let (_, unknown) = update(
     dispatch,
     NotificationCornerChanged("nowhere"),
     moved,
   )
-  assert_true(unknown.notification_corner is BottomRight)
+  assert_true(unknown.display.notification_corner is BottomRight)
 }
 
 ///|
@@ -18255,10 +18600,10 @@ test "the tree-layout setting parses its wire names" {
     TreeLayoutChanged("bottom-panel"),
     test_model(),
   )
-  assert_true(docked.tree_layout is BottomPanel)
+  assert_true(docked.display.tree_layout is BottomPanel)
   // An unknown stored value falls back to the default right sidebar.
   let (_, unknown) = update(dispatch, TreeLayoutChanged("floating"), docked)
-  assert_true(unknown.tree_layout is RightSidebar)
+  assert_true(unknown.display.tree_layout is RightSidebar)
 }
 
 ///|
@@ -18817,7 +19162,7 @@ test "custom select menus switch and dismiss deterministically" {
   )
   assert_true(settings_open.select_menu == Some(ThemeMenu))
   let (_, theme_picked) = update(dispatch, ThemeChanged("dark"), settings_open)
-  assert_true(theme_picked.theme is Dark)
+  assert_true(theme_picked.display.theme is Dark)
   assert_true(theme_picked.select_menu is None)
   let (_, open_before_switch) = update(
     dispatch,
@@ -20529,32 +20874,32 @@ test "toast ids only ever grow, so timers and toasts stay paired" {
 ///|
 test "the color-scheme watcher only changes a system-following theme" {
   let dispatch = test_dispatch()
-  let system = { ..test_model(), theme: System, system_dark: false, }
+  let system = { ..test_model(), system_dark: false, }
   let (_, dark) = update(dispatch, ColorSchemeChanged(true), system)
-  assert_true(dark.theme is System)
+  assert_true(dark.display.theme is System)
   assert_true(dark.system_dark)
-  let fixed = { ..dark, theme: Light, }
+  let fixed = { ..dark, display: { ..dark.display, theme: Light, }, }
   let (_, changed_host) = update(dispatch, ColorSchemeChanged(false), fixed)
-  assert_true(changed_host.theme is Light)
+  assert_true(changed_host.display.theme is Light)
   assert_false(changed_host.system_dark)
 }
 
 ///|
 test "theme settings switch fixed palettes and are idempotent" {
   let dispatch = test_dispatch()
-  let system = { ..test_model(), theme: System, system_dark: true, }
+  let system = { ..test_model(), system_dark: true, }
   let (_, first) = update(dispatch, ThemeChanged("dark"), system)
   let (_, repeated) = update(dispatch, ThemeChanged("dark"), first)
-  assert_true(first.theme is Dark)
-  assert_true(repeated.theme is Dark)
+  assert_true(first.display.theme is Dark)
+  assert_true(repeated.display.theme is Dark)
   assert_true(first.system_dark && repeated.system_dark)
   let (_, following) = update(dispatch, ThemeChanged("system"), first)
-  assert_true(following.theme is System)
+  assert_true(following.display.theme is System)
   assert_true(following.system_dark)
   let (_, light) = update(dispatch, ThemeChanged("light"), first)
-  assert_true(light.theme is Light)
+  assert_true(light.display.theme is Light)
   let (_, unchanged) = update(dispatch, ThemeChanged("unknown"), system)
-  assert_true(unchanged.theme is System)
+  assert_true(unchanged.display.theme is System)
 }
 
 ///|
@@ -22477,7 +22822,7 @@ test "an unavailable startup update reports why without offering Update" {
     result=CheckFound(
       version="0.2.0",
       installable=false,
-      unavailable_reason=Some("Move SeekMoon.app to Applications."),
+      unavailable_reason=Some("Move MoonBit365.app to Applications."),
     ),
     explicit=false,
   )
@@ -22490,7 +22835,7 @@ test "an unavailable startup update reports why without offering Update" {
     assert_eq(result.notifications.length(), 1)
     inspect(
       result.notifications[0].message.text(English),
-      content="Move SeekMoon.app to Applications.",
+      content="Move MoonBit365.app to Applications.",
     )
     assert_eq(result.notification_seq, 1)
   }
@@ -23709,21 +24054,21 @@ test "remote access walks connect states and dedups clicks" {
     seeded.remote_access is Some({ connected: false, device_url: None, .. }),
   )
   let (_, connecting) = update(dispatch, RemoteConnectClicked, seeded)
-  assert_true(connecting.remote_connecting)
+  assert_true(connecting.account_controls.connecting)
   // A second click while the browser round-trip is pending is a no-op.
   let (second_cmd, second) = update(dispatch, RemoteConnectClicked, connecting)
-  assert_true(second.remote_connecting)
+  assert_true(second.account_controls.connecting)
   ignore(second_cmd)
   let (_, failed) = update(
     dispatch,
     AccountLoaded(connecting.account_epoch, Err(Diagnostic("nope"))),
     connecting,
   )
-  assert_false(failed.remote_connecting)
-  assert_true(failed.account_error is Some(Diagnostic("nope")))
+  assert_false(failed.account_controls.connecting)
+  assert_true(failed.account_controls.error is Some(Diagnostic("nope")))
   let signed_in : RemoteAccess = { ..signed_out, connected: true, }
   let (_, done) = update(dispatch, RemoteStatusLoaded(signed_in), connecting)
-  assert_true(done.remote_connecting)
+  assert_true(done.account_controls.connecting)
   assert_true(done.remote_access is Some({ connected: true, .. }))
   // A broadcast keeps the mirror fresh without touching the pending flag.
   let (_, broadcast) = update(
@@ -23731,7 +24076,7 @@ test "remote access walks connect states and dedups clicks" {
     RemoteStatusLoaded(signed_out),
     connecting,
   )
-  assert_true(broadcast.remote_connecting)
+  assert_true(broadcast.account_controls.connecting)
 }
 
 ///|
@@ -25429,14 +25774,13 @@ test "a subagent of an archived conversation opens from the archive" {
     ),
     jobs: {
       ..model.jobs,
-      owner: Some({
-        channel: Local,
-        scope: {
+      owner: Some(
+        Host(Local, {
           session: "desktop-parent",
           workspace: Some(workspace.to_string()),
           archived: true,
-        },
-      }),
+        }),
+      ),
     },
   }
   let (_, next) = update(

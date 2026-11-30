@@ -80,7 +80,7 @@ fn begin_account_login(
   model : Model,
   rejected_token? : String,
 ) -> (@cmd.Cmd, Model) {
-  guard !model.remote_connecting else { return (@cmd.none, model) }
+  guard !model.account_controls.connecting else { return (@cmd.none, model) }
   let epoch = model.account_epoch + 1
   let command = if model.is_desktop {
     connect_remote(dispatch, epoch, rejected_token?)
@@ -99,9 +99,12 @@ fn begin_account_login(
     {
       ..model,
       account_epoch: epoch,
-      remote_connecting: true,
-      account_login: Some(Waiting),
-      account_error: None,
+      account_controls: {
+        ..model.account_controls,
+        connecting: true,
+        login: Some(Waiting),
+        error: None,
+      },
     },
   )
 }
@@ -124,8 +127,8 @@ test "account sign-in cancellation waits for both replies and ignores stale atte
       },
       cancelling,
     )
-    assert_true(first.remote_connecting)
-    assert_true(first.account_login is Some(Cancelling(..)))
+    assert_true(first.account_controls.connecting)
+    assert_true(first.account_controls.login is Some(Cancelling(..)))
     let (_, settled) = update(
       test_dispatch(),
       if connect_first {
@@ -135,15 +138,15 @@ test "account sign-in cancellation waits for both replies and ignores stale atte
       },
       first,
     )
-    assert_true(settled.remote_connecting)
-    assert_true(settled.account_login is None)
+    assert_true(settled.account_controls.connecting)
+    assert_true(settled.account_controls.login is None)
     let (_, cancelled) = update(
       test_dispatch(),
       AccountLoaded(epoch, Ok(None)),
       settled,
     )
-    assert_false(cancelled.remote_connecting)
-    assert_true(cancelled.account_error is None)
+    assert_false(cancelled.account_controls.connecting)
+    assert_true(cancelled.account_controls.error is None)
     let (_, retried) = begin_account_login(test_dispatch(), cancelled)
     assert_eq(retried.account_epoch, epoch + 1)
     let stale_replies = [
@@ -163,10 +166,10 @@ test "account sign-in cancellation waits for both replies and ignores stale atte
     ]
     for reply in stale_replies {
       let (_, late) = update(test_dispatch(), reply, retried)
-      assert_true(late.remote_connecting)
-      assert_true(late.account_login is Some(Waiting))
+      assert_true(late.account_controls.connecting)
+      assert_true(late.account_controls.login is Some(Waiting))
       assert_true(late.account is None)
-      assert_true(late.account_error is None)
+      assert_true(late.account_controls.error is None)
     }
   }
 }
@@ -183,12 +186,12 @@ test "account sign-in timeout retains its cause and restores the retry action" {
     AccountLoginTimedOut(pending.account_epoch),
     pending,
   )
-  assert_false(expired.remote_connecting)
-  assert_true(expired.account_login is None)
-  assert_true(expired.account_error is Some(SignInTimedOut))
+  assert_false(expired.account_controls.connecting)
+  assert_true(expired.account_controls.login is None)
+  assert_true(expired.account_controls.error is Some(SignInTimedOut))
   let (_, retried) = begin_account_login(test_dispatch(), expired)
-  assert_true(retried.remote_connecting)
-  assert_true(retried.account_error is None)
+  assert_true(retried.account_controls.connecting)
+  assert_true(retried.account_controls.error is None)
 }
 
 ///|
@@ -207,12 +210,14 @@ test "a failed account cancellation keeps the waiting sign-in cancellable" {
     ),
     cancelling,
   )
-  assert_true(failed.remote_connecting)
-  assert_true(failed.account_login is Some(Waiting))
-  assert_true(failed.account_error is Some(Diagnostic("bridge disconnected")))
+  assert_true(failed.account_controls.connecting)
+  assert_true(failed.account_controls.login is Some(Waiting))
+  assert_true(
+    failed.account_controls.error is Some(Diagnostic("bridge disconnected")),
+  )
   let (_, retried) = update(test_dispatch(), RemoteCancelClicked, failed)
-  assert_true(retried.account_login is Some(Cancelling(..)))
-  assert_true(retried.account_error is None)
+  assert_true(retried.account_controls.login is Some(Cancelling(..)))
+  assert_true(retried.account_controls.error is None)
 }
 
 ///|
@@ -223,15 +228,16 @@ fn account_loaded(
   result : Result[@protocol.AccountSession?, @account_failure.Failure],
 ) -> (@cmd.Cmd, Model) {
   guard epoch == model.account_epoch else { return (@cmd.none, model) }
-  if model.account_login is Some(Cancelling(cancel_pending~, ..)) {
+  if model.account_controls.login is Some(Cancelling(cancel_pending~, ..)) {
     if cancel_pending {
       return (
         @cmd.none,
         {
           ..model,
-          account_login: Some(
-            Cancelling(connect_pending=false, cancel_pending=true),
-          ),
+          account_controls: {
+            ..model.account_controls,
+            login: Some(Cancelling(connect_pending=false, cancel_pending=true)),
+          },
         },
       )
     }
@@ -239,7 +245,7 @@ fn account_loaded(
     // committed just before cancellation reached it.
     return (
       fetch_account(dispatch, true, epoch),
-      { ..model, account_login: None, },
+      { ..model, account_controls: { ..model.account_controls, login: None, }, },
     )
   }
   let account = match result {
@@ -257,10 +263,13 @@ fn account_loaded(
           ..model,
           export_dialog,
           file_share_dialog,
-          remote_connecting: false,
-          account_login: None,
+          account_controls: {
+            ..model.account_controls,
+            connecting: false,
+            login: None,
+            error: Some(failure),
+          },
           account_checked: true,
-          account_error: Some(failure),
         },
       )
     }
@@ -268,7 +277,7 @@ fn account_loaded(
   let changed = model.account.map(account => account.token) !=
     account.map(account => account.token)
   let feedback_command = if changed ||
-    (model.account_login is Some(Waiting) && account is Some(_)) {
+    (model.account_controls.login is Some(Waiting) && account is Some(_)) {
     dispatch(
       ComposerCommandResult(
         @composer.FeedbackAccountUpdated(signed_in=account is Some(_), changed~),
@@ -290,6 +299,11 @@ fn account_loaded(
   let next = {
     ..model,
     account,
+    browser_questions: if changed && !model.is_desktop {
+      account.map(_ => BrowserCloudQuestions())
+    } else {
+      model.browser_questions
+    },
     cloud_questions: if changed {
       @user_questions.Model()
     } else {
@@ -297,10 +311,13 @@ fn account_loaded(
     },
     export_dialog,
     file_share_dialog,
-    remote_connecting: false,
-    account_login: None,
+    account_controls: {
+      ..model.account_controls,
+      connecting: false,
+      login: None,
+      error: None,
+    },
     account_checked: true,
-    account_error: None,
     console: { ..model.console, busy: false, },
   }
   let (retire_command, next) = if changed && model.is_relay_console() {
@@ -376,7 +393,13 @@ fn account_loaded(
     @cmd.none
   }
   let next = if push_changed {
-    { ..next, web_push: @web_push.State(), }
+    {
+      ..next,
+      account_controls: {
+        ..next.account_controls,
+        web_push: @web_push.State(),
+      },
+    }
   } else {
     next
   }
@@ -398,11 +421,14 @@ fn sign_out_account(
       sign_out(dispatch, token?=model.account.map(account => account.token)),
       {
         ..model,
-        account_error: None,
+        account_controls: {
+          ..model.account_controls,
+          error: None,
+          preferences: AccountPreferences::empty(
+            request=model.account_controls.preferences.request + 1,
+          ),
+        },
         console: { ..model.console, busy: true, access_error: None, },
-        account_preferences: AccountPreferences::empty(
-          request=model.account_preferences.request + 1,
-        ),
       },
     )
   }
@@ -415,7 +441,10 @@ fn sign_out_account(
   )
   (
     @cmd.batch([reset, disconnect_remote(dispatch, epoch)]),
-    { ..next, remote_connecting: true, },
+    {
+      ..next,
+      account_controls: { ..next.account_controls, connecting: true, },
+    },
   )
 }
 

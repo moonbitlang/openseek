@@ -6,6 +6,7 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
+  "moonbitlang/core/set",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/session_search",
   "openseek_desktop/frontend/sidebar/conversation",
@@ -56,6 +57,7 @@ pub(all) struct Actions {
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
   search : @session_search.Model
+  search_state : SearchState
   locale : @i18n.Locale
   mode : Mode
   has_host : Bool
@@ -66,8 +68,6 @@ pub(all) struct Input {
   work_sections : Array[@section.Input]
   update_label : String?
   update_enabled : Bool
-  schedules_active : Bool
-  skills_active : Bool
   settings_active : Bool
   downloads : Bool
   account : Account?
@@ -87,6 +87,17 @@ pub(all) enum Mode {
 pub fn Mode::equal(Self, Self) -> Bool
 pub fn Mode::not_equal(Self, Self) -> Bool
 pub fn Mode::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SearchState {
+  searching_bodies : Bool
+  body_matches : @set.Set[@conversation.Id]
+  excerpts : Map[@conversation.Id, @conversation.SearchExcerpt]
+  errors : Array[String]
+  has_more : Bool
+  coverage_note : String?
+}
+pub fn SearchState::empty() -> Self
 
 // Type aliases
 

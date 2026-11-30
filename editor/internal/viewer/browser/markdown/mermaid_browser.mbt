@@ -79,17 +79,18 @@ fn mermaid_id_is_available(
   owner_document : @rdom.Document,
   id : String,
 ) -> Bool {
+  let candidates = [id, "d\{id}", "i\{id}"]
   let global_document : @js.Nullable[@rdom.Document] = @js.globalThis.get_with_string(
     "document",
   )
-  for candidate in [id, "d" + id, "i" + id] {
+  for candidate in candidates {
     if !document_id_is_available(owner_document, candidate) {
       return false
     }
   }
   if global_document.to_option() is Some(document) &&
     !same_document(owner_document, document) {
-    for candidate in [id, "d" + id, "i" + id] {
+    for candidate in candidates {
       if !document_id_is_available(document, candidate) {
         return false
       }
@@ -120,7 +121,6 @@ fn new_mermaid_id_nonce() -> String {
         words,
       ])
       words
-      .iter()
       .map(word => (word.apply_with_string("toString", [36]) : String))
       .join("-")
     } else {
@@ -146,5 +146,5 @@ fn fallback_mermaid_nonce() -> String {
   )
   let random : @js.Value = random.apply_with_string("toString", [36])
   let suffix : String = random.apply_with_string("slice", [2])
-  now + "-" + suffix
+  "\{now}-\{suffix}"
 }

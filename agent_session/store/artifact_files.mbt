@@ -5,7 +5,7 @@ pub async fn SessionStore::artifact_dir(
   self : SessionStore,
   id : @agent_session.SessionId,
 ) -> String {
-  self.scratch_dir(id) + "/artifact"
+  "\{self.scratch_dir(id)}/artifact"
 }
 
 ///|

@@ -484,8 +484,15 @@ pub(all) struct State {
   // across conversation switches. Search and font preferences remain shared.
   office_zoom : Int32
   office_zoom_preferences : Map[@common.Uri, OfficeZoomPreference]
+  office_slides : Map[@common.Uri, Int32]
+  office_slide_notes : Map[@common.Uri, Map[Int32, String]]
+  office_notes_open : Bool
+  office_outlines : Map[@common.Uri, Array[@office_viewer.WordOutlineEntry]]
   office_pages_open : Bool
+  office_pages_tab : OfficePagesTab
+  pdf_invert_dark : Bool
   office_query : String
+  office_search_match : (Int32, Int32)?
   office_prefer_system_fonts : Bool
   office_navigation : OfficeCitationNavigation?
   // Browser selection is provisional until the user accepts its preview.
@@ -623,11 +630,8 @@ pub(all) struct State {
   // HEAD read is in flight; recording that request by path prevents a slow
   // read from being superseded by every Changes poll.
   background_review_requests : Map[@common.Uri, Int32]
-  // Whether the explorer pane was visible on the preceding sync pass. This is
-  // stricter than the enclosing dock being open: with a file active the tree
-  // toggle (and narrow drill-down) can hide the explorer while the dock stays
-  // open. Retaining this transition bit keeps Changes refresh behavior
-  // independent from whether any file watcher remains active.
+  // Previous visibility of the Host explorer, or of either Cloud Git view.
+  // Reopening a view refreshes its inventory even if a watcher stayed active.
   explorer_was_visible : Bool
   // The effective paths most recently requested from the Host (`None` =
   // parked). Recursive selections omit ordinary paths already covered by the
@@ -696,8 +700,15 @@ pub fn State::empty() -> State {
     tree_open: false,
     office_zoom: 100,
     office_zoom_preferences: Map([]),
+    office_slides: Map([]),
+    office_slide_notes: Map([]),
+    office_notes_open: false,
+    office_outlines: Map([]),
     office_pages_open: false,
+    office_pages_tab: PagesThumbnails,
+    pdf_invert_dark: false,
     office_query: "",
+    office_search_match: None,
     office_prefer_system_fonts: false,
     office_navigation: None,
     office_selection: None,
@@ -822,7 +833,12 @@ pub fn State::prepare_owner(
     tree_open: self.tree_open,
     office_zoom: self.office_zoom,
     office_zoom_preferences: self.office_zoom_preferences,
+    office_slide_notes: self.office_slide_notes,
+    office_notes_open: self.office_notes_open,
+    office_outlines: self.office_outlines,
     office_pages_open: self.office_pages_open,
+    office_pages_tab: self.office_pages_tab,
+    pdf_invert_dark: self.pdf_invert_dark,
     office_query: self.office_query,
     office_prefer_system_fonts: self.office_prefer_system_fonts,
     pdf_generation: self.pdf_generation,
@@ -834,6 +850,7 @@ pub fn State::prepare_owner(
     review_diff_ignore_comments: self.review_diff_ignore_comments,
     review_diff_ignore_tests: self.review_diff_ignore_tests,
     changes_generation: self.changes_generation,
+    git_graph_generation: self.git_graph_generation,
     request_epoch: self.request_epoch + 1,
     file_link_generation: self.file_link_generation,
     review_generation: self.review_generation,
@@ -889,6 +906,7 @@ pub(all) struct Ctx {
   thinking : @protocol.Thinking?
   owner : @interop.ConversationIdentity
   cloud_files : CloudFiles?
+  cloud_overview_open : Bool
   feedback_enabled : Bool
   // The current placement incarnation for filesystem request/reply fencing.
   request_epoch : Int32
@@ -1050,8 +1068,28 @@ pub(all) enum Msg {
   OfficeZoomChanged(String)
   OfficeFitWidth
   OfficePagesToggled
+  OfficePagesTabSelected(OfficePagesTab)
+  OfficeWordOutlineSelected(selector~ : String, path~ : String, title~ : String)
+  OfficeNotesToggled
+  OfficeSlideStepped(Int32)
+  OfficeSlideChanged(String)
+  OfficeSlideReported(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    slide~ : Int32,
+  )
   OfficeWidthFitted(@interop.ConversationIdentity, Int32, @common.Uri, Int32)
   OfficeSearchChanged(String)
+  OfficeFind(Bool)
+  OfficeSearchCounted(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    query~ : String,
+    current~ : Int32,
+    total~ : Int32,
+  )
   OfficeSystemFontsToggled
   PdfStateChanged(
     owner~ : @interop.ConversationIdentity,
@@ -1093,7 +1131,10 @@ pub(all) enum Msg {
   PdfCaptureDismissed(PdfCapturePreview)
   PdfPageChanged(String)
   PdfFitWidth
+  PdfFitPage
   PdfRotated
+  PdfRotatedCounterClockwise
+  PdfInvertToggled
   PdfFind(Bool)
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
@@ -1255,14 +1296,14 @@ pub(all) enum Msg {
   // One Host-side `moon tree --package --json` request settled. The complete
   // owner/epoch/path/generation tuple fences checkout and close/reopen races.
   PackageGraphRequestLoaded(
-    owner~ : @interop.ConversationKey,
+    owner~ : @interop.ConversationIdentity,
     epoch~ : Int32,
     path~ : @common.Uri,
     generation~ : Int32,
     source~ : String,
   )
   PackageGraphRequestFailed(
-    owner~ : @interop.ConversationKey,
+    owner~ : @interop.ConversationIdentity,
     epoch~ : Int32,
     path~ : @common.Uri,
     generation~ : Int32,
@@ -1505,31 +1546,6 @@ pub extend FileEntry with Eq::{equal, not_equal}
 pub extend FileIndex with Eq::{equal, not_equal}
 
 ///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend GitCommitFiles with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend GitGraphState with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend HistoryBlob with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend HistoryDiffDoc with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend HistoryDiffSide with Eq::{equal, not_equal}
-
-///|
 pub extend ReconciledPlacement with Eq::{equal, not_equal}
 
 ///|
@@ -1546,16 +1562,6 @@ pub extend PackageGraphState with Eq::{equal, not_equal}
 
 ///|
 pub extend ReviewDiffLayout with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `Debug::to_repr` via the trait or `Repr(value)` instead", skip_current_package=true)
-#doc(hidden)
-pub extend ReviewDiffMode with Debug::{to_repr}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend ReviewDiffMode with Eq::{equal, not_equal}
 
 ///|
 pub extend ReviewState with Eq::{equal, not_equal}

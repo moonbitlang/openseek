@@ -28,7 +28,7 @@ The debug app has a separate application ID and can coexist with the release.
 
 The existing `Desktop release` workflow builds Android on `main` alongside
 macOS, Windows and Browser. It reuses that run's Browser archive, stamps the
-same version into the APK, then uploads `SeekMoon-android.apk` to both OSS and
+same version into the APK, then uploads `MoonBit365-android.apk` to both OSS and
 S3. The publisher verifies size and SHA-256 before adding `platforms.android`
 to the API-owned release manifest. The homepage reads that manifest; the
 Android download card appears once a release includes the APK.
@@ -56,7 +56,7 @@ export OPENSEEK_ANDROID_KEY_ALIAS=release
 node android/build.mjs --release
 ```
 
-Output: `desktop/dist/SeekMoon-android.apk`. Without `--browser-bundle`, the
+Output: `desktop/dist/MoonBit365-android.apk`. Without `--browser-bundle`, the
 script builds the frontend from the checkout. CI passes
 `--browser-bundle desktop/dist/SeekMoon.browser.tar.gz` from the same release.
 The APK's version defaults to `desktop/moon.mod`; `-PreleaseVersion=X.Y.Z`

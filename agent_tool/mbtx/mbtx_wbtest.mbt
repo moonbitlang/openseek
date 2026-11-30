@@ -219,7 +219,7 @@ fn spawn_verbs(bullet : String) -> Array[String] {
   let list = bullet[:cut]
   let list = if list is [.. head, '.'] { head } else { list }
   [
-    for part in list.split(", ").collect() => part.to_owned()
+    for part in list.split(", ") => part.to_owned()
   ]
 }
 
@@ -248,7 +248,7 @@ test "the mbtx description carries the rendered spawn list" {
     auto_background_after_ms=5_000,
     foreground_timeout_ms=120_000,
     build_timeout_ms=20_000,
-    workspace_writes=ExceptSource,
+    workspace_writes=Allowed,
   )
   assert_true(text.contains(spawn_list_markdown()))
 }

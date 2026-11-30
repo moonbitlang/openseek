@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/openseek_tui/cmd/tui",
+  "moonbitlang/openseek/cli",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+}
+
+warnings = "+unnecessary_annotation"
+
+supported_targets = "+native+wasm"
+
+pkgtype(kind: "executable")
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/async/stdio" ],
+)

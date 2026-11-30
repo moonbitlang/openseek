@@ -2,7 +2,7 @@
 fn ApiState::preview_tool(self : ApiState, account? : String) -> @mcp.Tool {
   {
     name: "preview_open",
-    description: "Show a generated workspace file to the user in this conversation's SeekMoon file/preview panel. Supply a workspace-relative path using forward slashes. Reuses the existing HTML/HTM, PDF, image, Office, code and text viewers. This presents a file to the user; it does not read file contents for the agent or open an external website (use browser_open for URLs). An opening result only acknowledges that the open request was accepted, not that the file exists, has loaded, or has finished rendering. Background conversation requests stay with that conversation and open when the user returns, without changing chat focus.",
+    description: "Show a generated workspace file to the user in this conversation's MoonBit 365 file/preview panel. Supply a workspace-relative path using forward slashes. Reuses the existing HTML/HTM, PDF, image, Office, code and text viewers. This presents a file to the user; it does not read file contents for the agent or open an external website (use browser_open for URLs). An opening result only acknowledges that the open request was accepted, not that the file exists, has loaded, or has finished rendering. Background conversation requests stay with that conversation and open when the user returns, without changing chat focus.",
     input_schema: {
       "type": "object",
       "additionalProperties": false,

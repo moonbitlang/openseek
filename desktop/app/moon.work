@@ -2,6 +2,8 @@ members = [
   ".",
   "../..",
   "../../protocol",
+  "../../github_workspace",
+  "../../connectors",
   "../../editor",
   "..",
   "../backend",

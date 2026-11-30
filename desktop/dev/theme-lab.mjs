@@ -38,7 +38,7 @@ export async function openThemeLab(page) {
   app.liveSessions[0].title = 'Review the application theme';
   app.sessionEvents = [
     { sequence: 1, item: { kind: 'user', payload: { content: 'Check the application colors and the file panel.' } } },
-    { sequence: 2, item: { kind: 'assistant', payload: { content: '## Theme review\n\nThe preview uses the **real application components**, including the composer and file viewer.\n\n- Inspect text and surface contrast.\n- Open menus and settings to check interaction states.\n\n```moonbit\nfn main {\n  println("Hello, SeekMoon")\n}\n```' } } },
+    { sequence: 2, item: { kind: 'assistant', payload: { content: '## Theme review\n\nThe preview uses the **real application components**, including the composer and file viewer.\n\n- Inspect text and surface contrast.\n- Open menus and settings to check interaction states.\n\n```moonbit\nfn main {\n  println("Hello, MoonBit 365")\n}\n```' } } },
     { sequence: 3, item: { kind: 'assistant', payload: { content: '', tool_calls: [{ id: 'theme-check', name: 'mbtx', arguments: JSON.stringify({ source: 'fn main { println("Preview ready") }' }) }] } } },
     { sequence: 4, item: { kind: 'tool_result', payload: { tool_call_id: 'theme-check', tool_name: 'mbtx', content: 'Preview ready', is_error: false, brief: 'Check theme preview' } } },
     { sequence: 5, item: { kind: 'assistant', payload: { content: 'Open [src/main.mbt](src/main.mbt) or [README.md](README.md) to inspect the editor and Markdown preview. No commands or model calls are executed in this demo.' } } },
@@ -51,7 +51,7 @@ export async function openThemeLab(page) {
     { name: 'main.mbt', is_dir: false },
     { name: 'lib.mbt', is_dir: false },
   ];
-  app.workingFiles['README.md'] = '# Theme preview\n\nRendered by the real **SeekMoon** Markdown viewer.\n\n> Open settings, menus, and the terminal to inspect more components.\n';
+  app.workingFiles['README.md'] = '# Theme preview\n\nRendered by the real **MoonBit 365** Markdown viewer.\n\n> Open settings, menus, and the terminal to inspect more components.\n';
   await app.install({ offlineAssets: assets });
   for (const [path, file, contentType] of [
     ['/dev/theme-lab.html', new URL('./theme-lab.html', import.meta.url), 'text/html'],

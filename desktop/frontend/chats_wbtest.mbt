@@ -1,4 +1,38 @@
 ///|
+fn Model::archive_groups_for_test(
+  self : Model,
+  cloud_rows~ : Array[@conversation.Input] = [],
+) -> Array[@archived_chats.Group] {
+  archived_groups(
+    self.devices.map(DeviceState::archive),
+    self.focused,
+    self.is_desktop,
+    self.console.roster,
+    self.codex.archived_catalog(),
+    cloud_rows,
+    self.locale,
+  )
+}
+
+///|
+test "archived families appear as one project row" {
+  let archived_model = test_model().with_dev(dev => {
+    ..dev,
+    archived: [archived_item("chat"), archived_item("chat-sr-1")],
+  })
+  // The archived family is one row on the archived page, filed under the
+  // project its record belongs to.
+  guard archived_model.archive_groups_for_test()
+    is [{ kind: Project(_), rows: [archived], }] else {
+    fail("expected one archived parent conversation")
+  }
+  assert_eq(archived.id().conversation(), "chat")
+  assert_true(
+    archived.trailing is [@conversation.Restore(_), @conversation.Delete(_)],
+  )
+}
+
+///|
 test "Chats exclude retired local history and user named workspaces remain projects" {
   let channel = @interop.ChannelId::Local
   let root = channel.test_resource("/app-data/workspaces")
@@ -42,7 +76,7 @@ test "Chats exclude retired local history and user named workspaces remain proje
   assert_true(input.chat_sections[0].entries is [_])
   // The retired chat's archive reaches neither the sidebar nor the archived
   // page.
-  assert_true(model.archived_chat_groups().is_empty())
+  assert_true(model.archive_groups_for_test().is_empty())
   assert_true(model.account is None)
 }
 
@@ -249,7 +283,8 @@ test "Host catalogs retain project history and exclude retired standalone histor
   )
   assert_eq(model.dev().archived.map(item => item.id), [archived.id])
   assert_true(
-    model.archived_chat_groups() is [{ kind: Project(_), rows: [{ id, .. }], }] &&
+    model.archive_groups_for_test()
+    is [{ kind: Project(_), rows: [{ id, .. }], }] &&
     id.conversation() == archived.id,
   )
 }

@@ -187,7 +187,7 @@ pub fn Draft::prompt(self : Draft) -> String {
 }
 
 ///|
-fn Draft::without_mention(self : Draft, index : Int32) -> Draft {
+pub fn Draft::without_mention(self : Draft, index : Int32) -> Draft {
   guard self.mentions.get(index) is Some(_) else { return self }
   let mentions = self.mentions.copy()
   ignore(mentions.remove(index))
@@ -204,7 +204,7 @@ fn Draft::reconciled(self : Draft, source~ : Draft, incoming~ : Draft) -> Draft 
   } else if incoming.task.is_empty() || incoming.task == self.task {
     self.task
   } else {
-    incoming.task + "\n\n" + self.task
+    "\{incoming.task}\n\n\{self.task}"
   }
   let mentions = if incoming.mentions == source.mentions {
     self.mentions
@@ -356,7 +356,10 @@ fn Input::completion(
       }
     }
     Symbols => {
-      guard owner.host() is Some(_) && self.root is Some(_) else { return None }
+      guard self.root is Some(_) &&
+        (owner is Host(_) || self.cloud_access is Some(_)) else {
+        return None
+      }
       let items = symbols.items.filter(item => {
         trigger.matches([item.label, item.detail])
       })

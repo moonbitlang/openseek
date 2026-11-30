@@ -6,7 +6,7 @@ pub async fn run_cli() -> Unit {
       @stdio.stderr.text.write("error: \{@cli.failure_message("\{error}")}\n") catch {
         _ => ()
       }
-      @sys.exit(1)
+      @env.exit(1)
     }
   }
 }

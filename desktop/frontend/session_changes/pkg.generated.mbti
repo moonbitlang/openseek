@@ -5,6 +5,7 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
+  "moonbitlang/github_workspace/types",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/protocol",
@@ -57,7 +58,7 @@ pub(all) enum Msg {
   Remove(@interop.ConversationKey, @protocol.SessionArtifact)
   RemoveAll(@interop.ConversationKey, Array[@protocol.SessionArtifact])
   Removed(@interop.ConversationKey, @protocol.SessionArtifact, Result[@protocol.SessionArtifacts, String])
-  Summarized(url~ : String, generation~ : Int32, Result[@protocol.GitPullRequest?, String])
+  Summarized(url~ : String, generation~ : Int32, Result[@types.GitPullRequest?, String])
   BatchLookup(channel~ : @interop.ChannelId, urls~ : Array[String], force~ : Bool)
   BatchSummarized(Result[@protocol.GithubPullRequestSummariesReply, String])
   RecordSummary(PullRequest)

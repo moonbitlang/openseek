@@ -185,7 +185,7 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(account.isHittable && general.isHittable)
         XCTAssertTrue(account.label.contains(name))
         XCTAssertLessThan(account.frame.midY, general.frame.midY)
-        let improve = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Help improve SeekMoon", "帮助改进 SeekMoon"])).firstMatch
+        let improve = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Help improve MoonBit 365", "帮助改进 MoonBit 365"])).firstMatch
         XCTAssertTrue(improve.waitForExistence(timeout: 8))
         keepScreenshot(app, name: "Unified settings")
 

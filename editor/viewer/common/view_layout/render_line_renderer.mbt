@@ -770,9 +770,8 @@ fn render_line(
       $|class="\{part_class}"
     if part_renders_whitespace {
       let mut part_width = 0
-      let mut probe_index = char_index
       let mut probe_visible = visible_column
-      while probe_index < part_end_index {
+      for probe_index in char_index..<part_end_index {
         let charcode = view.unsafe_get(probe_index).to_int()
         let char_width = if charcode == cc_tab {
           tab_size - probe_visible % tab_size
@@ -783,7 +782,6 @@ fn render_line(
         if probe_index >= faux_indent_length {
           probe_visible += char_width
         }
-        probe_index += 1
       }
       if part_renders_whitespace_with_width {
         html.write_string(" style=\"width:")

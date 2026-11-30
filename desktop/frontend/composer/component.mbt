@@ -211,6 +211,7 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
     {
       ..self,
       cloud_access: input.cloud_access,
+      symbol_cache: SymbolCache(),
       attachment_sequence: sequence,
       attachment_requests: requests,
     }
@@ -316,7 +317,7 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
         } else if value.is_empty() || value == local_draft {
           Some(local_draft)
         } else {
-          Some(value + "\n\n" + local_draft)
+          Some("\{value}\n\n\{local_draft}")
         }
       (Some(_), None, Some(value)) => Some(value)
     }
@@ -1018,9 +1019,7 @@ fn Model::update(
         return (self, @cmd.none)
       }
       guard self.callback_entry(input, identity, root) is Some(target) &&
-        target.attachment_requests
-        .iter()
-        .any(request => {
+        target.attachment_requests.any(request => {
           request.id == id &&
           request.phase is (AttachmentConfirming(_) | AttachmentStaged(_))
         }) else {
@@ -1035,9 +1034,9 @@ fn Model::update(
     }
     AttachmentImported(identity, root, id, result) => {
       guard self.callback_entry(input, identity, root) is Some(target) &&
-        target.attachment_requests
-        .iter()
-        .any(request => request.id == id && request.phase is AttachmentImporting) else {
+        target.attachment_requests.any(request => {
+          request.id == id && request.phase is AttachmentImporting
+        }) else {
         return (self, @cmd.none)
       }
       let next = match result {
@@ -1514,11 +1513,11 @@ fn Model::editing_subscriptions(
         Trigger::parse(entry.draft.task, inline_markers="$#") is Some(trigger) &&
         trigger.marker() == "#" {
         let owner = entry.owner
-        guard owner.host() is Some(host) else { return @sub.none }
         let query = trigger.query()
         subs.push(
           @symbols.searching(
-            host,
+            owner,
+            cloud?=input.cloud_access,
             query,
             root~,
             loaded=items => emit(SymbolsLoaded(owner~, root~, query~, items~)),

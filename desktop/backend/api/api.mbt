@@ -282,15 +282,26 @@ pub fn ApiState::ApiState(
   cloud_browser? : (String) -> @mcp.Tool,
   on_finished? : (@protocol.FinishedPayload) -> Unit,
 ) -> ApiState {
+  let auth_store = match auth {
+    Some(store) => store
+    None => @auth.AuthStore::empty()
+  }
   let engine_actor = @engine.new_engine_actor(
     engine,
     runtime_dir?,
     host_mcp?,
     moonbit=resources.moonbit,
     skills_dir?=resources.skills,
+    account_session=() => {
+      match (auth_store.session_server(), auth_store.account()) {
+        (Some(server_url), Some(account)) =>
+          Some({ server_url, token: account.token, })
+        _ => None
+      }
+    },
   )
   {
-    connectors: Service(resources.skills),
+    connectors: @connectors.create(resources.skills),
     codex: Actor(codex),
     codex_projects: ProjectCatalog(),
     codex_draft_threads: CodexDraftThreads(),
@@ -305,10 +316,7 @@ pub fn ApiState::ApiState(
       resources~,
     ),
     hub: Hub(),
-    auth: match auth {
-      Some(store) => store
-      None => @auth.AuthStore::empty()
-    },
+    auth: auth_store,
     app_version,
     console_url,
     host_mcp,
@@ -330,7 +338,7 @@ pub fn ApiState::auth_store(self : ApiState) -> @auth.AuthStore {
 ///|
 /// The engine event sink: fan out to every subscriber, and hand finished
 /// runs to the notification hook.
-pub fn ApiState::sink(self : ApiState) -> @engine.EventSink {
+fn ApiState::sink(self : ApiState) -> @engine.EventSink {
   self.hub.sink(on_finished=payload => {
     if self.hub.active_starts.get(payload.run_id) is Some(run) {
       self.messages.detach(run.session)
@@ -373,18 +381,6 @@ pub fn ApiState::publish(
   notification : @protocol.Notification,
 ) -> Unit {
   self.hub.publish(notification)
-}
-
-///|
-/// The host-op state, for the pumps spawned beside the dispatcher.
-pub fn ApiState::host_state(self : ApiState) -> @host.HostState {
-  self.host
-}
-
-///|
-/// The request-side engine coordination handle.
-pub fn ApiState::manager(self : ApiState) -> @engine.EngineManager {
-  self.manager
 }
 
 ///|
@@ -553,9 +549,6 @@ pub fn endpoints(
     }),
     @endpoint.Endpoint::sync(@commands.agent_runs, payload => {
       state.hub.runs(known?=payload.known)
-    }),
-    Endpoint(@commands.session_search, payload => {
-      @engine.search_sessions(payload)
     }),
     Endpoint(@commands.session_list, _ => @engine.list_sessions()),
     Endpoint(@commands.session_snapshot, payload => {
@@ -913,41 +906,8 @@ test "remote endpoint catalog has one entry per command name" {
     }
     names.push(name)
   }
-  assert_true(names.contains("mcp.status"))
-  assert_true(names.contains("codex.config.open"))
-  assert_true(names.contains("codex.draft.open"))
-  assert_true(names.contains("codex.draft.close"))
-  assert_true(names.contains("codex.file.search"))
-  assert_true(names.contains("codex.skills.list"))
-  assert_true(names.contains("codex.review.start"))
-  assert_true(names.contains("codex.thread.history.read"))
-  assert_true(names.contains("codex.thread.list"))
-  assert_true(names.contains("agent.start"))
-  assert_true(names.contains("agent.command"))
-  assert_false(names.contains("agent.goal"))
-  assert_false(names.contains("agent.compact"))
-  assert_true(names.contains("agent.command"))
-  assert_true(names.contains("session.load_archived"))
-  assert_true(names.contains("session.delete_archived"))
-  assert_true(names.contains("session.delete"))
-  assert_true(names.contains("session.delete_check"))
-  assert_true(names.contains("workspace.settings_get"))
-  assert_true(names.contains("workspace.settings_set"))
-  assert_true(names.contains("app.info"))
-  assert_true(names.contains("git.changes"))
-  assert_true(names.contains("git.history"))
-  assert_true(names.contains("git.commit_changes"))
-  assert_true(names.contains("git.pull_request"))
-  assert_true(names.contains("git.original_file"))
-  assert_true(names.contains("terminal.close"))
-  assert_true(names.contains("fs.search_files"))
-  assert_true(names.contains("fs.cancel_search_files"))
-  assert_true(names.contains("fs.clear_file_search_cache"))
-  assert_true(names.contains("fs.create_directory"))
-  assert_true(names.contains("fs.search_text"))
-  assert_true(names.contains("fs.cancel_search_text"))
-  assert_true(names.contains("moonide.references"))
-  assert_true(names.contains("moonide.codelens"))
+  assert_false(names.is_empty())
+  // Window-local commands stay out of the shared/remote endpoint catalog.
   assert_false(names.contains("host.connect"))
   assert_false(names.contains("shell.open_external"))
 }

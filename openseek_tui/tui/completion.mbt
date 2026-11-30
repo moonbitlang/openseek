@@ -29,9 +29,10 @@ fn CompletionState::reset(self : CompletionState) -> Unit {
 
 ///|
 /// The composer's text when it holds a single-line entry in input mode — the
-/// precondition shared by completion, slash-command parsing, and slash-entry
-/// detection. None in shell mode or for multi-line input, neither of which is a
-/// slash context.
+/// precondition for completion, and for slash-command parsing and slash-entry
+/// detection apart from commands that take multi-line arguments (see
+/// `registered_multiline_invocation`). None in shell mode or for multi-line
+/// input.
 fn single_line_input_text(composer : @composer.Model) -> String? {
   guard composer.mode().is_input() else { return None }
   let text = composer.text()
@@ -75,10 +76,11 @@ fn completion_menu_for_composer(
 ///
 /// Returns None when no slash commands are configured, so a consumer that has
 /// not opted into the feature keeps submitting `/`-prefixed lines as ordinary
-/// input. When the feature is enabled, parsing is independent of whether the
-/// specific name is registered — an unknown command still dispatches so the
+/// input. When the feature is enabled, a single-line entry parses whether or
+/// not the name is registered — an unknown command still dispatches so the
 /// handler reports it rather than the agent receiving it as a prompt or it
-/// being swallowed as a no-completion notice.
+/// being swallowed as a no-completion notice. A multi-line entry parses only
+/// for a registered command that takes multi-line arguments.
 fn slash_command_invocation_for_composer(
   commands : @slash.SlashCommands,
   composer : @composer.Model,
@@ -86,8 +88,30 @@ fn slash_command_invocation_for_composer(
   if commands.is_empty() {
     return None
   }
-  guard single_line_input_text(composer) is Some(text) else { return None }
-  @slash.SlashCommandInvocation::parse(text)
+  match single_line_input_text(composer) {
+    Some(text) => @slash.SlashCommandInvocation::parse(text)
+    None => registered_multiline_invocation(commands, composer)
+  }
+}
+
+///|
+/// A multi-line entry whose first word names a configured command that takes
+/// multi-line arguments, such as `/ultrareview` followed by Shift-Enter and a
+/// focus paragraph. Its arguments keep their line breaks. Any other multi-line
+/// entry stays ordinary input: a prompt that begins with a path
+/// (`/usr/lib/...`) or with another command's name (`/exit` and a newline).
+fn registered_multiline_invocation(
+  commands : @slash.SlashCommands,
+  composer : @composer.Model,
+) -> @slash.SlashCommandInvocation? {
+  guard composer.mode().is_input() else { return None }
+  guard @slash.SlashCommandInvocation::parse(composer.text())
+    is Some(invocation) &&
+    commands.get(invocation.name()) is Some(spec) &&
+    spec.multiline_arguments() else {
+    return None
+  }
+  Some(invocation)
 }
 
 ///|
@@ -222,8 +246,9 @@ async fn Ui::accept_completion(self : Self) -> Event? {
 
 ///|
 /// Whether the composer holds a slash-command entry: the feature is enabled and
-/// the single-line input begins with `/`. Such a line is completed or dispatched
-/// on Enter, never queued as a prompt — not even a lone `/`, which is not yet a
+/// either the single-line input begins with `/`, or a multi-line input begins
+/// with the name of a configured command that takes multi-line arguments. Such an entry is completed or dispatched on
+/// Enter, never queued as a prompt — not even a lone `/`, which is not yet a
 /// valid invocation but must not be queued as literal text.
 fn composer_is_slash_entry(
   commands : @slash.SlashCommands,
@@ -232,8 +257,10 @@ fn composer_is_slash_entry(
   if commands.is_empty() {
     return false
   }
-  guard single_line_input_text(composer) is Some(text) else { return false }
-  text.has_prefix("/")
+  match single_line_input_text(composer) {
+    Some(text) => text.has_prefix("/")
+    None => registered_multiline_invocation(commands, composer) is Some(_)
+  }
 }
 
 ///|
@@ -306,6 +333,11 @@ fn command_specs() -> Array[@slash.SlashCommandSpec] {
   [
     SlashCommandSpec(name="exit", description="exit the TUI"),
     SlashCommandSpec(name="compact", description="compact the conversation"),
+    SlashCommandSpec(
+      name="review",
+      description="review the branch",
+      multiline_arguments=true,
+    ),
   ]
 }
 
@@ -367,6 +399,37 @@ test "enter dispatches the accepted command name with no arguments" {
     }
     assert_eq(name, "compact")
     assert_eq(arguments, "")
+  }
+}
+
+///|
+test "a multi-line entry dispatches only a command that opts in" {
+  let specs = command_specs()
+  guard ui_enter_decision(
+      specs,
+      composer_with("/review\nfirst line\nsecond line"),
+      CompletionState(),
+      menu_visible=true,
+    )
+    is RunSlashCommand(name~, arguments~) else {
+    fail("expected the multi-line /review entry to dispatch")
+  }
+  assert_eq(name, "review")
+  assert_eq(arguments, "first line\nsecond line")
+  assert_true(composer_is_slash_entry(specs, composer_with("/review\nfocus")))
+  // Every other multi-line entry stays ordinary input that Enter sends and
+  // Tab queues: one that starts with a command that takes no multi-line text,
+  // a pasted command with a trailing newline, or a path.
+  for
+    text in [
+      "/compact\nWhat does this do?", "/exit\n", "/usr/lib/libfoo.so is missing\nwhy?",
+    ] {
+    let composer = composer_with(text)
+    assert_true(
+      ui_enter_decision(specs, composer, CompletionState(), menu_visible=true)
+      is SubmitInput,
+    )
+    assert_true(!composer_is_slash_entry(specs, composer))
   }
 }
 
@@ -540,8 +603,11 @@ test "a slash-command line is never queued as a prompt" {
   assert_true(composer_is_slash_entry(specs, composer_with("/")))
   // Ordinary text is not.
   assert_false(composer_is_slash_entry(specs, composer_with("hello")))
-  // Multi-line input is never a slash entry.
+  // Multi-line input is a slash entry only for a command that takes
+  // multi-line arguments.
+  assert_true(composer_is_slash_entry(specs, composer_with("/review\nx")))
   assert_false(composer_is_slash_entry(specs, composer_with("/compact\nx")))
+  assert_false(composer_is_slash_entry(specs, composer_with("/path\nx")))
   // With the feature disabled, a slash line is ordinary input (queueable).
   let no_commands : @slash.SlashCommands = []
   assert_false(composer_is_slash_entry(no_commands, composer_with("/path")))

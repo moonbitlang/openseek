@@ -21,10 +21,10 @@ phase never starts; no exit-code or output archaeology is needed to tell the
 stages apart, which matters because `moon run` alone exits 1 for a rejected
 build and a trapped program alike, and diagnostics in a merged stream prove
 nothing (a snippet legitimately runs `moon check` as a child process). On
-success the RUN phase execs `moonrun` directly on the artifact moon reported
-in its `{"artifacts_path":[…]}` line — the same process `moon run` would have
-exec'd — with the workspace (or explicit `cwd`) as the program's working
-directory, so relative reads reach workspace files while build artifacts stay
+success the RUN phase execs `moonrun --daemon` on the artifact moon reported
+in its `{"artifacts_path":[…]}` line. Nested Wasm runs can share the same V8
+host for the lifetime of the script. The program runs in the workspace (or
+explicit `cwd`), so relative reads reach workspace files while build artifacts stay
 out of your `_build`. A failure there is labeled `run failed (exit N) at RUNTIME — … from
 the run, not the build`. Compiler diagnostics are rewritten to stable
 `source:LINE:COL` locations (or the supplied filename), and build output (warnings under
@@ -94,11 +94,11 @@ with `args=["--help"]`. No standalone `read` tool is registered.
   (comma-separated module paths), then the program including its own `main`.
   Use `fn main` for the entry point. It infers async and error effects.
 - `filename` (string): a `.mbtx` script name or path. Ordinary names, including
-  `check.mbtx`, resolve from the workspace root. `@builtin/check.mbtx` runs the
-  copy of `share/workflow/check.mbtx` embedded in the binary at build time
+  `check.mbtx`, resolve from the workspace root. `@builtin/read.mbtx` runs the
+  copy of `share/workflow/read.mbtx` embedded in the binary at build time
   (`generated_bundled_workflows.mbt`), so bundled workflows need no files beside
   the executable. Other namespaces are reserved for future use and currently
-  rejected. Use `./@builtin/check.mbtx` for a literal workspace path;
+  rejected. Use `./@builtin/read.mbtx` for a literal workspace path;
   absolute paths remain absolute. There is no fallback between locations.
   Supply at least one of these two fields. `cwd` does not change resolution. A filename-only call
   reads the current file once and compiles that snapshot through the same
@@ -144,17 +144,16 @@ the workspace, not mbtx. Use it for self-contained scripts; to exercise
 your working-tree code, add a `*_test.mbt` to that package and run `moon test`
 from a snippet (`@shell.Cmd("moon", ["test", ...])`).
 
-## Sandbox policy and source-file protection
+## Sandbox policy and role confinement
 
 The wasm run carries a moonrun policy on every platform. Unsupported FFI is
 reported by the wasm compiler through normal build diagnostics. The snippet
-may read anywhere. It may write inside its own `@fs.tmpdir()` and any
-caller-provided scratch lab, and — for the main agent only — anywhere in the
-workspace except MoonBit sources, manifests, `.mbtx` scripts and `.git`, in
-any letter case. A scratch lab inside the workspace (the default session
-store is `<workspace>/.openseek`) keeps its own source writes; the exclusions
-skip its subtree. Read-only and worker roles get no workspace grant. Changing
-source belongs to the file tools.
+may read anywhere. It may write inside its own `@fs.tmpdir()`, any
+caller-provided scratch lab, and — for the main agent only — anywhere inside
+the workspace. Inside the workspace, prompts and tool descriptions guide the
+main agent to prefer `edit`/`multi_edit`, `write`, and `remove` for MoonBit
+source files, manifests, and deletions rather than blocking workspace source
+writes in the policy. Read-only and worker roles get no workspace grant.
 Process spawning is checked against the
 implementation's allowlist; the
 live tool description summarizes the command surface the model should use.
@@ -167,12 +166,11 @@ files, including writes attempted by allowed child commands. Worker roles use a
 separate profile that permits their own worktree and denies sibling/shared
 roots. The moonrun policy remains the cross-platform boundary.
 
-A denied write surfaces inside the program as a bare OS error (e.g.
-`OSError("@fs.open(): \"keep.mbt\": Operation not permitted")`), which on its
-own reads like a filesystem fault. When a sandboxed run's output shows such a
-denial on a protected source path, the tool result appends an explanation: the
-sandbox denied the write by design, the snippet should not try to work around
-it, and source changes belong to the `edit` tool. Only a run that did not exit
+A denied write or spawn surfaces inside the program as a bare OS error (e.g.
+`OSError("@fs.open(): \"/outside/escape.txt\": Permission denied")`), which on
+its own reads like a filesystem fault. When a sandboxed run's output shows a
+policy refusal or a role-profile denial, the tool result appends an explanation
+describing the boundary that fired. Only a run that did not exit
 0 is classified this way: output is data, and a program that prints a file or
 a log containing the refusal wording — as the bundled read workflow does when
 the file happens to contain it — is not being refused. A snippet that caught a

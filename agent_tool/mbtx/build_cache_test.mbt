@@ -163,7 +163,7 @@ async test "cache: a build stopped mid-way retires its generation" {
       #|import { "moonbitlang/core/async" }
       #|---
       #|
-      #|async fn main {
+      #|fn main {
       #|  println(1)
       #|}
     @async.with_task_group(group => {
@@ -269,7 +269,7 @@ async test "cache: a detached job's cleanup keeps the cache and its own run" {
         #|import { "moonbitlang/core/async" }
         #|---
         #|
-        #|async fn main {
+        #|fn main {
         #|  @async.sleep(300)
         #|  println("late")
         #|}

@@ -142,14 +142,7 @@ fn MarkerDecorationsService::acquire_model(
       }
       self.model_registrations.set(model_id, registration)
       let uri_key = model.uri.to_string()
-      let model_ids = match self.model_ids_by_uri.get(uri_key) {
-        Some(ids) => ids
-        None => {
-          let ids : Array[Int32] = []
-          self.model_ids_by_uri.set(uri_key, ids)
-          ids
-        }
-      }
+      let model_ids = self.model_ids_by_uri.get_or_init(uri_key, () => [])
       model_ids.push(model_id)
       // Ordering is contractual: content watch, model-dispose watch, seed.
       registration.content_subscription = Some(

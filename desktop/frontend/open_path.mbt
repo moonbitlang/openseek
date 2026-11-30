@@ -10,14 +10,16 @@ fn open_cloud_file(
   annotation? : String,
 ) -> (@cmd.Cmd, Model) {
   let ctx = file_ctx(model)
+  let office = @office_location.parse(path)
+  let target_path = office.map(reference => reference.path).unwrap_or(path)
   guard model.cloud_identity() == Some(owner) &&
-    !path.contains("://") &&
+    !target_path.contains("://") &&
     ctx.owner == owner &&
     ctx.cloud_files is Some(_) &&
     ctx.root() is Some(root) &&
     @workspace_file_ref.parse(
       @workspace_file_ref.FenceLanguage,
-      path,
+      target_path,
       closed=true,
     )
     is Some(reference) else {
@@ -30,6 +32,7 @@ fn open_cloud_file(
     Relative(reference.path),
     range,
     annotation?,
+    office_target?=office.map(reference => reference.target),
   )
 }
 
@@ -43,6 +46,7 @@ fn open_cloud_relative(
   path : @pathx.Relative,
   range : @common.Range?,
   annotation? : String,
+  office_target? : @office_location.Target,
 ) -> (@cmd.Cmd, Model) {
   let model = model.begin_editor_navigation()
   show_editor_resource(
@@ -51,6 +55,7 @@ fn open_cloud_relative(
     @resource.join_relative(root, path),
     range,
     annotation?,
+    office_target?,
     file_link_generation=model.file_panel.file_link_generation,
   )
 }
@@ -366,7 +371,7 @@ fn show_browser_path(
       dispatch,
       id,
       url,
-      model.theme.is_dark(model.system_dark),
+      model.display.theme.is_dark(model.system_dark),
       Some(active.owner),
     ),
     {

@@ -247,12 +247,7 @@ fn refresh_cloud_files(
       ),
     )
   }
-  let children = state.children.copy()
-  for path in children.keys().to_array() {
-    if !directories.contains(path) {
-      children.remove(path)
-    }
-  }
+  let children = state.children.filter((path, _) => directories.contains(path))
   let docs = state.docs.map((_, doc) => { ..doc, stale: true, })
   if ctx.panel_open &&
     ctx.active_file is Some(path) &&
@@ -292,7 +287,14 @@ fn refresh_cloud_files(
   } else {
     (@cmd.none, next)
   }
-  (@cmd.batch([@cmd.batch(commands), review]), next)
+  // A branch switch can leave HEAD unchanged. Refresh its name on workspace
+  // invalidation even when no Changes poll would detect a different commit.
+  let (graph, next) = if ctx.cloud_overview_open {
+    refresh_git_graph(dispatch, next, ctx, background=true)
+  } else {
+    (@cmd.none, next)
+  }
+  (@cmd.batch([@cmd.batch(commands), review, graph]), next)
 }
 
 ///|

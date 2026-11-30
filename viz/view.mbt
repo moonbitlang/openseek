@@ -2485,6 +2485,93 @@ fn model_content_view(content : @agent_session.Content) -> Array[@html.Html] {
 }
 
 ///|
+const ARTIFACT_FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+
+///|
+const ARTIFACT_FRAME_THEME_STYLE = "<style>:root[data-theme=\"light\"]{color-scheme:light}:root[data-theme=\"dark\"]{color-scheme:dark}</style>"
+
+///|
+/// Read-only host context bridge for standalone/viewer artifact iframes.
+/// Keeps `srcdoc` invariant across theme switches so toggling the viewer theme
+/// updates the iframe live via `postMessage` without reloading its state.
+let artifact_frame_bridge : String =
+  #|let hostContext = null;
+  #|const applyHostContext = next => {
+  #|  const theme = next?.theme === "dark" ? "dark" : "light";
+  #|  const locale = typeof next?.locale === "string" && next.locale ? next.locale : "en";
+  #|  const root = document.documentElement;
+  #|  if (root) {
+  #|    root.dataset.theme = theme;
+  #|    root.style.colorScheme = theme;
+  #|  }
+  #|  hostContext = Object.freeze({ theme, locale });
+  #|  return hostContext;
+  #|};
+  #|const systemTheme = () =>
+  #|  typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches
+  #|    ? "dark"
+  #|    : "light";
+  #|const defaultLocale = () =>
+  #|  typeof navigator === "object" && typeof navigator.language === "string" && navigator.language
+  #|    ? navigator.language
+  #|    : "en";
+  #|applyHostContext({ theme: systemTheme(), locale: defaultLocale() });
+  #|const contextListeners = new Set();
+  #|addEventListener("message", event => {
+  #|  if (event.source !== parent) return;
+  #|  const data = event.data;
+  #|  if (!data || data.type !== "openseek-artifact-context" || data.version !== 2) return;
+  #|  const prev = hostContext;
+  #|  const next = applyHostContext(data);
+  #|  if (next.theme === prev.theme && next.locale === prev.locale) return;
+  #|  for (const listener of contextListeners) {
+  #|    try { listener(next); } catch {}
+  #|  }
+  #|});
+  #|window.openseekArtifact = {
+  #|  get hostContext() {
+  #|    return hostContext;
+  #|  },
+  #|  onHostContextChange: listener => {
+  #|    if (typeof listener !== "function") return () => {};
+  #|    contextListeners.add(listener);
+  #|    return () => contextListeners.delete(listener);
+  #|  },
+  #|};
+  #|const requestHostContext = () => {
+  #|  parent.postMessage({ type: "openseek-artifact-ready", version: 2 }, "*");
+  #|};
+  #|requestHostContext();
+  #|addEventListener("DOMContentLoaded", () => {
+  #|  applyHostContext(hostContext);
+  #|  requestHostContext();
+  #|});
+
+///|
+/// Reports the rendered artifact height so the viewer can size the frame
+/// without hardcoding a fixed height or clobbering it on re-render.
+let artifact_frame_resize : String =
+  #|const send = () => parent.postMessage({
+  #|  type: "openseek-artifact-height",
+  #|  height: Math.ceil(document.body?.scrollHeight || 420),
+  #|}, "*");
+  #|addEventListener("load", () => {
+  #|  if (document.body && typeof ResizeObserver === "function") {
+  #|    new ResizeObserver(send).observe(document.body);
+  #|  }
+  #|  send();
+  #|});
+
+///|
+fn artifact_srcdoc(content : String) -> String {
+  "<meta http-equiv=\"Content-Security-Policy\" content=\"\{ARTIFACT_FRAME_POLICY}\"><meta name=\"referrer\" content=\"no-referrer\">" +
+  ARTIFACT_FRAME_THEME_STYLE +
+  "<script>(() => {\n\{artifact_frame_bridge}\n})();</script>" +
+  content +
+  "<script>(() => {\n\{artifact_frame_resize}\n})();</script>"
+}
+
+///|
 /// Project assistant text into ordinary preformatted pieces and static file
 /// cards. The source remains in the durable JSONL; this function only changes
 /// the visual projection used by the standalone viewer.
@@ -2504,11 +2591,7 @@ fn workspace_file_content(
               class="workspace-artifact",
               title=reference.name,
               sandbox="allow-scripts",
-              style=["width:100%", "height:600px", "border:0"],
-              attrs=@html.Attrs::build().srcdoc(
-                "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'\">" +
-                content,
-              ),
+              attrs=@html.Attrs::build().srcdoc(artifact_srcdoc(content)),
             ),
           )
         } else {
@@ -3276,16 +3359,6 @@ pub fn subrun_child_ids(
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend ViewMode with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend ViewMode with Eq::{equal, not_equal}
-
-///|
 /// Render provider content without exposing image URLs or base64 payloads.
 /// Assistant text may additionally project workspace-file fences into static
 /// cards; the other roles keep the raw viewer presentation.
@@ -3327,4 +3400,21 @@ fn request_content_view(
     }
   }
   out
+}
+
+///|
+test "artifact_srcdoc injects strict CSP, read-only host context bridge, and auto-resize" {
+  let html = artifact_srcdoc("<div id=\"app\">Hello</div>")
+  assert_true(html.contains("Content-Security-Policy"))
+  assert_true(html.contains("default-src 'none'"))
+  assert_true(html.contains("connect-src 'none'"))
+  assert_true(html.contains("name=\"referrer\" content=\"no-referrer\""))
+  assert_true(html.contains(":root[data-theme=\"dark\"]{color-scheme:dark}"))
+  assert_true(html.contains("window.openseekArtifact"))
+  assert_true(html.contains("onHostContextChange"))
+  assert_true(html.contains("openseek-artifact-ready"))
+  assert_true(html.contains("openseek-artifact-context"))
+  assert_true(html.contains("openseek-artifact-height"))
+  assert_false(html.contains("sendFollowUpMessage"))
+  assert_true(html.contains("<div id=\"app\">Hello</div>"))
 }

@@ -168,8 +168,8 @@ fn excel_nodes(
   let sections = elements(host, "section[data-sheet]").filter(node => {
     attribute(node, "data-sheet") == Some(sheet)
   })
-  guard sections.length() == 1 else { return [] }
-  let cells = elements(sections[0], "td[data-cell]").filter_map(node => {
+  guard sections is [section] else { return [] }
+  let cells = elements(section, "td[data-cell]").filter_map(node => {
     guard attribute(node, "data-cell").bind(cell) is Some((row, col)) else {
       return None
     }
@@ -195,9 +195,9 @@ fn excel_nodes(
   let tabs = elements(host, "[data-excel-sheet-tab]").filter(node => {
     attribute(node, "data-excel-sheet-tab") == Some(sheet)
   })
-  guard tabs.length() == 1 else { return [] }
+  guard tabs is [tab] else { return [] }
   if !lazy_target {
-    tabs[0].apply_with_string("click", ([] : FixedArray[@js.Value]))
+    tab.apply_with_string("click", ([] : FixedArray[@js.Value]))
   }
   nodes
 }
@@ -267,6 +267,10 @@ pub fn reveal(id : String, target : Target) -> Bool {
       })
     WordHeading(_) | WordParagraph(_) => word_nodes(host, target)
     ExcelRange(sheet~, range~) => excel_nodes(host, sheet, range)
+    PowerPointSlide(slide) =>
+      elements(host, ".pptx-slide[data-page]").filter(node => {
+        attribute(node, "data-page") == Some(slide.to_string())
+      })
   }
   guard !nodes.is_empty() else { return false }
   for node in nodes {
@@ -298,7 +302,14 @@ pub fn reveal(id : String, target : Target) -> Bool {
     keep_lazy_highlight(id, host, sheet, range)
   }
   let options = @js.Object::new()
-  options.set("block", if target is PdfPage(_) { "start" } else { "center" })
+  options.set(
+    "block",
+    if target is (PdfPage(_) | PowerPointSlide(_)) {
+      "start"
+    } else {
+      "center"
+    },
+  )
   options.set("inline", "center")
   // Virtual cells already occupy the correct visible window. A native scroll
   // would reinterpret their compressed canvas position and lose the target.

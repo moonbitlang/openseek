@@ -69,7 +69,7 @@ for (const minimal of [false, true]) {
     await expect(page.getByRole('button', { name: 'Fork from here', exact: true })).toHaveCount(1);
     await expect(page.locator('#transcript')).not.toContainText('Second answer.');
     await expect(page.locator('#transcript')).not.toContainText('Still working.');
-    await expect(page.getByRole('textbox', { name: 'Ask SeekMoon to inspect, edit, or explain this workspace.', exact: true })).toBeFocused();
+    await expect(page.getByRole('textbox', { name: 'Ask MoonBit 365 to inspect, edit, or explain this workspace.', exact: true })).toBeFocused();
     expect(app.requests.filter(r => r.method === 'session.fork').map(r => r.params.through)).toEqual([3]);
     expect(app.requests.find(r => r.method === 'session.fork').params.source_title).toBe('Rabbita browser fixture');
     await expect(page.getByRole('button', { name: 'Rabbita browser fixture', exact: true })).toHaveCount(2);
@@ -309,6 +309,38 @@ test('inline edit preserves image attachments and mention chips on Send', async 
   await editor.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => app.requests.find(r => r.method === 'session.edit')?.params.images).toEqual([image]);
   expect(app.requests.find(r => r.method === 'session.edit').params.task).toContain('<file path="src/main.mbt"/>');
+});
+
+test('editing a past message removes only the selected code quote on Send', async ({ page }) => {
+  const annotation = (file, quote, comment) => [
+    `<annotation file="${file}" lines="2-3">`, '<quote>', quote, '</quote>',
+    '<user_comment>', comment, '</user_comment>', '</annotation>',
+  ].join('\n');
+  const first = annotation('first.mbt', 'first()', 'Keep this comment');
+  const second = annotation('second.mbt', 'second()', 'Drop this comment');
+  const content = `<user_mentions>\n${first}\n${second}\n</user_mentions>`;
+  const events = history.map(e => e.sequence === 4 ? event(4, 'user', { content }) : e);
+  const app = await setup(page, true, false, events);
+  const edit = page.locator('.msg.user').filter({ hasText: 'first.mbt:2-3' })
+    .getByRole('button', { name: 'Edit message', exact: true });
+  const editor = page.locator('.message-editor');
+  const remove = file => editor.getByRole('button', { name: `Remove ${file}:2-3`, exact: true });
+  const send = editor.getByRole('button', { name: 'Send', exact: true });
+
+  await edit.click();
+  await remove('first.mbt').click();
+  await remove('second.mbt').click();
+  await expect(send).toBeDisabled();
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(0);
+
+  await edit.click();
+  await expect(remove('first.mbt')).toBeVisible();
+  await remove('second.mbt').click();
+  await editor.locator('textarea').fill('Revised request');
+  await send.click();
+  await expect.poll(() => app.requests.find(r => r.method === 'session.edit')?.params.task)
+    .toBe(`Revised request\n\n<user_mentions>\n${first}\n</user_mentions>`);
 });
 
 for (const first of [false, true]) {

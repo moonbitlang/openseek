@@ -62,9 +62,9 @@ test('a host rejection with connection-like wording is still reported', async ({
   await app.goto();
   // The Cloud-capable shell renders before a device socket is connected.
   await expect.poll(() => app.socket !== null).toBe(true);
-  app.rpcErrors.set('worktree.list', 'SeekMoon connection lost');
+  app.rpcErrors.set('worktree.list', 'MoonBit 365 connection lost');
   app.notify('workspace.changed', { workspaces: ['/workspace', '/rejected-project'] });
-  await expect(page.locator('.notification').filter({ hasText: '/rejected-project' })).toContainText('SeekMoon connection lost');
+  await expect(page.locator('.notification').filter({ hasText: '/rejected-project' })).toContainText('MoonBit 365 connection lost');
 });
 
 test('Codex drafts use the same reconnecting notice and cannot send offline', async ({ page }) => {

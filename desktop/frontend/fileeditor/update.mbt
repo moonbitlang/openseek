@@ -1551,10 +1551,7 @@ fn State::watched_paths(self : State, ctx : Ctx) -> WatchedPaths? {
     files
   }
   let directories = if ctx.panel_open {
-    let directories = []
-    if !directories.contains(@pathx.Relative::root()) {
-      directories.push(@pathx.Relative::root())
-    }
+    let directories = [@pathx.Relative::root()]
     for directory in self.expanded {
       if !directories.contains(directory) {
         directories.push(directory)
@@ -1671,7 +1668,8 @@ fn explorer_visible(state : State, ctx : Ctx) -> Bool {
 
 ///|
 fn changes_visible(state : State, ctx : Ctx) -> Bool {
-  explorer_visible(state, ctx) && state.explorer_mode is ExplorerChanges
+  ctx.cloud_overview_open ||
+  (explorer_visible(state, ctx) && state.explorer_mode is ExplorerChanges)
 }
 
 ///|
@@ -1960,8 +1958,6 @@ fn sync_package_graph(
   state : State,
   ctx : Ctx,
 ) -> (State, @cmd.Cmd) {
-  guard ctx.owner is @interop.Host(owner) else { return (state, @cmd.none) }
-
   guard ctx.checkout_ready() &&
     ctx.panel_open &&
     ctx.active_history_diff is None &&
@@ -1987,14 +1983,7 @@ fn sync_package_graph(
             { ..state, package_graphs, package_graph_generation: generation, },
             @cmd.batch([
               show_package_graph_in_viewer(graph),
-              read_package_graph(
-                dispatch,
-                owner,
-                ctx.request_epoch,
-                path,
-                generation,
-                root=ctx.root(),
-              ),
+              read_package_graph(dispatch, ctx, path, generation),
             ]),
           )
         }
@@ -2176,7 +2165,12 @@ pub fn sync(
         tree_open: state.tree_open,
         office_zoom: state.office_zoom,
         office_zoom_preferences: state.office_zoom_preferences,
+        office_slide_notes: state.office_slide_notes,
+        office_notes_open: state.office_notes_open,
+        office_outlines: state.office_outlines,
         office_pages_open: state.office_pages_open,
+        office_pages_tab: state.office_pages_tab,
+        pdf_invert_dark: state.pdf_invert_dark,
         office_query: state.office_query,
         office_prefer_system_fonts: state.office_prefer_system_fonts,
         pdf_generation: state.pdf_generation,
@@ -2374,7 +2368,11 @@ pub fn sync(
   // shallow root-directory watch alive. The actual hide/show transition
   // therefore invalidates a ready Changes snapshot; watcher ownership and
   // workspace gaps cover the remaining reroot cases.
-  let explorer_is_visible = explorer_visible(state, ctx)
+  let explorer_is_visible = if ctx.owner is Cloud(..) {
+    changes_visible(state, ctx)
+  } else {
+    explorer_visible(state, ctx)
+  }
   let explorer_reopened = explorer_is_visible && !state.explorer_was_visible
   let changes_are_live = changes_live(state, ctx)
   let changes_may_be_stale = changes_are_live &&
@@ -2402,7 +2400,8 @@ pub fn sync(
         changes_may_be_stale &&
         (
           state.changes is ChangeListLoading(_) ||
-          state.changes is ChangeListReady(..)
+          state.changes is ChangeListReady(..) ||
+          (ctx.cloud_overview_open && state.changes is ChangeListFailed(_))
         )
       )
     ) {
@@ -2724,6 +2723,16 @@ fn update_inner(
     OfficeCitationLocated(navigation, found) =>
       if navigation.is_current(state, ctx) && !found {
         (@cmd.none, { ..state, error: Some(OfficeCitationUnavailable), })
+      } else if navigation.is_current(state, ctx) &&
+        found &&
+        navigation.target is PowerPointSlide(slide) &&
+        state.docs.get(navigation.path)
+        is Some({ state: TabOffice(document~, ..), .. }) &&
+        document.kind == PowerPoint &&
+        document.item_count > 0 {
+        let slides = state.office_slides.copy()
+        slides[navigation.path] = slide.clamp(min=1, max=document.item_count)
+        (@cmd.none, { ..state, office_slides: slides, })
       } else {
         (@cmd.none, state)
       }
@@ -2788,7 +2797,10 @@ fn update_inner(
     PdfStateChanged(..)
     | PdfPageChanged(_)
     | PdfFitWidth
+    | PdfFitPage
     | PdfRotated
+    | PdfRotatedCounterClockwise
+    | PdfInvertToggled
     | PdfFind(_)
     | PdfPasswordChanged(_)
     | PdfPasswordSubmitted
@@ -2804,12 +2816,108 @@ fn update_inner(
         return (@cmd.none, state)
       }
       let preferences = state.office_zoom_preferences.copy()
-      preferences[path] = { fit_width: true, zoom, }
+      preferences[path] = { fit_width: true, fit_page: false, zoom, }
       (@cmd.none, { ..state, office_zoom_preferences: preferences, })
     }
+    OfficeNotesToggled =>
+      (@cmd.none, { ..state, office_notes_open: !state.office_notes_open, })
     OfficePagesToggled => {
       let next = { ..state, office_pages_open: !state.office_pages_open, }
       (refresh_office_pages(next, ctx), next)
+    }
+    OfficePagesTabSelected(tab) => {
+      if state.office_pages_tab == tab {
+        return (@cmd.none, state)
+      }
+      let next = { ..state, office_pages_tab: tab, }
+      let cmd = if tab == PagesThumbnails && next.office_pages_open {
+        refresh_office_pages(next, ctx)
+      } else {
+        @cmd.none
+      }
+      (cmd, next)
+    }
+    OfficeWordOutlineSelected(selector~, path~, title~) => {
+      guard ctx.active_history_diff is None &&
+        ctx.active_file is Some(active_path) &&
+        state.docs.get(active_path)
+        is Some({ state: TabOffice(document~, ..), .. }) &&
+        document.kind == Word else {
+        return (@cmd.none, state)
+      }
+      (
+        @cmd.custom_cmd(
+          _ => {
+            scroll_word_outline_target(OfficeSurfaceId, selector, path, title)
+          },
+          kind=@cmd.after_render,
+        ),
+        state,
+      )
+    }
+    OfficeSlideStepped(delta) => {
+      guard ctx.active_history_diff is None &&
+        ctx.active_file is Some(path) &&
+        state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&
+        document.kind == PowerPoint &&
+        document.item_count > 0 else {
+        return (@cmd.none, state)
+      }
+      let current = state.office_slides
+        .get(path)
+        .unwrap_or(1)
+        .clamp(min=1, max=document.item_count)
+      let bounded = (current + delta).clamp(min=1, max=document.item_count)
+      let slides = state.office_slides.copy()
+      slides[path] = bounded
+      (
+        @cmd.custom_cmd(
+          _ => scroll_office_slide(OfficeSurfaceId, bounded),
+          kind=@cmd.after_render,
+        ),
+        { ..state, office_slides: slides, },
+      )
+    }
+    OfficeSlideChanged(raw) => {
+      guard ctx.active_history_diff is None &&
+        ctx.active_file is Some(path) &&
+        state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&
+        document.kind == PowerPoint &&
+        document.item_count > 0 else {
+        return (@cmd.none, state)
+      }
+      let parsed = @string.parse_int(raw.trim()) catch {
+        _ => return (@cmd.none, state)
+      }
+      let bounded = parsed.clamp(min=1, max=document.item_count)
+      let slides = state.office_slides.copy()
+      slides[path] = bounded
+      (
+        @cmd.custom_cmd(
+          _ => scroll_office_slide(OfficeSurfaceId, bounded),
+          kind=@cmd.after_render,
+        ),
+        { ..state, office_slides: slides, },
+      )
+    }
+    OfficeSlideReported(owner~, epoch~, path~, slide~) => {
+      guard state.owner == Some(owner) &&
+        ctx.owner == owner &&
+        state.accepts_surface_epoch(ctx, owner, epoch) &&
+        ctx.active_history_diff is None &&
+        ctx.active_file == Some(path) &&
+        state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&
+        document.kind == PowerPoint &&
+        document.item_count > 0 else {
+        return (@cmd.none, state)
+      }
+      let bounded = slide.clamp(min=1, max=document.item_count)
+      if state.office_slides.get(path) == Some(bounded) {
+        return (@cmd.none, state)
+      }
+      let slides = state.office_slides.copy()
+      slides[path] = bounded
+      (@cmd.none, { ..state, office_slides: slides, })
     }
     OfficeFitWidth => {
       guard ctx.active_file is Some(path) &&
@@ -2820,6 +2928,7 @@ fn update_inner(
       preferences[path] = {
         ..office_zoom_preference(state, path, document.kind),
         fit_width: true,
+        fit_page: false,
       }
       let next = { ..state, office_zoom_preferences: preferences, }
       (refresh_office_visual(next, ctx, dispatch), next)
@@ -2832,8 +2941,12 @@ fn update_inner(
         max=if pdf { 400 } else { 200 },
       )
       let preferences = state.office_zoom_preferences.copy()
-      if !pdf && ctx.active_file is Some(path) {
-        preferences[path] = { fit_width: false, zoom: bounded, }
+      if ctx.active_file is Some(path) {
+        preferences[path] = {
+          fit_width: false,
+          fit_page: false,
+          zoom: bounded,
+        }
       }
       let next = {
         ..state,
@@ -2843,8 +2956,56 @@ fn update_inner(
       (refresh_office_visual(next, ctx, dispatch), next)
     }
     OfficeSearchChanged(query) => {
-      let next = { ..state, office_query: query, }
-      (refresh_office_visual(next, ctx, dispatch), next)
+      let next = { ..state, office_query: query, office_search_match: None, }
+      let visual = refresh_office_visual(next, ctx, dispatch)
+      let search = match (ctx.active_history_diff, ctx.active_file) {
+        (None, Some(path)) if state.docs.get(path)
+          is Some({ state: TabOffice(..), .. }) =>
+          office_search_command(dispatch, ctx.owner, next, path, 0, scroll=true)
+        _ => @cmd.none
+      }
+      (@cmd.batch([visual, search]), next)
+    }
+    OfficeFind(backward) => {
+      guard ctx.active_history_diff is None &&
+        ctx.active_file is Some(path) &&
+        state.docs.get(path) is Some({ state: TabOffice(..), .. }) &&
+        !state.office_query.trim().is_empty() else {
+        return (@cmd.none, state)
+      }
+      let next_index = match state.office_search_match {
+        Some((current, total)) if total > 0 =>
+          if backward {
+            current - 2
+          } else {
+            current
+          }
+        _ => 0
+      }
+      (
+        office_search_command(
+          dispatch,
+          ctx.owner,
+          state,
+          path,
+          next_index,
+          scroll=true,
+        ),
+        state,
+      )
+    }
+    OfficeSearchCounted(owner~, epoch~, path~, query~, current~, total~) => {
+      guard state.owner == Some(owner) &&
+        ctx.owner == owner &&
+        state.accepts_surface_epoch(ctx, owner, epoch) &&
+        ctx.active_history_diff is None &&
+        ctx.active_file == Some(path) &&
+        state.office_query == query &&
+        !query.trim().is_empty() &&
+        state.docs.get(path) is Some({ state: TabOffice(..), .. }) else {
+        return (@cmd.none, state)
+      }
+      (@cmd.none, { ..state, office_search_match: Some((current, total)), })
     }
     OfficeSystemFontsToggled => {
       let next = {
@@ -2996,7 +3157,10 @@ fn update_inner(
       moon_mod_view_modes[path] = mode
       let package_graphs = state.package_graphs.copy()
       if mode is MoonModDependencies &&
-        package_graphs.get(path) is Some(PackageGraphFailed(_, _)) {
+        (
+          ctx.owner is Cloud(..) ||
+          package_graphs.get(path) is Some(PackageGraphFailed(_, _))
+        ) {
         package_graphs.remove(path)
       }
       (
@@ -3005,9 +3169,8 @@ fn update_inner(
       )
     }
     PackageGraphRequestLoaded(owner~, epoch~, path~, generation~, source~) =>
-      if state.owner is Some(state_owner) &&
-        state_owner == @interop.Host(owner) &&
-        state.request_epoch == epoch &&
+      if state.owner == Some(owner) &&
+        (owner is Cloud(..) || state.request_epoch == epoch) &&
         state.package_graphs.get(path) is Some(PackageGraphLoading(current)) &&
         current == generation {
         let package_graphs = state.package_graphs.copy()
@@ -3017,9 +3180,8 @@ fn update_inner(
         (@cmd.none, state)
       }
     PackageGraphRequestFailed(owner~, epoch~, path~, generation~, message~) =>
-      if state.owner is Some(state_owner) &&
-        state_owner == @interop.Host(owner) &&
-        state.request_epoch == epoch &&
+      if state.owner == Some(owner) &&
+        (owner is Cloud(..) || state.request_epoch == epoch) &&
         state.package_graphs.get(path) is Some(PackageGraphLoading(current)) &&
         current == generation {
         let package_graphs = state.package_graphs.copy()
@@ -3668,6 +3830,11 @@ fn update_inner(
           }
           _ => (@cmd.none, state)
         }
+      } else if state.git_graph is GitGraphReady(repository~, snapshot~, ..) &&
+        repository == reply.repository &&
+        snapshot == reply.snapshot {
+        // An ordinary file edit leaves the open commit and any loaded pages intact.
+        (@cmd.none, state)
       } else {
         (
           @cmd.none,
@@ -4321,11 +4488,45 @@ fn update_inner(
         } else {
           @cmd.none
         }
+        let office_outlines = match doc_state {
+          TabOffice(document~, ..) if document.kind == Word => {
+            let outlines = state.office_outlines.copy()
+            outlines[path] = parse_word_outline_from_surface(
+              document.surface_html,
+            )
+            outlines
+          }
+          _ =>
+            if state.office_outlines.contains(path) {
+              let outlines = state.office_outlines.copy()
+              outlines.remove(path)
+              outlines
+            } else {
+              state.office_outlines
+            }
+        }
+        let office_slide_notes = match doc_state {
+          TabOffice(document~, ..) if document.kind == PowerPoint => {
+            let notes = state.office_slide_notes.copy()
+            notes[path] = parse_pptx_notes_from_surface(document.surface_html)
+            notes
+          }
+          _ =>
+            if state.office_slide_notes.contains(path) {
+              let notes = state.office_slide_notes.copy()
+              notes.remove(path)
+              notes
+            } else {
+              state.office_slide_notes
+            }
+        }
         (
           cmd,
           {
             ..state,
             docs,
+            office_outlines,
+            office_slide_notes,
             pdf_generation: if doc_state is TabPdf(..) {
               state.pdf_generation + 1
             } else {
@@ -4344,8 +4545,16 @@ fn update_inner(
       } else {
         (@cmd.none, state)
       }
-    RunSettled(owner=@interop.Cloud(..)) =>
-      refresh_cloud_files(dispatch, state, ctx)
+    RunSettled(owner=@interop.Cloud(..) as owner) =>
+      if state.owner == Some(owner) {
+        refresh_cloud_files(
+          dispatch,
+          { ..state, package_graphs: Map([]), },
+          ctx,
+        )
+      } else {
+        (@cmd.none, state)
+      }
     RunSettled(owner=@interop.Host(owner)) =>
       if state.owner is Some(state_owner) && state_owner == @interop.Host(owner) {
         // A completed agent run can write files outside the pruned watcher.
@@ -5000,6 +5209,7 @@ fn test_ctx() -> Ctx {
       session: "desktop-test",
     }),
     cloud_files: None,
+    cloud_overview_open: false,
     feedback_enabled: true,
     request_epoch: 0,
     watch_namespace: "test-page",

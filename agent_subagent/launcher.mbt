@@ -5,24 +5,12 @@
 const DeliveryTimeoutMs : Int32 = 10_000
 
 ///|
-/// How long a stopped child has, once its stdin is closed, to flush its
-/// result and exit before it is killed.
-const StopGraceMs : Int32 = 10_000
-
-///|
 /// How many subagents one session may have live at once.
 const MaxLive : Int32 = 16
 
 ///|
-/// How many of them may be workers: each builds and tests in a worktree or a
-/// directory of its own, which costs the machine, where a read-only child
-/// mostly waits on the model. Eight keeps a simplify sweep's workers and
-/// their reviewers inside `MaxLive`.
-const MaxWorkers : Int32 = 8
-
-///|
 /// How many subagents one script may start in all.
-const ScriptQuota : Int32 = 64
+const ScriptQuota : Int32 = 128
 
 ///|
 /// How long a script stays pinned past the wall-clock cap after its last
@@ -69,7 +57,6 @@ struct Launcher {
   spawn : (async () -> Unit) -> Unit
   max_live : Int32
   max_workers : Int32
-  grace_ms : Int32
   delivery_timeout_ms : Int32
   mut live : Int32
   // Captured reports by child session, kept for as long as this engine
@@ -107,8 +94,7 @@ pub fn Launcher::Launcher(
   env? : Map[String, String],
   result_dir~ : String,
   max_live~ : Int32 = MaxLive,
-  max_workers~ : Int32 = MaxWorkers,
-  grace_ms~ : Int32 = StopGraceMs,
+  max_workers~ : Int32 = MaxLive,
   delivery_timeout_ms~ : Int32 = DeliveryTimeoutMs,
 ) -> Launcher {
   let group = scope.group()
@@ -124,7 +110,6 @@ pub fn Launcher::Launcher(
     spawn: task => group.spawn_bg(task, no_wait=true, allow_failure=true),
     max_live,
     max_workers,
-    grace_ms,
     delivery_timeout_ms,
     live: 0,
     reports: Map([]),
@@ -144,6 +129,8 @@ pub(all) enum StartResult {
   /// As many subagents as the session may have are live; nothing was
   /// started and nothing was spent. Retry after one ends.
   Busy
+  /// All worker slots are occupied; a read-only child may still fit.
+  WorkersBusy(Int32)
   /// The child could not be started, with the reason.
   Unavailable(String)
 }
@@ -158,10 +145,6 @@ priv struct Child {
   mut outcome : @protocol.SubagentOutcome?
   mut usage : @protocol.SubagentUsage?
   mut report : @protocol.SubagentReport?
-  // Set by the cancel handler before it closes stdin, so teardown (which
-  // requests no stop) is known too: a request write that fails after this
-  // failed because of it, not first.
-  mut stopping : Bool
   // The request could not be delivered, and that came first.
   mut delivery_failed : Bool
   mut workspace : @protocol.SubagentWorkspace
@@ -191,6 +174,14 @@ pub fn Launcher::max_live(self : Launcher) -> Int32 {
 /// The number of subagents live now.
 pub fn Launcher::live(self : Launcher) -> Int32 {
   self.live
+}
+
+///|
+/// How many more workers can start under both the worker and session caps.
+pub fn Launcher::available_workers(self : Launcher) -> Int32 {
+  (self.max_workers - self.working.length() - self.admitting).min(
+    self.max_live - self.live,
+  )
 }
 
 ///|
@@ -231,18 +222,16 @@ pub async fn Launcher::start(
   guard workplace is None || input is Object(_) else {
     return Unavailable("a worker's input must be an object")
   }
-  guard workplace is None ||
-    self.working.length() + self.admitting < self.max_workers else {
-    return Unavailable(
-      "\{self.max_workers} workers are already running; wait for one to end (job_wait) and start this one again",
-    )
-  }
   let owner = self.owner(launch)
   guard !owner.closed else {
     return Unavailable("its owner has ended and can start nothing more")
   }
   guard !(launch is Script(_)) || owner.starts < ScriptQuota else {
     return Unavailable("a script may start at most \{ScriptQuota} subagents")
+  }
+  guard workplace is None ||
+    self.working.length() + self.admitting < self.max_workers else {
+    return WorkersBusy(self.max_workers)
   }
   guard self.live < self.max_live else { return Busy }
   self.live += 1
@@ -353,7 +342,6 @@ pub async fn Launcher::start(
     outcome: None,
     usage: None,
     report: None,
-    stopping: false,
     delivery_failed: false,
     workspace,
   }
@@ -367,12 +355,13 @@ pub async fn Launcher::start(
       return Unavailable("could not prepare child \{session}: \{error}")
     }
   }
-  let handler = @process.CancellationHandler(pid => {
-    child.stopping = true
-    writer.close()
-    @async.sleep(self.grace_ms)
-    (@process.hard_cancel().0)(pid)
-  })
+  let mut writer_closed = false
+  let close_writer = () => {
+    if !writer_closed {
+      writer_closed = true
+      writer.close()
+    }
+  }
   let args = [
     ..self.args,
     "--kind",
@@ -399,9 +388,8 @@ pub async fn Launcher::start(
     },
     stdin=Shared(child_stdin),
     extra_env=self.env,
-    cancel_handler=handler,
     on_end=end => {
-      defer writer.close()
+      defer close_writer()
       // Left to recovery if capturing is cut short.
       defer self.working.remove(session)
       // The child has exited: its directory is free.
@@ -421,7 +409,7 @@ pub async fn Launcher::start(
   ) catch {
     error => {
       child_stdin.close()
-      writer.close()
+      close_writer()
       abandon()
       release()
       return Unavailable("could not start child \{session}: \{error}")
@@ -445,11 +433,14 @@ pub async fn Launcher::start(
   }
   let line = request.to_json().stringify() + "\n"
   (self.spawn)(() => {
-    @async.with_timeout(self.delivery_timeout_ms, () => writer.text.write(line)) catch {
+    @async.with_timeout(self.delivery_timeout_ms, () => {
+      guard !writer_closed else { return }
+      writer.text.write(line)
+    }) catch {
       _ =>
         // Failed because the child was already being ended: a stop, a
-        // watchdog (recorded when requested) or teardown (its handler).
-        if !child.stopping && !self.runtime.stop_requested(job_id) {
+        // watchdog (recorded when requested) or teardown.
+        if !@async.is_being_cancelled() && !self.runtime.stop_requested(job_id) {
           child.delivery_failed = true
           ignore(self.runtime.stop(job_id))
         }

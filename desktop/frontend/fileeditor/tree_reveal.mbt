@@ -96,7 +96,7 @@ fn State::sync_tree_reveal(
   let mut directory = @pathx.Relative::root()
   // Verify each child against its parent listing before expanding it. Missing
   // files (including deleted review files) must not reveal a different row.
-  for index = ancestors.length(); index >= 0; index = index - 1 {
+  for index in ancestors.length()>=..0 {
     guard state.children.get(directory) is Some(entries) else {
       if state.loading.contains(directory) {
         return ({ ..state, expanded, }, @cmd.none)

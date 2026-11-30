@@ -40,20 +40,20 @@ fn to_session_editor_comment_id(source_id : String) -> String {
 pub fn get_session_editor_comments(
   items : Array[@agent_feedback_api.AgentFeedback],
 ) -> Array[SessionEditorComment] {
-  let comments : Array[SessionEditorComment] = []
-  for item in items {
-    guard item.state != Resolved else { continue }
-    comments.push({
-      id: to_session_editor_comment_id(item.id),
-      source_id: item.id,
-      kind: item.kind,
-      resource: item.resource,
-      range: item.range,
-      text: item.text,
-      replies: item.replies,
-      state: item.state,
-    })
-  }
+  let comments : Array[SessionEditorComment] = [
+    for item in items if item.state != Resolved => {
+      {
+        id: to_session_editor_comment_id(item.id),
+        source_id: item.id,
+        kind: item.kind,
+        resource: item.resource,
+        range: item.range,
+        text: item.text,
+        replies: item.replies,
+        state: item.state,
+      }
+    }
+  ]
   comments.sort_by(compare_session_editor_comments)
   comments
 }

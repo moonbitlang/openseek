@@ -2,6 +2,7 @@
 package "openseek_desktop/backend/internal/actions_monitor"
 
 import {
+  "moonbitlang/github_workspace/monitor",
   "openseek_desktop/protocol",
 }
 
@@ -20,15 +21,10 @@ pub struct Notice {
   session : String
   url : String
   head : String
-  outcome : Outcome
-}
-
-#derive(Eq)
-pub enum Outcome {
-  Failed
-  Passed
+  outcome : @monitor.Outcome
 }
 
 // Type aliases
+pub using @monitor {type Outcome}
 
 // Traits

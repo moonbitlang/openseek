@@ -78,9 +78,7 @@ fn selected_context_lines(
   let lines = text.split("\n").to_array()
   let selected : Array[@mention_context.ChangeLine] = []
   for range in ranges {
-    for number = range.start_line_number
-        number < range.end_line_number_exclusive
-        number = number + 1 {
+    for number in range.start_line_number..<range.end_line_number_exclusive {
       if lines.get(number - 1) is Some(line) {
         selected.push({ number, text: line.to_owned(), })
       }

@@ -87,16 +87,13 @@ pub fn code_editor_references_preview_factory(
       )
       preview.attach(host)
       preview.set_model(Some(model))
-      let decorations : Array[@model.ModelDeltaDecoration] = []
-      for range in match_ranges {
-        decorations.push({
-          range: model.validate_range(range),
-          options: ModelDecorationOptions(
-            "moonbit-viewer-references-peek-reference-match",
-            description="peek-reference-match",
-          ),
-        })
-      }
+      let decorations : Array[@model.ModelDeltaDecoration] = match_ranges.map(range => {
+        range: model.validate_range(range),
+        options: ModelDecorationOptions(
+          "moonbit-viewer-references-peek-reference-match",
+          description="peek-reference-match",
+        ),
+      })
       let selected_range = model.validate_range(selected_range)
       decorations.push({
         range: selected_range,
@@ -291,10 +288,8 @@ fn CodeEditorWidget::references_action_available(
   self : CodeEditorWidget,
 ) -> Bool {
   guard self.references_peek_available() else { return false }
-  match self.get_model() {
-    Some(model) => self.services.languages.has_references_provider(model)
-    None => false
-  }
+  self.get_model() is Some(model) &&
+  self.services.languages.has_references_provider(model)
 }
 
 ///|

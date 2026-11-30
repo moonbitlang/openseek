@@ -1,6 +1,9 @@
 import {
+  "openseek_desktop/backend/user_questions" @question_service,
+  "openseek_desktop/backend/mcp",
   "openseek_desktop/frontend/connectors",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/version",
   "openseek_desktop/frontend/prompt",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/account_failure",
@@ -36,6 +39,7 @@ import {
   "moonbitlang/core/cmp",
   "moonbitlang/core/debug",
   "moonbitlang/core/immut/sorted_map",
+  "moonbitlang/core/immut/vector",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
   "moonbit-community/rabbita",
@@ -79,6 +83,7 @@ import {
   "openseek_desktop/frontend/select_control",
   "openseek_desktop/frontend/source_selector",
   "openseek_desktop/frontend/settings",
+  "openseek_desktop/frontend/settings/tabs" @settings_tabs,
   "openseek_desktop/frontend/quick_open",
   "openseek_desktop/frontend/right_panel",
   "openseek_desktop/frontend/transcript",
@@ -88,7 +93,7 @@ import {
 }
 
 import {
-  "Lampese/office-viewer/viewer" @office_viewer,
+  "moonbit-community/office-viewer/viewer" @office_viewer,
 } for "wbtest"
 
 supported_targets = "js"
@@ -96,5 +101,5 @@ supported_targets = "js"
 pkgtype(kind: "executable")
 
 options(
-  link: { "js": { "exports": [ ], "format": "iife" } },
+  link: { "js": { "format": "iife" } },
 )

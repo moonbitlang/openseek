@@ -74,6 +74,22 @@ test "a development bundle keeps its own state directory" {
   // not share one `engine-settings.json`: a newer schema written by one makes
   // the other refuse to save.
   assert_eq(
+    state_dir_name("/Applications/MoonBit365-dev.app/Contents/MacOS/moonbit365"),
+    "SeekMoon-dev",
+  )
+  assert_eq(
+    state_dir_name("/Users/x/dist/MoonBit365Dev.app/Contents/MacOS/moonbit365"),
+    "SeekMoon-dev",
+  )
+  assert_eq(
+    state_dir_name("/Users/x/MoonBit365 Dev.app/Contents/MacOS/moonbit365"),
+    "SeekMoon-dev",
+  )
+  assert_eq(
+    state_dir_name("/Applications/MoonBit365.app/Contents/MacOS/moonbit365"),
+    "SeekMoon",
+  )
+  assert_eq(
     state_dir_name("/Applications/SeekMoon-dev.app/Contents/MacOS/seekmoon"),
     "SeekMoon-dev",
   )

@@ -149,13 +149,15 @@ async fn ServeEngine::close_and_wait(self : ServeEngine) -> Unit {
     self.wait_retired()
     return
   }
-  @xlog.warn() <?
-    {
-      "event": "desktop_engine_cancel",
-      "reason": "graceful close timeout",
-      "session": self.session_key,
-      "pid": self.process.pid,
-    }
+  if @xlog.warn() is Some(event) {
+    event
+    ..write_object_begin()
+    ..write_object_field("event", "desktop_engine_cancel")
+    ..write_object_field("reason", "graceful close timeout")
+    ..write_object_field("session", self.session_key)
+    ..write_object_field("pid", self.process.pid)
+    .write_object_end()
+  }
   self.process.cancel()
   guard @async.with_timeout_opt(ServeCancelWaitMs, () => self.wait_process())
     is Some(_) else {
@@ -382,13 +384,15 @@ async fn ServeEngine::write_commands(self : ServeEngine) -> Unit {
     }
     if @async.with_timeout_opt(ServeCloseGraceMs, () => self.wait_process())
       is None {
-      @xlog.warn() <?
-        {
-          "event": "desktop_engine_cancel",
-          "reason": "failed command close timeout",
-          "session": self.session_key,
-          "pid": self.process.pid,
-        }
+      if @xlog.warn() is Some(event) {
+        event
+        ..write_object_begin()
+        ..write_object_field("event", "desktop_engine_cancel")
+        ..write_object_field("reason", "failed command close timeout")
+        ..write_object_field("session", self.session_key)
+        ..write_object_field("pid", self.process.pid)
+        .write_object_end()
+      }
       self.process.cancel()
     }
   }
@@ -494,11 +498,9 @@ fn SteerRunTracker::record_terminal(
   run_id : String,
 ) -> Unit {
   self.settling_steers.clear()
-  if self.open_steers.length() > 0 {
+  if !self.open_steers.is_empty() {
     self.settling_run = Some(run_id)
-    for id in self.open_steers {
-      self.settling_steers.push(id)
-    }
+    self.settling_steers.append(self.open_steers)
   } else {
     self.settling_run = None
   }
@@ -729,6 +731,9 @@ struct EngineManager {
   moonbit : @moonbit.ToolchainSource
   runtime_dir : @pathx.Path?
   skills_dir : @pathx.Path?
+  // Active MoonBit 365 account session for the hosted DeepSeek proxy provider,
+  // supplied by the host's AuthStore.
+  account_session : () -> ProxyAccount?
   mcp : McpState
   // Serializes the short placement/slot-claim phase of every operation that
   // can create or move a workspace-backed record with workspace detach.
@@ -1068,11 +1073,13 @@ fn new_engine_manager(
   host_mcp? : @mcp.Server,
   skills_dir? : @pathx.Path,
   moonbit~ : @moonbit.ToolchainSource = DesktopBundle,
+  account_session~ : () -> ProxyAccount? = () => None,
 ) -> EngineManager {
   {
     engine,
     runtime_dir,
     skills_dir,
+    account_session,
     moonbit,
     mcp: { server: host_mcp, current_engine_id: None, errors: Map([]), },
     workspace_lifecycle_lock: Mutex(),
@@ -1094,6 +1101,7 @@ pub fn new_engine_actor(
   host_mcp? : @mcp.Server,
   skills_dir? : @pathx.Path,
   moonbit~ : @moonbit.ToolchainSource = DesktopBundle,
+  account_session~ : () -> ProxyAccount? = () => None,
 ) -> EngineActor {
   {
     manager: new_engine_manager(
@@ -1102,6 +1110,7 @@ pub fn new_engine_actor(
       host_mcp?,
       skills_dir?,
       moonbit~,
+      account_session~,
     ),
   }
 }
@@ -1417,12 +1426,14 @@ async fn add_moonbit_path_for_native_engine(
     source~,
   )
   toolchain.apply_to_env(env)
-  @xlog.debug() <?
-    {
-      "event": "desktop_engine_moonbit_path",
-      "bin_dir": toolchain.bin_dir.to_string(),
-      "path_prefix": first_path_entry(path_env_value(env)),
-    }
+  if @xlog.debug() is Some(event) {
+    event
+    ..write_object_begin()
+    ..write_object_field("event", "desktop_engine_moonbit_path")
+    ..write_object_field("bin_dir", toolchain.bin_dir.to_string())
+    ..write_object_field("path_prefix", first_path_entry(path_env_value(env)))
+    .write_object_end()
+  }
 }
 
 ///|
@@ -1456,8 +1467,8 @@ async fn engine_process_env(
   // The desktop host owns the Skills panel's library writes, so every serve
   // engine gets the same resolved global library instead of falling back to
   // whatever HOME means inside that engine host.
-  if @skills.global_library_dir() is Some(dir) {
-    env["OPENSEEK_GLOBAL_SKILLS_DIR"] = dir.to_string()
+  if @skill_library.global_library_dir() is Some(dir) {
+    env["OPENSEEK_GLOBAL_SKILLS_DIR"] = dir
   }
   // The official endpoint leaves `api_url` unset; an `OPENSEEK_API_URL`
   // exported in the parent shell must not leak through and redirect the
@@ -1546,13 +1557,15 @@ async fn start_serve_engine(
     if startup_engine is Some(engine) {
       // Nothing was admitted yet; the writer task closes stdin on its way out.
       engine.discard_commands("the engine failed to start")
-      @xlog.debug() <?
-        {
-          "event": "desktop_engine_cancel",
-          "reason": "startup rollback",
-          "session": engine.session_key,
-          "pid": engine.process.pid,
-        }
+      if @xlog.debug() is Some(event) {
+        event
+        ..write_object_begin()
+        ..write_object_field("event", "desktop_engine_cancel")
+        ..write_object_field("reason", "startup rollback")
+        ..write_object_field("session", engine.session_key)
+        ..write_object_field("pid", engine.process.pid)
+        .write_object_end()
+      }
       engine.process.cancel()
       if slot.engine is Some(current) && physical_equal(current, engine) {
         slot.engine = None
@@ -1581,19 +1594,24 @@ async fn start_serve_engine(
     env~,
     host_mcp=manager.mcp.server is Some(_),
   )
-  let graceful_cancel = @process.graceful_cancel(timeout=1000)
-  @xlog.debug() <?
-    {
-      "event": "desktop_engine_spawn",
-      "program": program,
-      "cwd": config.cwd.map(cwd => cwd.to_string()).unwrap_or(""),
-      "session_key": config.session,
-      "runtime_dir": manager.runtime_dir
-      .map(dir => dir.to_string())
-      .unwrap_or(""),
-      "path_prefix": first_path_entry(path_env_value(env)),
-      "inherit_env": false,
-    }
+  if @xlog.debug() is Some(event) {
+    event
+    ..write_object_begin()
+    ..write_object_field("event", "desktop_engine_spawn")
+    ..write_object_field("program", program)
+    ..write_object_field(
+      "cwd",
+      config.cwd.map(cwd => cwd.to_string()).unwrap_or(""),
+    )
+    ..write_object_field("session_key", config.session)
+    ..write_object_field(
+      "runtime_dir",
+      manager.runtime_dir.map(dir => dir.to_string()).unwrap_or(""),
+    )
+    ..write_object_field("path_prefix", first_path_entry(path_env_value(env)))
+    ..write_object_field("inherit_env", false)
+    .write_object_end()
+  }
   let engine_id = @uuid.mint()
   let process = @process.spawn(
     group,
@@ -1608,27 +1626,21 @@ async fn start_serve_engine(
     // The GUI-subsystem host has no console, so a console-subsystem child
     // would otherwise open its own visible conhost window on Windows.
     no_console_window=true,
-    cancel_handler=CancellationHandler(pid => {
-      @xlog.warn() <?
-        {
-          "event": "desktop_engine_process_task_cancelled",
-          "session_key": config.session,
-          "pid": pid,
-        }
-      graceful_cancel(pid)
-    }),
+    cancel_handler=@process.graceful_cancel(timeout=1000),
     no_wait=true,
   )
   let writer = process.stdin
   let reader = process.stdout
   let stderr_reader = process.stderr
-  @xlog.info() <?
-    {
-      "event": "desktop_engine_spawned",
-      "program": program,
-      "session_key": config.session,
-      "pid": process.pid,
-    }
+  if @xlog.info() is Some(event) {
+    event
+    ..write_object_begin()
+    ..write_object_field("event", "desktop_engine_spawned")
+    ..write_object_field("program", program)
+    ..write_object_field("session_key", config.session)
+    ..write_object_field("pid", process.pid)
+    .write_object_end()
+  }
   manager.mcp.current_engine_id = Some(engine_id)
   // No registration event arrives when this launch has no configuration.
   if manager.mcp.server is None && !mcp_configured(config, env) {
@@ -1710,26 +1722,30 @@ async fn ServeEngine::run(
   defer self.message_receipts.close(Closed)
   let code = self.consume(manager, reader) catch {
     error => {
-      @xlog.error() <?
-        {
-          "event": "desktop_engine_consumer_failed",
-          "session": self.session_key,
-          "pid": self.process.pid,
-          "run_id": self.phase.latest_run().unwrap_or(""),
-          "error": "\{error}",
-        }
+      if @xlog.error() is Some(event) {
+        event
+        ..write_object_begin()
+        ..write_object_field("event", "desktop_engine_consumer_failed")
+        ..write_object_field("session", self.session_key)
+        ..write_object_field("pid", self.process.pid)
+        ..write_object_field("run_id", self.phase.latest_run().unwrap_or(""))
+        ..write_object_field("error", "\{error}")
+        .write_object_end()
+      }
       // This task is the pipe's drain, not only its interpreter: with it
       // gone nothing reads stdout, the OS pipe fills, and the child freezes
       // mid-turn on a blocked write, so waiting for it to exit on its own
       // would wait forever. Kill it instead, so the retirement below reaps a
       // real exit and settles the open run.
-      @xlog.warn() <?
-        {
-          "event": "desktop_engine_cancel",
-          "reason": "event consumer failed",
-          "session": self.session_key,
-          "pid": self.process.pid,
-        }
+      if @xlog.warn() is Some(event) {
+        event
+        ..write_object_begin()
+        ..write_object_field("event", "desktop_engine_cancel")
+        ..write_object_field("reason", "event consumer failed")
+        ..write_object_field("session", self.session_key)
+        ..write_object_field("pid", self.process.pid)
+        .write_object_end()
+      }
       self.process.cancel()
       // A wait that errors yields no status; absence stays absent rather
       // than becoming a fabricated exit code downstream.
@@ -2150,16 +2166,18 @@ async fn ServeEngine::retire(
 ) -> Unit {
   let engine = self
   let sink = self.sink
-  @xlog.info() <?
-    {
-      "event": "desktop_engine_exited",
-      "session": engine.session_key,
-      "pid": engine.process.pid,
-      // Absent when the process handle yielded no status (a forced
-      // retirement whose wait failed) — never a fabricated sentinel.
-      "exit_code": code.map_or(null, c => Json(c)),
-      "run_id": engine.phase.latest_run().unwrap_or(""),
-    }
+  if @xlog.info() is Some(event) {
+    event
+    ..write_object_begin()
+    ..write_object_field("event", "desktop_engine_exited")
+    ..write_object_field("session", engine.session_key)
+    ..write_object_field("pid", engine.process.pid)
+    // Absent when the process handle yielded no status (a forced
+    // retirement whose wait failed) — never a fabricated sentinel.
+    ..write_object_field("exit_code", code.map_or(null, c => Json(c)))
+    ..write_object_field("run_id", engine.phase.latest_run().unwrap_or(""))
+    .write_object_end()
+  }
   engine.discard_commands("the engine exited")
   // Capture ownership only if the slot still contains THIS engine by
   // identity. Correct replacement waits on this handle through final
@@ -2186,12 +2204,14 @@ async fn ServeEngine::retire(
       // retry. Nothing else is owed: what this conversation committed is a
       // question the transcript read answers.
       error =>
-        @xlog.debug() <?
-          {
-            "event": "desktop_follower_final_scan_failed",
-            "session": engine.session_key,
-            "error": "\{error}",
-          }
+        if @xlog.debug() is Some(event) {
+          event
+          ..write_object_begin()
+          ..write_object_field("event", "desktop_follower_final_scan_failed")
+          ..write_object_field("session", engine.session_key)
+          ..write_object_field("error", "\{error}")
+          .write_object_end()
+        }
     }
   }
   match engine.phase {

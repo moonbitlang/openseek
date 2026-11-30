@@ -32,7 +32,7 @@ pub(all) struct Actions {
 
 ///|
 /// Every archived row the groups hold.
-pub fn count(groups : Array[Group]) -> Int32 {
+fn count(groups : Array[Group]) -> Int32 {
   groups.fold(init=0, (total, group) => total + group.rows.length())
 }
 
@@ -40,7 +40,7 @@ pub fn count(groups : Array[Group]) -> Int32 {
 /// The groups narrowed to rows whose title or group name contains `query`
 /// (case-insensitive). A blank query keeps everything; groups left without
 /// rows disappear.
-pub fn filtered(
+fn filtered(
   locale : @i18n.Locale,
   groups : Array[Group],
   query : String,
@@ -87,12 +87,13 @@ fn row_view(
     @html.span(class="archived-chat-title", row.label),
   ]
   if badge is Some(badge) {
-    name.push(@html.span(class="pill", badge))
+    name.push(@rui.badge(variant=Ghost, badge))
   }
   let title = if row.openable {
-    @html.button(
+    @rui.button(
+      variant=Ghost,
       class="archived-chat-open",
-      type_="button",
+      style=["justify-content:flex-start"],
       title=row.title,
       on_click=(actions.open)(row.id),
       name,
@@ -108,9 +109,9 @@ fn row_view(
     match action {
       Restore(title~) =>
         buttons.push(
-          @html.button(
-            class="button secondary compact",
-            type_="button",
+          @rui.button(
+            variant=Outline,
+            size=Sm,
             title~,
             disabled=!enabled,
             on_click=(actions.restore)(row.id),
@@ -119,9 +120,9 @@ fn row_view(
         )
       Delete(title~) =>
         buttons.push(
-          @html.button(
-            class="button danger compact",
-            type_="button",
+          @rui.button(
+            variant=Destructive,
+            size=Sm,
             title~,
             disabled=!enabled,
             on_click=(actions.delete)(row.id),
@@ -160,22 +161,22 @@ fn view(
     return @ui.dialog_page(class="archived-chats-page", content)
   }
   content.push(
-    @html.div(
-      class="search-field field-surface",
-      attrs=@html.Attrs::build().data_set("focus-owner", ""),
-      [
+    @rui.input_group(attrs=@html.Attrs::build().data_set("focus-owner", ""), [
+      @rui.input_group_addon(
+        for_="archived-chats-filter",
         @icons.icon(@icons.icon_search),
-        @html.input(
-          input_type=@html.InputType::Search,
-          value=state.query,
-          placeholder=text(locale, Filter),
-          on_input=emit.map(query => QueryChanged(query)),
-          attrs=@html.Attrs::build()
-            .aria_label(text(locale, Filter))
-            .data_set("focus-target", ""),
-        ),
-      ],
-    ),
+      ),
+      @rui.input_group_input(
+        id="archived-chats-filter",
+        input_type=@html.InputType::Search,
+        value=state.query,
+        placeholder=text(locale, Filter),
+        on_input=emit.map(query => QueryChanged(query)),
+        attrs=@html.Attrs::build()
+          .aria_label(text(locale, Filter))
+          .data_set("focus-target", ""),
+      ),
+    ]),
   )
   let shown = filtered(locale, groups, state.query)
   if shown.is_empty() {

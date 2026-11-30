@@ -13,11 +13,10 @@ struct FakeHost {
   starts : Array[Json]
   // Each started child's report, or why it has none.
   reports : Map[String, Result[Json, String]]
-  // The simplify sweep's host: jobs still running, which of them are
-  // workers, each worker's worktree record, and the commits the scripted
-  // workers report (by package directory, plus "head").
+  // The simplify sweep's host: jobs still running, the peak number of live
+  // workers, each worker's worktree record and the fixture commits.
   running : Array[String]
-  workers : Array[String]
+  mut peak_workers : Int32
   workspaces : Map[String, Json]
   fixture : Map[String, String]
 }
@@ -71,24 +70,44 @@ fn FakeHost::answer(
       if self.mode == "simplify-refused" &&
         arguments is { "label": String(label), .. } &&
         label.has_prefix("simplify:review-") {
-        return reply("error: 16 subagents are already running", is_error=true)
+        return reply("error: script start quota exhausted", is_error=true)
       }
-      // The engine runs at most 8 workers at once and refuses a ninth.
-      if self.name == "simplify" &&
-        arguments is { "kind": "worker", .. } &&
-        self.workers.filter(id => self.running.contains(id)).length() >= 8 {
-        return reply("error: 8 workers are already running", is_error=true)
+      if self.name is ("simplify" | "shrink") && self.running.length() >= 16 {
+        assert_true(
+          !self.fixture.contains("capacity refusal"),
+          msg="submitted another full brief while full",
+        )
+        self.fixture["capacity refusal"] = "seen"
+        return reply("error: 16 subagents are already running", is_error=true, data={
+          "reason": "capacity",
+        })
       }
       self.starts.push(arguments)
       let job = "job-\{self.starts.length()}"
+      if self.mode == "simplify-limit" &&
+        arguments is { "label": String(label), .. } {
+        self.fixture[job] = label
+      }
       self.running.push(job)
       if arguments is { "kind": "worker", .. } {
-        self.workers.push(job)
+        if self.mode == "simplify-limit" {
+          assert_false(
+            self.running.contains("external-worker"),
+            msg="worker started while its pool was full",
+          )
+        }
+        let workers = self.running
+          .filter(id => self.workspaces.contains(id))
+          .length() +
+          1
+        self.peak_workers = self.peak_workers.max(workers)
       }
       self.reports[job] = if self.name == "simplify" {
         self.simplify_child(job, arguments)
       } else if self.name == "dream" {
         dream_child(self.mode, arguments)
+      } else if self.name == "shrink" {
+        self.shrink_child(job, arguments)
       } else {
         child_report(self.name, self.mode, job, arguments)
       }
@@ -98,26 +117,49 @@ fn FakeHost::answer(
       guard arguments is { "job_ids": Array(ids), .. } else {
         return reply("error: job_ids", is_error=true)
       }
+      // A host whose per-script trace budget ran out refuses the next call,
+      // as agent_tool/ptc does, without running it.
+      if self.mode == "shrink-host-limit" {
+        return reply(
+          "PTC trace budget exhausted; no tool executed",
+          is_error=true,
+        )
+      }
       // The sweep's host ends one job per wait, as a real session does
       // when its children finish at different times; the others end all.
       let waiting = [
         for id in ids if id is String(id) && self.running.contains(id) => id
       ]
-      // A worker reported ended before its capture finished: every read
-      // until the next wait sees its worktree still working.
-      for id in ids {
-        if id is String(id) &&
-          !waiting.contains(id) &&
-          self.fixture.get("capture:\{id}") is Some(captured) {
-          self.fixture.remove("capture:\{id}")
-          self.workspaces[id] = @json.parse(captured)
-        }
-      }
-      if self.name != "simplify" {
+      if !(self.name is ("simplify" | "shrink")) {
         self.running.clear()
+      } else if self.mode == "simplify-transient" &&
+        self.running.contains("unrelated-0") &&
+        self.peak_workers == 1 {
+        // The wait timed out. Only unrelated children finished.
+        self.running.retain(id => !id.has_prefix("unrelated-"))
       } else if waiting is [first, ..] &&
         self.running.search(first) is Some(index) {
-        ignore(self.running.remove(index))
+        if self.fixture.get("capture:\{first}") is Some(captured) {
+          // One wait times out during capture; the worker still owns its slot.
+          self.fixture.remove("capture:\{first}")
+          self.fixture["publish:\{first}"] = captured
+        } else {
+          if self.fixture.get("publish:\{first}") is Some(captured) {
+            self.workspaces[first] = @json.parse(captured)
+            self.fixture.remove("publish:\{first}")
+          }
+          ignore(self.running.remove(index))
+          if self.mode == "simplify-limit" {
+            // Another worker occupies the one worker slot between alpha
+            // finishing and its read-only reviewer publishing.
+            match self.fixture.get(first) {
+              Some("simplify:alpha") => self.running.push("external-worker")
+              Some("simplify:review-1") =>
+                self.running.retain(id => id != "external-worker")
+              _ => ()
+            }
+          }
+        }
       }
       let jobs : Array[Json] = ids.map(id => {
         "job_id": id,
@@ -128,7 +170,22 @@ fn FakeHost::answer(
         },
         "outcome": "reported",
       })
-      reply("waited", data={ "jobs": Json::array(jobs) })
+      let free = 16 - self.running.length()
+      reply("waited", data={
+        "jobs": Json::array(jobs),
+        "free_slots": free,
+        "free_workers": if self.mode == "simplify-limit" {
+          if self.running.any(id => {
+              id == "external-worker" || self.workspaces.contains(id)
+            }) {
+            0
+          } else {
+            1
+          }
+        } else {
+          free
+        },
+      })
     }
     "job_output" => {
       guard arguments is { "job_id": String(job), .. } &&
@@ -351,7 +408,7 @@ async fn run_against(
             conn.send_response(200, "OK", extra_headers={
               "Content-Type": "application/json",
             })
-            conn.write_string(answer.stringify())
+            conn.text.write(answer.stringify())
             conn.end_response()
             conn.close()
           },
@@ -361,21 +418,26 @@ async fn run_against(
       })
       let handoff : Json = {
         "version": 1,
-        "url": "http://127.0.0.1:\{server.addr.port}/call",
+        "url": "http://127.0.0.1:\{server.local_addr().port}/call",
         "token": "fixture-token",
         "approval_tools": [],
       }
       env["OPENSEEK_PTC"] = handoff.stringify()
     }
-    let result = @shell.Cmd(
-      "moonrun",
-      [artifact, "--", ..args],
-      cwd~,
-      env~,
-      inherit_env=false,
-    ).output(timeout_ms=60000)
-    exit_code = result.exit_code()
-    output = result.stdout() + result.stderr()
+    let result = @async.with_timeout(60000, () => {
+      @process.run(
+        "moonrun",
+        [artifact, "--", ..args],
+        cwd~,
+        extra_env=env,
+        inherit_env=false,
+        stdin=Empty,
+        stdout=Collect,
+        stderr=Collect,
+      )
+    })
+    exit_code = result.exit_code
+    output = result.stdout_text() + result.stderr_text()
   })
   (exit_code, output)
 }
@@ -389,7 +451,7 @@ fn fake_host(name : String, mode : String, audit~ : Json = null) -> FakeHost {
     starts: [],
     reports: Map([]),
     running: [],
-    workers: [],
+    peak_workers: 0,
     workspaces: Map([]),
     fixture: Map([]),
   }

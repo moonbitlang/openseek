@@ -370,7 +370,7 @@ test "SSH rejects incompatible readiness and retires the attempt before resync" 
     (
       { "protocol": @protocol.HostProtocolRevision + 1 },
       (@protocol.HostProtocolRevision + 1).to_string(),
-      "请将本机 SeekMoon 更新",
+      "请将本机 MoonBit 365 更新",
     ),
     ({ "protocol": 0 }, "0", "请将远端 openseek-app-server 更新"),
     (

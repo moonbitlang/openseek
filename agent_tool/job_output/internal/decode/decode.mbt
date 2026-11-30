@@ -38,8 +38,3 @@ fn offset(arguments : Json) -> Int32? raise {
     _ => None
   }
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend JobOutputInput with Debug::{to_repr}

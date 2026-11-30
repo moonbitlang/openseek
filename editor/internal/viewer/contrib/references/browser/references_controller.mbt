@@ -386,11 +386,11 @@ fn ReferencesController::install_locations(
   }
   let result_model = @references.ReferencesModel(locations)
   self.model = Some(result_model)
-  let owners : Array[ReferencesGroupPreviewOwner] = []
-  for group in result_model.groups {
-    owners.push(ReferencesGroupPreviewOwner(group.group_index))
-  }
-  self.group_preview_owners = owners
+  self.group_preview_owners = [
+    for group in result_model.groups => {
+      ReferencesGroupPreviewOwner(group.group_index)
+    }
+  ]
   if result_model.is_empty() {
     if self.mode is Some(Definitions) {
       self.close(restore_focus=true)
@@ -913,12 +913,9 @@ fn ReferencesController::move_selection(
   guard self.model is Some(model) && !model.references.is_empty() else {
     return
   }
-  let current = if self.selected_index >= 0 &&
-    self.selected_index < model.references.length() {
-    model.references[self.selected_index]
-  } else {
-    model.references[0]
-  }
+  let current = model.references
+    .get(self.selected_index)
+    .unwrap_or(model.references[0])
   let next = if delta < 0 {
     model.previous_reference(current)
   } else {

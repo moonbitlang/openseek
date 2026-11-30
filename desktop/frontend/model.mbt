@@ -319,6 +319,7 @@ fn AppFontSize::base_pixels(self : AppFontSize) -> Int32 {
 #derive(Eq, Compare)
 priv enum ApiProvider {
   Deepseek
+  MoonBit365
   Glm
   OpenRouter
   Custom
@@ -352,6 +353,7 @@ fn FollowupBehavior::wire(self : FollowupBehavior) -> String {
 fn ApiProvider::wire(self : ApiProvider) -> String {
   match self {
     Deepseek => "deepseek"
+    MoonBit365 => "moonbit365"
     Glm => "glm"
     OpenRouter => "openrouter"
     Custom => "custom"
@@ -365,6 +367,7 @@ fn ApiProvider::wire(self : ApiProvider) -> String {
 fn ApiProvider::parse(value : String) -> ApiProvider {
   match value.trim() {
     "openseek" | "openseek-staging" | "deepseek" => Deepseek
+    "moonbit365" => MoonBit365
     "glm" => Glm
     "openrouter" => OpenRouter
     "custom" => Custom
@@ -377,7 +380,7 @@ fn ApiProvider::parse(value : String) -> ApiProvider {
 /// the page's last model choice belong to different known model families.
 fn ApiProvider::default_model(self : ApiProvider) -> @deepseek.Model {
   match self {
-    Deepseek | OpenRouter | Custom => Deepseek(V4Flash)
+    Deepseek | MoonBit365 | OpenRouter | Custom => Deepseek(V4Flash)
     Glm => Glm(G53)
   }
 }
@@ -395,7 +398,7 @@ fn @deepseek.Model::matches_provider(
   match (provider, self) {
     (Custom, Custom(_)) => true
     (_, Kimi(_)) => true
-    (Deepseek | OpenRouter, Deepseek(_)) | (Glm, Glm(_)) => true
+    (Deepseek | MoonBit365 | OpenRouter, Deepseek(_)) | (Glm, Glm(_)) => true
     _ => false
   }
 }
@@ -931,17 +934,7 @@ priv enum ManagementDialog {
 }
 
 ///|
-#derive(Eq)
-priv enum SettingsSection {
-  General
-  Engine
-  Account
-  Devices
-  Connections
-  Connectors
-  ArchivedChats
-  SystemSettings
-}
+type SettingsSection = @settings_tabs.Section
 
 ///|
 /// One accepted mention, shown as a chip above the composer and folded into
@@ -1070,6 +1063,9 @@ priv struct DeviceState {
   // Drives the reconnect backoff and the BridgeLost threshold; always 0 for
   // the proton channel, whose bridge never reconnects.
   reconnect_failures : Int32
+  // A reconnect attempt was deferred because the browser document was hidden.
+  // Cleared and retried immediately when the document returns to the foreground.
+  reconnect_paused : Bool
   // Incremented at every BridgeReady. Session-list replies carry the value
   // captured when their request was issued, so a reply from a dead connection
   // cannot overwrite the lists rebuilt after reconnect.
@@ -1133,6 +1129,7 @@ fn empty_device_state(channel : @interop.ChannelId) -> DeviceState {
     websocket_epoch: 0,
     reconnect_attempt: 0,
     reconnect_failures: 0,
+    reconnect_paused: false,
     connection_generation: 0,
     approval_snapshot: None,
     questions: @user_questions.Model(),
@@ -1245,11 +1242,23 @@ priv enum ChatSelection {
 
 ///|
 #derive(Eq)
+priv struct DisplayPreferences {
+  theme : Theme
+  language : @i18n.Preference
+  app_font_size : AppFontSize?
+  minimal_transcript : Bool
+  notification_corner : NotificationCorner
+  tree_layout : @fileeditor.TreeLayout
+}
+
+///|
+#derive(Eq)
 priv struct Model {
   pending_previews : Map[
     @interop.ConversationIdentity,
     Array[@protocol.PreviewOpenRequest],
   ]
+  browser_questions : BrowserCloudQuestions?
   cloud_questions : @user_questions.Model
   cloud : @cloud.State
   chat_navigation_generation : Int32
@@ -1304,7 +1313,10 @@ priv struct Model {
   // and it closes the moment a usable endpoint arrives.
   api_setup_open : Bool
   session_search : @session_search.Model
+  session_search_hosts : HostSessionSearchState
   session_import_dialog : @session_import.Model
+  cloud_subagents : CloudSubagents?
+  cloud_subagents_generation : Int32
   export_dialog : @export_dialog.Model
   file_share_dialog : @export_dialog.Model
   downloads : @downloads.Model
@@ -1329,6 +1341,10 @@ priv struct Model {
   // has its own `focused` channel; both facts, together with `screen`, decide
   // whether a completed turn was actually visible to the reader.
   window_focused : Bool
+  // Whether the browser document is currently hidden (background tab, locked
+  // screen, or backgrounded mobile WebView). Gates background reconnect probes
+  // for offline remote devices until the page returns to the foreground.
+  page_hidden : Bool
   // Installed package version supplied by the native host's `app.info` op.
   app_version : String
   // From the same op: a development build's console entry URL, the loopback
@@ -1343,15 +1359,8 @@ priv struct Model {
   // The latest host preference is retained even while a fixed theme is
   // selected, so switching Settings back to System applies the current value.
   system_dark : Bool
-  // The Settings selection. Its effective palette drives the app root,
-  // embedded viewer, and terminal together.
-  theme : Theme
-  language : @i18n.Preference
+  display : DisplayPreferences
   locale : @i18n.Locale
-  // No preference leaves the shared app/editor/terminal type scale to CSS.
-  app_font_size : AppFontSize?
-  // One local display preference shared by OpenSeek and Codex transcripts.
-  minimal_transcript : Bool
   fps_overlay_enabled : Bool
   // Whether the viewport is phone-narrow (at most `NarrowBreakpoint` wide).
   // Seeded from the window at startup and kept fresh by the resize
@@ -1364,6 +1373,8 @@ priv struct Model {
   // On the narrow layout the sidebar is a full-screen drawer instead of a
   // column, and starts closed.
   sidebar_open : Bool
+  // Snapshot on entry to the narrow layout; drawer actions must not change it.
+  sidebar_open_before_drawer : Bool
   // Which list the sidebar shows. The switch in its header sets this, and it
   // follows the conversation on screen: `sidebar_revealed` is the activation
   // the mode last followed, so only a different one moves it again and a
@@ -1536,10 +1547,6 @@ priv struct Model {
   // collide with a later toast.
   notifications : Array[Notification]
   notification_seq : Int32
-  // Which window corner toasts pop up in; a Settings choice, persisted.
-  notification_corner : NotificationCorner
-  // Where the editor panel's file tree docks; a Settings choice, persisted.
-  tree_layout : @fileeditor.TreeLayout
   // Where the self-update flow stands, from "never checked" through the
   // download to the restart. One enum, so "checking", "downloading" and
   // "confirming" cannot overlap. The channel is always production: the
@@ -1550,22 +1557,34 @@ priv struct Model {
   // broadcast), None until the first reply. Desktop-window-only UI.
   account : @protocol.AccountSession?
   account_epoch : Int32
-  account_preferences : AccountPreferences
+  account_controls : AccountControls
   remote_access : RemoteAccess?
-  // A pending account sign-in or sign-out.
-  remote_connecting : Bool
-  account_login : AccountLogin?
   // Whether an account read has settled since the page started, so the Cloud
   // home can tell an account it has not heard about from a signed-out one.
   account_checked : Bool
-  // The last Cloud account failure in any environment: a failed read,
-  // sign-in, cancellation, sign-out or disconnect, or an expired session.
-  account_error : @account_failure.Failure?
   // The last failure of the Remote access switch, shown in Connections.
   remote_access_error : String?
-  // Whether this browser receives Web Push for the signed-in account; the
-  // account area shows and toggles it. Never leaves Checking in the window.
+}
+
+///|
+#derive(Eq)
+priv struct AccountControls {
+  connecting : Bool
+  login : AccountLogin?
+  error : @account_failure.Failure?
+  preferences : AccountPreferences
   web_push : @web_push.State
+}
+
+///|
+fn AccountControls::initial() -> AccountControls {
+  {
+    connecting: false,
+    login: None,
+    error: None,
+    preferences: AccountPreferences::empty(),
+    web_push: @web_push.State(),
+  }
 }
 
 ///|
@@ -1858,7 +1877,7 @@ priv enum Msg {
   // The host swapped the bundle; close the window so `main` can relaunch.
   UpdateApplied
   OpenSetup
-  SettingsSectionSelected(SettingsSection)
+  OpenSettingsAt(SettingsSection)
   CloseManagementDialog
   OpenLocalApiSettings
   Navigation(NavigationMsg)
@@ -1906,6 +1925,8 @@ priv enum Msg {
   // The native window gained or lost OS focus. This is deliberately distinct
   // from the selected device channel stored in `Model.focused`.
   WindowFocusChanged(Bool)
+  // The browser document moved between foreground and background visibility.
+  PageVisibilityChanged(hidden~ : Bool)
   TestApiConnection(String?)
   ApiConnectionProbed(Int32, @protocol.ApiConnectionProbeReply)
   SaveApiKey
@@ -1991,6 +2012,11 @@ priv enum Msg {
   // The export is already durable, but its default system application could
   // not be opened. The saved path remains useful in the transient toast.
   SessionSearch(@session_search.Msg)
+  SessionSearchBodyLoaded(
+    channel~ : @interop.ChannelId,
+    generation~ : Int32,
+    result~ : Result[@protocol.SessionSearchReply, @interop.BridgeProblem],
+  )
   ShareFile(String)
   PreviewOpenRequested(@protocol.PreviewOpenRequest)
   OpenNextPreview
@@ -2002,6 +2028,14 @@ priv enum Msg {
   )
   DownloadFile(String)
   OpenExport(@interop.ChannelId, @protocol.SessionExportPayload)
+  OpenCloudTranscriptChild(@interop.ConversationIdentity, String)
+  CloudSubagentsLoaded(
+    Int32,
+    Result[Array[@transcript.TranscriptItem], @cloud_client.Failure],
+  )
+  CloudSubagentMarkdown(Int32)
+  CloudSubagentLink(String)
+  CloseCloudSubagents
   OpenCloudExport
   OpenSessionImport(@interop.ChannelId, @common.Uri)
   OpenCloudImport
@@ -2260,8 +2294,8 @@ priv enum DeviceMsg {
   // rejects a callback queued by an earlier occupant of the same device id.
   ChannelDown(websocket_epoch~ : Int32)
   // A scheduled reconnect attempt came due. Dropped harmlessly when the
-  // device was removed or re-added in the meantime.
-  ReconnectDue(websocket_epoch~ : Int32)
+  // device was removed, re-added, or already advanced to a newer attempt.
+  ReconnectDue(websocket_epoch~ : Int32, attempt~ : Int32)
   // A file-panel-scoped host push (`fs.changed`, `fs.watch_failed`,
   // `lsp.diagnostics`),
   // stamped with its channel: the panel serves the focused conversation,
@@ -2711,6 +2745,17 @@ fn empty_conversation(
 }
 
 ///|
+/// Headless test runtimes have no document and default to visible.
+fn document_hidden() -> Bool {
+  guard @interop.js_prop(@js.globalThis, "document") is Some(document) else {
+    return false
+  }
+  @interop.js_prop(document, "hidden")
+  .map(value => value.cast())
+  .unwrap_or(false)
+}
+
+///|
 /// `desktop` is whether this page runs inside the proton window rather than
 /// as a browser console: one bundle serves both, and `main` reads the
 /// difference once from the bridge the host installs before any page script.
@@ -2723,7 +2768,7 @@ fn initial_model(
   // resize subscription keeps the flag current through `ViewportResized`.
   // No window (a headless test runtime) reads as the wide layout.
   let narrow = match @interop.viewport_width() {
-    Some(width) => width <= NarrowBreakpoint
+    Some(width) => !document_hidden() && width > 0 && width <= NarrowBreakpoint
     None => false
   }
   // The device a Connect page first works on. The desktop window's is its
@@ -2771,6 +2816,7 @@ fn initial_model(
     // place from the start; a browser page starts empty and fills `devices`
     // from the fetched roster (`apply_roster`).
     pending_previews: Map([]),
+    browser_questions: None,
     cloud_questions: @user_questions.Model(),
     cloud: @cloud.State::empty(),
     chat_navigation_generation: 0,
@@ -2801,6 +2847,7 @@ fn initial_model(
     is_desktop: desktop,
     is_android_app: android,
     window_focused: !desktop || @interop.page_has_focus(),
+    page_hidden: !desktop && document_hidden(),
     app_version: "development",
     console_url: None,
     // Every page is the console. A browser page signs in against the relay
@@ -2813,14 +2860,19 @@ fn initial_model(
       empty_console_state(page_device, preselect_project, login_return_to~)
     },
     system_dark: host_prefers_dark(desktop),
-    theme: System,
-    language: System,
+    display: {
+      theme: System,
+      language: System,
+      app_font_size: None,
+      minimal_transcript: true,
+      notification_corner: BottomRight,
+      tree_layout: RightSidebar,
+    },
     locale: English,
-    app_font_size: None,
     fps_overlay_enabled: false,
-    minimal_transcript: true,
     narrow,
     sidebar_open: !narrow,
+    sidebar_open_before_drawer: true,
     sidebar_mode: if !desktop && page_device is None {
       ChatMode
     } else {
@@ -2842,7 +2894,7 @@ fn initial_model(
     transcript_request_generation: 0,
     page_namespace: generated_session_id(),
     submission_sequence: 0,
-    transcript_scroll: @sorted_map.new(),
+    transcript_scroll: @sorted_map.SortedMap::empty(),
     conversations: [],
     project_picker: None,
     pending_project_adoption: None,
@@ -2886,12 +2938,13 @@ fn initial_model(
     browser_annotation_generation: 0,
     notifications: [],
     notification_seq: 0,
-    notification_corner: BottomRight,
-    tree_layout: RightSidebar,
     update_ux: UpdateUnknown,
     api_setup_open: false,
     session_search: @session_search.Model(),
+    session_search_hosts: HostSessionSearchState::empty(),
     session_import_dialog: @session_import.Model(),
+    cloud_subagents: None,
+    cloud_subagents_generation: 0,
     export_dialog: @export_dialog.Model(),
     file_share_dialog: @export_dialog.Model(id_prefix="file-share"),
     downloads: @downloads.Model(),
@@ -2899,14 +2952,10 @@ fn initial_model(
     api_setup_dismissed: false,
     account: None,
     account_epoch: 0,
-    account_preferences: AccountPreferences::empty(),
+    account_controls: AccountControls::initial(),
     remote_access: None,
-    remote_connecting: false,
-    account_login: None,
     account_checked: false,
-    account_error: None,
     remote_access_error: None,
-    web_push: @web_push.State(),
   }
 }
 
@@ -3011,13 +3060,21 @@ fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
 ///|
 /// The focused device's roster name — the console banner's subject.
 fn Model::focused_device_name(self : Model) -> String {
-  let id = self.focused.device_id()
-  for meta in self.console.roster {
+  roster_device_name(self.focused, self.console.roster)
+}
+
+///|
+fn roster_device_name(
+  channel : @interop.ChannelId,
+  roster : Array[DeviceMeta],
+) -> String {
+  let id = channel.device_id()
+  for meta in roster {
     if meta.id == id {
       return meta.name
     }
   }
-  "SeekMoon"
+  "MoonBit 365"
 }
 
 ///|
@@ -3401,11 +3458,14 @@ fn Model::settle_api_setup(self : Model) -> Model {
 /// OpenRouter uses the same model selector as the official DeepSeek endpoint.
 /// The credentials themselves live on the host; a start carries none.
 fn Model::api_ready(self : Model) -> Bool {
-  guard self.host_settings() is Some({ endpoint, .. }) else { return false }
-  match endpoint.provider {
-    Deepseek | Glm | OpenRouter => endpoint.key_saved()
-    Custom =>
-      plausible_endpoint_url(endpoint.config(Custom).api_url.unwrap_or(""))
+  self.host_settings() is Some(settings) && settings.endpoint.ready()
+}
+
+///|
+fn HostEndpoint::ready(self : HostEndpoint) -> Bool {
+  match self.provider {
+    Deepseek | MoonBit365 | Glm | OpenRouter => self.key_saved()
+    Custom => plausible_endpoint_url(self.config(Custom).api_url.unwrap_or(""))
   }
 }
 
@@ -4537,10 +4597,7 @@ fn Conversation::restore_submission(
   } else {
     draft + "\n\n" + self.task
   }
-  let mentions = submitted_mentions.copy()
-  for mention in self.mentions {
-    mentions.push(mention)
-  }
+  let mentions = [..submitted_mentions, ..self.mentions]
   { ..self, task, mentions, images: [..submitted_images, ..self.images], }
 }
 

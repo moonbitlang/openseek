@@ -143,9 +143,9 @@ fn ImageUpload::validate(self : ImageUpload) -> Unit raise FileUploadError {
     raise ImageTooLarge(bytes=self.data.length(), limit=64 * 1024 * 1024)
   }
   if self.filename.is_blank() ||
-    self.filename.iter().count() > 512 ||
+    self.filename.char_length() > 512 ||
     self.filename.contains_any(chars="\"\\/") ||
-    self.filename.iter().any(ch => ch < ' ' || ch == '\u007f') {
+    self.filename.any(ch => ch < ' ' || ch == '\u007f') {
     raise InvalidFilename
   }
   if self.expires_after_seconds is Some(seconds) &&

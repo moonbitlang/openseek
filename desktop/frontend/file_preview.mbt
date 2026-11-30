@@ -55,7 +55,7 @@ fn Model::preview_file(
   let (id, model) = self
     .begin_editor_navigation()
     .add_browser_tab(ctx.owner, resolve_picker=true)
-  let dark = self.theme.is_dark(self.system_dark)
+  let dark = self.display.theme.is_dark(self.system_dark)
   let root = ctx.root().map(root => root.path)
   (
     browser_op(

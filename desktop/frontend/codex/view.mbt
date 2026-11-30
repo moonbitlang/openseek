@@ -5,14 +5,14 @@
 ///|
 /// Display strings for the topbar status and the Settings page's Codex
 /// account group; both render the same connection and account facts.
-pub fn State::connection_label(
-  self : State,
+pub fn AccountStatus::connection_label(
+  self : AccountStatus,
   locale~ : @i18n.Locale = English,
 ) -> String {
   match self.connection {
     CodexStarting => status_text(locale, Starting)
     CodexReady =>
-      if self.is_running() {
+      if self.running {
         status_text(locale, Running)
       } else {
         status_text(locale, Connected)
@@ -22,8 +22,8 @@ pub fn State::connection_label(
 }
 
 ///|
-pub fn State::account_label(
-  self : State,
+pub fn AccountStatus::account_label(
+  self : AccountStatus,
   locale~ : @i18n.Locale = English,
 ) -> String {
   match self.account {
@@ -74,10 +74,7 @@ pub fn State::reasoning_effort_chip(
     title: if description.is_empty() {
       ui(locale, ReasoningPrefix) + reasoning_label(locale, selected)
     } else {
-      ui(locale, ReasoningPrefix) +
-      reasoning_label(locale, selected) +
-      " — " +
-      description
+      "\{ui(locale, ReasoningPrefix)}\{reasoning_label(locale, selected)} — \{description}"
     },
   })
 }
@@ -204,7 +201,7 @@ fn CodexDraftTask::grouping_root(self : CodexDraftTask) -> String {
 /// One Codex thread's contribution to a shared project row: the component
 /// input plus the app-server activity stamp the root needs to interleave it
 /// with OpenSeek's own conversations by recency.
-pub(all) struct CodexProjectRow {
+pub struct CodexProjectRow {
   input : @conversation.Input
   updated_at_ms : Double?
 }
@@ -322,14 +319,21 @@ pub fn State::loose_entries(
 /// Codex archived tasks join OpenSeek's existing Archived chats section. They
 /// stay non-selectable until restored because the live Codex page owns writer
 /// and composer state only for active app-server threads.
-pub fn State::archived_sidebar_entries(
+#derive(Eq)
+struct Archive(Array[CodexThreadRow])
+
+///|
+pub fn State::archived_catalog(self : State) -> Archive {
+  Archive(self.archived_threads)
+}
+
+///|
+pub fn Archive::rows(
+  self : Archive,
   locale~ : @i18n.Locale = English,
-  self : State,
   channel : @interop.ChannelId,
-) -> Array[@section.Entry] {
-  self.archived_threads.map(thread => {
-    @section.Conversation(thread.archived_sidebar_input(locale~, channel))
-  })
+) -> Array[@conversation.Input] {
+  self.0.map(thread => thread.archived_sidebar_input(locale~, channel))
 }
 
 ///|
@@ -500,6 +504,7 @@ pub fn State::header(
     CodexStoredTask(thread) => thread.cwd.unwrap_or(thread.id)
     CodexNoTask => "Codex app-server"
   }
+  let status = self.account_status()
   let topbar = (actions.conversation_heading)(title, tooltip, workspace)
   topbar.push(
     @html.div(
@@ -511,8 +516,11 @@ pub fn State::header(
           @html.span(class="run-dot", "")
         },
         @html.span(class="run-text", [
-          @html.span(class="codex-connection", self.connection_label(locale~)),
-          @html.span(class="codex-account-label", " · " + self.account_label()),
+          @html.span(class="codex-connection", status.connection_label(locale~)),
+          @html.span(
+            class="codex-account-label",
+            " · " + status.account_label(),
+          ),
         ]),
       ],
     ),
@@ -571,11 +579,9 @@ test "Codex archived catalog contributes restore inputs" {
     true,
     State().activity.frontier(),
   )
-  let entries = state.archived_sidebar_entries(@interop.ChannelId::Local)
-  assert_eq(entries.length(), 1)
-  guard entries[0] is @section.Conversation(row) else {
-    fail("expected an archived conversation input")
-  }
+  let rows = state.archived_catalog().rows(@interop.ChannelId::Local)
+  assert_eq(rows.length(), 1)
+  let row = rows[0]
   assert_false(row.openable)
   assert_true(row.trailing is [@conversation.Restore(..)])
 }

@@ -82,7 +82,7 @@ async function openFiles(page, cloud) {
   await cloud.open();
   await page.getByRole('button', { name: 'Show panel', exact: true }).click();
   const launcher = page.locator('.dock-launcher');
-  await expect(launcher.getByRole('button')).toHaveText([...(cloud.desktop ? [/Browse/] : []), /Search/, /Files/, /Review/]);
+  await expect(launcher.getByRole('button')).toHaveText([...(cloud.desktop ? [/Browse/] : []), /Search/, /Files/, /Review/, /Jobs/]);
   await launcher.getByRole('button', { name: /^Files / }).click();
   await expect(tree(page).getByRole('treeitem').first()).toBeVisible();
 }
@@ -323,7 +323,6 @@ test('Cloud keeps Office and PDF previews in existing tabs and unsupported binar
   await expectFileValidation(page, sessionA, 'report.docx', () => cloud.open(sessionA));
   await expect(page.locator('.word-page')).toBeVisible();
   expect(cloud.fileRequests.filter(request => request.content && request.path === 'report.docx')).toHaveLength(wordReads);
-  await expect(page.getByRole('button', { name: 'Annotate region', exact: true })).toBeDisabled();
   await showTree(page); await file(page, 'book1.xlsx').click();
   await expect(page.locator('.sheet-document table').first()).toBeVisible();
   await showTree(page); await file(page, 'report.pdf').click();
@@ -353,6 +352,52 @@ test('Cloud keeps Office and PDF previews in existing tabs and unsupported binar
   await expect(page.locator('.viewer-notice')).toContainText(/large/i);
   expect(fileHostRequests(cloud)).toEqual([]);
 });
+
+for (const [name, surface, button, kind] of [
+  ['report.docx', '.word-page', 'Annotate region', 'office-region'],
+  ['report.pdf', '.pdfViewer canvas', 'Capture region', 'pdf-region'],
+]) {
+  test(`Cloud sends the selected ${name} region and comment to its own conversation`, async ({ page }) => {
+    const cloud = new CloudFilesHarness(page);
+    cloud.directories.set(`${sessionA}:`, [{ name, is_dir: false }]);
+    cloud.contents.set(`${sessionA}:${name}`, { kind: 'binary_content', ...cloud.device.officeFiles[`docs/${name}`] });
+    await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
+    await page.route(`${cloudOrigin}/v1/sessions/${sessionA}/files/import`, route => {
+      const { source } = route.request().postDataJSON();
+      return route.fulfill({ json: { path: `.openseek/attachments/${source.name}` } });
+    });
+    await file(page, name).click();
+    const document = page.locator(surface).first();
+    await expect(document).toBeVisible();
+    await page.locator('#task').fill('Check my document');
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await expect(page.locator('.office-region-capture, .pdf-region-capture')).toBeVisible();
+    const bounds = await document.boundingBox();
+    await page.mouse.move(bounds.x + 30, bounds.y + 30); await page.mouse.down();
+    await page.mouse.move(bounds.x + 210, bounds.y + 120, { steps: 8 }); await page.mouse.up();
+    const feedback = page.locator('.pdf-capture-feedback');
+    await feedback.locator('textarea').fill('Explain this region');
+    if (kind === 'office-region') {
+      await feedback.getByRole('checkbox').check();
+      await feedback.locator('.agent-feedback-input-action').click();
+      await expect(page.locator('.composer-image img')).toHaveCount(1);
+      await cloud.open(sessionB);
+      await expect(page.locator('.composer-image img')).toHaveCount(0);
+      await cloud.open(sessionA);
+      await page.locator('#send').click();
+    } else {
+      await feedback.locator('textarea').press('Alt+Enter');
+    }
+    await expect.poll(() => cloud.postCount).toBe(1);
+    const request = cloud.requests.find(r => r.method === 'POST' && r.path.endsWith('/commands'));
+    expect(request.path).toBe(`/v1/sessions/${sessionA}/commands`);
+    const [text, image] = JSON.parse(request.body).command.content;
+    expect(text.text).toContain('Check my document');
+    const selection = JSON.parse(text.text.match(/<office_selection>(.*?)<\/office_selection>/s)[1]);
+    expect(selection).toMatchObject({ selection: { kind }, source: { file: name }, comment: 'Explain this region' });
+    expect(image).toMatchObject({ type: 'image', media_type: 'image/png', data: expect.stringMatching(/^iVBORw0KGgo/) });
+  });
+}
 
 test('generation completion refreshes Cloud directories and an open text preview', async ({ page }) => {
   const cloud = new CloudFilesHarness(page);
@@ -617,7 +662,7 @@ test('Cloud Quick Open finds and opens files without a host', async ({ page }) =
   await page.keyboard.press('ControlOrMeta+p');
   const query = palette.getByRole('combobox');
   await expect(query).toBeFocused();
-  await expect(query).toHaveAttribute('aria-keyshortcuts', 'Meta+P Control+P');
+  await expect(query).toHaveAttribute('aria-keyshortcuts', 'Meta+P Control+P Meta+T Control+T');
   await query.fill('hello');
   await expect(palette.getByRole('option')).toContainText(['hello #.mbt']);
   await query.press('Enter');
@@ -726,4 +771,63 @@ test('Cloud AI pattern repair sends no client configuration overrides', async ({
   await expect.poll(() => repairs.length).toBe(1);
   expect(repairs[0]).toEqual({ pattern: 'broken', generation: expect.any(Number) });
   await expect(search.getByRole('textbox', { name: 'pattern', exact: true })).toHaveValue('inspect($_)');
+});
+
+test('Cloud workspace symbols open declarations and attach composer mentions', async ({ page }) => {
+  const cloud = new CloudFilesHarness(page);
+  await cloud.install();
+  const queries = [];
+  await page.route(`${cloudOrigin}/v1/sessions/${sessionA}/moonide/workspace-symbols`, async route => {
+    const body = route.request().postDataJSON();
+    queries.push(body);
+    expect((await route.request().allHeaders()).authorization).toBe('Bearer ts_fixture-123');
+    return route.fulfill({ json: { symbols: [{
+      name: 'hello', kind: 12, path: 'src/hello #.mbt',
+      range: { start: { line: 1, col: 3 }, end: { line: 1, col: 8 } },
+    }] } });
+  });
+  await cloud.goto(); await cloud.open();
+  await page.keyboard.press('ControlOrMeta+t');
+  const palette = page.getByRole('dialog', { name: 'Search workspace symbols' });
+  await expect(palette.getByRole('option')).toContainText('src/hello #.mbt:2');
+  await palette.getByRole('combobox').fill('#hell');
+  await expect.poll(() => queries).toContainEqual({ query: 'hell' });
+  await palette.getByRole('option').click();
+  await expect(source(page)).toContainText('Cloud text');
+
+  await page.locator('#task').fill('Explain #hello');
+  await page.locator('.completion-item').filter({ hasText: 'hello' }).click();
+  await expect(page.locator('.composer .mention-chip')).toContainText('hello');
+  await page.locator('#send').click();
+  await expect.poll(() => cloud.postCount).toBe(1);
+  const command = JSON.parse(cloud.requests.find(r => r.method === 'POST' && r.path.endsWith('/commands')).body).command;
+  expect(command.content).toContain('src/hello #.mbt');
+  expect(queries).toEqual([{ query: '' }, { query: 'hell' }, { query: 'hello' }]);
+  expect(cloud.device.requests.filter(r => r.method === 'lsp.workspace_symbols')).toEqual([]);
+});
+
+test('Cloud moon.mod loads its package graph on demand and retries a diagnostic', async ({ page }) => {
+  const cloud = new CloudFilesHarness(page);
+  cloud.directories.set(`${sessionA}:src`, [{ name: 'moon.mod', is_dir: false }]);
+  cloud.contents.set(`${sessionA}:src/moon.mod`, { kind: 'content', content: 'name = "example/app"', sig: 'manifest', absolute: '/src/moon.mod' });
+  await cloud.install();
+  const requests = [];
+  await page.route(`${cloudOrigin}/v1/sessions/${sessionA}/moonide/package-graph`, route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: requests.length === 1
+      ? { kind: 'error', message: 'Invalid manifest in src/moon.mod' }
+      : { kind: 'source', source: cloud.device.packageGraphSource } });
+  });
+  await cloud.goto(); await openFiles(page, cloud);
+  await file(page, 'src').click(); await file(page, 'moon.mod').click();
+  await expect(source(page)).toContainText('example/app');
+  expect(requests).toEqual([]);
+  const graph = page.locator('#package-diagram-host');
+  const dependencies = page.locator('.moon-mod-view-toolbar button').first();
+  await dependencies.click();
+  await expect(graph).toContainText('Invalid manifest in src/moon.mod');
+  await dependencies.click();
+  await expect(graph.locator('svg').first()).toBeVisible();
+  expect(requests).toEqual(Array(2).fill({ source: 'workspace', path: 'src/moon.mod' }));
+  expect(cloud.device.requests.filter(request => request.method === 'moon.package_graph')).toEqual([]);
 });

@@ -17,6 +17,7 @@ pub fn Dispatcher::Dispatcher(
 
 ///|
 /// Register a batch atomically before serving requests.
+#cfg(target="native")
 pub fn Dispatcher::add_tools(
   self : Dispatcher,
   tools : Array[Tool],
@@ -26,7 +27,7 @@ pub fn Dispatcher::add_tools(
     if self.tools.contains(tool.name) || names.contains(tool.name) {
       raise ServerError("duplicate host tool: \{tool.name}")
     }
-    names.add(tool.name)
+    names.insert(tool.name)
   }
   for tool in tools {
     self.tools[tool.name] = tool

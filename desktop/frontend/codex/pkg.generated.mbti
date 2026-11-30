@@ -25,12 +25,27 @@ pub fn update(locale? : @i18n.Locale, @cmd.Emit[Msg], Msg, State, @interop.Chann
 // Errors
 
 // Types and methods
+#derive(Eq)
+pub struct AccountStatus {
+  busy : Bool
+  auth_url : String?
+  // private fields
+}
+pub fn AccountStatus::account_label(Self, locale? : @i18n.Locale) -> String
+pub fn AccountStatus::connection_label(Self, locale? : @i18n.Locale) -> String
+pub fn AccountStatus::sign_in_required(Self) -> Bool
+pub fn AccountStatus::signed_in(Self) -> Bool
+
+#derive(Eq)
+type Archive
+pub fn Archive::rows(Self, locale? : @i18n.Locale, @interop.ChannelId) -> Array[@conversation.Input]
+
 pub enum CodexModelListing {
   CodexModels(Array[@composer.ModelOption], selected~ : String)
   CodexModelsUnavailable(String)
 }
 
-pub(all) struct CodexProjectRow {
+pub struct CodexProjectRow {
   input : @conversation.Input
   updated_at_ms : Double?
 }
@@ -85,18 +100,17 @@ pub(all) struct SidebarContext {
 type State
 pub fn State::State(loading? : Bool) -> Self
 pub fn State::accepts_composer_identity(Self, @composer.Identity, @interop.ChannelId) -> Bool
-pub fn State::account_label(Self, locale? : @i18n.Locale) -> String
+pub fn State::account_status(Self) -> AccountStatus
 pub fn State::active_id(Self) -> String?
 pub fn State::active_placement(Self, @interop.ChannelId) -> @interop.CheckoutPlacement?
 pub fn State::archive_dialog(Self, locale~ : @i18n.Locale, @cmd.Emit[Msg]) -> @html.Html
-pub fn State::archived_sidebar_entries(locale? : @i18n.Locale, Self, @interop.ChannelId) -> Array[@section.Entry]
+pub fn State::archived_catalog(Self) -> Archive
 pub fn State::can_add_project(Self) -> Bool
 pub fn State::can_choose_permission(Self) -> Bool
 pub fn State::can_open_permission_menu(Self) -> Bool
 pub fn State::can_start_thread(Self) -> Bool
 pub fn State::composer_input(locale? : @i18n.Locale, Self, ComposerContext) -> @composer.Input
 pub fn State::composing_draft(Self) -> Bool
-pub fn State::connection_label(Self, locale? : @i18n.Locale) -> String
 pub fn State::draft_project(Self, @interop.ChannelId) -> Result[@common.Uri?, String]
 pub fn State::draft_text(Self) -> String
 pub fn State::draft_worktree_mode(Self) -> Bool
@@ -114,19 +128,15 @@ pub fn State::model_listing(locale? : @i18n.Locale, Self) -> CodexModelListing
 pub fn State::navigation_target(Self) -> @routes.Target
 pub fn State::new_thread_cwd(Self) -> String
 pub fn State::not_equal(Self, Self) -> Bool
-pub fn State::pending_auth_url(Self) -> String?
 pub fn State::prepare_new_navigation(Self) -> Self
 pub fn State::project_activation(Self, SidebarContext, String) -> String?
 pub fn State::project_conversations(locale? : @i18n.Locale, Self, SidebarContext, String) -> Array[CodexProjectRow]
 pub fn State::project_draft(locale? : @i18n.Locale, Self, SidebarContext, String) -> @conversation.Input?
 pub fn State::reasoning_effort_chip(locale? : @i18n.Locale, Self, Bool) -> @composer.ReasoningSelect?
-pub fn State::refresh(Self, @cmd.Emit[Msg], @interop.ChannelId) -> (@cmd.Cmd, Self)
 pub fn State::refresh_git(Self, @cmd.Emit[Msg], @interop.ChannelId) -> (@cmd.Cmd, Self)
 pub fn State::reset_for_channel(Self) -> Self
 pub fn State::restore_navigation_draft(Self, @cmd.Emit[Msg], @interop.ChannelId, String) -> (@cmd.Cmd, Self)?
 pub fn State::run_heartbeat(Self) -> @transcript.RunHeartbeat?
-pub fn State::sign_in_required(Self) -> Bool
-pub fn State::signed_in(Self) -> Bool
 pub fn State::transcript_items(locale? : @i18n.Locale, Self) -> Array[@transcript.TranscriptItem]
 pub fn State::with_browser_annotation(Self, @composer.Mention) -> Self
 pub fn State::with_editor_comment(Self, String, @common.Range, String, String, side? : @mention_context.AnnotationSide) -> Self
@@ -134,7 +144,6 @@ pub fn State::with_git_details_closed(Self) -> Self
 pub fn State::with_office_selection(Self, String?) -> Self
 pub fn State::with_review_changes(Self, @mention_context.ReviewChanges, adding~ : Bool) -> Self
 pub fn State::with_semantic_selection(Self, @mention_context.SemanticSearchReference?) -> Self
-pub fn State::worktree_launch_workspace(Self, @interop.ChannelId) -> @common.Uri?
 
 // Type aliases
 

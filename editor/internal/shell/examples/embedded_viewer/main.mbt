@@ -305,7 +305,7 @@ fn alignment_diff_document(original : Bool) -> String {
         },
       )
     } else if index == 120 {
-      content.write_string("  let wide_120 = \"" + "x".repeat(400) + "\"\n")
+      content.write_string("  let wide_120 = \"\{"x".repeat(400)}\"\n")
     } else if index == 640 {
       content.write_string(
         if original {
@@ -378,7 +378,7 @@ fn scroll_sync_document(original : Bool) -> String {
   let content = StringBuilder()
   let wide = if original { "o".repeat(1800) } else { "m".repeat(700) }
   content.write_string("fn scroll_sync_fixture() {\n")
-  content.write_string("  let wide = \"" + wide + "\"\n")
+  content.write_string("  let wide = \"\{wide}\"\n")
   for index in 0..<700 {
     content.write_string("  let scroll_stable_\{index} = \{index}\n")
   }

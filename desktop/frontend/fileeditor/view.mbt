@@ -4,23 +4,6 @@
 // dispatches pre-mapped to this package's `Msg`.
 
 ///|
-/// The file codicon used by the breadcrumb picker, from Microsoft's
-/// vscode-codicons (CC BY 4.0).
-fn icon_file() -> @html.Html {
-  @svg.svg(
-    width=16,
-    height=16,
-    view_box="0 0 16 16",
-    attrs=@svg.Attrs::build().fill("currentColor"),
-    [
-      @svg.path(
-        d="M13.85 4.44l-3.28-3.3L10.22 1H2.5l-.5.5v13l.5.5h11l.5-.5V4.8l-.15-.36zM13 14H3V2h6v3.5l.5.5H13v8zm0-9h-3V2.1L12.9 5h.1z",
-      ),
-    ],
-  )
-}
-
-///|
 fn icon_git_repository() -> @html.Html {
   @icons.codicon(
     "M12.5 12C12.776 12 13 11.776 13 11.5V3C13 1.895 12.105 1 11 1H5C3.895 1 3 1.895 3 3V13C3 14.105 3.895 15 5 15V15.5C5 15.702 5.122 15.885 5.309 15.962C5.495 16.039 5.711 15.997 5.854 15.854L6.5 15.208L7.146 15.854C7.242 15.95 7.37 16 7.5 16C7.564 16 7.63 15.987 7.691 15.962C7.878 15.885 8 15.702 8 15.5V15H12.5C12.776 15 13 14.776 13 14.5C13 14.224 12.776 14 12.5 14H8V13.5C8 13.224 7.776 13 7.5 13H5.5C5.224 13 5 13.224 5 13.5V14C4.448 14 4 13.552 4 13V12H12.5ZM4 3C4 2.448 4.448 2 5 2H11C11.552 2 12 2.448 12 3V11H4V3Z",
@@ -75,10 +58,9 @@ fn focus_breadcrumb_entry_after_render(index : Int32) -> @cmd.Cmd {
       if @dom.document()
         .get_element_by_id(breadcrumb_entry_id(index))
         .to_option()
-        is Some(row) {
-        if row.to_html_element() is Some(element) {
-          element.focus()
-        }
+        is Some(row) &&
+        row.to_html_element() is Some(element) {
+        element.focus()
       }
     },
     kind=@cmd.after_render,
@@ -89,10 +71,9 @@ fn focus_breadcrumb_entry_after_render(index : Int32) -> @cmd.Cmd {
 fn focus_explorer_tab_after_render(id : String) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      if @dom.document().get_element_by_id(id).to_option() is Some(tab) {
-        if tab.to_html_element() is Some(element) {
-          element.focus()
-        }
+      if @dom.document().get_element_by_id(id).to_option() is Some(tab) &&
+        tab.to_html_element() is Some(element) {
+        element.focus()
       }
     },
     kind=@cmd.after_render,
@@ -345,9 +326,13 @@ pub fn body_view(
     },
   )
   let presentation = office_document is Some({ kind: Some(PowerPoint), .. })
+  let invert_pdf = office_document is Some({ kind: Some(Pdf), .. }) &&
+    state.pdf_invert_dark
   let office_surface = @html.div(
     class=if presentation {
       "office-surface-layout office-presentation-layout"
+    } else if invert_pdf {
+      "office-surface-layout office-pdf-invert"
     } else {
       "office-surface-layout"
     },
@@ -359,6 +344,7 @@ pub fn body_view(
         [@office_viewer.render_page_thumbnails(OfficeSlideListId)],
       ),
       office_surface,
+      office_notes_drawer_view(locale~, dispatch, state, ctx),
     ],
   )
   let image_surface = @html.div(
@@ -1002,10 +988,9 @@ fn focus_git_commit_after_render(index : Int32) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
       if @dom.document().get_element_by_id(git_commit_row_id(index)).to_option()
-        is Some(row) {
-        if row.to_html_element() is Some(element) {
-          element.focus()
-        }
+        is Some(row) &&
+        row.to_html_element() is Some(element) {
+        element.focus()
       }
     },
     kind=@cmd.after_render,
@@ -1130,9 +1115,7 @@ fn graph_row_width(row : GraphRow) -> Int32 {
 
 ///|
 fn find_last_graph_lane(lanes : Array[GraphLane], id : String) -> Int32? {
-  let mut index = lanes.length()
-  while index > 0 {
-    index -= 1
+  for index in lanes.length()>..0 {
     if lanes[index].id == id {
       return Some(index)
     }
@@ -1157,17 +1140,16 @@ fn git_graph_placeholder(
   highlight_index : Int32?,
 ) -> @html.Html {
   let graph_width = 11 * (columns.length() + 1)
-  let paths : Array[@svg.Svg] = []
-  for lane, column in columns {
-    let x = graph_lane_x(lane)
-    let highlight_class = if highlight_index is Some(highlight) &&
-      highlight == lane {
-      " git-graph-edge-highlight"
-    } else {
-      ""
-    }
-    let path_class = "git-graph-edge \{graph_color_class(column.color)}\{highlight_class}"
-    paths.push(
+  let paths : Array[@svg.Svg] = [
+    for lane, column in columns => {
+      let x = graph_lane_x(lane)
+      let highlight_class = if highlight_index is Some(highlight) &&
+        highlight == lane {
+        " git-graph-edge-highlight"
+      } else {
+        ""
+      }
+      let path_class = "git-graph-edge \{graph_color_class(column.color)}\{highlight_class}"
       @svg.path(
         class=path_class,
         d="M\{x} 0 V22",
@@ -1180,9 +1162,9 @@ fn git_graph_placeholder(
             },
           )
           .stroke_linecap("round"),
-      ),
-    )
-  }
+      )
+    }
+  ]
   @html.span(
     class="git-history-graph-placeholder",
     attrs=@html.Attrs::build().aria_hidden("true"),
@@ -1214,7 +1196,7 @@ fn git_graph_cell(
       if index != circle_index {
         children.push(
           @svg.path(
-            class="git-graph-edge " + graph_color_class(node.color),
+            class="git-graph-edge \{graph_color_class(node.color)}",
             d="M \{graph_lane_x(index)} 0 A 11 11 0 0 1 \{11 * index} 11 H \{circle_x}",
             attrs=@svg.Attrs::build().stroke_linecap("round"),
           ),
@@ -1233,7 +1215,7 @@ fn git_graph_cell(
       }
       children.push(
         @svg.path(
-          class="git-graph-edge " + graph_color_class(node.color),
+          class="git-graph-edge \{graph_color_class(node.color)}",
           d~,
           attrs=@svg.Attrs::build().stroke_linecap("round"),
         ),
@@ -1264,8 +1246,7 @@ fn git_graph_cell(
   if input_index is Some(index) {
     children.push(
       @svg.path(
-        class="git-graph-edge " +
-          graph_color_class(row.input_swimlanes[index].color),
+        class="git-graph-edge \{graph_color_class(row.input_swimlanes[index].color)}",
         d="M \{circle_x} 0 V 11",
         attrs=@svg.Attrs::build().stroke_linecap("round"),
       ),
@@ -1274,7 +1255,7 @@ fn git_graph_cell(
   if !commit.parent_ids.is_empty() {
     children.push(
       @svg.path(
-        class="git-graph-edge " + graph_color_class(circle_color),
+        class="git-graph-edge \{graph_color_class(circle_color)}",
         d="M \{circle_x} 11 V 22",
         attrs=@svg.Attrs::build().stroke_linecap("round"),
       ),
@@ -1285,7 +1266,7 @@ fn git_graph_cell(
   if head {
     children.push(
       @svg.circle(
-        class="git-graph-node git-graph-node-head-outer " + node_color,
+        class="git-graph-node git-graph-node-head-outer \{node_color}",
         cx=circle_x,
         cy=11,
         r=7,
@@ -1293,7 +1274,7 @@ fn git_graph_cell(
     )
     children.push(
       @svg.circle(
-        class="git-graph-node git-graph-node-head-inner " + node_color,
+        class="git-graph-node git-graph-node-head-inner \{node_color}",
         cx=circle_x,
         cy=11,
         r=2,
@@ -1303,7 +1284,7 @@ fn git_graph_cell(
   } else if commit.parent_ids.length() > 1 {
     children.push(
       @svg.circle(
-        class="git-graph-node git-graph-node-merge-outer " + node_color,
+        class="git-graph-node git-graph-node-merge-outer \{node_color}",
         cx=circle_x,
         cy=11,
         r=6,
@@ -1311,7 +1292,7 @@ fn git_graph_cell(
     )
     children.push(
       @svg.circle(
-        class="git-graph-node git-graph-node-merge-inner " + node_color,
+        class="git-graph-node git-graph-node-merge-inner \{node_color}",
         cx=circle_x,
         cy=11,
         r=3,
@@ -1320,7 +1301,7 @@ fn git_graph_cell(
   } else {
     children.push(
       @svg.circle(
-        class="git-graph-node git-graph-node-commit " + node_color,
+        class="git-graph-node git-graph-node-commit \{node_color}",
         cx=circle_x,
         cy=11,
         r=5,
@@ -1372,7 +1353,7 @@ fn git_commit_refs(
     }
     refs.push(
       @html.span(
-        class="git-ref git-ref-" + ref_.kind,
+        class="git-ref git-ref-\{ref_.kind}",
         title="\{ref_.kind}: \{ref_.name}",
         contents,
       ),
@@ -1554,7 +1535,7 @@ fn git_commit_files(
               git_graph_placeholder(columns, highlight_index),
               @html.span(class="git-history-file-path", file.path),
               @html.span(
-                class="git-history-file-status status-" + file.status,
+                class="git-history-file-status status-\{file.status}",
                 historical_status_label(file.status),
               ),
             ]
@@ -1749,7 +1730,7 @@ fn change_tree_row(
   let progress = change_tree_review_state(state, row.node.changes)
   let mut class = match item {
     ChangeDirectory(_) => "tree-row change-directory"
-    ChangeFile(change) => "tree-row change-row " + change.kind_class()
+    ChangeFile(change) => "tree-row change-row \{change.kind_class()}"
   }
   if selected {
     class += " selected"
@@ -1903,7 +1884,7 @@ fn change_tree_row(
       match item {
         ChangeFile(change) =>
           @html.span(
-            class="change-status " + change.kind_class(),
+            class="change-status \{change.kind_class()}",
             change.status_label(),
           )
         ChangeDirectory(_) => @html.nothing
@@ -2094,6 +2075,20 @@ fn office_viewer_toolbar(
   } else {
     dispatch(OfficeZoomChanged((config.zoom + 10).to_string()))
   }
+  let fit_active = ctx.active_file
+    .map(path => {
+      office_zoom_preference(state, path, config.kind.unwrap_or(Word)).fit_width
+    })
+    .unwrap_or(false)
+  let slide_count = if config.kind == Some(PowerPoint) &&
+    ctx.active_file is Some(path) {
+    match state.docs.get(path) {
+      Some({ state: TabOffice(document~, ..), .. }) => document.item_count
+      _ => 0
+    }
+  } else {
+    0
+  }
   @html.div(
     class="office-viewer-toolbar",
     attrs=@html.Attrs::build()
@@ -2122,11 +2117,56 @@ fn office_viewer_toolbar(
       } else {
         @html.nothing
       },
+      ..if config.kind == Some(PowerPoint) && slide_count > 1 {
+        let current_slide = ctx.active_file
+          .bind(path => state.office_slides.get(path))
+          .unwrap_or(1)
+          .clamp(min=1, max=slide_count)
+        [
+          @html.button(
+            type_="button",
+            class="office-viewer-control",
+            disabled=current_slide <= 1,
+            title=ui(locale, OfficePreviousSlide),
+            attrs=@html.Attrs::build().aria_label(
+              ui(locale, OfficePreviousSlide),
+            ),
+            on_click=dispatch(
+              OfficeSlideChanged((current_slide - 1).to_string()),
+            ),
+            "‹",
+          ),
+          @html.input(
+            input_type=Number,
+            class="office-slide-input",
+            min=1,
+            value=current_slide.to_string(),
+            on_change=dispatch.map(value => OfficeSlideChanged(value)),
+            attrs=@html.Attrs::build()
+              .aria_label(ui(locale, OfficeSlideNumber))
+              .attribute("max", slide_count.to_string()),
+          ),
+          @html.span(class="office-slide-total", "/ \{slide_count}"),
+          @html.button(
+            type_="button",
+            class="office-viewer-control",
+            disabled=current_slide >= slide_count,
+            title=ui(locale, OfficeNextSlide),
+            attrs=@html.Attrs::build().aria_label(ui(locale, OfficeNextSlide)),
+            on_click=dispatch(
+              OfficeSlideChanged((current_slide + 1).to_string()),
+            ),
+            "›",
+          ),
+        ]
+      } else {
+        []
+      },
       @html.button(
         type_="button",
         class="office-viewer-control",
         title=ui(locale, OfficeRegion),
-        disabled=ctx.owner.host() is None ||
+        disabled=!ctx.feedback_enabled ||
           state.office_region_request is Some(_) ||
           state.pending_region_feedback(ctx) is Some(_) ||
           state.has_pinned_office_selection(ctx),
@@ -2152,10 +2192,49 @@ fn office_viewer_toolbar(
             on_input=dispatch.map(value => OfficeSearchChanged(value)),
             attrs=@html.Attrs::build()
               .aria_label(ui(locale, OfficeFind))
-              .data_set("focus-owner", ""),
+              .data_set("focus-owner", "")
+              .on_keydown(event => {
+                if event.key() == "Enter" && !event.is_composing() {
+                  event.prevent_default()
+                  if pdf {
+                    dispatch(PdfFind(event.shift_key()))
+                  } else {
+                    dispatch(OfficeFind(event.shift_key()))
+                  }
+                } else {
+                  @cmd.none
+                }
+              }),
           ),
         ],
       ),
+      ..if !pdf && !state.office_query.trim().is_empty() {
+        let (current, total) = state.office_search_match.unwrap_or((0, 0))
+        let no_matches = total <= 0
+        [
+          @html.span(class="office-search-count", "\{current} / \{total}"),
+          @html.button(
+            type_="button",
+            class="office-viewer-control",
+            disabled=no_matches,
+            title=ui(locale, PdfPreviousMatch),
+            attrs=@html.Attrs::build().aria_label(ui(locale, PdfPreviousMatch)),
+            on_click=dispatch(OfficeFind(true)),
+            "‹",
+          ),
+          @html.button(
+            type_="button",
+            class="office-viewer-control",
+            disabled=no_matches,
+            title=ui(locale, PdfNextMatch),
+            attrs=@html.Attrs::build().aria_label(ui(locale, PdfNextMatch)),
+            on_click=dispatch(OfficeFind(false)),
+            "›",
+          ),
+        ]
+      } else {
+        []
+      },
       @html.button(
         type_="button",
         class="office-viewer-control",
@@ -2165,7 +2244,15 @@ fn office_viewer_toolbar(
         attrs=@html.Attrs::build().aria_label(ui(locale, OfficeZoomOut)),
         "−",
       ),
-      @html.span(class="office-viewer-zoom-value", "\{config.zoom}%"),
+      @html.button(
+        type_="button",
+        class="office-viewer-control office-viewer-zoom-value",
+        title=ui(locale, OfficeZoomReset),
+        disabled=config.zoom == 100 && !fit_active,
+        on_click=dispatch(OfficeZoomChanged("100")),
+        attrs=@html.Attrs::build().aria_label(ui(locale, OfficeZoomReset)),
+        "\{config.zoom}%",
+      ),
       @html.button(
         type_="button",
         class="office-viewer-control",
@@ -2544,7 +2631,7 @@ fn mbti_view_toolbar(
 /// exact basename is `moon.mod`. Reviews and historical comparisons retain
 /// their source/diff surfaces even if their path names a module manifest.
 fn moon_mod_view_available(state : State, ctx : Ctx) -> Bool {
-  guard ctx.owner.host() is Some(_) &&
+  guard ctx.checkout_ready() &&
     ctx.active_history_diff is None &&
     ctx.active_file is Some(path) &&
     ctx.relative(path) is Some(_) else {
@@ -3275,10 +3362,9 @@ fn breadcrumb_picker(
   let rows : Array[@html.Html] = match listed {
     Some(entries) if entries.is_empty() =>
       [@html.div(class="breadcrumb-picker-empty", ui(locale, EmptyFolder))]
-    Some(entries) => {
-      let rows : Array[@html.Html] = []
-      for index, entry in entries {
-        rows.push(
+    Some(entries) =>
+      [
+        for index, entry in entries => {
           breadcrumb_picker_row(
             dispatch,
             ctx,
@@ -3286,11 +3372,9 @@ fn breadcrumb_picker(
             entry,
             index,
             entries.length(),
-          ),
-        )
-      }
-      rows
-    }
+          )
+        }
+      ]
     None if state.loading.contains(directory) =>
       [@html.div(class="breadcrumb-picker-empty", ui(locale, LoadingLabel))]
     None =>
@@ -3397,18 +3481,11 @@ fn breadcrumb_picker_row(
         }
       }),
     [
-      @html.span(
-        class=if entry.is_dir {
-          "breadcrumb-picker-icon folder"
-        } else {
-          "breadcrumb-picker-icon file"
-        },
-        if entry.is_dir {
-          @icons.icon_folder()
-        } else {
-          icon_file()
-        },
-      ),
+      if entry.is_dir {
+        @html.span(class="breadcrumb-picker-icon folder", @icons.icon_folder())
+      } else {
+        workspace_file_icon(entry.name, class="breadcrumb-picker-icon")
+      },
       @html.span(class="breadcrumb-picker-name", entry.name),
       @html.span(
         class=if entry.is_dir {
@@ -3617,8 +3694,7 @@ fn review_badge(
 }
 
 ///|
-/// Every row reserves the same chevron slot, including files. Depth drives
-/// both label indentation and ancestor guides, as in VS Code's tree rows.
+/// A single leading slot holds the disclosure arrow or the file glyph.
 fn tree_row(
   dispatch : @cmd.Emit[Msg],
   state : State,
@@ -3630,20 +3706,15 @@ fn tree_row(
   let indent_style = "--tree-depth: \{depth}"
   let expanded = state.expanded.contains(entry.path)
   let children = [
-    @html.span(
-      class=if entry.is_dir && expanded {
-        "tree-twistie expanded"
-      } else {
-        "tree-twistie"
-      },
-      attrs=@html.Attrs::build().aria_hidden("true"),
-      if entry.is_dir {
-        @icons.icon_chevron_down()
-      } else {
-        @html.nothing
-      },
-    ),
-    tree_entry_icon(entry, expanded),
+    if entry.is_dir {
+      @html.span(
+        class="tree-twistie",
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        @icons.icon_chevron_down(),
+      )
+    } else {
+      workspace_file_icon(entry.name, class="tree-entry-icon")
+    },
     @html.span(class="tree-name", entry.name),
     // Decorative guides never intercept clicks or change the label's slot.
     @html.span(
@@ -3659,7 +3730,7 @@ fn tree_row(
   let selected = ctx.active_file is Some(active) &&
     ctx.relative(active) == Some(entry.path)
   let attrs = @html.Attrs::build()
-    .id("workspace-tree-" + entry.path.0)
+    .id("workspace-tree-\{entry.path.0}")
     .role("treeitem")
     .aria_label(entry.name)
     .aria_level((depth + 1).to_string())
@@ -3723,30 +3794,26 @@ fn tree_row(
 }
 
 ///|
-/// Keep the workspace tree's entry slot aligned with the compact file cards:
-/// folders use the existing sidebar folder glyph, while files use the shared
-/// type-specific 16px path without a surrounding badge.
-fn tree_entry_icon(entry : FileEntry, expanded : Bool) -> @html.Html {
-  let icon = if entry.is_dir {
-    @icons.icon(
-      if expanded {
-        @icons.icon_folder_opened
-      } else {
-        @icons.icon_folder
-      },
-    )
-  } else {
-    @icons.codicon(
-      @workspace_file_ref.file_icon_path(
-        @workspace_file_ref.file_kind(entry.name),
-      ),
-    )
+fn workspace_file_icon(name : String, class~ : String) -> @html.Html {
+  let hidden = @html.Attrs::build().aria_hidden("true")
+  let lower = name.to_lower()
+  let icon = match lower {
+    _ if lower.has_suffix(".mbt") =>
+      return @html.span(
+        class=class + " moonbit-file",
+        attrs=hidden,
+        @html.nothing,
+      )
+    "moon.mod" | "moon.mod.json" => @icons.icon_extensions()
+    "moon.pkg" | "moon.pkg.json" => @icons.icon_package()
+    _ if lower.has_suffix(".md") || lower.has_suffix(".markdown") =>
+      @html.span(class="codicon codicon-markdown", "")
+    _ =>
+      @icons.codicon(
+        @workspace_file_ref.file_icon_path(@workspace_file_ref.file_kind(name)),
+      )
   }
-  @html.span(
-    class="tree-entry-icon",
-    attrs=@html.Attrs::build().aria_hidden("true"),
-    [icon],
-  )
+  @html.span(class~, attrs=hidden, [icon])
 }
 
 ///|
@@ -3827,10 +3894,9 @@ fn focus_change_filter_after_render() -> @cmd.Cmd {
       if @dom.document()
         .get_element_by_id("review-path-filter-input")
         .to_option()
-        is Some(input) {
-        if input.to_html_element() is Some(element) {
-          element.focus()
-        }
+        is Some(input) &&
+        input.to_html_element() is Some(element) {
+        element.focus()
       }
     },
     kind=@cmd.after_render,

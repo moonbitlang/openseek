@@ -39,7 +39,7 @@ fn pattern_repair_trace_push(trace : Array[String], value : String) -> Unit {
   let value = value.trim().to_owned()
   guard !value.is_empty() else { return }
   let value = if value.length() > PatternRepairTraceMaxItemUnits {
-    value[:PatternRepairTraceMaxItemUnits].to_owned() + "..."
+    "\{value[:PatternRepairTraceMaxItemUnits]}..."
   } else {
     value
   }

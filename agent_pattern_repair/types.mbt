@@ -10,26 +10,6 @@ struct PatternRepairReport {
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend PatternRepairReport with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend PatternRepairReport with Eq::{equal, not_equal}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend PatternRepairReport with ToJson::{to_json}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend PatternRepairReport with FromJson::{from_json}
-
-///|
 fn PatternRepairReport::validate(self : PatternRepairReport) -> Array[String] {
   let problems : Array[String] = []
   if self.candidate_pattern.trim().is_empty() {

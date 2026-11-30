@@ -1,8 +1,8 @@
 ---
 name: seekmoon
-description: Use the SeekMoon desktop app for browser-use tasks in tabs the user can watch beside the conversation. Read and message the user's other chats, ask the user questions, show workspace files to the user, and attach this session's pull requests and branches.
+description: Use the MoonBit 365 desktop app for browser-use tasks in tabs the user can watch beside the conversation. Read and message the user's other chats, ask the user questions, show workspace files to the user, and attach this session's pull requests and branches.
 ---
-The SeekMoon desktop app offers tools through its MCP server
+The MoonBit 365 desktop app offers tools through its MCP server
 `seekmoon`, in groups named by the tools' prefix:
 
 - `browser_*`: open and navigate tabs, read pages, click, type, and take

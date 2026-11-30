@@ -56,7 +56,7 @@ pub async fn[T] BrowserViews::with_cdp(
 ) -> T {
   let view = self.view(id)
   let marker = @uuid.mint()
-  let key_json = Json("__seekmoon_cdp_" + marker).stringify()
+  let key_json = Json("__seekmoon_cdp_\{marker}").stringify()
   view
   .web_contents()
   .eval(

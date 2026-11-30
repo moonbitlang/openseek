@@ -209,13 +209,7 @@ async fn Dispatcher::call_tool(
   let (content, is_error) = match outcome {
     Ok(content) => (content, false)
     Err(error) => {
-      @xlog.warn(category="mcp") <?
-        {
-          "event": "mcp_tool_failed",
-          "tool": name,
-          "session": session,
-          "error": error,
-        }
+      log_tool_failure(name, session, error)
       ([Text(error)], true)
     }
   }
@@ -231,4 +225,24 @@ fn offered(name : String, groups : Array[String]) -> Bool {
     name
   }
   groups.is_empty() || groups.contains(group)
+}
+
+///|
+#cfg(target="native")
+fn log_tool_failure(name : String, session : String, error : String) -> Unit {
+  if @xlog.warn(category="mcp") is Some(event) {
+    event
+    ..write_object_begin()
+    ..write_object_field("event", "mcp_tool_failed")
+    ..write_object_field("tool", name)
+    ..write_object_field("session", session)
+    ..write_object_field("error", error)
+    .write_object_end()
+  }
+}
+
+///|
+#cfg(not(target="native"))
+fn log_tool_failure(_name : String, _session : String, _error : String) -> Unit {
+  ()
 }

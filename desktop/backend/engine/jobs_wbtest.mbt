@@ -120,6 +120,49 @@ async test "job history distinguishes dead owner from disconnected client and ma
 }
 
 ///|
+async test "Desktop reads job metadata up to 8 MiB" {
+  let root = @fs.tmpdir(prefix="job-record-size-")
+  defer @fs.remove(root, recursive=true)
+  @fs.mkdir("\{root}/gen-1")
+  let record = job_record_fixture()
+  let path = "\{root}/gen-1/bg-1.json"
+  let json = record.to_json().stringify()
+  @fs.write_text(
+    path,
+    json + " ".repeat(@wire.MaxJobRecordBytes.to_int() - json.length()),
+  )
+  assert_eq(read_job_record(root, "gen-1", "bg-1"), record)
+  @fs.write_text(path, " ", append=true)
+  try read_job_record(root, "gen-1", "bg-1") catch {
+    EngineError(message) => assert_eq(message, "job metadata exceeds 8 MiB")
+    error => fail("unexpected error: \{error}")
+  } noraise {
+    _ => fail("accepted oversized job metadata")
+  }
+}
+
+///|
+async test "history rows leave out a job's trace and the selected job keeps it" {
+  let root = @fs.tmpdir(prefix="job-history-data-")
+  defer @fs.remove(root, recursive=true)
+  @fs.mkdir("\{root}/gen-1")
+  @fs.write_text("\{root}/gen-1/owner.lock", "")
+  let trace : Json = { "ptc_calls": [{ "name": "large", "content": "trace" }] }
+  let record = {
+    ..job_record_fixture(),
+    id: "bg-1",
+    state: Exited(0),
+    data: Some(trace),
+  }
+  @fs.write_text("\{root}/gen-1/bg-1.json", record.to_json().stringify())
+  let page = job_history_page(root, Map([]), 0, [])
+  assert_eq(page.jobs.map(view => view.job.id), ["bg-1"])
+  assert_true(page.jobs[0].job.data is None)
+  let selected = selected_job_view(root, Map([]), "gen-1", "bg-1")
+  assert_eq(selected.job.data, Some(trace))
+}
+
+///|
 async test "history decodes only its requested page and preserves runtime job order" {
   let root = @fs.tmpdir(prefix="job-history-pages-")
   defer @fs.remove(root, recursive=true)
@@ -418,7 +461,7 @@ async test "the first page lists every running job and paging never skips one" {
   assert_eq(first.jobs[:3].to_owned().map(view => view.job.id), [
     "bg-249", "bg-120", "bg-1",
   ])
-  assert_true(first.jobs[:3].iter().all(view => view.controllable))
+  assert_true(first.jobs[:3].all(view => view.controllable))
   assert_eq(first.jobs[3].job.id, "bg-250")
   assert_eq(first.jobs[4].job.id, "bg-248")
   assert_eq(first.jobs.length(), 102)
@@ -449,6 +492,6 @@ async test "the first page lists every running job and paging never skips one" {
     live["gen-1/bg-\{index}"] = { ..job_record_fixture(), id: "bg-\{index}", }
   }
   let crowded = job_history_page(root, live, 0, [])
-  assert_true(crowded.jobs[:111].iter().all(view => view.controllable))
+  assert_true(crowded.jobs[:111].all(view => view.controllable))
   assert_eq(crowded.jobs.length(), 111 + 99)
 }

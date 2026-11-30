@@ -90,10 +90,7 @@ async fn connect_cloud(
     let origin = @protocol.CloudOrigin
       .replace(old="https://", new="wss://")
       .replace(old="http://", new="ws://")
-    let url = origin +
-      "/v1/sessions/" +
-      @uri.encode_component(session) +
-      "/terminal"
+    let url = "\{origin}/v1/sessions/\{@uri.encode_component(session)}/terminal"
     let ctor : @js.Value = @js.globalThis.get_with_string("WebSocket")
     let ws : @js.Value = ctor.new([url])
     let socket = {

@@ -44,7 +44,7 @@ async fn resolved_build_dir(
 }
 
 ///|
-async fn main {
+fn main {
   let source_dir = resolved_build_dir(
     "internal/shell/web",
     ["web.js", "web.js.map", "moonbit.d.ts", "web.d.ts"],

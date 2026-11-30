@@ -69,10 +69,13 @@ pub(all) enum Message {
   CheckingUpdate
   UpToDate
   DeepseekHint
+  MoonBit365Hint
   GlmHint
   OpenRouterHint
   CustomHint
   DeepseekStepOne
+  MoonBit365StepOne
+  MoonBit365StepTwo
   CreateKey
   DeepseekPasteKey
   GlmStepOne
@@ -87,6 +90,9 @@ pub(all) enum Message {
   GlmKeysLink
   ApiEndpoint
   DeepseekOfficial
+  MoonBit365AccountSignIn
+  MoonBit365AccountSignedIn
+  MoonBit365AccountDescription
   GlmOfficial
   CustomUrl
   EndpointUrl
@@ -154,7 +160,8 @@ pub(all) enum Message {
   GlmKey
   OpenRouterKey
   CustomEndpoint
-  CurrentVersion(String)
+  DesktopAppVersion(String)
+  EngineVersion
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId
@@ -216,11 +223,11 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, SshHosts) => "SSH 主机"
     (TraditionalChinese, SshHosts) => "SSH 主機"
     (Japanese, SshHosts) => "SSH ホスト"
-    (English, HelpImproveSeekMoon) => "Help improve SeekMoon"
-    (Spanish, HelpImproveSeekMoon) => "Ayudar a mejorar SeekMoon"
-    (SimplifiedChinese, HelpImproveSeekMoon) => "帮助改进 SeekMoon"
-    (TraditionalChinese, HelpImproveSeekMoon) => "協助改進 SeekMoon"
-    (Japanese, HelpImproveSeekMoon) => "SeekMoon の改善に協力する"
+    (English, HelpImproveSeekMoon) => "Help improve MoonBit 365"
+    (Spanish, HelpImproveSeekMoon) => "Ayudar a mejorar MoonBit 365"
+    (SimplifiedChinese, HelpImproveSeekMoon) => "帮助改进 MoonBit 365"
+    (TraditionalChinese, HelpImproveSeekMoon) => "協助改進 MoonBit 365"
+    (Japanese, HelpImproveSeekMoon) => "MoonBit 365 の改善に協力する"
     (English, ContentImprovementDescription) =>
       "Allow us to use your Cloud chat content (including existing history) to evaluate and improve tools, including training and optimizing models. Turning this off will not affect chat features or history."
     (Spanish, ContentImprovementDescription) =>
@@ -676,6 +683,16 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "請求使用你的金鑰直接傳送至 api.deepseek.com。"
     (Japanese, DeepseekHint) =>
       "リクエストはあなたのキーを使用して api.deepseek.com に直接送信されます。"
+    (English, MoonBit365Hint) =>
+      "DeepSeek requests go through MoonBit 365 using your signed-in account (admin allowlist required)."
+    (Spanish, MoonBit365Hint) =>
+      "Las solicitudes de DeepSeek pasan por MoonBit 365 usando tu cuenta iniciada (requiere autorización de administrador)."
+    (SimplifiedChinese, MoonBit365Hint) =>
+      "DeepSeek 请求将使用已登录的 MoonBit 365 账号通过代理发送（需管理员授权）。"
+    (TraditionalChinese, MoonBit365Hint) =>
+      "DeepSeek 請求將使用已登入的 MoonBit 365 帳號透過代理傳送（需管理員授權）。"
+    (Japanese, MoonBit365Hint) =>
+      "DeepSeek へのリクエストは、ログイン済みの MoonBit 365 アカウントでプロキシ経由で送信されます（管理者の許可が必要です）。"
     (English, GlmHint) => "Requests go straight to api.z.ai with your key."
     (Spanish, GlmHint) =>
       "Las solicitudes se envían directamente a api.z.ai con tu clave."
@@ -713,6 +730,26 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "開啟 platform.deepseek.com 並登入。"
     (Japanese, DeepseekStepOne) =>
       "platform.deepseek.com を開いてログインしてください。"
+    (English, MoonBit365StepOne) =>
+      "Sign in to your MoonBit 365 account below or under Settings → Account."
+    (Spanish, MoonBit365StepOne) =>
+      "Inicia sesión en tu cuenta de MoonBit 365 abajo o en Configuración → Cuenta."
+    (SimplifiedChinese, MoonBit365StepOne) =>
+      "在下方或「设置 → 账号」中登录你的 MoonBit 365 账号。"
+    (TraditionalChinese, MoonBit365StepOne) =>
+      "在下方或「設定 → 帳號」中登入你的 MoonBit 365 帳號。"
+    (Japanese, MoonBit365StepOne) =>
+      "下または「設定 → アカウント」から MoonBit 365 アカウントにログインしてください。"
+    (English, MoonBit365StepTwo) =>
+      "Ask an administrator to enable DeepSeek proxy access for your account."
+    (Spanish, MoonBit365StepTwo) =>
+      "Pide a un administrador que habilite el acceso al proxy de DeepSeek para tu cuenta."
+    (SimplifiedChinese, MoonBit365StepTwo) =>
+      "请联系管理员为你的账号开启 DeepSeek 代理访问权限。"
+    (TraditionalChinese, MoonBit365StepTwo) =>
+      "請聯絡管理員為你的帳號開啟 DeepSeek 代理存取權限。"
+    (Japanese, MoonBit365StepTwo) =>
+      "管理者にアカウントの DeepSeek プロキシ利用許可を有効にしてもらってください。"
     (English, CreateKey) => "Create an API key under API Keys."
     (Spanish, CreateKey) => "Crea una clave de API en API Keys."
     (SimplifiedChinese, CreateKey) => "在 API Keys 页面创建 API 密钥。"
@@ -793,15 +830,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, OptionalEndpointKey) =>
       "エンドポイントにキーが必要な場合は入力してください。"
     (English, OwnProviderDescription) =>
-      "SeekMoon does not provide a hosted API. Requests go straight from this machine to your own model provider, billed to your account. Your API key is stored only on this machine — SeekMoon never reads it."
+      "MoonBit 365 does not provide a hosted API. Requests go straight from this machine to your own model provider, billed to your account. Your API key is stored only on this machine — MoonBit 365 never reads it."
     (Spanish, OwnProviderDescription) =>
-      "SeekMoon no proporciona una API alojada. Las solicitudes se envían directamente desde este equipo a tu proveedor de modelos y se facturan a tu cuenta. Tu clave de API solo se almacena en este equipo; SeekMoon nunca la lee."
+      "MoonBit 365 no proporciona una API alojada. Las solicitudes se envían directamente desde este equipo a tu proveedor de modelos y se facturan a tu cuenta. Tu clave de API solo se almacena en este equipo; MoonBit 365 nunca la lee."
     (SimplifiedChinese, OwnProviderDescription) =>
-      "SeekMoon 不提供托管 API。请求从此设备直接发送至你选择的模型服务商，费用由你的账户承担。API 密钥仅保存在此设备上，SeekMoon 不会读取它。"
+      "MoonBit 365 不提供托管 API。请求从此设备直接发送至你选择的模型服务商，费用由你的账户承担。API 密钥仅保存在此设备上，MoonBit 365 不会读取它。"
     (TraditionalChinese, OwnProviderDescription) =>
-      "SeekMoon 不提供託管 API。請求從此裝置直接傳送至你選擇的模型服務商，費用由你的帳戶承擔。API 金鑰僅儲存在此裝置上，SeekMoon 不會讀取它。"
+      "MoonBit 365 不提供託管 API。請求從此裝置直接傳送至你選擇的模型服務商，費用由你的帳戶承擔。API 金鑰僅儲存在此裝置上，MoonBit 365 不會讀取它。"
     (Japanese, OwnProviderDescription) =>
-      "SeekMoon はホスト型 API を提供していません。リクエストはこのデバイスから選択したモデルプロバイダーに直接送信され、料金はあなたのアカウントに請求されます。API キーはこのデバイスにのみ保存され、SeekMoon が読み取ることはありません。"
+      "MoonBit 365 はホスト型 API を提供していません。リクエストはこのデバイスから選択したモデルプロバイダーに直接送信され、料金はあなたのアカウントに請求されます。API キーはこのデバイスにのみ保存され、MoonBit 365 が読み取ることはありません。"
     (English, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (Spanish, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (SimplifiedChinese, DeepseekKeysLink) =>
@@ -824,6 +861,36 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, DeepseekOfficial) => "DeepSeek 官方"
     (TraditionalChinese, DeepseekOfficial) => "DeepSeek 官方"
     (Japanese, DeepseekOfficial) => "DeepSeek 公式"
+    (English, MoonBit365AccountSignIn) =>
+      "Sign in to your MoonBit 365 account to use the DeepSeek proxy."
+    (Spanish, MoonBit365AccountSignIn) =>
+      "Inicia sesión en tu cuenta de MoonBit 365 para usar el proxy de DeepSeek."
+    (SimplifiedChinese, MoonBit365AccountSignIn) =>
+      "请先登录 MoonBit 365 账号以使用 DeepSeek 代理。"
+    (TraditionalChinese, MoonBit365AccountSignIn) =>
+      "請先登入 MoonBit 365 帳號以使用 DeepSeek 代理。"
+    (Japanese, MoonBit365AccountSignIn) =>
+      "DeepSeek プロキシを使用するには MoonBit 365 アカウントにログインしてください。"
+    (English, MoonBit365AccountSignedIn) =>
+      "Signed in — requests authenticate with your MoonBit 365 account session."
+    (Spanish, MoonBit365AccountSignedIn) =>
+      "Sesión iniciada: las solicitudes se autentican con tu sesión de MoonBit 365."
+    (SimplifiedChinese, MoonBit365AccountSignedIn) =>
+      "已登录 — 请求将使用当前 MoonBit 365 账号会话进行认证。"
+    (TraditionalChinese, MoonBit365AccountSignedIn) =>
+      "已登入 — 請求將使用目前 MoonBit 365 帳號工作階段進行驗證。"
+    (Japanese, MoonBit365AccountSignedIn) =>
+      "ログイン済み — リクエストは現在の MoonBit 365 アカウントセッションで認証されます。"
+    (English, MoonBit365AccountDescription) =>
+      "No API key is stored on this device. Access and CNY spending limits are managed by your MoonBit 365 administrator."
+    (Spanish, MoonBit365AccountDescription) =>
+      "No se guarda ninguna clave de API en este dispositivo. El acceso y los límites de gasto en CNY los gestiona tu administrador de MoonBit 365."
+    (SimplifiedChinese, MoonBit365AccountDescription) =>
+      "本机无需保存 API 密钥。访问权限与人民币额度上限由 MoonBit 365 管理员配置。"
+    (TraditionalChinese, MoonBit365AccountDescription) =>
+      "本機無需儲存 API 金鑰。存取權限與人民幣額度上限由 MoonBit 365 管理員設定。"
+    (Japanese, MoonBit365AccountDescription) =>
+      "このデバイスに API キーは保存されません。利用許可と CNY 上限は MoonBit 365 管理者が管理します。"
     (English, GlmOfficial) => "Z.AI GLM (your API key)"
     (Spanish, GlmOfficial) => "Z.AI GLM (tu clave de API)"
     (SimplifiedChinese, GlmOfficial) => "Z.AI GLM"
@@ -901,15 +968,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, SaveApiKey) => "儲存 API 金鑰"
     (Japanese, SaveApiKey) => "API キーを保存"
     (English, KeyStorageDescription) =>
-      "Stored on this machine and sent only with API requests. SeekMoon never reads it."
+      "Stored on this machine and sent only with API requests. MoonBit 365 never reads it."
     (Spanish, KeyStorageDescription) =>
-      "Se almacena en este equipo y solo se envía con las solicitudes de API. SeekMoon nunca la lee."
+      "Se almacena en este equipo y solo se envía con las solicitudes de API. MoonBit 365 nunca la lee."
     (SimplifiedChinese, KeyStorageDescription) =>
-      "保存在此设备上，仅随 API 请求发送。SeekMoon 不会读取它。"
+      "保存在此设备上，仅随 API 请求发送。MoonBit 365 不会读取它。"
     (TraditionalChinese, KeyStorageDescription) =>
-      "儲存在此裝置上，僅隨 API 請求傳送。SeekMoon 不會讀取它。"
+      "儲存在此裝置上，僅隨 API 請求傳送。MoonBit 365 不會讀取它。"
     (Japanese, KeyStorageDescription) =>
-      "このデバイスに保存され、API リクエストでのみ送信されます。SeekMoon が読み取ることはありません。"
+      "このデバイスに保存され、API リクエストでのみ送信されます。MoonBit 365 が読み取ることはありません。"
     (English, Language) => "Language"
     (Spanish, Language) => "Idioma"
     (SimplifiedChinese, Language) => "语言"
@@ -1163,12 +1230,12 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, LoadingSettings) => "正在加载运行设置…"
     (TraditionalChinese, LoadingSettings) => "正在載入執行設定…"
     (Japanese, LoadingSettings) => "実行設定を読み込み中…"
-    (English, RuntimeSettings) => "Runtime settings for the SeekMoon engine."
+    (English, RuntimeSettings) => "Runtime settings for the OpenSeek engine."
     (Spanish, RuntimeSettings) =>
-      "Configuración de ejecución del motor de SeekMoon."
-    (SimplifiedChinese, RuntimeSettings) => "SeekMoon 引擎的运行设置。"
-    (TraditionalChinese, RuntimeSettings) => "SeekMoon 引擎的執行設定。"
-    (Japanese, RuntimeSettings) => "SeekMoon エンジンの実行設定。"
+      "Configuración de ejecución del motor de OpenSeek."
+    (SimplifiedChinese, RuntimeSettings) => "OpenSeek 引擎的运行设置。"
+    (TraditionalChinese, RuntimeSettings) => "OpenSeek 引擎的執行設定。"
+    (Japanese, RuntimeSettings) => "OpenSeek エンジンの実行設定。"
     (English, DeepseekKey) => "Enter a DeepSeek API key to start."
     (Spanish, DeepseekKey) =>
       "Introduce una clave de API de DeepSeek para empezar."
@@ -1203,14 +1270,20 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "輸入 chat-completions 端點 URL 以開始使用。"
     (Japanese, CustomEndpoint) =>
       "利用を開始するには chat-completions エンドポイント URL を入力してください。"
-    (English, CurrentVersion(version)) => "Current version: \{version}."
-    (Spanish, CurrentVersion(version)) => "Versión actual: \{version}."
-    (SimplifiedChinese, CurrentVersion(version)) =>
-      "当前版本：\{version}。"
-    (TraditionalChinese, CurrentVersion(version)) =>
-      "當前版本：\{version}。"
-    (Japanese, CurrentVersion(version)) =>
-      "現在のバージョン：\{version}。"
+    (English, DesktopAppVersion(version)) => "Desktop app version: \{version}."
+    (Spanish, DesktopAppVersion(version)) =>
+      "Versión de la aplicación de escritorio: \{version}."
+    (SimplifiedChinese, DesktopAppVersion(version)) =>
+      "桌面应用版本：\{version}。"
+    (TraditionalChinese, DesktopAppVersion(version)) =>
+      "桌面應用程式版本：\{version}。"
+    (Japanese, DesktopAppVersion(version)) =>
+      "デスクトップアプリのバージョン：\{version}。"
+    (English, EngineVersion) => "Engine version"
+    (Spanish, EngineVersion) => "Versión del motor"
+    (SimplifiedChinese, EngineVersion) => "引擎版本"
+    (TraditionalChinese, EngineVersion) => "引擎版本"
+    (Japanese, EngineVersion) => "エンジンのバージョン"
     (English, LanguageStorageFailed(detail)) =>
       "Could not access the language preference: \{detail}"
     (Spanish, LanguageStorageFailed(detail)) =>

@@ -15,14 +15,14 @@ test("package checked-in docs and workflows; edits change the resource snapshot"
     for (const path of ["artifact/init.mbtx", "artifact/write.mbtx", "artifact/rabbita/moon.mod", "artifact/rabbita/moon.pkg", "artifact/rabbita/main.mbt", "artifact/rabbita/model.mbt", "artifact/rabbita/model_wbtest.mbt", "artifact/rabbita/bridge.mbt", "artifact/rabbita/index.html"]) {
       assert.deepEqual(await readFile(join(staged, path)), await readFile(join(source, path)));
     }
-    for (const path of ["doc/moonbit/index.md", "doc/moonbit.commit", "workflow/read.mbtx", "workflow/check.mbtx", "workflow/check-json.mbtx", "visualization/artifacts.md", "artifact/build.mbtx"]) {
+    for (const path of ["doc/moonbit/index.md", "doc/moonbit.commit", "workflow/read.mbtx", "workflow/review.mbtx", "artifact/build.mbtx"]) {
       assert.deepEqual(await readFile(join(staged, path)), await readFile(join(source, path)));
     }
     assert.equal(hash, await stageResources(staged, join(temp, "copy")));
     await writeFile(join(staged, "doc/moonbit/index.md"), "updated docs");
     const docsHash = await stageResources(staged, join(temp, "updated-docs"));
     assert.notEqual(docsHash, hash);
-    await writeFile(join(staged, "workflow/check.mbtx"), "updated workflow");
+    await writeFile(join(staged, "workflow/read.mbtx"), "updated workflow");
     assert.notEqual(await stageResources(staged, join(temp, "updated-workflow")), docsHash);
     await rm(join(staged, "doc/moonbit/index.md"));
     await assert.rejects(stageResources(staged, join(temp, "incomplete")), { code: "ENOENT" });

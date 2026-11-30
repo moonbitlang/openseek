@@ -236,7 +236,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
     })
     return @transcript_component.Input(
       locale=self.locale,
-      dark_mode=self.theme.is_dark(self.system_dark),
+      dark_mode=self.display.theme.is_dark(self.system_dark),
       minimal=self.minimal_transcript_effective(),
       source=OpenSeek,
       identity=owner.key(),
@@ -263,7 +263,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
     )
     return @transcript_component.Input(
       locale=self.locale,
-      dark_mode=self.theme.is_dark(self.system_dark),
+      dark_mode=self.display.theme.is_dark(self.system_dark),
       minimal=self.minimal_transcript_effective(),
       source=OpenSeek,
       identity=owner.key(),
@@ -283,8 +283,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       } else {
         cloud_transcript_run(
           conversation,
-          awaiting_answer=self.is_desktop &&
-            self.cloud_questions.awaits_answer(owner.session()),
+          awaiting_answer=self.cloud_questions.awaits_answer(owner.session()),
         )
       },
       streaming_response=conversation.live.response,
@@ -304,7 +303,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
   }
   @transcript_component.Input(
     locale=self.locale,
-    dark_mode=self.theme.is_dark(self.system_dark),
+    dark_mode=self.display.theme.is_dark(self.system_dark),
     minimal=self.minimal_transcript_effective(),
     source=content.source,
     focused=self.focused,

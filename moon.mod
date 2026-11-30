@@ -1,19 +1,20 @@
 name = "moonbitlang/openseek"
 
-version = "0.7.7"
+version = "0.8.1"
 
 import {
-  "moonbitlang/async@0.22.10",
-  "bobzhang/open_in_browser@0.1.2",
-  "moonbitlang/x@0.5.7",
+  "moonbitlang/async@0.22.11",
+  "bobzhang/open_in_browser@0.1.3",
+  "moonbitlang/x@0.5.9",
   "moonbitlang/jsonl@0.2.1",
-  "moonbitlang/openseek_protocol@0.4.3",
-  "moonbit-community/rabbita@0.17.0",
-  "Lampese/office-viewer@0.2.6",
+  "moonbitlang/openseek_protocol@0.4.4",
+  "moonbit-community/rabbita@0.17.2",
+  "moonbit-community/office-viewer@0.3.1",
   "moonbitlang/editor@0.4.6",
   "moonbitlang/workflow@0.11.1",
   "Yoorkin/multipart@0.2.2",
   "moonbit-community/yaml@0.0.10",
+  "moonbit-community/skills@0.2.0",
   "kokic/katex-parser@0.7.4",
 }
 

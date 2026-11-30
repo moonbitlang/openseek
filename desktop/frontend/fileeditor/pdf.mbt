@@ -22,6 +22,7 @@ pub(all) struct PdfDocument {
   pages : Int32?
   rotation : Int32
   search : (Int32, Int32)?
+  outline : Array[PdfOutlineItem]
   password : String
 }
 
@@ -44,6 +45,7 @@ fn decode_pdf_document(
     pages: None,
     rotation: 0,
     search: None,
+    outline: [],
     password: "",
   })
 }
@@ -112,7 +114,7 @@ fn pdf_surface_config(
     kind: Some(@office_viewer.Pdf),
     document_file: path.path,
     surface_html: @office_viewer.pdf_surface_html(),
-    zoom: state.office_zoom,
+    zoom: office_zoom_preference(state, path, @office_viewer.Pdf).zoom,
     query: state.office_query,
     prefer_system_fonts: false,
   }
@@ -183,6 +185,7 @@ fn Doc::prepare_pdf_runtime(self : Doc, generation : Int32) -> Doc {
         ..document,
         generation,
         status: PdfLoading,
+        outline: [],
         password: "",
       }
       { ..self, state: TabPdf(document~, sig~), }
@@ -231,9 +234,18 @@ fn apply_pdf_event(
         return (@cmd.none, state)
       }
       let page = if document.page > pages { pages } else { document.page }
+      let pref = office_zoom_preference(state, path, @office_viewer.Pdf)
+      let fit = if pref.fit_width {
+        @office_viewer.pdf_fit_width_command(OfficeSurfaceId)
+      } else if pref.fit_page {
+        @office_viewer.pdf_fit_page_command(OfficeSurfaceId)
+      } else {
+        @cmd.none
+      }
       command = @cmd.batch([
         @office_viewer.pdf_page_command(OfficeSurfaceId, page),
         @office_viewer.pdf_rotation_command(OfficeSurfaceId, document.rotation),
+        fit,
         office_pages_command(state, pdf_surface_config(state, path)),
       ])
       { ..document, status: PdfReady, pages: Some(pages), page, password: "", }
@@ -252,7 +264,15 @@ fn apply_pdf_event(
     }
     { "status": String("scale"), "zoom": zoom, .. } => {
       guard pdf_event_int(zoom) is Some(zoom) else { return (@cmd.none, state) }
-      return (@cmd.none, { ..state, office_zoom: zoom, })
+      let preferences = state.office_zoom_preferences.copy()
+      preferences[path] = {
+        ..office_zoom_preference(state, path, @office_viewer.Pdf),
+        zoom,
+      }
+      return (
+        @cmd.none,
+        { ..state, office_zoom: zoom, office_zoom_preferences: preferences, },
+      )
     }
     { "status": String("rotation"), "rotation": rotation, .. } => {
       guard pdf_event_int(rotation, allow_zero=true) is Some(rotation) &&
@@ -270,6 +290,8 @@ fn apply_pdf_event(
       }
       { ..document, search: Some((current, total)), }
     }
+    { "status": String("outline"), "items": Array(raw_items), .. } =>
+      { ..document, outline: parse_pdf_outline(raw_items), }
     { "status": String("password"), "incorrect": True, .. } => {
       command = @dialog.show("pdf-password-dialog")
       { ..document, status: PdfPasswordRequired(incorrect=true), password: "", }
@@ -325,8 +347,30 @@ fn update_pdf(state : State, ctx : Ctx, msg : Msg) -> (@cmd.Cmd, State) {
       let page = if page < 1 { 1 } else if page > pages { pages } else { page }
       (@office_viewer.pdf_page_command(OfficeSurfaceId, page), state)
     }
-    PdfFitWidth if document.status is PdfReady =>
-      (@office_viewer.pdf_fit_width_command(OfficeSurfaceId), state)
+    PdfFitWidth if document.status is PdfReady => {
+      let preferences = state.office_zoom_preferences.copy()
+      preferences[path] = {
+        ..office_zoom_preference(state, path, @office_viewer.Pdf),
+        fit_width: true,
+        fit_page: false,
+      }
+      (
+        @office_viewer.pdf_fit_width_command(OfficeSurfaceId),
+        { ..state, office_zoom_preferences: preferences, },
+      )
+    }
+    PdfFitPage if document.status is PdfReady => {
+      let preferences = state.office_zoom_preferences.copy()
+      preferences[path] = {
+        ..office_zoom_preference(state, path, @office_viewer.Pdf),
+        fit_width: false,
+        fit_page: true,
+      }
+      (
+        @office_viewer.pdf_fit_page_command(OfficeSurfaceId),
+        { ..state, office_zoom_preferences: preferences, },
+      )
+    }
     PdfRotated if document.status is PdfReady =>
       (
         @office_viewer.pdf_rotation_command(
@@ -335,6 +379,16 @@ fn update_pdf(state : State, ctx : Ctx, msg : Msg) -> (@cmd.Cmd, State) {
         ),
         state,
       )
+    PdfRotatedCounterClockwise if document.status is PdfReady =>
+      (
+        @office_viewer.pdf_rotation_command(
+          OfficeSurfaceId,
+          (document.rotation + 270) % 360,
+        ),
+        state,
+      )
+    PdfInvertToggled if document.status is PdfReady =>
+      (@cmd.none, { ..state, pdf_invert_dark: !state.pdf_invert_dark, })
     PdfFind(previous) if document.status is PdfReady =>
       (@office_viewer.pdf_find_command(OfficeSurfaceId, previous), state)
     PdfPasswordChanged(password) if document.status is PdfPasswordRequired(_) =>

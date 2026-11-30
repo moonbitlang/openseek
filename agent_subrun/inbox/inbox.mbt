@@ -194,28 +194,8 @@ pub async fn Reader::take(self : Reader) -> Array[Message] {
   for message in inbox.messages {
     let key = message.receipt()
     guard !self.taken.contains(key) else { continue }
-    self.taken.add(key)
+    self.taken.insert(key)
     fresh.push(message)
   }
   fresh
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend Message with Eq::{equal, not_equal}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend Message with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend Inbox with Eq::{equal, not_equal}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend Inbox with Debug::{to_repr}

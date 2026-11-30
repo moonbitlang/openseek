@@ -75,6 +75,7 @@ pub fn root_command() -> @argparse.Command {
   Command(
     "openseek",
     about="DeepSeek-backed MoonBit coding agent (headless automation CLI).",
+    version="openseek \{@version.VERSION}",
     options=@cli.agent_shared_options(global=true),
     subcommands=[
       Command(

@@ -1,0 +1,43 @@
+---
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/json",
+}
+---
+
+///|
+fn main {
+  let mut errors = 0
+  let mut exit_code = 0
+  @async.with_task_group(group => {
+    let proc = @process.spawn(
+      group,
+      "moon",
+      ["check", "--output-json", "--diagnostic-limit", "5"],
+      extra_env={ "NO_COLOR": "1" },
+      stdin=Empty,
+      stdout=Collect,
+      stderr=Inherit,
+    )
+    // argv is passed literally:
+    // `|`, `>`, `&&`, `$()`, and `*` receive no shell interpretation.
+    while proc.stdout.text.read_line() is Some(line) {
+      // Stderr is inherited, try to parse jsonl
+      let diagnostic = @json.parse(line) catch { _ => continue }
+      if diagnostic // literal does not need `String(..)`
+        is {
+          "level": "error",
+          "path": String(path),
+          "loc": String(loc),
+          "message": String(message),
+          ..
+        } {
+        errors += 1
+        println("\{path}:\{loc}  \{message}")
+      }
+    }
+    exit_code = proc.wait()
+  })
+  println("exit=\{exit_code} errors=\{errors}")
+}

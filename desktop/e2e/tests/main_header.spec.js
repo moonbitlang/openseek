@@ -1,4 +1,5 @@
 import { test, expect } from './support/test.js';
+import { selectAccountMenuItem } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 async function expectHeader(page, title) {
@@ -18,22 +19,22 @@ test('management dialogs preserve the empty project header', async ({ page }) =>
   app.liveSessions = [];
   await app.install();
   await app.goto();
-  await expectHeader(page, 'SeekMoon');
+  await expectHeader(page, 'MoonBit 365');
   const original = await page.locator('main > .topbar').elementHandle();
-  for (const [button, title] of [['Settings', 'Settings'], ['Skills', 'Skills'], ['Scheduled', 'Scheduled tasks']]) {
-    await page.getByRole('button', { name: button, exact: true }).click();
+  for (const [entry, title] of [['Settings', 'Settings'], ['Skills', 'Skills'], ['Scheduled', 'Scheduled tasks']]) {
+    await selectAccountMenuItem(page, entry);
     await expect(page.getByRole('dialog')).toHaveAccessibleName(title);
     expect(await original.evaluate(node => node === document.querySelector('main > .topbar'))).toBe(true);
     await expect(page.locator('main h1')).toHaveCount(1);
     await page.getByRole('dialog').getByRole('button', { name: 'Dismiss', exact: true }).click();
-    await expectHeader(page, 'SeekMoon');
+    await expectHeader(page, 'MoonBit 365');
   }
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Dismiss', exact: true })).toBeInViewport();
   await page.getByRole('dialog').getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await expectHeader(page, 'SeekMoon');
+  await expectHeader(page, 'MoonBit 365');
 });
 
 test('loading and failure retain the selected conversation title', async ({ page }) => {
@@ -55,13 +56,13 @@ test('loading and failure retain the selected conversation title', async ({ page
   app.rpcErrors.delete('session.load');
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  await expect(page.locator('main > .topbar h1')).not.toHaveText('SeekMoon');
+  await expect(page.locator('main > .topbar h1')).not.toHaveText('MoonBit 365');
   expect(await original.evaluate(node => node === document.querySelector('main > .topbar'))).toBe(true);
   const title = await page.locator('main > .topbar h1').textContent();
-  const composer = page.getByRole('textbox', { name: 'Ask SeekMoon to inspect, edit, or explain this workspace.' });
+  const composer = page.getByRole('textbox', { name: 'Ask MoonBit 365 to inspect, edit, or explain this workspace.' });
   await composer.fill('Keep my unfinished draft');
-  for (const name of ['Settings', 'Skills', 'Scheduled']) {
-    await page.getByRole('button', { name, exact: true }).click();
+  for (const entry of ['Settings', 'Skills', 'Scheduled']) {
+    await selectAccountMenuItem(page, entry);
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('dialog').getByRole('button', { name: 'Dismiss', exact: true }).click();
   }

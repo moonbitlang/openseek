@@ -1,0 +1,23 @@
+import {
+  "moonbitlang/openseek_connectors/types",
+  "moonbitlang/openseek/agent_skill",
+  "moonbitlang/openseek/mcp/config",
+  "moonbitlang/openseek/mcp/oauth",
+  "moonbitlang/x/path",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+
+supported_targets = "native"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/os_error",
+  ],
+)

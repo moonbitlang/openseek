@@ -266,10 +266,10 @@ async fn file_fingerprint(path : String) -> FileFingerprint? {
   let size = file.size() catch { _ => return None }
   let mtime = file.mtime() catch { _ => return None }
   let mtime_seconds = mtime.sec()
-  let mtime_nanoseconds = mtime.nsec()
+  let mtime_nanoseconds = mtime.subsec_nanos()
   let ctime = file.ctime() catch { _ => return None }
   let ctime_seconds = ctime.sec()
-  let ctime_nanoseconds = ctime.nsec()
+  let ctime_nanoseconds = ctime.subsec_nanos()
   Some({
     size,
     mtime_seconds,
@@ -311,18 +311,13 @@ async fn ensure_session_is_current(
   store : SessionStore,
   session : @agent_session.Session,
 ) -> Bool {
-  match store.marks.get(session.id().value()) {
-    Some(mark) if physical_equal(mark.session, session) =>
-      match file_fingerprint(store.session_file_path(session.id())) {
-        Some(fingerprint) =>
-          if fingerprint == mark.fingerprint {
-            // The store only ever syncs newline-terminated text, so an
-            // unchanged file needs no tail repair.
-            return false
-          }
-        None => ()
-      }
-    _ => ()
+  if store.marks.get(session.id().value()) is Some(mark) &&
+    physical_equal(mark.session, session) &&
+    file_fingerprint(store.session_file_path(session.id())) is Some(fingerprint) &&
+    fingerprint == mark.fingerprint {
+    // The store only ever syncs newline-terminated text, so an unchanged file
+    // needs no tail repair.
+    return false
   }
   let parsed = read_session_file(store, session.id()) catch {
     @os_error.OsError(NotFound, ..) => {
@@ -808,7 +803,7 @@ pub async fn SessionStore::listings(
       }
     }
     let seconds = stamp.sec()
-    let nanoseconds = stamp.nsec()
+    let nanoseconds = stamp.subsec_nanos()
     stamped.push(
       (
         {
@@ -844,7 +839,7 @@ pub async fn SessionStore::latest(
   for id in self.list() {
     let stamp = @fs.mtime(self.session_file_path(id)) catch { _ => continue }
     let seconds = stamp.sec()
-    let nanoseconds = stamp.nsec()
+    let nanoseconds = stamp.subsec_nanos()
     stamped.push((id, seconds, nanoseconds))
   }
   // Newest first.
@@ -973,16 +968,6 @@ pub async fn SessionStore::compact(
     next
   })
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SessionListing with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend SessionStore with Debug::{to_repr}
 
 ///|
 /// Return the prospective job directory without creating a session. The

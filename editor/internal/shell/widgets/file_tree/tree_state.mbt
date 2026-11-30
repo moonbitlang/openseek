@@ -199,13 +199,9 @@ fn TreeNode::ancestor_uris(
   let relative = relative_view
   let ancestors : Array[@base_common.Uri] = []
   let mut prefix = root_raw
-  let segments = []
-  for segment_view in relative.split("/") {
-    let segment = segment_view
-    if segment != "" {
-      segments.push(segment)
-    }
-  }
+  let segments = [
+    for segment in relative.split("/") if segment != "" => segment
+  ]
   for i in 0..<(segments.length() - 1) {
     prefix = "\{prefix}/\{segments[i]}"
     // `prefix` extends the canonical form of a valid URI with path

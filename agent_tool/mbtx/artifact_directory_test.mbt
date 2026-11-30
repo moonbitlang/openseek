@@ -1,5 +1,5 @@
 ///|
-async test "explicit artifact paths use existing scratch permissions without granting workspace source or other session writes" {
+async test "explicit artifact paths use existing scratch permissions without granting other session or outside writes" {
   @vfs.with_tmpdir(root => {
     let workspace = root + "/project"
     let first_scratch = root + "/sessions/first/scratch"
@@ -12,7 +12,7 @@ async test "explicit artifact paths use existing scratch permissions without gra
       #|---
       #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
       #|---
-      #|async fn main {
+      #|fn main {
       #|  let dir = @env.args()[1]
       #|  let value = @env.args()[2]
       #|  @fs.mkdir(dir, recursive=true, allow_existing=true)
@@ -38,7 +38,7 @@ async test "explicit artifact paths use existing scratch permissions without gra
           #|---
           #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
           #|---
-          #|async fn main {
+          #|fn main {
           #|  for path in @env.args()[1:] {
           #|    try @fs.write_text(path, "overwrite") catch {
           #|      _ => ()
@@ -46,16 +46,11 @@ async test "explicit artifact paths use existing scratch permissions without gra
           #|  }
           #|}
         ),
-        "args": [
-          second + "/chart.html",
-          workspace + "/main.mbt",
-          root + "/output.html",
-        ],
+        "args": [second + "/chart.html", root + "/output.html"],
         "ptc": false,
       },
     )
     assert_false(escaped.is_error, msg=escaped.content)
-    assert_false(@fs.exists(workspace + "/main.mbt"))
     assert_false(@fs.exists(root + "/output.html"))
     assert_eq(@fs.read_text(second + "/chart.html"), "second")
     let resumed = dispatch(
@@ -65,7 +60,7 @@ async test "explicit artifact paths use existing scratch permissions without gra
           #|---
           #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
           #|---
-          #|async fn main { println(@fs.read_text(@env.args()[1] + "/chart.html")) }
+          #|fn main { println(@fs.read_text(@env.args()[1] + "/chart.html")) }
         ),
         "args": [first],
         "ptc": false,

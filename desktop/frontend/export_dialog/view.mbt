@@ -20,8 +20,8 @@ pub fn Model::view(
       if file {
         @html.nothing
       } else {
-        @html.button(
-          class="button secondary export-download",
+        @rui.button(
+          variant=Outline,
           disabled=busy,
           on_click=emit(Download),
           if content.operation is Downloading {
@@ -31,8 +31,7 @@ pub fn Model::view(
           },
         )
       },
-      @html.button(
-        class="button primary",
+      @rui.button(
         disabled=busy || content.publication is Some(_),
         on_click=emit(Share),
         if content.operation is Sharing(_) {
@@ -54,8 +53,8 @@ pub fn Model::view(
       SigningIn =>
         @html.div(class="account-sign-in", [
           @html.span(ui(locale, CompleteBrowserSignIn)),
-          @html.button(
-            class="button secondary",
+          @rui.button(
+            variant=Outline,
             on_click=emit(Close),
             ui(locale, CancelSignIn),
           ),
@@ -72,11 +71,7 @@ pub fn Model::view(
               },
             ),
           ),
-          @html.button(
-            class="button primary",
-            on_click=emit(SignIn),
-            ui(locale, SignInLabel),
-          ),
+          @rui.button(on_click=emit(SignIn), ui(locale, SignInLabel)),
         ])
       SignInFailed(failure) =>
         @html.div([
@@ -88,11 +83,7 @@ pub fn Model::view(
               dynamic_text(locale, DSignInFailure(failure.text(locale)))
             },
           ),
-          @html.button(
-            class="button primary",
-            on_click=emit(SignIn),
-            ui(locale, RetrySignIn),
-          ),
+          @rui.button(on_click=emit(SignIn), ui(locale, RetrySignIn)),
         ])
       Failed(failure) => @html.div(class="export-error", failure.text(locale))
       Saved(path~, opened~) =>
@@ -112,17 +103,15 @@ pub fn Model::view(
           attrs=@html.Attrs::build().aria_live("polite"),
           @html.div([
             @html.div(class="export-link-row", [
-              @html.input(
+              @rui.input(
                 value=url,
                 read_only=true,
                 attrs=@html.Attrs::build().aria_label(ui(locale, ShareLink)),
               ),
-              @html.button(
-                class=if copy is Copied {
-                  "button secondary export-copy-success"
-                } else {
-                  "button secondary"
-                },
+              @rui.button(
+                variant=Outline,
+                size=Icon,
+                class=if copy is Copied { "export-copy-success" } else { "" },
                 title=ui(locale, CopyClipboard),
                 // Keep success feedback in the icon; the accessible name
                 // also reports it without adding visible status text.
@@ -262,12 +251,7 @@ fn share_progress_view(
         ui(locale, WaitingForShare)
       }
   }
-  @html.div(class="export-progress", [
-    @html.span(label),
-    @html.div(
-      class="update-progress-track",
-      attrs=@html.Attrs::build().role("progressbar").aria_label(label),
-      [@html.div(class="update-progress-fill indeterminate", "")],
-    ),
+  @rui.progress(aria_label=label, aria_value_text=label, children=[
+    @rui.progress_label(label),
   ])
 }
