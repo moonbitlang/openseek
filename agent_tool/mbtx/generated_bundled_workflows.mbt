@@ -7047,7 +7047,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|import {
           #|  "moonbitlang/openseek_tools@0.4.2" @tools,
           #|  "moonbitlang/core/async",
-          #|  "moonbitlang/core/string",
           #|  "moonbitlang/core/async/process",
           #|  "moonbitlang/core/env",
           #|  "moonbitlang/core/json",
@@ -7490,19 +7489,25 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    )
           #|  }
           #|  // Query the remote for publication, or the local tracking refs for an offline run.
-          #|  let (repo, prefix, head) = if publish {
-          #|    ("origin", "refs/heads/", "HEAD")
+          #|  let (prefix, head, refs) = if publish {
+          #|    (
+          #|      "refs/heads/",
+          #|      "HEAD",
+          #|      run("git", [
+          #|        "ls-remote", "--symref", "origin", "HEAD", "refs/heads/main", "refs/heads/master",
+          #|      ]),
+          #|    )
           #|  } else {
-          #|    (".", "refs/remotes/origin/", "refs/remotes/origin/HEAD")
+          #|    // Emit the same symref and name columns using only the local ref database.
+          #|    (
+          #|      "refs/remotes/origin/",
+          #|      "refs/remotes/origin/HEAD",
+          #|      run("git", [
+          #|        "for-each-ref", "--format=ref: %(symref)%09%(refname)", "refs/remotes/origin/HEAD",
+          #|        "refs/remotes/origin/main", "refs/remotes/origin/master",
+          #|      ]),
+          #|    )
           #|  }
-          #|  let refs = run("git", [
-          #|    "ls-remote",
-          #|    "--symref",
-          #|    repo,
-          #|    head,
-          #|    "\{prefix}main",
-          #|    "\{prefix}master",
-          #|  ])
           #|  let mut default_branch = None
           #|  let branches : Array[String] = []
           #|  for line in refs.split("\n") {
@@ -7531,6 +7536,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      run("git", [
           #|        "fetch",
           #|        "--no-tags",
+          #|        "--no-recurse-submodules",
+          #|        "--no-write-fetch-head",
           #|        "origin",
           #|        "+refs/heads/\{branch}:\{tracking}",
           #|      ]),
@@ -7566,11 +7573,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// One MoonBit package: its directory ("" for the root) and its own tracked
-          #|/// source files, with their total size for dealing packages to scouts.
+          #|/// source files. Counting files for scout assignment requires only Git trees.
           #|priv struct Package {
           #|  dir : String
           #|  files : Array[String]
-          #|  mut size : Int32
           #|}
           #|
           #|///|
@@ -7579,8 +7585,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// and so are files of nested packages.
           #|async fn inventory(paths : Array[String], head : String) -> Array[Package] {
           #|  let packages_by_dir : Map[String, Package] = Map([])
-          #|  let sources : Array[(String, String, Int32)] = []
-          #|  let tree = run("git", ["ls-tree", "-rlz", head])
+          #|  let sources : Array[(String, String)] = []
+          #|  let tree = run("git", ["ls-tree", "-rz", head])
           #|  for entry in tree.split("\u{0}") {
           #|    guard entry.split_once("\t") is Some((metadata, path)) &&
           #|      metadata.contains(" blob ") else {
@@ -7590,17 +7596,14 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    let (dir, name) = parts(file)
           #|    guard within(dir, paths) else { continue }
           #|    if name is ("moon.pkg" | "moon.pkg.json") {
-          #|      packages_by_dir[dir] = { dir, files: [], size: 0, }
+          #|      packages_by_dir[dir] = { dir, files: [], }
           #|    } else if name.has_suffix(".mbt") && !name.has_prefix("generated_") {
-          #|      let size = @string.parse_int(metadata.rev_split_once(" ").unwrap().1)
-          #|      sources.push((dir, file, size))
+          #|      sources.push((dir, file))
           #|    }
           #|  }
-          #|  for source in sources {
-          #|    let (dir, file, size) = source
+          #|  for (dir, file) in sources {
           #|    if packages_by_dir.get(dir) is Some(pkg) {
           #|      pkg.files.push(file)
-          #|      pkg.size += size
           #|    }
           #|  }
           #|  let packages = [
@@ -7651,21 +7654,24 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// Deal sorted packages into at most `count` runs of roughly equal total
-          #|/// size, keeping each package whole and the order intact.
+          #|/// Give each requested scout a nonempty group when enough packages exist.
+          #|/// Balance by source file count, preserving package boundaries and order.
           #|fn slices(packages : Array[Package], count : Int32) -> Array[Array[Package]] {
           #|  let count = if count < packages.length() { count } else { packages.length() }
-          #|  let total = packages.fold(init=0, (sum, pkg) => sum + pkg.size)
+          #|  let total = packages.fold(init=0, (sum, pkg) => sum + pkg.files.length())
           #|  let share = (total + count - 1) / count
           #|  let groups : Array[Array[Package]] = [[]]
           #|  let mut filled = 0
-          #|  for pkg in packages {
-          #|    if filled >= share && groups.length() < count {
+          #|  for index, pkg in packages {
+          #|    let slots_left = count - groups.length()
+          #|    if slots_left > 0 &&
+          #|      index > 0 &&
+          #|      (filled >= share || packages.length() - index == slots_left) {
           #|      groups.push([])
           #|      filled = 0
           #|    }
           #|    groups[groups.length() - 1].push(pkg)
-          #|    filled += pkg.size
+          #|    filled += pkg.files.length()
           #|  }
           #|  groups
           #|}

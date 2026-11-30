@@ -272,11 +272,14 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
   write(repo + "/gamma/moon.pkg.json", "{}\n")
   write(repo + "/gamma/g.mbt", "fn g() -> Int {\n  7\n}\n")
   write(repo + "/empty/moon.pkg", "")
-  // Equal-sized packages fill all 16 scout groups with one candidate each.
+  // An uneven inventory must still give all 16 scouts a package.
   for index in 1..<=16 {
     @fs.mkdir(repo + "/queue/p\{index}", recursive=true)
     write(repo + "/queue/p\{index}/moon.pkg", "")
     write(repo + "/queue/p\{index}/q.mbt", "fn q() -> Int {\n  1\n}\n")
+  }
+  for index in 1..<=24 {
+    write(repo + "/queue/p1/extra\{index}.mbt", "// extra source\n")
   }
   ignore(git(repo, ["init", "-q", "-b", "main"]))
   ignore(git(repo, ["add", "-A"]))
@@ -349,10 +352,27 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
         ignore(git(repo, ["remote", "remove", "origin"]))
       "simplify-pr-fails" => write(calls + "/fail-pr", "")
       "simplify-ahead" => {
+        // An unrelated populated submodule cannot be reached during the sweep.
+        ignore(
+          git(repo, [
+            "-c", "protocol.file.allow=always", "submodule", "add", "-q", "-b", "main",
+            origin, "sub",
+          ]),
+        )
+        ignore(
+          git(repo + "/sub", [
+            "remote",
+            "set-url",
+            "origin",
+            temp + "/unreachable",
+          ]),
+        )
+        ignore(git(repo, ["config", "fetch.recurseSubmodules", "true"]))
         ignore(git(repo, ["rm", "-q", "beta/moon.pkg"]))
         ignore(git(repo, ["commit", "-q", "-am", "local commit"]))
         // A publish run must refresh a stale tracking ref.
         ignore(git(repo, ["update-ref", "refs/remotes/origin/main", "HEAD"]))
+        write(repo + "/.git/FETCH_HEAD", commits["alpha"] + "\t\tprior fetch\n")
       }
       _ => ()
     }
@@ -398,8 +418,14 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       }
       "simplify-pr-fails" => @fs.remove(calls + "/fail-pr")
       "simplify-ahead" => {
+        assert_eq(
+          @fs.read_text(repo + "/.git/FETCH_HEAD"),
+          commits["alpha"] + "\t\tprior fetch\n",
+        )
         assert_eq(git(repo, ["rev-parse", "HEAD"]), before_head)
         assert_eq(git(repo, ["status", "--porcelain=v1"]), before)
+        ignore(git(repo, ["submodule", "deinit", "-q", "-f", "--", "sub"]))
+        ignore(git(repo, ["config", "--unset", "fetch.recurseSubmodules"]))
         ignore(git(repo, ["reset", "-q", "--hard", head]))
       }
       _ => ()
@@ -619,4 +645,37 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
     }
     println("simplify: \{mode} passed")
   }
+  // Inventory only needs trees. Keep the blobs missing and disable the
+  // transport entirely, including the one git ls-remote would use on ".".
+  let partial = temp + "/simplify-partial"
+  ignore(git(origin, ["config", "uploadpack.allowFilter", "true"]))
+  ignore(
+    git(temp, [
+      "clone", "-q", "--no-local", "--filter=blob:none", "--no-checkout", origin,
+      partial,
+    ]),
+  )
+  ignore(git(partial, ["update-ref", "refs/remotes/origin/main", head]))
+  ignore(git(partial, ["config", "protocol.file.allow", "never"]))
+  ignore(git(partial, ["config", "protocol.version", "0"]))
+  let list_objects = ["rev-list", "--objects", "--all", "--missing=print"]
+  let before = git(partial, list_objects)
+  assert_true(before.contains("\n?"), msg="expected a clone with missing blobs")
+  let host = fake_host("simplify", "simplify-offline")
+  host.fixture["head"] = head
+  let (code, output) = run_against(
+    Some(host),
+    artifact,
+    ["--no-pr", "--path", "delta"],
+    cwd=partial,
+    extra_env~,
+  )
+  assert_eq(code, 0, msg=output)
+  assert_true(
+    output.contains("base=origin/master commit=\{head}") &&
+    output.contains("packages=1 chosen=1"),
+    msg=output,
+  )
+  assert_eq(git(partial, list_objects), before)
+  println("simplify: offline blobless checkout passed")
 }

@@ -92,7 +92,7 @@ spends no tokens.
 ### 1. Inventory
 
 - Packages are the directories of tracked `moon.pkg` / `moon.pkg.json` files
-  (`git ls-tree -rlz <base>`), limited by `--path`. This listing does not list
+  (`git ls-tree -rz <base>`), limited by `--path`. This listing does not list
   submodule contents, so vendored code is excluded for free; `.mooncakes/` and
   `_build/` are untracked.
 - A package's files are its tracked `*.mbt` files directly in its directory,
@@ -103,7 +103,7 @@ spends no tokens.
 ### 2. Scout
 
 Packages are sorted by path and dealt into `--scouts` slices of roughly equal
-total size, keeping each package whole. Each slice goes to one `explore` child
+source file count, keeping each package whole. When fewer packages than scouts are available, each package gets one scout. Each slice goes to one `explore` child
 (label `simplify:scout-<n>`, 80 steps), whose query carries:
 
 1. the MoonBit guidance (below);
@@ -341,7 +341,7 @@ or whose changes were all rejected, exits 0.
 
 `/simplify` is a prompt command, like `/ultrareview`: the composer keeps
 `/simplify [focus]`, and sending expands it into a prompt. The prompt asks the
-agent to call `mbtx` with `filename: "@builtin/simplify.mbtx"` and `args:
+agent to call `mbtx` with `ptc: true`, `filename: "@builtin/simplify.mbtx"` and `args:
 ["--", <focus>]` (no args when the focus is empty), to wait with `job_wait`,
 read with `job_output`, and report the PRs, rejected changes, skipped packages,
 and validation issues, including any retries.

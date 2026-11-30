@@ -100,7 +100,7 @@ host with `@tools.call("subagent", ...)`:
 ```
 
 ```json
-{"description":"Simplify the project","filename":"@builtin/simplify.mbtx","args":["--max-prs","2","--","pattern matching"]}
+{"description":"Simplify the project","filename":"@builtin/simplify.mbtx","ptc":true,"args":["--max-prs","2","--","pattern matching"]}
 ```
 
 ```json
@@ -161,7 +161,7 @@ that commit as Git objects and each worker gets its own worktree at that
 commit. `--pr` explicitly selects publication, the default. `--no-pr` uses cached origin refs offline, or `HEAD` when there is no
 `origin`. Publishing requires a signed-in `gh`. The packages are the directories of tracked `moon.pkg` files
 (`--path DIR`, repeatable, narrows them), each with its own non-generated
-`.mbt` files. Up to 16 read-only `explore` scouts (80 steps each) split the
+`.mbt` files. Inventory counts source files using Git trees, so a partial clone can list packages without fetching their contents. Up to 16 read-only `explore` scouts (80 steps each) split the
 packages among them and cite candidates. The top 16 packages by candidate
 count each get a parallel `worker` in its own worktree, allowed to change only
 that package's source files. Set `--scouts N` or `--max-prs N` to lower the
