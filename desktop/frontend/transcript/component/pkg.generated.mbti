@@ -65,9 +65,12 @@ pub fn ProjectChoice::equal(Self, Self) -> Bool
 pub fn ProjectChoice::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
+type ScrollAnchor
+
+#derive(Eq)
 pub(all) enum ScrollPosition {
   Pinned
-  Unpinned(top~ : Double)
+  Unpinned(ScrollAnchor)
 }
 pub fn ScrollPosition::equal(Self, Self) -> Bool
 pub fn ScrollPosition::not_equal(Self, Self) -> Bool

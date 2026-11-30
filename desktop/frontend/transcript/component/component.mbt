@@ -56,17 +56,6 @@ pub(all) struct ProjectChoice {
 pub extend ProjectChoice with Eq::{equal, not_equal}
 
 ///|
-/// Where the reader is in a transcript. `Pinned` follows the tail as content
-/// grows; `Unpinned` is a fixed offset the reader scrolled to. The component
-/// reports it when its conversation leaves the screen and receives it back
-/// through `Input::scroll` when the conversation returns.
-#derive(Eq)
-pub(all) enum ScrollPosition {
-  Pinned
-  Unpinned(top~ : Double)
-}
-
-///|
 /// The conversation data rendered by the component. The application computes
 /// durable chronology and active-run ownership; this package owns only the
 /// transcript subtree and its scroll behavior.
@@ -393,10 +382,9 @@ pub fn component(
           artifact_files: ArtifactFileCache::empty(),
         },
         @cmd.batch([
-          render_rows_once_after_mount(),
           match input.scroll {
             Pinned => scroll_after_render()
-            Unpinned(top~) => restore_scroll_after_render(top)
+            Unpinned(anchor) => restore_scroll_after_render(anchor)
           },
           report_visible_turn_after_render(emit, current=None),
         ]),
@@ -563,85 +551,6 @@ fn scroll_after_render() -> @cmd.Cmd {
 }
 
 ///|
-/// Render every row in the transcript's first frame, then let rows outside
-/// the viewport be skipped again (`content-visibility: auto`, see
-/// `transcript.css`). A skipped row keeps the height it was last rendered
-/// at, so after this frame no row stands in at a guessed height: scroll
-/// offsets saved earlier map to the same content, and scrolling through
-/// history never shifts as rows first render.
-fn render_rows_once_after_mount() -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => render_rows_once(), kind=@cmd.after_render)
-}
-
-///|
-fn render_rows_once() -> Unit {
-  guard @dom.document().get_element_by_id("stream").to_option() is Some(stream) &&
-    stream.to_html_element() is Some(stream) else {
-    return
-  }
-  let style = stream.get_style()
-  style.set(STREAM_ROWS_VISIBILITY, "visible")
-  @dom.window().request_animation_frame(_ => {
-    style.remove_property(STREAM_ROWS_VISIBILITY) |> ignore
-  })
-  |> ignore
-}
-
-///|
-/// Capture the current reading position before committing an older page.
-pub fn preserve_prepend_scroll() -> @cmd.Cmd {
-  guard @dom.document().get_element_by_id("transcript").to_option()
-    is Some(transcript) else {
-    return @cmd.none
-  }
-  let top = transcript.get_scroll_top()
-  let height = transcript.get_scroll_height()
-  let anchor = transcript
-    .query_selector(".msg.user[id^='turn-s']")
-    .bind(node => {
-      node
-      .get_attribute("id")
-      .map(id => (id, node.get_bounding_client_rect().get_top()))
-    })
-  @cmd.custom_cmd(
-    _ => {
-      render_rows_once()
-      let next = if anchor is Some((id, before)) &&
-        @dom.document().get_element_by_id(id).to_option() is Some(node) {
-        transcript.get_scroll_top() +
-        node.get_bounding_client_rect().get_top() -
-        before
-      } else {
-        top + transcript.get_scroll_height() - height
-      }
-      transcript.set_scroll_top(next)
-    },
-    kind=@cmd.after_render,
-  )
-}
-
-///|
-/// The custom property `transcript.css` reads for the rows' content
-/// visibility; `visible` on `#stream` renders every row.
-const STREAM_ROWS_VISIBILITY = "--stream-rows-visibility"
-
-///|
-/// Put a returning conversation back where its reader left it. Lazily loaded
-/// images may still shift the content afterwards; the offset is the best
-/// available approximation of the same reading position.
-fn restore_scroll_after_render(top : Double) -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => {
-      if @dom.document().get_element_by_id("transcript").to_option()
-        is Some(transcript) {
-        transcript.set_scroll_top(top)
-      }
-    },
-    kind=@cmd.after_render,
-  )
-}
-
-///|
 /// Whether a scroll event changes the Model's pin. Reaching the tail always
 /// counts. Leaving it only counts when the offset moved up: growth inside an
 /// animating disclosure can make a programmatic follow stale by the time its
@@ -649,19 +558,6 @@ fn restore_scroll_after_render(top : Double) -> @cmd.Cmd {
 /// while the reader never left the tail.
 fn reports_pin(position_pinned : Bool, pinned : Bool, moved_up : Bool) -> Bool {
   position_pinned != pinned && (position_pinned || moved_up)
-}
-
-///|
-/// The reader is pinned while the scroller sits within a few pixels of its
-/// bottom edge; anything else is a fixed offset worth restoring later.
-fn scroll_position(transcript : @dom.Element) -> ScrollPosition {
-  let top = transcript.get_scroll_top()
-  if transcript.get_scroll_height() - top - transcript.get_client_height() <=
-    4.0 {
-    Pinned
-  } else {
-    Unpinned(top~)
-  }
 }
 
 ///|
@@ -749,7 +645,7 @@ fn scroll_turn_into_view(
       let offset = bubble.get_bounding_client_rect().get_top() -
         transcript.get_bounding_client_rect().get_top()
       transcript.set_scroll_top(transcript.get_scroll_top() + offset - 10.0)
-      scheduler.add(emit(Pinned(scroll_position(transcript) is Pinned)))
+      scheduler.add(emit(Pinned(is_scroll_pinned(transcript))))
       scheduler.add(emit(Overview(ActiveChanged(visible_turn(transcript)))))
     },
     kind=@cmd.after_render,
@@ -773,7 +669,7 @@ fn report_visible_turn_after_render(
         return
       }
       let active = visible_turn(transcript)
-      if unpinned && scroll_position(transcript) is Pinned {
+      if unpinned && is_scroll_pinned(transcript) {
         scheduler.add(emit(Pinned(true)))
       }
       if active != current {
@@ -885,7 +781,7 @@ fn transcript_sub_loader(
         // Report only what differs from the Model. Its next message brings
         // the same value back through `update_tagger`; assigning here just
         // keeps a burst of scroll events from repeating the report meanwhile.
-        let position_pinned = scroll_position(element) is Pinned
+        let position_pinned = is_scroll_pinned(element)
         if reports_pin(position_pinned, pinned, moved_up) {
           pinned = position_pinned
           scheduler.add(emit(Pinned(position_pinned)))
@@ -1246,9 +1142,6 @@ fn TranscriptObservers::disconnect(self : Self) -> Unit {
 
 ///|
 pub extend Input with Eq::{equal, not_equal}
-
-///|
-pub extend ScrollPosition with Eq::{equal, not_equal}
 
 ///|
 pub extend Source with Eq::{equal, not_equal}
