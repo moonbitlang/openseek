@@ -638,7 +638,7 @@ pub async fn run(matches : @argparse.Matches) -> Unit {
   let probe = probe_engine_with_notice(config)
   if !(probe is Usable) {
     println(engine_probe_error(config, probe))
-    @sys.exit(1)
+    @env.exit(1)
   }
   if config.engine_version is None {
     config = {

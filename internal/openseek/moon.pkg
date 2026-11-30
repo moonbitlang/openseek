@@ -2,7 +2,6 @@ import {
   "moonbitlang/openseek/installation",
   "moonbitlang/openseek/cli",
   "moonbitlang/core/async/stdio",
-  "moonbitlang/x/sys",
   "moonbitlang/core/argparse",
   "moonbitlang/openseek/internal/openseek/commands",
   "moonbitlang/core/env",
