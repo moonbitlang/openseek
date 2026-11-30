@@ -234,8 +234,11 @@ fn apply_pdf_event(
         return (@cmd.none, state)
       }
       let page = if document.page > pages { pages } else { document.page }
-      let fit = if office_zoom_preference(state, path, @office_viewer.Pdf).fit_width {
+      let pref = office_zoom_preference(state, path, @office_viewer.Pdf)
+      let fit = if pref.fit_width {
         @office_viewer.pdf_fit_width_command(OfficeSurfaceId)
+      } else if pref.fit_page {
+        @office_viewer.pdf_fit_page_command(OfficeSurfaceId)
       } else {
         @cmd.none
       }
@@ -349,9 +352,22 @@ fn update_pdf(state : State, ctx : Ctx, msg : Msg) -> (@cmd.Cmd, State) {
       preferences[path] = {
         ..office_zoom_preference(state, path, @office_viewer.Pdf),
         fit_width: true,
+        fit_page: false,
       }
       (
         @office_viewer.pdf_fit_width_command(OfficeSurfaceId),
+        { ..state, office_zoom_preferences: preferences, },
+      )
+    }
+    PdfFitPage if document.status is PdfReady => {
+      let preferences = state.office_zoom_preferences.copy()
+      preferences[path] = {
+        ..office_zoom_preference(state, path, @office_viewer.Pdf),
+        fit_width: false,
+        fit_page: true,
+      }
+      (
+        @office_viewer.pdf_fit_page_command(OfficeSurfaceId),
         { ..state, office_zoom_preferences: preferences, },
       )
     }
@@ -363,6 +379,16 @@ fn update_pdf(state : State, ctx : Ctx, msg : Msg) -> (@cmd.Cmd, State) {
         ),
         state,
       )
+    PdfRotatedCounterClockwise if document.status is PdfReady =>
+      (
+        @office_viewer.pdf_rotation_command(
+          OfficeSurfaceId,
+          (document.rotation + 270) % 360,
+        ),
+        state,
+      )
+    PdfInvertToggled if document.status is PdfReady =>
+      (@cmd.none, { ..state, pdf_invert_dark: !state.pdf_invert_dark, })
     PdfFind(previous) if document.status is PdfReady =>
       (@office_viewer.pdf_find_command(OfficeSurfaceId, previous), state)
     PdfPasswordChanged(password) if document.status is PdfPasswordRequired(_) =>

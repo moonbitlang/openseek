@@ -9,7 +9,10 @@ fn pdf_viewer_toolbar(
     return @html.nothing
   }
   let ready = document.status is PdfReady
-  let fit_active = office_zoom_preference(state, path, @office_viewer.Pdf).fit_width
+  let pref = office_zoom_preference(state, path, @office_viewer.Pdf)
+  let fit_active = pref.fit_width
+  let fit_page_active = pref.fit_page
+  let invert_active = state.pdf_invert_dark
   let annotation_pending = state.has_pinned_office_selection(ctx) ||
     state.pending_pdf_capture(ctx) is Some(_)
   let pages = document.pages.map(pages => pages.to_string()).unwrap_or("…")
@@ -61,12 +64,53 @@ fn pdf_viewer_toolbar(
     ),
     @html.button(
       type_="button",
+      class=if fit_page_active {
+        "office-viewer-control active"
+      } else {
+        "office-viewer-control"
+      },
+      disabled=!ready,
+      title=ui(locale, PdfFitPage),
+      attrs=@html.Attrs::build()
+        .aria_label(ui(locale, PdfFitPage))
+        .aria_pressed(fit_page_active.to_string()),
+      on_click=dispatch(PdfFitPage),
+      "⤢",
+    ),
+    @html.button(
+      type_="button",
+      class="office-viewer-control",
+      disabled=!ready,
+      title=ui(locale, PdfRotateCounterClockwise),
+      attrs=@html.Attrs::build().aria_label(
+        ui(locale, PdfRotateCounterClockwise),
+      ),
+      on_click=dispatch(PdfRotatedCounterClockwise),
+      "↺",
+    ),
+    @html.button(
+      type_="button",
       class="office-viewer-control",
       disabled=!ready,
       title=ui(locale, PdfRotate),
       attrs=@html.Attrs::build().aria_label(ui(locale, PdfRotate)),
       on_click=dispatch(PdfRotated),
       "↻",
+    ),
+    @html.button(
+      type_="button",
+      class=if invert_active {
+        "office-viewer-control active"
+      } else {
+        "office-viewer-control"
+      },
+      disabled=!ready,
+      title=ui(locale, PdfInvertColors),
+      attrs=@html.Attrs::build()
+        .aria_label(ui(locale, PdfInvertColors))
+        .aria_pressed(invert_active.to_string()),
+      on_click=dispatch(PdfInvertToggled),
+      "◐",
     ),
   ]
   controls.push(

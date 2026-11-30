@@ -326,9 +326,13 @@ pub fn body_view(
     },
   )
   let presentation = office_document is Some({ kind: Some(PowerPoint), .. })
+  let invert_pdf = office_document is Some({ kind: Some(Pdf), .. }) &&
+    state.pdf_invert_dark
   let office_surface = @html.div(
     class=if presentation {
       "office-surface-layout office-presentation-layout"
+    } else if invert_pdf {
+      "office-surface-layout office-pdf-invert"
     } else {
       "office-surface-layout"
     },
@@ -340,6 +344,7 @@ pub fn body_view(
         [@office_viewer.render_page_thumbnails(OfficeSlideListId)],
       ),
       office_surface,
+      office_notes_drawer_view(locale~, dispatch, state, ctx),
     ],
   )
   let image_surface = @html.div(

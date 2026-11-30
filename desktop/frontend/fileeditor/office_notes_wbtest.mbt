@@ -1,0 +1,51 @@
+///|
+test "PPTX speaker notes parser extracts slide notes and skips blank entries" {
+  let html =
+    #|<div class="pptx-slides"></div><script type="application/json" class="office-pptx-notes">{"slides":[{"page":1,"text":"Introduce Q4 roadmap.\nCall out retention."},{"page":2,"text":"   "},{"page":3,"text":"Q&A prompts."}]}</script>
+  let notes = parse_pptx_notes_from_surface(html)
+  assert_eq(notes.get(1), Some("Introduce Q4 roadmap.\nCall out retention."))
+  assert_eq(notes.get(2), None)
+  assert_eq(notes.get(3), Some("Q&A prompts."))
+  assert_true(parse_pptx_notes_from_surface("<div>no notes</div>").is_empty())
+}
+
+///|
+test "PDF fit-page, invert, and speaker notes preferences update and survive owner switches" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let (_, ready) = apply_pdf_event(
+    state, path, document, "{\"status\":\"ready\",\"pages\":4}",
+  )
+  let (_, fitted_page) = update(test_emit(), PdfFitPage, ready, ctx)
+  let pref = office_zoom_preference(fitted_page, path, @office_viewer.Pdf)
+  assert_false(pref.fit_width)
+  assert_true(pref.fit_page)
+
+  let (_, fitted_width) = update(test_emit(), PdfFitWidth, fitted_page, ctx)
+  let pref2 = office_zoom_preference(fitted_width, path, @office_viewer.Pdf)
+  assert_true(pref2.fit_width)
+  assert_false(pref2.fit_page)
+
+  let (_, manual) = update(
+    test_emit(),
+    OfficeZoomChanged("125"),
+    fitted_width,
+    ctx,
+  )
+  let pref3 = office_zoom_preference(manual, path, @office_viewer.Pdf)
+  assert_false(pref3.fit_width)
+  assert_false(pref3.fit_page)
+  assert_eq(pref3.zoom, 125)
+
+  let (_, inverted) = update(test_emit(), PdfInvertToggled, manual, ctx)
+  assert_true(inverted.pdf_invert_dark)
+  let (_, notes_open) = update(test_emit(), OfficeNotesToggled, inverted, ctx)
+  assert_true(notes_open.office_notes_open)
+
+  let other_owner = @interop.Host({
+    ..ctx.owner.host().unwrap(),
+    session: "other",
+  })
+  let switched = notes_open.prepare_owner(other_owner, [])
+  assert_true(switched.pdf_invert_dark)
+  assert_true(switched.office_notes_open)
+}
