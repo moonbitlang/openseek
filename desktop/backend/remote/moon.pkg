@@ -1,5 +1,4 @@
 import {
-  "openseek_desktop/backend/entropy",
   "openseek_desktop/backend/internal/browser_signin",
   "openseek_desktop/backend/uuid",
   "openseek_desktop/routes",
@@ -23,6 +22,7 @@ import {
   "moonbitlang/core/async/websocket",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
+  "moonbitlang/core/random",
   "tonyfettes/xlog",
 }
 

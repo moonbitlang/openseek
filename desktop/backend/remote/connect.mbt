@@ -45,26 +45,10 @@ fn reconnect_base_delay_ms(failures : Int32) -> Int32 {
 /// Equal jitter in `[base / 2, base]` so simultaneous disconnects (such as a
 /// relay deploy) spread retries across a window instead of retrying in
 /// lockstep, while staying bounded by `ReconnectMaxDelayMs`.
-fn reconnect_delay_ms(failures : Int32, sample : UInt32) -> Int32 {
+fn next_reconnect_delay_ms(failures : Int32) -> Int32 {
   let base = reconnect_base_delay_ms(failures)
   let half = base / 2
-  let spread = base - half
-  let jitter = (sample % (spread.reinterpret_as_uint() + 1U)).reinterpret_as_int()
-  half + jitter
-}
-
-///|
-fn next_reconnect_delay_ms(failures : Int32) -> Int32 {
-  match @entropy.random_bytes(4) {
-    Some(bytes) => {
-      let sample = (bytes[0].to_uint() << 24) |
-        (bytes[1].to_uint() << 16) |
-        (bytes[2].to_uint() << 8) |
-        bytes[3].to_uint()
-      reconnect_delay_ms(failures, sample)
-    }
-    None => reconnect_base_delay_ms(failures)
-  }
+  half + @random.int32(limit=base - half + 1)
 }
 
 ///|
