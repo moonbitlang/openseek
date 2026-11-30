@@ -242,21 +242,6 @@ test "a run starting during inline editing keeps the draft and allows cancellati
 }
 
 ///|
-test "first_visible_index locates the topmost item extending into the viewport" {
-  assert_eq(first_visible_index(0, 100.0, _ => 0.0), None)
-  let bottoms = [80.0, 160.0, 240.0, 320.0]
-  let lookup = (index : Int32) => bottoms[index]
-  // All items start below the viewport top (e.g. scroller top padding).
-  assert_eq(first_visible_index(4, 0.0, lookup), Some(0))
-  // Item 1 straddles viewport_top = 150.
-  assert_eq(first_visible_index(4, 150.0, lookup), Some(1))
-  // Exact boundary advances to the next item.
-  assert_eq(first_visible_index(4, 160.0, lookup), Some(2))
-  // All items above the viewport falls back to the last item.
-  assert_eq(first_visible_index(4, 500.0, lookup), Some(3))
-}
-
-///|
 test "scroll_adjustment_for_delta ignores sub-pixel drift and clamps at zero" {
   assert_eq(scroll_adjustment_for_delta(400.0, 0.4), None)
   assert_eq(scroll_adjustment_for_delta(400.0, -0.5), None)

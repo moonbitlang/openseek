@@ -63,46 +63,34 @@ fn is_scroll_pinned(transcript : @dom.Element) -> Bool {
 }
 
 ///|
-/// First index in `0..<length` whose bottom edge extends below `viewport_top`.
-/// Assumes items are ordered top-to-bottom; falls back to the last index if
+/// First child in `children` whose bottom edge extends below `viewport_top`.
+/// Assumes items are ordered top-to-bottom; falls back to the last child if
 /// every item ends at or above `viewport_top`.
-fn first_visible_index(
-  length : Int32,
+fn first_visible_child(
+  children : @dom.HTMLCollection,
   viewport_top : Double,
-  bottom_at : (Int32) -> Double,
-) -> Int32? {
+) -> (Int32, @dom.Element)? {
+  let length = children.length()
   guard length > 0 else { return None }
   let mut low = 0
   let mut high = length - 1
-  let mut found : Int32? = None
+  let mut found : (Int32, @dom.Element)? = None
   while low <= high {
     let middle = low + (high - low) / 2
-    if bottom_at(middle) > viewport_top {
-      found = Some(middle)
+    if children.item(middle.to_double()).to_option() is Some(el) &&
+      el.get_bounding_client_rect().get_bottom() > viewport_top {
+      found = Some((middle, el))
       high = middle - 1
     } else {
       low = middle + 1
     }
   }
-  Some(found.unwrap_or(length - 1))
-}
-
-///|
-fn first_visible_child(
-  children : @dom.HTMLCollection,
-  viewport_top : Double,
-) -> (Int32, @dom.Element)? {
-  guard first_visible_index(children.length(), viewport_top, index => {
-      children
-      .item(index.to_double())
-      .to_option()
-      .map_or(viewport_top, el => el.get_bounding_client_rect().get_bottom())
-    })
-    is Some(index) &&
-    children.item(index.to_double()).to_option() is Some(el) else {
-    return None
+  if found is Some(_) {
+    found
+  } else {
+    let last = length - 1
+    children.item(last.to_double()).to_option().map(el => (last, el))
   }
-  Some((index, el))
 }
 
 ///|
