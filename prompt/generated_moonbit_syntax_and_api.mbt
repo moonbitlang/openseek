@@ -12,7 +12,7 @@ fn moonbit_syntax_and_api() -> String {
     #|A script is a whole program: front matter holding its imports, then vanilla MoonBit.
     #|
     #|- The file opens with the front matter: a `---` line, the `import { ... }` block in `moon.pkg` syntax, and a closing `---` line. Nothing, not even a comment, comes before the opening `---`.
-    #|- Import every package it uses separately, core packages included and by their real path: `moonbitlang/core/encoding/base64`, not `moonbitlang/core/base64` — `@builtin/ide.mbtx` with `args=["doc", "@base64"]` prints the path.
+    #|- Import every package it uses separately, core packages included and by their real path: `moonbitlang/core/encoding/base64`, not `moonbitlang/core/base64` — `moon ide doc "@base64"` prints the path.
     #|- Use `fn main`. The entry point infers async and error effects. Import `moonbitlang/core/async` only when using its APIs, such as `@async.sleep`.
     #|- Declare async helpers with `async fn` and write async calls directly.
     #|- Use `println` (no `print`).
@@ -115,7 +115,7 @@ fn moonbit_syntax_and_api() -> String {
     #|| find        | @shell.glob(pattern), spread into args as `[..files]` |
     #|| cat         | @fs.read_text(p) |
     #|| head/tail   | slice the split text; wc -l → count it |
-    #|| grep        | `@builtin/rg.mbtx` (ripgrep flags and regex, not POSIX grep), or .split("\n").filter(...) on captured output |
+    #|| grep        | `moonx cli/rg` (ripgrep flags and regex, not POSIX grep), or .split("\n").filter(...) on captured output |
     #|| sort/uniq   | .sort(), a Set, or a Map |
     #|| pwd         | @env.current_dir(); printenv → @env.get_env_var(name) — both `String?` |
     #|| mkdir -p    | @fs.mkdir(d, recursive=true) |
@@ -169,7 +169,7 @@ fn moonbit_syntax_and_api() -> String {
     #|}
     #|```
     #|
-    #|Use `@builtin/ide.mbtx` with `args=["doc", "@moonbitlang/core/async/shell"]` for a package API overview, or `args=["doc", "@moonbitlang/core/async/shell.<Type>"]` for a specific type's definition and documentation, as in `args=["doc", "@moonbitlang/core/async/shell.Stdin"]`.
+    #|Run `moon ide doc "@moonbitlang/core/async/process"` for a package API overview, or `moon ide doc "@moonbitlang/core/async/process.<Type>"` for a specific type's definition and documentation, as in `moon ide doc "@moonbitlang/core/async/process.ProcessInput"`.
     #|
     #|For compiler feedback, stream the line-delimited JSON from one `moon check` rather than collecting it and parsing it afterward:
     #|

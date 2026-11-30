@@ -64,7 +64,7 @@ pub fn decode(arguments : Json) -> MbtxInput raise {
           }
           guard !filename.has_prefix("@") else {
             fail(
-              "a filesystem path when source is supplied. Namespaced scripts are read-only: call {\"filename\":\"@builtin/check.mbtx\"} without source, or save your custom source as {\"source\":\"...\",\"filename\":\"check.mbtx\"}",
+              "a filesystem path when source is supplied. Namespaced scripts are read-only: call {\"filename\":\"@builtin/read.mbtx\"} without source, or save your custom source as {\"source\":\"...\",\"filename\":\"check.mbtx\"}",
             )
           }
           Save(source, filename)

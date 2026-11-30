@@ -6,39 +6,17 @@ alongside the official documentation in `share/doc/moonbit/`.
 this resource root's absolute path.
 
 - `read.mbtx` reads text files with numbered lines and per-file ranges (see below).
-- `ls.mbtx` lists directories and glob patterns (`src/**/*.mbt`) as
-  `COUNT PATH` lines: line counts, `NB` byte sizes for binary or large files,
-  `-` for directories. `-R`/`--depth N` recurse past build and dependency
-  directories (`--all` includes them), `-g GLOB` filters as in rg, and output
-  is bounded to 40000 bytes. See
-  [Listing files with `ls.mbtx`](../../tests/cram/ls-workflow.md).
-- `rg.mbtx` searches text with `moonx cli/rg`, the MoonBit port of ripgrep:
-  its arguments go to rg unchanged (ripgrep flags and Rust regex, not POSIX
-  grep; a PATH is required), output is `path:line:text` bounded to 40000
-  bytes, and no match exits zero with a note.
-- `ide.mbtx` runs `moon ide` with its arguments unchanged (`doc`, `outline`,
-  `peek-def`, `find-references`, `hover`, `workspace-symbols`), bounding
-  output to 40000 bytes.
-- `check.mbtx` runs `moon check`.
-- `test.mbtx` runs `moon test` without updating snapshots.
-- `check-test.mbtx` runs check then test, stopping on the first failure.
-- `fmt.mbtx` runs `moon fmt`, formatting MoonBit sources.
-- `check-json.mbtx` relays `moon check --output-json` diagnostics without filtering.
 - `fix-deprecations.mbtx` (needs `ptc=true`) fixes deprecation warnings whose
   message names a bare replacement (`use \`len\` instead`), one guarded `edit`
   per site, and lists what it left to a human; `--dry-run` plans only,
   `--limit N` stops after N fixes.
 
-See [Checking, testing, and formatting](../../tests/cram/validation-workflows.md)
-for executable examples of these validation scripts against a small project.
 For generated files and self-contained HTML, query `@builtin/agent-guide.mbtx`
 with `args=["artifacts"]` and `ptc=false`.
 
-Call `mbtx(description="Check the workspace", filename="@builtin/check.mbtx")` (or another bundled name) and omit `source`. No file
-creation is needed. `cwd` selects the module to check or test, defaulting to
-the workspace. The commands use project/toolchain target defaults, stream
-output, and fail when the underlying command fails. Follow repository-specific
-validation commands when they differ from these defaults.
+Call `mbtx(description="Read project files", filename="@builtin/read.mbtx", args=["AGENTS.md"])` (or another bundled name) and omit `source`. No file
+creation is needed. `cwd` selects the working directory, defaulting to
+the workspace.
 
 Scripts use the ordinary mbtx sandbox and approval path. Read them with the
 read workflow to inspect their behavior; save a customized copy in the workspace
@@ -332,4 +310,4 @@ runs it in the independent `bundled workflow checks` job. Newly added scripts
 are discovered automatically.
 
 `just test-workflows` separately compiles and executes the review,
-repository mapping, change review, and CI watch scripts with offline fixtures.
+repository mapping, change review, CI watch, simplify, shrink, and dream scripts with offline fixtures.

@@ -107,7 +107,7 @@ fn approval_system_prompt() -> String {
     #|| find        | @shell.glob(pattern), spread into args as `[..files]` |
     #|| cat         | @fs.read_text(p) |
     #|| head/tail   | slice the split text; wc -l → count it |
-    #|| grep        | `@builtin/rg.mbtx` (ripgrep flags and regex, not POSIX grep), or .split("\n").filter(...) on captured output |
+    #|| grep        | `moonx cli/rg` (ripgrep flags and regex, not POSIX grep), or .split("\n").filter(...) on captured output |
     #|| sort/uniq   | .sort(), a Set, or a Map |
     #|| pwd         | @env.current_dir(); printenv → @env.get_env_var(name) |
     #|| mkdir -p    | @fs.mkdir(d, recursive=true) |

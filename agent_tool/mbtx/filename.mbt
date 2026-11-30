@@ -20,18 +20,18 @@ fn bundled_source(filename : String) -> String? raise {
 }
 
 ///|
-let bundled_workflow_hint : String = " Bundled workflows: @builtin/agent-guide.mbtx (list guides or read one by ID), @builtin/read.mbtx, @builtin/ls.mbtx (list paths and globs), @builtin/rg.mbtx (ripgrep search), @builtin/ide.mbtx (moon ide doc/outline/peek-def/hover/find-references), @builtin/check.mbtx, @builtin/test.mbtx, @builtin/check-test.mbtx, @builtin/fmt.mbtx, @builtin/check-json.mbtx, @builtin/ci-watch.mbtx (GitHub CI status), @builtin/fix-deprecations.mbtx (ptc=true; one guarded edit per deprecation site). Agent workflows (they start subagents): @builtin/review.mbtx (independent worktree audit; criteria in args), @builtin/change-review.mbtx, @builtin/repo-map.mbtx, @builtin/simplify.mbtx (MoonBit simplification sweep; one pull request per package), @builtin/shrink.mbtx (shrinks the public API to a fixed point; one stacked pull request per round), @builtin/dream.mbtx (consolidate session lessons into .openseek/memory/MEMORY.md, topics/, and .openseek/memory/skills/). Ordinary filenames select workspace files."
+let bundled_workflow_hint : String = " Bundled workflows: @builtin/agent-guide.mbtx (list guides or read one by ID), @builtin/read.mbtx (read text files in batches with line ranges), @builtin/ci-watch.mbtx (GitHub CI status), @builtin/fix-deprecations.mbtx (ptc=true; one guarded edit per deprecation site). Agent workflows (they start subagents): @builtin/review.mbtx (independent worktree audit; criteria in args), @builtin/change-review.mbtx, @builtin/repo-map.mbtx, @builtin/simplify.mbtx (MoonBit simplification sweep; one pull request per package), @builtin/shrink.mbtx (shrinks the public API to a fixed point; one stacked pull request per round), @builtin/dream.mbtx (consolidate session lessons into .openseek/memory/MEMORY.md, topics/, and .openseek/memory/skills/). Ordinary filenames select workspace files."
 
 ///|
 test "only the builtin namespace selects bundled workflows" {
-  assert_true(bundled_source("@builtin/check.mbtx") is Some(_))
-  for name in ["check.mbtx", "./@builtin/check.mbtx", "scripts/check.mbtx"] {
+  assert_true(bundled_source("@builtin/read.mbtx") is Some(_))
+  for name in ["read.mbtx", "./@builtin/read.mbtx", "scripts/read.mbtx"] {
     assert_true(bundled_source(name) is None)
   }
   for
     name in [
-      "@skill/check.mbtx", "@builtin/", "@builtin/../check.mbtx", "@builtin//check.mbtx",
-      "@builtin/a\\check.mbtx", "@builtin/missing.mbtx",
+      "@skill/read.mbtx", "@builtin/", "@builtin/../read.mbtx", "@builtin//read.mbtx",
+      "@builtin/a\\read.mbtx", "@builtin/missing.mbtx",
     ] {
     try bundled_source(name) catch {
       _ => ()
