@@ -271,8 +271,7 @@ match result.data {
 Anchoring `old_string` on the whole line prefix through the diagnosed span
 makes the first match at `start_line` exactly that occurrence, and working
 bottom-up per file and right to left per line keeps every remaining span
-valid without a second check. `share/workflow/fix-deprecations.mbtx` is this
-loop for deprecation warnings that name a bare replacement.
+valid without a second check.
 
 ## Approval waits
 

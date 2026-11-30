@@ -2,14 +2,12 @@
 fn main {
   match @env.args() {
     _ =>
-      match @env.get_env_var("OPENSEEK_CI_FIXTURE") {
-        Some(dir) => ci_child(dir)
-        None if @env.get_env_var("OPENSEEK_MOON_FIXTURE") is Some(dir) &&
-          @env.args() is [exe, ..] &&
-          exe.has_suffix("moon") => moon_child(dir)
-        None if @env.get_env_var("OPENSEEK_GH_FIXTURE") is Some(dir) =>
+      match @env.get_env_var("OPENSEEK_MOON_FIXTURE") {
+        Some(dir) if @env.args() is [exe, ..] && exe.has_suffix("moon") =>
+          moon_child(dir)
+        _ if @env.get_env_var("OPENSEEK_GH_FIXTURE") is Some(dir) =>
           gh_child(dir)
-        None => {
+        _ => {
           let root = @fs.realpath(".")
           guard @env.args() is [exe] else {
             fail("Run this fixture without arguments")
@@ -18,7 +16,6 @@ fn main {
           @vfs.with_tmpdir(temp => {
             verify_hosted(root, temp)
             verify_review(root, temp)
-            verify_ci(root, temp, exe)
             verify_simplify(root, temp, exe)
             verify_dream(root, temp)
             verify_shrink(root, temp, exe)
@@ -86,7 +83,6 @@ fn clean_env() -> Map[String, String] {
   let env = @env.get_env_vars()
   env.remove("WORKFLOW_HOST")
   env.remove("OPENSEEK_PTC")
-  env.remove("OPENSEEK_CI_FIXTURE")
   env.remove("OPENSEEK_GH_FIXTURE")
   env.remove("OPENSEEK_MOON_FIXTURE")
   env

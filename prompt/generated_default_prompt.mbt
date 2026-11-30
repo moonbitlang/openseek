@@ -7,20 +7,11 @@ fn default_prompt() -> String {
     #|
     #|<mbtx>
     #|
-    #|Give every call a short `description`. When a built-in workflow covers an operation, call it directly; you do not need to read a guide or write a script just to invoke it. For example, call `mbtx` with these arguments to read two known paths in one call:
+    #|Give every call a short `description`. Read text files in batches with `@builtin/read.mbtx` (each entry in `args` is `path`, `path:start` through the end of the file, or `path:start:end`, 1-based and both endpoints inclusive). For example, call `mbtx` with these arguments to read two known paths in one call:
     #|
     #|```json
     #|{"description":"Read project instructions and module configuration","filename":"@builtin/read.mbtx","args":["AGENTS.md:1:80","moon.mod"]}
     #|```
-    #|
-    #|| `filename` | Purpose and `args` examples |
-    #|| --- | --- |
-    #|| `@builtin/read.mbtx` | Read text files in batches. Each entry is `path`, `path:start` (through the end of the file), or `path:start:end` (1-based, both endpoints inclusive). |
-    #|| `@builtin/ls.mbtx` | Discover paths you do not already know, e.g. `["src/**/*.mbt"]`. `[]` lists the current directory. |
-    #|| `@builtin/rg.mbtx` | Search text, e.g. `["-n", "pattern", "."]`. Add `-F` to search for a literal string. |
-    #|| `@builtin/ide.mbtx` | Look up APIs with `["doc", "@json.parse"]`. Also supports `outline`, `peek-def`, and `find-references`. |
-    #|| `@builtin/check.mbtx`, `@builtin/fmt.mbtx` | Run `moon check` or `moon fmt`; `args` are forwarded to the command. |
-    #|| `@builtin/test.mbtx` | Run `moon test` without arguments. To target a package or test name, use the script approach below and pass the corresponding arguments. |
     #|
     #|**Writing scripts or running external commands.** Pass `source` for a one-off script, `filename` to run an existing script, or both to save and run. Saving does not overwrite a file with different content. `@builtin/` workflows are read-only: pass `filename` without `source`. A regular `filename` resolves relative to the workspace root. `cwd` also defaults to the workspace root and changes only where the script runs. `args` defaults to `[]`; each entry is passed as a separate argument. To read script arguments, import `moonbitlang/core/env` and use `@env.args()[1:]`.
     #|
@@ -92,7 +83,7 @@ fn default_prompt() -> String {
     #|
     #|<docs>
     #|
-    #|Use a command's `--help` to check its arguments. Look up MoonBit APIs with `@builtin/ide.mbtx` and its `doc` subcommand. Follow the project's `AGENTS.md`.
+    #|Use a command's `--help` to check its arguments. Look up MoonBit APIs with `moon ide doc`. Follow the project's `AGENTS.md`.
     #|
     #|`guide:<id>` is a reference to a bundled guide. To read it, call `mbtx` with `filename="@builtin/agent-guide.mbtx"` and pass the ID without the `guide:` prefix as the only entry in `args`. Do not list the catalog first. If a task matches the table below, read the corresponding guide before starting that part of the work. For example, to read `guide:artifacts`:
     #|

@@ -40,7 +40,7 @@ async test "runs a pure-core program and returns its output" {
 
 ///|
 /// The text of a `share/examples` script the prompt deliberately does not
-/// link. `cli_greet.mbtx` is not shown to the model — `share/workflow/
+/// link. `cli_greet.mbtx` is not shown to the model — `prompt/examples/
 /// check.mbtx` already teaches the `args` contract in the language guide —
 /// but it stays the fixture driven through the real tool below, being the
 /// smallest script whose whole behavior is its arguments.
@@ -49,21 +49,20 @@ async fn unlinked_example(name : String) -> String {
 }
 
 ///|
-/// The same guarantee for a `share/workflow` script shown inline in the
-/// language guide: the bundled workflows are linked the same way, so the reusable-script
-/// contract is verified against the very file `@builtin/` runs.
-async fn prompt_workflow(name : String) -> String {
+/// The text of a `prompt/examples` script shown inline in the language guide,
+/// verified against the very file the prompt embeds.
+async fn prompt_example(name : String) -> String {
   let prompt = @fs.read_text("prompt/moonbit_syntax_and_api.mbt.md")
   assert_true(
-    prompt.contains("[share/workflow/\{name}](../share/workflow/\{name})"),
-    msg="the language guide no longer links share/workflow/\{name}",
+    prompt.contains("[examples/\{name}](examples/\{name})"),
+    msg="the language guide no longer links prompt/examples/\{name}",
   )
-  @fs.read_text("share/workflow/\{name}")
+  @fs.read_text("prompt/examples/\{name}")
 }
 
 ///|
 async test "language guide reusable check script forwards arguments" {
-  let source = prompt_workflow("check.mbtx")
+  let source = prompt_example("check.mbtx")
   @vfs.with_tmpdir(ws => {
     @fs.write_text(
       "\{ws}/moon.mod",
@@ -196,7 +195,7 @@ async test "saving rejects read-only, outside-workspace, namespace, and worker s
       assert_true(out.is_error)
       assert_false(@fs.exists("\{outside}/check.mbtx"))
       assert_true(
-        run_in(ws, { "source": source, "filename": "@builtin/check.mbtx" }).is_error,
+        run_in(ws, { "source": source, "filename": "@builtin/read.mbtx" }).is_error,
       )
       let scope = @write_scope.WriteScope::create(root=ws, allowed_paths=[
         "allowed",
@@ -226,62 +225,6 @@ async test "saving refuses symlinks escaping the workspace" {
       assert_true(out.is_error)
       assert_false(@fs.exists("\{outside}/check.mbtx"))
     })
-  })
-}
-
-///|
-async test "bundled workflows use cwd and propagate check and test failures" {
-  // Script behavior is independent of the installed executable layout.
-  let check_path = @fs.realpath("share/workflow/check.mbtx")
-  let test_path = @fs.realpath("share/workflow/test.mbtx")
-  let combined_path = @fs.realpath("share/workflow/check-test.mbtx")
-  let json_path = @fs.realpath("share/workflow/check-json.mbtx")
-  let format_path = @fs.realpath("share/workflow/fmt.mbtx")
-  @vfs.with_tmpdir(ws => {
-    let project = "\{ws}/nested"
-    @fs.mkdir(project)
-    @fs.write_text(
-      "\{project}/moon.mod",
-      "name = \"test/workflow\"\n",
-      create_mode=CreateOrTruncate,
-    )
-    @fs.write_text("\{project}/moon.pkg", "", create_mode=CreateOrTruncate)
-    @fs.write_text(
-      "\{project}/main_test.mbt",
-      "test { assert_eq(1, 1) }\n",
-      create_mode=CreateOrTruncate,
-    )
-    for
-      filename in [check_path, test_path, combined_path, json_path, format_path] {
-      let out = run_in(ws, { "filename": filename, "cwd": "nested" })
-      assert_false(out.is_error, msg=out.content)
-    }
-    @fs.write_text(
-      "\{project}/main_test.mbt",
-      "test { assert_eq(1, 2) }\n",
-      create_mode=CreateOrTruncate,
-    )
-    let out = run_in(ws, { "filename": test_path, "cwd": "nested" })
-    assert_true(out.is_error, msg=out.content)
-    assert_true(out.content.contains("moon test failed"), msg=out.content)
-    let out = run_in(ws, { "filename": combined_path, "cwd": "nested" })
-    assert_true(out.is_error, msg=out.content)
-    assert_true(out.content.contains("moon test failed"), msg=out.content)
-    @fs.write_text(
-      "\{project}/main.mbt",
-      "fn broken() -> Int { true }\n",
-      create_mode=CreateOrTruncate,
-    )
-    let out = run_in(ws, { "filename": check_path, "cwd": "nested" })
-    assert_true(out.is_error, msg=out.content)
-    assert_true(out.content.contains("moon check failed"), msg=out.content)
-    let out = run_in(ws, { "filename": combined_path, "cwd": "nested" })
-    assert_true(out.is_error, msg=out.content)
-    assert_true(out.content.contains("moon check failed"), msg=out.content)
-    assert_false(out.content.contains("moon test failed"), msg=out.content)
-    let out = run_in(ws, { "filename": json_path, "cwd": "nested" })
-    assert_true(out.is_error, msg=out.content)
-    assert_true(out.content.contains("main.mbt"), msg=out.content)
   })
 }
 
@@ -328,7 +271,7 @@ async test "filename reports read failures and refuses ambiguous calls" {
         Json({ "filename": ws }),
         Json({
           "source": "fn main { println(42) }",
-          "filename": "@builtin/check.mbtx",
+          "filename": "@builtin/read.mbtx",
         }),
       ] {
       let out = run_in(ws, arguments)
@@ -1809,30 +1752,6 @@ async test "a sandboxed snippet gets the MCP host's handoff" {
         msg=out.content,
       )
     })
-  })
-}
-
-///|
-async test "CI monitor bundled entry forwards arguments before querying GitHub" {
-  let filename = @fs.realpath("share/workflow/ci-watch.mbtx")
-  @vfs.with_tmpdir(ws => {
-    let out = run_in(ws, {
-      "description": "Show CI monitor help",
-      "filename": filename,
-      "args": ["--help"],
-    })
-    assert_false(out.is_error, msg=out.content)
-    assert_true(
-      out.content.contains("Requires authenticated gh"),
-      msg=out.content,
-    )
-    let out = run_in(ws, {
-      "filename": filename,
-      "args": ["--timeout-seconds", "0"],
-      "description": "Reject invalid CI monitor timing",
-    })
-    assert_true(out.is_error, msg=out.content)
-    assert_true(out.content.contains("Expected seconds"), msg=out.content)
   })
 }
 

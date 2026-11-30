@@ -6,39 +6,13 @@ alongside the official documentation in `share/doc/moonbit/`.
 this resource root's absolute path.
 
 - `read.mbtx` reads text files with numbered lines and per-file ranges (see below).
-- `ls.mbtx` lists directories and glob patterns (`src/**/*.mbt`) as
-  `COUNT PATH` lines: line counts, `NB` byte sizes for binary or large files,
-  `-` for directories. `-R`/`--depth N` recurse past build and dependency
-  directories (`--all` includes them), `-g GLOB` filters as in rg, and output
-  is bounded to 40000 bytes. See
-  [Listing files with `ls.mbtx`](../../tests/cram/ls-workflow.md).
-- `rg.mbtx` searches text with `moonx cli/rg`, the MoonBit port of ripgrep:
-  its arguments go to rg unchanged (ripgrep flags and Rust regex, not POSIX
-  grep; a PATH is required), output is `path:line:text` bounded to 40000
-  bytes, and no match exits zero with a note.
-- `ide.mbtx` runs `moon ide` with its arguments unchanged (`doc`, `outline`,
-  `peek-def`, `find-references`, `hover`, `workspace-symbols`), bounding
-  output to 40000 bytes.
-- `check.mbtx` runs `moon check`.
-- `test.mbtx` runs `moon test` without updating snapshots.
-- `check-test.mbtx` runs check then test, stopping on the first failure.
-- `fmt.mbtx` runs `moon fmt`, formatting MoonBit sources.
-- `check-json.mbtx` relays `moon check --output-json` diagnostics without filtering.
-- `fix-deprecations.mbtx` (needs `ptc=true`) fixes deprecation warnings whose
-  message names a bare replacement (`use \`len\` instead`), one guarded `edit`
-  per site, and lists what it left to a human; `--dry-run` plans only,
-  `--limit N` stops after N fixes.
 
-See [Checking, testing, and formatting](../../tests/cram/validation-workflows.md)
-for executable examples of these validation scripts against a small project.
 For generated files and self-contained HTML, query `@builtin/agent-guide.mbtx`
 with `args=["artifacts"]` and `ptc=false`.
 
-Call `mbtx(description="Check the workspace", filename="@builtin/check.mbtx")` (or another bundled name) and omit `source`. No file
-creation is needed. `cwd` selects the module to check or test, defaulting to
-the workspace. The commands use project/toolchain target defaults, stream
-output, and fail when the underlying command fails. Follow repository-specific
-validation commands when they differ from these defaults.
+Call `mbtx(description="Read project files", filename="@builtin/read.mbtx", args=["AGENTS.md"])` (or another bundled name) and omit `source`. No file
+creation is needed. `cwd` selects the working directory, defaulting to
+the workspace.
 
 Scripts use the ordinary mbtx sandbox and approval path. Read them with the
 read workflow to inspect their behavior; save a customized copy in the workspace
@@ -272,56 +246,6 @@ Maintainers: `just test-workflows` exercises all three scripts against an
 offline fake host that speaks the PTC protocol, including partial failure, a
 missing host and a full session.
 
-## GitHub CI monitor
-
-`ci-watch.mbtx` uses authenticated `gh` to monitor the current-branch PR, or an
-explicit PR number/URL. It is deterministic, read-only, and uses no subagents
-or model tokens. CLI parsing and generated help use `moonbitlang/core/argparse`.
-It never reruns jobs, changes branches, or merges a PR.
-
-```json
-{"description":"Check PR CI status","filename":"@builtin/ci-watch.mbtx","args":["1427","--repo","moonbitlang/openseek","--once"]}
-```
-
-Omit `--once` to watch for up to 300 seconds, polling every 15 seconds. Override
-with `--timeout-seconds` (1–3600) and `--interval-seconds` (1–60). Without an
-explicit PR, `cwd` must select the repository containing the current branch.
-`--repo` accepts `OWNER/REPO` or `HOST/OWNER/REPO`. Use `--help` for usage. The
-host's own execution deadline can end the script sooner; with an OpenSeek job
-runtime, long runs use its normal automatic background handoff. No scheduled
-automation is needed.
-
-The first snapshot pins the PR URL and head commit. A changed head stops the
-monitor as superseded, rather than mixing checks from different revisions.
-Both Actions check runs and external commit statuses are included. Changed
-snapshots print check names, workflows, raw states, and links as JSON rows;
-missing links/workflows are `null`. Failed Actions checks also include
-`failure_logs_argv`, an argument list for `gh run view --log-failed`. Logs are
-not downloaded automatically; the caller can use that command or the check
-URL, and a still-running workflow may not yet have downloadable failed logs.
-
-A watch succeeds after two matching completed snapshots with at least one
-successful check, no failed or pending checks, and any remaining checks
-skipped/neutral. `--once` evaluates one snapshot. A failed/cancelled/action-required
-check exits nonzero immediately, even if other checks remain pending. No checks,
-only skipped/neutral checks, unknown states, API/authentication errors, and
-expired deadlines never count as success. Pending `--once` snapshots exit
-nonzero too; their output says `CI INCOMPLETE` rather than `CI FAILED`.
-
-This reports **observed checks**, not branch-protection compliance or merge
-readiness. It cannot know about workflows that have not registered, path-filtered
-workflows that never run, or required checks missing from the returned snapshot.
-Two stable polls reduce registration races but do not prove that all expected
-checks exist. Each gh request has a 30-second timeout and a 1 MiB output bound.
-
-`tests/integration/workflows` exercises the actual Wasm script using a local
-native MoonBit `gh` fixture, including pending-to-success, delayed registration, late failure,
-head replacement, external statuses, unknown states, and timeouts. It runs in
-`just test-workflows` and the native CI job. The mbtx package also checks bundled
-argument forwarding without requiring GitHub credentials.
-
-All bundled-workflow fixtures run in MoonBit; they require no Python runtime.
-
 ## Validation
 
 Run `just check-workflows` (`scripts/check-workflows.mbtx`) to type-check every
@@ -332,4 +256,4 @@ runs it in the independent `bundled workflow checks` job. Newly added scripts
 are discovered automatically.
 
 `just test-workflows` separately compiles and executes the review,
-repository mapping, change review, and CI watch scripts with offline fixtures.
+repository mapping, change review, simplify, shrink, and dream scripts with offline fixtures.
