@@ -2,6 +2,17 @@
 "Continue with email" = "使用邮箱登录";
 "Continue with GitHub" = "使用 GitHub 登录";
 "Workspaces" = "工作区";
+"Remote workspaces" = "远程工作区";
+"Open sidebar" = "打开侧栏";
+"Back to chat" = "返回对话";
+"All" = "全部";
+"Projects" = "项目";
+"Online" = "在线";
+"New chat in %@" = "在 %@ 中新建对话";
+"Loading devices…" = "正在载入设备…";
+"This computer is offline." = "这台电脑已离线。";
+"All computers are offline." = "所有电脑均已离线。";
+"No projects on this computer." = "这台电脑还没有项目。";
 "Offline" = "离线";
 "Recent chats" = "最近对话";
 "Retry" = "重试";

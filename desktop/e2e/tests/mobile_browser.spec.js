@@ -75,6 +75,73 @@ test('bundled iPhone drawer and composer follow the shared console in both orien
   });
 });
 
+test('iPhone remote projects keep device identities, project history and actions together', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  cloud.device.liveSessions = Array.from({ length: 9 }, (_, index) => ({
+    id: 'session-' + (index + 1), title: 'First Mac chat ' + (index + 1), updated_at_ms: 10 - index,
+  }));
+  const loose = { id: 'loose-thread', cwd: '/unregistered', projectRoot: '/unregistered',
+    preview: 'Unfiled remote chat', updatedAt: 2, turns: [] };
+  cloud.device.mockRpc({
+    'codex.thread.list': request => ({ data: request.params?.archived ? [] : [loose] }),
+    'codex.thread.history.read': () => ({ thread: loose }),
+  });
+  const other = new DesktopBrowserHarness(page);
+  other.liveSessions = [{ id: 'session-1', title: 'Other Mac chat', updated_at_ms: 1 }];
+  await page.routeWebSocket('**/v2/devices/device-b/ws?*', socket => {
+    socket.onMessage(async raw => {
+      const request = JSON.parse(raw.toString());
+      if (request.id !== undefined) socket.send(JSON.stringify({
+        jsonrpc: '2.0', id: request.id, result: await other.replyFor(request),
+      }));
+    });
+    socket.send(JSON.stringify({ jsonrpc: '2.0', method: 'agent.connected', params: { protocol: other.hostProtocol } }));
+  });
+  await page.route('**/v2/devices', route => route.fulfill({ json: { devices: [
+    { id: 'device-a', name: 'Lab Mac', hostname: 'east.local', online: true },
+    { id: 'device-b', name: 'Lab Mac', hostname: 'west.local', online: true },
+    { id: 'offline', name: 'Office Mac', online: false },
+  ] } }));
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const remote = () => page.evaluate(() => window.iphone.update?.data?.remote);
+  const act = (action, id) => page.evaluate(([action, id]) => window.consoleNavigationAction(action, id), [action, id]);
+  await expect.poll(remote).toMatchObject({
+    devices: [
+      { id: 'remote.device-a', name: 'Lab Mac', hostname: 'east.local', online: true },
+      { id: 'remote.device-b', name: 'Lab Mac', hostname: 'west.local', online: true },
+      { id: 'remote.offline', online: false },
+    ],
+    projects: expect.arrayContaining([
+      expect.objectContaining({ channel: 'remote.device-a', hasMore: true }),
+      expect.objectContaining({ channel: 'remote.device-b', chats: [expect.objectContaining({ title: 'Other Mac chat' })] }),
+    ]),
+    recent: [], loading: false,
+  });
+  const catalog = await remote();
+  const first = catalog.projects.find(p => p.channel === 'remote.device-a');
+  const second = catalog.projects.find(p => p.channel === 'remote.device-b');
+  expect(first.title).toBe(second.title);
+  expect(first.id).not.toBe(second.id);
+  expect(catalog.projects).toHaveLength(2);
+  expect(JSON.stringify(catalog)).not.toContain('Cloud fixture');
+  expect(await act('more', first.id)).toBe(true);
+  await expect.poll(async () => (await remote()).projects.find(p => p.id === first.id)?.chats.length).toBe(9);
+  expect(await act('chat', second.chats[0].id)).toBe(true);
+  await expect(page).toHaveURL(/\/device\/device-b\/chat\/session\/session-1/);
+  expect(await act('newWork', first.id)).toBe(true);
+  await expect(page).toHaveURL(/\/device\/device-a\/chat(?!\/session)/);
+  await expect(page.locator('#task')).toBeEditable();
+  await page.goto(authOrigin + '/device/device-a/codex/new');
+  await expect.poll(remote).toMatchObject({ recent: expect.arrayContaining([
+    expect.objectContaining({ title: 'Unfiled remote chat', channel: 'remote.device-a' }),
+  ]) });
+  const { projects, recent } = await remote();
+  const unfiled = recent.find(chat => chat.title === 'Unfiled remote chat');
+  expect(projects.flatMap(p => p.chats).map(chat => chat.id)).not.toContain(unfiled.id);
+  expect(await act('chat', unfiled.id)).toBe(true);
+  await expect(page).toHaveURL(/loose-thread/);
+});
+
 test('iPhone system pickers keep model groups and commit choices to the active composer', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   cloud.device.codexModels = [{ id: 'gpt-test', displayName: 'Codex fixture', isDefault: true }];

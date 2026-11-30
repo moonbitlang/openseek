@@ -647,6 +647,16 @@ import XCTest
         XCTAssertThrowsError(try flow.code(from: wrongHost))
     }
 
+    func testRemoteWorkspaceFiltersCanDistinguishComputersWithTheSameName() {
+        let east = ConsoleCatalog.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true)
+        let west = ConsoleCatalog.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true)
+        let offline = ConsoleCatalog.Device(id: "remote.c", name: "Office", hostname: nil, online: false)
+        let remote = ConsoleCatalog.Remote(devices: [east, west, offline], projects: [], recent: [], loading: false, error: nil)
+        XCTAssertEqual(remote.displayName(for: east), "Mac · east.local")
+        XCTAssertEqual(remote.displayName(for: west), "Mac · west.local")
+        XCTAssertEqual(remote.displayName(for: offline), "Office")
+    }
+
     func testSidebarTracksTheDragUsesFiftyFivePercentAfterRotationAndKeepsTheDraft() async throws {
         let web = WKWebView()
         let loaded = DocumentLoaded()
@@ -655,11 +665,11 @@ import XCTest
         await fulfillment(of: [loaded.loaded], timeout: 10)
         _ = try await web.evaluateJavaScript("document.querySelector('#task').value = 'Unsent draft'")
 
-        let catalog = ConsoleCatalog(chats: [], tools: [], projects: [], canCreate: true, canImport: true,
+        let remote = ConsoleCatalog.Remote(devices: [], projects: [], recent: [], loading: false, error: nil)
+        let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: true, canImport: true,
                                      canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
-        let panel = ConsoleNavigator(model: NavigationModel(catalog), perform: { _, _ in }, close: {})
         let closed = expectation(description: "Sidebar closed")
-        let drawer = SidebarDrawer(panel: panel, conversation: web) { closed.fulfill() }
+        let drawer = SidebarDrawer(model: NavigationModel(catalog), conversation: web, perform: { _, _ in }) { closed.fulfill() }
         drawer.view.frame = CGRect(x: 0, y: 0, width: 400, height: 874)
         drawer.view.layoutIfNeeded()
         let surface = try XCTUnwrap(drawer.view.subviews.first { $0.accessibilityIdentifier == "navigation.surface" })
@@ -673,10 +683,18 @@ import XCTest
         }
         drawer.settle(open: true, animated: false)
         XCTAssertEqual(surface.frame.maxX, 220, accuracy: 0.01)
+        drawer.showWorkspaces()
+        let browser = try XCTUnwrap(drawer.children.last as? UIHostingController<RemoteWorkspaces>)
+        XCTAssertEqual(browser.view.frame, drawer.view.bounds)
+        XCTAssertTrue(surface.isHidden)
         drawer.view.frame.size = CGSize(width: 874, height: 400)
         drawer.view.setNeedsLayout()
         drawer.view.layoutIfNeeded()
         XCTAssertEqual(surface.frame.maxX, 480.7, accuracy: 0.01)
+        XCTAssertEqual(browser.view.frame, drawer.view.bounds)
+        browser.rootView.showSidebar()
+        XCTAssertNil(browser.parent)
+        XCTAssertFalse(surface.isHidden)
         drawer.settle(open: false, animated: false)
         await fulfillment(of: [closed], timeout: 2)
         XCTAssertEqual(web.transform, .identity)

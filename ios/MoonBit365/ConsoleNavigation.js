@@ -9,6 +9,7 @@
 
     const bridge = window.webkit.messageHandlers.consoleNavigation;
     const cloudGroup = 'aside .sidebar-group-content[id^="section:cloud.chats:"]';
+    const workGroup = 'aside .sidebar-group-content[id^="section:openseek.projects:"]';
     const toggle = '.app.sidebar-collapsed button.sidebar-toggle';
     const chinese = navigator.language.startsWith('zh');
     const navLabel = chinese ? '导航' : 'Navigation';
@@ -38,11 +39,12 @@
         return cloud && !cloud.querySelector('.cloud-sign-in') && !document.querySelector('.cloud-home') ? cloud : null;
     }
 
-    function conversations(container) {
+    function conversations(container, standalone = false) {
         return Array.from(container.querySelectorAll('button.conversation-open[id]'))
-            .filter(button => !button.closest('.conversation-children'))
+            .filter(button => !button.closest('.conversation-children') && (!standalone || !button.closest('.sidebar-project')))
             .map(button => ({
-                id: button.id, title: button.textContent.trim(), current: button.getAttribute('aria-current') === 'true'
+                id: button.id, title: (button.querySelector('.conversation-open-title') || button).textContent.trim(),
+                current: button.getAttribute('aria-current') === 'true', channel: button.dataset.channel || null
             }));
     }
 
@@ -92,28 +94,36 @@
 
     const headerLabel = button => button.getAttribute('aria-label') || button.title || button.textContent.trim();
 
-    function catalog() {
-        const cloud = signedInCloudGroup();
-        if (!cloud) return null;
-        const status = cloud.querySelector('.conversation-row.placeholder');
-        const projects = workspaceRows().flatMap(row => {
+    function remoteWorkspaces() {
+        const roster = JSON.parse(document.querySelector(toggle)?.dataset.remoteRoster || '{}');
+        const devices = (roster.devices || []).filter(device => device.id.startsWith('remote.'));
+        const work = document.querySelector(workGroup);
+        const projects = Array.from(work?.querySelectorAll('.workspace-row') || []).flatMap(row => {
             const content = projectContent(row);
-            const title = row.querySelector('.workspace-disclosure .sidebar-label')?.textContent.trim();
-            if (!content || !title) return [];
+            const disclosure = row.querySelector('.workspace-disclosure');
+            const channel = disclosure?.dataset.channel;
+            const title = disclosure?.querySelector('.sidebar-label')?.textContent.trim();
+            if (!channel?.startsWith('remote.') || !content || !title) return [];
             const create = newWorkspaceChat(row);
             return [{
-                id: content.id, title,
-                host: row.querySelector('.workspace-host-name')?.textContent.trim() || '',
-                offline: Boolean(row.querySelector('.workspace-host-status.offline')),
+                id: content.id, title, channel, current: row.classList.contains('active'),
                 chats: conversations(content), canCreate: Boolean(create && !create.disabled),
                 hasMore: Boolean(content.querySelector('.project-show-more'))
             }];
         });
+        const recent = work ? conversations(work, true).filter(chat => chat.channel?.startsWith('remote.')) : [];
+        return {devices, projects, recent, loading: roster.loading === true, error: roster.error ?? null};
+    }
+
+    function catalog() {
+        const cloud = signedInCloudGroup();
+        if (!cloud) return null;
+        const status = cloud.querySelector('.conversation-row.placeholder');
         const create = cloudAction('primary');
         const importButton = cloudAction('import');
         const identity = accountIdentity();
         return {
-            chats: conversations(cloud), projects, canCreate: Boolean(create && !create.disabled),
+            chats: conversations(cloud), remote: remoteWorkspaces(), canCreate: Boolean(create && !create.disabled),
             canImport: Boolean(importButton && !importButton.disabled),
             notice: status?.querySelector('.sidebar-label')?.textContent.trim() || '',
             canRetry: Boolean(status?.querySelector('button:enabled')),
@@ -293,14 +303,13 @@
     document.addEventListener('toggle', scheduleUpdate, true);
     new MutationObserver(records => {
         if (records.every(record => record.target.parentElement?.closest('#transcript'))) return;
-        sidebarChanged ||= records.some(record =>
-            (record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement)?.closest('aside')
-        );
+        sidebarChanged ||= records.some(record => record.attributeName === 'data-remote-roster' ||
+            (record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement)?.closest('aside'));
         scheduleUpdate();
     }).observe(document.documentElement, {
         childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ['class', 'hidden', 'aria-busy', 'data-route-unavailable', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
-            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
+            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label', 'data-remote-roster']
     });
     const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity);
     render();

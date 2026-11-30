@@ -2290,6 +2290,7 @@ fn view(
   sidebar_html : @html.Html,
   shell_overlays : (@html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
+  native_sidebar~ : Bool = false,
 ) -> @html.Html {
   let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
   let codex_emit = dispatch.map(msg => Codex(channel=model.focused, msg))
@@ -2600,6 +2601,28 @@ fn view(
   } else {
     @sidebar_messages.text(model.locale, ShowSidebar)
   }
+  let sidebar_attrs = @html.Attrs::build().aria_label(sidebar_toggle_label)
+  let sidebar_attrs = if native_sidebar {
+    // A paired computer can have zero projects. Give the native browser the
+    // same roster and identity that own the WebView's project actions.
+    let devices : Array[Json] = model.console.roster.map(device => {
+      "id": @interop.ChannelId::of_device(device.id).uri_authority(),
+      "name": device.name,
+      "hostname": device.hostname.map_or(Json::null(), Json::string),
+      "online": device.online,
+    })
+    let roster : Json = {
+      "devices": devices,
+      "loading": model.console.roster_sync is RosterLoading,
+      "error": match model.console.roster_sync {
+        RosterFailed(failure) => Json::string(failure.text(model.locale))
+        _ => Json::null()
+      },
+    }
+    sidebar_attrs.data_set("remote-roster", roster.stringify())
+  } else {
+    sidebar_attrs
+  }
   let children : Array[@html.Html] = [
     // Keep reading order aligned with the control's top-left position,
     // outside all animated content tracks.
@@ -2607,7 +2630,7 @@ fn view(
       class="sidebar-toggle",
       title=sidebar_toggle_label,
       on_click=dispatch(ToggleSidebar),
-      attrs=@html.Attrs::build().aria_label(sidebar_toggle_label),
+      attrs=sidebar_attrs,
       icon(icon_layout_sidebar_left),
     ),
     sidebar_html,

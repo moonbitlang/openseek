@@ -15,6 +15,7 @@ import WebKit
     private var settingsCoversPage: Bool { settings?.rootView.page.showsWebContent == false }
     private var welcome: UIHostingController<WelcomeScreen>?
     private var drawer: SidebarDrawer?
+    private weak var edgeDrawer: SidebarDrawer?
     private lazy var edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(panFromEdge(_:)))
     private var model: NavigationModel?
     private var acting = false
@@ -23,7 +24,7 @@ import WebKit
         self.parent = parent
         self.web = web
         if let container = web.superview {
-            let button = ConsoleMenuButton(action: UIAction { [weak self] _ in self?.openDrawer()?.settle(open: true) })
+            let button = ConsoleMenuButton(action: UIAction { [weak self] _ in self?.openNavigation() })
             container.addSubview(button)
             menuButton = button
         }
@@ -147,7 +148,7 @@ import WebKit
             layoutControls()
         }
         edge.isEnabled = menuButton?.isUserInteractionEnabled != false
-        if event == "open" { openDrawer()?.settle(open: true) }
+        if event == "open" { openNavigation() }
     }
 
     func layoutControls() {
@@ -333,21 +334,32 @@ import WebKit
     @objc private func panFromEdge(_ gesture: UIScreenEdgePanGestureRecognizer) {
         let distance = gesture.translation(in: parent?.view).x
         switch gesture.state {
-        case .began: openDrawer()?.track(openingDistance: distance)
-        case .changed: drawer?.track(openingDistance: distance)
-        case .ended, .cancelled, .failed: drawer?.finishOpening(gesture)
+        case .began:
+            edgeDrawer = openDrawer()
+            edgeDrawer?.track(openingDistance: distance)
+        case .changed: edgeDrawer?.track(openingDistance: distance)
+        case .ended, .cancelled, .failed:
+            edgeDrawer?.finishOpening(gesture)
+            edgeDrawer = nil
         default: break
         }
+    }
+
+    private func openNavigation() {
+        guard let drawer = openDrawer() else { return }
+        if model?.catalog.inWorkspace == true {
+            drawer.showWorkspaces()
+        }
+        drawer.settle(open: true)
     }
 
     private func openDrawer() -> SidebarDrawer? {
         guard let parent, let web, let model, parent.presentedViewController == nil,
               drawer == nil, welcome == nil else { return nil }
         parent.view.endEditing(true)
-        let panel = ConsoleNavigator(model: model, perform: { [weak self] action, id in
+        let host = SidebarDrawer(model: model, conversation: parent.conversationView, perform: { [weak self] action, id in
             self?.perform(action, id)
-        }, close: { [weak self] in self?.drawer?.settle(open: false) })
-        let host = SidebarDrawer(panel: panel, conversation: parent.conversationView) { [weak self] in
+        }) { [weak self] in
             guard let self, let drawer else { return }
             drawer.willMove(toParent: nil)
             drawer.view.removeFromSuperview()

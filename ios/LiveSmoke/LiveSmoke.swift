@@ -76,6 +76,75 @@ final class LiveSmoke: XCTestCase {
         }
     }
 
+    @MainActor private func openSidebar(_ app: XCUIApplication, navigation: XCUIElement) {
+        navigation.tap()
+        let sidebar = app.buttons["workspaces.sidebar"]
+        if sidebar.exists { sidebar.tap() }
+        XCTAssertTrue(app.buttons["navigation.close"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor private func verifySidebarGesture(_ app: XCUIApplication) {
+        let close = app.buttons["navigation.close"]
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.006, dy: 0.46))
+        let inside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.46))
+        edge.press(forDuration: 0.08, thenDragTo: inside)
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        inside.press(forDuration: 0.08, thenDragTo: edge)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor func testRemoteWorkspaceBrowser() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.moonbit.seekmoon.ios.prototype")
+        app.launch()
+        let navigation = app.buttons["navigation.open"]
+        let login = app.buttons["welcome.github"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in navigation.exists || login.exists }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 100), .completed)
+        if login.exists { throw XCTSkip("The remote workspace catalog needs a signed-in account.") }
+        navigation.tap()
+        let workspaces = app.buttons["navigation.workspaces"]
+        if workspaces.exists { workspaces.tap() }
+        let all = app.buttons["workspaces.all"]
+        let close = app.buttons["workspaces.close"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        XCTAssertTrue(all.isSelected)
+        XCTAssertFalse(app.buttons["navigation.newCloud"].exists)
+        XCTAssertGreaterThan(close.frame.midX, app.frame.width * 0.85)
+        let devices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workspaces.device."))
+        if devices.firstMatch.waitForExistence(timeout: 5) {
+            let device = devices.firstMatch
+            device.tap()
+            XCTAssertTrue(device.isSelected)
+            XCTAssertFalse(all.isSelected)
+            keepScreenshot(app, name: "Remote device filter")
+            all.tap()
+        }
+        keepScreenshot(app, name: "Remote workspaces")
+        let projects = app.buttons.matching(identifier: "workspaces.project").allElementsBoundByIndex
+        if let project = projects.first(where: { ["Expanded", "已展开"].contains($0.value as? String ?? "") }) {
+            let count = app.buttons.matching(identifier: "workspaces.chat").count
+            project.tap()
+            XCTAssertLessThan(app.buttons.matching(identifier: "workspaces.chat").count, count)
+            project.tap()
+            XCTAssertEqual(app.buttons.matching(identifier: "workspaces.chat").count, count)
+        }
+        let current = app.buttons.matching(identifier: "workspaces.chat").matching(NSPredicate(format: "selected == true")).firstMatch
+        if current.exists {
+            current.tap()
+            XCTAssertTrue(navigation.waitForExistence(timeout: 6))
+            navigation.tap()
+            XCTAssertTrue(all.waitForExistence(timeout: 5))
+        }
+        app.buttons["workspaces.sidebar"].tap()
+        XCTAssertTrue(workspaces.waitForExistence(timeout: 5))
+        workspaces.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertTrue(navigation.waitForExistence(timeout: 5))
+        verifySidebarGesture(app)
+    }
+
     @MainActor private func verifyNavigation(_ app: XCUIApplication, navigation: XCUIElement) {
         let close = app.buttons["navigation.close"]
         let newChat = app.buttons["navigation.newCloud"]
@@ -95,7 +164,7 @@ final class LiveSmoke: XCTestCase {
         editor.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         keepScreenshot(app, name: "Composer with keyboard")
-        navigation.tap()
+        openSidebar(app, navigation: navigation)
         XCTAssertTrue(close.waitForExistence(timeout: 8))
         XCTAssertTrue(newChat.exists)
         XCTAssertFalse(app.buttons["navigation.manage"].exists)
@@ -123,20 +192,17 @@ final class LiveSmoke: XCTestCase {
         closeImport.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertTrue(navigation.waitForExistence(timeout: 5))
-        navigation.tap()
+        openSidebar(app, navigation: navigation)
         app.buttons["navigation.workspaces"].tap()
+        XCTAssertTrue(app.buttons["workspaces.all"].waitForExistence(timeout: 5))
+        app.buttons["workspaces.sidebar"].tap()
         XCTAssertTrue(newChat.exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.46)).tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
 
-        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.006, dy: 0.46))
-        let inside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.46))
-        edge.press(forDuration: 0.08, thenDragTo: inside)
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
-        inside.press(forDuration: 0.08, thenDragTo: edge)
-        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        verifySidebarGesture(app)
 
-        navigation.tap()
+        openSidebar(app, navigation: navigation)
         let filter = app.textFields["navigation.search"]
         filter.tap()
         filter.typeText("qzxv-58927")
@@ -170,8 +236,7 @@ final class LiveSmoke: XCTestCase {
             XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
             dismiss.tap()
             XCTAssertTrue(navigation.waitForExistence(timeout: 5))
-            edge.press(forDuration: 0.08, thenDragTo: inside)
-            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            openSidebar(app, navigation: navigation)
         }
         let gear = app.buttons["navigation.settings"]
         XCTAssertTrue(gear.waitForExistence(timeout: 8))
@@ -232,7 +297,7 @@ final class LiveSmoke: XCTestCase {
         home.tap()
         XCTAssertTrue(navigation.waitForExistence(timeout: 8))
         XCTAssertTrue(editor.exists)
-        navigation.tap()
+        openSidebar(app, navigation: navigation)
 
         let skills = app.buttons["navigation.skills"]
         XCTAssertTrue(skills.waitForExistence(timeout: 5))
@@ -240,7 +305,7 @@ final class LiveSmoke: XCTestCase {
         let closeSkills = app.buttons["skills.close"]
         XCTAssertTrue(closeSkills.waitForExistence(timeout: 8))
         closeSkills.tap()
-        navigation.tap()
+        openSidebar(app, navigation: navigation)
 
         XCTAssertFalse(app.buttons["navigation.manage"].exists)
         newChat.tap()
@@ -261,14 +326,14 @@ final class LiveSmoke: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in navigation.exists || login.exists }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 100), .completed)
         if login.exists { throw XCTSkip("The skills catalog needs a signed-in chat.") }
-        navigation.tap()
+        openSidebar(app, navigation: navigation)
         app.buttons["navigation.newCloud"].tap()
         let greeting = app.webViews.staticTexts.matching(NSPredicate(format: "label IN %@", ["欢迎回来", "Welcome back"])).firstMatch
         XCTAssertTrue(greeting.waitForExistence(timeout: 8))
         XCTAssertEqual(greeting.frame.midY, app.frame.midY, accuracy: app.frame.height * 0.08)
         keepScreenshot(app, name: "Chat greeting")
 
-        navigation.tap()
+        openSidebar(app, navigation: navigation)
         app.buttons["navigation.skills"].tap()
         let close = app.buttons["skills.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 8))
