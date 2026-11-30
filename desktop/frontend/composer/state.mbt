@@ -187,7 +187,7 @@ pub fn Draft::prompt(self : Draft) -> String {
 }
 
 ///|
-fn Draft::without_mention(self : Draft, index : Int32) -> Draft {
+pub fn Draft::without_mention(self : Draft, index : Int32) -> Draft {
   guard self.mentions.get(index) is Some(_) else { return self }
   let mentions = self.mentions.copy()
   ignore(mentions.remove(index))

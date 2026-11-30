@@ -74,6 +74,7 @@ priv enum MessageEditor {
 priv enum MessageEditorMsg {
   BeginEdit
   EditText(String)
+  RemoveAnnotation(Int32)
   CancelEdit
   SendEdit
 }
@@ -119,6 +120,10 @@ fn MessageEditor::update(
     EditText(task) => {
       guard self is EditorDraft(draft) else { return (self, @cmd.none) }
       (EditorDraft({ ..draft, task, }), @cmd.none)
+    }
+    RemoveAnnotation(index) => {
+      guard self is EditorDraft(draft) else { return (self, @cmd.none) }
+      (EditorDraft(draft.without_mention(index)), @cmd.none)
     }
     CancelEdit =>
       (
@@ -234,22 +239,31 @@ fn MessageEditor::view(
       ]),
     )
   }
-  for mention in draft.mentions {
-    attachments.push(
-      @html.span(
-        class="mention-chip",
-        @html.span(class="mention-body", [
-          @html.span(
-            class="mention-glyph",
-            @mention_context.glyph(mention.ref_),
-          ),
-          @html.span(
-            class="mention-label",
-            @mention_context.label(mention.ref_),
-          ),
-        ]),
-      ),
-    )
+  for index, mention in draft.mentions {
+    let label = @mention_context.label(mention.ref_)
+    let children = [
+      @html.span(class="mention-body", [
+        @html.span(class="mention-glyph", @mention_context.glyph(mention.ref_)),
+        @html.span(class="mention-label", label),
+      ]),
+    ]
+    if mention.ref_ is Annotation(..) {
+      let remove = @localization.text(
+        transcript_editor_language(locale),
+        RemoveLabel,
+      )
+      children.push(
+        @html.button(
+          class="mention-remove",
+          type_="button",
+          title="\{remove} \{label}",
+          disabled=action.disabled,
+          on_click=emit(RemoveAnnotation(index)),
+          @icons.icon(@icons.icon_close),
+        ),
+      )
+    }
+    attachments.push(@html.span(class="mention-chip", children))
   }
   Some(
     @html.div(

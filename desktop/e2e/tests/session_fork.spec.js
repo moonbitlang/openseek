@@ -311,6 +311,38 @@ test('inline edit preserves image attachments and mention chips on Send', async 
   expect(app.requests.find(r => r.method === 'session.edit').params.task).toContain('<file path="src/main.mbt"/>');
 });
 
+test('editing a past message removes only the selected code quote on Send', async ({ page }) => {
+  const annotation = (file, quote, comment) => [
+    `<annotation file="${file}" lines="2-3">`, '<quote>', quote, '</quote>',
+    '<user_comment>', comment, '</user_comment>', '</annotation>',
+  ].join('\n');
+  const first = annotation('first.mbt', 'first()', 'Keep this comment');
+  const second = annotation('second.mbt', 'second()', 'Drop this comment');
+  const content = `<user_mentions>\n${first}\n${second}\n</user_mentions>`;
+  const events = history.map(e => e.sequence === 4 ? event(4, 'user', { content }) : e);
+  const app = await setup(page, true, false, events);
+  const edit = page.locator('.msg.user').filter({ hasText: 'first.mbt:2-3' })
+    .getByRole('button', { name: 'Edit message', exact: true });
+  const editor = page.locator('.message-editor');
+  const remove = file => editor.getByRole('button', { name: `Remove ${file}:2-3`, exact: true });
+  const send = editor.getByRole('button', { name: 'Send', exact: true });
+
+  await edit.click();
+  await remove('first.mbt').click();
+  await remove('second.mbt').click();
+  await expect(send).toBeDisabled();
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(0);
+
+  await edit.click();
+  await expect(remove('first.mbt')).toBeVisible();
+  await remove('second.mbt').click();
+  await editor.locator('textarea').fill('Revised request');
+  await send.click();
+  await expect.poll(() => app.requests.find(r => r.method === 'session.edit')?.params.task)
+    .toBe(`Revised request\n\n<user_mentions>\n${first}\n</user_mentions>`);
+});
+
 for (const first of [false, true]) {
   test(`single edit replaces the ${first ? 'first' : 'later'} message without client-side cleanup calls`, async ({ page }) => {
     const app = await setup(page, true);
