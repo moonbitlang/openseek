@@ -41,6 +41,28 @@ test('phone conversation sends once, stops, reconnects and keeps the composer vi
   expect(box.y + box.height).toBeLessThanOrEqual(480);
 });
 
+test('hidden resizes leave the sidebar alone until the visible viewport is known', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const app = await installConsole(page);
+  await app.goto();
+  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', /.+/);
+  const shell = page.locator('.app');
+  const setHidden = hidden => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await setHidden(true);
+  await page.setViewportSize({ width: 390, height: 800 });
+  // Let the resize listener and its render finish before checking the hidden state.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(shell).not.toHaveClass(/sidebar-collapsed/);
+  // No second resize: becoming visible must sample the real narrow viewport.
+  await setHidden(false);
+  await expect(shell).toHaveClass(/sidebar-collapsed/);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(shell).not.toHaveClass(/sidebar-collapsed/);
+});
+
 test('Back closes the topmost layer first and reports when none is open', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.gitBranch = { branch: 'phone/back', diffstat: { added: 1, removed: 0, files: 1, partial: false } };
