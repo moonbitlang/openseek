@@ -59,8 +59,6 @@ pub struct MarketSkill {
   name : String
   /// Owner/name skill identity (e.g. `moonbitlang/typst`).
   module_name : String
-  /// Legacy subpackage path; always empty for standalone catalog rows.
-  package_path : String
   /// Published version string.
   version : String
   /// Short one-line description from the catalog.
@@ -82,7 +80,6 @@ pub async fn fetch_catalog(
   skills.map(skill => {
     name: skill.name,
     module_name: "\{skill.owner}/\{skill.name}",
-    package_path: "",
     version: skill.version,
     description: skill.description,
     author: skill.owner,
@@ -92,29 +89,7 @@ pub async fn fetch_catalog(
 }
 
 ///|
-/// Source labels retain legacy subpackage paths when reading old sidecars.
-fn entry_path(
-  module_name : String,
-  version : String,
-  package_path : String,
-) -> String {
-  if package_path.is_empty() {
-    "\{module_name}@\{version}"
-  } else {
-    "\{module_name}@\{version}/\{package_path}"
-  }
-}
-
-///|
-/// New registry references name a standalone skill, never a module subpackage.
-fn skill_reference(
-  module_name : String,
-  version : String,
-  package_path : String,
-) -> String raise SkillsError {
-  guard package_path.is_empty() else {
-    raise SkillsError("standalone skills do not have a package path")
-  }
+fn skill_reference(module_name : String, version : String) -> String {
   "\{module_name}@\{version}"
 }
 
@@ -151,10 +126,9 @@ async fn fetch_archive(
 pub async fn fetch_skill_content(
   module_name~ : String,
   version~ : String,
-  package_path~ : String,
   registry~ : String = DefaultRegistry,
 ) -> String {
-  let entry = skill_reference(module_name, version, package_path)
+  let entry = skill_reference(module_name, version)
   let detail = @registry.Client(registry~).get(entry) catch {
     error => raise SkillsError("skill preview for \{entry}: \{error}")
   }
@@ -182,13 +156,4 @@ test "archive decompression ceilings scale with the packaged size" {
     0x7fff_ffff,
   )
   assert_eq(archive_limits(1024).max_entries, MaxArchiveEntries)
-}
-
-///|
-test "entry paths join module, version and subpackage" {
-  assert_eq(entry_path("alice/alpha", "0.2.0", ""), "alice/alpha@0.2.0")
-  assert_eq(
-    entry_path("alice/alpha", "0.2.0", "cmd/run"),
-    "alice/alpha@0.2.0/cmd/run",
-  )
 }

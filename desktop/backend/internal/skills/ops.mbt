@@ -15,7 +15,6 @@ pub async fn catalog() -> @protocol.SkillsCatalogReply {
         {
           name: skill.name,
           module_name: skill.module_name,
-          package_path: skill.package_path,
           version: skill.version,
           description: skill.description,
           author: skill.author,
@@ -34,7 +33,6 @@ pub async fn content(
   let content = @skill_library.fetch_skill_content(
     module_name=payload.module_name,
     version=payload.version,
-    package_path=payload.package_path.unwrap_or(""),
   ) catch {
     error => return SkillContentError("\{error}")
   }
@@ -63,7 +61,6 @@ pub async fn install(
   let installed = builtins.install(
     module_name=payload.module_name,
     version=payload.version,
-    package_path=payload.package_path.unwrap_or(""),
     on_committed~,
   ) catch {
     error => return SkillInstallError("\{error}")
@@ -81,11 +78,9 @@ fn to_protocol_skill(
     description: skill.description,
     source: skill.source.unwrap_or(""),
     enabled: skill.enabled,
-    builtin: skill.registry is Some(identity) &&
-    @skill_library.is_builtin(identity),
+    builtin: skill.is_builtin(),
     registry: skill.registry.map(registry => {
       module_name: registry.module_name,
-      package_path: registry.package_path,
     }),
   }
 }
@@ -105,10 +100,7 @@ pub async fn installed(
     builtin_errors=builtins
       .errors()
       .map(error => {
-        registry: {
-          module_name: error.registry.module_name,
-          package_path: error.registry.package_path,
-        },
+        registry: { module_name: error.registry.module_name, },
         message: error.message,
       }),
   )

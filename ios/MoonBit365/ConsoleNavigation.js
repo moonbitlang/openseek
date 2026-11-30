@@ -2,7 +2,7 @@
 // owns the catalog, device connections and routing; reuse its mounted controls.
 (() => {
     function isConsole() {
-        return location.origin === 'https://seekmoon.moonbitlang.com' &&
+        return location.origin === 'https://moonbit365.com' &&
             /^\/(cloud(?:\/|$)|device\/)/.test(location.pathname);
     }
     if (!isConsole() || document.documentElement.hasAttribute('data-seekmoon-account')) return;

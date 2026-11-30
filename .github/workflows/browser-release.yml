@@ -125,7 +125,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     env:
-      OPENSEEK_API_ORIGIN: https://seekmoon.moonbitlang.com
+      OPENSEEK_API_ORIGIN: https://moonbit365.com
       RELEASE: ${{ needs.build.outputs.release }}
     steps:
       - name: Checkout main

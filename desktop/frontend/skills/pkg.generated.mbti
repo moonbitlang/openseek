@@ -87,7 +87,6 @@ pub fn LibrarySelection::not_equal(Self, Self) -> Bool
 pub(all) struct MarketItem {
   name : String
   module_name : String
-  package_path : String
   version : String
   description : String
   author : String

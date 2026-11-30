@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 enum Console {
-    static let origin = URL(string: "https://seekmoon.moonbitlang.com")!
+    static let origin = URL(string: "https://moonbit365.com")!
     static let home = origin.appending(path: "cloud")
 
     static func owns(_ url: URL?) -> Bool {

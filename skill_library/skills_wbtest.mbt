@@ -187,7 +187,15 @@ async fn fake_registry(
       digest: digest_of(widget_v1),
     },
   }
-  for name in ["typst", "office-cli", "office"] {
+  let catalog : Array[Json] = [
+    skill_record(base, "acme/widget@\{catalog_version}", digest_of(widget_v1)),
+  ]
+  for
+    (entry, name) in [
+      ("moonbitlang/typst@1.0.0", "typst"),
+      ("moonbitlang/office-cli@1.0.0", "office-cli"),
+      ("moonbit-community/proton@0.1.0", "proton"),
+    ] {
     let bytes = zip_of([
       (
         "SKILL.md",
@@ -196,21 +204,10 @@ async fn fake_registry(
         ),
       ),
     ])
-    skills["moonbitlang/\{name}@1.0.0"] = {
-      archive: Some(bytes),
-      digest: digest_of(bytes),
-    }
-  }
-  let catalog : Array[Json] = [
-    skill_record(base, "acme/widget@\{catalog_version}", digest_of(widget_v1)),
-  ]
-  if include_builtins {
-    for name in ["typst", "office-cli"] {
-      let entry = "moonbitlang/\{name}@1.0.0"
-      guard skills.get(entry) is Some(skill) else {
-        fail("missing built-in fixture")
-      }
-      catalog.push(skill_record(base, entry, skill.digest))
+    let digest = digest_of(bytes)
+    skills[entry] = { archive: Some(bytes), digest, }
+    if include_builtins {
+      catalog.push(skill_record(base, entry, digest))
     }
   }
   group.spawn_bg(no_wait=true) <| () => {
@@ -298,7 +295,6 @@ async fn fake_registry(
 async fn install_skill(
   module_name~ : String,
   version~ : String,
-  package_path~ : String,
   registry~ : String,
   library_dir~ : String,
   on_committed~ : () -> Unit = () => (),
@@ -306,7 +302,6 @@ async fn install_skill(
   install_skill_impl(
     module_name~,
     version~,
-    package_path~,
     registry~,
     library_dir~,
     on_committed~,
@@ -324,7 +319,6 @@ async fn install_failure(
     let _ = install_skill(
       module_name~,
       version="1.0.0",
-      package_path="",
       registry=base,
       library_dir=lib,
     )
@@ -354,7 +348,6 @@ async test "the catalog projects standalone skill records into the host payload"
     let skills = fetch_catalog(registry=base)
     guard skills is [skill] else { fail("expected one installable skill") }
     assert_eq(skill.module_name, "acme/widget")
-    assert_eq(skill.package_path, "")
     assert_eq(skill.author, "acme")
     assert_eq(skill.repository, None)
     assert_eq(skill.name, "widget")
@@ -371,7 +364,6 @@ async test "install verifies the archive and writes every file it holds" {
     let installed = install_skill(
       module_name="acme/widget",
       version="1.0.0",
-      package_path="",
       registry=base,
       library_dir=lib,
     )
@@ -395,7 +387,6 @@ async test "install verifies the archive and writes every file it holds" {
     let again = install_skill(
       module_name="acme/widget",
       version="1.0.0",
-      package_path="",
       registry=base,
       library_dir=lib,
     )
@@ -433,7 +424,6 @@ async test "preview reads the versioned detail API without downloading archives"
     let content = fetch_skill_content(
       module_name="acme/widget",
       version="2.0.0",
-      package_path="",
       registry=base,
     )
     assert_eq(content, @utf8.decode(skill_body_v2))
@@ -481,7 +471,6 @@ async test "preview reports missing skills and bounds readme bytes" {
       fetch_skill_content(
         module_name="acme/missing",
         version="1.0.0",
-        package_path="",
         registry=base,
       )
     catch {
@@ -497,7 +486,6 @@ async test "preview reports missing skills and bounds readme bytes" {
       fetch_skill_content(
         module_name="acme/widget",
         version="1.0.0",
-        package_path="",
         registry=large,
       )
     catch {
@@ -507,32 +495,6 @@ async test "preview reports missing skills and bounds readme bytes" {
     } noraise {
       _ => fail("oversized preview must fail")
     }
-  }
-}
-
-///|
-async test "legacy subpackages cannot accidentally install a standalone skill" {
-  @async.with_task_group() <| group => {
-    let requests : Array[String] = []
-    guard fake_registry(group, requests~) is Some(base) else { return }
-    let lib = @fs.tmpdir(prefix="skillmarket-")
-    defer @fs.remove(lib, recursive=true)
-    try
-      install_skill(
-        module_name="acme/widget",
-        version="1.0.0",
-        package_path="cmd/run",
-        registry=base,
-        library_dir=lib,
-      )
-    catch {
-      SkillsError(message) => assert_true(message.contains("package path"))
-      error => raise error
-    } noraise {
-      _ => fail("subpackage install must fail")
-    }
-    assert_eq(requests, [])
-    assert_eq(installed_skills(library_dir=lib).length(), 0)
   }
 }
 
@@ -549,7 +511,6 @@ async test "concurrent upgrades of one slug are serialized" {
           install_skill(
             module_name="acme/widget",
             version~,
-            package_path="",
             registry=base,
             library_dir=lib,
           ),
@@ -614,7 +575,6 @@ async test "uninstall removes registry installs and nothing else" {
     let _ = install_skill(
       module_name="acme/widget",
       version="1.0.0",
-      package_path="",
       registry=base,
       library_dir=lib,
       on_committed=() => changes += 1,
@@ -655,9 +615,9 @@ async test "listing recovers interrupted local skill changes" {
     "\{lib}/.backup/acme-widget/.mooncakes.json",
     (
       {
+        "kind": "standalone",
         "module": "acme/widget",
         "version": "1.0.0",
-        "package": "",
         "digest": "sha256:old",
       } : Json).stringify(),
     create_mode=CreateOrTruncate,
@@ -823,7 +783,6 @@ async test "disabled registry skills retain their content, update state and unin
     let first = install_skill(
       module_name="acme/widget",
       version="1.0.0",
-      package_path="",
       registry=base,
       library_dir=lib,
     )
@@ -854,7 +813,6 @@ async test "disabled registry skills retain their content, update state and unin
     let updated = install_skill(
       module_name="acme/widget",
       version="2.0.0",
-      package_path="",
       registry=base,
       library_dir=lib,
     )
@@ -958,7 +916,6 @@ async test "an update commits to the current location after an in-flight enablem
         install_skill(
           module_name="acme/widget",
           version="1.0.0",
-          package_path="",
           registry=base,
           library_dir=lib,
         ),
@@ -974,7 +931,6 @@ async test "an update commits to the current location after an in-flight enablem
           install_skill(
             module_name="acme/widget",
             version="2.0.0",
-            package_path="",
             registry=base,
             library_dir=lib,
           ),
@@ -1034,18 +990,18 @@ test "slug validation rejects anything that could escape the library" {
 
 ///|
 test "sidecar decoding renders the install source" {
-  assert_eq(
-    decode_sidecar(
-      "{\"module\":\"alice/alpha\",\"version\":\"0.2.0\",\"package\":\"cmd/run\",\"digest\":\"sha256:abc\"}",
-    ).map_or("", source => source.label),
-    "alice/alpha@0.2.0/cmd/run",
-  )
-  assert_eq(
-    decode_sidecar("{\"module\":\"alice/alpha\",\"version\":\"0.2.0\"}").map_or(
-      "",
-      source => source.label,
-    ),
-    "alice/alpha@0.2.0",
+  for
+    text in [
+      "{\"kind\":\"standalone\",\"module\":\"alice/alpha\",\"version\":\"0.2.0\"}",
+      "{\"kind\":\"standalone\",\"module\":\"alice/alpha\",\"version\":\"0.2.0\",\"package\":\"\"}",
+    ] {
+    assert_eq(
+      decode_sidecar(text).map(source => source.label),
+      Some("alice/alpha@0.2.0"),
+    )
+  }
+  assert_true(
+    decode_sidecar("{\"module\":\"alice/alpha\",\"version\":\"0.2.0\"}") is None,
   )
   assert_true(decode_sidecar("not json") is None)
   assert_true(decode_sidecar("{\"version\":\"0.2.0\"}") is None)

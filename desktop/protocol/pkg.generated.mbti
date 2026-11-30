@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbitlang.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 16
+pub const HostProtocolRevision : Int32 = 17
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -1767,7 +1767,6 @@ pub impl @json.ToJson for ImportAttachmentReply
 pub(all) struct InstallSkillPayload {
   module_name : String
   version : String
-  package_path : String?
 }
 pub fn InstallSkillPayload::equal(Self, Self) -> Bool
 pub fn InstallSkillPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -2082,7 +2081,6 @@ pub impl @json.ToJson for LspRange
 pub(all) struct MarketSkill {
   name : String
   module_name : String
-  package_path : String
   version : String
   description : String
   author : String
@@ -2731,7 +2729,6 @@ pub impl @json.ToJson for ReadFileReply
 #derive(Eq, @debug.Debug)
 pub(all) struct RegistrySkillIdentity {
   module_name : String
-  package_path : String
 }
 pub fn RegistrySkillIdentity::equal(Self, Self) -> Bool
 pub fn RegistrySkillIdentity::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
