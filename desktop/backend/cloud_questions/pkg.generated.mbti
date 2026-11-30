@@ -1,0 +1,17 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/backend/cloud_questions"
+
+import {
+  "moonbitlang/core/async/types",
+}
+
+// Values
+pub fn run(@types.Fd) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
