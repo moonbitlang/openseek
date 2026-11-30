@@ -44,6 +44,7 @@ async test "remove deletes a file the agent created this session, recording why"
       output.content,
       "ok: removed \{path} (reason: scratch no longer needed)",
     )
+    assert_eq(output.brief, Some(@agent_tool.brief_line("removed \{path}")))
     assert_false(@fs.exists(path))
   })
 }
@@ -302,11 +303,18 @@ async test "a write scope confines remove to its allowed paths" {
     }
     assert_true(blocked.is_error)
     assert_true(blocked.content.contains("write blocked"))
+    assert_eq(blocked.brief, Some("remove other/mine.txt"))
     assert_true(@fs.exists("\{dir}/other/mine.txt"))
-    guard run({ "path": "lib/mine.txt", "reason": "test" }) is Respond(admitted) else {
+    guard run({ "path": "./lib/mine.txt", "reason": "test" })
+      is Respond(admitted) else {
       fail("expected Respond")
     }
     assert_false(admitted.is_error)
+    assert_eq(admitted.brief, Some("removed ./lib/mine.txt"))
+    assert_eq(
+      admitted.content,
+      "ok: removed \{dir}/lib/mine.txt (reason: test)",
+    )
     assert_false(@fs.exists("\{dir}/lib/mine.txt"))
   })
 }
