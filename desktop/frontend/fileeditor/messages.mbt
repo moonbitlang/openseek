@@ -34,6 +34,8 @@ priv enum UiMessage {
   OfficePreviousSlide
   OfficeSlideNumber
   OfficeNextSlide
+  OfficeSpeakerNotes
+  OfficeSpeakerNotesEmpty
   OfficeBundledFonts
   OfficeInstalledFonts
   OfficeFontSource
@@ -52,7 +54,10 @@ priv enum UiMessage {
   PdfCaptureSubmissionFailed
   PdfCapturePendingAnnotation
   PdfFitWidth
+  PdfFitPage
   PdfRotate
+  PdfRotateCounterClockwise
+  PdfInvertColors
   PdfSearching
   PdfPreviousMatch
   PdfNextMatch
@@ -391,6 +396,17 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, OfficeNextSlide) => "下一張投影片"
     (Japanese, OfficeNextSlide) => "次のスライド"
     (Spanish, OfficeNextSlide) => "Diapositiva siguiente"
+    (English, OfficeSpeakerNotes) => "Speaker notes"
+    (SimplifiedChinese, OfficeSpeakerNotes) => "演讲者备注"
+    (TraditionalChinese, OfficeSpeakerNotes) => "演講者備註"
+    (Japanese, OfficeSpeakerNotes) => "発表者ノート"
+    (Spanish, OfficeSpeakerNotes) => "Notas del orador"
+    (English, OfficeSpeakerNotesEmpty) => "No speaker notes for this slide"
+    (SimplifiedChinese, OfficeSpeakerNotesEmpty) => "当前幻灯片无备注"
+    (TraditionalChinese, OfficeSpeakerNotesEmpty) => "目前投影片無備註"
+    (Japanese, OfficeSpeakerNotesEmpty) =>
+      "このスライドにはノートがありません"
+    (Spanish, OfficeSpeakerNotesEmpty) => "No hay notas para esta diapositiva"
     (English, OfficeBundledFonts) => "Use bundled Office fonts"
     (SimplifiedChinese, OfficeBundledFonts) => "使用随应用提供的字体"
     (TraditionalChinese, OfficeBundledFonts) =>
@@ -528,11 +544,26 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, PdfFitWidth) => "符合頁面寬度"
     (Japanese, PdfFitWidth) => "ページ幅に合わせる"
     (Spanish, PdfFitWidth) => "Ajustar al ancho de página"
+    (English, PdfFitPage) => "Fit whole page"
+    (SimplifiedChinese, PdfFitPage) => "适应整页"
+    (TraditionalChinese, PdfFitPage) => "符合整頁"
+    (Japanese, PdfFitPage) => "ページ全体を表示"
+    (Spanish, PdfFitPage) => "Ajustar página completa"
     (English, PdfRotate) => "Rotate clockwise"
     (SimplifiedChinese, PdfRotate) => "顺时针旋转"
     (TraditionalChinese, PdfRotate) => "順時針旋轉"
     (Japanese, PdfRotate) => "時計回りに回転"
     (Spanish, PdfRotate) => "Girar en sentido horario"
+    (English, PdfRotateCounterClockwise) => "Rotate counter-clockwise"
+    (SimplifiedChinese, PdfRotateCounterClockwise) => "逆时针旋转"
+    (TraditionalChinese, PdfRotateCounterClockwise) => "逆時針旋轉"
+    (Japanese, PdfRotateCounterClockwise) => "反時計回りに回転"
+    (Spanish, PdfRotateCounterClockwise) => "Girar en sentido antihorario"
+    (English, PdfInvertColors) => "Invert page colors for dark reading"
+    (SimplifiedChinese, PdfInvertColors) => "深色护眼反色"
+    (TraditionalChinese, PdfInvertColors) => "深色護眼反色"
+    (Japanese, PdfInvertColors) => "ページの色を反転"
+    (Spanish, PdfInvertColors) => "Invertir colores de página"
     (English, PdfSearching) => "Searching…"
     (SimplifiedChinese, PdfSearching) => "正在查找…"
     (TraditionalChinese, PdfSearching) => "正在尋找…"

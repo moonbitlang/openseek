@@ -272,6 +272,7 @@ fn clear_office_surface() -> @cmd.Cmd {
 #derive(Eq)
 pub struct OfficeZoomPreference {
   fit_width : Bool
+  fit_page : Bool
   zoom : Int32
 }
 
@@ -286,7 +287,7 @@ fn office_zoom_preference(
 ) -> OfficeZoomPreference {
   state.office_zoom_preferences
   .get(path)
-  .unwrap_or({ fit_width: kind == Word, zoom: 100, })
+  .unwrap_or({ fit_width: kind == Word, fit_page: false, zoom: 100, })
 }
 
 ///|

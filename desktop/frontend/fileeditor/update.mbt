@@ -2165,9 +2165,12 @@ pub fn sync(
         tree_open: state.tree_open,
         office_zoom: state.office_zoom,
         office_zoom_preferences: state.office_zoom_preferences,
+        office_slide_notes: state.office_slide_notes,
+        office_notes_open: state.office_notes_open,
         office_outlines: state.office_outlines,
         office_pages_open: state.office_pages_open,
         office_pages_tab: state.office_pages_tab,
+        pdf_invert_dark: state.pdf_invert_dark,
         office_query: state.office_query,
         office_prefer_system_fonts: state.office_prefer_system_fonts,
         pdf_generation: state.pdf_generation,
@@ -2794,7 +2797,10 @@ fn update_inner(
     PdfStateChanged(..)
     | PdfPageChanged(_)
     | PdfFitWidth
+    | PdfFitPage
     | PdfRotated
+    | PdfRotatedCounterClockwise
+    | PdfInvertToggled
     | PdfFind(_)
     | PdfPasswordChanged(_)
     | PdfPasswordSubmitted
@@ -2810,9 +2816,11 @@ fn update_inner(
         return (@cmd.none, state)
       }
       let preferences = state.office_zoom_preferences.copy()
-      preferences[path] = { fit_width: true, zoom, }
+      preferences[path] = { fit_width: true, fit_page: false, zoom, }
       (@cmd.none, { ..state, office_zoom_preferences: preferences, })
     }
+    OfficeNotesToggled =>
+      (@cmd.none, { ..state, office_notes_open: !state.office_notes_open, })
     OfficePagesToggled => {
       let next = { ..state, office_pages_open: !state.office_pages_open, }
       (refresh_office_pages(next, ctx), next)
@@ -2920,6 +2928,7 @@ fn update_inner(
       preferences[path] = {
         ..office_zoom_preference(state, path, document.kind),
         fit_width: true,
+        fit_page: false,
       }
       let next = { ..state, office_zoom_preferences: preferences, }
       (refresh_office_visual(next, ctx, dispatch), next)
@@ -2933,7 +2942,11 @@ fn update_inner(
       )
       let preferences = state.office_zoom_preferences.copy()
       if ctx.active_file is Some(path) {
-        preferences[path] = { fit_width: false, zoom: bounded, }
+        preferences[path] = {
+          fit_width: false,
+          fit_page: false,
+          zoom: bounded,
+        }
       }
       let next = {
         ..state,
@@ -4492,12 +4505,28 @@ fn update_inner(
               state.office_outlines
             }
         }
+        let office_slide_notes = match doc_state {
+          TabOffice(document~, ..) if document.kind == PowerPoint => {
+            let notes = state.office_slide_notes.copy()
+            notes[path] = parse_pptx_notes_from_surface(document.surface_html)
+            notes
+          }
+          _ =>
+            if state.office_slide_notes.contains(path) {
+              let notes = state.office_slide_notes.copy()
+              notes.remove(path)
+              notes
+            } else {
+              state.office_slide_notes
+            }
+        }
         (
           cmd,
           {
             ..state,
             docs,
             office_outlines,
+            office_slide_notes,
             pdf_generation: if doc_state is TabPdf(..) {
               state.pdf_generation + 1
             } else {
