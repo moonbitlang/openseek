@@ -73,6 +73,7 @@ priv enum ShellMessage {
   SetupDeepSeek
   SetupGlm
   SetupOpenRouter
+  SetupMoonBit365
   SetupEndpoint
   NotNow
   DismissLabel
@@ -82,6 +83,7 @@ priv enum ShellMessage {
   NoEndpoint
   NoGlmKey
   NoOpenRouterKey
+  NoMoonBit365Account
   NoDeepSeekKey
   SubmitFeedback
   CompactContext
@@ -559,6 +561,11 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, SetupOpenRouter) => "设置 OpenRouter"
     (TraditionalChinese, SetupOpenRouter) => "設定 OpenRouter"
     (Japanese, SetupOpenRouter) => "OpenRouter を設定"
+    (English, SetupMoonBit365) => "Sign in to MoonBit 365"
+    (Spanish, SetupMoonBit365) => "Inicia sesión en MoonBit 365"
+    (SimplifiedChinese, SetupMoonBit365) => "登录 MoonBit 365 账号"
+    (TraditionalChinese, SetupMoonBit365) => "登入 MoonBit 365 帳號"
+    (Japanese, SetupMoonBit365) => "MoonBit 365 にログイン"
     (English, SetupEndpoint) => "Set your endpoint URL"
     (Spanish, SetupEndpoint) => "Configura la URL de tu endpoint"
     (SimplifiedChinese, SetupEndpoint) => "设置端点 URL"
@@ -619,6 +626,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "尚未設定 OpenRouter API 金鑰，無法傳送。"
     (Japanese, NoOpenRouterKey) =>
       "OpenRouter API キーが未設定のため送信できません。"
+    (English, NoMoonBit365Account) =>
+      "Not signed in to MoonBit 365 — Send is disabled."
+    (Spanish, NoMoonBit365Account) =>
+      "No has iniciado sesión en MoonBit 365; Enviar está deshabilitado."
+    (SimplifiedChinese, NoMoonBit365Account) =>
+      "尚未登录 MoonBit 365 账号，无法发送。"
+    (TraditionalChinese, NoMoonBit365Account) =>
+      "尚未登入 MoonBit 365 帳號，無法傳送。"
+    (Japanese, NoMoonBit365Account) =>
+      "MoonBit 365 にログインしていないため送信できません。"
     (English, NoDeepSeekKey) =>
       "No DeepSeek API key configured — Send is disabled."
     (Spanish, NoDeepSeekKey) =>

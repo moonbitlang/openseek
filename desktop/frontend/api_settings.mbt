@@ -4,6 +4,7 @@ priv struct ApiSettingsInput {
   locale : @i18n.Locale
   focused : @interop.ChannelId
   is_desktop : Bool
+  remote_connecting : Bool
   select_menu : SelectMenu?
   provider : ApiProvider
   ready : Bool
@@ -32,13 +33,24 @@ fn api_settings_value(
     state.map(m => m.custom_model),
     state.map(m => m.select_menu),
     state.map(m => m.locale),
-    state.map(m => m.is_desktop),
-    (host, focused, key, probe, custom_model, select_menu, locale, is_desktop) => {
+    state.map(m => (m.is_desktop, m.account_controls.connecting)),
+    (
+      host,
+      focused,
+      key,
+      probe,
+      custom_model,
+      select_menu,
+      locale,
+      desktop_remote,
+    ) => {
+      let (is_desktop, remote_connecting) = desktop_remote
       let settings = host.bind(h => h.0.current)
       {
         focused,
         locale,
         is_desktop,
+        remote_connecting,
         select_menu,
         provider: settings.map_or(Deepseek, s => s.endpoint.provider),
         ready: settings is Some(s) && s.endpoint.ready(),

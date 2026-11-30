@@ -731,6 +731,9 @@ struct EngineManager {
   moonbit : @moonbit.ToolchainSource
   runtime_dir : @pathx.Path?
   skills_dir : @pathx.Path?
+  // Active MoonBit 365 account session for the hosted DeepSeek proxy provider,
+  // supplied by the host's AuthStore.
+  account_session : () -> ProxyAccount?
   mcp : McpState
   // Serializes the short placement/slot-claim phase of every operation that
   // can create or move a workspace-backed record with workspace detach.
@@ -1070,11 +1073,13 @@ fn new_engine_manager(
   host_mcp? : @mcp.Server,
   skills_dir? : @pathx.Path,
   moonbit~ : @moonbit.ToolchainSource = DesktopBundle,
+  account_session~ : () -> ProxyAccount? = () => None,
 ) -> EngineManager {
   {
     engine,
     runtime_dir,
     skills_dir,
+    account_session,
     moonbit,
     mcp: { server: host_mcp, current_engine_id: None, errors: Map([]), },
     workspace_lifecycle_lock: Mutex(),
@@ -1096,6 +1101,7 @@ pub fn new_engine_actor(
   host_mcp? : @mcp.Server,
   skills_dir? : @pathx.Path,
   moonbit~ : @moonbit.ToolchainSource = DesktopBundle,
+  account_session~ : () -> ProxyAccount? = () => None,
 ) -> EngineActor {
   {
     manager: new_engine_manager(
@@ -1104,6 +1110,7 @@ pub fn new_engine_actor(
       host_mcp?,
       skills_dir?,
       moonbit~,
+      account_session~,
     ),
   }
 }
