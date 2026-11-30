@@ -323,6 +323,79 @@ fn ViewOption::row_contents(
 }
 
 ///|
+extern "js" fn in_iphone_shell() -> Bool =
+  #|() => globalThis.navigator?.userAgent?.includes(" SeekMoonIOS/") === true
+
+///|
+extern "js" fn restore_selection(id : String, value : String) -> Unit =
+  #|(id, value) => { const select = document.getElementById(id); if (select) select.value = value }
+
+///|
+/// WebKit presents an HTML select with the system picker on iPhone. The visible
+/// chip keeps the composer's typography; the select owns touch, keys and VoiceOver.
+fn Control::iphone_picker(
+  self : Control,
+  selected_label : String,
+) -> @html.Html {
+  let options : Array[@html.Html] = []
+  let mut has_selection = false
+  for group in self.groups {
+    let rows = group.options.map(option => {
+      let selected = option.value == self.selected
+      has_selection = has_selection || selected
+      let label = match option.description {
+        Some(detail) => option.label + " — " + detail
+        None => option.label
+      }
+      @html.option(value=option.value, selected~, label)
+    })
+    if self.groups.length() > 1 {
+      options.push(@html.optgroup(label=group.label, rows))
+    } else {
+      options.append(rows)
+    }
+  }
+  if !has_selection {
+    options.insert(
+      0,
+      @html.option(
+        value=self.selected,
+        selected=true,
+        disabled=true,
+        hidden=true,
+        selected_label,
+      ),
+    )
+  }
+  @html.div(
+    class=self.presentation.root_class() + " iphone-picker",
+    id=self.root_id(),
+    [
+      @html.span(
+        class=self.presentation.button_class(false),
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        self.presentation.trigger_contents(selected_label),
+      ),
+      @html.select(
+        id=self.id,
+        title=self.title,
+        disabled=self.disabled,
+        attrs=@html.Attrs::build()
+          .aria_label(self.aria_label)
+          .data_set("focus-owner", ""),
+        on_change=@cmd.Emit(value => {
+          guard value != self.selected else { return @cmd.none }
+          // Only the model commits the value. Some choices first open a confirmation.
+          restore_selection(self.id, self.selected)
+          (self.change)(value)
+        }),
+        options,
+      ),
+    ],
+  )
+}
+
+///|
 pub fn Control::render(self : Control) -> @html.Html {
   let mut selected_label = self.selected
   let mut selected_index = 0
@@ -335,6 +408,9 @@ pub fn Control::render(self : Control) -> @html.Html {
       }
       option_count += 1
     }
+  }
+  if self.presentation is Composer(_, _) && in_iphone_shell() {
+    return self.iphone_picker(selected_label)
   }
   let children : Array[@html.Html] = [
     @html.button(

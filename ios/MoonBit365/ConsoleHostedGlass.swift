@@ -1,0 +1,125 @@
+import UIKit
+import WebKit
+
+/// Glass for the controls whose position and contents are owned by the web page.
+@MainActor final class ConsoleHostedGlass {
+    struct Placement: Decodable {
+        struct Box: Decodable {
+            let x, y, width, height: CGFloat
+            var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+        }
+        struct Transfer: Decodable {
+            let token: String
+            let rect: Box
+        }
+        let theme: String
+        let file, codex, jump: Box?
+        let label: String?
+        let transfer: Transfer?
+    }
+
+    private weak var web: WKWebView?
+    private let file: UIVisualEffectView
+    private let codex: UIVisualEffectView
+    private let jump = UIButton(type: .system)
+    private let transfer = UIView()
+    private let backdrop = UIImageView()
+    private var placement: Placement?
+
+    @available(iOS 26.0, *)
+    init(web: WKWebView, container: UIView) {
+        self.web = web
+        func glass(_ id: String, radius: CGFloat) -> UIVisualEffectView {
+            let view = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+            view.cornerConfiguration = .uniformCorners(radius: .fixed(radius))
+            view.accessibilityIdentifier = id
+            view.isUserInteractionEnabled = false
+            return view
+        }
+        file = glass("files.toolbar.glass", radius: 16)
+        codex = glass("codex.toolbar.glass", radius: 16)
+        transfer.clipsToBounds = true
+        transfer.layer.cornerRadius = 22
+        transfer.isUserInteractionEnabled = false
+        transfer.backgroundColor = .systemBackground
+        // Soften transcript text behind the form while retaining its colors under the glass.
+        backdrop.alpha = 0.5
+        let dim = UIView()
+        dim.backgroundColor = UIColor.black.withAlphaComponent(0.5)
+        transfer.addSubview(backdrop)
+        let panel = glass("transfer.glass", radius: 22)
+        for layer in [dim, panel] {
+            layer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            layer.frame = transfer.bounds
+            transfer.addSubview(layer)
+        }
+        for surface in [codex, file, transfer] {
+            surface.isHidden = true
+            surface.accessibilityElementsHidden = true
+            container.insertSubview(surface, belowSubview: web)
+        }
+        var config = UIButton.Configuration.glass()
+        config.image = UIImage(systemName: "arrow.down")
+        config.cornerStyle = .capsule
+        config.baseForegroundColor = .label
+        config.contentInsets = .zero
+        jump.configuration = config
+        jump.accessibilityIdentifier = "conversation.jumpLatest"
+        jump.isHidden = true
+        jump.addAction(UIAction { [weak web] _ in
+            web?.callAsyncJavaScript("return window.consoleJumpLatest?.()", arguments: [:],
+                                    in: nil, in: .defaultClient, completionHandler: nil)
+        }, for: .primaryActionTriggered)
+        container.addSubview(jump)
+    }
+
+    var needsTransparentWeb: Bool {
+        placement?.file != nil || placement?.codex != nil || placement?.transfer != nil
+    }
+
+    func update(_ next: Placement?) {
+        let previous = placement?.transfer?.token
+        placement = next
+        let style: UIUserInterfaceStyle = next?.theme == "dark" ? .dark : next?.theme == "light" ? .light : .unspecified
+        for view in [file, codex, transfer, jump] { view.overrideUserInterfaceStyle = style }
+        jump.accessibilityLabel = next?.label
+        if previous != next?.transfer?.token {
+            backdrop.image = nil
+            transfer.isHidden = true
+            if let token = next?.transfer?.token { prepareTransfer(token) }
+        }
+        layout()
+    }
+
+    func layout() {
+        guard let web, let container = web.superview else { return }
+        let inset = web.scrollView.adjustedContentInset
+        func frame(_ box: Placement.Box) -> CGRect {
+            web.convert(box.rect.offsetBy(dx: inset.left, dy: inset.top), to: container)
+        }
+        for (view, box) in [(codex, placement?.codex), (file, placement?.file), (jump, placement?.jump)] {
+            view.isHidden = box == nil
+            if let box { view.frame = frame(box) }
+        }
+        if let box = placement?.transfer?.rect {
+            transfer.frame = frame(box)
+            backdrop.frame = CGRect(origin: CGPoint(x: -box.x, y: -box.y), size: backdrop.image?.size ?? web.bounds.size)
+        }
+    }
+
+    private func prepareTransfer(_ token: String) {
+        guard let web else { return }
+        // Only the pixels inside the modal feed the native material. The rest
+        // of the conversation and the entire form stay live in the same WKWebView.
+        let config = WKSnapshotConfiguration()
+        config.afterScreenUpdates = true
+        web.takeSnapshot(with: config) { [weak self, weak web] image, _ in
+            guard let self, let web, self.placement?.transfer?.token == token else { return }
+            self.backdrop.image = image
+            self.layout()
+            self.transfer.isHidden = image == nil
+            web.callAsyncJavaScript("return window.consoleGlassPrepared?.(token, available)",
+                arguments: ["token": token, "available": image != nil], in: nil, in: .defaultClient, completionHandler: nil)
+        }
+    }
+}

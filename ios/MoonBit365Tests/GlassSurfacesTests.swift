@@ -1,0 +1,99 @@
+import UIKit
+import WebKit
+import XCTest
+@testable import MoonBit365
+
+@MainActor final class GlassSurfacesTests: XCTestCase {
+    @available(iOS 26.0, *)
+    func testFloatingControlsAndTransferForms() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let name = "glass.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let controller = ConsoleController(websiteDataStore: .nonPersistent(), pageDefaults: defaults)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        defer { window.isHidden = true; previous?.makeKey(); defaults.removePersistentDomain(forName: name) }
+        let shell = controller.conversationView
+        let web = try XCTUnwrap(shell.subviews.compactMap { $0 as? WKWebView }.first)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shell.accessibilityElementsHidden }, object: nil)
+        await fulfillment(of: [ready], timeout: 10)
+        controller.loadLocalHTML("""
+            <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>
+            :root {color-scheme:light dark;--color-bg-canvas:Canvas;--color-bg-surface:Canvas;--color-text-primary:CanvasText;--color-text-muted:GrayText;font-size:15px}
+            html,body,#app,.content {margin:0;height:100%} .content {background:repeating-linear-gradient(40deg,#9cd6ee 0 36px,#e3c7a3 36px 72px)}
+            .jump-latest {position:absolute;left:45%;bottom:15%} .editor-tabsbar,.codex-topbar {height:46px}
+            .editor {display:none} .panel-open .editor {display:block;position:absolute;inset:0}
+            dialog {width:70%;padding:22px} input {max-width:90%}
+            </style></head><body><div id="app" class="app"><div class="content"><main>
+            <div class="topbar codex-topbar">Codex</div><div id="transcript" class="transcript">
+            <button class="jump-latest" title="Jump to latest" onclick="this.remove()">↓</button></div></main>
+            <section class="editor"><div class="editor-tabsbar"><button onclick="this.textContent='Opened'">Files</button></div></section>
+            </div><dialog id="session-import-dialog"><h2>Import conversation</h2><div class="session-import-actions">
+            <input style="font-size:var(--rui-control-font-size,1rem)" placeholder="Share link">
+            <button onclick="this.closest('dialog').close()">Done</button></div></dialog>
+            <dialog id="conversation-export-dialog"><button onclick="this.closest('dialog').close()">Export</button></dialog>
+            </div></body></html>
+            """, at: Console.home)
+        func waitFor(_ expression: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+            let until = ContinuousClock.now + .seconds(6)
+            while ContinuousClock.now < until {
+                if (try? await web.evaluateJavaScript(expression)) as? Bool == true { return }
+                try await Task.sleep(for: .milliseconds(40))
+            }
+            let state = try? await web.evaluateJavaScript("JSON.stringify({glass:document.documentElement.dataset.iosTransferGlass, dialog:document.querySelector('dialog:modal')?.id, width:visualViewport.width, layout:document.documentElement.clientWidth, offset:[visualViewport.offsetLeft,visualViewport.offsetTop],opaque:document.documentElement.hasAttribute('data-ios-opaque')})")
+            XCTFail("Timed out waiting for \(expression), state \(String(describing: state))", file: file, line: line)
+        }
+        func capture(_ title: String) {
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            let item = XCTAttachment(image: image)
+            item.name = title
+            item.lifetime = .keepAlways
+            add(item)
+        }
+        try await waitFor("!!document.querySelector('.jump-latest[data-ios-jump]')")
+        let native = try XCTUnwrap(shell.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "conversation.jumpLatest" })
+        XCTAssertFalse(native.isHidden)
+        XCTAssertEqual(native.accessibilityLabel, "Jump to latest")
+        let reduced = UIAccessibility.isReduceTransparencyEnabled || window.traitCollection.accessibilityContrast == .high
+        if !reduced {
+            let bar = try XCTUnwrap(shell.subviews.compactMap { $0 as? UIVisualEffectView }.first { $0.accessibilityIdentifier == "codex.toolbar.glass" })
+            XCTAssertTrue(bar.effect is UIGlassEffect && !bar.isHidden)
+        }
+        native.sendActions(for: .primaryActionTriggered)
+        try await waitFor("!document.querySelector('.jump-latest')")
+        _ = try await web.evaluateJavaScript("document.querySelector('.content').classList.add('panel-open')")
+        if !reduced {
+            try await waitFor("document.documentElement.hasAttribute('data-ios-file-glass')")
+            let toolbar = try XCTUnwrap(shell.subviews.compactMap { $0 as? UIVisualEffectView }.first { $0.accessibilityIdentifier == "files.toolbar.glass" })
+            XCTAssertTrue(toolbar.effect is UIGlassEffect)
+            XCTAssertFalse(toolbar.isHidden)
+            try await waitFor("getComputedStyle(document.querySelector('.editor-tabsbar')).backgroundColor === 'rgba(0, 0, 0, 0)'")
+        }
+        _ = try await web.evaluateJavaScript("document.querySelector('.editor-tabsbar button').click(); document.querySelector('.content').classList.remove('panel-open'); document.querySelector('#session-import-dialog').showModal()")
+        try await waitFor("document.querySelector('.editor-tabsbar button').textContent === 'Opened'")
+        if !reduced {
+            try await waitFor("document.documentElement.dataset.iosTransferGlass === 'shown'")
+            let glass = try XCTUnwrap(shell.subviews.flatMap(\.subviews).compactMap { $0 as? UIVisualEffectView }.first { $0.accessibilityIdentifier == "transfer.glass" })
+            XCTAssertTrue(glass.effect is UIGlassEffect)
+            XCTAssertFalse(try XCTUnwrap(glass.superview).isHidden)
+            try await waitFor("getComputedStyle(document.querySelector('dialog:modal')).backgroundColor === 'rgba(0, 0, 0, 0)'")
+        } else {
+            try await waitFor("getComputedStyle(document.querySelector('dialog:modal')).backdropFilter === 'none' && !document.documentElement.hasAttribute('data-ios-transfer-glass')")
+        }
+        _ = try await web.callAsyncJavaScript("await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))", arguments: [:], in: nil, contentWorld: .page)
+        capture("Import conversation")
+        _ = try await web.evaluateJavaScript("const link=document.querySelector('dialog:modal input'); link.focus(); link.value='local test'; true")
+        try await waitFor("document.activeElement === link && parseFloat(getComputedStyle(link).fontSize) >= 16 && Math.abs(visualViewport.scale-1)<0.01")
+        _ = try await web.evaluateJavaScript("document.querySelector('dialog:modal button').click()")
+        try await waitFor("!document.querySelector('dialog:modal') && !document.documentElement.hasAttribute('data-ios-transfer-glass')")
+        _ = try await web.evaluateJavaScript("document.documentElement.setAttribute('data-ios-opaque',''); document.querySelector('#conversation-export-dialog').showModal()")
+        try await waitFor("getComputedStyle(document.querySelector('dialog:modal')).backdropFilter === 'none' && !document.documentElement.hasAttribute('data-ios-transfer-glass')")
+        capture("Opaque export")
+        _ = try await web.evaluateJavaScript("document.querySelector('dialog:modal button').click()")
+        try await waitFor("!document.querySelector('dialog:modal')")
+    }
+}

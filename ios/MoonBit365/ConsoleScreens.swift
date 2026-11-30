@@ -189,7 +189,6 @@ struct ConsoleNavigator: View {
             .padding(.horizontal, 6).padding(.vertical, 5)
         }
         .foregroundStyle(.primary).buttonStyle(.plain)
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
     }
 
     @ViewBuilder private var workspaces: some View {

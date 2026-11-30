@@ -75,9 +75,13 @@ struct ConsoleSettingsScreen: View {
                 .navigationDestination(for: Level.self) { level in
                     Group {
                         if page.showsWebContent {
-                            hostedBackground
-                                .toolbarBackground(hostedBackground, for: .navigationBar)
-                                .toolbarBackground(.visible, for: .navigationBar)
+                            if #available(iOS 26.0, *) {
+                                Color.clear.toolbarBackground(.hidden, for: .navigationBar)
+                            } else {
+                                hostedBackground
+                                    .toolbarBackground(hostedBackground, for: .navigationBar)
+                                    .toolbarBackground(.visible, for: .navigationBar)
+                            }
                         } else {
                             form(choices: level == .choices ? page.picker : nil)
                         }
