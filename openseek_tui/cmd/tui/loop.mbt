@@ -877,13 +877,14 @@ fn update(state : State, message : Msg) -> Array[Cmd] {
     SkillsListed(Err(error)) =>
       cmds.push(AppendItem(Error("could not list skills: \{error}")))
     SkillToggled(id~, enabled~, Ok(_)) => {
-      let verb = if enabled { "enabled" } else { "disabled" }
-      let suffix = if state.session_created {
-        " (applies to new sessions)"
-      } else {
-        ""
+      let message = match (enabled, state.session_created) {
+        (true, true) => "Skill \{id} enabled (applies to new sessions)."
+        (true, false) => "Skill \{id} enabled."
+        (false, true) =>
+          "Skill \{id} disabled (moved immediately; omitted from new sessions)."
+        (false, false) => "Skill \{id} disabled."
       }
-      cmds.push(AppendItem(command_notice("Skill \{id} \{verb}\{suffix}.")))
+      cmds.push(AppendItem(command_notice(message)))
     }
     SkillToggled(id~, enabled~, Err(error)) => {
       let verb = if enabled { "enable" } else { "disable" }

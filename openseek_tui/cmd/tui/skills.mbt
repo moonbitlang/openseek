@@ -46,9 +46,15 @@ async fn format_skills_summary(
     "\{cwd}/.openseek/skills"
   }
   let workspace = @agent_skill.discover_skills(workspace_dir)
-  let global = match library_dir {
-    Some(dir) => @skill_library.installed_skills(library_dir=dir)
-    None => []
+  let (global, global_error) : (Array[@skill_library.InstalledSkill], String?) = match
+    library_dir {
+    Some(dir) =>
+      try @skill_library.installed_skills(library_dir=dir) catch {
+        error => ([], Some("\{error}"))
+      } noraise {
+        skills => (skills, None)
+      }
+    None => ([], None)
   }
   let lines : Array[String] = []
   if !workspace.is_empty() {
@@ -62,7 +68,13 @@ async fn format_skills_summary(
       lines.push("  - \{skill.name()}\{desc}")
     }
   }
-  if !global.is_empty() {
+  if global_error is Some(error) {
+    let header = match library_dir {
+      Some(dir) => "Global skills (\{dir}):"
+      None => "Global skills:"
+    }
+    lines.push("\{header} unavailable (\{error})")
+  } else if !global.is_empty() {
     let header = match library_dir {
       Some(dir) => "Global skills (\{dir}):"
       None => "Global skills:"

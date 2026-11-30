@@ -383,12 +383,23 @@ async fn run_tui(config : AppConfig, initial : String?) -> Unit {
 }
 
 ///|
+/// Resolve a configured skills directory against `cwd` using the same
+/// platform-aware path rules as the engine (`internal/workspace_path`).
+fn resolve_skills_dir(cwd : String, path : String) -> String {
+  if @path.Path(path).is_absolute() {
+    path
+  } else {
+    @path.Path(cwd).join(Path(path)).normalize().to_string()
+  }
+}
+
+///|
 async fn run_app(config : AppConfig, initial : String?, ui : @ui.Ui) -> Unit {
   let state = State::State(config)
   let messages = @async.Queue(kind=Unbounded)
   let builtins = @skill_library.BuiltinSkills()
   let library_dir = @skill_library.global_library_dir().map(dir => {
-    resolve_in(config.cwd, dir)
+    resolve_skills_dir(config.cwd, dir)
   })
   append_session_history(state, ui)
   // Show the status banner on startup (same line as `/status`) so the TUI and

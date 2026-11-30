@@ -97,7 +97,7 @@ test "startup built-in sync stays quiet when unchanged or offline, and notifies 
 }
 
 ///|
-test "skill toggles report clear status and session caveat" {
+test "skill toggles report clear status and accurate session effects" {
   let state = skills_test_state()
   guard update(
       state,
@@ -112,6 +112,16 @@ test "skill toggles report clear status and session caveat" {
   state.session_created = true
   guard update(
       state,
+      SkillToggled(id="moonbitlang-typst", enabled=false, Ok(())),
+    )
+    is [AppendItem(Notice(disabled_active))] else {
+    fail("expected active-session disable notice")
+  }
+  let disabled_active_text = @debug.to_string(disabled_active)
+  assert_true(disabled_active_text.contains("moved immediately"))
+  assert_true(disabled_active_text.contains("omitted from new sessions"))
+  guard update(
+      state,
       SkillToggled(id="moonbitlang-typst", enabled=true, Ok(())),
     )
     is [AppendItem(Notice(enabled))] else {
@@ -119,7 +129,7 @@ test "skill toggles report clear status and session caveat" {
   }
   let enabled_text = @debug.to_string(enabled)
   assert_true(enabled_text.contains("enabled"))
-  assert_true(enabled_text.contains("new sessions"))
+  assert_true(enabled_text.contains("applies to new sessions"))
 }
 
 ///|
@@ -171,4 +181,53 @@ async test "format_skills_summary renders workspace, global, built-in, disabled,
   )
   assert_true(summary.contains("Built-in skills sync in progress…"))
   assert_true(summary.contains("moonbitlang/office-cli: network unreachable"))
+}
+
+///|
+async test "format_skills_summary preserves workspace skills and sync errors when global library fails" {
+  let root = @fs.tmpdir(prefix="tui-skills-readonly-")
+  defer @fs.remove(root, recursive=true)
+  let ws = "\{root}/ws"
+  let broken_global = "\{root}/global"
+  @fs.mkdir("\{ws}/.openseek/skills", recursive=true)
+  @fs.write_text(
+    "\{ws}/.openseek/skills/deploy.md",
+    "---\nname: deploy\ndescription: Release workflow.\n---\nbody",
+    create_mode=CreateOrTruncate,
+  )
+  // A regular file at `.lock` makes locking the global library fail, just like
+  // a read-only global directory would.
+  @fs.mkdir(broken_global, recursive=true)
+  @fs.write_text(
+    "\{broken_global}/.lock",
+    "not a directory",
+    create_mode=CreateOrTruncate,
+  )
+  let summary = format_skills_summary(
+    cwd=ws,
+    library_dir=Some(broken_global),
+    syncing=false,
+    builtin_errors=[
+      {
+        registry: { module_name: "moonbitlang/typst", package_path: "", },
+        message: "cannot lock skills library",
+      },
+    ],
+  )
+  assert_true(summary.contains("Workspace skills"))
+  assert_true(summary.contains("deploy — Release workflow."))
+  assert_true(summary.contains("Global skills (\{broken_global}): unavailable"))
+  assert_true(summary.contains("moonbitlang/typst: cannot lock skills library"))
+}
+
+///|
+test "resolve_skills_dir matches platform-aware path semantics" {
+  assert_eq(resolve_skills_dir("/work/proj", "skills"), "/work/proj/skills")
+  assert_eq(resolve_skills_dir("/work/proj", "/abs/skills"), "/abs/skills")
+  if !(@async.platform is Windows) {
+    assert_eq(
+      resolve_skills_dir("/work/proj", "C:skills"),
+      "/work/proj/C:skills",
+    )
+  }
 }
