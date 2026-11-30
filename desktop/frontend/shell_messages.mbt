@@ -22,7 +22,6 @@ priv enum ShellMessage {
   RestoreLabel
   ExportConversation
   SubagentTranscripts
-  NoSavedSubagents
   EmptySubagentTranscript
   HideTerminal
   ShowTerminal
@@ -110,14 +109,6 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, SubagentTranscripts) => "子代理對話記錄"
     (Japanese, SubagentTranscripts) => "サブエージェントの会話履歴"
     (Spanish, SubagentTranscripts) => "Conversaciones de subagentes"
-    (English, NoSavedSubagents) => "No saved subagents."
-    (SimplifiedChinese, NoSavedSubagents) =>
-      "没有已保存的子智能体记录。"
-    (TraditionalChinese, NoSavedSubagents) =>
-      "沒有已儲存的子代理記錄。"
-    (Japanese, NoSavedSubagents) =>
-      "保存されたサブエージェントはありません。"
-    (Spanish, NoSavedSubagents) => "No hay subagentes guardados."
     (English, EmptySubagentTranscript) => "No messages yet."
     (SimplifiedChinese, EmptySubagentTranscript) => "暂无消息。"
     (TraditionalChinese, EmptySubagentTranscript) => "尚無訊息。"
