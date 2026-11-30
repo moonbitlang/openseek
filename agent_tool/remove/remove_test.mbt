@@ -307,6 +307,8 @@ async test "a write scope confines remove to its allowed paths" {
       fail("expected Respond")
     }
     assert_false(admitted.is_error)
+    assert_eq(admitted.brief, Some("removed lib/mine.txt"))
+    assert_eq(admitted.content, "ok: removed lib/mine.txt (reason: test)")
     assert_false(@fs.exists("\{dir}/lib/mine.txt"))
   })
 }

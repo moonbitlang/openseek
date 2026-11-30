@@ -164,6 +164,40 @@ pub fn resolve(workspace_root : String, path : String) -> String {
 }
 
 ///|
+/// Display an operation's resolved path relative to its workspace. Keep the
+/// original spelling for external targets and preserve symlink-sensitive `..`.
+pub fn display_path(workspace_root : String, path : String) -> String {
+  if is_default_root(workspace_root) && !@path.Path(path).is_absolute() {
+    return path
+  }
+  let separator = @path.sep.to_string()
+  let spelling = path.replace_all(old=separator, new="/")
+  // Only relativize the prefix before the first parent traversal: resolving
+  // link/../file lexically can name a different file from the one removed.
+  let (prefix, suffix) = match spelling.split_once("/../") {
+    Some((before, after)) => (before.to_owned() + "/", "../" + after.to_owned())
+    None => (spelling, "")
+  }
+  let relative = @path.Path(prefix)
+    .relative(base=Path(workspace_root))
+    .to_string()
+    .replace_all(old=separator, new="/")
+  if @path.Path(relative).is_absolute() ||
+    relative == ".." ||
+    relative.has_prefix("../") {
+    path
+  } else if suffix.is_empty() {
+    if relative.is_empty() {
+      "."
+    } else {
+      relative
+    }
+  } else {
+    join_child(relative, suffix)
+  }
+}
+
+///|
 /// Resolve an optional cwd. A missing or empty cwd means the workspace root;
 /// with the default root "." this remains the old current-directory behavior.
 pub fn resolve_cwd(workspace_root : String, cwd : String?) -> String? {

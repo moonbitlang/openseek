@@ -30,6 +30,8 @@ async test "directory approval describes and removes a complete tree including h
       fail("expected response")
     }
     assert_false(out.is_error, msg=out.content)
+    assert_eq(out.content, "ok: recursively removed tree (reason: cleanup)")
+    assert_eq(out.brief, Some("removed tree"))
     assert_true(asked.val)
     assert_false(@fs.exists("\{dir}/tree"))
     assert_eq(state.get("\{dir}/tree/a"), None)

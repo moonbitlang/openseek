@@ -86,3 +86,16 @@ test "filesystem path helpers preserve separator spelling" {
     "C:\\work\\pkg\\main.mbt",
   )
 }
+
+///|
+test "display paths keep symlink traversals and distinguish workspace siblings" {
+  assert_eq(@workspace_path.display_path("/tmp/work", "/tmp/work/file"), "file")
+  assert_eq(
+    @workspace_path.display_path("/tmp/work", "/tmp/work/link/../file"),
+    "link/../file",
+  )
+  assert_eq(
+    @workspace_path.display_path("/tmp/work", "/tmp/work-other/file"),
+    "/tmp/work-other/file",
+  )
+}

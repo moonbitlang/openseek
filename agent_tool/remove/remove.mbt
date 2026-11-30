@@ -132,6 +132,7 @@ async fn execute_with_workspace(
     error =>
       return removal_error(input.path, @tool_error.failure_message("\{error}"))
   }
+  let display_path = @workspace_path.display_path(workspace_root, path)
   file_state.with_access(() => {
     let target = inspect_node(path)
     let directory = target is Directory(_)
@@ -142,21 +143,18 @@ async fn execute_with_workspace(
             @fs.realpath(workspace_root),
           ) {
           return removal_error(
-            path, "cannot remove the workspace root or its ancestors",
+            display_path, "cannot remove the workspace root or its ancestors",
           )
         }
         if automatic_directory(path, file_state, write_scope?) is Some(version) {
           guard automatic_directory(path, file_state, write_scope?) ==
             Some(version) else {
-            return removal_error(path, "directory changed before deletion")
+            return removal_error(
+              display_path, "directory changed before deletion",
+            )
           }
-          return delete_directory(
-            path,
-            input.reason,
-            version,
-            file_state,
-            write_scope?,
-          )
+          delete_directory(version, file_state, write_scope?)
+          return removed(path, display_path, input.reason, directory=true)
         }
         Some(
           "recursive directory deletion: all contents present at deletion will be removed",
@@ -166,7 +164,7 @@ async fn execute_with_workspace(
       File(file) => {
         if input.path.has_suffix("/") ||
           input.path.has_suffix(@path.sep.to_string()) {
-          return removal_error(path, "not a directory")
+          return removal_error(display_path, "not a directory")
         }
         if file_state.created_and_unchanged(path, file.digest) {
           None
@@ -188,7 +186,7 @@ async fn execute_with_workspace(
     )
     guard inspect_node(path) == target else {
       return removal_error(
-        path, "target changed while awaiting approval; reconsider and request approval again",
+        display_path, "target changed while awaiting approval; reconsider and request approval again",
       )
     }
     if directory {
@@ -201,9 +199,10 @@ async fn execute_with_workspace(
       file_state.forget(path)
       file_state.forget_directory(path)
     }
-    removed(path, input.reason, directory~)
+    removed(path, display_path, input.reason, directory~)
   }) catch {
-    error => removal_error(path, @tool_error.failure_message("\{error}"))
+    error =>
+      removal_error(display_path, @tool_error.failure_message("\{error}"))
   }
 }
 
@@ -296,12 +295,10 @@ async fn automatic_directory(
 
 ///|
 async fn delete_directory(
-  path : String,
-  reason : String,
   version : RemovalVersion,
   file_state : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
-) -> @agent_tool.ToolAction {
+) -> Unit {
   // Delete only the reviewed entries. Never use recursive rmdir, which could
   // silently include new files added by an external writer after the recheck.
   for (entry, expected) in version.entries {
@@ -319,22 +316,25 @@ async fn delete_directory(
       }
     }
   }
-  @agent_tool.respond(
-    "ok: recursively removed \{path} (reason: \{reason})",
-    brief=@agent_tool.brief_line("removed \{path}"),
-  )
 }
 
 ///|
 async fn removed(
   path : String,
+  display_path : String,
   reason : String,
   directory~ : Bool,
 ) -> @agent_tool.ToolAction {
   let summary = if directory {
-    "ok: recursively removed \{path} (reason: \{reason})"
+    "ok: recursively removed \{display_path} (reason: \{reason})"
   } else {
-    @auto_check.append_summary(path, "ok: removed \{path} (reason: \{reason})")
+    @auto_check.append_summary(
+      path,
+      "ok: removed \{display_path} (reason: \{reason})",
+    )
   }
-  @agent_tool.respond(summary, brief=@agent_tool.brief_line("removed \{path}"))
+  @agent_tool.respond(
+    summary,
+    brief=@agent_tool.brief_line("removed \{display_path}"),
+  )
 }
