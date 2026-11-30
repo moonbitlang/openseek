@@ -5,8 +5,18 @@ import XCTest
 @testable import MoonBit365
 
 @MainActor final class MoonBit365Tests: XCTestCase {
+    private lazy var pageDefaults: UserDefaults = {
+        let name = "MoonBit365Tests.routes." + UUID().uuidString
+        addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
+    }()
+
+    private func testConsole(_ store: WKWebsiteDataStore = .nonPersistent()) -> ConsoleController {
+        ConsoleController(websiteDataStore: store, pageDefaults: pageDefaults)
+    }
+
     func testSignedOutStartupUsesLocalWelcomeAndCoversAnEmptyConsoleUntilItRenders() async throws {
-        let controller = ConsoleController(websiteDataStore: .nonPersistent())
+        let controller = testConsole()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
@@ -14,10 +24,27 @@ import XCTest
         defer { window.isHidden = true }
         let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
         let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+        let status = try XCTUnwrap(cover.subviews.compactMap { $0 as? UIStackView }.first)
+        let rabbit = try XCTUnwrap(status.arrangedSubviews.compactMap { $0 as? LaunchRabbitView }.first)
+        window.layoutIfNeeded()
+        XCTAssertEqual(status.arrangedSubviews.filter { !$0.isHidden }, [rabbit])
+        XCTAssertEqual(rabbit.bounds.height, 60, accuracy: 0.5)
+        XCTAssertEqual(rabbit.convert(rabbit.bounds, to: cover).midY, cover.bounds.midY, accuracy: 0.5)
+        XCTAssertEqual(rabbit.image?.renderingMode, .alwaysTemplate)
+        let reduced = UIAccessibility.isReduceMotionEnabled
+        try XCTContext.runActivity(named: reduced ? "Static launch mark with Reduce Motion" : "Animated launch mark") { _ in
+            if reduced {
+                XCTAssertNil(rabbit.layer.animation(forKey: "launch.hop"))
+            } else {
+                let hop = try XCTUnwrap(rabbit.layer.animation(forKey: "launch.hop") as? CAKeyframeAnimation)
+                XCTAssertEqual(hop.duration, 1.9)
+            }
+        }
         let welcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             controller.conversationView.accessibilityElementsHidden && cover.isHidden
         }, object: nil)
         await fulfillment(of: [welcome], timeout: 10)
+        XCTAssertNil(rabbit.layer.animation(forKey: "launch.hop"))
         let local = try await controller.accountWeb.evaluateJavaScript("document.documentElement.hasAttribute('data-seekmoon-account') && performance.getEntriesByType('resource').length === 0")
         XCTAssertEqual(local as? Bool, true)
         try await ConsoleController.installAccount("fixture", in: controller.accountWeb)
@@ -28,6 +55,7 @@ import XCTest
             !web.isLoading && !controller.conversationView.accessibilityElementsHidden && !cover.isHidden
         }, object: nil)
         await fulfillment(of: [waiting], timeout: 10)
+        XCTAssertTrue(rabbit.isHidden, "A later page load must not replay the launch mark")
         let stored = try await web.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')")
         XCTAssertEqual(stored as? String, "fixture")
         let loadingHeader = try await web.callAsyncJavaScript("""
@@ -53,7 +81,7 @@ import XCTest
 
     @available(iOS 26.0, *)
     func testChatMenuReplacesWebControlAndYieldsToModal() async throws {
-        let controller = ConsoleController(websiteDataStore: .nonPersistent())
+        let controller = testConsole()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
@@ -137,7 +165,7 @@ import XCTest
 
     @available(iOS 26.0, *)
     func testComposerAndNativeDeviceSettingsShareTheLivePage() async throws {
-        let controller = ConsoleController(websiteDataStore: .nonPersistent())
+        let controller = testConsole()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
@@ -254,7 +282,7 @@ import XCTest
 
     func testPackagedSignInSurvivesHandoffAndSignOutSurvivesRelaunch() async throws {
         let store = WKWebsiteDataStore.nonPersistent()
-        let controller = ConsoleController(websiteDataStore: store)
+        let controller = testConsole(store)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
@@ -291,7 +319,7 @@ import XCTest
         await fulfillment(of: [signedOut], timeout: 10)
         let durable = try await controller.accountWeb.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1') === null")
         XCTAssertEqual(durable as? Bool, true)
-        let reopened = ConsoleController(websiteDataStore: store)
+        let reopened = testConsole(store)
         reopened.loadViewIfNeeded()
         let stillSignedOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             reopened.conversationView.accessibilityElementsHidden
@@ -308,13 +336,20 @@ import XCTest
     }
 
     func testRetryLoadsSlowConversationSelectedInPage() async throws {
-        try await assertNativeRetryLoadsConversation { _, web, destination in
-            let href = try await web.callAsyncJavaScript("""
+        try await assertNativeRetryLoadsConversation { controller, web, destination in
+            let inline = try await web.callAsyncJavaScript("""
                 history.pushState(null, '', url);
-                document.querySelector('main > section').setAttribute('aria-busy', 'true');
-                return location.href;
+                document.querySelector('#transcript').outerHTML = '<section class="conversation-load-state" aria-busy="true">Loading…</section>';
+                document.querySelector('.composer').remove();
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                return location.href === url && document.documentElement.hasAttribute('data-ios-pending-editor') &&
+                    !!document.querySelector('.content[data-ios-chat-header]') &&
+                    getComputedStyle(document.querySelector('main'), '::after').content !== 'none' &&
+                    getComputedStyle(document.querySelector('.conversation-load-state')).visibility === 'visible';
                 """, arguments: ["url": destination.absoluteString], in: nil, contentWorld: .page)
-            XCTAssertEqual(href as? String, destination.absoluteString)
+            XCTAssertEqual(inline as? Bool, true)
+            let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+            XCTAssertTrue(cover.isHidden)
         }
     }
 
@@ -326,15 +361,58 @@ import XCTest
         }
     }
 
+    func testUnavailableRestoredChatReturnsHomeAndExplicitMissingChatOffersRecovery() async throws {
+        let dead = Console.home.appending(path: "session/deleted")
+        pageDefaults.set(dead, forKey: "console.lastPage")
+        let controller = testConsole()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
+        let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+        let welcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            controller.conversationView.accessibilityElementsHidden && cover.isHidden
+        }, object: nil)
+        await fulfillment(of: [welcome], timeout: 10)
+        let notice = """
+            <div class="app"><div class="content"><main><header class="topbar">Chat</header>
+            <section class="navigation-notice" aria-busy="false"><p>Unavailable</p></section></main></div></div>
+            """
+        controller.loadLocalHTML(notice, at: dead)
+        let transient = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            web.url == dead && !web.isLoading && !controller.conversationView.accessibilityElementsHidden && cover.isHidden
+        }, object: nil)
+        await fulfillment(of: [transient], timeout: 10)
+        XCTAssertEqual(pageDefaults.url(forKey: "console.lastPage"), dead)
+        _ = try await web.evaluateJavaScript("document.querySelector('section').setAttribute('data-route-unavailable', '')")
+        try await waitForFrontend(web, at: Console.home)
+        XCTAssertEqual(pageDefaults.url(forKey: "console.lastPage"), Console.home)
+
+        controller.loadLocalHTML(notice.replacingOccurrences(of: "aria-busy", with: "data-route-unavailable aria-busy"), at: dead)
+        let status = try XCTUnwrap(cover.subviews.compactMap { $0 as? UIStackView }.first)
+        let recovery = try XCTUnwrap(status.arrangedSubviews.compactMap { $0 as? UIStackView }.first)
+        let offered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !cover.isHidden && !recovery.isHidden
+        }, object: nil)
+        await fulfillment(of: [offered], timeout: 5)
+        let hiddenHeader = try await web.evaluateJavaScript("getComputedStyle(document.querySelector('.topbar')).visibility")
+        XCTAssertEqual(hiddenHeader as? String, "hidden")
+        XCTAssertEqual(pageDefaults.url(forKey: "console.lastPage"), Console.home)
+        let home = try XCTUnwrap(recovery.arrangedSubviews.compactMap { $0 as? UIButton }.first {
+            $0.title(for: .normal) == String(localized: "Open Cloud")
+        })
+        home.sendActions(for: .touchUpInside)
+        try await waitForFrontend(web, at: Console.home)
+    }
+
     private func assertNativeRetryLoadsConversation(
         _ begin: (ConsoleController, WKWebView, URL) async throws -> Void
     ) async throws {
-        let defaults = UserDefaults.standard
-        let previous = defaults.url(forKey: "console.lastPage")
-        defaults.set(Console.home, forKey: "console.lastPage")
-        defer { defaults.set(previous, forKey: "console.lastPage") }
+        pageDefaults.set(Console.home, forKey: "console.lastPage")
 
-        let controller = ConsoleController(websiteDataStore: .nonPersistent())
+        let controller = testConsole()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
@@ -347,7 +425,11 @@ import XCTest
         }, object: nil)
         await fulfillment(of: [welcome], timeout: 10)
         controller.loadLocalHTML("""
-            <div class="app"><div class="content"><main><section>Ready</section></main></div></div>
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <div class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
+            <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div></aside>
+            <div class="content"><main><header class="topbar"></header><section id="transcript">Ready</section>
+            <div class="composer"><textarea id="task"></textarea></div></main></div></div>
             """, at: Console.home)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             web.url == Console.home && !web.isLoading && !controller.conversationView.accessibilityElementsHidden && cover.isHidden
@@ -374,14 +456,12 @@ import XCTest
             .domain: try XCTUnwrap(Console.origin.host), .path: "/", .name: "route-test", .value: "1"
         ]))
         await store.httpCookieStore.setCookie(cookie)
-        let defaults = UserDefaults.standard
+        let defaults = pageDefaults
         let key = "console.lastPage"
-        let previous = defaults.url(forKey: key)
-        defer { defaults.set(previous, forKey: key) }
         let start = Console.origin.appending(path: "cloud")
         defaults.set(start, forKey: key)
 
-        let controller = ConsoleController(websiteDataStore: store)
+        let controller = testConsole(store)
         controller.loadViewIfNeeded()
         let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
         try await waitForFrontend(web, at: start)
@@ -398,7 +478,7 @@ import XCTest
         web.goForward()
         try await waitForFrontend(web, at: route)
 
-        let restored = ConsoleController(websiteDataStore: store)
+        let restored = testConsole(store)
         restored.loadViewIfNeeded()
         let reopened = try XCTUnwrap(restored.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
         try await waitForFrontend(reopened, at: route)
@@ -622,7 +702,7 @@ import XCTest
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 402, height: 800), configuration: config)
-        let controller = ConsoleController(websiteDataStore: .nonPersistent())
+        let controller = testConsole()
         let navigation = ConsoleNavigation()
         navigation.attach(to: controller, web: web)
         let document = DocumentLoaded()
@@ -670,7 +750,7 @@ import XCTest
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: .zero, configuration: config)
-        let controller = ConsoleController(websiteDataStore: .nonPersistent())
+        let controller = testConsole()
         let navigation = ConsoleNavigation()
         navigation.attach(to: controller, web: web)
         let document = DocumentLoaded()
