@@ -2,6 +2,7 @@
 package "openseek_desktop/backend/internal/github"
 
 import {
+  "moonbitlang/github_workspace",
   "openseek_desktop/protocol",
 }
 
@@ -20,7 +21,7 @@ pub async fn mutate_review(@protocol.GithubReviewMutationPayload) -> @protocol.G
 
 pub async fn pull_request(@protocol.GithubPullRequestPayload) -> @protocol.GithubPullRequestDetail
 
-pub async fn pull_request_checks_batch(Array[String]) -> Map[String, PullRequestCheckSnapshot]
+pub async fn pull_request_checks_batch(Array[String]) -> Map[String, @github_workspace.PullRequestCheckSnapshot]
 
 pub async fn pull_request_summaries(@protocol.GithubPullRequestSummariesPayload) -> @protocol.GithubPullRequestSummariesReply
 
@@ -37,10 +38,6 @@ pub async fn write_drafts(String?, @protocol.GithubDrafts) -> @protocol.EmptyRep
 // Errors
 pub suberror GithubError {
   InvalidRequest(String)
-  InvalidResponse(String)
-  Unavailable(String)
-  Stale(String)
-  GitFailed(String)
   DraftsUnavailable
 }
 pub fn GithubError::output(Self, &Logger) -> Unit
@@ -48,18 +45,10 @@ pub fn GithubError::to_string(Self) -> String
 pub impl Show for GithubError
 
 // Types and methods
-pub(all) enum PullRequestCheckSnapshot {
-  ChecksOpen(head~ : String, checks~ : PullRequestChecks)
-  ChecksClosed
-  ChecksUnavailable(String)
-}
-
-pub enum PullRequestChecks {
-  ChecksWaiting(retrying~ : Bool)
-  ChecksFailed
-  ChecksPassed(Array[String])
-}
 
 // Type aliases
+pub using @github_workspace {type PullRequestCheckSnapshot}
+
+pub using @github_workspace {type PullRequestChecks}
 
 // Traits

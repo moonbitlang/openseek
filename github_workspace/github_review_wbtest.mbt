@@ -15,19 +15,22 @@ test "GitHub review comments preserve large IDs, deleted authors and permissions
     assert_eq(comment.avatar_url, None)
     assert_true(comment.can_delete)
   }
-  let thread : @protocol.GithubReviewThread = @json.from_json({
-    "id": "thread",
-    "path": "old.mbt",
-    "side": "LEFT",
-    "line": null,
-    "original_line": 3,
-    "resolved": true,
-    "outdated": true,
-    "can_reply": true,
-    "can_resolve": false,
-    "can_unresolve": true,
-    "comments": [],
-  })
+  let thread = decode_review_thread(
+    {
+      "id": "thread",
+      "path": "old.mbt",
+      "side": "LEFT",
+      "line": null,
+      "original_line": 3,
+      "resolved": true,
+      "outdated": true,
+      "can_reply": true,
+      "can_resolve": false,
+      "can_unresolve": true,
+      "comments": [],
+    },
+    [],
+  )
   assert_eq(thread.line, None)
   assert_eq(thread.original_line, Some(3))
   assert_true(thread.resolved && thread.outdated && thread.can_unresolve)
@@ -129,7 +132,7 @@ async test "review file snapshots use pinned local commits across renames additi
     )
     git_test_run(dir, ["add", "."])
     git_test_commit(dir, "base")
-    let base = @gitx.output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
+    let base = git_output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
     git_test_run(dir, ["mv", "old name.mbt", "new name.mbt"])
     @fs.write_text(
       "\{dir}/new name.mbt",
@@ -140,7 +143,7 @@ async test "review file snapshots use pinned local commits across renames additi
     @fs.write_text("\{dir}/added.mbt", "added\n", create_mode=CreateOrTruncate)
     git_test_run(dir, ["add", "."])
     git_test_commit(dir, "head")
-    let head = @gitx.output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
+    let head = git_output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
     @fs.write_text(
       "\{dir}/new name.mbt",
       "uncommitted\n",
@@ -191,7 +194,7 @@ async test "review snapshots distinguish an absent side from an empty blob" {
       }
       git_test_run(dir, ["add", "."])
       git_test_commit(dir, "base")
-      let base = @gitx.output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
+      let base = git_output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
       if added {
         @fs.write_text("\{dir}/empty.mbt", "", create_mode=CreateOrTruncate)
       } else {
@@ -199,19 +202,13 @@ async test "review snapshots distinguish an absent side from an empty blob" {
       }
       git_test_run(dir, ["add", "."])
       git_test_commit(dir, "head")
-      let head = @gitx.output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
+      let head = git_output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
       let reply = review_file({ cwd: dir, path: "empty.mbt", base, head, })
       guard reply is ReviewFileLoaded(Some(file)) else {
         fail("expected the empty file's revision snapshot")
       }
-      let expected : Json = if added {
-        { "path": "empty.mbt", "modified": "" }
-      } else {
-        { "path": "empty.mbt", "original": "" }
-      }
-      assert_true(file.to_json() == expected)
-      let decoded : @protocol.GithubReviewFile = @json.from_json(expected)
-      assert_true(decoded == file)
+      assert_eq(file.original, if added { None } else { Some("") })
+      assert_eq(file.modified, if added { Some("") } else { None })
     }
   }
 }

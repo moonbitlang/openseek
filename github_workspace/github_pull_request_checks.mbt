@@ -20,10 +20,11 @@ pub fn canonical_pull_request_url(url : String) -> String? {
 ///|
 /// gh's PR finder follows every check page for an individual pull request.
 async fn pull_request_checks_paginated(
+  cwd : String,
   identity : GithubReviewIdentity,
 ) -> PullRequestCheckSnapshot {
   let raw = read_pull_request_fields(
-    identity, "state,headRefOid,statusCheckRollup",
+    cwd, identity, "state,headRefOid,statusCheckRollup",
   )
   match raw {
     { "state": String("CLOSED" | "MERGED"), .. } => ChecksClosed

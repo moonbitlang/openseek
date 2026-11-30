@@ -122,7 +122,7 @@ test "batch PR summary decoder handles partial errors and URL aliases" {
       { "path": ["pr1"], "message": "Could not resolve to a PullRequest" },
     ],
   }
-  let results : Map[String, @protocol.GitPullRequest] = Map([])
+  let results : Map[String, GitPullRequest] = Map([])
   decode_pull_request_summaries_batch(response, targets, results)
   assert_eq(
     results.get(pr1).map(pr => (pr.number, pr.state, pr.draft)),

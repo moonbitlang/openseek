@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/github_workspace" @workspace,
   "openseek_desktop/backend/internal/work_dir",
   "openseek_desktop/backend/internal/filekind",
   "openseek_desktop/backend/internal/files",

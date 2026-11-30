@@ -1,5 +1,5 @@
 ///|
-/// What GitHub says about the pull request at `payload.url`, for a client
+/// What GitHub says about the pull request at `url`, for a client
 /// that has only its address — an item an agent attached to a conversation,
 /// say. It needs no checkout: `gh` is pointed at the repository the address
 /// names. An address that is not a pull request's has nothing to say.
@@ -8,16 +8,17 @@
 /// so it carries no credential meant for another host; see
 /// `github_pull_request_summary_environment`.
 pub async fn pull_request_summary(
-  payload : @protocol.GithubPullRequestSummaryPayload,
-) -> @protocol.GithubPullRequestSummaryReply {
-  guard github_pull_request_summary_identity(payload.url) is Some(identity) else {
-    return { pull_request: None, }
+  cwd : String,
+  url : String,
+) -> GitPullRequest? {
+  guard github_pull_request_summary_identity(url) is Some(identity) else {
+    return None
   }
-  let raw = read_pull_request_fields(identity, PullRequestSummaryFields)
+  let raw = read_pull_request_fields(cwd, identity, PullRequestSummaryFields)
   guard parse_pull_request(raw) is Some(pull_request) else {
     raise InvalidResponse("GitHub returned invalid PR status.")
   }
-  { pull_request: Some(pull_request), }
+  Some(pull_request)
 }
 
 ///|
@@ -44,14 +45,15 @@ const PullRequestSummaryFragment : String =
 /// Partial errors for one repository or pull request omit only that entry so
 /// healthy pull requests still resolve.
 pub async fn pull_request_summaries(
-  payload : @protocol.GithubPullRequestSummariesPayload,
-) -> @protocol.GithubPullRequestSummariesReply {
-  let results : Map[String, @protocol.GitPullRequest] = Map([])
-  guard !payload.urls.is_empty() else { return { pull_requests: results, } }
+  cwd : String,
+  urls : Array[String],
+) -> Map[String, GitPullRequest] {
+  let results : Map[String, GitPullRequest] = Map([])
+  guard !urls.is_empty() else { return results }
   let by_host : Map[String, Array[(Array[String], GithubReviewIdentity)]] = Map([],
   )
   let by_canonical : Map[String, Array[String]] = Map([])
-  for url in payload.urls {
+  for url in urls {
     guard github_pull_request_summary_identity(url) is Some(identity) else {
       continue
     }
@@ -65,7 +67,7 @@ pub async fn pull_request_summaries(
       }
     }
   }
-  guard !by_host.is_empty() else { return { pull_requests: results, } }
+  guard !by_host.is_empty() else { return results }
   guard resolve_gh() is Some(gh) else {
     raise Unavailable("Install GitHub CLI (gh) and sign in to load PR status.")
   }
@@ -81,22 +83,23 @@ pub async fn pull_request_summaries(
         group.spawn_bg(() => {
           queries.acquire()
           defer queries.release()
-          read_pull_request_summaries_batch(gh, host, chunk, results) catch {
+          read_pull_request_summaries_batch(cwd, gh, host, chunk, results) catch {
             _ => ()
           }
         })
       }
     }
   })
-  { pull_requests: results, }
+  results
 }
 
 ///|
 async fn read_pull_request_summaries_batch(
-  gh : @pathx.Absolute,
+  cwd : String,
+  gh : @path.Path,
   host : String,
   targets : ArrayView[(Array[String], GithubReviewIdentity)],
-  results : Map[String, @protocol.GitPullRequest],
+  results : Map[String, GitPullRequest],
 ) -> Unit {
   let args = ["api", "graphql", "--hostname", host]
   let variables : Array[String] = []
@@ -125,9 +128,9 @@ async fn read_pull_request_summaries_batch(
   let output = @async.with_timeout_opt(GithubRequestTimeoutMs, () => {
     github_command(
       gh,
-      @pathx.Path(".").resolve(),
+      workspace_path(cwd),
       args,
-      env=github_pull_request_summary_environment(host, @gitx.environment()),
+      env=github_pull_request_summary_environment(host, git_environment()),
       allow_partial_graphql=true,
     )
   })
@@ -142,7 +145,7 @@ async fn read_pull_request_summaries_batch(
 fn decode_pull_request_summaries_batch(
   response : Json,
   targets : ArrayView[(Array[String], GithubReviewIdentity)],
-  results : Map[String, @protocol.GitPullRequest],
+  results : Map[String, GitPullRequest],
 ) -> Unit raise GithubError {
   guard response is { "data": Object(data), .. } else {
     raise InvalidResponse("GitHub omitted the PR summary response.")
@@ -171,6 +174,7 @@ fn decode_pull_request_summaries_batch(
 
 ///|
 async fn read_pull_request_fields(
+  cwd : String,
   identity : GithubReviewIdentity,
   fields : String,
 ) -> Json {
@@ -179,12 +183,12 @@ async fn read_pull_request_fields(
   }
   let env = github_pull_request_summary_environment(
     identity.host,
-    @gitx.environment(),
+    git_environment(),
   )
   let result = @async.with_timeout_opt(GithubRequestTimeoutMs, () => {
     let output = github_command(
       gh,
-      @pathx.Path(".").resolve(),
+      workspace_path(cwd),
       [
         "pr",
         "view",

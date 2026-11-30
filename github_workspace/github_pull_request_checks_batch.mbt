@@ -33,6 +33,7 @@ const PullRequestChecksFragment : String =
 /// Callers pass canonical PR URLs. Provider errors belong to the affected
 /// PRs so one unavailable repository does not interrupt unrelated watches.
 pub async fn pull_request_checks_batch(
+  cwd : String,
   urls : Array[String],
 ) -> Map[String, PullRequestCheckSnapshot] {
   let results : Map[String, PullRequestCheckSnapshot] = Map([])
@@ -66,7 +67,7 @@ pub async fn pull_request_checks_batch(
         group.spawn_bg(() => {
           queries.acquire()
           defer queries.release()
-          read_pull_request_checks_batch(gh, host, chunk, results) catch {
+          read_pull_request_checks_batch(cwd, gh, host, chunk, results) catch {
             error =>
               for (url, _) in chunk {
                 results[url] = ChecksUnavailable("\{error}")
@@ -81,7 +82,8 @@ pub async fn pull_request_checks_batch(
 
 ///|
 async fn read_pull_request_checks_batch(
-  gh : @pathx.Absolute,
+  cwd : String,
+  gh : @path.Path,
   host : String,
   targets : ArrayView[(String, GithubReviewIdentity)],
   results : Map[String, PullRequestCheckSnapshot],
@@ -113,9 +115,9 @@ async fn read_pull_request_checks_batch(
   let output = @async.with_timeout_opt(GithubRequestTimeoutMs, () => {
     github_command(
       gh,
-      @pathx.Path(".").resolve(),
+      workspace_path(cwd),
       args,
-      env=github_pull_request_summary_environment(host, @gitx.environment()),
+      env=github_pull_request_summary_environment(host, git_environment()),
       allow_partial_graphql=true,
     )
   })
@@ -142,7 +144,7 @@ async fn read_pull_request_checks_batch(
     results[url] = match (errors.get(key), data.get(key)) {
       (Some(error), _) => ChecksUnavailable(error)
       (None, Some({ "pullRequest": pr, .. })) =>
-        decode_pull_request_check_snapshot(pr, identity) catch {
+        decode_pull_request_check_snapshot(cwd, pr, identity) catch {
           error => ChecksUnavailable("\{error}")
         }
       _ => ChecksUnavailable("GitHub omitted the pull request.")
@@ -152,6 +154,7 @@ async fn read_pull_request_checks_batch(
 
 ///|
 async fn decode_pull_request_check_snapshot(
+  cwd : String,
   pr : Json,
   identity : GithubReviewIdentity,
 ) -> PullRequestCheckSnapshot {
@@ -180,7 +183,7 @@ async fn decode_pull_request_check_snapshot(
   match rollup {
     Null => ChecksOpen(head~, checks=ChecksWaiting(retrying=false))
     { "contexts": { "pageInfo": { "hasNextPage": True, .. }, .. }, .. } =>
-      pull_request_checks_paginated(identity)
+      pull_request_checks_paginated(cwd, identity)
     {
       "contexts": {
         "pageInfo": { "hasNextPage": False, .. },

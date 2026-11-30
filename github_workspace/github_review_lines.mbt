@@ -15,7 +15,7 @@ fn github_review_patch_start(value : String, prefix : String) -> Int32 raise {
 fn github_review_patch_lines(
   path : String,
   patch : String,
-) -> @protocol.GithubCommentableFile raise {
+) -> GithubCommentableFile raise {
   let left_lines : Array[Int32] = []
   let right_lines : Array[Int32] = []
   let mut cursor : (Int32, Int32)? = None
@@ -68,11 +68,11 @@ fn github_review_patch_lines(
 ///|
 fn github_review_commentable_files(
   raw : Json,
-) -> Array[@protocol.GithubCommentableFile] raise {
+) -> Array[GithubCommentableFile] raise {
   guard raw is Array(pages) else {
     raise InvalidResponse("GitHub returned invalid PR file pagination.")
   }
-  let files : Array[@protocol.GithubCommentableFile] = []
+  let files : Array[GithubCommentableFile] = []
   for page in pages {
     guard page is Array(entries) else {
       raise InvalidResponse("GitHub returned an invalid PR file page.")
@@ -83,7 +83,7 @@ fn github_review_commentable_files(
       }
       // Binary, empty, and unavailable patches have no line-comment targets.
       // Existing conversations remain readable independently of these targets.
-      let file : @protocol.GithubCommentableFile = match fields.get("patch") {
+      let file : GithubCommentableFile = match fields.get("patch") {
         None | Some(Null) => { path, left_lines: [], right_lines: [], }
         Some(String(patch)) => github_review_patch_lines(path, patch)
         _ => raise InvalidResponse("GitHub returned an invalid PR patch.")
@@ -92,4 +92,18 @@ fn github_review_commentable_files(
     }
   }
   files
+}
+
+///|
+pub fn GithubReview::can_comment(
+  self : GithubReview,
+  path : String,
+  original : Bool,
+  line : Int32,
+) -> Bool {
+  line > 0 &&
+  self.commentable.any(file => {
+    file.path == path &&
+    (if original { file.left_lines } else { file.right_lines }).contains(line)
+  })
 }

@@ -275,26 +275,6 @@ async test "Git history paginates fifty commits and describes detached HEAD" {
 }
 
 ///|
-async test "Git recognizes only origin HEAD's branch as the default" {
-  let dir = @fs.tmpdir(prefix="openseek-git-default-branch-")
-  let repo = git_test_repo(dir)
-  defer git_test_cleanup(dir)
-  git_test_run(dir, ["init", "--quiet"])
-  @fs.write_text("\{dir}/tracked.txt", "first\n", create_mode=CreateOrTruncate)
-  git_test_run(dir, ["add", "tracked.txt"])
-  git_test_commit(dir, "first")
-  // A branch spelling alone proves nothing until the remote declares its
-  // default. Once it does, only that exact name is suppressed from PR lookup.
-  assert_false(is_default_branch(repo, branch="main"))
-  git_test_run(dir, ["update-ref", "refs/remotes/origin/main", "HEAD"])
-  git_test_run(dir, [
-    "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main",
-  ])
-  assert_true(is_default_branch(repo, branch="main"))
-  assert_false(is_default_branch(repo, branch="feature/from-main"))
-}
-
-///|
 #skip("flaky: moonbitlang/async 0.22.x raises EAGAIN on a spurious process-read wake-up; unskip after bumping to a release with moonbitlang/async#634")
 async test "Git snapshots pair status with HEAD and supplied revisions stay pinned" {
   let dir = @fs.tmpdir(prefix="openseek-git-review-")

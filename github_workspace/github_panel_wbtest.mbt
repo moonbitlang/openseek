@@ -1,7 +1,7 @@
 ///|
 test "GitHub list queries keep author filtering separate from all open and issues" {
   let repository = "https://github.example.com/team/project"
-  for kind in [@protocol.CreatedByMe, AllOpen, Issues] {
+  for kind in [CreatedByMe, AllOpen, Issues] {
     let args = github_list_args(kind, repository, 30)
     assert_eq(args[0], if kind is Issues { "issue" } else { "pr" })
     assert_true(args.contains(repository))
@@ -31,7 +31,7 @@ fn github_list_fixture(args : Array[String]) -> Json {
 
 ///|
 async test "avatar failures preserve inventory and remain distinct from absent actors" {
-  let payload : @protocol.GithubListPayload = {
+  let payload : GithubListPayload = {
     cwd: "/workspace",
     kind: AllOpen,
     limit: 30,
@@ -59,14 +59,12 @@ async test "avatar failures preserve inventory and remain distinct from absent a
       reply.avatar_error is None,
       response is Some({ "data": { "nodes": [Null], .. }, .. }),
     )
-    let decoded : @protocol.GithubListReply = @json.from_json(reply.to_json())
-    assert_true(decoded == reply)
   }
 }
 
 ///|
 async test "avatar lookup has its own deadline after inventory completes" {
-  let payload : @protocol.GithubListPayload = {
+  let payload : GithubListPayload = {
     cwd: "/workspace",
     kind: AllOpen,
     limit: 30,

@@ -8,6 +8,7 @@ import { embedInspectAssets } from "./embed_inspect_assets.mjs";
 
 const modules = {
   root: { directory: ".", name: "moonbitlang/openseek" },
+  github_workspace: { directory: "github_workspace", name: "moonbitlang/github_workspace" },
   protocol: { directory: "protocol", name: "moonbitlang/openseek_protocol" },
   tools_sdk: { directory: "tools_sdk", name: "moonbitlang/openseek_tools" },
   // The session viewer server. Its package embeds the viewer shell and a
@@ -42,7 +43,7 @@ async function prepareInspect(repository, staged) {
 // These exclusions belong to the root module only. A repository-level
 // .moonignore would also exclude the members when publishing them separately.
 const rootExclusions = [
-  "desktop", "editor", "protocol", "tools_sdk", "cmd/viz_app", "inspect", "openseek_tui",
+  "desktop", "editor", "github_workspace", "protocol", "tools_sdk", "cmd/viz_app", "inspect", "openseek_tui",
   "tests", "eval", "docs/plans", ".github", ".agents", ".codex",
   "moon.work", "justfile", "AGENTS.md", "agent-improvement-guide.md",
   "improvement.md", "shrink_package.md", "desktop-dev.html", "web/viz_app.js",
@@ -88,7 +89,7 @@ function moon(args, cwd) {
   });
 }
 
-const usage = "Usage: node scripts/publish.mjs <root|protocol|tools_sdk|inspect|openseek_tui> [--stage-only <dir>]";
+const usage = "Usage: node scripts/publish.mjs <root|github_workspace|protocol|tools_sdk|inspect|openseek_tui> [--stage-only <dir>]";
 
 // Stage `target` and publish it. With `stageOnly`, write the staged package to
 // that directory and stop, so CI or a person can build and inspect exactly

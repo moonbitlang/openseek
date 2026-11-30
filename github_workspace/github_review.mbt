@@ -27,7 +27,7 @@ const GithubReviewCommentFields : String = "fullDatabaseId bodyHTML url author{l
 const GithubReviewThreadFields : String = "id path side:diffSide line original_line:originalLine resolved:isResolved outdated:isOutdated can_reply:viewerCanReply can_resolve:viewerCanResolve can_unresolve:viewerCanUnresolve"
 
 ///|
-fn github_review_comment(raw : Json) -> @protocol.GithubReviewComment raise {
+fn github_review_comment(raw : Json) -> GithubReviewComment raise {
   guard raw
     is {
       "fullDatabaseId": database_id,
@@ -90,8 +90,8 @@ fn github_review_page(raw : Json) -> (Array[Json], String?) raise {
 
 ///|
 async fn github_review_graphql(
-  gh : @pathx.Absolute,
-  dir : @pathx.Absolute,
+  gh : @path.Path,
+  dir : @path.Path,
   identity : GithubReviewIdentity,
   query : String,
   fields : Array[String],
@@ -122,8 +122,8 @@ fn github_graphql_data(raw : Json) -> Json raise {
 
 ///|
 async fn github_review_threads_page(
-  gh : @pathx.Absolute,
-  dir : @pathx.Absolute,
+  gh : @path.Path,
+  dir : @path.Path,
   identity : GithubReviewIdentity,
   cursor : String?,
 ) -> Json {
@@ -148,11 +148,11 @@ async fn github_review_threads_page(
 
 ///|
 async fn github_review_thread(
-  gh : @pathx.Absolute,
-  dir : @pathx.Absolute,
+  gh : @path.Path,
+  dir : @path.Path,
   identity : GithubReviewIdentity,
   raw : Json,
-) -> @protocol.GithubReviewThread {
+) -> GithubReviewThread {
   guard raw is Object(fields) &&
     fields.get("id") is Some(String(id)) &&
     fields.get("comments") is Some(page) else {
@@ -181,9 +181,7 @@ async fn github_review_thread(
     comments.append(nodes.map(github_review_comment))
     cursor = next
   }
-  let normalized = fields.copy()
-  normalized["comments"] = Json(comments)
-  let thread : @protocol.GithubReviewThread = @json.from_json(Json(normalized))
+  let thread = decode_review_thread(raw, comments)
   guard thread.side == "LEFT" || thread.side == "RIGHT" else {
     raise InvalidResponse("GitHub returned an unknown diff side.")
   }
@@ -192,29 +190,29 @@ async fn github_review_thread(
 
 ///|
 async fn github_review_file(
-  dir : @pathx.Absolute,
+  dir : @path.Path,
   path : String,
   base : String,
   head : String,
-) -> @protocol.GithubReviewFile? {
+) -> GithubReviewFile? {
   // Both revisions are immutable. File navigation only needs local Git, not
   // another round-trip through every PR file and every review thread.
-  let changes = @gitx.output(dir, [
+  let changes = git_output(dir, [
     "diff", "--name-status", "-z", "--no-ext-diff", "--find-renames", base, head,
     "--",
   ])
-  for change in @git.parse_diff_name_status_z(changes) {
+  for change in parse_diff_name_status_z(changes) {
     guard change.path == path else { continue }
     let old_path = change.original_path.unwrap_or(path)
-    let original = if change.kind == "added" {
+    let original = if change.status == "A" {
       None
     } else {
-      Some(@gitx.output(dir, ["show", "\{base}:\{old_path}"]))
+      Some(git_output(dir, ["show", "\{base}:\{old_path}"]))
     }
-    let modified = if change.kind == "deleted" {
+    let modified = if change.status == "D" {
       None
     } else {
-      Some(@gitx.output(dir, ["show", "\{head}:\{path}"]))
+      Some(git_output(dir, ["show", "\{head}:\{path}"]))
     }
     for content in [original, modified] {
       if content is Some(text) && text.contains("\u{0}") {
@@ -230,12 +228,12 @@ async fn github_review_file(
 
 ///|
 pub async fn review_file(
-  payload : @protocol.GithubReviewFilePayload,
-) -> @protocol.GithubReviewFileReply {
+  payload : GithubReviewFilePayload,
+) -> GithubReviewFileReply {
   try {
-    let dir = @pathx.Absolute::parse_resource_path(payload.cwd)
-    guard @git.valid_commit_identity(payload.base) &&
-      @git.valid_commit_identity(payload.head) else {
+    let dir = workspace_path(payload.cwd)
+    guard valid_commit_identity(payload.base) &&
+      valid_commit_identity(payload.head) else {
       raise InvalidRequest("Select a checkout and a valid PR revision.")
     }
     ReviewFileLoaded(
@@ -250,11 +248,9 @@ pub async fn review_file(
 }
 
 ///|
-async fn github_review_load(
-  payload : @protocol.GithubWorkspacePayload,
-) -> @protocol.GithubReview? {
-  let dir = @pathx.Absolute::parse_resource_path(payload.cwd)
-  let current = checkout_status({ cwd: payload.cwd, })
+async fn github_review_load(cwd : String) -> GithubReview? {
+  let dir = workspace_path(cwd)
+  let current = checkout_status(cwd)
   guard current.has_open_pull_request && current.pull_request_url is Some(url) else {
     return None
   }
@@ -273,8 +269,8 @@ async fn github_review_load(
       "reviewThreads": page,
       ..
     } &&
-    @git.valid_commit_identity(head) &&
-    @git.valid_commit_identity(base) else {
+    valid_commit_identity(head) &&
+    valid_commit_identity(base) else {
     raise InvalidResponse("GitHub returned an invalid pull request revision.")
   }
   let merge_base = github_pull_request_merge_base(
@@ -339,7 +335,7 @@ async fn github_review_load(
       "The pull request changed while loading comments. Refresh to retry.",
     )
   }
-  guard @git.current_branch(dir) == current.branch else {
+  guard current_branch(dir) == current.branch else {
     raise Stale(
       "The checkout changed while loading comments. Refresh to retry.",
     )
@@ -348,11 +344,9 @@ async fn github_review_load(
 }
 
 ///|
-pub async fn review(
-  payload : @protocol.GithubWorkspacePayload,
-) -> @protocol.GithubReviewReply {
+pub async fn review(cwd : String) -> GithubReviewReply {
   try {
-    match @async.with_timeout_opt(45000, () => github_review_load(payload)) {
+    match @async.with_timeout_opt(45000, () => github_review_load(cwd)) {
       Some(review) => ReviewLoaded(review)
       None =>
         ReviewLoadFailed(
@@ -367,7 +361,7 @@ pub async fn review(
 ///|
 fn github_review_mutation_args(
   identity : GithubReviewIdentity,
-  action : @protocol.GithubReviewAction,
+  action : GithubReviewAction,
 ) -> Array[String] raise {
   let root = "repos/\{identity.owner}/\{identity.repo}/pulls"
   let args = ["api", "--hostname", identity.host]
@@ -376,7 +370,7 @@ fn github_review_mutation_args(
       guard (side == "LEFT" || side == "RIGHT") &&
         line > 0 &&
         !path.is_empty() &&
-        @git.valid_commit_identity(head) &&
+        valid_commit_identity(head) &&
         !body.trim().is_empty() else {
         raise InvalidRequest("Choose a valid PR line and enter a comment.")
       }
@@ -442,12 +436,12 @@ fn github_review_valid_id(id : String) -> Bool {
 
 ///|
 pub async fn mutate_review(
-  payload : @protocol.GithubReviewMutationPayload,
-) -> @protocol.GithubReviewMutationReply {
+  payload : GithubReviewMutationPayload,
+) -> GithubReviewMutationReply {
   try {
     let result = @async.with_timeout_opt(30000, () => {
       let identity = github_review_identity(payload.url)
-      let dir = @pathx.Absolute::parse_resource_path(payload.cwd)
+      let dir = workspace_path(payload.cwd)
       guard resolve_gh() is Some(gh) else {
         raise Unavailable("Install GitHub CLI and run gh auth login.")
       }
@@ -505,4 +499,94 @@ pub async fn mutate_review(
   } catch {
     error => ReviewMutationFailure("\{error}")
   }
+}
+
+///|
+fn decode_review_thread(
+  raw : Json,
+  comments : Array[GithubReviewComment],
+) -> GithubReviewThread raise {
+  guard raw
+    is {
+      "id": String(id),
+      "path": String(path),
+      "side": String(side),
+      "resolved": resolved,
+      "outdated": outdated,
+      "can_reply": can_reply,
+      "can_resolve": can_resolve,
+      "can_unresolve": can_unresolve,
+      ..
+    } else {
+    raise InvalidResponse("GitHub returned an invalid review thread.")
+  }
+  {
+    id,
+    path,
+    side,
+    line: optional_review_line(raw, "line"),
+    original_line: optional_review_line(raw, "original_line"),
+    resolved: @json.from_json(resolved),
+    outdated: @json.from_json(outdated),
+    can_reply: @json.from_json(can_reply),
+    can_resolve: @json.from_json(can_resolve),
+    can_unresolve: @json.from_json(can_unresolve),
+    comments,
+  }
+}
+
+///|
+fn optional_review_line(raw : Json, key : String) -> Int32? raise {
+  match raw {
+    Object(fields) =>
+      match fields.get(key) {
+        None | Some(Null) => None
+        Some(value) => Some(@json.from_json(value))
+      }
+    _ => None
+  }
+}
+
+///|
+priv struct RevisionChange {
+  status : String
+  path : String
+  original_path : String?
+}
+
+///|
+/// Parse `git diff --name-status -z`. NUL mode emits the status as its own
+/// field, followed by one path for ordinary changes or source + destination
+/// for renames and copies. Task comparisons are one logical working-tree
+/// column; unlike porcelain status, they intentionally do not claim anything
+/// about what is currently staged.
+fn parse_diff_name_status_z(output : String) -> Array[RevisionChange] {
+  if !output.is_empty() && !output.has_suffix("\u{0}") {
+    return []
+  }
+  let fields = output.split("\u{0}").map(field => field.to_owned()).collect()
+  let changes : Array[RevisionChange] = []
+  let mut index = 0
+  while index < fields.length() {
+    let status = fields[index]
+    index += 1
+    if status.is_empty() {
+      continue
+    }
+    let code = status.exact_view(end=1).to_owned()
+    let has_source = code == "R" || code == "C"
+    let field_count = if has_source { 2 } else { 1 }
+    if index + field_count > fields.length() {
+      break
+    }
+    let original_path = if has_source { Some(fields[index]) } else { None }
+    let path_offset = if has_source { 1 } else { 0 }
+    let path = fields[index + path_offset]
+    index += field_count
+    if path.is_empty() || original_path is Some("") {
+      break
+    }
+    changes.push({ path, original_path, status: code, })
+  }
+  changes
 }
