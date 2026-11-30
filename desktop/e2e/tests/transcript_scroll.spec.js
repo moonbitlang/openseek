@@ -119,3 +119,74 @@ test('returning to a conversation restores where the reader left it', async ({ p
   await page.locator('.transcript .msg-content', { hasText: /^First fixture: question 1$/ }).waitFor();
   await expect.poll(() => transcript.evaluate(node => node.scrollTop)).toBe(600);
 });
+
+test('returning to a long Markdown reply after resizing restores the anchored paragraph', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const app = new DesktopBrowserHarness(page);
+  const longReply = Array.from({ length: 160 }, (_, index) =>
+    `Paragraph ${index + 1}: ` +
+    'Repeated prose with `inline_code_token`, **emphasis**, and [a link](https://example.com) ' +
+    'so narrowing the viewport wraps every paragraph onto additional lines.',
+  ).join('\n\n');
+  const first = [
+    {
+      sequence: 1,
+      ts: 1_781_144_350_000,
+      item: { kind: 'user', payload: { content: 'Long reply prompt' } },
+    },
+    {
+      sequence: 2,
+      ts: 1_781_144_351_000,
+      item: { kind: 'assistant', payload: { content: longReply } },
+    },
+  ];
+  const second = longSessionEvents('Second fixture:');
+  app.liveSessions.push({
+    id: 'session-2',
+    title: 'Second browser fixture',
+    updated_at_ms: 2,
+  });
+  app.onRpc('session.load', request => {
+    const id = request.params?.session;
+    const events = id === 'session-2' ? second : first;
+    return {
+      session: { version: 1, id, events },
+      prediction: null,
+      watermark: events.at(-1).sequence,
+    };
+  });
+  await app.install();
+  await app.goto();
+  await openConversation(page, 'Rabbita browser fixture', /^Long reply prompt$/);
+
+  const transcript = page.locator('#transcript');
+  await waitUntilScrollable(transcript);
+
+  // Place Paragraph 80 at the top of the scroller so it is the anchored block.
+  const target = transcript.locator('.msg-content.markdown > p').nth(79);
+  await expect(target).toContainText('Paragraph 80:');
+  await target.evaluate(node => {
+    const scroller = document.getElementById('transcript');
+    const delta = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    scroller.scrollTop += delta;
+  });
+  const relativeTop = () => target.evaluate(node => {
+    const scroller = document.getElementById('transcript');
+    return node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  });
+  await expect.poll(async () => Math.abs(await relativeTop())).toBeLessThan(2);
+  const topBeforeResize = await transcript.evaluate(node => node.scrollTop);
+
+  // Switch away and narrow the viewport so every preceding paragraph rewraps taller.
+  await page.locator('.conversation-row[title="session-2"]').click();
+  await page.locator('.transcript .msg-content', { hasText: /^Second fixture: question 1$/ }).waitFor();
+  await page.setViewportSize({ width: 800, height: 900 });
+
+  // Returning must restore Paragraph 80 to the same viewport offset rather than
+  // reusing the stale pixel scrollTop from the wider layout.
+  await page.locator('.conversation-row[title="session-1"]').click();
+  await expect(target).toContainText('Paragraph 80:');
+  await expect.poll(async () => Math.abs(await relativeTop())).toBeLessThan(2);
+  const topAfterResize = await transcript.evaluate(node => node.scrollTop);
+  expect(topAfterResize).toBeGreaterThan(topBeforeResize + 200);
+});
