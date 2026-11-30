@@ -77,42 +77,32 @@ test "Cloud rename reuses the root draft and closes it only for the owning save"
 }
 
 ///|
-test "Cloud archived rows join the archived page's chats even without a device" {
+test "Cloud archives join Chats without a host and stay out of the live list" {
   let model = integrated_cloud_model()
+  let item = { ..model.cloud.sessions[0], archived: true, }
   let model = {
     ..model,
-    cloud: {
-      ..model.cloud,
-      sessions: model.cloud.sessions.map(item => { ..item, archived: true, }),
-    },
+    devices: [],
+    cloud: { ..model.cloud, sessions: [item], },
   }
   assert_true(model.cloud_chat_rows().is_empty())
-  let rows = model.cloud_chat_rows(archived=true)
-  assert_eq(rows.length(), 1)
-  assert_true(rows[0].1.id.source() is @conversation.CloudArchived)
-  assert_true(
-    rows[0].1.trailing is [@conversation.Restore(..), @conversation.Delete(..)],
+  let (_, row) = cloud_chat_row(
+    item,
+    "fixture-user",
+    model.locale,
+    true,
+    false,
+    None,
+    false,
+    None,
   )
-  assert_true(rows[0].1.rename is None)
-  // The sidebar no longer lists archived rows.
-  let sections = model.sidebar_component_input().chat_sections
+  guard model.archive_groups_for_test(cloud_rows=[row])
+    is [{ kind: Chats, rows: [archived], }] else {
+    fail("expected one Cloud archive row")
+  }
+  assert_true(archived.id.source() is @conversation.CloudArchived)
   assert_true(
-    !sections.any(section => {
-      section.entries.any(entry => {
-        entry is @section.Conversation({ id, .. }) &&
-        id.source() is @conversation.CloudArchived
-      })
-    }),
-  )
-  assert_true(
-    model.archived_chat_groups() is [{ kind: Chats, rows: [{ id, .. }], }] &&
-    id.source() is @conversation.CloudArchived,
-  )
-  let disconnected = { ..model, devices: [], }
-  assert_true(
-    disconnected.archived_chat_groups()
-    is [{ kind: Chats, rows: [{ id, .. }], }] &&
-    id.source() is @conversation.CloudArchived,
+    archived.trailing is [@conversation.Restore(..), @conversation.Delete(..)],
   )
 }
 

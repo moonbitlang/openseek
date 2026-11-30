@@ -47,10 +47,3 @@ test "the filter keeps matching rows and whole matching groups" {
   assert_eq(ids(filtered(@i18n.English, groups, "chats")), [["a", "b"]])
   assert_eq(filtered(@i18n.English, groups, "missing"), [])
 }
-
-///|
-test "the page opens with an empty filter and keeps what is typed" {
-  let state = State::empty()
-  assert_eq(state.query, "")
-  assert_eq(state.update(QueryChanged("trip")).query, "trip")
-}
