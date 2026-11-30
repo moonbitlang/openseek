@@ -5283,6 +5283,8 @@ fn update_msg(
         (@cmd.none, { ..model, page_hidden: false, devices, })
       }
     ViewportResized(width~) => {
+      // A minimized native window can report an empty client area.
+      guard width > 0 else { return (@cmd.none, model) }
       let narrow = width <= NarrowBreakpoint
       // The embedded viewer only learns its host's size through layout(),
       // so any resize while a document is up remeasures it — same-side
@@ -5304,10 +5306,21 @@ fn update_msg(
       let cmd = @cmd.batch(cmds)
       if narrow == model.narrow {
         (cmd, model)
+      } else if narrow {
+        (
+          cmd,
+          {
+            ..model,
+            narrow,
+            sidebar_open_before_drawer: model.sidebar_open,
+            sidebar_open: false,
+          },
+        )
       } else {
-        // Crossing the breakpoint resets the sidebar to the new layout's
-        // default: an open column on wide, a closed drawer on narrow.
-        (cmd, { ..model, narrow, sidebar_open: !narrow, })
+        (
+          cmd,
+          { ..model, narrow, sidebar_open: model.sidebar_open_before_drawer, },
+        )
       }
     }
     TestApiConnection(model_id) =>
@@ -11564,18 +11577,23 @@ test "sub-run completion reports only abnormal terminal status" {
 }
 
 ///|
-test "viewport resize flips the narrow flag and resets the sidebar" {
+test "viewport resize restores the wide sidebar independently of the narrow drawer" {
   let dispatch = test_dispatch()
-  let (_, narrow) = update(dispatch, ViewportResized(width=390), test_model())
-  assert_true(narrow.narrow)
-  assert_false(narrow.sidebar_open)
-  // Same side of the breakpoint: nothing moves (idempotent).
-  let (_, same) = update(dispatch, ViewportResized(width=390), narrow)
-  assert_true(same.narrow)
-  assert_false(same.sidebar_open)
-  let (_, wide) = update(dispatch, ViewportResized(width=1280), same)
-  assert_false(wide.narrow)
-  assert_true(wide.sidebar_open)
+  for open in [true, false] {
+    let wide = { ..test_model(), narrow: false, sidebar_open: open, }
+    let (_, minimized) = update(dispatch, ViewportResized(width=0), wide)
+    assert_false(minimized.narrow)
+    assert_eq(minimized.sidebar_open, open)
+    let (_, narrow) = update(dispatch, ViewportResized(width=760), minimized)
+    assert_true(narrow.narrow)
+    assert_false(narrow.sidebar_open)
+    let (_, drawer) = update(dispatch, ToggleSidebar, narrow)
+    let (_, resized) = update(dispatch, ViewportResized(width=390), drawer)
+    assert_true(resized.sidebar_open)
+    let (_, restored) = update(dispatch, ViewportResized(width=761), resized)
+    assert_false(restored.narrow)
+    assert_eq(restored.sidebar_open, open)
+  }
 }
 
 ///|

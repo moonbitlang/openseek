@@ -1373,6 +1373,8 @@ priv struct Model {
   // On the narrow layout the sidebar is a full-screen drawer instead of a
   // column, and starts closed.
   sidebar_open : Bool
+  // Snapshot on entry to the narrow layout; drawer actions must not change it.
+  sidebar_open_before_drawer : Bool
   // Which list the sidebar shows. The switch in its header sets this, and it
   // follows the conversation on screen: `sidebar_revealed` is the activation
   // the mode last followed, so only a different one moves it again and a
@@ -2743,10 +2745,8 @@ fn empty_conversation(
 }
 
 ///|
-/// Read `document.hidden` once at startup so a console opened in a background
-/// tab starts paused; headless test runtimes have no document and default to
-/// visible.
-fn initial_page_hidden() -> Bool {
+/// Headless test runtimes have no document and default to visible.
+fn document_hidden() -> Bool {
   guard @interop.js_prop(@js.globalThis, "document") is Some(document) else {
     return false
   }
@@ -2768,7 +2768,7 @@ fn initial_model(
   // resize subscription keeps the flag current through `ViewportResized`.
   // No window (a headless test runtime) reads as the wide layout.
   let narrow = match @interop.viewport_width() {
-    Some(width) => width <= NarrowBreakpoint
+    Some(width) => !document_hidden() && width > 0 && width <= NarrowBreakpoint
     None => false
   }
   // The device a Connect page first works on. The desktop window's is its
@@ -2847,7 +2847,7 @@ fn initial_model(
     is_desktop: desktop,
     is_android_app: android,
     window_focused: !desktop || @interop.page_has_focus(),
-    page_hidden: !desktop && initial_page_hidden(),
+    page_hidden: !desktop && document_hidden(),
     app_version: "development",
     console_url: None,
     // Every page is the console. A browser page signs in against the relay
@@ -2872,6 +2872,7 @@ fn initial_model(
     fps_overlay_enabled: false,
     narrow,
     sidebar_open: !narrow,
+    sidebar_open_before_drawer: true,
     sidebar_mode: if !desktop && page_device is None {
       ChatMode
     } else {

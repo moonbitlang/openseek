@@ -678,7 +678,27 @@ fn main {
       subscriptions=(model, emit) => {
         let subs : Array[@sub.Sub] = [
           @sub.on_resize(
-            emit.map(viewport => ViewportResized(width=viewport.width.to_int())),
+            @cmd.Emit(viewport => {
+              if document_hidden() || viewport.height <= 0 {
+                @cmd.none
+              } else {
+                emit(ViewportResized(width=viewport.width.to_int()))
+              }
+            }),
+          ),
+          @sub.on_visibility_change(
+            @cmd.Emit(hidden => {
+              let polling = if model.is_desktop {
+                @cmd.none
+              } else {
+                emit(PageVisibilityChanged(hidden~))
+              }
+              if !hidden && @interop.viewport_width() is Some(width) {
+                @cmd.batch([polling, emit(ViewportResized(width~))])
+              } else {
+                polling
+              }
+            }),
           ),
           app_shortcut_subscription(emit, model),
           language_subscription(emit),
@@ -769,12 +789,6 @@ fn main {
               model.display.theme.is_dark(model.system_dark),
               model.display.app_font_size,
               emit.map((_ : Unit) => AppToggleMaximizedRequested),
-            ),
-          )
-        } else {
-          subs.push(
-            @sub.on_visibility_change(
-              emit.map(hidden => PageVisibilityChanged(hidden~)),
             ),
           )
         }
