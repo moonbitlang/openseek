@@ -23,6 +23,8 @@ pub fn endpoints(HostState, HostConnection, @engine.EngineManager, () -> Unit) -
 
 pub async fn frontend_entry_path(@resources.Resources) -> String
 
+pub async fn macos_bundle_subprocess_override(@resources.Resources) -> String?
+
 pub fn new_host_state(String, runtime_dir? : @pathx.Path, executable? : String, app_version? : String, resources? : HostResources) -> HostState
 
 pub async fn open_codex_config(@pathx.Path?) -> Unit

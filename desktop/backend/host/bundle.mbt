@@ -75,3 +75,62 @@ async test "development frontend comes from the declared resource root" {
     development,
   )
 }
+
+///|
+async test "macos bundle subprocess override resolves renamed outer app bundle" {
+  let root : @pathx.Path = @fs.tmpdir(prefix="openseek-macos-helper-")
+  defer @fs.remove(root.to_string(), recursive=true)
+  let contents = root.join("SeekMoon.app").join("Contents")
+  let resources = contents.join("Resources")
+  let frameworks = contents.join("Frameworks")
+  @fs.mkdir(resources.to_string(), recursive=true)
+  for
+    helper in [
+      "MoonBit365 Helper", "MoonBit365 Helper (GPU)", "MoonBit365 Helper (Plugin)",
+      "MoonBit365 Helper (Renderer)",
+    ] {
+    let exe = frameworks
+      .join("\{helper}.app")
+      .join("Contents")
+      .join("MacOS")
+      .join(helper)
+    @fs.mkdir(exe.dirname().to_string(), recursive=true)
+    @fs.write_text(exe.to_string(), "helper", create_mode=CreateOrTruncate)
+  }
+  let expected = frameworks
+    .join("MoonBit365 Helper.app")
+    .join("Contents")
+    .join("MacOS")
+    .join("MoonBit365 Helper")
+    .to_string()
+  assert_eq(
+    macos_bundle_subprocess_override({ dir: resources, packaged: true, }),
+    Some(expected),
+  )
+  // Unpackaged runs never override Proton's subprocess resolution.
+  assert_eq(
+    macos_bundle_subprocess_override({ dir: resources, packaged: false, }),
+    None,
+  )
+}
+
+///|
+async test "macos bundle subprocess override stays inactive when outer name matches helper" {
+  let root : @pathx.Path = @fs.tmpdir(prefix="openseek-macos-helper-match-")
+  defer @fs.remove(root.to_string(), recursive=true)
+  let contents = root.join("MoonBit365.app").join("Contents")
+  let resources = contents.join("Resources")
+  let exe = contents
+    .join("Frameworks")
+    .join("MoonBit365 Helper.app")
+    .join("Contents")
+    .join("MacOS")
+    .join("MoonBit365 Helper")
+  @fs.mkdir(resources.to_string(), recursive=true)
+  @fs.mkdir(exe.dirname().to_string(), recursive=true)
+  @fs.write_text(exe.to_string(), "helper", create_mode=CreateOrTruncate)
+  assert_eq(
+    macos_bundle_subprocess_override({ dir: resources, packaged: true, }),
+    None,
+  )
+}

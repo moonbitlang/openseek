@@ -46,6 +46,14 @@ fn main {
     dir: @proton.resource_dir(),
     packaged: @proton.is_packaged(),
   }
+  // An existing SeekMoon.app updated in place keeps its outer directory name
+  // while its Frameworks folder carries `MoonBit365 Helper.app`. Proton derives
+  // the default helper path from the outer `.app` name unless overridden here.
+  if @async.platform is MacOS &&
+    @env.get_env_var("PROTON_SUBPROCESS_PATH").unwrap_or("").is_blank() &&
+    @host.macos_bundle_subprocess_override(resources) is Some(subprocess) {
+    @env.set_env_var("PROTON_SUBPROCESS_PATH", subprocess)
+  }
   let frontend_entry = @host.frontend_entry_path(resources)
   let engine = @engine.engine_command(resources)
   // Links the application page leaves through, opened once the application
