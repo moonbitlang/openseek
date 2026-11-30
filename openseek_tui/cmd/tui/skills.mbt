@@ -1,34 +1,11 @@
 ///|
-/// `/skills` — inspect installed skills or toggle a global skill's enabled
-/// state.
+/// `/skills` — inspect installed workspace and global skills.
 fn handle_skills_command(arguments : String, cmds : Array[Cmd]) -> Unit {
-  let trimmed = arguments.trim().to_owned()
-  if trimmed.is_empty() {
+  if arguments.is_blank() {
     cmds.push(ListSkills)
-    return
+  } else {
+    cmds.push(AppendItem(Error("/skills does not accept arguments")))
   }
-  for entry in [("enable", true), ("disable", false)] {
-    let (verb, enabled) = entry
-    if trimmed.strip_prefix(verb) is Some(rest) &&
-      (rest.is_empty() || rest.has_prefix(" ")) {
-      let raw = rest.trim()
-      let id = match raw {
-        ['"', .. inner, '"'] => inner.to_owned()
-        _ => raw.to_owned()
-      }
-      if id.is_empty() {
-        cmds.push(AppendItem(Error("usage: /skills \{verb} <id>")))
-      } else {
-        cmds.push(SetSkillEnabled(id~, enabled~))
-      }
-      return
-    }
-  }
-  cmds.push(
-    AppendItem(
-      Error("usage: /skills | /skills enable <id> | /skills disable <id>"),
-    ),
-  )
 }
 
 ///|
@@ -87,9 +64,6 @@ async fn format_skills_summary(
       }
       if !skill.enabled {
         tags.push("disabled")
-      }
-      if skill.id != skill.name {
-        tags.push("id: \{skill.id}")
       }
       let tag_text = if tags.is_empty() {
         ""

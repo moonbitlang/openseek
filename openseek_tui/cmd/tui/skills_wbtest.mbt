@@ -25,43 +25,13 @@ fn skills_error_count(cmds : Array[Cmd]) -> Int32 {
 }
 
 ///|
-test "/skills slash command parses list, enable, disable (including spaces and quotes), and rejects bad args" {
+test "/skills slash command lists skills and rejects arguments" {
   let state = skills_test_state()
   guard update(state, UiInput(SlashCommand(name="skills", arguments="")))
     is [ListSkills] else {
     fail("expected bare /skills to emit ListSkills")
   }
-  guard update(
-      state,
-      UiInput(SlashCommand(name="skills", arguments="enable moonbitlang-typst")),
-    )
-    is [SetSkillEnabled(id="moonbitlang-typst", enabled=true)] else {
-    fail("expected /skills enable to emit SetSkillEnabled(enabled=true)")
-  }
-  guard update(
-      state,
-      UiInput(
-        SlashCommand(name="skills", arguments="disable moonbitlang-office-cli"),
-      ),
-    )
-    is [SetSkillEnabled(id="moonbitlang-office-cli", enabled=false)] else {
-    fail("expected /skills disable to emit SetSkillEnabled(enabled=false)")
-  }
-  guard update(
-      state,
-      UiInput(SlashCommand(name="skills", arguments="disable My notes")),
-    )
-    is [SetSkillEnabled(id="My notes", enabled=false)] else {
-    fail("expected /skills disable to accept IDs with spaces")
-  }
-  guard update(
-      state,
-      UiInput(SlashCommand(name="skills", arguments="enable \"Release Notes\"")),
-    )
-    is [SetSkillEnabled(id="Release Notes", enabled=true)] else {
-    fail("expected /skills enable to accept quoted IDs")
-  }
-  for bad in ["sync", "enable", "disable  ", "enable \"\"", "unknown"] {
+  for bad in ["sync", "enable moonbitlang-typst", "unknown"] {
     let cmds = update(
       state,
       UiInput(SlashCommand(name="skills", arguments=bad)),
@@ -86,26 +56,6 @@ test "startup built-in sync stays quiet when unchanged or offline, and notifies 
   assert_true(
     update(state, SkillsSynced(installed=2, errors=[]))
     is [AppendItem(Input(Notice(_)))],
-  )
-}
-
-///|
-test "skill toggles emit a notice on success and an error on failure" {
-  let state = skills_test_state()
-  assert_true(
-    update(state, SkillToggled(id="moonbitlang-typst", enabled=false, Ok(())))
-    is [AppendItem(Notice(_))],
-  )
-  assert_true(
-    update(
-      state,
-      SkillToggled(
-        id="moonbitlang-typst",
-        enabled=true,
-        Err("no skill named moonbitlang-typst in the library"),
-      ),
-    )
-    is [AppendItem(Error(_))],
   )
 }
 
@@ -151,11 +101,7 @@ async test "format_skills_summary renders workspace, global, built-in, disabled,
   assert_true(summary.contains("Workspace skills"))
   assert_true(summary.contains("deploy — Release workflow."))
   assert_true(summary.contains("Global skills"))
-  assert_true(
-    summary.contains(
-      "typst [built-in, disabled, id: moonbitlang-typst] — Typeset PDFs.",
-    ),
-  )
+  assert_true(summary.contains("typst [built-in, disabled] — Typeset PDFs."))
   assert_true(summary.contains("Built-in skills sync in progress…"))
   assert_true(summary.contains("moonbitlang/office-cli: network unreachable"))
 }

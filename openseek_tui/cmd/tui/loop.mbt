@@ -876,20 +876,6 @@ fn update(state : State, message : Msg) -> Array[Cmd] {
       )
     SkillsListed(Err(error)) =>
       cmds.push(AppendItem(Error("could not list skills: \{error}")))
-    SkillToggled(id~, enabled~, Ok(_)) => {
-      let message = match (enabled, state.session_created) {
-        (true, true) => "Skill \{id} enabled (applies to new sessions)."
-        (true, false) => "Skill \{id} enabled."
-        (false, true) =>
-          "Skill \{id} disabled (moved immediately; omitted from new sessions)."
-        (false, false) => "Skill \{id} disabled."
-      }
-      cmds.push(AppendItem(command_notice(message)))
-    }
-    SkillToggled(id~, enabled~, Err(error)) => {
-      let verb = if enabled { "enable" } else { "disable" }
-      cmds.push(AppendItem(Error("could not \{verb} skill \{id}: \{error}")))
-    }
     // Tick is a 1s heartbeat: it keeps the message loop turning so the trailing
     // refresh_ui re-runs (the elapsed-time activity line keeps advancing during
     // quiet stretches) and steps the `/loop` countdown. Bookkeeping only — a
@@ -1028,17 +1014,6 @@ async fn run_message_loop(
             messages.put(SkillsListed(result))
           }
         }
-        SetSkillEnabled(id~, enabled~) =>
-          group.spawn_bg(no_wait=true) <| () => {
-            let result = try
-              @skill_library.set_skill_enabled(id, enabled~, library_dir?)
-            catch {
-              error => Err("\{error}")
-            } noraise {
-              _ => Ok(())
-            }
-            messages.put(SkillToggled(id~, enabled~, result))
-          }
         CompactSession(run_id~) => {
           engine.compact(group, run_id)
           if engine.is_live() {

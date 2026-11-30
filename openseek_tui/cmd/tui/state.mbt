@@ -311,8 +311,6 @@ priv enum Msg {
   )
   // `/skills` finished collecting the global and workspace libraries.
   SkillsListed(Result[String, String])
-  // `/skills enable|disable <id>` finished moving the entry.
-  SkillToggled(id~ : String, enabled~ : Bool, Result[Unit, String])
   Tick
 }
 
@@ -338,7 +336,6 @@ fn Msg::run_id(self : Msg) -> Int32? {
     | BrowserOpened(_)
     | SkillsSynced(..)
     | SkillsListed(_)
-    | SkillToggled(_, ..)
     | Tick => None
   }
 }
@@ -374,8 +371,6 @@ priv enum Cmd {
   OpenViewer
   // `/skills`: inspect global and workspace skills asynchronously.
   ListSkills
-  // `/skills enable|disable <id>`: toggle a global skill's enabled state.
-  SetSkillEnabled(id~ : String, enabled~ : Bool)
   CancelAgent
   // Second Ctrl-C while already interrupting: the cancel command was not
   // enough, so kill the engine process outright.

@@ -367,10 +367,7 @@ fn tui_slash_commands() -> Array[@ui.SlashCommandSpec] {
       name="status",
       description="show TUI and openseek versions and session status",
     ),
-    SlashCommandSpec(
-      name="skills",
-      description="list or manage skills: /skills | /skills enable <id> | /skills disable <id>",
-    ),
+    SlashCommandSpec(name="skills", description="list installed skills"),
   ]
 }
 
