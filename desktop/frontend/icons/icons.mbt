@@ -36,8 +36,11 @@ fn svg_circle(cx : String, cy : String, r : String) -> @svg.Svg {
 }
 
 ///|
+/// A geometrically centered 16×16 plus sign. The bundled codicon font places
+/// its 1px strokes on integer coordinates (7..8), which sits half a unit
+/// up-left of center inside square icon buttons.
 pub fn icon_add() -> @html.Html {
-  @html.span(class="codicon codicon-add", "")
+  codicon("M8.5 7.5V1.5H7.5V7.5H1.5V8.5H7.5V14.5H8.5V8.5H14.5V7.5H8.5Z")
 }
 
 ///|
