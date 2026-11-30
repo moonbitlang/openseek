@@ -1,182 +1,23 @@
 ///|
 struct ActionsMonitor {
-  attached : @async.Queue[Unit]
-  watches : Map[String, ActionsPullRequest]
+  changed : @async.Queue[Unit]
+  sessions : Map[String, SessionWatch]
 }
 
 ///|
-priv struct ActionsPullRequest {
-  subscribers : Map[String, ActionsWatch]
-  mut retry_at : Int64
-}
-
-///|
-priv struct ActionsWatch {
-  samples : @async.Queue[ActionsSample]
-  mut task : @async.Task[Unit]?
-}
-
-///|
-priv struct ActionsSample {
-  round : Int64
-  snapshot : @github.PullRequestCheckSnapshot
+priv struct SessionWatch {
+  monitor : @monitor.Monitor
+  deliveries : Map[String, (Ref[@monitor.Ticket], @async.Task[Unit])]
+  unavailable : Set[String]
 }
 
 ///|
 pub fn ActionsMonitor::ActionsMonitor() -> ActionsMonitor {
-  { attached: Queue(kind=DiscardOldest(1)), watches: Map([]), }
+  { changed: Queue(kind=DiscardOldest(1)), sessions: {}, }
 }
 
 ///|
-/// Run the monitor and its delivery workers until the caller cancels it.
-pub async fn ActionsMonitor::start(
-  self : ActionsMonitor,
-  notify~ : async (Notice) -> Unit,
-) -> Unit {
-  @async.with_task_group(group => self.poll(group, notify))
-}
-
-///|
-pub fn ActionsMonitor::stop_session(
-  self : ActionsMonitor,
-  session~ : String,
-) -> Unit {
-  for url in self.watches.keys().collect() {
-    if self.remove_watch(session, url) is Some({ task: Some(task), .. }) {
-      task.cancel()
-    }
-  }
-}
-
-///|
-fn ActionsMonitor::remove_watch(
-  self : ActionsMonitor,
-  session : String,
-  url : String,
-  expected? : ActionsWatch,
-) -> ActionsWatch? {
-  guard self.watches.get(url) is Some(pr) &&
-    pr.subscribers.get(session) is Some(watch) else {
-    return None
-  }
-  // A finishing worker must not remove a replacement for this subscription.
-  guard !(expected is Some(previous) && !physical_equal(previous, watch)) else {
-    return None
-  }
-  pr.subscribers.remove(session)
-  if pr.subscribers.is_empty() {
-    self.watches.remove(url)
-  }
-  Some(watch)
-}
-
-///|
-/// Replace one session's subscriptions from its committed artifact snapshot.
-/// Registration is synchronous and can precede `start`.
-pub fn ActionsMonitor::set_artifacts(
-  self : ActionsMonitor,
-  session~ : String,
-  artifacts~ : @protocol.SessionArtifacts,
-) -> Unit {
-  let urls : Set[String] = Set([])
-  for artifact in artifacts.artifacts {
-    guard artifact.type_ is PullRequest &&
-      @github.canonical_pull_request_url(artifact.url) is Some(url) else {
-      continue
-    }
-    urls.insert(url)
-  }
-  for url in self.watches.keys().collect() {
-    if !urls.contains(url) &&
-      self.remove_watch(session, url) is Some({ task: Some(task), .. }) {
-      task.cancel()
-    }
-  }
-  for url in urls {
-    let pr = self.watches.get_or_init(url, () => {
-      subscribers: Map([]),
-      retry_at: 0L,
-    })
-    guard !pr.subscribers.contains(session) else { continue }
-    pr.subscribers[session] = {
-      samples: Queue(kind=DiscardOldest(1)),
-      task: None,
-    }
-    ignore(self.attached.try_put(()) catch { _ => false })
-  }
-}
-
-///|
-fn contains_pr(artifacts : @protocol.SessionArtifacts, url : String) -> Bool {
-  artifacts.artifacts.any(artifact => {
-    artifact.type_ is PullRequest &&
-    @github.canonical_pull_request_url(artifact.url) == Some(url)
-  })
-}
-
-///|
-async fn ActionsMonitor::poll(
-  self : ActionsMonitor,
-  group : @async.TaskGroup,
-  notify : async (Notice) -> Unit,
-) -> Unit {
-  let mut round = 0L
-  for ;; {
-    while self.watches.is_empty() {
-      self.attached.get()
-    }
-    let now = @async.now()
-    let pending : Array[(String, ActionsPullRequest)] = []
-    for url, pr in self.watches {
-      if pr.retry_at <= now {
-        pending.push((url, pr))
-      }
-    }
-    if !pending.is_empty() {
-      round += 1
-      let snapshots = @github.pull_request_checks_batch(
-        pending.map(entry => entry.0),
-      )
-      for (url, pr) in pending {
-        guard self.watches.get(url) is Some(live) &&
-          physical_equal(pr, live) &&
-          snapshots.get(url) is Some(snapshot) else {
-          continue
-        }
-        pr.retry_at = if snapshot is ChecksUnavailable(_) {
-          @async.now() + 60000L
-        } else {
-          0L
-        }
-        for session, watch in pr.subscribers {
-          if watch.task is None {
-            watch.task = Some(
-              group.spawn(no_wait=true, allow_failure=true, () => {
-                self.watch_actions(session, url, watch, notify)
-              }),
-            )
-          }
-          ignore(
-            watch.samples.try_put({ round, snapshot, }) catch {
-              _ => false
-            },
-          )
-        }
-        if snapshot is ChecksClosed {
-          self.watches.remove(url)
-        }
-      }
-    }
-    @async.sleep(15000)
-  }
-}
-
-///|
-#derive(Eq)
-pub enum Outcome {
-  Failed
-  Passed
-}
+pub using @monitor {type Outcome}
 
 ///|
 pub struct Notice {
@@ -187,83 +28,172 @@ pub struct Notice {
 }
 
 ///|
-async fn ActionsMonitor::watch_actions(
+pub fn ActionsMonitor::stop_session(
   self : ActionsMonitor,
-  session : String,
-  url : String,
-  watch : ActionsWatch,
-  notify : async (Notice) -> Unit,
+  session~ : String,
 ) -> Unit {
-  defer ignore(self.remove_watch(session, url, expected=watch))
-  let mut previous_head = None
-  let mut green : (Int64, Array[String])? = None
-  let mut reported : Outcome? = None
-  let mut unavailable = false
-  for ;; {
-    let sample = watch.samples.get()
-    if sample.snapshot is ChecksClosed {
-      return
+  if self.sessions.get(session) is Some(watch) {
+    self.sessions.remove(session)
+    for _, delivery in watch.deliveries {
+      delivery.1.cancel()
     }
-    // Re-read the saved list because a different host can remove the PR or
-    // archive the session while the shared GitHub request is in flight.
-    let snapshot : @github.PullRequestCheckSnapshot = try {
-      let artifacts = @session_store.list_artifacts(session)
-      guard contains_pr(artifacts, url) else { return }
-      sample.snapshot
-    } catch {
-      error => ChecksUnavailable("\{error}")
+    ignore(self.changed.try_put(()) catch { _ => false })
+  }
+}
+
+///|
+pub fn ActionsMonitor::set_artifacts(
+  self : ActionsMonitor,
+  session~ : String,
+  artifacts~ : @protocol.SessionArtifacts,
+) -> Unit {
+  let urls = artifacts.artifacts.filter_map(a => {
+    if a.type_ is PullRequest {
+      Some(a.url)
+    } else {
+      None
     }
-    let (head, checks) = match snapshot {
-      ChecksClosed => return
-      ChecksOpen(head~, checks~) => (head, checks)
-      ChecksUnavailable(error) => {
-        if !unavailable {
-          if @xlog.warn() is Some(event) {
-            event
-            ..write_object_begin()
-            ..write_object_field("event", "actions_monitor_unavailable")
-            ..write_object_field("session", session)
-            ..write_object_field("pr", url)
-            ..write_object_field("error", error)
-            .write_object_end()
-          }
-        }
-        unavailable = true
-        green = None
-        continue
-      }
-    }
-    unavailable = false
-    if previous_head != Some(head) {
-      previous_head = Some(head)
-      green = None
-      reported = None
-    }
-    let outcome = match checks {
-      ChecksFailed => {
-        green = None
-        Some(Failed)
-      }
-      ChecksWaiting(retrying~) => {
-        green = None
-        if retrying {
-          reported = None
-        }
-        None
-      }
-      ChecksPassed(checks) => {
-        let settled = green == Some((sample.round - 1L, checks))
-        green = Some((sample.round, checks))
-        if settled {
-          Some(Passed)
-        } else {
-          None
-        }
-      }
-    }
-    if outcome is Some(outcome) && reported != Some(outcome) {
-      notify({ session, url, head, outcome, })
-      reported = Some(outcome)
+  })
+  let watch = self.sessions.get_or_init(session, () => {
+    monitor: Monitor(),
+    deliveries: {},
+    unavailable: Set([]),
+  })
+  watch.monitor.set_urls(urls)
+  if watch.monitor.is_empty() {
+    self.stop_session(session~)
+    return
+  }
+  for url in watch.deliveries.keys().collect() {
+    if watch.deliveries.get(url) is Some((ticket, task)) &&
+      !watch.monitor.is_pending(ticket.val) {
+      watch.deliveries.remove(url)
+      task.cancel()
     }
   }
+  let attached = urls.filter_map(@github.canonical_pull_request_url)
+  for url in watch.unavailable.iter().collect() {
+    if !attached.contains(url) {
+      watch.unavailable.remove(url)
+    }
+  }
+  ignore(self.changed.try_put(()) catch { _ => false })
+}
+
+///|
+pub async fn ActionsMonitor::start(
+  self : ActionsMonitor,
+  notify~ : async (Notice) -> Unit,
+) -> Unit {
+  @async.with_task_group(group => {
+    for ;; {
+      let now = @async.now()
+      let urls : Set[String] = Set([])
+      let pending = []
+      let mut delay : Int64? = None
+      for session, watch in self.sessions {
+        let queries = watch.monitor.due(now)
+        if !queries.is_empty() {
+          pending.push((session, watch, queries))
+          for query in queries {
+            urls.insert(query.url)
+          }
+        }
+        if watch.monitor.delay(now) is Some(t) {
+          delay = Some(delay.map_or(t, prev => prev.min(t)))
+        }
+      }
+      if urls.is_empty() {
+        match delay {
+          Some(ms) =>
+            ignore(
+              @async.with_timeout_opt(ms.to_int(), () => self.changed.get()),
+            )
+          None => self.changed.get()
+        }
+        continue
+      }
+      let results = @github.pull_request_checks_batch(urls.iter().collect())
+      for entry in pending {
+        let (session, watch, queries) = entry
+        // A different Desktop host may have detached or archived the session
+        // while the GitHub query was in flight.
+        let saved : Result[Set[String], Error] = try {
+          let artifacts = @session_store.list_artifacts(session)
+          Ok(
+            Set::from_array(
+              artifacts.artifacts.filter_map(a => {
+                if a.type_ is PullRequest {
+                  @github.canonical_pull_request_url(a.url)
+                } else {
+                  None
+                }
+              }),
+            ),
+          )
+        } catch {
+          error => Err(error)
+        }
+        guard self.sessions.get(session) is Some(live) &&
+          physical_equal(live, watch) else {
+          continue
+        }
+        for query in queries {
+          let url = query.url
+          let sample : @github.PullRequestCheckSnapshot = match saved {
+            Err(error) => ChecksUnavailable(error.to_string())
+            Ok(links) if !links.contains(url) => ChecksClosed
+            _ =>
+              results
+              .get(url)
+              .unwrap_or(ChecksUnavailable("GitHub omitted the pull request"))
+          }
+          if sample is ChecksUnavailable(error) {
+            if !watch.unavailable.contains(url) {
+              watch.unavailable.insert(url)
+              if @xlog.warn() is Some(event) {
+                let _ = event
+                  ..write_object_begin()
+                  ..write_object_field("event", "actions_monitor_unavailable")
+                  ..write_object_field("session", session)
+                  ..write_object_field("pr", url)
+                  ..write_object_field("error", error)
+                  ..write_object_end()
+              }
+            }
+          } else {
+            watch.unavailable.remove(url)
+          }
+          if watch.monitor.record(query, sample, @async.now()) is Some(first) {
+            let active = Ref(first.ticket)
+            let task = group.spawn(no_wait=true, allow_failure=true, () => {
+              for current = first; watch.monitor.is_pending(current.ticket); {
+                active.val = current.ticket
+                notify({
+                  session,
+                  url,
+                  head: current.head,
+                  outcome: current.outcome,
+                })
+                match watch.monitor.settle(current.ticket) {
+                  Some(next) => continue next
+                  None => break
+                }
+              }
+              if watch.deliveries.get(url) is Some((ticket, _)) &&
+                physical_equal(ticket, active) {
+                watch.deliveries.remove(url)
+              }
+            })
+            if watch.monitor.is_pending(active.val) {
+              watch.deliveries[url] = (active, task)
+            }
+          }
+        }
+        if watch.monitor.is_empty() {
+          self.stop_session(session~)
+        }
+      }
+    }
+  })
 }

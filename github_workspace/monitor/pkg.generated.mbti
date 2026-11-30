@@ -1,0 +1,42 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/github_workspace/monitor"
+
+import {
+  "moonbitlang/github_workspace",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+type Monitor
+pub fn Monitor::Monitor() -> Self
+pub fn Monitor::delay(Self, Int64) -> Int64?
+pub fn Monitor::due(Self, Int64) -> Array[Ticket]
+pub fn Monitor::is_empty(Self) -> Bool
+pub fn Monitor::is_pending(Self, Ticket) -> Bool
+pub fn Monitor::record(Self, Ticket, @github_workspace.PullRequestCheckSnapshot, Int64) -> Notice?
+pub fn Monitor::set_urls(Self, Array[String]) -> Unit
+pub fn Monitor::settle(Self, Ticket) -> Notice?
+
+pub struct Notice {
+  ticket : Ticket
+  head : String
+  outcome : Outcome
+}
+
+#derive(Eq)
+pub enum Outcome {
+  Failed
+  Passed
+}
+
+pub(all) struct Ticket {
+  url : String
+  id : Int64
+}
+
+// Type aliases
+
+// Traits
