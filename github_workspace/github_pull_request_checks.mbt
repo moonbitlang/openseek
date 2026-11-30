@@ -1,5 +1,6 @@
 ///|
-pub enum PullRequestChecks {
+#derive(ToJson, FromJson)
+pub(all) enum PullRequestChecks {
   ChecksWaiting(retrying~ : Bool)
   ChecksFailed
   // Store the sorted rollup so newly registered checks restart the green wait.

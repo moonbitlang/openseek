@@ -2,6 +2,7 @@
 package "moonbitlang/github_workspace"
 
 import {
+  "moonbitlang/core/json",
   "moonbitlang/github_workspace/types",
 }
 
@@ -47,13 +48,15 @@ pub fn GithubError::to_string(Self) -> String
 pub impl Show for GithubError
 
 // Types and methods
+#derive(@json.FromJson, @json.ToJson)
 pub(all) enum PullRequestCheckSnapshot {
   ChecksOpen(head~ : String, checks~ : PullRequestChecks)
   ChecksClosed
   ChecksUnavailable(String)
 }
 
-pub enum PullRequestChecks {
+#derive(@json.FromJson, @json.ToJson)
+pub(all) enum PullRequestChecks {
   ChecksWaiting(retrying~ : Bool)
   ChecksFailed
   ChecksPassed(Array[String])
