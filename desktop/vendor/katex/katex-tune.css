@@ -1226,7 +1226,8 @@
   /* Modified */
   /* Inconsistent bounding box at different font sizes. */
   /* Also see: https://github.com/KaTeX/KaTeX/issues/3965 */
-  padding-top: 1px;
+  padding-top: 0.1em;
+  padding-bottom: 0.15em;
 }
 .katex-display > .katex > .katex-html {
   display: block;

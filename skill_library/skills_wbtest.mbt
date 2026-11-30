@@ -51,7 +51,7 @@ async fn RegistryProbe::leave(self : RegistryProbe) -> Unit {
 fn zip_of(files : Array[(String, Bytes)]) -> Bytes raise {
   let archive = @zip.Archive::Archive()
   for file in files {
-    archive.add(file.0, file.1)
+    archive.insert(file.0, file.1)
   }
   @zip.write(archive)
 }
