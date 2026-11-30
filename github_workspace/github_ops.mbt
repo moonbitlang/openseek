@@ -27,6 +27,8 @@ const PullRequestCandidates : Int32 = 5
 const PullRequestFields : String = "number,title,state,url,baseRefName,isDraft,additions,deletions,changedFiles,statusCheckRollup,isCrossRepository"
 
 ///|
+/// FIXME: A Wasm artifact can run on a different OS than its build host.
+/// Select the gh filename and home directory from the runtime host.
 #cfg(platform="windows")
 const GhExecutable : String = "gh.exe"
 

@@ -13,7 +13,7 @@ fn to_workspace_github_checkout_changes(
 ///|
 fn to_workspace_github_checkout_payload(
   value : @protocol.GithubCheckoutPayload,
-) -> @workspace.GithubCheckoutPayload {
+) -> @workspace.GithubCheckoutPayload raise @pathx.InvalidResourcePath {
   {
     cwd: native_cwd(value.cwd),
     repository_url: value.repository_url,
@@ -48,7 +48,7 @@ fn to_desktop_github_checkout_status(
 ///|
 fn to_workspace_github_pull_request_payload(
   value : @protocol.GithubPullRequestPayload,
-) -> @workspace.GithubPullRequestPayload {
+) -> @workspace.GithubPullRequestPayload raise @pathx.InvalidResourcePath {
   {
     cwd: native_cwd(value.cwd),
     repository_url: value.repository_url,
@@ -173,7 +173,7 @@ fn to_workspace_github_list_kind(
 ///|
 fn to_workspace_github_list_payload(
   value : @protocol.GithubListPayload,
-) -> @workspace.GithubListPayload {
+) -> @workspace.GithubListPayload raise @pathx.InvalidResourcePath {
   {
     cwd: native_cwd(value.cwd),
     kind: to_workspace_github_list_kind(value.kind),
@@ -197,7 +197,7 @@ fn to_desktop_github_list_reply(
 ///|
 fn to_workspace_github_review_file_payload(
   value : @protocol.GithubReviewFilePayload,
-) -> @workspace.GithubReviewFilePayload {
+) -> @workspace.GithubReviewFilePayload raise @pathx.InvalidResourcePath {
   {
     cwd: native_cwd(value.cwd),
     path: value.path,
@@ -308,7 +308,7 @@ fn to_workspace_github_review_action(
 ///|
 fn to_workspace_github_review_mutation_payload(
   value : @protocol.GithubReviewMutationPayload,
-) -> @workspace.GithubReviewMutationPayload {
+) -> @workspace.GithubReviewMutationPayload raise @pathx.InvalidResourcePath {
   {
     cwd: native_cwd(value.cwd),
     url: value.url,

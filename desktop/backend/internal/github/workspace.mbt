@@ -6,19 +6,21 @@ pub using @workspace {
 }
 
 ///|
-/// Resource paths use /C:/ on Windows. Forward an invalid path as empty so
-/// each operation retains its existing error or empty-result behavior.
-fn native_cwd(resource_path : String) -> String {
-  (@pathx.Absolute::parse_resource_path(resource_path) catch { _ => return "" }).to_string()
+/// Convert a Desktop resource path (for example /C:/workspace) to its native spelling.
+fn native_cwd(
+  resource_path : String,
+) -> String raise @pathx.InvalidResourcePath {
+  @pathx.Absolute::parse_resource_path(resource_path).to_string()
 }
 
 ///|
 pub async fn checkout(
   payload : @protocol.GithubCheckoutPayload,
 ) -> @protocol.GithubCheckoutReply {
-  to_desktop_github_checkout_reply(
-    @workspace.checkout(to_workspace_github_checkout_payload(payload)),
-  )
+  let request = to_workspace_github_checkout_payload(payload) catch {
+    error => return CheckoutFailure(error.to_string(), None)
+  }
+  to_desktop_github_checkout_reply(@workspace.checkout(request))
 }
 
 ///|
@@ -44,7 +46,9 @@ pub async fn current_pull_request(
   payload : @protocol.GitPullRequestPayload,
 ) -> @protocol.GitPullRequestReply {
   let cwd = if payload.cwd is Some(cwd) {
-    native_cwd(cwd)
+    native_cwd(cwd) catch {
+      _ => return { pull_request: None, compare_url: None, branch: None, }
+    }
   } else if @work_dir.session_cwd(payload.session) is Some(dir) {
     dir.to_string()
   } else {
@@ -95,27 +99,33 @@ pub async fn pull_request_summaries(
 pub async fn review_file(
   payload : @protocol.GithubReviewFilePayload,
 ) -> @protocol.GithubReviewFileReply {
-  to_desktop_github_review_file_reply(
-    @workspace.review_file(to_workspace_github_review_file_payload(payload)),
-  )
+  let request = to_workspace_github_review_file_payload(payload) catch {
+    error =>
+      return ReviewFileFailed(
+        "Could not load this file at the GitHub PR revision. \{error}",
+      )
+  }
+  to_desktop_github_review_file_reply(@workspace.review_file(request))
 }
 
 ///|
 pub async fn review(
   payload : @protocol.GithubWorkspacePayload,
 ) -> @protocol.GithubReviewReply {
-  to_desktop_github_review_reply(@workspace.review(native_cwd(payload.cwd)))
+  let cwd = native_cwd(payload.cwd) catch {
+    error => return ReviewLoadFailed(error.to_string())
+  }
+  to_desktop_github_review_reply(@workspace.review(cwd))
 }
 
 ///|
 pub async fn mutate_review(
   payload : @protocol.GithubReviewMutationPayload,
 ) -> @protocol.GithubReviewMutationReply {
-  to_desktop_github_review_mutation_reply(
-    @workspace.mutate_review(
-      to_workspace_github_review_mutation_payload(payload),
-    ),
-  )
+  let request = to_workspace_github_review_mutation_payload(payload) catch {
+    error => return ReviewMutationFailure(error.to_string())
+  }
+  to_desktop_github_review_mutation_reply(@workspace.mutate_review(request))
 }
 
 ///|
