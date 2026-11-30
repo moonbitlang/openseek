@@ -72,8 +72,6 @@ pub(all) enum ScrollPosition {
   Pinned
   Unpinned(ScrollAnchor)
 }
-pub fn ScrollPosition::equal(Self, Self) -> Bool
-pub fn ScrollPosition::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum Source {

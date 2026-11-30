@@ -32,20 +32,17 @@ pub(all) enum ScrollPosition {
 }
 
 ///|
-pub extend ScrollPosition with Eq::{equal, not_equal}
-
-///|
-const SCROLL_RESTORE_TOLERANCE : Double = 0.5
+const ScrollRestoreTolerance : Double = 0.5
 
 ///|
 /// Consecutive quiet animation frames required before stopping post-render
 /// stabilization. The first rAF after `after_render` can run before the
 /// browser's `content-visibility: auto` proximity update lays out rows above
 /// the restored anchor.
-const SCROLL_RESTORE_QUIET_FRAMES : Int32 = 2
+const ScrollRestoreQuietFrames : Int32 = 2
 
 ///|
-const SCROLL_RESTORE_MAX_FRAMES : Int32 = 8
+const ScrollRestoreMaxFrames : Int32 = 8
 
 ///|
 fn is_laid_out(element : @dom.Element) -> Bool {
@@ -180,7 +177,7 @@ fn resolve_row_by_id(stream : @dom.Element, row_id : String?) -> @dom.Element? {
 
 ///|
 fn scroll_adjustment_for_delta(current_top : Double, delta : Double) -> Double? {
-  if delta.abs() <= SCROLL_RESTORE_TOLERANCE {
+  if delta.abs() <= ScrollRestoreTolerance {
     None
   } else {
     let next = current_top + delta
@@ -202,7 +199,7 @@ fn align_scroll_anchor(
     return false
   }
   transcript.set_scroll_top(next)
-  (transcript.get_scroll_top() - before).abs() > SCROLL_RESTORE_TOLERANCE
+  (transcript.get_scroll_top() - before).abs() > ScrollRestoreTolerance
 }
 
 ///|
@@ -230,19 +227,19 @@ fn apply_scroll_anchor(
     @dom.window().request_animation_frame(_ => {
       guard transcript.get_is_connected() &&
         (transcript.get_scroll_top() - expected_top).abs() <=
-        SCROLL_RESTORE_TOLERANCE &&
+        ScrollRestoreTolerance &&
         resolve() is Some(target) else {
         return
       }
       let moved = align_scroll_anchor(transcript, target, offset)
       let next_quiet = if moved { 0 } else { quiet_frames + 1 }
-      if next_quiet < SCROLL_RESTORE_QUIET_FRAMES {
+      if next_quiet < ScrollRestoreQuietFrames {
         step(transcript.get_scroll_top(), remaining_frames - 1, next_quiet)
       }
     })
     |> ignore
   }
-  step(transcript.get_scroll_top(), SCROLL_RESTORE_MAX_FRAMES, 0)
+  step(transcript.get_scroll_top(), ScrollRestoreMaxFrames, 0)
 }
 
 ///|
