@@ -5,7 +5,7 @@ fn wb_skill(enabled~ : Bool, name~ : String = "widget") -> InstalledItem {
     name,
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", package_path: "", }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled,
   }
@@ -142,7 +142,6 @@ test "catalog replies decode and skip odd entries" {
       {
         name: "acme/widget",
         module_name: "acme/widget",
-        package_path: "",
         version: "1.0.0",
         description: "Build widgets fast.",
         author: "acme",
@@ -151,7 +150,6 @@ test "catalog replies decode and skip odd entries" {
       {
         name: "odd",
         module_name: "",
-        package_path: "",
         version: "1.0.0",
         description: "",
         author: "",
@@ -165,24 +163,4 @@ test "catalog replies decode and skip odd entries" {
   assert_eq(item.version, "1.0.0")
   assert_eq(item.description, "Build widgets fast.")
   assert_eq(source_label(item), "acme/widget@1.0.0")
-}
-
-///|
-test "subpackage skills carry their package path in the source label" {
-  let items = catalog_from_reply(
-    SkillsCatalog([
-      {
-        name: "alice/alpha/cmd/run",
-        module_name: "alice/alpha",
-        package_path: "cmd/run",
-        version: "0.2.0",
-        description: "Run alpha commands",
-        author: "",
-        repository: "",
-      },
-    ]),
-  )
-  guard items is [item] else { fail("expected one catalog item") }
-  assert_eq(source_label(item), "alice/alpha@0.2.0/cmd/run")
-  assert_eq(item.author, "")
 }

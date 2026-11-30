@@ -430,7 +430,6 @@ pub struct WorktreeRemovePayload {
 pub(all) struct InstallSkillPayload {
   module_name : String
   version : String
-  package_path : String?
 }
 
 ///|
@@ -1755,7 +1754,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 16
+pub const HostProtocolRevision : Int32 = 17
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads
@@ -3267,23 +3266,12 @@ pub impl FromJson for InstallSkillPayload with fn from_json(json, path) {
       object.required_json("version"),
       path=path.add_key("version"),
     ),
-    package_path: match object.optional_json("package_path") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("package_path")))
-    },
   }
 }
 
 ///|
 pub impl ToJson for InstallSkillPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["module_name"] = Json(self.module_name)
-  fields["version"] = Json(self.version)
-  if self.package_path is Some(value) {
-    fields["package_path"] = Json(value)
-  }
-  Json(fields)
+  { "module_name": self.module_name, "version": self.version }
 }
 
 ///|

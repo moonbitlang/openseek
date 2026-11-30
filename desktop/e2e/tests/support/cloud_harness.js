@@ -53,7 +53,7 @@ export class CloudHarness {
     this.cloudSkills = [{
       id: 'moonbitlang-typst', name: 'typst', description: 'Compile Typst documents.',
       source: 'moonbitlang/typst@0.1.10',
-      registry: { module_name: 'moonbitlang/typst', package_path: '' },
+      registry: { module_name: 'moonbitlang/typst' },
       enabled: true, builtin: true,
     }];
     this.skillCatalog = [];
@@ -366,7 +366,7 @@ export class CloudHarness {
       const previous = this.cloudSkills.find(skill => skill.id === id);
       const skill = {
         id, name: market.name, description: market.description, source: `${module_name}@${version}`,
-        registry: { module_name, package_path: '' }, enabled: previous?.enabled ?? true, builtin: false,
+        registry: { module_name }, enabled: previous?.enabled ?? true, builtin: false,
       };
       this.cloudSkills = [...this.cloudSkills.filter(item => item.id !== id), skill];
       return json(skill);

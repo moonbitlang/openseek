@@ -1280,7 +1280,6 @@ pub(all) struct ApplyUpdateReply {
 pub(all) struct MarketSkill {
   name : String
   module_name : String
-  package_path : String
   version : String
   description : String
   author : String
@@ -3773,10 +3772,6 @@ pub impl FromJson for MarketSkill with fn from_json(json, path) {
       object.required_json("module_name"),
       path=path.add_key("module_name"),
     ),
-    package_path: @json.from_json(
-      object.required_json("package_path"),
-      path=path.add_key("package_path"),
-    ),
     version: @json.from_json(
       object.required_json("version"),
       path=path.add_key("version"),
@@ -3801,7 +3796,6 @@ pub impl ToJson for MarketSkill with fn to_json(self) {
   {
     "name": Json(self.name),
     "module_name": Json(self.module_name),
-    "package_path": Json(self.package_path),
     "version": Json(self.version),
     "description": Json(self.description),
     "author": Json(self.author),

@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 16;
+    this.hostProtocol = 17;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -841,8 +841,7 @@ export class DesktopBrowserHarness {
           skills: [
             {
               name: 'rabbita',
-              module_name: 'rabbita',
-              package_path: 'moonbitlang/rabbita',
+              module_name: 'moonbit-community/rabbita',
               version: '0.15.4',
               description: 'Elm-style browser UI',
               author: 'MoonBit',
@@ -869,8 +868,8 @@ export class DesktopBrowserHarness {
           id: 'rabbita',
           name: 'Rabbita',
           description: 'Elm-style browser UI',
-          source: 'rabbita@0.15.4/moonbitlang/rabbita',
-          registry: { module_name: 'rabbita', package_path: 'moonbitlang/rabbita' },
+          source: 'moonbit-community/rabbita@0.15.4',
+          registry: { module_name: 'moonbit-community/rabbita' },
           enabled: true,
           builtin: false,
         };

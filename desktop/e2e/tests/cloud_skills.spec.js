@@ -8,7 +8,7 @@ const row = (page, name) => library(page).locator('.skill-row').filter({
 });
 
 const alpha = {
-  name: 'alpha', module_name: 'acme/alpha', package_path: '', version: '1.0.0',
+  name: 'alpha', module_name: 'acme/alpha', version: '1.0.0',
   description: 'Plan alpha work.', author: 'acme', repository: '',
 };
 

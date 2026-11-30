@@ -21121,14 +21121,14 @@ test "installed skills replies are scoped to their source device" {
       name: "old",
       description: "",
       source: "old/source@1.0.0",
-      registry: Some({ module_name: "old/source", package_path: "", }),
+      registry: Some({ module_name: "old/source", }),
       builtin: false,
       enabled: true,
     },
   ]
   let errors : Array[@protocol.BuiltinSkillError] = [
     {
-      registry: { module_name: "builtin/missing", package_path: "", },
+      registry: { module_name: "builtin/missing", },
       message: "Registry offline",
     },
   ]
@@ -21145,7 +21145,7 @@ test "installed skills replies are scoped to their source device" {
       name: "new",
       description: "",
       source: "new/source@1.0.0",
-      registry: Some({ module_name: "new/source", package_path: "", }),
+      registry: Some({ module_name: "new/source", }),
       builtin: false,
       enabled: true,
     },

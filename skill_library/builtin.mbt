@@ -1,39 +1,26 @@
 ///|
-fn builtin_skills() -> Array[RegistrySkillIdentity] {
-  [
-    { module_name: "moonbitlang/typst", package_path: "", },
-    { module_name: "moonbitlang/office-cli", package_path: "", },
-  ]
-}
-
-///|
-/// The standalone registry uses SKILL.md names. Recognize the two built-ins
-/// installed by the module registry so updates retain their library entries.
-fn standalone_identity(
-  identity : RegistrySkillIdentity,
-) -> RegistrySkillIdentity {
-  match (identity.module_name, identity.package_path) {
-    ("moonbitlang/typst", "cli") =>
-      { module_name: "moonbitlang/typst", package_path: "", }
-    ("moonbitlang/office", "") =>
-      { module_name: "moonbitlang/office-cli", package_path: "", }
-    _ => identity
-  }
-}
-
-///|
-fn legacy_builtin_slug(identity : RegistrySkillIdentity) -> String? {
-  match (identity.module_name, identity.package_path) {
-    ("moonbitlang/typst", "") => Some("moonbitlang-typst-cli")
-    ("moonbitlang/office-cli", "") => Some("moonbitlang-office")
-    _ => None
-  }
-}
+let builtin_catalog : ReadOnlyArray[RegistrySkillIdentity] = [
+  { module_name: "moonbitlang/typst", },
+  { module_name: "moonbitlang/office-cli", },
+  { module_name: "moonbit-community/proton", },
+]
 
 ///|
 /// Whether `identity` is one of OpenSeek's registry-synced built-in skills.
 pub fn is_builtin(identity : RegistrySkillIdentity) -> Bool {
-  builtin_skills().contains(identity)
+  builtin_catalog.contains(identity)
+}
+
+///|
+fn is_builtin_install(id : String, identity : RegistrySkillIdentity) -> Bool {
+  is_builtin(identity) && id == slugify(identity.module_name)
+}
+
+///|
+/// Whether this installation is managed by built-in sync. Only the standard
+/// library entry for a built-in registry identity is managed.
+pub fn InstalledSkill::is_builtin(self : InstalledSkill) -> Bool {
+  self.registry is Some(identity) && is_builtin_install(self.id, identity)
 }
 
 ///|
@@ -57,7 +44,7 @@ struct BuiltinSkills {
 ///|
 /// Create a built-in skills tracker for OpenSeek's default built-in catalog.
 pub fn BuiltinSkills::BuiltinSkills() -> BuiltinSkills {
-  { entries: builtin_skills(), errors: [], }
+  { entries: builtin_catalog.iter().collect(), errors: [], }
 }
 
 ///|
@@ -70,11 +57,9 @@ pub fn BuiltinSkills::errors(self : BuiltinSkills) -> Array[BuiltinSkillError] {
 fn BuiltinSkills::clear_error(
   self : BuiltinSkills,
   module_name~ : String,
-  package_path~ : String,
 ) -> Unit {
   self.errors = self.errors.filter(error => {
-    error.registry.module_name != module_name ||
-    error.registry.package_path != package_path
+    error.registry.module_name != module_name
   })
 }
 
@@ -86,10 +71,7 @@ fn BuiltinSkills::record_error(
   on_changed : (() -> Unit)?,
 ) -> Unit {
   let message = "\{error}"
-  self.clear_error(
-    module_name=identity.module_name,
-    package_path=identity.package_path,
-  )
+  self.clear_error(module_name=identity.module_name)
   self.errors.push({ registry: identity, message, })
   if on_changed is Some(callback) {
     callback()
@@ -101,9 +83,10 @@ fn installed_source(
   skills : Array[InstalledSkill],
   identity : RegistrySkillIdentity,
 ) -> String? {
+  let id = slugify(identity.module_name)
   skills
   .iter()
-  .find_first(skill => skill.registry == Some(identity))
+  .find_first(skill => skill.id == id && skill.registry == Some(identity))
   .bind(skill => skill.source)
 }
 
@@ -114,25 +97,17 @@ pub async fn BuiltinSkills::install(
   self : BuiltinSkills,
   module_name~ : String,
   version~ : String,
-  package_path~ : String,
   registry~ : String = DefaultRegistry,
   library_dir? : String,
   on_committed? : () -> Unit,
 ) -> InstalledSkill {
   let library_dir = resolve_library_dir(library_dir)
-  install_skill_impl(
-    module_name~,
-    version~,
-    package_path~,
-    registry~,
-    library_dir~,
-    on_committed=() => {
-      self.clear_error(module_name~, package_path~)
-      if on_committed is Some(callback) {
-        callback()
-      }
-    },
-  ).unwrap()
+  install_skill_impl(module_name~, version~, registry~, library_dir~, on_committed=() => {
+    self.clear_error(module_name~)
+    if on_committed is Some(callback) {
+      callback()
+    }
+  }).unwrap()
 }
 
 ///|
@@ -184,38 +159,24 @@ pub async fn BuiltinSkills::sync(
     try {
       guard catalog
         .iter()
-        .find_first(skill => {
-          skill.module_name == identity.module_name &&
-          skill.package_path == identity.package_path
-        })
+        .find_first(skill => skill.module_name == identity.module_name)
         is Some(skill) else {
         raise SkillsError("built-in skill is missing from the registry catalog")
       }
-      let desired = source_label(
-        skill.module_name,
-        skill.version,
-        skill.package_path,
-      )
+      let desired = skill_reference(skill.module_name, skill.version)
       if expected == Some(desired) {
-        self.clear_error(
-          module_name=identity.module_name,
-          package_path=identity.package_path,
-        )
+        self.clear_error(module_name=identity.module_name)
         continue
       }
       ignore(
         install_skill_impl(
           module_name=identity.module_name,
           version=skill.version,
-          package_path=identity.package_path,
           registry~,
           library_dir~,
           mode=IfUnchanged(expected),
           on_committed=() => {
-            self.clear_error(
-              module_name=identity.module_name,
-              package_path=identity.package_path,
-            )
+            self.clear_error(module_name=identity.module_name)
             committed += 1
             if on_changed is Some(callback) {
               callback()
