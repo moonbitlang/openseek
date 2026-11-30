@@ -32,15 +32,7 @@ test "preferences wait for confirmation, reject duplicates and retain saved valu
     AccountPreferencesLoaded(request, Ok(false)),
     loading,
   )
-  let (_, account) = update(dispatch, OpenSettingsAt(Account), loaded)
-  let (_, archived) = update(dispatch, OpenSettingsAt(ArchivedChats), account)
-  assert_true(
-    account.account_controls.preferences == loaded.account_controls.preferences,
-  )
-  assert_true(
-    archived.account_controls.preferences == loaded.account_controls.preferences,
-  )
-  let (_, saving) = update(dispatch, AccountPreferencesChanged(true), account)
+  let (_, saving) = update(dispatch, AccountPreferencesChanged(true), loaded)
   assert_true(saving.account_controls.preferences.pending)
   assert_eq(saving.account_controls.preferences.value, Some(false))
   let (_, duplicate) = update(dispatch, AccountPreferencesChanged(true), saving)

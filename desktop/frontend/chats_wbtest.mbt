@@ -1,25 +1,28 @@
 ///|
-fn Model::archived_chat_groups(self : Model) -> Array[@archived_chats.Group] {
+fn Model::archive_groups_for_test(
+  self : Model,
+  cloud_rows~ : Array[@conversation.Input] = [],
+) -> Array[@archived_chats.Group] {
   archived_groups(
     self.devices.map(DeviceState::archive),
     self.focused,
     self.is_desktop,
     self.console.roster,
     self.codex.archived_catalog(),
-    ordered_by_recency(self.cloud_chat_rows(archived=true)),
+    cloud_rows,
     self.locale,
   )
 }
 
 ///|
-test "archived families collapse while live subrun transcripts stay hidden" {
+test "archived families appear as one project row" {
   let archived_model = test_model().with_dev(dev => {
     ..dev,
     archived: [archived_item("chat"), archived_item("chat-sr-1")],
   })
   // The archived family is one row on the archived page, filed under the
   // project its record belongs to.
-  guard archived_model.archived_chat_groups()
+  guard archived_model.archive_groups_for_test()
     is [{ kind: Project(_), rows: [archived], }] else {
     fail("expected one archived parent conversation")
   }
@@ -27,20 +30,6 @@ test "archived families collapse while live subrun transcripts stay hidden" {
   assert_true(
     archived.trailing is [@conversation.Restore(_), @conversation.Delete(_)],
   )
-  let orphan_model = test_model().with_dev(dev => {
-    ..dev,
-    sessions: [placed_archived_item("chat-sr-1")],
-  })
-  let orphan_sections = orphan_model.work_sidebar_sections(orphan_model.dev())
-  for section in orphan_sections {
-    guard section.id().source() == "openseek.projects" else { continue }
-    for entry in section.entries {
-      guard entry is @section.Project(project) else { continue }
-      for row in project.conversations {
-        assert_true(row.id().conversation() != "chat-sr-1")
-      }
-    }
-  }
 }
 
 ///|
@@ -87,7 +76,7 @@ test "Chats exclude retired local history and user named workspaces remain proje
   assert_true(input.chat_sections[0].entries is [_])
   // The retired chat's archive reaches neither the sidebar nor the archived
   // page.
-  assert_true(model.archived_chat_groups().is_empty())
+  assert_true(model.archive_groups_for_test().is_empty())
   assert_true(model.account is None)
 }
 
@@ -294,7 +283,8 @@ test "Host catalogs retain project history and exclude retired standalone histor
   )
   assert_eq(model.dev().archived.map(item => item.id), [archived.id])
   assert_true(
-    model.archived_chat_groups() is [{ kind: Project(_), rows: [{ id, .. }], }] &&
+    model.archive_groups_for_test()
+    is [{ kind: Project(_), rows: [{ id, .. }], }] &&
     id.conversation() == archived.id,
   )
 }

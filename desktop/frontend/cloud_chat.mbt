@@ -616,12 +616,11 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
 ///|
 fn Model::cloud_chat_rows(
   self : Model,
-  archived~ : Bool = false,
 ) -> Array[(RowStamp, @conversation.Input)] {
   guard self.cloud.user_id is Some(account) else { return [] }
   self.cloud
   .sidebar_sessions()
-  .filter(item => item.archived == archived)
+  .filter(item => !item.archived)
   .map(item => {
     cloud_chat_row(
       item,
