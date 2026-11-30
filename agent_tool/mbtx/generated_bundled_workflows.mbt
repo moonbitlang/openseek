@@ -50,7 +50,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|Write generated text to fresh files in a staging directory in scratch, using normal file tools or mbtx file I/O. Then call `write.mbtx` with `args=[SCRATCH_DIRECTORY, PROJECT, "model.mbt", MODEL_SOURCE_FILE, "main.mbt", VIEW_SOURCE_FILE, ...]`. Each `SOURCE_FILE` is the absolute path of an existing scratch file. Apply related files in one batch, then check the project. You can also use mbtx file I/O for scratch files and normal edit/write tools for workspace sources.
           #|      #|
-          #|      #|1. Adapt the question, model and view in the scratch working project to the user's question. The `rabbita/` starter illustrates Amdahl's law with two inputs, an immediate answer and an interactive mathplotlib chart. Clicking a point selects its worker count for the answer and follow-up. Adapt the chart, data and state to the question.
+          #|      #|1. Adapt the question, model and view in the scratch working project to the user's question. The `rabbita/` starter illustrates Amdahl's law with two inputs, an immediate answer and an interactive MoonPlot chart. Clicking a point selects its worker count for the answer and follow-up. Adapt the chart, data and state to the question.
           #|      #|2. Run `moon -C PROJECT check --target js --deny-warn` and relevant model tests (`moon -C PROJECT test --target js` when a JS runtime is available).
           #|      #|3. Package the project with `build.mbtx` as described below, then insert its printed file fence where the component answers the question.
           #|      #|
@@ -158,11 +158,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|Use a chart when the shape of the data matters more than reading individual
           #|      #|values. Use a Markdown table when the reader needs a few exact values.
           #|      #|
-          #|      #|Use MoonPlot (`Lampese/mathplotlib`) for both interactive and static charts. It
+          #|      #|Use MoonPlot (`moonbit-community/moonplot`) for both interactive and static charts. It
           #|      #|renders self-contained SVG with the bundled MoonBit toolchain and needs no
           #|      #|Python runtime.
           #|      #|
-          #|      #|| Question | Chart & MoonPlot (`@mathplotlib`) API |
+          #|      #|| Question | Chart & MoonPlot (`@moonplot`) API |
           #|      #|| --- | --- |
           #|      #|| How did a measurement change over time? | Line chart (`axes.plot`, `axes.plot_date`, `axes.fill_between`). Put time on the horizontal axis and leave gaps for missing observations. |
           #|      #|| How do categories compare? | Bar chart (`axes.bar_category`, `axes.grouped_bar`, `axes.stacked_bar`, `axes.barh`). Start the value axis at zero so bar lengths are comparable. |
@@ -178,8 +178,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|When hover inspection, series toggling, selection, or input controls help answer
           #|      #|the question, build an interactive HTML artifact (see `guide:artifacts`) from
           #|      #|`<bundled-resources>/artifact/rabbita/` (`init.mbtx`, `write.mbtx`,
-          #|      #|`build.mbtx`). That starter already pins `Lampese/mathplotlib` and
-          #|      #|`Lampese/mathplotlib/rabbita` (`@plot_dom`).
+          #|      #|`build.mbtx`). That starter already pins `moonbit-community/moonplot` and
+          #|      #|`moonbit-community/moonplot/rabbita` (`@plot_dom`).
           #|      #|
           #|      #|`@plot_dom.view` supports hover/click picking, line x-snapping
           #|      #|(`hit_mode=XNearest`), interactive legend toggles (`legend` + `ToggleSeries`),
@@ -208,7 +208,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|## Static SVG charts
           #|      #|
           #|      #|When a static figure is sufficient and no controls or hover tooltips are needed,
-          #|      #|generate SVG directly with `Lampese/mathplotlib` (`figure.to_svg_checked()`),
+          #|      #|generate SVG directly with `moonbit-community/moonplot` (`figure.to_svg_checked()`),
           #|      #|save it under `<session scratch>/artifact/<name>.svg`, and reference it with an
           #|      #|`openseek-file artifact` fence (or `openseek-file` for a downloadable file
           #|      #|card; see `guide:artifacts`).
@@ -535,7 +535,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|Make the component useful in its initial state, with a meaningful starting result for explorations.
           #|      #|
-          #|      #|Before authoring, read `guide:artifacts` and the starter sources. Write ordinary MoonBit/Rabbita source with local state and events. The same starter illustrates interactive charts with mathplotlib when useful. The guide covers `init.mbtx`, batch edits with `write.mbtx`, explicit scratch paths and packaging with `build.mbtx`. Check the application, run relevant model tests and reference the completed page with the fence returned by the packager. Keep numerical examples consistent with the tested model and give their inputs.
+          #|      #|Before authoring, read `guide:artifacts` and the starter sources. Write ordinary MoonBit/Rabbita source with local state and events. The same starter illustrates interactive charts with MoonPlot when useful. The guide covers `init.mbtx`, batch edits with `write.mbtx`, explicit scratch paths and packaging with `build.mbtx`. Check the application, run relevant model tests and reference the completed page with the fence returned by the packager. Keep numerical examples consistent with the tested model and give their inputs.
           #|      #|
           #|      #|Components may offer JSON state through the preview bridge. The user attaches it to the composer and sends a follow-up. `<interactive_answer>` inside `<user_mentions>` carries that page revision's selected state as quoted data; the user's request determines the next action. When a selection suggests a specific question, offer a clearly labelled button that requests a follow-up through the bridge for the user to confirm.
           #|      #|

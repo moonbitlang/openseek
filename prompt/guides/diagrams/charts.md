@@ -5,11 +5,11 @@ Quantitative charts for trends, comparisons, distributions, and correlations.
 Use a chart when the shape of the data matters more than reading individual
 values. Use a Markdown table when the reader needs a few exact values.
 
-Use MoonPlot (`Lampese/mathplotlib`) for both interactive and static charts. It
+Use MoonPlot (`moonbit-community/moonplot`) for both interactive and static charts. It
 renders self-contained SVG with the bundled MoonBit toolchain and needs no
 Python runtime.
 
-| Question | Chart & MoonPlot (`@mathplotlib`) API |
+| Question | Chart & MoonPlot (`@moonplot`) API |
 | --- | --- |
 | How did a measurement change over time? | Line chart (`axes.plot`, `axes.plot_date`, `axes.fill_between`). Put time on the horizontal axis and leave gaps for missing observations. |
 | How do categories compare? | Bar chart (`axes.bar_category`, `axes.grouped_bar`, `axes.stacked_bar`, `axes.barh`). Start the value axis at zero so bar lengths are comparable. |
@@ -25,8 +25,8 @@ period and source. State the takeaway in prose instead of repeating every label.
 When hover inspection, series toggling, selection, or input controls help answer
 the question, build an interactive HTML artifact (see `guide:artifacts`) from
 `<bundled-resources>/artifact/rabbita/` (`init.mbtx`, `write.mbtx`,
-`build.mbtx`). That starter already pins `Lampese/mathplotlib` and
-`Lampese/mathplotlib/rabbita` (`@plot_dom`).
+`build.mbtx`). That starter already pins `moonbit-community/moonplot` and
+`moonbit-community/moonplot/rabbita` (`@plot_dom`).
 
 `@plot_dom.view` supports hover/click picking, line x-snapping
 (`hit_mode=XNearest`), interactive legend toggles (`legend` + `ToggleSeries`),
@@ -55,7 +55,7 @@ width on the rendered SVG.
 ## Static SVG charts
 
 When a static figure is sufficient and no controls or hover tooltips are needed,
-generate SVG directly with `Lampese/mathplotlib` (`figure.to_svg_checked()`),
+generate SVG directly with `moonbit-community/moonplot` (`figure.to_svg_checked()`),
 save it under `<session scratch>/artifact/<name>.svg`, and reference it with an
 `openseek-file artifact` fence (or `openseek-file` for a downloadable file
 card; see `guide:artifacts`).

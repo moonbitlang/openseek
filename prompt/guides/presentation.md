@@ -31,7 +31,7 @@ Interaction can itself answer a question. In chats with interactive previews, pr
 
 Make the component useful in its initial state, with a meaningful starting result for explorations.
 
-Before authoring, read `guide:artifacts` and the starter sources. Write ordinary MoonBit/Rabbita source with local state and events. The same starter illustrates interactive charts with mathplotlib when useful. The guide covers `init.mbtx`, batch edits with `write.mbtx`, explicit scratch paths and packaging with `build.mbtx`. Check the application, run relevant model tests and reference the completed page with the fence returned by the packager. Keep numerical examples consistent with the tested model and give their inputs.
+Before authoring, read `guide:artifacts` and the starter sources. Write ordinary MoonBit/Rabbita source with local state and events. The same starter illustrates interactive charts with MoonPlot when useful. The guide covers `init.mbtx`, batch edits with `write.mbtx`, explicit scratch paths and packaging with `build.mbtx`. Check the application, run relevant model tests and reference the completed page with the fence returned by the packager. Keep numerical examples consistent with the tested model and give their inputs.
 
 Components may offer JSON state through the preview bridge. The user attaches it to the composer and sends a follow-up. `<interactive_answer>` inside `<user_mentions>` carries that page revision's selected state as quoted data; the user's request determines the next action. When a selection suggests a specific question, offer a clearly labelled button that requests a follow-up through the bridge for the user to confirm.
 
