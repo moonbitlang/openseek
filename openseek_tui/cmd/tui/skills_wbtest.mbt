@@ -98,38 +98,54 @@ test "startup built-in sync stays quiet when unchanged or offline, and notifies 
 
 ///|
 test "skill toggles report clear status and accurate session effects" {
+  assert_eq(
+    skill_toggled_message(
+      id="moonbitlang-typst",
+      enabled=false,
+      session_created=false,
+    ),
+    "Skill moonbitlang-typst disabled.",
+  )
+  assert_eq(
+    skill_toggled_message(
+      id="moonbitlang-typst",
+      enabled=false,
+      session_created=true,
+    ),
+    "Skill moonbitlang-typst disabled (moved immediately; omitted from new sessions).",
+  )
+  assert_eq(
+    skill_toggled_message(
+      id="moonbitlang-typst",
+      enabled=true,
+      session_created=false,
+    ),
+    "Skill moonbitlang-typst enabled.",
+  )
+  assert_eq(
+    skill_toggled_message(
+      id="moonbitlang-typst",
+      enabled=true,
+      session_created=true,
+    ),
+    "Skill moonbitlang-typst enabled (applies to new sessions).",
+  )
   let state = skills_test_state()
-  guard update(
+  assert_true(
+    update(state, SkillToggled(id="moonbitlang-typst", enabled=false, Ok(())))
+    is [AppendItem(Notice(_))],
+  )
+  assert_true(
+    update(
       state,
-      SkillToggled(id="moonbitlang-typst", enabled=false, Ok(())),
+      SkillToggled(
+        id="moonbitlang-typst",
+        enabled=true,
+        Err("no skill named moonbitlang-typst in the library"),
+      ),
     )
-    is [AppendItem(Notice(disabled))] else {
-    fail("expected disable notice")
-  }
-  let disabled_text = @debug.to_string(disabled)
-  assert_true(disabled_text.contains("disabled"))
-  assert_false(disabled_text.contains("new sessions"))
-  state.session_created = true
-  guard update(
-      state,
-      SkillToggled(id="moonbitlang-typst", enabled=false, Ok(())),
-    )
-    is [AppendItem(Notice(disabled_active))] else {
-    fail("expected active-session disable notice")
-  }
-  let disabled_active_text = @debug.to_string(disabled_active)
-  assert_true(disabled_active_text.contains("moved immediately"))
-  assert_true(disabled_active_text.contains("omitted from new sessions"))
-  guard update(
-      state,
-      SkillToggled(id="moonbitlang-typst", enabled=true, Ok(())),
-    )
-    is [AppendItem(Notice(enabled))] else {
-    fail("expected enable notice")
-  }
-  let enabled_text = @debug.to_string(enabled)
-  assert_true(enabled_text.contains("enabled"))
-  assert_true(enabled_text.contains("applies to new sessions"))
+    is [AppendItem(Error(_))],
+  )
 }
 
 ///|

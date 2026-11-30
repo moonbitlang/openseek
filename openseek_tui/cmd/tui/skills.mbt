@@ -1,4 +1,19 @@
 ///|
+fn skill_toggled_message(
+  id~ : String,
+  enabled~ : Bool,
+  session_created~ : Bool,
+) -> String {
+  match (enabled, session_created) {
+    (true, true) => "Skill \{id} enabled (applies to new sessions)."
+    (true, false) => "Skill \{id} enabled."
+    (false, true) =>
+      "Skill \{id} disabled (moved immediately; omitted from new sessions)."
+    (false, false) => "Skill \{id} disabled."
+  }
+}
+
+///|
 /// `/skills` — inspect installed skills or toggle a global skill's enabled
 /// state.
 fn handle_skills_command(arguments : String, cmds : Array[Cmd]) -> Unit {
