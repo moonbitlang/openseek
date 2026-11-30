@@ -27,7 +27,7 @@ reviewing it. The host already provides everything the script needs:
   any of the given jobs ends, and `job_output` reads a child's report. The
   start, wait and outcome helpers are the ones in
   [review swarm](review-swarm.md).
-- A `worker` child runs in its own git worktree forked from HEAD and may change
+- A `worker` child runs in its own git worktree forked from the pinned base and may change
   only its `allowed_paths` (component-wise prefixes, disjoint from every other
   live worker's). When it ends, whatever its outcome, the engine checks its
   scope from git and commits its change on its own branch, with the pinned
@@ -40,14 +40,14 @@ reviewing it. The host already provides everything the script needs:
   and a script may start at most 128. A start past a limit is refused with a reason, never
   queued.
 - The mbtx policy admits every command the script runs: `git rev-parse`,
-  `git status`, `git ls-files`, `git merge-base`, `git push`, `gh repo view`,
+  `git ls-remote`, `git fetch`, `git ls-tree`, `git push`, `gh repo view`,
   `gh auth status` and `gh pr`. Spawned processes keep network access.
 
 ## Interface
 
 ```
 @builtin/simplify.mbtx [--path DIR ...] [--scouts N] [--max-prs N]
-                       [--no-pr] [--] [FOCUS...]
+                       [--pr | --no-pr] [--] [FOCUS...]
 ```
 
 - `--path DIR` (repeatable): sweep only packages under these directories.
@@ -55,6 +55,7 @@ reviewing it. The host already provides everything the script needs:
 - `--scouts N`: how many scouts run in parallel (default and maximum 16).
 - `--max-prs N`: at most this many packages are changed, one PR each (default
   and maximum 16).
+- `--pr`: publish accepted changes (default).
 - `--no-pr`: stop after review; accepted changes stay on their local branches
   and are listed. Nothing is pushed.
 - `FOCUS`: free text joined with spaces, e.g. `pattern matching in parsers`.
@@ -72,17 +73,15 @@ spends no tokens.
   worktrees are provisioned from the session's workspace, and the engine
   refuses a workspace below the repository root, so the session must be
   opened at the root.
-- **Clean tracked files.** `git status --porcelain --untracked-files=no` must
-  be empty. Scouts read the checkout, while workers fork HEAD's commit; with
-  local edits the two would see different code.
-- **Pinned HEAD.** `git rev-parse HEAD` is recorded. A worker whose `base` is
-  not that commit (HEAD moved during the run) is rejected.
+- **Pinned base.** Resolve the remote default when it is `main` or `master`,
+  otherwise prefer `main`, then `master`, then another advertised default.
+  Fetch the selected branch, resolve its commit once, and pass that commit to
+  every worker. Scouts read Git objects at the same commit. The local index,
+  working files and branch tip can differ from the base.
+- **Offline mode.** `--no-pr` resolves cached tracking refs. A repository with
+  no `origin` uses the local HEAD commit.
 - **PR target** (unless `--no-pr`):
-  - `default_ref` = `git rev-parse --abbrev-ref origin/HEAD` (e.g.
-    `origin/main`), and `base_branch` is that minus `origin/` (`main`). `gh pr
-    create --base` takes the branch name, not the remote-tracking ref.
-  - HEAD must be an ancestor of `default_ref` (`git merge-base --is-ancestor`).
-    Otherwise each PR would also carry unrelated local commits.
+  - Use the selected branch name for `gh pr create --base`.
   - `repo` = `gh repo view <origin's URL> --json nameWithOwner`, passed to
     every `gh` call as `--repo`. It is resolved from `origin` itself, the
     remote branches are pushed to, so `gh`'s own default repository (`gh repo
@@ -93,7 +92,7 @@ spends no tokens.
 ### 1. Inventory
 
 - Packages are the directories of tracked `moon.pkg` / `moon.pkg.json` files
-  (`git ls-files`), limited by `--path`. `git ls-files` does not list
+  (`git ls-tree -rlz <base>`), limited by `--path`. This listing does not list
   submodule contents, so vendored code is excluded for free; `.mooncakes/` and
   `_build/` are untracked.
 - A package's files are its tracked `*.mbt` files directly in its directory,
@@ -174,7 +173,7 @@ A change moves on to review only when all of these hold. Otherwise it stops
 here, and the reason is printed:
 
 - the capture is `committed`;
-- its `base` is the pinned HEAD;
+- its `base` is the pinned commit;
 - the worker reported, and its status is `done`.
 
 `partial` or `failed` changes are never published. The engine commits them
@@ -349,13 +348,14 @@ and validation issues, including any retries.
 
 ## Tests
 
-Offline, in `tests/integration/workflows/hosted.mbt`. They run against its fake
+Offline, in `tests/integration/workflows/simplify.mbt`. They run against a fake
 PTC host, in a temporary git repository with a few packages, with a local bare
 repository as `origin` and a stub `gh` (the same executable trick the
 `ci-watch` tests use):
 
-- Preflight: a dirty tracked file, a run below the root, and HEAD not an
-  ancestor of `origin/HEAD` each fail before any start.
+- Dirty and locally diverged checkouts use the pinned remote tree. A master-only
+  origin sets the PR base to master. Missing publication refs and a run below
+  the root stop before any child starts.
 - Scouts get the right slices, labels, step budgets and guidance.
 - Citations map to packages; citations naming other files, and duplicates,
   are dropped; the top `--max-prs` packages are chosen in rank order.
@@ -392,7 +392,7 @@ the briefs is checked by a live run on a real repository before merge.
 | HIGH: `committed` does not mean done or verified; capture runs for every outcome | Step 4 gate: a `done` report is required as well |
 | HIGH: a `review` child audits the checkout, not the worker's commit | The reviewer is an `explore` child reading git objects, with a strict verdict line; tests are the worker's and CI's |
 | MEDIUM: `origin/main` vs `main` for `gh --base`; unbound repository | `default_ref` and `base_branch` kept apart; `--repo` from `gh repo view`; PR mode tested offline |
-| MEDIUM: scouts read the checkout, workers fork HEAD | Clean tracked files required; HEAD pinned and each worker's base checked |
+| MEDIUM: scouts read the checkout, workers fork HEAD | Inventory, scouts and worker worktrees use the same pinned commit |
 | MEDIUM: worktree names are limited to 40 characters of `[a-z0-9-]` | `simp-<hash>-<slug>` |
 | MEDIUM: the launcher refuses a workspace below the repository root | Preflight requires the root |
 | MEDIUM: children do not see `AGENTS.md` | Workers read the `AGENTS.md` chain and run what it requires |

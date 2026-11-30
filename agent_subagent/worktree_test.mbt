@@ -46,6 +46,7 @@ async fn Harness::start_worker(
   self : Harness,
   name : String,
   allowed_paths : Array[String],
+  base? : String,
 ) -> @agent_subagent.StartResult {
   self.launcher.start(
     kind="worker",
@@ -55,6 +56,7 @@ async fn Harness::start_worker(
     launch=Direct,
     validate=accept,
     workplace=Worktree({ name, allowed_paths, }),
+    worktree_base?=base,
   )
 }
 
@@ -103,6 +105,37 @@ async test "a worker's change is handed over as a commit on its branch" {
     }
     ignore(h.runtime.stop(job_id))
     ignore(h.settled(job_id))
+  })
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "a worker at a pinned commit excludes local commits and edits" {
+  @async.with_task_group(group => {
+    let (root, repo) = seeded(group)
+    let base = must_git(repo, ["rev-parse", "HEAD"]).trim().to_owned()
+    ignore(must_git(repo, ["rm", "lib/a.txt"]))
+    ignore(must_git(repo, ["commit", "-qm", "local deletion"]))
+    @fs.write_text(repo + "/other/b.txt", "dirty", create_mode=CreateOrTruncate)
+    let before = must_git(repo, ["status", "--porcelain"])
+    let h = harness(
+      group,
+      worker("cat lib/a.txt > other/b.txt"),
+      root~,
+      cwd=repo,
+    )
+    guard h.start_worker("pinned", ["other/b.txt"], base~)
+      is Started(job_id~, ..) else {
+      fail("the pinned worker did not start")
+    }
+    guard h.settled(job_id).workspace
+      is Worktree({ state: Committed(commit~), .. }) else {
+      fail("the worker did not commit")
+    }
+    assert_eq(must_git(repo, ["rev-parse", "\{commit}^"]).trim(), base)
+    assert_eq(must_git(repo, ["show", "\{commit}:other/b.txt"]), "alpha\n")
+    assert_eq(must_git(repo, ["status", "--porcelain"]), before)
+    assert_eq(@fs.read_text(repo + "/other/b.txt"), "dirty")
   })
 }
 

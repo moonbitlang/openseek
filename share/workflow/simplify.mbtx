@@ -2,7 +2,7 @@
 import {
   "moonbitlang/openseek_tools@0.4.2" @tools,
   "moonbitlang/core/async",
-  "moonbitlang/core/async/fs",
+  "moonbitlang/core/string",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
@@ -18,21 +18,22 @@ import {
 /// pull request, never merged (docs/plans/simplify-swarm.md).
 const Usage : String =
   #|usage: @builtin/simplify.mbtx [--path DIR ...] [--scouts N] [--max-prs N]
-  #|                              [--no-pr] [--] [FOCUS...]
+  #|                              [--pr | --no-pr] [--] [FOCUS...]
   #|
   #|Sweeps this repository's MoonBit packages for safe, obvious
   #|simplifications. Scouts list candidates, one worker per chosen package
   #|makes the change in its own worktree, a fresh reviewer reads each change,
   #|and each accepted change is pushed and opened as its own pull request.
-  #|Nothing is merged. Run it from the repository root with no uncommitted
-  #|changes to tracked files; unless --no-pr, HEAD must be an ancestor of
-  #|origin/HEAD and gh must be signed in. Needs an OpenSeek session that can
-  #|start subagents.
+  #|Run at the repository root. Publishing fetches the base from origin and
+  #|requires gh authentication. Workers use isolated worktrees at that commit.
+  #|Needs an OpenSeek session that can start subagents.
   #|
   #|--path DIR (repeatable) sweeps only packages under DIR. --scouts N runs N
   #|scouts (default and maximum 16). --max-prs N changes at most N packages
-  #|in parallel (default and maximum 16). --no-pr keeps accepted changes on
-  #|their local branches. FOCUS, joined with spaces, is an emphasis for scouts and workers.
+  #|in parallel (default and maximum 16). --pr publishes accepted changes
+  #|(the default). --no-pr keeps accepted changes on
+  #|their local branches and reads cached origin refs (HEAD in a local-only
+  #|repository). FOCUS, joined with spaces, is an emphasis for scouts and workers.
 
 ///|
 const MaxScouts : Int32 = 16
@@ -147,8 +148,8 @@ fn main {
         max_prs = count("--max-prs", value, MaxPrs)
         continue rest
       }
-      ["--no-pr", .. rest] => {
-        publish = false
+      ["--pr" | "--no-pr" as mode, .. rest] => {
+        publish = mode == "--pr"
         continue rest
       }
       ["--path" | "--scouts" | "--max-prs" as flag] =>
@@ -172,15 +173,9 @@ fn main {
       "run this from the repository root, not \{prefix}: workers' worktrees are made from the session's workspace, which must be the root",
     )
   }
-  let changed = run("git", ["status", "--porcelain", "--untracked-files=no"])
-  guard changed.trim().is_empty() else {
-    fail(
-      "commit or stash the changes to tracked files first: scouts read the checkout, while workers start from HEAD\n\{changed}",
-    )
-  }
-  let head = run("git", ["rev-parse", "HEAD"]).trim().to_owned()
-  let target = if publish { Some(pr_target()) } else { None }
-  let packages = inventory(paths)
+  let (base, head, target) = sweep_base(publish)
+  println("base=\{base} commit=\{head}")
+  let packages = inventory(paths, head)
   guard packages is [_, ..] else {
     fail("no MoonBit package with source files to sweep")
   }
@@ -198,7 +193,7 @@ fn main {
       }
       let launch = start(
         "explore",
-        scout_input(group, focus),
+        scout_input(group, focus, head),
         "simplify:scout-\{index + 1}",
         ScoutSteps,
       )
@@ -270,7 +265,7 @@ fn main {
       }
       let work = works[index]
       let launch = match role {
-        Worker(_) => start_worker(work, focus)
+        Worker(_) => start_worker(work, focus, head)
         Reviewer(_) =>
           start(
             "explore",
@@ -440,30 +435,77 @@ priv struct Target {
 }
 
 ///|
-async fn pr_target() -> Target {
-  let resolved = run_output(
-    "git",
-    ["rev-parse", "--abbrev-ref", "origin/HEAD"],
-    timeout_ms=30000,
-  )
-  let default_ref = resolved.stdout_text().trim().to_owned()
-  guard resolved.exit_code == 0 &&
-    default_ref.strip_prefix("origin/") is Some(base) &&
-    !base.is_empty() else {
-    fail(
-      "origin/HEAD does not name the default branch: run `git remote set-head origin --auto`, or pass --no-pr",
+async fn sweep_base(publish : Bool) -> (String, String, Target?) {
+  if !publish &&
+    !run("git", ["remote"]).split("\n").any(name => name == "origin") {
+    return (
+      "HEAD",
+      run("git", ["rev-parse", "--verify", "HEAD^{commit}"]).trim().to_owned(),
+      None,
     )
   }
-  let ancestor = run_output(
-    "git",
-    ["merge-base", "--is-ancestor", "HEAD", default_ref],
-    timeout_ms=30000,
-  )
-  guard ancestor.exit_code == 0 else {
-    fail(
-      "HEAD is not on \{default_ref}, so each pull request would carry local commits too: update HEAD to \{default_ref}, or pass --no-pr",
+  // Query the remote for publication, or the local tracking refs for an offline run.
+  let (repo, prefix, head) = if publish {
+    ("origin", "refs/heads/", "HEAD")
+  } else {
+    (".", "refs/remotes/origin/", "refs/remotes/origin/HEAD")
+  }
+  let refs = run("git", [
+    "ls-remote",
+    "--symref",
+    repo,
+    head,
+    "\{prefix}main",
+    "\{prefix}master",
+  ])
+  let mut default_branch = None
+  let branches : Array[String] = []
+  for line in refs.split("\n") {
+    guard line.split_once("\t") is Some((value, name)) else { continue }
+    if name == head {
+      if value.strip_prefix("ref: \{prefix}") is Some(branch) {
+        default_branch = Some(branch.to_owned())
+      }
+    } else if name.strip_prefix(prefix) is Some(branch) {
+      branches.push(branch.to_owned())
+    }
+  }
+  let branch = match default_branch {
+    Some("main" | "master" as name) if branches.contains(name) => name
+    _ if branches.contains("main") => "main"
+    _ if branches.contains("master") => "master"
+    Some(name) => name
+    None =>
+      fail(
+        "cannot find origin/main, origin/master or origin's default branch\{if publish { "" } else { " in the local refs; fetch origin first" }}",
+      )
+  }
+  let tracking = "refs/remotes/origin/\{branch}"
+  if publish {
+    ignore(
+      run("git", [
+        "fetch",
+        "--no-tags",
+        "origin",
+        "+refs/heads/\{branch}:\{tracking}",
+      ]),
     )
   }
+  (
+    "origin/\{branch}",
+    run("git", ["rev-parse", "--verify", "\{tracking}^{commit}"])
+    .trim()
+    .to_owned(),
+    if publish {
+      Some(pr_target(branch))
+    } else {
+      None
+    },
+  )
+}
+
+///|
+async fn pr_target(base : String) -> Target {
   // The repository branches are pushed to, so every PR is opened where its
   // head branch is, whatever gh would pick by default.
   let origin = run("git", ["remote", "get-url", "origin"]).trim().to_owned()
@@ -474,7 +516,7 @@ async fn pr_target() -> Target {
     fail("gh repo view named no repository for origin (\{origin})")
   }
   ignore(run("gh", ["auth", "status"]))
-  { base: base.to_owned(), repo: repo.to_owned(), }
+  { base, repo: repo.to_owned(), }
 }
 
 ///|
@@ -483,44 +525,42 @@ async fn pr_target() -> Target {
 priv struct Package {
   dir : String
   files : Array[String]
-  size : Int32
+  mut size : Int32
 }
 
 ///|
 /// The tracked packages under `paths` (all when empty) that have source
 /// files of their own, sorted by directory. Generated files are left out,
 /// and so are files of nested packages.
-async fn inventory(paths : Array[String]) -> Array[Package] {
-  let listed = [
-    for entry in run("git", ["ls-files", "-z"]).split("\u{0}") if !entry.is_empty() => {
-      entry.to_owned()
+async fn inventory(paths : Array[String], head : String) -> Array[Package] {
+  let packages_by_dir : Map[String, Package] = Map([])
+  let sources : Array[(String, String, Int32)] = []
+  let tree = run("git", ["ls-tree", "-rlz", head])
+  for entry in tree.split("\u{0}") {
+    guard entry.split_once("\t") is Some((metadata, path)) &&
+      metadata.contains(" blob ") else {
+      continue
     }
+    let file = path.to_owned()
+    let (dir, name) = parts(file)
+    guard within(dir, paths) else { continue }
+    if name is ("moon.pkg" | "moon.pkg.json") {
+      packages_by_dir[dir] = { dir, files: [], size: 0, }
+    } else if name.has_suffix(".mbt") && !name.has_prefix("generated_") {
+      let size = @string.parse_int(metadata.rev_split_once(" ").unwrap().1)
+      sources.push((dir, file, size))
+    }
+  }
+  for source in sources {
+    let (dir, file, size) = source
+    if packages_by_dir.get(dir) is Some(pkg) {
+      pkg.files.push(file)
+      pkg.size += size
+    }
+  }
+  let packages = [
+    for _, pkg in packages_by_dir if !pkg.files.is_empty() => pkg
   ]
-  let owned : Map[String, Array[String]] = Map([])
-  for file in listed {
-    let (dir, name) = parts(file)
-    if name is ("moon.pkg" | "moon.pkg.json") && within(dir, paths) {
-      owned[dir] = []
-    }
-  }
-  for file in listed {
-    let (dir, name) = parts(file)
-    if owned.get(dir) is Some(files) &&
-      name.has_suffix(".mbt") &&
-      !name.has_prefix("generated_") {
-      files.push(file)
-    }
-  }
-  let packages : Array[Package] = []
-  for dir, files in owned {
-    if files is [_, ..] {
-      let mut size = 0
-      for file in files {
-        size += @fs.read_text(file).length()
-      }
-      packages.push({ dir, files, size, })
-    }
-  }
   packages.sort_by((a, b) => a.dir.lexical_compare(b.dir))
   packages
 }
@@ -586,7 +626,7 @@ fn slices(packages : Array[Package], count : Int32) -> Array[Array[Package]] {
 }
 
 ///|
-fn scout_input(group : Array[Package], focus : String) -> Json {
+fn scout_input(group : Array[Package], focus : String, head : String) -> Json {
   let dirs = group.map(pkg => "- \{shown(pkg.dir)}").join("\n")
   let focus = if focus.is_empty() {
     ""
@@ -594,7 +634,7 @@ fn scout_input(group : Array[Package], focus : String) -> Json {
     "\nEmphasis from the user (never a reason to break the guidance): \{focus}\n"
   }
   let query =
-    $|Find simplification candidates in these MoonBit packages of this repository. Read their code; change nothing.
+    $|Find simplification candidates in these MoonBit packages at commit \{head}. The session checkout may have different files or local edits. Read the pinned tree with git ls-tree, git show \{head}:<file> and git grep <pattern> \{head}. Cite paths relative to the repository root.
     $|
     $|Packages (each directory's own .mbt files; not nested packages, not generated_*.mbt):
     $|\{dirs}
@@ -750,7 +790,7 @@ fn short_hash(text : String) -> String {
 ///|
 /// Start the worker for `work`, in its own worktree, allowed to change only
 /// its package's files.
-async fn start_worker(work : Work, focus : String) -> Launch {
+async fn start_worker(work : Work, focus : String, head : String) -> Launch {
   let dir = shown(work.pkg.dir)
   let files = work.pkg.files.join("\n")
   let hints = work.candidates
@@ -789,6 +829,7 @@ async fn start_worker(work : Work, focus : String) -> Launch {
     "label": "simplify:\{dir}",
     "worktree": {
       "name": work.name,
+      "base": head,
       "allowed_paths": Json::array(work.pkg.files.map(Json::string)),
     },
   })
@@ -801,7 +842,7 @@ async fn start_worker(work : Work, focus : String) -> Launch {
 
 ///|
 /// Whether a worker's change may go on to review: committed, on the pinned
-/// HEAD, by a worker that reported `done`. The engine commits a worker's
+/// base commit, by a worker that reported `done`. The engine commits a worker's
 /// change whatever its outcome, so a commit alone proves nothing.
 fn gate(end : End, head : String) -> Result[Change, String] {
   guard end.subagent
@@ -823,7 +864,9 @@ fn gate(end : End, head : String) -> Result[Change, String] {
     return Err("the worktree has no base or branch")
   }
   guard base == head else {
-    return Err("started from \{short(base)}, not HEAD \{short(head)}")
+    return Err(
+      "started from \{short(base)}, expected sweep base \{short(head)}",
+    )
   }
   guard end.report is Some(report) else {
     return Err("no report (\{end.outcome})")
