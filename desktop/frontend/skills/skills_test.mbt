@@ -32,12 +32,11 @@ fn input(installed~ : Array[@skills.InstalledItem] = []) -> @skills.Input {
 ///|
 fn market_item(
   version~ : String = "1.0.0",
-  package_path~ : String = "",
+  module_name~ : String = "acme/widget",
 ) -> @skills.MarketItem {
   {
-    name: "acme/widget",
-    module_name: "acme/widget",
-    package_path,
+    name: module_name,
+    module_name,
     version,
     description: "Build widgets fast.",
     author: "acme",
@@ -218,7 +217,7 @@ test "uninstall is keyed by the library id and deduplicated" {
       name: "widget",
       description: "",
       source: "acme/widget@1.0.0",
-      registry: Some({ module_name: "acme/widget", package_path: "", }),
+      registry: Some({ module_name: "acme/widget", }),
       builtin: false,
       enabled: true,
     },
@@ -246,7 +245,7 @@ test "installed skill replies decode, with name falling back to id" {
           name: "widget",
           description: "Build widgets fast.",
           source: "acme/widget@1.0.0",
-          registry: Some({ module_name: "acme/widget", package_path: "", }),
+          registry: Some({ module_name: "acme/widget", }),
           builtin: true,
           enabled: true,
         },
@@ -291,7 +290,7 @@ test "an install blocks uninstall after a library refresh until completion" {
     name: "widget",
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", package_path: "", }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled: true,
   }
@@ -333,7 +332,7 @@ test "an uninstall retains its source after removal and releases only itself" {
     name: "widget",
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", package_path: "", }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled: true,
   }
@@ -360,7 +359,7 @@ test "an uninstall retains its source after removal and releases only itself" {
   )
   assert_true(duplicate == busy)
   // An unrelated skill remains actionable, and finishing it cannot release this one.
-  let other = market_item(package_path="other")
+  let other = market_item(module_name="acme/other")
   let (_, concurrent, _) = blocked.handle(
     emit(),
     @skills.Install(other),
@@ -371,7 +370,7 @@ test "an uninstall retains its source after removal and releases only itself" {
     emit(),
     @skills.ActionDone(
       library=@skills.Host(@interop.ChannelId::Local),
-      action=@skills.Installing(source="acme/widget@1.0.0/other"),
+      action=@skills.Installing(source="acme/other@1.0.0"),
       error=None,
     ),
     input(),
@@ -402,7 +401,7 @@ test "detail navigation preserves library errors without mutating state" {
     name: "widget",
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", package_path: "", }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled: true,
   }
@@ -434,7 +433,7 @@ fn builtin_widget() -> @skills.InstalledItem {
     name: "widget",
     description: "",
     source: "acme/widget@0.9.0",
-    registry: Some({ module_name: "acme/widget", package_path: "", }),
+    registry: Some({ module_name: "acme/widget", }),
     enabled: true,
     builtin: true,
   }

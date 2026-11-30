@@ -1,23 +1,19 @@
 ///|
-/// A registry skill's module and package, independent of name and version.
+/// A registry skill's `owner/name`, independent of version.
 #derive(Debug, Eq)
 pub(all) struct RegistrySkillIdentity {
   module_name : String
-  package_path : String
 }
 
 ///|
 pub impl FromJson for RegistrySkillIdentity with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "RegistrySkillIdentity")
-  {
-    module_name: object.required_string("module_name"),
-    package_path: object.required_string("package_path"),
-  }
+  { module_name: object.required_string("module_name"), }
 }
 
 ///|
 pub impl ToJson for RegistrySkillIdentity with fn to_json(self) {
-  { "module_name": self.module_name, "package_path": self.package_path }
+  { "module_name": self.module_name }
 }
 
 ///|

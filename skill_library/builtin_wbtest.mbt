@@ -1,6 +1,6 @@
 ///|
 fn widget_identity() -> RegistrySkillIdentity {
-  { module_name: "acme/widget", package_path: "", }
+  { module_name: "acme/widget", }
 }
 
 ///|
@@ -64,7 +64,7 @@ async test "one missing catalog entry leaves other built-ins installable and off
     let lib = @fs.tmpdir(prefix="builtin-skills-partial-")
     defer @fs.remove(lib, recursive=true)
     let builtins = test_builtins([
-      { module_name: "acme/missing", package_path: "cli", },
+      { module_name: "acme/missing", },
       widget_identity(),
     ])
     let mut notifications = 0
@@ -89,8 +89,8 @@ async test "one missing catalog entry leaves other built-ins installable and off
       on_changed=() => offline_notifications += 1,
     )
     assert_eq(offline_commits, 0)
-    assert_eq(offline_notifications, 2)
-    assert_eq(offline.errors().length(), 2)
+    assert_eq(offline_notifications, 3)
+    assert_eq(offline.errors().length(), 3)
   }
 }
 
@@ -119,7 +119,6 @@ async test "automatic commit skips an installation completed during download" {
           install_skill(
             module_name="acme/widget",
             version="1.0.0",
-            package_path="",
             registry=base,
             library_dir=lib,
           ),
@@ -139,7 +138,6 @@ async test "automatic commit skips an installation completed during download" {
         install_skill(
           module_name="acme/widget",
           version="3.0.0",
-          package_path="",
           registry=base,
           library_dir=lib,
         ),
@@ -198,14 +196,20 @@ async test "sync installs at standard paths despite matching records in other di
       )
     }
     let builtins = BuiltinSkills()
-    assert_eq(builtins.sync(registry=base, library_dir=lib), 2)
+    assert_eq(builtins.sync(registry=base, library_dir=lib), 3)
     assert_true(builtins.errors().is_empty())
     let installed = installed_skills(library_dir=lib).map(skill => {
       (skill.id, skill.source, skill.enabled, skill.is_builtin())
     })
-    assert_eq(installed.length(), 4)
+    assert_eq(installed.length(), 5)
     for
       expected in [
+        (
+          "moonbit-community-proton",
+          Some("moonbit-community/proton@0.1.0"),
+          true,
+          true,
+        ),
         (
           "moonbitlang-office",
           Some("moonbitlang/office-cli@1.0.0"),
@@ -219,12 +223,7 @@ async test "sync installs at standard paths despite matching records in other di
           true,
         ),
         ("moonbitlang-typst", Some("moonbitlang/typst@1.0.0"), true, true),
-        (
-          "moonbitlang-typst-cli",
-          Some("moonbitlang/typst@1.0.0/cli"),
-          false,
-          false,
-        ),
+        ("moonbitlang-typst-cli", None, false, false),
       ] {
       assert_true(installed.contains(expected))
     }
@@ -302,7 +301,6 @@ async test "manual installation clears its startup failure before on_committed r
     let skill = builtins.install(
       module_name="moonbitlang/office-cli",
       version="1.0.0",
-      package_path="",
       registry=base,
       library_dir=lib,
       on_committed=() => {

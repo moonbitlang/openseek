@@ -21,15 +21,7 @@ fn request_error_text(error : Error, locale : @i18n.Locale) -> String {
 
 ///|
 fn install_payload(item : MarketItem) -> @protocol.InstallSkillPayload {
-  {
-    module_name: item.module_name,
-    version: item.version,
-    package_path: if item.package_path.is_empty() {
-      None
-    } else {
-      Some(item.package_path)
-    },
-  }
+  { module_name: item.module_name, version: item.version, }
 }
 
 ///|

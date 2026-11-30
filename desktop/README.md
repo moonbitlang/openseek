@@ -227,14 +227,14 @@ entry in its current location, preserving its enabled state. Existing chats
 keep their saved system prompt; toggling does not refresh that prompt.
 
 The desktop backend automatically installs and updates its built-in skills:
-`moonbitlang/typst` and `moonbitlang/office-cli`. At each local or remote host
-startup, a background task reads the registry catalog and installs missing or
-changed versions in each skill's standard directory, derived from its registry
-name. Sync leaves entries in other directories untouched, even if their
-installation record has the same registry identity. Matching versions keep
-their existing files. Built-in entries carry a badge, support manual updates
-and enablement, and stay installed while listed in
-[`skill_library/builtin.mbt`](../skill_library/builtin.mbt).
+`moonbitlang/typst`, `moonbitlang/office-cli`, and `moonbit-community/proton`.
+At each local or remote host startup, a background task reads the registry
+catalog and installs missing or changed versions in each skill's standard
+directory, derived from its registry name. Sync leaves entries in other
+directories untouched, even if their installation record has the same registry
+identity. Matching versions keep their existing files. Built-in entries carry
+a badge, support manual updates and enablement, and stay installed while listed
+in [`skill_library/builtin.mbt`](../skill_library/builtin.mbt).
 Disabled entries continue receiving updates and remain disabled. A skill removed
 from that list becomes an ordinary installed skill with its files and enabled
 state preserved.

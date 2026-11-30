@@ -6,13 +6,13 @@ const details = page => page.getByRole('dialog', { name: 'Skill details', exact:
 const library = page => page.getByRole('dialog', { name: 'Skills', exact: true });
 
 const market = {
-  name: 'wayfinder', module_name: 'Yoorkin/wayfinder', package_path: '',
+  name: 'wayfinder', module_name: 'Yoorkin/wayfinder',
   version: '0.1.0', description: 'Plan uncertain work.', author: 'Yoorkin', repository: '',
 };
 const installed = {
   id: 'yoorkin-wayfinder', name: 'wayfinder', description: market.description,
   source: 'Yoorkin/wayfinder@0.1.0',
-  registry: { module_name: 'Yoorkin/wayfinder', package_path: '' },
+  registry: { module_name: 'Yoorkin/wayfinder' },
   enabled: true,
   builtin: false,
 };

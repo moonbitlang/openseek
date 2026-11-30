@@ -8,7 +8,7 @@ import {
 // Values
 pub async fn fetch_catalog(registry? : String) -> Array[MarketSkill]
 
-pub async fn fetch_skill_content(module_name~ : String, version~ : String, package_path~ : String, registry? : String) -> String
+pub async fn fetch_skill_content(module_name~ : String, version~ : String, registry? : String) -> String
 
 pub fn global_library_dir() -> String?
 
@@ -34,7 +34,7 @@ pub(all) struct BuiltinSkillError {
 type BuiltinSkills
 pub fn BuiltinSkills::BuiltinSkills() -> Self
 pub fn BuiltinSkills::errors(Self) -> Array[BuiltinSkillError]
-pub async fn BuiltinSkills::install(Self, module_name~ : String, version~ : String, package_path~ : String, registry? : String, library_dir? : String, on_committed? : () -> Unit) -> InstalledSkill
+pub async fn BuiltinSkills::install(Self, module_name~ : String, version~ : String, registry? : String, library_dir? : String, on_committed? : () -> Unit) -> InstalledSkill
 pub async fn BuiltinSkills::sync(Self, registry? : String, library_dir? : String, on_changed? : () -> Unit) -> Int32
 
 pub struct InstalledSkill {
@@ -50,7 +50,6 @@ pub fn InstalledSkill::is_builtin(Self) -> Bool
 pub struct MarketSkill {
   name : String
   module_name : String
-  package_path : String
   version : String
   description : String
   author : String
@@ -60,7 +59,6 @@ pub struct MarketSkill {
 #derive(Eq, @debug.Debug)
 pub(all) struct RegistrySkillIdentity {
   module_name : String
-  package_path : String
 }
 
 // Type aliases
