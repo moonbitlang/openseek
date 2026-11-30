@@ -39,6 +39,51 @@ async fn resolve_api_connection_probe(
 }
 
 ///|
+const GenericProbeErrorMessage : String = "Could not read a streamed reply. Check the endpoint, API key, and model."
+
+///|
+fn extract_json_error_message(body : String) -> String? {
+  let parsed = @json.parse(body) catch { _ => return None }
+  let raw_msg = match parsed {
+    { "error": { "message": String(msg), .. }, .. } => msg
+    { "error": String(msg), .. } => msg
+    { "message": String(msg), .. } => msg
+    _ => return None
+  }
+  let cleaned = raw_msg
+    .replace_all(old="\r", new=" ")
+    .replace_all(old="\n", new=" ")
+    .trim()
+    .to_owned()
+  if cleaned.is_empty() {
+    None
+  } else if cleaned.length() > 200 {
+    Some(cleaned[:200].to_owned() + "…")
+  } else {
+    Some(cleaned)
+  }
+}
+
+///|
+fn format_http_probe_error(status : Int32, body : String) -> String {
+  match extract_json_error_message(body) {
+    Some(msg) => "HTTP \{status}: \{msg}"
+    None => "HTTP \{status}: \{GenericProbeErrorMessage}"
+  }
+}
+
+///|
+fn log_probe_failure(detail : String) -> Unit {
+  if @xlog.warn() is Some(event) {
+    event
+    ..write_object_begin()
+    ..write_object_field("event", "api_connection_probe_failed")
+    ..write_object_field("error", detail)
+    .write_object_end()
+  }
+}
+
+///|
 /// Verify one streamed text reply using the selected provider's saved route.
 pub async fn test_api_connection(
   manager : EngineManager,
@@ -57,13 +102,15 @@ pub async fn test_api_connection(
   }) catch {
     @async.TimeoutError =>
       return { error: Some("The connection test timed out."), }
+    @client.HttpError(status~, body~, detail~) => {
+      log_probe_failure(detail)
+      return { error: Some(format_http_probe_error(status, body)), }
+    }
     error if @async.is_being_cancelled() => raise error
-    _ =>
-      return {
-        error: Some(
-          "Could not read a streamed reply. Check the endpoint, API key, and model.",
-        ),
-      }
+    error => {
+      log_probe_failure("\{error}")
+      return { error: Some(GenericProbeErrorMessage), }
+    }
   }
   {
     error: if response.content.is_blank() {
@@ -128,4 +175,22 @@ async test "per-model connection probe resolves saved custom models and refuses 
       refusal, "Model gone is no longer saved. Add it again to test the connection.",
     )
   })
+}
+
+///|
+test "format_http_probe_error formats OpenAI-style JSON errors and falls back for non-JSON" {
+  assert_eq(
+    format_http_probe_error(
+      403, "{\"error\":{\"message\":\"DeepSeek proxy access is not enabled for this account\",\"type\":\"permission_error\",\"code\":\"access_denied\"}}",
+    ),
+    "HTTP 403: DeepSeek proxy access is not enabled for this account",
+  )
+  assert_eq(
+    format_http_probe_error(503, "{\"error\":\"proxy_unavailable\"}"),
+    "HTTP 503: proxy_unavailable",
+  )
+  assert_eq(
+    format_http_probe_error(502, "<html>Bad Gateway</html>"),
+    "HTTP 502: Could not read a streamed reply. Check the endpoint, API key, and model.",
+  )
 }
