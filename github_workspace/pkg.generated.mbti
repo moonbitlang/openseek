@@ -22,7 +22,7 @@ pub async fn mutate_review(@types.GithubReviewMutationPayload) -> @types.GithubR
 
 pub async fn pull_request(@types.GithubPullRequestPayload) -> @types.GithubPullRequestDetail
 
-pub async fn pull_request_checks_batch(String, Array[String]) -> Map[String, PullRequestCheckSnapshot]
+pub async fn pull_request_checks_batch(String, Array[String], env? : Map[String, String]) -> Map[String, PullRequestCheckSnapshot]
 
 pub async fn pull_request_summaries(String, Array[String]) -> Map[String, @types.GitPullRequest]
 

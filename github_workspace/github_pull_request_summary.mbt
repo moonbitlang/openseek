@@ -14,7 +14,20 @@ pub async fn pull_request_summary(
   guard github_pull_request_summary_identity(url) is Some(identity) else {
     return None
   }
-  let raw = read_pull_request_fields(cwd, identity, PullRequestSummaryFields)
+  guard resolve_gh() is Some(gh) else {
+    raise Unavailable("Install GitHub CLI (gh) and sign in to load PR status.")
+  }
+  let env = github_pull_request_summary_environment(
+    identity.host,
+    git_environment(),
+  )
+  let raw = read_pull_request_fields(
+    cwd,
+    identity,
+    PullRequestSummaryFields,
+    gh,
+    env,
+  )
   guard parse_pull_request(raw) is Some(pull_request) else {
     raise InvalidResponse("GitHub returned invalid PR status.")
   }
@@ -177,14 +190,9 @@ async fn read_pull_request_fields(
   cwd : String,
   identity : GithubReviewIdentity,
   fields : String,
+  gh : @path.Path,
+  env : Map[String, String],
 ) -> Json {
-  guard resolve_gh() is Some(gh) else {
-    raise Unavailable("Install GitHub CLI (gh) and sign in to load PR status.")
-  }
-  let env = github_pull_request_summary_environment(
-    identity.host,
-    git_environment(),
-  )
   let result = @async.with_timeout_opt(GithubRequestTimeoutMs, () => {
     let output = github_command(
       gh,
