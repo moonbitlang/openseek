@@ -115,20 +115,62 @@ fn office_search_command(
   let query = state.office_query
   if query.trim().is_empty() {
     return @cmd.custom_cmd(
-      _ => clear_office_search_current(OfficeSurfaceId),
+      _ => {
+        ignore(
+          @office_viewer.search_virtual_excel_surface(
+            OfficeSurfaceId,
+            "",
+            0,
+            scroll=false,
+          ),
+        )
+        clear_office_search_current(OfficeSurfaceId)
+      },
       kind=@cmd.after_render,
     )
   }
   let epoch = state.surface_epoch(owner)
   @cmd.custom_cmd(
     scheduler => {
-      office_search_navigate(OfficeSurfaceId, index, scroll, (current, total) => {
-        scheduler.add(
-          dispatch(
-            OfficeSearchCounted(owner~, epoch~, path~, query~, current~, total~),
-          ),
-        )
-      })
+      match
+        @office_viewer.search_virtual_excel_surface(
+          OfficeSurfaceId,
+          query,
+          index,
+          scroll~,
+        ) {
+        Some((current, total)) =>
+          scheduler.add(
+            dispatch(
+              OfficeSearchCounted(
+                owner~,
+                epoch~,
+                path~,
+                query~,
+                current~,
+                total~,
+              ),
+            ),
+          )
+        None =>
+          office_search_navigate(OfficeSurfaceId, index, scroll, (
+            current,
+            total,
+          ) => {
+            scheduler.add(
+              dispatch(
+                OfficeSearchCounted(
+                  owner~,
+                  epoch~,
+                  path~,
+                  query~,
+                  current~,
+                  total~,
+                ),
+              ),
+            )
+          })
+      }
     },
     kind=@cmd.after_render,
   )
