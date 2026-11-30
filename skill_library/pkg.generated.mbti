@@ -45,6 +45,7 @@ pub struct InstalledSkill {
   registry : RegistrySkillIdentity?
   enabled : Bool
 }
+pub fn InstalledSkill::is_builtin(Self) -> Bool
 
 pub struct MarketSkill {
   name : String

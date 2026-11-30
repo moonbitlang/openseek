@@ -187,7 +187,7 @@ async fn fake_registry(
       digest: digest_of(widget_v1),
     },
   }
-  for name in ["typst", "office-cli", "office"] {
+  for name in ["typst", "office-cli"] {
     let bytes = zip_of([
       (
         "SKILL.md",

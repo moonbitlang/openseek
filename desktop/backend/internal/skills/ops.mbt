@@ -81,8 +81,7 @@ fn to_protocol_skill(
     description: skill.description,
     source: skill.source.unwrap_or(""),
     enabled: skill.enabled,
-    builtin: skill.registry is Some(identity) &&
-    @skill_library.is_builtin(identity),
+    builtin: skill.is_builtin(),
     registry: skill.registry.map(registry => {
       module_name: registry.module_name,
       package_path: registry.package_path,

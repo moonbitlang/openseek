@@ -157,114 +157,81 @@ async test "automatic commit skips an installation completed during download" {
 }
 
 ///|
-async test "standalone built-ins upgrade legacy entries in place and retain disablement" {
+async test "sync installs at standard paths despite matching records in other directories" {
   @async.with_task_group() <| group => {
     guard fake_registry(group, include_builtins=true) is Some(base) else {
       return
     }
-    for enabled in [true, false] {
-      let lib = @fs.tmpdir(prefix="builtin-migration-")
-      defer @fs.remove(lib, recursive=true)
-      let directory = if enabled { lib } else { "\{lib}/.disabled" }
-      for
-        (id, module_name, package_path) in [
-          ("moonbitlang-typst-cli", "moonbitlang/typst", "cli"),
-          ("moonbitlang-office", "moonbitlang/office", ""),
-        ] {
-        @fs.mkdir("\{directory}/\{id}", recursive=true)
-        @fs.write_text(
-          "\{directory}/\{id}/SKILL.md",
-          "legacy instructions",
-          create_mode=CreateNew,
-        )
-        @fs.write_text(
-          "\{directory}/\{id}/.mooncakes.json",
+    let lib = @fs.tmpdir(prefix="builtin-locations-")
+    defer @fs.remove(lib, recursive=true)
+    for
+      (id, sidecar) in [
+        (
+          "moonbitlang-typst-cli",
           (
             {
-              "module": module_name,
-              "package": package_path,
+              "module": "moonbitlang/typst",
+              "package": "cli",
               "version": "1.0.0",
-            } : Json).stringify(),
-          create_mode=CreateNew,
-        )
-      }
-      let before = installed_skills(library_dir=lib)
-      assert_eq(before.length(), 2)
-      assert_true(
-        before.all(skill => {
-          skill.registry is Some(identity) && is_builtin(identity)
-        }),
+            } : Json),
+        ),
+        (
+          "moonbitlang-office",
+          {
+            "kind": "standalone",
+            "module": "moonbitlang/office-cli",
+            "version": "1.0.0",
+          },
+        ),
+      ] {
+      let directory = "\{lib}/.disabled/\{id}"
+      @fs.mkdir(directory, recursive=true)
+      @fs.write_text(
+        "\{directory}/SKILL.md",
+        "Old instructions",
+        create_mode=CreateNew,
       )
-      let builtins = BuiltinSkills()
-      let mut changes = 0
-      assert_eq(
-        builtins.sync(registry=base, library_dir=lib, on_changed=() => {
-          changes += 1
-        }),
-        2,
+      @fs.write_text(
+        "\{directory}/.mooncakes.json",
+        sidecar.stringify(),
+        create_mode=CreateNew,
       )
-      assert_true(builtins.errors().is_empty())
-      assert_eq(changes, 2)
-      let installed = installed_skills(library_dir=lib)
-      assert_eq(installed.length(), 2)
-      for
-        (id, name) in [
-          ("moonbitlang-office", "office-cli"),
-          ("moonbitlang-typst-cli", "typst"),
-        ] {
-        guard installed.iter().find_first(skill => skill.id == id)
-          is Some(skill) else {
-          fail("missing migrated entry: \{id}")
-        }
-        assert_eq(skill.name, name)
-        assert_eq(skill.enabled, enabled)
-        assert_eq(skill.source, Some("moonbitlang/\{name}@1.0.0"))
-        assert_true(
-          read_skill_content(skill.id, library_dir=lib).contains("Instructions"),
-        )
-        assert_true(
-          uninstall_failure(lib, skill.id).contains("disable the skill instead"),
-        )
-      }
-      assert_eq(
-        builtins.sync(registry=base, library_dir=lib, on_changed=() => {
-          changes += 1
-        }),
-        0,
-      )
-      assert_eq(changes, 2)
     }
-  }
-}
-
-///|
-async test "a new standalone skill is not mistaken for a legacy built-in with the same name" {
-  @async.with_task_group() <| group => {
-    guard fake_registry(group) is Some(base) else { return }
-    let lib = @fs.tmpdir(prefix="builtin-identity-")
-    defer @fs.remove(lib, recursive=true)
-    let custom = install_skill(
-      module_name="moonbitlang/office",
-      version="1.0.0",
-      package_path="",
-      registry=base,
-      library_dir=lib,
-    )
-    let builtin = install_skill(
-      module_name="moonbitlang/office-cli",
-      version="1.0.0",
-      package_path="",
-      registry=base,
-      library_dir=lib,
-    )
-    assert_eq(custom.id, "moonbitlang-office")
-    assert_eq(builtin.id, "moonbitlang-office-cli")
-    assert_eq(installed_skills(library_dir=lib).length(), 2)
-    uninstall_skill(custom.id, library_dir=lib)
-    guard installed_skills(library_dir=lib) is [remaining] else {
-      fail("expected only the built-in to remain")
+    let builtins = BuiltinSkills()
+    assert_eq(builtins.sync(registry=base, library_dir=lib), 2)
+    assert_true(builtins.errors().is_empty())
+    let installed = installed_skills(library_dir=lib).map(skill => {
+      (skill.id, skill.source, skill.enabled, skill.is_builtin())
+    })
+    assert_eq(installed.length(), 4)
+    for
+      expected in [
+        (
+          "moonbitlang-office",
+          Some("moonbitlang/office-cli@1.0.0"),
+          false,
+          false,
+        ),
+        (
+          "moonbitlang-office-cli",
+          Some("moonbitlang/office-cli@1.0.0"),
+          true,
+          true,
+        ),
+        ("moonbitlang-typst", Some("moonbitlang/typst@1.0.0"), true, true),
+        (
+          "moonbitlang-typst-cli",
+          Some("moonbitlang/typst@1.0.0/cli"),
+          false,
+          false,
+        ),
+      ] {
+      assert_true(installed.contains(expected))
     }
-    assert_eq(remaining.id, builtin.id)
+    for id in ["moonbitlang-office", "moonbitlang-typst-cli"] {
+      assert_eq(read_skill_content(id, library_dir=lib), "Old instructions")
+      uninstall_skill(id, library_dir=lib)
+    }
   }
 }
 
@@ -345,9 +312,7 @@ async test "manual installation clears its startup failure before on_committed r
       },
     )
     assert_true(cleared_at_commit)
-    assert_true(
-      skill.registry is Some(identity) && is_builtin(identity) && skill.enabled,
-    )
+    assert_true(skill.is_builtin() && skill.enabled)
     assert_eq(
       builtins.errors(),
       before.filter(error => {

@@ -171,13 +171,13 @@ fn decode_sidecar(text : String) -> InstalledSource? {
   } else {
     ""
   }
-  let identity : RegistrySkillIdentity = { module_name, package_path, }
-  let registry = match json {
-    { "kind": String("standalone"), .. } => identity
-    { "kind": _, .. } => return None
-    _ => standalone_identity(identity)
+  if json is { "kind": kind, .. } && !(kind is String("standalone")) {
+    return None
   }
-  Some({ label: source_label(module_name, version, package_path), registry, })
+  Some({
+    label: source_label(module_name, version, package_path),
+    registry: { module_name, package_path, },
+  })
 }
 
 ///|
@@ -220,7 +220,6 @@ async fn install_skill_impl(
   on_committed~ : () -> Unit,
 ) -> InstalledSkill? {
   let entry = skill_reference(module_name, version, package_path)
-  let identity : RegistrySkillIdentity = { module_name, package_path, }
   let slug = slugify(module_name)
   guard valid_slug(slug) else {
     raise SkillsError("registry entry \{entry} has no installable name")
@@ -242,19 +241,6 @@ async fn install_skill_impl(
   with_library_lock(library_dir, () => {
     let root : SkillLibrary = { root: Path(library_dir), }
     root.recover_all()
-    // Reuse an older built-in's owned directory, including its disabled location.
-    // Its sidecar is rewritten with standalone coordinates in the same commit.
-    let slug = if legacy_builtin_slug(identity) is Some(legacy) {
-      let previous = root.locate(legacy)
-      if read_installed_source(previous.library.target(legacy)) is Some(source) &&
-        source.registry == identity {
-        legacy
-      } else {
-        slug
-      }
-    } else {
-      slug
-    }
     let location = root.locate(slug)
     let library = location.library
     let target = library.target(slug)
@@ -408,7 +394,7 @@ pub async fn uninstall_skill(
         )
       }
       if read_installed_source(target) is Some(source) &&
-        is_builtin(source.registry) {
+        is_builtin_install(id, source.registry) {
         raise SkillsError(
           "built-in skills cannot be uninstalled; disable the skill instead",
         )
