@@ -58,7 +58,6 @@ test('MoonBit 365 signed-out setup guide replaces BYOK copy with MoonBit 365 pri
   };
   await app.install();
   await app.goto();
-  await app.openSession();
 
   const modal = page.locator('#api-setup-dialog');
   await expect(modal).toBeVisible();
