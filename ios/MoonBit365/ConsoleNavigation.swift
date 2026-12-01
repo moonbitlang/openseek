@@ -51,6 +51,7 @@ import WebKit
         parent.view.addGestureRecognizer(edge)
         NotificationCenter.default.addObserver(self, selector: #selector(updateTransparency),
             name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+        web.registerForTraitChanges([UITraitAccessibilityContrast.self], target: self, action: #selector(updateTransparency))
         guard let url = Bundle.main.url(forResource: "ConsoleNavigation", withExtension: "js"),
               let source = try? String(contentsOf: url, encoding: .utf8),
               let cssURL = Bundle.main.url(forResource: "ConsoleMobile", withExtension: "css"),
@@ -279,8 +280,9 @@ import WebKit
 
     @objc private func updateTransparency() {
         guard let web, Console.isPage(web.url) else { return }
-        web.callAsyncJavaScript("document.documentElement.toggleAttribute('data-ios-opaque', reduce)",
-            arguments: ["reduce": UIAccessibility.isReduceTransparencyEnabled], in: nil, in: .defaultClient,
+        let opaque = UIAccessibility.isReduceTransparencyEnabled || web.traitCollection.accessibilityContrast == .high
+        web.callAsyncJavaScript("document.documentElement.toggleAttribute('data-ios-opaque', opaque)",
+            arguments: ["opaque": opaque], in: nil, in: .defaultClient,
             completionHandler: nil)
     }
 

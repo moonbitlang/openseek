@@ -84,6 +84,10 @@ import XCTest
                 }, object: nil)
                 await fulfillment(of: [themed], timeout: 5)
             }
+            window.traitOverrides.accessibilityContrast = .high
+            try await waitFor("!document.documentElement.hasAttribute('data-ios-file-glass') && getComputedStyle(document.querySelector('.editor-tabsbar')).backdropFilter === 'none'")
+            window.traitOverrides.remove(UITraitAccessibilityContrast.self)
+            try await waitFor("document.documentElement.hasAttribute('data-ios-file-glass')")
         }
         _ = try await web.evaluateJavaScript("document.querySelector('.editor-tabsbar button').click(); document.querySelector('.content').classList.remove('panel-open'); document.querySelector('#session-import-dialog').showModal()")
         try await waitFor("document.querySelector('.editor-tabsbar button').textContent === 'Opened'")
