@@ -51,8 +51,7 @@ pub(all) struct Input {
   label : String
   host : Host?
   // The active conversation's session id while this project holds the
-  // focused chat; `None` otherwise. The value identifies the activation: a
-  // fold made during one activation holds until a different one arrives.
+  // focused chat; `None` otherwise.
   activation : String?
   can_start : Bool
   managed : Bool
@@ -72,6 +71,14 @@ pub(all) struct Actions {
   detach : (Id) -> @cmd.Cmd
   host_details : (Id) -> @cmd.Cmd
   conversation : @conversation.Actions
+}
+
+///|
+/// Project focus owns disclosure at the slot, independently of the keyed
+/// project branch and its compact preview.
+pub(all) struct FocusDisclosure {
+  folded : @rabbita.Val[Bool]
+  toggle : @cmd.Cmd
 }
 
 ///|
@@ -104,12 +111,17 @@ const PreviewLimit : Int32 = 5
 const PreviewStep : Int32 = 7
 
 ///|
-fn State::update(self : State, input : Input, msg : Msg) -> State {
+fn State::update(
+  self : State,
+  input : Input,
+  msg : Msg,
+  focus_folded? : Bool,
+) -> State {
   match msg {
     ToggleDisclosure =>
       // Toggle the fold the user sees: a stored fold currently overridden by
       // an activation reveal must fold on click, not silently flip to open.
-      if self.folded(input) {
+      if self.folded(input, focus_folded?) {
         { ..self, fold: Open, }
       } else {
         // Keep the outgoing preview intact throughout the closing animation.
@@ -117,7 +129,7 @@ fn State::update(self : State, input : Input, msg : Msg) -> State {
         {
           fold: Folded(
             during=input.activation,
-            preview_limit=self.presented_preview_limit(input),
+            preview_limit=self.preview_limit,
           ),
           preview_limit: PreviewLimit,
         }
@@ -127,11 +139,10 @@ fn State::update(self : State, input : Input, msg : Msg) -> State {
 }
 
 ///|
-/// Whether the branch renders folded. A stored fold holds — including while
-/// its own activation stays current, so the disclosure button works inside
-/// the active project — and only a new activation reveals the branch:
-/// jumping into a folded project opens it to show where you are.
-fn State::folded(self : State, input : Input) -> Bool {
+fn State::folded(self : State, input : Input, focus_folded? : Bool) -> Bool {
+  if focus_folded is Some(folded) {
+    return folded
+  }
   guard self.fold is Folded(during~, ..) else { return false }
   input.activation is None || input.activation == during
 }
@@ -150,13 +161,19 @@ fn State::conversation_visible(
   input : Input,
   index : Int32,
   stays_visible : Bool,
+  focus_folded? : Bool,
 ) -> Bool {
-  index < self.presented_preview_limit(input) || stays_visible
+  index < self.presented_preview_limit(input, focus_folded?) || stays_visible
 }
 
 ///|
-fn State::presented_preview_limit(self : State, input : Input) -> Int32 {
-  if self.folded(input) && self.fold is Folded(preview_limit~, ..) {
+fn State::presented_preview_limit(
+  self : State,
+  input : Input,
+  focus_folded? : Bool,
+) -> Int32 {
+  if self.folded(input, focus_folded?) &&
+    self.fold is Folded(preview_limit~, ..) {
     preview_limit
   } else {
     self.preview_limit
@@ -180,8 +197,12 @@ fn State::next_preview_limit(self : State, input : Input) -> Int32 {
 }
 
 ///|
-fn State::has_hidden_conversation(self : State, input : Input) -> Bool {
-  for index = self.presented_preview_limit(input)
+fn State::has_hidden_conversation(
+  self : State,
+  input : Input,
+  focus_folded? : Bool,
+) -> Bool {
+  for index = self.presented_preview_limit(input, focus_folded?)
       index < input.conversations.length()
       index = index + 1 {
     if !stays_visible(input.conversations[index]) {
@@ -361,6 +382,7 @@ pub fn component(
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
   scope? : String,
+  focus_disclosure? : FocusDisclosure,
 ) -> @rabbita.Val[(String, @html.Html)] {
   let input = input.map(input => {
     ..input,
@@ -373,10 +395,20 @@ pub fn component(
       }
     }),
   })
+  let focus_folded = match focus_disclosure {
+    Some(disclosure) => disclosure.folded.map(folded => Some(folded))
+    None => @rabbita.Val::constant(None)
+  }
   let (state, emit) = @rabbita.create_state_with_input(
-    input~,
+    input=input.map2(focus_folded, (input, folded) => (input, folded)),
     init=(_, _) => ({ fold: Open, preview_limit: PreviewLimit, }, @cmd.none),
-    update=(state, input, msg, _) => (state.update(input, msg), @cmd.none),
+    update=(state, pair, msg, _) => {
+      let toggle = match (msg, focus_disclosure) {
+        (ToggleDisclosure, Some(disclosure)) => disclosure.toggle
+        _ => @cmd.none
+      }
+      (state.update(pair.0, msg, focus_folded?=pair.1), toggle)
+    },
   )
   let conversation_inputs = input.map3(locale, search, (input, locale, search) => {
     @vector.from_array(input.conversations.map(row => (locale, row, search)))
@@ -415,7 +447,9 @@ pub fn component(
         Repr::Repr((pair.0.id, pair.0.managed, pair.0.host, pair.1)).to_string()
       },
     )
-  let input = input.map2(menu, (input, menu) => (input, menu))
+  let input = input.map3(menu, focus_folded, (input, menu, folded) => {
+    (input, menu, folded)
+  })
   let rendered = state.map5(input, conversation_rows, locale, search, (
     state,
     pair,
@@ -423,9 +457,9 @@ pub fn component(
     locale,
     search,
   ) => {
-    let (input, menu) = pair
+    let (input, menu, focus_folded) = pair
     let searching = !search.query.is_blank()
-    let collapsed = !searching && state.folded(input)
+    let collapsed = !searching && state.folded(input, focus_folded?)
     let key = input.id.key()
     let trailing : Array[@html.Html] = []
     if input.host is Some(host) {
@@ -496,12 +530,13 @@ pub fn component(
           input,
           index,
           stays_visible(input.conversations[index]),
+          focus_folded?,
         ) {
         let (key, row) = conversation_rows[index]
         rows[key] = row
       }
     }
-    if !searching && state.has_hidden_conversation(input) {
+    if !searching && state.has_hidden_conversation(input, focus_folded?) {
       rows[key + ":more"] = @html.button(
         class="project-show-more",
         type_="button",
