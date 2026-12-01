@@ -229,7 +229,7 @@ async fn moon_child(dir : String) -> Unit {
       }
     }
     ["check", ..] if @fs.exists(dir + "/fail-check") &&
-      @fs.read_text(dir + "/fail-check") == head.stdout_text().trim() =>
+      @fs.read_text(dir + "/fail-check") == head.stdout_text().trim().to_owned() =>
       fail("error: unused function `dead`")
     ["check", ..] if @fs.exists(dir + "/fail-consumer") &&
       @fs.realpath(".").has_suffix("/sub") =>
@@ -795,7 +795,7 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
                 ..
               },
             ],
-            msg=checks.to_json().stringify(),
+            msg=Json::array(checks).stringify(),
           )
         }
         assert_eq(
