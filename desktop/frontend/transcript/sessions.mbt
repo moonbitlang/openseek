@@ -420,7 +420,7 @@ pub fn apply_session_item(
           },
           children: program_calls(payload.data, call.call_id, origin=Recorded),
           outcome: Done(
-            content=model_content(payload.content),
+            content=tool_content(payload.content, sequence?),
             is_error=payload.is_error,
             brief=payload.brief,
           ),
@@ -661,7 +661,7 @@ fn interrupt_pending_calls(
               {
                 ..call,
                 outcome: Done(
-                  content=Content([
+                  content=ToolContent([
                     Text(output.map_or(reason, text => text + "\n\n" + reason)),
                   ]),
                   is_error=true,
@@ -719,4 +719,27 @@ fn model_content(content : @protocol.Content) -> @deepseek.Content {
       }
     }),
   )
+}
+
+///|
+/// Project durable tool-result content into transcript parts, keeping deferred
+/// image references lightweight until the component loads them on demand.
+fn tool_content(
+  content : @desktop_protocol.SessionContent,
+  sequence? : Int32,
+) -> ToolContent {
+  let parts : Array[ToolContentPart] = []
+  for part_index, part in content.0 {
+    match part {
+      Text(text) => parts.push(Text(text))
+      Image(image) => parts.push(ImageUrl(url=image.data_url()))
+      ImageRef(media_type~, byte_length~) =>
+        if sequence is Some(sequence) {
+          parts.push(
+            DeferredImage(sequence~, part_index~, media_type~, byte_length~),
+          )
+        }
+    }
+  }
+  ToolContent(parts)
 }

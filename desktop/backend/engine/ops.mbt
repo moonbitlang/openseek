@@ -722,7 +722,13 @@ pub async fn load_session(
   // that broadcasts `session.event` commits, so the two can never disagree
   // about what has been committed. The reply's watermark tells the client
   // which commits its snapshot already contains.
+  let defer_images = payload.defer_images is Some(true)
   if follower_snapshot(manager, session, root) is Some(document) {
+    let document = if defer_images {
+      @session_record.defer_document_images(document)
+    } else {
+      document
+    }
     return loaded_session_reply(root, session, document)
   }
   // A record that moved to an archived twin is a different answer than one
@@ -732,7 +738,7 @@ pub async fn load_session(
     @session_store.archived_root_of(session) is Some(_) {
     raise EngineError("this conversation is archived; unarchive it first")
   }
-  let document = @session_record.read_document(root, session) catch {
+  let document = @session_record.read_document(root, session, defer_images~) catch {
     // No record here yet. That is this conversation's answer, not a failed
     // read: a turn that died before the engine created the record leaves
     // exactly this state, and a client told "load failed" can only retry a
@@ -815,10 +821,58 @@ pub async fn load_archived_session(
     }
     raise EngineError("no archived record for this conversation")
   }
-  let document = @session_record.read_document(root, session) catch {
+  let defer_images = payload.defer_images is Some(true)
+  let document = @session_record.read_document(root, session, defer_images~) catch {
     error => raise EngineError("archived session load failed: \{error}")
   }
   loaded_session_reply(root, session, document)
+}
+
+///|
+/// Resolve one deferred image part from a durable session record (live or
+/// archived) by its exact event sequence and content part index.
+pub async fn read_session_image(
+  manager : EngineManager,
+  payload : @protocol.ReadSessionImagePayload,
+) -> @protocol.ReadSessionImageReply {
+  let session = payload.session.trim().to_owned()
+  guard !session.is_empty() else {
+    raise EngineError("session id must not be empty")
+  }
+  let record_guard = manager.begin_record_read(session)
+  defer manager.end_record_read(session, record_guard)
+  let root = if payload.archived {
+    if payload.workspace is Some(hint) && !hint.is_blank() {
+      let absolute = @pathx.Absolute::parse_resource_path(hint)
+      guard @workspaces.registered_dir(absolute) is Some(workspace) else {
+        raise EngineError("\{hint} is not a registered workspace")
+      }
+      Some(@session_store.archived_root(@workspaces.store_root(workspace)))
+    } else {
+      @session_store.archived_root_of(session).map(@session_store.archived_root)
+    }
+  } else if payload.workspace is Some(hint) && !hint.is_blank() {
+    let absolute = @pathx.Absolute::parse_resource_path(hint)
+    guard @workspaces.registered_dir(absolute) is Some(workspace) else {
+      raise EngineError("\{hint} is not a registered workspace")
+    }
+    Some(@workspaces.store_root(workspace))
+  } else {
+    @session_store.root_of(session)
+  }
+  guard root is Some(root) else {
+    raise EngineError(
+      "no attached workspace holds this conversation; attach its project first",
+    )
+  }
+  @session_record.read_image(
+    root,
+    session,
+    sequence=payload.sequence,
+    part_index=payload.part_index,
+  ) catch {
+    error => raise EngineError("session image read failed: \{error}")
+  }
 }
 
 ///|
@@ -1659,6 +1713,7 @@ async test "session load preserves a future item without hiding known events" {
   let reply = load_session(new_engine_manager(dir + "/engine.sh"), {
     session: "s-future",
     workspace: None,
+    defer_images: None,
   })
   guard reply.session.events is Some(events) else {
     fail("expected session events")
@@ -1694,6 +1749,7 @@ async test "archived session load reads without restoring the record" {
   let reply = load_archived_session(manager, {
     session: "s-archived",
     workspace: None,
+    defer_images: None,
   })
   guard reply.session.events is Some(events) else {
     fail("expected archived session events")
@@ -1703,6 +1759,102 @@ async test "archived session load reads without restoring the record" {
   assert_true(@fsx.is_dir(Path(store + "/archived/sessions/s-archived")))
   assert_false(@fsx.exists(Path(store + "/sessions/s-archived")))
   assert_true(manager.record_guards.is_empty())
+}
+
+///|
+async test "deferred session load and read_session_image work for live and archived records" {
+  ambient_env_test_lock.acquire()
+  defer ambient_env_test_lock.release()
+  let previous = @sys.get_env_var(test_home_env_name())
+  let dir = @fs.tmpdir(prefix="openseek-deferred-image-")
+  defer @fs.remove(dir, recursive=true)
+  set_test_home(@pathx.Path(dir).join("global").to_string())
+  defer restore_home_env(previous)
+  let ws = @pathx.Path(attach_run_workspace(Path(dir)))
+    .resolve()
+    .resource_path()
+  let store = @pathx.Path(dir).join("ws").join(".openseek").resolve()
+  let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+  let tool_event = "{\"sequence\":2,\"item\":{\"kind\":\"tool_result\",\"payload\":{\"tool_call_id\":\"c1\",\"tool_name\":\"read_image\",\"is_error\":false,\"content\":[{\"type\":\"text\",\"text\":\"Image: a.png\"},{\"type\":\"image\",\"media_type\":\"image/png\",\"data\":\"\{png}\"}]}}}"
+  write_session_record(store, "s-live-img", [
+    session_user_event(1, "show"),
+    tool_event,
+  ])
+  write_session_record(store.join("archived"), "s-arch-img", [
+    session_user_event(1, "show"),
+    tool_event,
+  ])
+  let manager = new_engine_manager(@pathx.Path(dir).join("engine").to_string())
+  let live = load_session(manager, {
+    session: "s-live-img",
+    workspace: Some(ws),
+    defer_images: Some(true),
+  })
+  assert_true(
+    live.session.events
+    is Some(
+      [
+        _,
+        {
+          item: ToolResult(
+            {
+              content: SessionContent(
+                [
+                  Text("Image: a.png"),
+                  ImageRef(media_type="image/png", byte_length=70),
+                ],
+              ),
+              ..
+            },
+          ),
+          ..
+        },
+      ],
+    ),
+  )
+  let live_img = read_session_image(manager, {
+    session: "s-live-img",
+    workspace: Some(ws),
+    archived: false,
+    sequence: 2,
+    part_index: 1,
+  })
+  assert_eq(live_img, { media_type: "image/png", data_base64: png, })
+  let archived = load_archived_session(manager, {
+    session: "s-arch-img",
+    workspace: Some(ws),
+    defer_images: Some(true),
+  })
+  assert_true(
+    archived.session.events
+    is Some(
+      [
+        _,
+        {
+          item: ToolResult(
+            {
+              content: SessionContent(
+                [
+                  Text("Image: a.png"),
+                  ImageRef(media_type="image/png", byte_length=70),
+                ],
+              ),
+              ..
+            },
+          ),
+          ..
+        },
+      ],
+    ),
+  )
+  let arch_img = read_session_image(manager, {
+    session: "s-arch-img",
+    workspace: Some(ws),
+    archived: true,
+    sequence: 2,
+    part_index: 1,
+  })
+  assert_eq(arch_img, { media_type: "image/png", data_base64: png, })
 }
 
 ///|
@@ -1730,6 +1882,7 @@ async test "load rejects a detached workspace hint instead of probing global" {
       load_session(manager, {
         session: "s-detached",
         workspace: Some(dir + "/detached-workspace"),
+        defer_images: None,
       }),
     )
     "no error"

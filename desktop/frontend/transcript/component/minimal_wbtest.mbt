@@ -121,7 +121,7 @@ test "minimal mbtx retains its description across completion and failure" {
     let completed = MinimalCall::from_tool({
       ..call,
       outcome: Done(
-        content=Content([Text("output")]),
+        content=ToolContent([Text("output")]),
         is_error=failed,
         brief=Some(if failed { "mbtx (exit=1)" } else { "mbtx (exit=0)" }),
       ),
@@ -142,7 +142,7 @@ test "minimal mbtx falls back safely without a usable description" {
       name: "mbtx",
       arguments,
       outcome: Done(
-        content=Content([Text("output")]),
+        content=ToolContent([Text("output")]),
         is_error=false,
         brief=Some("mbtx (exit=0)"),
       ),
@@ -182,7 +182,7 @@ test "minimal descriptions share the card payload boundary" {
       let completed = {
         ..call,
         outcome: Done(
-          content=Content([Text("")]),
+          content=ToolContent([Text("")]),
           is_error=false,
           brief=Some("Completed work"),
         ),
@@ -207,7 +207,7 @@ test "other minimal tools still prefer their result brief" {
     name: "read",
     arguments: Some("{\"description\":\"Read project files\"}"),
     outcome: Done(
-      content=Content([Text("output")]),
+      content=ToolContent([Text("output")]),
       is_error=false,
       brief=Some("Read moon.mod"),
     ),
@@ -225,7 +225,7 @@ test "folded minimal summaries preview operations independent of their outcome" 
   let read : MinimalCall = {
     call_id: "read",
     tool_name: "read",
-    image_urls: [],
+    images: [],
     category: Some("Read files"),
     caption: "Read project files",
     status: Pending,
@@ -233,7 +233,7 @@ test "folded minimal summaries preview operations independent of their outcome" 
   let script : MinimalCall = {
     call_id: "script",
     tool_name: "mbtx",
-    image_urls: [],
+    images: [],
     category: Some("Execute mbtx scripts"),
     caption: "Check project details",
     status: Pending,
@@ -252,7 +252,7 @@ test "folded minimal summaries preview operations independent of their outcome" 
       name,
       arguments: None,
       outcome: Done(
-        content=Content([Text("")]),
+        content=ToolContent([Text("")]),
         is_error=false,
         brief=Some(brief),
       ),
@@ -280,7 +280,7 @@ test "tool group summaries preview all outcomes and track only pending status" {
   let pending : MinimalCall = {
     call_id: "pending",
     tool_name: "read",
-    image_urls: [],
+    images: [],
     category: Some("Read files"),
     caption: "Read project files",
     status: Pending,
@@ -340,7 +340,7 @@ test "background notices do not count as failed tools or replace pending descrip
   let call : MinimalCall = {
     call_id: "wait",
     tool_name: "job_wait",
-    image_urls: [],
+    images: [],
     category: None,
     caption: "Inspect the background task output",
     status: Pending,
@@ -365,7 +365,7 @@ test "job coordination does not take up captions in a work summary" {
       name,
       arguments: None,
       outcome: Done(
-        content=Content([Text("")]),
+        content=ToolContent([Text("")]),
         is_error=false,
         brief=Some(name),
       ),
@@ -392,7 +392,7 @@ test "a minimal shell caption never repeats the command line brief" {
     name: "shell",
     arguments: None,
     outcome: Done(
-      content=Content([Text("output")]),
+      content=ToolContent([Text("output")]),
       is_error=false,
       brief=Some("private command"),
     ),
@@ -409,7 +409,7 @@ test "OpenSeek and Codex web search names share the search activity" {
       name,
       arguments: None,
       outcome: Done(
-        content=Content([Text("results")]),
+        content=ToolContent([Text("results")]),
         is_error=false,
         brief=Some("Search results"),
       ),
@@ -556,7 +556,7 @@ test "a final answer removes the preceding process from minimal mode" {
             name: "mbtx",
             arguments: Some("{\"description\":\"Probe timing APIs\"}"),
             outcome: Done(
-              content=Content([Text("output")]),
+              content=ToolContent([Text("output")]),
               is_error=true,
               brief=Some("mbtx (exit=1)"),
             ),

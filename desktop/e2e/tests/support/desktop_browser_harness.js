@@ -788,6 +788,15 @@ export class DesktopBrowserHarness {
           prediction: null,
           watermark: this.sessionEvents.at(-1)?.sequence || 0,
         };
+      case 'session.read_image': {
+        const event = this.sessionEvents.find(e => e.sequence === request.params?.sequence);
+        const parts = event?.item?.payload?.content;
+        const part = Array.isArray(parts) ? parts[request.params?.part_index] : null;
+        if (part?.type === 'image') {
+          return { media_type: part.media_type, data_base64: part.data };
+        }
+        throw new Error('session image not found');
+      }
       case 'user_questions.list':
         return { generation: 0, requests: [] };
       case 'agent.runs':

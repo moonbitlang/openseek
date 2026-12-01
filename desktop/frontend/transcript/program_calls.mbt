@@ -58,11 +58,15 @@ pub fn program_calls(
           { "brief": String(value), .. } => Some(value)
           _ => None
         }
-        Done(content=Content([Text(content)]), is_error=flag == true, brief~)
+        Done(
+          content=ToolContent([Text(content)]),
+          is_error=flag == true,
+          brief~,
+        )
       }
       _ =>
         Done(
-          content=Content([
+          content=ToolContent([
             Text("Program call interrupted; changes may have occurred."),
           ]),
           is_error=true,

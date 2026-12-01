@@ -11,7 +11,11 @@ import {
 // Values
 pub async fn anchored_at(@fs.File, Int64, Bytes) -> Bool
 
-pub async fn read_document(@pathx.Absolute, String) -> @protocol.SessionDocument
+pub fn defer_document_images(@protocol.SessionDocument) -> @protocol.SessionDocument
+
+pub async fn read_document(@pathx.Absolute, String, defer_images? : Bool) -> @protocol.SessionDocument
+
+pub async fn read_image(@pathx.Absolute, String, sequence~ : Int32, part_index~ : Int32) -> @protocol.ReadSessionImageReply
 
 pub async fn read_text(@pathx.Absolute, String) -> String
 
@@ -29,7 +33,7 @@ pub fn RecordError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 type Tail
-pub fn Tail::Tail(@pathx.Absolute, String) -> Self
+pub fn Tail::Tail(@pathx.Absolute, String, defer_images? : Bool) -> Self
 pub fn Tail::document(Self) -> @protocol.SessionDocument
 pub async fn Tail::poll(Self) -> Array[@protocol.SessionEvent]
 pub fn Tail::watermark(Self) -> Int32

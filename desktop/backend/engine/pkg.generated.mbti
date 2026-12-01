@@ -63,6 +63,8 @@ pub fn queue_run(EngineManager, @protocol.QueuePayload) -> @protocol.QueueReply 
 
 pub async fn read_job(EngineManager, @protocol.JobReadPayload) -> @protocol.JobReadReply
 
+pub async fn read_session_image(EngineManager, @protocol.ReadSessionImagePayload) -> @protocol.ReadSessionImageReply
+
 pub fn remote_server_base() -> String
 
 pub async fn rename_session(EngineManager, @protocol.SessionRenamePayload) -> Unit

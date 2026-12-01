@@ -72,7 +72,7 @@ test "Codex adapts app-server items to the shared transcript model" {
   assert_true(arguments.contains("moon test"))
   assert_true(
     call.outcome
-    is Done(content=Content([Text("test failed")]), is_error=true, ..),
+    is Done(content=ToolContent([Text("test failed")]), is_error=true, ..),
   )
   assert_true(items[2].text() is None)
   assert_true(items[3].kind is @transcript.Failure(_))

@@ -182,7 +182,7 @@ fn notice_view(
     pending=false,
     is_error~,
     brief~,
-    body.map(text => @deepseek.Content([Text(text)])),
+    body.map(text => @transcript.ToolContent([Text(text)])),
     tool_call_tabs_key(label, sequence),
   )
   rows.push(@html.div(class="activity-work", { "notice": row }))
@@ -519,10 +519,15 @@ fn tool_result_view(
         false,
         false,
         Some(ui(locale, SnapshotLabel)),
-        Some(@deepseek.Content([Text(content)])),
+        Some(@transcript.ToolContent([Text(content)])),
       )
     Pending(output~) =>
-      (true, false, None, output.map(text => @deepseek.Content([Text(text)])))
+      (
+        true,
+        false,
+        None,
+        output.map(text => @transcript.ToolContent([Text(text)])),
+      )
     // An empty result still gets its row; it just has nothing to expand.
     Done(content~, is_error~, brief~) =>
       (
@@ -561,7 +566,7 @@ fn result_row_view(
   pending~ : Bool,
   is_error~ : Bool,
   brief~ : String?,
-  output : @deepseek.Content?,
+  output : @transcript.ToolContent?,
   key : String,
   subrun? : SubrunLink,
   status? : ToolStatus,
@@ -609,6 +614,10 @@ fn result_row_view(
     for index, part in content.0 {
       match part {
         ImageUrl(url~) => body.push(image_content_view(locale~, url))
+        DeferredImage(sequence~, part_index~, ..) =>
+          body.push(
+            deferred_image_content_view(locale~, sequence~, part_index~),
+          )
         File(file_id~) =>
           body.push(
             @html.div(class="tool-call-section", "Image file: \{file_id}"),
@@ -970,6 +979,26 @@ fn image_content_view(locale~ : @i18n.Locale, url : String) -> @html.Html {
   } else {
     @html.nothing
   }
+}
+
+///|
+fn deferred_image_content_view(
+  locale~ : @i18n.Locale,
+  sequence~ : Int32,
+  part_index~ : Int32,
+) -> @html.Html {
+  @html.div(class="user-images", [
+    @html.img(
+      alt=ui(locale, AttachedImage),
+      loading="lazy",
+      decoding="async",
+      class="user-image pending",
+      attrs=@html.Attrs::build().data_set(
+        "session-image",
+        session_image_attr(sequence~, part_index~),
+      ),
+    ),
+  ])
 }
 
 ///|

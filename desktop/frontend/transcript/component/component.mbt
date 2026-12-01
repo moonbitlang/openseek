@@ -222,8 +222,8 @@ priv enum Msg {
   Pinned(Bool)
   JumpToLatest
   ContentRendered
-  ImageRequested(String)
-  ImageResolved(ImageOwner, String, ImageReadResult)
+  ImageRequested(ImageRequest)
+  ImageResolved(ImageOwner, ImageRequest, ImageReadResult)
   ArtifactRequested(String)
   ArtifactResolved(
     ArtifactOwner,
@@ -292,13 +292,13 @@ fn Model::update(
       )
       (self, @cmd.batch(commands))
     }
-    ImageRequested(path) => {
-      let (images, command) = self.images.begin_read(image_owner, path, emit)
+    ImageRequested(request) => {
+      let (images, command) = self.images.begin_read(image_owner, request, emit)
       ({ ..self, images, }, @cmd.batch([command, images.apply_after_render()]))
     }
-    ImageResolved(owner, path, result) => {
+    ImageResolved(owner, request, result) => {
       guard owner == image_owner else { return (self, @cmd.none) }
-      let images = self.images.settle(path, result)
+      let images = self.images.settle(request, result)
       ({ ..self, images, }, images.apply_after_render())
     }
     ArtifactRequested(reference) => {
@@ -964,7 +964,7 @@ priv struct TranscriptDomMount {
 ///|
 fn TranscriptDomMount::TranscriptDomMount(
   on_size_changed : () -> Unit,
-  on_image : (String) -> Unit,
+  on_image : (ImageRequest) -> Unit,
   localization : @localization.Localization,
 ) -> Self {
   {
@@ -1092,7 +1092,7 @@ fn TranscriptDomMount::dispose(self : Self) -> Unit {
 ///|
 fn TranscriptObservers::install(
   on_change : () -> Unit,
-  on_image : (String) -> Unit,
+  on_image : (ImageRequest) -> Unit,
   on_mount : (@dom.Element) -> Unit,
   localization : @localization.Localization,
 ) -> Self {

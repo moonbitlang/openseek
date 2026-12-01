@@ -594,7 +594,6 @@ test "session_max_sequence is the snapshot's watermark" {
 
 ///|
 /// One durable event line, as the store writes them.
-#cfg(not(platform="windows"))
 fn session_user_event(sequence : Int32, content : String) -> String {
   "{\"sequence\":\{sequence},\"item\":{\"kind\":\"user\",\"payload\":{\"content\":\"\{content}\"}}}"
 }
@@ -602,7 +601,6 @@ fn session_user_event(sequence : Int32, content : String) -> String {
 ///|
 /// Stand in for the engine: write `session`'s record under `root` in the
 /// store's own form, a header line followed by one line per event.
-#cfg(not(platform="windows"))
 async fn write_session_record(
   root : @pathx.Absolute,
   session : String,

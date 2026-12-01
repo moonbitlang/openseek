@@ -64,6 +64,7 @@ async fn ApiState::try_deliver_session_input(
     let loaded = @engine.load_session(self.manager, {
       session,
       workspace: None,
+      defer_images: None,
     })
     if message_committed(loaded.session, id) {
       return
@@ -90,6 +91,7 @@ async fn ApiState::try_deliver_session_input(
           let loaded = @engine.load_session(self.manager, {
             session,
             workspace: None,
+            defer_images: None,
           })
           if message_committed(loaded.session, id) {
             return
@@ -103,6 +105,7 @@ async fn ApiState::try_deliver_session_input(
           let loaded = @engine.load_session(self.manager, {
             session,
             workspace: None,
+            defer_images: None,
           })
           if message_committed(loaded.session, id) {
             return
@@ -135,6 +138,7 @@ async fn ApiState::try_deliver_session_input(
               let loaded = @engine.load_session(self.manager, {
                 session,
                 workspace: None,
+                defer_images: None,
               })
               if message_committed(loaded.session, id) {
                 return
@@ -157,6 +161,7 @@ async fn ApiState::try_deliver_session_input(
               let loaded = @engine.load_session(self.manager, {
                 session,
                 workspace: None,
+                defer_images: None,
               })
               if message_committed(loaded.session, id) {
                 return

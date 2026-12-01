@@ -149,12 +149,20 @@ struct Tail {
   // of consequences: the same line can arrive any number of times and enters
   // the log exactly once.
   mut watermark : Int32
+  // When true, inline tool-result images are rewritten to lightweight
+  // `image_ref` parts before `FromJson` runs so initial loads skip base64
+  // decoding and re-encoding.
+  defer_images : Bool
 }
 
 ///|
 /// A reader positioned at the head of `session`'s record under `root`. Nothing
 /// is read until the first `poll`.
-pub fn Tail::Tail(root : @pathx.Absolute, session : String) -> Tail {
+pub fn Tail::Tail(
+  root : @pathx.Absolute,
+  session : String,
+  defer_images~ : Bool = false,
+) -> Tail {
   {
     session,
     path: record_path(root, session),
@@ -166,6 +174,7 @@ pub fn Tail::Tail(root : @pathx.Absolute, session : String) -> Tail {
     system_prompt: None,
     events: [],
     watermark: 0,
+    defer_images,
   }
 }
 
@@ -217,8 +226,9 @@ pub fn Tail::watermark(self : Tail) -> Int32 {
 pub async fn read_document(
   root : @pathx.Absolute,
   session : String,
+  defer_images~ : Bool = false,
 ) -> @protocol.SessionDocument {
-  let tail = Tail(root, session)
+  let tail = Tail(root, session, defer_images~)
   ignore(tail.poll())
   tail.document()
 }
@@ -387,6 +397,11 @@ fn Tail::consume(
   guard self.id is Some(_) else {
     self.adopt_header(json)
     return None
+  }
+  let json = if self.defer_images {
+    defer_tool_result_images_json(json)
+  } else {
+    json
   }
   let event : @protocol.SessionEvent = @json.from_json(json) catch {
     error =>

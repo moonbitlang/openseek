@@ -2027,6 +2027,7 @@ pub impl @json.ToJson for KnownRunPayload
 pub(all) struct LoadSessionPayload {
   session : String
   workspace : String?
+  defer_images : Bool?
 }
 pub fn LoadSessionPayload::equal(Self, Self) -> Bool
 pub fn LoadSessionPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -2801,6 +2802,35 @@ pub impl @json.FromJson for ReadFileReply
 pub impl @json.ToJson for ReadFileReply
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ReadSessionImagePayload {
+  session : String
+  workspace : String?
+  archived : Bool
+  sequence : Int32
+  part_index : Int32
+}
+pub fn ReadSessionImagePayload::equal(Self, Self) -> Bool
+pub fn ReadSessionImagePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ReadSessionImagePayload::not_equal(Self, Self) -> Bool
+pub fn ReadSessionImagePayload::to_json(Self) -> @json.Json
+pub fn ReadSessionImagePayload::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for ReadSessionImagePayload
+pub impl @json.ToJson for ReadSessionImagePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ReadSessionImageReply {
+  media_type : String
+  data_base64 : String
+}
+pub fn ReadSessionImageReply::equal(Self, Self) -> Bool
+pub fn ReadSessionImageReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ReadSessionImageReply::not_equal(Self, Self) -> Bool
+pub fn ReadSessionImageReply::to_json(Self) -> @json.Json
+pub fn ReadSessionImageReply::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for ReadSessionImageReply
+pub impl @json.ToJson for ReadSessionImageReply
+
+#derive(Eq, @debug.Debug)
 pub(all) struct RegistrySkillIdentity {
   module_name : String
 }
@@ -3407,6 +3437,32 @@ pub impl @json.FromJson for SessionCommitPayload
 pub impl @json.ToJson for SessionCommitPayload
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SessionContent(Array[SessionContentPart])
+pub fn SessionContent::defer_images(Self) -> Self
+pub fn SessionContent::equal(Self, Self) -> Bool
+pub fn SessionContent::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn SessionContent::not_equal(Self, Self) -> Bool
+pub fn SessionContent::text(Self) -> String
+pub fn SessionContent::to_json(Self) -> @json.Json
+pub fn SessionContent::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for SessionContent
+pub impl @json.ToJson for SessionContent
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SessionContentPart {
+  Text(String)
+  Image(@openseek_protocol.Image)
+  ImageRef(media_type~ : String, byte_length~ : Int32)
+}
+pub fn SessionContentPart::equal(Self, Self) -> Bool
+pub fn SessionContentPart::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn SessionContentPart::not_equal(Self, Self) -> Bool
+pub fn SessionContentPart::to_json(Self) -> @json.Json
+pub fn SessionContentPart::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for SessionContentPart
+pub impl @json.ToJson for SessionContentPart
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SessionDeleteCheckPayload {
   session : String
   workspace : String
@@ -3920,7 +3976,7 @@ pub impl @json.ToJson for SessionToolCall
 pub(all) struct SessionToolResult {
   tool_call_id : String
   tool_name : String
-  content : @openseek_protocol.Content
+  content : SessionContent
   is_error : Bool
   brief : String?
   data : @json.Json?

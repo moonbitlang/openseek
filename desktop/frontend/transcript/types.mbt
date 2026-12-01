@@ -74,6 +74,41 @@ pub(all) struct ToolCall {
 }
 
 ///|
+/// One displayable part of a tool call's outcome. Inline images carry a ready
+/// URL (`data:` or `http(s)://`); deferred images carry their durable record
+/// coordinates so the transcript component fetches base64 bytes only when the
+/// user reveals the card or scrolls it into view.
+#derive(Eq)
+pub(all) enum ToolContentPart {
+  Text(String)
+  File(file_id~ : String)
+  ImageUrl(url~ : String)
+  DeferredImage(
+    sequence~ : Int32,
+    part_index~ : Int32,
+    media_type~ : String,
+    byte_length~ : Int32,
+  )
+}
+
+///|
+#derive(Eq)
+pub(all) struct ToolContent(Array[ToolContentPart])
+
+///|
+pub fn ToolContent::text(self : ToolContent) -> String {
+  self.0
+  .iter()
+  .filter_map(part => {
+    match part {
+      Text(text) => Some(text)
+      File(..) | ImageUrl(..) | DeferredImage(..) => None
+    }
+  })
+  .join("")
+}
+
+///|
 /// Where a tool call stands. A call is `Pending` until its durable result
 /// lands or its turn terminates abnormally; a Codex command can stream `output`
 /// while still pending. `Done` carries the recorded result (possibly empty),
@@ -84,7 +119,7 @@ pub(all) enum ToolOutcome {
   // Historical observation of a background call, with no terminal outcome yet.
   Snapshot(content~ : String)
   Pending(output~ : String?)
-  Done(content~ : @deepseek.Content, is_error~ : Bool, brief~ : String?)
+  Done(content~ : ToolContent, is_error~ : Bool, brief~ : String?)
 }
 
 ///|

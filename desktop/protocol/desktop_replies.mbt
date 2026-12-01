@@ -636,7 +636,7 @@ pub impl FromJson for SessionAssistantMessage with fn from_json(json, path) {
 pub(all) struct SessionToolResult {
   tool_call_id : String
   tool_name : String
-  content : @wire.Content
+  content : SessionContent
   is_error : Bool
   brief : String?
   data : Json?
@@ -688,7 +688,7 @@ pub impl FromJson for SessionToolResult with fn from_json(json, path) {
       (path.add_key("content"), "expected tool result content"),
     )
   }
-  let content : @wire.Content = @json.from_json(
+  let content : SessionContent = @json.from_json(
     raw_content,
     path=path.add_key("content"),
   )

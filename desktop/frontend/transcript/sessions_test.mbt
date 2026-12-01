@@ -222,7 +222,7 @@ test "projected rows carry their event's stamp, tool rows the call's own" {
     fail("expected the response with its one call")
   }
   assert_true(
-    call.outcome is @transcript.Done(content=Content([Text("out")]), ..),
+    call.outcome is @transcript.Done(content=ToolContent([Text("out")]), ..),
   )
   assert_true(items[1].ts is Some(1781144352000))
   assert_true(items[1].sequence is Some(2))
@@ -357,7 +357,7 @@ test "tool results fill calls by id without changing call order" {
   assert_true(
     read.outcome
     is @transcript.Done(
-      content=Content([Text("module contents")]),
+      content=ToolContent([Text("module contents")]),
       is_error=false,
       brief=Some("read moon.mod"),
     ),
@@ -368,7 +368,7 @@ test "tool results fill calls by id without changing call order" {
   assert_true(
     shell.outcome
     is @transcript.Done(
-      content=Content([Text("tests passed")]),
+      content=ToolContent([Text("tests passed")]),
       is_error=false,
       brief=Some("ran moon test"),
     ),
@@ -390,7 +390,36 @@ test "a result no recorded call is waiting for changes nothing" {
     fail("expected the recorded call with its first result")
   }
   assert_true(
-    call.outcome is @transcript.Done(content=Content([Text("one")]), ..),
+    call.outcome is @transcript.Done(content=ToolContent([Text("one")]), ..),
+  )
+}
+
+///|
+test "deferred tool result image references keep exact sequence and part index" {
+  let events =
+    #|{"sequence":1,"item":{"kind":"assistant","payload":{"content":"","tool_calls":[{"id":"img1","name":"read_image","arguments":"{\"path\":\"a.png\"}"}]}}},
+    #|{"sequence":2,"item":{"kind":"tool_result","payload":{"tool_call_id":"img1","tool_name":"read_image","content":[{"type":"text","text":"Image: a.png"},{"type":"image_ref","media_type":"image/png","byte_length":420000}],"is_error":false,"brief":"read_image a.png"}}}
+  let items = transcript_from_session(session_reply(events))
+  guard items[0].kind is @transcript.Assistant(calls=[call], ..) else {
+    fail("expected assistant call with deferred image")
+  }
+  assert_true(
+    call.outcome
+    is @transcript.Done(
+      content=ToolContent(
+        [
+          Text("Image: a.png"),
+          DeferredImage(
+            sequence=2,
+            part_index=1,
+            media_type="image/png",
+            byte_length=420000,
+          ),
+        ],
+      ),
+      is_error=false,
+      brief=Some("read_image a.png"),
+    ),
   )
 }
 
@@ -433,7 +462,7 @@ test "reopened interrupted question does not retain a pending tool" {
   assert_true(
     call.outcome
     is @transcript.Done(
-      content=Content([Text("cancelled: cancelled")]),
+      content=ToolContent([Text("cancelled: cancelled")]),
       is_error=true,
       brief=None,
     ),

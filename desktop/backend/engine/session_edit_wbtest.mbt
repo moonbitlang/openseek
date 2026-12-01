@@ -116,6 +116,7 @@ async test "first-message replacement keeps its source's dirty checkout" {
   let empty = load_session(manager, {
     session: prepared.session,
     workspace: Some(repo.resource_path()),
+    defer_images: None,
   })
   assert_true(empty.session.events.unwrap_or([]).is_empty())
   let lost = prepare_session_edit(

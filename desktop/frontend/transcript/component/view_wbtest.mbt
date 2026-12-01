@@ -5,13 +5,27 @@ fn stream_keys(input : Input) -> Array[String] {
 
 ///|
 test "a Cloud transcript cannot read an absolute image from the local host" {
-  let owner : ImageOwner = { channel: None, session: "cloud", root: None, }
+  let owner : ImageOwner = {
+    channel: None,
+    session: "cloud",
+    workspace: None,
+    archived: false,
+    root: None,
+  }
   assert_true(owner.read_target("/Users/me/private.png") is None)
   let emit : @cmd.Emit[Msg] = _ => @cmd.none
   let (cache, _) = ImageCache::empty().begin_read(
-    owner, "/Users/me/private.png", emit,
+    owner,
+    WorkspacePath("/Users/me/private.png"),
+    emit,
   )
   assert_true(cache.0.is_empty())
+  let (session_cache, _) = ImageCache::empty().begin_read(
+    owner,
+    SessionPart(sequence=1, part_index=0),
+    emit,
+  )
+  assert_true(session_cache.0.is_empty())
 }
 
 ///|
@@ -85,7 +99,7 @@ test "transcript stream children use stable typed keys in display order" {
               {
                 ..call,
                 outcome: Done(
-                  content=Content([Text("output")]),
+                  content=ToolContent([Text("output")]),
                   is_error=false,
                   brief=None,
                 ),
