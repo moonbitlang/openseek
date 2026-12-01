@@ -7183,7 +7183,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let mut publish = true
           #|  let words : Array[String] = []
           #|  let args = match @env.args()[1:] {
-          #|    ["--resume", _] => fail("unsupported option: --resume")
+          #|    ["--resume", id] if !id.is_empty() &&
+          #|      id.iter().all(c => c >= '0' && c <= '9') =>
+          #|      fail("unsupported option: --resume")
           #|    [n, .. rest] if !n.is_empty() && n.iter().all(c => c >= '0' && c <= '9') => {
           #|      scouts = count("width", n, MaxScouts)
           #|      max_prs = scouts
@@ -7362,8 +7364,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    .count()
           #|  let stop = if slots.refusals >= 2 {
           #|    "launches refused"
-          #|  } else if chosen == queue.length() {
+          #|  } else if remaining == 0 {
           #|    "queue empty"
+          #|  } else if chosen == queue.length() {
+          #|    "workers not started"
           #|  } else if StartQuota - slots.starts < 2 {
           #|    "subagent limit"
           #|  } else {
@@ -7397,7 +7401,21 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let pending : Array[Role] = [
           #|    for index in works.length()>..0 => Worker(index)
           #|  ]
-          #|  while !pending.is_empty() || !live.is_empty() {
+          #|  let retries : Array[Int32] = []
+          #|  for ;; {
+          #|    // Give every worker its first review before spending spare starts on retries.
+          #|    if pending.is_empty() && live.is_empty() {
+          #|      for index in retries {
+          #|        if slots.refusals < 2 && slots.starts + pending.length() < StartQuota {
+          #|          pending.push(Reviewer(index))
+          #|        } else {
+          #|          failures.push(
+          #|            "could not retry the review of \{shown(works[index].pkg.dir)}",
+          #|          )
+          #|        }
+          #|      }
+          #|      retries.clear()
+          #|    }
           #|    while slots.refusals < 2 && pending.last() is Some(role) {
           #|      if !live.is_empty() &&
           #|        (slots.total <= 0 || (role is Worker(_) && slots.workers <= 0)) {
@@ -7512,18 +7530,12 @@ fn bundled_workflow(name : StringView) -> String? {
           #|              verdict(report, answer)
           #|            }
           #|            None => {
-          #|              // Leave room for queued workers and their first reviews.
-          #|              let reserved = pending.length() +
-          #|                pending.iter().filter(r => r is Worker(_)).count() +
-          #|                live.values().filter(r => r is Worker(_)).count()
-          #|              if work.review is Pending &&
-          #|                slots.refusals < 2 &&
-          #|                StartQuota - slots.starts > reserved {
+          #|              if work.review is Pending {
           #|                work.review = Unreviewed("no report: \{end.outcome}")
           #|                work.validation.push(
           #|                  "reviewer did not report (\{end.outcome}); retry the same commit",
           #|                )
-          #|                pending.push(Reviewer(index))
+          #|                retries.push(index)
           #|                continue
           #|              }
           #|              failures.push(

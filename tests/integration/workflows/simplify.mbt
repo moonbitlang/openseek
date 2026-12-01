@@ -411,7 +411,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-review-missing" =>
         ["1", "--pr", "--path", "alpha", "--path", "beta"]
       "simplify-review-recovered" =>
-        ["1", "--no-pr", "--path", "alpha", "--path", "beta"]
+        ["3", "--scouts", "1", "--no-pr", "--path", "alpha", "--path", "beta"]
       "simplify-refused" => ["--no-pr", "--path", "alpha"]
       "simplify-parallel" | "simplify-contended" | "simplify-transient" =>
         ["--no-pr", "--path", "queue"]
@@ -660,12 +660,12 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
             "the review of alpha was not started",
           ],
         )
-      "simplify-review-missing" | "simplify-review-recovered" => {
-        assert_eq(labels, [
-          "simplify:scout-1", "simplify:alpha", "simplify:review-1", "simplify:review-1",
-          "simplify:alpha/nested", "simplify:beta", "simplify:review-3",
-        ])
+      "simplify-review-missing" | "simplify-review-recovered" =>
         if mode == "simplify-review-missing" {
+          assert_eq(labels, [
+            "simplify:scout-1", "simplify:alpha", "simplify:review-1", "simplify:review-1",
+            "simplify:alpha/nested", "simplify:beta", "simplify:review-3",
+          ])
           let created = gh_calls.filter(call => call is ["pr", "create", ..])
           assert_true(
             created is [row] &&
@@ -680,6 +680,10 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
             ],
           )
         } else {
+          assert_eq(labels, [
+            "simplify:scout-1", "simplify:alpha", "simplify:alpha/nested", "simplify:beta",
+            "simplify:review-1", "simplify:review-3", "simplify:review-1",
+          ])
           (
             true,
             [
@@ -687,7 +691,6 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
             ],
           )
         }
-      }
       "simplify-pr-fails" =>
         (
           // The report is still printed, and the failure ends the run.
