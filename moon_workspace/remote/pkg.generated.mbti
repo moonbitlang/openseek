@@ -1,0 +1,22 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moon_workspace/remote"
+
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/moon_workspace/language",
+  "moonbitlang/moon_workspace/pathx",
+}
+
+// Values
+pub async fn query(@language.MoonCliState, root~ : @pathx.Absolute, core~ : @pathx.Absolute, operation~ : String, body~ : @json.Json, check_file~ : async (String, String) -> String, publish~ : async (String, @json.Json) -> Unit) -> @json.Json
+
+// Errors
+pub(all) suberror RequestError {
+  RequestError(Int32, String)
+}
+
+// Types and methods
+
+// Type aliases
+
+// Traits
