@@ -94,6 +94,8 @@ test "minimal user boundaries group recorded and streaming assistant content" {
           {
             identity: "terminal",
             item: { kind: TurnEnd, ts: None, sequence: Some(3), },
+            turn: None,
+            streaming: false,
           },
         ],
       },
@@ -499,6 +501,8 @@ test "minimal prose keeps the durable completion stamp only when finished" {
           sequence: Some(7),
         },
         identity: "s7",
+        turn: None,
+        streaming: false,
       },
     ],
     streaming_response=None,
@@ -603,7 +607,10 @@ test "a final answer removes the preceding process from minimal mode" {
   for ending in endings {
     let answered = {
       ..input,
-      items: [..work, { identity: "ending", item: ending, }],
+      items: [
+        ..work,
+        { identity: "ending", item: ending, turn: None, streaming: false, },
+      ],
     }
     guard answered.minimal_blocks().to_array()
       is [
@@ -629,6 +636,8 @@ test "a final answer removes the preceding process from minimal mode" {
       {
         identity: "terminal",
         item: { kind: TurnEnd, ts: None, sequence: Some(3), },
+        turn: None,
+        streaming: false,
       },
     ],
   }

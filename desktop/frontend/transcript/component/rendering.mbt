@@ -420,6 +420,7 @@ priv enum BlockContent {
   /// transcript under, when this transcript can hold one.
   Item(
     item~ : @transcript.TranscriptItem,
+    streaming~ : Bool,
     anchor~ : String?,
     step_label~ : String?,
     assistant_name~ : String,
@@ -507,6 +508,7 @@ fn stream_blocks(input : Input) -> @vector.Vector[Block] {
       key: TranscriptRenderKey::row(row.identity),
       content: Item(
         item~,
+        streaming=row.streaming,
         fork=input.fork_action(item),
         edit=input.user_edit_action(item),
         anchor~,
@@ -562,6 +564,7 @@ fn Block::render(
     Minimal(content) => content.render(locale~, actions, artifact_view?)
     Item(
       item~,
+      streaming~,
       anchor~,
       step_label~,
       assistant_name~,
@@ -575,6 +578,7 @@ fn Block::render(
         locale~,
         item,
         on_open,
+        streaming~,
         wait_labels~,
         fork?=fork.map(value => value.render(locale~, actions.fork)),
         edit?=edit.map(value => value.render(locale~, begin_edit)),
