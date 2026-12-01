@@ -166,17 +166,13 @@ packages among them and cite candidates. Packages are ranked once by candidate
 count. In each round, up to 16 queued packages each get a parallel `worker` in its own worktree, allowed to change only
 that package's source files. Set `--scouts N` or `--max-prs N` to lower the
 scout or per-round package count respectively. A leading width sets both.
-`--rounds N` allows 1 to 4 rounds (default 4). A missing review report gets one more review of the same commit. Other packages continue if it still fails. An empty queue ends the sweep immediately. Each round reserves room
+`--rounds N` allows 1 to 4 rounds (default 4). Each candidate package gets one worker.
+If a reviewer returns no report, the workflow retries once on the same commit when
+capacity permits. Other packages continue if the retry fails. An empty queue
+ends the sweep immediately. Each round reserves room
 for its reviewers within the host limit of 128 child starts. The report gives
 the rounds run, packages still awaiting a worker, unreviewed commits and stop reason.
-After discovery, the script prints a checkpoint ID. Run `/simplify --resume ID`
-in the same checkout to process up to four more rounds using the saved base,
-queue, width and publication mode. Captured worker results and recorded reviews
-are reused. A previously published PR is skipped, and an interrupted publication
-is reconciled against GitHub by base, head branch and commit before retrying.
-State is stored locally under `.openseek/simplify-runs/ID/`. One process can use
-a checkpoint at a time. A hard interruption before discovery completes requires
-another scan. A child whose result had not yet been saved may run again. A change goes on to review only
+A change goes on to review only
 when its parent is the pinned commit and the worker reported `done`.
 Then a fresh `explore` child (60 steps) reads it as git objects and answers
 `VERDICT: ACCEPT` or `VERDICT: REJECT` on the first line. Each accepted change
@@ -190,7 +186,7 @@ timeouts and reported failures, skipped checks, and retry outcomes even when
 a change was accepted. The last line gives
 `packages=N chosen=K prs=P accepted=A rejected=R skipped=S tokens=T`. It fails
 when a child or publication failure remains unresolved at the end. Two consecutive
-launch refusals stop new work and preserve the pending queue. The design is in
+launch refusals stop new launches. The workflow collects results from running children. The design is in
 [docs/plans/simplify-swarm.md](../../docs/plans/simplify-swarm.md).
 
 `shrink.mbtx` requires a repository-root checkout with clean tracked files.

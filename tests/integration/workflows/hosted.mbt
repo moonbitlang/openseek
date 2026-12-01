@@ -67,6 +67,10 @@ fn FakeHost::answer(
         ) {
         return reply("error: 16 subagents are already running", is_error=true)
       }
+      if self.mode == "simplify-refusals" &&
+        arguments is { "label": "simplify:alpha/nested" | "simplify:beta", .. } {
+        return reply("worker start refused", is_error=true)
+      }
       if self.mode == "simplify-refused" &&
         arguments is { "label": String(label), .. } &&
         label.has_prefix("simplify:review-") {

@@ -93,6 +93,11 @@ fn FakeHost::simplify_child(
             "unresolved": "could not verify subprocess behavior",
             "citations": [],
           })
+        "beta" if self.mode == "simplify-review-missing" =>
+          Ok({
+            "answer": "VERDICT: ACCEPT\nBehavior preserved.",
+            "citations": [],
+          })
         "beta" =>
           Ok({
             "answer": "VERDICT: REJECT\nloosens an invariant",
@@ -219,7 +224,6 @@ async fn gh_child(dir : String) -> Unit {
   match args {
     [_, "repo", "view", ..] => println("example/repo")
     [_, "auth", "status", ..] => ()
-    [_, "pr", "list", ..] => println(@fs.read_text(dir + "/existing-prs.json"))
     [_, "pr", "create", ..] if @fs.exists(dir + "/fail-pr") =>
       fail("HTTP 502: bad gateway")
     [_, "pr", "create", .., "--body-file", "-"] => {
@@ -326,11 +330,12 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
   for
     mode in [
       "simplify-publish", "simplify-limit", "simplify-incomplete", "simplify-unmergeable",
-      "simplify-refused", "simplify-review-recovered", "simplify-review-missing",
-      "simplify-pr-fails", "simplify-parallel", "simplify-contended", "simplify-transient",
-      "simplify-bad-number", "simplify-subdir", "simplify-dirty", "simplify-ahead",
-      "simplify-master", "simplify-unavailable", "simplify-rounds", "simplify-cap",
-      "simplify-empty", "simplify-bad-rounds", "simplify-interrupted", "simplify-local",
+      "simplify-refused", "simplify-refusals", "simplify-unknown-option", "simplify-review-recovered",
+      "simplify-review-missing", "simplify-pr-fails", "simplify-parallel", "simplify-contended",
+      "simplify-transient", "simplify-bad-number", "simplify-subdir", "simplify-dirty",
+      "simplify-ahead", "simplify-master", "simplify-unavailable", "simplify-rounds",
+      "simplify-cap", "simplify-empty", "simplify-bad-rounds", "simplify-interrupted",
+      "simplify-local",
     ] {
     let host = fake_host("simplify", mode)
     host.fixture["head"] = head
@@ -384,7 +389,8 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       _ => ()
     }
     let args = match mode {
-      "simplify-publish" | "simplify-pr-fails" =>
+      "simplify-pr-fails" => ["--pr", "--scouts", "2", "--max-prs", "2"]
+      "simplify-publish" =>
         ["--pr", "--scouts", "2", "--max-prs", "8", "--", "pattern", "matching"]
       "simplify-rounds" => ["2", "--no-pr"]
       "simplify-cap" | "simplify-interrupted" =>
@@ -398,7 +404,11 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-master" => ["--path", "alpha", "--max-prs", "1"]
       "simplify-incomplete" => ["--no-pr", "--path", "beta"]
       "simplify-unmergeable" => ["--no-pr", "--path", "delta"]
-      "simplify-review-missing" | "simplify-review-recovered" =>
+      "simplify-unknown-option" => ["--resume", "123"]
+      "simplify-refusals" => ["4", "--scouts", "1", "--no-pr"]
+      "simplify-review-missing" =>
+        ["1", "--pr", "--path", "alpha", "--path", "beta"]
+      "simplify-review-recovered" =>
         ["1", "--no-pr", "--path", "alpha", "--path", "beta"]
       "simplify-refused" => ["--no-pr", "--path", "alpha"]
       "simplify-parallel" | "simplify-contended" | "simplify-transient" =>
@@ -617,11 +627,24 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
             "skipped=1",
           ],
         )
+      "simplify-unknown-option" => {
+        assert_eq(labels.length(), 0)
+        assert_eq(gh_calls.length(), 0)
+        (false, ["unknown option: --resume"])
+      }
+      "simplify-refusals" => {
+        assert_eq(labels, ["simplify:scout-1", "simplify:alpha"])
+        (
+          false,
+          ["remaining=4 stop=launches refused unreviewed=1", "chosen=1 prs=0"],
+        )
+      }
       "simplify-refused" =>
         (
           false,
           [
-            "review not started: error: script start quota exhausted", "the review of alpha was not started",
+            "review=unreviewed: not started: error: script start quota exhausted",
+            "the review of alpha was not started",
           ],
         )
       "simplify-review-missing" | "simplify-review-recovered" => {
@@ -630,10 +653,17 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
           "simplify:alpha/nested", "simplify:beta", "simplify:review-3",
         ])
         if mode == "simplify-review-missing" {
+          let created = gh_calls.filter(call => call is ["pr", "create", ..])
+          assert_true(
+            created is [row] &&
+            row is Array(args) &&
+            args.contains("refactor(beta): simplify"),
+            msg=output,
+          )
           (
             false,
             [
-              "remaining=0 stop=incomplete unreviewed=1", "the review of alpha did not report after two attempts",
+              "remaining=0 stop=incomplete unreviewed=1", "prs=1 accepted=1", "the review of alpha did not report after two attempts",
             ],
           )
         } else {
@@ -718,88 +748,6 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
         output.contains(part),
         msg="\{mode}: missing \{part}\n\{output}",
       )
-    }
-    if mode == "simplify-cap" || mode == "simplify-pr-fails" {
-      let id = output
-        .split("\n")
-        .filter_map(l => l.strip_prefix("checkpoint="))
-        .head()
-        .unwrap()
-        .split(" ")
-        .head()
-        .unwrap()
-        .to_owned()
-      let offset = host.starts.length()
-      if mode == "simplify-cap" {
-        let lock = @fs.open(
-          "\{cwd}/.openseek/simplify-runs/\{id}/lock",
-          mode=ReadWrite,
-        )
-        guard lock.try_lock(Exclusive) else {
-          fail("test could not acquire checkpoint lock")
-        }
-        let (locked, busy) = run_against(
-          Some(host),
-          artifact,
-          ["--resume", id],
-          cwd~,
-          extra_env~,
-        )
-        lock.close()
-        assert_true(locked != 0 && busy.contains("already active"), msg=busy)
-        assert_eq(host.starts.length(), offset)
-      }
-      if mode == "simplify-pr-fails" {
-        write(
-          calls + "/existing-prs.json",
-          Json::array([
-            {
-              "headRefOid": Json::string(commits["alpha"]),
-              "isCrossRepository": false,
-              "url": "https://github.com/example/repo/pull/7",
-            },
-          ]).stringify(),
-        )
-      }
-      let (code, resumed) = run_against(
-        Some(host),
-        artifact,
-        ["--resume", id],
-        cwd~,
-        extra_env~,
-      )
-      assert_eq(code, 0, msg=resumed)
-      assert_true(
-        resumed.contains("rounds=1 remaining=0 stop=queue empty unreviewed=0"),
-        msg=resumed,
-      )
-      if mode == "simplify-cap" {
-        assert_eq(host.starts[offset:].length(), 1)
-        assert_true(host.starts[offset] is { "label": "simplify:gamma", .. })
-      } else {
-        assert_eq(host.starts.length(), offset)
-        assert_true(resumed.contains("prs=1 accepted=1"))
-        assert_eq(
-          read_calls(calls + "/gh.jsonl")
-          .filter(row => row is ["pr", "create", ..])
-          .length(),
-          1,
-        )
-      }
-      let after_resume = host.starts.length()
-      let (code, done) = run_against(
-        Some(host),
-        artifact,
-        ["--resume", id],
-        cwd~,
-        extra_env~,
-      )
-      assert_eq(code, 0, msg=done)
-      assert_true(
-        done.contains("rounds=0 remaining=0 stop=queue empty"),
-        msg=done,
-      )
-      assert_eq(host.starts.length(), after_resume)
     }
     println("simplify: \{mode} passed")
   }
