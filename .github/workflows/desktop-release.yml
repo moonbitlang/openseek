@@ -533,3 +533,9 @@ jobs:
       - name: Verify release
         shell: bash
         run: node desktop/scripts/release.mjs verify "v$RELEASE_VERSION"
+
+  sync-china:
+    needs: release-publish
+    uses: ./.github/workflows/sync-china.yml
+    secrets:
+      OPENSEEK_CN_DEPLOY_TOKEN: ${{ secrets.OPENSEEK_CN_DEPLOY_TOKEN }}

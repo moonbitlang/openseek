@@ -138,3 +138,18 @@ the platform-relevant checks to each installed artifact:
 - test on a machine without a system copy of the command;
 - remove the packaged binary in a disposable package copy and confirm installed
   features report it missing.
+
+## Shenzhen web publishing
+
+After a desktop or console-only release, **Sync Shenzhen release** reads the
+current public desktop manifest and browser selection from `moonbit365.com`.
+It publishes the verified browser archive and the same installer metadata to
+`moonbit365.cn`. The desktop installers continue to use the overseas account
+and Cloud services. A manual run on `main` reconciles Shenzhen without
+rebuilding installers or publishing another GitHub release.
+
+Enable this workflow after the overseas browser bundle includes domestic
+Cloud routing. Set the Actions secret `OPENSEEK_CN_DEPLOY_TOKEN` to a deploy
+token accepted by the Shenzhen API. Configure its installer release base URL
+or download redirect to serve the same public GitHub assets as the overseas
+site. Both release APIs must be reachable from the publishing runner.

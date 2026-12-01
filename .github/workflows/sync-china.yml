@@ -1,0 +1,33 @@
+name: Sync Shenzhen release
+
+on:
+  workflow_call:
+    secrets:
+      OPENSEEK_CN_DEPLOY_TOKEN:
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: browser-console-publish
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish and verify the selected Browser and installer manifest
+        env:
+          OPENSEEK_API_ORIGIN: https://moonbit365.cn
+          OPENSEEK_DEPLOY_TOKEN: ${{ secrets.OPENSEEK_CN_DEPLOY_TOKEN }}
+        run: node desktop/scripts/sync-china.mjs
