@@ -327,7 +327,7 @@ test "the mbtx description carries the rendered spawn list" {
       #|  assistant turn — they run and come back together, saving a model round-trip
       #|  each.
       #|
-      #|## Long-running work
+      #|## Execution time
       #|
       #|The snippet is BUILT first, synchronously (up to
       #|20s): a failed build returns immediately, labeled `BUILD failed`, and the

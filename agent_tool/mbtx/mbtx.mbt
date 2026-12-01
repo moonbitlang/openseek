@@ -1845,13 +1845,9 @@ fn description(
   // the build/run split and its failure labels hold with or without a job
   // runtime; only what happens to a long RUN differs.
   sb <+ "\n\n"
-  if background {
-    sb <+ "## Long-running work"
-  } else {
-    sb <+ "## Execution time"
-  }
-  sb <+ "\n\n"
   sb <+
+    $|## Execution time
+    $|
     $|The snippet is BUILT first, synchronously (up to
     $|\{duration_label(build_timeout_ms)}): a failed build returns immediately, labeled `BUILD failed`, and the
     $|program never starts — so a failure labeled `at RUNTIME` really is from the
@@ -1871,50 +1867,51 @@ fn description(
       $|call job_wait with job_ids, alone in its tool batch. It pauses the turn until
       $|completion or user input, without a timeout. Explicitly finish when your
       $|work is complete.
+    // Delegation is described only where it can be granted: a session whose
+    // scripts can start subagents. Subagents are background jobs, so it sits
+    // inside the job-runtime branch. Kinds and capacity are the `subagent` tool's
+    // to state; restating them here is how this paragraph once drifted to
+    // "explore, review" and "four live" after workers and a 16-child limit landed.
+    if delegation {
+      sb <+ "\n\n"
+      sb <+
+        #|## Delegating to subagents
+        #|
+        #|A script starts child agents through the host, like any host tool:
+        #|`@tools.call("subagent", {"kind": "explore", "input": {"query": ...}})`
+        #|takes the same arguments as the `subagent` tool and returns `data.job_id`
+        #|at once. `@tools.call("job_wait", {"job_ids": [...]})`
+        #|returns within a minute with each child's state (drop ended ones and wait
+        #|again); `job_output` gives a child's outcome and its report in chunks
+        #|(`data.report.chunk`, read on from `offset` until `complete`); `job_stop`
+        #|stops one. A script reaches only the children it started, and stopping the
+        #|script stops them. Each child gets its own transcript and appears in the
+        #|desktop.
+        #|
+        #|Bundled workflows that start subagents: `@builtin/review.mbtx` (below),
+        #|`@builtin/change-review.mbtx` (reviews the working tree from three
+        #|perspectives), `@builtin/repo-map.mbtx` (maps architecture, validation and
+        #|extension points), `@builtin/simplify.mbtx` (sweeps MoonBit packages for
+        #|safe simplifications and opens one pull request per package; `--no-pr`
+        #|keeps them on local branches), `@builtin/shrink.mbtx` (shrinks the public
+        #|API in rounds until `moon ide analyze` finds nothing left; one stacked pull
+        #|request per round) and `@builtin/dream.mbtx` (consolidates
+        #|high-signal lessons from session logs into `.openseek/memory/MEMORY.md`,
+        #|`topics/*.md`, and reusable `.openseek/memory/skills/`; supports `--dry-run`
+        #|and `--no-llm`).
+        #|
+        #|For an independent worktree review, run `@builtin/review.mbtx`, e.g. with args
+        #|`["Check the CSV parser's CRLF and escaped-quote handling"]`.
+        #|With empty args it audits the standing goal and its recorded baseline, which
+        #|the engine supplies; args narrow that goal as an audit focus, or are the whole
+        #|criteria when no goal stands. It prints the reviewer's full report (`findings`,
+        #|`summary`, `stats`) and a `findings=N blockers=M` line, and FAILS on a blocker
+        #|finding: the claim does not hold yet.
+    }
   } else {
     sb <+
       $|This context has no background-job runtime. A run may stay in the foreground
       $|for up to \{duration_label(foreground_timeout_ms)}; at that deadline it is cancelled and reported as a timeout.
-  }
-  // Delegation is described only where it can be granted: a session whose
-  // scripts can start subagents. Kinds and capacity are the `subagent` tool's
-  // to state; restating them here is how this paragraph once drifted to
-  // "explore, review" and "four live" after workers and a 16-child limit landed.
-  if background && delegation {
-    sb <+ "\n\n"
-    sb <+
-      #|## Delegating to subagents
-      #|
-      #|A script starts child agents through the host, like any host tool:
-      #|`@tools.call("subagent", {"kind": "explore", "input": {"query": ...}})`
-      #|takes the same arguments as the `subagent` tool and returns `data.job_id`
-      #|at once. `@tools.call("job_wait", {"job_ids": [...]})`
-      #|returns within a minute with each child's state (drop ended ones and wait
-      #|again); `job_output` gives a child's outcome and its report in chunks
-      #|(`data.report.chunk`, read on from `offset` until `complete`); `job_stop`
-      #|stops one. A script reaches only the children it started, and stopping the
-      #|script stops them. Each child gets its own transcript and appears in the
-      #|desktop.
-      #|
-      #|Bundled workflows that start subagents: `@builtin/review.mbtx` (below),
-      #|`@builtin/change-review.mbtx` (reviews the working tree from three
-      #|perspectives), `@builtin/repo-map.mbtx` (maps architecture, validation and
-      #|extension points), `@builtin/simplify.mbtx` (sweeps MoonBit packages for
-      #|safe simplifications and opens one pull request per package; `--no-pr`
-      #|keeps them on local branches), `@builtin/shrink.mbtx` (shrinks the public
-      #|API in rounds until `moon ide analyze` finds nothing left; one stacked pull
-      #|request per round) and `@builtin/dream.mbtx` (consolidates
-      #|high-signal lessons from session logs into `.openseek/memory/MEMORY.md`,
-      #|`topics/*.md`, and reusable `.openseek/memory/skills/`; supports `--dry-run`
-      #|and `--no-llm`).
-      #|
-      #|For an independent worktree review, run `@builtin/review.mbtx`, e.g. with args
-      #|`["Check the CSV parser's CRLF and escaped-quote handling"]`.
-      #|With empty args it audits the standing goal and its recorded baseline, which
-      #|the engine supplies; args narrow that goal as an audit focus, or are the whole
-      #|criteria when no goal stands. It prints the reviewer's full report (`findings`,
-      #|`summary`, `stats`) and a `findings=N blockers=M` line, and FAILS on a blocker
-      #|finding: the claim does not hold yet.
   }
   // File artifacts live under the session scratch directory, so the
   // instructions for producing them exist only where that directory does.
