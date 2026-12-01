@@ -66,12 +66,16 @@ test('bundled iPhone drawer and composer follow the shared console in both orien
   }
   expect(await act('tool', 'skills')).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-ios-skills-bar', 'list');
-  await page.evaluate(() => window.consoleSkillsAction(window.iphone.skills.data.close.id));
+  const panel = () => page.evaluate(() => window.iphone.panel);
+  await expect.poll(panel).toMatchObject({mode: 'list'});
+  expect(await page.evaluate(() => window.consoleSkillsAction(window.iphone.panel.data.close.id))).toBe(true);
   await expect(page.locator('#management-dialog')).toBeHidden();
+  await expect.poll(panel).toMatchObject({mode: null, data: null});
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   expect(await act('tool', 'settings')).toBe(true);
-  await expect.poll(() => page.evaluate(() => window.iphone.settings?.data)).toMatchObject({
-    overview: true, hosted: false, section: 'settings-panel-account', identity: {name: 'octocat'},
+  await expect.poll(panel).toMatchObject({
+    mode: 'settings',
+    data: {overview: true, hosted: false, section: 'settings-panel-account', identity: {name: 'octocat'}},
   });
 });
 
