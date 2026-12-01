@@ -510,6 +510,7 @@ fn update_host_composer_action(
     return (@cmd.none, model)
   }
   let is_active = model.screen is Chat &&
+    !model.cloud_selected() &&
     conv.device == model.focused &&
     conv.session_id == model.active_session
   match action {
@@ -636,14 +637,10 @@ fn update_host_composer_action(
       update_msg(dispatch, ArchiveSession(conv.device, conv.session_id), model)
     @composer.ApiSetupRequested(..) if is_active =>
       if conv.prompt_ready() {
-        if model.cloud_selected() {
-          (@cmd.none, model)
-        } else {
-          (
-            @dialog.show("api-setup-dialog"),
-            { ..model, api_setup_open: true, api_setup_dismissed: false, },
-          )
-        }
+        (
+          @dialog.show("api-setup-dialog"),
+          { ..model, api_setup_open: true, api_setup_dismissed: false, },
+        )
       } else {
         update_msg(dispatch, OpenSettingsAt(Engine), model)
       }
