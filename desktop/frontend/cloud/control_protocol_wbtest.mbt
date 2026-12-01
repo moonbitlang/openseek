@@ -346,7 +346,7 @@ async fn check_control_requests() -> Unit {
     assert_true(control("fixture", "session/?", "task", operation) is Accepted)
     assert_eq(requests.length(), 1)
     let (url, method_, auth, body) = requests[0]
-    assert_eq(url, CloudOrigin + "/v1/sessions/session%2F%3F/" + endpoint)
+    assert_eq(url, cloud_origin + "/v1/sessions/session%2F%3F/" + endpoint)
     assert_eq(method_, "POST")
     assert_eq(auth, "Bearer fixture")
     assert_eq(@json.parse(body), expected)
@@ -381,7 +381,7 @@ async fn check_native_command_requests() -> Unit {
     )
     assert_eq(requests.length(), 2)
     for request in requests {
-      assert_eq(request.0, CloudOrigin + "/v1/sessions/session%2F%3F/commands")
+      assert_eq(request.0, cloud_origin + "/v1/sessions/session%2F%3F/commands")
       assert_eq(request.1, "POST")
       assert_eq(request.2, "Bearer token")
     }
@@ -502,7 +502,7 @@ async fn check_control_state_requests() -> Unit {
     defer restore()
     assert_true(read_control("fixture", "session") == expected)
     assert_eq(requests, [
-      (CloudOrigin + "/v1/sessions/session/control", "GET", "Bearer fixture"),
+      (cloud_origin + "/v1/sessions/session/control", "GET", "Bearer fixture"),
     ])
     let rejected = try {
       ignore(read_control("fixture", "other"))
@@ -537,7 +537,7 @@ async fn check_control_state_requests() -> Unit {
     snapshot == expected,
   )
   assert_eq(requests, [
-    (CloudOrigin + "/v1/sessions/session/events", "GET", "Bearer fixture"),
+    (cloud_origin + "/v1/sessions/session/events", "GET", "Bearer fixture"),
   ])
   assert_true(stream.active)
   stream.close()
@@ -583,7 +583,7 @@ async fn check_approval_mode_requests() -> Unit {
   edit_session("fixture", "session/?", SetApproval("review"))
   assert_eq(requests.length(), 1)
   let (url, method_, auth, body) = requests[0]
-  assert_eq(url, CloudOrigin + "/v1/sessions/session%2F%3F")
+  assert_eq(url, cloud_origin + "/v1/sessions/session%2F%3F")
   assert_eq(method_, "PATCH")
   assert_eq(auth, "Bearer fixture")
   assert_eq(@json.parse(body), { "approval": "review" })

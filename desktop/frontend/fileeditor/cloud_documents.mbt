@@ -69,7 +69,7 @@ pub fn forget_cloud_files(
   for owner in cloud_documents.keys().to_array() {
     if matches(owner) {
       cloud_documents.remove(owner)
-      if @resource.cloud_root(@cloud.CloudOrigin, account, owner.session())
+      if @resource.cloud_root(@cloud.cloud_origin, account, owner.session())
         is Some(root) {
         commands.push(forget_cloud_view_states(root))
       }
@@ -79,7 +79,7 @@ pub fn forget_cloud_files(
   if active {
     commands.push(clear_document())
     if state.owner.bind(owner => {
-        @resource.cloud_root(@cloud.CloudOrigin, account, owner.session())
+        @resource.cloud_root(@cloud.cloud_origin, account, owner.session())
       })
       is Some(root) {
       commands.push(forget_cloud_view_states(root))

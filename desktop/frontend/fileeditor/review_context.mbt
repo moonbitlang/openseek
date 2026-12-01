@@ -2,7 +2,7 @@
 fn State::review_root(self : State) -> @common.Uri? {
   match self.owner {
     Some(@interop.Cloud(account~, session~)) =>
-      @resource.cloud_root(@cloud.CloudOrigin, account, session)
+      @resource.cloud_root(@cloud.cloud_origin, account, session)
     _ => self.placement.identity().bind(placement => placement.checkout_root())
   }
 }

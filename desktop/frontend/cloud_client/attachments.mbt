@@ -6,7 +6,7 @@ pub async fn prepare_attachment(
   source : @protocol.AttachmentSource,
 ) -> @protocol.PrepareAttachmentReply {
   let json = request(
-    CloudOrigin,
+    cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/files/prepare",
     Post,
     token~,
@@ -24,7 +24,7 @@ pub async fn import_attachment(
   source : @protocol.AttachmentSource,
 ) -> @protocol.ImportAttachmentReply {
   let json = request(
-    CloudOrigin,
+    cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/files/import",
     Post,
     token~,

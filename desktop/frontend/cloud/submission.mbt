@@ -25,7 +25,7 @@ fn State::submit_command(
           self.epoch,
           submission.request,
           required_string(
-            request(CloudOrigin, "/v1/sessions", Post, token~, body={
+            request(cloud_origin, "/v1/sessions", Post, token~, body={
               "approval": Json(creation.approval),
             }),
             "id",

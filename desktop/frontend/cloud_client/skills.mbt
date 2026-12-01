@@ -17,7 +17,7 @@ async fn skills_request(
     "Authorization": "Bearer \{token}",
   }
   let (response, data) = @http.request(
-    CloudOrigin + path,
+    cloud_origin + path,
     method_,
     headers,
     body.map_or("", body => body.stringify()),
