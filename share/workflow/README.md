@@ -12,7 +12,7 @@ this resource root's absolute path.
   `--limit N` stops after N fixes.
 
 For generated files and self-contained HTML, query `@builtin/agent-guide.mbtx`
-with `args=["artifacts"]` and `ptc=false`.
+with `args=["artifacts"]`.
 
 Call `mbtx(description="Read project files", filename="@builtin/read.mbtx", args=["AGENTS.md"])` (or another bundled name) and omit `source`. No file
 creation is needed. `cwd` selects the working directory, defaulting to
@@ -198,13 +198,13 @@ type whose `pub(all)`/`pub(open)` can narrow; items in a package's
 `exports.mbt`, trait implementations, rows without a usage count, and a test
 kit's test-only items are not. The packages with the most candidates, at most
 `--max-packages N` (default 8, at most 16; `--exclude DIR` leaves a subtree
-out, `--skip DIR` one package), each get one `worker` that must
-resolve every candidate: drop `pub`, delete it, narrow it, or move it to
-`exports.mbt` with a stated reason. Each change passes the same gate and
-`explore` review as in `simplify.mbtx`. The accepted commits are cherry-picked
-onto the round's base, checked together with
-`moon check --deny-warn --no-mbti` (once per `--check-target T`, and in each
-`--check-in DIR` workspace), kept on a
+out, `--skip DIR` one package), each get one worker for the first
+`--max-candidates N` candidates (default 8). Later rounds reanalyze the
+remaining candidates. Each worker runs its package tests. Before independent
+review, the coordinator checks the captured commit in the session checkout
+with `moon check --deny-warn --no-mbti` for each `--check-target T` and
+in each `--check-in DIR` workspace. It restores the round base after each
+check. Accepted commits are cherry-picked, checked together and kept on a
 local `shrink/r<k>-<commit>` branch, and, unless `--no-pr`, pushed and opened
 as a pull request whose base is the previous round's branch. The next round
 starts from that commit. A package whose change was not accepted, or whose
@@ -212,6 +212,7 @@ accepted change left an item it was given, is not offered again in the run, so
 the rounds end. The run ends at the fixed point, at `--rounds N`, or when the
 128-start quota cannot fit another round. Its continuation line gives the
 branch to check out and a JSON array to pass as the next mbtx call's `args`.
+Missing worker or reviewer reports remain eligible on continuation.
 It checks out each round's commit in the session's checkout and
 checks out the starting branch again at the end, so run it in a checkout of
 its own. The design is in

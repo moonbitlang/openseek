@@ -21,8 +21,17 @@ fn FakeHost::shrink_child(
         fail("review input: \{input.stringify()}")
       }
       let dir = dir.to_owned()
+      if self.mode == "shrink-retry" && dir == "alpha" {
+        return Err("finished without submitting the report")
+      }
       let round = self.fixture["round:\{dir}"]
       assert_true(hints.contains("# Shrinking a MoonBit package's public API"))
+      if self.mode == "shrink-publish" {
+        assert_true(
+          query.contains("moon check --deny-warn --no-mbti --target js"),
+        )
+        assert_true(query.contains("moon check --deny-warn --no-mbti (in sub)"))
+      }
       assert_true(
         query.contains("Package: \{dir}") &&
         query.contains("Commit: \{self.fixture["\{dir}#\{round}"]}") &&
@@ -77,6 +86,12 @@ fn FakeHost::shrink_child(
       )
       assert_true(context.contains("exports.mbt"), msg=context)
       assert_true(task.contains("AGENTS.md"), msg=task)
+      if self.mode == "shrink-publish" {
+        assert_true(
+          task.contains("moon check --deny-warn --no-mbti --target js"),
+        )
+        assert_true(task.contains("moon check --deny-warn --no-mbti (in sub)"))
+      }
       let round = match self.fixture.get("round:\{dir}") {
         Some("1") => "2"
         Some(_) => "3"
@@ -84,7 +99,14 @@ fn FakeHost::shrink_child(
       }
       self.fixture["round:\{dir}"] = round
       let continuing = self.mode == "shrink-continue"
-      if dir == "alpha" && round == "1" && !continuing {
+      if self.mode == "shrink-batch" && dir == "alpha" {
+        let assigned = if round == "1" { "dead" } else { "seam" }
+        assert_true(task.contains("pub fn \{assigned}()"), msg=task)
+        assert_false(task.contains("pub(all) struct Wide"), msg=task)
+        if round == "1" {
+          assert_false(task.contains("pub fn seam()"), msg=task)
+        }
+      } else if dir == "alpha" && round == "1" && !continuing {
         // The package's own source, its interface and its exports.mbt: no
         // generated file, no nested package.
         assert_eq(Json::array(paths), [
@@ -112,7 +134,9 @@ fn FakeHost::shrink_child(
       if dir == "kit" {
         assert_true(task.contains("pub fn stray()") && !task.contains("seed"))
       }
-      if dir == "alpha" && (round == "2" || continuing) {
+      if dir == "alpha" &&
+        (round == "2" || continuing) &&
+        self.mode != "shrink-batch" {
         assert_true(task.contains("pub fn cascade() -> Int"), msg=task)
       }
       let base = self.fixture["base#\{round}"]
@@ -204,8 +228,12 @@ async fn moon_child(dir : String) -> Unit {
         println(@fs.read_text(canned))
       }
     }
-    ["check", ..] if @fs.exists(dir + "/fail-check") =>
+    ["check", ..] if @fs.exists(dir + "/fail-check") &&
+      @fs.read_text(dir + "/fail-check") == head.stdout_text().trim() =>
       fail("error: unused function `dead`")
+    ["check", ..] if @fs.exists(dir + "/fail-consumer") &&
+      @fs.realpath(".").has_suffix("/sub") =>
+      fail("consumer cannot construct the narrowed type")
     ["check", ..] => ()
     _ => fail("unexpected moon call: \{args.join(" ")}")
   }
@@ -537,11 +565,11 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
   for
     mode in [
       "shrink-publish", "shrink-check-fails", "shrink-conflict", "shrink-rounds",
-      "shrink-continue", "shrink-none", "shrink-skip", "shrink-fixed", "shrink-bad-number",
-      "shrink-subdir", "shrink-dirty", "shrink-ahead", "shrink-stack-on", "shrink-option-value",
-      "shrink-unknown-option", "shrink-merging", "shrink-sequencing", "shrink-unmapped",
-      "shrink-host-limit", "shrink-workspace-above", "shrink-workspace-sibling",
-      "shrink-workspace-symlink",
+      "shrink-continue", "shrink-batch", "shrink-retry", "shrink-consumer", "shrink-none",
+      "shrink-skip", "shrink-fixed", "shrink-bad-number", "shrink-subdir", "shrink-dirty",
+      "shrink-ahead", "shrink-stack-on", "shrink-option-value", "shrink-unknown-option",
+      "shrink-merging", "shrink-sequencing", "shrink-unmapped", "shrink-host-limit",
+      "shrink-workspace-above", "shrink-workspace-sibling", "shrink-workspace-symlink",
     ] {
     let host = fake_host("shrink", mode)
     host.fixture["base#1"] = head
@@ -573,7 +601,13 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
     }
     match mode {
       "shrink-dirty" => append(repo + "/alpha/a.mbt", "// local edit")
-      "shrink-check-fails" => write(calls + "/fail-check", "")
+      "shrink-check-fails" => write(calls + "/fail-check", tip1)
+      "shrink-consumer" => write(calls + "/fail-consumer", "")
+      "shrink-batch" =>
+        write(
+          calls + "/analyze-2.txt",
+          FirstAnalysis.replace_all(old="pub fn dead()", new="fn dead()"),
+        )
       // A merge whose result is HEAD: `git status --porcelain` is empty.
       "shrink-merging" => write(repo + "/.git/MERGE_HEAD", head + "\n")
       // A cherry-pick sequence between two picks: no CHERRY_PICK_HEAD, a
@@ -617,6 +651,12 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
       // Exactly what the bounded run printed.
       "shrink-continue" => @json.from_json(@json.parse(continued))
       "shrink-check-fails" | "shrink-conflict" => ["--no-pr"]
+      "shrink-batch" => ["--no-pr", "--rounds", "2", "--max-candidates", "1"]
+      "shrink-retry" => ["--no-pr", "--rounds", "1", "--path", "alpha"]
+      "shrink-consumer" =>
+        [
+          "--no-pr", "--path", "alpha", "--check-target", "js", "--check-in", "sub",
+        ]
       "shrink-rounds" =>
         [
           "--no-pr", "--rounds", "1", "--exclude", "./-vendor libs", "--", "keep \"this\"\nAPI",
@@ -646,6 +686,8 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
     match mode {
       "shrink-dirty" => ignore(git(repo, ["checkout", "--", "alpha/a.mbt"]))
       "shrink-check-fails" => @fs.remove(calls + "/fail-check")
+      "shrink-consumer" => @fs.remove(calls + "/fail-consumer")
+      "shrink-batch" => write(calls + "/analyze-2.txt", SecondAnalysis)
       "shrink-ahead" => ignore(git(repo, ["reset", "-q", "--hard", head]))
       "shrink-merging" => {
         // Refused before anything ran: the merge is still there.
@@ -697,7 +739,13 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
     let gh_calls = read_calls(calls + "/gh.jsonl")
     // Every analysis asks where the packages are; those calls are not
     // what the modes compare.
-    let moon_calls = read_calls(calls + "/moon.jsonl")
+    let recorded = read_calls(calls + "/moon.jsonl")
+    let worker_commits = [alpha1, alpha2, beta1, gamma1, clash]
+    let individual = recorded.filter(call => {
+      call is { "head": String(at), .. } && worker_commits.contains(at)
+    })
+    let moon_calls = recorded
+      .filter(call => !individual.contains(call))
       .filter(call => !(call is { "args": ["check", "--dry-run"], .. }))
       .map(call => {
         guard call is { "args": Array(args), "head": String(at), .. } else {
@@ -718,6 +766,38 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
       })
     let (succeeds, expected) : (Bool, Array[String]) = match mode {
       "shrink-publish" => {
+        for commit in [alpha1, beta1, gamma1, alpha2] {
+          let checks = individual.filter(call => {
+            call is { "head": String(at), .. } && at == commit
+          })
+          assert_true(
+            checks
+            is [
+              {
+                "args": [
+                  "check",
+                  "--deny-warn",
+                  "--no-mbti",
+                  "--target",
+                  "native",
+                ],
+                "in_sub": False,
+                ..
+              },
+              {
+                "args": ["check", "--deny-warn", "--no-mbti", "--target", "js"],
+                "in_sub": False,
+                ..
+              },
+              {
+                "args": ["check", "--deny-warn", "--no-mbti"],
+                "in_sub": True,
+                ..
+              },
+            ],
+            msg=checks.to_json().stringify(),
+          )
+        }
         assert_eq(
           labels,
           [
@@ -843,6 +923,32 @@ async fn verify_shrink(root : String, temp : String, exe : String) -> Unit {
             "stopped: round 1 fails its check: rounds=1",
           ],
         )
+      }
+      "shrink-consumer" => {
+        assert_eq(labels, ["shrink:alpha"], msg=output)
+        assert_eq(individual.length(), 2)
+        assert_eq(gh_calls.length(), 0)
+        (
+          false,
+          [
+            "package validation failed:", "(in sub)", "consumer cannot construct the narrowed type",
+          ],
+        )
+      }
+      "shrink-retry" => {
+        assert_eq(labels, ["shrink:alpha", "shrink:review-alpha"])
+        assert_false(output.contains("--skip"))
+        (
+          false,
+          [
+            "retry on continuation: alpha", "continue from main: [\"--path\",\"alpha\",\"--no-pr\",\"--rounds\",\"1\"]",
+          ],
+        )
+      }
+      "shrink-batch" => {
+        assert_eq(labels.filter(label => label == "shrink:alpha").length(), 2)
+        assert_true(output.contains("\"--max-candidates\",\"1\""))
+        (true, ["alpha: candidates=1 worker=committed", "round 2: accepted=1"])
       }
       "shrink-conflict" => {
         assert_eq(moon_calls, ["ide analyze @head"])

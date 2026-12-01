@@ -48,7 +48,7 @@ body. A heading is optional.
 `scripts/agent_guide.mbtx` generates a self-contained `agent-guide.mbtx` and
 `mbtx_bundle` embeds it alongside the other workflows. Commit the generated
 `.mbt` files, not the intermediate `.mbtx`. The engine runs the
-script through ordinary `mbtx` with `ptc=false`. With no arguments it returns
+script through ordinary `mbtx`. With no arguments it returns
 `{version: 1, guides: [{id, description}, ...]}`; with one ID it returns the
 Markdown body. Neither response reads workspace or installed resources. References to official docs, templates and executable
 assets still require the corresponding installed resources.
