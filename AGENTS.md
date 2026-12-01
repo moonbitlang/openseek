@@ -74,7 +74,7 @@ Commands below run from the repository root.
 | Change | Targeted checks |
 | --- | --- |
 | Documentation only | Diff and referenced paths/commands; affected cram document if executable examples change. |
-| Pure CSS or static presentation assets | Rebuild/serve the frontend and inspect affected UI or run focused browser scenarios, including relevant themes, viewports, and interactions. No automatic MoonBit, backend/CLI, or root gates. |
+| Pure CSS or static presentation assets | Rebuild/serve the frontend and inspect the affected UI in relevant themes, viewports, and interactions. Do not add assertions for presentation. No automatic MoonBit, backend/CLI, or root gates. |
 | MoonBit source | `moon check` and relevant `moon test` cases for affected packages/targets; review the generated interface diff and run `moon fmt` for those packages. |
 | CLI arguments, output, exit status, or requests | Owning package tests and matching document under `tests/cram/` or `openseek_tui/tests/cram/`. |
 | Background jobs, turn completion, or serve controls | Owning package tests and `just test-turn-finish`. |
@@ -92,3 +92,21 @@ Full gates remain available when justified or explicitly required: `just check`,
 `just test`, and `just build`; their individual test groups are in [justfile](justfile).
 Root gates exclude `desktop/app` and browser suites; use the host-specific
 entries in the linked guides. CI requirements are unchanged.
+
+### When To Add End-To-End Tests
+
+Before adding an end-to-end test or assertion, name the triggering action,
+the observable outcome that must remain true across valid implementations,
+and the integration failure a narrower test would miss. If the outcome is
+not a durable behavioral invariant, or a smaller test can protect it, do
+not add the end-to-end assertion.
+
+UI styling is not such an invariant. Do not use end-to-end assertions or
+pixel snapshots to lock down the current look: colors, spacing, decorative
+node counts, CSS classes, keyframes, and animation timing can change without
+breaking behavior. A test that fails on a valid redesign creates maintenance
+work without protecting correctness. Review presentation against the current
+design in a preview instead. If a style change can make a control unreachable,
+assert that the user can still reach and use it, not how it is laid out. For
+example, check that finishing a task removes its live status row, not how
+many dots the row shows while the task runs.
