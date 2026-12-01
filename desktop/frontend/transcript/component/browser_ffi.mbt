@@ -2,6 +2,9 @@
 // together, separate from application state and interaction policy.
 
 ///|
+extern "js" fn monotonic_ms() -> Double = "() => performance.now()"
+
+///|
 extern "js" fn image_entry_intersects(
   entry : @dom.IntersectionObserverEntry,
 ) -> Bool = "entry => entry.isIntersecting"

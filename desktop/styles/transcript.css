@@ -45,9 +45,10 @@
 .stream {
   /* Avoid grid track sizing across the full conversation on streaming updates.
      Stretched flex rows also keep wide code blocks within the stream's width. */
+  --stream-gap: 20px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--stream-gap);
   max-width: var(--conversation-width);
   margin: 0 auto;
   padding-inline: 2em;
@@ -62,26 +63,36 @@
 
 .transcript-run-status {
   display: flex;
-  align-items: start;
-  gap: var(--space-4);
+  align-items: center;
+  gap: 12px;
+  margin-block-start: 12px;
   color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
+}
+
+.stream > .transcript-run-status:not(:first-child) {
+  margin-block-start: calc(12px - var(--stream-gap));
 }
 
 .transcript-run-status.retrying {
   color: var(--color-danger);
 }
 
+.transcript-run-label {
+  font-size: 0.786em;
+}
+
 .transcript-run-dots {
   --dot-size: 0.3em;
+  --bounce-cycle: 2.6s;
+  --dot-cycle: 1.2s;
   display: flex;
   align-items: center;
   gap: calc(var(--dot-size) * 0.75);
-  flex: none;
+  flex-shrink: 0;
   width: calc(var(--dot-size) * 4.5);
   height: calc(var(--dot-size) * 4);
-  margin-block-start: calc((1lh - var(--dot-size) * 4) / 2);
+  color: var(--color-accent);
 }
 
 .transcript-run-dots > span {
@@ -89,36 +100,51 @@
   height: var(--dot-size);
   border-radius: 50%;
   background: currentColor;
-  animation: transcript-run-dots-bounce 1s ease-in-out infinite;
+  animation: transcript-run-dots-bounce var(--bounce-cycle) ease-in-out infinite backwards;
 }
 
-.transcript-run-dots > span:nth-child(2) { animation-delay: -0.8s; }
-.transcript-run-dots > span:nth-child(3) { animation-delay: -0.6s; }
-.transcript-run-dots:not(.swapping) > span:nth-child(4) { display: none; }
+.transcript-run-dots > span:nth-child(2) {
+  animation-delay: calc(var(--bounce-cycle) * 0.09);
+}
 
-.transcript-run-dots.swapping {
+.transcript-run-dots > span:nth-child(3) {
+  animation-delay: calc(var(--bounce-cycle) * 0.18);
+}
+
+.transcript-run-dots:not(.working) > span:nth-child(4) {
+  display: none;
+}
+
+.transcript-run-dots.working {
+  --swap-step: calc(var(--dot-size) * 2.5);
   display: grid;
   grid-template: repeat(2, var(--dot-size)) / repeat(2, var(--dot-size));
-  align-content: center;
-  gap: var(--dot-size);
+  place-content: center start;
+  gap: calc(var(--swap-step) - var(--dot-size));
 }
 
-.transcript-run-dots.swapping > span {
-  --cross-x: calc(var(--dot-size) * 2);
-  --cross-y: calc(var(--dot-size) * 2);
-  animation: transcript-run-dots-swap-first 1s ease infinite;
+.transcript-run-dots.working > span {
+  /* Each dot pivots around the neighboring corner. */
+  transform-origin: 50% calc(50% + var(--swap-step));
+  animation: transcript-run-dots-swap var(--dot-cycle) ease-in-out infinite;
 }
 
-.transcript-run-dots.swapping > span:nth-child(even) {
-  --cross-x: calc(var(--dot-size) * -2);
+.transcript-run-dots.working > span:nth-child(even) {
+  animation-delay: calc(var(--dot-cycle) * -0.5);
 }
 
-.transcript-run-dots.swapping > span:nth-child(n + 3) {
-  --cross-y: calc(var(--dot-size) * -2);
+.transcript-run-dots.working > span:nth-child(2) {
+  transform-origin: calc(50% - var(--swap-step)) 50%;
 }
 
-.transcript-run-dots.swapping > span:where(:nth-child(2), :nth-child(3)) {
-  animation-name: transcript-run-dots-swap-second;
+.transcript-run-dots.working > span:nth-child(3) {
+  grid-area: 2 / 2;
+  transform-origin: 50% calc(50% - var(--swap-step));
+}
+
+.transcript-run-dots.working > span:nth-child(4) {
+  grid-area: 2 / 1;
+  transform-origin: calc(50% + var(--swap-step)) 50%;
 }
 
 .transcript-run-dots.paused > span {
@@ -126,31 +152,40 @@
   opacity: 0.4;
 }
 
-@keyframes transcript-run-dots-swap-first {
-  0% { transform: translate(0, 0); }
-  40%, 100% { transform: translate(var(--cross-x), var(--cross-y)); }
+@keyframes transcript-run-dots-swap {
+  0% { transform: rotate(0deg); }
+  56%, 100% { transform: rotate(90deg); }
 }
 
-@keyframes transcript-run-dots-swap-second {
-  0%, 50% { transform: translate(0, 0); }
-  90%, 100% { transform: translate(var(--cross-x), var(--cross-y)); }
-}
-
+/* The second wave starts after three 9% staggers, keeping all six peaks evenly spaced. */
 @keyframes transcript-run-dots-bounce {
-  0%, 60%, 100% {
-    transform: translateY(0);
+  0%, 27%, 58%, 100% {
+    transform: translateY(0) scale(1);
     opacity: 0.4;
   }
 
-  30% {
-    transform: translateY(calc(var(--dot-size) * -1));
+  5%, 32% {
+    transform: translateY(calc(var(--dot-size) * 0.08)) scale(1.12, 0.88);
+    opacity: 0.55;
+    animation-timing-function: ease-out;
+  }
+
+  13%, 40% {
+    transform: translateY(calc(var(--dot-size) * -1)) scale(0.94, 1.06);
     opacity: 1;
+    animation-timing-function: ease-in;
+  }
+
+  22%, 49% {
+    transform: translateY(calc(var(--dot-size) * 0.12)) scale(1.18, 0.82);
+    opacity: 0.55;
+    animation-timing-function: ease-out;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .transcript-run-dots > span,
-  .transcript-run-dots.swapping > span {
+  .transcript-run-dots.working > span {
     animation: none;
   }
 }

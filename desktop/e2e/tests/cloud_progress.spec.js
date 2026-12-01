@@ -42,8 +42,8 @@ test('Cloud shows live reasoning, usage and compaction before committing history
     await expect(status).toHaveText('Step 3');
     resume[1]();
     await expect(heartbeat).toHaveText('Thinking… (step 3)');
-    await expect(dots.first()).toHaveCSS('animation-name', 'transcript-run-dots-swap-first');
-    await expect(dots.nth(1)).toHaveCSS('animation-name', 'transcript-run-dots-swap-second');
+    await expect(dots.first()).toHaveCSS('animation-name', 'transcript-run-dots-swap');
+    await expect(dots.nth(1)).toHaveCSS('animation-delay', '-0.6s');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(dots.nth(1)).toHaveCSS('animation-name', 'none');
     await page.emulateMedia({ reducedMotion: 'no-preference' });

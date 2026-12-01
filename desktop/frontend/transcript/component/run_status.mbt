@@ -18,15 +18,81 @@ fn run_clock(input : @rabbita.Val[Input]) -> @rabbita.Val[Double] {
 }
 
 ///|
+#derive(Eq)
+priv enum RunDotsMode {
+  Bounce
+  Swap
+  Paused
+}
+
+///|
+fn run_dots_mode(input : @rabbita.Val[Input]) -> @rabbita.Val[RunDotsMode?] {
+  // The deadline belongs to the displayed mode, not the requested stage.
+  let mut working_until : Double? = None
+  input
+  .map(input => {
+    input.run.map(run => {
+      match run.stage {
+        Thinking | Compacting | Retrying(..) => Swap
+        AwaitingApproval | AwaitingAnswer => Paused
+        Starting | Working | Stopping => Bounce
+      }
+    })
+  })
+  .switch_by(
+    by=mode => {
+      match mode {
+        Some(Bounce) => "bounce"
+        Some(Swap) => "swap"
+        Some(Paused) => "paused"
+        None => "hidden"
+      }
+    },
+    mode => {
+      guard mode is Some(Bounce) && working_until is Some(deadline) else {
+        return @rabbita.Val::constant(mode)
+      }
+      let remaining = deadline - monotonic_ms()
+      guard remaining > 0.0 else { return @rabbita.Val::constant(mode) }
+      // The first tick releases the hold. Leaving this branch cancels it.
+      let (held, _) = @rabbita.create_state(
+        Some(Swap),
+        update=(_, _ : Unit, _) => (Some(Bounce), @cmd.none),
+        subscriptions=(held, emit) => {
+          if held is Some(Swap) {
+            @sub.every(remaining.ceil().to_int(), emit(()))
+          } else {
+            @sub.none
+          }
+        },
+      )
+      held
+    },
+  )
+  .map(mode => {
+    if mode is Some(Swap) {
+      if working_until is None {
+        // Match one full --dot-cycle in transcript.css.
+        working_until = Some(monotonic_ms() + 1200.0)
+      }
+    } else {
+      working_until = None
+    }
+    mode
+  })
+}
+
+///|
 fn run_status_row(
   locale : @i18n.Locale,
   run : @transcript.RunHeartbeat,
   clock_ms : Double,
+  mode : RunDotsMode,
 ) -> @html.Html {
-  let dots = match run.stage {
-    Thinking | Compacting | Retrying(..) => "transcript-run-dots swapping"
-    AwaitingApproval | AwaitingAnswer => "transcript-run-dots paused"
-    Starting | Working | Stopping => "transcript-run-dots"
+  let dots = match mode {
+    Bounce => "transcript-run-dots"
+    Swap => "transcript-run-dots working"
+    Paused => "transcript-run-dots paused"
   }
   @html.div(
     class=if run.stage is Retrying(..) {
@@ -35,12 +101,15 @@ fn run_status_row(
       "transcript-run-status"
     },
     [
-      @html.span(
+      @html.div(
         class=dots,
         attrs=@html.Attrs::build().aria_hidden("true"),
         Array::makei(4, _ => @html.span("")),
       ),
-      @html.span(run_status_label(locale, run, clock_ms)),
+      @html.span(
+        class="transcript-run-label",
+        run_status_label(locale, run, clock_ms),
+      ),
     ],
   )
 }

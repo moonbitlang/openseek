@@ -471,8 +471,17 @@ pub fn component(
     },
     by=pair => pair.1.branch_key(),
   )
-  let clock = run_clock(input)
-  state.view4(input, rendered, clock, (state, input, rendered, clock_ms) => {
+  let run_status = input
+    .map(input => (input.locale, input.run))
+    .map3(run_clock(input), run_dots_mode(input), (status, clock_ms, mode) => {
+      let (locale, run) = status
+      match (run, mode) {
+        (Some(run), Some(mode)) =>
+          Some(run_status_row(locale, run, clock_ms, mode))
+        _ => None
+      }
+    })
+  state.view4(input, rendered, run_status, (state, input, rendered, run_status) => {
     // Incremental input changes do not refresh local subscriptions.
     localization.set_language(transcript_editor_language(input.locale))
     transcript_view(
@@ -481,10 +490,7 @@ pub fn component(
       pinned=state.pinned,
       overview=state.overview,
       overview_emit=emit.map(msg => Overview(msg)),
-      stream=keyed_stream(
-        rendered,
-        input.run.map(run => run_status_row(input.locale, run, clock_ms)),
-      ),
+      stream=keyed_stream(rendered, run_status),
       on_jump_latest=emit(JumpToLatest),
     )
   })
