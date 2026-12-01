@@ -275,8 +275,6 @@ html[data-ios-transfer-glass="shown"] dialog:is(#session-import-dialog, #convers
 
 /* The top-layer dialog keeps its original interactive DOM. Reveal the native
    material through the app and its scrim only within the dialog's bounds. */
-html[data-ios-transfer-glass="preparing"] dialog:modal,
-html[data-ios-transfer-glass="preparing"] dialog:modal::backdrop { opacity: 0 !important; transition: none; }
 html[data-ios-transfer-glass="shown"], html[data-ios-transfer-glass="shown"] :is(body, #app, .app) { background: transparent !important; }
 html[data-ios-transfer-glass="shown"] [data-ios-transfer-pane],
 html[data-ios-transfer-glass="shown"] dialog:modal::backdrop {
