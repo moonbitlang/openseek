@@ -15,7 +15,7 @@ const sample = process.env.OPENSEEK_COMPONENT_HTML
 const fence = '```openseek-file artifact\nscratch/artifact/speedup-v1.html\n```';
 const sends = app => app.requests.filter(request => ['agent.start', 'agent.steer', 'agent.queue'].includes(request.method));
 
-async function open(page, copies = 1) {
+async function open(page, copies = 1, { native = false } = {}) {
   const app = new DesktopBrowserHarness(page);
   const answer = Array(copies).fill(fence).join('\n\n');
   app.sessionEvents = [
@@ -26,7 +26,9 @@ async function open(page, copies = 1) {
   app.onRpc('fs.read_file', () => ({
     kind: 'content', absolute: '/workspace/.openseek/sessions/session-1/scratch/artifact/speedup-v1.html', sig: 'fixture', content: sample,
   }));
-  await app.install(); await app.goto(); await app.openSession();
+  await app.install();
+  if (native) await app.installNative();
+  await app.goto(); await app.openSession();
   await expect(page.getByRole('button', { name: 'Ask with current settings' }).first()).toBeVisible();
   return { app, frame: page.frameLocator('.chat-artifact-frame').nth(0), chips: page.locator('.composer .mention-chip') };
 }
@@ -195,4 +197,40 @@ test('a component question sends the confirmed snapshot, handles refusal, and pr
   expect(snapshot.state).toMatchObject({ serial_percent: 50, workers: 8 });
   await expect(draft).toHaveValue('A separate draft');
   await expect(chips).toHaveCount(0);
+});
+
+test('an artifact follow-up hides and restores the native browser view', async ({ page }) => {
+  const { app, frame } = await open(page, 1, { native: true });
+  await app.openReview();
+  await app.openSession();
+  await page.getByTitle('New tab', { exact: true }).click();
+  await page.getByRole('menu', { name: 'New tab', exact: true })
+    .getByRole('menuitem', { name: 'Browse', exact: true }).click();
+  await page.locator('#browser-address-input').fill('https://example.com');
+  await page.locator('#browser-address-input').press('Enter');
+  const visible = () => app.requests.filter(request => request.method === 'browser.set_visible').at(-1)?.params.visible;
+  await expect.poll(visible).toBe(true);
+
+  await frame.getByRole('button', { name: 'Explain this speedup' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Explain this speedup' });
+  await expect(dialog).toBeVisible();
+  await expect.poll(visible).toBe(false);
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(visible).toBe(true);
+});
+
+test('a refused artifact follow-up leaves the composer draft available', async ({ page }) => {
+  const { app, frame, chips } = await open(page);
+  app.rpcErrors.set('agent.start', 'Follow-up refused');
+  const draft = page.locator('#task');
+  await draft.fill('A separate draft');
+  await frame.getByRole('button', { name: 'Explain this speedup' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Explain this speedup' });
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.notification').filter({ hasText: 'Follow-up refused' })).toBeVisible();
+  await expect(draft).toHaveValue('A separate draft');
+  await expect(chips).toHaveCount(0);
+  expect(sends(app)).toHaveLength(1);
 });
