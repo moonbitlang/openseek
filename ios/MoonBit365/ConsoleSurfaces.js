@@ -89,11 +89,10 @@ function installHostedGlass(bridge) {
         const app = modal?.matches(transfers) && (modal.closest('.app') || document.getElementById('app'));
         const opaque = root.hasAttribute('data-ios-opaque') || contrast.matches || reduced.matches;
         const theme = root.dataset.theme || 'system';
-        const field = modal?.querySelector('textarea:focus, [contenteditable=true]:focus, ' +
-            'input:focus:not([type=button],[type=submit],[type=checkbox],[type=radio],[type=file])');
-        // WebKit moves a focused field with the software keyboard. Let it draw
+        const editableField = modal?.querySelector(':focus:read-write');
+        // WebKit moves editable fields with the software keyboard. Let it draw
         // the whole form until UIKit and WebKit agree on the resting viewport.
-        setTransfer(fits && !opaque && !keyboardMoving && (!field || keyboardVisible) && app ? modal : null);
+        setTransfer(fits && !opaque && !keyboardMoving && (!editableField || keyboardVisible) && app ? modal : null);
         const rect = bounds(transfer);
         if (rect && token) {
             const style = root.style;
