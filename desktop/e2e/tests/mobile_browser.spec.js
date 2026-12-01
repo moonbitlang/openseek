@@ -66,12 +66,16 @@ test('bundled iPhone drawer and composer follow the shared console in both orien
   }
   expect(await act('tool', 'skills')).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-ios-skills-bar', 'list');
-  await page.evaluate(() => window.consoleSkillsAction(window.iphone.skills.data.close.id));
+  const panel = () => page.evaluate(() => window.iphone.panel);
+  await expect.poll(panel).toMatchObject({mode: 'list'});
+  expect(await page.evaluate(() => window.consoleSkillsAction(window.iphone.panel.data.close.id))).toBe(true);
   await expect(page.locator('#management-dialog')).toBeHidden();
+  await expect.poll(panel).toMatchObject({mode: null, data: null});
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   expect(await act('tool', 'settings')).toBe(true);
-  await expect.poll(() => page.evaluate(() => window.iphone.settings?.data)).toMatchObject({
-    overview: true, hosted: false, section: 'settings-panel-account', identity: {name: 'octocat'},
+  await expect.poll(panel).toMatchObject({
+    mode: 'settings',
+    data: {overview: true, hosted: false, section: 'settings-panel-account', identity: {name: 'octocat'}},
   });
 });
 
@@ -322,17 +326,21 @@ test('iPhone glass leaves the real import form and file toolbar interactive', { 
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   await page.evaluate(() => window.consoleNavigationAction('importCloud', ''));
   const dialog = page.locator('#session-import-dialog:modal');
-  await expect(page.locator('html')).toHaveAttribute('data-ios-transfer-glass', 'shown');
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-ios-transfer-glass', 'shown');
   await expect(dialog).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const link = dialog.getByRole('textbox');
   await link.fill(authOrigin + '/v1/shares/sh_fixture');
+  await expect(root).not.toHaveAttribute('data-ios-transfer-glass', /.+/);
+  await page.evaluate(() => window.consoleTransferKeyboard(false, true));
+  await expect(root).toHaveAttribute('data-ios-transfer-glass', 'shown');
   expect(await link.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
   await expect(dialog.getByRole('button', {name: 'Import link'})).toBeEnabled();
   const chooser = page.waitForEvent('filechooser');
   await dialog.getByRole('button', {name: 'Import JSON file'}).click();
   await (await chooser).setFiles({name:'conversation.json', mimeType:'application/json', buffer:Buffer.from('{"example":"chat"}')});
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator('html')).not.toHaveAttribute('data-ios-transfer-glass', /.+/);
+  await expect(root).not.toHaveAttribute('data-ios-transfer-glass', /.+/);
   await expect.poll(() => page.evaluate(id => window.cloudSessionStreams.has(id), importedSession)).toBe(true);
 
   const shareUrl = authOrigin + '/v1/shares/sh_note';
@@ -345,19 +353,22 @@ test('iPhone glass leaves the real import form and file toolbar interactive', { 
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   expect(await page.evaluate(() => window.consoleNavigationAction('header', 'Show panel'))).toBe(true);
-  await expect(page.locator('html')).toHaveAttribute('data-ios-file-glass', '');
+  await expect(root).toHaveAttribute('data-ios-file-glass', '');
   await page.locator('.dock-launcher').getByRole('button', {name:/^Files /}).click();
   await expect(page.locator('.editor-tabsbar')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.getByRole('treeitem', {name: 'note.txt', exact: true}).click();
   await page.locator('.viewer-breadcrumb').getByRole('button', {name: 'Share', exact: true}).click();
   const share = page.getByRole('dialog', {name: 'Share file', exact: true});
   await expect(share).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-ios-transfer-glass', 'shown');
-  await expect(share.getByRole('textbox', {name: 'Share link'})).toHaveValue(shareUrl);
+  const shareLink = share.getByRole('textbox', {name: 'Share link'});
+  await expect(shareLink).toHaveValue(shareUrl);
+  await expect(shareLink).toHaveJSProperty('readOnly', true);
+  await shareLink.focus();
+  await expect(root).toHaveAttribute('data-ios-transfer-glass', 'shown');
   await share.locator('[data-slot="dialog-close"]').click();
-  await expect(page.locator('html')).toHaveAttribute('data-ios-file-glass', '');
+  await expect(root).toHaveAttribute('data-ios-file-glass', '');
   await page.evaluate(() => document.documentElement.toggleAttribute('data-ios-opaque', true));
-  await expect(page.locator('html')).not.toHaveAttribute('data-ios-file-glass', '');
+  await expect(root).not.toHaveAttribute('data-ios-file-glass', '');
   await expect(page.locator('.editor-tabsbar')).toHaveCSS('backdrop-filter', 'none');
 });
 

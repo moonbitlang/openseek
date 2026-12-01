@@ -10,6 +10,7 @@ import SwiftUI
     private var workspaces: UIHostingController<RemoteWorkspaces>?
     private let surface: UIView
     private weak var conversation: UIView?
+    private var heldConversation: UIView?
     private let backdrop = UIButton(type: .custom)
     private var onDismiss: (() -> Void)?
     private var progress: CGFloat = 0
@@ -104,14 +105,33 @@ import SwiftUI
         apply(openingDistance / width)
     }
 
+    func holdConversation() {
+        guard workspaces == nil, heldConversation == nil,
+              let snapshot = conversation?.snapshotView(afterScreenUpdates: false) else { return }
+        snapshot.frame = view.bounds
+        snapshot.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        snapshot.isUserInteractionEnabled = false
+        snapshot.accessibilityElementsHidden = true
+        view.insertSubview(snapshot, belowSubview: backdrop)
+        heldConversation = snapshot
+        apply(progress)
+    }
+
+    func releaseConversation() {
+        heldConversation?.removeFromSuperview()
+        heldConversation = nil
+    }
+
     private func apply(_ value: CGFloat) {
         progress = min(1, max(0, value))
         surface.transform = CGAffineTransform(translationX: (progress - 1) * width, y: 0)
         // The glass samples the live conversation beneath the sliding drawer.
         if #unavailable(iOS 26.0) {
             conversation?.transform = CGAffineTransform(translationX: progress * width, y: 0)
+            heldConversation?.transform = conversation?.transform ?? .identity
         }
         backdrop.alpha = progress * 0.24
+        heldConversation?.alpha = progress
         workspaces?.view.alpha = progress
     }
 

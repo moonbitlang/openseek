@@ -201,7 +201,9 @@
         const commands = reachable ? headerButtons(content).map(headerLabel) : [];
         const menu = anchor ? {x: rect.x, y: rect.y, size: rect.width, covered: behindWeb} : null;
         const theme = document.documentElement.dataset.theme || '';
-        const placement = JSON.stringify([menu, theme, commands, canSwipe]);
+        const canvas = consoleColorChannels(getComputedStyle(document.documentElement).backgroundColor) ??
+            consoleColorChannels(getComputedStyle(document.body).backgroundColor);
+        const placement = JSON.stringify([menu, theme, canvas, commands, canSwipe]);
         if (cloud === lastGroup && (!cloud || !sidebarChanged) && placement === lastPlacement) return;
         lastGroup = cloud;
         const data = catalog(cloud);
@@ -209,7 +211,7 @@
         if (serialized !== lastCatalog || placement !== lastPlacement) {
             lastCatalog = serialized;
             lastPlacement = placement;
-            bridge.postMessage({event: 'update', data, menu, theme, commands, canSwipe});
+            bridge.postMessage({event: 'update', data, menu, theme, canvas, commands, canSwipe});
         }
     }
 
@@ -311,8 +313,20 @@
         const state = JSON.stringify([location.href, ready, inline, unavailable, chat]);
         if (state !== loadState) {
             loadState = state;
-            bridge.postMessage({event: ready ? 'ready' : 'loading', href: location.href, inline, chat,
-                unavailable: unavailable ? (page.querySelector('p') || page).textContent.trim() : null});
+            const message = {event: ready ? 'ready' : 'loading', href: location.href, inline, chat,
+                unavailable: unavailable ? (page.querySelector('p') || page).textContent.trim() : null};
+            if (!ready) bridge.postMessage(message);
+            else requestAnimationFrame(() => requestAnimationFrame(() => {
+                // The first render can run at document end. Give WebKit a paint
+                // with the destination in place before releasing the native cover.
+                if (state !== loadState) return;
+                if (location.href === message.href && page.isConnected && page.getAttribute('aria-busy') !== 'true') {
+                    bridge.postMessage(message);
+                } else {
+                    loadState = undefined;
+                    scheduleUpdate();
+                }
+            }));
         }
     }
 

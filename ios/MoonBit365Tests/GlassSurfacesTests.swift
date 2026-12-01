@@ -91,7 +91,21 @@ import XCTest
             window.traitOverrides.remove(UITraitAccessibilityContrast.self)
             try await waitFor("document.documentElement.hasAttribute('data-ios-file-glass')")
         }
-        _ = try await web.evaluateJavaScript("document.querySelector('.editor-tabsbar button').click(); document.querySelector('.content').classList.remove('panel-open'); document.querySelector('#session-import-dialog').showModal()")
+        _ = try await web.evaluateJavaScript("""
+            const form = document.querySelector('#session-import-dialog');
+            window.hiddenFormFrames = 0;
+            function sampleForm() {
+                if (!form.open) return;
+                if (getComputedStyle(form).opacity === '0' || getComputedStyle(form, '::backdrop').opacity === '0') {
+                    window.hiddenFormFrames++;
+                }
+                requestAnimationFrame(sampleForm);
+            }
+            document.querySelector('.editor-tabsbar button').click();
+            document.querySelector('.content').classList.remove('panel-open');
+            form.showModal();
+            sampleForm();
+            """)
         try await waitFor("document.querySelector('.editor-tabsbar button').textContent === 'Opened'")
         if !reduced {
             try await waitFor("document.documentElement.dataset.iosTransferGlass === 'shown'")
@@ -104,6 +118,15 @@ import XCTest
         }
         _ = try await web.callAsyncJavaScript("await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))", arguments: [:], in: nil, contentWorld: .page)
         capture("Import conversation")
+        if !reduced {
+            // Contrast changes interrupt the native material without dismissing the form.
+            window.traitOverrides.accessibilityContrast = .high
+            try await waitFor("form.open && !document.documentElement.hasAttribute('data-ios-transfer-glass')")
+            window.traitOverrides.remove(UITraitAccessibilityContrast.self)
+            try await waitFor("form.open && document.documentElement.dataset.iosTransferGlass === 'shown'")
+        }
+        let hiddenFrames = try await web.evaluateJavaScript("window.hiddenFormFrames")
+        XCTAssertEqual(hiddenFrames as? Int, 0, "The visible form and scrim must survive the material handoff on every frame")
         _ = try await web.evaluateJavaScript("const link=document.querySelector('dialog:modal input'); link.focus(); link.value='local test'; true")
         try await waitFor("document.activeElement === link && parseFloat(getComputedStyle(link).fontSize) >= 16 && Math.abs(visualViewport.scale-1)<0.01")
         _ = try await web.evaluateJavaScript("document.querySelector('dialog:modal button').click()")

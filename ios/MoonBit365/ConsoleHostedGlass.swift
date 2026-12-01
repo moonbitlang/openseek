@@ -23,6 +23,7 @@ import WebKit
     private let jump = UIButton(type: .system)
     private let transfer = UIView()
     private let backdrop = UIImageView()
+    private var openingBackdrop: (token: String, image: UIImage)?
     private var placement: Placement?
     private(set) var canvasColor: UIColor?
 
@@ -76,6 +77,18 @@ import WebKit
         placement?.file != nil || placement?.transfer != nil
     }
 
+    func captureBackdrop(for token: String?) {
+        // beforetoggle is sent before WebKit presents the form. Copy its last
+        // displayed pixels once, keeping them fixed when the keyboard resizes the web view.
+        openingBackdrop = nil
+        guard let token, let web, web.window != nil, !web.bounds.isEmpty else { return }
+        var captured = false
+        let image = UIGraphicsImageRenderer(bounds: web.bounds).image { _ in
+            captured = web.drawHierarchy(in: web.bounds, afterScreenUpdates: false)
+        }
+        if captured { openingBackdrop = (token, image) }
+    }
+
     func update(_ next: Placement?) {
         let previous = placement?.transfer?.token
         placement = next
@@ -87,9 +100,17 @@ import WebKit
         jump.accessibilityLabel = next?.label
         if previous != next?.transfer?.token {
             backdrop.image = nil
-            transfer.isHidden = true
-            if let token = next?.transfer?.token { prepareTransfer(token) }
+            if let token = next?.transfer?.token {
+                if let captured = openingBackdrop, captured.token == token {
+                    backdrop.image = captured.image
+                }
+                web?.callAsyncJavaScript("return window.consoleGlassPrepared?.(token, available)",
+                    arguments: ["token": token, "available": backdrop.image != nil],
+                    in: nil, in: .defaultClient, completionHandler: nil)
+            }
+            transfer.isHidden = backdrop.image == nil
         }
+        if next == nil { openingBackdrop = nil }
         layout()
     }
 
@@ -106,22 +127,6 @@ import WebKit
         if let box = placement?.transfer?.rect {
             transfer.frame = frame(box)
             backdrop.frame = CGRect(origin: CGPoint(x: -box.x, y: -box.y), size: backdrop.image?.size ?? web.bounds.size)
-        }
-    }
-
-    private func prepareTransfer(_ token: String) {
-        guard let web else { return }
-        // Only the pixels inside the modal feed the native material. The rest
-        // of the conversation and the entire form stay live in the same WKWebView.
-        let config = WKSnapshotConfiguration()
-        config.afterScreenUpdates = true
-        web.takeSnapshot(with: config) { [weak self, weak web] image, _ in
-            guard let self, let web, self.placement?.transfer?.token == token else { return }
-            self.backdrop.image = image
-            self.layout()
-            self.transfer.isHidden = image == nil
-            web.callAsyncJavaScript("return window.consoleGlassPrepared?.(token, available)",
-                arguments: ["token": token, "available": image != nil], in: nil, in: .defaultClient, completionHandler: nil)
         }
     }
 }
