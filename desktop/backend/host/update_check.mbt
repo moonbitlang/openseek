@@ -17,6 +17,7 @@
 /// `busy` is the sole serializer of downloads and applies, which consume the
 /// same staging dir and bundle path.
 priv struct SelfUpdate {
+  mut windows : WindowsUpdater?
   // The installed version comes from Proton's package manifest, not source.
   app_version : String
   work_dir : String?
@@ -35,6 +36,7 @@ fn SelfUpdate::SelfUpdate(
   app_version~ : String = "development",
 ) -> SelfUpdate {
   {
+    windows: None,
     app_version,
     work_dir: runtime_dir.map(dir => dir.to_string()),
     bundle_path: executable.bind(app_bundle_path),
@@ -72,6 +74,9 @@ async fn SelfUpdate::cleanup(self : SelfUpdate) -> Unit {
 /// failed installation preflight carries `unavailable_reason`; a platform
 /// without a package remains the existing informational fallback.
 async fn SelfUpdate::check(self : SelfUpdate) -> @protocol.CheckUpdateReply {
+  if self.windows is Some(windows) {
+    return (windows.check)()
+  }
   let info = @update.check_for_update(current=self.app_version) catch {
     @update.Unreachable(reason~) => return Unreachable(reason~)
     @update.MalformedManifest(reason~) => {
@@ -117,7 +122,8 @@ async fn SelfUpdate::check(self : SelfUpdate) -> @protocol.CheckUpdateReply {
 fn SelfUpdate::start_download(
   self : SelfUpdate,
 ) -> @protocol.DownloadUpdateAcceptedReply raise {
-  guard self.work_dir is Some(_) && self.bundle_path is Some(_) else {
+  guard self.windows is Some(_) ||
+    (self.work_dir is Some(_) && self.bundle_path is Some(_)) else {
     raise HostError("this build cannot install updates")
   }
   guard !self.busy else { raise HostError("an update is already in progress") }
@@ -141,7 +147,10 @@ fn SelfUpdate::start_download(
 async fn SelfUpdate::download_package(
   self : SelfUpdate,
   emit : async (@protocol.Notification) -> Unit,
-) -> @update.StagedUpdate {
+) -> String {
+  if self.windows is Some(windows) {
+    return (windows.download)(progress => emit(UpdateDownloadProgress(progress)))
+  }
   guard self.work_dir is Some(dir) && self.bundle_path is Some(bundle) else {
     raise HostError("this build cannot install updates")
   }
@@ -157,7 +166,14 @@ async fn SelfUpdate::download_package(
   let staged = @update.stage_update(info, work_dir=dir, bundle_path=bundle, on_progress=(
     downloaded_bytes,
     total_bytes,
-  ) => emit(UpdateDownloadProgress({ downloaded_bytes, total_bytes, }))) catch {
+  ) => {
+    emit(
+      UpdateDownloadProgress({
+        downloaded_bytes: downloaded_bytes.to_int64(),
+        total_bytes: total_bytes.map(n => n.to_int64()),
+      }),
+    )
+  }) catch {
     error => {
       if @xlog.warn(category="update") is Some(event) {
         event
@@ -173,7 +189,8 @@ async fn SelfUpdate::download_package(
       }
     }
   }
-  staged
+  self.staged = Some(staged)
+  staged.version
 }
 
 ///|
@@ -201,6 +218,7 @@ async fn SelfUpdate::run(
   for ;; {
     self.downloads.get()
     try self.download_package(emit) catch {
+      error if @async.is_being_cancelled() => raise error
       error => {
         self.busy = false
         let message = if error is HostError(message) {
@@ -211,32 +229,36 @@ async fn SelfUpdate::run(
         emit(UpdateDownloadFailed({ message, }))
       }
     } noraise {
-      staged => {
-        self.staged = Some(staged)
+      version => {
         self.busy = false
-        emit(UpdateDownloaded({ version: staged.version, }))
+        emit(UpdateDownloaded({ version, }))
       }
     }
   }
 }
 
 ///|
-/// Swap the staged bundle into place and arrange the relaunch. The reply
-/// tells the frontend to close the window; the actual reopen happens in
-/// `main` once the run loop has exited. `busy` covers the swap so no download
-/// can start while the staging dir and bundle path are being consumed.
+/// Serialize the platform restart handoff with downloads. Only the macOS
+/// bundle swap needs the renderer to close its window.
 async fn SelfUpdate::apply(self : SelfUpdate) -> @protocol.ApplyUpdateReply {
   guard !self.busy else {
     raise HostError("an update download is still in progress")
+  }
+  self.busy = true
+  defer {
+    self.busy = false
+  }
+  if self.windows is Some(windows) {
+    (windows.restart)() catch {
+      error if @async.is_being_cancelled() => raise error
+      error => return RetryRestart(reason=error.to_string())
+    }
+    return RestartRequested
   }
   guard self.staged is Some(staged) &&
     self.work_dir is Some(dir) &&
     self.bundle_path is Some(bundle) else {
     raise HostError("No update is staged")
-  }
-  self.busy = true
-  defer {
-    self.busy = false
   }
   // Once the running bundle can move to `.old`, finish the swap and marker
   // even if app shutdown starts. Otherwise cancellation during `mv` bypasses
@@ -249,12 +271,13 @@ async fn SelfUpdate::apply(self : SelfUpdate) -> @protocol.ApplyUpdateReply {
     self.staged = None
     @update.write_relaunch_marker(work_dir=dir, bundle_path=bundle)
   })
-  { applied: true, }
+  CloseWindow
 }
 
 ///|
 test "self-update accepts one download and rejects a second" {
   let updates : SelfUpdate = {
+    windows: None,
     app_version: "0.1.0",
     work_dir: Some("/runtime"),
     bundle_path: Some("/Applications/OpenSeek Desktop.app"),
@@ -311,6 +334,7 @@ async test "self-update pump reports download failures" {
 ///|
 async test "self-update apply refuses while a download is active" {
   let updates : SelfUpdate = {
+    windows: None,
     app_version: "0.1.0",
     work_dir: Some("/runtime"),
     bundle_path: Some("/Applications/OpenSeek Desktop.app"),
@@ -351,6 +375,7 @@ async test "a bundle that cannot update itself leaves the staging directory alon
   let staged = work.join("update/extract/SeekMoon.app")
   @fs.mkdir(staged.to_string(), recursive=true)
   let updates : SelfUpdate = {
+    windows: None,
     app_version: "0.1.0",
     work_dir: Some(work.to_string()),
     bundle_path: Some(bundle.to_string()),
@@ -372,6 +397,7 @@ async test "a bundle whose signature cannot be read sweeps nothing and says so" 
   let staged = work.join("update/extract/SeekMoon.app")
   @fs.mkdir(staged.to_string(), recursive=true)
   let updates : SelfUpdate = {
+    windows: None,
     app_version: "0.1.0",
     work_dir: Some(work.to_string()),
     // Nothing is at this path, so the probe has nothing to read.
@@ -389,4 +415,51 @@ async test "a bundle whose signature cannot be read sweeps nothing and says so" 
   }
   assert_true(reported)
   assert_true(@fsx.is_dir(staged))
+}
+
+///|
+async test "Windows download retries after verification failure and hands restart to the host" {
+  let updates = SelfUpdate::SelfUpdate(None, None)
+  let mut downloads = 0
+  let mut restarts = 0
+  updates.windows = Some({
+    check: fn() {
+      Available(version="0.2.0", installable=true, unavailable_reason=None)
+    },
+    download: async fn(progress) {
+      downloads += 1
+      if downloads == 1 {
+        raise HostError("invalid signature")
+      }
+      progress({
+        downloaded_bytes: 2200000000L,
+        total_bytes: Some(2200000000L),
+      })
+      "0.2.0"
+    },
+    restart: fn() raise {
+      restarts += 1
+      if restarts == 1 {
+        raise HostError("another exit is pending")
+      }
+    },
+  })
+  assert_true(updates.check() is Available(installable=true, ..))
+  @async.with_task_group(group => {
+    let events : @async.Queue[@protocol.Notification] = Queue(kind=Unbounded)
+    group.spawn_bg(() => updates.run(event => events.put(event)))
+    assert_true(updates.start_download().accepted)
+    assert_true(
+      events.get() is UpdateDownloadFailed({ message: "invalid signature", }),
+    )
+    assert_true(updates.start_download().accepted)
+    assert_true(
+      events.get()
+      is UpdateDownloadProgress({ downloaded_bytes: 2200000000L, .. }),
+    )
+    assert_true(events.get() is UpdateDownloaded({ version: "0.2.0", }))
+    assert_true(updates.apply() is RetryRestart(..))
+    assert_true(updates.apply() is RestartRequested)
+    group.return_immediately()
+  })
 }

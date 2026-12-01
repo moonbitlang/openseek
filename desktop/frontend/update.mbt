@@ -4970,6 +4970,16 @@ fn update_msg(
           } else {
             (@cmd.none, { ..model, update_ux: UpdateUnknown, })
           }
+        CheckInstallInterrupted(version~) => {
+          let (cmd, next) = model.notify_error(
+            dispatch,
+            @settings.text(model.locale, InstallInterrupted(version)),
+          )
+          (
+            cmd,
+            { ..next, update_ux: UpdateAvailable(version~, installable=true), },
+          )
+        }
         CheckBroken(version~, reason~) => {
           // A broken package entry can only be the publisher's fault:
           // loud both ways.
@@ -5078,7 +5088,20 @@ fn update_msg(
       }
       (cmd, { ..next, update_ux, })
     }
-    UpdateApplied => (close_window(), model)
+    UpdateRestartReply(reply) =>
+      if model.update_ux is RestartingForUpdate(version~) {
+        match reply {
+          CloseWindow => (close_window(), model)
+          RestartRequested =>
+            (@cmd.none, { ..model, update_ux: UpdateReady(version~), })
+          RetryRestart(reason~) =>
+            { ..model, update_ux: UpdateReady(version~), }.notify_error(
+              dispatch, reason,
+            )
+        }
+      } else {
+        (@cmd.none, model)
+      }
     OpenLocalApiSettings => {
       let (cmd, focused) = focus_channel(dispatch, model, Local)
       (
@@ -25927,4 +25950,43 @@ fn open_host_import(
       navigation: { ..model.navigation, phase: Waiting, sessions: None, },
     },
   )
+}
+
+///|
+test "Windows keeps a prepared restart retryable when Proton owns the quit" {
+  let dispatch = test_dispatch()
+  let starting = {
+    ..test_model(),
+    update_ux: RestartingForUpdate(version="0.2.0"),
+  }
+  for
+    reply in [
+      @protocol.ApplyUpdateReply::RestartRequested,
+      RetryRestart(reason="busy"),
+    ] {
+    let (_, after) = update(dispatch, UpdateRestartReply(reply), starting)
+    assert_true(after.update_ux is UpdateReady(version="0.2.0"))
+    assert_eq(
+      after.notifications.length(),
+      if reply is RetryRestart(..) {
+        1
+      } else {
+        0
+      },
+    )
+    let (_, stale) = update(dispatch, UpdateRestartReply(reply), after)
+    assert_eq(stale.notifications.length(), after.notifications.length())
+  }
+  let (_, reopened) = update(
+    dispatch,
+    UpdateCheckFinished(
+      result=CheckInstallInterrupted(version="0.2.0"),
+      explicit=false,
+    ),
+    test_model(),
+  )
+  assert_true(
+    reopened.update_ux is UpdateAvailable(version="0.2.0", installable=true),
+  )
+  assert_eq(reopened.notifications.length(), 1)
 }

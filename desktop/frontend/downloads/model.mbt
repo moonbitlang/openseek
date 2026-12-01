@@ -73,7 +73,8 @@ const DialogId : String = "download-dialog"
 const AddDeviceDialogId : String = "add-device-dialog"
 
 ///|
-const FallbackReleasesUrl : String = "https://github.com/moonbitlang/openseek/releases/latest"
+/// The public release page is available to both installed and browser clients.
+pub const ReleasesUrl : String = "https://github.com/moonbitlang/openseek/releases/latest"
 
 ///|
 pub fn Model::Model() -> Model {

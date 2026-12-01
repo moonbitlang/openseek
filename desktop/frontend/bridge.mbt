@@ -1498,30 +1498,23 @@ fn approve_openseek(
 }
 
 ///|
-/// Ask the host to swap the staged update into place. Success means the
-/// bundle on disk is already the new version; the follow-up `UpdateApplied`
-/// closes the window so `main` can relaunch it. A failure pops an error
-/// toast and the app keeps running the current version.
+/// Request the platform-specific restart action from the page's own host.
 fn apply_update(dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      // Self-update always targets the page's own desktop host, never a
-      // focused remote device.
-      ignore(
-        @interop.bridge_request(
-          Local,
-          @commands.update_apply,
-          @protocol.EmptyPayload::NoPayload,
-        ) catch {
-          error => {
-            scheduler.add(
-              dispatch(UpdateFailed(message=@interop.bridge_error_text(error))),
-            )
-            return
-          }
-        },
-      )
-      scheduler.add(dispatch(UpdateApplied))
+      let reply = @interop.bridge_request(
+        Local,
+        @commands.update_apply,
+        @protocol.EmptyPayload::NoPayload,
+      ) catch {
+        error => {
+          scheduler.add(
+            dispatch(UpdateFailed(message=@interop.bridge_error_text(error))),
+          )
+          return
+        }
+      }
+      scheduler.add(dispatch(UpdateRestartReply(reply)))
     })
     |> ignore
   })
