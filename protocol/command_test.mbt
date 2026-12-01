@@ -343,3 +343,16 @@ test "legacy command images decode to content while malformed content is rejecte
     )
   }
 }
+
+///|
+test "defer_continuation round-trips" {
+  let encoded = @openseek_protocol.Command::DeferContinuation(deferred=true).to_json()
+  assert_true(
+    @openseek_protocol.Command::parse(encoded)
+    is Ok(DeferContinuation(deferred=true)),
+  )
+  assert_true(
+    @openseek_protocol.Command::parse({ "command": "defer_continuation" })
+    is Err(_),
+  )
+}
