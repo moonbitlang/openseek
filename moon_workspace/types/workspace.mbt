@@ -100,6 +100,15 @@ pub impl FromJson for LspHoverPayload with fn from_json(json, path) {
   let file_path = object.required_string("path")
   let line = object.required_int("line")
   let character = object.required_int("character")
+  // Hover converts these zero-based coordinates to one-based CLI arguments.
+  guard line >= 0 &&
+    character >= 0 &&
+    line < 2147483647 &&
+    character < 2147483647 else {
+    raise JsonDecodeError(
+      (path, "line and character must be nonnegative zero-based integers"),
+    )
+  }
   { session, root, path: file_path, line, character, }
 }
 
@@ -165,6 +174,11 @@ pub impl FromJson for MoonIdeNavigationPayload with fn from_json(json, path) {
   let file_path = object.required_string("path")
   let line = object.required_int("line")
   let column = object.required_int("column")
+  guard line > 0 && column > 0 else {
+    raise JsonDecodeError(
+      (path, "line and column must be positive one-based integers"),
+    )
+  }
   { session, root, path: file_path, line, column, }
 }
 
