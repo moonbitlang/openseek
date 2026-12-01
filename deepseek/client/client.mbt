@@ -352,6 +352,7 @@ pub async fn Client::chat(
     stream=is_streaming,
     response_format?,
   ) <| messages
+  @deepseek_user.attach(self.api_url, body)
   if max_tokens is Some(limit) && body is Object(fields) {
     fields["max_tokens"] = Json(limit)
   }
