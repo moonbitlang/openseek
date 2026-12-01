@@ -1,9 +1,25 @@
 
 .transcript {
-  /* Shell animation values are unused here. Stop their changes from
-     invalidating styles throughout a long streaming reply. */
+  /* Shell animation, drag-resize, and native titlebar values are unused here.
+     Stop their changes from invalidating styles throughout a long conversation. */
+  --native-titlebar-left: initial;
+  --native-titlebar-right: initial;
+  --native-titlebar-height: initial;
+  --topbar-height: initial;
+  --titlebar-control-block-inset: initial;
+  --sidebar-toggle-inline-inset: initial;
+  --sidebar-toggle-reserved-width: initial;
+  --sidebar-min-width: initial;
   --sidebar-column-width: initial;
+  --sidebar-width: initial;
   --main-titlebar-leading-inset: initial;
+  --main-titlebar-trailing-inset: initial;
+  --panel-toggle-inline-inset: initial;
+  --panel-toggle-reserved-width: initial;
+  --editor-column-width: initial;
+  --editor-restored-width: initial;
+  --editor-width: initial;
+  --terminal-height: initial;
   /* Keep clipped accessibility controls in this scroller's coordinate
      space. Proton's CEF otherwise positions a focused tool-tab radio
      against the document and scrolls the entire app out of the viewport. */
@@ -52,6 +68,12 @@
   max-width: var(--conversation-width);
   margin: 0 auto;
   padding-inline: 2em;
+}
+
+/* `.stream` reads `--conversation-left` for centering; stop the animated value
+   here so drawer motion does not invalidate styles throughout Markdown trees. */
+.stream > * {
+  --conversation-left: initial;
 }
 
 /* Skip layout for offscreen stream rows; scroll_anchor.mbt keeps returning
@@ -779,6 +801,27 @@
   --markdown-link-color: var(--color-accent);
   --markdown-note-color: var(--color-text-muted);
   --markdown-note-size: var(--font-size-sm);
+}
+
+/* Skip offscreen prose blocks inside long replies so window resize and
+   right-drawer motion only rewrap content near the viewport. Short replies
+   already skip at the `.stream > *` row boundary without nested containment.
+   Leave diagrams, embedded artifacts, and disclosures unskipped so offscreen
+   SVG measurement and interactive frames remain intact. */
+.stream
+  .msg-content.markdown:has(> :nth-child(12))
+  > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3em;
+  overflow-clip-margin: 4px;
+}
+
+/* Plain fenced code blocks can hold thousands of highlight spans; skip layout
+   when offscreen while keeping rendered diagrams (`:not(:has(> pre))`) intact. */
+.stream .msg-content.markdown .chat-code-block:has(> pre) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 120px;
+  overflow-clip-margin: 4px;
 }
 
 .msg-content.markdown .chat-code-block {
