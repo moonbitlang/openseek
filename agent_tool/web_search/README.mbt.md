@@ -13,7 +13,7 @@ at the end, reusing the number for repeated references to the same source.
 
 The backend is **DeepSeek's standalone Search API**
 (`POST https://api.deepseek.com/v1/tools/search`, or a compatible proxy
-configured via `OPENSEEK_WEB_SEARCH_URL` / `--web-search-url`, such as the
+configured via `OPENSEEK_WEB_SEARCH_URL`, such as the
 MoonBit 365 proxy `/v1/deepseek/tools/search`). Each call hits the search
 endpoint directly without running an auxiliary model turn, returning structured
 `results[]` items with `title`, `url`, `date`, LLM-oriented `summary`, and
@@ -34,7 +34,7 @@ failed search never breaks the turn.
 The tool is registered through the `extra_tools` seam in `internal/openseek`
 rather than the standard registry:
 
-- When an explicit `--web-search-url` / `OPENSEEK_WEB_SEARCH_URL` is configured
+- When an explicit `OPENSEEK_WEB_SEARCH_URL` is configured
   (e.g. by the MoonBit 365 provider), DeepSeek runs reuse the turn's own
   credential against that endpoint.
 - Without an explicit search URL, a custom `--api-url` disables `web_search` so

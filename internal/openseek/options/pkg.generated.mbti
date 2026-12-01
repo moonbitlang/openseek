@@ -35,7 +35,7 @@ pub fn skills_dirs(@argparse.Matches) -> Array[String]
 
 pub fn task_text(@argparse.Matches) -> String raise
 
-pub fn web_search_url(@argparse.Matches) -> String?
+pub fn web_search_url() -> String?
 
 // Errors
 

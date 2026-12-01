@@ -56,18 +56,16 @@ fn web_search_target(
   deepseek_api_key? : String,
   web_search_url? : String,
 ) -> WebSearchTarget? {
-  if web_search_url is Some(url) && !url.is_blank() {
-    let trimmed = url.trim().to_owned()
-    return match (model, deepseek_api_key) {
-      (Deepseek(_), _) => Some({ api_key, search_url: Some(trimmed), })
-      (_, Some(key)) => Some({ api_key: key, search_url: Some(trimmed), })
-      _ => None
-    }
+  let search_url = if web_search_url is Some(url) && !url.is_blank() {
+    Some(url.trim().to_owned())
+  } else if api_url is None {
+    None
+  } else {
+    return None
   }
-  guard api_url is None else { return None }
   match (model, deepseek_api_key) {
-    (Deepseek(_), _) => Some({ api_key, search_url: None, })
-    (_, Some(key)) => Some({ api_key: key, search_url: None, })
+    (Deepseek(_), _) => Some({ api_key, search_url, })
+    (_, Some(key)) => Some({ api_key: key, search_url, })
     _ => None
   }
 }

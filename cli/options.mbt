@@ -87,14 +87,6 @@ pub fn agent_shared_options(
       about="OpenAI-compatible chat completions endpoint.",
     ),
     OptionArg(
-      "web-search-url",
-      long="web-search-url",
-      env="OPENSEEK_WEB_SEARCH_URL",
-      default_values=[""],
-      global~,
-      hidden=true,
-    ),
-    OptionArg(
       "retry-attempts",
       long="retry-attempts",
       env="OPENSEEK_RETRY_ATTEMPTS",

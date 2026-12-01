@@ -136,15 +136,17 @@ pub fn deepseek_api_key(matches : @argparse.Matches) -> String? {
 }
 
 ///|
-/// Explicit search endpoint (`--web-search-url` / `OPENSEEK_WEB_SEARCH_URL`),
-/// trimmed, or `None` when blank. Used by hosts such as MoonBit 365 to route
+/// Explicit search endpoint (`OPENSEEK_WEB_SEARCH_URL`), trimmed, or `None`
+/// when absent or blank. Used by hosts such as MoonBit 365 to route
 /// `web_search` through a DeepSeek `/v1/tools/search`-compatible proxy.
-pub fn web_search_url(matches : @argparse.Matches) -> String? {
-  match matches {
-    { values: { "web-search-url": [url, ..], .. }, .. } if !url.is_blank() =>
-      Some(url.trim().to_owned())
-    _ => None
-  }
+pub fn web_search_url() -> String? {
+  parse_web_search_url(@env.get_env_var("OPENSEEK_WEB_SEARCH_URL"))
+}
+
+///|
+fn parse_web_search_url(raw : String?) -> String? {
+  guard raw is Some(url) && !url.is_blank() else { return None }
+  Some(url.trim().to_owned())
 }
 
 ///|

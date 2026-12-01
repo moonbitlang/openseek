@@ -50,7 +50,9 @@ priv struct SearchOutcome {
 /// A search failure with a clean model-facing message (no source-location
 /// prefix), surfaced through the tool-error path.
 priv suberror SearchFailure {
-  SearchFailure(String)
+  RequestFailed(status~ : Int32, detail~ : String)
+  InvalidResponse(text~ : String, @json.ParseError)
+  MissingResults
 }
 
 ///|
@@ -58,8 +60,18 @@ impl Show for SearchFailure with fn output(
   self : SearchFailure,
   logger : &Logger,
 ) -> Unit {
-  let SearchFailure(message) = self
-  logger.write_string(message)
+  match self {
+    RequestFailed(status~, detail~) =>
+      logger.write_string("DeepSeek search API error \{status}: \{detail}")
+    InvalidResponse(text~, error) => {
+      let preview = @agent_tool.brief_line(text, limit=200)
+      logger.write_string(
+        "DeepSeek search response is not valid JSON: \{error} (body: \{preview})",
+      )
+    }
+    MissingResults =>
+      logger.write_string("DeepSeek search response has no results array")
+  }
 }
 
 ///|
@@ -104,17 +116,17 @@ pub fn definition(
       "additionalProperties": false,
     }),
     execute=Async(arguments => {
-      execute(api_key, search_url, max_results, timeout_ms, arguments)
+      execute(api_key~, search_url~, max_results~, timeout_ms~, arguments)
     }),
   )
 }
 
 ///|
 async fn execute(
-  api_key : String,
-  search_url : String,
-  max_results : Int32,
-  timeout_ms : Int32,
+  api_key~ : String,
+  search_url~ : String,
+  max_results~ : Int32,
+  timeout_ms~ : Int32,
   arguments : Json,
 ) -> @agent_tool.ToolAction {
   guard arguments is { "query": String(raw_query), .. } && !raw_query.is_blank() else {
@@ -169,7 +181,7 @@ fn failure_brief(query : String) -> String {
 ///|
 /// Escape the square brackets markdown link labels delimit, so a
 /// provider-controlled title cannot break the `[label](url)` shape.
-fn markdown_label(text : String) -> String {
+fn escape_brackets(text : String) -> String {
   text.replace_all(old="[", new="\\[").replace_all(old="]", new="\\]")
 }
 
@@ -185,27 +197,21 @@ async fn perform_search(
 ) -> SearchOutcome {
   // Request one extra item when below the API ceiling so we can tell whether
   // more results existed beyond `max_results` and set `truncated` accurately.
-  let capped_max = Int32::max(1, max_results)
+  let capped_max = max_results.clamp(min=1, max=MaxApiCount)
   let request_count = Int32::min(capped_max + 1, MaxApiCount)
   let body : Json = { "query": Json(query), "count": Json(request_count) }
-  let attempt = () => {
+  let (resp, body) = @async.with_timeout(timeout_ms) <| () => {
     @http.post_text(search_url, body.stringify(), headers={
       "Content-Type": "application/json",
       "Authorization": "Bearer \{api_key}",
     })
   }
-  guard @async.with_timeout_opt(timeout_ms, attempt)
-    is Some((resp, response_body)) else {
-    raise SearchFailure("web search timed out after \{timeout_ms}ms")
-  }
-  let text = response_body.text()
-  guard resp.code >= 200 && resp.code < 300 else {
-    raise SearchFailure(
-      "DeepSeek search API error \{resp.code}: \{error_detail(text)}",
-    )
+  let text = body.text()
+  guard resp.code is (200..<300) else {
+    raise RequestFailed(status=resp.code, detail=error_detail(text))
   }
   let payload = @json.parse(text) catch {
-    _ => raise SearchFailure("DeepSeek search response is not JSON")
+    error => raise InvalidResponse(text~, error)
   }
   parse_search_response(payload, max_results=capped_max)
 }
@@ -235,11 +241,8 @@ fn parse_search_response(
   payload : Json,
   max_results~ : Int32,
 ) -> SearchOutcome raise {
-  guard payload is { "results": Array(items), .. } else {
-    raise SearchFailure("DeepSeek search response has no results array")
-  }
+  guard payload is { "results": Array(items), .. } else { raise MissingResults }
   let sources : Array[WebSource] = []
-  let mut dropped = false
   for item in items {
     guard item is { "url": String(url), .. } && !url.is_blank() else {
       continue
@@ -248,33 +251,25 @@ fn parse_search_response(
       continue
     }
     if sources.length() >= max_results {
-      dropped = true
-      break
+      break { sources, truncated: true, }
     }
     let title = match item {
       { "title": String(title), .. } if !title.is_blank() => Some(title)
       _ => None
     }
-    let summary = match item {
+    let snippet = match item {
       { "summary": String(summary), .. } if !summary.is_blank() => Some(summary)
+      { "snippet": String(snippet), .. } if !snippet.is_blank() => Some(snippet)
       _ => None
-    }
-    let snippet = match summary {
-      Some(_) => summary
-      None =>
-        match item {
-          { "snippet": String(snippet), .. } if !snippet.is_blank() =>
-            Some(snippet)
-          _ => None
-        }
     }
     let published_at = match item {
       { "date": String(date), .. } if !date.is_blank() => Some(date)
       _ => None
     }
     sources.push({ url, title, snippet, published_at, })
+  } nobreak {
+    { sources, truncated: false, }
   }
-  { sources, truncated: dropped, }
 }
 
 ///|
@@ -292,10 +287,11 @@ fn format_output(outcome : SearchOutcome) -> String {
         // brackets markdown link labels delimit — otherwise a title or
         // excerpt can break the `- [label](url) — meta` line shape or flood
         // the transcript.
-        let label = markdown_label(
-          match source.title {
-            Some(title) => @agent_tool.brief_line(title, limit=120)
-            None => host_label(source.url)
+        let label = escape_brackets(
+          if source.title is Some(title) {
+            @agent_tool.brief_line(title, limit=120)
+          } else {
+            host_label(source.url)
           },
         )
         let meta : Array[String] = []
@@ -308,7 +304,7 @@ fn format_output(outcome : SearchOutcome) -> String {
           let capped = @agent_tool.brief_line(published, limit=40)
           meta.push("(\{capped})")
         }
-        let suffix = if meta.length() > 0 {
+        let suffix = if !meta.is_empty() {
           " — \{meta.join(" ")}"
         } else {
           ""
