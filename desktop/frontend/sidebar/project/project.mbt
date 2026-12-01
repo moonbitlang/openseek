@@ -51,7 +51,8 @@ pub(all) struct Input {
   label : String
   host : Host?
   // The active conversation's session id while this project holds the
-  // focused chat; `None` otherwise.
+  // focused chat; `None` otherwise. The value identifies the activation: a
+  // fold made during one activation holds until a different one arrives.
   activation : String?
   can_start : Bool
   managed : Bool
@@ -76,7 +77,8 @@ pub(all) struct Actions {
 ///|
 /// Project focus owns disclosure at the slot, independently of the keyed
 /// project branch and its compact preview.
-pub(all) struct FocusDisclosure {
+pub(all) struct Focus {
+  scope : String
   folded : @rabbita.Val[Bool]
   toggle : @cmd.Cmd
 }
@@ -111,17 +113,12 @@ const PreviewLimit : Int32 = 5
 const PreviewStep : Int32 = 7
 
 ///|
-fn State::update(
-  self : State,
-  input : Input,
-  msg : Msg,
-  focus_folded? : Bool,
-) -> State {
+fn State::update(self : State, input : Input, msg : Msg) -> State {
   match msg {
     ToggleDisclosure =>
       // Toggle the fold the user sees: a stored fold currently overridden by
       // an activation reveal must fold on click, not silently flip to open.
-      if self.folded(input, focus_folded?) {
+      if self.folded(input) {
         { ..self, fold: Open, }
       } else {
         // Keep the outgoing preview intact throughout the closing animation.
@@ -129,7 +126,7 @@ fn State::update(
         {
           fold: Folded(
             during=input.activation,
-            preview_limit=self.preview_limit,
+            preview_limit=self.presented_preview_limit(input),
           ),
           preview_limit: PreviewLimit,
         }
@@ -139,12 +136,26 @@ fn State::update(
 }
 
 ///|
-fn State::folded(self : State, input : Input, focus_folded? : Bool) -> Bool {
-  if focus_folded is Some(folded) {
-    return folded
-  }
+/// A new activation reveals an overview branch.
+fn State::folded(self : State, input : Input) -> Bool {
   guard self.fold is Folded(during~, ..) else { return false }
   input.activation is None || input.activation == during
+}
+
+///|
+/// Use the slot's fold without carrying another project's preview into this one.
+fn State::with_focus_fold(self : State, input : Input, folded : Bool?) -> State {
+  match folded {
+    None => self
+    Some(false) => { ..self, fold: Open, }
+    Some(true) => {
+      let preview_limit = match self.fold {
+        Folded(preview_limit~, ..) => preview_limit
+        Open => self.preview_limit
+      }
+      { ..self, fold: Folded(during=input.activation, preview_limit~), }
+    }
+  }
 }
 
 ///|
@@ -161,19 +172,13 @@ fn State::conversation_visible(
   input : Input,
   index : Int32,
   stays_visible : Bool,
-  focus_folded? : Bool,
 ) -> Bool {
-  index < self.presented_preview_limit(input, focus_folded?) || stays_visible
+  index < self.presented_preview_limit(input) || stays_visible
 }
 
 ///|
-fn State::presented_preview_limit(
-  self : State,
-  input : Input,
-  focus_folded? : Bool,
-) -> Int32 {
-  if self.folded(input, focus_folded?) &&
-    self.fold is Folded(preview_limit~, ..) {
+fn State::presented_preview_limit(self : State, input : Input) -> Int32 {
+  if self.folded(input) && self.fold is Folded(preview_limit~, ..) {
     preview_limit
   } else {
     self.preview_limit
@@ -197,12 +202,8 @@ fn State::next_preview_limit(self : State, input : Input) -> Int32 {
 }
 
 ///|
-fn State::has_hidden_conversation(
-  self : State,
-  input : Input,
-  focus_folded? : Bool,
-) -> Bool {
-  for index = self.presented_preview_limit(input, focus_folded?)
+fn State::has_hidden_conversation(self : State, input : Input) -> Bool {
+  for index = self.presented_preview_limit(input)
       index < input.conversations.length()
       index = index + 1 {
     if !stays_visible(input.conversations[index]) {
@@ -381,9 +382,9 @@ pub fn component(
   actions : Actions,
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
-  scope? : String,
-  focus_disclosure? : FocusDisclosure,
+  focus? : Focus,
 ) -> @rabbita.Val[(String, @html.Html)] {
+  let scope = focus.map(focus => focus.scope)
   let input = input.map(input => {
     ..input,
     // Only an edit in this copy of the row should expand the preview.
@@ -395,19 +396,21 @@ pub fn component(
       }
     }),
   })
-  let focus_folded = match focus_disclosure {
-    Some(disclosure) => disclosure.folded.map(folded => Some(folded))
+  let focus_folded = match focus {
+    Some(focus) => focus.folded.map(folded => Some(folded))
     None => @rabbita.Val::constant(None)
   }
+  let branch = input.map2(focus_folded, (input, folded) => (input, folded))
   let (state, emit) = @rabbita.create_state_with_input(
-    input=input.map2(focus_folded, (input, folded) => (input, folded)),
+    input=branch,
     init=(_, _) => ({ fold: Open, preview_limit: PreviewLimit, }, @cmd.none),
     update=(state, pair, msg, _) => {
-      let toggle = match (msg, focus_disclosure) {
-        (ToggleDisclosure, Some(disclosure)) => disclosure.toggle
+      let (input, folded) = pair
+      let cmd = match (msg, focus) {
+        (ToggleDisclosure, Some(focus)) => focus.toggle
         _ => @cmd.none
       }
-      (state.update(pair.0, msg, focus_folded?=pair.1), toggle)
+      (state.with_focus_fold(input, folded).update(input, msg), cmd)
     },
   )
   let conversation_inputs = input.map3(locale, search, (input, locale, search) => {
@@ -447,9 +450,7 @@ pub fn component(
         Repr::Repr((pair.0.id, pair.0.managed, pair.0.host, pair.1)).to_string()
       },
     )
-  let input = input.map3(menu, focus_folded, (input, menu, folded) => {
-    (input, menu, folded)
-  })
+  let input = branch.map2(menu, (branch, menu) => (branch, menu))
   let rendered = state.map5(input, conversation_rows, locale, search, (
     state,
     pair,
@@ -457,9 +458,10 @@ pub fn component(
     locale,
     search,
   ) => {
-    let (input, menu, focus_folded) = pair
+    let ((input, folded), menu) = pair
+    let state = state.with_focus_fold(input, folded)
     let searching = !search.query.is_blank()
-    let collapsed = !searching && state.folded(input, focus_folded?)
+    let collapsed = !searching && state.folded(input)
     let key = input.id.key()
     let trailing : Array[@html.Html] = []
     if input.host is Some(host) {
@@ -530,13 +532,12 @@ pub fn component(
           input,
           index,
           stays_visible(input.conversations[index]),
-          focus_folded?,
         ) {
         let (key, row) = conversation_rows[index]
         rows[key] = row
       }
     }
-    if !searching && state.has_hidden_conversation(input, focus_folded?) {
+    if !searching && state.has_hidden_conversation(input) {
       rows[key + ":more"] = @html.button(
         class="project-show-more",
         type_="button",

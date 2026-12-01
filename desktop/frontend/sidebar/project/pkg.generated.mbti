@@ -12,7 +12,7 @@ import {
 }
 
 // Values
-pub fn component(@rabbita.Val[Input], Actions, @rabbita.Val[@i18n.Locale], @rabbita.Val[@conversation.Search], scope? : String, focus_disclosure? : FocusDisclosure) -> @rabbita.Val[(String, @html.Html)]
+pub fn component(@rabbita.Val[Input], Actions, @rabbita.Val[@i18n.Locale], @rabbita.Val[@conversation.Search], focus? : Focus) -> @rabbita.Val[(String, @html.Html)]
 
 pub fn disclosure_branch(String, String, @html.Html, Array[@html.Html], Map[String, @html.Html], collapsed~ : Bool, active? : Bool) -> @html.Html
 
@@ -32,7 +32,8 @@ pub(all) struct Actions {
   conversation : @conversation.Actions
 }
 
-pub(all) struct FocusDisclosure {
+pub(all) struct Focus {
+  scope : String
   folded : @rabbita.Val[Bool]
   toggle : @cmd.Cmd
 }

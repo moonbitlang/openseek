@@ -255,8 +255,7 @@ fn Actions::conversation_group_component(
 ///|
 fn Actions::entry_component(
   self : Actions,
-  project_scope : String?,
-  focus_disclosure : @project.FocusDisclosure,
+  focus : @project.Focus?,
   input : @rabbita.Val[Entry],
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
@@ -276,8 +275,7 @@ fn Actions::entry_component(
             self.project,
             locale,
             search,
-            scope?=project_scope,
-            focus_disclosure?=project_scope.map(_ => focus_disclosure),
+            focus?,
           )
         }
         Conversation(initial) => {
@@ -340,19 +338,12 @@ pub fn component(
       }),
     )
   })
-  let (folded, toggle) = @rabbita.create_pure_state(false, update=(
-    folded,
-    _ : Unit,
-  ) => !folded)
-  let focus_disclosure : @project.FocusDisclosure = {
-    folded,
-    toggle: toggle(()),
-  }
+  let (folded, update_fold) = @rabbita.create_variable(false)
+  let toggle = update_fold(folded => !folded)
   let entry_rows = entry_inputs.assoc_by(
     (key : (String, String?), entry) => {
       actions.entry_component(
-        key.1,
-        focus_disclosure,
+        key.1.map(scope => @project.Focus::{ scope, folded, toggle, }),
         entry.map(pair => pair.1),
         entry.map(pair => pair.0),
         entry.map(parts => parts.2),

@@ -6,14 +6,12 @@ test('project focus preserves disclosure when opening Recent conversations', asy
   const app = new DesktopBrowserHarness(page);
   app.workspaces.push('/other');
   app.liveSessions.push({ id: 'session-2', title: 'Second conversation', updated_at_ms: 2 });
-  app.onRpc('session.list', (_request, next) => {
-    const reply = next();
-    reply.groups.push({
+  app.onRpc('session.list', (_, next) => ({
+    groups: [...next().groups, {
       workspace: '/other', name: 'other', session_root: '/other/.openseek', error: '',
       sessions: [{ id: 'session-3', title: 'Other project conversation', updated_at_ms: 3 }],
-    });
-    return reply;
-  });
+    }],
+  }));
   app.onRpc('session.load', (request, next) => {
     const reply = next();
     reply.session.id = request.params.session;
@@ -22,31 +20,27 @@ test('project focus preserves disclosure when opening Recent conversations', asy
   await app.install();
   await app.goto();
 
-  const recent = page.getByRole('button', { name: 'Recent conversations', exact: true });
-  const recentId = await recent.getAttribute('aria-controls');
-  const recentChats = page.locator(`[id=${JSON.stringify(recentId)}]`);
-  const first = recentChats.getByRole('button', { name: 'Rabbita browser fixture', exact: true });
-  const second = recentChats.getByRole('button', { name: 'Second conversation', exact: true });
-  await first.click();
-  await expect(first).toHaveAttribute('aria-current', 'true');
+  const button = name => page.getByRole('button', { name, exact: true });
+  const recentId = await button('Recent conversations').getAttribute('aria-controls');
+  const recent = page.locator(`[id=${JSON.stringify(recentId)}]`);
+  const openChat = async name => {
+    const chat = recent.getByRole('button', { name, exact: true });
+    await chat.click();
+    await expect(chat).toHaveAttribute('aria-current', 'true');
+  };
 
-  const project = page.getByRole('button', { name: 'workspace', exact: true });
-  await project.click();
-  await expect(project).toHaveAttribute('aria-expanded', 'false');
-  await second.click();
-  await expect(second).toHaveAttribute('aria-current', 'true');
-  await expect(project).toHaveAttribute('aria-expanded', 'false');
+  await openChat('Rabbita browser fixture');
+  await button('workspace').click();
+  await expect(button('workspace')).toHaveAttribute('aria-expanded', 'false');
+  await openChat('Second conversation');
+  await expect(button('workspace')).toHaveAttribute('aria-expanded', 'false');
+  await openChat('Other project conversation');
+  await expect(button('other')).toHaveAttribute('aria-expanded', 'false');
 
-  const otherChat = recentChats.getByRole('button', { name: 'Other project conversation', exact: true });
-  const otherProject = page.getByRole('button', { name: 'other', exact: true });
-  await otherChat.click();
-  await expect(otherChat).toHaveAttribute('aria-current', 'true');
-  await expect(otherProject).toHaveAttribute('aria-expanded', 'false');
-
-  await otherProject.click();
-  await expect(otherProject).toHaveAttribute('aria-expanded', 'true');
-  await first.click();
-  await expect(project).toHaveAttribute('aria-expanded', 'true');
+  await button('other').click();
+  await expect(button('other')).toHaveAttribute('aria-expanded', 'true');
+  await openChat('Rabbita browser fixture');
+  await expect(button('workspace')).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('project host yields its right-aligned slot to pointer and keyboard actions', async ({ page }) => {
