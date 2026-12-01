@@ -7,6 +7,11 @@ function consoleViewportFits() {
     return !viewport || Math.abs(viewport.width - document.documentElement.clientWidth) < 1;
 }
 
+function consoleColorChannels(cssColor) {
+    const rgb = cssColor.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+    return rgb ? rgb.slice(1).map(Number) : null;
+}
+
 // Register the web-owned controls with UIKit. The DOM still owns the form,
 // file picker, tab strip and scroll action, including their keyboard behavior.
 function installHostedGlass(bridge) {
@@ -14,40 +19,51 @@ function installHostedGlass(bridge) {
     const transfers = '#session-import-dialog, #conversation-export-dialog, #file-share-dialog';
     const contrast = matchMedia('(prefers-contrast: more)');
     const reduced = matchMedia('(prefers-reduced-transparency: reduce)');
-    let frame, last, jump, transfer, token, captureWidth, captureTheme;
+    let frame, last, jump, transfer, token, opening;
+    let keyboardMoving = false, keyboardVisible = false;
     let observed = [];
     const resize = new ResizeObserver(schedule);
     function schedule() {
         if (!frame) frame = requestAnimationFrame(() => { frame = 0; update(); });
     }
+    window.consoleTransferKeyboard = (moving, visible) => {
+        keyboardMoving = moving;
+        keyboardVisible = visible;
+        if (opening || transfer) schedule();
+    };
     function bounds(node) {
         if (!node || getComputedStyle(node).visibility !== 'visible') return null;
         const {x, y, width, height} = node.getBoundingClientRect();
         return width > 0 && height > 0 && x < innerWidth && y < innerHeight && x + width > 0 && y + height > 0
             ? {x, y, width, height} : null;
     }
-    function setTransfer(node, theme) {
-        if (node === transfer && (!node || (innerWidth === captureWidth && theme === captureTheme))) return;
+    const appearance = () => ['dark', 'light'].includes(root.dataset.theme) ? root.dataset.theme :
+        matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.addEventListener('beforetoggle', event => {
+        const dialog = event.target;
+        if (!dialog.matches?.(transfers)) return;
+        if (event.newState === 'open' && !document.querySelector('dialog:modal') && consoleViewportFits() &&
+            !root.hasAttribute('data-ios-opaque') && !contrast.matches && !reduced.matches) {
+            opening = {dialog, token: crypto.randomUUID(), width: innerWidth, theme: appearance()};
+            bridge.postMessage({event: 'transferBackdrop', token: opening.token});
+        }
+        schedule();
+    }, true);
+    function setTransfer(node) {
+        const next = node && opening?.dialog === node && opening.width === innerWidth && opening.theme === appearance()
+            ? opening.token : null;
+        if (node === transfer && token === next) return;
         root.removeAttribute('data-ios-transfer-glass');
         root.querySelectorAll('[data-ios-transfer-pane]').forEach(pane => {
             pane.removeAttribute('data-ios-transfer-pane');
             pane.style.removeProperty('--ios-transfer-in-pane');
         });
         transfer = node;
-        token = node ? crypto.randomUUID() : null;
-        if (!node) return;
-        captureWidth = innerWidth;
-        captureTheme = theme;
-        // Keep the unobscured page for one paint so the native material can
-        // sample it. A slow capture leaves the live form usable in the meantime.
-        const capture = token;
-        root.dataset.iosTransferGlass = 'preparing';
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-            if (token === capture && root.dataset.iosTransferGlass === 'preparing') root.dataset.iosTransferGlass = 'pending';
-        }));
+        token = next;
+        if (token) root.dataset.iosTransferGlass = 'pending';
     }
     window.consoleGlassPrepared = (id, available) => {
-        if (id !== token || !['preparing','pending'].includes(root.dataset.iosTransferGlass)) return false;
+        if (id !== token || root.dataset.iosTransferGlass !== 'pending') return false;
         root.dataset.iosTransferGlass = available ? 'shown' : 'web';
         schedule();
         return true;
@@ -63,16 +79,22 @@ function installHostedGlass(bridge) {
             node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     }
     function update() {
+        if (opening && !opening.dialog.matches(':modal')) {
+            opening = null;
+            bridge.postMessage({event: 'transferBackdrop', token: null});
+        }
         const fits = consoleViewportFits() && !visualViewport?.offsetLeft && !visualViewport?.offsetTop;
         const dialogs = document.querySelectorAll('dialog[open]');
         const modal = dialogs.length === 1 && dialogs[0].matches(':modal') ? dialogs[0] : null;
         const app = modal?.matches(transfers) && (modal.closest('.app') || document.getElementById('app'));
         const opaque = root.hasAttribute('data-ios-opaque') || contrast.matches || reduced.matches;
         const theme = root.dataset.theme || 'system';
-        const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-        setTransfer(fits && !opaque && app ? modal : null, theme === 'system' ? (dark ? 'dark' : 'light') : theme);
+        const editableField = modal?.querySelector(':focus:read-write');
+        // WebKit moves editable fields with the software keyboard. Let it draw
+        // the whole form until UIKit and WebKit agree on the resting viewport.
+        setTransfer(fits && !opaque && !keyboardMoving && (!editableField || keyboardVisible) && app ? modal : null);
         const rect = bounds(transfer);
-        if (rect) {
+        if (rect && token) {
             const style = root.style;
             style.setProperty('--ios-transfer-size', rect.width + 'px ' + rect.height + 'px');
             style.setProperty('--ios-transfer-position', rect.x + 'px ' + rect.y + 'px');
@@ -104,12 +126,14 @@ function installHostedGlass(bridge) {
         }
         const data = {theme, file: fileRect,
             jump: bounds(jump), label: jump?.title,
-            transfer: root.dataset.iosTransferGlass !== 'web' && rect ? {token, rect} : null};
+            transfer: token && root.dataset.iosTransferGlass !== 'web' && rect ? {token, rect} : null};
         const key = JSON.stringify(data);
         if (last !== key) { last = key; bridge.postMessage({event: 'glass', data}); }
     }
     contrast.addEventListener('change', schedule);
     reduced.addEventListener('change', schedule);
+    document.addEventListener('focusin', schedule);
+    document.addEventListener('focusout', schedule);
     new MutationObserver(schedule).observe(root, {attributes: true, attributeFilter: ['data-ios-opaque']});
     document.addEventListener('scroll', () => { if (jump || transfer) schedule(); }, {capture: true, passive: true});
     document.addEventListener('transitionend', event => {
@@ -124,12 +148,8 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
     installOutgoingPreview();
     const media = matchMedia('(prefers-color-scheme: dark)');
     media.addEventListener('change', scheduleUpdate);
-    let composer, lastComposer, lastSettings, lastSkills;
+    let composer, lastComposer, lastPanel, panelMode, panelFrame, panelMessage;
     const resize = new ResizeObserver(scheduleUpdate);
-    function channels(cssColor) {
-        const rgb = cssColor.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
-        return rgb ? rgb.slice(1).map(Number) : null;
-    }
     function updateComposer() {
         if (!mobile.glassMenu) return;
         const card = document.querySelector('#app main > .composer .composer-inner:has(textarea#task)');
@@ -146,7 +166,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         // This probe still resolves the theme after the web canvas is transparent.
         let data = null;
         if (active) {
-            const color = channels(getComputedStyle(card, '::before').color);
+            const color = consoleColorChannels(getComputedStyle(card, '::before').color);
             if (color) {
                 const theme = ['light', 'dark'].includes(root.dataset.theme) ? root.dataset.theme :
                     media.matches ? 'dark' : 'light';
@@ -155,8 +175,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
                 const gap = card.closest('#app').getBoundingClientRect().bottom - r.bottom;
                 data = {x: r.x, bottom: gap,
                     width: r.width, height: r.height, color, theme,
-                    dialogDim: covered ? parseFloat(getComputedStyle(root).getPropertyValue('--ios-dialog-dim')) / 100 : null,
-                    appearance: root.dataset.theme || 'system'};
+                    dialogDim: covered ? parseFloat(getComputedStyle(root).getPropertyValue('--ios-dialog-dim')) / 100 : null};
             }
         }
         root.toggleAttribute('data-ios-glass-composer', !!data);
@@ -224,7 +243,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         };
         if (!['settings-panel-general','settings-panel-account','settings-panel-devices'].includes(panel.id) ||
             !section || panel.querySelectorAll('.form-section').length !== 1 || panel.querySelector('input,textarea,select,a[href]')) {
-            return {...page, hosted: true, canvas: channels(getComputedStyle(dialog).backgroundColor),
+            return {...page, hosted: true, canvas: consoleColorChannels(getComputedStyle(dialog).backgroundColor),
                 actions: [], rows: [], alerts: [], picker: null};
         }
         const rows = Array.from(section.querySelectorAll('.form-row:not([hidden])'), row => {
@@ -299,20 +318,28 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         actions.clear();
         const dialog = skillsDialog();
         const skills = skillsBar(dialog);
-        const skillsKey = JSON.stringify(skills);
-        if (skillsKey !== lastSkills) {
-            lastSkills = skillsKey;
-            if (skills) root.dataset.iosSkillsBar = skills.detail ? 'detail' : 'list';
-            else delete root.dataset.iosSkillsBar;
-            bridge.postMessage({event: 'skills', data: skills});
-        }
-        const data = settings();
-        root.toggleAttribute('data-ios-settings-bar', data?.hosted === true && !data.overview);
-        const key = JSON.stringify(data);
-        if (key !== lastSettings) {
-            lastSettings = key;
-            bridge.postMessage({event: 'settings', data});
-        }
+        const page = skills ? null : settings();
+        let mode = null;
+        if (skills) mode = skills.detail ? 'detail' : 'list';
+        if (page) mode = page.hosted && !page.overview ? 'toolbar' : 'settings';
+        const message = {event: 'panel', mode, data: skills || page};
+        const key = JSON.stringify(message);
+        if (key === lastPanel) return;
+        lastPanel = key;
+        if (skills) root.dataset.iosSkillsBar = mode;
+        else delete root.dataset.iosSkillsBar;
+        root.toggleAttribute('data-ios-settings-bar', mode === 'toolbar');
+        panelMessage = message;
+        const revealsPage = panelMode && panelMode !== mode;
+        panelMode = mode;
+        // Keep the outgoing native surface in place while WebKit paints the
+        // editor or conversation that the smaller toolbar will expose.
+        if (panelFrame) return;
+        if (revealsPage) panelFrame = requestAnimationFrame(() => {
+            panelFrame = 0;
+            bridge.postMessage(panelMessage);
+        });
+        else bridge.postMessage(message);
     };
 }
 

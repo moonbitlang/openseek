@@ -51,6 +51,7 @@ import XCTest
 
         let url = try XCTUnwrap(controller.accountWeb.url)
         controller.loadLocalHTML("<html style='background:#191919'><body><div id='app'></div></body></html>", at: url)
+        XCTAssertNotNil(cover.subviews.first { $0.accessibilityIdentifier == "console.previousScreen" })
         let waiting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             !web.isLoading && !controller.conversationView.accessibilityElementsHidden && !cover.isHidden
         }, object: nil)
@@ -68,6 +69,7 @@ import XCTest
         _ = try await web.evaluateJavaScript("document.querySelector('.navigation-notice').outerHTML = '<section id=\"transcript\" class=\"transcript\">Conversation</section>'")
         let rendered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cover.isHidden }, object: nil)
         await fulfillment(of: [rendered], timeout: 10)
+        XCTAssertNil(cover.subviews.first { $0.accessibilityIdentifier == "console.previousScreen" })
         _ = try await web.evaluateJavaScript("document.querySelector('#transcript').outerHTML = '<div class=\"conversation-load-state\" aria-busy=\"true\">Loading…</div>'")
         let switching = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !cover.isHidden }, object: nil)
         await fulfillment(of: [switching], timeout: 5)
@@ -201,8 +203,13 @@ import XCTest
         controller.loadLocalHTML("""
             <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>:root{color-scheme:dark;--color-bg-canvas:#191919}.composer-inner{position:absolute;bottom:10px;height:50px;width:90%}</style>
-            <div id="app"><main><section class="composer"><div class="composer-inner"><button id="attach">+</button>
-            <div class="composer-input"><textarea id="task"></textarea></div></div></section></main></div>
+            <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
+            <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div>
+            <div id="sidebar-account-menu-content"><button id="sidebar-menu-settings"
+            onclick="document.querySelector('#management-dialog').showModal()">Settings</button></div></aside>
+            <div class="content"><main><div class="topbar"></div><div id="transcript">Conversation</div>
+            <section class="composer"><div class="composer-inner"><button id="attach">+</button>
+            <div class="composer-input"><textarea id="task"></textarea></div></div></section></main></div></div>
             <dialog id="management-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
             <button class="settings-tab" aria-selected="true" aria-controls="settings-panel-devices">Devices</button>
             <button class="settings-tab" aria-selected="false" aria-controls="settings-panel-engine">Engine</button>
@@ -264,6 +271,7 @@ import XCTest
         }
         _ = try await web.evaluateJavaScript("document.querySelector('#management-dialog').showModal()")
         await waitUntil { settings() != nil && glass.isHidden }
+        XCTAssertFalse(web.isOpaque, "Opening native settings should keep the chat's WebKit backing stable")
         let screen = try XCTUnwrap(settings()?.rootView)
         let row = try XCTUnwrap(screen.page.rows.first)
         XCTAssertEqual(row.title, "Test Mac")
@@ -278,6 +286,10 @@ import XCTest
         await waitUntil { settings() != nil }
         screen.perform(try XCTUnwrap(screen.page.sections.first { $0.label == "Engine" }).id)
         await waitUntil { settings()?.rootView.page.hosted == true && !shell.accessibilityElementsHidden }
+        let settingsView = try XCTUnwrap(settings()?.view)
+        XCTAssertEqual(settingsView.bounds.height, controller.view.bounds.height, accuracy: 1)
+        let editorPoint = CGPoint(x: web.bounds.midX, y: web.bounds.midY)
+        XCTAssertTrue(controller.view.hitTest(web.convert(editorPoint, to: controller.view), with: nil)?.isDescendant(of: web) == true)
         XCTAssertEqual(settings()?.rootView.page.rows.count, 0)
         let value = try await web.evaluateJavaScript("document.querySelector('#settings-panel-engine input').value")
         XCTAssertEqual(value as? String, "local-test-value")
@@ -292,6 +304,67 @@ import XCTest
         await waitUntil { settings() == nil && !glass.isHidden }
         let draft = try await web.evaluateJavaScript("task.value")
         XCTAssertEqual(draft as? String, "草稿 🌓")
+
+        let menu = try XCTUnwrap(shell.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        menu.sendActions(for: .primaryActionTriggered)
+        let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
+        let sidebar = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
+        sidebar.rootView.perform("tool", "settings")
+        await waitUntil { settings()?.rootView.page.overview == true && drawer.parent == nil }
+        let reopened = try XCTUnwrap(settings()?.rootView)
+        reopened.perform(reopened.page.close)
+        await waitUntil { settings() == nil && !menu.isHidden }
+    }
+
+    func testSkillsToolbarHandsOffBetweenTheListDetailAndChat() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let previous = scene.keyWindow
+        let controller = testConsole()
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKey() }
+        let chat = controller.conversationView
+        let web = try XCTUnwrap(chat.subviews.compactMap { $0 as? WKWebView }.first)
+        func waitUntil(_ condition: @escaping () -> Bool) async {
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 6)
+        }
+        await waitUntil { chat.accessibilityElementsHidden }
+        controller.loadLocalHTML("""
+            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
+            <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div>
+            <div id="sidebar-account-menu-content"><button id="sidebar-menu-skills"
+            onclick="document.querySelector('#management-dialog').showModal()">Skills</button></div></aside>
+            <div class="content"><main><div class="topbar"></div><div id="transcript">My chat</div></main></div></div>
+            <dialog id="management-dialog"><header data-slot="dialog-header"><h1 data-slot="dialog-title">Skills</h1></header>
+            <button data-slot="dialog-close" onclick="this.closest('dialog').close()">Close</button>
+            <div class="skills-page"><div class="skills-toolbar"><button class="skills-tab" aria-selected="true">Library</button></div>
+            <button id="detail" onclick="document.querySelector('#skill-detail-dialog').showModal()">Read</button></div></dialog>
+            <dialog id="skill-detail-dialog"><header data-slot="dialog-header"><h1 data-slot="dialog-title">My skill</h1></header>
+            <button data-slot="dialog-close" onclick="this.closest('dialog').close()">Back</button></dialog>
+            """, at: Console.home)
+        let menu = try XCTUnwrap(chat.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        await waitUntil { !menu.isHidden }
+        menu.sendActions(for: .primaryActionTriggered)
+        let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
+        let sidebar = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
+        sidebar.rootView.perform("tool", "skills")
+        func toolbar() -> UIHostingController<ConsoleSkillsBar>? {
+            controller.children.compactMap { $0 as? UIHostingController<ConsoleSkillsBar> }.first
+        }
+        await waitUntil { toolbar()?.rootView.page.title == "Skills" && drawer.parent == nil }
+        let bar = try XCTUnwrap(toolbar())
+        let initialHeight = bar.view.bounds.height
+        _ = try await web.evaluateJavaScript("document.querySelector('#detail').click()")
+        await waitUntil { bar.rootView.page.detail && bar.view.bounds.height < initialHeight }
+        XCTAssertTrue(bar === toolbar())
+        bar.rootView.perform(bar.rootView.page.close.id)
+        await waitUntil { !bar.rootView.page.detail && bar.view.bounds.height == initialHeight }
+        bar.rootView.perform(bar.rootView.page.close.id)
+        await waitUntil { toolbar() == nil && !menu.isHidden && !chat.accessibilityElementsHidden }
+        let openDialogs = try await web.evaluateJavaScript("document.querySelectorAll('dialog:modal').length")
+        XCTAssertEqual(openDialogs as? Int, 0)
     }
 
     func testPackagedSignInSurvivesHandoffAndSignOutSurvivesRelaunch() async throws {
@@ -716,14 +789,14 @@ import XCTest
         let east = ConsoleCatalog.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true, projectNotice: nil)
         let west = ConsoleCatalog.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true, projectNotice: nil)
         let offline = ConsoleCatalog.Device(id: "remote.c", name: "Office", hostname: nil, online: false, projectNotice: nil)
-        let remote = ConsoleCatalog.Remote(devices: [east, west, offline], projects: [], recent: [], loading: false, error: nil)
+        let remote = ConsoleCatalog.Remote(devices: [east, west, offline], projects: [], loading: false, error: nil)
         XCTAssertEqual(remote.displayName(for: east), "Mac · east.local")
         XCTAssertEqual(remote.displayName(for: west), "Mac · west.local")
         XCTAssertEqual(remote.displayName(for: offline), "Office")
     }
 
     func testEmptyWorkspacesCanPullToRefresh() async throws {
-        let remote = ConsoleCatalog.Remote(devices: [], projects: [], recent: [], loading: false, error: nil)
+        let remote = ConsoleCatalog.Remote(devices: [], projects: [], loading: false, error: nil)
         let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: false, canImport: false,
                                      canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
         let refreshed = expectation(description: "Workspace refresh requested")
@@ -760,7 +833,7 @@ import XCTest
         await fulfillment(of: [loaded.loaded], timeout: 10)
         _ = try await web.evaluateJavaScript("document.querySelector('#task').value = 'Unsent draft'")
 
-        let remote = ConsoleCatalog.Remote(devices: [], projects: [], recent: [], loading: false, error: nil)
+        let remote = ConsoleCatalog.Remote(devices: [], projects: [], loading: false, error: nil)
         let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: true, canImport: true,
                                      canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
         let closed = expectation(description: "Sidebar closed")

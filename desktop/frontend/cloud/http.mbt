@@ -1,18 +1,18 @@
 ///|
-pub using @cloud_client {CloudOrigin}
+pub using @cloud_client {cloud_origin}
 
 ///|
 using @cloud_client {check_status, request}
 
 ///|
 async fn list_sessions(token : String) -> Array[Session] {
-  decode_sessions(request(CloudOrigin, "/v1/sessions", Get, token~))
+  decode_sessions(request(cloud_origin, "/v1/sessions", Get, token~))
 }
 
 ///|
 async fn delete_session(token : String, session : String) -> Unit {
   let (response, _) = @http.request(
-    CloudOrigin + "/v1/sessions/\{@uri.encode_component(session)}",
+    cloud_origin + "/v1/sessions/\{@uri.encode_component(session)}",
     Delete,
     { "Authorization": "Bearer " + token },
     "",
@@ -48,7 +48,7 @@ async fn load_history(
   if etag is Some(etag) {
     headers["If-None-Match"] = etag
   }
-  let path = CloudOrigin +
+  let path = cloud_origin +
     "/v1/sessions/\{@uri.encode_component(session)}/messages?view=\{view.wire_name()}&limit=\{HistoryPageSize}"
   let path = offset.map_or(path, offset => path + "&offset=\{offset}")
   let (response, body) = @http.get(path, headers~) catch {
@@ -101,7 +101,7 @@ async fn edit_session(
   edit : SessionEdit,
 ) -> Unit {
   let (response, _) = @http.request(
-    CloudOrigin + "/v1/sessions/\{@uri.encode_component(session)}",
+    cloud_origin + "/v1/sessions/\{@uri.encode_component(session)}",
     Patch,
     { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
     ToJson::to_json(edit).stringify(),
@@ -133,7 +133,7 @@ async fn send_command(
     ""
   }
   let (response, data) = @http.request(
-    CloudOrigin +
+    cloud_origin +
     "/v1/sessions/\{@uri.encode_component(session)}/commands" +
     query,
     Post,
@@ -184,7 +184,7 @@ pub async fn export_snapshot(
   session : String,
 ) -> @protocol.SessionSnapshot {
   let snapshot = request(
-    CloudOrigin,
+    cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/export",
     Get,
     token~,
@@ -207,7 +207,7 @@ pub async fn share(
   path? : String,
 ) -> String {
   let response = request(
-    CloudOrigin,
+    cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/" +
     (if path is Some(_) { "files/share" } else { "share" }),
     Post,
@@ -237,7 +237,7 @@ pub async fn import_session(
   source : @protocol.SessionImportSource,
 ) -> Result[String, @cloud_client.Failure] {
   let (response, data) = @http.request(
-    CloudOrigin + "/v1/sessions/import",
+    cloud_origin + "/v1/sessions/import",
     Post,
     { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
     ({ "source": source.to_json() } : Json).stringify(),
@@ -269,7 +269,7 @@ pub async fn answer_question(
 ) -> @protocol.UserQuestionSnapshot {
   @json.from_json(
     request(
-      CloudOrigin,
+      cloud_origin,
       "/v1/sessions/\{@uri.encode_component(answer.session)}/questions/answer",
       Post,
       token~,
@@ -293,7 +293,7 @@ pub async fn submit_feedback(
     ),
   ) <| () => {
     let (response, data) = @http.post(
-      CloudOrigin + "/v1/sessions/\{@uri.encode_component(session)}/feedback",
+      cloud_origin + "/v1/sessions/\{@uri.encode_component(session)}/feedback",
       ToJson::to_json(metadata).stringify(),
       headers={
         "Authorization": "Bearer " + token,

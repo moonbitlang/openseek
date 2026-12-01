@@ -39,7 +39,7 @@ pub async fn watch_files(
   active : () -> Bool,
   invalidated : () -> Unit,
 ) -> Unit {
-  let client = @http.Client(CloudOrigin, headers={
+  let client = @http.Client(cloud_origin, headers={
     "Authorization": "Bearer " + token,
     "Accept": "text/event-stream",
   }) catch {

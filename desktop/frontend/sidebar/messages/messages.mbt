@@ -8,6 +8,8 @@ pub(all) enum Message {
   Chats
   CloudSignInHint
   Projects
+  CurrentWorkspace
+  NewConversation
   New
   Import
   ShowMore
@@ -79,6 +81,16 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, Projects) => "项目"
     (TraditionalChinese, Projects) => "專案"
     (Japanese, Projects) => "プロジェクト"
+    (English, CurrentWorkspace) => "Current workspace"
+    (Spanish, CurrentWorkspace) => "Espacio de trabajo actual"
+    (SimplifiedChinese, CurrentWorkspace) => "当前工作区"
+    (TraditionalChinese, CurrentWorkspace) => "目前的工作區"
+    (Japanese, CurrentWorkspace) => "現在のワークスペース"
+    (English, NewConversation) => "New conversation"
+    (Spanish, NewConversation) => "Nueva conversación"
+    (SimplifiedChinese, NewConversation) => "新建对话"
+    (TraditionalChinese, NewConversation) => "新建對話"
+    (Japanese, NewConversation) => "新しいチャット"
     (English, New) => "New"
     (Spanish, New) => "Nuevo"
     (SimplifiedChinese, New) => "新建"

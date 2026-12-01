@@ -2549,6 +2549,11 @@ fn update_msg(
         { ..model, locale, },
       )
     }
+    WorkSidebarLayoutLoaded(layout) =>
+      (
+        @cmd.none,
+        { ..model, display: { ..model.display, work_sidebar_layout: layout, }, },
+      )
     CloudFollowupLoaded(value) => {
       guard !model.has_host() && value is Some(value) else {
         return (@cmd.none, model)
@@ -4687,6 +4692,19 @@ fn update_msg(
         },
       )
     }
+    WorkSidebarLayoutChanged(value) => {
+      guard WorkSidebarLayout::parse(value) is Some(layout) else {
+        return (@cmd.none, model)
+      }
+      (
+        save_work_sidebar_layout(layout),
+        {
+          ..model,
+          display: { ..model.display, work_sidebar_layout: layout, },
+          select_menu: None,
+        },
+      )
+    }
     NotificationExpired(id) | DismissNotification(id) =>
       (
         @cmd.none,
@@ -6557,7 +6575,7 @@ fn update_msg(
         },
       )
     }
-    ConversationRenameRequested(id~, label~) =>
+    ConversationRenameRequested(id~, label~, scope~) =>
       // One edit at a time: a save still in flight keeps its field, so its
       // failure has somewhere to be shown.
       if (
@@ -6575,6 +6593,7 @@ fn update_msg(
             ..model,
             conversation_rename: Some({
               id,
+              scope,
               original: label,
               draft: label,
               saving: false,
@@ -17610,14 +17629,11 @@ test "Codex threads share the Projects section's project rows" {
       },
     ],
   })
-  let sections = model.work_sidebar_sections(model.dev())
-  // Work shows Projects, shared across both agents; archived conversations
-  // live on Settings' archived page.
-  assert_eq(sections.length(), 1)
-  assert_true(sections[0].label is None)
-  guard sections[0].entries[0] is @section.Project(project) else {
-    fail("expected the fixture project's row")
-  }
+  let dev = model.dev()
+  let project = model.work_sidebar_projects(
+    dev,
+    model.codex_sidebar_context(dev),
+  )[0].project_input()
   // The fixture's unsent OpenSeek chat is represented by its project rather
   // than a child row. Durable history still interleaves newest-first across
   // both agents.
@@ -17626,7 +17642,7 @@ test "Codex threads share the Projects section's project rows" {
   assert_true(project.conversations[1].id.source() is @conversation.CodexLive)
   assert_true(project.conversations[1].nested)
   // With the Codex page on screen, its active task claims the activation.
-  assert_eq(sections[0].activation, Some("codex-thread-1"))
+  assert_eq(project.activation, Some("codex-thread-1"))
   assert_eq(model.sidebar_activation(), Some((WorkMode, "codex-thread-1")))
 }
 

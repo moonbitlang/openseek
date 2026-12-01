@@ -104,17 +104,6 @@ pub(all) struct Actions {
 }
 
 ///|
-fn Actions::section_component(
-  self : Actions,
-  _source : String,
-  input : @rabbita.Val[@section.Input],
-  locale : @rabbita.Val[@i18n.Locale],
-  search : @rabbita.Val[@conversation.Search],
-) -> @rabbita.Val[@section.RenderedSection] {
-  @section.component(input, self.section, locale, search)
-}
-
-///|
 /// One segment of the header's Chat/Work switch. The glyph carries no text,
 /// so the mode name is both the tooltip and the accessible name.
 fn Actions::mode_option(
@@ -178,18 +167,15 @@ fn Actions::list_component(
     )
   })
   let section_rows = section_inputs.assoc_by(
-    (id, section) => {
-      self.section_component(
-        id,
+    (_, section) => {
+      @section.component(
         section.map(pair => pair.1),
+        self.section,
         section.map(pair => pair.0),
         section.map(parts => parts.2),
       )
     },
-    // One list merges same-source sections across devices, so the source
-    // keys a section's component: its id's channel follows the device its
-    // actions name without remounting the projects inside it.
-    by=section => section.1.id().source(),
+    by=section => section.1.id,
   )
   input.map2(section_rows, (input, section_rows) => {
     let hidden = input.mode != mode
@@ -254,7 +240,15 @@ fn Actions::list_component(
     }
     {
       tools: @html.div(class="sidebar-list-tools", hidden~, tools),
-      content: @html.div(class="sidebar-section sessions", hidden~, rows),
+      content: @html.div(
+        class=if mode is WorkMode {
+          "sidebar-list sidebar-work-list"
+        } else {
+          "sidebar-list"
+        },
+        hidden~,
+        rows,
+      ),
     }
   })
 }
@@ -541,7 +535,7 @@ pub fn component(
         if input.notices.is_empty() {
           @html.nothing
         } else {
-          @html.div(class="sidebar-section", rows)
+          @html.div(class="sidebar-list", rows)
         },
         chat_list.content,
         work_list.content,

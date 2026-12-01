@@ -8,7 +8,7 @@ fn cloud_rename_model() -> Model {
   )
   let (_, model) = update_msg(
     test_dispatch(),
-    ConversationRenameRequested(id~, label="Cloud conversation"),
+    ConversationRenameRequested(id~, label="Cloud conversation", scope=None),
     model,
   )
   let (_, model) = update_msg(
@@ -33,7 +33,7 @@ test "Cloud rename reuses the root draft and closes it only for the owning save"
   let request = saving.cloud.metadata_saves["cloud-a"].request
   assert_eq(
     saving.cloud_chat_rows()[0].1.rename,
-    Some({ draft: "Manual title", saving: true, }),
+    Some({ draft: "Manual title", saving: true, scope: None, }),
   )
   let (_, late) = update_msg(
     test_dispatch(),

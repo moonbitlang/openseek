@@ -1,5 +1,13 @@
 ///|
-pub const CloudOrigin : String = @protocol.CloudOrigin
+extern "js" fn is_domestic_site() -> Bool =
+  #| () => globalThis.location?.origin === "https://moonbit365.cn"
+
+///|
+pub let cloud_origin : String = if is_domestic_site() {
+  "https://cloud.moonbit365.cn"
+} else {
+  @protocol.CloudOrigin
+}
 
 ///|
 pub fn check_status(status : Int32) -> Unit raise RequestError {

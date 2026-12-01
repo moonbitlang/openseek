@@ -342,7 +342,6 @@ fn ApiState::sink(self : ApiState) -> @engine.EventSink {
   self.hub.sink(on_finished=payload => {
     if self.hub.active_starts.get(payload.run_id) is Some(run) {
       self.messages.detach(run.session)
-      self.questions.detach(run.session)
     }
     if self.on_finished is Some(notify) {
       notify(payload)

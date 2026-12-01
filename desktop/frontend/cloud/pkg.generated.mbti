@@ -20,7 +20,7 @@ import {
 }
 
 // Values
-pub const CloudOrigin : String = "https://cloud.moonbitlang.com"
+pub let cloud_origin : String
 
 pub async fn answer_question(String, @protocol.UserQuestionAnswer) -> @protocol.UserQuestionSnapshot
 

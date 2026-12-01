@@ -241,6 +241,115 @@ pub fn Input::menu_entries(
 }
 
 ///|
+pub fn disclosure_label(
+  key : String,
+  label : String,
+  title : String,
+  collapsed~ : Bool,
+  toggle : @cmd.Cmd,
+  channel? : String,
+) -> @html.Html {
+  let attrs = @html.Attrs::build()
+  let attrs = match channel {
+    Some(channel) => attrs.data_set("channel", channel)
+    None => attrs
+  }
+  @html.div(
+    class="workspace-content",
+    @html.button(
+      class="workspace-disclosure",
+      type_="button",
+      title~,
+      on_click=toggle,
+      attrs=attrs
+        .aria_expanded((!collapsed).to_string())
+        .aria_controls(key + ":content")
+        // Pointer disclosure should not pin the hover controls open.
+        // Keyboard focus still reveals them for Tab navigation.
+        .on_mousedown(event => {
+          if event.get_button() == 0 {
+            event.prevent_default()
+            // Preserve click-away saving before folding makes the row inert.
+            if @dom.document()
+              .get_element_by_id(@conversation.RenameFieldId)
+              .to_option()
+              is Some(field) &&
+              field.to_html_element() is Some(field) {
+              field.blur()
+            }
+          }
+          @cmd.none
+        }),
+      [
+        @html.span(class="sidebar-label", label),
+        @html.span(
+          class="workspace-chevron",
+          @icons.icon(@icons.icon_chevron_down),
+        ),
+      ],
+    ),
+  )
+}
+
+///|
+pub fn new_conversation_button(
+  title : String,
+  command : @cmd.Cmd,
+  disabled~ : Bool = false,
+) -> @html.Html {
+  @html.button(
+    class="row-archive",
+    type_="button",
+    title~,
+    disabled~,
+    on_click=command,
+    attrs=@html.Attrs::build().aria_label(title),
+    @icons.icon(@icons.icon_new_chat),
+  )
+}
+
+///|
+/// Keep rows mounted during the closing animation, but take them out of
+/// pointer, keyboard and accessibility navigation as soon as it starts.
+pub fn disclosure_branch(
+  key : String,
+  title : String,
+  label : @html.Html,
+  trailing : Array[@html.Html],
+  rows : Map[String, @html.Html],
+  collapsed~ : Bool,
+  active~ : Bool = false,
+) -> @html.Html {
+  let row_class = if active { "workspace-row active" } else { "workspace-row" }
+  // The shipped iPhone shell uses `sidebar-project` to identify project rows.
+  @html.div(
+    class=if collapsed {
+      "sidebar-project sidebar-disclosure is-collapsed"
+    } else {
+      "sidebar-project sidebar-disclosure"
+    },
+    [
+      @html.div(class=row_class, title~, [
+        label,
+        if trailing.is_empty() {
+          @html.nothing
+        } else {
+          @html.div(class="workspace-trailing", trailing)
+        },
+      ]),
+      @html.div(
+        id=key + ":content",
+        class="sidebar-disclosure-content sidebar-conversation-list",
+        attrs=@html.Attrs::build()
+          .aria_hidden(collapsed.to_string())
+          .inert(collapsed),
+        rows,
+      ),
+    ],
+  )
+}
+
+///|
 /// One keyed project component owns disclosure and compact-preview state.
 /// Those values therefore cannot leak to an equal path rendered by a
 /// different sidebar source. The shared action-menu component owns the
@@ -251,7 +360,19 @@ pub fn component(
   actions : Actions,
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
+  scope? : String,
 ) -> @rabbita.Val[(String, @html.Html)] {
+  let input = input.map(input => {
+    ..input,
+    // Only an edit in this copy of the row should expand the preview.
+    conversations: input.conversations.map(row => {
+      if row.rename is Some(rename) && rename.scope != scope {
+        { ..row, rename: None, }
+      } else {
+        row
+      }
+    }),
+  })
   let (state, emit) = @rabbita.create_state_with_input(
     input~,
     init=(_, _) => ({ fold: Open, preview_limit: PreviewLimit, }, @cmd.none),
@@ -267,6 +388,7 @@ pub fn component(
         conversation.map(pair => pair.1),
         actions.conversation,
         conversation.map(parts => parts.2),
+        scope?,
       )
     },
     by=conversation => conversation.1.id(),
@@ -304,52 +426,7 @@ pub fn component(
     let (input, menu) = pair
     let searching = !search.query.is_blank()
     let collapsed = !searching && state.folded(input)
-    let mut class = if collapsed {
-      "workspace-row collapsible collapsed"
-    } else {
-      "workspace-row collapsible"
-    }
-    if input.activation is Some(_) {
-      class += " active"
-    }
-    let row_children : Array[@html.Html] = [
-      @html.div(
-        class="workspace-content",
-        @html.button(
-          class="workspace-disclosure",
-          type_="button",
-          title=input.title,
-          on_click=emit(ToggleDisclosure),
-          attrs=@html.Attrs::build()
-            .data_set("channel", input.id.channel())
-            .aria_expanded((!collapsed).to_string())
-            .aria_controls("\{input.id.key()}:content")
-            // Pointer disclosure should not pin the hover controls open.
-            // Keyboard focus still reveals them for Tab navigation.
-            .on_mousedown(event => {
-              if event.get_button() == 0 {
-                event.prevent_default()
-                // Preserve click-away saving before folding makes the row inert.
-                if @dom.document()
-                  .get_element_by_id(@conversation.RenameFieldId)
-                  .to_option()
-                  is Some(field) &&
-                  field.to_html_element() is Some(field) {
-                  field.blur()
-                }
-              }
-              @cmd.none
-            }),
-          [
-            @html.span(class="sidebar-label", input.label),
-            @html.span(
-              class="workspace-chevron",
-              @icons.icon(@icons.icon_chevron_down),
-            ),
-          ],
-        ),
-      ),
-    ]
+    let key = input.id.key()
     let trailing : Array[@html.Html] = []
     if input.host is Some(host) {
       let status = if host.online { "Connected" } else { "Disconnected" }
@@ -375,21 +452,15 @@ pub fn component(
     }
     if input.can_start {
       controls.push(
-        @html.button(
-          class="row-archive",
-          type_="button",
-          title=@messages.text(locale, NewProjectConversation),
-          on_click=(actions.new_conversation)(input.id),
-          attrs=@html.Attrs::build().aria_label(
-            @messages.text(locale, NewProjectConversation),
-          ),
-          @icons.icon(@icons.icon_new_chat),
+        new_conversation_button(
+          @messages.text(locale, NewProjectConversation),
+          (actions.new_conversation)(input.id),
         ),
       )
     }
     trailing.push(@html.div(class="workspace-actions", controls))
     let context : @action_menu.RowContext = {
-      target: input.id.key(),
+      target: key,
       revision: Repr::Repr(
         (
           input.id,
@@ -401,7 +472,14 @@ pub fn component(
           locale,
         ),
       ).to_string(),
-      content: @html.fragment(row_children),
+      content: disclosure_label(
+        key,
+        input.label,
+        input.title,
+        collapsed~,
+        emit(ToggleDisclosure),
+        channel=input.id.channel(),
+      ),
       definition: if input.managed {
         Some({
           label: @messages.text(locale, WorkspaceActions),
@@ -424,7 +502,7 @@ pub fn component(
       }
     }
     if !searching && state.has_hidden_conversation(input) {
-      rows["\{input.id.key()}:more"] = @html.button(
+      rows[key + ":more"] = @html.button(
         class="project-show-more",
         type_="button",
         title=@messages.text(locale, ShowMoreChats),
@@ -433,35 +511,21 @@ pub fn component(
       )
     }
     (
-      input.id.key(),
-      class,
+      key,
+      input.activation is Some(_),
       input.title,
       context,
-      @html.div(class="workspace-trailing", trailing),
-      @html.div(
-        id="\{input.id.key()}:content",
-        class="project-conversations sidebar-branch-content",
-        attrs=@html.Attrs::build()
-          .aria_hidden(collapsed.to_string())
-          .inert(collapsed),
-        rows,
-      ),
+      trailing,
+      rows,
       collapsed,
     )
   })
   let context = @action_menu.row_context(rendered.map(row => row.3))
   rendered.map2(context, (row, context) => {
-    let (id, class, title, _, trailing, children, collapsed) = row
+    let (id, active, title, _, trailing, rows, collapsed) = row
     (
       id,
-      @html.div(
-        class=if collapsed {
-          "sidebar-project sidebar-branch collapsed"
-        } else {
-          "sidebar-project sidebar-branch"
-        },
-        [@html.div(class~, title~, [context, trailing]), children],
-      ),
+      disclosure_branch(id, title, context, trailing, rows, collapsed~, active~),
     )
   })
 }

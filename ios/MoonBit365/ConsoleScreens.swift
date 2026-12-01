@@ -61,7 +61,6 @@ struct ConsoleCatalog: Decodable {
     struct Remote: Decodable {
         let devices: [Device]
         let projects: [Project]
-        let recent: [Chat]
         let loading: Bool
         let error: String?
 

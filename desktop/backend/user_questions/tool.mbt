@@ -6,7 +6,7 @@ pub fn Service::tool(
 ) -> @mcp.Tool {
   {
     name: "ask_user",
-    description: "Ask the user questions in this conversation. Supply unique question ids, clear titles, and optional suggested choices; the user can always type their own answer. This is for information and preferences, not permission approval. Waits up to 30 seconds. A pending result means the questions remain open: continue independent work without assuming an answer or asking the same questions again. Later answers (or a skip) are actively delivered to this conversation. Questions survive tool/turn completion and frontend reconnects, but not host shutdown.",
+    description: "Ask the user questions in this conversation. Supply unique question ids, clear titles, and optional suggested choices; the user can always type their own answer. This is for information and preferences, not permission approval. Returns immediately with the request id and pending status. The answer or skip arrives as a new message in this conversation. Continue independent work and wait for the reply before making decisions that depend on it. Questions survive turn completion and frontend reconnects for the lifetime of this host.",
     input_schema: {
       "type": "object",
       "additionalProperties": false,
@@ -34,10 +34,14 @@ pub fn Service::tool(
     call: call => {
       let payload : @protocol.AskUserPayload = @json.from_json(call.arguments)
       validate(call.session)
-      let entry = questions.request(call.session, payload)
+      let id = questions.request(call.session, payload)
       changed()
-      defer changed()
-      [Text(questions.wait(entry).stringify())]
+      let receipt : Json = {
+        "id": Json(id),
+        "status": "pending",
+        "answers": null,
+      }
+      [Text(receipt.stringify())]
     },
   }
 }

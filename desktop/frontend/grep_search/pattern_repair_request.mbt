@@ -50,7 +50,7 @@ fn pattern_repair_request_loader(
                 raise @cloud_client.RequestError(Unauthorized)
               }
               let json = @cloud_client.request(
-                @cloud_client.CloudOrigin,
+                @cloud_client.cloud_origin,
                 "/v1/sessions/\{@uri.encode_component(owner.session())}/files/search/semantic/repair",
                 Post,
                 token=access.token,

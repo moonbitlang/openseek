@@ -87,7 +87,7 @@ async fn connect_cloud(
     raise CloudTerminalUnavailable(None)
   }
   let socket = cloud_sockets.get_or_init(connection, () => {
-    let origin = @protocol.CloudOrigin
+    let origin = @cloud_client.cloud_origin
       .replace(old="https://", new="wss://")
       .replace(old="http://", new="ws://")
     let url = "\{origin}/v1/sessions/\{@uri.encode_component(session)}/terminal"

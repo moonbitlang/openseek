@@ -23,6 +23,7 @@ import WebKit
     private var isLaunching = true
     private let indicator = UIActivityIndicatorView(style: .medium)
     private let statusCover = UIView()
+    private var previousScreen: UIView?
     private let statusText = UILabel()
     private let recovery = UIStackView()
     private var slowLoad: Task<Void, Never>?
@@ -39,6 +40,7 @@ import WebKit
     }
     private var awaitingDocumentPolicy: (url: URL, navigation: WKNavigation)?
     private var queuedDocument: (url: URL, content: Document)?
+    private(set) var awaitingDocumentCommit = false
     private var signIn: SignIn?
     private var downloads: [WKDownload: (temporaryFile: URL, filename: String)] = [:]
     private let lastPageKey = "console.lastPage"
@@ -67,6 +69,10 @@ import WebKit
         web.navigationDelegate = self; web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        if #available(iOS 26.0, *) {
+            web.isOpaque = false
+            web.backgroundColor = .clear
+        }
         #if DEBUG
         web.isInspectable = true
         #endif
@@ -101,7 +107,7 @@ import WebKit
             NotificationCenter.default.addObserver(self, selector: #selector(keyboardVisibilityChanged(_:)), name: event, object: nil)
         }
         for event in [UIResponder.keyboardDidChangeFrameNotification, UIResponder.keyboardDidHideNotification] {
-            NotificationCenter.default.addObserver(self, selector: #selector(finishKeyboardAnimation), name: event, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardDidSettle(_:)), name: event, object: nil)
         }
         canvasObservation = web.observe(\.underPageBackgroundColor, options: [.initial, .new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.paintCanvas() }
@@ -203,6 +209,7 @@ import WebKit
     @objc private func keyboardVisibilityChanged(_ notification: Notification) {
         guard let window = view.window, window.isKeyWindow else { return }
         if let screen = notification.object as? UIScreen, screen !== window.windowScene?.screen { return }
+        navigation.updateTransferKeyboard(moving: true, visible: keyboardLimit.isActive)
         // WebKit's accessory can leave the guide above the home indicator
         // after hiding. Only a visible keyboard limits the resting viewport.
         if fixedWebBottom.isActive, keyboardFrames == nil {
@@ -215,6 +222,13 @@ import WebKit
         keyboardLimit.isActive = notification.name != UIResponder.keyboardWillHideNotification && onScreen
         view.layoutIfNeeded()
         syncInputHeight()
+    }
+
+    @objc private func keyboardDidSettle(_ notification: Notification) {
+        guard let window = view.window, window.isKeyWindow else { return }
+        if let screen = notification.object as? UIScreen, screen !== window.windowScene?.screen { return }
+        finishKeyboardAnimation()
+        navigation.updateTransferKeyboard(moving: false, visible: keyboardLimit.isActive)
     }
 
     @objc private func finishKeyboardAnimation() {
@@ -280,12 +294,13 @@ import WebKit
 
     private func loadPage(_ page: URL?, preservingHistory: Bool = false) {
         let url = page.flatMap { Console.isPage($0) ? $0 : nil } ?? Console.home
-        navigation.reset()
-        showLoading(for: url)
         requestDocument(.archive(preservingHistory: preservingHistory), at: url)
     }
 
     private func requestDocument(_ content: Document, at url: URL) {
+        awaitingDocumentCommit = true
+        showLoading(for: url)
+        navigation.reset()
         queuedDocument = (url, content)
         startNextDocument()
     }
@@ -302,7 +317,10 @@ import WebKit
         case .archive(let preservingHistory):
             started = loadArchive(at: next.url, preservingHistory: preservingHistory)
         }
-        if let started { awaitingDocumentPolicy = (next.url, started) }
+        if let started {
+            pendingNavigation = started
+            awaitingDocumentPolicy = (next.url, started)
+        }
     }
 
     private func loadArchive(at url: URL, preservingHistory: Bool) -> WKNavigation? {
@@ -342,15 +360,33 @@ import WebKit
         statusText.isHidden = true
         launchRabbit.isHidden = !isLaunching
         if inline && !isLaunching {
+            removePreviousScreen()
             indicator.stopAnimating()
             statusCover.isHidden = true
         } else {
+            if !isLaunching, statusCover.isHidden, view.window != nil,
+               let snapshot = view.snapshotView(afterScreenUpdates: false) {
+                snapshot.accessibilityIdentifier = "console.previousScreen"
+                snapshot.accessibilityElementsHidden = true
+                snapshot.isUserInteractionEnabled = false
+                snapshot.frame = statusCover.bounds
+                snapshot.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                statusCover.insertSubview(snapshot, at: 0)
+                previousScreen = snapshot
+                statusCover.overrideUserInterfaceStyle = web.traitCollection.userInterfaceStyle
+            }
             presentStatusCover()
-            if isLaunching { indicator.stopAnimating() } else { indicator.startAnimating() }
+            if isLaunching || previousScreen != nil { indicator.stopAnimating() } else { indicator.startAnimating() }
         }
+        let deadline = ContinuousClock.now + .seconds(12)
         slowLoad = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(12)) } catch { return }
+            if self?.previousScreen != nil {
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                self?.indicator.startAnimating()
+            }
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
             guard let self else { return }
+            removePreviousScreen()
             presentStatusCover()
             statusText.text = String(localized: "Loading is taking longer than usual. You can wait or retry.")
             statusText.isHidden = false
@@ -358,8 +394,14 @@ import WebKit
         }
     }
 
+    private func removePreviousScreen() {
+        previousScreen?.removeFromSuperview()
+        previousScreen = nil
+    }
+
     func consoleDidRender() {
         slowLoad?.cancel()
+        removePreviousScreen()
         indicator.stopAnimating()
         let fade = isLaunching && !UIAccessibility.isReduceMotionEnabled
         isLaunching = false
@@ -382,6 +424,7 @@ import WebKit
 
     private func showError(_ description: String, url: URL?) {
         slowLoad?.cancel()
+        removePreviousScreen()
         navigation.reset()
         if Console.isPage(url) { failedPage = url }
         isLaunching = false
@@ -441,6 +484,8 @@ import WebKit
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard webView === web else { return }
+        guard !awaitingDocumentCommit || navigation === pendingNavigation else { return }
+        awaitingDocumentCommit = false
         if navigation !== pendingNavigation, let page = webView.url, Console.isPage(page) {
             showLoading(for: page)
         }

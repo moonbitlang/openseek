@@ -34,7 +34,7 @@ fn NavigationContext::target(
     return Some(("workspace", path))
   }
   guard self.owner is @interop.Cloud(account~, session~) &&
-    @resource.cloud_stdlib_root(@cloud.CloudOrigin, account, session)
+    @resource.cloud_stdlib_root(@cloud.cloud_origin, account, session)
     is Some(root) &&
     @resource.relative_to(absolute, root) is Some(path) &&
     !path.is_root() else {
@@ -82,7 +82,8 @@ fn navigation_context_for_file(
     Host(host) => if !@resource.belongs_to(root, host.channel) { return None }
     Cloud(account~, session~) => {
       guard cloud is Some(_) &&
-        @resource.cloud_root(@cloud.CloudOrigin, account, session) == Some(root) else {
+        @resource.cloud_root(@cloud.cloud_origin, account, session) ==
+        Some(root) else {
         return None
       }
     }

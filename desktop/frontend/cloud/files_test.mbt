@@ -34,12 +34,12 @@ async fn check_directory_requests() -> Unit {
   ignore(@cloud.read_directory("test-token", "session/?", "src/hello world#?"))
   assert_eq(requests, [
     (
-      @cloud.CloudOrigin + "/v1/sessions/session%2F%3F/files?path=",
+      @cloud.cloud_origin + "/v1/sessions/session%2F%3F/files?path=",
       "GET",
       "Bearer test-token",
     ),
     (
-      @cloud.CloudOrigin +
+      @cloud.cloud_origin +
       "/v1/sessions/session%2F%3F/files?path=src%2Fhello%20world%23%3F",
       "GET",
       "Bearer test-token",
@@ -61,7 +61,7 @@ async fn check_file_index_requests() -> Unit {
   )
   assert_eq(requests, [
     (
-      @cloud.CloudOrigin + "/v1/sessions/session%2F%3F/files/index",
+      @cloud.cloud_origin + "/v1/sessions/session%2F%3F/files/index",
       "GET",
       "Bearer test-token",
     ),
@@ -131,7 +131,7 @@ async fn check_file_variants() -> Unit {
     )
     assert_eq(requests, [
       (
-        @cloud.CloudOrigin +
+        @cloud.cloud_origin +
         "/v1/sessions/session/files/content?path=src%2Fhello.txt",
         "GET",
         "Bearer test-token",
@@ -217,7 +217,7 @@ async fn check_large_file_request() -> Unit {
       allow_large=false,
     ),
   )
-  let path = @cloud.CloudOrigin +
+  let path = @cloud.cloud_origin +
     "/v1/sessions/session/files/content?path=large%20file.txt"
   assert_eq(urls, [path, path + "&allow_large=true", path])
 }
@@ -247,12 +247,12 @@ async fn check_attachment_requests() -> Unit {
   }
   assert_eq(requests, [
     (
-      @cloud.CloudOrigin + "/v1/sessions/session%2F%3F/files/prepare",
+      @cloud.cloud_origin + "/v1/sessions/session%2F%3F/files/prepare",
       "POST",
       "Bearer test-token",
     ),
     (
-      @cloud.CloudOrigin + "/v1/sessions/session%2F%3F/files/import",
+      @cloud.cloud_origin + "/v1/sessions/session%2F%3F/files/import",
       "POST",
       "Bearer test-token",
     ),

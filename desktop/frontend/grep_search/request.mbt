@@ -134,7 +134,7 @@ fn search_request_loader(
             TextLoaded(
               decode_cloud_search_reply(
                 @cloud_client.request(
-                  @cloud_client.CloudOrigin,
+                  @cloud_client.cloud_origin,
                   "/v1/sessions/\{@uri.encode_component(owner.session())}/files/search",
                   Post,
                   token=access.token,

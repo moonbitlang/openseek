@@ -66,25 +66,31 @@ test('bundled iPhone drawer and composer follow the shared console in both orien
   }
   expect(await act('tool', 'skills')).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-ios-skills-bar', 'list');
-  await page.evaluate(() => window.consoleSkillsAction(window.iphone.skills.data.close.id));
+  const panel = () => page.evaluate(() => window.iphone.panel);
+  await expect.poll(panel).toMatchObject({mode: 'list'});
+  expect(await page.evaluate(() => window.consoleSkillsAction(window.iphone.panel.data.close.id))).toBe(true);
   await expect(page.locator('#management-dialog')).toBeHidden();
+  await expect.poll(panel).toMatchObject({mode: null, data: null});
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   expect(await act('tool', 'settings')).toBe(true);
-  await expect.poll(() => page.evaluate(() => window.iphone.settings?.data)).toMatchObject({
-    overview: true, hosted: false, section: 'settings-panel-account', identity: {name: 'octocat'},
+  await expect.poll(panel).toMatchObject({
+    mode: 'settings',
+    data: {overview: true, hosted: false, section: 'settings-panel-account', identity: {name: 'octocat'}},
   });
 });
 
 test('iPhone remote projects keep device identities, project history and actions together', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
+  // Native Workspaces still needs the project tree with Project focus saved.
+  await page.addInitScript(() => localStorage.setItem('openseek.work_sidebar_layout', 'recent'));
   cloud.device.liveSessions = Array.from({ length: 9 }, (_, index) => ({
     id: 'session-' + (index + 1), title: 'First Mac chat ' + (index + 1), updated_at_ms: 10 - index,
   }));
-  const loose = { id: 'loose-thread', cwd: '/unregistered', projectRoot: '/unregistered',
-    preview: 'Unfiled remote chat', updatedAt: 2, turns: [] };
+  const thread = { id: 'project-codex-thread', cwd: '/workspace', projectRoot: '/workspace',
+    preview: 'Codex project chat', updatedAt: 2, turns: [] };
   cloud.device.mockRpc({
-    'codex.thread.list': request => ({ data: request.params?.archived ? [] : [loose] }),
-    'codex.thread.history.read': () => ({ thread: loose }),
+    'codex.thread.list': request => ({ data: request.params?.archived ? [] : [thread] }),
+    'codex.thread.history.read': () => ({ thread }),
   });
   const other = new DesktopBrowserHarness(page);
   other.liveSessions = [{ id: 'session-1', title: 'Other Mac chat', updated_at_ms: 1 }];
@@ -115,7 +121,7 @@ test('iPhone remote projects keep device identities, project history and actions
       expect.objectContaining({ channel: 'remote.device-a', hasMore: true }),
       expect.objectContaining({ channel: 'remote.device-b', chats: [expect.objectContaining({ title: 'Other Mac chat' })] }),
     ]),
-    recent: [], loading: false,
+    loading: false,
   });
   const catalog = await remote();
   const first = catalog.projects.find(p => p.channel === 'remote.device-a');
@@ -132,14 +138,12 @@ test('iPhone remote projects keep device identities, project history and actions
   await expect(page).toHaveURL(/\/device\/device-a\/chat(?!\/session)/);
   await expect(page.locator('#task')).toBeEditable();
   await page.goto(authOrigin + '/device/device-a/codex/new');
-  await expect.poll(remote).toMatchObject({ recent: expect.arrayContaining([
-    expect.objectContaining({ title: 'Unfiled remote chat', channel: 'remote.device-a' }),
-  ]) });
-  const { projects, recent } = await remote();
-  const unfiled = recent.find(chat => chat.title === 'Unfiled remote chat');
-  expect(projects.flatMap(p => p.chats).map(chat => chat.id)).not.toContain(unfiled.id);
-  expect(await act('chat', unfiled.id)).toBe(true);
-  await expect(page).toHaveURL(/loose-thread/);
+  const projectThread = async () => (await remote())?.projects
+    .find(project => project.channel === 'remote.device-a')?.chats
+    .find(chat => chat.title === thread.preview);
+  await expect.poll(projectThread).toMatchObject({ channel: 'remote.device-a' });
+  expect(await act('chat', (await projectThread()).id)).toBe(true);
+  await expect(page).toHaveURL(/project-codex-thread/);
 
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect.poll(async () => (await remote())?.projects.length).toBe(2);
@@ -322,17 +326,21 @@ test('iPhone glass leaves the real import form and file toolbar interactive', { 
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   await page.evaluate(() => window.consoleNavigationAction('importCloud', ''));
   const dialog = page.locator('#session-import-dialog:modal');
-  await expect(page.locator('html')).toHaveAttribute('data-ios-transfer-glass', 'shown');
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-ios-transfer-glass', 'shown');
   await expect(dialog).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const link = dialog.getByRole('textbox');
   await link.fill(authOrigin + '/v1/shares/sh_fixture');
+  await expect(root).not.toHaveAttribute('data-ios-transfer-glass', /.+/);
+  await page.evaluate(() => window.consoleTransferKeyboard(false, true));
+  await expect(root).toHaveAttribute('data-ios-transfer-glass', 'shown');
   expect(await link.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
   await expect(dialog.getByRole('button', {name: 'Import link'})).toBeEnabled();
   const chooser = page.waitForEvent('filechooser');
   await dialog.getByRole('button', {name: 'Import JSON file'}).click();
   await (await chooser).setFiles({name:'conversation.json', mimeType:'application/json', buffer:Buffer.from('{"example":"chat"}')});
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator('html')).not.toHaveAttribute('data-ios-transfer-glass', /.+/);
+  await expect(root).not.toHaveAttribute('data-ios-transfer-glass', /.+/);
   await expect.poll(() => page.evaluate(id => window.cloudSessionStreams.has(id), importedSession)).toBe(true);
 
   const shareUrl = authOrigin + '/v1/shares/sh_note';
@@ -345,19 +353,22 @@ test('iPhone glass leaves the real import form and file toolbar interactive', { 
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   expect(await page.evaluate(() => window.consoleNavigationAction('header', 'Show panel'))).toBe(true);
-  await expect(page.locator('html')).toHaveAttribute('data-ios-file-glass', '');
+  await expect(root).toHaveAttribute('data-ios-file-glass', '');
   await page.locator('.dock-launcher').getByRole('button', {name:/^Files /}).click();
   await expect(page.locator('.editor-tabsbar')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.getByRole('treeitem', {name: 'note.txt', exact: true}).click();
   await page.locator('.viewer-breadcrumb').getByRole('button', {name: 'Share', exact: true}).click();
   const share = page.getByRole('dialog', {name: 'Share file', exact: true});
   await expect(share).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-ios-transfer-glass', 'shown');
-  await expect(share.getByRole('textbox', {name: 'Share link'})).toHaveValue(shareUrl);
+  const shareLink = share.getByRole('textbox', {name: 'Share link'});
+  await expect(shareLink).toHaveValue(shareUrl);
+  await expect(shareLink).toHaveJSProperty('readOnly', true);
+  await shareLink.focus();
+  await expect(root).toHaveAttribute('data-ios-transfer-glass', 'shown');
   await share.locator('[data-slot="dialog-close"]').click();
-  await expect(page.locator('html')).toHaveAttribute('data-ios-file-glass', '');
+  await expect(root).toHaveAttribute('data-ios-file-glass', '');
   await page.evaluate(() => document.documentElement.toggleAttribute('data-ios-opaque', true));
-  await expect(page.locator('html')).not.toHaveAttribute('data-ios-file-glass', '');
+  await expect(root).not.toHaveAttribute('data-ios-file-glass', '');
   await expect(page.locator('.editor-tabsbar')).toHaveCSS('backdrop-filter', 'none');
 });
 
