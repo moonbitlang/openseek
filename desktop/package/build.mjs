@@ -587,6 +587,13 @@ class Build {
     const engine = await this.native(profile);
     const vendors = await this.vendors();
     await this.stage(profile, engine, vendors);
+    if (this.command === "windows" && !devIdentity && process.env.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY?.trim()) {
+      const endpoint = process.env.OPENSEEK_WINDOWS_UPDATE_ENDPOINT?.trim()
+        || "https://github.com/moonbitlang/openseek/releases/latest/download/windows-update.json";
+      await writeFile(join(this.desktop, "seekmoon/windows-update-channel.json"), JSON.stringify({
+        endpoint, public_key: process.env.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY,
+      }));
+    }
     await this.initializeToolchain();
     // The toolchain's bundles are the one `_build` the bundle is meant to carry,
     // and they are the reason it carries none anywhere else: a checker that
