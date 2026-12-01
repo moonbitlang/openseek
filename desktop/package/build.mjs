@@ -1,3 +1,4 @@
+import { cloudPage } from "./cloud-page.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { chmod, cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -349,6 +350,11 @@ class Build {
       const output = this.browserOutput;
       await rm(output, { recursive: true, force: true });
       await this.stageFrontend(output, profile, profile === "release");
+      const release = process.env.SEEKMOON_BROWSER_RELEASE;
+      if (profile === "release" && release) {
+        const index = await readFile(join(output, "index.html"), "utf8");
+        await writeFile(join(output, "cloud.html"), cloudPage(index, release));
+      }
       // The oldest Android shell this frontend works with; the APK adopts a
       // downloaded Browser release only when it is at least that release.
       await cp(join(this.repo, "android/frontend.json"), join(output, "android.json"));

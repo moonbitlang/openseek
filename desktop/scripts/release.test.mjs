@@ -136,6 +136,12 @@ test("verify checks the current Browser bundle the API serves", async t => {
   documents.set("/assets/frontend.js", "packaged frontend");
   documents.set("/cloud", documents.get("/cloud").replace('id="app"', 'id="wrong"'));
   await assert.rejects(release.verify("v0.1.9"), /did not serve the Browser entry page/);
+  const cloudEntry = "<html>release-specific Cloud entry</html>";
+  await fs.writeFile(join(release.dist, "browser/cloud.html"), cloudEntry);
+  documents.set("/cloud", browserPage);
+  await assert.rejects(release.verify("v0.1.9"), /did not serve the packaged cloud entry/);
+  documents.set("/cloud", cloudEntry);
+  await release.verify("v0.1.9");
   documents.delete("/cloud");
   await assert.rejects(release.verify("v0.1.9"), /GET \/cloud failed: HTTP 404/);
 });
