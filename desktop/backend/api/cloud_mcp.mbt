@@ -77,10 +77,6 @@ async fn ApiState::cloud_mcp(
   match request {
     Dispatch(session~, message~, ..) =>
       client.dispatcher.dispatch(message, session~).unwrap_or(null)
-    Detach(session~, ..) => {
-      client.questions.detach(session)
-      null
-    }
     Questions(..) => client.questions.snapshot().to_json()
     Answer(answer~, ..) => {
       client.questions.answer(answer)

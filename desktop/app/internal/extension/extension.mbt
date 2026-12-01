@@ -523,7 +523,6 @@ async fn DesktopBridgeActor::connect(
 ) -> @protocol.EmptyReply {
   // A reloaded page has no references to the previous page's emulator
   // instances, so its PTYs must not survive the new attachment.
-  self.state.detach_cloud_questions()
   self.host_connection.close_terminals()
   let reply : @async.Queue[Unit] = Queue(kind=Blocking(1))
   self.inbox.put(Control(PageConnected(context, reply)))

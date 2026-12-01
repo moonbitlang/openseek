@@ -4,7 +4,6 @@
 #derive(Debug, Eq)
 pub(all) enum CloudMcpRequest {
   Dispatch(account~ : String, session~ : String, message~ : Json)
-  Detach(account~ : String, session~ : String)
   Questions(account~ : String)
   Answer(account~ : String, answer~ : UserQuestionAnswer)
 }
@@ -12,10 +11,8 @@ pub(all) enum CloudMcpRequest {
 ///|
 pub fn CloudMcpRequest::account(self : CloudMcpRequest) -> String {
   match self {
-    Dispatch(account~, ..)
-    | Detach(account~, ..)
-    | Questions(account~)
-    | Answer(account~, ..) => account
+    Dispatch(account~, ..) | Questions(account~) | Answer(account~, ..) =>
+      account
   }
 }
 
@@ -30,7 +27,6 @@ pub impl FromJson for CloudMcpRequest with fn from_json(json, path) {
         session=object.required_string("session"),
         message=object.required_json("message"),
       )
-    "detach" => Detach(account~, session=object.required_string("session"))
     "questions" => Questions(account~)
     "answer" =>
       Answer(
@@ -54,8 +50,6 @@ pub impl ToJson for CloudMcpRequest with fn to_json(self) {
         "session": Json(session),
         "message": message,
       }
-    Detach(account~, session~) =>
-      { "action": "detach", "account": Json(account), "session": Json(session) }
     Questions(account~) => { "action": "questions", "account": Json(account) }
     Answer(account~, answer~) =>
       {

@@ -310,11 +310,10 @@ browser tool, file viewers, and question service. Explicit browser opens join th
 dock and use its existing native-view positioning and visibility rules.
 Ordinary Cloud links keep their behavior.
 
-Cloud questions use the existing question cards, drafts, 30-second waiter and
-XML answer envelope. They do not load Local history or create Local sessions.
-Timely answers return over MCP. After timeout or socket detachment, later
-answers use the existing Cloud command transport: steer into the active task,
-or submit a prompt when idle. Every device owns its own questions and answers;
+Cloud questions use the existing question cards, drafts, and XML answer
+envelope. The tool returns a pending receipt immediately. Each answer or skip
+uses the existing Cloud command transport to steer the active task or submit
+a prompt when idle. Every device owns its own questions and answers;
 there is no cross-device question settlement. Question state lasts only for
 the current host process and account login.
 

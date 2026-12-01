@@ -10,7 +10,7 @@ The MoonBit 365 desktop app offers tools through its MCP server
   beside the conversation.
 - `session_*`: list and read the user's other chats, and send one a message
   the user approves.
-- `ask_user`: ask the user questions, with suggested answers.
+- `ask_user`: post questions with optional suggested answers. The call returns immediately. Answers and skips arrive as new messages in the same conversation.
 - `preview_open`: show a workspace file (HTML, PDF, an image, an Office
   document, code) to the user.
 - `artifacts_*`: list and attach this session's pull requests and branches.

@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbitlang.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 17
+pub const HostProtocolRevision : Int32 = 18
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -770,7 +770,6 @@ pub impl @json.ToJson for CloudMcpEvent
 #derive(Eq, @debug.Debug)
 pub(all) enum CloudMcpRequest {
   Dispatch(account~ : String, session~ : String, message~ : @json.Json)
-  Detach(account~ : String, session~ : String)
   Questions(account~ : String)
   Answer(account~ : String, answer~ : UserQuestionAnswer)
 }
