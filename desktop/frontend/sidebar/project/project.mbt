@@ -315,10 +315,8 @@ pub fn disclosure_branch(
 }
 
 ///|
-/// One keyed project component owns disclosure and compact-preview state.
-/// Those values therefore cannot leak to an equal path rendered by a
-/// different sidebar source. The shared action-menu component owns the
-/// context-menu overlay.
+/// The compact preview belongs to the keyed project row. In Project focus,
+/// disclosure belongs to the slot so it survives a change of project.
 /// Conversations stay mounted inside the branch while it animates closed.
 pub fn component(
   input : @rabbita.Val[Input],
