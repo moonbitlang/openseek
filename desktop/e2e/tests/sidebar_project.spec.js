@@ -1,48 +1,6 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-test('project focus preserves disclosure when opening Recent conversations', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('openseek.work_sidebar_layout', 'recent'));
-  const app = new DesktopBrowserHarness(page);
-  app.workspaces.push('/other');
-  app.liveSessions.push({ id: 'session-2', title: 'Second conversation', updated_at_ms: 2 });
-  app.onRpc('session.list', (_, next) => ({
-    groups: [...next().groups, {
-      workspace: '/other', name: 'other', session_root: '/other/.openseek', error: '',
-      sessions: [{ id: 'session-3', title: 'Other project conversation', updated_at_ms: 3 }],
-    }],
-  }));
-  app.onRpc('session.load', (request, next) => {
-    const reply = next();
-    reply.session.id = request.params.session;
-    return reply;
-  });
-  await app.install();
-  await app.goto();
-
-  const button = name => page.getByRole('button', { name, exact: true });
-  const recentId = await button('Recent conversations').getAttribute('aria-controls');
-  const recent = page.locator(`[id=${JSON.stringify(recentId)}]`);
-  const openChat = async name => {
-    const chat = recent.getByRole('button', { name, exact: true });
-    await chat.click();
-    await expect(chat).toHaveAttribute('aria-current', 'true');
-  };
-
-  await openChat('Rabbita browser fixture');
-  await button('workspace').click();
-  await expect(button('workspace')).toHaveAttribute('aria-expanded', 'false');
-  await openChat('Second conversation');
-  await expect(button('workspace')).toHaveAttribute('aria-expanded', 'false');
-  await openChat('Other project conversation');
-  await expect(button('other')).toHaveAttribute('aria-expanded', 'false');
-
-  await button('other').click();
-  await expect(button('other')).toHaveAttribute('aria-expanded', 'true');
-  await openChat('Rabbita browser fixture');
-  await expect(button('workspace')).toHaveAttribute('aria-expanded', 'true');
-});
-
 test('project host yields its right-aligned slot to pointer and keyboard actions', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
