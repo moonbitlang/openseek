@@ -18,94 +18,15 @@ fn run_clock(input : @rabbita.Val[Input]) -> @rabbita.Val[Double] {
 }
 
 ///|
-#derive(Eq)
-priv enum RunDotsMode {
-  Bounce
-  Swap
-  Paused
-}
-
-///|
-priv suberror RunDotsHold {
-  RunDotsHold(@cmd.Cmd)
-}
-
-///|
-fn run_dots_hold(on_elapsed : @cmd.Cmd) -> @sub.Sub {
-  @sub.custom_sub("run-dots-hold", Local, RunDotsHold(on_elapsed), (
-    payload,
-    scheduler,
-  ) => {
-    guard payload is RunDotsHold(on_elapsed) else { return None }
-    let window = @dom.window()
-    // Match one full --dot-cycle in transcript.css.
-    let timer = window.set_timeout(() => scheduler.add(on_elapsed), 1200)
-    Some({ unload: _ => window.clear_timeout(timer), update_tagger: _ => (), })
-  })
-}
-
-///|
-fn run_dots_mode(input : @rabbita.Val[Input]) -> @rabbita.Val[RunDotsMode?] {
-  let requested = input.map(input => {
-    input.run.map(run => {
-      match run.stage {
-        Thinking | Compacting | Retrying(..) => Swap
-        AwaitingApproval | AwaitingAnswer => Paused
-        Starting | Working | Stopping => Bounce
-      }
-    })
-  })
-  let mut showing_swap = false
-  let mut cycle = 0
-  // Keep the timer's scope while a requested bounce is held. A bounce that
-  // has actually been shown ends the swap, so the next swap needs a fresh key.
-  let holding = requested.switch_by(
-    by=mode => {
-      match mode {
-        Some(Swap) => {
-          if !showing_swap {
-            cycle += 1
-          }
-          cycle.to_string()
-        }
-        Some(Bounce) if showing_swap => cycle.to_string()
-        _ => "idle"
-      }
-    },
-    mode => {
-      guard mode is Some(Swap) else { return @rabbita.Val::constant(false) }
-      let (holding, _) = @rabbita.create_state(
-        true,
-        update=(_, _ : Unit, _) => (false, @cmd.none),
-        subscriptions=(holding, emit) => {
-          if holding {
-            run_dots_hold(emit(()))
-          } else {
-            @sub.none
-          }
-        },
-      )
-      holding
-    },
-  )
-  requested.map2(holding, (mode, holding) => {
-    let shown = if mode is Some(Bounce) && holding { Some(Swap) } else { mode }
-    showing_swap = shown is Some(Swap)
-    shown
-  })
-}
-
-///|
 fn run_status_row(
   locale : @i18n.Locale,
   run : @transcript.RunHeartbeat,
   clock_ms : Double,
-  mode : RunDotsMode,
 ) -> @html.Html {
-  let dots = match mode {
-    Bounce => "transcript-run-dots"
-    Swap => "transcript-run-dots working"
-    Paused => "transcript-run-dots paused"
+  let dots = match run.stage {
+    Thinking | Compacting | Retrying(..) => "transcript-run-dots working"
+    AwaitingApproval | AwaitingAnswer => "transcript-run-dots paused"
+    Starting | Working | Stopping => "transcript-run-dots"
   }
   @html.div(
     class=if run.stage is Retrying(..) {
