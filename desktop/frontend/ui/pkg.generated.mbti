@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn close_button(String, on_click~ : @cmd.Cmd, disabled? : Bool) -> @html.Html
+
 pub fn dialog_page(Array[@html.Html], class~ : String, attrs? : @html.Attrs) -> @html.Html
 
 pub fn form_row(String, Array[@html.Html], desc? : String, stack? : Bool, hidden? : Bool, desc_invalid? : Bool) -> @html.Html
