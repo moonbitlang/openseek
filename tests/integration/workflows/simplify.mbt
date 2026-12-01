@@ -76,6 +76,8 @@ fn FakeHost::simplify_child(
         msg=query,
       )
       match dir {
+        "alpha" if self.mode == "simplify-review-unreadable" =>
+          Err("failed: unreadable result")
         "alpha" if self.mode == "simplify-review-recovered" &&
           !self.fixture.contains("failed-once") => {
           self.fixture["failed-once"] = "yes"
@@ -406,7 +408,10 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-unmergeable" => ["--no-pr", "--path", "delta"]
       "simplify-unknown-option" => ["--resume", "123"]
       "simplify-review-unreadable" =>
-        ["1", "--no-pr", "--path", "beta", "simplify", "--resume", "handling"]
+        [
+          "1", "--no-pr", "--path", "alpha", "--path", "beta", "simplify", "--resume",
+          "handling",
+        ]
       "simplify-refusals" => ["4", "--scouts", "1", "--no-pr"]
       "simplify-review-missing" =>
         ["1", "--pr", "--path", "alpha", "--path", "beta"]
@@ -636,12 +641,14 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       }
       "simplify-review-unreadable" => {
         assert_eq(labels, [
-          "simplify:scout-1", "simplify:beta", "simplify:review-1",
+          "simplify:scout-1", "simplify:alpha", "simplify:review-1", "simplify:alpha/nested",
+          "simplify:beta", "simplify:review-3",
         ])
         (
           false,
           [
-            "stop=queue empty unreviewed=1", "report read failed", "prs=0 accepted=0",
+            "stop=queue empty unreviewed=2", "failed: unreadable result", "report read failed",
+            "prs=0 accepted=0",
           ],
         )
       }
