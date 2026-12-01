@@ -1,8 +1,12 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/openseek/internal/deepseek_user"
 
+import {
+  "moonbitlang/core/json",
+}
+
 // Values
-pub fn attach(String, Json) -> Unit
+pub fn attach(String, @json.Json) -> Unit
 
 // Errors
 
