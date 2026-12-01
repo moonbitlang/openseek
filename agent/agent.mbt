@@ -264,6 +264,13 @@ pub async fn run_turn_in_scope(
   tools? : @agent_tool.Tools,
   on_goal_met? : async (String, @agent_session.GoalBaseline?) -> String?,
 ) -> @agent_session.Session {
+  let session = session
+    |> append_item(User(UserMessage(content, submission_id?)))
+  let trace_session_id = session.id().value()
+  let trace_turn_id = match submission_id {
+    Some(id) if !id.is_blank() => id.trim().to_owned()
+    _ => "seq_\{session.last_sequence()}"
+  }
   let client = @client.Client(
     api_key~,
     model~,
@@ -271,6 +278,10 @@ pub async fn run_turn_in_scope(
     api_url?,
     retry_attempts?,
     retry_backoff_ms?,
+    telemetry_headers={
+      "X-MoonBit-Session-Id": trace_session_id,
+      "X-MoonBit-Turn-Id": trace_turn_id,
+    },
   )
   let summary_client = @client.Client(
     api_key~,
@@ -279,9 +290,11 @@ pub async fn run_turn_in_scope(
     thinking=No,
     retry_attempts?,
     retry_backoff_ms?,
+    telemetry_headers={
+      "X-MoonBit-Session-Id": trace_session_id,
+      "X-MoonBit-Turn-Id": trace_turn_id,
+    },
   )
-  let session = session
-    |> append_item(User(UserMessage(content, submission_id?)))
   let tools = try {
     match tools {
       Some(tools) => tools

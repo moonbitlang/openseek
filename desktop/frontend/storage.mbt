@@ -49,6 +49,14 @@ fn load_saved_settings(
     if load_setting(OverviewStorageKey) is Some(stored) {
       scheduler.add(dispatch(OverviewLoaded(stored == "true")))
     }
+    scheduler.add(
+      dispatch(
+        MoonBit365PrivacyNoticeLoaded(
+          load_setting(MoonBit365PrivacyNoticeDismissedStorageKey) ==
+          Some("true"),
+        ),
+      ),
+    )
   })
 }
 
@@ -224,6 +232,14 @@ fn save_setting(storage_key : String, value : String) -> Unit {
 /// to this browser profile.
 fn save_overview_open(open : Bool) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => save_setting(OverviewStorageKey, open.to_string()))
+}
+
+///|
+/// Persist acknowledgement of the one-time MoonBit 365 provider privacy notice.
+fn save_moonbit365_privacy_notice_dismissed() -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => {
+    save_setting(MoonBit365PrivacyNoticeDismissedStorageKey, "true")
+  })
 }
 
 ///|
