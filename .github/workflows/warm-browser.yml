@@ -1,0 +1,60 @@
+name: Warm the published Cloud frontend
+
+on:
+  workflow_run:
+    workflows: [Browser release, Desktop release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  warm:
+    if: >-
+      github.ref == 'refs/heads/main' && vars.ESA_SITE_ID != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      id-token: write
+    steps:
+      # The daily Desktop workflow also succeeds when it skips publication.
+      - name: Check whether a release was published
+        id: published
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select((.name == "Publish" or .name == "Publish console") and .conclusion == "success") | "yes=true"' >> "$GITHUB_OUTPUT"
+
+      - name: Set up Alibaba Cloud CLI
+        if: github.event_name == 'workflow_dispatch' || steps.published.outputs.yes == 'true'
+        uses: aliyun/setup-aliyun-cli-action@09a5f86915bb556e27bf050e9a5e339aeb073df5 # v1
+        with:
+          version: "3.5.4"
+
+      - name: Obtain site-scoped credentials
+        if: github.event_name == 'workflow_dispatch' || steps.published.outputs.yes == 'true'
+        uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6 # v1.1.0
+        with:
+          oidc-provider-arn: ${{ vars.ALIYUN_OIDC_PROVIDER_ARN }}
+          role-to-assume: ${{ vars.ESA_PRELOAD_ROLE_ARN }}
+
+      - name: Preload the currently selected Browser release
+        if: github.event_name == 'workflow_dispatch' || steps.published.outputs.yes == 'true'
+        env:
+          SITE_ID: ${{ vars.ESA_SITE_ID }}
+        run: |
+          set -euo pipefail
+          version=$(curl --retry 2 -fsS https://moonbit365.com/browser/releases/current.json | jq -er '.version | strings | select(length > 0) | @uri')
+          url="https://seekmoon-assets.moonbitlang.cn/console/releases/v$version/assets/frontend.js"
+          task=$(aliyun esa PreloadCaches --region cn-hangzhou --SiteId "$SITE_ID" \
+            --Content "$(jq -cn --arg url "$url" '[$url]')" --Headers '{"Accept-Encoding":"br"}' | jq -er '.TaskId')
+          echo "Submitted ESA prefetch task $task for $url" >> "$GITHUB_STEP_SUMMARY"

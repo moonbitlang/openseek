@@ -28,7 +28,7 @@
 // OPENSEEK_API_ORIGIN and OPENSEEK_DEPLOY_TOKEN.
 
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { appendFile, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -460,12 +460,17 @@ export class Release {
     const page = await this.fetch("/cloud", { auth: false });
     if (!page.ok) throw new Error(`GET /cloud failed: HTTP ${page.status}`);
     const html = await page.text();
-    const packaged = await readFile(join(this.dist, "browser/index.html"), "utf8");
-    if (html !== packaged) {
+    const cloudEntry = join(this.dist, "browser/cloud.html");
+    if (existsSync(cloudEntry)) {
+      if (html !== await readFile(cloudEntry, "utf8")) {
+        throw new Error("GET /cloud did not serve the packaged cloud entry");
+      }
+    } else {
+      const packaged = await readFile(join(this.dist, "browser/index.html"), "utf8");
       const direct = '<script type="module" src="/assets/frontend.js"></script>';
       const normalized = html.replace(/<script type="module">[\s\S]*?<\/script>/g, script =>
         script.includes("/assets/frontend.js") ? direct : script);
-      if (normalized !== packaged) throw new Error("GET /cloud did not serve the Browser entry page");
+      if (html !== packaged && normalized !== packaged) throw new Error("GET /cloud did not serve the Browser entry page");
     }
     for (const [file, path] of [
       ["index.html", `/console/releases/v${bare}/index.html`],
