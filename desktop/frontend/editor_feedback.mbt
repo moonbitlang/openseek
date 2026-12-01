@@ -84,41 +84,56 @@ fn route_editor_annotation(
   guard model.active_conversation() is Some(conv) else {
     return (miss_cmd, model)
   }
-  let mentions = @composer.Draft::{
-      images: conv.images,
-      task: conv.task,
-      mentions: conv.mentions,
-    }.with_mention(mention).mentions
-  (clear, model.replace_conversation({ ..conv, mentions, }))
+  (
+    clear,
+    model.replace_conversation(
+      conv.with_draft_mentions(draft => draft.with_mention(mention)),
+    ),
+  )
 }
 
 ///|
-/// One route for editor and diff feedback. Owners retain their existing draft
-/// writer and send path: Local Send, Codex submission, or component-owned Cloud
-/// input.
-fn update_editor_feedback(
+fn apply_all_editor_feedback(
   dispatch : @cmd.Emit[Msg],
-  feedback : @fileeditor.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  match feedback {
-    EditorCommentAdded(resource~, file~, range~, quote~, comment~, feedback_id~) =>
-      route_editor_annotation(
+  match model.screen {
+    Chat => send_active_conversation(dispatch, model)
+    Codex => {
+      let input = model.codex_composer_input()
+      update_codex_composer_action(
         dispatch,
+        @composer.DraftSubmitted(identity=input.identity, draft=input.draft),
         model,
-        resource=Some(resource),
-        file~,
-        range~,
-        quote~,
-        comment~,
-        clear=@fileeditor.remove_editor_feedback(resource, feedback_id),
-        miss_cmd=@cmd.none,
       )
-    // Full-diff comments carry both line domains because a deletion has no
-    // working-document position. Prefer the modified line for additions and
-    // context; retain the original line for an original-only deletion. Only a
-    // modified-side comment receives a concrete editor range, so reopening a
-    // deleted-line chip cannot claim stale source columns.
+    }
+  }
+}
+
+///|
+/// Single-pass interceptor for editor/diff feedback messages from `@fileeditor`.
+fn try_update_editor_feedback(
+  dispatch : @cmd.Emit[Msg],
+  msg : @fileeditor.Msg,
+  model : Model,
+) -> (@cmd.Cmd, Model)? {
+  match msg {
+    EditorCommentAdded(resource~, file~, range~, quote~, comment~, feedback_id~) =>
+      Some(
+        route_editor_annotation(
+          dispatch,
+          model,
+          resource=Some(resource),
+          file~,
+          range~,
+          quote~,
+          comment~,
+          clear=@fileeditor.remove_editor_feedback(resource, feedback_id),
+          miss_cmd=@cmd.none,
+        ),
+      )
+    // Prefer the modified line for additions/context; retain the original line
+    // for original-only deletions so deleted-line chips never claim stale columns.
     DiffCommentAdded(
       file~,
       original_line_number~,
@@ -141,48 +156,39 @@ fn update_editor_feedback(
           match original_line_number {
             Some(line_number) if line_number >= 1 =>
               (line_number, @mention_context.OriginalRevision)
-            _ => return (clear, model)
+            _ => return Some((clear, model))
           }
       }
-      route_editor_annotation(
-        dispatch,
-        model,
-        resource~,
-        file~,
-        range=@common.Range(line_number, 1, line_number, end_column),
-        quote~,
-        comment~,
-        side~,
-        clear~,
-        miss_cmd=clear,
+      Some(
+        route_editor_annotation(
+          dispatch,
+          model,
+          resource~,
+          file~,
+          range=@common.Range(line_number, 1, line_number, end_column),
+          quote~,
+          comment~,
+          side~,
+          clear~,
+          miss_cmd=clear,
+        ),
       )
     }
-    ApplyEditorFeedback(resource) => {
+    ApplyEditorFeedback(resource) =>
       if resource.resource().scheme != "openseek-cloud" {
-        return update_editor_feedback(dispatch, ApplyAllFeedback, model)
-      }
-      let command = model
-        .cloud_feedback_reply(
-          resource,
-          @composer.Text(quote=None, comment=""),
-          send=true,
-          accepted=@cmd.none,
-        )
-        .map_or(@cmd.none, reply => dispatch(ComposerReply(reply)))
-      (command, model)
-    }
-    ApplyAllFeedback =>
-      match model.screen {
-        Chat => update_send(dispatch, Send, model)
-        Codex => {
-          let input = model.codex_composer_input()
-          update_codex_composer_action(
-            dispatch,
-            @composer.DraftSubmitted(identity=input.identity, draft=input.draft),
-            model,
+        Some(apply_all_editor_feedback(dispatch, model))
+      } else {
+        let command = model
+          .cloud_feedback_reply(
+            resource,
+            @composer.Text(quote=None, comment=""),
+            send=true,
+            accepted=@cmd.none,
           )
-        }
+          .map_or(@cmd.none, reply => dispatch(ComposerReply(reply)))
+        Some((command, model))
       }
-    _ => (@cmd.none, model)
+    ApplyAllFeedback => Some(apply_all_editor_feedback(dispatch, model))
+    _ => None
   }
 }

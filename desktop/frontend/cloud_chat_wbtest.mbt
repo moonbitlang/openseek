@@ -600,7 +600,13 @@ test "remote toggle preserves Cloud while account sign-out clears it" {
 ///|
 test "Local setup does not interrupt Cloud selection or background settings" {
   let model = integrated_cloud_model()
-  let (_, opened) = update(test_dispatch(), OpenApiSetup, model)
+  let (_, opened) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.ApiSetupRequested(identity=model.composer_input().identity),
+    ),
+    model,
+  )
   assert_false(opened.api_setup_open)
   let (_, settled) = update_dev(
     test_dispatch(),

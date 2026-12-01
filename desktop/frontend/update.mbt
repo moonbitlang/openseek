@@ -2878,50 +2878,6 @@ fn update_msg(
           update_msg(dispatch, OpenSettingsAt(Engine), model)
       }
     }
-    CodexEffortPicked(value) => {
-      let model = { ..model, select_menu: None, }
-      let (effort_cmd, codex) = @codex.update(
-        locale=model.locale,
-        dispatch.map(msg => Codex(channel=model.focused, msg)),
-        @codex.Msg::effort_changed(value),
-        model.codex,
-        model.focused,
-        url => open_external_link(dispatch, url),
-      )
-      (
-        @cmd.batch([effort_cmd, save_codex_reasoning_effort(value)]),
-        { ..model, codex, },
-      )
-    }
-    OpenSeekEffortPicked(value) => {
-      guard @protocol.Thinking::parse(value) is Some(reasoning) else {
-        return (@cmd.none, model)
-      }
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      // Like the model pick: a new chat's choice is the page preference new
-      // chats start from; a started conversation keeps it to itself.
-      if !model.conversation_is_new_chat(conv) {
-        (
-          @cmd.none,
-          {
-            ..model.replace_conversation({ ..conv, reasoning: Some(reasoning), }),
-            select_menu: None,
-          },
-        )
-      } else if conv.engine_model is Glm(_) {
-        (
-          reasoning.save_for_glm(),
-          { ..model, glm_reasoning: reasoning, select_menu: None, },
-        )
-      } else {
-        (
-          reasoning.save(),
-          { ..model, openseek_reasoning: reasoning, select_menu: None, },
-        )
-      }
-    }
     RefreshApiBalance => model.refresh_api_balance(dispatch, force=true)
     RetryHostSettings =>
       (
@@ -3578,15 +3534,6 @@ fn update_msg(
         @cmd.none,
         { ..model, api_setup_open: false, api_setup_dismissed: true, },
       )
-    OpenApiSetup =>
-      if model.cloud_selected() {
-        (@cmd.none, model)
-      } else {
-        (
-          @dialog.show("api-setup-dialog"),
-          { ..model, api_setup_open: true, api_setup_dismissed: false, },
-        )
-      }
     OpenCodexConfig =>
       (open_codex_config(locale=model.locale, dispatch, model.focused), model)
     CodexConfigOpenFailed(message) => model.notify_error(dispatch, message)
@@ -3940,24 +3887,7 @@ fn update_msg(
         None => (page_cmd, model)
       }
     }
-    Send | SendFollowup(_) | SendInBackground | SendArtifactFollowup =>
-      update_send(dispatch, msg, model)
-    Stop => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.run is Open(run_id~, ..) {
-        (
-          cancel_openseek(locale=model.locale, dispatch, model.focused, run_id),
-          model.replace_conversation({
-            ..conv,
-            run: Open(run_id~, stage=Cancelling),
-          }),
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    }
+    Send => send_active_conversation(dispatch, model)
     CloudMcpNotification(event) => {
       guard model.is_desktop else { return (@cmd.none, model) }
       match event {
@@ -4029,28 +3959,6 @@ fn update_msg(
     // send two decisions for one question. The card is marked rather than
     // removed: it comes off screen when the engine says the question settled,
     // which is the only evidence the answer arrived.
-    ApprovalAnswered(allow~) => {
-      guard model.active_conversation() is Some(conv) &&
-        conv.pending_approval is Some(pending) &&
-        !pending.answered else {
-        return (@cmd.none, model)
-      }
-      (
-        approve_openseek(
-          locale=model.locale,
-          dispatch,
-          model.focused,
-          conv.session_id,
-          pending.id,
-          pending.run_id,
-          allow~,
-        ),
-        model.replace_conversation({
-          ..conv,
-          pending_approval: Some({ ..pending, answered: true, }),
-        }),
-      )
-    }
     ApprovalAnswerFailed(channel~, session~, id~) => {
       guard model.find_conversation(channel, session) is Some(conv) &&
         conv.pending_approval is Some(pending) &&
@@ -4206,72 +4114,6 @@ fn update_msg(
         (rotate_session(dispatch, channel, model.navigation.revision), model)
       }
       (@cmd.batch([focus_cmd, start_cmd]), model)
-    }
-    ToggleWorktreeMode => {
-      // One predicate with the chip that offers this — see
-      // `can_choose_launch_mode`. Two spellings of "may still choose" is how
-      // the toggle stayed live through a placement chain the chip had
-      // already committed to.
-      //
-      // The chip decides only THIS conversation. The workspace's default for
-      // future chats is its own durable setting, edited on the workspace
-      // settings page — a per-chat exception must not silently rewrite it.
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if model.can_choose_launch_mode(conv) && conv.workspace is Project(..) {
-        (
-          @cmd.none,
-          model.replace_conversation({
-            ..conv,
-            worktree_mode: !conv.worktree_mode,
-          }),
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    }
-    RetryWorktreePlacement => {
-      guard model.active_conversation() is Some(conv) &&
-        model.conversation_placement(conv) is None &&
-        model.device_state(conv.device) is Some(dev) else {
-        return (@cmd.none, model)
-      }
-      let workspace = conv.project()
-      let request_generation = dev.worktrees_request_generation + 1
-      (
-        fetch_worktrees(
-          dispatch,
-          conv.device,
-          workspace,
-          dev.connection_generation,
-          request_generation,
-        ),
-        model.replace_device({
-          ..dev,
-          worktrees_request_generation: request_generation,
-        }),
-      )
-    }
-    RepairWorktree => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      guard model.conversation_placement(conv)
-        is Some(@interop.MissingWorktree(..)) &&
-        conv.workspace is Worktree(project=workspace, ..) else {
-        return (@cmd.none, model)
-      }
-      (
-        repair_worktree_cmd(
-          locale=model.locale,
-          dispatch,
-          conv.device,
-          workspace.path,
-          conv.session_id,
-        ),
-        model,
-      )
     }
     ConfirmArchiveDiscard =>
       match model.archive_confirm {
@@ -5077,32 +4919,6 @@ fn update_msg(
       } else {
         (@cmd.none, model)
       }
-    ToggleGitDetails => {
-      let opening = !model.git_details_open
-      let model = { ..model, git_details_open: opening, }
-      guard opening && model.cloud_identity() is None else {
-        return (@cmd.none, model)
-      }
-      // Opening it is a request for current information, and everything it
-      // shows goes stale on its own: CI finishes minutes after the run that
-      // started it, and the working tree keeps moving. Nothing else looks
-      // again until the next run, so without this the chip's tint can sit on
-      // "running" long after the checks settled.
-      //
-      // The branch probe is the refresh — it re-counts the lines and, through
-      // its reply, re-runs the pull-request lookup, which is the same path
-      // every run boundary takes, in-flight fencing and all.
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      probe_branch(
-        dispatch,
-        model,
-        conv.device,
-        conv.session_id,
-        model.conversation_root(conv),
-      )
-    }
     CloseGitDetails => (@cmd.none, { ..model, git_details_open: false, })
     ToggleOverview => {
       let overview_open = !model.overview_open
@@ -5211,71 +5027,6 @@ fn update_msg(
         },
       )
     CloseDockTabs(selection) => close_dock_tabs(dispatch, model, selection)
-    OpenGoalEditor => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() {
-        return (@cmd.none, model)
-      }
-      apply_engine_action(dispatch, model, conv, @engine_session.EditGoal)
-    }
-    GoalDraftEdited(draft) => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() {
-        return (@cmd.none, model)
-      }
-      if conv.controls.edit is Some(_) {
-        (
-          @cmd.none,
-          model.replace_conversation({
-            ..conv,
-            controls: { ..conv.controls, edit: Some({ draft, }), },
-          }),
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    }
-    SubmitGoal => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() || model.scheduled_session_read_only(conv) {
-        return (@cmd.none, model)
-      }
-      guard conv.controls.edit is Some(edit) else { return (@cmd.none, model) }
-      apply_engine_action(
-        dispatch,
-        model,
-        conv,
-        @engine_session.SetGoal(edit.draft),
-      )
-    }
-    ClearGoal => {
-      // Always send it, mirrored or not: the row lags the engine by one
-      // durable commit, so a clear racing an in-flight set must not be
-      // dropped on the mirror's say-so. A tombstone on a goalless session is
-      // a harmless no-op the engine still confirms.
-      //
-      // The ✕ belongs to the conversation on screen, and so does the edit it
-      // closes — neither can reach a neighbour's.
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() {
-        return (@cmd.none, model)
-      }
-      apply_engine_action(dispatch, model, conv, @engine_session.ClearGoal)
-    }
-    CloseGoalEditor => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      apply_engine_action(dispatch, model, conv, @engine_session.CloseGoal)
-    }
     Dock(msg) => {
       // The strip machine is pure; the cross-package effects of the
       // transition — showing or dropping documents, mounting hosts — are
@@ -15349,7 +15100,16 @@ test "picks in a started conversation leave new chats' defaults alone" {
     }),
     stored,
   )
-  let (_, off) = update(dispatch, OpenSeekEffortPicked("no"), flash)
+  let (_, off) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=flash.composer_input().identity,
+        value="no",
+      ),
+    ),
+    flash,
+  )
   assert_true(off.active().engine_model is Deepseek(V4Flash))
   assert_true(off.conversation_reasoning(off.active()) is ThinkingOff)
   assert_true(off.default_model is Deepseek(V4Flash))
@@ -15369,7 +15129,16 @@ test "picks in a started conversation leave new chats' defaults alone" {
     }),
     fresh,
   )
-  let (_, max) = update(dispatch, OpenSeekEffortPicked("max"), pro)
+  let (_, max) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=pro.composer_input().identity,
+        value="max",
+      ),
+    ),
+    pro,
+  )
   assert_true(max.default_model is Deepseek(V4Pro))
   assert_true(max.openseek_reasoning is ThinkingMax)
 }
@@ -15533,16 +15302,23 @@ test "a goal editor cannot lose its draft through an agent switch" {
 ///|
 test "an agent switch cannot discard a pending goal write" {
   let dispatch = test_dispatch()
+  let editing = test_model().replace_conversation({
+    ..test_conversation(),
+    controls: {
+      ..test_conversation().controls,
+      edit: Some({ draft: "Keep this goal", }),
+    },
+  })
   let (_, pending) = update(
     dispatch,
-    SubmitGoal,
-    test_model().replace_conversation({
-      ..test_conversation(),
-      controls: {
-        ..test_conversation().controls,
-        edit: Some({ draft: "Keep this goal", }),
-      },
-    }),
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=editing.composer_input().identity,
+        draft="Keep this goal",
+        prompt_present=false,
+      ),
+    ),
+    editing,
   )
   assert_true(pending.active().controls.edit is None)
   assert_true(pending.openseek_model_chip(pending.active()).disabled)
@@ -16354,7 +16130,13 @@ test "the composer's BYOK notice outlives a dismissal and reopens the modal" {
   assert_true(!test_model().api_setup_banner_visible())
   // Its "Set up" reopens the modal, and reopening cancels the dismissal so
   // the next settled snapshot leaves the modal the user asked for alone.
-  let (_, reopened) = update(dispatch, OpenApiSetup, dismissed)
+  let (_, reopened) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ApiSetupRequested(identity=dismissed.composer_input().identity),
+    ),
+    dismissed,
+  )
   assert_true(reopened.api_setup_open)
   let (_, still_open) = update_dev(
     dispatch,
@@ -17311,7 +17093,12 @@ test "custom select menus switch and dismiss deterministically" {
   )
   let (_, effort_picked) = update(
     dispatch,
-    OpenSeekEffortPicked("high"),
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=reasoning_open.composer_input().identity,
+        value="high",
+      ),
+    ),
     reasoning_open,
   )
   assert_true(effort_picked.select_menu is None)
@@ -17364,14 +17151,32 @@ test "GLM and DeepSeek remember independent reasoning choices" {
   assert_eq(control.options[0].label, "Low")
   assert_eq(control.title, "Reasoning effort: Low")
   // Max is not DeepSeek's default, so the two sides stay distinguishable.
-  let (_, glm_max) = update(dispatch, OpenSeekEffortPicked("max"), glm)
+  let (_, glm_max) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=glm.composer_input().identity,
+        value="max",
+      ),
+    ),
+    glm,
+  )
   assert_true(glm_max.glm_reasoning is ThinkingMax)
   assert_true(glm_max.openseek_reasoning is ThinkingHigh)
   let deepseek = glm_max.replace_conversation({
     ..glm_max.active(),
     engine_model: Deepseek(V4Pro),
   })
-  let (_, deepseek_off) = update(dispatch, OpenSeekEffortPicked("no"), deepseek)
+  let (_, deepseek_off) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=deepseek.composer_input().identity,
+        value="no",
+      ),
+    ),
+    deepseek,
+  )
   assert_true(deepseek_off.openseek_reasoning is ThinkingOff)
   assert_true(deepseek_off.glm_reasoning is ThinkingMax)
 }
@@ -17387,13 +17192,25 @@ test "the composer's git details popover toggles shut again" {
     test_model(),
   )
   assert_false(on_branch.git_details_open)
-  let (_, opened) = update(dispatch, ToggleGitDetails, on_branch)
+  let (_, opened) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GitDetailsToggled(identity=on_branch.composer_input().identity),
+    ),
+    on_branch,
+  )
   assert_true(opened.git_details_open)
   // Opening re-probes (the command is not inspectable here), which must not
   // disturb what is already on screen: the answer stays until its reply lands.
   assert_eq(opened.active().pull_request, on_branch.active().pull_request)
   assert_eq(opened.active().diffstat, on_branch.active().diffstat)
-  let (_, closed) = update(dispatch, ToggleGitDetails, opened)
+  let (_, closed) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GitDetailsToggled(identity=opened.composer_input().identity),
+    ),
+    opened,
+  )
   assert_false(closed.git_details_open)
   // Switching conversations closes it, and so does the branch going away under
   // the conversation on screen. Neither produces a click for the dismissal
@@ -17653,7 +17470,17 @@ test "archived transcripts reject record-changing actions in update" {
   let (_, sent) = update(dispatch, Send, model)
   assert_true(sent.active().run is NoRun(ended=None))
   inspect(sent.active().task, content="must stay unsent")
-  let (_, goal) = update(dispatch, SubmitGoal, model)
+  let (_, goal) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=model.composer_input().identity,
+        draft="must stay unset",
+        prompt_present=true,
+      ),
+    ),
+    model,
+  )
   assert_true(goal.active().controls.pending is None)
   assert_true(goal.active().controls.edit is Some(_))
   let (_, compacted) = run_slash_command(dispatch, model, "compact")
@@ -23350,7 +23177,13 @@ test "full-screen modals hide the native view and closing restores it" {
   // Setup API owns the whole screen too. The browser is a native view above
   // the HTML shell, so opening the modal must hide it; dismissing the modal
   // then re-measures and restores the active Browser tab.
-  let (_, setup) = update(dispatch, OpenApiSetup, restored)
+  let (_, setup) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ApiSetupRequested(identity=restored.composer_input().identity),
+    ),
+    restored,
+  )
   assert_true(setup.api_setup_open)
   assert_true(setup.browser_pane.shown is None)
   let (_, setup_closed) = update(dispatch, DismissApiSetup, setup)
@@ -23366,7 +23199,13 @@ test "full-screen modals hide the native view and closing restores it" {
   // popover needs a branch to have a trigger at all, so give the
   // conversation one before opening it.
   let (_, on_branch) = update_dev(dispatch, branch_reply("feature/x"), restored)
-  let (_, detailing) = update(dispatch, ToggleGitDetails, on_branch)
+  let (_, detailing) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GitDetailsToggled(identity=on_branch.composer_input().identity),
+    ),
+    on_branch,
+  )
   assert_true(detailing.browser_pane.shown is None)
   // So do the other two surfaces `view.mbt` appends beside the picker: the
   // archive-discard confirmation and Quick Open.

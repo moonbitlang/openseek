@@ -44,15 +44,15 @@ fn confirm_artifact_followup(
   }
   // Send the confirmed message through the normal turn path. The composer
   // keeps its own draft, including while this submission awaits a receipt.
-  let (command, submitted) = update_msg(
+  let (command, submitted) = send_active_conversation(
     dispatch,
-    SendArtifactFollowup,
     closed.replace_conversation({
       ..conversation,
       task: followup.prompt,
       mentions,
       images: [],
     }),
+    restore_draft=false,
   )
   let command = @cmd.batch([close, command])
   guard submitted.active_conversation() is Some(next) else {

@@ -35,12 +35,29 @@ test "submit holds the text until its marker lands" {
   })
   // A blank draft has nothing to set (the button is disabled; this also
   // catches Enter); goal mode stays open for the user to finish.
-  let (_, still_open) = update(dispatch, SubmitGoal, model)
+  let (_, still_open) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=model.composer_input().identity,
+        draft="   ",
+        prompt_present=false,
+      ),
+    ),
+    model,
+  )
   assert_true(still_open.active().controls.edit is Some(_))
-  let (_, edited) = update(dispatch, GoalDraftEdited("ship it"), still_open)
-  guard edited.active().controls.edit is Some(edit) else { fail("editor lost") }
-  inspect(edit.draft, content="ship it")
-  let (_, submitted) = update(dispatch, SubmitGoal, edited)
+  let (_, submitted) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=still_open.composer_input().identity,
+        draft="ship it",
+        prompt_present=false,
+      ),
+    ),
+    still_open,
+  )
   assert_true(submitted.active().controls.edit is None)
   // `agent.command` returning is not persistence, so the text waits for the
   // durable marker rather than being dropped on the send.
@@ -118,7 +135,13 @@ test "the row's Cancel leaves the edit and the prompt draft alone" {
   })
   // The row's ✕ and Escape are the same message: leave goal mode, send
   // nothing, and hand the composer back its prompt draft untouched.
-  let (_, cancelled) = update(dispatch, CloseGoalEditor, model)
+  let (_, cancelled) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GoalCancelled(identity=model.composer_input().identity),
+    ),
+    model,
+  )
   assert_true(cancelled.active().controls.edit is None)
   inspect(cancelled.active().task, content="half-typed prompt")
   assert_true(cancelled.active().controls.goal is None)
@@ -131,7 +154,13 @@ test "clear sends from goal mode and from the standing row alike" {
     ..test_conversation(),
     controls: { ..test_conversation().controls, edit: Some({ draft: "", }), },
   })
-  let (_, cleared) = update(dispatch, ClearGoal, model)
+  let (_, cleared) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GoalCleared(identity=model.composer_input().identity),
+    ),
+    model,
+  )
   assert_true(cleared.active().controls.edit is None)
   // The row's ✕ clears with no editor open; the mirror stays untouched until
   // the durable tombstone commits.
@@ -142,7 +171,13 @@ test "clear sends from goal mode and from the standing row alike" {
       goal: Some({ text: "ship the feature", blocked: None, }),
     },
   })
-  let (_, from_row) = update(dispatch, ClearGoal, standing)
+  let (_, from_row) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GoalCleared(identity=standing.composer_input().identity),
+    ),
+    standing,
+  )
   assert_true(from_row.active().controls.edit is None)
   assert_true(from_row.active().controls.goal is Some(_))
   // The clear is in flight, so the row stops offering Edit and ✕ — the goal
@@ -231,7 +266,13 @@ test "each conversation owns its own goal edit" {
     ],
     active_session: "desktop-other",
   }
-  for msg in [ClearGoal, OpenGoalEditor, CloseGoalEditor] {
+  let identity = model.composer_input().identity
+  for
+    msg in [
+      ComposerAction(@composer.GoalCleared(identity~)),
+      ComposerAction(@composer.GoalEditStarted(identity~)),
+      ComposerAction(@composer.GoalCancelled(identity~)),
+    ] {
     let (_, next) = update(dispatch, msg, model)
     guard next.find_conversation(@interop.ChannelId::Local, "desktop-test")
       is Some(hidden) else {
@@ -393,10 +434,13 @@ test "the editor opens on the newest text, not on the retired one" {
     content="the old goal",
   )
   let dispatch = test_dispatch()
+  let model = test_model().replace_conversation(conv)
   let (_, opened) = update(
     dispatch,
-    OpenGoalEditor,
-    test_model().replace_conversation(conv),
+    ComposerAction(
+      @composer.GoalEditStarted(identity=model.composer_input().identity),
+    ),
+    model,
   )
   guard opened.active().controls.edit is Some(edit) else { fail("editor lost") }
   inspect(edit.draft, content="the goal just sent")
@@ -838,10 +882,17 @@ test "the frontier a goal is sent from counts what is already buffered" {
     }.durable_frontier(),
     content="7",
   )
+  let model = test_model().replace_conversation(reloading)
   let (_, sent) = update(
     dispatch,
-    SubmitGoal,
-    test_model().replace_conversation(reloading),
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=model.composer_input().identity,
+        draft="ship the feature",
+        prompt_present=false,
+      ),
+    ),
+    model,
   )
   guard sent.active().controls.pending is Some(pending) else {
     fail("nothing sent")
@@ -1142,20 +1193,37 @@ test "each goal send gets an identity of its own" {
       edit: Some({ draft: "ship the feature", }),
     },
   })
-  let (_, first) = update(dispatch, SubmitGoal, model)
+  let (_, first) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=model.composer_input().identity,
+        draft="ship the feature",
+        prompt_present=false,
+      ),
+    ),
+    model,
+  )
   guard first.active().controls.pending is Some(one) else {
     fail("nothing sent")
   }
+  let second_model = first.replace_conversation({
+    ..first.active(),
+    controls: {
+      ..first.active().controls,
+      edit: Some({ draft: "ship the feature", }),
+    },
+  })
   let (_, again) = update(
     dispatch,
-    SubmitGoal,
-    first.replace_conversation({
-      ..first.active(),
-      controls: {
-        ..first.active().controls,
-        edit: Some({ draft: "ship the feature", }),
-      },
-    }),
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=second_model.composer_input().identity,
+        draft="ship the feature",
+        prompt_present=false,
+      ),
+    ),
+    second_model,
   )
   guard again.active().controls.pending is Some(two) else {
     fail("nothing sent")
@@ -1164,7 +1232,13 @@ test "each goal send gets an identity of its own" {
   assert_false(one.id == two.id)
   // A clear is more anonymous still — it carries nothing at all — so it needs
   // the id just as much.
-  let (_, cleared) = update(dispatch, ClearGoal, again)
+  let (_, cleared) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GoalCleared(identity=again.composer_input().identity),
+    ),
+    again,
+  )
   guard cleared.active().controls.pending is Some(clear) else {
     fail("nothing sent")
   }

@@ -38,9 +38,6 @@ fn open_review_context(
     is @fileeditor.ChangeListReady(refreshing=false, ..) {
     return open_loaded_review_context(dispatch, model, selection)
   }
-  // Opening Changes starts (or joins) its normal owner/generation-fenced
-  // inventory load. Keep the target separately until the authoritative reply
-  // arrives; the viewer's reveal state requires an already-open document.
   let (command, opened) = open_explorer(dispatch, model, ExplorerChanges)
   (
     command,
@@ -72,8 +69,6 @@ fn finish_review_context_load(
       (owner, generation, Some(message))
     _ => return (@cmd.none, model)
   }
-  // A coalesced refresh is still loading. Stale/duplicate replies cannot
-  // complete a newer jump, and an intermediate empty list is not deletion.
   guard before.owner == Some(owner) &&
     pending.owner == owner &&
     before.changes_generation == generation &&
@@ -121,8 +116,6 @@ fn open_loaded_review_context(
 }
 
 ///|
-/// Check whether a panel callback stamped with `owner` and `cloud_epoch` still
-/// targets the live file panel.
 fn Model::accepts_editor_owner(
   self : Model,
   owner : @interop.ConversationIdentity,
@@ -183,17 +176,13 @@ fn apply_review_context_change(
   guard model.active_conversation() is Some(conv) else {
     return (@cmd.none, model)
   }
-  let draft : @composer.Draft = {
-    task: conv.task,
-    mentions: conv.mentions,
-    images: conv.images,
-  }
   (
     @cmd.none,
-    model.replace_conversation({
-      ..conv,
-      mentions: draft.with_review_changes(selection, adding~).mentions,
-    }),
+    model.replace_conversation(
+      conv.with_draft_mentions(draft => {
+        draft.with_review_changes(selection, adding~)
+      }),
+    ),
   )
 }
 
@@ -203,11 +192,6 @@ fn apply_semantic_selection_change(
   owner : @interop.ConversationKey,
   reference : @mention_context.SemanticSearchReference?,
 ) -> (@cmd.Cmd, Model) {
-  // Codex owns a separate composer state from OpenSeek. The file editor
-  // still emits one shared selection event, so route it to the selected
-  // Codex task before looking for an OpenSeek conversation. The exact
-  // owner fence prevents a delayed selection from retargeting a newly
-  // selected task or a different device.
   if model.screen is Codex {
     guard owner.channel == model.focused &&
       model.codex.active_id() is Some(session) &&
@@ -224,25 +208,15 @@ fn apply_semantic_selection_change(
     conv.session_id == owner.session else {
     return (@cmd.none, model)
   }
-  let draft : @composer.Draft = {
-    task: conv.task,
-    mentions: conv.mentions,
-    images: [],
-  }
   (
     @cmd.none,
-    model.replace_conversation({
-      ..conv,
-      mentions: draft.with_semantic_selection(reference).mentions,
-    }),
+    model.replace_conversation(
+      conv.with_draft_mentions(draft => draft.with_semantic_selection(reference)),
+    ),
   )
 }
 
 ///|
-/// A Changes row is the review action: open/activate the same ordinary file
-/// tab, then let the file subsystem pair its working-tree document with the
-/// row's HEAD path. Deleted rows have no working file but still use the
-/// current path as their tab identity.
 fn open_changed_file(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -285,8 +259,6 @@ fn open_changed_file(
 }
 
 ///|
-/// Historical rows open immutable commit/path identities rather than joining
-/// the ordinary filesystem tab projection.
 fn open_historical_file(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -308,33 +280,18 @@ fn open_historical_file(
 
 ///|
 /// Single integration boundary between the root shell and `@fileeditor`.
-///
-/// Cross-domain intents (composer annotations, Office/PDF capture, dock tab
-/// opening, language/watcher failure toasts, GitHub review, cloud downloads)
-/// are routed here; everything else flows through one `@fileeditor.update`
-/// delegation followed by post-update observations.
 fn update_file_editor(
   dispatch : @cmd.Emit[Msg],
   msg : @fileeditor.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  if try_update_editor_feedback(dispatch, msg, model) is Some(result) {
+    return result
+  }
+  if try_update_office_or_pdf(dispatch, msg, model) is Some(result) {
+    return result
+  }
   match msg {
-    @fileeditor.EditorCommentAdded(..)
-    | @fileeditor.DiffCommentAdded(..)
-    | @fileeditor.ApplyAllFeedback
-    | @fileeditor.ApplyEditorFeedback(_) =>
-      update_editor_feedback(dispatch, msg, model)
-    @fileeditor.OfficeSelectionChanged(..)
-    | @fileeditor.PdfSelectionChanged(..)
-    | @fileeditor.OfficeSelectionConfirmed(_)
-    | @fileeditor.OfficeFeedbackSubmitted(_, _, ..)
-    | @fileeditor.OfficeRegionRequested
-    | @fileeditor.OfficeRegionFinished(_, _)
-    | @fileeditor.OfficeRegionSubmissionDeclined(_)
-    | @fileeditor.PdfCaptureRequested
-    | @fileeditor.PdfCaptureFinished(..)
-    | @fileeditor.PdfCaptureSubmissionDeclined(_) =>
-      update_office_or_pdf_editor_msg(dispatch, msg, model)
     @fileeditor.ReviewContextRevealFinished(source~, found=false) => {
       guard model.file_panel.review_context_reveal is Some(selection) &&
         selection.source == source else {
@@ -356,16 +313,12 @@ fn update_file_editor(
       apply_review_context_change(dispatch, model, owner, selection, adding~)
     @fileeditor.SemanticSelectionChanged(owner~, reference~) =>
       apply_semantic_selection_change(model, owner, reference)
-    // Search rows use the same ordinary positioned-open path as definition,
-    // mention, and Quick Open navigation. An active picker is fulfilled in
-    // place; an already-open file is activated.
     @fileeditor.SearchMatchSelected(path~, range~) =>
       match model.cloud_identity() {
         Some(owner) =>
           open_cloud_file(dispatch, model, owner, path, Some(range))
         None => request_open_path(dispatch, model, path, Some(range))
       }
-    // The host classifies tree selections before the dock opens their viewer.
     @fileeditor.FileSelected(path~, ..) =>
       if model.cloud_selected() {
         guard file_ctx(model).root() is Some(root) else {
@@ -381,8 +334,6 @@ fn update_file_editor(
       open_changed_file(dispatch, model, change, navigation_last=Some(last))
     @fileeditor.HistoricalFileSelected(diff) =>
       open_historical_file(dispatch, model, diff)
-    // Definition/reference jumps share file routing. Their original owner
-    // stamp rejects a language reply that outlived a conversation switch.
     @fileeditor.OpenNavigationLocation(owner~, path~, range~, cloud_epoch~) => {
       guard model.accepts_editor_owner(owner, cloud_epoch) else {
         return (@cmd.none, model)
@@ -401,10 +352,6 @@ fn update_file_editor(
         }
       }
     }
-    // Definition/References providers live inside the imperative Viewer, but
-    // their host failures belong on the app's ordinary toast rail. Fence the
-    // callback by its original conversation and coalesce identical live
-    // toasts: one user gesture can cause Viewer to ask more than once.
     @fileeditor.LanguageRequestFailed(owner~, message~, cloud_epoch~) => {
       guard model.accepts_editor_owner(owner, cloud_epoch) else {
         return (@cmd.none, model)
@@ -438,8 +385,6 @@ fn delegate_file_editor_update(
   msg : @fileeditor.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  // Download handoffs and errors belong to the account, even after
-  // navigation leaves the initiating file panel.
   if msg
     is (@fileeditor.FileDownloadReady(owner~, auth_epoch~, ..)
     | @fileeditor.FileDownloaded(owner~, auth_epoch~, ..)) {
@@ -489,8 +434,6 @@ fn delegate_file_editor_update(
     before,
     file_ctx(model),
   )
-  // Keep watcher lifecycle state in the file-editor package, but present an
-  // accepted current-generation failure on the app-owned toast rail.
   if msg is @fileeditor.FileWatchFailed(message~, ..) {
     let next = { ..model, file_panel: panel, }
     if panel.watch_error is Some(err) &&
@@ -508,9 +451,6 @@ fn delegate_file_editor_update(
     )
     return (@cmd.batch([cmd, notice]), next)
   }
-  // The host can discover a closed/replaced PR while loading comments.
-  // Feed that observation back through the one discovery owner. A retired
-  // comment request must never invalidate a newer checkout's status.
   let github = if msg
     is @fileeditor.GithubReview(Loaded(epoch, Ok(ReviewLoaded(review)), _)) &&
     epoch == before.github_review.epoch &&
@@ -530,8 +470,6 @@ fn delegate_file_editor_update(
     panel.changes_generation == generation &&
     panel.changes is ChangeListReady(refreshing=false, ..) {
     let next = { ..next, github: { ..next.github, review_pending: false, }, }
-    // Only the Review navigation initiated by checkout may open a file.
-    // A newer user selection wins while the snapshot is being fetched.
     if next.dock_state().active is Some(FilePicker) &&
       next.file_panel.explorer_mode is ExplorerChanges &&
       files

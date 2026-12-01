@@ -1844,13 +1844,6 @@ priv enum Msg {
   // chat to the other agent instead. Either way the pick becomes the default
   // agent and model for new conversations.
   ModelPicked(String, draft~ : @composer.Draft)
-  // The Codex-only reasoning chip applies to the next ordinary turn. It is a
-  // separate setting because the catalog exposes model and effort as two
-  // independent fields.
-  CodexEffortPicked(String)
-  // OpenSeek's fixed `no`/`high`/`max` choice. It shares the composer control
-  // with Codex but remains a separate typed value at the request boundary.
-  OpenSeekEffortPicked(String)
   Prompt(@prompt.Msg)
   RetryHostSettings
   // Re-read the focused host's provider balance or MoonBit 365 quota.
@@ -1939,8 +1932,6 @@ priv enum Msg {
   Navigation(NavigationMsg)
   // The API-setup modal's "Not now" button and its backdrop click.
   DismissApiSetup
-  // The composer's BYOK notice reopens the modal a dismissal closed.
-  OpenApiSetup
   // Open the app-server-backed Codex page and refresh its authoritative
   // account, model, and thread catalogs.
   OpenCodex
@@ -1996,22 +1987,11 @@ priv enum Msg {
   CloudConnectors(Int32, @connectors.Msg)
   Skills(@skills.Msg)
   Send
-  SendFollowup(@composer.FollowupChoice)
-  SendArtifactFollowup
-  // `Send` for a conversation that is not the one on screen (a `!` command
-  // finishing in the background): the same submission, without scrolling the
-  // transcript the user is reading.
-  SendInBackground
-  Stop
   UserQuestions(
     channel~ : @interop.ChannelId,
     connection_generation~ : Int32,
     @user_questions.Msg,
   )
-  // The user answered the active conversation's permission question. `allow`
-  // grants the one action it asked about; the card stays until the engine's
-  // settlement retires it.
-  ApprovalAnswered(allow~ : Bool)
   // A decision that never reached the engine: the bridge call failed, or the
   // host had no live engine to hand it to. Restores the card's buttons, since
   // nothing else will — a settlement only follows a decision that arrived, and
@@ -2137,18 +2117,6 @@ priv enum Msg {
   // Start a fresh conversation in a device's project, selecting its explicit
   // channel first if needed. `None` leaves the device's own selection alone.
   NewChatIn(@interop.ChannelId, @common.Uri?)
-  // Flip the composer's launch mode for a conversation that has not begun:
-  // workspace root, or a fresh host-named worktree (its execution
-  // environment, bound 1:1 at creation).
-  ToggleWorktreeMode
-  // Retry the active workspace's placement list after its first request
-  // failed or remained unanswered. The conversation stays blocked until a
-  // real list reply or worktree commit broadcast identifies its placement.
-  RetryWorktreePlacement
-  // Rebuild the active conversation's missing worktree checkout on its
-  // saved commits. The other safe exit is the ordinary ArchiveSession:
-  // a bound conversation never migrates into the workspace root.
-  RepairWorktree
   // The archive-discard dialog's two exits: retry the archive with force
   // (discarding the worktree's uncommitted changes), or stand down.
   ConfirmArchiveDiscard
@@ -2195,9 +2163,7 @@ priv enum Msg {
   RevealFile(String)
   // The host chooses the viewer; the frontend retains the navigation context.
   OpenPathResolved(FileOpenContext, @protocol.OpenPathReply)
-  // Open or close the composer git chip's details popover.
   CloudGitLoaded(Int32, @composer.GitPresentation?)
-  ToggleGitDetails
   // Show or hide the conversation overview, and the stored choice read back
   // at startup.
   ToggleOverview
@@ -2229,17 +2195,6 @@ priv enum Msg {
   DockTabMenuChanged(Bool)
   // Close a selection through ordinary teardown; All keeps the launcher open.
   CloseDockTabs(@dock.CloseSelection)
-  // The composer's goal-editing mode over the active conversation: open
-  // (prefilled with the mirrored standing goal), edit its draft, send a
-  // set/clear to the engine, or dismiss. Each acts on the conversation on
-  // screen, which is the one that owns the edit. Set and Clear both leave
-  // goal mode optimistically; the row only shows a new goal once the durable
-  // `[goal]` marker commits.
-  OpenGoalEditor
-  GoalDraftEdited(String)
-  SubmitGoal
-  ClearGoal
-  CloseGoalEditor
   // The right panel's strip messages (panel toggle, tab activate/close),
   // routed to the `dock` package's pure strip machine; this update then
   // drives the content subsystems from the transition (see the `Dock` arm).
