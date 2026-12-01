@@ -7309,12 +7309,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        continue
           #|      }
           #|    }
-          #|    let end = finish(id) catch {
-          #|      err => {
-          #|        failures.push("\{name}: \{err}")
-          #|        continue
-          #|      }
-          #|    }
+          #|    let end = finish(id)
           #|    tokens += end.tokens
           #|    guard end.report is Some(report) else {
           #|      println("\{name}: no report: \{end.outcome} (tokens=\{end.tokens})")
@@ -7401,22 +7396,14 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let pending : Array[Role] = [
           #|    for index in works.length()>..0 => Worker(index)
           #|  ]
-          #|  let retries : Array[Int32] = []
+          #|  let retries : Array[Role] = []
           #|  for ;; {
-          #|    // Give every worker its first review before spending spare starts on retries.
-          #|    if pending.is_empty() && live.is_empty() {
-          #|      for index in retries {
-          #|        if slots.refusals < 2 && slots.starts + pending.length() < StartQuota {
-          #|          pending.push(Reviewer(index))
-          #|        } else {
-          #|          failures.push(
-          #|            "could not retry the review of \{shown(works[index].pkg.dir)}",
-          #|          )
-          #|        }
-          #|      }
-          #|      retries.clear()
-          #|    }
           #|    while slots.refusals < 2 && pending.last() is Some(role) {
+          #|      if slots.starts >= StartQuota {
+          #|        failures.push("subagent limit reached with pending reviews")
+          #|        pending.clear()
+          #|        break
+          #|      }
           #|      if !live.is_empty() &&
           #|        (slots.total <= 0 || (role is Worker(_) && slots.workers <= 0)) {
           #|        break
@@ -7469,28 +7456,22 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      ignore(pending.pop())
           #|    }
           #|    if live.is_empty() {
-          #|      break
+          #|      if retries.is_empty() || slots.refusals >= 2 {
+          #|        break
+          #|      }
+          #|      // Use spare starts only after all workers and first reviews have finished.
+          #|      pending.append(retries)
+          #|      retries.clear()
+          #|      continue
           #|    }
           #|    for id in wait_any(live.keys().collect(), slots) {
           #|      guard live.get(id) is Some(role) else { continue }
+          #|      let end = finish(id)
           #|      live.remove(id)
-          #|      let index = match role {
-          #|        Worker(i) | Reviewer(i) => i
-          #|      }
-          #|      let work = works[index]
-          #|      let end = finish(id) catch {
-          #|        err => {
-          #|          match role {
-          #|            Worker(_) => work.worker = err.to_string()
-          #|            Reviewer(_) => work.review = Unreviewed(err.to_string())
-          #|          }
-          #|          failures.push("\{shown(work.pkg.dir)}: \{err}")
-          #|          continue
-          #|        }
-          #|      }
           #|      tokens += end.tokens
           #|      match role {
-          #|        Worker(_) => {
+          #|        Worker(index) => {
+          #|          let work = works[index]
           #|          if end.report is Some(report) {
           #|            if report is { "post_edit_check_timeouts": Number(count, ..), .. } &&
           #|              count > 0 {
@@ -7515,7 +7496,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|            }
           #|          }
           #|        }
-          #|        Reviewer(_) =>
+          #|        Reviewer(index) => {
+          #|          let work = works[index]
           #|          work.review = match end.report {
           #|            Some(report) => {
           #|              let answer = text_field(report, "answer").replace_all(
@@ -7530,12 +7512,23 @@ fn bundled_workflow(name : StringView) -> String? {
           #|              verdict(report, answer)
           #|            }
           #|            None => {
-          #|              if work.review is Pending {
+          #|              if work.review is Pending &&
+          #|                end.subagent
+          #|                is {
+          #|                  "outcome": {
+          #|                    "kind": "no_report"
+          #|                    | "max_steps"
+          #|                    | "context_yield"
+          #|                    | "timed_out",
+          #|                    ..
+          #|                  },
+          #|                  ..
+          #|                } {
           #|                work.review = Unreviewed("no report: \{end.outcome}")
           #|                work.validation.push(
           #|                  "reviewer did not report (\{end.outcome}); retry the same commit",
           #|                )
-          #|                retries.push(index)
+          #|                retries.push(Reviewer(index))
           #|                continue
           #|              }
           #|              failures.push(
@@ -7544,6 +7537,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|              Unreviewed("no report: \{end.outcome}")
           #|            }
           #|          }
+          #|        }
           #|      }
           #|    }
           #|  }
@@ -8381,10 +8375,13 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      "job_id": id,
           #|      "offset": text.to_string().char_length(),
           #|    })
-          #|    guard !read.is_error &&
-          #|      read.data is Some(data) &&
-          #|      data is { "state": { "state": "ended", .. }, .. } else {
-          #|      fail("cannot read finished job \{id}: \{read.content}")
+          #|    guard !read.is_error && read.data is Some(data) else {
+          #|      return {
+          #|        report: None,
+          #|        subagent: Json::null(),
+          #|        outcome: read.content,
+          #|        tokens: 0,
+          #|      }
           #|    }
           #|    let subagent = match data {
           #|      { "subagent": subagent, .. } => subagent
@@ -8413,8 +8410,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|          return { report: Some(report), subagent, outcome, tokens, }
           #|        }
           #|      }
-          #|      _ if data is { "report": _, .. } || !text.is_empty() =>
-          #|        fail("incomplete report from job \{id}")
           #|      _ => return { report: None, subagent, outcome, tokens, }
           #|    }
           #|  }

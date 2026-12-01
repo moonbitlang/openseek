@@ -212,6 +212,13 @@ fn FakeHost::answer(
         "source": "result",
       }
       let subagent : Map[String, Json] = { "usage": usage }
+      if self.name == "simplify" && report is Err(why) {
+        subagent["outcome"] = match why {
+          "finished without a report" => { "kind": "no_report" }
+          "failed: step limit" => { "kind": "max_steps" }
+          _ => { "kind": "failed", "reason": why }
+        }
+      }
       if self.workspaces.get(job) is Some(workspace) {
         subagent["workspace"] = workspace
       }
