@@ -24,7 +24,7 @@ fn run_status_row(
   clock_ms : Double,
 ) -> @html.Html {
   let dots = match run.stage {
-    Thinking | Compacting | Retrying(..) => "transcript-run-dots swapping"
+    Thinking | Compacting | Retrying(..) => "transcript-run-dots working"
     AwaitingApproval | AwaitingAnswer => "transcript-run-dots paused"
     Starting | Working | Stopping => "transcript-run-dots"
   }
@@ -35,12 +35,15 @@ fn run_status_row(
       "transcript-run-status"
     },
     [
-      @html.span(
+      @html.div(
         class=dots,
         attrs=@html.Attrs::build().aria_hidden("true"),
         Array::makei(4, _ => @html.span("")),
       ),
-      @html.span(run_status_label(locale, run, clock_ms)),
+      @html.span(
+        class="transcript-run-label",
+        run_status_label(locale, run, clock_ms),
+      ),
     ],
   )
 }
