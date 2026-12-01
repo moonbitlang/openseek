@@ -313,6 +313,9 @@ async fn run_serve(
     // Monotonic serial over goal-affecting commands (set/clear/cancel): a
     // queued auto entry arms only if NO later command superseded it.
     let mut goal_command_serial = 0
+    let mut zero_progress_yields : Int32 = 0
+    let mut turn_cancelled = false
+    let mut host_deferred = false
     // Arm the autonomous loop for a durably standing goal. Local closures
     // cannot take labelled args: the Bool is defer_continue — true only
     // when the marker landed AFTER the turn ended (the PendingGoal drain
@@ -617,13 +620,16 @@ async fn run_serve(
               }
             }
           }
-        Wire(Prompt(content, submission_id~)) =>
+        Wire(Prompt(content, submission_id~)) => {
+          zero_progress_yields = 0
+          turn_cancelled = false
           match active_work {
             // One turn at a time: extra prompts wait their wire-order turn.
             Some(_) => pending.push(PendingPrompt(content, submission_id~))
             None =>
               active_work = Some(ActiveTurn(start_turn(content, submission_id)))
           }
+        }
         Wire(Steer(content, submission_id~)) =>
           // A turn is running, or a prompt is queued ahead of this steer: the
           // lossless steering queue delivers it at that turn's next step
@@ -671,6 +677,7 @@ async fn run_serve(
         Wire(Cancel) => {
           // A user interrupt stops the autonomous loop, not just one turn —
           // including any auto intent still queued behind pending work.
+          turn_cancelled = true
           goal_command_serial += 1
           goal_auto_pending = None
           goal_auto_target = None
@@ -688,6 +695,7 @@ async fn run_serve(
         // this reply. Deferring it the way a prompt is deferred would wait for
         // the very turn the answer is needed to finish.
         Wire(Approval(id~, allow~)) => approval_desk.settle(id, allow)
+        Wire(DeferContinuation(deferred)) => host_deferred = deferred
         Wire(Compact) =>
           if active_work is Some(_) {
             pending.push(PendingCompact)
@@ -811,6 +819,41 @@ async fn run_serve(
             goal_auto_target = None
             @emit.emit(GoalBudgetExhausted(turns=GoalAutoContinueMaxTurns))
           }
+          if active_work is None && is_context_yield_session(session) {
+            let next_zero_progress = if turn_has_substantive_progress(session) {
+              0
+            } else {
+              zero_progress_yields + 1
+            }
+            let user_deferred = turn_cancelled || host_deferred
+            match
+              evaluate_ceiling_continuation(
+                session,
+                context_window=prediction_client.context_window(),
+                idle=active_work is None && pending.length() == 0,
+                shutting_down~,
+                user_deferred~,
+                zero_progress_yields=next_zero_progress,
+              ) {
+              ContinueCeiling => {
+                zero_progress_yields = next_zero_progress
+                @emit.emit(CeilingContinue)
+                active_work = Some(
+                  ActiveTurn(
+                    start_turn(Content([Text(CeilingContinuePrompt)]), None),
+                  ),
+                )
+              }
+              PauseCeiling(reason~) => {
+                zero_progress_yields = next_zero_progress
+                @emit.emit(CeilingContinuePaused(reason~))
+              }
+              DeferToUser => ()
+            }
+          } else if active_work is None {
+            zero_progress_yields = 0
+          }
+          turn_cancelled = false
           if active_work is None && pending.length() == 0 && shutting_down {
             break serve~
           }

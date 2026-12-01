@@ -30,7 +30,9 @@ pub fn approval_intent(session : @agent_session.Session) -> Array[String] {
       i = i - 1 {
     if events.get(i) is Some(event) && event.item() is User(message) {
       let text = message.content().text()
-      if !text.is_blank() && text != @agent_session.GoalContinuePrompt {
+      if !text.is_blank() &&
+        text != @agent_session.GoalContinuePrompt &&
+        text != @agent_session.CeilingContinuePrompt {
         recent.push(text)
       }
     }
