@@ -56,7 +56,8 @@ reviewing it. The host already provides everything the script needs:
 - `--max-prs N`: at most this many packages are attempted per round, one PR each (default
   and maximum 16).
 - A leading width sets both `--scouts` and `--max-prs`.
-- `--rounds N`: consume the ranked queue for up to N rounds (default 1, maximum 4).
+- `--rounds N`: consume the ranked queue for up to N rounds (default and maximum 4).
+- `--resume RUN_ID`: continue from a saved checkpoint in the same checkout with its original base and options.
 - `--pr`: publish accepted changes (default).
 - `--no-pr`: stop after review; accepted changes stay on their local branches
   and are listed. Nothing is pushed.
@@ -331,13 +332,13 @@ The script prints:
    review=<accepted|rejected|unreviewed: reason> pr=<url|branch|reason>`,
    followed by worker and reviewer validation, including recovered timeouts,
    failed or skipped checks and retry results, and a rejected change's reasons.
-3. Completed rounds, remaining candidate packages and the stop reason.
+3. Completed rounds, remaining packages, unreviewed commits and the stop reason.
 4. A totals line: `packages=N chosen=K prs=P accepted=A rejected=R
    skipped=S tokens=T`, where `skipped` counts changes that stopped at the
    step 4 gate.
 
 The script fails (nonzero exit) when preflight fails, when no scout reported,
-when any start was refused or any child ended without a result, or when a push
+when a child failure remains unresolved after the run, or when a push
 or `gh pr create` failed. The lines above are printed first either way. A sweep that finds nothing worth changing,
 or whose changes were all rejected, exits 0.
 
@@ -362,7 +363,7 @@ repository as `origin` and a stub `gh` (the same executable trick the
 - Scouts get the right slices, labels, step budgets and guidance.
 - Citations map to packages; citations naming other files, and duplicates,
   are dropped. Rounds consume packages in rank order with no repeat scouts or
-  workers, stopping on an empty queue, an incomplete round or the configured cap.
+  workers, stopping on an empty queue, repeated launch refusals or the configured cap. Missing reviewer reports get one retry of the captured commit.
 - Workers get valid, distinct names and disjoint file lists. With 16 candidate
   packages and default arguments, 16 scouts start and 16 workers run at once.
 - Only a `committed` capture on the pinned base with a `done` report reaches

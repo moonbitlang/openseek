@@ -7048,6 +7048,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  "moonbitlang/openseek_tools@0.4.2" @tools,
           #|  "moonbitlang/core/async",
           #|  "moonbitlang/core/async/process",
+          #|  "moonbitlang/core/async/fs",
           #|  "moonbitlang/core/env",
           #|  "moonbitlang/core/json",
           #|}
@@ -7071,15 +7072,19 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|Run at the repository root. Publishing fetches the base from origin and
           #|  #|requires gh authentication. Workers use isolated worktrees at that commit.
           #|  #|Needs an OpenSeek session that can start subagents.
+          #|  #|Use --resume RUN_ID alone to continue a saved queue in this checkout.
           #|  #|
           #|  #|--path DIR (repeatable) sweeps only packages under DIR. --scouts N runs N
           #|  #|scouts (default and maximum 16). --max-prs N changes at most N packages
           #|  #|per round (default and maximum 16). --rounds N consumes the ranked queue
-          #|  #|for up to N rounds (default 1, maximum 4), stopping when empty. A leading
+          #|  #|for up to N rounds (default and maximum 4), stopping when empty. A leading
           #|  #|number sets both --scouts and --max-prs. --pr publishes accepted changes
           #|  #|(the default). --no-pr keeps accepted changes on
           #|  #|their local branches and reads cached origin refs (HEAD in a local-only
           #|  #|repository). FOCUS, joined with spaces, is an emphasis for scouts and workers.
+          #|
+          #|///|
+          #|const RunDir : String = ".openseek/simplify-runs"
           #|
           #|///|
           #|const MaxScouts : Int32 = 16
@@ -7179,7 +7184,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let paths : Array[String] = []
           #|  let mut scouts = MaxScouts
           #|  let mut max_prs = MaxPrs
-          #|  let mut rounds = 1
+          #|  let mut rounds = 4
+          #|  let mut resume_id : String? = None
           #|  let mut publish = true
           #|  let words : Array[String] = []
           #|  let args = match @env.args()[1:] {
@@ -7209,6 +7215,15 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        max_prs = count("--max-prs", value, MaxPrs)
           #|        continue rest
           #|      }
+          #|      ["--resume", id, .. rest] => {
+          #|        guard @env.args().length() == 3 &&
+          #|          !id.is_empty() &&
+          #|          id.iter().all(c => c >= '0' && c <= '9') else {
+          #|          fail("use --resume RUN_ID by itself")
+          #|        }
+          #|        resume_id = Some(id)
+          #|        continue rest
+          #|      }
           #|      ["--rounds", value, .. rest] => {
           #|        rounds = count("--rounds", value, 4)
           #|        continue rest
@@ -7217,7 +7232,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        publish = mode == "--pr"
           #|        continue rest
           #|      }
-          #|      ["--path" | "--scouts" | "--max-prs" | "--rounds" as flag] =>
+          #|      ["--path" | "--scouts" | "--max-prs" | "--rounds" | "--resume" as flag] =>
           #|        fail("\{flag} needs a value\n\{Usage}")
           #|      ["--", .. rest] => {
           #|        words.append(rest.to_owned())
@@ -7238,18 +7253,196 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      "run this from the repository root, not \{prefix}: workers' worktrees are made from the session's workspace, which must be the root",
           #|    )
           #|  }
-          #|  let (base, head, target) = sweep_base(publish)
-          #|  println("base=\{base} commit=\{head}")
-          #|  let packages = inventory(paths, head)
-          #|  guard packages is [_, ..] else {
-          #|    fail("no MoonBit package with source files to sweep")
+          #|  let checkout = @fs.realpath(".")
+          #|  let id = resume_id.unwrap_or(@env.now().to_string())
+          #|  let dir = "\{RunDir}/\{id}"
+          #|  for folder in [".openseek", RunDir] {
+          #|    if resume_id is None {
+          #|      @fs.mkdir(folder, allow_existing=true)
+          #|    }
+          #|    guard @fs.kind(folder, follow_symlink=false) is Directory else {
+          #|      fail("invalid checkpoint directory: \{folder}")
+          #|    }
           #|  }
+          #|  if resume_id is None {
+          #|    if !@fs.exists("\{RunDir}/.gitignore") {
+          #|      @fs.write_text("\{RunDir}/.gitignore", "*\n")
+          #|    }
+          #|    @fs.mkdir(dir, permission=0o700)
+          #|  }
+          #|  guard @fs.kind(dir, follow_symlink=false) is Directory &&
+          #|    run("git", ["ls-files", "--", dir]).trim().is_empty() else {
+          #|    fail("simplify needs a local, untracked checkpoint directory")
+          #|  }
+          #|  let lock = @fs.open("\{dir}/lock", mode=ReadWrite, create_mode=OpenOrCreate)
+          #|  defer lock.close()
+          #|  guard lock.try_lock(Exclusive) else {
+          #|    fail("simplify run \{id} is already active")
+          #|  }
+          #|  let slots : Slots = {
+          #|    total: MaxPrs,
+          #|    workers: MaxPrs,
+          #|    starts: 0,
+          #|    refusals: 0,
+          #|  }
+          #|  let state : Sweep = if resume_id is Some(_) {
+          #|    guard @fs.kind("\{dir}/state.json", follow_symlink=false) is Regular else {
+          #|      fail("invalid checkpoint path")
+          #|    }
+          #|    let saved : Sweep = @json.from_json(
+          #|      @json.parse(@fs.read_text("\{dir}/state.json")),
+          #|    )
+          #|    guard saved.version == 1 && saved.checkout == checkout else {
+          #|      fail("checkpoint belongs to a different checkout or version")
+          #|    }
+          #|    if saved.target is Some(target) && saved.queue.any(w => w.needs_work()) {
+          #|      guard pr_target(target.base).repo == target.repo else {
+          #|        fail("origin changed since discovery")
+          #|      }
+          #|    }
+          #|    saved
+          #|  } else {
+          #|    let (base, head, target) = sweep_base(publish)
+          #|    println("base=\{base} commit=\{head}")
+          #|    let packages = inventory(paths, head)
+          #|    guard !packages.is_empty() else {
+          #|      fail("no MoonBit package with source files to sweep")
+          #|    }
+          #|    let scout_failures = []
+          #|    let (queue, tokens) = discover(
+          #|      packages, scouts, focus, head, slots, scout_failures,
+          #|    )
+          #|    let state : Sweep = {
+          #|      version: 1,
+          #|      checkout,
+          #|      base,
+          #|      head,
+          #|      target,
+          #|      focus,
+          #|      width: max_prs,
+          #|      packages: packages.length(),
+          #|      queue,
+          #|      scout_failures,
+          #|      tokens,
+          #|    }
+          #|    state.save(dir)
+          #|    state
+          #|  }
+          #|  println("checkpoint=\{id} base=\{state.base} commit=\{state.head}")
+          #|  if resume_id is Some(_) {
+          #|    for work in state.queue {
+          #|      if work.published {
+          #|        println("recorded \{shown(work.pkg.dir)}: \{work.pr}")
+          #|      }
+          #|    }
+          #|  }
+          #|  let todo = state.queue.filter(w => w.needs_work())
+          #|  let mut chosen = 0
+          #|  let mut completed = 0
+          #|  while completed < rounds && chosen < todo.length() && slots.refusals < 2 {
+          #|    let room = (StartQuota - slots.starts) / 2
+          #|    if room == 0 {
+          #|      break
+          #|    }
+          #|    let end = chosen + state.width.min(room).min(todo.length() - chosen)
+          #|    let batch = todo[chosen:end]
+          #|    println("round=\{completed + 1} packages=\{batch.length()}")
+          #|    run_round(batch, state, dir, slots)
+          #|    for work in batch {
+          #|      report_package(work)
+          #|    }
+          #|    chosen = end
+          #|    completed += 1
+          #|  }
+          #|  let failures = state.scout_failures.copy()
+          #|  let attempted = state.queue.filter(w => w.worker != "not started")
+          #|  let remaining = state.queue
+          #|    .filter(w => w.worker.has_prefix("not started"))
+          #|    .length()
+          #|  let unreviewed = state.queue
+          #|    .filter(w => w.change is Some(_) && w.review is (Pending | Unreviewed(_)))
+          #|    .length()
+          #|  for work in state.queue {
+          #|    if work.issue is Some(why) {
+          #|      failures.push(why)
+          #|    }
+          #|  }
+          #|  let stop = if slots.refusals >= 2 {
+          #|    "launches refused"
+          #|  } else if !failures.is_empty() || unreviewed > 0 {
+          #|    "incomplete"
+          #|  } else if chosen == todo.length() {
+          #|    "queue empty"
+          #|  } else if StartQuota - slots.starts < 2 {
+          #|    "subagent limit"
+          #|  } else {
+          #|    "round limit"
+          #|  }
+          #|  println(
+          #|    "rounds=\{completed} remaining=\{remaining} stop=\{stop} unreviewed=\{unreviewed}",
+          #|  )
+          #|  if state.queue.any(w => w.needs_work()) {
+          #|    println("resume: --resume \{id}")
+          #|  }
+          #|  // Reviewers may build a change in a worktree inside their scratch lab;
+          #|  // the lab is gone once they end, and this drops the records left behind.
+          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
+          #|    _ => ()
+          #|  }
+          #|  report(state.packages, attempted[:], failures, state.tokens)
+          #|}
+          #|
+          #|///|
+          #|#derive(ToJson, FromJson)
+          #|priv struct Sweep {
+          #|  version : Int32
+          #|  checkout : String
+          #|  base : String
+          #|  head : String
+          #|  target : Target?
+          #|  focus : String
+          #|  width : Int32
+          #|  packages : Int32
+          #|  queue : Array[Work]
+          #|  scout_failures : Array[String]
+          #|  mut tokens : Int32
+          #|}
+          #|
+          #|///|
+          #|async fn Sweep::save(self : Sweep, dir : String) -> Unit {
+          #|  @fs.write_text("\{dir}/next.json", @json.ToJson::to_json(self).stringify())
+          #|  @fs.rename("\{dir}/next.json", "\{dir}/state.json", replace=true)
+          #|}
+          #|
+          #|///|
+          #|fn Work::needs_work(self : Work) -> Bool {
+          #|  self.worker.has_prefix("not started") ||
+          #|  (
+          #|    self.change is Some(_) &&
+          #|    (self.review is Pending || (self.review is Accepted(_) && !self.published))
+          #|  )
+          #|}
+          #|
+          #|///|
+          #|async fn discover(
+          #|  packages : Array[Package],
+          #|  scouts : Int32,
+          #|  focus : String,
+          #|  head : String,
+          #|  slots : Slots,
+          #|  failures : Array[String],
+          #|) -> (Array[Work], Int32) {
           #|  // Scout.
           #|  let groups = slices(packages, scouts)
           #|  let launches : Array[Launch] = []
           #|  let mut scouts_live : Array[String] = []
-          #|  let slots : Slots = { total: MaxPrs, workers: MaxPrs, starts: 0, }
           #|  for index, group in groups {
+          #|    if slots.refusals >= 2 {
+          #|      failures.push(
+          #|        "stopped before launching the remaining \{groups.length() - index} scout groups",
+          #|      )
+          #|      break
+          #|    }
           #|    for ;; {
           #|      if slots.total <= 0 && !scouts_live.is_empty() {
           #|        let ended = wait_any(scouts_live, slots)
@@ -7269,6 +7462,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|            slots.starts += 1
           #|            scouts_live.push(id)
           #|            slots.total -= 1
+          #|            slots.refusals = 0
+          #|          } else {
+          #|            slots.refusals += 1
           #|          }
           #|          launches.push(launch)
           #|          break
@@ -7280,7 +7476,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    let ended = wait_any(scouts_live, slots)
           #|    scouts_live = scouts_live.filter(id => !ended.contains(id))
           #|  }
-          #|  let failures : Array[String] = []
           #|  let mut tokens = 0
           #|  let found : Array[Candidate] = []
           #|  let mut reported = 0
@@ -7312,73 +7507,33 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  guard reported > 0 else {
           #|    fail("no scout reported: the sweep did not run (\{failures.join("; ")})")
           #|  }
-          #|  let queue = rank_packages(packages, found)
-          #|  let mut chosen = 0
-          #|  let mut completed = 0
-          #|  while completed < rounds && chosen < queue.length() {
-          #|    let room = (StartQuota - slots.starts) / 2
-          #|    if room == 0 {
-          #|      break
-          #|    }
-          #|    let end = chosen + max_prs.min(room).min(queue.length() - chosen)
-          #|    println("round=\{completed + 1} packages=\{end - chosen}")
-          #|    tokens += run_round(
-          #|      queue[chosen:end],
-          #|      chosen,
-          #|      focus,
-          #|      head,
-          #|      target,
-          #|      slots,
-          #|      failures,
-          #|    )
-          #|    for work in queue[chosen:end] {
-          #|      report_package(work)
-          #|    }
-          #|    chosen = end
-          #|    completed += 1
-          #|    if !failures.is_empty() {
-          #|      break
-          #|    }
-          #|  }
-          #|  let stop = if !failures.is_empty() {
-          #|    "incomplete"
-          #|  } else if chosen == queue.length() {
-          #|    "queue empty"
-          #|  } else if StartQuota - slots.starts < 2 {
-          #|    "subagent limit"
-          #|  } else {
-          #|    "round limit"
-          #|  }
-          #|  println(
-          #|    "rounds=\{completed} remaining=\{queue.length() - chosen} stop=\{stop}",
-          #|  )
-          #|  // Reviewers may build a change in a worktree inside their scratch lab;
-          #|  // the lab is gone once they end, and this drops the records left behind.
-          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
-          #|    _ => ()
-          #|  }
-          #|  report(packages, queue[:chosen], failures, tokens)
+          #|  (rank_packages(packages, found), tokens)
           #|}
           #|
           #|///|
           #|async fn run_round(
           #|  works : ArrayView[Work],
-          #|  offset : Int32,
-          #|  focus : String,
-          #|  head : String,
-          #|  target : Target?,
+          #|  state : Sweep,
+          #|  dir : String,
           #|  slots : Slots,
-          #|  failures : Array[String],
-          #|) -> Int32 {
-          #|  let mut tokens = 0
+          #|) -> Unit {
+          #|  let head = state.head
+          #|  // A branch retained across an interruption may now contain someone's work.
+          #|  let fresh_captures : Set[Int32] = Set([])
           #|  // Each selected package occupies one slot, first as a worker and then,
           #|  // if its change passes the gate, as a reviewer.
           #|  let live : Map[String, Role] = Map([])
           #|  let pending : Array[Role] = [
-          #|    for index in works.length()>..0 => Worker(index)
+          #|    for index in works.length()>..0 if !(works[index].review is Accepted(_)) => {
+          #|      if works[index].change is Some(_) {
+          #|        Reviewer(index)
+          #|      } else {
+          #|        Worker(index)
+          #|      }
+          #|    }
           #|  ]
           #|  while !pending.is_empty() || !live.is_empty() {
-          #|    while pending.last() is Some(role) {
+          #|    while slots.refusals < 2 && pending.last() is Some(role) {
           #|      if !live.is_empty() &&
           #|        (slots.total <= 0 || (role is Worker(_) && slots.workers <= 0)) {
           #|        break
@@ -7388,18 +7543,28 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      }
           #|      let work = works[index]
           #|      let launch = match role {
-          #|        Worker(_) => start_worker(work, focus, head)
+          #|        Worker(_) => start_worker(work, state.focus, head)
           #|        Reviewer(_) =>
           #|          start(
           #|            "explore",
           #|            review_input(work, work.change.unwrap()),
-          #|            "simplify:review-\{offset + index + 1}",
+          #|            "simplify:review-\{work.position + 1}",
           #|            ReviewSteps,
           #|          )
           #|      }
           #|      match launch {
           #|        Running(id) => {
           #|          slots.starts += 1
+          #|          slots.refusals = 0
+          #|          work.issue = None
+          #|          if role is Reviewer(_) && work.missing_reports == 1 {
+          #|            // If interrupted mid-retry, preserve the commit without launching a third review.
+          #|            work.review = Unreviewed("retry interrupted")
+          #|            work.issue = Some(
+          #|              "the review retry of \{shown(work.pkg.dir)} did not finish",
+          #|            )
+          #|            state.save(dir)
+          #|          }
           #|          live[id] = role
           #|          slots.total -= 1
           #|          if role is Worker(_) {
@@ -7409,21 +7574,25 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        Busy(_) if !live.is_empty() =>
           #|          // Capacity changed between the last wait and this start.
           #|          break
-          #|        Refused(why) | Busy(why) =>
+          #|        Refused(why) | Busy(why) => {
+          #|          slots.refusals += 1
           #|          match role {
           #|            Worker(_) => {
           #|              work.worker = "not started: \{why}"
-          #|              failures.push(
+          #|              work.issue = Some(
           #|                "the worker for \{shown(work.pkg.dir)} was not started",
           #|              )
           #|            }
           #|            Reviewer(_) => {
-          #|              work.review = Unreviewed("not started: \{why}")
-          #|              failures.push(
+          #|              work.review = Pending
+          #|              work.validation.push("review not started: \{why}")
+          #|              work.issue = Some(
           #|                "the review of \{shown(work.pkg.dir)} was not started",
           #|              )
           #|            }
           #|          }
+          #|          state.save(dir)
+          #|        }
           #|      }
           #|      ignore(pending.pop())
           #|    }
@@ -7434,7 +7603,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      guard live.get(id) is Some(role) else { continue }
           #|      let end = finish(id)
           #|      live.remove(id)
-          #|      tokens += end.tokens
+          #|      state.tokens += end.tokens
           #|      match role {
           #|        Worker(index) => {
           #|          let work = works[index]
@@ -7449,7 +7618,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|              "worker: \{validation_summary(text_field(report, "verification"))}",
           #|            )
           #|          } else {
-          #|            failures.push(
+          #|            work.issue = Some(
           #|              "the worker for \{shown(work.pkg.dir)} did not report",
           #|            )
           #|          }
@@ -7458,12 +7627,14 @@ fn bundled_workflow(name : StringView) -> String? {
           #|            Ok(change) => {
           #|              work.worker = "committed \{short(change.commit)}"
           #|              work.change = Some(change)
+          #|              fresh_captures.insert(work.position)
           #|              pending.push(Reviewer(index))
           #|            }
           #|          }
           #|        }
           #|        Reviewer(index) => {
           #|          let work = works[index]
+          #|          work.issue = None
           #|          work.review = match end.report {
           #|            Some(report) => {
           #|              let answer = text_field(report, "answer").replace_all(
@@ -7475,17 +7646,42 @@ fn bundled_workflow(name : StringView) -> String? {
           #|                !detail.is_blank() {
           #|                work.validation.push("reviewer unresolved: \{detail}")
           #|              }
-          #|              verdict(report, answer)
+          #|              let result = verdict(report, answer)
+          #|              if result is Unreviewed(why) {
+          #|                work.issue = Some(
+          #|                  "the review of \{shown(work.pkg.dir)}: \{why}",
+          #|                )
+          #|              }
+          #|              result
           #|            }
           #|            None => {
-          #|              failures.push(
-          #|                "the review of \{shown(work.pkg.dir)} did not report",
-          #|              )
-          #|              Unreviewed("no report: \{end.outcome}")
+          #|              work.missing_reports += 1
+          #|              if work.missing_reports == 1 {
+          #|                work.validation.push(
+          #|                  "reviewer did not report; retry the same commit",
+          #|                )
+          #|                // Reserve a start for each outstanding worker's first review.
+          #|                let reserved = live.values().filter(r => r is Worker(_)).count() +
+          #|                  pending.length() +
+          #|                  pending.iter().filter(r => r is Worker(_)).count()
+          #|                if StartQuota - slots.starts > reserved {
+          #|                  pending.push(Reviewer(index))
+          #|                }
+          #|                work.issue = Some(
+          #|                  "the review of \{shown(work.pkg.dir)} did not report",
+          #|                )
+          #|                Pending
+          #|              } else {
+          #|                work.issue = Some(
+          #|                  "the review of \{shown(work.pkg.dir)} did not report after two attempts",
+          #|                )
+          #|                Unreviewed("no report: \{end.outcome}")
+          #|              }
           #|            }
           #|          }
           #|        }
           #|      }
+          #|      state.save(dir)
           #|    }
           #|  }
           #|  // Publish each accepted change, or list its branch.
@@ -7493,32 +7689,32 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    guard work.change is Some(change) && work.review is Accepted(reasoning) else {
           #|      continue
           #|    }
-          #|    work.pr = match target {
-          #|      None => "branch \{change.branch}"
-          #|      Some(target) =>
-          #|        match open_pr(work, change, reasoning, target) {
-          #|          Ok(url) => {
-          #|            // The change lives on origin now; the worker's local branch is
-          #|            // only clutter in the repository.
-          #|            ignore(
-          #|              run_output(
-          #|                "git",
-          #|                ["branch", "-D", change.branch],
-          #|                timeout_ms=30000,
-          #|              ),
-          #|            ) catch {
-          #|              _ => ()
-          #|            }
-          #|            url
-          #|          }
-          #|          Err(why) => {
-          #|            failures.push("\{shown(work.pkg.dir)}: \{why}")
-          #|            why
-          #|          }
+          #|    guard !work.published else { continue }
+          #|    if state.target is Some(target) {
+          #|      let recovering = work.publishing
+          #|      work.publishing = true
+          #|      state.save(dir)
+          #|      match open_pr(work, change, reasoning, target, recovering~) {
+          #|        Ok(url) => work.pr = url
+          #|        Err(why) => {
+          #|          work.pr = why
+          #|          work.issue = Some("\{shown(work.pkg.dir)}: \{why}")
+          #|          state.save(dir)
+          #|          continue
           #|        }
+          #|      }
+          #|    } else {
+          #|      work.pr = "branch \{change.branch}"
+          #|    }
+          #|    work.published = true
+          #|    work.issue = None
+          #|    state.save(dir)
+          #|    if state.target is Some(_) && fresh_captures.contains(work.position) {
+          #|      ignore(run_output("git", ["branch", "-D", change.branch])) catch {
+          #|        _ => ()
+          #|      }
           #|    }
           #|  }
-          #|  tokens
           #|}
           #|
           #|///|
@@ -7548,6 +7744,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// Where pull requests go: the base branch's name (not its remote-tracking
           #|/// ref) and the repository every `gh` call names.
+          #|#derive(ToJson, FromJson)
           #|priv struct Target {
           #|  base : String
           #|  repo : String
@@ -7649,6 +7846,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// One MoonBit package: its directory ("" for the root) and its own tracked
           #|/// source files. Counting files for scout assignment requires only Git trees.
+          #|#derive(ToJson, FromJson)
           #|priv struct Package {
           #|  dir : String
           #|  files : Array[String]
@@ -7772,6 +7970,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// One place a scout found worth simplifying.
+          #|#derive(ToJson, FromJson)
           #|priv struct Candidate {
           #|  file : String
           #|  line : Int32?
@@ -7800,6 +7999,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// What a worker made, once it passed the gate.
+          #|#derive(ToJson, FromJson)
           #|priv struct Change {
           #|  base : String
           #|  commit : String
@@ -7810,6 +8010,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// How a change fared in review.
+          #|#derive(ToJson, FromJson)
           #|priv enum Review {
           #|  Pending
           #|  Accepted(String)
@@ -7819,11 +8020,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// One chosen package and what became of it.
+          #|#derive(ToJson, FromJson)
           #|priv struct Work {
           #|  pkg : Package
           #|  candidates : Array[Candidate]
           #|  name : String
           #|  validation : Array[String]
+          #|  position : Int32
+          #|  mut missing_reports : Int32
+          #|  mut published : Bool
+          #|  mut publishing : Bool
+          #|  mut issue : String?
           #|  mut worker : String
           #|  mut change : Change?
           #|  mut review : Review
@@ -7850,11 +8057,16 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|  })
           #|  [
-          #|    for (pkg, candidates) in ranked => {
+          #|    for position, (pkg, candidates) in ranked => {
           #|      {
           #|        pkg,
           #|        candidates,
           #|        name: worktree_name(pkg.dir),
+          #|        position,
+          #|        missing_reports: 0,
+          #|        published: false,
+          #|        publishing: false,
+          #|        issue: None,
           #|        validation: [],
           #|        worker: "not started",
           #|        change: None,
@@ -8081,9 +8293,45 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  change : Change,
           #|  reasoning : String,
           #|  target : Target,
+          #|  recovering~ : Bool,
           #|) -> Result[String, String] {
           #|  // The commit keeps a later sweep of the same package off this branch.
           #|  let branch = "simplify/\{work.name}-\{change.commit[:8]}"
+          #|  if recovering {
+          #|    let existing = run_output("gh", [
+          #|      "pr",
+          #|      "list",
+          #|      "--repo",
+          #|      target.repo,
+          #|      "--state",
+          #|      "all",
+          #|      "--base",
+          #|      target.base,
+          #|      "--head",
+          #|      branch,
+          #|      "--json",
+          #|      "headRefOid,url,isCrossRepository",
+          #|    ])
+          #|    guard existing.exit_code == 0 else {
+          #|      return Err("cannot reconcile PR: \{first_line(existing.stderr_text())}")
+          #|    }
+          #|    let rows = @json.parse(existing.stdout_text())
+          #|    guard rows is Array(items) else { return Err("invalid PR list") }
+          #|    for row in items {
+          #|      if row
+          #|        is {
+          #|          "isCrossRepository": False,
+          #|          "headRefOid": String(sha),
+          #|          "url": String(url),
+          #|          ..
+          #|        } {
+          #|        if sha == change.commit {
+          #|          return Ok(url)
+          #|        }
+          #|        return Err("existing PR for \{branch} has a different commit")
+          #|      }
+          #|    }
+          #|  }
           #|  let pushed = run_output(
           #|    "git",
           #|    ["push", "origin", "\{change.commit}:refs/heads/\{branch}"],
@@ -8180,6 +8428,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// Print a finished package before the next round starts.
           #|fn report_package(work : Work) -> Unit {
           #|  let review = match work.review {
+          #|    Pending if work.change is Some(_) => "unreviewed: pending"
           #|    Pending => "-"
           #|    Accepted(_) => "accepted"
           #|    Rejected(_) => "rejected"
@@ -8202,7 +8451,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// Print the totals across all completed rounds.
           #|fn report(
-          #|  packages : Array[Package],
+          #|  packages : Int32,
           #|  works : ArrayView[Work],
           #|  failures : Array[String],
           #|  tokens : Int32,
@@ -8225,7 +8474,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|  }
           #|  println(
-          #|    "packages=\{packages.length()} chosen=\{works.length()} prs=\{prs} accepted=\{accepted} rejected=\{rejected} skipped=\{skipped} tokens=\{tokens}",
+          #|    "packages=\{packages} chosen=\{works.length()} prs=\{prs} accepted=\{accepted} rejected=\{rejected} skipped=\{skipped} tokens=\{tokens}",
           #|  )
           #|  guard failures is [] else {
           #|    fail("the sweep is incomplete: \{failures.join("; ")}")
@@ -8270,6 +8519,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|priv struct Slots {
+          #|  mut refusals : Int32
           #|  mut starts : Int32
           #|  mut total : Int32
           #|  mut workers : Int32
