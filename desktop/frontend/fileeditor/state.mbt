@@ -1448,7 +1448,7 @@ pub(all) enum Msg {
   // External polls only compare file signatures; workspace changes can also
   // invalidate diagnostics without changing the active document itself.
   StatsLoaded(
-    owner~ : @interop.ConversationKey,
+    owner~ : @interop.ConversationIdentity,
     epoch~ : Int32,
     stats~ : Array[FileStat],
     recheck_diagnostics~ : Bool,

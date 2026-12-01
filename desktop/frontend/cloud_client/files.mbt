@@ -140,6 +140,31 @@ pub async fn read_moonide_source(
 }
 
 ///|
+/// Return the same validator stored by a file read, without its body.
+pub async fn file_signature(
+  token : String,
+  session : String,
+  path : String,
+) -> @protocol.FileSignature {
+  let (response, _) = @http.request(
+    CloudOrigin + file_content_path(session, path, true),
+    Head,
+    { "Authorization": "Bearer " + token },
+    "",
+  ) catch {
+    _ => raise RequestError(Unreachable)
+  }
+  if response.code == 404 {
+    return Missing
+  }
+  check_status(response.code)
+  guard response.headers.get("ETag") is Some(sig) else {
+    raise RequestError(Malformed)
+  }
+  Present(sig)
+}
+
+///|
 /// Validate the complete representation without downloading its body. A
 /// changed file must still be read through the default preview size limit.
 pub async fn file_unchanged(

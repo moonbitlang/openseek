@@ -1402,11 +1402,12 @@ fn package_graph_input(path : @pathx.Relative) -> Bool {
 /// the stats, watcher, and run-finish re-check paths.
 fn active_moonbit_diagnostics(
   dispatch : @cmd.Emit[Msg],
-  owner : @interop.ConversationKey,
+  owner : @interop.ConversationIdentity,
   epoch : Int32,
   root : @common.Uri?,
   docs : Map[@common.Uri, Doc],
   active : @common.Uri?,
+  cloud? : CloudFiles,
 ) -> @cmd.Cmd? {
   guard root is Some(root) &&
     active is Some(active) &&
@@ -1414,7 +1415,7 @@ fn active_moonbit_diagnostics(
     language_id(name) == "moonbit" else {
     return None
   }
-  Some(request_diagnostics(dispatch, @interop.Host(owner), epoch, root, active))
+  Some(request_diagnostics(dispatch, owner, epoch, root, active, cloud?))
 }
 
 ///|
@@ -1522,12 +1523,38 @@ fn FileIndex::failed(self : FileIndex) -> (FileIndex, Bool) {
 /// bounded result can still invalidate the cached path set.
 fn State::watched_paths(self : State, ctx : Ctx) -> WatchedPaths? {
   guard ctx.owner is @interop.Host(owner) else { return None }
-  guard ctx.root() is Some(root) else { return None }
+  guard ctx.root() is Some(root) && self.watch_selection(ctx) is Some(selection) else {
+    return None
+  }
+  Some({
+    owner,
+    root,
+    files: selection.files,
+    directories: selection.directories,
+    recursive: selection.recursive,
+  })
+}
+
+///|
+priv struct WatchSelection {
+  files : Array[@pathx.Relative]
+  directories : Array[@pathx.Relative]
+  recursive : Bool
+}
+
+///|
+fn State::watch_selection(self : State, ctx : Ctx) -> WatchSelection? {
+  guard ctx.root() is Some(_) else { return None }
   let index_live = self.index is IndexLoading(..) ||
     self.index is IndexReady(..)
   let previews = ctx.preview_files.filter_map(file => ctx.relative(file))
-  if ctx.placement is None ||
-    ctx.placement is Some(@interop.MissingWorktree(..)) ||
+  if (
+      ctx.owner is @interop.Host(_) &&
+      (
+        ctx.placement is None ||
+        ctx.placement is Some(@interop.MissingWorktree(..))
+      )
+    ) ||
     (
       !ctx.panel_open &&
       ctx.open_files.is_empty() &&
@@ -1569,7 +1596,7 @@ fn State::watched_paths(self : State, ctx : Ctx) -> WatchedPaths? {
   } else {
     []
   }
-  Some({ owner, root, files, directories, recursive, })
+  Some({ files, directories, recursive, })
 }
 
 ///|
@@ -1741,7 +1768,7 @@ pub fn subscriptions(
       @sub.none
     },
     changes_poll_subscription(state, ctx, dispatch),
-    cloud_files_subscription(ctx, dispatch),
+    cloud_files_subscription(state, ctx, dispatch),
     review_diff_navigation_subscription(state, ctx, dispatch),
     review_context_dismiss_subscription(),
     match ctx.search_input() {
@@ -4599,7 +4626,7 @@ fn update_inner(
         let diagnostics = match
           active_moonbit_diagnostics(
             dispatch,
-            owner,
+            ctx.owner,
             state.request_epoch,
             ctx.root(),
             state.docs,
@@ -4634,11 +4661,7 @@ fn update_inner(
         (@cmd.none, state)
       }
     FsChanged(root~, generation~, changes~) =>
-      if state.owner is Some(@interop.Host(owner)) &&
-        ctx.owner.host().map_or(false, host => owner.channel == host.channel) &&
-        ctx.root() is Some(ctx_root) &&
-        ctx_root == root &&
-        generation == ctx.watch_identity(state.watch_generation) {
+      if state.accepts_watch(ctx, root, generation) {
         let review_progress = match changes {
           Some(changes) =>
             state.review_progress.filter(entry => {
@@ -4735,7 +4758,7 @@ fn update_inner(
             @cmd.custom_cmd(_scheduler => {
               // A sibling edit changes counts without changing the open model.
               if viewer_state.navigation is Some(context) &&
-                context.owner == @interop.Host(owner) &&
+                context.owner == ctx.owner &&
                 context.root == root {
                 moon_ide_code_lens_changes.fire(())
               }
@@ -4744,22 +4767,35 @@ fn update_inner(
         }
         if !stat_paths.is_empty() {
           cmds.push(
-            stat_files(
-              dispatch,
-              owner,
-              state.request_epoch,
-              stat_paths,
-              recheck_diagnostics=true,
-            ),
+            match ctx.owner {
+              Host(owner) =>
+                stat_files(
+                  dispatch,
+                  owner,
+                  state.request_epoch,
+                  stat_paths,
+                  recheck_diagnostics=moonbit_changed || changes is None,
+                )
+              Cloud(session~, ..) =>
+                cloud_stat_files(
+                  dispatch,
+                  ctx,
+                  session,
+                  state.request_epoch,
+                  stat_paths,
+                  recheck_diagnostics=moonbit_changed || changes is None,
+                )
+            },
           )
         } else if moonbit_changed &&
           active_moonbit_diagnostics(
             dispatch,
-            owner,
+            ctx.owner,
             state.request_epoch,
             ctx.root(),
             state.docs,
             ctx.active_file,
+            cloud?=ctx.cloud_files,
           )
           is Some(recheck) {
           // A MoonBit change that touched no open tab still moves the
@@ -4776,7 +4812,7 @@ fn update_inner(
             read_directory(
               dispatch,
               cloud?=ctx.cloud_files,
-              @interop.Host(owner),
+              ctx.owner,
               state.request_epoch,
               directory,
               root=ctx.root(),
@@ -4797,9 +4833,10 @@ fn update_inner(
           cmds.push(
             list_files(
               dispatch,
-              @interop.Host(owner),
+              ctx.owner,
               state.request_epoch,
               root=ctx.root(),
+              cloud?=ctx.cloud_files,
             ),
           )
         }
@@ -4838,7 +4875,9 @@ fn update_inner(
         (@cmd.none, state)
       }
     StatsLoaded(owner~, epoch~, stats~, recheck_diagnostics~) =>
-      if state.owner != Some(@interop.Host(owner)) ||
+      if state.owner != Some(owner) ||
+        ctx.owner != owner ||
+        state.cloud_epoch != ctx.cloud_files.map(files => files.epoch) ||
         state.request_epoch != epoch {
         (@cmd.none, state)
       } else {
@@ -5000,7 +5039,7 @@ fn update_inner(
                 read_file(
                   dispatch,
                   cloud?=ctx.cloud_files,
-                  @interop.Host(owner),
+                  owner,
                   state.request_epoch,
                   stat.path,
                   doc.name,
@@ -5034,6 +5073,7 @@ fn update_inner(
             ctx.root(),
             docs,
             ctx.active_file,
+            cloud?=ctx.cloud_files,
           )
           is Some(recheck) {
           cmds.push(recheck)
@@ -6391,12 +6431,9 @@ test "FileLoaded settles content into its document, active or not" {
   let epoch_state = { ..state, request_epoch: 2, }
   let (_, old_epoch) = update(
     emit,
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=test_ctx().owner.host().unwrap(),
-      epoch=1,
-      stats=[{ path: test_file("a.mbt"), signature: Missing, }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=test_ctx().owner, epoch=1, stats=[
+      { path: test_file("a.mbt"), signature: Missing, },
+    ]),
     epoch_state,
     ctx,
   )
@@ -7787,12 +7824,9 @@ test "a settled Changes snapshot re-stats loaded reviews whose rows disappeared"
   // a committed deletion must replace the cached working source.
   let (_, deleted) = update(
     test_emit(),
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=ctx.owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: file, signature: Missing, }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=ctx.owner, epoch=0, stats=[
+      { path: file, signature: Missing, },
+    ]),
     settled,
     ctx,
   )
@@ -7842,12 +7876,9 @@ test "a review that becomes a symlink clears its cached regular-file source" {
   )
   let (_, missing_unavailable) = update(
     test_emit(),
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=ctx.owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: file, signature: Missing, }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=ctx.owner, epoch=0, stats=[
+      { path: file, signature: Missing, },
+    ]),
     unavailable,
     ctx,
   )
@@ -7856,12 +7887,9 @@ test "a review that becomes a symlink clears its cached regular-file source" {
   // source that preceded it. An explicit ordinary reopen remains the retry.
   let (_, still_unavailable) = update(
     test_emit(),
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=ctx.owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: file, signature: Present("4:0"), }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=ctx.owner, epoch=0, stats=[
+      { path: file, signature: Present("4:0"), },
+    ]),
     missing_unavailable,
     ctx,
   )
@@ -7944,12 +7972,9 @@ test "a disappearing review row hands an active reload to an ordinary read" {
   }
   let (_, reloading) = update(
     test_emit(),
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=ctx.owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: file, signature: Present("2:1"), }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=ctx.owner, epoch=0, stats=[
+      { path: file, signature: Present("2:1"), },
+    ]),
     state,
     ctx,
   )
@@ -8038,12 +8063,9 @@ test "a newer review reload fences an older working-tree reply" {
   // flight. It receives its own token without invalidating the HEAD request.
   let (_, reloading) = update(
     test_emit(),
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=ctx.owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: file, signature: Present("2:0"), }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=ctx.owner, epoch=0, stats=[
+      { path: file, signature: Present("2:0"), },
+    ]),
     state,
     ctx,
   )
@@ -8106,12 +8128,9 @@ test "a newer review reload fences an older working-tree reply" {
   // that captured the file just before it disappeared cannot resurrect it.
   let (_, deleted) = update(
     test_emit(),
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=ctx.owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: file, signature: Missing, }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=ctx.owner, epoch=0, stats=[
+      { path: file, signature: Missing, },
+    ]),
     newest,
     ctx,
   )
@@ -9441,20 +9460,15 @@ test "StatsLoaded marks deletions, reloads the active change, stales the rest" {
   }
   let (_, next) = update(
     emit,
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=test_ctx().owner.host().unwrap(),
-      epoch=0,
-      stats=[
-        // The active file changed: reloaded eagerly, so its document stays
-        // loaded (the baseline the scroll-keeping reload compares against).
-        { path: test_file("a.mbt"), signature: Present("9:0"), },
-        // A background file changed: only marked stale.
-        { path: test_file("b.mbt"), signature: Present("9:0"), },
-        // Deleted: the document flips to the deleted notice state.
-        { path: test_file("c.mbt"), signature: Missing, },
-      ],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=test_ctx().owner, epoch=0, stats=[
+      // The active file changed: reloaded eagerly, so its document stays
+      // loaded (the baseline the scroll-keeping reload compares against).
+      { path: test_file("a.mbt"), signature: Present("9:0"), },
+      // A background file changed: only marked stale.
+      { path: test_file("b.mbt"), signature: Present("9:0"), },
+      // Deleted: the document flips to the deleted notice state.
+      { path: test_file("c.mbt"), signature: Missing, },
+    ]),
     state,
     ctx,
   )
@@ -9472,12 +9486,9 @@ test "StatsLoaded marks deletions, reloads the active change, stales the rest" {
   solo[test_file("b.mbt")] = loaded_doc("b.mbt")
   let (_, same) = update(
     emit,
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=test_ctx().owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: test_file("b.mbt"), signature: Present("9:0"), }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=test_ctx().owner, epoch=0, stats=[
+      { path: test_file("b.mbt"), signature: Present("9:0"), },
+    ]),
     { ..next, docs: solo, },
     { ..ctx, active_file: None, },
   )
@@ -9503,12 +9514,9 @@ test "StatsLoaded marks deletions, reloads the active change, stales the rest" {
   }
   let (_, retryable) = update(
     emit,
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=test_ctx().owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: test_file(failed_path.0), signature: Present("10:0"), }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=test_ctx().owner, epoch=0, stats=[
+      { path: test_file(failed_path.0), signature: Present("10:0"), },
+    ]),
     { ..owned_state(), docs: failed_docs, },
     { ..ctx, active_file: None, },
   )
@@ -9521,10 +9529,10 @@ test "StatsLoaded marks deletions, reloads the active change, stales the rest" {
     emit,
     StatsLoaded(
       recheck_diagnostics=true,
-      owner={
+      owner=@interop.Host({
         channel: @interop.ChannelId::Remote("other"),
         session: "desktop-test",
-      },
+      }),
       epoch=0,
       stats=[{ path: test_file("a.mbt"), signature: Missing, }],
     ),
@@ -9598,18 +9606,13 @@ test "a stat the host could not complete reads as a failed read, never a deletio
   let failed : @protocol.FileSignature = Failed("permission denied")
   let (_, next) = update(
     emit,
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=test_ctx().owner.host().unwrap(),
-      epoch=0,
-      stats=[
-        { path: test_file("a.mbt"), signature: failed, },
-        { path: test_file("b.mbt"), signature: failed, },
-        { path: test_file("c.mbt"), signature: failed, },
-        { path: test_file(gone_path.0), signature: failed, },
-        { path: test_file(reviewed_path.0), signature: failed, },
-      ],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=test_ctx().owner, epoch=0, stats=[
+      { path: test_file("a.mbt"), signature: failed, },
+      { path: test_file("b.mbt"), signature: failed, },
+      { path: test_file("c.mbt"), signature: failed, },
+      { path: test_file(gone_path.0), signature: failed, },
+      { path: test_file(reviewed_path.0), signature: failed, },
+    ]),
     { ..owned_state(), docs, review_generation: 7, },
     ctx,
   )
@@ -9684,12 +9687,9 @@ test "StatsLoaded preserves a settled HEAD preview when its active file disappea
   let docs : Map[@common.Uri, Doc] = Map([(file, doc)])
   let (_, next) = update(
     emit,
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=test_ctx().owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: file, signature: Missing, }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=test_ctx().owner, epoch=0, stats=[
+      { path: file, signature: Missing, },
+    ]),
     { ..owned_state(), docs, },
     { ..test_ctx(), open_files: [file], active_file: Some(file), },
   )
@@ -9721,12 +9721,9 @@ test "a deleted document whose file reappears reloads on the next stats" {
   let state = { ..owned_state(), docs, }
   let (_, next) = update(
     emit,
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=test_ctx().owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: test_file("a.mbt"), signature: Present("3:0"), }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=test_ctx().owner, epoch=0, stats=[
+      { path: test_file("a.mbt"), signature: Present("3:0"), },
+    ]),
     state,
     { ..test_ctx(), open_files: [test_file("a.mbt")], },
   )
@@ -9765,12 +9762,9 @@ test "a selected deletion hands a clean restoration to an ordinary read" {
   let ctx = { ..test_ctx(), open_files: [file], active_file: Some(file), }
   let (_, reviewed) = update(
     emit,
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=test_ctx().owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: file, signature: Present("3:0"), }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=test_ctx().owner, epoch=0, stats=[
+      { path: file, signature: Present("3:0"), },
+    ]),
     { ..owned_state(), docs, },
     ctx,
   )
@@ -9823,12 +9817,9 @@ test "a selected deletion hands a clean restoration to an ordinary read" {
   )
   let (_, reloading) = update(
     emit,
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=ctx.owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: file, signature: Present("3:0"), }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=ctx.owner, epoch=0, stats=[
+      { path: file, signature: Present("3:0"), },
+    ]),
     ordinary,
     ctx,
   )
@@ -9908,12 +9899,9 @@ test "a vanished review retries a failed ordinary read" {
   )
   let (_, reloading) = update(
     emit,
-    StatsLoaded(
-      recheck_diagnostics=true,
-      owner=ctx.owner.host().unwrap(),
-      epoch=0,
-      stats=[{ path: file, signature: Present("4:0"), }],
-    ),
+    StatsLoaded(recheck_diagnostics=true, owner=ctx.owner, epoch=0, stats=[
+      { path: file, signature: Present("4:0"), },
+    ]),
     ordinary,
     ctx,
   )

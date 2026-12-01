@@ -8,7 +8,7 @@ test "file SSE keeps event names and joins CRLF data lines" {
   let frame = parser.line("\r")
   assert_eq(frame, Some(("workspace_invalidated", "{\n\"detail\":\"🌙\"}")))
   let (event, data) = frame.unwrap()
-  assert_true(workspace_invalidated(event, data))
+  assert_true(workspace_event(event, data) is Some({ events: None, }))
   assert_true(parser.line("") is None)
 }
 
@@ -31,13 +31,24 @@ test "SSE resets event names and supports empty data and colonless fields" {
 
 ///|
 test "only named object invalidations reach the workspace watcher" {
-  assert_true(workspace_invalidated("workspace_invalidated", "{}"))
-  assert_true(workspace_invalidated("workspace_invalidated", "{\"new\":true}"))
-  assert_false(workspace_invalidated("message", "{}"))
-  assert_false(workspace_invalidated("unknown", "not JSON"))
+  assert_true(
+    workspace_event("workspace_invalidated", "{}") is Some({ events: None, }),
+  )
+  assert_true(
+    workspace_event("workspace_invalidated", "{\"new\":true}")
+    is Some({ events: None, }),
+  )
+  assert_true(workspace_event("message", "{}") is None)
+  assert_true(workspace_event("unknown", "not JSON") is None)
+  assert_true(
+    workspace_event(
+      "workspace_invalidated", "{\"events\":[{\"kind\":\"modify\",\"path\":\"main.mbt\"}]}",
+    )
+    is Some({ events: Some([{ kind_: "modify", path: "main.mbt", .. }]), }),
+  )
   for payload in ["null", "[]", "true", "\"text\"", "{invalid"] {
     let malformed = try {
-      ignore(workspace_invalidated("workspace_invalidated", payload))
+      ignore(workspace_event("workspace_invalidated", payload))
       false
     } catch {
       RequestError(Malformed) => true

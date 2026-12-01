@@ -37,21 +37,9 @@ fn notification_msg(
       let changes : Array[@fileeditor.FileChange]? = if payload.baseline {
         None
       } else {
-        let decoded = payload.events.filter_map(item => {
-          match item.kind_ {
-            "modify" => Some(@fileeditor.Modified(@pathx.Relative(item.path)))
-            "create" => Some(@fileeditor.Created(@pathx.Relative(item.path)))
-            "remove" => Some(@fileeditor.Removed(@pathx.Relative(item.path)))
-            "rename" =>
-              item.old_path.map(old => {
-                @fileeditor.Renamed(
-                  old=@pathx.Relative(old),
-                  new=@pathx.Relative(item.path),
-                )
-              })
-            _ => None
-          }
-        })
+        let decoded = payload.events.filter_map(
+          @fileeditor.FileChange::from_event,
+        )
         Some(decoded)
       }
       Some(

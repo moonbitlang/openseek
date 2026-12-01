@@ -389,7 +389,7 @@ fn stat_files(
             scheduler.add(
               dispatch(
                 StatsLoaded(
-                  owner~,
+                  owner=@interop.Host(owner),
                   epoch~,
                   stats~,
                   recheck_diagnostics=recheck_diagnostics &&
@@ -403,6 +403,40 @@ fn stat_files(
       }
     ],
   )
+}
+
+///|
+fn cloud_stat_files(
+  dispatch : @cmd.Emit[Msg],
+  ctx : Ctx,
+  session : String,
+  epoch : Int32,
+  paths : Array[@common.Uri],
+  recheck_diagnostics~ : Bool,
+) -> @cmd.Cmd {
+  guard ctx.cloud_files is Some(files) else { return @cmd.none }
+  @cmd.custom_cmd(scheduler => {
+    @js.Promise::from_async(() => {
+      let stats : Array[FileStat] = []
+      for path in paths {
+        guard ctx.relative(path) is Some(relative) else { continue }
+        let signature = @cloud_client.file_signature(
+          files.token,
+          session,
+          relative.0,
+        ) catch {
+          error => Failed(review_error_text(error, ctx.locale))
+        }
+        stats.push({ path, signature, })
+      }
+      scheduler.add(
+        dispatch(
+          StatsLoaded(owner=ctx.owner, epoch~, stats~, recheck_diagnostics~),
+        ),
+      )
+    })
+    |> ignore
+  })
 }
 
 ///|
