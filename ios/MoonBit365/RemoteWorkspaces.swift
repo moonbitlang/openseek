@@ -13,14 +13,10 @@ struct RemoteWorkspaces: View {
     private var projects: [ConsoleCatalog.Project] {
         remote.projects.filter { deviceID == nil || $0.channel == deviceID }
     }
-    private var recent: [ConsoleCatalog.Chat] {
-        remote.recent.filter { deviceID == nil || $0.channel == deviceID }
-    }
 
     var body: some View {
         let projects = self.projects
-        let recent = self.recent
-        let empty = projects.isEmpty && recent.isEmpty
+        let empty = projects.isEmpty
         let devicesWithNotices = remote.devices.filter { device in
             guard let notice = device.projectNotice, deviceID == nil || deviceID == device.id else { return false }
             return empty || notice.kind != .loading
@@ -47,10 +43,6 @@ struct RemoteWorkspaces: View {
                         if !projects.isEmpty {
                             heading("Projects")
                             ForEach(projects) { project in projectRow(project) }
-                        }
-                        if !recent.isEmpty {
-                            heading("Recent chats")
-                            ForEach(recent) { chat in chatRow(chat) }
                         }
                         if empty && devicesWithNotices.isEmpty && remote.error == nil { emptyState }
                     }

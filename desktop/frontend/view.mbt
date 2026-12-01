@@ -459,26 +459,6 @@ fn Model::work_sidebar_sections(
       }),
     )
   }
-  if codex_context is Some(context) {
-    // Codex threads in unregistered roots keep top-level rows at the end of
-    // the section, as they did in the retired Codex section.
-    for entry in self.codex.loose_entries(locale=self.locale, context) {
-      if entry is @section.Conversation(row) &&
-        row.id
-        .root()
-        .bind(path => @resource.of_path(dev.channel, path))
-        .map_or(false, path => dev.is_chat_workspace(path)) {
-        continue
-      }
-      projects.push(
-        match entry {
-          @section.Conversation(input) =>
-            @section.Conversation(self.decorate_conversation_input(input))
-          other => other
-        },
-      )
-    }
-  }
   let openseek_section_activation = activation(
     dev.active_project is Some(project) && !dev.is_chat_workspace(project),
   )
@@ -3005,6 +2985,38 @@ test "project component receives the complete conversation list" {
   assert_eq(project.conversations.length(), 6)
   assert_eq(project.conversations[4].label, "Project chat 5")
   assert_eq(project.conversations[5].label, "Project chat 6")
+}
+
+///|
+test "Work search only finds Codex conversations from registered projects" {
+  let project = @interop.ChannelId::Local.test_resource("/work/demo")
+  let model = {
+    ..test_model(),
+    codex: @codex.State::from_thread_snapshot({
+      "thread": {
+        "id": "codex-history",
+        "projectRoot": project.path,
+        "cwd": project.path,
+        "name": "Review project history",
+        "turns": [],
+      },
+    }),
+  }
+  let attached = model.with_dev(dev => { ..dev, projects: [project], })
+  let (_, searching) = update(
+    test_dispatch(),
+    SessionSearch(Changed("Review project history")),
+    attached,
+  )
+  let results = (model : Model) => {
+    model
+    .sidebar_component_input()
+    .search_results()
+    .map(id => id.conversation())
+  }
+  assert_eq(results(searching), ["codex-history"])
+  let detached = searching.with_dev(dev => { ..dev, projects: [], })
+  assert_eq(results(detached), [])
 }
 
 ///|

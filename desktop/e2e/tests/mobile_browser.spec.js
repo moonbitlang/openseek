@@ -80,11 +80,11 @@ test('iPhone remote projects keep device identities, project history and actions
   cloud.device.liveSessions = Array.from({ length: 9 }, (_, index) => ({
     id: 'session-' + (index + 1), title: 'First Mac chat ' + (index + 1), updated_at_ms: 10 - index,
   }));
-  const loose = { id: 'loose-thread', cwd: '/unregistered', projectRoot: '/unregistered',
-    preview: 'Unfiled remote chat', updatedAt: 2, turns: [] };
+  const thread = { id: 'project-codex-thread', cwd: '/workspace', projectRoot: '/workspace',
+    preview: 'Codex project chat', updatedAt: 2, turns: [] };
   cloud.device.mockRpc({
-    'codex.thread.list': request => ({ data: request.params?.archived ? [] : [loose] }),
-    'codex.thread.history.read': () => ({ thread: loose }),
+    'codex.thread.list': request => ({ data: request.params?.archived ? [] : [thread] }),
+    'codex.thread.history.read': () => ({ thread }),
   });
   const other = new DesktopBrowserHarness(page);
   other.liveSessions = [{ id: 'session-1', title: 'Other Mac chat', updated_at_ms: 1 }];
@@ -115,7 +115,7 @@ test('iPhone remote projects keep device identities, project history and actions
       expect.objectContaining({ channel: 'remote.device-a', hasMore: true }),
       expect.objectContaining({ channel: 'remote.device-b', chats: [expect.objectContaining({ title: 'Other Mac chat' })] }),
     ]),
-    recent: [], loading: false,
+    loading: false,
   });
   const catalog = await remote();
   const first = catalog.projects.find(p => p.channel === 'remote.device-a');
@@ -132,14 +132,12 @@ test('iPhone remote projects keep device identities, project history and actions
   await expect(page).toHaveURL(/\/device\/device-a\/chat(?!\/session)/);
   await expect(page.locator('#task')).toBeEditable();
   await page.goto(authOrigin + '/device/device-a/codex/new');
-  await expect.poll(remote).toMatchObject({ recent: expect.arrayContaining([
-    expect.objectContaining({ title: 'Unfiled remote chat', channel: 'remote.device-a' }),
-  ]) });
-  const { projects, recent } = await remote();
-  const unfiled = recent.find(chat => chat.title === 'Unfiled remote chat');
-  expect(projects.flatMap(p => p.chats).map(chat => chat.id)).not.toContain(unfiled.id);
-  expect(await act('chat', unfiled.id)).toBe(true);
-  await expect(page).toHaveURL(/loose-thread/);
+  const projectThread = async () => (await remote())?.projects
+    .find(project => project.channel === 'remote.device-a')?.chats
+    .find(chat => chat.title === thread.preview);
+  await expect.poll(projectThread).toMatchObject({ channel: 'remote.device-a' });
+  expect(await act('chat', (await projectThread()).id)).toBe(true);
+  await expect(page).toHaveURL(/project-codex-thread/);
 
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect.poll(async () => (await remote())?.projects.length).toBe(2);

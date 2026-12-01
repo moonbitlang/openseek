@@ -40,9 +40,9 @@
         return cloud && !cloud.querySelector('.cloud-sign-in') && !document.querySelector('.cloud-home') ? cloud : null;
     }
 
-    function conversations(container, standalone = false) {
+    function conversations(container) {
         return Array.from(container.querySelectorAll('button.conversation-open[id]'))
-            .filter(button => !button.closest('.conversation-children') && (!standalone || !button.closest('.sidebar-project')))
+            .filter(button => !button.closest('.conversation-children'))
             .map(button => ({
                 id: button.id, title: (button.querySelector('.conversation-open-title') || button).textContent.trim(),
                 current: button.getAttribute('aria-current') === 'true', channel: button.dataset.channel || null
@@ -117,8 +117,7 @@
                 hasMore: Boolean(content.querySelector('.project-show-more'))
             }];
         });
-        const recent = work ? conversations(work, true).filter(chat => canBrowse(chat.channel)) : [];
-        return {devices, projects, recent, loading: roster.loading === true, error: roster.error ?? null};
+        return {devices, projects, loading: roster.loading === true, error: roster.error ?? null};
     }
 
     function catalog(cloud) {

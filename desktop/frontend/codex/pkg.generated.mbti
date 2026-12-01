@@ -12,7 +12,6 @@ import {
   "openseek_desktop/frontend/mention_context",
   "openseek_desktop/frontend/pathx",
   "openseek_desktop/frontend/sidebar/conversation",
-  "openseek_desktop/frontend/sidebar/section",
   "openseek_desktop/frontend/transcript",
   "openseek_desktop/routes",
 }
@@ -122,7 +121,6 @@ pub fn State::has_active(Self) -> Bool
 pub fn State::header(locale? : @i18n.Locale, Self, @interop.ChannelId, terminal_open~ : Bool, narrow~ : Bool, PageActions) -> Array[@html.Html]
 pub fn State::is_busy(Self) -> Bool
 pub fn State::leave_confirmations(Self) -> (@cmd.Cmd, Self)
-pub fn State::loose_entries(locale? : @i18n.Locale, Self, SidebarContext) -> Array[@section.Entry]
 pub fn State::mark_visible_read(Self) -> Self
 pub fn State::model_listing(locale? : @i18n.Locale, Self) -> CodexModelListing
 pub fn State::navigation_target(Self) -> @routes.Target

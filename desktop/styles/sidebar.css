@@ -514,8 +514,6 @@
 .sidebar-project + .sidebar-project {
   margin-block-start: var(--space-2);
 }
-.conversation-row + .sidebar-project,
-.sidebar-conversation + .sidebar-project,
 .sidebar-project:not(.collapsed):has(.conversation-row) + .sidebar-project {
   margin-block-start: var(--space-6);
 }
