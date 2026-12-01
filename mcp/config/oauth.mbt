@@ -19,7 +19,7 @@ pub(all) struct DeviceOAuthConfig {
 ///|
 /// Pinned issuer and scopes for a public client registered through discovery.
 #derive(Eq, Debug)
-pub(all) struct AuthorizationCodeConfig {
+pub struct AuthorizationCodeConfig {
   issuer : String
   scopes : String
 }
