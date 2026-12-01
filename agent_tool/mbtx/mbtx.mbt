@@ -1877,7 +1877,9 @@ fn description(
       $|for up to \{duration_label(foreground_timeout_ms)}; at that deadline it is cancelled and reported as a timeout.
   }
   // Delegation is described only where it can be granted: a session whose
-  // scripts can start subagents.
+  // scripts can start subagents. Kinds and capacity are the `subagent` tool's
+  // to state; restating them here is how this paragraph once drifted to
+  // "explore, review" and "four live" after workers and a 16-child limit landed.
   if background && delegation {
     sb <+ "\n\n"
     sb <+
@@ -1885,8 +1887,8 @@ fn description(
       #|
       #|A script starts child agents through the host, like any host tool:
       #|`@tools.call("subagent", {"kind": "explore", "input": {"query": ...}})`
-      #|returns `data.job_id` at once (kinds: explore, review; at most four live in a
-      #|session, 32 per script). `@tools.call("job_wait", {"job_ids": [...]})`
+      #|takes the same arguments as the `subagent` tool and returns `data.job_id`
+      #|at once. `@tools.call("job_wait", {"job_ids": [...]})`
       #|returns within a minute with each child's state (drop ended ones and wait
       #|again); `job_output` gives a child's outcome and its report in chunks
       #|(`data.report.chunk`, read on from `offset` until `complete`); `job_stop`
