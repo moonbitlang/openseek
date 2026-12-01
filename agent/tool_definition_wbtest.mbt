@@ -120,7 +120,7 @@ async test "a foreground run past its deadline becomes a job instead of dying" {
       #|import { "moonbitlang/async" }
       #|---
       #|
-      #|async fn main {
+      #|fn main {
       #|  println("started")
       #|  @async.sleep(60_000)
       #|}
@@ -152,7 +152,7 @@ async test "a handed-off job cleans builds but keeps result files until teardown
       #|import { "moonbitlang/async", "moonbitlang/async/fs" }
       #|---
       #|
-      #|async fn main {
+      #|fn main {
       #|  @async.sleep(100)
       #|  let path = "\{@fs.tmpdir(prefix="result-")}/report.txt"
       #|  @fs.write_file(path, "kept", create_mode=CreateOrTruncate)
@@ -202,7 +202,7 @@ async test "a handoff carries build warnings and the build-ok label" {
       #|import { "moonbitlang/async" }
       #|---
       #|
-      #|async fn main {
+      #|fn main {
       #|  let unused = 1
       #|  @async.sleep(60_000)
       #|}
@@ -240,7 +240,7 @@ async test "a successful wasm handed-off job does not invent a policy refusal" {
       #|import { "moonbitlang/async" }
       #|---
       #|
-      #|async fn main {
+      #|fn main {
       #|  @async.sleep(100)
       #|  println("Sandbox policy blocked file write: example")
       #|}
@@ -285,7 +285,7 @@ async test "an automatically handed-off snippet reads EOF on stdin" {
       #|import { "moonbitlang/async", "moonbitlang/async/stdio" }
       #|---
       #|
-      #|async fn main {
+      #|fn main {
       #|  let line = @stdio.stdin.read_until("\n")
       #|  @stdio.stdout.write("got=\{line is Some(_)}\n")
       #|  @async.sleep(60_000)
@@ -334,7 +334,7 @@ async test "an escalated handed-off job does not invent a policy refusal" {
       #|import { "moonbitlang/async" }
       #|---
       #|
-      #|async fn main {
+      #|fn main {
       #|  @async.sleep(100)
       #|  println("Sandbox policy blocked file write: example")
       #|}
@@ -363,7 +363,7 @@ async test "binary output does not escape the deadline" {
       #|import { "moonbitlang/async", "moonbitlang/async/stdio" }
       #|---
       #|
-      #|async fn main {
+      #|fn main {
       #|  @stdio.stdout.write(b"\xff\xfe")
       #|  @async.sleep(60_000)
       #|}
@@ -395,7 +395,7 @@ async test "binary output waits for the real exit instead of abandoning it" {
       #|import { "moonbitlang/async", "moonbitlang/async/stdio", "moonbitlang/x/sys" }
       #|---
       #|
-      #|async fn main {
+      #|fn main {
       #|  @stdio.stdout.write(b"\xff\xfe")
       #|  @async.sleep(300)
       #|  println("done")

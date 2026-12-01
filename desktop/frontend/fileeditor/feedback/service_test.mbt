@@ -49,7 +49,7 @@ test "Desktop feedback backing implements every stateful handle mutation" {
   assert_eq(submitted_selection, Some("selected phrase"))
   assert_eq(item.selected_text, Some("selected phrase"))
   assert_eq(item.text, "draft")
-  let navigation_id = "agentFeedback:" + item.id
+  let navigation_id = "agentFeedback:\{item.id}"
   handle.set_navigation_anchor(resource, Some(navigation_id))
   let bearing = handle.get_navigation_bearing(resource, [navigation_id])
   assert_eq(bearing.active_idx, 0)

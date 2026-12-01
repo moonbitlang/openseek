@@ -29,6 +29,91 @@ test('standalone exports show embedded images and interactive artifacts', async 
   expect(viewer.pageErrors).toEqual([]);
 });
 
+test('standalone artifacts sync viewer theme without reloading and auto-resize to content', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const viewer = new VizBrowserHarness(page);
+  const events = viewer.events.trim().split('\n').map(line => JSON.parse(line));
+  events.find(event => event.item?.kind === 'assistant').item.payload.content =
+    '```openseek-file artifact\nscratch/artifact/themed.html\n```';
+  viewer.events = events.map(event => JSON.stringify(event)).join('\n') + '\n';
+  const artifactHtml = [
+    '<!doctype html><html><head><style>',
+    'body { margin: 0; color: light-dark(#111827, #f9fafb); background: transparent; }',
+    '#tall { height: 740px; }',
+    '</style></head><body>',
+    '<button id="inc" type="button">0</button>',
+    '<div id="theme"></div>',
+    '<div id="changes"></div>',
+    '<div id="tall">Tall chart</div>',
+    '<script>',
+    'const themeEl = document.getElementById("theme");',
+    'const changesEl = document.getElementById("changes");',
+    'const changes = [];',
+    'const render = () => {',
+    '  const ctx = window.openseekArtifact?.hostContext;',
+    '  themeEl.textContent = `${document.documentElement.dataset.theme}|${ctx?.theme}|${getComputedStyle(document.body).color}`;',
+    '  changesEl.textContent = changes.join(",");',
+    '};',
+    'let count = 0;',
+    'document.getElementById("inc").addEventListener("click", e => {',
+    '  count += 1;',
+    '  e.target.textContent = String(count);',
+    '});',
+    'let lastTheme = window.openseekArtifact?.hostContext?.theme;',
+    'window.openseekArtifact?.onHostContextChange(next => {',
+    '  if (next.theme !== lastTheme) {',
+    '    lastTheme = next.theme;',
+    '    changes.push(next.theme);',
+    '  }',
+    '  render();',
+    '});',
+    'render();',
+    '</script></body></html>',
+  ].join('\n');
+  await viewer.install({ standalone: true, artifacts: {
+    '/api/artifacts/viz-1': JSON.stringify({
+      'scratch/artifact/themed.html': artifactHtml,
+    }),
+  } });
+  await viewer.goto();
+  await viewer.openSession();
+
+  const iframe = page.locator('iframe.workspace-artifact');
+  const frame = page.frameLocator('iframe.workspace-artifact');
+  await expect(iframe).toBeVisible();
+  await expect(frame.locator('#theme')).toContainText('dark|dark|rgb(249, 250, 251)');
+
+  // Height auto-resizes to fit the 740px body instead of staying at the CSS default.
+  await expect.poll(async () => {
+    const box = await iframe.boundingBox();
+    return box ? box.height : 0;
+  }).toBeGreaterThanOrEqual(740);
+
+  // Mutate stateful UI inside the iframe, then toggle viewer themes and ensure
+  // state and resized height survive without reloading srcdoc.
+  await frame.locator('#inc').click();
+  await expect(frame.locator('#inc')).toHaveText('1');
+
+  await page.getByRole('button', { name: 'Light', exact: true }).click();
+  await expect(frame.locator('#theme')).toContainText('light|light|rgb(17, 24, 39)');
+  await expect(frame.locator('#changes')).toHaveText('light');
+  await expect(frame.locator('#inc')).toHaveText('1');
+  const heightAfterLight = (await iframe.boundingBox())?.height ?? 0;
+  expect(heightAfterLight).toBeGreaterThanOrEqual(740);
+
+  await page.getByRole('button', { name: 'Dark', exact: true }).click();
+  await expect(frame.locator('#theme')).toContainText('dark|dark|rgb(249, 250, 251)');
+  await expect(frame.locator('#changes')).toHaveText('light,dark');
+  await expect(frame.locator('#inc')).toHaveText('1');
+
+  await page.getByRole('button', { name: 'System', exact: true }).click();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(frame.locator('#theme')).toContainText('light|light|rgb(17, 24, 39)');
+  await expect(frame.locator('#inc')).toHaveText('1');
+
+  expect(viewer.pageErrors).toEqual([]);
+});
+
 test('session filters and argument modes change what the reader can see', async ({ page }) => {
   const viewer = new VizBrowserHarness(page);
   await viewer.install();

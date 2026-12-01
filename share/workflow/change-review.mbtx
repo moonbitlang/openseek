@@ -10,7 +10,7 @@ import {
 /// Run with mbtx(description="Review working-tree changes", filename="@builtin/change-review.mbtx").
 /// Three read-only explore subagents, one per lens; no retries or automatic
 /// edits.
-async fn main {
+fn main {
   let lenses = [
     (
       "correctness", "Find concrete correctness regressions: boundary cases, state transitions, error propagation, and resource lifetimes.",

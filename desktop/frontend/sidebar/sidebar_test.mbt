@@ -2,6 +2,7 @@
 test "the sidebar input keeps peer sections in one component value" {
   let input : @sidebar.Input = {
     search: @session_search.Model(),
+    search_state: @sidebar.SearchState::empty(),
     locale: English,
     mode: WorkMode,
     has_host: true,

@@ -279,7 +279,7 @@ $ cat > make-large.mbtx <<'EOF'
 > ---
 > import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
 > ---
-> async fn main {
+> fn main {
 >   let page = StringBuilder()
 >   page.write_string("<!doctype html><p>")
 >   for _ in 0..<3_000_000 { page.write_string("界") }

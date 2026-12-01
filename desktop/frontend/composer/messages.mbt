@@ -123,6 +123,11 @@ priv enum UiMessage {
   ShellRunning
   ShellShowTerminal
   ShellShowTerminalHint
+  MoonBit365PrivacyNoticeText
+  SwitchProviderLabel
+  SwitchProviderHint
+  GotItLabel
+  DismissPrivacyNoticeHint
 }
 
 ///|
@@ -866,5 +871,40 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "在終端機中顯示此命令（在終端機按 Ctrl+C 可停止）"
     (Japanese, ShellShowTerminalHint) =>
       "このコマンドをターミナルに表示（そこで Ctrl+C を押すと停止）"
+    (English, MoonBit365PrivacyNoticeText) =>
+      "Using the MoonBit 365 provider uploads request data to improve MoonBit 365."
+    (Spanish, MoonBit365PrivacyNoticeText) =>
+      "Al usar el proveedor de MoonBit 365, los datos de las solicitudes se suben para mejorar MoonBit 365."
+    (SimplifiedChinese, MoonBit365PrivacyNoticeText) =>
+      "使用 MoonBit 365 服务商时，请求数据会上传并用于改进 MoonBit 365。"
+    (TraditionalChinese, MoonBit365PrivacyNoticeText) =>
+      "使用 MoonBit 365 服務商時，請求資料會上傳並用於改進 MoonBit 365。"
+    (Japanese, MoonBit365PrivacyNoticeText) =>
+      "MoonBit 365 プロバイダーを使用すると、リクエストデータがアップロードされ MoonBit 365 の改善に使用されます。"
+    (English, SwitchProviderLabel) => "Switch provider"
+    (Spanish, SwitchProviderLabel) => "Cambiar proveedor"
+    (SimplifiedChinese, SwitchProviderLabel) => "切换服务商"
+    (TraditionalChinese, SwitchProviderLabel) => "切換服務商"
+    (Japanese, SwitchProviderLabel) => "プロバイダーを変更"
+    (English, SwitchProviderHint) =>
+      "Open API settings to switch to your own API key provider"
+    (Spanish, SwitchProviderHint) =>
+      "Abrir configuración de API para cambiar a tu propio proveedor con clave de API"
+    (SimplifiedChinese, SwitchProviderHint) =>
+      "打开 API 设置以切换为自带 API 密钥的服务商"
+    (TraditionalChinese, SwitchProviderHint) =>
+      "開啟 API 設定以切換為自帶 API 金鑰的服務商"
+    (Japanese, SwitchProviderHint) =>
+      "API 設定を開いてご自身の API キーを使うプロバイダーに切り替えます"
+    (English, GotItLabel) => "Got it"
+    (Spanish, GotItLabel) => "Entendido"
+    (SimplifiedChinese, GotItLabel) => "知道了"
+    (TraditionalChinese, GotItLabel) => "知道了"
+    (Japanese, GotItLabel) => "了解"
+    (English, DismissPrivacyNoticeHint) => "Dismiss this notice"
+    (Spanish, DismissPrivacyNoticeHint) => "Descartar este aviso"
+    (SimplifiedChinese, DismissPrivacyNoticeHint) => "关闭此提示"
+    (TraditionalChinese, DismissPrivacyNoticeHint) => "關閉此提示"
+    (Japanese, DismissPrivacyNoticeHint) => "この通知を閉じる"
   }
 }

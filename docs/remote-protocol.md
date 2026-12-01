@@ -156,7 +156,7 @@ credentials and is unchanged by it. Device ids are stable database ids,
 not secrets — the barrier is ownership:
 
 - **Accounts** use one `ts_` session for Cloud, shares, and account-level
-  device operations, issued by `https://seekmoon.moonbitlang.com`.
+  device operations, issued by `https://moonbit365.com`.
   `GET /v2/auth/me` and `POST /v2/auth/logout` select an explicit Bearer
   before cookies; an invalid Bearer never falls back to a cookie. Existing
   v1 endpoints retain their legacy contract for older clients. The configured
@@ -374,7 +374,8 @@ Notifications:
 | method | params | result |
 |---|---|---|
 | `session.list` | `{}` | the session index |
-| `session.search` | `{query, include_archived}` | `{hits: [{session, workspace, title, archived, updated_at_ms?}], errors: [string], has_more}` — literal title search across registered workspaces on this host; trims query whitespace, ignores ASCII case, and excludes session IDs and conversation bodies. Empty queries return no hits. Includes archived records only when requested, orders newest first, returns at most 100 hits and reports partial store failures in `errors`. |
+| `session.search` | `{query, include_archived, generation?, limit?}` | `{hits: [{session, workspace, title, archived, updated_at_ms?, title_matched, excerpt?: {text, role, match_start, match_end}}], errors: [string], has_more, generation, cancelled, body_error?: {code, message}}` — literal title and persisted user/assistant message-body search across registered project workspaces on this host (excluding retired standalone chat storage). Trims query whitespace, ignores case, and excludes session IDs, headers, tool calls/results, hidden reasoning, runtime notices, summaries, and terminal metadata. Body search runs the host's pinned `cli/rg` runner through `moonx` with a JSON-escape-aware pattern and verifies decoded visible message text, returning the first verified excerpt per conversation and deduplicating conversations whose title and body both match. Empty queries return no hits. Includes archived records only when requested, orders newest first, bounds results by `limit` (up to 100), cancels older generations on the same connection, reports store failures in `errors`, and reports `cli/rg`/toolchain failures in `body_error` alongside any title hits. |
+| `session.cancel_search` | `{generation}` | `{}` — cancels any active `session.search` on this connection up to `generation` |
 | `session.load` | `{session, workspace?}` — a non-blank workspace must still be registered; omitted/blank locates the session across registered stores, then the global store | `{session: <the durable session JSON>, watermark?}` — current hosts include `watermark`, the highest event `sequence` the snapshot contains (0 for an empty record); older hosts may omit it, in which case clients derive it from the stored events' own sequences. |
 | `session.load_archived` | `{session, workspace?}` — the same store selection rules as `session.load`, but reads only from that store's archived twin | `{session: <the durable session JSON>, watermark?}` without restoring or otherwise changing the archived record |
 | `session.list_archived` | `{}` | the archived index |
@@ -755,26 +756,26 @@ these are ordinary command replies, with no transport-level wrapper.
 | method | params | result |
 |---|---|---|
 | `skills.catalog` | `{}` | `{skills: […]}` — the registry's installable skills |
-| `skills.installed` | `{}` | `{skills: […], builtin_errors: [{registry: {module_name, package_path}, message}]}` — the global library and current startup sync failures |
-| `skills.content` | `{module_name, version, package_path?}` | `{content}` — the published SKILL.md |
+| `skills.installed` | `{}` | `{skills: […], builtin_errors: [{registry: {module_name}, message}]}` — the global library and current startup sync failures |
+| `skills.content` | `{module_name, version}` | `{content}` — the published SKILL.md |
 | `skills.installed_content` | `{id}` | `{content}` — the installed SKILL.md |
-| `skills.install` | `{module_name, version, package_path?}` | `{installed}` |
+| `skills.install` | `{module_name, version}` | `{installed}` |
 | `skills.uninstall` | `{id}` | `{removed}` |
 | `skills.set_enabled` | `{id, enabled: boolean}` | `{ok: true}` — move an installed entry into or out of `skills/.disabled/` |
 
-Installed entries include an optional `registry: {module_name, package_path}`
-identifying the installed registry skill. Root packages use `package_path: ""`;
-non-registry skills omit `registry`. Every installed entry includes a required
+`module_name` is the standalone skill's `owner/name` in the registry. Installed
+entries with a standalone installation record include `registry: {module_name}`;
+other entries omit `registry`. Every installed entry includes a required
 `enabled: boolean`, derived from its location. Both enabled and disabled entries
 are listed and can be previewed; hand-written entries can also be toggled.
 Every installed entry also includes a required `builtin: boolean`, derived from
-its registry identity and the current host built-in list. Built-in entries can
-be toggled and updated; `skills.uninstall` returns an error directing the user
-to disable them instead. The installed-library success reply includes a required
-`builtin_errors` array (empty on success), whose entries pair a registry identity
-with a startup-sync failure message. These failures coexist with installed
-entries, including an empty library, and clear when the corresponding manual
-installation or update commits.
+its standard directory, registry identity, and the current host built-in list.
+Built-in entries can be toggled and updated; `skills.uninstall` returns an error
+directing the user to disable them instead. The installed-library success reply
+includes a required `builtin_errors` array (empty on success), whose entries pair
+a registry identity with a startup-sync failure message. These failures coexist
+with installed entries, including an empty library, and clear when the
+corresponding manual installation or update commits.
 
 Each desktop backend checks the built-in list once at startup in a background
 task. It installs missing entries and updates entries whose source differs from
@@ -852,7 +853,7 @@ The status shape, also the params of every `auth.changed` notification:
 
 ```jsonc
 {
-  "server_url": "https://seekmoon.moonbitlang.com",
+  "server_url": "https://moonbit365.com",
                                  // signed in: the token's issuer; signed out: the
                                  // SeekMoon relay origin — always present now that
                                  // the relay no longer depends on the chat provider

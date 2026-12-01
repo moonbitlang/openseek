@@ -3,7 +3,6 @@ import {
   "moonbitlang/openseek/cli",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/env",
-  "moonbitlang/x/sys",
 }
 
 warnings = "+unnecessary_annotation"

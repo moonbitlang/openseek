@@ -4,8 +4,8 @@ package "openseek_desktop/frontend/connectors"
 import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbitlang/openseek_connectors/types",
   "openseek_desktop/frontend/i18n",
-  "openseek_desktop/protocol",
 }
 
 // Values
@@ -22,7 +22,7 @@ pub(all) enum Msg {
   Disconnect(String)
   Cancel
   Poll(Int32, String, String)
-  Received(Int32, String?, @protocol.ConnectorReply)
+  Received(Int32, String?, @types.ConnectorReply)
 }
 
 #derive(Eq)

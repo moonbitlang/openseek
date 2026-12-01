@@ -2,25 +2,27 @@
 package "openseek_desktop/backend/internal/github"
 
 import {
+  "moonbitlang/github_workspace",
+  "moonbitlang/github_workspace/types",
   "openseek_desktop/protocol",
 }
 
 // Values
 pub fn canonical_pull_request_url(String) -> String?
 
-pub async fn checkout(@protocol.GithubCheckoutPayload) -> @protocol.GithubCheckoutReply
+pub async fn checkout(@types.GithubCheckoutPayload) -> @types.GithubCheckoutReply
 
-pub async fn checkout_status(@protocol.GithubWorkspacePayload) -> @protocol.GithubCheckoutStatus
+pub async fn checkout_status(@protocol.GithubWorkspacePayload) -> @types.GithubCheckoutStatus
 
-pub async fn current_pull_request(@protocol.GitPullRequestPayload) -> @protocol.GitPullRequestReply
+pub async fn current_pull_request(@protocol.GitPullRequestPayload) -> @types.GitPullRequestReply
 
-pub async fn list(@protocol.GithubListPayload) -> @protocol.GithubListReply
+pub async fn list(@types.GithubListPayload) -> @types.GithubListReply
 
-pub async fn mutate_review(@protocol.GithubReviewMutationPayload) -> @protocol.GithubReviewMutationReply
+pub async fn mutate_review(@types.GithubReviewMutationPayload) -> @types.GithubReviewMutationReply
 
-pub async fn pull_request(@protocol.GithubPullRequestPayload) -> @protocol.GithubPullRequestDetail
+pub async fn pull_request(@types.GithubPullRequestPayload) -> @types.GithubPullRequestDetail
 
-pub async fn pull_request_checks_batch(Array[String]) -> Map[String, PullRequestCheckSnapshot]
+pub async fn pull_request_checks_batch(Array[String]) -> Map[String, @github_workspace.PullRequestCheckSnapshot]
 
 pub async fn pull_request_summaries(@protocol.GithubPullRequestSummariesPayload) -> @protocol.GithubPullRequestSummariesReply
 
@@ -28,19 +30,15 @@ pub async fn pull_request_summary(@protocol.GithubPullRequestSummaryPayload) -> 
 
 pub async fn read_drafts(String?, @protocol.GithubDraftsKey) -> @protocol.GithubDrafts
 
-pub async fn review(@protocol.GithubWorkspacePayload) -> @protocol.GithubReviewReply
+pub async fn review(@protocol.GithubWorkspacePayload) -> @types.GithubReviewReply
 
-pub async fn review_file(@protocol.GithubReviewFilePayload) -> @protocol.GithubReviewFileReply
+pub async fn review_file(@types.GithubReviewFilePayload) -> @types.GithubReviewFileReply
 
 pub async fn write_drafts(String?, @protocol.GithubDrafts) -> @protocol.EmptyReply
 
 // Errors
 pub suberror GithubError {
   InvalidRequest(String)
-  InvalidResponse(String)
-  Unavailable(String)
-  Stale(String)
-  GitFailed(String)
   DraftsUnavailable
 }
 pub fn GithubError::output(Self, &Logger) -> Unit
@@ -48,18 +46,10 @@ pub fn GithubError::to_string(Self) -> String
 pub impl Show for GithubError
 
 // Types and methods
-pub(all) enum PullRequestCheckSnapshot {
-  ChecksOpen(head~ : String, checks~ : PullRequestChecks)
-  ChecksClosed
-  ChecksUnavailable(String)
-}
-
-pub enum PullRequestChecks {
-  ChecksWaiting(retrying~ : Bool)
-  ChecksFailed
-  ChecksPassed(Array[String])
-}
 
 // Type aliases
+pub using @github_workspace {type PullRequestCheckSnapshot}
+
+pub using @github_workspace {type PullRequestChecks}
 
 // Traits

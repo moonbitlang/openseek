@@ -240,3 +240,46 @@ test "a run starting during inline editing keeps the draft and allows cancellati
   let (blocked, _) = closed.update(block, BeginEdit, send, unpin=@cmd.none)
   assert_true(blocked is EditorClosed)
 }
+
+///|
+test "scroll_adjustment_for_delta ignores sub-pixel drift and clamps at zero" {
+  assert_eq(scroll_adjustment_for_delta(400.0, 0.4), None)
+  assert_eq(scroll_adjustment_for_delta(400.0, -0.5), None)
+  assert_eq(scroll_adjustment_for_delta(400.0, 12.5), Some(412.5))
+  assert_eq(scroll_adjustment_for_delta(20.0, -50.0), Some(0.0))
+}
+
+///|
+test "ScrollPosition compares logical anchors by value" {
+  let a : ScrollPosition = Unpinned(
+    Element(
+      row_id=Some("turn-s1"),
+      row=1,
+      block=Some({ container: 0, child: 42, }),
+      offset=-12.0,
+      fallback_top=1200.0,
+    ),
+  )
+  let same : ScrollPosition = Unpinned(
+    Element(
+      row_id=Some("turn-s1"),
+      row=1,
+      block=Some({ container: 0, child: 42, }),
+      offset=-12.0,
+      fallback_top=1200.0,
+    ),
+  )
+  let other_block : ScrollPosition = Unpinned(
+    Element(
+      row_id=Some("turn-s1"),
+      row=1,
+      block=Some({ container: 0, child: 43, }),
+      offset=-12.0,
+      fallback_top=1200.0,
+    ),
+  )
+  assert_true(a == same)
+  assert_true(a != other_block)
+  assert_true(a != Unpinned(PixelOffset(1200.0)))
+  assert_true(a != Pinned)
+}

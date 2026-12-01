@@ -80,8 +80,8 @@ fn MarkerDecorations::update(
   let matched_entries = Array::make(self.entries.length(), false)
   let added : Array[Marker] = []
   for marker in markers {
-    let matched_index = for index in 0..<self.entries.length() {
-      if !matched_entries[index] && self.entries[index].0 == marker {
+    let matched_index = for index, entry in self.entries {
+      if !matched_entries[index] && entry.0 == marker {
         break index
       }
     } nobreak {
@@ -115,8 +115,8 @@ fn MarkerDecorations::update(
     return false
   }
   self.entries = retained
-  for index in 0..<ids.length() {
-    self.entries.push((added[index], ids[index]))
+  for index, id in ids {
+    self.entries.push((added[index], id))
   }
   true
 }

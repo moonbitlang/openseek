@@ -1,3 +1,14 @@
+///|
+fn focused_device_value(
+  state : @rabbita.Val[Model],
+) -> @rabbita.Val[DeviceState?] {
+  state
+  .map(model => model.devices)
+  .map2(state.map(model => model.focused), (devices, channel) => {
+    devices.iter().find_first(dev => dev.channel == channel)
+  })
+}
+
 // The app's entry: the frontend package is the executable, moon emits it as
 // `frontend.js`, and one bundle with one document serves both the proton
 // window and the console page openseek-api hosts. The proton window carries
@@ -541,7 +552,7 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     open_schedules: self.emit(OpenSchedules),
     open_skills: self.emit(OpenSkills),
     open_settings: self.emit(OpenSetup),
-    open_account: self.emit(SettingsSectionSelected(Account)),
+    open_account: self.emit(OpenSettingsAt(Account)),
     sign_in: self.emit(RemoteConnectClicked),
     cancel_sign_in: self.emit(RemoteCancelClicked),
     open_downloads: self.emit(OpenDownloads),
@@ -573,6 +584,7 @@ fn main {
     .bind(value => (@js.Cast::into(value) : String?))
     .unwrap_or("")
   let android = user_agent.contains(" SeekMoonAndroid/")
+  let native_sidebar = user_agent.contains(" SeekMoonIOS/")
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
   let mobile = !desktop && (android || user_agent.contains("Mobi"))
@@ -593,7 +605,10 @@ fn main {
       // Init flows through `update` like any other message, as
       // `with_init(dispatch(Init))` did before the 0.13 migration.
       init=emit => {
-        (initial_model(desktop~, local_console~, android~), emit(Init))
+        (
+          initial_model(desktop~, local_console~, android~, native_sidebar~),
+          emit(Init),
+        )
       },
       update=(model, msg, emit) => {
         let (cmd, next) = match msg {
@@ -667,7 +682,27 @@ fn main {
       subscriptions=(model, emit) => {
         let subs : Array[@sub.Sub] = [
           @sub.on_resize(
-            emit.map(viewport => ViewportResized(width=viewport.width.to_int())),
+            @cmd.Emit(viewport => {
+              if document_hidden() || viewport.height <= 0 {
+                @cmd.none
+              } else {
+                emit(ViewportResized(width=viewport.width.to_int()))
+              }
+            }),
+          ),
+          @sub.on_visibility_change(
+            @cmd.Emit(hidden => {
+              let polling = if model.is_desktop {
+                @cmd.none
+              } else {
+                emit(PageVisibilityChanged(hidden~))
+              }
+              if !hidden && @interop.viewport_width() is Some(width) {
+                @cmd.batch([polling, emit(ViewportResized(width~))])
+              } else {
+                polling
+              }
+            }),
           ),
           app_shortcut_subscription(emit, model),
           language_subscription(emit),
@@ -675,6 +710,7 @@ fn main {
           // therefore unloads its WebSocket immediately; advancing its retry
           // identity replaces only that device's connection.
           model.bridge_subscriptions(emit),
+          model.session_search_subscriptions(emit),
           cloud_mcp_subscriptions(model, emit),
           @cloud.subscriptions(
             model.cloud,
@@ -754,8 +790,8 @@ fn main {
           )
           subs.push(
             window_titlebar_subscription(
-              model.theme.is_dark(model.system_dark),
-              model.app_font_size,
+              model.display.theme.is_dark(model.system_dark),
+              model.display.app_font_size,
               emit.map((_ : Unit) => AppToggleMaximizedRequested),
             ),
           )
@@ -1132,13 +1168,6 @@ fn main {
       ),
       (_, selection_actions) => selection_actions,
     )
-    let skills_views = @skills.component(
-      state.map(model => model.skills_input()),
-      state.map(model => model.skills),
-      state.map(model => model.locale),
-      state.map(model => model.management_dialog is Some(Skills)),
-      emit.map(msg => Skills(msg)),
-    )
     let workspace_settings_input = state.map(model => {
       model.workspace_settings_input()
     })
@@ -1156,30 +1185,6 @@ fn main {
         choose_submodule_timeout: (channel, workspace, value) => {
           emit(WorkspaceSubmoduleTimeoutChosen(channel, workspace, value))
         },
-      },
-    )
-    // `Val::view9` is rabbita's widest composition. Stable overlay pairs share
-    // one slot each without moving their state into the root model.
-    // Reset the filter between visits, but render the closed page too so its
-    // DOM is already mounted before the next opening.
-    let archived_chats_html = state
-      .map(model => model.management_dialog is Some(Settings(ArchivedChats)))
-      .switch_by(
-        _ => {
-          @archived_chats.component(
-            state.map(model => model.locale),
-            state.map(model => model.archived_chat_groups()),
-            archived_chats_actions(emit),
-          )
-        },
-        by=open => if open { "open" } else { "closed" },
-      )
-    let management_pages = @rabbita.Val::map3(
-      skills_views,
-      workspace_settings_html,
-      archived_chats_html,
-      (skills, workspace_settings, archived_chats) => {
-        (skills, workspace_settings, archived_chats)
       },
     )
     let project_source_html = @source_selector.component(
@@ -1209,7 +1214,7 @@ fn main {
       codex_composer_html,
       sidebar_html,
       shell_overlays,
-      management_pages,
+      workspace_settings_html,
       (
         model,
         terminal_html,
@@ -1219,7 +1224,7 @@ fn main {
         codex_composer_html,
         sidebar_html,
         shell_overlays,
-        management_pages,
+        workspace_settings_html,
       ) => {
         view(
           emit,
@@ -1233,7 +1238,7 @@ fn main {
           codex_composer_html,
           sidebar_html,
           shell_overlays,
-          management_pages,
+          workspace_settings_html,
         )
       },
     )
@@ -1253,10 +1258,34 @@ fn main {
     let subagents = state
       .map(model => (model.locale, model.cloud_subagents))
       .map(input => cloud_subagents_dialog(emit, input.0, input.1))
-    @rabbita.Val::map3(shell, context_menu, subagents, (shell, menu, dialog) => {
+    let device = focused_device_value(state)
+    let api = api_settings_value(state, device)
+    let management = management_dialogs(state, device, api, emit)
+    let api_setup = state
+      .map(model => model.api_setup_open)
+      .switch_by(
+        open => {
+          if open {
+            api.map(input => Some(input))
+          } else {
+            @rabbita.Val::constant(None)
+          }
+        },
+        by=open => open.to_string(),
+      )
+      .view(input => {
+        @action_menu.content_region("api-setup", api_setup_modal(emit, input))
+      })
+    shell.view5(context_menu, subagents, management, api_setup, (
+      shell,
+      menu,
+      dialog,
+      management,
+      api_setup,
+    ) => {
       @rui.theme(
         style=["display:contents"],
-        @html.fragment([shell, menu, dialog]),
+        @html.fragment([shell, menu, dialog, management, api_setup]),
       )
     })
   })

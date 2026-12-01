@@ -1,4 +1,8 @@
 ///|
+/// Largest serialized job metadata file read by the engine and Desktop.
+pub const MaxJobRecordBytes : Int64 = 8L * 1024 * 1024
+
+///|
 /// The tracked execution's state. Interrupted means its owner disappeared;
 /// it does not assert that every descendant process was terminated.
 #derive(Eq, Debug)

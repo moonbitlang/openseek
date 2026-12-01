@@ -30,25 +30,15 @@ const Usage : String =
   #|start subagents.
   #|
   #|--path DIR (repeatable) sweeps only packages under DIR. --scouts N runs N
-  #|scouts (default 8, at most 16). --max-prs N changes at most N packages
-  #|(default 8, at most 16), at most 8 at once. --no-pr keeps accepted changes on their local
-  #|branches. FOCUS, joined with spaces, is an emphasis for scouts and workers.
-
-///|
-const DefaultScouts : Int32 = 8
+  #|scouts (default and maximum 16). --max-prs N changes at most N packages
+  #|in parallel (default and maximum 16). --no-pr keeps accepted changes on
+  #|their local branches. FOCUS, joined with spaces, is an emphasis for scouts and workers.
 
 ///|
 const MaxScouts : Int32 = 16
 
 ///|
-const DefaultPrs : Int32 = 8
-
-///|
 const MaxPrs : Int32 = 16
-
-///|
-/// Workers the engine runs at once; a ninth start is refused, not queued.
-const LiveWorkers : Int32 = 8
 
 ///|
 const ScoutSteps : Int32 = 80
@@ -61,8 +51,7 @@ const ReviewSteps : Int32 = 60
 const NameChars : Int32 = 40
 
 ///|
-/// What scouts and workers are told about simplifying MoonBit: what past
-/// sweeps found worth doing, and what they found was not.
+/// MoonBit guidance shared by scouts, workers and reviewers.
 const Guidance : String =
   #|# Simplifying MoonBit safely
   #|
@@ -86,8 +75,19 @@ const Guidance : String =
   #|- Slices for prefixes and suffixes: `xs[:n]`, `s[i:]`.
   #|- Container methods called directly: `xs.any(p)`, not `xs.iter().any(p)`;
   #|  `xs.length()`, not `xs.iter().count()`.
+  #|- When a loop snapshots Map or Set keys just to remove matches, keep the
+  #|  survivors in place: `map.retain((k, _) => !drop(k))` or `set.retain(keep)`.
+  #|  Use a pure predicate independent of the changing collection. If callers
+  #|  need the original and a filtered copy, use `filter`. For a snapshot
+  #|  traversed only once, building a filtered Set adds a second hash table.
   #|- `split_once`, `rev_split_once` and `strip_prefix` instead of index
   #|  arithmetic around `find`.
+  #|- For literal prefix alternatives followed by slicing, an anchored pattern
+  #|  can bind the original suffix: `url =~ (re"^(?i:https?)://", after~)`.
+  #|  A capture such as `(re"/[^?#]*" as path)` can also replace a delimiter scan.
+  #|  Omit `(?i:...)` for a lowercase-only allowlist. Keep any nonempty-suffix
+  #|  guard (`!after.is_empty()`) and downstream URL validation.
+  #|  Check mixed case, an empty suffix and a scheme embedded later in the input.
   #|- Interpolation `"\{a}/\{b}"` instead of `+` chains of strings, when the
   #|  result fits on one line of about 100 columns. `moon fmt` never wraps a
   #|  string literal, so leave a chain that splits a long string across lines.
@@ -122,10 +122,10 @@ const Guidance : String =
   #|confirms a method resolves on the receiver's type before you call it.
 
 ///|
-async fn main {
+fn main {
   let paths : Array[String] = []
-  let mut scouts = DefaultScouts
-  let mut max_prs = DefaultPrs
+  let mut scouts = MaxScouts
+  let mut max_prs = MaxPrs
   let mut publish = true
   let words : Array[String] = []
   for args = @env.args()[1:] {
@@ -187,17 +187,38 @@ async fn main {
   // Scout.
   let groups = slices(packages, scouts)
   let launches : Array[Launch] = []
+  let mut scouts_live : Array[String] = []
+  let slots : Slots = { total: MaxPrs, workers: MaxPrs, }
   for index, group in groups {
-    launches.push(
-      start(
+    for ;; {
+      if slots.total <= 0 && !scouts_live.is_empty() {
+        let ended = wait_any(scouts_live, slots)
+        scouts_live = scouts_live.filter(id => !ended.contains(id))
+        continue
+      }
+      let launch = start(
         "explore",
         scout_input(group, focus),
         "simplify:scout-\{index + 1}",
         ScoutSteps,
-      ),
-    )
+      )
+      match launch {
+        Busy(_) if !scouts_live.is_empty() => slots.total = 0
+        _ => {
+          if launch is Running(id) {
+            scouts_live.push(id)
+            slots.total -= 1
+          }
+          launches.push(launch)
+          break
+        }
+      }
+    }
   }
-  wait_all(launches)
+  while !scouts_live.is_empty() {
+    let ended = wait_any(scouts_live, slots)
+    scouts_live = scouts_live.filter(id => !ended.contains(id))
+  }
   let failures : Array[String] = []
   let mut tokens = 0
   let found : Array[Candidate] = []
@@ -207,7 +228,7 @@ async fn main {
     let name = "scout \{index + 1}"
     let id = match launch {
       Running(id) => id
-      Refused(why) => {
+      Refused(why) | Busy(why) => {
         println("\{name}: not started: \{why}")
         failures.push("\{name} was not started")
         continue
@@ -232,51 +253,83 @@ async fn main {
   }
   // Select: the packages with the most candidates, one unit of work each.
   let works = select(packages, found, max_prs)
-  // Work and review: at most `LiveWorkers` workers at once, and each change
-  // that passes the gate is reviewed as soon as its worker ends.
+  // Each selected package occupies one slot, first as a worker and then,
+  // if its change passes the gate, as a reviewer.
   let live : Map[String, Role] = Map([])
-  let mut next = 0
-  for ;; {
-    while next < works.length() &&
-          live.values().filter(role => role is Worker(_)).count() < LiveWorkers {
-      let index = next
-      next += 1
-      match start_worker(works[index], focus) {
-        Running(id) => live[id] = Worker(index)
-        Refused(why) => {
-          works[index].worker = "not started: \{why}"
-          failures.push(
-            "the worker for \{shown(works[index].pkg.dir)} was not started",
-          )
-        }
+  let pending : Array[Role] = [
+    for index in works.length()>..0 => Worker(index)
+  ]
+  while !pending.is_empty() || !live.is_empty() {
+    while pending.last() is Some(role) {
+      if !live.is_empty() &&
+        (slots.total <= 0 || (role is Worker(_) && slots.workers <= 0)) {
+        break
       }
+      let index = match role {
+        Worker(i) | Reviewer(i) => i
+      }
+      let work = works[index]
+      let launch = match role {
+        Worker(_) => start_worker(work, focus)
+        Reviewer(_) =>
+          start(
+            "explore",
+            review_input(work, work.change.unwrap()),
+            "simplify:review-\{index + 1}",
+            ReviewSteps,
+          )
+      }
+      match launch {
+        Running(id) => {
+          live[id] = role
+          slots.total -= 1
+          if role is Worker(_) {
+            slots.workers -= 1
+          }
+        }
+        Busy(_) if !live.is_empty() =>
+          // Capacity changed between the last wait and this start.
+          break
+        Refused(why) | Busy(why) =>
+          match role {
+            Worker(_) => {
+              work.worker = "not started: \{why}"
+              failures.push(
+                "the worker for \{shown(work.pkg.dir)} was not started",
+              )
+            }
+            Reviewer(_) => {
+              work.review = Unreviewed("not started: \{why}")
+              failures.push(
+                "the review of \{shown(work.pkg.dir)} was not started",
+              )
+            }
+          }
+      }
+      ignore(pending.pop())
     }
     if live.is_empty() {
       break
     }
-    for id in wait_any(live.keys().collect()) {
+    for id in wait_any(live.keys().collect(), slots) {
       guard live.get(id) is Some(role) else { continue }
       let end = finish(id)
-      // The host reports a worker ended once its outcome is recorded, and
-      // captures its worktree after that: until the capture is done, it is
-      // still running, and it still holds one of the host's worker slots.
-      if role is Worker(_) &&
-        end.subagent
-        is {
-          "workspace": {
-            "worktree": { "state": { "kind": "working", .. }, .. },
-            ..
-          },
-          ..
-        } {
-        continue
-      }
       live.remove(id)
       tokens += end.tokens
       match role {
         Worker(index) => {
           let work = works[index]
-          if end.report is None {
+          if end.report is Some(report) {
+            if report is { "post_edit_check_timeouts": Number(count, ..), .. } &&
+              count > 0 {
+              work.validation.push(
+                "worker: automatic post-edit moon check timed out on \{count.to_int()} edit(s)",
+              )
+            }
+            work.validation.push(
+              "worker: \{validation_summary(text_field(report, "verification"))}",
+            )
+          } else {
             failures.push(
               "the worker for \{shown(work.pkg.dir)} did not report",
             )
@@ -286,28 +339,25 @@ async fn main {
             Ok(change) => {
               work.worker = "committed \{short(change.commit)}"
               work.change = Some(change)
-              let launch = start(
-                "explore",
-                review_input(work, change),
-                "simplify:review-\{index + 1}",
-                ReviewSteps,
-              )
-              match launch {
-                Running(id) => live[id] = Reviewer(index)
-                Refused(why) => {
-                  work.review = Unreviewed("not started: \{why}")
-                  failures.push(
-                    "the review of \{shown(work.pkg.dir)} was not started",
-                  )
-                }
-              }
+              pending.push(Reviewer(index))
             }
           }
         }
         Reviewer(index) => {
           let work = works[index]
           work.review = match end.report {
-            Some(report) => verdict(report)
+            Some(report) => {
+              let answer = text_field(report, "answer").replace_all(
+                old="\\n",
+                new="\n",
+              )
+              work.validation.push("reviewer: \{validation_summary(answer)}")
+              if report is { "unresolved": String(detail), .. } &&
+                !detail.is_blank() {
+                work.validation.push("reviewer unresolved: \{detail}")
+              }
+              verdict(report, answer)
+            }
             None => {
               failures.push(
                 "the review of \{shown(work.pkg.dir)} did not report",
@@ -332,7 +382,11 @@ async fn main {
             // The change lives on origin now; the worker's local branch is
             // only clutter in the repository.
             ignore(
-              run_output("git", ["branch", "-D", change.branch], timeout_ms=30000),
+              run_output(
+                "git",
+                ["branch", "-D", change.branch],
+                timeout_ms=30000,
+              ),
             ) catch {
               _ => ()
             }
@@ -602,6 +656,7 @@ priv struct Work {
   pkg : Package
   candidates : Array[Candidate]
   name : String
+  validation : Array[String]
   mut worker : String
   mut change : Change?
   mut review : Review
@@ -639,6 +694,7 @@ fn select(
         pkg: entry.0,
         candidates: entry.1,
         name: worktree_name(entry.0.dir),
+        validation: [],
         worker: "not started",
         change: None,
         review: Pending,
@@ -725,6 +781,8 @@ async fn start_worker(work : Work, focus : String) -> Launch {
     $|- First read the AGENTS.md files on the path from the repository root to `\{dir}`, and the guidance they link, and run the validation they require for this package.
     $|- At least run `moon check` and `moon test` for the package in its module or workspace, with the target it needs. Then run `moon fmt` with the package path only, never over the whole module (a newer toolchain can rewrite other packages' files), and confirm pkg.generated.mbti is unchanged.
     $|- Report status done only when every required check passed, and name each command and its result in verification. If you change nothing, say why.
+    $|- End verification with the validation summary described below, even for partial or unchanged work.
+    $|\{ValidationSummaryInstructions}
   let started = @tools.call("subagent", {
     "kind": "worker",
     "input": { "task": task, "context": Guidance },
@@ -736,6 +794,7 @@ async fn start_worker(work : Work, focus : String) -> Launch {
   })
   match started.data {
     Some({ "job_id": String(id), .. }) => Running(id)
+    Some({ "reason": "capacity", .. }) => Busy(started.content)
     _ => Refused(started.content)
   }
 }
@@ -798,6 +857,7 @@ fn review_input(work : Work, change : Change) -> Json {
     $|
     $|## The author's summary (a claim, not evidence)
     $|\{change.summary}
+    $|Worker verification: \{change.verification}
     $|
     $|## The criteria
     $|- Behavior is unchanged, including error paths, side-effect order and timing.
@@ -810,6 +870,8 @@ fn review_input(work : Work, change : Change) -> Json {
     $|VERDICT: ACCEPT
     $|VERDICT: REJECT
     $|followed by your reasoning. Cite each problem with its file, line and a short note.
+    $|End your answer with the validation summary described below. Include limitations even when accepting the change.
+    $|\{ValidationSummaryInstructions}
   { "query": query, "hints": Guidance }
 }
 
@@ -817,8 +879,7 @@ fn review_input(work : Work, change : Change) -> Json {
 /// The reviewer's verdict, read strictly: the answer's first line must be
 /// the verdict token alone (trailing periods aside). A literal `\n` also ends
 /// the line, as live children sometimes write one instead of a newline.
-fn verdict(report : Json) -> Review {
-  let answer = text_field(report, "answer").replace_all(old="\\n", new="\n")
+fn verdict(report : Json, answer : String) -> Review {
   let (head, reasoning) = match answer.trim().split("\n").to_array() {
     [] => ("", "")
     [head, .. rest] =>
@@ -933,8 +994,25 @@ async fn open_pr(
 }
 
 ///|
-/// Print one line per chosen package, a rejected change's reasons, and the
-/// totals; fail when the run was incomplete.
+const ValidationSummaryInstructions : String =
+  #|On a separate line beginning "Validation: ", list checks that failed, timed out, could not run, or were skipped, including automatic checks after edits. Give the cause and the result of any retry or baseline comparison. Keep recovered issues in this line. If checks passed on the first try, name them briefly. If you ran no checks, say so.
+
+///|
+/// Older or free-form reports still carry evidence. Keep it when the child
+/// didn't supply the compact line instead of inferring that validation passed.
+fn validation_summary(text : String) -> String {
+  let summary = match text.strip_prefix("Validation:") {
+    Some(detail) => Some(detail)
+    None => text.split_once("\nValidation:").map(pair => pair.1)
+  }
+  match summary {
+    Some(detail) if !detail.is_blank() => detail.trim().to_owned()
+    _ => text
+  }
+}
+
+///|
+/// Print each package's outcome and validation, then the sweep totals.
 fn report(
   packages : Array[Package],
   works : Array[Work],
@@ -966,6 +1044,9 @@ fn report(
     println(
       "\{shown(work.pkg.dir)}: candidates=\{work.candidates.length()} worker=\{work.worker} review=\{review} pr=\{work.pr}",
     )
+    for detail in work.validation {
+      println("  validation (\{shown(work.pkg.dir)}): \{detail}")
+    }
     if work.review is Rejected(why) {
       println("  rejected: \{why}")
     }
@@ -987,6 +1068,7 @@ fn report(
 /// One child's launch: running as a job, or refused with the reason.
 priv enum Launch {
   Running(String)
+  Busy(String)
   Refused(String)
 }
 
@@ -1013,30 +1095,37 @@ async fn start(
   })
   match started.data {
     Some({ "job_id": String(id), .. }) => Running(id)
+    Some({ "reason": "capacity", .. }) => Busy(started.content)
     _ => Refused(started.content)
   }
 }
 
 ///|
-/// Wait until every running child has ended.
-async fn wait_all(launches : Array[Launch]) -> Unit {
-  let mut pending = [ for launch in launches if launch is Running(id) => id ]
-  while pending is [_, ..] {
-    let ended = wait_any(pending)
-    pending = pending.filter(id => !ended.contains(id))
-  }
+priv struct Slots {
+  mut total : Int32
+  mut workers : Int32
 }
 
 ///|
 /// Wait until at least one of `ids` has ended, or a minute has passed, and
 /// return the ones that ended.
-async fn wait_any(ids : Array[String]) -> Array[String] {
+async fn wait_any(ids : Array[String], slots : Slots) -> Array[String] {
   let waited = @tools.call("job_wait", {
     "job_ids": Json::array(ids.map(Json::string)),
   })
-  guard waited.data is Some({ "jobs": Array(jobs), .. }) else {
+  guard waited.data
+    is Some(
+      {
+        "jobs": Array(jobs),
+        "free_slots": Number(total, ..),
+        "free_workers": Number(workers, ..),
+        ..
+      },
+    ) else {
     fail(waited.content)
   }
+  slots.total = total.to_int()
+  slots.workers = workers.to_int()
   [
     for job in jobs if !(job is { "state": "running", .. }) &&
     job is { "job_id": String(id), .. } => id

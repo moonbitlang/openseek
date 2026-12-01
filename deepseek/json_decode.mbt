@@ -188,8 +188,3 @@ pub impl FromJson for ChatResponse with fn from_json(
   }
   { content, reasoning_content, tool_calls, usage, }
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend ChatResponse with FromJson::{from_json}

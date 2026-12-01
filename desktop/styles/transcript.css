@@ -53,10 +53,10 @@
   padding-inline: 2em;
 }
 
-/* render_rows_once_after_mount primes remembered row heights before offscreen
-   content is skipped. The 120px fallback covers rows not yet measured. */
+/* Skip layout for offscreen stream rows; scroll_anchor.mbt keeps returning
+   conversations and prepended history pages aligned without priming them. */
 .stream > :not(.empty, .transcript-run-status) {
-  content-visibility: var(--stream-rows-visibility, auto);
+  content-visibility: auto;
   contain-intrinsic-size: auto 120px;
 }
 

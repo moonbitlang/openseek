@@ -53,7 +53,7 @@ fn log_command(link : String?) -> Json {
 }
 
 ///|
-async fn main {
+fn main {
   let command = @argparse.Command(
     "ci-watch.mbtx",
     about="Monitor observed GitHub PR checks, not merge readiness. Requires authenticated gh. Read-only; no reruns or merges.",

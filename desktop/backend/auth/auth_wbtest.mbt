@@ -69,21 +69,23 @@ test "auth.json codec round-trips and reads corruption as signed out" {
 }
 
 ///|
-test "a sign-in saved against the legacy origin loads as the current one" {
+test "a sign-in saved against a legacy origin loads as the current one" {
   let session = sample_session(avatar="")
   guard session_to_json(session) is Object(fields) else {
     fail("expected an object")
   }
-  fields["server_url"] = Json(LegacyAccountOrigin)
-  guard session_from_json(Json::object(fields)) is Some(reloaded) else {
-    fail("a legacy-origin sign-in was dropped")
+  for legacy in [PreviousAccountOrigin, LegacyAccountOrigin] {
+    fields["server_url"] = Json(legacy)
+    guard session_from_json(Json::object(fields)) is Some(reloaded) else {
+      fail("a legacy-origin sign-in was dropped: \{legacy}")
+    }
+    assert_true(reloaded.server_url == AccountOrigin)
+    assert_true(reloaded.account.token == "ts_secret")
+    assert_true(
+      reloaded.device.map(device => device.token) ==
+      session.device.map(device => device.token),
+    )
   }
-  assert_true(reloaded.server_url == AccountOrigin)
-  assert_true(reloaded.account.token == "ts_secret")
-  assert_true(
-    reloaded.device.map(device => device.token) ==
-    session.device.map(device => device.token),
-  )
   fields["server_url"] = Json("https://elsewhere.example")
   assert_true(session_from_json(Json::object(fields)) is None)
 }
@@ -165,7 +167,7 @@ test "store transitions dedup their auth.changed edges" {
   guard store.desired_connector() is Some(config) else {
     fail("signed-in store offered no connector config")
   }
-  assert_true(config.relay_url == "wss://seekmoon.moonbitlang.com/v1/tunnel")
+  assert_true(config.relay_url == "wss://moonbit365.com/v1/tunnel")
   // Registration flips once; a repeat is not a visible change.
   assert_true(store.mark_registered("d_abc"))
   assert_false(store.mark_registered("d_abc"))
@@ -231,7 +233,7 @@ test "status shapes" {
     Some({
       id: "d_abc",
       name: "My Mac",
-      url: "https://seekmoon.moonbitlang.com/device/d_abc/chat",
+      url: "https://moonbit365.com/device/d_abc/chat",
     }),
   )
   // The transport encoding must not accidentally disclose the stored token.
@@ -260,7 +262,7 @@ async test "the loopback listener takes the matching redirect and ignores strays
     let (granted, body) = browser.wait()
     let granted_page = body.text()
     assert_true(granted.code == 200)
-    assert_true(granted_page.contains("Return to SeekMoon"))
+    assert_true(granted_page.contains("Return to MoonBit 365"))
     assert_false(granted_page.contains("?device="))
     // The loopback page is self-contained, but its palette stays on the same
     // semantic contract as the app instead of reviving the retired short names.
@@ -284,8 +286,8 @@ test "cancel only lands on a live sign-in" {
 ///|
 test "url derivations" {
   inspect(
-    tunnel_url("https://seekmoon.moonbitlang.com"),
-    content="wss://seekmoon.moonbitlang.com/v1/tunnel",
+    tunnel_url("https://moonbit365.com"),
+    content="wss://moonbit365.com/v1/tunnel",
   )
   inspect(
     tunnel_url("http://127.0.0.1:3000/"),

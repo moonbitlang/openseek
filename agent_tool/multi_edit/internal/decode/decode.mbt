@@ -208,13 +208,3 @@ fn optional_positive_int(
     _ => fail("\{prefix}.\{name} to be an integer")
   }
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend MultiEditArgs with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend MultiEditItem with Debug::{to_repr}

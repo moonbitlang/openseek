@@ -27,13 +27,10 @@ fn ReviewFileFilter::matches(
   original : @pathx.Relative?,
 ) -> Bool {
   change_path_matches(path, original, self.query) &&
-  (
-    self.extensions is None ||
-    (
-      self.extensions is Some(selected) &&
-      selected.contains(change_extension(path))
-    )
-  )
+  (match self.extensions {
+    None => true
+    Some(selected) => selected.contains(change_extension(path))
+  })
 }
 
 ///|
@@ -162,7 +159,7 @@ fn change_extension_options(state : State) -> Array[(String?, Int32)] {
       }
     }
   }
-  let options = counts.iter().to_array()
+  let options = counts.to_array()
   options.sort_by((a, b) => {
     extension_label(a.0).lexical_compare(extension_label(b.0))
   })

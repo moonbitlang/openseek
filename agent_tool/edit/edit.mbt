@@ -1,4 +1,11 @@
 ///|
+/// Settings for the check after an edit has been written.
+pub(all) struct PostEditCheck {
+  project_timeout_ms : Int32
+  on_timeout : () -> Unit
+}
+
+///|
 /// Tool definition for `edit`: replaces exact text in `arguments.path`.
 ///
 /// ## Arguments
@@ -55,6 +62,7 @@ pub fn definition(
   workspace_root~ : String = ".",
   file_state~ : @agent_tool.FileStateMap = FileStateMap(),
   write_scope? : @write_scope.WriteScope,
+  post_check? : PostEditCheck,
 ) -> @agent_tool.AgentToolDefinition {
   AgentToolDefinition(
     program_callable=true,
@@ -177,6 +185,7 @@ pub fn definition(
         file_state,
         arguments,
         write_scope?,
+        post_check?,
       )
     }),
   )
@@ -188,6 +197,7 @@ async fn execute_with_workspace(
   file_state : @agent_tool.FileStateMap,
   arguments : Json,
   write_scope? : @write_scope.WriteScope,
+  post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
   let input = @decode.decode(arguments) catch {
     error => {
@@ -215,7 +225,7 @@ async fn execute_with_workspace(
   }
   // A filesystem failure (a missing or unreadable file) is an outcome of
   // this tool, with data, not a raise for the dispatcher to render without.
-  edit_file(input, path~, file_state~, write_scope?) catch {
+  edit_file(input, path~, file_state~, write_scope?, post_check?) catch {
     error =>
       failure(
         path,
@@ -232,6 +242,7 @@ async fn edit_file(
   path~ : String,
   file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
+  post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
   // Every failure names the file it tried to edit so the viz can show
   // `→ edit · edit <file> 🚩` on the folded call line.
@@ -304,6 +315,7 @@ async fn edit_file(
       ok_brief~,
       file_state~,
       write_scope?,
+      post_check?,
     )
   }
   let (norm_content, offset_map) = @matching.normalize_content_for_matching(
@@ -357,6 +369,7 @@ async fn edit_file(
     ok_brief="edited \{@agent_tool.brief_basename(path)}:\{match_line} (1×)",
     file_state~,
     write_scope?,
+    post_check?,
   )
 }
 
@@ -758,6 +771,7 @@ async fn commit_edit(
   ok_brief~ : String,
   file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
+  post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
   if @manifest_error.write_error(path, new_content) is Some(message) {
     return failure(path, message, fail_brief, outcome="error")
@@ -800,10 +814,10 @@ async fn commit_edit(
   // them, and a target that changes before the write refuses the edit.
   let target = resolved_target(path)
   let identities_before = check_identities(check_from)
-  async fn check_tree() -> @auto_check.CheckOutcome {
+  async fn check_tree(project_timeout_ms : Int32?) -> @auto_check.CheckOutcome {
     let mut merged : @auto_check.CheckErrors? = None
     for spelling in check_from {
-      match @auto_check.check(spelling) {
+      match @auto_check.check(spelling, project_timeout_ms?) {
         Checked(tally) =>
           merged = Some(
             match merged {
@@ -826,7 +840,7 @@ async fn commit_edit(
   let baseline = if guards.errors is None && guards.warnings is None {
     None
   } else {
-    let measured = match check_tree() {
+    let measured = match check_tree(None) {
       Checked(tally) if tally.truncated => return not_verified(TruncatedCapture)
       Checked(tally) => Some(tally)
       // Guards are moot only when the file belongs to no project at all; a
@@ -928,7 +942,13 @@ async fn commit_edit(
   if baseline is None {
     record()
   }
-  let after = check_tree()
+  let project_timeout_ms = post_check.map(settings => {
+    settings.project_timeout_ms
+  })
+  let after = check_tree(project_timeout_ms)
+  if after is Unavailable("timed out") && post_check is Some(settings) {
+    (settings.on_timeout)()
+  }
   // The identity pinned before the baseline must still hold after the check:
   // a link or project replaced meanwhile makes the tally about another tree.
   let after = if baseline is Some(_) &&

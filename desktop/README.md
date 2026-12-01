@@ -227,12 +227,14 @@ entry in its current location, preserving its enabled state. Existing chats
 keep their saved system prompt; toggling does not refresh that prompt.
 
 The desktop backend automatically installs and updates its built-in skills:
-`moonbitlang/typst` and `moonbitlang/office-cli`. Existing module-based installs
-of Typst (`cli`) and Office retain their directories and enabled state when
-updated to standalone skills. At each local or remote host startup, a background task reads the registry catalog and
-installs missing or changed versions. Matching versions keep their existing
-files. Built-in entries carry a badge, support manual updates and enablement,
-and stay installed while listed in `backend/internal/skillmarket/builtin.mbt`.
+`moonbitlang/typst`, `moonbitlang/office-cli`, and `moonbit-community/proton`.
+At each local or remote host startup, a background task reads the registry
+catalog and installs missing or changed versions in each skill's standard
+directory, derived from its registry name. Sync leaves entries in other
+directories untouched, even if their installation record has the same registry
+identity. Matching versions keep their existing files. Built-in entries carry
+a badge, support manual updates and enablement, and stay installed while listed
+in [`skill_library/builtin.mbt`](../skill_library/builtin.mbt).
 Disabled entries continue receiving updates and remain disabled. A skill removed
 from that list becomes an ordinary installed skill with its files and enabled
 state preserved.
@@ -731,10 +733,10 @@ moon run package/macos -- --release --no-open --target dmg
 moon run package/macos -- --release --no-open --target zip
 ```
 
-- `dist/SeekMoon.dmg` is for first-time installation. It
+- `dist/MoonBit365.dmg` is for first-time installation. It
   contains the app and an `/Applications` shortcut so users can install by
   dragging the app into Applications.
-- `dist/SeekMoon.app.zip` carries the same app for in-app
+- `dist/MoonBit365.app.zip` carries the same app for in-app
   updates.
 
 `--target` is the compatible repeatable package option. The `dmg` and `zip`

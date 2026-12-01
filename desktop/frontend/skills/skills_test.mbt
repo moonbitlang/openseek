@@ -4,25 +4,6 @@
 // entry points `frontend` drives.
 
 ///|
-test "skill reply errors stay distinct from empty successful lists" {
-  let message = "GET https://mooncakes.io/api/v0/skills returned HTTP 503"
-  try @skills.catalog_from_reply(SkillsCatalogError(message)) catch {
-    error => assert_eq(@interop.bridge_error_text(error), message)
-  } noraise {
-    _ => fail("expected a catalog reply error")
-  }
-  try @skills.installed_from_reply(InstalledSkillsError(message)) catch {
-    error => assert_eq(@interop.bridge_error_text(error), message)
-  } noraise {
-    _ => fail("expected an installed skills reply error")
-  }
-  assert_true(@skills.catalog_from_reply(SkillsCatalog([])).is_empty())
-  assert_true(
-    @skills.installed_from_reply(InstalledSkills([], builtin_errors=[])).is_empty(),
-  )
-}
-
-///|
 fn emit() -> @cmd.Emit[@skills.Msg] {
   @cmd.Emit(_ => @cmd.none)
 }
@@ -51,12 +32,11 @@ fn input(installed~ : Array[@skills.InstalledItem] = []) -> @skills.Input {
 ///|
 fn market_item(
   version~ : String = "1.0.0",
-  package_path~ : String = "",
+  module_name~ : String = "acme/widget",
 ) -> @skills.MarketItem {
   {
-    name: "acme/widget",
-    module_name: "acme/widget",
-    package_path,
+    name: module_name,
+    module_name,
     version,
     description: "Build widgets fast.",
     author: "acme",
@@ -237,7 +217,7 @@ test "uninstall is keyed by the library id and deduplicated" {
       name: "widget",
       description: "",
       source: "acme/widget@1.0.0",
-      registry: Some({ module_name: "acme/widget", package_path: "", }),
+      registry: Some({ module_name: "acme/widget", }),
       builtin: false,
       enabled: true,
     },
@@ -256,58 +236,6 @@ test "uninstall is keyed by the library id and deduplicated" {
 }
 
 ///|
-test "catalog replies decode and skip odd entries" {
-  let items = @skills.catalog_from_reply(
-    SkillsCatalog([
-      {
-        name: "acme/widget",
-        module_name: "acme/widget",
-        package_path: "",
-        version: "1.0.0",
-        description: "Build widgets fast.",
-        author: "acme",
-        repository: "https://example.com/acme/widget",
-      },
-      {
-        name: "odd",
-        module_name: "",
-        package_path: "",
-        version: "1.0.0",
-        description: "",
-        author: "",
-        repository: "",
-      },
-    ]),
-  )
-  guard items is [item] else { fail("expected exactly one catalog item") }
-  assert_eq(item.name, "acme/widget")
-  assert_eq(item.module_name, "acme/widget")
-  assert_eq(item.version, "1.0.0")
-  assert_eq(item.description, "Build widgets fast.")
-  assert_eq(@skills.source_label(item), "acme/widget@1.0.0")
-}
-
-///|
-test "subpackage skills carry their package path in the source label" {
-  let items = @skills.catalog_from_reply(
-    SkillsCatalog([
-      {
-        name: "alice/alpha/cmd/run",
-        module_name: "alice/alpha",
-        package_path: "cmd/run",
-        version: "0.2.0",
-        description: "Run alpha commands",
-        author: "",
-        repository: "",
-      },
-    ]),
-  )
-  guard items is [item] else { fail("expected one catalog item") }
-  assert_eq(@skills.source_label(item), "alice/alpha@0.2.0/cmd/run")
-  assert_eq(item.author, "")
-}
-
-///|
 test "installed skill replies decode, with name falling back to id" {
   let items = @skills.installed_from_reply(
     InstalledSkills(
@@ -317,7 +245,7 @@ test "installed skill replies decode, with name falling back to id" {
           name: "widget",
           description: "Build widgets fast.",
           source: "acme/widget@1.0.0",
-          registry: Some({ module_name: "acme/widget", package_path: "", }),
+          registry: Some({ module_name: "acme/widget", }),
           builtin: true,
           enabled: true,
         },
@@ -362,7 +290,7 @@ test "an install blocks uninstall after a library refresh until completion" {
     name: "widget",
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", package_path: "", }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled: true,
   }
@@ -404,7 +332,7 @@ test "an uninstall retains its source after removal and releases only itself" {
     name: "widget",
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", package_path: "", }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled: true,
   }
@@ -431,7 +359,7 @@ test "an uninstall retains its source after removal and releases only itself" {
   )
   assert_true(duplicate == busy)
   // An unrelated skill remains actionable, and finishing it cannot release this one.
-  let other = market_item(package_path="other")
+  let other = market_item(module_name="acme/other")
   let (_, concurrent, _) = blocked.handle(
     emit(),
     @skills.Install(other),
@@ -442,7 +370,7 @@ test "an uninstall retains its source after removal and releases only itself" {
     emit(),
     @skills.ActionDone(
       library=@skills.Host(@interop.ChannelId::Local),
-      action=@skills.Installing(source=@skills.source_label(other)),
+      action=@skills.Installing(source="acme/other@1.0.0"),
       error=None,
     ),
     input(),
@@ -473,7 +401,7 @@ test "detail navigation preserves library errors without mutating state" {
     name: "widget",
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", package_path: "", }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled: true,
   }
@@ -505,7 +433,7 @@ fn builtin_widget() -> @skills.InstalledItem {
     name: "widget",
     description: "",
     source: "acme/widget@0.9.0",
-    registry: Some({ module_name: "acme/widget", package_path: "", }),
+    registry: Some({ module_name: "acme/widget", }),
     enabled: true,
     builtin: true,
   }

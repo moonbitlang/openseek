@@ -30,14 +30,12 @@ fn margin_decorations_to_render(
 ) -> Array[WholeMarginDecoration] {
   let result : Array[WholeMarginDecoration] = []
   for decoration in decorations {
-    match decoration.options.margin_class_name {
-      Some(class_name) =>
-        result.push({
-          start_line_number: decoration.range.start_line_number,
-          end_line_number: decoration.range.end_line_number,
-          class_name,
-        })
-      None => ()
+    if decoration.options.margin_class_name is Some(class_name) {
+      result.push({
+        start_line_number: decoration.range.start_line_number,
+        end_line_number: decoration.range.end_line_number,
+        class_name,
+      })
     }
   }
   result

@@ -95,6 +95,19 @@ base with the default branch; the focus text, if any, becomes the review
 criteria. It sends the same prompt as Desktop's `/ultrareview`, which the
 transcript shows as the turn's prompt, and runs only while no task is running.
 
+`/simplify [focus]` starts a turn that asks the agent to run the bundled
+simplify sweep (`@builtin/simplify.mbtx`), which opens one pull request per
+package it simplifies; the focus text, if any, is passed to the workflow. It
+sends the same prompt as Desktop's `/simplify`. When the workflow's own
+preflight refuses to start (for example, uncommitted changes to tracked
+files), the agent is told to report why and stop rather than work around it.
+
+`/shrink [focus]` starts a turn when the TUI is idle. It sends the same prompt
+as Desktop's `/shrink`. The bundled `@builtin/shrink.mbtx` workflow looks for unused
+public API and opens one stacked pull request per accepted round. For example,
+`/shrink focus on the parser` passes that focus to the workers. If the run
+stops with a continuation, the agent shows it so you can decide whether to resume.
+
 `/inspect` shows the session live in the browser. It starts (or reuses) the
 session viewer for `--session-root`, `moonx moonbitlang/inspect@0.1.0 --ensure
 --watch`, in the background, and adds its link to the transcript on a line of

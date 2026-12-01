@@ -549,9 +549,7 @@ async test "a second --ensure reuses the first; the token and Host gate the rest
       assert_eq(allowed.code, 200)
       // Opening with ?t= leaves the token in an HttpOnly cookie for the page.
       assert_true(
-        allowed.cookies
-        .iter()
-        .any(cookie => {
+        allowed.cookies.any(cookie => {
           cookie.name == "openseek_inspect_\{port}" &&
           cookie.value == token &&
           cookie.http_only &&

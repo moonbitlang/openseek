@@ -25,50 +25,49 @@ test "account preferences require explicit boolean consent" {
 test "preferences wait for confirmation, reject duplicates and retain saved values on failure" {
   let dispatch = test_dispatch()
   let (_, loading) = update(dispatch, OpenSetup, integrated_cloud_model())
-  assert_true(loading.account_preferences.pending)
-  let request = loading.account_preferences.request
+  assert_true(loading.account_controls.preferences.pending)
+  let request = loading.account_controls.preferences.request
   let (_, loaded) = update(
     dispatch,
     AccountPreferencesLoaded(request, Ok(false)),
     loading,
   )
-  let (_, account) = update(dispatch, SettingsSectionSelected(Account), loaded)
-  let (_, archived) = update(
-    dispatch,
-    SettingsSectionSelected(ArchivedChats),
-    account,
-  )
-  assert_true(account.account_preferences == loaded.account_preferences)
-  assert_true(archived.account_preferences == loaded.account_preferences)
-  let (_, saving) = update(dispatch, AccountPreferencesChanged(true), account)
-  assert_true(saving.account_preferences.pending)
-  assert_eq(saving.account_preferences.value, Some(false))
+  let (_, saving) = update(dispatch, AccountPreferencesChanged(true), loaded)
+  assert_true(saving.account_controls.preferences.pending)
+  assert_eq(saving.account_controls.preferences.value, Some(false))
   let (_, duplicate) = update(dispatch, AccountPreferencesChanged(true), saving)
-  assert_true(duplicate.account_preferences == saving.account_preferences)
-  let request = saving.account_preferences.request
+  assert_true(
+    duplicate.account_controls.preferences ==
+    saving.account_controls.preferences,
+  )
+  let request = saving.account_controls.preferences.request
   let (_, failed) = update(
     dispatch,
     AccountPreferencesLoaded(request, Err(Http(400))),
     saving,
   )
-  assert_eq(failed.account_preferences.value, Some(false))
-  assert_true(failed.account_preferences.error is Some(@cloud_client.Http(400)))
-  assert_false(failed.account_preferences.pending)
+  assert_eq(failed.account_controls.preferences.value, Some(false))
+  assert_true(
+    failed.account_controls.preferences.error is Some(@cloud_client.Http(400)),
+  )
+  assert_false(failed.account_controls.preferences.pending)
   let (_, saving) = update(dispatch, AccountPreferencesChanged(true), failed)
-  let request = saving.account_preferences.request
+  let request = saving.account_controls.preferences.request
   let (_, saved) = update(
     dispatch,
     AccountPreferencesLoaded(request, Ok(true)),
     saving,
   )
-  assert_eq(saved.account_preferences.value, Some(true))
-  assert_true(saved.account_preferences.error is None)
+  assert_eq(saved.account_controls.preferences.value, Some(true))
+  assert_true(saved.account_controls.preferences.error is None)
   let (_, stale) = update(
     dispatch,
     AccountPreferencesLoaded(request, Ok(false)),
     saved,
   )
-  assert_true(stale.account_preferences == saved.account_preferences)
+  assert_true(
+    stale.account_controls.preferences == saved.account_controls.preferences,
+  )
 }
 
 ///|
@@ -81,21 +80,24 @@ test "account changes fence old preference reads and writes even after returning
     let pending = if saving {
       let (_, loaded) = update(
         dispatch,
-        AccountPreferencesLoaded(loading.account_preferences.request, Ok(false)),
+        AccountPreferencesLoaded(
+          loading.account_controls.preferences.request,
+          Ok(false),
+        ),
         loading,
       )
       update(dispatch, AccountPreferencesChanged(true), loaded).1
     } else {
       loading
     }
-    let old_request = pending.account_preferences.request
+    let old_request = pending.account_controls.preferences.request
     let (_, signed_out) = update(
       dispatch,
       AccountLoaded(pending.account_epoch, Ok(None)),
       pending,
     )
-    assert_eq(signed_out.account_preferences.value, None)
-    assert_false(signed_out.account_preferences.pending)
+    assert_eq(signed_out.account_controls.preferences.value, None)
+    assert_false(signed_out.account_controls.preferences.pending)
     let (_, other) = update(
       dispatch,
       AccountLoaded(
@@ -111,7 +113,9 @@ test "account changes fence old preference reads and writes even after returning
       AccountPreferencesLoaded(old_request, Ok(true)),
       other,
     )
-    assert_true(ignored.account_preferences == other.account_preferences)
+    assert_true(
+      ignored.account_controls.preferences == other.account_controls.preferences,
+    )
     let (_, returned) = update(
       dispatch,
       AccountLoaded(other.account_epoch, Ok(Some(account))),
@@ -122,8 +126,11 @@ test "account changes fence old preference reads and writes even after returning
       AccountPreferencesLoaded(old_request, Ok(true)),
       returned,
     )
-    assert_true(ignored.account_preferences == returned.account_preferences)
-    assert_eq(ignored.account_preferences.value, None)
+    assert_true(
+      ignored.account_controls.preferences ==
+      returned.account_controls.preferences,
+    )
+    assert_eq(ignored.account_controls.preferences.value, None)
   }
 }
 
@@ -134,17 +141,20 @@ test "browser logout retires preference callbacks before its HTTP request finish
     ..integrated_cloud_model(),
     is_desktop: false,
   })
-  let request = loading.account_preferences.request
+  let request = loading.account_controls.preferences.request
   let (_, signing_out) = update(dispatch, Console(SignOutClicked), loading)
   assert_true(signing_out.console.busy)
-  assert_eq(signing_out.account_preferences.value, None)
-  assert_false(signing_out.account_preferences.pending)
+  assert_eq(signing_out.account_controls.preferences.value, None)
+  assert_false(signing_out.account_controls.preferences.pending)
   let (_, ignored) = update(
     dispatch,
     AccountPreferencesLoaded(request, Ok(true)),
     signing_out,
   )
-  assert_true(ignored.account_preferences == signing_out.account_preferences)
+  assert_true(
+    ignored.account_controls.preferences ==
+    signing_out.account_controls.preferences,
+  )
 }
 
 ///|
@@ -154,11 +164,11 @@ test "an expired preference credential uses the existing account expiry flow" {
   let (_, expired) = update(
     dispatch,
     AccountPreferencesLoaded(
-      loading.account_preferences.request,
+      loading.account_controls.preferences.request,
       Err(Unauthorized),
     ),
     loading,
   )
   assert_true(expired.account is None)
-  assert_eq(expired.account_preferences.value, None)
+  assert_eq(expired.account_controls.preferences.value, None)
 }

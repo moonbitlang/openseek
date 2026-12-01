@@ -9,7 +9,7 @@ import {
 ---
 
 ///|
-async fn main {
+fn main {
   let args = @env.args()[1:]
   guard args is [scratch, project, .. files] &&
     !files.is_empty() &&

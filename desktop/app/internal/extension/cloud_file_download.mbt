@@ -82,7 +82,7 @@ async fn download_cloud_file(
     let base = "\{origin}/v1/sessions/\{@uri.encode_component(payload.session)}/files/"
     let encoded = @uri.encode_component(payload.path)
     let headers : Map[@http.CaseInsensitiveString, String] = {
-      "Authorization": "Bearer " + current.token,
+      "Authorization": "Bearer \{current.token}",
       "Accept-Encoding": "identity",
     }
     let cached = match payload.cached {
@@ -93,7 +93,7 @@ async fn download_cloud_file(
         let validation = headers.copy()
         validation["If-None-Match"] = cached.etag
         let (response, _) = @http.request(
-          base + "content?path=" + encoded + "&allow_large=true",
+          "\{base}content?path=\{encoded}&allow_large=true",
           Head,
           validation,
           "",
@@ -117,7 +117,7 @@ async fn download_cloud_file(
         })
       None => {
         let (response, client) = @http.get_stream(
-          base + "download?path=" + encoded,
+          "\{base}download?path=\{encoded}",
           headers~,
         )
         defer client.close()

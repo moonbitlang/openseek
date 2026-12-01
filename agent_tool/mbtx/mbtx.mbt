@@ -1258,7 +1258,8 @@ fn is_artifact_report(line : StringView) -> Bool {
 /// removed: what remains — compiler warnings under `warning: "on"`, usually
 /// nothing — is for the model to read.
 fn strip_artifact_report(text : String) -> String {
-  [..text.split("\n")]
+  text
+  .split("\n")
   .filter(line => !is_artifact_report(line.trim()))
   .join("\n")
   .trim()
@@ -1612,7 +1613,7 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
             {
               "type": "string",
               "minLength": 1,
-              "description": "Script path. Ordinary paths resolve from the workspace root; @builtin/check.mbtx runs the workflow built into OpenSeek (source readable under <bundled-resources>/workflow/). Alone: read and run. With source: save and run inside the workspace or configured scratch directory, refusing to overwrite different content. Namespaced scripts are read-only; omit source for them. cwd controls execution only.",
+              "description": "Script path. Ordinary paths resolve from the workspace root; @builtin/read.mbtx runs a workflow built into OpenSeek (source readable under <bundled-resources>/workflow/). Alone: read and run. With source: save and run inside the workspace or configured scratch directory, refusing to overwrite different content. Namespaced scripts are read-only; omit source for them. cwd controls execution only.",
             },
           ),
           (
@@ -1725,7 +1726,7 @@ fn description(
   // File artifacts live under the session scratch directory, so the
   // instructions for producing them exist only where that directory does.
   let artifacts = if scratch_dir is Some(_) {
-    "File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. See <bundled-resources>/visualization/artifacts.md."
+    "File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. Read the artifacts guide with @builtin/agent-guide.mbtx (args=[\"artifacts\"], ptc=false)."
   } else {
     ""
   }
@@ -1907,7 +1908,9 @@ fn description(
       #|perspectives), `@builtin/repo-map.mbtx` (maps architecture, validation and
       #|extension points), `@builtin/simplify.mbtx` (sweeps MoonBit packages for
       #|safe simplifications and opens one pull request per package; `--no-pr`
-      #|keeps them on local branches) and `@builtin/dream.mbtx` (consolidates
+      #|keeps them on local branches), `@builtin/shrink.mbtx` (shrinks the public
+      #|API in rounds until `moon ide analyze` finds nothing left; one stacked pull
+      #|request per round) and `@builtin/dream.mbtx` (consolidates
       #|high-signal lessons from session logs into `.openseek/memory/MEMORY.md`,
       #|`topics/*.md`, and reusable `.openseek/memory/skills/`; supports `--dry-run`
       #|and `--no-llm`).

@@ -1330,3 +1330,37 @@ test "a previous feedback confirmation cannot dismiss a newer submission" {
     assert_true(next.active(input).feedback == Some(status))
   }
 }
+
+///|
+test "MoonBit 365 privacy notice renders across locales and scopes its actions to the composer identity" {
+  let input = Input::fixture("")
+  let locales : Array[@i18n.Locale] = [
+    English,
+    Spanish,
+    SimplifiedChinese,
+    TraditionalChinese,
+    Japanese,
+  ]
+  for locale in locales {
+    assert_true(
+      MoonBit365PrivacyNotice.render(
+        locale~,
+        holds_draft=false,
+        input.identity,
+        Action::test_emit(),
+      )
+      is Some(_),
+    )
+    assert_false(ui(locale, MoonBit365PrivacyNoticeText).is_blank())
+    assert_false(ui(locale, SwitchProviderLabel).is_blank())
+    assert_false(ui(locale, GotItLabel).is_blank())
+  }
+  assert_eq(
+    MoonBit365PrivacySettingsRequested(identity=input.identity).identity(),
+    input.identity,
+  )
+  assert_eq(
+    MoonBit365PrivacyDismissed(identity=input.identity).identity(),
+    input.identity,
+  )
+}

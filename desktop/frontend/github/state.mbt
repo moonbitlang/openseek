@@ -207,7 +207,7 @@ fn request(
 fn request_visible(emit : @cmd.Emit[Msg], state : State) -> (@cmd.Cmd, State) {
   let mut state = state
   let commands : Array[@cmd.Cmd] = []
-  for kind in [@protocol.CreatedByMe, @protocol.AllOpen, @protocol.Issues] {
+  for kind in [@protocol.GithubListKind::CreatedByMe, AllOpen, Issues] {
     let group = state.group(kind)
     if group.expanded &&
       (kind is Issues || state.pulls_expanded) &&
@@ -339,8 +339,8 @@ pub fn update(
     }
     UpdatePullRequest(url) => {
       guard !state.checkout_busy() else { return (@cmd.none, state) }
-      let parts = url.split("/").map(part => part.to_owned()).collect()
-      guard parts is ["https:", "", host, owner, repo, "pull", number] &&
+      guard [..url.split("/")]
+        is ["https:", "", host, owner, repo, "pull", number] &&
         !host.is_empty() &&
         !owner.is_empty() &&
         !repo.is_empty() else {

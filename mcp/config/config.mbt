@@ -264,16 +264,6 @@ fn decode_string_map(
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend McpServer with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend McpServer with Eq::{equal, not_equal}
-
-///|
 /// Merge decoded configurations in order. A later entry replaces the whole
 /// server with the same name, retaining its original position in the list.
 /// Merge before connecting so overridden servers are never started.

@@ -78,10 +78,13 @@ pub(all) enum Message {
   CheckingUpdate
   UpToDate
   DeepseekHint
+  MoonBit365Hint
   GlmHint
   OpenRouterHint
   CustomHint
   DeepseekStepOne
+  MoonBit365StepOne
+  MoonBit365StepTwo
   CreateKey
   DeepseekPasteKey
   GlmStepOne
@@ -92,10 +95,14 @@ pub(all) enum Message {
   EnterEndpoint
   OptionalEndpointKey
   OwnProviderDescription
+  MoonBit365ProviderDescription
   DeepseekKeysLink
   GlmKeysLink
   ApiEndpoint
   DeepseekOfficial
+  MoonBit365AccountSignIn
+  MoonBit365AccountSignedIn
+  MoonBit365AccountDescription
   GlmOfficial
   CustomUrl
   EndpointUrl
@@ -163,7 +170,8 @@ pub(all) enum Message {
   GlmKey
   OpenRouterKey
   CustomEndpoint
-  CurrentVersion(String)
+  DesktopAppVersion(String)
+  EngineVersion
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId

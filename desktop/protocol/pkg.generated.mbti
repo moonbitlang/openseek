@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbitlang.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 15
+pub const HostProtocolRevision : Int32 = 17
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -590,6 +590,18 @@ pub fn CancelSearchTextPayload::to_json(Self) -> @json.Json
 pub fn CancelSearchTextPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CancelSearchTextPayload
 pub impl @json.ToJson for CancelSearchTextPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CancelSessionSearchPayload {
+  generation : Int32
+}
+pub fn CancelSessionSearchPayload::equal(Self, Self) -> Bool
+pub fn CancelSessionSearchPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn CancelSessionSearchPayload::not_equal(Self, Self) -> Bool
+pub fn CancelSessionSearchPayload::to_json(Self) -> @json.Json
+pub fn CancelSessionSearchPayload::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for CancelSessionSearchPayload
+pub impl @json.ToJson for CancelSessionSearchPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ChatWorkspaceRoot {
@@ -1207,65 +1219,6 @@ pub impl @json.FromJson for ConnectedPayload
 pub impl @json.ToJson for ConnectedPayload
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ConnectorAuthorization {
-  attempt : String
-  url : String
-  code : String?
-}
-pub fn ConnectorAuthorization::equal(Self, Self) -> Bool
-pub fn ConnectorAuthorization::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ConnectorAuthorization::not_equal(Self, Self) -> Bool
-pub fn ConnectorAuthorization::to_json(Self) -> @json.Json
-pub fn ConnectorAuthorization::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for ConnectorAuthorization
-pub impl @json.ToJson for ConnectorAuthorization
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ConnectorInfo {
-  id : String
-  name : String
-  skill : String
-  source : String
-  auth : String
-  connected : Bool
-  error : String?
-}
-pub fn ConnectorInfo::equal(Self, Self) -> Bool
-pub fn ConnectorInfo::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ConnectorInfo::not_equal(Self, Self) -> Bool
-pub fn ConnectorInfo::to_json(Self) -> @json.Json
-pub fn ConnectorInfo::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for ConnectorInfo
-pub impl @json.ToJson for ConnectorInfo
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ConnectorReply {
-  connectors : Array[ConnectorInfo]
-  authorization : ConnectorAuthorization?
-  error : String?
-}
-pub fn ConnectorReply::equal(Self, Self) -> Bool
-pub fn ConnectorReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ConnectorReply::not_equal(Self, Self) -> Bool
-pub fn ConnectorReply::to_json(Self) -> @json.Json
-pub fn ConnectorReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for ConnectorReply
-pub impl @json.ToJson for ConnectorReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ConnectorRequest {
-  id : String
-  attempt : String?
-}
-pub fn ConnectorRequest::equal(Self, Self) -> Bool
-pub fn ConnectorRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ConnectorRequest::not_equal(Self, Self) -> Bool
-pub fn ConnectorRequest::to_json(Self) -> @json.Json
-pub fn ConnectorRequest::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for ConnectorRequest
-pub impl @json.ToJson for ConnectorRequest
-
-#derive(Eq, @debug.Debug)
 pub(all) struct CreateDirectoryPayload {
   parent : String
   name : String
@@ -1370,7 +1323,7 @@ pub(all) struct FeedbackMetadata {
 pub impl @json.FromJson for FeedbackMetadata
 pub impl @json.ToJson for FeedbackMetadata
 
-pub(all) struct FeedbackReceipt {
+pub struct FeedbackReceipt {
   id : String
 }
 pub impl @json.FromJson for FeedbackReceipt
@@ -1487,19 +1440,6 @@ pub impl @json.FromJson for GitBranchPayload
 pub impl @json.ToJson for GitBranchPayload
 
 #derive(Eq, @debug.Debug)
-pub(all) struct GitBranchReply {
-  branch : String?
-  diffstat : GitDiffStat?
-}
-pub fn GitBranchReply::equal(Self, Self) -> Bool
-pub fn GitBranchReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitBranchReply::not_equal(Self, Self) -> Bool
-pub fn GitBranchReply::to_json(Self) -> @json.Json
-pub fn GitBranchReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GitBranchReply
-pub impl @json.ToJson for GitBranchReply
-
-#derive(Eq, @debug.Debug)
 pub(all) struct GitChange {
   path : String
   original_path : String?
@@ -1544,20 +1484,6 @@ pub impl @json.FromJson for GitChangesReply
 pub impl @json.ToJson for GitChangesReply
 
 #derive(Eq, @debug.Debug)
-pub(all) struct GitChecks {
-  passed : Int32
-  failed : Int32
-  pending : Int32
-}
-pub fn GitChecks::equal(Self, Self) -> Bool
-pub fn GitChecks::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitChecks::not_equal(Self, Self) -> Bool
-pub fn GitChecks::to_json(Self) -> @json.Json
-pub fn GitChecks::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GitChecks
-pub impl @json.ToJson for GitChecks
-
-#derive(Eq, @debug.Debug)
 pub(all) struct GitCommitChangesPayload {
   session : String
   workspace : String?
@@ -1584,22 +1510,6 @@ pub fn GitCommitChangesReply::to_json(Self) -> @json.Json
 pub fn GitCommitChangesReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitCommitChangesReply
 pub impl @json.ToJson for GitCommitChangesReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GitDiffStat {
-  added : Int32
-  removed : Int32
-  files : Int32
-  base : String?
-  partial : Bool
-}
-pub fn GitDiffStat::equal(Self, Self) -> Bool
-pub fn GitDiffStat::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitDiffStat::not_equal(Self, Self) -> Bool
-pub fn GitDiffStat::to_json(Self) -> @json.Json
-pub fn GitDiffStat::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GitDiffStat
-pub impl @json.ToJson for GitDiffStat
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GitHistoricalChange {
@@ -1723,27 +1633,6 @@ pub impl @json.FromJson for GitOriginalFileReply
 pub impl @json.ToJson for GitOriginalFileReply
 
 #derive(Eq, @debug.Debug)
-pub(all) struct GitPullRequest {
-  number : Int32
-  title : String
-  state : String
-  draft : Bool
-  url : String
-  base : String
-  additions : Int32
-  deletions : Int32
-  changed_files : Int32
-  checks : GitChecks?
-}
-pub fn GitPullRequest::equal(Self, Self) -> Bool
-pub fn GitPullRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitPullRequest::not_equal(Self, Self) -> Bool
-pub fn GitPullRequest::to_json(Self) -> @json.Json
-pub fn GitPullRequest::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GitPullRequest
-pub impl @json.ToJson for GitPullRequest
-
-#derive(Eq, @debug.Debug)
 pub(all) struct GitPullRequestPayload {
   session : String
   cwd : String?
@@ -1756,119 +1645,6 @@ pub fn GitPullRequestPayload::to_json(Self) -> @json.Json
 pub fn GitPullRequestPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitPullRequestPayload
 pub impl @json.ToJson for GitPullRequestPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GitPullRequestReply {
-  pull_request : GitPullRequest?
-  compare_url : String?
-  branch : String?
-}
-pub fn GitPullRequestReply::equal(Self, Self) -> Bool
-pub fn GitPullRequestReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitPullRequestReply::not_equal(Self, Self) -> Bool
-pub fn GitPullRequestReply::to_json(Self) -> @json.Json
-pub fn GitPullRequestReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GitPullRequestReply
-pub impl @json.ToJson for GitPullRequestReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubCheck {
-  name : String
-  state : String
-  url : String?
-  workflow : String?
-}
-pub fn GithubCheck::equal(Self, Self) -> Bool
-pub fn GithubCheck::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubCheck::not_equal(Self, Self) -> Bool
-pub fn GithubCheck::to_json(Self) -> @json.Json
-pub fn GithubCheck::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubCheck
-pub impl @json.ToJson for GithubCheck
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GithubCheckoutChanges {
-  Ask
-  Stash
-  Discard
-  Carry
-}
-pub fn GithubCheckoutChanges::equal(Self, Self) -> Bool
-pub fn GithubCheckoutChanges::not_equal(Self, Self) -> Bool
-pub fn GithubCheckoutChanges::to_repr(Self) -> @debug.Repr
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubCheckoutPayload {
-  cwd : String
-  repository_url : String
-  number : Int32
-  changes : GithubCheckoutChanges
-  update : Bool
-}
-pub fn GithubCheckoutPayload::equal(Self, Self) -> Bool
-pub fn GithubCheckoutPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubCheckoutPayload::not_equal(Self, Self) -> Bool
-pub fn GithubCheckoutPayload::to_json(Self) -> @json.Json
-pub fn GithubCheckoutPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubCheckoutPayload
-pub impl @json.ToJson for GithubCheckoutPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GithubCheckoutReply {
-  CheckoutSuccess(String)
-  CheckoutNeedsConfirmation
-  CheckoutFailure(String, String?)
-}
-pub fn GithubCheckoutReply::equal(Self, Self) -> Bool
-pub fn GithubCheckoutReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubCheckoutReply::not_equal(Self, Self) -> Bool
-pub fn GithubCheckoutReply::to_json(Self) -> @json.Json
-pub fn GithubCheckoutReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubCheckoutReply
-pub impl @json.ToJson for GithubCheckoutReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubCheckoutStatus {
-  branch : String?
-  pull_request_url : String?
-  has_open_pull_request : Bool
-}
-pub fn GithubCheckoutStatus::equal(Self, Self) -> Bool
-pub fn GithubCheckoutStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubCheckoutStatus::not_equal(Self, Self) -> Bool
-pub fn GithubCheckoutStatus::to_json(Self) -> @json.Json
-pub fn GithubCheckoutStatus::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubCheckoutStatus
-pub impl @json.ToJson for GithubCheckoutStatus
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubComment {
-  author : String?
-  body_html : String
-  url : String
-  created_at : String
-}
-pub fn GithubComment::equal(Self, Self) -> Bool
-pub fn GithubComment::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubComment::not_equal(Self, Self) -> Bool
-pub fn GithubComment::to_json(Self) -> @json.Json
-pub fn GithubComment::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubComment
-pub impl @json.ToJson for GithubComment
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubCommentableFile {
-  path : String
-  left_lines : Array[Int32]
-  right_lines : Array[Int32]
-}
-pub fn GithubCommentableFile::equal(Self, Self) -> Bool
-pub fn GithubCommentableFile::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubCommentableFile::not_equal(Self, Self) -> Bool
-pub fn GithubCommentableFile::to_json(Self) -> @json.Json
-pub fn GithubCommentableFile::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubCommentableFile
-pub impl @json.ToJson for GithubCommentableFile
 
 #derive(Eq)
 pub(all) struct GithubDraft {
@@ -1916,108 +1692,6 @@ pub impl @json.FromJson for GithubDraftsKey
 pub impl @json.ToJson for GithubDraftsKey
 
 #derive(Eq, @debug.Debug)
-pub(all) struct GithubItem {
-  number : Int32
-  title : String
-  url : String
-  author : String?
-  avatar_url : String?
-  draft : Bool
-}
-pub fn GithubItem::equal(Self, Self) -> Bool
-pub fn GithubItem::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubItem::not_equal(Self, Self) -> Bool
-pub fn GithubItem::to_json(Self) -> @json.Json
-pub fn GithubItem::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubItem
-pub impl @json.ToJson for GithubItem
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GithubListKind {
-  CreatedByMe
-  AllOpen
-  Issues
-}
-pub fn GithubListKind::equal(Self, Self) -> Bool
-pub fn GithubListKind::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubListKind::not_equal(Self, Self) -> Bool
-pub fn GithubListKind::to_json(Self) -> @json.Json
-pub fn GithubListKind::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubListKind
-pub impl @json.ToJson for GithubListKind
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubListPayload {
-  cwd : String
-  kind : GithubListKind
-  limit : Int32
-}
-pub fn GithubListPayload::equal(Self, Self) -> Bool
-pub fn GithubListPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubListPayload::not_equal(Self, Self) -> Bool
-pub fn GithubListPayload::to_json(Self) -> @json.Json
-pub fn GithubListPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubListPayload
-pub impl @json.ToJson for GithubListPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubListReply {
-  repository : String
-  repository_url : String
-  items : Array[GithubItem]
-  has_more : Bool
-  avatar_error : String?
-}
-pub fn GithubListReply::equal(Self, Self) -> Bool
-pub fn GithubListReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubListReply::not_equal(Self, Self) -> Bool
-pub fn GithubListReply::to_json(Self) -> @json.Json
-pub fn GithubListReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubListReply
-pub impl @json.ToJson for GithubListReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubPullRequestDetail {
-  item : GithubItem
-  state : String
-  mergeable : String
-  body_html : String
-  base : String
-  head : String
-  additions : Int32
-  deletions : Int32
-  changed_files : Int32
-  comments : Array[GithubComment]
-  checks : Array[GithubCheck]
-  created_at : String
-  reviewers : Array[GithubReviewer]
-  assignees : Array[String]
-  labels : Array[String]
-  milestone : String?
-}
-pub fn GithubPullRequestDetail::equal(Self, Self) -> Bool
-pub fn GithubPullRequestDetail::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubPullRequestDetail::not_equal(Self, Self) -> Bool
-pub fn GithubPullRequestDetail::to_json(Self) -> @json.Json
-pub fn GithubPullRequestDetail::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubPullRequestDetail
-pub impl @json.ToJson for GithubPullRequestDetail
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubPullRequestPayload {
-  cwd : String
-  repository_url : String
-  number : Int32
-}
-pub fn GithubPullRequestPayload::equal(Self, Self) -> Bool
-pub fn GithubPullRequestPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubPullRequestPayload::not_equal(Self, Self) -> Bool
-pub fn GithubPullRequestPayload::to_json(Self) -> @json.Json
-pub fn GithubPullRequestPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubPullRequestPayload
-pub impl @json.ToJson for GithubPullRequestPayload
-
-#derive(Eq, @debug.Debug)
 pub(all) struct GithubPullRequestSummariesPayload {
   urls : Array[String]
 }
@@ -2031,7 +1705,7 @@ pub impl @json.ToJson for GithubPullRequestSummariesPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubPullRequestSummariesReply {
-  pull_requests : Map[String, GitPullRequest]
+  pull_requests : Map[String, @moonbitlang/github_workspace/types.GitPullRequest]
 }
 pub fn GithubPullRequestSummariesReply::equal(Self, Self) -> Bool
 pub fn GithubPullRequestSummariesReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -2055,7 +1729,7 @@ pub impl @json.ToJson for GithubPullRequestSummaryPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubPullRequestSummaryReply {
-  pull_request : GitPullRequest?
+  pull_request : @moonbitlang/github_workspace/types.GitPullRequest?
 }
 pub fn GithubPullRequestSummaryReply::equal(Self, Self) -> Bool
 pub fn GithubPullRequestSummaryReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -2064,173 +1738,6 @@ pub fn GithubPullRequestSummaryReply::to_json(Self) -> @json.Json
 pub fn GithubPullRequestSummaryReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GithubPullRequestSummaryReply
 pub impl @json.ToJson for GithubPullRequestSummaryReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubReview {
-  url : String
-  head : String
-  base : String
-  threads : Array[GithubReviewThread]
-  commentable : Array[GithubCommentableFile]
-}
-pub fn GithubReview::can_comment(Self, String, Bool, Int32) -> Bool
-pub fn GithubReview::equal(Self, Self) -> Bool
-pub fn GithubReview::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReview::not_equal(Self, Self) -> Bool
-pub fn GithubReview::to_json(Self) -> @json.Json
-pub fn GithubReview::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReview
-pub impl @json.ToJson for GithubReview
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GithubReviewAction {
-  Post(path~ : String, side~ : String, line~ : Int32, body~ : String, head~ : String)
-  Reply(comment~ : String, body~ : String)
-  Delete(comment~ : String)
-  Resolve(thread~ : String, resolved~ : Bool)
-}
-pub fn GithubReviewAction::equal(Self, Self) -> Bool
-pub fn GithubReviewAction::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReviewAction::not_equal(Self, Self) -> Bool
-pub fn GithubReviewAction::to_json(Self) -> @json.Json
-pub fn GithubReviewAction::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReviewAction
-pub impl @json.ToJson for GithubReviewAction
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubReviewComment {
-  id : String
-  body_html : String
-  url : String
-  author : String?
-  avatar_url : String?
-  created_at : String
-  can_delete : Bool
-}
-pub fn GithubReviewComment::equal(Self, Self) -> Bool
-pub fn GithubReviewComment::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReviewComment::not_equal(Self, Self) -> Bool
-pub fn GithubReviewComment::to_json(Self) -> @json.Json
-pub fn GithubReviewComment::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReviewComment
-pub impl @json.ToJson for GithubReviewComment
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubReviewFile {
-  path : String
-  original : String?
-  modified : String?
-}
-pub fn GithubReviewFile::equal(Self, Self) -> Bool
-pub fn GithubReviewFile::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReviewFile::not_equal(Self, Self) -> Bool
-pub fn GithubReviewFile::to_json(Self) -> @json.Json
-pub fn GithubReviewFile::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReviewFile
-pub impl @json.ToJson for GithubReviewFile
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubReviewFilePayload {
-  cwd : String
-  path : String
-  base : String
-  head : String
-}
-pub fn GithubReviewFilePayload::equal(Self, Self) -> Bool
-pub fn GithubReviewFilePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReviewFilePayload::not_equal(Self, Self) -> Bool
-pub fn GithubReviewFilePayload::to_json(Self) -> @json.Json
-pub fn GithubReviewFilePayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReviewFilePayload
-pub impl @json.ToJson for GithubReviewFilePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GithubReviewFileReply {
-  ReviewFileLoaded(GithubReviewFile?)
-  ReviewFileFailed(String)
-}
-pub fn GithubReviewFileReply::equal(Self, Self) -> Bool
-pub fn GithubReviewFileReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReviewFileReply::not_equal(Self, Self) -> Bool
-pub fn GithubReviewFileReply::to_json(Self) -> @json.Json
-pub fn GithubReviewFileReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReviewFileReply
-pub impl @json.ToJson for GithubReviewFileReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubReviewMutationPayload {
-  cwd : String
-  url : String
-  action : GithubReviewAction
-}
-pub fn GithubReviewMutationPayload::equal(Self, Self) -> Bool
-pub fn GithubReviewMutationPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReviewMutationPayload::not_equal(Self, Self) -> Bool
-pub fn GithubReviewMutationPayload::to_json(Self) -> @json.Json
-pub fn GithubReviewMutationPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReviewMutationPayload
-pub impl @json.ToJson for GithubReviewMutationPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GithubReviewMutationReply {
-  ReviewMutationSuccess
-  ReviewMutationFailure(String)
-}
-pub fn GithubReviewMutationReply::equal(Self, Self) -> Bool
-pub fn GithubReviewMutationReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReviewMutationReply::not_equal(Self, Self) -> Bool
-pub fn GithubReviewMutationReply::to_json(Self) -> @json.Json
-pub fn GithubReviewMutationReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReviewMutationReply
-pub impl @json.ToJson for GithubReviewMutationReply
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GithubReviewReply {
-  ReviewLoaded(GithubReview?)
-  ReviewLoadFailed(String)
-}
-pub fn GithubReviewReply::equal(Self, Self) -> Bool
-pub fn GithubReviewReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReviewReply::not_equal(Self, Self) -> Bool
-pub fn GithubReviewReply::to_json(Self) -> @json.Json
-pub fn GithubReviewReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReviewReply
-pub impl @json.ToJson for GithubReviewReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubReviewThread {
-  id : String
-  path : String
-  side : String
-  line : Int32?
-  original_line : Int32?
-  resolved : Bool
-  outdated : Bool
-  can_reply : Bool
-  can_resolve : Bool
-  can_unresolve : Bool
-  comments : Array[GithubReviewComment]
-}
-pub fn GithubReviewThread::equal(Self, Self) -> Bool
-pub fn GithubReviewThread::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReviewThread::not_equal(Self, Self) -> Bool
-pub fn GithubReviewThread::to_json(Self) -> @json.Json
-pub fn GithubReviewThread::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReviewThread
-pub impl @json.ToJson for GithubReviewThread
-
-#derive(Eq, @debug.Debug)
-pub(all) struct GithubReviewer {
-  name : String
-  state : String
-}
-pub fn GithubReviewer::equal(Self, Self) -> Bool
-pub fn GithubReviewer::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubReviewer::not_equal(Self, Self) -> Bool
-pub fn GithubReviewer::to_json(Self) -> @json.Json
-pub fn GithubReviewer::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for GithubReviewer
-pub impl @json.ToJson for GithubReviewer
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubWorkspacePayload {
@@ -2260,7 +1767,6 @@ pub impl @json.ToJson for ImportAttachmentReply
 pub(all) struct InstallSkillPayload {
   module_name : String
   version : String
-  package_path : String?
 }
 pub fn InstallSkillPayload::equal(Self, Self) -> Bool
 pub fn InstallSkillPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -2575,7 +2081,6 @@ pub impl @json.ToJson for LspRange
 pub(all) struct MarketSkill {
   name : String
   module_name : String
-  package_path : String
   version : String
   description : String
   author : String
@@ -3087,7 +2592,7 @@ pub fn PrepareAttachmentReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PrepareAttachmentReply
 pub impl @json.ToJson for PrepareAttachmentReply
 
-pub(all) struct PreviewOpenArgs {
+pub struct PreviewOpenArgs {
   path : String
 }
 pub fn PreviewOpenArgs::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -3224,7 +2729,6 @@ pub impl @json.ToJson for ReadFileReply
 #derive(Eq, @debug.Debug)
 pub(all) struct RegistrySkillIdentity {
   module_name : String
-  package_path : String
 }
 pub fn RegistrySkillIdentity::equal(Self, Self) -> Bool
 pub fn RegistrySkillIdentity::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -4149,12 +3653,42 @@ pub impl @json.FromJson for SessionRuntimeNotice
 pub impl @json.ToJson for SessionRuntimeNotice
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SessionSearchError {
+  code : String
+  message : String
+}
+pub fn SessionSearchError::equal(Self, Self) -> Bool
+pub fn SessionSearchError::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn SessionSearchError::not_equal(Self, Self) -> Bool
+pub fn SessionSearchError::to_json(Self) -> @json.Json
+pub fn SessionSearchError::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for SessionSearchError
+pub impl @json.ToJson for SessionSearchError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionSearchExcerpt {
+  text : String
+  role : SessionSearchRole
+  match_start : Int32
+  match_end : Int32
+}
+pub fn SessionSearchExcerpt::equal(Self, Self) -> Bool
+pub fn SessionSearchExcerpt::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn SessionSearchExcerpt::not_equal(Self, Self) -> Bool
+pub fn SessionSearchExcerpt::to_json(Self) -> @json.Json
+pub fn SessionSearchExcerpt::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for SessionSearchExcerpt
+pub impl @json.ToJson for SessionSearchExcerpt
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SessionSearchHit {
   session : String
   workspace : String
   title : String
   archived : Bool
   updated_at_ms : Double?
+  title_matched : Bool
+  excerpt : SessionSearchExcerpt?
 }
 pub fn SessionSearchHit::equal(Self, Self) -> Bool
 pub fn SessionSearchHit::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -4168,6 +3702,8 @@ pub impl @json.ToJson for SessionSearchHit
 pub(all) struct SessionSearchPayload {
   query : String
   include_archived : Bool
+  generation : Int32?
+  limit : Int32?
 }
 pub fn SessionSearchPayload::equal(Self, Self) -> Bool
 pub fn SessionSearchPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -4182,6 +3718,9 @@ pub(all) struct SessionSearchReply {
   hits : Array[SessionSearchHit]
   errors : Array[String]
   has_more : Bool
+  generation : Int32
+  cancelled : Bool
+  body_error : SessionSearchError?
 }
 pub fn SessionSearchReply::equal(Self, Self) -> Bool
 pub fn SessionSearchReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -4190,6 +3729,19 @@ pub fn SessionSearchReply::to_json(Self) -> @json.Json
 pub fn SessionSearchReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionSearchReply
 pub impl @json.ToJson for SessionSearchReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SessionSearchRole {
+  User
+  Assistant
+}
+pub fn SessionSearchRole::equal(Self, Self) -> Bool
+pub fn SessionSearchRole::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn SessionSearchRole::not_equal(Self, Self) -> Bool
+pub fn SessionSearchRole::to_json(Self) -> @json.Json
+pub fn SessionSearchRole::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for SessionSearchRole
+pub impl @json.ToJson for SessionSearchRole
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SessionSharePayload {
@@ -5304,5 +4856,70 @@ pub impl @json.FromJson for WorktreesReply
 pub impl @json.ToJson for WorktreesReply
 
 // Type aliases
+pub using @moonbitlang/openseek_connectors/types {type ConnectorAuthorization}
+
+pub using @moonbitlang/openseek_connectors/types {type ConnectorInfo}
+
+pub using @moonbitlang/openseek_connectors/types {type ConnectorReply}
+
+pub using @moonbitlang/openseek_connectors/types {type ConnectorRequest}
+
+pub using @moonbitlang/github_workspace/types {type GitBranchReply}
+
+pub using @moonbitlang/github_workspace/types {type GitChecks}
+
+pub using @moonbitlang/github_workspace/types {type GitDiffStat}
+
+pub using @moonbitlang/github_workspace/types {type GitPullRequest}
+
+pub using @moonbitlang/github_workspace/types {type GitPullRequestReply}
+
+pub using @moonbitlang/github_workspace/types {type GithubCheck}
+
+pub using @moonbitlang/github_workspace/types {type GithubCheckoutChanges}
+
+pub using @moonbitlang/github_workspace/types {type GithubCheckoutPayload}
+
+pub using @moonbitlang/github_workspace/types {type GithubCheckoutReply}
+
+pub using @moonbitlang/github_workspace/types {type GithubCheckoutStatus}
+
+pub using @moonbitlang/github_workspace/types {type GithubComment}
+
+pub using @moonbitlang/github_workspace/types {type GithubCommentableFile}
+
+pub using @moonbitlang/github_workspace/types {type GithubItem}
+
+pub using @moonbitlang/github_workspace/types {type GithubListKind}
+
+pub using @moonbitlang/github_workspace/types {type GithubListPayload}
+
+pub using @moonbitlang/github_workspace/types {type GithubListReply}
+
+pub using @moonbitlang/github_workspace/types {type GithubPullRequestDetail}
+
+pub using @moonbitlang/github_workspace/types {type GithubPullRequestPayload}
+
+pub using @moonbitlang/github_workspace/types {type GithubReview}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewAction}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewComment}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewFile}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewFilePayload}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewFileReply}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewMutationPayload}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewMutationReply}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewReply}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewThread}
+
+pub using @moonbitlang/github_workspace/types {type GithubReviewer}
 
 // Traits

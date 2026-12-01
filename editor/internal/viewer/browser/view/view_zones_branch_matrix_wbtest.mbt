@@ -725,8 +725,8 @@ test "ViewZones preserves raw height callbacks through retained ToInt32" {
   let expected_retained_heights : ReadOnlyArray[Int32] = [
     3, 30, 20, 0, 0, 7, -7, 0, 0, 0,
   ]
-  for i in 0..<ids.length() {
-    assert_eq(fixture.whitespace(ids[i]).height, expected_retained_heights[i])
+  for i, id in ids {
+    assert_eq(fixture.whitespace(id).height, expected_retained_heights[i])
   }
 }
 

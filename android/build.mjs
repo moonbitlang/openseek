@@ -41,7 +41,7 @@ run(join(root, 'android', process.platform === 'win32' ? 'gradlew.bat' : 'gradle
   ['-p', 'android', `assemble${variant}`, `lint${variant}`, `test${variant}UnitTest`]);
 const apk = join(root, `android/app/build/outputs/apk/${variant.toLowerCase()}/app-${variant.toLowerCase()}.apk`);
 if (values.release) {
-  const published = join(root, 'desktop/dist/SeekMoon-android.apk');
+  const published = join(root, 'desktop/dist/MoonBit365-android.apk');
   cpSync(apk, published);
   console.log(`APK: ${published}`);
 } else {

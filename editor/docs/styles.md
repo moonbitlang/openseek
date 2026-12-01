@@ -22,10 +22,11 @@
   for contracts whose field visibility is intentionally public instead of
   spelling an opaque representation as a public struct with every field
   marked `priv`.
-- An opaque public type may retain `derive(Debug)`, but its promoted `to_repr`
-  convenience method belongs in the package's `extends.mbt` as a deprecated,
-  documentation-hidden extension. Callers should use `Debug` through the trait
-  or `Repr(value)` instead of treating `Type::to_repr` as ordinary API.
+- An opaque public type may retain `derive(Debug)` for diagnostics. A derive
+  attaches no method to the type, so callers reach it through `Debug` or
+  `Repr(value)`; do not add an `extend` that promotes `to_repr` into public
+  method-style API. Reserve `pub extend Type with Trait::{method}` for the
+  methods the package deliberately offers as methods.
 
 ## Tests
 

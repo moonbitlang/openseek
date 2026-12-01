@@ -17,11 +17,7 @@ fn ApiState::cloud_mcp_client(
   }
   // A changed account retires all old question state. In-flight callbacks also
   // check the client identity before publishing or delivering anything.
-  for old in self.cloud_clients.keys().to_array() {
-    if old != account {
-      self.cloud_clients.remove(old)
-    }
-  }
+  self.cloud_clients.retain((id, _) => id == account)
   if self.cloud_clients.get(account) is Some(client) &&
     client.token == credentials.token {
     return client
@@ -90,17 +86,6 @@ async fn ApiState::cloud_mcp(
       client.questions.answer(answer)
       self.cloud_questions_changed(account, client.questions)
       client.questions.snapshot().to_json()
-    }
-  }
-}
-
-///|
-/// A replacement desktop page cannot return replies through the old page's
-/// WebSockets. Keep its questions open and deliver subsequent answers as input.
-pub fn ApiState::detach_cloud_questions(self : ApiState) -> Unit {
-  for _, client in self.cloud_clients {
-    for request in client.questions.snapshot().requests {
-      client.questions.detach(request.session)
     }
   }
 }

@@ -1417,7 +1417,7 @@ test "Codex turn connection errors settle immediately without a history read" {
     dispatch,
     Failed(
       kind=CodexTurnStartReply("thread-1"),
-      message="SeekMoon connection lost",
+      message="MoonBit 365 connection lost",
     ),
     original,
     @interop.ChannelId::Local,
@@ -1427,7 +1427,7 @@ test "Codex turn connection errors settle immediately without a history read" {
   assert_false(failed.loading)
   assert_true(failed.foreground is None)
   assert_true(failed.can_prompt())
-  assert_eq(failed.notice, "Codex turn: SeekMoon connection lost")
+  assert_eq(failed.notice, "Codex turn: MoonBit 365 connection lost")
   assert_false(failed.waiting_for_first_user_item())
   assert_eq(failed.transcript_items().length(), 1)
 
@@ -1440,7 +1440,7 @@ test "Codex turn connection errors settle immediately without a history read" {
     dispatch,
     Failed(
       kind=CodexWorktreeTurnReply("thread-1", worktree),
-      message="SeekMoon connection lost",
+      message="MoonBit 365 connection lost",
     ),
     original,
     @interop.ChannelId::Local,
@@ -1448,7 +1448,7 @@ test "Codex turn connection errors settle immediately without a history read" {
   )
   assert_true(worktree_failed.placement is @composer.BoundWorktree("wt-1"))
   assert_eq(worktree_failed.draft_text(), "new prompt")
-  assert_eq(worktree_failed.notice, "Codex turn: SeekMoon connection lost")
+  assert_eq(worktree_failed.notice, "Codex turn: MoonBit 365 connection lost")
 }
 
 ///|

@@ -66,9 +66,9 @@ async fn BrowserViews::inspect_element(
   pick : BrowserPick,
   connection : @cdp.Connection,
 ) -> @protocol.BrowserPickReply {
-  let binding = "__seekmoon_cancel_" + pick.token
+  let binding = "__seekmoon_cancel_\{pick.token}"
   let binding_json = Json(binding).stringify()
-  let listener_json = Json(binding + "_listener").stringify()
+  let listener_json = Json("\{binding}_listener").stringify()
   defer (self
     .view(pick.id)
     .web_contents()

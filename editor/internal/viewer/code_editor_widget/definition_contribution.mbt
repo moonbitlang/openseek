@@ -188,10 +188,8 @@ fn CodeEditorWidget::definition_action_available(
 ) -> Bool {
   guard !self.disposed else { return false }
   guard self.definition_contribution() is Some(_) else { return false }
-  match self.get_model() {
-    Some(model) => self.services.languages.has_definition_provider(model)
-    None => false
-  }
+  self.get_model() is Some(model) &&
+  self.services.languages.has_definition_provider(model)
 }
 
 ///|
@@ -902,10 +900,7 @@ fn CodeEditorWidget::dispose_definition_message(
 fn CodeEditorWidget::definition_message_for_test(
   self : CodeEditorWidget,
 ) -> String? {
-  match self.definition_contribution() {
-    Some(state) => state.last_message
-    None => None
-  }
+  self.definition_contribution().bind(state => state.last_message)
 }
 
 ///|

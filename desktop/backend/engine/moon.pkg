@@ -26,9 +26,10 @@ import {
   "openseek_desktop/backend/pathx",
   "openseek_desktop/backend/internal/processx",
   "openseek_desktop/protocol",
+  "openseek_desktop/backend/internal/search",
   "openseek_desktop/backend/internal/session_record",
   "openseek_desktop/backend/internal/session_store",
-  "openseek_desktop/backend/internal/skills",
+  "moonbitlang/openseek/skill_library",
   "openseek_desktop/backend/internal/subrun",
   "openseek_desktop/backend/internal/workflow",
   "openseek_desktop/backend/uuid",
@@ -46,6 +47,8 @@ import {
 }
 
 import {
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/socket",
   "openseek_desktop/backend/internal/gitx",
   "openseek_desktop/backend/internal/work_dir",
 } for "wbtest"
@@ -62,7 +65,9 @@ options(
   "allow-experimental-packages": [
     "moonbitlang/core/async",
     "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/http",
     "moonbitlang/core/async/os_error",
     "moonbitlang/core/async/process",
+    "moonbitlang/core/async/socket",
   ],
 )

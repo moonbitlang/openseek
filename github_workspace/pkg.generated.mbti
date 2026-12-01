@@ -1,0 +1,124 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/github_workspace"
+
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/github_workspace/types",
+}
+
+// Values
+pub async fn branch(String, base_hint? : String) -> @types.GitBranchReply
+
+pub fn canonical_pull_request_url(String) -> String?
+
+pub async fn checkout(@types.GithubCheckoutPayload) -> @types.GithubCheckoutReply
+
+pub async fn checkout_status(String) -> @types.GithubCheckoutStatus
+
+pub async fn current_pull_request(String, branch_hint? : String) -> @types.GitPullRequestReply
+
+pub async fn list(@types.GithubListPayload) -> @types.GithubListReply
+
+pub async fn mutate_review(@types.GithubReviewMutationPayload) -> @types.GithubReviewMutationReply
+
+pub async fn pull_request(@types.GithubPullRequestPayload) -> @types.GithubPullRequestDetail
+
+pub async fn pull_request_checks_batch(String, Array[String], env? : Map[String, String]) -> Map[String, PullRequestCheckSnapshot]
+
+pub async fn pull_request_summaries(String, Array[String]) -> Map[String, @types.GitPullRequest]
+
+pub async fn pull_request_summary(String, String) -> @types.GitPullRequest?
+
+pub async fn recorded_pull_request_base(String) -> String?
+
+pub async fn review(String) -> @types.GithubReviewReply
+
+pub async fn review_file(@types.GithubReviewFilePayload) -> @types.GithubReviewFileReply
+
+// Errors
+pub suberror GithubError {
+  InvalidRequest(String)
+  InvalidResponse(String)
+  Unavailable(String)
+  Stale(String)
+  GitFailed(String)
+}
+pub fn GithubError::output(Self, &Logger) -> Unit
+pub fn GithubError::to_string(Self) -> String
+pub impl Show for GithubError
+
+// Types and methods
+#derive(@json.FromJson, @json.ToJson)
+pub(all) enum PullRequestCheckSnapshot {
+  ChecksOpen(head~ : String, checks~ : PullRequestChecks)
+  ChecksClosed
+  ChecksUnavailable(String)
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) enum PullRequestChecks {
+  ChecksWaiting(retrying~ : Bool)
+  ChecksFailed
+  ChecksPassed(Array[String])
+}
+
+// Type aliases
+pub using @types {type GitBranchReply}
+
+pub using @types {type GitChecks}
+
+pub using @types {type GitDiffStat}
+
+pub using @types {type GitPullRequest}
+
+pub using @types {type GitPullRequestReply}
+
+pub using @types {type GithubCheck}
+
+pub using @types {type GithubCheckoutChanges}
+
+pub using @types {type GithubCheckoutPayload}
+
+pub using @types {type GithubCheckoutReply}
+
+pub using @types {type GithubCheckoutStatus}
+
+pub using @types {type GithubComment}
+
+pub using @types {type GithubCommentableFile}
+
+pub using @types {type GithubItem}
+
+pub using @types {type GithubListKind}
+
+pub using @types {type GithubListPayload}
+
+pub using @types {type GithubListReply}
+
+pub using @types {type GithubPullRequestDetail}
+
+pub using @types {type GithubPullRequestPayload}
+
+pub using @types {type GithubReview}
+
+pub using @types {type GithubReviewAction}
+
+pub using @types {type GithubReviewComment}
+
+pub using @types {type GithubReviewFile}
+
+pub using @types {type GithubReviewFilePayload}
+
+pub using @types {type GithubReviewFileReply}
+
+pub using @types {type GithubReviewMutationPayload}
+
+pub using @types {type GithubReviewMutationReply}
+
+pub using @types {type GithubReviewReply}
+
+pub using @types {type GithubReviewThread}
+
+pub using @types {type GithubReviewer}
+
+// Traits

@@ -125,7 +125,7 @@ fn local_console_state(login_return_to~ : String) -> ConsoleState {
     roster: [
       {
         id: @interop.LocalDeviceId,
-        name: "SeekMoon",
+        name: "MoonBit 365",
         hostname: None,
         online: true,
       },
@@ -390,7 +390,7 @@ fn update_console_msg(
             roster_sync: RosterLoading,
             access_error: None,
           },
-          account_error: None,
+          account_controls: { ..model.account_controls, error: None, },
         },
       )
     }
@@ -414,7 +414,14 @@ fn update_console_msg(
       (
         @cmd.none,
         if token is Some(_) {
-          { ..model, console, account_error: Some(message), }
+          {
+            ..model,
+            console,
+            account_controls: {
+              ..model.account_controls,
+              error: Some(message),
+            },
+          }
         } else {
           { ..model, console: { ..console, access_error: Some(message), }, }
         },
@@ -721,7 +728,7 @@ test "a revoked page device takes its settings and conversations with it" {
         name: "old",
         description: "",
         source: "old/source@1.0.0",
-        registry: Some({ module_name: "old/source", package_path: "", }),
+        registry: Some({ module_name: "old/source", }),
         builtin: false,
         enabled: true,
       },
@@ -1145,7 +1152,7 @@ test "a late browser logout result cannot clear a newer account" {
     model,
   )
   assert_true(unchanged.console.access_error is None)
-  assert_true(unchanged.account_error is None)
+  assert_true(unchanged.account_controls.error is None)
 }
 
 ///|

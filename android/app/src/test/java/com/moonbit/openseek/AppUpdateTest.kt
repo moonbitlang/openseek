@@ -9,7 +9,7 @@ class AppUpdateTest {
     private val sha = "84AFC9BD960C0B7BE57E711F1BE15D9278887A0F730E11AA510D95CD1C7506F9"
 
     private fun manifest(version: String = "0.2.37", android: String? =
-        """{"url":"https://seekmoon.moonbitlang.com/desktop/releases/v$version/SeekMoon-android.apk","sha256":"$sha"}"""
+        """{"url":"https://moonbit365.com/desktop/releases/v$version/MoonBit365-android.apk","sha256":"$sha"}"""
     ) = """{"version":"$version","url":"https://github.com/moonbitlang/openseek/releases/latest",
         "platforms":{"macos-arm64":{"url":"https://example.com/a.zip","sha256":"$sha"}
         ${if (android != null) ""","android":$android""" else ""}}}"""
@@ -29,7 +29,7 @@ class AppUpdateTest {
         assertEquals(
             AppUpdate.Release(
                 "0.2.37",
-                "https://seekmoon.moonbitlang.com/desktop/releases/v0.2.37/SeekMoon-android.apk",
+                "https://moonbit365.com/desktop/releases/v0.2.37/MoonBit365-android.apk",
                 sha.lowercase(),
             ),
             AppUpdate.newerRelease(manifest(), "0.2.36"),
@@ -47,7 +47,7 @@ class AppUpdateTest {
             "<html>captive portal</html>",
             """{"platforms":{}}""",
             manifest(version = "latest"),
-            manifest(android = "\"SeekMoon-android.apk\""),
+            manifest(android = "\"MoonBit365-android.apk\""),
             manifest(android = """{"url":"http://example.com/a.apk","sha256":"$sha"}"""),
             manifest(android = """{"url":"https://example.com/a.apk"}"""),
             manifest(android = """{"url":"https://example.com/a.apk","sha256":"abc"}"""),

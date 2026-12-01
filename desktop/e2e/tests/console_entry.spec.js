@@ -162,7 +162,7 @@ test('Device settings explain how to add a computer, starting from its installer
   await expect(dialog).toContainText('Turn on Remote control under Settings → Connections → Remote access.');
   const steps = dialog.locator('ol > li');
   await expect(steps).toHaveCount(4);
-  await expect(steps.nth(3)).toHaveText('The computer then appears online under Settings → Device whenever SeekMoon is running on it.');
+  await expect(steps.nth(3)).toHaveText('The computer then appears online under Settings → Device whenever MoonBit 365 is running on it.');
   await assertFits(page);
   await page.screenshot({ path: testInfo.outputPath('add-device-four-steps.png') });
   // The dialog reuses the list the page already read.

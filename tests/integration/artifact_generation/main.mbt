@@ -1,6 +1,6 @@
 ///|
 /// Live-model acceptance configured through the client's engine settings.
-async fn main {
+fn main {
   let args = @env.args()[1:]
   guard args is [settings_file, .. rest] && rest.length() <= 1 else {
     fail(

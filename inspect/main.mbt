@@ -126,7 +126,7 @@ fn viz_config_from_matches(matches : @argparse.Matches) -> VizConfig raise {
 }
 
 ///|
-async fn main {
+fn main {
   let matches = cli_command().parse(env=@env.get_env_vars())
   let config = viz_config_from_matches(matches)
   // Keep main's fix (f26def11): an explicit --session-root drops the default
@@ -1281,10 +1281,8 @@ fn bundle_candidates(
   if web_dir_explicit || module_root is Some(_) {
     candidates.push("\{web_dir}/viz_app.js")
   }
-  if module_root is Some(_) {
-    candidates.append(build_outputs)
-  }
   if module_root is Some(root) {
+    candidates.append(build_outputs)
     candidates.push("\{root}/web/viz_app.js")
     for path in build_outputs {
       candidates.push("\{root}/\{path}")

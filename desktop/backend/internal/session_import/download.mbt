@@ -7,9 +7,7 @@ pub fn share_json_url(input : String) -> String raise {
     (scheme == "https" || scheme == "http") &&
     rest.split_once("/") is Some((authority, path)) &&
     !authority.is_empty() &&
-    authority
-    .iter()
-    .all(c => {
+    authority.all(c => {
       c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9') ||
       c == '.' ||
       c == '-' ||
@@ -33,9 +31,7 @@ pub fn share_json_url(input : String) -> String raise {
     parts[1] == "shares" &&
     parts[2].has_prefix("sh_") &&
     parts[2].length() > 3 &&
-    parts[2]
-    .iter()
-    .all(c => {
+    parts[2].all(c => {
       c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9') || c == '_' || c == '-'
     }) &&
     (

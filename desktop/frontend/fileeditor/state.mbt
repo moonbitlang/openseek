@@ -484,8 +484,15 @@ pub(all) struct State {
   // across conversation switches. Search and font preferences remain shared.
   office_zoom : Int32
   office_zoom_preferences : Map[@common.Uri, OfficeZoomPreference]
+  office_slides : Map[@common.Uri, Int32]
+  office_slide_notes : Map[@common.Uri, Map[Int32, String]]
+  office_notes_open : Bool
+  office_outlines : Map[@common.Uri, Array[@office_viewer.WordOutlineEntry]]
   office_pages_open : Bool
+  office_pages_tab : OfficePagesTab
+  pdf_invert_dark : Bool
   office_query : String
+  office_search_match : (Int32, Int32)?
   office_prefer_system_fonts : Bool
   office_navigation : OfficeCitationNavigation?
   // Browser selection is provisional until the user accepts its preview.
@@ -693,8 +700,15 @@ pub fn State::empty() -> State {
     tree_open: false,
     office_zoom: 100,
     office_zoom_preferences: Map([]),
+    office_slides: Map([]),
+    office_slide_notes: Map([]),
+    office_notes_open: false,
+    office_outlines: Map([]),
     office_pages_open: false,
+    office_pages_tab: PagesThumbnails,
+    pdf_invert_dark: false,
     office_query: "",
+    office_search_match: None,
     office_prefer_system_fonts: false,
     office_navigation: None,
     office_selection: None,
@@ -819,7 +833,12 @@ pub fn State::prepare_owner(
     tree_open: self.tree_open,
     office_zoom: self.office_zoom,
     office_zoom_preferences: self.office_zoom_preferences,
+    office_slide_notes: self.office_slide_notes,
+    office_notes_open: self.office_notes_open,
+    office_outlines: self.office_outlines,
     office_pages_open: self.office_pages_open,
+    office_pages_tab: self.office_pages_tab,
+    pdf_invert_dark: self.pdf_invert_dark,
     office_query: self.office_query,
     office_prefer_system_fonts: self.office_prefer_system_fonts,
     pdf_generation: self.pdf_generation,
@@ -1049,8 +1068,28 @@ pub(all) enum Msg {
   OfficeZoomChanged(String)
   OfficeFitWidth
   OfficePagesToggled
+  OfficePagesTabSelected(OfficePagesTab)
+  OfficeWordOutlineSelected(selector~ : String, path~ : String, title~ : String)
+  OfficeNotesToggled
+  OfficeSlideStepped(Int32)
+  OfficeSlideChanged(String)
+  OfficeSlideReported(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    slide~ : Int32,
+  )
   OfficeWidthFitted(@interop.ConversationIdentity, Int32, @common.Uri, Int32)
   OfficeSearchChanged(String)
+  OfficeFind(Bool)
+  OfficeSearchCounted(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    query~ : String,
+    current~ : Int32,
+    total~ : Int32,
+  )
   OfficeSystemFontsToggled
   PdfStateChanged(
     owner~ : @interop.ConversationIdentity,
@@ -1092,7 +1131,10 @@ pub(all) enum Msg {
   PdfCaptureDismissed(PdfCapturePreview)
   PdfPageChanged(String)
   PdfFitWidth
+  PdfFitPage
   PdfRotated
+  PdfRotatedCounterClockwise
+  PdfInvertToggled
   PdfFind(Bool)
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
@@ -1504,31 +1546,6 @@ pub extend FileEntry with Eq::{equal, not_equal}
 pub extend FileIndex with Eq::{equal, not_equal}
 
 ///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend GitCommitFiles with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend GitGraphState with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend HistoryBlob with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend HistoryDiffDoc with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend HistoryDiffSide with Eq::{equal, not_equal}
-
-///|
 pub extend ReconciledPlacement with Eq::{equal, not_equal}
 
 ///|
@@ -1545,16 +1562,6 @@ pub extend PackageGraphState with Eq::{equal, not_equal}
 
 ///|
 pub extend ReviewDiffLayout with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `Debug::to_repr` via the trait or `Repr(value)` instead", skip_current_package=true)
-#doc(hidden)
-pub extend ReviewDiffMode with Debug::{to_repr}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend ReviewDiffMode with Eq::{equal, not_equal}
 
 ///|
 pub extend ReviewState with Eq::{equal, not_equal}

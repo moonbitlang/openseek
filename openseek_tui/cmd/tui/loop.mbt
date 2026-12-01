@@ -498,6 +498,19 @@ fn handle_compact_command(
 }
 
 ///|
+fn handle_status_command(
+  state : State,
+  arguments : String,
+  cmds : Array[Cmd],
+) -> Unit {
+  if !arguments.is_blank() {
+    cmds.push(AppendItem(Error("/status does not accept arguments")))
+    return
+  }
+  cmds.push(AppendItem(Response(status_banner(state.config))))
+}
+
+///|
 fn handle_slash_command(
   state : State,
   name : String,
@@ -516,6 +529,10 @@ fn handle_slash_command(
     "goal" => handle_goal_command(state, arguments, cmds)
     "ultrareview" as command =>
       handle_prompt_command(state, command, UltrareviewPrompt, arguments, cmds)
+    "simplify" as command =>
+      handle_prompt_command(state, command, SimplifyPrompt, arguments, cmds)
+    "shrink" as command =>
+      handle_prompt_command(state, command, ShrinkPrompt, arguments, cmds)
     "inspect" =>
       if arguments.is_blank() {
         cmds.push(AppendItem(Input(Notice("starting the session viewer…"))))
@@ -523,6 +540,8 @@ fn handle_slash_command(
       } else {
         cmds.push(AppendItem(Error("/inspect does not accept arguments")))
       }
+    "status" => handle_status_command(state, arguments, cmds)
+    "skills" => handle_skills_command(arguments, cmds)
     other => cmds.push(AppendItem(Error("Unknown slash command: /\{other}")))
   }
 }
@@ -831,6 +850,32 @@ fn update(state : State, message : Msg) -> Array[Cmd] {
       )
     BrowserOpened(outcome) =>
       cmds.push(AppendItem(Input(Notice(browser_notice(outcome)))))
+    SkillsSynced(installed~, errors~) => {
+      state.skills_syncing = false
+      state.builtin_skill_errors = errors
+      if installed > 0 {
+        let suffix = if state.session_created {
+          " (applies to new sessions)"
+        } else {
+          ""
+        }
+        cmds.push(
+          AppendItem(Input(Notice("Built-in skills installed\{suffix}."))),
+        )
+      }
+    }
+    SkillsListed(Ok(summary)) =>
+      cmds.push(
+        AppendItem(
+          Notice(
+            ToolCall(@doc.Text::plain("Skills"), details=[
+              @doc.Text::plain(summary),
+            ]),
+          ),
+        ),
+      )
+    SkillsListed(Err(error)) =>
+      cmds.push(AppendItem(Error("could not list skills: \{error}")))
     // Tick is a 1s heartbeat: it keeps the message loop turning so the trailing
     // refresh_ui re-runs (the elapsed-time activity line keeps advancing during
     // quiet stretches) and steps the `/loop` countdown. Bookkeeping only — a
@@ -875,12 +920,13 @@ async fn run_message_loop(
   ui : @ui.Ui,
   group : @async.TaskGroup,
   messages : @async.Queue[Msg],
+  library_dir : String?,
 ) -> Unit {
   // The persistent serve-mode engine connection: one process serves every
   // prompt of this TUI session. Prompts, steers, and cancels are commands on
   // its stdin; a `!` shell command is a local task, kept in `command_tasks`
   // under its id so an interrupt can cancel it directly.
-  let engine = EngineClient(state.config, messages)
+  let engine = EngineClient(state.config, messages, library_dir?)
   let command_tasks : Map[Int32, @async.Task[Unit]] = Map([])
   outer~: for ;; {
     // Apply every message already enqueued before deciding anything further:
@@ -906,7 +952,12 @@ async fn run_message_loop(
     for cmd in cmds {
       match cmd {
         AppendItem(item) => ui.append_item(item)
-        StartAgent(run_id~, task) => engine.prompt(group, run_id, task)
+        StartAgent(run_id~, task) => {
+          engine.prompt(group, run_id, task)
+          if engine.is_live() {
+            state.session_created = true
+          }
+        }
         RunCommand(id~, command) =>
           command_tasks[id] = group.spawn(no_wait=true) <| () => {
             run_shell_command(command, messages, id~, cwd=state.config.cwd)
@@ -920,7 +971,12 @@ async fn run_message_loop(
         SteerAgent(text) => engine.steer(text)
         SteerOutput(submission_id~, envelope) =>
           engine.steer(envelope, submission_id~)
-        UpdateGoal(goal) => engine.goal(group, goal)
+        UpdateGoal(goal) => {
+          engine.goal(group, goal)
+          if engine.is_live() {
+            state.session_created = true
+          }
+        }
         OpenViewer => {
           let session_root = state.config.session_root
           let session = state.config.session_id.value()
@@ -938,7 +994,32 @@ async fn run_message_loop(
             }
           }
         }
-        CompactSession(run_id~) => engine.compact(group, run_id)
+        ListSkills => {
+          let cwd = state.config.cwd
+          let syncing = state.skills_syncing
+          let builtin_errors = state.builtin_skill_errors.copy()
+          group.spawn_bg(no_wait=true) <| () => {
+            let result = try
+              format_skills_summary(
+                cwd~,
+                library_dir~,
+                syncing~,
+                builtin_errors~,
+              )
+            catch {
+              error => Err("\{error}")
+            } noraise {
+              summary => Ok(summary)
+            }
+            messages.put(SkillsListed(result))
+          }
+        }
+        CompactSession(run_id~) => {
+          engine.compact(group, run_id)
+          if engine.is_live() {
+            state.session_created = true
+          }
+        }
         CancelAgent => engine.cancel_turn()
         KillEngine => engine.kill()
         Quit => {
@@ -965,11 +1046,7 @@ async fn run_message_loop(
     }
     // A command that has reported is no longer tracked by `state`; drop its
     // task handle with it.
-    for id in command_tasks.keys().to_array() {
-      if !state.commands.any(shell => shell.id == id) {
-        command_tasks.remove(id)
-      }
-    }
+    command_tasks.retain((id, _) => state.commands.any(shell => shell.id == id))
     refresh_ui(ui, state)
   }
 }
@@ -991,6 +1068,7 @@ fn drain_test_state() -> State {
     system_prompt_addendum_file: None,
     engine: "openseek",
     engine_args_prefix: [],
+    engine_version: Some(EngineModuleVersion),
   })
 }
 
@@ -1252,6 +1330,35 @@ test "unknown slash command reports an error" {
   let cmds = update(state, UiInput(SlashCommand(name="unknown", arguments="")))
   assert_eq(error_item_count(cmds), 1)
   assert_true(state.run is Idle)
+}
+
+///|
+test "/status shows tui and openseek versions and rejects arguments" {
+  let state = drain_test_state()
+  assert_true(tui_slash_commands().any(spec => spec.name() == "status"))
+  assert_eq(
+    status_banner(state.config),
+    "OpenSeek TUI v\{TuiModuleVersion} · openseek v\{EngineModuleVersion} · session test",
+  )
+  assert_eq(
+    status_banner({ ..state.config, engine_version: Some("0.9.0"), }),
+    "OpenSeek TUI v\{TuiModuleVersion} · openseek v0.9.0 · session test",
+  )
+  assert_eq(
+    status_banner({ ..state.config, engine_version: None, }),
+    "OpenSeek TUI v\{TuiModuleVersion} · openseek unknown · session test",
+  )
+  let cmds = update(state, UiInput(SlashCommand(name="STATUS", arguments="")))
+  guard cmds is [AppendItem(Response(text))] else {
+    fail("expected a single status banner response")
+  }
+  assert_eq(
+    text,
+    "OpenSeek TUI v\{TuiModuleVersion} · openseek v\{EngineModuleVersion} · session test",
+  )
+  assert_true(state.run is Idle)
+  let bad = update(state, UiInput(SlashCommand(name="status", arguments="now")))
+  assert_eq(error_item_count(bad), 1)
 }
 
 ///|

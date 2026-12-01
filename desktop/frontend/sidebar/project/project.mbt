@@ -322,7 +322,7 @@ pub fn component(
           on_click=emit(ToggleDisclosure),
           attrs=@html.Attrs::build()
             .aria_expanded((!collapsed).to_string())
-            .aria_controls(input.id.key() + ":content")
+            .aria_controls("\{input.id.key()}:content")
             // Pointer disclosure should not pin the hover controls open.
             // Keyboard focus still reveals them for Tab navigation.
             .on_mousedown(event => {
@@ -353,7 +353,7 @@ pub fn component(
     if input.host is Some(host) {
       let status = if host.online { "Connected" } else { "Disconnected" }
       trailing.push(
-        @html.span(class="workspace-host", title=host.name + " · " + status, [
+        @html.span(class="workspace-host", title="\{host.name} · \{status}", [
           @html.span(class="workspace-host-name", host.name),
           @html.span(
             class=if host.online {
@@ -411,7 +411,7 @@ pub fn component(
       },
     }
     let rows : Map[String, @html.Html] = Map([])
-    for index = 0; index < conversation_rows.length(); index = index + 1 {
+    for index in 0..<conversation_rows.length() {
       if searching ||
         state.conversation_visible(
           input,
@@ -438,7 +438,7 @@ pub fn component(
       context,
       @html.div(class="workspace-trailing", trailing),
       @html.div(
-        id=input.id.key() + ":content",
+        id="\{input.id.key()}:content",
         class="project-conversations sidebar-branch-content",
         attrs=@html.Attrs::build()
           .aria_hidden(collapsed.to_string())

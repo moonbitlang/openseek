@@ -4,7 +4,7 @@
 // here beside the page that manages it.
 
 ///|
-pub(all) suberror SkillReplyError {
+pub suberror SkillReplyError {
   SkillReplyError(String)
 }
 
@@ -22,8 +22,6 @@ pub(all) struct MarketItem {
   // Skill display name, matching SKILL.md frontmatter when supplied.
   name : String
   module_name : String
-  // Subpackage path relative to the module root; "" for a root skill.
-  package_path : String
   version : String
   description : String
   author : String
@@ -42,8 +40,7 @@ pub(all) struct InstalledItem {
   // Display name from SKILL.md frontmatter.
   name : String
   description : String
-  // `module@version[/package]` for registry installs; "" for a skill the
-  // user wrote by hand (which the app never uninstalls).
+  // `owner/name@version` from the standalone installation record, or "".
   source : String
   registry : @protocol.RegistrySkillIdentity?
   // Whether the library advertises this entry to new sessions. Disabled
@@ -58,18 +55,14 @@ pub extend InstalledItem with Debug::{to_repr}
 ///|
 /// The source label a catalog entry would carry once installed — the link
 /// between a catalog row and the installed list.
-pub fn source_label(item : MarketItem) -> String {
-  if item.package_path.is_empty() {
-    "\{item.module_name}@\{item.version}"
-  } else {
-    "\{item.module_name}@\{item.version}/\{item.package_path}"
-  }
+fn source_label(item : MarketItem) -> String {
+  "\{item.module_name}@\{item.version}"
 }
 
 ///|
 /// Project a `skills_catalog` reply. The native catalog adapter has already
 /// removed malformed registry rows before constructing this value.
-pub fn catalog_from_reply(
+fn catalog_from_reply(
   reply : @protocol.SkillsCatalogReply,
 ) -> Array[MarketItem] raise SkillReplyError {
   let entries = match reply {
@@ -88,7 +81,6 @@ pub fn catalog_from_reply(
         entry.name
       },
       module_name: entry.module_name,
-      package_path: entry.package_path,
       version: entry.version,
       description: entry.description,
       author: entry.author,
@@ -134,11 +126,11 @@ pub extend InstalledItem with Eq::{equal, not_equal}
 pub extend MarketItem with Eq::{equal, not_equal}
 
 ///|
-fn MarketItem::identity(self : MarketItem) -> (String, String) {
-  (self.module_name, self.package_path)
+fn MarketItem::identity(self : MarketItem) -> String {
+  self.module_name
 }
 
 ///|
-fn InstalledItem::identity(self : InstalledItem) -> (String, String)? {
-  self.registry.map(source => (source.module_name, source.package_path))
+fn InstalledItem::identity(self : InstalledItem) -> String? {
+  self.registry.map(source => source.module_name)
 }

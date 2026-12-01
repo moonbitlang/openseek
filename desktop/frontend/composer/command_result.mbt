@@ -48,7 +48,7 @@ fn Entry::hold_result(self : Entry, text : String) -> Entry {
   let task = if self.draft.task.is_empty() {
     text
   } else {
-    text + "\n\n" + self.draft.task
+    "\{text}\n\n\{self.draft.task}"
   }
   { ..self, draft: { ..self.draft, task, }, completion: None, }
 }

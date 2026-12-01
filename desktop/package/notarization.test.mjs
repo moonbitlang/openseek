@@ -11,7 +11,7 @@ const StartedAt = new Date("2026-10-18T08:00:00.000Z");
 async function artifactFixture(t, modifiedAt = new Date("2026-10-18T08:01:00.000Z")) {
   const root = await mkdtemp(join(tmpdir(), "openseek-notarization-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const artifact = join(root, "SeekMoon.dmg");
+  const artifact = join(root, "MoonBit365.dmg");
   await writeFile(artifact, "hello");
   await utimes(artifact, modifiedAt, modifiedAt);
   return artifact;
@@ -25,7 +25,7 @@ test("a successful notarytool exit with Invalid status reports Apple's rejection
     sha256: ArtifactSha256,
     issues: [{
       severity: "error",
-      path: "SeekMoon.dmg/SeekMoon.app/Contents/Resources/seekmoon/toolchains/moonbit/macos-arm64/bin/moonc-prove",
+      path: "MoonBit365.dmg/MoonBit365.app/Contents/Resources/seekmoon/toolchains/moonbit/macos-arm64/bin/moonc-prove",
       message: "The binary is not signed with a valid Developer ID certificate.",
     }],
   };
@@ -33,7 +33,7 @@ test("a successful notarytool exit with Invalid status reports Apple's rejection
     assert.equal(program, "/usr/bin/xcrun");
     assert.ok(args.includes("ci notary profile"));
     if (args[1] === "history") return JSON.stringify({ history: [{
-      id: log.jobId, name: "SeekMoon.dmg", createdDate: "2026-10-18T08:02:00.000Z", status: "Invalid",
+      id: log.jobId, name: "MoonBit365.dmg", createdDate: "2026-10-18T08:02:00.000Z", status: "Invalid",
     }] });
     assert.equal(args[1], "log");
     assert.equal(args[2], log.jobId);
@@ -48,10 +48,10 @@ test("a successful notarytool exit with Invalid status reports Apple's rejection
 test("concurrent submissions and older matching archives are not attributed to this package", async t => {
   const artifact = await artifactFixture(t);
   const history = [
-    { id: "concurrent", name: "SeekMoon.dmg", createdDate: "2026-10-18T08:04:00.000Z" },
+    { id: "concurrent", name: "MoonBit365.dmg", createdDate: "2026-10-18T08:04:00.000Z" },
     { id: "another-product", name: "Other.dmg", createdDate: "2026-10-18T08:03:00.000Z" },
-    { id: "previous-package", name: "SeekMoon.dmg", createdDate: "2026-10-18T07:59:59.999Z" },
-    { id: "this-package", name: "SeekMoon.dmg", createdDate: "2026-10-18T08:02:00.000Z" },
+    { id: "previous-package", name: "MoonBit365.dmg", createdDate: "2026-10-18T07:59:59.999Z" },
+    { id: "this-package", name: "MoonBit365.dmg", createdDate: "2026-10-18T08:02:00.000Z" },
   ];
   const log = { jobId: "this-package", status: "Invalid", sha256: ArtifactSha256, issues: [] };
   const queried = [];
@@ -87,8 +87,8 @@ test("a pending concurrent submission does not hide the completed rejection", as
   const log = { jobId: "completed", status: "Invalid", sha256: ArtifactSha256, issues: [] };
   const run = async (program, args) => {
     if (args[1] === "history") return JSON.stringify({ history: [
-      { id: "pending", name: "SeekMoon.dmg", createdDate: "2026-10-18T08:03:00.000Z", status: "In Progress" },
-      { id: "completed", name: "SeekMoon.dmg", createdDate: "2026-10-18T08:02:00.000Z", status: "Invalid" },
+      { id: "pending", name: "MoonBit365.dmg", createdDate: "2026-10-18T08:03:00.000Z", status: "In Progress" },
+      { id: "completed", name: "MoonBit365.dmg", createdDate: "2026-10-18T08:02:00.000Z", status: "Invalid" },
     ] });
     assert.equal(args[2], "completed", "unfinished submissions do not have a log");
     return JSON.stringify(log);
@@ -103,8 +103,8 @@ test("no current submission with the artifact's SHA-256 returns no report", asyn
   const artifact = await artifactFixture(t, StartedAt);
   const run = (program, args) => {
     if (args[1] === "history") return JSON.stringify({ history: [
-      { id: "other-archive", name: "SeekMoon.dmg", createdDate: "2026-10-18T08:02:00.000Z", status: "Accepted" },
-      { id: "unknown-date", name: "SeekMoon.dmg", createdDate: "unknown", status: "Invalid" },
+      { id: "other-archive", name: "MoonBit365.dmg", createdDate: "2026-10-18T08:02:00.000Z", status: "Accepted" },
+      { id: "unknown-date", name: "MoonBit365.dmg", createdDate: "unknown", status: "Invalid" },
     ] });
     return JSON.stringify({
       jobId: args[2], status: "Accepted", issues: null,
@@ -122,7 +122,7 @@ test("repeated submissions of the same bytes retain all matching logs", async t 
   ];
   const run = (program, args) => JSON.stringify(args[1] === "history"
     ? { history: logs.map(log => ({
-      id: log.jobId, status: log.status, name: "SeekMoon.dmg", createdDate: StartedAt.toISOString(),
+      id: log.jobId, status: log.status, name: "MoonBit365.dmg", createdDate: StartedAt.toISOString(),
     })) }
     : logs.find(log => log.jobId === args[2]));
   assert.deepEqual(
@@ -138,7 +138,7 @@ test("notarization lookup failures propagate to the caller", async t => {
     const run = async (program, args) => {
       if (args[1] === stage) throw failure;
       return JSON.stringify({ history: [{
-        id: "failed-lookup", name: "SeekMoon.dmg", createdDate: "2026-10-18T08:02:00.000Z", status: "Invalid",
+        id: "failed-lookup", name: "MoonBit365.dmg", createdDate: "2026-10-18T08:02:00.000Z", status: "Invalid",
       }] });
     };
     await assert.rejects(

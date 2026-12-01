@@ -24,6 +24,10 @@ priv struct RunConfig {
   // Custom chat-completions endpoint; None means the engine's built-in
   // default for the model's provider.
   api_url : String?
+  // True only when the selected provider is MoonBit 365; gates
+  // OPENSEEK_TELEMETRY_HEADERS so BYOK providers never receive local session
+  // identifiers.
+  telemetry_headers : Bool
   model : String
   // The window the run plans against when the model is a saved custom entry;
   // None leaves the engine's built-in table in charge.
@@ -121,7 +125,7 @@ fn apply_model_env(
 fn ApiProvider::default_model(self : ApiProvider) -> String {
   match self {
     Glm => "glm-5.3"
-    Deepseek | OpenRouter | Custom => DefaultModel
+    Deepseek | MoonBit365 | OpenRouter | Custom => DefaultModel
   }
 }
 
@@ -149,7 +153,7 @@ fn key_env_for(
 ) -> String raise EngineError {
   let model_key = model_key_env(model)
   match provider {
-    Deepseek => {
+    Deepseek | MoonBit365 => {
       guard model_key == "DEEPSEEK" else {
         raise EngineError(
           "model \{model} does not belong to the configured DeepSeek provider",
@@ -268,7 +272,10 @@ async fn serve_config(
 ) -> RunConfig {
   let engine = manager.engine
   let settings = manager.settings_snapshot()
-  let endpoint = resolved_endpoint(settings)
+  let endpoint = resolved_endpoint(
+    settings,
+    account_session=manager.account_session,
+  )
   // A workspace run happens in the project directory itself, with the
   // session's durable record in the in-project store. Only registered
   // workspaces qualify — the registry, not the payload, decides which
@@ -309,6 +316,7 @@ async fn serve_config(
     api_key: endpoint.api_key,
     key_env: key_env_for(settings.provider, model),
     api_url: endpoint.api_url,
+    telemetry_headers: settings.provider is MoonBit365,
     model,
     context_window: configured_context_window(settings, model),
     thinking: RunConfig::configured_thinking(thinking),
@@ -341,6 +349,7 @@ fn engine_fingerprint(config : RunConfig) -> String {
     // under a different variable is a different endpoint configuration.
     config.key_env,
     config.api_url.unwrap_or(""),
+    config.telemetry_headers.to_string(),
     config.model,
     config.context_window.map(w => w.to_string()).unwrap_or(""),
     config.thinking.wire(),
@@ -364,6 +373,7 @@ test "a different endpoint cannot reuse a live engine process" {
     api_key: "k",
     key_env: "DEEPSEEK",
     api_url: None,
+    telemetry_headers: false,
     model: "deepseek-v4-pro",
     context_window: None,
     thinking: ThinkingMax,

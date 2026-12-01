@@ -159,11 +159,11 @@ pub impl FromJson for JobTarget with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for JobTarget with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["scope"] = self.scope.to_json()
-  fields["generation"] = Json(self.generation)
-  fields["job_id"] = Json(self.job_id)
-  Json(fields)
+  {
+    "scope": self.scope.to_json(),
+    "generation": Json(self.generation),
+    "job_id": Json(self.job_id),
+  }
 }
 
 ///|
@@ -296,6 +296,9 @@ pub extend JobView with FromJson::{from_json}
 /// 100 positions of the history, and `next_offset` is present while more
 /// positions follow. Positions follow creation order alone.
 ///
+/// Listed jobs leave out their `data` (a script's trace, up to 4 MiB);
+/// `selected` carries it.
+///
 /// Jobs the live engine still runs are listed on the first page (offset 0),
 /// all of them ahead of its history, instead of at their positions. A client
 /// that reads only the first page therefore sees all running work. A page can
@@ -409,14 +412,14 @@ pub impl FromJson for JobReadReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for JobReadReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["text"] = Json(self.text)
-  fields["start_offset"] = Json(self.start_offset.to_double())
-  fields["next_offset"] = Json(self.next_offset.to_double())
-  fields["size"] = Json(self.size.to_double())
-  fields["more"] = Json(self.more)
-  fields["output_path"] = Json(self.output_path)
-  Json(fields)
+  {
+    "text": Json(self.text),
+    "start_offset": Json(self.start_offset.to_double()),
+    "next_offset": Json(self.next_offset.to_double()),
+    "size": Json(self.size.to_double()),
+    "more": Json(self.more),
+    "output_path": Json(self.output_path),
+  }
 }
 
 ///|
@@ -449,9 +452,7 @@ pub impl FromJson for JobStopReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for JobStopReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["outcome"] = self.outcome.to_json()
-  Json(fields)
+  { "outcome": self.outcome.to_json() }
 }
 
 ///|

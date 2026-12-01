@@ -14,7 +14,7 @@ class ConsoleOriginTest {
             assertTrue(path, ConsoleOrigin.contains(ConsoleOrigin.ORIGIN + path))
         }
         assertTrue(ConsoleOrigin.contains("https://${ConsoleOrigin.HOST}:443/another-route"))
-        assertTrue(ConsoleOrigin.contains("HTTPS://SEEKMOON.MOONBITLANG.COM/another-route"))
+        assertTrue(ConsoleOrigin.contains("HTTPS://MOONBIT365.COM/another-route"))
     }
 
     @Test fun applicationDocumentsAreTheFrontendsCloudAndDevicePages() {

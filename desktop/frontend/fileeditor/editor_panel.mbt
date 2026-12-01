@@ -866,7 +866,7 @@ fn show_diff_comparison(
     name,
     language,
     model_version,
-    "head-v" + model_version.to_string(),
+    "head-v\{model_version}",
     original_content,
   )
   let modified_model = @model.TextModel(
@@ -874,7 +874,7 @@ fn show_diff_comparison(
     name,
     language,
     model_version,
-    "diff-v" + model_version.to_string(),
+    "diff-v\{model_version}",
     modified_content,
   )
   let previous = diff_editor.set_model(
@@ -967,7 +967,7 @@ fn show_history_diff_in_viewer(
       name,
       language,
       version,
-      "history-original-v" + version.to_string(),
+      "history-original-v\{version}",
       original_content,
     )
     let modified_model = @model.TextModel(
@@ -975,7 +975,7 @@ fn show_history_diff_in_viewer(
       name,
       language,
       version,
-      "history-modified-v" + version.to_string(),
+      "history-modified-v\{version}",
       modified_content,
     )
     let previous = diff_editor.set_model(
@@ -1445,7 +1445,7 @@ fn show_file_in_viewer(
         name,
         language_id(name),
         version,
-        "v" + version.to_string(),
+        "v\{version}",
         content,
       )
       if show_markdown {
@@ -1661,16 +1661,12 @@ fn should_auto_fold_top_level(text_model : @model.TextModel) -> Bool {
 fn clear_viewer() -> @cmd.Cmd {
   let clear = @cmd.custom_cmd(_scheduler => {
     detach_viewer_models()
-    for key in viewer_state.view_states.keys().to_array() {
-      if !key.has_prefix("openseek-cloud:") {
-        viewer_state.view_states.remove(key)
-      }
-    }
-    for key in viewer_state.markdown_view_states.keys().to_array() {
-      if !key.has_prefix("openseek-cloud:") {
-        viewer_state.markdown_view_states.remove(key)
-      }
-    }
+    viewer_state.view_states.retain((key, _) => {
+      key.has_prefix("openseek-cloud:")
+    })
+    viewer_state.markdown_view_states.retain((key, _) => {
+      key.has_prefix("openseek-cloud:")
+    })
     clear_diff_comparison()
     clear_semantic_review_editors()
   })
@@ -1807,16 +1803,8 @@ fn park_cloud_view_state() -> Unit {
 fn forget_cloud_view_states(root : @common.Uri) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
     let prefix = root.to_string()
-    for key in viewer_state.view_states.keys().to_array() {
-      if key.has_prefix(prefix) {
-        viewer_state.view_states.remove(key)
-      }
-    }
-    for key in viewer_state.markdown_view_states.keys().to_array() {
-      if key.has_prefix(prefix) {
-        viewer_state.markdown_view_states.remove(key)
-      }
-    }
+    viewer_state.view_states.retain((key, _) => !key.has_prefix(prefix))
+    viewer_state.markdown_view_states.retain((key, _) => !key.has_prefix(prefix))
   })
 }
 

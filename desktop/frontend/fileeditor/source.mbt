@@ -247,12 +247,7 @@ fn refresh_cloud_files(
       ),
     )
   }
-  let children = state.children.copy()
-  for path in children.keys().to_array() {
-    if !directories.contains(path) {
-      children.remove(path)
-    }
-  }
+  let children = state.children.filter((path, _) => directories.contains(path))
   let docs = state.docs.map((_, doc) => { ..doc, stale: true, })
   if ctx.panel_open &&
     ctx.active_file is Some(path) &&

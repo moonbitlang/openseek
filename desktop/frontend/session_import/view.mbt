@@ -51,14 +51,13 @@ pub fn Model::view(
         @rui.dialog_description(description),
         destination,
         @html.div(class="session-import-actions", [
-          @html.button(
-            class="button secondary",
+          @rui.button(
+            variant=Outline,
             disabled=busy,
             on_click=emit(PickFile),
             label(locale, "Import JSON file", "导入 JSON 文件"),
           ),
-          @html.input(
-            class="field-surface",
+          @rui.input(
             value=content.link,
             placeholder=label(
               locale, "OpenSeek share link", "OpenSeek 分享链接",
@@ -70,8 +69,7 @@ pub fn Model::view(
               )
               .data_set("focus-owner", "true"),
           ),
-          @html.button(
-            class="button primary",
+          @rui.button(
             disabled=busy || content.link.is_blank(),
             on_click=emit(ImportLink),
             label(locale, "Import link", "导入链接"),

@@ -573,16 +573,6 @@ async test "execution child sees an empty redirected stdin on Windows" {
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend ExecStatus with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend ExecStatus with Eq::{equal, not_equal}
-
-///|
 /// Ensure a configured output file exists before announcing background adoption.
 /// Existing spill files are reused, including terminal executions adopted in a race.
 pub async fn ShellExecution::materialize_output(self : ShellExecution) -> Unit {

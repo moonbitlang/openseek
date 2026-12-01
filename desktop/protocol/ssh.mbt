@@ -71,11 +71,7 @@ pub impl FromJson for SshProfileTarget with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SshProfileTarget with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-
-  fields["id"] = Json(self.id)
-
-  Json(fields)
+  { "id": Json(self.id) }
 }
 
 ///|
@@ -97,11 +93,7 @@ pub impl FromJson for SshProfiles with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SshProfiles with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-
-  fields["hosts"] = Json(self.hosts)
-
-  Json(fields)
+  { "hosts": Json(self.hosts) }
 }
 
 ///|
@@ -131,17 +123,12 @@ pub impl FromJson for SshRequest with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SshRequest with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-
-  fields["host_id"] = Json(self.host_id)
-
-  fields["epoch"] = Json(self.epoch)
-
-  fields["method"] = Json(self.method_)
-
-  fields["params"] = self.params
-
-  Json(fields)
+  {
+    "host_id": Json(self.host_id),
+    "epoch": Json(self.epoch),
+    "method": Json(self.method_),
+    "params": self.params,
+  }
 }
 
 ///|
@@ -376,14 +363,6 @@ pub extend SshAuthKind with Eq::{equal, not_equal}
 
 ///|
 pub extend SshAuthRequest with Eq::{equal, not_equal}
-
-///|
-pub(all) struct SshEvent {
-  host_id : String
-  attempt : Int32
-  epoch : Int32
-  event : Json
-}
 
 ///|
 pub impl FromJson for SshEvent with fn from_json(json, path) {

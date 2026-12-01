@@ -36,9 +36,8 @@ reviewing it. The host already provides everything the script needs:
   `unmergeable {defects}` or `capture_failed {reasons}`, plus the worker's own
   report (`status` `done`, `partial` or `failed`, `summary`,
   `verification`). See [subagents](subagents.md), "As built", PR 7.
-- At most 16 children run at once per session, 8 of them workers (raised from
-  4 by this change, so a sweep's workers and their reviewers fit together),
-  and a script may start at most 64. A start past a limit is refused with a reason, never
+- At most 16 children run at once per session, including workers,
+  and a script may start at most 128. A start past a limit is refused with a reason, never
   queued.
 - The mbtx policy admits every command the script runs: `git rev-parse`,
   `git status`, `git ls-files`, `git merge-base`, `git push`, `gh repo view`,
@@ -53,9 +52,9 @@ reviewing it. The host already provides everything the script needs:
 
 - `--path DIR` (repeatable): sweep only packages under these directories.
   Default: the whole repository.
-- `--scouts N`: how many scouts run in parallel (default 8, at most 16).
+- `--scouts N`: how many scouts run in parallel (default and maximum 16).
 - `--max-prs N`: at most this many packages are changed, one PR each (default
-  8, at most 16).
+  and maximum 16).
 - `--no-pr`: stop after review; accepted changes stay on their local branches
   and are listed. Nothing is pushed.
 - `FOCUS`: free text joined with spaces, e.g. `pattern matching in parsers`.
@@ -159,14 +158,17 @@ default step budget), with:
   - Report `done` only when every required check passed, and name each
     command and its result in `verification`.
 
-At most 8 workers run at once. The script starts up to 8, then starts the next
-whenever one ends (`job_wait` returns when any ends). A refused start is
-recorded for that package, and the queue continues.
+The script starts one worker for each selected package, up to 16 in parallel.
+If the session is full, the sweep keeps the package pending. Each job wait
+reports free session and worker slots, including when the wait times out, so
+the sweep can fill newly available slots without resending briefs while the
+session stays full. Other refusals are recorded immediately,
+as is a full session when the sweep has no live child to wait for.
 
-The host reports a worker ended as soon as its outcome is recorded, and
-captures its worktree only after that, so `job_output` can still show the
-worktree `working`. Such a worker is not done: it stays in the wait set (and
-keeps its slot, as it does on the host) until a later read shows the capture.
+A child's outcome can be recorded before its slot is released. The script's
+`job_wait` keeps the child running until its terminal record is published,
+including worktree capture for workers. A direct `job_output` read during
+capture can still show the worktree as `working`.
 
 A change moves on to review only when all of these hold. Otherwise it stops
 here, and the reason is printed:
@@ -240,7 +242,7 @@ and the run ends nonzero.
 
 ## MoonBit guidance
 
-The guidance is a constant in the script, given to scouts and workers. It holds
+The guidance is a constant in the script, given to scouts, workers and reviewers. It holds
 what past sweeps learned:
 
 **Bar.** A rewrite must be strictly simpler, with identical behavior and
@@ -263,8 +265,19 @@ Never trade an invariant for fewer lines.
 - **Slices** for prefixes and suffixes: `xs[:n]`, `s[i:]`.
 - **Direct container methods:** `xs.any(p)`, not `xs.iter().any(p)`;
   `xs.length()`, not `xs.iter().count()`.
+- **Map and Set pruning.** When a snapshot exists solely to delete matching
+  keys, use `retain` with a pure keep predicate independent of the changing
+  collection. Use `filter` when a caller needs a filtered copy. A filtered
+  Set adds a hash table when an array snapshot would serve a single traversal.
+  [Example and review](https://github.com/moonbitlang/openseek/pull/2747)
 - **String helpers:** `split_once`, `rev_split_once` and `strip_prefix` instead
   of index arithmetic around `find`.
+- **Scheme prefixes.** An anchored MoonBit regex can combine literal prefix
+  alternatives and bind the original suffix with `after~`. A named capture
+  can extract the path up to the first query or fragment delimiter. Scope case folding
+  to the part originally matched case-insensitively. Check mixed case, empty
+  suffixes and embedded schemes against the original behavior.
+  [Examples](https://github.com/moonbitlang/openseek/pull/2761)
 - **Interpolation** `"\{a}/\{b}"` over `+` chains of strings, when the result
   fits on one line of about 100 columns. `moon fmt` never wraps a string
   literal, so a chain that splits a long string across lines stays.
@@ -299,9 +312,8 @@ and confirm the generated `.mbti` is unchanged.
 ## Budget
 
 - **Children:** at most 16 scouts, 16 workers and 16 reviewers, so 48 starts,
-  inside the 64-start quota. Live at once: at most 16 scouts (the whole
-  session's allowance, so the default is 8), then at most 8 workers plus their
-  reviewers, which also fits in 16.
+  inside the 128-start quota. Up to 16 scouts run first. Workers then use up
+  to 16 slots, and a reviewer takes its worker's slot after capture finishes.
 - **Steps:** scouts 80, workers the kind's default (300), reviewers 60.
 - **Tokens:** each child's usage is summed and printed. There is no token
   budget flag in the first version; `--max-prs` and `--scouts` are the cost
@@ -315,7 +327,8 @@ The script prints:
    it has no report.
 2. One line per chosen package: `<package>: candidates=C worker=<state>
    review=<accepted|rejected|unreviewed: reason> pr=<url|branch|reason>`,
-   followed by a rejected change's reasons.
+   followed by worker and reviewer validation, including recovered timeouts,
+   failed or skipped checks and retry results, and a rejected change's reasons.
 3. A totals line: `packages=N chosen=K prs=P accepted=A rejected=R
    skipped=S tokens=T`, where `skipped` counts changes that stopped at the
    step 4 gate.
@@ -331,8 +344,8 @@ or whose changes were all rejected, exits 0.
 `/simplify [focus]`, and sending expands it into a prompt. The prompt asks the
 agent to call `mbtx` with `filename: "@builtin/simplify.mbtx"` and `args:
 ["--", <focus>]` (no args when the focus is empty), to wait with `job_wait`,
-read with `job_output`, and report the PRs it opened and the changes it
-rejected. The menu detail says it opens pull requests and uses many tokens.
+read with `job_output`, and report the PRs, rejected changes, skipped packages,
+and validation issues, including any retries.
 
 ## Tests
 
@@ -346,15 +359,13 @@ repository as `origin` and a stub `gh` (the same executable trick the
 - Scouts get the right slices, labels, step budgets and guidance.
 - Citations map to packages; citations naming other files, and duplicates,
   are dropped; the top `--max-prs` packages are chosen in rank order.
-- Workers get valid, distinct names and disjoint file lists, and never more
-  than 8 run at once: nine packages queue past the cap, and the fake host
-  refuses a ninth live worker, as the real one does. A refused worker is
-  reported, and the rest continue.
+- Workers get valid, distinct names and disjoint file lists. With 16 candidate
+  packages and default arguments, 16 scouts start and 16 workers run at once.
 - Only a `committed` capture on the pinned base with a `done` report reaches
   review. `partial`, `no_changes`, `unmergeable`, a moved base and a worker
   without a report do not.
-- A worker reported ended while its worktree is still `working` is waited for
-  again, and its change still reaches review.
+- A wait that times out during capture keeps the worker running. The next
+  wait returns the published change, which reaches review.
 - `ACCEPT` publishes. `REJECT`, a hedged verdict, a refused reviewer and a
   reviewer without a report do not; the last two fail the run.
 - An accepted change is pushed to the bare `origin` under
@@ -391,7 +402,7 @@ Implementation review (Codex, high, whole branch):
 
 | Codex finding | Resolution |
 |---|---|
-| HIGH: a worker can read as ended before its capture finishes, so a valid change is skipped and a slot freed early | A worker still `working` stays in the wait set; the fake host now races capture the same way |
+| HIGH: a worker can report before its capture finishes | Script waits return it as ended only after publication releases its slot; the fixture covers a timeout during capture |
 | MEDIUM: `gh repo view` may name a repository other than `origin` | `--repo` is resolved from `origin`'s URL |
 | MEDIUM: remote branch names collide across sweeps | The branch carries the commit's first 8 characters |
 | MEDIUM: a push or `gh` timeout aborts the remaining packages | Caught per package; the run still prints its report |

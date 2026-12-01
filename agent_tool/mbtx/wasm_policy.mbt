@@ -328,7 +328,7 @@ fn wrap_bullet(bullet : String) -> String {
   let width = 78
   let wrapped = StringBuilder()
   let mut column = 0
-  for index, word in bullet.split(" ").collect() {
+  for index, word in bullet.split(" ") {
     let word = word.to_owned()
     if index == 0 {
       wrapped.write_string(word)

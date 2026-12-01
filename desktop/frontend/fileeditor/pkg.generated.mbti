@@ -2,7 +2,7 @@
 package "openseek_desktop/frontend/fileeditor"
 
 import {
-  "Lampese/office-viewer/viewer",
+  "moonbit-community/office-viewer/viewer",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
@@ -411,8 +411,16 @@ pub(all) enum Msg {
   OfficeZoomChanged(String)
   OfficeFitWidth
   OfficePagesToggled
+  OfficePagesTabSelected(OfficePagesTab)
+  OfficeWordOutlineSelected(selector~ : String, path~ : String, title~ : String)
+  OfficeNotesToggled
+  OfficeSlideStepped(Int32)
+  OfficeSlideChanged(String)
+  OfficeSlideReported(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, slide~ : Int32)
   OfficeWidthFitted(@interop.ConversationIdentity, Int32, @common.Uri, Int32)
   OfficeSearchChanged(String)
+  OfficeFind(Bool)
+  OfficeSearchCounted(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, query~ : String, current~ : Int32, total~ : Int32)
   OfficeSystemFontsToggled
   PdfStateChanged(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, event~ : String)
   PdfSelectionChanged(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, selection~ : String)
@@ -430,7 +438,10 @@ pub(all) enum Msg {
   PdfCaptureDismissed(PdfCapturePreview)
   PdfPageChanged(String)
   PdfFitWidth
+  PdfFitPage
   PdfRotated
+  PdfRotatedCounterClockwise
+  PdfInvertToggled
   PdfFind(Bool)
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
@@ -525,6 +536,14 @@ pub fn OfficeCitationNavigation::not_equal(Self, Self) -> Bool
 pub fn OfficeCitationNavigation::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
+pub(all) enum OfficePagesTab {
+  PagesThumbnails
+  PagesOutline
+}
+pub fn OfficePagesTab::equal(Self, Self) -> Bool
+pub fn OfficePagesTab::not_equal(Self, Self) -> Bool
+
+#derive(Eq)
 pub(all) struct OfficeRegionDraft {
   preview : OfficeRegionPreview
   comment : String
@@ -570,6 +589,7 @@ pub fn OfficeSelectionPreview::not_equal(Self, Self) -> Bool
 #derive(Eq)
 pub struct OfficeZoomPreference {
   fit_width : Bool
+  fit_page : Bool
   zoom : Int32
 }
 pub fn OfficeZoomPreference::equal(Self, Self) -> Bool
@@ -614,10 +634,20 @@ pub(all) struct PdfDocument {
   pages : Int32?
   rotation : Int32
   search : (Int32, Int32)?
+  outline : Array[PdfOutlineItem]
   password : String
 }
 pub fn PdfDocument::equal(Self, Self) -> Bool
 pub fn PdfDocument::not_equal(Self, Self) -> Bool
+
+#derive(Eq)
+pub(all) struct PdfOutlineItem {
+  title : String
+  page : Int32?
+  items : Array[PdfOutlineItem]
+}
+pub fn PdfOutlineItem::equal(Self, Self) -> Bool
+pub fn PdfOutlineItem::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum PdfStatus {
@@ -785,8 +815,15 @@ pub(all) struct State {
   tree_open : Bool
   office_zoom : Int32
   office_zoom_preferences : Map[@common.Uri, OfficeZoomPreference]
+  office_slides : Map[@common.Uri, Int32]
+  office_slide_notes : Map[@common.Uri, Map[Int32, String]]
+  office_notes_open : Bool
+  office_outlines : Map[@common.Uri, Array[@viewer.WordOutlineEntry]]
   office_pages_open : Bool
+  office_pages_tab : OfficePagesTab
+  pdf_invert_dark : Bool
   office_query : String
+  office_search_match : (Int32, Int32)?
   office_prefer_system_fonts : Bool
   office_navigation : OfficeCitationNavigation?
   office_selection : OfficeSelectionPreview?
@@ -879,7 +916,7 @@ pub fn State::equal(Self, Self) -> Bool
 pub fn State::has_pinned_office_selection(Self, Ctx) -> Bool
 pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::offer_office_selection(Self, Ctx, String) -> Result[Self, String]
-pub fn State::overview_changes(Self, @i18n.Locale) -> @conversation_overview.Changes
+pub fn State::overview_changes(Self, @i18n.Locale) -> @conversation_overview.Changes?
 pub fn State::pending_office_region(Self, Ctx) -> OfficeRegionDraft?
 pub fn State::pending_office_selection(Self, Ctx) -> OfficeSelectionPreview?
 pub fn State::pending_pdf_capture(Self, Ctx) -> PdfCaptureDraft?

@@ -17,7 +17,7 @@ openseek-api does.
 
 - **Relay traffic.** `/v1/*` and `/v2/*` requests and the device WebSocket
   (`/v2/devices/<id>/ws`) go to `--relay` (default
-  `https://seekmoon.moonbitlang.com`). The page's `Authorization` header is
+  `https://moonbit365.com`). The page's `Authorization` header is
   forwarded; its cookies and `Origin` are not, and relay cookies are not
   passed back.
 - **Sign-in.** The page's sign-in link runs the relay's loopback account

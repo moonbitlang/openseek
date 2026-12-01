@@ -188,16 +188,13 @@ fn DecorationSegmentStack::insert(
     self.class_names.push(class_name)
     self.metadata.push(metadata)
   } else {
-    let mut inserted = false
-    let mut index = 0
-    while index < self.count && !inserted {
+    for index in 0..<self.count {
       if self.stop_offsets[index] >= stop_offset {
         self.stop_offsets.insert(index, stop_offset)
         self.class_names.insert(index, class_name)
         self.metadata.insert(index, metadata)
-        inserted = true
+        break
       }
-      index += 1
     }
   }
   self.count += 1

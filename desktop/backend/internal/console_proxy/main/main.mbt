@@ -1,6 +1,6 @@
 ///|
 /// `console-proxy [--relay ORIGIN] [--port PORT] [--bundle DIR] [--demo]`
-async fn main {
+fn main {
   let command = @argparse.Command(
     "console-proxy",
     about="Serve a locally built browser console against a SeekMoon relay.",

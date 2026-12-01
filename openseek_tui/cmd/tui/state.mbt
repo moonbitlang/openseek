@@ -32,6 +32,10 @@ priv struct AppConfig {
   // `moonbitlang/openseek@<version>` coordinate for the default `moonx` engine,
   // empty for an explicit `--engine`.
   engine_args_prefix : Array[String]
+  // Version of the openseek engine in use: `Some(EngineModuleVersion)` for the
+  // default pinned `moonx` engine, or the version reported by `--version` for
+  // an explicit `--engine` (`None` when a custom engine does not report one).
+  engine_version : String?
 }
 
 ///|
@@ -60,13 +64,7 @@ fn AppConfig::engine_serve_args(self : AppConfig) -> Array[String] {
 
 ///|
 fn AppConfig::engine_display(self : AppConfig) -> String {
-  if self.engine_args_prefix.length() == 0 {
-    self.engine
-  } else {
-    let parts = [self.engine]
-    parts.append(self.engine_args_prefix)
-    parts.join(" ")
-  }
+  [self.engine, ..self.engine_args_prefix].join(" ")
 }
 
 ///|
@@ -179,6 +177,15 @@ priv struct State {
   // steered into ended first). Each starts a turn once the conversation is
   // idle, ahead of queued input.
   held_outputs : Array[HeldOutput]
+  // Whether this session already has a persisted system prompt (resumed at
+  // startup, or created when the engine first started). Skill changes apply to
+  // newly created sessions, so notices only add that caveat once created.
+  mut session_created : Bool
+  // Whether the startup built-in skills sync is still running in the background.
+  mut skills_syncing : Bool
+  // Most recent built-in skill sync failures, surfaced in `/skills` without
+  // spamming offline startup transcripts.
+  mut builtin_skill_errors : Array[@skill_library.BuiltinSkillError]
 }
 
 ///|
@@ -199,6 +206,9 @@ fn State::State(config : AppConfig) -> State {
     next_command_id: 0,
     steered_outputs: [],
     held_outputs: [],
+    session_created: false,
+    skills_syncing: false,
+    builtin_skill_errors: [],
   }
 }
 
@@ -294,6 +304,13 @@ priv enum Msg {
   ViewerOpened(Result[String, String])
   // What `/inspect` then did about opening that link in a browser.
   BrowserOpened(@open_in_browser.Outcome)
+  // The startup built-in skills sync finished against the global library.
+  SkillsSynced(
+    installed~ : Int32,
+    errors~ : Array[@skill_library.BuiltinSkillError],
+  )
+  // `/skills` finished collecting the global and workspace libraries.
+  SkillsListed(Result[String, String])
   Tick
 }
 
@@ -317,6 +334,8 @@ fn Msg::run_id(self : Msg) -> Int32? {
     | EngineExited
     | ViewerOpened(_)
     | BrowserOpened(_)
+    | SkillsSynced(..)
+    | SkillsListed(_)
     | Tick => None
   }
 }
@@ -350,6 +369,8 @@ priv enum Cmd {
   // `/inspect`: start or reuse the session viewer in the background and report
   // the link as a `ViewerOpened` message.
   OpenViewer
+  // `/skills`: inspect global and workspace skills asynchronously.
+  ListSkills
   CancelAgent
   // Second Ctrl-C while already interrupting: the cancel command was not
   // enough, so kill the engine process outright.

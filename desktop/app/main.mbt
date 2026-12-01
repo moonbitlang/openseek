@@ -1,5 +1,5 @@
 ///|
-async fn main {
+fn main {
   if @env.get_env_var("SEEKMOON_ASKPASS") == Some("1") {
     @ssh.askpass_main()
     return
@@ -53,7 +53,7 @@ async fn main {
   let external_links = @extension.ExternalLinkOpener()
   let app = @proton.App(
     WindowConfig(
-      "SeekMoon",
+      "MoonBit 365",
       Asset(frontend_entry),
       width=1120,
       height=760,
@@ -342,7 +342,7 @@ async fn main {
       // the forwarding in its own log, the running instance's window comes
       // to the front, and this process ends.
       println(
-        "SeekMoon is already running; its window was brought to the front. Quit it first, or start this one with --no-single-instance to use a temporary browser profile.",
+        "MoonBit 365 is already running; its window was brought to the front. Quit it first, or start this one with --no-single-instance to use a temporary browser profile.",
       )
     }
     if @xlog.info() is Some(event) {
@@ -437,7 +437,7 @@ async fn main {
 /// the parsed `Matches`.
 let command : @argparse.Command = Command(
   "seekmoon",
-  about="The SeekMoon desktop host.",
+  about="The MoonBit 365 desktop host.",
   options=[
     OptionArg(
       "relay-url",

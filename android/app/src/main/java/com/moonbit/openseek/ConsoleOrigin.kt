@@ -8,7 +8,7 @@ import java.net.URI
  * frontend's own.
  */
 internal object ConsoleOrigin {
-    const val HOST = "seekmoon.moonbitlang.com"
+    const val HOST = "moonbit365.com"
     const val ORIGIN = "https://$HOST"
     const val ASSET_PATH = "/console/android/"
     const val ENTRY_URL = "${ORIGIN}${ASSET_PATH}index.html"

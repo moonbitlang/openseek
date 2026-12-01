@@ -5,10 +5,10 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/json",
+  "moonbitlang/github_workspace/types",
   "openseek_desktop/commands",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
-  "openseek_desktop/protocol",
 }
 
 // Values
@@ -61,8 +61,8 @@ pub fn CheckoutScope::not_equal(Self, Self) -> Bool
 #derive(Eq)
 pub(all) struct Detail {
   repository_url : String
-  item : @protocol.GithubItem
-  reply : @protocol.GithubPullRequestDetail?
+  item : @types.GithubItem
+  reply : @types.GithubPullRequestDetail?
   loading : Bool
   error : String?
 }
@@ -81,7 +81,7 @@ pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] GithubHost::request
 #derive(Eq)
 pub(all) struct Group {
   expanded : Bool
-  reply : @protocol.GithubListReply?
+  reply : @types.GithubListReply?
   loading : Bool
   error : String?
 }
@@ -90,24 +90,24 @@ pub fn Group::not_equal(Self, Self) -> Bool
 
 pub(all) enum Msg {
   TogglePulls
-  Toggle(@protocol.GithubListKind)
+  Toggle(@types.GithubListKind)
   Refresh
   RefreshCurrent
-  Retry(@protocol.GithubListKind)
-  More(@protocol.GithubListKind)
-  Select(String, @protocol.GithubItem)
+  Retry(@types.GithubListKind)
+  More(@types.GithubListKind)
+  Select(String, @types.GithubItem)
   RefreshDetail
   CloseDetail
-  Checkout(String, @protocol.GithubItem)
+  Checkout(String, @types.GithubItem)
   UpdatePullRequest(String)
-  CheckedOut(Int32, Result[@protocol.GithubCheckoutReply, String])
-  ConfirmCheckout(@protocol.GithubCheckoutChanges)
+  CheckedOut(Int32, Result[@types.GithubCheckoutReply, String])
+  ConfirmCheckout(@types.GithubCheckoutChanges)
   DismissCheckout
   CheckoutDialogClosed
   ToggleCheckoutDetails
-  CurrentLoaded(Int32, Result[@protocol.GithubCheckoutStatus, String])
-  DetailLoaded(Int32, Result[@protocol.GithubPullRequestDetail, String])
-  Listed(Int32, @protocol.GithubListKind, Result[@protocol.GithubListReply, String])
+  CurrentLoaded(Int32, Result[@types.GithubCheckoutStatus, String])
+  DetailLoaded(Int32, Result[@types.GithubPullRequestDetail, String])
+  Listed(Int32, @types.GithubListKind, Result[@types.GithubListReply, String])
 }
 
 #derive(Eq)
@@ -123,7 +123,7 @@ pub(all) struct State {
   detail_epoch : Int32
   checkout : Checkout?
   checkout_epoch : Int32
-  current : Result[@protocol.GithubCheckoutStatus, String]?
+  current : Result[@types.GithubCheckoutStatus, String]?
   current_epoch : Int32
   current_loading : Bool
   current_active : Bool
@@ -136,7 +136,7 @@ pub fn State::empty() -> Self
 pub fn State::equal(Self, Self) -> Bool
 pub fn State::has_open_pr(Self) -> Bool
 pub fn State::invalidate_current(Self) -> Self
-pub fn State::is_current(Self, @protocol.GithubItem) -> Bool
+pub fn State::is_current(Self, @types.GithubItem) -> Bool
 pub fn State::not_equal(Self, Self) -> Bool
 
 // Type aliases

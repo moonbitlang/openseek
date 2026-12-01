@@ -23,7 +23,7 @@ exactly what ran. The host already provides everything the script needs:
   usage. `review.mbtx` already has `start`, `wait_all` and `outcome` built on
   these; `wait_all` already takes an array.
 - Up to 16 children run at once per session (`MaxLive`), and a script may
-  start at most 64 (`ScriptQuota`). A start past either limit is refused with a
+  start at most 128 (`ScriptQuota`). A start past either limit is refused with a
   reason, never queued.
 - A `review` child is read-only. It gets its own scratch lab, and on macOS a
   kernel profile that blocks source writes. Many children can share the
@@ -159,7 +159,7 @@ are, marked `[unverified]`.
 ## Budget
 
 - **Children**: at most 5 lenses plus `--verify` verifiers (capped at 8).
-  That's at most 13 starts, well inside the 64-start quota and the 16-child
+  That's at most 13 starts, well inside the 128-start quota and the 16-child
   limit. The script can't see how many other children the session already
   has, so a refused start is handled, not prevented.
 - **Steps**: lens children get an explicit 100 steps (as single mode does

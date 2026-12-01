@@ -1,0 +1,307 @@
+// This script runs only in WebKit's isolated client world. The hosted console
+// owns the catalog, device connections and routing; reuse its mounted controls.
+(() => {
+    function isConsole() {
+        return location.origin === 'https://moonbit365.com' &&
+            /^\/(cloud(?:\/|$)|device\/)/.test(location.pathname);
+    }
+    if (!isConsole() || document.documentElement.hasAttribute('data-seekmoon-account')) return;
+
+    const bridge = window.webkit.messageHandlers.consoleNavigation;
+    const cloudGroup = 'aside .sidebar-group-content[id^="section:cloud.chats:"]';
+    const toggle = '.app.sidebar-collapsed button.sidebar-toggle';
+    const chinese = navigator.language.startsWith('zh');
+    const navLabel = chinese ? '导航' : 'Navigation';
+    const style = document.createElement('style');
+    style.textContent = mobile.style;
+    document.head.append(style);
+
+    let bypass = false;
+    let lastGroup;
+    let lastCatalog;
+    let nativeAnchor;
+    let lastPlacement;
+    let lastGate;
+    let loadState;
+    let hadChat = false;
+    let hadEditor = false;
+    let compactContent;
+
+    function loginGate() {
+        const cloud = document.querySelector('.cloud-home .empty');
+        return Boolean(cloud?.querySelector(':scope > button.primary') && !cloud.querySelector('.empty-detail')) ||
+            Boolean(document.querySelector('.portal-card a[href^="/v2/auth/login"]'));
+    }
+
+    function signedInCloudGroup() {
+        const cloud = document.querySelector(cloudGroup);
+        return cloud && !cloud.querySelector('.cloud-sign-in') && !document.querySelector('.cloud-home') ? cloud : null;
+    }
+
+    function conversations(container) {
+        return Array.from(container.querySelectorAll('button.conversation-open[id]'))
+            .filter(button => !button.closest('.conversation-children'))
+            .map(button => ({
+                id: button.id, title: button.textContent.trim(), current: button.getAttribute('aria-current') === 'true'
+            }));
+    }
+
+    function workspaceRows() {
+        return Array.from(document.querySelectorAll('aside .workspace-row'));
+    }
+
+    function projectContent(row) {
+        const id = row.querySelector('button.workspace-disclosure')?.getAttribute('aria-controls');
+        return id && document.getElementById(id);
+    }
+
+    function newWorkspaceChat(row) {
+        return row.querySelector('.workspace-actions button.row-archive:not(.workspace-menu-button)');
+    }
+
+    function cloudAction(action) {
+        const content = document.querySelector(cloudGroup);
+        return content && document.getElementById(content.id.slice(0, -':content'.length) + ':' + action);
+    }
+
+    function sidebarTools() {
+        return ['skills', 'scheduled', 'settings'].flatMap(id => {
+            const button = document.querySelector('#sidebar-account-menu-content #sidebar-menu-' + id);
+            return button ? [{id, title: button.textContent.trim(), button}] : [];
+        });
+    }
+
+    function avatarURL() {
+        const src = document.getElementById('sidebar-account-avatar-image')?.getAttribute('src');
+        if (!src || !URL.canParse(src, location.href)) return null;
+        const url = new URL(src, location.href);
+        return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+    }
+
+    function accountIdentity() {
+        return {name: document.querySelector('#sidebar-account-menu-content [data-slot="dropdown-menu-label"]')?.textContent.trim() || '', avatar: avatarURL()};
+    }
+
+    function headerButtons(content) {
+        if (!content) return [];
+        return Array.from(content.querySelectorAll(
+            ':scope > main > .topbar button, :scope > button.right-panel-toggle'
+        )).filter(button => !button.disabled && !button.classList.contains('hidden') &&
+            button.getClientRects().length && headerLabel(button));
+    }
+
+    const headerLabel = button => button.getAttribute('aria-label') || button.title || button.textContent.trim();
+
+    function catalog() {
+        const cloud = signedInCloudGroup();
+        if (!cloud) return null;
+        const status = cloud.querySelector('.conversation-row.placeholder');
+        const projects = workspaceRows().flatMap(row => {
+            const content = projectContent(row);
+            const title = row.querySelector('.workspace-disclosure .sidebar-label')?.textContent.trim();
+            if (!content || !title) return [];
+            const create = newWorkspaceChat(row);
+            return [{
+                id: content.id, title,
+                host: row.querySelector('.workspace-host-name')?.textContent.trim() || '',
+                offline: Boolean(row.querySelector('.workspace-host-status.offline')),
+                chats: conversations(content), canCreate: Boolean(create && !create.disabled),
+                hasMore: Boolean(content.querySelector('.project-show-more'))
+            }];
+        });
+        const create = cloudAction('primary');
+        const importButton = cloudAction('import');
+        const identity = accountIdentity();
+        return {
+            chats: conversations(cloud), projects, canCreate: Boolean(create && !create.disabled),
+            canImport: Boolean(importButton && !importButton.disabled),
+            notice: status?.querySelector('.sidebar-label')?.textContent.trim() || '',
+            canRetry: Boolean(status?.querySelector('button:enabled')),
+            tools: sidebarTools().map(({id, title, button}) => ({id, title, enabled: !button.disabled})),
+            avatar: identity.avatar, account: identity.name,
+            inWorkspace: Boolean(document.querySelector('aside .workspace-row.active')) || location.pathname.startsWith('/device/')
+        };
+    }
+
+    function update(sidebarChanged, inline) {
+        const gate = loginGate();
+        if (gate !== lastGate) {
+            lastGate = gate;
+            bridge.postMessage({event: 'login', visible: gate});
+        }
+        // A restored device can be offline before its sidebar even mounts.
+        const portal = document.querySelector('.portal-card:has(button.secondary)');
+        if (portal && location.pathname.startsWith('/device/') && !portal.querySelector('a[href="/cloud"]')) {
+            const home = document.createElement('a');
+            home.href = '/cloud';
+            home.className = 'portal-button-link';
+            home.textContent = chinese ? '返回云端对话' : 'Back to cloud chats';
+            portal.append(home);
+        }
+        const button = document.querySelector(toggle);
+        const cloud = signedInCloudGroup();
+        if (button && cloud &&
+            (!button.hasAttribute('data-ios-navigation') || button.getAttribute('aria-label') !== navLabel)) {
+            button.dataset.iosNavigation = '';
+            button.setAttribute('aria-label', navLabel);
+            button.title = navLabel;
+        }
+        // Cache the catalog before a native edge pan starts, so the drawer can
+        // track the finger immediately. A covered toggle belongs to a background page.
+        const rect = button?.getBoundingClientRect();
+        const reachable = rect && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        // A dialog makes the chat inert, but its header and composer are still
+        // visible behind the backdrop. Keep layout tied to the mounted chat.
+        const pane = mobile.nativeMenu && cloud && button ? button.parentElement.querySelector(
+            ':scope > .content:not(.panel-open):has(> main > .topbar:not(.codex-topbar))'
+        ) : null;
+        const content = inline || pane?.querySelector(':scope > main > :is(#transcript, .transcript, .composer)') ? pane : null;
+        if (content !== compactContent) {
+            compactContent?.removeAttribute('data-ios-chat-header');
+            content?.setAttribute('data-ios-chat-header', '');
+            compactContent = content;
+        }
+        const dialogs = document.querySelectorAll('dialog[open]');
+        const covered = !!content && dialogs.length === 1 &&
+            dialogs[0].matches(':modal:not(#management-dialog, #skill-detail-dialog)');
+        document.documentElement.toggleAttribute('data-ios-chat-dialog', covered);
+        updateSurfaces();
+        const behindWeb = covered && document.documentElement.hasAttribute('data-ios-glass-composer');
+        const group = reachable || behindWeb ? cloud : null;
+        const viewport = window.visualViewport;
+        const anchor = mobile.nativeMenu && group && !button.disabled &&
+            consoleViewportFits() && (behindWeb || (!viewport?.offsetTop && !viewport?.offsetLeft)) ? button : null;
+        if (anchor !== nativeAnchor) {
+            if (nativeAnchor) {
+                nativeAnchor.removeAttribute('data-ios-native-menu');
+                nativeAnchor.removeAttribute('aria-hidden');
+                nativeAnchor.removeAttribute('tabindex');
+            }
+            nativeAnchor = anchor;
+            if (anchor) {
+                anchor.setAttribute('data-ios-native-menu', '');
+                anchor.setAttribute('aria-hidden', 'true');
+                anchor.tabIndex = -1;
+            }
+        }
+        const commands = reachable ? headerButtons(content).map(headerLabel) : [];
+        const menu = anchor ? {x: rect.x, y: rect.y, size: rect.width, covered: behindWeb} : null;
+        const theme = document.documentElement.dataset.theme || '';
+        const placement = JSON.stringify([menu, theme, commands]);
+        if (group === lastGroup && (!group || !sidebarChanged) && placement === lastPlacement) return;
+        lastGroup = group;
+        const data = group ? catalog() : null;
+        const serialized = JSON.stringify(data);
+        if (serialized !== lastCatalog || placement !== lastPlacement) {
+            lastCatalog = serialized;
+            lastPlacement = placement;
+            bridge.postMessage({event: 'update', data, menu, theme, commands});
+        }
+    }
+
+    document.addEventListener('click', event => {
+        if (bypass || !isConsole() || !event.target.closest?.(toggle)) return;
+        const data = catalog();
+        if (!data) return; // Changed or unsupported web layout keeps its own drawer.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        lastCatalog = JSON.stringify(data);
+        bridge.postMessage({event: 'open', data});
+    }, true);
+
+    window.consoleNavigationAction = (action, id) => {
+        if (!isConsole()) return false;
+        if (action === 'header') {
+            if (!compactContent?.isConnected || document.querySelector('dialog[open]')) return false;
+            const button = headerButtons(compactContent).find(item => headerLabel(item) === id);
+            if (!button) return false;
+            button.click();
+            return true;
+        }
+        if (action === 'webSidebar') {
+            const button = document.querySelector(toggle);
+            if (!button) return false;
+            bypass = true;
+            try { button.click(); } finally { bypass = false; }
+            return true;
+        }
+        const row = workspaceRows().find(row => projectContent(row)?.id === id);
+        let button;
+        switch (action) {
+        case 'chat':
+            button = document.getElementById(id);
+            if (!button?.matches('aside button.conversation-open')) return false;
+            break;
+        case 'tool': button = sidebarTools().find(item => item.id === id)?.button; break;
+        case 'newCloud': button = cloudAction('primary'); break;
+        case 'importCloud': button = cloudAction('import'); break;
+        case 'newWork': button = row && newWorkspaceChat(row); break;
+        case 'more': button = row && projectContent(row).querySelector('.project-show-more'); break;
+        case 'retry': button = document.querySelector(cloudGroup)?.querySelector('.conversation-row.placeholder button'); break;
+        default: return false;
+        }
+        if (!button || button.disabled) return false;
+        // showModal restores DOM focus on dismissal. The native drawer has
+        // already dismissed the keyboard, so return to its anchor, not the draft.
+        if (action === 'importCloud' || (action === 'tool' && id === 'skills')) {
+            document.querySelector(toggle)?.focus({preventScroll: true});
+        }
+        if (action === 'tool' && id === 'settings') window.consoleSettingsOverview();
+        button.click();
+        return true;
+    };
+
+    // The shared app mounts its sidebar and header before it resolves a restored
+    // route. Wait for the page itself, including a terminal error with recovery.
+    function render() {
+        if (!isConsole()) return;
+        const page = document.querySelector('.app > .content > main > :not(.topbar), body.frontend-crashed > #frontend-crash');
+        const ready = !!page && page.getAttribute('aria-busy') !== 'true';
+        const inline = !ready && hadChat && !!page?.matches('.conversation-load-state, .navigation-notice') &&
+            !!document.querySelector(toggle) && !!signedInCloudGroup();
+        document.documentElement.toggleAttribute('data-ios-inline-loading', inline);
+        document.documentElement.toggleAttribute('data-ios-pending-editor', inline && hadEditor);
+        update(sidebarChanged, inline);
+        sidebarChanged = false;
+        if (ready) {
+            hadChat = !!compactContent;
+            hadEditor = !!compactContent?.querySelector('main > .composer textarea#task');
+        }
+        const unavailable = ready && page.hasAttribute('data-route-unavailable');
+        const chat = ready && page.matches('#transcript, .transcript');
+        // Two pending routes can have the same presentation but different retry destinations.
+        const state = JSON.stringify([location.href, ready, inline, unavailable, chat]);
+        if (state !== loadState) {
+            loadState = state;
+            bridge.postMessage({event: ready ? 'ready' : 'loading', href: location.href, inline, chat,
+                unavailable: unavailable ? (page.querySelector('p') || page).textContent.trim() : null});
+        }
+    }
+
+    let frame;
+    let sidebarChanged = true;
+    function scheduleUpdate() {
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+            frame = null;
+            render();
+        });
+    }
+    window.addEventListener('resize', scheduleUpdate);
+    window.visualViewport?.addEventListener('resize', scheduleUpdate);
+    window.visualViewport?.addEventListener('scroll', scheduleUpdate);
+    document.addEventListener('toggle', scheduleUpdate, true);
+    new MutationObserver(records => {
+        if (records.every(record => record.target.parentElement?.closest('#transcript'))) return;
+        sidebarChanged ||= records.some(record =>
+            (record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement)?.closest('aside')
+        );
+        scheduleUpdate();
+    }).observe(document.documentElement, {
+        childList: true, subtree: true, characterData: true, attributes: true,
+        attributeFilter: ['class', 'hidden', 'aria-busy', 'data-route-unavailable', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
+            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
+    });
+    const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity);
+    render();
+})();

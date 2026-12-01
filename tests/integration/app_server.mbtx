@@ -32,7 +32,7 @@ async fn request(
 ///|
 // Start the real standalone service and let it launch its sibling engine in a
 // different workspace. The engine fixture records cwd without any model call.
-async fn main {
+fn main {
   guard @env.args() is [_, executable] else {
     fail(
       "Usage: moon run tests/integration/app_server.mbtx <native-app-server>",

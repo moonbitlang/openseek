@@ -9,6 +9,8 @@ import {
 // Values
 pub const MaxImageBytes : Int32 = 20971520
 
+pub const MaxJobRecordBytes : Int64 = 8388608
+
 pub const RunRequestVersion : Int32 = 1
 
 pub const RunResultVersion : Int32 = 1

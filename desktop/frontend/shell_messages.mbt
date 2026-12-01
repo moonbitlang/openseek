@@ -22,7 +22,6 @@ priv enum ShellMessage {
   RestoreLabel
   ExportConversation
   SubagentTranscripts
-  NoSavedSubagents
   EmptySubagentTranscript
   HideTerminal
   ShowTerminal
@@ -73,6 +72,7 @@ priv enum ShellMessage {
   SetupDeepSeek
   SetupGlm
   SetupOpenRouter
+  SetupMoonBit365
   SetupEndpoint
   NotNow
   DismissLabel
@@ -82,6 +82,7 @@ priv enum ShellMessage {
   NoEndpoint
   NoGlmKey
   NoOpenRouterKey
+  NoMoonBit365Account
   NoDeepSeekKey
   SubmitFeedback
   CompactContext
@@ -90,6 +91,7 @@ priv enum ShellMessage {
   SetGoal
   UltraReview
   SimplifyProject
+  ShrinkApi
   DreamConsolidate
   ContinuePrompt
   GoalPlaceholder
@@ -107,14 +109,6 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, SubagentTranscripts) => "子代理對話記錄"
     (Japanese, SubagentTranscripts) => "サブエージェントの会話履歴"
     (Spanish, SubagentTranscripts) => "Conversaciones de subagentes"
-    (English, NoSavedSubagents) => "No saved subagents."
-    (SimplifiedChinese, NoSavedSubagents) =>
-      "没有已保存的子智能体记录。"
-    (TraditionalChinese, NoSavedSubagents) =>
-      "沒有已儲存的子代理記錄。"
-    (Japanese, NoSavedSubagents) =>
-      "保存されたサブエージェントはありません。"
-    (Spanish, NoSavedSubagents) => "No hay subagentes guardados."
     (English, EmptySubagentTranscript) => "No messages yet."
     (SimplifiedChinese, EmptySubagentTranscript) => "暂无消息。"
     (TraditionalChinese, EmptySubagentTranscript) => "尚無訊息。"
@@ -137,15 +131,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Japanese, NavigationMissing) =>
       "移動先が存在しないか、ワークスペースが解除されています。"
     (English, HostIncompatibleNotice) =>
-      "This computer runs a SeekMoon version this page can't control. Update SeekMoon on that computer, then reload this page."
+      "This computer runs a MoonBit 365 version this page can't control. Update MoonBit 365 on that computer, then reload this page."
     (Spanish, HostIncompatibleNotice) =>
-      "Este equipo ejecuta una versión de SeekMoon que esta página no puede controlar. Actualiza SeekMoon en ese equipo y vuelve a cargar esta página."
+      "Este equipo ejecuta una versión de MoonBit 365 que esta página no puede controlar. Actualiza MoonBit 365 en ese equipo y vuelve a cargar esta página."
     (SimplifiedChinese, HostIncompatibleNotice) =>
-      "这台电脑上的 SeekMoon 版本无法由此页面控制。请在那台电脑上更新 SeekMoon，然后重新加载此页面。"
+      "这台电脑上的 MoonBit 365 版本无法由此页面控制。请在那台电脑上更新 MoonBit 365，然后重新加载此页面。"
     (TraditionalChinese, HostIncompatibleNotice) =>
-      "這台電腦上的 SeekMoon 版本無法由此頁面控制。請在那台電腦上更新 SeekMoon，然後重新載入此頁面。"
+      "這台電腦上的 MoonBit 365 版本無法由此頁面控制。請在那台電腦上更新 MoonBit 365，然後重新載入此頁面。"
     (Japanese, HostIncompatibleNotice) =>
-      "このコンピュータの SeekMoon のバージョンは、このページから操作できません。そのコンピュータで SeekMoon を更新してから、このページを再読み込みしてください。"
+      "このコンピュータの MoonBit 365 のバージョンは、このページから操作できません。そのコンピュータで MoonBit 365 を更新してから、このページを再読み込みしてください。"
     (English, NavigationInvalid) => "This page address is invalid."
     (Spanish, NavigationInvalid) =>
       "La dirección de esta página no es válida."
@@ -192,15 +186,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, LoadingDevice) => "正在載入裝置…"
     (Japanese, LoadingDevice) => "デバイスを読み込み中…"
     (English, NoDevices) =>
-      "No devices yet — open SeekMoon, sign in under Settings → Account, then enable Remote control under Connections → Remote access."
+      "No devices yet — open MoonBit 365, sign in under Settings → Account, then enable Remote control under Connections → Remote access."
     (Spanish, NoDevices) =>
-      "Aún no hay dispositivos; abre SeekMoon, inicia sesión en Configuración → Cuenta y activa Control remoto en Conexiones → Acceso remoto."
+      "Aún no hay dispositivos; abre MoonBit 365, inicia sesión en Configuración → Cuenta y activa Control remoto en Conexiones → Acceso remoto."
     (SimplifiedChinese, NoDevices) =>
-      "尚无设备，请打开 SeekMoon，在“设置 → 账户”中登录，然后在“连接 → 远程访问”中开启远程控制。"
+      "尚无设备，请打开 MoonBit 365，在“设置 → 账户”中登录，然后在“连接 → 远程访问”中开启远程控制。"
     (TraditionalChinese, NoDevices) =>
-      "尚無裝置，請開啟 SeekMoon，在「設定 → 帳戶」中登入，然後在「連線 → 遠端存取」中開啟遠端控制。"
+      "尚無裝置，請開啟 MoonBit 365，在「設定 → 帳戶」中登入，然後在「連線 → 遠端存取」中開啟遠端控制。"
     (Japanese, NoDevices) =>
-      "デバイスがありません。SeekMoon を開き、「設定 → アカウント」でログインしてから、「接続 → リモートアクセス」でリモートコントロールを有効にしてください。"
+      "デバイスがありません。MoonBit 365 を開き、「設定 → アカウント」でログインしてから、「接続 → リモートアクセス」でリモートコントロールを有効にしてください。"
     (English, NoOnlineDevice) => "No online device — reconnecting…"
     (Spanish, NoOnlineDevice) =>
       "No hay dispositivos en línea; reconectando…"
@@ -277,15 +271,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, OpenProject) => "開啟專案"
     (Japanese, OpenProject) => "プロジェクトを開く"
     (English, ProjectOnboarding) =>
-      "SeekMoon works inside a project directory. Add one and its first chat opens here."
+      "MoonBit 365 works inside a project directory. Add one and its first chat opens here."
     (Spanish, ProjectOnboarding) =>
-      "SeekMoon trabaja dentro de un directorio de proyecto. Añade uno y su primera conversación se abrirá aquí."
+      "MoonBit 365 trabaja dentro de un directorio de proyecto. Añade uno y su primera conversación se abrirá aquí."
     (SimplifiedChinese, ProjectOnboarding) =>
-      "SeekMoon 在项目目录中工作。添加项目后，首个对话将在此处打开。"
+      "MoonBit 365 在项目目录中工作。添加项目后，首个对话将在此处打开。"
     (TraditionalChinese, ProjectOnboarding) =>
-      "SeekMoon 在專案目錄中工作。新增專案後，首個對話將在此處開啟。"
+      "MoonBit 365 在專案目錄中工作。新增專案後，首個對話將在此處開啟。"
     (Japanese, ProjectOnboarding) =>
-      "SeekMoon はプロジェクトのディレクトリで作業します。プロジェクトを追加すると、最初のチャットがここに開きます。"
+      "MoonBit 365 はプロジェクトのディレクトリで作業します。プロジェクトを追加すると、最初のチャットがここに開きます。"
     (English, AddProject) => "Add a project"
     (Spanish, AddProject) => "Añadir un proyecto"
     (SimplifiedChinese, AddProject) => "添加项目"
@@ -316,15 +310,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, SignInLabel) => "登录"
     (TraditionalChinese, SignInLabel) => "登入"
     (Japanese, SignInLabel) => "ログイン"
-    (English, BrowserAccess) => "Access this SeekMoon device from your browser."
+    (English, BrowserAccess) =>
+      "Access this MoonBit 365 device from your browser."
     (Spanish, BrowserAccess) =>
-      "Accede a este dispositivo SeekMoon desde el navegador."
+      "Accede a este dispositivo MoonBit 365 desde el navegador."
     (SimplifiedChinese, BrowserAccess) =>
-      "通过浏览器访问此 SeekMoon 设备。"
+      "通过浏览器访问此 MoonBit 365 设备。"
     (TraditionalChinese, BrowserAccess) =>
-      "透過瀏覽器訪問此 SeekMoon 裝置。"
+      "透過瀏覽器訪問此 MoonBit 365 裝置。"
     (Japanese, BrowserAccess) =>
-      "ブラウザーからこの SeekMoon デバイスにアクセスします。"
+      "ブラウザーからこの MoonBit 365 デバイスにアクセスします。"
     (English, CheckingDevice) => "Checking device…"
     (Spanish, CheckingDevice) => "Comprobando dispositivo…"
     (SimplifiedChinese, CheckingDevice) => "正在检查设备…"
@@ -376,15 +371,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, DeviceLinkRequired) => "需要裝置連結"
     (Japanese, DeviceLinkRequired) => "デバイスのリンクが必要です"
     (English, DeviceLinkDescription) =>
-      "Open this page from Remote access in SeekMoon so the URL identifies one device."
+      "Open this page from Remote access in MoonBit 365 so the URL identifies one device."
     (Spanish, DeviceLinkDescription) =>
-      "Abre esta página desde Acceso remoto en SeekMoon para que la URL identifique un dispositivo."
+      "Abre esta página desde Acceso remoto en MoonBit 365 para que la URL identifique un dispositivo."
     (SimplifiedChinese, DeviceLinkDescription) =>
-      "请从 SeekMoon 的“远程访问”中打开此页面，以便通过链接识别设备。"
+      "请从 MoonBit 365 的“远程访问”中打开此页面，以便通过链接识别设备。"
     (TraditionalChinese, DeviceLinkDescription) =>
-      "請從 SeekMoon 的“遠端存取”中開啟此頁面，以便透過連結識別裝置。"
+      "請從 MoonBit 365 的“遠端存取”中開啟此頁面，以便透過連結識別裝置。"
     (Japanese, DeviceLinkDescription) =>
-      "SeekMoon の「リモートアクセス」からこのページを開いてください。リンクによってデバイスを識別します。"
+      "MoonBit 365 の「リモートアクセス」からこのページを開いてください。リンクによってデバイスを識別します。"
     (English, SigningOut) => "Signing out…"
     (Spanish, SigningOut) => "Cerrando sesión…"
     (SimplifiedChinese, SigningOut) => "正在退出登录…"
@@ -557,6 +552,11 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, SetupOpenRouter) => "设置 OpenRouter"
     (TraditionalChinese, SetupOpenRouter) => "設定 OpenRouter"
     (Japanese, SetupOpenRouter) => "OpenRouter を設定"
+    (English, SetupMoonBit365) => "Sign in to MoonBit 365"
+    (Spanish, SetupMoonBit365) => "Inicia sesión en MoonBit 365"
+    (SimplifiedChinese, SetupMoonBit365) => "登录 MoonBit 365 账号"
+    (TraditionalChinese, SetupMoonBit365) => "登入 MoonBit 365 帳號"
+    (Japanese, SetupMoonBit365) => "MoonBit 365 にログイン"
     (English, SetupEndpoint) => "Set your endpoint URL"
     (Spanish, SetupEndpoint) => "Configura la URL de tu endpoint"
     (SimplifiedChinese, SetupEndpoint) => "设置端点 URL"
@@ -617,6 +617,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "尚未設定 OpenRouter API 金鑰，無法傳送。"
     (Japanese, NoOpenRouterKey) =>
       "OpenRouter API キーが未設定のため送信できません。"
+    (English, NoMoonBit365Account) =>
+      "Not signed in to MoonBit 365 — Send is disabled."
+    (Spanish, NoMoonBit365Account) =>
+      "No has iniciado sesión en MoonBit 365; Enviar está deshabilitado."
+    (SimplifiedChinese, NoMoonBit365Account) =>
+      "尚未登录 MoonBit 365 账号，无法发送。"
+    (TraditionalChinese, NoMoonBit365Account) =>
+      "尚未登入 MoonBit 365 帳號，無法傳送。"
+    (Japanese, NoMoonBit365Account) =>
+      "MoonBit 365 にログインしていないため送信できません。"
     (English, NoDeepSeekKey) =>
       "No DeepSeek API key configured — Send is disabled."
     (Spanish, NoDeepSeekKey) =>
@@ -684,6 +694,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "尋找安全的簡化並為每個套件建立一個提取請求（耗用大量 token）"
     (Japanese, SimplifyProject) =>
       "安全な簡略化を探し、パッケージごとにプルリクエストを作成（トークンを大量に消費）"
+    (English, ShrinkApi) =>
+      "Shrink the public API to a fixed point, one stacked pull request per round — uses many tokens"
+    (Spanish, ShrinkApi) =>
+      "Reducir la API pública hasta un punto fijo, un pull request apilado por ronda; consume muchos tokens"
+    (SimplifiedChinese, ShrinkApi) =>
+      "将公共 API 收缩到不动点，每轮一个堆叠的拉取请求（消耗大量 token）"
+    (TraditionalChinese, ShrinkApi) =>
+      "將公開 API 縮減到不動點，每輪一個堆疊的提取請求（耗用大量 token）"
+    (Japanese, ShrinkApi) =>
+      "公開 API を不動点まで縮小し、ラウンドごとに積み重ねたプルリクエストを作成（トークンを大量に消費）"
     (English, DreamConsolidate) =>
       "Consolidate recent sessions into project memory (MEMORY.md) and reusable skills"
     (Spanish, DreamConsolidate) =>
@@ -754,14 +774,14 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Japanese, SteerPlaceholder) =>
       "実行中のタスクに指示します。メッセージは次のステップで追加されます。"
     (English, AskPlaceholder) =>
-      "Ask SeekMoon to inspect, edit, or explain this workspace."
+      "Ask MoonBit 365 to inspect, edit, or explain this workspace."
     (Spanish, AskPlaceholder) =>
-      "Pide a SeekMoon que examine, edite o explique este espacio de trabajo."
+      "Pide a MoonBit 365 que examine, edite o explique este espacio de trabajo."
     (SimplifiedChinese, AskPlaceholder) =>
-      "让 SeekMoon 检查、编辑或解释此工作区。"
+      "让 MoonBit 365 检查、编辑或解释此工作区。"
     (TraditionalChinese, AskPlaceholder) =>
-      "讓 SeekMoon 檢查、編輯或解釋此工作區。"
+      "讓 MoonBit 365 檢查、編輯或解釋此工作區。"
     (Japanese, AskPlaceholder) =>
-      "このワークスペースの調査・編集・説明を SeekMoon に依頼。"
+      "このワークスペースの調査・編集・説明を MoonBit 365 に依頼。"
   }
 }

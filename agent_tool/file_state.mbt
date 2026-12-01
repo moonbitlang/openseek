@@ -226,16 +226,12 @@ pub fn FileStateMap::forget_tree(self : FileStateMap, path : String) -> Unit {
   }
   let root = spelling(path)
   let prefix = root + "/"
-  fn removed(key : String) -> Bool {
+  fn keep(key : String) -> Bool {
     let key = spelling(key)
-    key == root || key.has_prefix(prefix)
+    key != root && !key.has_prefix(prefix)
   }
-  for key in self.entries.keys().filter(removed).collect() {
-    self.entries.remove(key)
-  }
-  for key in self.created_directories.iter().filter(removed).collect() {
-    self.created_directories.remove(key)
-  }
+  self.entries.retain((key, _) => keep(key))
+  self.created_directories.retain(keep)
 }
 
 ///|
@@ -331,16 +327,6 @@ test "distinct path spellings are distinct keys (a safe under-approximation)" {
   assert_true(state.get("./note.txt") is Some(Created))
   assert_true(state.get("note.txt") is None)
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend FileState with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend FileState with Eq::{equal, not_equal}
 
 ///|
 test "targeted edits do not grant Created provenance to other paths" {

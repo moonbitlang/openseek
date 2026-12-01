@@ -317,7 +317,7 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
         } else if value.is_empty() || value == local_draft {
           Some(local_draft)
         } else {
-          Some(value + "\n\n" + local_draft)
+          Some("\{value}\n\n\{local_draft}")
         }
       (Some(_), None, Some(value)) => Some(value)
     }
@@ -1019,9 +1019,7 @@ fn Model::update(
         return (self, @cmd.none)
       }
       guard self.callback_entry(input, identity, root) is Some(target) &&
-        target.attachment_requests
-        .iter()
-        .any(request => {
+        target.attachment_requests.any(request => {
           request.id == id &&
           request.phase is (AttachmentConfirming(_) | AttachmentStaged(_))
         }) else {
@@ -1036,9 +1034,9 @@ fn Model::update(
     }
     AttachmentImported(identity, root, id, result) => {
       guard self.callback_entry(input, identity, root) is Some(target) &&
-        target.attachment_requests
-        .iter()
-        .any(request => request.id == id && request.phase is AttachmentImporting) else {
+        target.attachment_requests.any(request => {
+          request.id == id && request.phase is AttachmentImporting
+        }) else {
         return (self, @cmd.none)
       }
       let next = match result {

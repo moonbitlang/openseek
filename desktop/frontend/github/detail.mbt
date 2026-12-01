@@ -463,21 +463,18 @@ fn checks_summary(
     cancelled -
     skipped -
     neutral
-  let phrases : Array[String] = []
-  for
-    (count, label) in [
-      (passed, ui(locale, SuccessfulChecks(passed))),
-      (pending, ui(locale, PendingChecks(pending))),
-      (failed, ui(locale, FailedChecks(failed))),
-      (cancelled, ui(locale, CancelledChecks(cancelled))),
-      (skipped, ui(locale, SkippedChecks(skipped))),
-      (neutral, ui(locale, NeutralChecks(neutral))),
-      (other, ui(locale, OtherChecks(other))),
-    ] {
-    if count > 0 {
-      phrases.push(label)
-    }
-  }
+  let phrases = [
+    for
+      (count, label) in [
+        (passed, ui(locale, SuccessfulChecks(passed))),
+        (pending, ui(locale, PendingChecks(pending))),
+        (failed, ui(locale, FailedChecks(failed))),
+        (cancelled, ui(locale, CancelledChecks(cancelled))),
+        (skipped, ui(locale, SkippedChecks(skipped))),
+        (neutral, ui(locale, NeutralChecks(neutral))),
+        (other, ui(locale, OtherChecks(other))),
+      ] if count > 0 => label
+  ]
   let style = if failed > 0 {
     "failed"
   } else if pending > 0 {

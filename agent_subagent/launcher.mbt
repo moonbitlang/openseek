@@ -9,15 +9,8 @@ const DeliveryTimeoutMs : Int32 = 10_000
 const MaxLive : Int32 = 16
 
 ///|
-/// How many of them may be workers: each builds and tests in a worktree or a
-/// directory of its own, which costs the machine, where a read-only child
-/// mostly waits on the model. Eight keeps a simplify sweep's workers and
-/// their reviewers inside `MaxLive`.
-const MaxWorkers : Int32 = 8
-
-///|
 /// How many subagents one script may start in all.
-const ScriptQuota : Int32 = 64
+const ScriptQuota : Int32 = 128
 
 ///|
 /// How long a script stays pinned past the wall-clock cap after its last
@@ -101,7 +94,7 @@ pub fn Launcher::Launcher(
   env? : Map[String, String],
   result_dir~ : String,
   max_live~ : Int32 = MaxLive,
-  max_workers~ : Int32 = MaxWorkers,
+  max_workers~ : Int32 = MaxLive,
   delivery_timeout_ms~ : Int32 = DeliveryTimeoutMs,
 ) -> Launcher {
   let group = scope.group()
@@ -136,6 +129,8 @@ pub(all) enum StartResult {
   /// As many subagents as the session may have are live; nothing was
   /// started and nothing was spent. Retry after one ends.
   Busy
+  /// All worker slots are occupied; a read-only child may still fit.
+  WorkersBusy(Int32)
   /// The child could not be started, with the reason.
   Unavailable(String)
 }
@@ -182,6 +177,14 @@ pub fn Launcher::live(self : Launcher) -> Int32 {
 }
 
 ///|
+/// How many more workers can start under both the worker and session caps.
+pub fn Launcher::available_workers(self : Launcher) -> Int32 {
+  (self.max_workers - self.working.length() - self.admitting).min(
+    self.max_live - self.live,
+  )
+}
+
+///|
 /// The report a child of this engine captured, by its session; `None` when
 /// it captured none.
 pub fn Launcher::report(self : Launcher, session : String) -> Json? {
@@ -219,18 +222,16 @@ pub async fn Launcher::start(
   guard workplace is None || input is Object(_) else {
     return Unavailable("a worker's input must be an object")
   }
-  guard workplace is None ||
-    self.working.length() + self.admitting < self.max_workers else {
-    return Unavailable(
-      "\{self.max_workers} workers are already running; wait for one to end (job_wait) and start this one again",
-    )
-  }
   let owner = self.owner(launch)
   guard !owner.closed else {
     return Unavailable("its owner has ended and can start nothing more")
   }
   guard !(launch is Script(_)) || owner.starts < ScriptQuota else {
     return Unavailable("a script may start at most \{ScriptQuota} subagents")
+  }
+  guard workplace is None ||
+    self.working.length() + self.admitting < self.max_workers else {
+    return WorkersBusy(self.max_workers)
   }
   guard self.live < self.max_live else { return Busy }
   self.live += 1

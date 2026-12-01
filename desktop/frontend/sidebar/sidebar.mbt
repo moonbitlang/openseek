@@ -28,12 +28,37 @@ pub(all) enum Mode {
 }
 
 ///|
+/// Host body-search state attached to the active sidebar list.
+#derive(Debug, Eq)
+pub(all) struct SearchState {
+  searching_bodies : Bool
+  body_matches : Set[@conversation.Id]
+  excerpts : Map[@conversation.Id, @conversation.SearchExcerpt]
+  errors : Array[String]
+  has_more : Bool
+  coverage_note : String?
+}
+
+///|
+pub fn SearchState::empty() -> SearchState {
+  {
+    searching_bodies: false,
+    body_matches: Set([]),
+    excerpts: Map([]),
+    errors: [],
+    has_more: false,
+    coverage_note: None,
+  }
+}
+
+///|
 /// The complete plain input of the left sidebar component. Commands are kept
 /// in `Actions`, so this value remains comparable and can drive incremental
 /// Rabbita branches without embedding emitters in application data.
 #derive(Debug, Eq)
 pub(all) struct Input {
   search : @session_search.Model
+  search_state : SearchState
   locale : @i18n.Locale
   mode : Mode
   has_host : Bool
@@ -142,6 +167,11 @@ fn Actions::list_component(
       } else {
         results.get(input.search.selected(results.length()))
       },
+      excerpts: if input.mode == mode && !query.is_blank() {
+        input.search_state.excerpts
+      } else {
+        Map([])
+      },
     }
     @vector.from_array(
       input.sections(mode).map(section => (input.locale, section, search)),
@@ -171,16 +201,56 @@ fn Actions::list_component(
       let (key, row) = section.row
       rows[key] = row
     }
-    if !hidden &&
-      !input.search.query().is_blank() &&
-      input.search_results().is_empty() {
-      rows["search:empty"] = @html.div(
-        class="conversation-row placeholder",
-        @html.span(
-          class="sidebar-label sidebar-notice",
-          @messages.text(input.locale, NoMatchingConversations),
-        ),
-      )
+    if !hidden && !input.search.query().is_blank() {
+      let state = input.search_state
+      let results = input.search_results()
+      if state.searching_bodies {
+        rows["search:loading"] = @html.div(
+          class="conversation-row placeholder sidebar-search-status loading",
+          attrs=@html.Attrs::build().role("status").aria_live("polite"),
+          @html.span(
+            class="sidebar-label sidebar-notice",
+            @messages.text(input.locale, SearchingMessages),
+          ),
+        )
+      }
+      if !state.errors.is_empty() {
+        let detail = state.errors.join("; ")
+        rows["search:error"] = @html.div(
+          class="conversation-row placeholder sidebar-search-status error",
+          attrs=@html.Attrs::build().role("alert"),
+          @html.span(
+            class="sidebar-label sidebar-notice",
+            @messages.text(input.locale, BodySearchUnavailable) + ": " + detail,
+          ),
+        )
+      }
+      if results.is_empty() &&
+        !state.searching_bodies &&
+        state.errors.is_empty() {
+        rows["search:empty"] = @html.div(
+          class="conversation-row placeholder",
+          @html.span(
+            class="sidebar-label sidebar-notice",
+            @messages.text(input.locale, NoMatchingConversations),
+          ),
+        )
+      }
+      if state.has_more {
+        rows["search:more"] = @html.div(
+          class="conversation-row placeholder sidebar-search-status more",
+          @html.span(
+            class="sidebar-label sidebar-notice",
+            @messages.text(input.locale, SearchMoreMatches),
+          ),
+        )
+      }
+      if state.coverage_note is Some(note) {
+        rows["search:coverage"] = @html.div(
+          class="conversation-row placeholder sidebar-search-status coverage",
+          @html.span(class="sidebar-label sidebar-notice", note),
+        )
+      }
     }
     {
       tools: @html.div(class="sidebar-list-tools", hidden~, tools),
@@ -233,15 +303,19 @@ priv struct AccountMenu {
 ///|
 fn account_menu_item(
   scope : @rui.DropdownMenuScope,
+  id : String,
   label : String,
   icon : () -> @html.Html,
   command : @cmd.Cmd,
   disabled~ : Bool = false,
 ) -> @html.Html {
-  @rui.dropdown_menu_item(scope, on_select=command, disabled~, [
-    @icons.icon(icon),
-    @html.span(label),
-  ])
+  @rui.dropdown_menu_item(
+    scope,
+    on_select=command,
+    disabled~,
+    attrs=@html.Attrs::build().id("sidebar-menu-" + id),
+    [@icons.icon(icon), @html.span(label)],
+  )
 }
 
 ///|
@@ -252,8 +326,8 @@ fn Actions::account_menu(
 ) -> @html.Html {
   let account_title = @settings.text(menu.locale, Account)
   let settings_title = @messages.text(menu.locale, Settings)
-  let item = (label, icon, command) => {
-    account_menu_item(scope, label, icon, command)
+  let item = (id, label, icon, command) => {
+    account_menu_item(scope, id, label, icon, command)
   }
   let entries = []
   if menu.login is Some(login) {
@@ -262,11 +336,17 @@ fn Actions::account_menu(
     )
   }
   entries.push(
-    item(settings_title, @icons.icon_settings_gear, self.open_settings),
+    item(
+      "settings",
+      settings_title,
+      @icons.icon_settings_gear,
+      self.open_settings,
+    ),
   )
   if menu.skills_available {
     entries.push(
       item(
+        "skills",
         @messages.text(menu.locale, Skills),
         @icons.icon_extensions,
         self.open_skills,
@@ -276,6 +356,7 @@ fn Actions::account_menu(
   if menu.has_host {
     entries.push(
       item(
+        "scheduled",
         @messages.text(menu.locale, Scheduled),
         @icons.icon_clockface,
         self.open_schedules,
@@ -285,6 +366,7 @@ fn Actions::account_menu(
   if menu.downloads {
     entries.push(
       item(
+        "download",
         @messages.text(menu.locale, DownloadApps),
         @icons.icon_arrow_down,
         self.open_downloads,
@@ -295,6 +377,7 @@ fn Actions::account_menu(
     entries.push(
       account_menu_item(
         scope,
+        "update",
         label,
         @icons.icon_arrow_up,
         self.update,
@@ -321,7 +404,9 @@ fn Actions::account_menu(
     OpenSettings =>
       (account_title, @icons.icon_account, self.open_account, false)
   }
-  entries.push(account_menu_item(scope, label, icon, command, disabled~))
+  entries.push(
+    account_menu_item(scope, "account", label, icon, command, disabled~),
+  )
   @html.fragment([
     @rui.dropdown_menu_trigger(
       scope,

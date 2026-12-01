@@ -5,7 +5,7 @@
     "package": "."
   },
   "package": {
-    "product_name": "SeekMoon",
+    "product_name": "MoonBit365",
     "version": "0.1.5",
     "formats": ["app", "zip"],
     "icons": [

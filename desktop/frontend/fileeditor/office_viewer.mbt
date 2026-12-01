@@ -98,8 +98,134 @@ fn show_office_document(
     office_pinch_command(dispatch, config),
     office_fit_command(dispatch, owner, state, path, document),
     office_pages_command(state, config),
+    office_slide_observer_command(dispatch, owner, state, path, document),
+    office_search_command(dispatch, owner, state, path, 0, scroll=false),
   ])
 }
+
+///|
+fn office_search_command(
+  dispatch : @cmd.Emit[Msg],
+  owner : @interop.ConversationIdentity,
+  state : State,
+  path : @common.Uri,
+  index : Int32,
+  scroll~ : Bool,
+) -> @cmd.Cmd {
+  let query = state.office_query
+  if query.trim().is_empty() {
+    return @cmd.custom_cmd(
+      _ => {
+        ignore(
+          @office_viewer.search_virtual_excel_surface(
+            OfficeSurfaceId,
+            "",
+            0,
+            scroll=false,
+          ),
+        )
+        clear_office_search_current(OfficeSurfaceId)
+      },
+      kind=@cmd.after_render,
+    )
+  }
+  let epoch = state.surface_epoch(owner)
+  @cmd.custom_cmd(
+    scheduler => {
+      match
+        @office_viewer.search_virtual_excel_surface(
+          OfficeSurfaceId,
+          query,
+          index,
+          scroll~,
+        ) {
+        Some((current, total)) =>
+          scheduler.add(
+            dispatch(
+              OfficeSearchCounted(
+                owner~,
+                epoch~,
+                path~,
+                query~,
+                current~,
+                total~,
+              ),
+            ),
+          )
+        None =>
+          office_search_navigate(OfficeSurfaceId, index, scroll, (
+            current,
+            total,
+          ) => {
+            scheduler.add(
+              dispatch(
+                OfficeSearchCounted(
+                  owner~,
+                  epoch~,
+                  path~,
+                  query~,
+                  current~,
+                  total~,
+                ),
+              ),
+            )
+          })
+      }
+    },
+    kind=@cmd.after_render,
+  )
+}
+
+///|
+extern "js" fn clear_office_search_current(surface_id : String) -> Unit =
+  #|id => {
+  #|  const host = typeof document === "object" ? document.getElementById(id) : null;
+  #|  if (!host) return;
+  #|  for (const node of host.querySelectorAll(".office-search-current")) {
+  #|    node.classList.remove("office-search-current");
+  #|  }
+  #|}
+
+///|
+extern "js" fn office_search_navigate(
+  surface_id : String,
+  target_index : Int32,
+  scroll : Bool,
+  report : (Int32, Int32) -> Unit,
+) -> Unit =
+  #|(id, targetIndex, scroll, report) => {
+  #|  const host = typeof document === "object" ? document.getElementById(id) : null;
+  #|  if (!host) return;
+  #|  for (const node of host.querySelectorAll(".office-search-current")) {
+  #|    node.classList.remove("office-search-current");
+  #|  }
+  #|  const hits = Array.from(host.querySelectorAll(".office-search-hit"));
+  #|  if (hits.length === 0) {
+  #|    report(0, 0);
+  #|    return;
+  #|  }
+  #|  const index = ((targetIndex % hits.length) + hits.length) % hits.length;
+  #|  const hit = hits[index];
+  #|  hit.classList.add("office-search-current");
+  #|  if (scroll) {
+  #|    const section = hit.closest("section[data-sheet]");
+  #|    if (section && !section.classList.contains("is-active")) {
+  #|      const sheet = section.getAttribute("data-sheet");
+  #|      if (sheet !== null) {
+  #|        for (const tab of host.querySelectorAll("[data-excel-sheet-tab]")) {
+  #|          if (tab.getAttribute("data-excel-sheet-tab") === sheet) {
+  #|            tab.click();
+  #|            break;
+  #|          }
+  #|        }
+  #|      }
+  #|    }
+  #|    if (!hit.closest("table.office-virtual-table")) {
+  #|      hit.scrollIntoView({ block: "center", inline: "center" });
+  #|    }
+  #|  }
+  #|  report(index + 1, hits.length);
+  #|}
 
 ///|
 /// Reapply embedded Office controls after a state-only toolbar update. The
@@ -132,6 +258,7 @@ fn refresh_office_visual(
 fn clear_office_surface() -> @cmd.Cmd {
   @cmd.batch([
     dispose_office_pages(),
+    after_render_effect(() => dispose_office_slide_observer(OfficeSurfaceId)),
     @office_capture.cancel(OfficeSurfaceId),
     @pdf_capture.cancel(OfficeSurfaceId),
     hide_pdf_capture_feedback(),
@@ -145,6 +272,7 @@ fn clear_office_surface() -> @cmd.Cmd {
 #derive(Eq)
 pub struct OfficeZoomPreference {
   fit_width : Bool
+  fit_page : Bool
   zoom : Int32
 }
 
@@ -159,7 +287,7 @@ fn office_zoom_preference(
 ) -> OfficeZoomPreference {
   state.office_zoom_preferences
   .get(path)
-  .unwrap_or({ fit_width: kind == Word, zoom: 100, })
+  .unwrap_or({ fit_width: kind == Word, fit_page: false, zoom: 100, })
 }
 
 ///|
@@ -192,3 +320,126 @@ fn cancel_office_fit() -> @cmd.Cmd {
     enabled=false,
   )
 }
+
+///|
+fn office_slide_observer_command(
+  dispatch : @cmd.Emit[Msg],
+  owner : @interop.ConversationIdentity,
+  state : State,
+  path : @common.Uri,
+  document : @office_viewer.RenderedDocument,
+) -> @cmd.Cmd {
+  if document.kind != PowerPoint {
+    return after_render_effect(() => {
+      dispose_office_slide_observer(OfficeSurfaceId)
+    })
+  }
+  let epoch = state.surface_epoch(owner)
+  @cmd.custom_cmd(
+    scheduler => {
+      observe_office_slide(OfficeSurfaceId, OfficeSlideListId, slide => {
+        scheduler.add(
+          dispatch(OfficeSlideReported(owner~, epoch~, path~, slide~)),
+        )
+      })
+    },
+    kind=@cmd.after_render,
+  )
+}
+
+///|
+extern "js" fn scroll_office_slide(surface_id : String, slide : Int32) -> Unit =
+  #|(id, slide) => {
+  #|  const host = typeof document === "object" ? document.getElementById(id) : null;
+  #|  if (!host) return;
+  #|  const thumbs = host.__officeViewerPageThumbnails;
+  #|  if (thumbs && typeof thumbs.navigate === "function") {
+  #|    thumbs.navigate(slide);
+  #|    return;
+  #|  }
+  #|  const target = host.querySelector(`.pptx-slide[data-page="${slide}"]`);
+  #|  if (target) {
+  #|    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  #|  }
+  #|}
+
+///|
+extern "js" fn observe_office_slide(
+  surface_id : String,
+  list_id : String,
+  on_change : (Int32) -> Unit,
+) -> Unit =
+  #|(surfaceId, listId, onChange) => {
+  #|  if (typeof document !== "object") return;
+  #|  const host = document.getElementById(surfaceId);
+  #|  if (!host) return;
+  #|  if (typeof host.__openSeekSlideObserver === "function") {
+  #|    host.__openSeekSlideObserver();
+  #|  }
+  #|  let last = 0;
+  #|  let frame = 0;
+  #|  const readSlide = () => {
+  #|    const list = document.getElementById(listId);
+  #|    const active = list?.querySelector('button[aria-current="page"]');
+  #|    const fromThumb = active ? Number.parseInt(active.dataset.page || "", 10) : NaN;
+  #|    if (Number.isInteger(fromThumb) && fromThumb >= 1) return fromThumb;
+  #|    const slides = Array.from(host.querySelectorAll(".pptx-slide[data-page]"));
+  #|    if (!slides.length) return 0;
+  #|    const anchor = host.getBoundingClientRect().top + 24;
+  #|    let best = 1;
+  #|    let bestDistance = Infinity;
+  #|    for (const slide of slides) {
+  #|      const page = Number.parseInt(slide.dataset.page || "", 10);
+  #|      if (!Number.isInteger(page) || page < 1) continue;
+  #|      const distance = Math.abs(slide.getBoundingClientRect().top - anchor);
+  #|      if (distance < bestDistance) {
+  #|        bestDistance = distance;
+  #|        best = page;
+  #|      }
+  #|    }
+  #|    return best;
+  #|  };
+  #|  const sync = () => {
+  #|    const current = readSlide();
+  #|    if (current >= 1 && current !== last) {
+  #|      last = current;
+  #|      onChange(current);
+  #|    }
+  #|  };
+  #|  const schedule = () => {
+  #|    if (frame) return;
+  #|    frame = requestAnimationFrame(() => {
+  #|      frame = 0;
+  #|      sync();
+  #|    });
+  #|  };
+  #|  host.addEventListener("scroll", schedule, { passive: true });
+  #|  const list = document.getElementById(listId);
+  #|  let observer = null;
+  #|  if (list && typeof MutationObserver === "function") {
+  #|    observer = new MutationObserver(sync);
+  #|    observer.observe(list, {
+  #|      subtree: true,
+  #|      childList: true,
+  #|      attributes: true,
+  #|      attributeFilter: ["aria-current"],
+  #|    });
+  #|  }
+  #|  host.__openSeekSlideObserver = () => {
+  #|    if (frame) cancelAnimationFrame(frame);
+  #|    frame = 0;
+  #|    host.removeEventListener("scroll", schedule);
+  #|    if (observer) observer.disconnect();
+  #|    delete host.__openSeekSlideObserver;
+  #|  };
+  #|  sync();
+  #|}
+
+///|
+extern "js" fn dispose_office_slide_observer(surface_id : String) -> Unit =
+  #|id => {
+  #|  const host = typeof document === "object" ? document.getElementById(id) : null;
+  #|  if (host && typeof host.__openSeekSlideObserver === "function") {
+  #|    host.__openSeekSlideObserver();
+  #|  }
+  #|}

@@ -148,8 +148,8 @@ pub fn view(
               )
             } else {
               text(
-                locale, "Complete authorization in a browser on the computer running SeekMoon.",
-                "请在运行 SeekMoon 的这台电脑上打开浏览器并完成授权。",
+                locale, "Complete authorization in a browser on the computer running MoonBit 365.",
+                "请在运行 MoonBit 365 的这台电脑上打开浏览器并完成授权。",
               )
             },
             stack=true,

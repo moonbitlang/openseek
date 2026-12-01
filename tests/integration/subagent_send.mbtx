@@ -50,7 +50,7 @@ fn job_of(messages : String) -> String? {
 }
 
 ///|
-async fn main {
+fn main {
   guard @env.args() is [_, executable] else {
     fail("Usage: moon run tests/integration/subagent_send.mbtx EXE")
   }

@@ -9,7 +9,7 @@ pub struct CallResult {
   /// text.
   data : Json?
   /// Files the host saved the tool's images in. Show one to the model by
-  /// passing its path to `@openseek_tools.call("read_image", { "path": path })`.
+  /// passing its path to `@openseek_tools.call("image", { "path": path })`.
   images : Array[String]
 }
 
@@ -35,11 +35,6 @@ pub struct SearchPage {
 pub impl Show for SearchPage with fn output(self, logger) {
   logger.write_string(self.text)
 }
-
-///|
-#deprecated
-#doc(hidden)
-pub extend SearchPage with Show::{to_string, output}
 
 ///|
 /// An MCP tool as its server describes it. `server` and `name` are what

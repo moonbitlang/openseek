@@ -23,7 +23,7 @@ async test "a delayed SSH cancel cannot close a replacement connection" {
 async test "SSH removal closes the route only after profile persistence succeeds" {
   let directory = @fs.tmpdir(prefix="ssh-remove-owner-")
   defer @fs.rmdir(directory, recursive=true)
-  let path = directory + "/profiles.json"
+  let path = "\{directory}/profiles.json"
   let previous = @env.get_env_var("SEEKMOON_SSH_PROFILES")
   defer (match previous {
     Some(value) => @env.set_env_var("SEEKMOON_SSH_PROFILES", value)

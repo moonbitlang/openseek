@@ -113,9 +113,7 @@ pub fn parse(
   guard !components.is_empty() && components.any(part => !part.is_empty()) else {
     return None
   }
-  for component in components {
-    guard component != ".." else { return None }
-  }
+  guard !components.contains("..") else { return None }
   let name = match normalized.rev_split_once("/") {
     Some((_, name)) => name.to_owned()
     None => normalized
@@ -131,8 +129,7 @@ pub fn parse(
 /// The presentation flag is independent of this storage location.
 pub fn WorkspaceFileRef::artifact_path(self : WorkspaceFileRef) -> String? {
   let path = self.path.replace_all(old="\\", new="/")
-  guard path.has_prefix("scratch/artifact/") else { return None }
-  Some(path.exact_view(start=17).to_owned())
+  path.strip_prefix("scratch/artifact/").map(rest => rest.to_owned())
 }
 
 ///|
@@ -151,7 +148,7 @@ pub fn markdown_parts(source : String) -> Array[MarkdownPart] {
       Some((fence_length, info)) =>
         match closing_fence(lines, index + 1, fence_length) {
           Some(close) => {
-            let body = join_lines(lines, index + 1, close)
+            let body = lines[index + 1:close].join("\n")
             match parse(info, body, closed=true) {
               Some(reference) => {
                 flush_text(parts, pending)
@@ -183,15 +180,6 @@ fn flush_text(parts : Array[MarkdownPart], pending : Array[String]) -> Unit {
 }
 
 ///|
-fn join_lines(lines : Array[String], start : Int32, end : Int32) -> String {
-  let result : Array[String] = []
-  for index = start; index < end; index = index + 1 {
-    result.push(lines[index])
-  }
-  result.join("\n")
-}
-
-///|
 /// Return the opening backtick count and the recognized file fence info.
 fn opening_fence(line : String) -> (Int32, String)? {
   let candidate = line.trim_start()
@@ -215,7 +203,7 @@ fn closing_fence(
   start : Int32,
   minimum : Int32,
 ) -> Int32? {
-  for index = start; index < lines.length(); index = index + 1 {
+  for index in start..<lines.length() {
     let candidate = lines[index].trim()
     if candidate.length() >= minimum && candidate.has_prefix("```") {
       let mut count = 0

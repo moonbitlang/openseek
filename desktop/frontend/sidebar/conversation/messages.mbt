@@ -25,6 +25,7 @@ priv enum UiMessage {
   PullRequestClosed
   PullRequestAttached
   PullRequestSummaryMulti(Int32, String)
+  YouPrefix
 }
 
 ///|
@@ -156,5 +157,10 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "\{count} 個 PR（\{state}）"
     (Japanese, PullRequestSummaryMulti(count, state)) =>
       "\{count} 件の PR（\{state}）"
+    (English, YouPrefix) => "You: "
+    (Spanish, YouPrefix) => "Tú: "
+    (SimplifiedChinese, YouPrefix) => "你："
+    (TraditionalChinese, YouPrefix) => "你："
+    (Japanese, YouPrefix) => "あなた："
   }
 }

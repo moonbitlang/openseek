@@ -30,6 +30,11 @@ async test "directory approval describes and removes a complete tree including h
       fail("expected response")
     }
     assert_false(out.is_error, msg=out.content)
+    assert_eq(
+      out.content,
+      "ok: recursively removed \{dir}/tree (reason: cleanup)",
+    )
+    assert_eq(out.brief, Some("removed tree"))
     assert_true(asked.val)
     assert_false(@fs.exists("\{dir}/tree"))
     assert_eq(state.get("\{dir}/tree/a"), None)
@@ -220,6 +225,7 @@ async test "a complete agent-created directory tree is removed without approval"
       fail("expected response")
     }
     assert_false(output.is_error, msg=output.content)
+    assert_eq(output.brief, Some("removed generated"))
     assert_false(asked.val)
     assert_false(@fs.exists(root))
     assert_true(state.get(path) is None)

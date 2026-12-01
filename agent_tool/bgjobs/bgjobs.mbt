@@ -644,10 +644,8 @@ pub async fn BgJobRuntime::read_output(
   self : BgJobRuntime,
   id : String,
 ) -> String? {
-  match self.jobs.get(id) {
-    Some(job) => Some(job.exec.read_all())
-    None => None
-  }
+  guard self.jobs.get(id) is Some(job) else { return None }
+  Some(job.exec.read_all())
 }
 
 ///|
@@ -659,10 +657,8 @@ pub async fn BgJobRuntime::read_output_tail(
   id : String,
   n : Int32,
 ) -> String? {
-  match self.jobs.get(id) {
-    Some(job) => Some(job.exec.read_tail(n))
-    None => None
-  }
+  guard self.jobs.get(id) is Some(job) else { return None }
+  Some(job.exec.read_tail(n))
 }
 
 ///|
@@ -1090,11 +1086,6 @@ async test "a requested stop is not blamed on the reaper" {
     assert_false(snapshot.killed_by_output_limit)
   })
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend BgJobStatus with Eq::{equal, not_equal}
 
 ///|
 /// Reserve durable storage lazily at the first execution, after the turn's

@@ -103,12 +103,7 @@
     0px,
     calc(var(--radius-composer) - var(--composer-inset) - var(--composer-border-width))
   );
-  --composer-input-font-size: var(--font-size-md);
-  /* Keep the controls as tall as a padded line even with the larger phone font. */
-  --composer-control-size: max(
-    2.25rem,
-    calc(var(--composer-input-font-size) * var(--line-height-relaxed) + 2 * var(--space-2))
-  );
+  --composer-control-size: 2.25rem;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: end;
   border-radius: var(--radius-composer);
@@ -137,6 +132,7 @@
     & > .composer-input {
       grid-column: 1 / -1;
       grid-row: 1;
+      padding-inline: var(--space-3);
     }
     & > .composer-add {
       grid-row: 2;
@@ -178,12 +174,19 @@
   min-height: 0;
 }
 
+/* Keep comfortable left inset when no attachment button precedes the draft. */
+.composer-inner:has(> .composer-add:empty) > .composer-input {
+  padding-inline-start: var(--space-3);
+}
+
 /* Keep a single-line draft usable beside a tall terminal; long drafts scroll
    inside the input rather than pushing the composer out of the pane. */
 .content.terminal-open .composer-inner {
   flex: 0 1 auto;
   grid-template-rows: minmax(var(--composer-control-size), 1fr);
-  min-height: 3.5rem;
+  min-height: calc(
+    var(--composer-control-size) + 2 * var(--composer-inset) + 2 * var(--composer-border-width)
+  );
   width: 100%;
 }
 
@@ -516,11 +519,16 @@
   letter-spacing: normal;
 }
 
-/* A single line of draft is exactly as tall as the buttons beside it. */
+/* Match the flanking button height via symmetric block padding so both a
+   single line and a multiline draft's last line align with the controls, while
+   the grid column gap owns the horizontal spacing beside the buttons. */
 .composer-input > textarea {
+  --composer-input-padding-block: max(
+    0px,
+    calc((var(--composer-control-size) - 1lh) / 2)
+  );
   min-height: var(--composer-control-size);
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--composer-input-font-size);
+  padding: var(--composer-input-padding-block) 0;
 }
 
 /* Menus measure against the toolbar's width, not their trigger's width. */
@@ -1257,7 +1265,7 @@ button.composer-worktree:hover {
   background-image:
     linear-gradient(var(--color-danger), var(--color-danger)),
     linear-gradient(var(--color-text-primary), var(--color-text-primary));
-  background-size: calc(6px + 1ch) calc(4px + 1lh), auto;
+  background-size: 1ch calc(var(--composer-input-padding-block) + 1lh), auto;
   background-repeat: no-repeat;
   background-attachment: local;
   -webkit-background-clip: text;

@@ -1,9 +1,8 @@
-import { test, expect } from './support/test.js';
+import { test, expect, sidebarMode } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 import { CloudHarness } from './support/cloud_harness.js';
 
 const root = '/Users/test/Library/Application Support/SeekMoon/workspaces';
-const sidebarMode = (page, name) => page.getByRole('group', { name: 'Sidebar list' }).getByRole('button', { name, exact: true });
 
 function localHistory(app) {
   app.workspaces = ['/workspace', `${root}/history`];
@@ -17,7 +16,7 @@ test('an empty Chat list starts a draft without creating a session', async ({ pa
   const cloud = new CloudHarness(page, { desktop: true });
   cloud.sessionIds = [];
   await cloud.install();
-  await page.goto('https://seekmoon.moonbitlang.com/console/index.html?device=device-a');
+  await page.goto('https://moonbit365.com/console/index.html?device=device-a');
   await sidebarMode(page, 'Chat').click();
   await expect.poll(() => cloud.requests.some(request => request.method === 'GET' && request.path === '/v1/sessions')).toBe(true);
   await cloud.create();

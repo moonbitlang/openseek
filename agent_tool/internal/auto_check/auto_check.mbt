@@ -319,9 +319,10 @@ pub(all) enum CheckOutcome {
 ///|
 /// Run `moon check --json` for the project containing `path`, or for the
 /// standalone .mbtx script itself, and tally its diagnostics.
-pub async fn check(path : String) -> CheckOutcome {
+pub async fn check(path : String, project_timeout_ms? : Int32) -> CheckOutcome {
   guard check_cwd(path) is Some(cwd) else { return NotApplicable }
-  let result = @async.with_timeout_opt(@moon_check.TimeoutMs, () => {
+  let timeout_ms = check_timeout_ms(path, project_timeout_ms)
+  let result = @async.with_timeout_opt(timeout_ms, () => {
     collect_process_output(
       "moon",
       check_args(path, [
@@ -560,21 +561,6 @@ test "a plan failure document carries moon's message and no diagnostics" {
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend CheckErrors with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend ErrorSite with Debug::{to_repr}
-
-///|
-#doc(hidden)
-#deprecated
-pub extend ErrorSite with Eq::{equal, not_equal}
-
-///|
 /// Standalone scripts use the same Wasm target as mbtx execution, without
 /// executing their entry point. Project checks retain their configured target.
 fn check_args(path : String, options : Array[String]) -> Array[String] {
@@ -588,6 +574,16 @@ fn check_args(path : String, options : Array[String]) -> Array[String] {
     ]
   } else {
     ["check", ..options]
+  }
+}
+
+///|
+/// A project check can compile the whole workspace from a cold worker worktree.
+fn check_timeout_ms(path : String, project_timeout_ms : Int32?) -> Int32 {
+  if path.has_suffix(".mbtx") {
+    @moon_check.TimeoutMs
+  } else {
+    project_timeout_ms.unwrap_or(@moon_check.TimeoutMs)
   }
 }
 

@@ -151,7 +151,7 @@ async fn run_case(executable : String, decision~ : String) -> Unit {
 }
 
 ///|
-async fn main {
+fn main {
   guard @env.args() is [_, executable] else {
     fail("Usage: moon run tests/integration/approval_review.mbtx EXE")
   }

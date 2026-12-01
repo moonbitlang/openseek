@@ -170,12 +170,12 @@ error reading file: "@fs.kind(): \"absent.txt\": No such file or directory"
 [1]
 ```
 
-A directory is refused with the way to list it instead.
+A directory is refused with a note to list it first.
 
 ```mooncram
 $ moonx "$READ" dir
 === "dir" ===
-error reading file: "path is a directory; list it with @builtin/ls.mbtx, then read specific files"
+error reading file: "path is a directory; list it first, then read specific files"
 [1]
 ```
 

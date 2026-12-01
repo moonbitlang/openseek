@@ -16,14 +16,14 @@ priv enum Catalog {
 
 ///|
 #derive(Eq)
-pub(all) enum BrowseSection {
+pub enum BrowseSection {
   Discover
   InstalledSkills
 }
 
 ///|
 #derive(Eq)
-pub(all) enum StatusFilter {
+pub enum StatusFilter {
   AllSkills
   EnabledSkills
   DisabledSkills
@@ -69,10 +69,10 @@ priv struct PendingOperation {
 
 ///|
 /// Installation and enablement are independent operations. Registry actions
-/// follow the package identity; switches follow the installed library entry.
+/// follow the registry identity; switches follow the installed library entry.
 #derive(Eq)
 priv enum PendingTarget {
-  Registry((String, String))
+  Registry(String)
   LibraryEntry(String)
 }
 
@@ -126,7 +126,7 @@ fn PendingSkillAction::blocks_enablement(self : PendingSkillAction) -> Bool {
 fn State::pending_action(
   self : State,
   library : Library,
-  identity : (String, String),
+  identity : String,
 ) -> PendingSkillAction? {
   for operation in self.busy {
     guard operation.library == library &&
@@ -189,7 +189,7 @@ fn State::update_candidate(
     return None
   }
   for candidate in items {
-    guard candidate.identity() == (registry.module_name, registry.package_path) &&
+    guard candidate.identity() == registry.module_name &&
       source_label(candidate) != item.source else {
       continue
     }
@@ -401,22 +401,6 @@ pub fn State::sync_library(
     fetch_content(emit, input.library, input.locale, request, current),
     { ..self, preview: Loading(target=current, request~), },
   )
-}
-
-///|
-/// `None` means the page is already at the list and the shell owns the next return.
-pub fn State::back(
-  self : State,
-  emit : @cmd.Emit[Msg],
-  input : Input,
-) -> (@cmd.Cmd, State)? {
-  match self.preview {
-    Closed => None
-    _ => {
-      let (cmd, state, _) = self.handle(emit, BackToList, input)
-      Some((cmd, state))
-    }
-  }
 }
 
 ///|

@@ -9,7 +9,7 @@ import {
 // Values
 pub async fn append_summary(String, String) -> String
 
-pub async fn check(String) -> CheckOutcome
+pub async fn check(String, project_timeout_ms? : Int32) -> CheckOutcome
 
 pub async fn check_cwd(String) -> String?
 

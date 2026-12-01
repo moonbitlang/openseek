@@ -124,9 +124,8 @@ fn LauncherActions::rows(
       (ui(locale, JobsLabel), ui(locale, JobsHint), @icons.icon_tasklist, jobs),
     )
   }
-  let rows : Array[@html.Html] = []
-  for (label, hint, image, choose) in entries {
-    rows.push(
+  [
+    for (label, hint, image, choose) in entries => {
       @html.button(
         class=if popup {
           "menu-option dock-menu-row"
@@ -144,10 +143,9 @@ fn LauncherActions::rows(
           @html.span(class="dock-launcher-name", label),
           @html.span(class="dock-launcher-hint", hint),
         ],
-      ),
-    )
-  }
-  rows
+      )
+    }
+  ]
 }
 
 ///|

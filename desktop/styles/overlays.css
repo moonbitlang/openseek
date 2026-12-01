@@ -132,8 +132,6 @@
   background-color: var(--color-text-selection);
 }
 
-/* Match .button's vertical padding and line height; stretch the row so the
-   field and icon button share their edges even as fonts or touch targets grow. */
 .export-link-row {
   display: flex;
   align-items: stretch;
@@ -141,30 +139,8 @@
 }
 .export-status { margin-top: var(--space-5); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .export-status:empty { margin-top: 0; }
-.export-progress { display: grid; gap: var(--space-4); }
-.export-link-row input {
-  background-color: var(--color-bg-canvas);
-}
-.export-link-row input,
-.session-import-actions input {
-  flex: 1;
-  min-width: 0;
-  box-sizing: border-box;
-  padding: var(--space-3) var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  color: var(--color-text-primary);
-  font: inherit;
-  line-height: var(--line-height-normal);
-}
-.export-link-row .button {
-  flex: none;
-  display: grid;
-  place-items: center;
-  padding: 0 var(--space-4);
-  text-decoration: none;
-}
-.export-link-row .export-copy-success { --button-color: var(--color-success); }
+.export-link-row input { flex: 1; min-width: 0; }
+.export-link-row .export-copy-success { --rui-button-fg: var(--color-success); }
 .export-error { color: var(--color-danger); }
 
 .downloads-status { margin: 0; color: var(--color-text-secondary); }
@@ -175,6 +151,11 @@
 }
 .downloads-version {
   margin: 0 0 var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.downloads-migration {
+  margin: 0 0 var(--space-4);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
@@ -622,10 +603,6 @@
 .session-import-actions > button:first-child {
   grid-column: 1 / -1;
   justify-self: start;
-}
-.session-import-actions input {
-  width: 100%;
-  font-size: var(--font-size-sm);
 }
 .session-import-status { min-height: 24px; margin-top: var(--space-5); color: var(--color-text-muted); overflow-wrap: anywhere; }
 .session-import-status:empty { display: none; }

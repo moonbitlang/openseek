@@ -91,6 +91,81 @@ fn encode_uri_component(value : String) -> String {
 extern "js" fn set_document_theme(theme : String) -> Unit = "(t) => document.documentElement.setAttribute('data-theme', t)"
 
 ///|
+/// Sync the resolved host theme (`light`/`dark`) and locale to every rendered
+/// interactive artifact iframe without reloading its `srcdoc`.
+extern "js" fn sync_artifact_frames_context() -> Unit =
+  #|() => {
+  #|  if (typeof document === "undefined" || typeof window === "undefined") return;
+  #|  const attr = document.documentElement.getAttribute("data-theme");
+  #|  const theme = attr === "dark"
+  #|    ? "dark"
+  #|    : attr === "light"
+  #|      ? "light"
+  #|      : (typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  #|  const locale = document.documentElement.lang || (typeof navigator === "object" && navigator.language) || "en";
+  #|  for (const frame of document.querySelectorAll("iframe.workspace-artifact")) {
+  #|    frame.contentWindow?.postMessage(
+  #|      { type: "openseek-artifact-context", version: 2, theme, locale },
+  #|      "*",
+  #|    );
+  #|  }
+  #|}
+
+///|
+/// Listen for interactive artifact frame ready/resize messages and OS theme
+/// changes so embedded artifacts stay sized and themed in lockstep with the viewer.
+extern "js" fn install_artifact_frame_host() -> Unit =
+  #|() => {
+  #|  if (typeof document === "undefined" || typeof window === "undefined") return;
+  #|  const resolveContext = () => {
+  #|    const attr = document.documentElement.getAttribute("data-theme");
+  #|    const theme = attr === "dark"
+  #|      ? "dark"
+  #|      : attr === "light"
+  #|        ? "light"
+  #|        : (typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  #|    const locale = document.documentElement.lang || (typeof navigator === "object" && navigator.language) || "en";
+  #|    return { type: "openseek-artifact-context", version: 2, theme, locale };
+  #|  };
+  #|  const findSourceFrame = source => {
+  #|    if (!source) return null;
+  #|    for (const frame of document.querySelectorAll("iframe.workspace-artifact")) {
+  #|      if (frame.contentWindow === source) return frame;
+  #|    }
+  #|    return null;
+  #|  };
+  #|  window.addEventListener("message", event => {
+  #|    const data = event.data;
+  #|    if (!data || typeof data !== "object") return;
+  #|    const frame = findSourceFrame(event.source);
+  #|    if (!frame) return;
+  #|    if (data.type === "openseek-artifact-ready" && data.version === 2) {
+  #|      frame.contentWindow?.postMessage(resolveContext(), "*");
+  #|      return;
+  #|    }
+  #|    if (data.type === "openseek-artifact-height" && typeof data.height === "number" && Number.isFinite(data.height)) {
+  #|      const clamped = Math.min(2000, Math.max(64, Math.ceil(data.height)));
+  #|      const height = clamped + "px";
+  #|      if (frame.style.height !== height) {
+  #|        frame.style.height = height;
+  #|      }
+  #|    }
+  #|  });
+  #|  if (typeof window.matchMedia === "function") {
+  #|    const media = window.matchMedia("(prefers-color-scheme: dark)");
+  #|    const syncAll = () => {
+  #|      const context = resolveContext();
+  #|      for (const frame of document.querySelectorAll("iframe.workspace-artifact")) {
+  #|        frame.contentWindow?.postMessage(context, "*");
+  #|      }
+  #|    };
+  #|    if (typeof media.addEventListener === "function") {
+  #|      media.addEventListener("change", syncAll);
+  #|    }
+  #|  }
+  #|}
+
+///|
 /// Whether a self-contained export (see `inspect --export`) baked a
 /// response for `url` into `window.__OPENSEEK_DATA__`. False in a normal server
 /// build, where the global is absent and every lookup misses.

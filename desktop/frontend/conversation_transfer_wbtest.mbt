@@ -228,7 +228,10 @@ test "account changes retire pending host shares before late replies can expire 
         let (_, repeated) = update(emit, ExportDialog(reply), current)
         assert_true(late.account == Some(second))
         assert_eq(late.account_epoch, current.account_epoch)
-        assert_eq(late.remote_connecting, current.remote_connecting)
+        assert_eq(
+          late.account_controls.connecting,
+          current.account_controls.connecting,
+        )
         assert_true(late.export_dialog == current.export_dialog)
         assert_true(late.export_dialog == repeated.export_dialog)
       }

@@ -7,7 +7,7 @@ async fn begin_browser(
   resource : String,
   config : @config.AuthorizationCodeConfig,
   credential : @oauth.CredentialCommit,
-) -> Authorization {
+) -> (String, @async.Task[Unit]) {
   guard @entropy.random_hex(32) is Some(verifier) &&
     @entropy.random_hex(32) is Some(state) else {
     fail("Cannot obtain randomness for OAuth authorization")
@@ -34,7 +34,7 @@ async fn begin_browser(
       fail("Authorization expired; connect again")
     }
   })
-  { url, code: None, credential, task, }
+  (url, task)
 }
 
 ///|
@@ -120,19 +120,19 @@ async fn wait_for_callback(
       Unrelated => respond(conn, 404, "Not Found", "Not found")
       Denied => {
         respond(
-          conn, 200, "OK", "Authorization was declined. Return to SeekMoon.",
+          conn, 200, "OK", "Authorization was declined. Return to MoonBit 365.",
         )
         fail("Authorization was declined")
       }
       Granted(code) => {
         errdefer @async.protect_from_cancel(() => {
           respond(
-            conn, 400, "Bad Request", "Authorization failed. Return to SeekMoon.",
+            conn, 400, "Bad Request", "Authorization failed. Return to MoonBit 365.",
           )
         })
         credential.save(client.exchange(code~, verifier~))
         respond(
-          conn, 200, "OK", "Connected. Return to SeekMoon to use this connector.",
+          conn, 200, "OK", "Connected. Return to MoonBit 365 to use this connector.",
         )
         return
       }

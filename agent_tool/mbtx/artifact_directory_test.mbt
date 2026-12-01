@@ -12,7 +12,7 @@ async test "explicit artifact paths use existing scratch permissions without gra
       #|---
       #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
       #|---
-      #|async fn main {
+      #|fn main {
       #|  let dir = @env.args()[1]
       #|  let value = @env.args()[2]
       #|  @fs.mkdir(dir, recursive=true, allow_existing=true)
@@ -38,7 +38,7 @@ async test "explicit artifact paths use existing scratch permissions without gra
           #|---
           #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
           #|---
-          #|async fn main {
+          #|fn main {
           #|  for path in @env.args()[1:] {
           #|    try @fs.write_text(path, "overwrite") catch {
           #|      _ => ()
@@ -60,7 +60,7 @@ async test "explicit artifact paths use existing scratch permissions without gra
           #|---
           #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
           #|---
-          #|async fn main { println(@fs.read_text(@env.args()[1] + "/chart.html")) }
+          #|fn main { println(@fs.read_text(@env.args()[1] + "/chart.html")) }
         ),
         "args": [first],
         "ptc": false,

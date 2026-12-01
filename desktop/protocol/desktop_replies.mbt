@@ -1280,7 +1280,6 @@ pub(all) struct ApplyUpdateReply {
 pub(all) struct MarketSkill {
   name : String
   module_name : String
-  package_path : String
   version : String
   description : String
   author : String
@@ -1300,94 +1299,6 @@ pub(all) struct InstalledSkill {
   enabled : Bool
   // Membership in the host's builtin manifest, independent of enablement.
   builtin : Bool
-}
-
-///|
-/// This branch's whole line delta, measured locally: from where it left the
-/// remote's default branch all the way to the working tree, so committed and
-/// uncommitted work count the same and untracked files are included. `base`
-/// names the ref it was measured from, and is absent when the repository
-/// offered none — then the count covers uncommitted work alone. `partial`
-/// marks a count that stopped short of every untracked file, so the composer
-/// can say the number is a floor rather than quietly under-reporting.
-#derive(Debug, Eq)
-pub(all) struct GitDiffStat {
-  added : Int32
-  removed : Int32
-  files : Int32
-  base : String?
-  partial : Bool
-}
-
-///|
-/// Reply to `git.branch`. `branch` is the checked-out branch (a detached
-/// HEAD reads as its short hash); absent when the directory is not a git
-/// repository or git is unavailable. `diffstat` summarizes the same working
-/// tree the file panel lists.
-///
-/// `diffstat` is absent for the same reasons `branch` is (no repository, no
-/// git), and additionally when the diff itself failed — the branch chip is
-/// worth showing on its own. Older peers omit the field entirely, which
-/// decodes to the same absence.
-#derive(Debug, Eq)
-pub(all) struct GitBranchReply {
-  branch : String?
-  diffstat : GitDiffStat?
-}
-
-///|
-/// The CI rollup for a pull request's head commit, bucketed into the three
-/// states a chip can show. Skipped, neutral, and cancelled checks count as
-/// passed: they are finished and not something to act on.
-#derive(Debug, Eq)
-pub(all) struct GitChecks {
-  passed : Int32
-  failed : Int32
-  pending : Int32
-}
-
-///|
-/// One pull request as GitHub reports it. `state` is `open`, `merged`, or
-/// `closed`; a draft is `open` with `draft` set, since drafts are open pull
-/// requests that merely refuse to merge. `additions`/`deletions` are GitHub's
-/// own totals against the pull request's base, which is why they can disagree
-/// with anything measurable from a local checkout that has not fetched.
-/// `checks` is absent when the head commit reports no checks at all.
-/// `base` is the branch this pull request merges into — GitHub's own answer,
-/// and the only source for it: a branch records nothing about where it came
-/// from, and a base that is another feature branch (a stacked pull request)
-/// is not something any local rule would guess.
-#derive(Debug, Eq)
-pub(all) struct GitPullRequest {
-  number : Int32
-  title : String
-  state : String
-  draft : Bool
-  url : String
-  base : String
-  additions : Int32
-  deletions : Int32
-  changed_files : Int32
-  checks : GitChecks?
-}
-
-///|
-/// Reply to `git.pull_request`. `pull_request` and `compare_url` both absent
-/// means the host could not answer at all — no repository, no GitHub remote,
-/// or no usable `gh` — which the composer shows as no chip rather than an
-/// error. `compare_url` alone is the ordinary "this branch has no pull request
-/// yet" answer, and the composer offers it as a link to open one.
-///
-/// `branch` is the branch the host actually looked up, which is not
-/// necessarily the one the client had in mind when it asked: the host reads
-/// `HEAD` itself, and an agent can move the checkout in between. The client
-/// labels the answer with this rather than with its own request, so a pull
-/// request can never be shown against a branch it does not belong to.
-#derive(Debug, Eq)
-pub(all) struct GitPullRequestReply {
-  pull_request : GitPullRequest?
-  compare_url : String?
-  branch : String?
 }
 
 ///|
@@ -2366,12 +2277,6 @@ pub(all) struct DownloadUpdateAcceptedReply {
 }
 
 ///|
-#derive(Debug, Eq)
-pub(all) struct OpenExternalReply {
-  opened : Bool
-}
-
-///|
 pub extend ApplyUpdateReply with Debug::{to_repr}
 
 ///|
@@ -2564,18 +2469,6 @@ pub extend FileStat with Eq::{equal, not_equal}
 pub extend FileStat with ToJson::{to_json}
 
 ///|
-pub extend GitBranchReply with Debug::{to_repr}
-
-///|
-pub extend GitBranchReply with FromJson::{from_json}
-
-///|
-pub extend GitBranchReply with Eq::{equal, not_equal}
-
-///|
-pub extend GitBranchReply with ToJson::{to_json}
-
-///|
 pub extend GitChange with Debug::{to_repr}
 
 ///|
@@ -2610,30 +2503,6 @@ pub extend GitCommitChangesReply with Eq::{equal, not_equal}
 
 ///|
 pub extend GitCommitChangesReply with ToJson::{to_json}
-
-///|
-pub extend GitChecks with Debug::{to_repr}
-
-///|
-pub extend GitChecks with FromJson::{from_json}
-
-///|
-pub extend GitChecks with Eq::{equal, not_equal}
-
-///|
-pub extend GitChecks with ToJson::{to_json}
-
-///|
-pub extend GitDiffStat with Debug::{to_repr}
-
-///|
-pub extend GitDiffStat with FromJson::{from_json}
-
-///|
-pub extend GitDiffStat with Eq::{equal, not_equal}
-
-///|
-pub extend GitDiffStat with ToJson::{to_json}
 
 ///|
 pub extend GitHistoricalChange with Debug::{to_repr}
@@ -2706,30 +2575,6 @@ pub extend GitOriginalFileReply with Eq::{equal, not_equal}
 
 ///|
 pub extend GitOriginalFileReply with ToJson::{to_json}
-
-///|
-pub extend GitPullRequest with Debug::{to_repr}
-
-///|
-pub extend GitPullRequest with FromJson::{from_json}
-
-///|
-pub extend GitPullRequest with Eq::{equal, not_equal}
-
-///|
-pub extend GitPullRequest with ToJson::{to_json}
-
-///|
-pub extend GitPullRequestReply with Debug::{to_repr}
-
-///|
-pub extend GitPullRequestReply with FromJson::{from_json}
-
-///|
-pub extend GitPullRequestReply with Eq::{equal, not_equal}
-
-///|
-pub extend GitPullRequestReply with ToJson::{to_json}
 
 ///|
 pub extend InstallSkillReply with Debug::{to_repr}
@@ -3589,11 +3434,11 @@ pub impl FromJson for StartReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for StartReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["run_id"] = Json(self.run_id)
-  fields["status"] = Json(self.status)
-  fields["exit_code"] = Json(self.exit_code)
-  Json(fields)
+  {
+    "run_id": Json(self.run_id),
+    "status": Json(self.status),
+    "exit_code": Json(self.exit_code),
+  }
 }
 
 ///|
@@ -3669,13 +3514,13 @@ pub impl FromJson for SessionGroup with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionGroup with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["workspace"] = Json(self.workspace)
-  fields["name"] = Json(self.name)
-  fields["session_root"] = Json(self.session_root)
-  fields["sessions"] = Json(self.sessions)
-  fields["error"] = Json(self.error)
-  Json(fields)
+  {
+    "workspace": Json(self.workspace),
+    "name": Json(self.name),
+    "session_root": Json(self.session_root),
+    "sessions": Json(self.sessions),
+    "error": Json(self.error),
+  }
 }
 
 ///|
@@ -3691,9 +3536,7 @@ pub impl FromJson for SessionsReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionsReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["groups"] = Json(self.groups)
-  Json(fields)
+  { "groups": Json(self.groups) }
 }
 
 ///|
@@ -3717,11 +3560,11 @@ pub impl FromJson for ArchiveNeedsForceReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for ArchiveNeedsForceReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["worktree"] = Json(self.worktree)
-  fields["dirty_paths"] = Json(self.dirty_paths)
-  fields["dirty_path_count"] = Json(self.dirty_path_count)
-  Json(fields)
+  {
+    "worktree": Json(self.worktree),
+    "dirty_paths": Json(self.dirty_paths),
+    "dirty_path_count": Json(self.dirty_path_count),
+  }
 }
 
 ///|
@@ -3742,11 +3585,11 @@ pub impl FromJson for SessionToolCall with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionToolCall with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["id"] = Json(self.id)
-  fields["name"] = Json(self.name)
-  fields["arguments"] = Json(self.arguments)
-  Json(fields)
+  {
+    "id": Json(self.id),
+    "name": Json(self.name),
+    "arguments": Json(self.arguments),
+  }
 }
 
 ///|
@@ -3770,11 +3613,11 @@ pub impl FromJson for SessionSummary with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionSummary with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["content"] = Json(self.content)
-  fields["from_sequence"] = Json(self.from_sequence)
-  fields["to_sequence"] = Json(self.to_sequence)
-  Json(fields)
+  {
+    "content": Json(self.content),
+    "from_sequence": Json(self.from_sequence),
+    "to_sequence": Json(self.to_sequence),
+  }
 }
 
 ///|
@@ -3862,9 +3705,7 @@ pub impl FromJson for WorktreesReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for WorktreesReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["worktrees"] = Json(self.worktrees)
-  Json(fields)
+  { "worktrees": Json(self.worktrees) }
 }
 
 ///|
@@ -3884,10 +3725,7 @@ pub impl FromJson for WorktreeCreateReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for WorktreeCreateReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["name"] = Json(self.name)
-  fields["worktrees"] = Json(self.worktrees)
-  Json(fields)
+  { "name": Json(self.name), "worktrees": Json(self.worktrees) }
 }
 
 ///|
@@ -3903,9 +3741,7 @@ pub impl FromJson for OpenPathDirectoryTarget with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for OpenPathDirectoryTarget with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["path"] = Json(self.path)
-  Json(fields)
+  { "path": Json(self.path) }
 }
 
 ///|
@@ -3921,9 +3757,7 @@ pub impl FromJson for ApplyUpdateReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for ApplyUpdateReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["applied"] = Json(self.applied)
-  Json(fields)
+  { "applied": Json(self.applied) }
 }
 
 ///|
@@ -3937,10 +3771,6 @@ pub impl FromJson for MarketSkill with fn from_json(json, path) {
     module_name: @json.from_json(
       object.required_json("module_name"),
       path=path.add_key("module_name"),
-    ),
-    package_path: @json.from_json(
-      object.required_json("package_path"),
-      path=path.add_key("package_path"),
     ),
     version: @json.from_json(
       object.required_json("version"),
@@ -3963,15 +3793,14 @@ pub impl FromJson for MarketSkill with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for MarketSkill with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["name"] = Json(self.name)
-  fields["module_name"] = Json(self.module_name)
-  fields["package_path"] = Json(self.package_path)
-  fields["version"] = Json(self.version)
-  fields["description"] = Json(self.description)
-  fields["author"] = Json(self.author)
-  fields["repository"] = Json(self.repository)
-  Json(fields)
+  {
+    "name": Json(self.name),
+    "module_name": Json(self.module_name),
+    "version": Json(self.version),
+    "description": Json(self.description),
+    "author": Json(self.author),
+    "repository": Json(self.repository),
+  }
 }
 
 ///|
@@ -4010,199 +3839,6 @@ pub impl ToJson for InstalledSkill with fn to_json(self) {
   fields["builtin"] = Json(self.builtin)
   if self.registry is Some(registry) {
     fields["registry"] = registry.to_json()
-  }
-  Json(fields)
-}
-
-///|
-pub impl FromJson for GitDiffStat with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "GitDiffStat")
-  {
-    added: @json.from_json(
-      object.required_json("added"),
-      path=path.add_key("added"),
-    ),
-    removed: @json.from_json(
-      object.required_json("removed"),
-      path=path.add_key("removed"),
-    ),
-    files: @json.from_json(
-      object.required_json("files"),
-      path=path.add_key("files"),
-    ),
-    base: match object.optional_json("base") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("base")))
-    },
-    partial: @json.from_json(
-      object.required_json("partial"),
-      path=path.add_key("partial"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for GitDiffStat with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["added"] = Json(self.added)
-  fields["removed"] = Json(self.removed)
-  fields["files"] = Json(self.files)
-  if self.base is Some(value) {
-    fields["base"] = Json(value)
-  }
-  fields["partial"] = Json(self.partial)
-  Json(fields)
-}
-
-///|
-pub impl FromJson for GitBranchReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "GitBranchReply")
-  {
-    branch: match object.optional_json("branch") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("branch")))
-    },
-    diffstat: match object.optional_json("diffstat") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("diffstat")))
-    },
-  }
-}
-
-///|
-pub impl ToJson for GitBranchReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  if self.branch is Some(value) {
-    fields["branch"] = Json(value)
-  }
-  if self.diffstat is Some(value) {
-    fields["diffstat"] = value.to_json()
-  }
-  Json(fields)
-}
-
-///|
-pub impl FromJson for GitChecks with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "GitChecks")
-  {
-    passed: @json.from_json(
-      object.required_json("passed"),
-      path=path.add_key("passed"),
-    ),
-    failed: @json.from_json(
-      object.required_json("failed"),
-      path=path.add_key("failed"),
-    ),
-    pending: @json.from_json(
-      object.required_json("pending"),
-      path=path.add_key("pending"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for GitChecks with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["passed"] = Json(self.passed)
-  fields["failed"] = Json(self.failed)
-  fields["pending"] = Json(self.pending)
-  Json(fields)
-}
-
-///|
-pub impl FromJson for GitPullRequest with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "GitPullRequest")
-  {
-    number: @json.from_json(
-      object.required_json("number"),
-      path=path.add_key("number"),
-    ),
-    title: @json.from_json(
-      object.required_json("title"),
-      path=path.add_key("title"),
-    ),
-    state: @json.from_json(
-      object.required_json("state"),
-      path=path.add_key("state"),
-    ),
-    draft: @json.from_json(
-      object.required_json("draft"),
-      path=path.add_key("draft"),
-    ),
-    url: @json.from_json(object.required_json("url"), path=path.add_key("url")),
-    base: @json.from_json(
-      object.required_json("base"),
-      path=path.add_key("base"),
-    ),
-    additions: @json.from_json(
-      object.required_json("additions"),
-      path=path.add_key("additions"),
-    ),
-    deletions: @json.from_json(
-      object.required_json("deletions"),
-      path=path.add_key("deletions"),
-    ),
-    changed_files: @json.from_json(
-      object.required_json("changed_files"),
-      path=path.add_key("changed_files"),
-    ),
-    checks: match object.optional_json("checks") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("checks")))
-    },
-  }
-}
-
-///|
-pub impl ToJson for GitPullRequest with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["number"] = Json(self.number)
-  fields["title"] = Json(self.title)
-  fields["state"] = Json(self.state)
-  fields["draft"] = Json(self.draft)
-  fields["url"] = Json(self.url)
-  fields["base"] = Json(self.base)
-  fields["additions"] = Json(self.additions)
-  fields["deletions"] = Json(self.deletions)
-  fields["changed_files"] = Json(self.changed_files)
-  if self.checks is Some(value) {
-    fields["checks"] = value.to_json()
-  }
-  Json(fields)
-}
-
-///|
-pub impl FromJson for GitPullRequestReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "GitPullRequestReply")
-  {
-    pull_request: match object.optional_json("pull_request") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("pull_request")))
-    },
-    compare_url: match object.optional_json("compare_url") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("compare_url")))
-    },
-    branch: match object.optional_json("branch") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("branch")))
-    },
-  }
-}
-
-///|
-pub impl ToJson for GitPullRequestReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  if self.pull_request is Some(value) {
-    fields["pull_request"] = value.to_json()
-  }
-  if self.compare_url is Some(value) {
-    fields["compare_url"] = Json(value)
-  }
-  if self.branch is Some(value) {
-    fields["branch"] = Json(value)
   }
   Json(fields)
 }
@@ -4302,10 +3938,7 @@ pub impl FromJson for DirEntry with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for DirEntry with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["name"] = Json(self.name)
-  fields["is_dir"] = Json(self.is_dir)
-  Json(fields)
+  { "name": Json(self.name), "is_dir": Json(self.is_dir) }
 }
 
 ///|
@@ -4321,9 +3954,7 @@ pub impl FromJson for ReadDirReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for ReadDirReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["entries"] = Json(self.entries)
-  Json(fields)
+  { "entries": Json(self.entries) }
 }
 
 ///|
@@ -4351,12 +3982,12 @@ pub impl FromJson for SearchFilesReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SearchFilesReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["files"] = Json(self.files)
-  fields["from_cache"] = Json(self.from_cache)
-  fields["limit_hit"] = Json(self.limit_hit)
-  fields["cancelled"] = Json(self.cancelled)
-  Json(fields)
+  {
+    "files": Json(self.files),
+    "from_cache": Json(self.from_cache),
+    "limit_hit": Json(self.limit_hit),
+    "cancelled": Json(self.cancelled),
+  }
 }
 
 ///|
@@ -4385,11 +4016,11 @@ pub impl FromJson for MaterializeSemanticSelectionReply with fn from_json(
 
 ///|
 pub impl ToJson for MaterializeSemanticSelectionReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["path"] = Json(self.path)
-  fields["match_count"] = Json(self.match_count)
-  fields["file_count"] = Json(self.file_count)
-  Json(fields)
+  {
+    "path": Json(self.path),
+    "match_count": Json(self.match_count),
+    "file_count": Json(self.file_count),
+  }
 }
 
 ///|
@@ -4405,9 +4036,7 @@ pub impl FromJson for MoonIdeLocationsReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for MoonIdeLocationsReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["locations"] = Json(self.locations)
-  Json(fields)
+  { "locations": Json(self.locations) }
 }
 
 ///|
@@ -4427,10 +4056,7 @@ pub impl FromJson for LspPosition with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for LspPosition with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["line"] = Json(self.line)
-  fields["character"] = Json(self.character)
-  Json(fields)
+  { "line": Json(self.line), "character": Json(self.character) }
 }
 
 ///|
@@ -4447,10 +4073,7 @@ pub impl FromJson for LspRange with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for LspRange with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["start"] = self.start.to_json()
-  fields["end"] = self.end.to_json()
-  Json(fields)
+  { "start": self.start.to_json(), "end": self.end.to_json() }
 }
 
 ///|
@@ -4548,15 +4171,15 @@ pub impl FromJson for LspHoverReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for LspHoverReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["value"] = Json(self.value)
-  fields["markdown"] = Json(self.markdown)
-  fields["has_range"] = Json(self.has_range)
-  fields["start_line"] = Json(self.start_line)
-  fields["start_character"] = Json(self.start_character)
-  fields["end_line"] = Json(self.end_line)
-  fields["end_character"] = Json(self.end_character)
-  Json(fields)
+  {
+    "value": Json(self.value),
+    "markdown": Json(self.markdown),
+    "has_range": Json(self.has_range),
+    "start_line": Json(self.start_line),
+    "start_character": Json(self.start_character),
+    "end_line": Json(self.end_line),
+    "end_character": Json(self.end_character),
+  }
 }
 
 ///|
@@ -4573,10 +4196,7 @@ pub impl FromJson for SymbolPosition with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SymbolPosition with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["line"] = Json(self.line)
-  fields["col"] = Json(self.col)
-  Json(fields)
+  { "line": Json(self.line), "col": Json(self.col) }
 }
 
 ///|
@@ -4593,10 +4213,7 @@ pub impl FromJson for SymbolRange with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SymbolRange with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["start"] = self.start.to_json()
-  fields["end"] = self.end.to_json()
-  Json(fields)
+  { "start": self.start.to_json(), "end": self.end.to_json() }
 }
 
 ///|
@@ -4655,9 +4272,7 @@ pub impl FromJson for WorkspaceSymbolsReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for WorkspaceSymbolsReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["symbols"] = Json(self.symbols)
-  Json(fields)
+  { "symbols": Json(self.symbols) }
 }
 
 ///|
@@ -4673,9 +4288,7 @@ pub impl FromJson for DownloadUpdateAcceptedReply with fn from_json(json, path) 
 
 ///|
 pub impl ToJson for DownloadUpdateAcceptedReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["accepted"] = Json(self.accepted)
-  Json(fields)
+  { "accepted": Json(self.accepted) }
 }
 
 ///|
@@ -4691,7 +4304,5 @@ pub impl FromJson for OpenExternalReply with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for OpenExternalReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["opened"] = Json(self.opened)
-  Json(fields)
+  { "opened": Json(self.opened) }
 }

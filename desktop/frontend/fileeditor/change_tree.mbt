@@ -144,7 +144,7 @@ fn change_tree_focus_target(
 ///|
 fn change_tree_row_id(state : State, item : ChangeTreeItem) -> String? {
   match item {
-    ChangeDirectory(path) => Some("changed-directory-" + path.0)
+    ChangeDirectory(path) => Some("changed-directory-\{path.0}")
     ChangeFile(change) =>
       change_row_index(state, change).map(changed_file_row_id)
   }
@@ -162,10 +162,9 @@ fn focus_change_tree_after_render(
   @cmd.custom_cmd(
     _ => {
       if id is Some(id) &&
-        @dom.document().get_element_by_id(id).to_option() is Some(row) {
-        if row.to_html_element() is Some(element) {
-          element.focus()
-        }
+        @dom.document().get_element_by_id(id).to_option() is Some(row) &&
+        row.to_html_element() is Some(element) {
+        element.focus()
       }
     },
     kind=@cmd.after_render,

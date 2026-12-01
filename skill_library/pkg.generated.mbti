@@ -1,0 +1,66 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek/skill_library"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub async fn fetch_catalog(registry? : String) -> Array[MarketSkill]
+
+pub async fn fetch_skill_content(module_name~ : String, version~ : String, registry? : String) -> String
+
+pub fn global_library_dir() -> String?
+
+pub async fn installed_skills(library_dir? : String) -> Array[InstalledSkill]
+
+pub fn is_builtin(RegistrySkillIdentity) -> Bool
+
+pub async fn read_skill_content(String, library_dir? : String) -> String
+
+pub async fn set_skill_enabled(String, enabled~ : Bool, library_dir? : String, on_committed? : () -> Unit) -> Unit
+
+pub async fn uninstall_skill(String, library_dir? : String, on_committed? : () -> Unit) -> Unit
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct BuiltinSkillError {
+  registry : RegistrySkillIdentity
+  message : String
+}
+
+type BuiltinSkills
+pub fn BuiltinSkills::BuiltinSkills() -> Self
+pub fn BuiltinSkills::errors(Self) -> Array[BuiltinSkillError]
+pub async fn BuiltinSkills::install(Self, module_name~ : String, version~ : String, registry? : String, library_dir? : String, on_committed? : () -> Unit) -> InstalledSkill
+pub async fn BuiltinSkills::sync(Self, registry? : String, library_dir? : String, on_changed? : () -> Unit) -> Int32
+
+pub struct InstalledSkill {
+  id : String
+  name : String
+  description : String
+  source : String?
+  registry : RegistrySkillIdentity?
+  enabled : Bool
+}
+pub fn InstalledSkill::is_builtin(Self) -> Bool
+
+pub struct MarketSkill {
+  name : String
+  module_name : String
+  version : String
+  description : String
+  author : String
+  repository : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RegistrySkillIdentity {
+  module_name : String
+}
+
+// Type aliases
+
+// Traits

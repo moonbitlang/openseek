@@ -370,13 +370,5 @@ fn CodeEditorWidget::prune_agent_feedback_reply_drafts(
       known.set(comment_id, true)
     }
   }
-  let orphaned : Array[String] = []
-  for comment_id, _ in wc.reply_drafts {
-    if known.get(comment_id) is None {
-      orphaned.push(comment_id)
-    }
-  }
-  for comment_id in orphaned {
-    wc.reply_drafts.remove(comment_id)
-  }
+  wc.reply_drafts.retain((comment_id, _) => known.contains(comment_id))
 }

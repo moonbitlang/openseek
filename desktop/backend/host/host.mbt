@@ -46,7 +46,7 @@ struct HostState {
   moon : @language.MoonCliState
   updates : SelfUpdate
   resources : HostResources
-  skills : @skills.BuiltinSkills
+  skills : @skill_library.BuiltinSkills
 }
 
 ///|
@@ -58,6 +58,7 @@ struct HostConnection {
   file_search : @search.FileSearchService
   text_search : @search.TextSearchService
   semantic_search : @search.SemanticSearchService
+  session_search : @search.SessionSearchService
   terminal : @terminal.TerminalState
 }
 
@@ -68,6 +69,7 @@ pub fn HostConnection::HostConnection() -> HostConnection {
     file_search: FileSearchService(),
     text_search: TextSearchService(),
     semantic_search: SemanticSearchService(),
+    session_search: SessionSearchService(),
     terminal: TerminalState(),
   }
 }
@@ -103,7 +105,7 @@ pub async fn HostState::sync_builtin_skills(
   self : HostState,
   on_changed : () -> Unit,
 ) -> Unit {
-  self.skills.sync(on_changed)
+  ignore(self.skills.sync(on_changed~))
 }
 
 ///|
@@ -158,6 +160,7 @@ pub async fn HostConnection::run(
     group.spawn_bg(() => self.file_search.run())
     group.spawn_bg(() => self.text_search.run())
     group.spawn_bg(() => self.semantic_search.run(emit_progress))
+    group.spawn_bg(() => self.session_search.run())
     self.fs_watch.run(emit)
   })
 }
@@ -240,6 +243,23 @@ pub fn endpoints(
     Endpoint(@commands.fs_cancel_search_semantic, payload => {
       @search.cancel_search_semantic(connection.semantic_search, payload)
     }),
+    Endpoint(@commands.session_search, payload => {
+      let generation = payload.generation.unwrap_or(0)
+      connection.session_search.execute(generation, () => {
+        let exclude_chat_root = match chat_workspace_root() {
+          Ready(root) => Some(root)
+          Failed(_) => None
+        }
+        @engine.search_sessions(
+          payload,
+          moonx=state.moonx_provider(),
+          exclude_chat_root?,
+        )
+      })
+    }),
+    Endpoint(@commands.session_cancel_search, payload => {
+      @search.cancel_session_search(connection.session_search, payload)
+    }),
     Endpoint(@commands.pattern_repair, payload => {
       @pattern_repair.repair(
         state.engine,
@@ -318,9 +338,9 @@ pub fn endpoints(
     Endpoint(@commands.skills_installed_content, payload => {
       @skills.installed_content(payload)
     }),
-    Endpoint(@commands.skills_installed, _ => state.skills.installed()),
+    Endpoint(@commands.skills_installed, _ => @skills.installed(state.skills)),
     Endpoint(@commands.skills_install, payload => {
-      state.skills.install(payload, on_skills_changed)
+      @skills.install(state.skills, payload, on_skills_changed)
     }),
     Endpoint(@commands.skills_uninstall, payload => {
       @skills.uninstall(payload, on_skills_changed)

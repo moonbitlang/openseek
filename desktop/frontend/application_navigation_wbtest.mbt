@@ -635,33 +635,12 @@ test "deleting a conversation from this page retires its shown side chat" {
 }
 
 ///|
-test "settings categories preserve input, work surface and navigation" {
-  let dispatch = test_dispatch()
-  let initial = { ..test_model(), is_desktop: true, }
-  let (_, settings) = update(dispatch, OpenSetup, initial)
-  let settings = {
-    ..settings,
-    setup_api_key: "unfinished-key",
-    select_menu: Some(ApiProviderMenu),
-  }
-  let (_, archived) = update(
-    dispatch,
-    SettingsSectionSelected(ArchivedChats),
-    settings,
-  )
-  assert_true(archived.management_dialog is Some(Settings(ArchivedChats)))
-  assert_true(archived.screen == initial.screen)
-  assert_true(archived.navigation.location == settings.navigation.location)
-  assert_eq(archived.setup_api_key, "unfinished-key")
-  assert_true(archived.select_menu is None)
-  let (_, returned) = update(
-    dispatch,
-    SettingsSectionSelected(General),
-    archived,
-  )
-  assert_true(returned.management_dialog is Some(Settings(General)))
-  assert_eq(returned.setup_api_key, "unfinished-key")
-  assert_true(returned.navigation.location == settings.navigation.location)
+test "opening a settings entry preserves work navigation" {
+  let model = { ..test_model(), is_desktop: true, }
+  let (_, opened) = update(test_dispatch(), OpenSettingsAt(Engine), model)
+  assert_true(opened.management_dialog is Some(Settings(Engine)))
+  assert_true(opened.screen == model.screen)
+  assert_true(opened.navigation_location() == model.navigation_location())
 }
 
 ///|
@@ -670,7 +649,7 @@ test "device-less archived chats is a management dialog" {
   let model = { ..model, console: { ..model.console, page_device: None, }, }
   let (_, opened) = update(
     test_dispatch(),
-    SettingsSectionSelected(ArchivedChats),
+    OpenSettingsAt(ArchivedChats),
     model,
   )
   assert_true(opened.management_dialog is Some(Settings(ArchivedChats)))

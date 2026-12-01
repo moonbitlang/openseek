@@ -20,7 +20,7 @@ pub fn install() -> Unit {
     crashed = true
     let detail = error_detail(reason)
     @js.Value::cast_from(document).set_with_string(
-      "title", "SeekMoon stopped unexpectedly",
+      "title", "MoonBit 365 stopped unexpectedly",
     )
     if document.get_body() is Some(body) {
       body.set_attribute("class", "frontend-crashed")

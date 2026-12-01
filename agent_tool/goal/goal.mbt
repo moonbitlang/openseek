@@ -78,8 +78,3 @@ fn execute(arguments : Json) -> @agent_tool.ToolAction {
     _ => @agent_tool.respond("goal status recorded")
   }
 }
-
-///|
-#doc(hidden)
-#deprecated
-pub extend GoalStatus with Debug::{to_repr}

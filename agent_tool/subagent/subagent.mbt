@@ -27,7 +27,7 @@ pub fn definition(
       #|Separate repositories or modules need no worktree. You get a notice when it ends;
       #|job_wait waits for it, job_output reads its outcome and report (for a worker:
       #|where its change is, and the git that takes it), job_stop stops it. Up to 16
-      #|run at once, 8 of them workers. Give each a complete brief: it does not see
+      #|run at once, including workers. Give each a complete brief: it does not see
       #|this conversation.
     ),
     schema=JsonSchema({
@@ -209,7 +209,13 @@ async fn start(
       @agent_tool.respond(
         "\{left}error: \{launcher.max_live()} subagents are already running; wait for one to end (job_wait) and start this one again. Nothing was started.",
         is_error=true,
-        data={ "recovered": recovered_data },
+        data={ "recovered": recovered_data, "reason": "capacity" },
+      )
+    WorkersBusy(limit) =>
+      @agent_tool.respond(
+        "\{left}error: subagent not started: \{limit} workers are already running; wait for one to end (job_wait) and start this one again",
+        is_error=true,
+        data={ "recovered": recovered_data, "reason": "capacity" },
       )
     Unavailable(reason) =>
       @agent_tool.respond(

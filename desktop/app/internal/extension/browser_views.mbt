@@ -211,7 +211,7 @@ impl Show for BrowserViewError with fn output(self, logger) {
     WindowNotReady => logger.write_string("The desktop window is not ready")
     PageNotConnected =>
       logger.write_string(
-        "The SeekMoon window is still starting; try again in a moment",
+        "The MoonBit 365 window is still starting; try again in a moment",
       )
     UnknownView(id) => logger.write_string("Unknown browser view \{id}")
     BlockedURL(url) =>
@@ -220,17 +220,11 @@ impl Show for BrowserViewError with fn output(self, logger) {
 }
 
 ///|
-/// Browser views load web pages and file URLs. Schemes are
-/// case-insensitive (RFC 3986), and the
-/// frontend passes URLs as typed, so the check lowercases before matching.
+/// Browser views load web pages and file URLs. Schemes are case-insensitive.
 fn allowed_page_url(url : String) -> Bool {
-  let lower = url.to_lower()
-  if lower.strip_prefix("https://") is Some(rest) {
-    !rest.is_empty()
-  } else if lower.strip_prefix("http://") is Some(rest) {
-    !rest.is_empty()
-  } else {
-    @uri.is_file_url(url)
+  lexmatch url {
+    (re"^(?i:https?|file)://", after~) => !after.is_empty()
+    _ => false
   }
 }
 
@@ -590,6 +584,9 @@ test "browser page urls support web and local files" {
   assert_true(allowed_page_url("https://github.com/"))
   assert_true(allowed_page_url("HTTPS://Example.COM/x"))
   assert_true(allowed_page_url("HTTP://LOCALHOST:5173/"))
+  assert_false(allowed_page_url("http://"))
+  assert_false(allowed_page_url("https://"))
+  assert_false(allowed_page_url("about:https://example.com/"))
   assert_false(allowed_page_url("proton://app/"))
   assert_true(allowed_page_url("file:///tmp/index.html"))
   assert_true(allowed_page_url("FILE:///tmp/report.pdf"))

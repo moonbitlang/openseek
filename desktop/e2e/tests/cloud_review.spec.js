@@ -250,8 +250,7 @@ test('Cloud overview distinguishes an unborn branch, a non-repository and a fail
 
   cloud.repository = false;
   await page.evaluate(session => window.cloudInvalidateFiles(session), sessionA);
-  await expect(overview).toContainText('not a Git repository');
-  await expect(overview.getByTitle('main')).toHaveCount(0);
+  await expect(overview.getByRole('button', { name: 'Changes', exact: true })).toHaveCount(0);
 
   cloud.reviewStatus = 403;
   await cloud.open(sessionB);

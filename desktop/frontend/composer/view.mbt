@@ -446,6 +446,29 @@ fn ContextComponent::render(
           ),
         ]),
       )
+    MoonBit365PrivacyNotice =>
+      Some(
+        @html.div(class="composer-context-row composer-notice", [
+          @html.span(
+            class="composer-notice-text",
+            ui(locale, MoonBit365PrivacyNoticeText),
+          ),
+          @html.button(
+            class="composer-notice-btn",
+            type_="button",
+            title=ui(locale, SwitchProviderHint),
+            on_click=action_emit(MoonBit365PrivacySettingsRequested(identity~)),
+            ui(locale, SwitchProviderLabel),
+          ),
+          @html.button(
+            class="composer-notice-btn",
+            type_="button",
+            title=ui(locale, DismissPrivacyNoticeHint),
+            on_click=action_emit(MoonBit365PrivacyDismissed(identity~)),
+            ui(locale, GotItLabel),
+          ),
+        ]),
+      )
     ApprovalRequest(approval) =>
       Some(approval.render(locale~, identity, action_emit))
     CodexRequests(requests~) => {
@@ -1110,9 +1133,8 @@ fn CompletionView::render(
   pick : (Int32) -> @cmd.Cmd,
 ) -> @html.Html {
   ignore(locale)
-  let rows : Array[@html.Html] = []
-  for index, item in self.rows {
-    rows.push(
+  let rows : Array[@html.Html] = [
+    for index, item in self.rows => {
       @html.div(
         class=if index == self.selected {
           "menu-option completion-item selected"
@@ -1127,9 +1149,9 @@ fn CompletionView::render(
           @html.span(class="completion-label", item.label),
           @html.span(class="completion-detail", item.detail),
         ],
-      ),
-    )
-  }
+      )
+    }
+  ]
   if rows.is_empty() {
     rows.push(@html.div(class="completion-empty", self.empty))
   }
@@ -1225,37 +1247,7 @@ pub fn is_submit_shortcut(event : @dom.KeyboardEvent) -> Bool {
 }
 
 ///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend MissingWorktreeNotice with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend ModelGroup with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend ModelOption with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend ModelSelect with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend ReasoningSelect with Eq::{equal, not_equal}
-
-///|
 pub extend WorktreeChoice with Debug::{to_repr}
 
 ///|
 pub extend WorktreeChoice with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend WorktreeControl with Eq::{equal, not_equal}

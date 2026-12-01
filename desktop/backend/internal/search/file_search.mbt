@@ -521,12 +521,10 @@ pub async fn FileSearchService::run(self : FileSearchService) -> Unit {
               state: Scanning(waiters=kept, task~),
             }
           }
-          let affected : Array[Int32] = []
-          for generation, running in running_ranks {
-            if running.cache_key == cache_key {
-              affected.push(generation)
-            }
-          }
+          let affected : Array[Int32] = [
+            for generation, running in running_ranks if running.cache_key ==
+            cache_key => generation
+          ]
           for generation in affected {
             if running_ranks.get(generation) is Some(running) {
               let kept : Array[PendingFileSearch] = []
@@ -557,12 +555,10 @@ pub async fn FileSearchService::run(self : FileSearchService) -> Unit {
           }
           caches.remove(cache_key)
           cancelled_through.remove(cache_key)
-          let affected : Array[Int32] = []
-          for generation, running in running_ranks {
-            if running.cache_key == cache_key {
-              affected.push(generation)
-            }
-          }
+          let affected : Array[Int32] = [
+            for generation, running in running_ranks if running.cache_key ==
+            cache_key => generation
+          ]
           for generation in affected {
             if running_ranks.get(generation) is Some(running) {
               running.task.cancel()

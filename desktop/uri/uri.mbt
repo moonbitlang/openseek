@@ -51,7 +51,7 @@ pub fn file_url(path : String) -> String {
 /// Recognize an explicit, nonempty file URL without imposing a file-type
 /// policy. The browser or system opener performs the full URL parsing.
 pub fn is_file_url(url : String) -> Bool {
-  url.to_lower().strip_prefix("file://") is Some(rest) && !rest.is_empty()
+  url =~ (re"^(?i:file)://", after~) && !after.is_empty()
 }
 
 ///|
@@ -62,17 +62,10 @@ pub fn is_file_url(url : String) -> Bool {
 /// The result retains URI path spelling (including /C:/ on Windows); callers
 /// convert it to their host's filesystem path separately.
 pub fn local_file_path(url : String) -> String? {
-  guard is_file_url(url) else { return None }
-  let rest = url[7:]
-  let path = if rest.has_prefix("/") {
-    rest.to_owned()
-  } else if rest.to_owned().to_lower().has_prefix("localhost/") {
-    rest[9:].to_owned()
-  } else {
+  guard url =~ (re"^(?i:file://(?:localhost)?)" + (re"/[^?#]*" as path)) else {
     return None
   }
-  let end = path.find_by(ch => ch == '#' || ch == '?').unwrap_or(path.length())
-  let decoded = @percent.decode(path[:end]) catch { _ => return None }
+  let decoded = @percent.decode(path) catch { _ => return None }
   guard decoded.has_prefix("/") &&
     !decoded.has_prefix("//") &&
     !decoded.contains("\u0000") else {

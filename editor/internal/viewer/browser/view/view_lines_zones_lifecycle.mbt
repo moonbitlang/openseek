@@ -73,10 +73,9 @@ fn view_lines_on_view_event(part : ViewLines, event : ViewEvent) -> Bool {
     }
     ViewCursorStateChanged(_) => self.on_selection_changed()
     ViewTokensChanged(e) => {
-      let ranges : Array[@base_common.LineRange] = []
-      for range in e.ranges {
-        ranges.push(LineRange(range.from_line_number, range.to_line_number + 1))
-      }
+      let ranges : Array[@base_common.LineRange] = e.ranges.map(range => {
+        LineRange(range.from_line_number, range.to_line_number + 1)
+      })
       self.on_token_ranges_changed(ranges)
     }
     ViewZonesChanged => self.on_visible_zones_changed()

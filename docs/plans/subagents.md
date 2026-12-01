@@ -59,7 +59,7 @@ marked *(#1872 rN)*.
 - `job_wait` is a loop control with no timeout; user input interrupts it. PTC
   rejects loop controls.
 - PTC per program: 120 s per call (server), 125 s (SDK), four active calls,
-  1,024 calls, 512 KiB retained trace, 64 K-character replies; sixteen
+  1,024 calls, 1 MiB retained trace, 64 K-character replies; sixteen
   connections per session. One registry serves every program
   (`agent_tool/ptc/server.mbt:558`); a program's job id is `None` until
   adoption (`server.mbt:285`, `:375`).
@@ -289,7 +289,7 @@ agent-specific policy:
     *(#1872 r2)*; concurrent-safe; one wait in flight per program;
   - program registrations of `job_output` and `job_stop`, limited to the
     program's own subagents.
-  Waits and reads count against the program's 1,024 calls and 512 KiB trace;
+  Waits and reads count against the program's 1,024 calls and 1 MiB trace;
   the taught example waits on all its children in one call and reads each
   report once.
 
@@ -410,8 +410,8 @@ old generations from model tools.
   registry's in-process mutex; one engine per repository is still assumed.
 - PR 7: `worker` is a kind of `subagent` that takes a `worktree` argument
   (`{name, allowed_paths}`); a kind says whether it changes code, and only
-  such a kind takes one. At most 4 workers were live at once (8 since the
-  simplify sweep), within the session's subagent cap: each builds and tests
+  such a kind takes one. Up to 16 workers can run within the session's
+  16-subagent cap. Each builds and tests
   in its own worktree.
   A first version also gave the model a `worktree` tool to integrate,
   continue, abort or discard after the job ended. It was replaced, after

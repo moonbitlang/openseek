@@ -219,7 +219,7 @@ fn spawn_verbs(bullet : String) -> Array[String] {
   let list = bullet[:cut]
   let list = if list is [.. head, '.'] { head } else { list }
   [
-    for part in list.split(", ").collect() => part.to_owned()
+    for part in list.split(", ") => part.to_owned()
   ]
 }
 

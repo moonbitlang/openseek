@@ -26,6 +26,7 @@ OpenSeek terminal UI.
 
 Options:
   -h, --help                                                   Show help information.
+  -V, --version                                                Show version information.
   --continue                                                   Resume the most recently active session in --session-root.
   --api-key <api-key>                                          API key for the selected chat provider. [env: OPENSEEK_API_KEY] [default: ]
   --model <model>                                              Chat model: deepseek-flash, deepseek-v4-pro, kimi-k2.7-code, kimi-k2.7-code-highspeed, glm-5.3, glm-5.3-flash, or any model id configured in Settings. [env: OPENSEEK_MODEL] [default: deepseek-flash]
@@ -41,6 +42,16 @@ Options:
   --system-prompt-file <system-prompt-file>                    Read the system prompt of the session this launch creates from this file instead of the built-in prompt; a session that already exists keeps the prompt it stored.
   --system-prompt-addendum-file <system-prompt-addendum-file>  Append this file to the system prompt of the session this launch creates; a session that already exists keeps the prompt it stored.
   -C, --change-directory <change-directory>                    Run as if started in this directory: it becomes the workspace, and a relative --session-root or --engine path resolves against it.
+```
+
+## Version
+
+`openseek_tui --version` prints the TUI version alongside its pinned `openseek`
+engine version and exits successfully.
+
+```mooncram
+$ openseek_tui.exe --version
+openseek_tui 0.8.1 (openseek 0.8.1)
 ```
 
 ## API Key Is Required
@@ -96,6 +107,34 @@ Pass --engine <path> to a working openseek binary, or omit --engine to run the p
 [1]
 ```
 
+Once an explicit `--engine` passes `--help`, the UI also asks it for
+`--version` (best-effort; non-zero exit or unrecognized output never blocks
+startup) so the startup banner and `/status` display the engine's actual
+version.
+
+```mooncram
+$ sh <<'EOF'
+> bin=$(mktemp -d)
+> cat > "$bin/fake-engine" <<ENGINE
+> #!/bin/sh
+> echo "\$@" >> "$bin/args"
+> if [ "\$1" = "--version" ]; then echo "openseek 0.9.0"; fi
+> exit 0
+> ENGINE
+> cat > "$bin/tty-sidecar" <<'SIDECAR'
+> #!/bin/sh
+> printf '\203\027\000\000\000no controlling terminal'
+> SIDECAR
+> chmod +x "$bin/fake-engine" "$bin/tty-sidecar"
+> if env DEEPSEEK=test-key TTY_SIDECAR="$bin/tty-sidecar" openseek_tui.exe --engine "$bin/fake-engine" > "$bin/stdout" 2> "$bin/stderr"; then echo exit-zero; else echo exit-non-zero; fi
+> cat "$bin/args"
+> rm -rf "$bin"
+> EOF
+exit-non-zero
+--help
+--version
+```
+
 ## The Default Engine Is The Pinned Release Under `moonx`
 
 With no `--engine`, `openseek_tui` runs `moonx moonbitlang/openseek@<version>`,
@@ -125,7 +164,7 @@ $ sh <<'EOF'
 exit-non-zero
 error: moonbit-community/tty/internal/sidecar.SidecarError.SidecarError
 stdout-empty
-moonbitlang/openseek@0.8.0 --help
+moonbitlang/openseek@0.8.1 --help
 ```
 
 Without `moonx` on `PATH` (no MoonBit toolchain), the preflight says so.
@@ -135,7 +174,7 @@ $ sh <<'EOF'
 > ui=$(command -v openseek_tui.exe)
 > env -i PATH=/usr/bin:/bin DEEPSEEK=test-key "$ui"
 > EOF
-error: engine 'moonx moonbitlang/openseek@0.8.0' is not usable: `moonx` was not found on PATH.
+error: engine 'moonx moonbitlang/openseek@0.8.1' is not usable: `moonx` was not found on PATH.
 The default engine runs through moonx, part of the MoonBit toolchain; its first launch downloads the pinned openseek release, so it needs network access to mooncakes.io.
 Install MoonBit, or pass --engine <path> to an openseek binary.
 [1]
@@ -147,16 +186,16 @@ offline), the tail of its output is quoted so the cause is visible.
 ```mooncram
 $ sh <<'EOF'
 > bin=$(mktemp -d)
-> printf '#!/bin/sh\necho "fetching moonbitlang/openseek@0.8.0"\necho "error: failed to download from mooncakes.io" >&2\nexit 1\n' > "$bin/moonx"
+> printf '#!/bin/sh\necho "fetching moonbitlang/openseek@0.8.1"\necho "error: failed to download from mooncakes.io" >&2\nexit 1\n' > "$bin/moonx"
 > chmod +x "$bin/moonx"
 > PATH="$bin:$PATH" env DEEPSEEK=test-key openseek_tui.exe
 > status=$?
 > rm -rf "$bin"
 > exit $status
 > EOF
-error: engine 'moonx moonbitlang/openseek@0.8.0' is not usable: `--help` exited with code 1.
+error: engine 'moonx moonbitlang/openseek@0.8.1' is not usable: `--help` exited with code 1.
 Its output ended with:
-  fetching moonbitlang/openseek@0.8.0
+  fetching moonbitlang/openseek@0.8.1
   error: failed to download from mooncakes.io
 The default engine runs through moonx, part of the MoonBit toolchain; its first launch downloads the pinned openseek release, so it needs network access to mooncakes.io.
 Install MoonBit, or pass --engine <path> to an openseek binary.

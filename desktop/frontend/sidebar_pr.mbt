@@ -104,12 +104,17 @@ fn Model::sidebar_pull_request_badge(
   session_id : String,
 ) -> @conversation.PullRequestBadge? {
   guard self.device_state(channel) is Some(dev) else { return None }
-  self.pull_request_badge(dev.pull_requests_for(session_id))
+  pull_request_badge(
+    self.changes,
+    self.locale,
+    dev.pull_requests_for(session_id),
+  )
 }
 
 ///|
-fn Model::pull_request_badge(
-  self : Model,
+fn pull_request_badge(
+  changes : @session_changes.State,
+  locale : @i18n.Locale,
   urls : Array[String],
   owner? : @interop.ConversationIdentity,
 ) -> @conversation.PullRequestBadge? {
@@ -117,13 +122,13 @@ fn Model::pull_request_badge(
   let mut tone : @conversation.PullRequestTone = Unknown
   let lines : Array[String] = []
   for url in urls {
-    match self.changes.summary(url, owner?) {
+    match changes.summary(url, owner?) {
       Some(pr) => {
         let next = sidebar_pr_tone_of(pr.state)
         if sidebar_pr_tone_rank(next) > sidebar_pr_tone_rank(tone) {
           tone = next
         }
-        let state_label = pr.state.label(locale=self.locale)
+        let state_label = pr.state.label(locale~)
         lines.push("#\{pr.number} \{pr.title} (\{state_label})")
       }
       None => lines.push(sidebar_pr_fallback_label(url))

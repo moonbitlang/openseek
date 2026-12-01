@@ -727,7 +727,10 @@ fn update(emit : @cmd.Emit[Msg], msg : Msg, model : Model) -> (@cmd.Cmd, Model) 
 
 ///|
 fn apply_theme(theme : Theme) -> @cmd.Cmd {
-  @cmd.effect(() => set_document_theme(theme.value()))
+  @cmd.effect(() => {
+    set_document_theme(theme.value())
+    sync_artifact_frames_context()
+  })
 }
 
 ///|

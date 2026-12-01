@@ -16,11 +16,6 @@ pub struct Model {
 }
 
 ///|
-#doc(hidden)
-#deprecated
-pub extend Model with Eq::{equal, not_equal}
-
-///|
 pub(all) enum Msg {
   Selected(String)
   Edited(String)

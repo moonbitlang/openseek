@@ -29,7 +29,7 @@ async test "default PTC survives background handoff and persists job-owned edit 
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
-            #|async fn main {
+            #|fn main {
             #|  @async.sleep(150)
             #|  let result = @tools.call("edit", { "path": "note.txt", "start_line": 1, "old_string": "before", "new_string": "after" })
             #|  if result.is_error { fail(result.content) }
@@ -107,7 +107,7 @@ async test "stopping a background PTC job joins its active tool before reporting
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
-            #|async fn main { println(@tools.call("block", {}).content) }
+            #|fn main { println(@tools.call("block", {}).content) }
           ),
         })
         assert_false(output.is_error, msg=output.content)
@@ -146,7 +146,7 @@ async test "explicit PTC opt-out preserves ordinary background execution" {
             #|---
             #|import { "moonbitlang/core/async", "moonbitlang/core/env", "moonbitlang/core/json" }
             #|---
-            #|async fn main {
+            #|fn main {
             #|  guard @env.get_env_var("OPENSEEK_PTC") is Some(raw) else { fail("missing denial") }
             #|  guard @json.parse(raw) is { "available": false, .. } else { fail("PTC was enabled") }
             #|  @async.sleep(100)
@@ -211,7 +211,7 @@ async test "background edits after foreground edits validate stale input and kee
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
-            #|async fn main {
+            #|fn main {
             #|  ignore(@tools.call("wait", {}))
             #|  let result = @tools.call("edit", { "path": "note.txt", "start_line": 1, "old_string": "before", "new_string": "background" })
             #|  if result.is_error { println("stale edit rejected") } else { fail("stale edit accepted") }
@@ -235,7 +235,7 @@ async test "background edits after foreground edits validate stale input and kee
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
-            #|async fn main {
+            #|fn main {
             #|  let result = @tools.call("edit", { "path": "note.txt", "start_line": 1, "old_string": "before", "new_string": "foreground" })
             #|  if result.is_error { fail(result.content) }
             #|}
@@ -322,7 +322,7 @@ async test "successful process exit with an unfinished RPC is reported as a fail
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
-            #|async fn main {
+            #|fn main {
             #|  @async.with_task_group(group => {
             #|    group.spawn_bg(() => ignore(@tools.call("block", {})), no_wait=true, allow_failure=true)
             #|    ignore(@tools.call("ready", {}))
@@ -397,7 +397,7 @@ async test "handoff failure retains completed mutations and interrupts pending c
               #|---
               #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
               #|---
-              #|async fn main {
+              #|fn main {
               #|  let result = @tools.call("edit", { "path": "note.txt", "start_line": 1, "old_string": "before", "new_string": "after" })
               #|  if result.is_error { fail(result.content) }
               #|  ignore(@tools.call("block", {}))

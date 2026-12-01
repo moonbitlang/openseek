@@ -30,9 +30,7 @@ async test "settings discovers bundled skills user overrides and reports malform
     "\{dir}/user/github/mcp.json",
     "{\"mcpServers\":{\"github\":{\"url\":\"https://example.com/mcp\",\"oauth\":{\"grantType\":\"device_code\",\"clientId\":\"test\",\"deviceAuthorizationEndpoint\":\"https://example.com/device\",\"tokenEndpoint\":\"https://example.com/token\"}}}}",
   )
-  let service = @connectors.Service::Service(
-    Some(@pathx.Path("\{dir}/bundled")),
-  )
+  let service = @connectors.create(Some(@pathx.Path("\{dir}/bundled")))
   let listed = service.list()
   assert_eq(listed.error, None)
   assert_eq(listed.connectors.length(), 1)

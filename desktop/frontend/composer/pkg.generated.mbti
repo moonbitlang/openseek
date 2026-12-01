@@ -82,6 +82,8 @@ pub(all) enum Action {
   ApprovalMenuToggled(identity~ : Identity)
   ApprovalSelected(identity~ : Identity, mode~ : @protocol.OpenSeekApproval)
   ApiSetupRequested(identity~ : Identity)
+  MoonBit365PrivacySettingsRequested(identity~ : Identity)
+  MoonBit365PrivacyDismissed(identity~ : Identity)
   QueuedInputEditRequested(identity~ : Identity, id~ : String)
   QueuedInputSteerRequested(identity~ : Identity, id~ : String)
   QueuedInputDeleteRequested(identity~ : Identity, id~ : String)
@@ -144,6 +146,7 @@ pub(all) enum ContextComponent {
   ConnectionBanner(device_name~ : String?)
   SubrunDock(lanes~ : Array[@subrun.Lane])
   ApiSetupNotice(text~ : String)
+  MoonBit365PrivacyNotice
   ApprovalRequest(ApprovalNotice)
   CodexRequests(requests~ : Array[CodexRequestInput])
   PendingSteerPanel(items~ : Array[PendingSteerInput])
@@ -174,6 +177,7 @@ pub fn Draft::with_mention(Self, Mention) -> Self
 pub fn Draft::with_office_selection(Self, String?) -> Self
 pub fn Draft::with_review_changes(Self, @mention_context.ReviewChanges, adding~ : Bool) -> Self
 pub fn Draft::with_semantic_selection(Self, @mention_context.SemanticSearchReference?) -> Self
+pub fn Draft::without_mention(Self, Int32) -> Self
 
 #derive(Eq)
 pub(all) enum EntryChange {

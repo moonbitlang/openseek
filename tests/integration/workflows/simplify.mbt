@@ -26,11 +26,12 @@ fn FakeHost::simplify_child(
       }
       // Every scout cites everything; the script keeps a citation only from
       // the scout whose packages own its file.
-      if self.mode == "simplify-queue" {
+      if self.mode
+        is ("simplify-parallel" | "simplify-contended" | "simplify-transient") {
         return Ok({
           "answer": "one candidate per queued package",
           "citations": [
-            for index in 1..<=9 => cite("queue/p\{index}/q.mbt", 1, "slice")
+            for index in 1..<=16 => cite("queue/p\{index}/q.mbt", 1, "slice")
           ],
         })
       }
@@ -75,8 +76,9 @@ fn FakeHost::simplify_child(
             "answer": if self.mode == "simplify-limit" {
               "VERDICT: ACCEPT probably\nlooks fine"
             } else {
-              "VERDICT: ACCEPT.\nbehavior unchanged\nboth rewrites keep the order"
+              "VERDICT: ACCEPT.\nbehavior unchanged\nboth rewrites keep the order\nValidation: subprocess test denied on both base and head\nPackage check passed."
             },
+            "unresolved": "could not verify subprocess behavior",
             "citations": [],
           })
         "beta" =>
@@ -160,7 +162,7 @@ fn FakeHost::simplify_child(
           } : Json)
       }
       self.workspaces[job] = workspace(state)
-      // Beta's first read races its capture.
+      // Beta holds its slot through a simulated slow capture.
       if dir == "beta" {
         self.workspaces[job] = workspace({ "kind": "working" })
         self.fixture["capture:\{job}"] = workspace(state).stringify()
@@ -173,7 +175,18 @@ fn FakeHost::simplify_child(
           "done"
         },
         "summary": "simplified \{dir}",
-        "verification": "moon check: pass; moon test: pass",
+        "verification": if dir == "alpha" {
+          "moon check: pass; moon test: pass\nValidation: package checks passed on retry"
+        } else if dir == "alpha/nested" {
+          "moon test blocked by missing executable"
+        } else {
+          "moon check: pass; moon test: pass"
+        },
+        "post_edit_check_timeouts": if dir == "alpha" {
+          2
+        } else {
+          null
+        },
       })
     }
     _ => fail("unexpected start: \{arguments.stringify()}")
@@ -194,6 +207,12 @@ async fn gh_child(dir : String) -> Unit {
     [_, "auth", "status", ..] => ()
     [_, "pr", "create", ..] if @fs.exists(dir + "/fail-pr") =>
       fail("HTTP 502: bad gateway")
+    [_, "pr", "create", .., "--body-file", "-"] => {
+      let body = @stdio.stdin.text.read_all()
+      assert_true(body.length() <= 65_536)
+      append(dir + "/pr-bodies.jsonl", Json::string(body).stringify())
+      println("https://github.com/example/repo/pull/7")
+    }
     [_, "pr", "create", ..] => println("https://github.com/example/repo/pull/7")
     _ => fail("unexpected gh call: \{args.join(" ")}")
   }
@@ -244,11 +263,11 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
   write(repo + "/gamma/moon.pkg.json", "{}\n")
   write(repo + "/gamma/g.mbt", "fn g() -> Int {\n  7\n}\n")
   write(repo + "/empty/moon.pkg", "")
-  // More packages than the engine runs workers at once, for the queue.
-  for index in 1..<=9 {
+  // Equal-sized packages fill all 16 scout groups with one candidate each.
+  for index in 1..<=16 {
     @fs.mkdir(repo + "/queue/p\{index}", recursive=true)
     write(repo + "/queue/p\{index}/moon.pkg", "")
-    write(repo + "/queue/p\{index}/q.mbt", "fn q() -> Int {\n  \{index}\n}\n")
+    write(repo + "/queue/p\{index}/q.mbt", "fn q() -> Int {\n  1\n}\n")
   }
   ignore(git(repo, ["init", "-q", "-b", "main"]))
   ignore(git(repo, ["add", "-A"]))
@@ -289,8 +308,9 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
   for
     mode in [
       "simplify-publish", "simplify-limit", "simplify-incomplete", "simplify-unmergeable",
-      "simplify-refused", "simplify-review-missing", "simplify-pr-fails", "simplify-queue",
-      "simplify-bad-number", "simplify-subdir", "simplify-dirty", "simplify-ahead",
+      "simplify-refused", "simplify-review-missing", "simplify-pr-fails", "simplify-parallel",
+      "simplify-contended", "simplify-transient", "simplify-bad-number", "simplify-subdir",
+      "simplify-dirty", "simplify-ahead",
     ] {
     let host = fake_host("simplify", mode)
     host.fixture["head"] = head
@@ -301,6 +321,11 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       @fs.remove(calls + "/gh.jsonl")
     }
     match mode {
+      "simplify-contended" => host.running.push("unrelated-job")
+      "simplify-transient" =>
+        for index in 0..<15 {
+          host.running.push("unrelated-\{index}")
+        }
       "simplify-dirty" => append(repo + "/alpha/a.mbt", "// local edit")
       "simplify-pr-fails" => write(calls + "/fail-pr", "")
       "simplify-ahead" => {
@@ -317,7 +342,8 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-unmergeable" => ["--no-pr", "--path", "delta"]
       "simplify-refused" | "simplify-review-missing" =>
         ["--no-pr", "--path", "alpha"]
-      "simplify-queue" => ["--no-pr", "--max-prs", "16", "--path", "queue"]
+      "simplify-parallel" | "simplify-contended" | "simplify-transient" =>
+        ["--no-pr", "--path", "queue"]
       "simplify-bad-number" => ["--max-prs", "17"]
       _ => []
     }
@@ -344,7 +370,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
     let gh_calls = read_calls(calls + "/gh.jsonl")
     let (succeeds, expected) : (Bool, Array[String]) = match mode {
       "simplify-publish" => {
-        // Eight worker slots: every worker starts before the first review.
+        // Every worker starts before the first review.
         assert_eq(labels, [
           "simplify:scout-1", "simplify:scout-2", "simplify:alpha", "simplify:alpha/nested",
           "simplify:beta", "simplify:delta", "simplify:gamma", "simplify:review-1",
@@ -413,26 +439,31 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
           [
             "alpha: candidates=2 worker=committed \{commits["alpha"][:10]} review=accepted pr=https://github.com/example/repo/pull/7",
             "alpha/nested: candidates=1 worker=reported partial: simplified alpha/nested review=- pr=-",
+            "validation (alpha): worker: automatic post-edit moon check timed out on 2 edit(s)",
+            "validation (alpha): worker: package checks passed on retry",
+            "validation (alpha): reviewer: subprocess test denied on both base and head\nPackage check passed.",
+            "validation (alpha): reviewer unresolved: could not verify subprocess behavior",
+            "validation (alpha/nested): worker: moon test blocked by missing executable",
             "beta: candidates=1 worker=committed",
             "review=rejected",
             "  rejected: loosens an invariant\n  - beta/b.mbt:1: adds mut",
             "kept locally: work-2 (git branch -D work-2)",
             "delta: candidates=1 worker=nothing changed",
             "gamma: candidates=1 worker=started from",
-            "packages=14 chosen=5 prs=1 accepted=1 rejected=1 skipped=3 tokens=108",
+            "packages=21 chosen=5 prs=1 accepted=1 rejected=1 skipped=3 tokens=108",
           ],
         )
       }
       "simplify-limit" => {
         assert_eq(
           labels.filter(label => !label.has_prefix("simplify:scout-")),
-          ["simplify:alpha", "simplify:alpha/nested", "simplify:review-1"],
+          ["simplify:alpha", "simplify:review-1", "simplify:alpha/nested"],
         )
         assert_eq(gh_calls.length(), 0, msg=output)
         (
           true,
           [
-            "review=unreviewed: no verdict line", "packages=14 chosen=2 prs=0 accepted=0 rejected=0 skipped=1",
+            "review=unreviewed: no verdict line", "packages=21 chosen=2 prs=0 accepted=0 rejected=0 skipped=1",
           ],
         )
       }
@@ -458,7 +489,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
         (
           false,
           [
-            "review=unreviewed: not started: error: 16 subagents are already running",
+            "review=unreviewed: not started: error: script start quota exhausted",
             "the review of alpha was not started",
           ],
         )
@@ -474,20 +505,29 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
           // The report is still printed, and the failure ends the run.
           false,
           [
-            "but gh pr create failed", "packages=14 chosen=5 prs=0 accepted=1 rejected=1",
+            "but gh pr create failed", "packages=21 chosen=5 prs=0 accepted=1 rejected=1",
             "the sweep is incomplete: alpha: pushed to simplify/",
           ],
         )
-      "simplify-queue" => {
-        // Nine workers, each started; the ninth waited for a slot instead of
-        // being refused by the fake host's cap of eight.
+      "simplify-parallel" | "simplify-contended" | "simplify-transient" => {
         assert_eq(
-          labels.filter(label => label.has_prefix("simplify:queue/")),
-          [
-            for index in 1..<=9 => "simplify:queue/p\{index}"
-          ],
+          labels.filter(label => label.has_prefix("simplify:scout-")).length(),
+          16,
         )
-        (true, ["packages=9 chosen=9 prs=0 accepted=0 rejected=0 skipped=9"])
+        assert_eq(
+          host.peak_workers,
+          if mode == "simplify-contended" {
+            15
+          } else {
+            16
+          },
+        )
+        let workers = labels.filter(label => label.has_prefix("simplify:queue/"))
+        assert_eq(workers.length(), 16)
+        for index in 1..<=16 {
+          assert_true(workers.contains("simplify:queue/p\{index}"))
+        }
+        (true, ["packages=16 chosen=16 prs=0 accepted=0 rejected=0 skipped=16"])
       }
       "simplify-bad-number" =>
         (false, ["--max-prs takes a number from 1 to 16"])

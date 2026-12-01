@@ -430,7 +430,6 @@ pub struct WorktreeRemovePayload {
 pub(all) struct InstallSkillPayload {
   module_name : String
   version : String
-  package_path : String?
 }
 
 ///|
@@ -1236,11 +1235,6 @@ pub(all) struct AppTitlebarStylePayload {
 }
 
 ///|
-pub(all) struct AppTitlebarStyleReply {
-  custom_overlay : Bool
-}
-
-///|
 #derive(Debug, Eq)
 pub(all) struct BrowserBoundsPayload {
   id : Int32
@@ -1760,7 +1754,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 15
+pub const HostProtocolRevision : Int32 = 17
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads
@@ -3001,26 +2995,6 @@ pub extend SearchSemanticPayload with Eq::{equal, not_equal}
 pub extend SearchSemanticPayload with ToJson::{to_json}
 
 ///|
-#deprecated("Use `Debug::to_repr` via the trait or `Repr(value)` instead", skip_current_package=true)
-#doc(hidden)
-pub extend SemanticSearchProgressPayload with Debug::{to_repr}
-
-///|
-#deprecated("Use `FromJson::from_json` via the trait instead", skip_current_package=true)
-#doc(hidden)
-pub extend SemanticSearchProgressPayload with FromJson::{from_json}
-
-///|
-#deprecated("Use `==` or the `Eq` trait directly", skip_current_package=true)
-#doc(hidden)
-pub extend SemanticSearchProgressPayload with Eq::{equal, not_equal}
-
-///|
-#deprecated("Use `ToJson::to_json` via the trait instead", skip_current_package=true)
-#doc(hidden)
-pub extend SemanticSearchProgressPayload with ToJson::{to_json}
-
-///|
 pub impl FromJson for CancelPayload with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "CancelPayload")
   {
@@ -3161,10 +3135,7 @@ pub impl FromJson for ArchivedSessionPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for ArchivedSessionPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["session"] = Json(self.session)
-  fields["workspace"] = Json(self.workspace)
-  Json(fields)
+  { "session": Json(self.session), "workspace": Json(self.workspace) }
 }
 
 ///|
@@ -3184,10 +3155,7 @@ pub impl FromJson for SessionDeleteCheckPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionDeleteCheckPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["session"] = Json(self.session)
-  fields["workspace"] = Json(self.workspace)
-  Json(fields)
+  { "session": Json(self.session), "workspace": Json(self.workspace) }
 }
 
 ///|
@@ -3237,9 +3205,7 @@ pub impl FromJson for WorkspacePayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for WorkspacePayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["path"] = Json(self.path)
-  Json(fields)
+  { "path": Json(self.path) }
 }
 
 ///|
@@ -3255,9 +3221,7 @@ pub impl FromJson for WorktreeListPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for WorktreeListPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["workspace"] = Json(self.workspace)
-  Json(fields)
+  { "workspace": Json(self.workspace) }
 }
 
 ///|
@@ -3302,23 +3266,12 @@ pub impl FromJson for InstallSkillPayload with fn from_json(json, path) {
       object.required_json("version"),
       path=path.add_key("version"),
     ),
-    package_path: match object.optional_json("package_path") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("package_path")))
-    },
   }
 }
 
 ///|
 pub impl ToJson for InstallSkillPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["module_name"] = Json(self.module_name)
-  fields["version"] = Json(self.version)
-  if self.package_path is Some(value) {
-    fields["package_path"] = Json(value)
-  }
-  Json(fields)
+  { "module_name": self.module_name, "version": self.version }
 }
 
 ///|
@@ -3329,9 +3282,7 @@ pub impl FromJson for UninstallSkillPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for UninstallSkillPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["id"] = Json(self.id)
-  Json(fields)
+  { "id": Json(self.id) }
 }
 
 ///|
@@ -3462,9 +3413,7 @@ pub impl FromJson for ReadDirPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for ReadDirPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["path"] = Json(self.path)
-  Json(fields)
+  { "path": Json(self.path) }
 }
 
 ///|
@@ -3496,13 +3445,13 @@ pub impl FromJson for SearchFilesPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SearchFilesPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["path"] = Json(self.path)
-  fields["cache_key"] = Json(self.cache_key)
-  fields["query"] = Json(self.query)
-  fields["max_results"] = Json(self.max_results)
-  fields["generation"] = Json(self.generation)
-  Json(fields)
+  {
+    "path": Json(self.path),
+    "cache_key": Json(self.cache_key),
+    "query": Json(self.query),
+    "max_results": Json(self.max_results),
+    "generation": Json(self.generation),
+  }
 }
 
 ///|
@@ -3522,10 +3471,7 @@ pub impl FromJson for CancelSearchFilesPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for CancelSearchFilesPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["cache_key"] = Json(self.cache_key)
-  fields["generation"] = Json(self.generation)
-  Json(fields)
+  { "cache_key": Json(self.cache_key), "generation": Json(self.generation) }
 }
 
 ///|
@@ -3541,9 +3487,7 @@ pub impl FromJson for ClearFileSearchCachePayload with fn from_json(json, path) 
 
 ///|
 pub impl ToJson for ClearFileSearchCachePayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["cache_key"] = Json(self.cache_key)
-  Json(fields)
+  { "cache_key": Json(self.cache_key) }
 }
 
 ///|
@@ -3673,14 +3617,14 @@ pub impl FromJson for MaterializeSemanticSelectionPayload with fn from_json(
 
 ///|
 pub impl ToJson for MaterializeSemanticSelectionPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["root"] = Json(self.root)
-  fields["artifact_id"] = Json(self.artifact_id)
-  fields["patterns"] = Json(self.patterns)
-  fields["include_glob"] = Json(self.include_glob)
-  fields["exclude_glob"] = Json(self.exclude_glob)
-  fields["matches"] = Json(self.matches)
-  Json(fields)
+  {
+    "root": Json(self.root),
+    "artifact_id": Json(self.artifact_id),
+    "patterns": Json(self.patterns),
+    "include_glob": Json(self.include_glob),
+    "exclude_glob": Json(self.exclude_glob),
+    "matches": Json(self.matches),
+  }
 }
 
 ///|
@@ -3696,9 +3640,7 @@ pub impl FromJson for StatFilesPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for StatFilesPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["paths"] = Json(self.paths)
-  Json(fields)
+  { "paths": Json(self.paths) }
 }
 
 ///|
@@ -3772,9 +3714,7 @@ pub impl FromJson for ExternalLinkPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for ExternalLinkPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["url"] = Json(self.url)
-  Json(fields)
+  { "url": Json(self.url) }
 }
 
 ///|
@@ -3785,9 +3725,7 @@ pub impl FromJson for BrowserIdPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for BrowserIdPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["id"] = Json(self.id)
-  Json(fields)
+  { "id": Json(self.id) }
 }
 
 ///|
@@ -3804,10 +3742,7 @@ pub impl FromJson for BrowserThemePayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for BrowserThemePayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["id"] = Json(self.id)
-  fields["dark"] = Json(self.dark)
-  Json(fields)
+  { "id": Json(self.id), "dark": Json(self.dark) }
 }
 
 ///|
@@ -3865,13 +3800,13 @@ pub impl FromJson for BrowserBoundsPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for BrowserBoundsPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["id"] = Json(self.id)
-  fields["x"] = Json(self.x)
-  fields["y"] = Json(self.y)
-  fields["width"] = Json(self.width)
-  fields["height"] = Json(self.height)
-  Json(fields)
+  {
+    "id": Json(self.id),
+    "x": Json(self.x),
+    "y": Json(self.y),
+    "width": Json(self.width),
+    "height": Json(self.height),
+  }
 }
 
 ///|
@@ -3888,10 +3823,7 @@ pub impl FromJson for BrowserVisiblePayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for BrowserVisiblePayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["id"] = Json(self.id)
-  fields["visible"] = Json(self.visible)
-  Json(fields)
+  { "id": Json(self.id), "visible": Json(self.visible) }
 }
 
 ///|
@@ -3998,12 +3930,12 @@ pub impl FromJson for SessionCommitPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionCommitPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["session"] = Json(self.session)
-  fields["sequence"] = Json(self.sequence)
-  fields["event"] = self.event.to_json()
-  fields["session_root"] = Json(self.session_root)
-  Json(fields)
+  {
+    "session": Json(self.session),
+    "sequence": Json(self.sequence),
+    "event": self.event.to_json(),
+    "session_root": Json(self.session_root),
+  }
 }
 
 ///|
@@ -4028,12 +3960,12 @@ pub impl FromJson for SubrunProgressPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SubrunProgressPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["id"] = Json(self.id)
-  fields["session"] = Json(self.session)
-  fields["steps"] = Json(self.steps)
-  fields["activity"] = Json(self.activity)
-  Json(fields)
+  {
+    "id": Json(self.id),
+    "session": Json(self.session),
+    "steps": Json(self.steps),
+    "activity": Json(self.activity),
+  }
 }
 
 ///|
@@ -4153,11 +4085,11 @@ pub impl FromJson for SessionChangedPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for SessionChangedPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["change"] = Json(self.change)
-  fields["session"] = Json(self.session)
-  fields["workspace"] = Json(self.workspace)
-  Json(fields)
+  {
+    "change": Json(self.change),
+    "session": Json(self.session),
+    "workspace": Json(self.workspace),
+  }
 }
 
 ///|
@@ -4177,10 +4109,7 @@ pub impl FromJson for WorktreeChangedPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for WorktreeChangedPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["workspace"] = Json(self.workspace)
-  fields["worktrees"] = Json(self.worktrees)
-  Json(fields)
+  { "workspace": Json(self.workspace), "worktrees": Json(self.worktrees) }
 }
 
 ///|
@@ -4196,9 +4125,7 @@ pub impl FromJson for WorkspaceSettingsGetPayload with fn from_json(json, path) 
 
 ///|
 pub impl ToJson for WorkspaceSettingsGetPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["workspace"] = Json(self.workspace)
-  Json(fields)
+  { "workspace": Json(self.workspace) }
 }
 
 ///|
@@ -4274,14 +4201,14 @@ pub impl FromJson for WorkspaceSettingsPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for WorkspaceSettingsPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["workspace"] = Json(self.workspace)
-  fields["worktree_mode"] = Json(self.worktree_mode)
-  fields["checkout_submodules"] = Json(self.checkout_submodules)
-  fields["submodule_checkout_timeout_seconds"] = Json(
-    self.submodule_checkout_timeout_seconds,
-  )
-  Json(fields)
+  {
+    "workspace": Json(self.workspace),
+    "worktree_mode": Json(self.worktree_mode),
+    "checkout_submodules": Json(self.checkout_submodules),
+    "submodule_checkout_timeout_seconds": Json(
+      self.submodule_checkout_timeout_seconds,
+    ),
+  }
 }
 
 ///|
@@ -4326,9 +4253,7 @@ pub impl FromJson for UpdateDownloadedPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for UpdateDownloadedPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["version"] = Json(self.version)
-  Json(fields)
+  { "version": Json(self.version) }
 }
 
 ///|
@@ -4344,9 +4269,7 @@ pub impl FromJson for UpdateDownloadFailedPayload with fn from_json(json, path) 
 
 ///|
 pub impl ToJson for UpdateDownloadFailedPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["message"] = Json(self.message)
-  Json(fields)
+  { "message": Json(self.message) }
 }
 
 ///|
@@ -4366,10 +4289,7 @@ pub impl FromJson for AuthUserPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for AuthUserPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["login"] = Json(self.login)
-  fields["avatar_url"] = Json(self.avatar_url)
-  Json(fields)
+  { "login": Json(self.login), "avatar_url": Json(self.avatar_url) }
 }
 
 ///|
@@ -4387,11 +4307,7 @@ pub impl FromJson for AuthDevicePayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for AuthDevicePayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["id"] = Json(self.id)
-  fields["name"] = Json(self.name)
-  fields["url"] = Json(self.url)
-  Json(fields)
+  { "id": Json(self.id), "name": Json(self.name), "url": Json(self.url) }
 }
 
 ///|
@@ -4463,11 +4379,11 @@ pub impl FromJson for DiagnosticsPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for DiagnosticsPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["root"] = Json(self.root)
-  fields["path"] = Json(self.path)
-  fields["diagnostics"] = Json(self.diagnostics)
-  Json(fields)
+  {
+    "root": Json(self.root),
+    "path": Json(self.path),
+    "diagnostics": Json(self.diagnostics),
+  }
 }
 
 ///|
@@ -4495,12 +4411,12 @@ pub impl FromJson for FsChangedPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for FsChangedPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["root"] = Json(self.root)
-  fields["baseline"] = Json(self.baseline)
-  fields["events"] = Json(self.events)
-  fields["generation"] = Json(self.generation)
-  Json(fields)
+  {
+    "root": Json(self.root),
+    "baseline": Json(self.baseline),
+    "events": Json(self.events),
+    "generation": Json(self.generation),
+  }
 }
 
 ///|
@@ -4524,11 +4440,11 @@ pub impl FromJson for FsWatchFailedPayload with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for FsWatchFailedPayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["root"] = Json(self.root)
-  fields["message"] = Json(self.message)
-  fields["generation"] = Json(self.generation)
-  Json(fields)
+  {
+    "root": Json(self.root),
+    "message": Json(self.message),
+    "generation": Json(self.generation),
+  }
 }
 
 ///|

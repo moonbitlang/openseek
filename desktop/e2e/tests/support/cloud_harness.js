@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import { DesktopBrowserHarness } from './desktop_browser_harness.js';
 import { installNativeBridge } from './native_bridge.js';
 
-export const authOrigin = 'https://seekmoon.moonbitlang.com';
+export const authOrigin = 'https://moonbit365.com';
 export const cloudOrigin = 'https://cloud.moonbitlang.com';
 export const sessionA = '11111111-1111-4111-8111-111111111111';
 export const sessionB = '22222222-2222-4222-8222-222222222222';
@@ -53,7 +53,7 @@ export class CloudHarness {
     this.cloudSkills = [{
       id: 'moonbitlang-typst', name: 'typst', description: 'Compile Typst documents.',
       source: 'moonbitlang/typst@0.1.10',
-      registry: { module_name: 'moonbitlang/typst', package_path: '' },
+      registry: { module_name: 'moonbitlang/typst' },
       enabled: true, builtin: true,
     }];
     this.skillCatalog = [];
@@ -377,7 +377,7 @@ export class CloudHarness {
       const previous = this.cloudSkills.find(skill => skill.id === id);
       const skill = {
         id, name: market.name, description: market.description, source: `${module_name}@${version}`,
-        registry: { module_name, package_path: '' }, enabled: previous?.enabled ?? true, builtin: false,
+        registry: { module_name }, enabled: previous?.enabled ?? true, builtin: false,
       };
       this.cloudSkills = [...this.cloudSkills.filter(item => item.id !== id), skill];
       return json(skill);

@@ -33,6 +33,7 @@ pub fn program_binding(
         (
           #|Start a child agent of `kind` on `input` in the background; returns
           #|data {job_id, session} at once. Up to 16 run at once in a session.
+          #|A full session or worker pool returns an error with data.reason="capacity".
         ),
         {
           "type": "object",
@@ -62,8 +63,9 @@ pub fn program_binding(
         "job_wait",
         (
           #|Wait until any of `job_ids` (children this script started) has ended,
-          #|or at most 60 s; data.jobs gives each one's state. Remove ended ids
-          #|before waiting again.
+          #|or at most 60 s; data.jobs gives each one's state. data.free_slots
+          #|and data.free_workers give the capacity available as the wait returns.
+          #|Remove ended ids before waiting again.
         ),
         {
           "type": "object",
@@ -154,15 +156,20 @@ fn program_tool(
 ///|
 /// A child's state as a script reads it.
 fn job_state(runtime : @bgjobs.BgJobRuntime, job_id : String) -> Json {
-  match runtime.snapshot(job_id) {
-    Some({ subagent: Some({ outcome: Some(outcome), .. }), .. }) =>
+  guard runtime.snapshot(job_id) is Some(job) else {
+    return { "job_id": job_id, "state": "unknown" }
+  }
+  guard runtime.is_published(job_id) else {
+    return { "job_id": job_id, "state": "running" }
+  }
+  match job.subagent {
+    Some({ outcome: Some(outcome), .. }) =>
       {
         "job_id": job_id,
         "state": "ended",
         "outcome": @agent_subagent.describe_outcome(outcome),
       }
-    Some(_) => { "job_id": job_id, "state": "running" }
-    None => { "job_id": job_id, "state": "unknown" }
+    _ => { "job_id": job_id, "state": "ended" }
   }
 }
 
@@ -203,7 +210,11 @@ async fn wait(
   }
   ignore(@async.with_timeout_opt(ProgramWaitMs, () => runtime.wait_any(ids)))
   let jobs = Json::array(ids.map(id => job_state(runtime, id)))
-  @agent_tool.respond(jobs.stringify(), data={ "jobs": jobs })
+  @agent_tool.respond(jobs.stringify(), data={
+    "jobs": jobs,
+    "free_slots": launcher.max_live() - launcher.live(),
+    "free_workers": launcher.available_workers(),
+  })
 }
 
 ///|

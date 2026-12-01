@@ -237,7 +237,11 @@ async fn run_general(
         session_scratch_dir~,
       )
       let session = @agent_session.Session(
-        SessionId("one-shot"),
+        @agent_session.SessionId::generated(
+          prefix="one-shot",
+          now_ms=@env.now().reinterpret_as_int64(),
+          salt=@setup.random_salt(),
+        ),
         system_prompt=system_prompt_text,
       )
       turn.started_after = session.last_sequence()
@@ -368,7 +372,16 @@ async fn run_preset(
       if claim_token(matches) is Some(_) {
         fail("--claim names a claimed session, so it needs --session")
       }
-      (name, (session, item) => turn.record(session.append(item)), None)
+      let ephemeral_id = @agent_session.SessionId::generated(
+        prefix=name,
+        now_ms=@env.now().reinterpret_as_int64(),
+        salt=@setup.random_salt(),
+      )
+      (
+        ephemeral_id.value(),
+        (session, item) => turn.record(session.append(item)),
+        None,
+      )
     }
     Some(id) => {
       let session_root = @setup.session_root(matches, workspace_root~)

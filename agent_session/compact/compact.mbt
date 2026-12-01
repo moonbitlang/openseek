@@ -102,6 +102,10 @@ pub async fn compact_session(
     thinking=No,
     retry_attempts?,
     retry_backoff_ms?,
+    telemetry_headers={
+      "X-MoonBit-Session-Id": session.id().value(),
+      "X-MoonBit-Turn-Id": "compact_\{to_sequence}",
+    },
   )
   let summary = generate_compaction_summary(client~, session)
   let next = append_compaction_summary(
