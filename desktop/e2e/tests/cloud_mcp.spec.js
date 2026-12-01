@@ -4,32 +4,18 @@ import { CloudHarness, authOrigin, sessionA, sessionB } from './support/cloud_ha
 function clientTools(app) {
   let generation = 0;
   let questions = [];
-  const waiting = new Map();
   const snapshot = () => ({ generation, requests: questions });
   const publish = event => app.page.evaluate(event => window.desktopEvent('openseek.cloud.mcp.event', event), event);
   app.clientMcp = async request => {
     expect(request.account).toBe(app.userId);
     if (request.action === 'questions') return snapshot();
-    if (request.action === 'detach') {
-      for (const q of questions.filter(q => q.session === request.session)) {
-        waiting.get(q.id)?.({ id: q.id, status: 'pending', answers: null });
-        waiting.delete(q.id);
-      }
-      return null;
-    }
     if (request.action === 'answer') {
       const answer = request.answer;
       const pending = questions.find(q => q.id === answer.id && q.session === answer.session);
       expect(pending).toBeTruthy();
       questions = questions.filter(q => q !== pending);
       generation++;
-      const finish = waiting.get(answer.id);
-      if (finish) {
-        waiting.delete(answer.id);
-        finish({ id: answer.id, status: 'answered', answers: answer.answers });
-      } else {
-        await publish({ kind: 'input', account: app.userId, session: answer.session, id: answer.id + '-result', text: '<user_question_response request_id="question" status="answered">\n<question id="plan">\n<title>Which plan?</title>\n<answer>' + answer.answers.plan + '</answer>\n</question>\n</user_question_response>' });
-      }
+      await publish({ kind: 'input', account: app.userId, session: answer.session, id: answer.id + '-result', text: '<user_question_response request_id="' + answer.id + '" status="answered">\n<question id="plan">\n<title>Which plan?</title>\n<answer>' + answer.answers.plan + '</answer>\n</question>\n</user_question_response>' });
       await publish({ kind: 'questions', account: app.userId, snapshot: snapshot() });
       return snapshot();
     }
@@ -46,14 +32,10 @@ function clientTools(app) {
       questions.push({ id, session, questions: message.params.arguments.questions });
       generation++;
       await publish({ kind: 'questions', account: app.userId, snapshot: snapshot() });
-      const answer = await new Promise(resolve => waiting.set(id, resolve));
-      return result({ content: [{ type: 'text', text: JSON.stringify(answer) }], isError: false });
+      const receipt = { id, status: 'pending', answers: null };
+      return result({ content: [{ type: 'text', text: JSON.stringify(receipt) }], isError: false });
     }
     return result({});
-  };
-  return {
-    detach(id) { waiting.get(id)?.({ id, status: 'pending', answers: null }); waiting.delete(id); },
-    publish,
   };
 }
 
@@ -119,9 +101,9 @@ test('Desktop Cloud Browse keeps native views with their conversation and hides 
   expect(app.requests.some(r => r.method === 'POST' && r.path.endsWith('/previews'))).toBe(false);
 });
 
-test('Cloud questions use the existing card and route immediate and delayed answers to their original session', async ({ page }) => {
+test('Cloud questions deliver choices and free text to the session that asked', async ({ page }) => {
   const app = new CloudHarness(page, { desktop: true });
-  const tools = clientTools(app);
+  clientTools(app);
   await app.install();
   await app.goto();
   await app.open();
@@ -130,24 +112,25 @@ test('Cloud questions use the existing card and route immediate and delayed answ
   request(app, sessionA, 10, 'tools/call', { name: 'ask_user', arguments: { questions } });
   const card = page.locator('.user-question-card');
   await expect(card).toContainText('Which plan?');
+  await expect.poll(() => app.mcpFrames.some(f => f.frame.id === 10)).toBe(true);
+  expect(JSON.parse(app.mcpFrames.find(f => f.frame.id === 10).frame.result.content[0].text)).toEqual({ id: 'question-10', status: 'pending', answers: null });
   await page.screenshot({ path: 'test-results/cloud-client-mcp-question.png' });
   await card.getByRole('button', { name: 'Small change', exact: true }).click();
   await card.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(card).toHaveCount(0);
-  await expect.poll(() => app.mcpFrames.some(f => f.frame.id === 10)).toBe(true);
-  expect(JSON.parse(app.mcpFrames.find(f => f.frame.id === 10).frame.result.content[0].text).answers).toEqual({ plan: 'Small change' });
-  expect(app.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(0);
+  const commands = () => app.requests.filter(r => r.path === `/v1/sessions/${sessionA}/commands` && r.method === 'POST');
+  await expect.poll(() => commands().length).toBe(1);
+  expect(commands()[0].body).toContain('Small change');
   request(app, sessionA, 11, 'tools/call', { name: 'ask_user', arguments: { questions } });
   await expect(card).toBeVisible();
-  tools.detach('question-11');
   await app.open(sessionB);
   await expect(card).toHaveCount(0);
   await app.open(sessionA);
   await expect(card).toContainText('Which plan?');
   await card.locator('textarea').fill('Keep the keyboard workflow');
   await card.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => app.requests.filter(r => r.path === `/v1/sessions/${sessionA}/commands` && r.method === 'POST').length).toBe(1);
-  const command = JSON.parse(app.requests.find(r => r.path.endsWith('/commands')).body).command;
+  await expect.poll(() => commands().length).toBe(2);
+  const command = JSON.parse(commands()[1].body).command;
   expect(command.command).toBe('prompt');
   expect(command.submission_id).toBe('question-11-result');
   expect(JSON.stringify(command.content)).toContain('Keep the keyboard workflow');
@@ -178,7 +161,7 @@ test('desktop sends wait for MCP ready and logout closes every connection', asyn
 });
 
 
-test('reconnect does not replay calls and answers to detached questions use Cloud input', async ({ page }) => {
+test('reconnect preserves the question and delivers its answer to the active Cloud task', async ({ page }) => {
   const app = new CloudHarness(page, { desktop: true });
   clientTools(app);
   await app.install();
@@ -188,6 +171,7 @@ test('reconnect does not replay calls and answers to detached questions use Clou
   request(app, sessionA, 40, 'tools/call', { name: 'ask_user', arguments: { questions: [{ id: 'plan', title: 'Which plan?' }] } });
   const card = page.locator('.user-question-card');
   await expect(card).toBeVisible();
+  await expect.poll(() => app.mcpFrames.filter(f => f.frame.id === 40).length).toBe(1);
   app.mcpSockets.get(sessionA).close({ code: 1012, reason: 'fixture restart' });
   await expect.poll(() => app.mcpFrames.filter(f => f.session === sessionA && f.frame.type === 'auth').length).toBe(2);
   const snapshot = app.controlState(sessionA);
@@ -199,7 +183,7 @@ test('reconnect does not replay calls and answers to detached questions use Clou
   expect(delivery.command.command).toBe('steer');
   expect(delivery.task_id).toBe('active-question');
   expect(delivery.command.submission_id).toBe('question-40-result');
-  expect(app.mcpFrames.filter(f => f.frame.id === 40)).toHaveLength(0);
+  expect(app.mcpFrames.filter(f => f.frame.id === 40)).toHaveLength(1);
   expect(app.hostRequests.filter(r => r.method === 'cloud.mcp' && r.params.action === 'dispatch' && r.params.message.id === 40)).toHaveLength(1);
 });
 
@@ -217,9 +201,9 @@ test('an ordinary desktop browser answers Cloud ask_user without a connected hos
   await expect(card).toContainText('Which branch?');
   await card.locator('textarea').fill('release');
   await card.getByRole('button', { name: 'Send', exact: true }).click();
-  const answer = () => app.mcpFrames.find(({ frame }) => frame.id === 2)?.frame.result.content[0].text;
-  await expect.poll(answer).toBeTruthy();
-  expect(JSON.parse(answer())).toMatchObject({ status: 'answered', answers: { target: 'release' } });
+  const deliveries = () => app.requests.filter(r => r.method === 'POST' && r.path === `/v1/sessions/${sessionA}/commands`);
+  await expect.poll(() => deliveries().length).toBe(1);
+  expect(deliveries()[0].body).toContain('release');
   await expect(card).toHaveCount(0);
   expect(app.device.socket).toBeNull();
 });

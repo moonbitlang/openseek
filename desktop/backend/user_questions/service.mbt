@@ -1,14 +1,3 @@
-// Host-owned questions outlive the MCP waiter and the current agent turn.
-// No approval policy or permission decision participates in their lifecycle.
-
-///|
-priv enum Feedback {
-  Waiting
-  Returned
-  Detached
-  Claimed
-}
-
 ///|
 #derive(Eq)
 priv enum Outcome {
@@ -18,23 +7,22 @@ priv enum Outcome {
 }
 
 ///|
-struct Request {
+priv struct Request {
   pending : @protocol.PendingUserQuestion
   mut outcome : Outcome
-  mut feedback : Feedback
-  changed : @cond_var.Cond
 }
 
 ///|
 struct Service {
   entries : Array[Request]
+  mut inputs : Array[(String, String, String)]
   mut generation : Int32
   changed : @cond_var.Cond
 }
 
 ///|
 pub fn Service::Service() -> Service {
-  { entries: [], generation: 0, changed: Cond(), }
+  { entries: [], inputs: [], generation: 0, changed: Cond(), }
 }
 
 ///|
@@ -53,7 +41,7 @@ pub fn Service::request(
   self : Service,
   session : String,
   payload : @protocol.AskUserPayload,
-) -> Request raise {
+) -> String raise {
   // Validate typed callers as well as the MCP JSON boundary.
   let payload : @protocol.AskUserPayload = @json.from_json(payload.to_json())
   guard !session.is_blank() else {
@@ -66,12 +54,10 @@ pub fn Service::request(
       questions: payload.questions,
     },
     outcome: Pending,
-    feedback: Waiting,
-    changed: Cond(),
   }
   self.entries.push(entry)
   self.generation += 1
-  entry
+  entry.pending.id
 }
 
 ///|
@@ -122,70 +108,17 @@ pub fn Service::answer(
   }
   entry.outcome = outcome
   self.generation += 1
-  entry.changed.broadcast()
-  self.changed.broadcast()
-}
-
-///|
-fn Request::result(self : Request) -> Json {
-  let (status, answers) : (String, Json) = match self.outcome {
-    Pending => ("pending", null)
-    Answered(answers) => ("answered", Json(answers))
-    Skipped => ("skipped", null)
-  }
-  { "id": self.pending.id, "status": status, "answers": answers }
-}
-
-///|
-/// This deadline ends only the wait, never the question. Ownership switches
-/// without suspension after timeout teardown, so racing answers are returned
-/// here or delivered later, never both.
-pub async fn Service::wait(
-  self : Service,
-  entry : Request,
-  wait_ms~ : Int32 = 30000,
-) -> Json {
-  let mut returned = false
-  defer (if !returned && entry.feedback is Waiting {
-    entry.feedback = Detached
-    self.changed.broadcast()
-  })
-  ignore(
-    @async.with_timeout_opt(wait_ms, () => {
-      while entry.outcome is Pending && entry.feedback is Waiting {
-        entry.changed.wait()
-      }
-    }),
+  let response = @message_context.UserQuestionResponse(
+    request_id=entry.pending.id,
+    questions=entry.pending.questions,
+    answers=answer.answers,
   )
-  if entry.feedback is Waiting {
-    if entry.outcome is Pending {
-      entry.feedback = Detached
-      self.changed.broadcast()
-    } else {
-      entry.feedback = Returned
-    }
-  }
-  returned = true
-  if entry.feedback is Returned {
-    entry.result()
-  } else {
-    { "id": entry.pending.id, "status": "pending", "answers": null }
-  }
-}
-
-///|
-pub fn Service::detach(self : Service, session : String) -> Unit {
-  for entry in self.entries {
-    if entry.pending.session == session && entry.feedback is Waiting {
-      entry.feedback = Detached
-      entry.changed.broadcast()
-    }
-  }
+  self.inputs.push((answer.session, response.encode(), answer.id + "-result"))
   self.changed.broadcast()
 }
 
 ///|
-/// Use the existing session-input delivery path for delayed user answers.
+/// Use the existing session-input delivery path for user answers.
 /// Include the original questions so answers remain interpretable after the
 /// agent has continued work. The shared XML envelope also gives the transcript
 /// a readable presentation without exposing the transport payload.
@@ -216,27 +149,8 @@ pub async fn Service::run(
 pub extend QuestionError with Show::{output, to_string}
 
 ///|
-/// Claim delayed answers once, using the same envelope as Local session input.
 pub fn Service::take_inputs(self : Service) -> Array[(String, String, String)] {
-  let inputs = []
-  for entry in self.entries {
-    guard entry.feedback is Detached && !(entry.outcome is Pending) else {
-      continue
-    }
-    entry.feedback = Claimed
-    let answers = match entry.outcome {
-      Answered(answers) => Some(answers)
-      Skipped => None
-      Pending => continue
-    }
-    let context = @message_context.UserQuestionResponse(
-      request_id=entry.pending.id,
-      questions=entry.pending.questions,
-      answers~,
-    )
-    inputs.push(
-      (entry.pending.session, context.encode(), entry.pending.id + "-result"),
-    )
-  }
+  let inputs = self.inputs
+  self.inputs = []
   inputs
 }

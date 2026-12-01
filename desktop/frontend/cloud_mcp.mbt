@@ -190,25 +190,7 @@ fn cloud_mcp_connection(
             handle.dispose()
           }
           ready_changed(false)
-          // A later answer must use Cloud input rather than an MCP reply to
-          // this dead socket. Finish detaching before accepting new calls.
-          @js.Promise::from_async(() => {
-            if browser is Some(host) {
-              host.questions.detach(session)
-            } else {
-              let _ : Json = @interop.bridge_request(
-                Local,
-                @commands.cloud_mcp,
-                @protocol.CloudMcpRequest::Detach(account=account_id, session~),
-              ) catch {
-                _ => null
-              }
-            }
-            if active.val {
-              timer.val = Some(@base_browser.schedule_timeout(connect, 1500))
-            }
-          })
-          |> ignore
+          timer.val = Some(@base_browser.schedule_timeout(connect, 1500))
         })
         timer.val = Some(
           @base_browser.schedule_timeout(
@@ -228,9 +210,6 @@ fn cloud_mcp_connection(
       Some({
         unload: _ => {
           active.val = false
-          if browser is Some(host) {
-            host.questions.detach(session)
-          }
           if timer.val is Some(handle) {
             handle.dispose()
           }

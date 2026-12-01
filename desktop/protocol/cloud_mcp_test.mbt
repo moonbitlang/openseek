@@ -11,7 +11,6 @@ test "Cloud MCP requests and events round trip without credentials" {
       "id": 1,
       "method": "tools/list",
     }),
-    Detach(account="123", session="cloud-a"),
     Questions(account="123"),
     Answer(account="123", answer~),
   ]

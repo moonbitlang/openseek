@@ -8,136 +8,42 @@ fn payload() -> @protocol.AskUserPayload {
 }
 
 ///|
-async test "timely answers return through the tool exactly once" {
-  let errors : Array[String] = []
-  let service = @user_questions.Service()
-  let request = service.request("chat", payload())
-  let id = service.snapshot().requests[0].id
-  let deliveries : Array[String] = []
-  @async.with_timeout(1000, () => {
-    @async.with_task_group(group => {
-      group.spawn_bg(no_wait=true, () => {
-        service.run((_, text, _) => deliveries.push(text), (_, error) => {
-          errors.push(error)
-        })
-      })
-      let waiter = group.spawn(() => service.wait(request))
-      @async.sleep(1)
-      let answers : Map[String, String] = { "plan": "My own plan" }
-      service.answer({ id, session: "chat", answers: Some(answers), })
-      // The service owns its accepted answer, not the transport's mutable map.
-      answers["plan"] = "changed externally"
-      assert_true(
-        waiter.wait()
-        is {
-          "status": "answered",
-          "answers": { "plan": "My own plan", .. },
-          ..
-        },
-      )
-      service.detach("chat")
-      @async.sleep(1)
-      assert_true(deliveries.is_empty())
-      assert_true(service.snapshot().requests.is_empty())
-      assert_true(errors.is_empty())
-    })
-  })
-}
-
-///|
-async test "timeout preserves the card and delivers a later answer or skip once" {
+test "an answer or skip is queued exactly once for the original conversation" {
   for skip in [false, true] {
-    let errors : Array[String] = []
     let service = @user_questions.Service()
-    let request = service.request("chat", payload())
-    let before = service.snapshot()
-    let id = before.requests[0].id
-    assert_true(
-      service.wait(request, wait_ms=1)
-      is { "status": "pending", "answers": Null, .. },
-    )
-    assert_eq(service.snapshot(), before)
+    let id = service.request("chat", payload())
+    assert_eq(service.snapshot().requests[0].id, id)
+    assert_true(service.take_inputs().is_empty())
+    let values = { "plan": "My own plan" }
     let answer : @protocol.UserQuestionAnswer = {
       id,
       session: "chat",
       answers: if skip {
         None
       } else {
-        Some({ "plan": "B" })
+        Some(values)
       },
     }
-    let deliveries : Array[String] = []
-    let delivered : @async.Queue[Unit] = Queue(kind=Blocking(2))
-    @async.with_timeout(1000, () => {
-      @async.with_task_group(group => {
-        group.spawn_bg(no_wait=true, () => {
-          service.run(
-            (session, text, delivery_id) => {
-              assert_eq(session, "chat")
-              assert_eq(delivery_id, id + "-result")
-              assert_true(text.contains("Which plan?"))
-              assert_true(
-                text.contains(if skip { "skipped" } else { "answered" }),
-              )
-              deliveries.push(text)
-              delivered.put(())
-            },
-            (_, error) => errors.push(error),
-          )
-        })
-        service.answer(answer)
-        delivered.get()
-        service.answer(answer)
-        service.detach("chat")
-        @async.sleep(1)
-        assert_eq(deliveries.length(), 1)
-        assert_eq(
-          @message_context.parse(deliveries[0]),
-          Some(
-            @message_context.UserQuestionResponse(
-              request_id=id,
-              questions=payload().questions,
-              answers=answer.answers,
-            ),
-          ),
-        )
-        assert_true(service.snapshot().requests.is_empty())
-        assert_true(errors.is_empty())
-      })
-    })
-  }
-}
-
-///|
-async test "cancelled tool or finished turn leaves questions answerable" {
-  for cancelled in [false, true] {
-    let errors : Array[String] = []
-    let service = @user_questions.Service()
-    let request = service.request("chat", payload())
-    let id = service.snapshot().requests[0].id
-    if cancelled {
-      assert_true(
-        @async.with_timeout_opt(1, () => service.wait(request)) is None,
-      )
-    } else {
-      service.detach("chat")
-      service.answer({ id, session: "chat", answers: Some({ "plan": "A" }), })
-      // A detached waiter cannot also return the answer owned by background delivery.
-      assert_true(service.wait(request) is { "status": "pending", .. })
+    service.answer(answer)
+    service.answer(answer)
+    values["plan"] = "changed externally"
+    guard service.take_inputs() is [(session, text, delivery_id)] else {
+      fail("expected one session input")
     }
-    let delivered : @async.Queue[Unit] = Queue(kind=Blocking(1))
-    @async.with_timeout(1000, () => {
-      @async.with_task_group(group => {
-        group.spawn_bg(no_wait=true, () => {
-          service.run((_, _, _) => delivered.put(()), (_, error) => {
-            errors.push(error)
-          })
-        })
-        service.answer({ id, session: "chat", answers: Some({ "plan": "A" }), })
-        delivered.get()
-        assert_true(errors.is_empty())
-      })
-    })
+    assert_eq(session, "chat")
+    assert_eq(delivery_id, id + "-result")
+    assert_eq(
+      @message_context.parse(text),
+      Some(
+        @message_context.UserQuestionResponse(
+          request_id=id,
+          questions=payload().questions,
+          answers=if skip { None } else { Some({ "plan": "My own plan" }) },
+        ),
+      ),
+    )
+    assert_true(service.take_inputs().is_empty())
+    assert_true(service.snapshot().requests.is_empty())
   }
 }
 
@@ -191,12 +97,10 @@ test "answers are scoped, complete, and first-writer wins across clients" {
 }
 
 ///|
-async test "failed delayed delivery is reported without resending" {
+async test "failed answer delivery is reported without resending" {
   let errors : Array[String] = []
   let service = @user_questions.Service()
-  let request = service.request("chat", payload())
-  let id = service.snapshot().requests[0].id
-  ignore(service.wait(request, wait_ms=1))
+  let id = service.request("chat", payload())
   let calls : Array[String] = []
   @async.with_timeout(1000, () => {
     @async.with_task_group(group => {
@@ -214,8 +118,6 @@ async test "failed delayed delivery is reported without resending" {
         @async.sleep(1)
       }
       assert_true(errors[0].contains("session unavailable"))
-      service.detach("chat")
-      @async.sleep(1)
       assert_eq(calls.length(), 1)
     })
   })

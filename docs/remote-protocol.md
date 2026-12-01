@@ -1015,15 +1015,12 @@ IDs, titles and suggested options must not be blank. Every question supports a
 free-text answer, with or without suggested options. This tool does not grant
 permission and never enters the approval policy or `agent.approval` path.
 
-The host waits up to 30 seconds and returns `{id, status, answers}`. Status is
-`answered` with an object mapping each question ID to one answer string, `skipped`
-with `answers: null`, or `pending` with `answers: null`. The wait deadline is a
-host policy, not a tool argument or a UI countdown. A pending result ends only
-the tool wait: the question remains answerable. Tool cancellation and turn
-completion also retain it. Later answers or skips are delivered through the
-existing session-input path, using the request ID as the delivery identity and
-including the original questions. Independent work may continue while waiting;
-a pending result is neither an answer nor permission to act.
+The tool immediately returns `{id, status: "pending", answers: null}`. The
+question stays open across turn completion and frontend reconnects while the
+host is running. A user's answer or skip arrives as a new input in the
+original conversation, including the request ID and original questions.
+Independent work can continue as soon as the question is posted. Work that
+depends on the answer waits for that input.
 
 Frontend commands and notifications are independent of approvals:
 
@@ -1044,8 +1041,8 @@ and conversation switches, and queue separately from permission cards. Selecting
 a suggestion leaves the custom-reply field empty; typing a reply replaces the
 selection. The final send submits all answers together. The close button skips
 the entire request. Requests live for the host process, surviving frontend
-reconnects but not host shutdown. A
-failed delayed delivery emits a session error and is not automatically retried.
+reconnects but not host shutdown. A delivery failure emits a session error and
+is not automatically retried.
 
 ## Native SSH working hosts
 
