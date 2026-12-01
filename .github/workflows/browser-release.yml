@@ -150,8 +150,8 @@ jobs:
           OPENSEEK_DEPLOY_TOKEN: ${{ secrets.OPENSEEK_DEPLOY_TOKEN }}
         run: node desktop/scripts/release.mjs browser "$RELEASE"
 
-  sync-china:
-    needs: publish
-    uses: ./.github/workflows/sync-china.yml
-    secrets:
-      OPENSEEK_CN_DEPLOY_TOKEN: ${{ secrets.OPENSEEK_CN_DEPLOY_TOKEN }}
+      - name: Publish and verify the same console in Shenzhen
+        env:
+          OPENSEEK_API_ORIGIN: https://moonbit365.cn
+          OPENSEEK_DEPLOY_TOKEN: ${{ secrets.OPENSEEK_CN_DEPLOY_TOKEN }}
+        run: node desktop/scripts/release.mjs browser "$RELEASE"
