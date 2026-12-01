@@ -470,25 +470,6 @@ test "format_output collapses, caps, and escapes provider text" {
 }
 
 ///|
-test "format_output caps runaway summaries" {
-  let outcome : SearchOutcome = {
-    sources: [
-      {
-        url: "https://example.com/a",
-        title: None,
-        snippet: Some("s".repeat(1500)),
-        published_at: None,
-      },
-    ],
-    truncated: false,
-  }
-  let rendered = format_output(outcome)
-  // The 800-char field cap (plus ellipsis) keeps the whole render bounded.
-  assert_true(rendered.length() < 1100)
-  assert_true(rendered.contains("…"))
-}
-
-///|
 test "success and failure briefs stay distinguishable for long queries" {
   let long_query = "q".repeat(80)
   let ok = success_brief(long_query, 8)
