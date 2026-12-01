@@ -204,8 +204,8 @@ async fn MoonIdeModelProjection::code_lenses(
   let result = []
   for index, lens in reply.lenses {
     let (position, locations) = match lens.action {
-      @protocol.Outside(position~) => (position, None)
-      @protocol.Local(position~, locations~) => {
+      Outside(position~) => (position, None)
+      Local(position~, locations~) => {
         let targets = match self.context.owner {
           Host(owner) =>
             MoonIdeProjection::{

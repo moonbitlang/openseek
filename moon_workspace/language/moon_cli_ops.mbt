@@ -35,7 +35,7 @@ const MaxSymbolResults = 50
 ///|
 /// One resolved way to launch the selected toolchain's `moon` binary with its
 /// complete child environment.
-priv struct ToolSpawnConfig {
+pub(all) struct ToolSpawnConfig {
   command : String
   env : Map[String, String]?
   stdlib_root : @pathx.Absolute?
@@ -69,9 +69,8 @@ pub struct DiagnosticsPush {
 /// (so a fixed file gets an explicit clear), and the bounded lane that
 /// carries diagnostic pushes to the transports.
 struct MoonCliState {
-  engine : String
-  source : @moonbit.ToolchainSource
-  runtime_dir : @pathx.Path?
+  lookup : async (String, String) -> @pathx.Absolute?
+  toolchain : async () -> ToolSpawnConfig
   // Resolved on first use; concurrent first requests may both resolve, which
   // is benign — bundled preparation serializes itself and the results agree.
   mut command : ToolSpawnResolution
@@ -85,14 +84,12 @@ struct MoonCliState {
 
 ///|
 pub fn MoonCliState::MoonCliState(
-  engine : String,
-  runtime_dir? : @pathx.Path,
-  source~ : @moonbit.ToolchainSource,
+  lookup~ : async (String, String) -> @pathx.Absolute?,
+  toolchain~ : async () -> ToolSpawnConfig,
 ) -> MoonCliState {
   {
-    engine,
-    source,
-    runtime_dir,
+    lookup,
+    toolchain,
     command: ToolUnresolved,
     published: Map([]),
     diagnostics: Queue(kind=DiscardOldest(256)),
@@ -117,22 +114,7 @@ async fn MoonCliState::resolve_command(self : MoonCliState) -> ToolSpawnConfig? 
     ToolUnavailable => return None
     ToolUnresolved => ()
   }
-  let toolchain = @moonbit.resolve_toolchain(
-    self.engine,
-    runtime_dir?=self.runtime_dir,
-    source=self.source,
-  ) catch {
-    @moonbit.ToolchainUnavailable as unavailable => {
-      if @xlog.warn() is Some(event) {
-        event
-        ..write_object_begin()
-        ..write_object_field("event", "desktop_moon_cli_toolchain_unavailable")
-        ..write_object_field("reason", "\{unavailable}")
-        .write_object_end()
-      }
-      self.command = ToolUnavailable
-      return None
-    }
+  let config = (self.toolchain)() catch {
     error => {
       if @xlog.warn() is Some(event) {
         event
@@ -144,11 +126,6 @@ async fn MoonCliState::resolve_command(self : MoonCliState) -> ToolSpawnConfig? 
       self.command = ToolUnavailable
       return None
     }
-  }
-  let config = {
-    stdlib_root: toolchain_stdlib_root(toolchain),
-    command: toolchain.moon.to_string(),
-    env: Some(toolchain.tool_env()),
   }
   self.command = ToolResolved(config)
   Some(config)
@@ -313,6 +290,7 @@ pub async fn lsp_hover(
     payload.session,
     payload.root,
     payload.path,
+    lookup=state.lookup,
     stdlib_root?,
   )
   let request_root = location.root.lexical
@@ -356,6 +334,7 @@ pub async fn lsp_open(
     payload.session,
     payload.root,
     payload.path,
+    lookup=state.lookup,
     stdlib_root?,
   )
   let request_root = location.root.lexical
@@ -750,7 +729,11 @@ pub async fn workspace_symbols(
   state : MoonCliState,
   payload : @protocol.WorkspaceSymbolsPayload,
 ) -> @protocol.WorkspaceSymbolsReply {
-  let workspace = LanguageRoot::authorize(payload.session, payload.root).lexical
+  let workspace = LanguageRoot::authorize(
+      payload.session,
+      payload.root,
+      lookup=state.lookup,
+    ).lexical
   let symbols : Array[@protocol.SymbolItem] = []
   for root in workspace_module_roots(workspace) {
     if symbols.length() >= MaxSymbolResults {

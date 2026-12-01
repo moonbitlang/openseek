@@ -233,9 +233,9 @@ fn read_package_graph(
         }
       }
       let message = match reply {
-        @protocol.PackageGraphSource(source~) =>
+        PackageGraphSource(source~) =>
           PackageGraphRequestLoaded(owner~, epoch~, path~, generation~, source~)
-        @protocol.PackageGraphError(message~) =>
+        PackageGraphError(message~) =>
           PackageGraphRequestFailed(
             owner~,
             epoch~,

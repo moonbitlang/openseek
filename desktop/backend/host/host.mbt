@@ -91,7 +91,7 @@ pub fn new_host_state(
   {
     engine,
     runtime_dir,
-    moon: MoonCliState(engine, runtime_dir?, source=resources.moonbit),
+    moon: @language.new_state(engine, runtime_dir?, source=resources.moonbit),
     updates: SelfUpdate(runtime_dir, executable, app_version~),
     resources,
     skills: BuiltinSkills(),

@@ -2,8 +2,8 @@
 package "openseek_desktop/backend/connectors"
 
 import {
+  "moonbitlang/moon_workspace/pathx",
   "moonbitlang/openseek_connectors",
-  "openseek_desktop/backend/pathx",
 }
 
 // Values
