@@ -110,15 +110,6 @@ pub fn definition(
 }
 
 ///|
-fn unicode_char_count(text : String) -> Int32 {
-  let mut count = 0
-  for _ in text {
-    count += 1
-  }
-  count
-}
-
-///|
 async fn execute(
   api_key : String,
   search_url : String,
@@ -133,7 +124,7 @@ async fn execute(
     )
   }
   let query = raw_query.trim().to_owned()
-  guard unicode_char_count(query) <= MaxQueryChars else {
+  guard query.char_length() <= MaxQueryChars else {
     return @agent_tool.respond(
       "error: web_search query exceeds \{MaxQueryChars} chars — use concise search keywords",
       is_error=true,
