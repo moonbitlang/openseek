@@ -157,7 +157,6 @@ fn SidebarContext::draft_input(
   locale~ : @i18n.Locale = English,
   self : SidebarContext,
   draft : CodexDraftTask,
-  nested : Bool,
 ) -> @conversation.Input {
   let root = draft.project_root.unwrap_or(draft.cwd).trim().to_owned()
   {
@@ -172,7 +171,7 @@ fn SidebarContext::draft_input(
     // composing rows are one concept in the shared sidebar, and the model
     // chip already names which agent the chat will start with.
     label: ui(locale, NewChat),
-    nested,
+    nested: true,
     active: self.selected,
     loading: false,
     load_failed: false,
@@ -198,9 +197,7 @@ fn CodexDraftTask::grouping_root(self : CodexDraftTask) -> String {
 }
 
 ///|
-/// One Codex thread's contribution to a shared project row: the component
-/// input plus the app-server activity stamp the root needs to interleave it
-/// with OpenSeek's own conversations by recency.
+/// A Codex row and the activity stamp used to order it with OpenSeek rows.
 pub struct CodexProjectRow {
   input : @conversation.Input
   updated_at_ms : Double?
@@ -224,7 +221,7 @@ pub fn State::project_draft(
     CodexProject(draft.grouping_root()) == CodexProject(root) else {
     return None
   }
-  Some(context.draft_input(locale~, draft, true))
+  Some(context.draft_input(locale~, draft))
 }
 
 ///|
@@ -237,16 +234,13 @@ pub fn State::project_conversations(
   context : SidebarContext,
   root : String,
 ) -> Array[CodexProjectRow] {
-  // A thread is either nested here or a loose top-level row — never both.
-  // `loose_entries` claims every unregistered root, so this side must refuse
-  // them even if a caller passes one.
   guard context.project_registered(root) else { return [] }
   let project = CodexProject(root)
   [
     for thread in self.threads if thread.project_key() is Some(thread_project) &&
     thread_project == project => {
       CodexProjectRow::{
-        input: thread.sidebar_input(locale~, self, context, true),
+        input: thread.sidebar_input(locale~, self, context),
         updated_at_ms: thread.updated_at_ms,
       }
     }
@@ -278,41 +272,6 @@ pub fn State::project_activation(
   } else {
     None
   }
-}
-
-///|
-/// Codex conversations whose project root is missing or not a registered
-/// project. They keep top-level rows at the end of the shared Projects
-/// section, exactly as they did in the retired Codex section.
-pub fn State::loose_entries(
-  locale~ : @i18n.Locale = English,
-  self : State,
-  context : SidebarContext,
-) -> Array[@section.Entry] {
-  let entries : Array[@section.Entry] = []
-  let loose_draft = self
-    .active_draft()
-    .filter(draft => {
-      let root = draft.grouping_root()
-      root.is_empty() || !context.project_registered(root)
-    })
-  if loose_draft is Some(draft) {
-    entries.push(
-      @section.Conversation(context.draft_input(locale~, draft, false)),
-    )
-  }
-  for thread in self.threads {
-    if thread
-      .project_key()
-      .map_or(true, project => !context.project_registered(project.0)) {
-      entries.push(
-        @section.Conversation(
-          thread.sidebar_input(locale~, self, context, false),
-        ),
-      )
-    }
-  }
-  entries
 }
 
 ///|
@@ -365,9 +324,7 @@ fn CodexThreadRow::archived_sidebar_input(
 }
 
 ///|
-/// A missing project root means the thread cwd was absent or its deleted
-/// worktree could no longer be resolved. Keep those records together instead
-/// of promoting an opaque worktree directory into a project row.
+/// Use the resolved project root, never an unresolved worktree directory.
 fn CodexThreadRow::project_key(self : CodexThreadRow) -> CodexProject? {
   self.project_root
   .map(root => root.trim().to_owned())
@@ -384,7 +341,6 @@ fn CodexThreadRow::sidebar_input(
   self : CodexThreadRow,
   state : State,
   context : SidebarContext,
-  nested : Bool,
 ) -> @conversation.Input {
   let selected = context.selected &&
     state.active_thread().map_or(false, item => item.id == self.id)
@@ -407,7 +363,7 @@ fn CodexThreadRow::sidebar_input(
     ),
     title: self.cwd.unwrap_or(self.title.unwrap_or(ui(locale, NewChat))),
     label: self.title.unwrap_or(ui(locale, NewChat)),
-    nested,
+    nested: true,
     active: selected,
     loading: false,
     load_failed: false,
@@ -611,7 +567,6 @@ test "Codex threads join their registered project's shared row" {
   assert_eq(conversations.length(), 6)
   assert_true(conversations[0].input.nested)
   assert_eq(state.project_conversations(context, "/work/other").length(), 0)
-  assert_eq(state.loose_entries(context).length(), 0)
 }
 
 ///|

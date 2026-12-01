@@ -17,6 +17,8 @@ pub(all) enum Message {
   Chats
   CloudSignInHint
   Projects
+  CurrentWorkspace
+  NewConversation
   New
   Import
   ShowMore

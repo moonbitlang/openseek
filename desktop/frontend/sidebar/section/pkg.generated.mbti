@@ -7,6 +7,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/sidebar/conversation",
   "openseek_desktop/frontend/sidebar/project",
 }
@@ -21,57 +22,66 @@ pub fn component(@rabbita.Val[Input], Actions, @rabbita.Val[@i18n.Locale], @rabb
 pub(all) struct Action {
   title : String
   disabled : Bool
+  intent : Intent
 }
 pub fn Action::equal(Self, Self) -> Bool
 pub fn Action::not_equal(Self, Self) -> Bool
 pub fn Action::to_repr(Self) -> @debug.Repr
 
 pub(all) struct Actions {
-  primary : (Id) -> @cmd.Cmd
-  secondary : (Id, SecondaryAction) -> @cmd.Cmd
-  placeholder : (String) -> @cmd.Cmd
+  run : (Intent) -> @cmd.Cmd
   project : @project.Actions
   conversation : @conversation.Actions
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ConversationGroup {
+  id : String
+  label : String
+  action : Action?
+  conversations : Array[@conversation.Input]
+}
+pub fn ConversationGroup::equal(Self, Self) -> Bool
+pub fn ConversationGroup::not_equal(Self, Self) -> Bool
+pub fn ConversationGroup::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Entry {
   Project(@project.Input)
   Conversation(@conversation.Input)
+  ConversationGroup(ConversationGroup)
   Placeholder(Placeholder)
 }
+pub fn Entry::conversations(Self) -> Array[@conversation.Input]
 pub fn Entry::equal(Self, Self) -> Bool
 pub fn Entry::not_equal(Self, Self) -> Bool
 pub fn Entry::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, Hash, @debug.Debug)
-pub(all) struct Id {
-  source : String
-  channel : String
-}
-pub fn Id::Id(source~ : String, channel~ : String) -> Self
-pub fn Id::channel(Self) -> String
-pub fn Id::equal(Self, Self) -> Bool
-pub fn Id::hash(Self) -> Int32
-pub fn Id::hash_combine(Self, Hasher) -> Unit
-pub fn Id::key(Self) -> String
-pub fn Id::not_equal(Self, Self) -> Bool
-pub fn Id::source(Self) -> String
-pub fn Id::to_repr(Self) -> @debug.Repr
-
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
-  id : Id
-  label : String?
-  activation : String?
+  id : String
+  project_row_scope : String?
   action : Action?
   secondary_actions : Array[SecondaryAction]
   entries : Array[Entry]
 }
 pub fn Input::equal(Self, Self) -> Bool
-pub fn Input::id(Self) -> Id
 pub fn Input::not_equal(Self, Self) -> Bool
 pub fn Input::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Intent {
+  PickProject(@interop.ChannelId)
+  NewWorkConversation
+  NewCloudConversation
+  ImportCloudConversation
+  CloudSignIn
+  CancelCloudSignIn
+  RefreshCloudConversations
+}
+pub fn Intent::equal(Self, Self) -> Bool
+pub fn Intent::not_equal(Self, Self) -> Bool
+pub fn Intent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Placeholder {
@@ -79,7 +89,6 @@ pub(all) struct Placeholder {
   label : String
   class_name : String
   nested : Bool
-  openable : Bool
   action : Action?
 }
 pub fn Placeholder::equal(Self, Self) -> Bool

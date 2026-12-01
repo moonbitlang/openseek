@@ -23,7 +23,6 @@ test "new Cloud is an editable empty composer without a remote session" {
   assert_true(blank.cloud_selected())
   assert_true(blank.cloud_identity() is None)
   assert_eq(blank.cloud_title(), "New chat")
-  assert_true(blank.chat_sidebar_sections("local")[0].activation is None)
   assert_true(
     blank.cloud.creation is Some(_) && !blank.cloud.creating_session(),
   )
@@ -151,8 +150,12 @@ test "signed-out Cloud New stays disabled and sign-in does not resume creation" 
   let initial = integrated_cloud_model()
   let model = { ..initial, account: None, cloud: @cloud.State::empty(), }
   assert_true(
-    model.chat_sidebar_sections("local")[0].action
-    is Some({ disabled: true, .. }),
+    model
+    .chat_sidebar_sections()
+    .any(section => {
+      section.action
+      is Some({ intent: NewCloudConversation, disabled: true, .. })
+    }),
   )
   let (_, ignored) = update(test_dispatch(), CloudAction(@cloud.Create), model)
   assert_false(ignored.account_controls.connecting)

@@ -308,12 +308,9 @@ test "renaming SSH preserves connected projects and host ordering" {
   assert_eq(saved.focused, model.focused)
   assert_eq(saved.ssh_ui.pick_after_connect, None)
   let projects : Array[@project.Input] = []
-  for
-    section in saved.work_sidebar_sections(saved.device_state(channel).unwrap()) {
-    for entry in section.entries {
-      if entry is @section.Project(project) {
-        projects.push(project)
-      }
+  for entry in saved.work_overview_entries(saved.device_state(channel).unwrap()) {
+    if entry is @section.Project(project) {
+      projects.push(project)
     }
   }
   assert_eq(projects.length(), 1)

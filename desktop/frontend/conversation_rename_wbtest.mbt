@@ -21,7 +21,11 @@ fn rename_edit(model : Model, edit : @conversation.RenameEdit) -> Model {
 fn renaming_model() -> Model {
   update_msg(
     test_dispatch(),
-    ConversationRenameRequested(id=test_conversation_id(), label="Original"),
+    ConversationRenameRequested(
+      id=test_conversation_id(),
+      label="Original",
+      scope=None,
+    ),
     initial_model(desktop=false),
   ).1
 }
@@ -110,7 +114,7 @@ test "another rename cannot replace one whose save is pending" {
   )
   let (_, requested) = update_msg(
     test_dispatch(),
-    ConversationRenameRequested(id=other, label="Other"),
+    ConversationRenameRequested(id=other, label="Other", scope=None),
     saving,
   )
   assert_true(requested.conversation_rename == saving.conversation_rename)

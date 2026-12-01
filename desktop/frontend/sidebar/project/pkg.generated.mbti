@@ -12,7 +12,13 @@ import {
 }
 
 // Values
-pub fn component(@rabbita.Val[Input], Actions, @rabbita.Val[@i18n.Locale], @rabbita.Val[@conversation.Search]) -> @rabbita.Val[(String, @html.Html)]
+pub fn component(@rabbita.Val[Input], Actions, @rabbita.Val[@i18n.Locale], @rabbita.Val[@conversation.Search], scope? : String) -> @rabbita.Val[(String, @html.Html)]
+
+pub fn disclosure_branch(String, String, @html.Html, Array[@html.Html], Map[String, @html.Html], collapsed~ : Bool, active? : Bool) -> @html.Html
+
+pub fn disclosure_label(String, String, String, collapsed~ : Bool, @cmd.Cmd, channel? : String) -> @html.Html
+
+pub fn new_conversation_button(String, @cmd.Cmd, disabled? : Bool) -> @html.Html
 
 // Errors
 

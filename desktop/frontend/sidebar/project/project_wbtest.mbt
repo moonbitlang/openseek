@@ -66,7 +66,7 @@ test "a conversation being renamed stays in the compact preview" {
   let conversations = test_conversations(6)
   conversations[5] = {
     ..conversations[5],
-    rename: Some({ draft: "Renamed", saving: false, }),
+    rename: Some({ draft: "Renamed", saving: false, scope: None, }),
   }
   assert_true(
     state.conversation_visible(test_input(), 5, stays_visible(conversations[5])),

@@ -260,28 +260,13 @@ fn Model::search_host_label(
 
 ///|
 fn section_has_codex_rows(sections : Array[@section.Input]) -> Bool {
-  fn rows_have_codex(rows : Array[@conversation.Input]) -> Bool {
-    for row in rows {
-      if row.id().source() is @conversation.CodexLive {
-        return true
-      }
-    }
-    false
-  }
-
-  for section in sections {
-    for entry in section.entries {
-      match entry {
-        @section.Project(project) =>
-          if rows_have_codex(project.conversations) {
-            return true
-          }
-        @section.Conversation(row) => if rows_have_codex([row]) { return true }
-        @section.Placeholder(_) => ()
-      }
-    }
-  }
-  false
+  sections.any(section => {
+    section.entries.any(entry => {
+      entry
+      .conversations()
+      .any(row => row.id().source() is @conversation.CodexLive)
+    })
+  })
 }
 
 ///|

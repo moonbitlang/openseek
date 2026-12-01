@@ -473,47 +473,21 @@ fn SidebarDispatcher::project_detach(
 }
 
 ///|
-fn SidebarDispatcher::section_primary(
+fn SidebarDispatcher::section_action(
   self : SidebarDispatcher,
-  id : @section.Id,
+  intent : @section.Intent,
 ) -> @cmd.Cmd {
-  guard @interop.ChannelId::from_uri_authority(id.channel()) is Some(channel) else {
-    return self.unroutable("section action", "channel \{id.channel()}")
-  }
-  match id.source() {
-    "openseek.projects" => self.emit(PickProject(channel))
-    "cloud.chats" => self.emit(CloudAction(@cloud.Create))
-    source => self.unroutable("section action", "source \{source}")
-  }
-}
-
-///|
-fn SidebarDispatcher::section_secondary(
-  self : SidebarDispatcher,
-  id : @section.Id,
-  action : @section.SecondaryAction,
-) -> @cmd.Cmd {
-  match (id.source(), action) {
-    ("cloud.chats", ImportConversation(..)) => self.emit(OpenCloudImport)
-    (source, _) =>
-      self.unroutable("section secondary action", "source \{source}")
-  }
-}
-
-///|
-fn SidebarDispatcher::placeholder_open(
-  self : SidebarDispatcher,
-  id : String,
-) -> @cmd.Cmd {
-  if id == "cloud-sign-in" {
-    self.emit(RemoteConnectClicked)
-  } else if id == "cloud-sign-in-cancel" {
-    self.emit(RemoteCancelClicked)
-  } else if id == "cloud-list-status" {
-    self.emit(CloudAction(@cloud.Refresh))
-  } else {
-    self.unroutable("placeholder action", id)
-  }
+  self.emit(
+    match intent {
+      @section.PickProject(channel) => PickProject(channel)
+      NewWorkConversation => NewChat
+      NewCloudConversation => CloudAction(@cloud.Create)
+      ImportCloudConversation => OpenCloudImport
+      CloudSignIn => RemoteConnectClicked
+      CancelCloudSignIn => RemoteCancelClicked
+      RefreshCloudConversations => CloudAction(@cloud.Refresh)
+    },
+  )
 }
 
 ///|
@@ -523,7 +497,9 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     archive: id => self.conversation_archive(id),
     restore: id => self.conversation_restore(id),
     delete: id => self.conversation_delete(id),
-    rename: (id, label) => self.emit(ConversationRenameRequested(id~, label~)),
+    rename: (id, label, scope) => {
+      self.emit(ConversationRenameRequested(id~, label~, scope~))
+    },
     rename_edit: (id, edit) => self.emit(ConversationRenameEdited(id~, edit~)),
   }
   let project : @project.Actions = {
@@ -540,9 +516,7 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     conversation,
   }
   let section : @section.Actions = {
-    primary: id => self.section_primary(id),
-    secondary: (id, action) => self.section_secondary(id, action),
-    placeholder: id => self.placeholder_open(id),
+    run: intent => self.section_action(intent),
     project,
     conversation,
   }

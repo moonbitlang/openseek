@@ -68,7 +68,7 @@ fn settings_section_component(
   match section {
     General =>
       state
-      .map(model => model.display)
+      .map(model => (model.display, !model.native_sidebar))
       .view4(
         locale,
         state.map(model => model.select_menu),
@@ -79,8 +79,16 @@ fn settings_section_component(
             Some(model.cloud_followup_behavior)
           }
         }),
-        (prefs, locale, menu, followup) => {
-          settings_general_group(dispatch, prefs, locale, menu, followup)
+        (display, locale, menu, followup) => {
+          let (prefs, show_sidebar_layout) = display
+          settings_general_group(
+            dispatch,
+            prefs,
+            locale,
+            menu,
+            followup,
+            show_sidebar_layout~,
+          )
         },
       )
     Engine => {

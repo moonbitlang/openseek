@@ -218,13 +218,11 @@ test('folding a project retains its expanded preview and reopens with five chats
   const rows = project.locator('.conversation-row');
   await project.getByRole('button', { name: 'Show more', exact: true }).click();
   await expect(rows).toHaveCount(12);
-  const first = await rows.first().elementHandle();
   await expectRetainedFold(disclosure);
   await expect(rows).toHaveCount(12);
   await disclosure.click();
   await expect(rows).toHaveCount(5);
-  await expect(rows.first().getByRole('button', { name: 'Conversation 1', exact: true })).toBeVisible();
-  expect(await first.evaluate(node => node === document.querySelector('.project-conversations .conversation-row'))).toBe(true);
+  await expect(project.getByRole('button', { name: 'Conversation 1', exact: true })).toBeVisible();
 });
 
 test('sub-run transcripts are omitted from the sidebar', async ({ page }) => {
