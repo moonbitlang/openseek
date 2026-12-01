@@ -78,14 +78,14 @@ async fn check_source(
 ) -> Bool {
   if owner is @interop.Cloud(account~, session~) &&
     cloud is Some(_) &&
-    @resource.cloud_stdlib_root(@cloud.CloudOrigin, account, session)
+    @resource.cloud_stdlib_root(@cloud.cloud_origin, account, session)
     is Some(root) &&
     @resource.relative_to(path, root) is Some(_) {
     return false
   }
   guard owner is @interop.Cloud(account~, session~) &&
     cloud is Some(cloud) &&
-    @resource.cloud_root(@cloud.CloudOrigin, account, session) is Some(root) &&
+    @resource.cloud_root(@cloud.cloud_origin, account, session) is Some(root) &&
     @resource.relative_to(path, root) is Some(relative) else {
     raise SourceError(CloudFileOwnershipLost)
   }
@@ -121,12 +121,12 @@ async fn read_source(
         raise SourceError(CloudFileOwnershipLost)
       }
       try {
-        if @resource.cloud_root(@cloud.CloudOrigin, account, session)
+        if @resource.cloud_root(@cloud.cloud_origin, account, session)
           is Some(root) &&
           @resource.relative_to(path, root) is Some(relative) {
           @cloud.read_file(cloud.token, session, relative.0, allow_large~)
         } else if @resource.cloud_stdlib_root(
-            @cloud.CloudOrigin,
+            @cloud.cloud_origin,
             account,
             session,
           )
@@ -187,7 +187,7 @@ async fn read_directory_source(
     }
     Cloud(account~, session~) => {
       guard cloud is Some(cloud) &&
-        @resource.cloud_root(@cloud.CloudOrigin, account, session) == Some(root) else {
+        @resource.cloud_root(@cloud.cloud_origin, account, session) == Some(root) else {
         raise SourceError(CloudDirectoryOwnershipLost)
       }
       @cloud.read_directory(cloud.token, session, path.0) catch {
@@ -319,7 +319,7 @@ async fn[Payload : ToJson, Reply : FromJson] read_review_source(
         fields.remove("session")
       }
       let (response, data) = @http.request(
-        @cloud.CloudOrigin +
+        @cloud.cloud_origin +
         "/v1/sessions/\{@uri.encode_component(session)}/review/\{endpoint}",
         Post,
         {

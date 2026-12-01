@@ -6,7 +6,7 @@ fn cloud_input(
   Input::cloud(
     owner=Cloud(account~, session~),
     access={ token: "test-token", epoch: 4, },
-    root=@resource.cloud_root(@cloud_client.CloudOrigin, account, session).unwrap(),
+    root=@resource.cloud_root(@cloud_client.cloud_origin, account, session).unwrap(),
   )
 }
 

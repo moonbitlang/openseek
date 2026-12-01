@@ -947,7 +947,7 @@ pub fn Ctx::root(self : Ctx) -> @common.Uri? {
     Host(_) => self.placement.bind(value => value.checkout_root())
     Cloud(account~, session~) =>
       self.cloud_files.bind(_ => {
-        @resource.cloud_root(@cloud.CloudOrigin, account, session)
+        @resource.cloud_root(@cloud.cloud_origin, account, session)
       })
   }
 }

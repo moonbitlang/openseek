@@ -30,7 +30,7 @@ async fn control(
       )
   }
   let (response, data) = @http.request(
-    CloudOrigin + "/v1/sessions/\{@uri.encode_component(session)}/queue",
+    cloud_origin + "/v1/sessions/\{@uri.encode_component(session)}/queue",
     Post,
     { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
     ToJson::to_json(body).stringify(),
@@ -50,7 +50,7 @@ async fn control(
 ///|
 async fn read_control(token : String, session : String) -> ControlSnapshot {
   let json = request(
-    CloudOrigin,
+    cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/control",
     Get,
     token~,
@@ -72,7 +72,7 @@ async fn watch_control(
   stream : StreamLease,
   event : (ControlStreamEvent) -> Unit,
 ) -> Unit {
-  let client = @http.Client(CloudOrigin, headers={
+  let client = @http.Client(cloud_origin, headers={
     "Authorization": "Bearer " + token,
     "Accept": "text/event-stream",
   }) catch {

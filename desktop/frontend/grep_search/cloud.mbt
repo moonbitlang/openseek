@@ -29,7 +29,7 @@ fn Input::owns_root(self : Input, root : @common.Uri) -> Bool {
   match self.owner {
     Host(owner) => @resource.belongs_to(root, owner.channel)
     Cloud(account~, session~) =>
-      @resource.cloud_root(@cloud_client.CloudOrigin, account, session)
+      @resource.cloud_root(@cloud_client.cloud_origin, account, session)
       is Some(expected) &&
       expected == root
   }
@@ -60,7 +60,7 @@ async fn cloud_semantic_search(
   @async.with_task_group(group => {
     let task = group.spawn(
       () => {
-        let client = @http.Client(@cloud_client.CloudOrigin, headers={
+        let client = @http.Client(@cloud_client.cloud_origin, headers={
           "Authorization": "Bearer " + token,
           "Content-Type": "application/json",
           "Accept": "text/event-stream",

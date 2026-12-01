@@ -19,7 +19,7 @@ import {
 }
 
 // Values
-pub const CloudOrigin : String = "https://cloud.moonbitlang.com"
+pub let cloud_origin : String
 
 pub fn discard_legacy_credential() -> Unit
 

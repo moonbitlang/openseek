@@ -15,7 +15,7 @@ fn decode_file_index(json : Json) -> Array[String] raise RequestError {
 pub async fn read_file_index(token : String, session : String) -> Array[String] {
   decode_file_index(
     request(
-      CloudOrigin,
+      cloud_origin,
       "/v1/sessions/\{@uri.encode_component(session)}/files/index",
       Get,
       token~,
@@ -31,7 +31,7 @@ pub async fn read_directory(
   path : String,
 ) -> @protocol.ReadDirReply {
   let json = request(
-    CloudOrigin,
+    cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/files?path=\{@uri.encode_component(path)}",
     Get,
     token~,
@@ -49,7 +49,7 @@ pub async fn create_preview(
   path : String,
 ) -> String {
   let json = request(
-    CloudOrigin,
+    cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/previews",
     Post,
     token~,
@@ -107,7 +107,7 @@ pub async fn read_file(
   allow_large~ : Bool = false,
 ) -> @protocol.ReadFileReply {
   let (response, data) = @http.request(
-    CloudOrigin + file_content_path(session, path, allow_large),
+    cloud_origin + file_content_path(session, path, allow_large),
     Get,
     { "Authorization": "Bearer " + token },
     "",
@@ -129,7 +129,7 @@ pub async fn read_moonide_source(
 ) -> @protocol.ReadFileReply {
   let query = if allow_large { "&allow_large=true" } else { "" }
   let json = request(
-    CloudOrigin,
+    cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/moonide/source?source=stdlib&path=\{@uri.encode_component(path)}\{query}",
     Get,
     token~,
@@ -149,7 +149,7 @@ pub async fn file_unchanged(
   etag : String,
 ) -> Bool {
   let (response, _) = @http.request(
-    CloudOrigin + file_content_path(session, path, true),
+    cloud_origin + file_content_path(session, path, true),
     Head,
     { "Authorization": "Bearer " + token, "If-None-Match": etag },
     "",
@@ -178,7 +178,7 @@ pub async fn materialize_semantic_selection(
     "matches": payload.matches,
   }
   let json = request(
-    CloudOrigin,
+    cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/files/search/semantic/selection",
     Post,
     token~,
@@ -200,7 +200,7 @@ pub async fn download_file(
   path : String,
 ) -> Bytes {
   let (response, data) = @http.get(
-    CloudOrigin +
+    cloud_origin +
     "/v1/sessions/\{@uri.encode_component(session)}/files/download?path=\{@uri.encode_component(path)}",
     headers={ "Authorization": "Bearer " + token },
   ) catch {

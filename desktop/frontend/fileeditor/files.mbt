@@ -63,7 +63,7 @@ fn list_files(
     Cloud(account~, session~) => {
       guard root is Some(root) &&
         cloud is Some(cloud) &&
-        @resource.cloud_root(@cloud.CloudOrigin, account, session) == Some(root) else {
+        @resource.cloud_root(@cloud.cloud_origin, account, session) == Some(root) else {
         return @cmd.none
       }
       @cmd.custom_cmd(scheduler => {
