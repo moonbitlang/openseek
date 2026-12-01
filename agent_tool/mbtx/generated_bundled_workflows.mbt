@@ -8961,6 +8961,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|- Apply only the candidates that are clearly safe and strictly simpler; you may fix the same idiom elsewhere in these files. Skip anything doubtful, and say in your report what you skipped and why.
           #|    $|- First read the AGENTS.md files on the path from the repository root to `\{dir}`, and the guidance they link, and run the validation they require for this package.
           #|    $|- At least run `moon check` and `moon test` for the package in its module or workspace, with the target it needs. Then run `moon fmt` with the package path only, never over the whole module (a newer toolchain can rewrite other packages' files), and confirm pkg.generated.mbti is unchanged.
+          #|    $|- Before submitting, inspect `git status --short --untracked-files=all` from the worktree root. Clean up diagnostic files you created (for example, `moon --trace` writes `trace.json`) so only the intended package changes go to capture.
           #|    $|- Report status done only when every required check passed, and name each command and its result in verification. If you change nothing, say why.
           #|    $|- End verification with the validation summary described below, even for partial or unchanged work.
           #|    $|\{ValidationSummaryInstructions}
