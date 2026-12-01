@@ -9,6 +9,9 @@ import WebKit
     private var canvasObservation: NSKeyValueObservation?
     private var scrollObservation: NSKeyValueObservation?
     private var composerCanvas: UIColor?
+    var hostedGlassCanvas: UIColor? {
+        didSet { if hostedGlassCanvas != oldValue { paintCanvas() } }
+    }
     private var dialogDim: CGFloat?
     private var lastInputHeight: CGFloat?
     let inputViewport = UIView()
@@ -220,7 +223,8 @@ import WebKit
     }
 
     private func paintCanvas() {
-        let color = composerCanvas ?? web.underPageBackgroundColor ?? .systemBackground
+        // A read-only chat still needs the page theme behind its toolbar and in the safe areas.
+        let color = composerCanvas ?? hostedGlassCanvas ?? web.underPageBackgroundColor ?? .systemBackground
         let fill = color.cgColor.alpha > 0 ? color : .systemBackground
         // The WK dialog dims everything inside the web viewport. Continue the
         // same scrim into the safe areas, keeping the base under the glass opaque.

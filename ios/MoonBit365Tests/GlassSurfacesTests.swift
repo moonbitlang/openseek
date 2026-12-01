@@ -24,6 +24,7 @@ import XCTest
             <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>
             :root {color-scheme:light dark;--color-bg-canvas:Canvas;--color-bg-surface:Canvas;--color-text-primary:CanvasText;--color-text-muted:GrayText;font-size:15px}
+            :root[data-theme=dark] {color-scheme:dark} :root[data-theme=light] {color-scheme:light}
             html,body,#app,.content {margin:0;height:100%} .content {background:repeating-linear-gradient(40deg,#9cd6ee 0 36px,#e3c7a3 36px 72px)}
             .jump-latest {position:absolute;left:45%;bottom:15%} .editor-tabsbar,.codex-topbar {height:46px}
             .editor {display:none} .panel-open .editor {display:block;position:absolute;inset:0}
@@ -72,6 +73,17 @@ import XCTest
             XCTAssertTrue(toolbar.effect is UIGlassEffect)
             XCTAssertFalse(toolbar.isHidden)
             try await waitFor("getComputedStyle(document.querySelector('.editor-tabsbar')).backgroundColor === 'rgba(0, 0, 0, 0)'")
+            // Files can be open beside a read-only chat with no composer to supply its canvas.
+            for (theme, style) in [("dark", UIUserInterfaceStyle.dark), ("light", .light), ("system", .unspecified)] {
+                _ = try await web.evaluateJavaScript("document.documentElement.dataset.theme = '\(theme)'")
+                let traits = style == .unspecified ? window.traitCollection : UITraitCollection(userInterfaceStyle: style)
+                let expected = UIColor.systemBackground.resolvedColor(with: traits)
+                let themed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    toolbar.overrideUserInterfaceStyle == style &&
+                        shell.backgroundColor?.resolvedColor(with: shell.traitCollection) == expected
+                }, object: nil)
+                await fulfillment(of: [themed], timeout: 5)
+            }
         }
         _ = try await web.evaluateJavaScript("document.querySelector('.editor-tabsbar button').click(); document.querySelector('.content').classList.remove('panel-open'); document.querySelector('#session-import-dialog').showModal()")
         try await waitFor("document.querySelector('.editor-tabsbar button').textContent === 'Opened'")

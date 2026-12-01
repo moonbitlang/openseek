@@ -196,6 +196,7 @@ import WebKit
 
     private func updateWebBacking() {
         guard let web else { return }
+        parent?.hostedGlassCanvas = hostedGlass?.canvasColor
         let transparent = composerGlass?.isHidden == false || hostedGlass?.needsTransparentWeb == true
         guard web.isOpaque == transparent else { return }
         web.isOpaque = !transparent
