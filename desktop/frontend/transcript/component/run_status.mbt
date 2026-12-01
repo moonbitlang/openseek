@@ -26,11 +26,27 @@ priv enum RunDotsMode {
 }
 
 ///|
+priv suberror RunDotsHold {
+  RunDotsHold(@cmd.Cmd)
+}
+
+///|
+fn run_dots_hold(on_elapsed : @cmd.Cmd) -> @sub.Sub {
+  @sub.custom_sub("run-dots-hold", Local, RunDotsHold(on_elapsed), (
+    payload,
+    scheduler,
+  ) => {
+    guard payload is RunDotsHold(on_elapsed) else { return None }
+    let window = @dom.window()
+    // Match one full --dot-cycle in transcript.css.
+    let timer = window.set_timeout(() => scheduler.add(on_elapsed), 1200)
+    Some({ unload: _ => window.clear_timeout(timer), update_tagger: _ => (), })
+  })
+}
+
+///|
 fn run_dots_mode(input : @rabbita.Val[Input]) -> @rabbita.Val[RunDotsMode?] {
-  // The deadline belongs to the displayed mode, not the requested stage.
-  let mut working_until : Double? = None
-  input
-  .map(input => {
+  let requested = input.map(input => {
     input.run.map(run => {
       match run.stage {
         Thinking | Compacting | Retrying(..) => Swap
@@ -39,46 +55,43 @@ fn run_dots_mode(input : @rabbita.Val[Input]) -> @rabbita.Val[RunDotsMode?] {
       }
     })
   })
-  .switch_by(
+  let mut showing_swap = false
+  let mut cycle = 0
+  // Keep the timer's scope while a requested bounce is held. A bounce that
+  // has actually been shown ends the swap, so the next swap needs a fresh key.
+  let holding = requested.switch_by(
     by=mode => {
       match mode {
-        Some(Bounce) => "bounce"
-        Some(Swap) => "swap"
-        Some(Paused) => "paused"
-        None => "hidden"
+        Some(Swap) => {
+          if !showing_swap {
+            cycle += 1
+          }
+          cycle.to_string()
+        }
+        Some(Bounce) if showing_swap => cycle.to_string()
+        _ => "idle"
       }
     },
     mode => {
-      guard mode is Some(Bounce) && working_until is Some(deadline) else {
-        return @rabbita.Val::constant(mode)
-      }
-      let remaining = deadline - monotonic_ms()
-      guard remaining > 0.0 else { return @rabbita.Val::constant(mode) }
-      // The first tick releases the hold. Leaving this branch cancels it.
-      let (held, _) = @rabbita.create_state(
-        Some(Swap),
-        update=(_, _ : Unit, _) => (Some(Bounce), @cmd.none),
-        subscriptions=(held, emit) => {
-          if held is Some(Swap) {
-            @sub.every(remaining.ceil().to_int(), emit(()))
+      guard mode is Some(Swap) else { return @rabbita.Val::constant(false) }
+      let (holding, _) = @rabbita.create_state(
+        true,
+        update=(_, _ : Unit, _) => (false, @cmd.none),
+        subscriptions=(holding, emit) => {
+          if holding {
+            run_dots_hold(emit(()))
           } else {
             @sub.none
           }
         },
       )
-      held
+      holding
     },
   )
-  .map(mode => {
-    if mode is Some(Swap) {
-      if working_until is None {
-        // Match one full --dot-cycle in transcript.css.
-        working_until = Some(monotonic_ms() + 1200.0)
-      }
-    } else {
-      working_until = None
-    }
-    mode
+  requested.map2(holding, (mode, holding) => {
+    let shown = if mode is Some(Bounce) && holding { Some(Swap) } else { mode }
+    showing_swap = shown is Some(Swap)
+    shown
   })
 }
 
