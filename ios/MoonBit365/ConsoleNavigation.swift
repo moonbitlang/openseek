@@ -71,15 +71,15 @@ import WebKit
         guard message.frameInfo.isMainFrame, message.webView === web,
               Console.isPage(message.frameInfo.request.url), let page = web?.url, Console.isPage(page),
               let body = message.body as? [String: Any], let event = body["event"] as? String else { return }
-        if event == "ready" {
+        if event == "ready" || event == "loading" {
             guard let href = body["href"] as? String, let rendered = URL(string: href),
                   Console.isPage(rendered), rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
-            updateTransparency()
-            parent?.consoleDidRenderPage(page, unavailable: body["unavailable"] as? String, chat: body["chat"] as? Bool == true)
-            return
-        }
-        if event == "loading" {
-            parent?.showLoading(for: page, inline: body["inline"] as? Bool == true)
+            if event == "ready" {
+                updateTransparency()
+                parent?.consoleDidRenderPage(page, unavailable: body["unavailable"] as? String, chat: body["chat"] as? Bool == true)
+            } else {
+                parent?.showLoading(for: page, inline: body["inline"] as? Bool == true)
+            }
             return
         }
         if event == "login", let visible = body["visible"] as? Bool {
