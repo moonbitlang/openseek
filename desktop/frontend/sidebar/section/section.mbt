@@ -332,25 +332,35 @@ pub fn component(
   search : @rabbita.Val[@conversation.Search],
 ) -> @rabbita.Val[RenderedSection] {
   let entry_inputs = input.map3(locale, search, (input, locale, search) => {
-    @vector.from_array(
-      input.entries.map(entry => {
-        (locale, entry, search, input.project_row_scope)
-      }),
-    )
+    @vector.from_array(input.entries.map(entry => (locale, entry, search)))
   })
-  let (folded, update_fold) = @rabbita.create_variable(false)
-  let toggle = update_fold(folded => !folded)
-  let entry_rows = entry_inputs.assoc_by(
-    (key : (String, String?), entry) => {
-      actions.entry_component(
-        key.1.map(scope => @project.Focus::{ scope, folded, toggle, }),
-        entry.map(pair => pair.1),
-        entry.map(pair => pair.0),
-        entry.map(parts => parts.2),
-      )
-    },
-    by=entry => (entry.1.key(), entry.3),
-  )
+  let entry_rows = input
+    .map(input => input.project_row_scope)
+    .switch_by(
+      scope => {
+        let focus = scope.map(scope => {
+          let (folded, update) = @rabbita.create_variable(false)
+          @project.Focus::{ scope, folded, toggle: update(folded => !folded), }
+        })
+        entry_inputs.assoc_by(
+          (_, entry) => {
+            actions.entry_component(
+              focus,
+              entry.map(pair => pair.1),
+              entry.map(pair => pair.0),
+              entry.map(parts => parts.2),
+            )
+          },
+          by=entry => entry.1.key(),
+        )
+      },
+      by=scope => {
+        match scope {
+          Some(scope) => "focus:\{scope}"
+          None => "overview"
+        }
+      },
+    )
   input.map3(entry_rows, locale, (input, entry_rows, locale) => {
     // The shipped iPhone shell uses the legacy class and `section:<id>:` prefix.
     let key = "section:\{input.id}:group"
