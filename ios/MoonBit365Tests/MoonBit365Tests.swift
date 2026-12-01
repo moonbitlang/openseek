@@ -95,6 +95,7 @@ import XCTest
         let conversation = controller.conversationView
         let web = try XCTUnwrap(conversation.subviews.compactMap { $0 as? WKWebView }.first)
         let button = try XCTUnwrap(conversation.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        let edge = try XCTUnwrap(controller.view.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first)
         let welcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in conversation.accessibilityElementsHidden }, object: nil)
         await fulfillment(of: [welcome], timeout: 10)
 
@@ -118,6 +119,17 @@ import XCTest
             await fulfillment(of: [state], timeout: 5)
         }
         await waitForButton(visible: true)
+        _ = try await web.evaluateJavaScript("""
+            const cover = document.createElement('div');
+            cover.id = 'navigation-cover';
+            cover.style.cssText = 'position:fixed;inset:0;z-index:9000';
+            document.body.append(cover);
+            """)
+        await waitForButton(visible: false)
+        XCTAssertFalse(edge.isEnabled)
+        _ = try await web.evaluateJavaScript("document.getElementById('navigation-cover').style.pointerEvents = 'none'")
+        await waitForButton(visible: true)
+        XCTAssertTrue(edge.isEnabled)
         let replaced = try await web.evaluateJavaScript("""
             const anchor = document.querySelector('.sidebar-toggle');
             getComputedStyle(anchor).opacity === '0' && anchor.getAttribute('aria-hidden') === 'true' && anchor.tabIndex === -1
@@ -139,6 +151,7 @@ import XCTest
         let covered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isUserInteractionEnabled }, object: nil)
         await fulfillment(of: [covered], timeout: 5)
         XCTAssertFalse(button.isHidden)
+        XCTAssertFalse(edge.isEnabled)
         XCTAssertFalse(button.isAccessibilityElement)
         XCTAssertLessThan(try XCTUnwrap(conversation.subviews.firstIndex(of: button)), try XCTUnwrap(conversation.subviews.firstIndex(of: web)))
         let preserved = try await web.evaluateJavaScript("""
@@ -158,6 +171,7 @@ import XCTest
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button.isUserInteractionEnabled }, object: nil)
         await fulfillment(of: [restored], timeout: 5)
         XCTAssertTrue(button.isAccessibilityElement)
+        XCTAssertTrue(edge.isEnabled)
         XCTAssertTrue(try XCTUnwrap(conversation.backgroundColor).getWhite(&white, alpha: &opacity))
         XCTAssertEqual(white * opacity, 1, accuracy: 0.01)
         XCTAssertEqual(button.overrideUserInterfaceStyle, .light)

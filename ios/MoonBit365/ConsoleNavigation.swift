@@ -125,7 +125,12 @@ import WebKit
                     arguments: [:], in: nil, contentWorld: .defaultClient)
             }
         }
-        if event == "update", let menuButton {
+        if event == "open" {
+            openNavigation()
+            return
+        }
+        edge.isEnabled = body["canSwipe"] as? Bool == true
+        if let menuButton {
             let commands = body["commands"] as? [String] ?? []
             if commands != (menuButton.menu?.children.map(\.title) ?? []) {
                 let actions = commands.map { title in
@@ -153,8 +158,7 @@ import WebKit
             } else { menuBounds = nil }
             layoutControls()
         }
-        edge.isEnabled = menuButton?.isUserInteractionEnabled != false
-        if event == "open" { openNavigation() }
+        if !edge.isEnabled && menuBounds == nil { drawer?.settle(open: false, animated: false) }
     }
 
     func layoutControls() {

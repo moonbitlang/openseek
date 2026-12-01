@@ -96,7 +96,7 @@
     const headerLabel = button => button.getAttribute('aria-label') || button.title || button.textContent.trim();
 
     function remoteWorkspaces() {
-        const roster = JSON.parse(document.querySelector(toggle)?.dataset.remoteRoster || '{}');
+        const roster = JSON.parse(document.querySelector('button.sidebar-toggle[data-remote-roster]')?.dataset.remoteRoster || '{}');
         const devices = (roster.devices || []).filter(device => device.id.startsWith('remote.'));
         // A new handshake can invalidate project rows cached for the same computer.
         const incompatible = new Set(devices
@@ -121,8 +121,7 @@
         return {devices, projects, recent, loading: roster.loading === true, error: roster.error ?? null};
     }
 
-    function catalog() {
-        const cloud = signedInCloudGroup();
+    function catalog(cloud) {
         if (!cloud) return null;
         const status = cloud.querySelector('.conversation-row.placeholder');
         const create = cloudAction('primary');
@@ -162,10 +161,10 @@
             button.setAttribute('aria-label', navLabel);
             button.title = navLabel;
         }
-        // Cache the catalog before a native edge pan starts, so the drawer can
-        // track the finger immediately. A covered toggle belongs to a background page.
+        // Hit testing controls the native button and edge swipe. The signed-in
+        // sidebar can supply its catalog even while another surface covers it.
         const rect = button?.getBoundingClientRect();
-        const reachable = rect && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        const reachable = !!rect && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         // A dialog makes the chat inert, but its header and composer are still
         // visible behind the backdrop. Keep layout tied to the mounted chat.
         const pane = mobile.nativeMenu && cloud && button ? button.parentElement.querySelector(
@@ -183,9 +182,9 @@
         document.documentElement.toggleAttribute('data-ios-chat-dialog', covered);
         updateSurfaces();
         const behindWeb = covered && document.documentElement.hasAttribute('data-ios-glass-composer');
-        const group = reachable || behindWeb ? cloud : null;
+        const canSwipe = !!cloud && reachable && !button.disabled && !behindWeb;
         const viewport = window.visualViewport;
-        const anchor = mobile.nativeMenu && group && !button.disabled &&
+        const anchor = mobile.nativeMenu && cloud && (reachable || behindWeb) && !button.disabled &&
             consoleViewportFits() && (behindWeb || (!viewport?.offsetTop && !viewport?.offsetLeft)) ? button : null;
         if (anchor !== nativeAnchor) {
             if (nativeAnchor) {
@@ -203,21 +202,21 @@
         const commands = reachable ? headerButtons(content).map(headerLabel) : [];
         const menu = anchor ? {x: rect.x, y: rect.y, size: rect.width, covered: behindWeb} : null;
         const theme = document.documentElement.dataset.theme || '';
-        const placement = JSON.stringify([menu, theme, commands]);
-        if (group === lastGroup && (!group || !sidebarChanged) && placement === lastPlacement) return;
-        lastGroup = group;
-        const data = group ? catalog() : null;
+        const placement = JSON.stringify([menu, theme, commands, canSwipe]);
+        if (cloud === lastGroup && (!cloud || !sidebarChanged) && placement === lastPlacement) return;
+        lastGroup = cloud;
+        const data = catalog(cloud);
         const serialized = JSON.stringify(data);
         if (serialized !== lastCatalog || placement !== lastPlacement) {
             lastCatalog = serialized;
             lastPlacement = placement;
-            bridge.postMessage({event: 'update', data, menu, theme, commands});
+            bridge.postMessage({event: 'update', data, menu, theme, commands, canSwipe});
         }
     }
 
     document.addEventListener('click', event => {
         if (bypass || !isConsole() || !event.target.closest?.(toggle)) return;
-        const data = catalog();
+        const data = catalog(signedInCloudGroup());
         if (!data) return; // Changed or unsupported web layout keeps its own drawer.
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -330,7 +329,16 @@
     window.addEventListener('resize', scheduleUpdate);
     window.visualViewport?.addEventListener('resize', scheduleUpdate);
     window.visualViewport?.addEventListener('scroll', scheduleUpdate);
-    document.addEventListener('toggle', scheduleUpdate, true);
+    for (const event of ['toggle', 'transitionend', 'transitioncancel', 'animationend', 'animationcancel']) {
+        document.addEventListener(event, scheduleUpdate, true);
+    }
+    // An inline style can reveal the button without changing the sidebar.
+    // Glass layout also writes CSS properties, sometimes with the same value.
+    new MutationObserver(records => {
+        if (records.some(({target, oldValue}) => !target.closest('#transcript') && target.getAttribute('style') !== oldValue)) {
+            scheduleUpdate();
+        }
+    }).observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true});
     new MutationObserver(records => {
         if (records.every(record => record.target.parentElement?.closest('#transcript'))) return;
         sidebarChanged ||= records.some(record => record.attributeName === 'data-remote-roster' ||

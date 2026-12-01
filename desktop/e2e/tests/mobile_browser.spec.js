@@ -154,6 +154,32 @@ test('iPhone remote projects keep device identities, project history and actions
   });
 });
 
+test('iPhone publishes workspaces while the menu is covered and restores navigation after layout changes', { tag: ['@webkit-layout', '@motion'] }, async ({ page }) => {
+  await installIPhoneConsole(page);
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const cover = document.createElement('div');
+      cover.id = 'navigation-cover';
+      cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;transition:transform 200ms linear';
+      document.body.append(cover);
+    }, { once: true });
+  });
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const update = () => page.evaluate(() => window.iphone.update);
+  const cover = page.locator('#navigation-cover');
+  await expect.poll(update).toMatchObject({
+    data: {remote: {devices: [{id: 'remote.device-a'}], projects: [{channel: 'remote.device-a'}]}},
+    menu: null, canSwipe: false,
+  });
+
+  await cover.evaluate(e => { e.style.pointerEvents = 'none'; });
+  await expect.poll(update).toMatchObject({menu: {covered: false}, canSwipe: true});
+  await cover.evaluate(e => { e.style.pointerEvents = 'auto'; });
+  await expect.poll(update).toMatchObject({menu: null, canSwipe: false});
+  await cover.evaluate(e => { e.style.transform = 'translateX(-100%)'; });
+  await expect.poll(update).toMatchObject({menu: {covered: false}, canSwipe: true});
+});
+
 test('iPhone workspaces distinguish a pending or failed project read from an empty result', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   const list = Promise.withResolvers();
