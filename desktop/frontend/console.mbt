@@ -26,8 +26,14 @@ priv enum ConsoleAuth {
 #derive(Eq)
 priv enum RosterSync {
   RosterLoading
+  RosterRefreshing
   RosterReady
   RosterFailed(@account_failure.Failure)
+}
+
+///|
+fn RosterSync::loading(self : RosterSync) -> Bool {
+  self is (RosterLoading | RosterRefreshing)
 }
 
 ///|
@@ -240,7 +246,11 @@ fn update_console_msg(
           console: {
             ..model.console,
             auth: AuthSignedIn(login~, avatar~),
-            roster_sync: RosterLoading,
+            roster_sync: if model.console.roster_sync is RosterRefreshing {
+              RosterRefreshing
+            } else {
+              RosterLoading
+            },
             roster_request_generation: generation,
             access_error: None,
           },
@@ -387,7 +397,9 @@ fn update_console_msg(
           account_epoch: epoch,
           console: {
             ..model.console,
-            roster_sync: RosterLoading,
+            roster_sync: RosterRefreshing,
+            roster_request_generation: model.console.roster_request_generation +
+            1,
             access_error: None,
           },
           account_controls: { ..model.account_controls, error: None, },
@@ -463,8 +475,45 @@ fn apply_roster(
   // conversations and disposes its PTYs. Removing the device also removes
   // its root subscription, whose unload closes the socket before update's
   // commands run.
-  let devices = model.devices.filter(dev => {
-    metas.any(meta => meta.id == dev.channel.device_id())
+  let devices = model.devices.filter_map(dev => {
+    guard metas.iter().find_first(meta => meta.id == dev.channel.device_id())
+      is Some(meta) else {
+      return None
+    }
+    // Only an explicit refresh retries a rejected handshake. Keep healthy
+    // sockets and their conversations in place and fence old retry callbacks.
+    guard model.console.roster_sync is RosterRefreshing && meta.online else {
+      return Some(dev)
+    }
+    if dev.bridge is (HostIncompatible | BridgeLost(_)) ||
+      (dev.bridge is Connecting && dev.reconnect_failures > 0) {
+      websocket_epoch += 1
+      Some({
+        ..dev,
+        bridge: Connecting,
+        websocket_epoch,
+        reconnect_attempt: 0,
+        reconnect_failures: 0,
+        reconnect_paused: false,
+      })
+    } else if dev.bridge is Connected && dev.project_catalog is Some(Err(_)) {
+      let generation = dev.projects_request_generation + 1
+      commands.push(
+        fetch_projects(
+          dispatch,
+          dev.channel,
+          dev.connection_generation,
+          generation,
+        ),
+      )
+      Some({
+        ..dev,
+        projects_request_generation: generation,
+        project_catalog: None,
+      })
+    } else {
+      Some(dev)
+    }
   })
   let conversations = model.conversations.filter(conv => {
     devices.any(dev => dev.channel == conv.device)

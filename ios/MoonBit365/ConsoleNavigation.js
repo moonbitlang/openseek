@@ -20,6 +20,7 @@
     let bypass = false;
     let lastGroup;
     let lastCatalog;
+    let deviceRefresh;
     let nativeAnchor;
     let lastPlacement;
     let lastGate;
@@ -97,13 +98,18 @@
     function remoteWorkspaces() {
         const roster = JSON.parse(document.querySelector(toggle)?.dataset.remoteRoster || '{}');
         const devices = (roster.devices || []).filter(device => device.id.startsWith('remote.'));
+        // A new handshake can invalidate project rows cached for the same computer.
+        const incompatible = new Set(devices
+            .filter(device => device.projectNotice?.kind === 'incompatible')
+            .map(device => device.id));
+        const canBrowse = channel => channel?.startsWith('remote.') && !incompatible.has(channel);
         const work = document.querySelector(workGroup);
         const projects = Array.from(work?.querySelectorAll('.workspace-row') || []).flatMap(row => {
             const content = projectContent(row);
             const disclosure = row.querySelector('.workspace-disclosure');
             const channel = disclosure?.dataset.channel;
             const title = disclosure?.querySelector('.sidebar-label')?.textContent.trim();
-            if (!channel?.startsWith('remote.') || !content || !title) return [];
+            if (!canBrowse(channel) || !content || !title) return [];
             const create = newWorkspaceChat(row);
             return [{
                 id: content.id, title, channel, current: row.classList.contains('active'),
@@ -111,7 +117,7 @@
                 hasMore: Boolean(content.querySelector('.project-show-more'))
             }];
         });
-        const recent = work ? conversations(work, true).filter(chat => chat.channel?.startsWith('remote.')) : [];
+        const recent = work ? conversations(work, true).filter(chat => canBrowse(chat.channel)) : [];
         return {devices, projects, recent, loading: roster.loading === true, error: roster.error ?? null};
     }
 
@@ -163,7 +169,7 @@
         // A dialog makes the chat inert, but its header and composer are still
         // visible behind the backdrop. Keep layout tied to the mounted chat.
         const pane = mobile.nativeMenu && cloud && button ? button.parentElement.querySelector(
-            ':scope > .content:not(.panel-open):has(> main > .topbar:not(.codex-topbar))'
+            ':scope > .content:not(.panel-open):has(> main > .topbar)'
         ) : null;
         const content = inline || pane?.querySelector(':scope > main > :is(#transcript, .transcript, .composer)') ? pane : null;
         if (content !== compactContent) {
@@ -218,6 +224,30 @@
         lastCatalog = JSON.stringify(data);
         bridge.postMessage({event: 'open', data});
     }, true);
+
+    window.consoleRefreshWorkspaces = () => {
+        if (deviceRefresh) return deviceRefresh;
+        const button = document.getElementById('ios-refresh-devices');
+        if (!isConsole() || !button) return false;
+        const generation = button.value;
+        const alreadyLoading = button.disabled;
+        deviceRefresh = new Promise(resolve => {
+            const observer = new MutationObserver(() => {
+                const current = document.getElementById(button.id);
+                if (!current || (!current.disabled && (alreadyLoading || current.value !== generation))) finish();
+            });
+            function finish() {
+                observer.disconnect();
+                window.removeEventListener('pagehide', finish);
+                resolve();
+            }
+            observer.observe(document.documentElement, {subtree: true, childList: true, attributes: true,
+                attributeFilter: ['disabled', 'value']});
+            window.addEventListener('pagehide', finish, {once: true});
+            if (!alreadyLoading) button.click();
+        }).finally(() => { deviceRefresh = null; });
+        return deviceRefresh;
+    };
 
     window.consoleNavigationAction = (action, id) => {
         if (!isConsole()) return false;

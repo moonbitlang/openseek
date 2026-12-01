@@ -241,7 +241,7 @@ html[data-ios-skills-bar="list"] #management-dialog :is(.skills-refresh, .skills
 .iphone-picker:has(select:disabled) { opacity: .55; }
 
 /* Hosted controls retain their own actions, accents, text and focus rings. */
-.app :is(.menu-surface, .jump-latest, .editor-tabsbar, .codex-topbar),
+.app :is(.menu-surface, .jump-latest, .editor-tabsbar),
 dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
     background: var(--ios-glass) !important;
     border: 1px solid var(--ios-edge) !important;
@@ -249,24 +249,22 @@ dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialo
     -webkit-backdrop-filter: var(--ios-blur);
     backdrop-filter: var(--ios-blur);
 }
-.app .menu-surface { border-radius: 16px; }
-.app :is(.editor-tabsbar, .codex-topbar) { border-radius: 16px; }
+.app :is(.menu-surface, .editor-tabsbar) { border-radius: 16px; }
 dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
     border-radius: 22px !important;
 }
 .jump-latest { min-width: 44px; min-height: 44px; transform: translateY(-48px); }
 .jump-latest[data-ios-jump] { opacity: 0; }
 
-/* The web tab strip and Codex header paint their contents over UIKit. The
-   file pane still paints a canvas behind the file tree and preview. */
-html:is([data-ios-file-glass], [data-ios-codex-glass]),
-html:is([data-ios-file-glass], [data-ios-codex-glass]) :is(body, #app, .app, .content, main) {
+/* The file tab strip paints over UIKit. The tree and preview keep their canvas. */
+html[data-ios-file-glass],
+html[data-ios-file-glass] :is(body, #app, .app, .content, main) {
     background-color: transparent !important;
 }
 html[data-ios-file-glass] .content.panel-open > .editor {
     background: linear-gradient(to bottom, transparent var(--ios-file-bar-height), var(--color-bg-canvas) var(--ios-file-bar-height));
 }
-html[data-ios-file-glass] .editor-tabsbar, html[data-ios-codex-glass] .codex-topbar,
+html[data-ios-file-glass] .editor-tabsbar,
 html[data-ios-transfer-glass="shown"] dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog):modal {
     background: transparent !important; border-color: transparent !important; box-shadow: none;
     -webkit-backdrop-filter: none; backdrop-filter: none;

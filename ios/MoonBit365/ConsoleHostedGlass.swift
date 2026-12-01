@@ -13,14 +13,13 @@ import WebKit
             let rect: Box
         }
         let theme: String
-        let file, codex, jump: Box?
+        let file, jump: Box?
         let label: String?
         let transfer: Transfer?
     }
 
     private weak var web: WKWebView?
     private let file: UIVisualEffectView
-    private let codex: UIVisualEffectView
     private let jump = UIButton(type: .system)
     private let transfer = UIView()
     private let backdrop = UIImageView()
@@ -37,7 +36,6 @@ import WebKit
             return view
         }
         file = glass("files.toolbar.glass", radius: 16)
-        codex = glass("codex.toolbar.glass", radius: 16)
         transfer.clipsToBounds = true
         transfer.layer.cornerRadius = 22
         transfer.isUserInteractionEnabled = false
@@ -53,7 +51,7 @@ import WebKit
             layer.frame = transfer.bounds
             transfer.addSubview(layer)
         }
-        for surface in [codex, file, transfer] {
+        for surface in [file, transfer] {
             surface.isHidden = true
             surface.accessibilityElementsHidden = true
             container.insertSubview(surface, belowSubview: web)
@@ -74,14 +72,14 @@ import WebKit
     }
 
     var needsTransparentWeb: Bool {
-        placement?.file != nil || placement?.codex != nil || placement?.transfer != nil
+        placement?.file != nil || placement?.transfer != nil
     }
 
     func update(_ next: Placement?) {
         let previous = placement?.transfer?.token
         placement = next
         let style: UIUserInterfaceStyle = next?.theme == "dark" ? .dark : next?.theme == "light" ? .light : .unspecified
-        for view in [file, codex, transfer, jump] { view.overrideUserInterfaceStyle = style }
+        for view in [file, transfer, jump] { view.overrideUserInterfaceStyle = style }
         jump.accessibilityLabel = next?.label
         if previous != next?.transfer?.token {
             backdrop.image = nil
@@ -97,7 +95,7 @@ import WebKit
         func frame(_ box: Placement.Box) -> CGRect {
             web.convert(box.rect.offsetBy(dx: inset.left, dy: inset.top), to: container)
         }
-        for (view, box) in [(codex, placement?.codex), (file, placement?.file), (jump, placement?.jump)] {
+        for (view, box) in [(file, placement?.file), (jump, placement?.jump)] {
             view.isHidden = box == nil
             if let box { view.frame = frame(box) }
         }

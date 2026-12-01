@@ -956,7 +956,7 @@ priv enum BridgeState {
   Connected
   BridgeLost(String)
   // A browser reached a host built for another `HostProtocolRevision`. Its
-  // socket is closed and not retried; reloading the page connects again.
+  // socket stays closed until the user refreshes devices or reloads the page.
   HostIncompatible
 }
 

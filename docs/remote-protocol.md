@@ -77,7 +77,9 @@ served from and spliced through to the host. A browser page takes its one
 first notification, `agent.connected`, carries its `protocol` revision. A page
 starts its automatic resync only once that revision matches its own; a host
 built for another revision (or one that predates the field) has its socket
-closed without retrying, and every page except Cloud shows it as unavailable.
+closed, and every page except Cloud shows it as unavailable. An explicit
+device refresh retries the handshake for online hosts. A rejected handshake
+does not start an automatic retry loop.
 Requests are not gated at the transport, so a manual read made in the moment
 before `agent.connected` arrives can still reach such a host. There is no
 compatibility layer for older hosts. Frames are

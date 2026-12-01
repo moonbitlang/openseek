@@ -18,19 +18,32 @@ struct RemoteWorkspaces: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        deviceFilter(nil)
-                        ForEach(remote.devices) { device in deviceFilter(device) }
+        let projects = self.projects
+        let recent = self.recent
+        let empty = projects.isEmpty && recent.isEmpty
+        let devicesWithNotices = remote.devices.filter { device in
+            guard let notice = device.projectNotice, deviceID == nil || deviceID == device.id else { return false }
+            return empty || notice.kind != .loading
+        }
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            deviceFilter(nil)
+                            ForEach(remote.devices) { device in deviceFilter(device) }
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 6)
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 6)
-                }
-                .scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
+                    .scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
 
-                ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
+                        if let error = remote.error {
+                            Text(verbatim: error).font(.callout).foregroundStyle(.secondary).padding(.top, 24)
+                        }
+                        ForEach(devicesWithNotices) { device in
+                            if let notice = device.projectNotice { projectNotice(notice, for: device) }
+                        }
                         if !projects.isEmpty {
                             heading("Projects")
                             ForEach(projects) { project in projectRow(project) }
@@ -39,13 +52,15 @@ struct RemoteWorkspaces: View {
                             heading("Recent chats")
                             ForEach(recent) { chat in chatRow(chat) }
                         }
-                        if projects.isEmpty && recent.isEmpty { emptyState }
+                        if empty && devicesWithNotices.isEmpty && remote.error == nil { emptyState }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 20)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: .infinity)
             }
+            .scrollBounceBehavior(.always, axes: .vertical)
+            .refreshable { await model.refreshDevices() }
+            .accessibilityIdentifier("workspaces.list")
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Remote workspaces").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -72,7 +87,11 @@ struct RemoteWorkspaces: View {
         } label: {
             HStack(spacing: 6) {
                 if let device {
-                    Circle().fill(device.online ? Color.green : Color.secondary).frame(width: 6, height: 6)
+                    if device.projectNotice?.kind == .incompatible {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    } else {
+                        Circle().fill(device.online ? Color.green : Color.secondary).frame(width: 6, height: 6)
+                    }
                     Image(systemName: "laptopcomputer")
                     Text(verbatim: remote.displayName(for: device))
                     if !device.online { Text("Offline").font(.caption) }
@@ -90,7 +109,9 @@ struct RemoteWorkspaces: View {
         }
         .buttonStyle(.plain).foregroundStyle(selected ? .primary : .secondary)
         .accessibilityLabel(device.map { Text(verbatim: remote.displayName(for: $0)) } ?? Text("All"))
-        .accessibilityValue(device.map { $0.online ? Text("Online") : Text("Offline") } ?? Text(""))
+        .accessibilityValue(device.map { device in
+            device.projectNotice.map { Text(verbatim: $0.text) } ?? (device.online ? Text("Online") : Text("Offline"))
+        } ?? Text(""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(device.map { "workspaces.device." + $0.id } ?? "workspaces.all")
     }
@@ -151,11 +172,24 @@ struct RemoteWorkspaces: View {
         .accessibilityIdentifier("workspaces.chat")
     }
 
+    private func projectNotice(_ notice: ConsoleCatalog.Device.ProjectNotice, for device: ConsoleCatalog.Device) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if deviceID == nil && remote.devices.count > 1 {
+                Text(verbatim: remote.displayName(for: device)).font(.headline)
+            }
+            if notice.kind == .loading {
+                ProgressView { Text(verbatim: notice.text) }
+                    .accessibilityIdentifier("workspaces.loadingProjects")
+            } else {
+                Text(verbatim: notice.text).fontWeight(.semibold)
+            }
+        }
+        .font(.callout).padding(.top, 24)
+    }
+
     @ViewBuilder private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let error = remote.error {
-                Text(verbatim: error)
-            } else if remote.loading {
+            if remote.loading {
                 ProgressView("Loading devices…")
             } else if let device = remote.devices.first(where: { $0.id == deviceID }) {
                 if device.online { Text("No projects on this computer.") }

@@ -648,13 +648,43 @@ import XCTest
     }
 
     func testRemoteWorkspaceFiltersCanDistinguishComputersWithTheSameName() {
-        let east = ConsoleCatalog.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true)
-        let west = ConsoleCatalog.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true)
-        let offline = ConsoleCatalog.Device(id: "remote.c", name: "Office", hostname: nil, online: false)
+        let east = ConsoleCatalog.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true, projectNotice: nil)
+        let west = ConsoleCatalog.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true, projectNotice: nil)
+        let offline = ConsoleCatalog.Device(id: "remote.c", name: "Office", hostname: nil, online: false, projectNotice: nil)
         let remote = ConsoleCatalog.Remote(devices: [east, west, offline], projects: [], recent: [], loading: false, error: nil)
         XCTAssertEqual(remote.displayName(for: east), "Mac · east.local")
         XCTAssertEqual(remote.displayName(for: west), "Mac · west.local")
         XCTAssertEqual(remote.displayName(for: offline), "Office")
+    }
+
+    func testEmptyWorkspacesCanPullToRefresh() async throws {
+        let remote = ConsoleCatalog.Remote(devices: [], projects: [], recent: [], loading: false, error: nil)
+        let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: false, canImport: false,
+                                     canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
+        let refreshed = expectation(description: "Workspace refresh requested")
+        let model = NavigationModel(catalog) { refreshed.fulfill() }
+        let host = UIHostingController(rootView: RemoteWorkspaces(
+            model: model, perform: { _, _ in }, showSidebar: {}, close: {}))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func refreshableScroll(in view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView, scroll.refreshControl != nil { return scroll }
+            return view.subviews.lazy.compactMap { refreshableScroll(in: $0) }.first
+        }
+        let mounted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            refreshableScroll(in: host.view) != nil
+        }, object: nil)
+        await fulfillment(of: [mounted], timeout: 5)
+        let scroll = try XCTUnwrap(refreshableScroll(in: host.view))
+        XCTAssertTrue(scroll.alwaysBounceVertical)
+        XCTAssertLessThan(scroll.contentSize.height, scroll.bounds.height)
+        let control = try XCTUnwrap(scroll.refreshControl)
+        control.beginRefreshing()
+        control.sendActions(for: .valueChanged)
+        await fulfillment(of: [refreshed], timeout: 5)
     }
 
     func testSidebarTracksTheDragUsesFiftyFivePercentAfterRotationAndKeepsTheDraft() async throws {
@@ -669,7 +699,7 @@ import XCTest
         let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: true, canImport: true,
                                      canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
         let closed = expectation(description: "Sidebar closed")
-        let drawer = SidebarDrawer(model: NavigationModel(catalog), conversation: web, perform: { _, _ in }) { closed.fulfill() }
+        let drawer = SidebarDrawer(model: NavigationModel(catalog, refreshDevices: {}), conversation: web, perform: { _, _ in }) { closed.fulfill() }
         drawer.view.frame = CGRect(x: 0, y: 0, width: 400, height: 874)
         drawer.view.layoutIfNeeded()
         let surface = try XCTUnwrap(drawer.view.subviews.first { $0.accessibilityIdentifier == "navigation.surface" })

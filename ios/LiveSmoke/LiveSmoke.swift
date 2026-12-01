@@ -117,7 +117,22 @@ final class LiveSmoke: XCTestCase {
             device.tap()
             XCTAssertTrue(device.isSelected)
             XCTAssertFalse(all.isSelected)
+            let loading = app.descendants(matching: .any).matching(identifier: "workspaces.loadingProjects").firstMatch
+            XCTAssertTrue(loading.waitForNonExistence(timeout: 40))
+            if let status = device.value as? String, ["Incompatible version", "版本不兼容"].contains(status) {
+                XCTAssertTrue(app.staticTexts[status].exists)
+                XCTAssertFalse(app.buttons["workspaces.project"].exists)
+                XCTAssertFalse(app.staticTexts["No projects on this computer."].exists)
+                XCTAssertFalse(app.staticTexts["这台电脑还没有项目。"].exists)
+            }
             keepScreenshot(app, name: "Remote device filter")
+            let list = app.scrollViews["workspaces.list"]
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.20))
+            let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            start.press(forDuration: 0.1, thenDragTo: end)
+            keepScreenshot(app, name: "Pull to refresh workspaces")
+            XCTAssertTrue(loading.waitForNonExistence(timeout: 40))
+            XCTAssertTrue(device.isSelected)
             all.tap()
         }
         keepScreenshot(app, name: "Remote workspaces")

@@ -118,7 +118,12 @@ import WebKit
             return
         }
         if let model { model.catalog = catalog }
-        else { model = NavigationModel(catalog) }
+        else {
+            model = NavigationModel(catalog) { [weak web = self.web] in
+                _ = try? await web?.callAsyncJavaScript("return await window.consoleRefreshWorkspaces?.()",
+                    arguments: [:], in: nil, contentWorld: .defaultClient)
+            }
+        }
         if event == "update", let menuButton {
             let commands = body["commands"] as? [String] ?? []
             if commands != (menuButton.menu?.children.map(\.title) ?? []) {

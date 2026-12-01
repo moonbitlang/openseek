@@ -37,6 +37,26 @@ test "a relay account read failure is an account error, not a page-access error"
 }
 
 ///|
+test "an account failure finishes a user-initiated device refresh" {
+  let dispatch = test_dispatch()
+  let (_, pending) = update(
+    dispatch,
+    Console(RefreshClicked),
+    relay_console_test_model(),
+  )
+  assert_true(pending.console.roster_sync is RosterRefreshing)
+  let (_, failed) = update(
+    dispatch,
+    AccountLoaded(pending.account_epoch, Err(Diagnostic("account unavailable"))),
+    pending,
+  )
+  assert_true(
+    failed.console.roster_sync
+    is RosterFailed(Diagnostic("account unavailable")),
+  )
+}
+
+///|
 test "the local console keeps host sign-in failures apart from the Cloud account" {
   let dispatch = test_dispatch()
   let model = local_console_test_model()

@@ -601,7 +601,8 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
   } else {
     if self.console.page_device is Some(_) {
       match self.console.roster_sync {
-        RosterLoading => notices.push(shell_text(self.locale, LoadingDevice))
+        RosterLoading | RosterRefreshing =>
+          notices.push(shell_text(self.locale, LoadingDevice))
         RosterFailed(message) => notices.push(message.text(self.locale))
         RosterReady =>
           if self.console.roster.is_empty() {
@@ -2110,7 +2111,7 @@ fn console_gate_view(
       }
       AuthSignedIn(..) =>
         match console.roster_sync {
-          RosterLoading => {
+          RosterLoading | RosterRefreshing => {
             checking = error is None
             card.push(@html.p(shell_text(locale, CheckingDevice)))
           }
@@ -2274,6 +2275,30 @@ fn conversation_load_failed_view(
       },
     ],
   )
+}
+
+///|
+fn DeviceMeta::workspace_notice(
+  self : DeviceMeta,
+  locale : @i18n.Locale,
+  device : DeviceState?,
+) -> Json {
+  match device {
+    _ if !self.online => Json::null()
+    Some({ bridge: HostIncompatible, .. }) =>
+      {
+        "kind": "incompatible",
+        "text": @settings.text(locale, DeviceIncompatible),
+      }
+    Some({ bridge: Connected, project_catalog: Some(Ok(_)), .. }) =>
+      Json::null()
+    Some({ bridge: BridgeLost(message), .. })
+    | Some({ bridge: Connected, project_catalog: Some(Err(message)), .. }) =>
+      { "kind": "failed", "text": message }
+    Some({ bridge: Connected, .. }) =>
+      { "kind": "loading", "text": @settings.text(locale, LoadingDevices) }
+    _ => { "kind": "loading", "text": ssh_text(locale, Connecting) }
+  }
 }
 
 ///|
@@ -2606,14 +2631,21 @@ fn view(
     // A paired computer can have zero projects. Give the native browser the
     // same roster and identity that own the WebView's project actions.
     let devices : Array[Json] = model.console.roster.map(device => {
-      "id": @interop.ChannelId::of_device(device.id).uri_authority(),
-      "name": device.name,
-      "hostname": device.hostname.map_or(Json::null(), Json::string),
-      "online": device.online,
+      let channel = @interop.ChannelId::of_device(device.id)
+      {
+        "id": channel.uri_authority(),
+        "name": device.name,
+        "hostname": device.hostname.map_or(Json::null(), Json::string),
+        "online": device.online,
+        "projectNotice": device.workspace_notice(
+          model.locale,
+          model.device_state(channel),
+        ),
+      }
     })
     let roster : Json = {
       "devices": devices,
-      "loading": model.console.roster_sync is RosterLoading,
+      "loading": model.console.roster_sync.loading(),
       "error": match model.console.roster_sync {
         RosterFailed(failure) => Json::string(failure.text(model.locale))
         _ => Json::null()
@@ -2748,6 +2780,21 @@ fn view(
     children[index] = @action_menu.content_region(
       "overlay:\{index}",
       children[index],
+    )
+  }
+  if native_sidebar && model.console.auth is AuthSignedIn(..) {
+    // The native pull gesture invokes the same command as Settings. Its
+    // completion follows the roster generation even for an unchanged reply.
+    children.push(
+      @html.button(
+        id="ios-refresh-devices",
+        hidden=true,
+        type_="button",
+        value=model.console.roster_request_generation.to_string(),
+        disabled=model.console.busy || model.console.roster_sync.loading(),
+        on_click=dispatch(Console(RefreshClicked)),
+        @sidebar_messages.text(model.locale, Refresh),
+      ),
     )
   }
   @html.div(class=app_shell_class(model.sidebar_open), children)

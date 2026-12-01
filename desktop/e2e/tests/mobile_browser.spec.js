@@ -140,6 +140,130 @@ test('iPhone remote projects keep device identities, project history and actions
   expect(projects.flatMap(p => p.chats).map(chat => chat.id)).not.toContain(unfiled.id);
   expect(await act('chat', unfiled.id)).toBe(true);
   await expect(page).toHaveURL(/loose-thread/);
+
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(async () => (await remote())?.projects.length).toBe(2);
+  cloud.device.notify('agent.connected', { protocol: cloud.device.hostProtocol - 1 });
+  await expect.poll(remote).toMatchObject({
+    devices: [
+      { id: 'remote.device-a', online: true, projectNotice: {kind: 'incompatible', text: 'Incompatible version'} },
+      { id: 'remote.device-b', projectNotice: null },
+      { id: 'remote.offline', projectNotice: null },
+    ],
+    projects: [{ channel: 'remote.device-b' }],
+  });
+});
+
+test('iPhone workspaces distinguish a pending or failed project read from an empty result', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  const list = Promise.withResolvers();
+  cloud.device.onRpc('workspace.list', () => list.promise);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const remote = () => page.evaluate(() => window.iphone.update?.data?.remote);
+  await expect.poll(() => cloud.device.requests.some(request => request.method === 'workspace.list')).toBe(true);
+  await expect.poll(remote).toMatchObject({devices: [{projectNotice: {kind: 'loading'}}], projects: []});
+  list.resolve({workspaces: [], chat_root: cloud.device.chatRoot});
+  await expect.poll(remote).toMatchObject({devices: [{projectNotice: null}], projects: []});
+
+  cloud.device.rpcErrors.set('workspace.list', 'Cannot read workspace registry');
+  cloud.device.notify('agent.connected', {protocol: cloud.device.hostProtocol});
+  await expect.poll(remote).toMatchObject({
+    devices: [{projectNotice: {kind: 'failed', text: expect.stringContaining('Cannot read workspace registry')}}],
+    projects: [],
+  });
+  cloud.device.rpcErrors.delete('workspace.list');
+  await page.evaluate(() => window.consoleRefreshWorkspaces());
+  await expect.poll(remote).toMatchObject({devices: [{projectNotice: null}], projects: []});
+});
+
+test('iPhone workspace refresh picks up a restarted computer and rechecks a rejected handshake', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  const supported = cloud.device.hostProtocol;
+  let online = false;
+  let rosterStatus = 200;
+  let requests = 0;
+  let pending;
+  await page.route('**/v2/devices', async route => {
+    requests++;
+    if (pending) await pending.promise;
+    await route.fulfill({status: rosterStatus, json: {devices: [{id: 'device-a', name: 'Test Mac', online}]}});
+  });
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const remote = () => page.evaluate(() => window.iphone.update?.data?.remote);
+  const refresh = () => page.evaluate(() => window.consoleRefreshWorkspaces());
+  await expect.poll(remote).toMatchObject({devices: [{online: false}], projects: [], loading: false});
+  const before = requests;
+  online = true;
+  cloud.device.hostProtocol = supported - 1;
+  pending = Promise.withResolvers();
+  expect(await page.evaluate(() => {
+    const first = window.consoleRefreshWorkspaces();
+    window.refreshFinished = false;
+    first.then(() => { window.refreshFinished = true; });
+    return first === window.consoleRefreshWorkspaces();
+  })).toBe(true);
+  await expect.poll(() => requests).toBe(before + 1);
+  await expect.poll(remote).toMatchObject({loading: true, devices: [{id: 'remote.device-a'}]});
+  expect(await page.evaluate(() => window.refreshFinished)).toBe(false);
+  pending.resolve();
+  pending = null;
+  await expect.poll(() => page.evaluate(() => window.refreshFinished)).toBe(true);
+  await expect.poll(remote).toMatchObject({devices: [{online: true, projectNotice: {kind: 'incompatible'}}]});
+  expect(cloud.device.requests.some(request => request.method === 'workspace.list')).toBe(false);
+
+  online = false;
+  await refresh();
+  await expect.poll(remote).toMatchObject({devices: [{online: false, projectNotice: null}]});
+  online = true;
+  cloud.device.hostProtocol = supported;
+  await refresh();
+  await expect.poll(remote).toMatchObject({devices: [{projectNotice: null}], projects: [{channel: 'remote.device-a'}]});
+  const connections = cloud.device.socketTickets.length;
+  rosterStatus = 503;
+  await refresh();
+  await expect.poll(remote).toMatchObject({loading: false, error: expect.stringContaining('503'), projects: [{channel: 'remote.device-a'}]});
+  rosterStatus = 200;
+  await refresh();
+  await expect.poll(remote).toMatchObject({error: null, devices: [{projectNotice: null}]});
+  expect(cloud.device.socketTickets).toHaveLength(connections);
+  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionA);
+});
+
+test('iPhone Codex chats keep the navigation button without a title or connection bar', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  const thread = {
+    id: 'phone-thread', name: 'Hello', cwd: '/workspace', projectRoot: '/workspace', updatedAt: 2,
+    turns: [{ id: 'turn-1', status: 'completed', items: [
+      { id: 'user-1', type: 'userMessage', content: [{ type: 'text', text: 'Hello' }] },
+      { id: 'reply-1', type: 'agentMessage', text: 'Hi! What can I help you with?' },
+    ] }],
+  };
+  cloud.device.mockRpc({
+    'codex.thread.list': request => ({ data: request.params?.archived ? [] : [thread] }),
+    'codex.thread.history.read': () => ({ thread }),
+  });
+  const topbar = page.locator('main > .codex-topbar');
+  for (const path of ['new', 'thread/phone-thread']) {
+    await page.goto(authOrigin + '/device/device-a/codex/' + path);
+    await expect(page.locator('#task')).toBeEditable();
+    await expect(topbar).toBeAttached();
+    await expect(topbar).toBeHidden();
+    await page.locator('.sidebar-toggle[data-ios-native-menu]').click();
+    await expect.poll(() => page.evaluate(() => window.iphone.open?.data?.inWorkspace)).toBe(true);
+  }
+  await expect(topbar.locator('.topbar-title')).toHaveText('Hello');
+  const transcript = page.locator('#transcript');
+  await expect(transcript.getByText('Hello', { exact: true })).toBeVisible();
+  await expect(transcript.getByText('Hi! What can I help you with?', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 851, height: 393 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-ios-opaque', ''));
+  await expect(topbar).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.iphone.update?.commands)).toContain('Show files');
+  expect(await page.evaluate(() => window.consoleNavigationAction('header', 'Show files'))).toBe(true);
+  await expect(page.locator('.content.panel-open .editor')).toBeVisible();
+  await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
+  await expect(topbar).toBeHidden();
+  await expect(page.locator('#task')).toBeEditable();
 });
 
 test('iPhone system pickers keep model groups and commit choices to the active composer', { tag: '@webkit-layout' }, async ({ page }) => {

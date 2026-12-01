@@ -28,8 +28,10 @@ import XCTest
             .jump-latest {position:absolute;left:45%;bottom:15%} .editor-tabsbar,.codex-topbar {height:46px}
             .editor {display:none} .panel-open .editor {display:block;position:absolute;inset:0}
             dialog {width:70%;padding:22px} input {max-width:90%}
-            </style></head><body><div id="app" class="app"><div class="content"><main>
-            <div class="topbar codex-topbar">Codex</div><div id="transcript" class="transcript">
+            </style></head><body><div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
+            <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div></aside>
+            <div class="content"><main><div class="topbar codex-topbar"><h1>Hello</h1><span>Connected</span></div>
+            <div id="transcript" class="transcript">
             <button class="jump-latest" title="Jump to latest" onclick="this.remove()">↓</button></div></main>
             <section class="editor"><div class="editor-tabsbar"><button onclick="this.textContent='Opened'">Files</button></div></section>
             </div><dialog id="session-import-dialog"><h2>Import conversation</h2><div class="session-import-actions">
@@ -37,7 +39,7 @@ import XCTest
             <button onclick="this.closest('dialog').close()">Done</button></div></dialog>
             <dialog id="conversation-export-dialog"><button onclick="this.closest('dialog').close()">Export</button></dialog>
             </div></body></html>
-            """, at: Console.home)
+            """, at: Console.origin.appending(path: "device/test/codex/thread/hello"))
         func waitFor(_ expression: String, file: StaticString = #filePath, line: UInt = #line) async throws {
             let until = ContinuousClock.now + .seconds(6)
             while ContinuousClock.now < until {
@@ -58,11 +60,11 @@ import XCTest
         let native = try XCTUnwrap(shell.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "conversation.jumpLatest" })
         XCTAssertFalse(native.isHidden)
         XCTAssertEqual(native.accessibilityLabel, "Jump to latest")
+        try await waitFor("getComputedStyle(document.querySelector('.codex-topbar')).visibility === 'hidden'")
+        let menu = try XCTUnwrap(shell.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        XCTAssertFalse(menu.isHidden)
+        XCTAssertFalse(shell.subviews.contains { $0.accessibilityIdentifier == "codex.toolbar.glass" && !$0.isHidden })
         let reduced = UIAccessibility.isReduceTransparencyEnabled || window.traitCollection.accessibilityContrast == .high
-        if !reduced {
-            let bar = try XCTUnwrap(shell.subviews.compactMap { $0 as? UIVisualEffectView }.first { $0.accessibilityIdentifier == "codex.toolbar.glass" })
-            XCTAssertTrue(bar.effect is UIGlassEffect && !bar.isHidden)
-        }
         native.sendActions(for: .primaryActionTriggered)
         try await waitFor("!document.querySelector('.jump-latest')")
         _ = try await web.evaluateJavaScript("document.querySelector('.content').classList.add('panel-open')")

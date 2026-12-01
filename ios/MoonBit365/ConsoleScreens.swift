@@ -48,9 +48,15 @@ struct ConsoleCatalog: Decodable {
         let chats: [Chat]
     }
     struct Device: Decodable, Identifiable {
+        struct ProjectNotice: Decodable {
+            enum Kind: String, Decodable { case incompatible, loading, failed }
+            let kind: Kind
+            let text: String
+        }
         let id, name: String
         let hostname: String?
         let online: Bool
+        let projectNotice: ProjectNotice?
     }
     struct Remote: Decodable {
         let devices: [Device]
@@ -89,7 +95,11 @@ struct ConsoleCatalog: Decodable {
 
 final class NavigationModel: ObservableObject {
     @Published var catalog: ConsoleCatalog
-    init(_ catalog: ConsoleCatalog) { self.catalog = catalog }
+    let refreshDevices: @MainActor () async -> Void
+    init(_ catalog: ConsoleCatalog, refreshDevices: @escaping @MainActor () async -> Void) {
+        self.catalog = catalog
+        self.refreshDevices = refreshDevices
+    }
 }
 
 struct ConsoleNavigator: View {
