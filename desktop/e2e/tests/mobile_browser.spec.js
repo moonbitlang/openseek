@@ -101,8 +101,6 @@ test('iPhone system pickers keep model groups and commit choices to the active c
 
 test('iPhone glass leaves the real import form and file toolbar interactive', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
-  cloud.device.directoryEntries['/workspace'] = [{ name: 'note.txt', is_dir: false }];
-  cloud.device.workingFiles['note.txt'] = 'Shared note';
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   await page.evaluate(() => window.consoleNavigationAction('importCloud', ''));
@@ -120,6 +118,13 @@ test('iPhone glass leaves the real import form and file toolbar interactive', { 
   await expect(page.locator('html')).not.toHaveAttribute('data-ios-transfer-glass', /.+/);
   await expect.poll(() => page.evaluate(id => window.cloudSessionStreams.has(id), importedSession)).toBe(true);
 
+  const shareUrl = authOrigin + '/v1/shares/sh_note';
+  cloud.device.directoryEntries['/workspace'] = [{ name: 'note.txt', is_dir: false }];
+  cloud.device.workingFiles['note.txt'] = 'Shared note';
+  await page.route(authOrigin + '/v2/shares/upload-grants', route => route.fulfill({
+    status: 201, json: { upload_token: 'sug_fixture', expires_in: 600 },
+  }));
+  cloud.device.mockRpc({ 'fs.share_file': { status: 'shared', url: shareUrl } });
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   expect(await page.evaluate(() => window.consoleNavigationAction('header', 'Show panel'))).toBe(true);
@@ -131,6 +136,7 @@ test('iPhone glass leaves the real import form and file toolbar interactive', { 
   const share = page.getByRole('dialog', {name: 'Share file', exact: true});
   await expect(share).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-ios-transfer-glass', 'shown');
+  await expect(share.getByRole('textbox', {name: 'Share link'})).toHaveValue(shareUrl);
   await share.locator('[data-slot="dialog-close"]').click();
   await expect(page.locator('html')).toHaveAttribute('data-ios-file-glass', '');
   await page.evaluate(() => document.documentElement.toggleAttribute('data-ios-opaque', true));
