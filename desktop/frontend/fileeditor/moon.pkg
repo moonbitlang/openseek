@@ -48,6 +48,7 @@ import {
   "moonbitlang/editor/syntax/lang_moon_config",
   "openseek_desktop/frontend/pathx",
   "openseek_desktop/frontend/dock",
+  "openseek_desktop/frontend/dismiss",
   "openseek_desktop/protocol",
   "openseek_desktop/commands",
   "openseek_desktop/file_search_policy",
