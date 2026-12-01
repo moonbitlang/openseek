@@ -803,14 +803,14 @@
   --markdown-note-size: var(--font-size-sm);
 }
 
-/* Skip offscreen prose blocks inside long replies so window resize and
-   right-drawer motion only rewrap content near the viewport. Short replies
-   already skip at the `.stream > *` row boundary without nested containment.
-   Leave diagrams, embedded artifacts, and disclosures unskipped so offscreen
-   SVG measurement and interactive frames remain intact. */
+/* Skip offscreen blocks inside multi-block replies so window resize and
+   right-drawer motion only rewrap content near the viewport. Single-block
+   replies already skip at `.stream > *`. Leave diagrams, embedded artifacts,
+   and disclosures unskipped so offscreen SVG measurement and interactive
+   frames remain intact. */
 .stream
-  .msg-content.markdown:has(> :nth-child(12))
-  > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote) {
+  .msg-content.markdown
+  > :not(:only-child, .chat-code-block, .chat-artifact-file, details) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 3em;
   overflow-clip-margin: 4px;
@@ -818,7 +818,7 @@
 
 /* Plain fenced code blocks can hold thousands of highlight spans; skip layout
    when offscreen while keeping rendered diagrams (`:not(:has(> pre))`) intact. */
-.stream .msg-content.markdown .chat-code-block:has(> pre) {
+.stream .msg-content.markdown > .chat-code-block:has(> pre) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 120px;
   overflow-clip-margin: 4px;
