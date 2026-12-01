@@ -48,3 +48,42 @@ async test "compaction summary can update an ephemeral session" {
   assert_eq(messages.length(), 2)
   assert_true(messages[1].content.contains("summary"))
 }
+
+///|
+test "local_compaction_digest requires multi-turn history and respects up_to_sequence" {
+  let single_step = @agent_session.Session(
+      SessionId("digest-1"),
+      system_prompt="system",
+    )
+    .append(User(UserMessage(Content([Text("fix bug")]))))
+    .append(Assistant(AssistantMessage("checking")))
+  assert_eq(local_compaction_digest(single_step), None)
+
+  let multi_step = single_step
+    .append(Runtime(RuntimeNotice("[goal]\nship patch")))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="c1", name="read", arguments="{}"),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(
+          tool_call_id="c1",
+          tool_name="read",
+          content=[Text("boom")],
+          is_error=true,
+        ),
+      ),
+    )
+    .append(User(UserMessage(Content([Text("tail prompt")]))))
+  guard local_compaction_digest(multi_step, up_to_sequence=5) is Some(digest) else {
+    fail("expected local digest")
+  }
+  assert_true(digest.contains("Initial request: fix bug"))
+  assert_true(digest.contains("Standing goal: ship patch"))
+  assert_true(digest.contains("Tool error (read): boom"))
+  assert_false(digest.contains("tail prompt"))
+}
