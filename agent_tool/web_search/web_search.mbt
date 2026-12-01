@@ -250,16 +250,15 @@ fn parse_search_response(
   let sources : Array[WebSource] = []
   let mut dropped = false
   for item in items {
-    guard item is { "url": String(raw_url), .. } && !raw_url.is_blank() else {
+    guard item is { "url": String(url), .. } && !url.is_blank() else {
       continue
     }
-    let url = raw_url.trim().to_owned()
     if sources.any(source => source.url == url) {
       continue
     }
     if sources.length() >= max_results {
       dropped = true
-      continue
+      break
     }
     let title = match item {
       { "title": String(title), .. } if !title.is_blank() => Some(title)
