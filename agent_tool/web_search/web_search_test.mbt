@@ -47,13 +47,13 @@ async test "web_search executes end-to-end against a mock /v1/tools/search endpo
       is Some(server) else {
       return
     }
-    let seen_body : Ref[String] = Ref("")
-    let seen_auth : Ref[String?] = Ref(None)
+    let mut seen_body = ""
+    let mut seen_auth : String? = None
     group.spawn_bg(no_wait=true) <| () => {
       server.run_forever(
         (request, conn) => {
-          seen_auth.val = request.headers.get("authorization")
-          seen_body.val = conn.text.read_all()
+          seen_auth = request.headers.get("authorization")
+          seen_body = conn.text.read_all()
           assert_eq(request.path, "/v1/tools/search")
           conn.send_response(200, "OK", extra_headers={
             "Content-Type": "application/json",
@@ -74,9 +74,9 @@ async test "web_search executes end-to-end against a mock /v1/tools/search endpo
     let action = execute({ "query": "moonbit language" })
     guard action is Respond(output) else { fail("expected Respond") }
     guard !output.is_error else { fail(output.content) }
-    assert_eq(seen_auth.val, Some("Bearer test-key"))
-    assert_true(seen_body.val.contains("\"query\":\"moonbit language\""))
-    assert_true(seen_body.val.contains("\"count\":9"))
+    assert_eq(seen_auth, Some("Bearer test-key"))
+    assert_true(seen_body.contains("\"query\":\"moonbit language\""))
+    assert_true(seen_body.contains("\"count\":9"))
     assert_true(
       output.content.contains(
         "- [Example A](https://example.com/a) — MoonBit is a fast language. (2026-01-05T10:00:00+00:00)",
