@@ -250,7 +250,106 @@ test "the mbtx description carries the rendered spawn list" {
     build_timeout_ms=20_000,
     workspace_writes=Allowed,
   )
-  assert_true(text.contains(spawn_list_markdown()))
+  inspect(
+    text,
+    content=(
+      #|Compile and run a self-contained MoonBit program and return its merged
+      #|stdout/stderr and exit status.
+      #|
+      #|There are three ways to call the tool:
+      #|- source + filename: save the source to that writable filename and run it.
+      #|  Use both together when creating a script you want to inspect or run again.
+      #|- source without filename: run a one-off inline program without saving it.
+      #|- filename without source: run a script that already exists.
+      #|
+      #|For example, create and run a reusable script with
+      #|`{"description":"Save and run a greeting","source":"---\nimport {\n  \"moonbitlang/core/env\",\n}\n---\n\nfn main {\n  println(@env.args()[1:])\n}\n","filename":"scripts/greet.mbtx"}`.
+      #|Run it again with `{"description":"Run the saved greeting","filename":"scripts/greet.mbtx"}`.
+      #|Missing parent directories are created. A saved script is never overwritten
+      #|with different content; change it with the edit tool. Scripts compile to
+      #|wasm and run under moonrun.
+      #|
+      #|For network lookups you expect to finish quickly, set a timeout to avoid
+      #|waiting indefinitely. A good default is 10 seconds.
+      #|
+      #|## Which programs a snippet may start
+      #|
+      #|These, and nothing else:
+      #|
+      #|- `moon` — check, test, build, bench, run, fmt, add, remove, update, install,
+      #|  tree, search, clean, new, ide, doc, explain, coverage, cram, package,
+      #|  version, `--version`, `--help`, plus `publish --dry-run`. (Not plain
+      #|  `publish`, `login` or `register`.)
+      #|- `proton_cli` — `--version`, `--help`, new, dev, build, package, doctor, cef,
+      #|  updater. Set `Cmd.cwd` for the project directory; the global `-C`/`--cwd`
+      #|  options before the subcommand are refused.
+      #|- `git` — `--version`, `--help`, status, log, diff, show, blame, describe,
+      #|  rev-parse, rev-list, show-ref, for-each-ref, cat-file, check-ignore,
+      #|  merge-base, range-diff, ls-files, ls-tree, ls-remote, shortlog, grep,
+      #|  branch, tag, remote, reflog, add, commit, checkout, switch, restore, reset,
+      #|  revert, rm, init, fetch, push, rebase, cherry-pick, merge, plus `submodule
+      #|  update|status`, `worktree list|add|prune`, `stash list|show`. Not `config`.
+      #|  A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`,
+      #|  `--work-tree`) is refused.
+      #|- `gh` — pr, issue, run, api, plus `repo view`, `auth status`.
+      #|- `codex` — review. (A read-only review of the current branch/diff; not
+      #|  `exec`, `install`, or a bare `codex`.)
+      #|- `uname` — `-m`.
+      #|- `diff` — any arguments. Structured comparison of two files.
+      #|- `moonx` — any arguments. Runs other MoonBit binaries in wasm/sandbox mode.
+      #|
+      #|Anything else is REFUSED, including the obvious ones; if a refused command is
+      #|genuinely what the task needs, say so rather than working around it.
+      #|
+      #|## Isolation and limits
+      #|
+      #|- A snippet runs with the workspace as its working directory, so RELATIVE paths
+      #|  reach workspace files; pass `cwd` to run elsewhere. Its own build artifacts
+      #|  stay in a temp dir — your `_build` is untouched.
+      #|- A snippet's imports resolve against the REGISTRY, not your uncommitted edits.
+      #|  To exercise working-tree code, add a `*_test.mbt` to that package and run
+      #|  `moon test` as an admitted child process.
+      #|- Direct filesystem IO READS anywhere and WRITES inside the workspace, its
+      #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
+      #|  Environment. Use the actual scratch path for cross-call files, binary
+      #|  data, and command output. Temporary files must be consumed before the
+      #|  execution ends. Prefer `edit`/`multi_edit`, `write`, and `remove` for
+      #|  MoonBit source files, manifests, and deletions so changes stay
+      #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
+      #|  and `git checkout` run normally. Writing outside these roots is refused by
+      #|  policy — not a filesystem fault to debug or route around.
+      #|- DNS and outbound connections are allowed. A snippet may bind/listen only on
+      #|  IPv4 or IPv6 localhost; wildcard and external-interface binds are refused.
+      #|  These network rules do not constrain an allowed child process.
+      #|- Compiler warnings for the snippet are suppressed; pass `warning: "on"` to
+      #|  see them.
+      #|- For independent commands or probes, emit SEVERAL `mbtx` calls in the SAME
+      #|  assistant turn — they run and come back together, saving a model round-trip
+      #|  each.
+      #|
+      #|## Long-running work
+      #|
+      #|The snippet is BUILT first, synchronously (up to
+      #|20s): a failed build returns immediately, labeled `BUILD failed`, and the
+      #|program never starts — so a failure labeled `at RUNTIME` really is from the
+      #|run. Build time does not count against the run's own allowance below.
+      #|
+      #|Every call's RUN stays inline for up to 5s. If it is still running, it AUTOMATICALLY
+      #|moves to a background job and returns the job id; no background flag or duration
+      #|guess is needed. A wasm job is always the RUNNING PROGRAM — its build already
+      #|succeeded, so the job's output and exit code are the program's own. A completion
+      #|notice arrives when it finishes, so never wait with sleep loops or repeated
+      #|polling: keep working and act on the notice. Read recent output with job_output
+      #|and cancel it with job_stop. First do useful work on the user's request that
+      #|is independent of the job, in parallel while it runs. Only when further
+      #|progress depends on its results and no useful independent work remains,
+      #|call job_wait with job_ids, alone in its tool batch. It pauses the turn until
+      #|completion or user input, without a timeout. Explicitly finish when your
+      #|work is complete.
+      #|
+      #|
+    ),
+  )
 }
 
 ///|
