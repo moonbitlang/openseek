@@ -145,14 +145,24 @@ pub async fn file_signature(
   token : String,
   session : String,
   path : String,
+  cached? : String,
 ) -> @protocol.FileSignature {
+  let headers : Map[@http.CaseInsensitiveString, String] = {
+    "Authorization": "Bearer " + token,
+  }
+  if cached is Some(sig) {
+    headers["If-None-Match"] = sig
+  }
   let (response, _) = @http.request(
     CloudOrigin + file_content_path(session, path, true),
     Head,
-    { "Authorization": "Bearer " + token },
+    headers,
     "",
   ) catch {
     _ => raise RequestError(Unreachable)
+  }
+  if response.code == 304 && cached is Some(sig) {
+    return Present(sig)
   }
   if response.code == 404 {
     return Missing
@@ -173,19 +183,11 @@ pub async fn file_unchanged(
   path : String,
   etag : String,
 ) -> Bool {
-  let (response, _) = @http.request(
-    CloudOrigin + file_content_path(session, path, true),
-    Head,
-    { "Authorization": "Bearer " + token, "If-None-Match": etag },
-    "",
-  ) catch {
-    _ => raise RequestError(Unreachable)
+  match file_signature(token, session, path, cached=etag) {
+    Present(sig) => sig == etag
+    Missing => raise RequestError(Http(404))
+    Failed(_) => raise RequestError(Malformed)
   }
-  if response.code == 304 {
-    return true
-  }
-  check_status(response.code)
-  false
 }
 
 ///|

@@ -1547,6 +1547,7 @@ fn State::watch_selection(self : State, ctx : Ctx) -> WatchSelection? {
   guard ctx.root() is Some(_) else { return None }
   let index_live = self.index is IndexLoading(..) ||
     self.index is IndexReady(..)
+  let overview = ctx.owner is @interop.Cloud(..) && ctx.cloud_overview_open
   let previews = ctx.preview_files.filter_map(file => ctx.relative(file))
   if (
       ctx.owner is @interop.Host(_) &&
@@ -1557,6 +1558,7 @@ fn State::watch_selection(self : State, ctx : Ctx) -> WatchSelection? {
     ) ||
     (
       !ctx.panel_open &&
+      !overview &&
       ctx.open_files.is_empty() &&
       previews.is_empty() &&
       !index_live
@@ -1569,6 +1571,10 @@ fn State::watch_selection(self : State, ctx : Ctx) -> WatchSelection? {
     if !files.contains(path) {
       files.push(path)
     }
+  }
+  // The Cloud overview displays the branch even with the code panel closed.
+  if overview && !files.contains(Relative(".git/HEAD")) {
+    files.push(Relative(".git/HEAD"))
   }
   files.sort_by((left, right) => left.0.lexical_compare(right.0))
   let recursive = index_live
@@ -4783,6 +4789,8 @@ fn update_inner(
                   session,
                   state.request_epoch,
                   stat_paths,
+                  state.docs,
+                  baseline=changes is None,
                   recheck_diagnostics=moonbit_changed || changes is None,
                 )
             },
@@ -4870,6 +4878,15 @@ fn update_inner(
           (@cmd.none, next)
         }
         cmds.push(changes_cmd)
+        let (graph, next) = if ctx.cloud_overview_open &&
+          changes.map_or(true, events => {
+            events.any(event => event.touches(Relative(".git/HEAD")))
+          }) {
+          refresh_git_graph(dispatch, next, ctx, background=true)
+        } else {
+          (@cmd.none, next)
+        }
+        cmds.push(graph)
         (@cmd.batch(cmds), next)
       } else {
         (@cmd.none, state)

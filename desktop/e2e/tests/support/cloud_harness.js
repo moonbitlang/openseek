@@ -103,9 +103,9 @@ export class CloudHarness {
         }
       };
       window.cloudFileStreams = new Map();
-      window.cloudInvalidateFiles = session => {
+      window.cloudInvalidateFiles = (session, events) => {
         for (const controller of window.cloudFileStreams.get(session) || []) {
-          controller.enqueue(new TextEncoder().encode('event: workspace_invalidated\ndata: {}\n\n'));
+          controller.enqueue(new TextEncoder().encode(`event: workspace_invalidated\ndata: ${JSON.stringify(events ? { events } : {})}\n\n`));
         }
       };
       window.cloudCloseFileEvents = session => {
