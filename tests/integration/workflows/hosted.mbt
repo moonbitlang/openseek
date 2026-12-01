@@ -200,6 +200,11 @@ fn FakeHost::answer(
         { "offset": Number(offset, ..), .. } => offset.to_int()
         _ => 0
       }
+      if self.mode == "simplify-review-unreadable" &&
+        report is Ok({ "answer": String(answer), .. }) &&
+        answer.has_prefix("VERDICT: REJECT") {
+        return reply("report read failed", is_error=true)
+      }
       let usage : Json = {
         "kind": "known",
         "prompt_tokens": 10,

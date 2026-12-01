@@ -335,7 +335,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-dirty", "simplify-ahead", "simplify-master", "simplify-unavailable",
       "simplify-rounds", "simplify-cap", "simplify-empty", "simplify-bad-rounds",
       "simplify-interrupted", "simplify-local", "simplify-refusals", "simplify-review-recovered",
-      "simplify-unknown-option",
+      "simplify-unknown-option", "simplify-review-unreadable",
     ] {
     let host = fake_host("simplify", mode)
     host.fixture["head"] = head
@@ -405,6 +405,8 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-incomplete" => ["--no-pr", "--path", "beta"]
       "simplify-unmergeable" => ["--no-pr", "--path", "delta"]
       "simplify-unknown-option" => ["--resume", "123"]
+      "simplify-review-unreadable" =>
+        ["1", "--no-pr", "--path", "beta", "simplify", "--resume", "handling"]
       "simplify-refusals" => ["4", "--scouts", "1", "--no-pr"]
       "simplify-review-missing" =>
         ["1", "--pr", "--path", "alpha", "--path", "beta"]
@@ -594,7 +596,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
           "simplify:scout-1", "simplify:alpha", "simplify:alpha/nested", "simplify:beta",
           "simplify:delta",
         ])
-        (false, ["rounds=4 remaining=1 stop=incomplete"])
+        (false, ["rounds=4 remaining=1 stop=round limit"])
       }
       "simplify-limit" => {
         assert_eq(
@@ -603,7 +605,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
         )
         assert_eq(gh_calls.length(), 0, msg=output)
         (
-          false,
+          true,
           [
             "review=unreviewed: no verdict line", "packages=21 chosen=2 prs=0 accepted=0 rejected=0 skipped=1",
           ],
@@ -631,6 +633,17 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
         assert_eq(labels.length(), 0)
         assert_eq(gh_calls.length(), 0)
         (false, ["unsupported option: --resume"])
+      }
+      "simplify-review-unreadable" => {
+        assert_eq(labels, [
+          "simplify:scout-1", "simplify:beta", "simplify:review-1",
+        ])
+        (
+          false,
+          [
+            "stop=queue empty unreviewed=1", "report read failed", "prs=0 accepted=0",
+          ],
+        )
       }
       "simplify-refusals" => {
         assert_eq(labels, ["simplify:scout-1", "simplify:alpha"])
@@ -663,7 +676,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
           (
             false,
             [
-              "remaining=0 stop=incomplete unreviewed=1", "prs=1 accepted=1", "the review of alpha: no report: failed: step limit",
+              "remaining=0 stop=queue empty unreviewed=1", "prs=1 accepted=1", "the review of alpha did not report",
             ],
           )
         } else {
