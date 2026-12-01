@@ -33,7 +33,12 @@ import WebKit
     private var failedPage: URL?
     private var restoringPage: URL?
     private var unavailablePage: URL?
-    private var loadingDocumentAt: URL?
+    private enum Document {
+        case html(String)
+        case archive(preservingHistory: Bool)
+    }
+    private var awaitingDocumentPolicy: (url: URL, navigation: WKNavigation)?
+    private var queuedDocument: (url: URL, content: Document)?
     private var signIn: SignIn?
     private var downloads: [WKDownload: (temporaryFile: URL, filename: String)] = [:]
     private let lastPageKey = "console.lastPage"
@@ -234,10 +239,8 @@ import WebKit
         view.backgroundColor = dialogDim == nil ? fill : .black
     }
 
-    @discardableResult
-    func loadLocalHTML(_ html: String, at url: URL) -> WKNavigation? {
-        loadingDocumentAt = url
-        return web.loadHTMLString(html, baseURL: url)
+    func loadLocalHTML(_ html: String, at url: URL) {
+        requestDocument(.html(html), at: url)
     }
 
     static let accountDocument = """
@@ -279,12 +282,35 @@ import WebKit
         let url = page.flatMap { Console.isPage($0) ? $0 : nil } ?? Console.home
         navigation.reset()
         showLoading(for: url)
+        requestDocument(.archive(preservingHistory: preservingHistory), at: url)
+    }
+
+    private func requestDocument(_ content: Document, at url: URL) {
+        queuedDocument = (url, content)
+        startNextDocument()
+    }
+
+    // WebKit identifies the request by URL in its policy callback. Keep one undecided
+    // local load so a newer destination can replace it before it commits.
+    private func startNextDocument() {
+        guard awaitingDocumentPolicy == nil, let next = queuedDocument else { return }
+        queuedDocument = nil
+        let started: WKNavigation?
+        switch next.content {
+        case .html(let html):
+            started = web.loadHTMLString(html, baseURL: next.url)
+        case .archive(let preservingHistory):
+            started = loadArchive(at: next.url, preservingHistory: preservingHistory)
+        }
+        if let started { awaitingDocumentPolicy = (next.url, started) }
+    }
+
+    private func loadArchive(at url: URL, preservingHistory: Bool) -> WKNavigation? {
         do {
             guard let archive = Bundle.main.url(forResource: "Console", withExtension: "webarchive") else {
                 throw CocoaError(.fileNoSuchFile)
             }
             let data = try Data(contentsOf: archive, options: .mappedIfSafe)
-            loadingDocumentAt = url
             let mime = "application/x-webarchive"
             if preservingHistory {
                 pendingNavigation = web.load(data, mimeType: mime, characterEncodingName: "utf-8", baseURL: url)
@@ -293,8 +319,10 @@ import WebKit
                 pendingNavigation = web.loadSimulatedRequest(URLRequest(url: url), response: response, responseData: data)
             }
             archiveNavigation = pendingNavigation
+            return pendingNavigation
         } catch {
             showError(error.localizedDescription, url: url)
+            return nil
         }
     }
 
@@ -384,9 +412,10 @@ import WebKit
             return
         }
         if action.targetFrame?.isMainFrame == true, action.request.httpMethod == "GET", Console.isPage(url) {
-            if url == loadingDocumentAt && action.navigationType == .other {
-                loadingDocumentAt = nil
-                decisionHandler(.allow)
+            if url == awaitingDocumentPolicy?.url && action.navigationType == .other {
+                awaitingDocumentPolicy = nil
+                decisionHandler(queuedDocument == nil ? .allow : .cancel)
+                startNextDocument()
             } else {
                 decisionHandler(.cancel)
                 loadPage(url, preservingHistory: action.navigationType == .reload || action.navigationType == .backForward)
@@ -501,6 +530,13 @@ import WebKit
     }
 
     private func navigationFailed(_ navigation: WKNavigation?, _ error: Error) {
+        if let waiting = awaitingDocumentPolicy, waiting.navigation === navigation {
+            awaitingDocumentPolicy = nil
+            if queuedDocument != nil {
+                startNextDocument()
+                return
+            }
+        }
         let reason = error as NSError
         if reason.domain == NSURLErrorDomain && reason.code == NSURLErrorCancelled { return }
         if reason.domain == "WebKitErrorDomain" && reason.code == 102 { return }
@@ -512,7 +548,10 @@ import WebKit
         if webView === accountWeb {
             accountWeb.loadHTMLString(Self.accountDocument, baseURL: failedPage ?? Console.home)
         } else {
-            loadPage(webView.url ?? failedPage)
+            let interruptedPage = awaitingDocumentPolicy?.url ?? webView.url ?? failedPage
+            awaitingDocumentPolicy = nil
+            if queuedDocument != nil { startNextDocument() }
+            else { loadPage(interruptedPage) }
         }
     }
 

@@ -375,6 +375,24 @@ import XCTest
         }
     }
 
+    func testLatestLocalDocumentWinsWhenNavigationRequestsOverlap() async throws {
+        let controller = testConsole()
+        controller.loadViewIfNeeded()
+        let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
+        let missing = Console.home.appending(path: "session/deleted")
+        controller.loadLocalHTML("<p>First document</p>", at: missing)
+        controller.loadLocalHTML("<div id='app'><main>Latest document</main></div>", at: Console.home)
+
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            web.url == Console.home && !web.isLoading
+        }, object: nil)
+        guard await XCTWaiter.fulfillment(of: [finished], timeout: 10) == .completed else {
+            return XCTFail("The second local document did not finish navigating")
+        }
+        let text = try await web.evaluateJavaScript("document.querySelector('#app > main')?.textContent")
+        XCTAssertEqual(text as? String, "Latest document")
+    }
+
     func testUnavailableRestoredChatReturnsHomeAndExplicitMissingChatOffersRecovery() async throws {
         let dead = Console.home.appending(path: "session/deleted")
         pageDefaults.set(dead, forKey: "console.lastPage")
@@ -407,13 +425,25 @@ import XCTest
         controller.loadLocalHTML(notice.replacingOccurrences(of: "aria-busy", with: "data-route-unavailable aria-busy"), at: dead)
         let status = try XCTUnwrap(cover.subviews.compactMap { $0 as? UIStackView }.first)
         let recovery = try XCTUnwrap(status.arrangedSubviews.compactMap { $0 as? UIStackView }.first)
+        let reason = try XCTUnwrap(status.arrangedSubviews.compactMap { $0 as? UILabel }.first)
         let offered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            !cover.isHidden && !recovery.isHidden
+            web.url == dead && !web.isLoading && !cover.isHidden && !recovery.isHidden &&
+                reason.text?.contains("Unavailable") == true
         }, object: nil)
-        await fulfillment(of: [offered], timeout: 5)
+        guard await XCTWaiter.fulfillment(of: [offered], timeout: 25) == .completed else {
+            return XCTFail("The deleted conversation did not finish loading with its recovery actions")
+        }
+
+        // The homepage can still have a loading message in transit when WebKit commits the missing chat.
+        _ = try await web.callAsyncJavaScript("""
+            window.webkit.messageHandlers.consoleNavigation.postMessage({event: 'loading', href: previous});
+            """, arguments: ["previous": Console.home.absoluteString], in: nil, contentWorld: .defaultClient)
         let hiddenHeader = try await web.evaluateJavaScript("getComputedStyle(document.querySelector('.topbar')).visibility")
         XCTAssertEqual(hiddenHeader as? String, "hidden")
         XCTAssertEqual(pageDefaults.url(forKey: "console.lastPage"), Console.home)
+        guard !cover.isHidden && !recovery.isHidden else {
+            return XCTFail("A loading message from the previous page hid the recovery actions")
+        }
         let home = try XCTUnwrap(recovery.arrangedSubviews.compactMap { $0 as? UIButton }.first {
             $0.title(for: .normal) == String(localized: "Open Cloud")
         })
