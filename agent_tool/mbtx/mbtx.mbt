@@ -1709,7 +1709,7 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
 /// `background` selects the execution-time contract the caller actually wired:
 /// automatic handoff with a job runtime, or a longer cancelling timeout without
 /// one. `escalation` is conditional too, and matters more: the
-/// refused-command paragraph above tells the model to say so rather than work
+/// refused-command paragraph tells the model to say so rather than work
 /// around a refusal, and where escalation IS available that advice would be
 /// wrong — there is a sanctioned way to ask. The paragraph that says so must
 /// appear exactly where the way exists.
@@ -1723,42 +1723,10 @@ fn description(
   workspace_writes~ : WorkspaceWrites,
   scratch_dir? : String,
 ) -> String {
-  // File artifacts live under the session scratch directory, so the
-  // instructions for producing them exist only where that directory does.
-  let artifacts = if scratch_dir is Some(_) {
-    "File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. Read the artifacts guide with @builtin/agent-guide.mbtx (args=[\"artifacts\"], ptc=false)."
-  } else {
-    ""
-  }
-  // The one sentence here that depends on what this build can actually do.
-  //
-  // Without an approval channel a refusal really is the end of the road, and
-  // "say so" is the whole of the advice. With one there is a sanctioned door,
-  // and a description that does not name it leaves the model to do what it did
-  // in practice: quietly reconstruct the refused command out of allowed parts
-  // and never mention that asking was an option. Reading the justfile and
-  // running the three `moon` commands it expands to is a fine outcome — being
-  // unable to weigh it against asking is not.
-  //
-  // Both spellings keep the same stance. Routing AROUND a refusal is still the
-  // thing not to do; what changes is whether there is a third answer beside
-  // "find the replacement" and "give up".
-  let refusal_advice = if escalation {
-    (
-      #|Anything else is REFUSED, including the obvious ones. When a refused command
-      #|is genuinely what the task needs, two answers are legitimate: reach for the
-      #|MoonBit replacement, or — when no replacement is faithful and the
-      #|refused program IS the task — retry that one snippet with escalated=true and
-      #|let the user decide. Reconstructing the refused command out of allowed parts
-      #|without saying so is the answer that is not.
-    )
-  } else {
-    (
-      #|Anything else is REFUSED, including the obvious ones; if a refused command is
-      #|genuinely what the task needs, say so rather than working around it.
-    )
-  }
-  let base_head =
+  // Paragraphs are written in the order the model reads them; `"\n\n"`
+  // separates paragraphs and `"\n"` continues a bullet list.
+  let sb = StringBuilder()
+  sb <+
     #|Compile and run a self-contained MoonBit program and return its merged
     #|stdout/stderr and exit status.
     #|
@@ -1777,16 +1745,45 @@ fn description(
     #|
     #|For network lookups you expect to finish quickly, set a timeout to avoid
     #|waiting indefinitely. A good default is 10 seconds.
+  sb <+ "\n\n"
   // Rendered from `spawnable_commands`, the table that also builds the
   // moonrun policy: the list the model reads and the list moonrun enforces
   // cannot disagree, because there is only one.
-  let spawn_section =
+  sb <+
     $|## Which programs a snippet may start
     $|
     $|These, and nothing else:
     $|
     $|\{spawn_list_markdown()}
-  let base_tail =
+  sb <+ "\n\n"
+  // The one sentence here that depends on what this build can actually do.
+  //
+  // Without an approval channel a refusal really is the end of the road, and
+  // "say so" is the whole of the advice. With one there is a sanctioned door,
+  // and a description that does not name it leaves the model to do what it did
+  // in practice: quietly reconstruct the refused command out of allowed parts
+  // and never mention that asking was an option. Reading the justfile and
+  // running the three `moon` commands it expands to is a fine outcome — being
+  // unable to weigh it against asking is not.
+  //
+  // Both spellings keep the same stance. Routing AROUND a refusal is still the
+  // thing not to do; what changes is whether there is a third answer beside
+  // "find the replacement" and "give up".
+  if escalation {
+    sb <+
+      #|Anything else is REFUSED, including the obvious ones. When a refused command
+      #|is genuinely what the task needs, two answers are legitimate: reach for the
+      #|MoonBit replacement, or — when no replacement is faithful and the
+      #|refused program IS the task — retry that one snippet with escalated=true and
+      #|let the user decide. Reconstructing the refused command out of allowed parts
+      #|without saying so is the answer that is not.
+  } else {
+    sb <+
+      #|Anything else is REFUSED, including the obvious ones; if a refused command is
+      #|genuinely what the task needs, say so rather than working around it.
+  }
+  sb <+ "\n\n"
+  sb <+
     #|## Isolation and limits
     #|
     #|- A snippet runs with the workspace as its working directory, so RELATIVE paths
@@ -1795,9 +1792,10 @@ fn description(
     #|- A snippet's imports resolve against the REGISTRY, not your uncommitted edits.
     #|  To exercise working-tree code, add a `*_test.mbt` to that package and run
     #|  `moon test` as an admitted child process.
-  let write_rule = match workspace_writes {
+  sb <+ "\n"
+  match workspace_writes {
     Allowed =>
-      (
+      sb <+
         #|- Direct filesystem IO READS anywhere and WRITES inside the workspace, its
         #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
         #|  Environment. Use the actual scratch path for cross-call files, binary
@@ -1807,9 +1805,8 @@ fn description(
         #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
         #|  and `git checkout` run normally. Writing outside these roots is refused by
         #|  policy — not a filesystem fault to debug or route around.
-      )
     Denied =>
-      (
+      sb <+
         #|- Direct filesystem IO READS anywhere and WRITES only its own `@fs.tmpdir()`
         #|  and the configured session scratch directory shown in Environment. Use the
         #|  actual scratch path for cross-call files, binary data, and command output.
@@ -1817,9 +1814,9 @@ fn description(
         #|  workspace file is the file tools' job, or a command's — `moon fmt`, `git
         #|  checkout` and friends are child processes and run normally. A write refusal
         #|  is that rule firing, not a filesystem fault to debug or route around.
-      )
   }
-  let base_rest =
+  sb <+ "\n"
+  sb <+
     #|- DNS and outbound connections are allowed. A snippet may bind/listen only on
     #|  IPv4 or IPv6 localhost; wildcard and external-interface binds are refused.
     #|  These network rules do not constrain an allowed child process.
@@ -1828,68 +1825,62 @@ fn description(
     #|- For independent commands or probes, emit SEVERAL `mbtx` calls in the SAME
     #|  assistant turn — they run and come back together, saving a model round-trip
     #|  each.
-  // Three raw pieces joined at the seam, rather than one interpolating block:
-  // the tail carries `\{@fs.tmpdir()}` inside a code sample, which a `$|` block
-  // would try to evaluate.
-  let base =
-    $|\{base_head}
-    $|
-    $|\{spawn_section}
-    $|
-    $|\{refusal_advice}
-    $|
-    $|\{base_tail}
-    $|\{write_rule}
-    $|\{base_rest}
-  // The escalation paragraph goes BEFORE the background one so it sits next to
-  // the refusal rules it qualifies.
-  let base = if !escalation {
-    base
-  } else {
-    (
-      $|\{base}
-      $|
-      $|## When the allowlist genuinely is not enough
-      $|
-      $|Set escalated=true to ask the user to run one snippet with NO policy: any
-      $|program, and writes anywhere. The call then BLOCKS until a person answers, so
-      $|it costs their attention — spend it only when the allowed programs cannot do
-      $|the job, never as a first attempt or to skip reading a refusal. A refusal is
-      $|final for the task; a withdrawn request decided nothing and ran nothing. Either way
-      $|the snippet did not run, and the reply says which happened. The user sees this
-      $|program and decides on it, so write it to be read: no extra reach beyond what
-      $|the task needs, and the reason evident in the code itself.
-    )
+  // The escalation paragraph goes BEFORE the execution-time one so it sits
+  // next to the refusal rules it qualifies.
+  if escalation {
+    sb <+ "\n\n"
+    sb <+
+      #|## When the allowlist genuinely is not enough
+      #|
+      #|Set escalated=true to ask the user to run one snippet with NO policy: any
+      #|program, and writes anywhere. The call then BLOCKS until a person answers, so
+      #|it costs their attention — spend it only when the allowed programs cannot do
+      #|the job, never as a first attempt or to skip reading a refusal. A refusal is
+      #|final for the task; a withdrawn request decided nothing and ran nothing. Either way
+      #|the snippet did not run, and the reply says which happened. The user sees this
+      #|program and decides on it, so write it to be read: no extra reach beyond what
+      #|the task needs, and the reason evident in the code itself.
   }
-  let foreground_bound = duration_label(foreground_timeout_ms)
-  let handoff_bound = duration_label(auto_background_after_ms)
-  let build_bound = duration_label(build_timeout_ms)
   // The staged-execution paragraph is shared by both execution-time variants:
   // the build/run split and its failure labels hold with or without a job
   // runtime; only what happens to a long RUN differs.
-  let staging =
+  sb <+ "\n\n"
+  if background {
+    sb <+ "## Long-running work"
+  } else {
+    sb <+ "## Execution time"
+  }
+  sb <+ "\n\n"
+  sb <+
     $|The snippet is BUILT first, synchronously (up to
-    $|\{build_bound}): a failed build returns immediately, labeled `BUILD failed`, and the
+    $|\{duration_label(build_timeout_ms)}): a failed build returns immediately, labeled `BUILD failed`, and the
     $|program never starts — so a failure labeled `at RUNTIME` really is from the
     $|run. Build time does not count against the run's own allowance below.
-  if !background {
-    return (
-      $|\{base}
-      $|
-      $|## Execution time
-      $|
-      $|\{staging}
-      $|
+  sb <+ "\n\n"
+  if background {
+    sb <+
+      $|Every call's RUN stays inline for up to \{duration_label(auto_background_after_ms)}. If it is still running, it AUTOMATICALLY
+      $|moves to a background job and returns the job id; no background flag or duration
+      $|guess is needed. A wasm job is always the RUNNING PROGRAM — its build already
+      $|succeeded, so the job's output and exit code are the program's own. A completion
+      $|notice arrives when it finishes, so never wait with sleep loops or repeated
+      $|polling: keep working and act on the notice. Read recent output with job_output
+      $|and cancel it with job_stop. First do useful work on the user's request that
+      $|is independent of the job, in parallel while it runs. Only when further
+      $|progress depends on its results and no useful independent work remains,
+      $|call job_wait with job_ids, alone in its tool batch. It pauses the turn until
+      $|completion or user input, without a timeout. Explicitly finish when your
+      $|work is complete.
+  } else {
+    sb <+
       $|This context has no background-job runtime. A run may stay in the foreground
-      $|for up to \{foreground_bound}; at that deadline it is cancelled and reported as a timeout.
-      $|\{artifacts}
-    )
+      $|for up to \{duration_label(foreground_timeout_ms)}; at that deadline it is cancelled and reported as a timeout.
   }
   // Delegation is described only where it can be granted: a session whose
   // scripts can start subagents.
-  let delegation = if delegation {
-    (
-      #|
+  if background && delegation {
+    sb <+ "\n\n"
+    sb <+
       #|## Delegating to subagents
       #|
       #|A script starts child agents through the host, like any host tool:
@@ -1922,34 +1913,15 @@ fn description(
       #|criteria when no goal stands. It prints the reviewer's full report (`findings`,
       #|`summary`, `stats`) and a `findings=N blockers=M` line, and FAILS on a blocker
       #|finding: the claim does not hold yet.
-    )
-  } else {
-    ""
   }
-  // The blank `$|` line is the paragraph break: without it the section heading
-  // runs onto the base text's last line and stops reading as a heading.
-  (
-    $|\{base}
-    $|
-    $|## Long-running work
-    $|
-    $|\{staging}
-    $|
-    $|Every call's RUN stays inline for up to \{handoff_bound}. If it is still running, it AUTOMATICALLY
-    $|moves to a background job and returns the job id; no background flag or duration
-    $|guess is needed. A wasm job is always the RUNNING PROGRAM — its build already
-    $|succeeded, so the job's output and exit code are the program's own. A completion
-    $|notice arrives when it finishes, so never wait with sleep loops or repeated
-    $|polling: keep working and act on the notice. Read recent output with job_output
-    $|and cancel it with job_stop. First do useful work on the user's request that
-    $|is independent of the job, in parallel while it runs. Only when further
-    $|progress depends on its results and no useful independent work remains,
-    $|call job_wait with job_ids, alone in its tool batch. It pauses the turn until
-    $|completion or user input, without a timeout. Explicitly finish when your
-    $|work is complete.
-    $|\{delegation}
-    $|\{artifacts}
-  )
+  // File artifacts live under the session scratch directory, so the
+  // instructions for producing them exist only where that directory does.
+  if scratch_dir is Some(_) {
+    sb <+ "\n\n"
+    sb <+
+      #|File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
+  }
+  sb.to_string()
 }
 
 ///|
