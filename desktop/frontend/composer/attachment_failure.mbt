@@ -12,7 +12,7 @@ pub(all) enum AttachmentFailure {
 pub extend AttachmentFailure with Eq::{equal, not_equal}
 
 ///|
-pub fn AttachmentFailure::text(
+fn AttachmentFailure::text(
   self : AttachmentFailure,
   locale : @i18n.Locale,
 ) -> String {

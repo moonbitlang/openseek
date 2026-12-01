@@ -21,7 +21,6 @@ priv struct Notification {
 priv enum NotificationMessage {
   Raw(String)
   FileFailure(@fileeditor.Failure)
-  AttachmentFailure(@composer.AttachmentFailure)
   Notice(NoticeMessage)
   CloudFailure(@cloud_client.Failure)
   ShellUnavailable
@@ -35,7 +34,6 @@ fn NotificationMessage::text(
   match self {
     Raw(message) => message
     FileFailure(failure) => failure.text(locale)
-    AttachmentFailure(failure) => failure.text(locale)
     Notice(message) => notice_text(locale, message)
     CloudFailure(failure) => failure.text(locale)
     ShellUnavailable => shell_text(locale, ShellTerminalUnavailable)

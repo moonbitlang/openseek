@@ -336,7 +336,6 @@ pub(all) enum Action {
     identity~ : Identity,
     selection~ : @mention_context.ReviewChanges,
   )
-  AttachmentRejected(identity~ : Identity, reason~ : AttachmentFailure)
   RootMentionRemoved(identity~ : Identity, mention~ : Mention)
   FeedbackSignIn(identity~ : Identity, draft~ : String, held~ : String?)
   FeedbackSubmitted(identity~ : Identity, request~ : String, message~ : String)
@@ -420,7 +419,6 @@ pub fn Action::identity(self : Action) -> Identity {
     | ReviewContextChanged(identity~, ..)
     | ReviewChangesRemoved(identity~, ..)
     | ReviewChangesOpened(identity~, ..)
-    | AttachmentRejected(identity~, ..)
     | RootMentionRemoved(identity~, ..)
     | FeedbackSignIn(identity~, ..)
     | FeedbackSubmitted(identity~, ..)
