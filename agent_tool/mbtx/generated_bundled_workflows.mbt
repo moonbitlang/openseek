@@ -7400,7 +7400,13 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  for ;; {
           #|    while slots.refusals < 2 && pending.last() is Some(role) {
           #|      if slots.starts >= StartQuota {
-          #|        failures.push("subagent limit reached with pending reviews")
+          #|        for role in pending {
+          #|          if role is Reviewer(i) {
+          #|            failures.push(
+          #|              "review of \{shown(works[i].pkg.dir)} not started: subagent limit",
+          #|            )
+          #|          }
+          #|        }
           #|        pending.clear()
           #|        break
           #|      }
@@ -7526,7 +7532,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|                } {
           #|                work.review = Unreviewed("no report: \{end.outcome}")
           #|                work.validation.push(
-          #|                  "reviewer did not report (\{end.outcome}); retry the same commit",
+          #|                  "first reviewer did not report: \{end.outcome}",
           #|                )
           #|                retries.push(Reviewer(index))
           #|                continue
@@ -8369,20 +8375,26 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// Read an ended child, its report in chunks that each fit one reply.
           #|async fn finish(id : String) -> End {
+          #|  read_end(id) catch {
+          #|    err =>
+          #|      {
+          #|        report: None,
+          #|        subagent: Json::null(),
+          #|        outcome: "job_output: \{err}",
+          #|        tokens: 0,
+          #|      }
+          #|  }
+          #|}
+          #|
+          #|///|
+          #|async fn read_end(id : String) -> End {
           #|  let text = StringBuilder()
           #|  for ;; {
           #|    let read = @tools.call("job_output", {
           #|      "job_id": id,
           #|      "offset": text.to_string().char_length(),
           #|    })
-          #|    guard !read.is_error && read.data is Some(data) else {
-          #|      return {
-          #|        report: None,
-          #|        subagent: Json::null(),
-          #|        outcome: read.content,
-          #|        tokens: 0,
-          #|      }
-          #|    }
+          #|    guard !read.is_error && read.data is Some(data) else { fail(read.content) }
           #|    let subagent = match data {
           #|      { "subagent": subagent, .. } => subagent
           #|      _ => Json::null()
