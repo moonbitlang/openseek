@@ -712,3 +712,28 @@ test("browser releases dist/'s archive to the console alone, and a retry publish
 
   await assert.rejects(release.publishBrowser("v0.1.9"), /never a Desktop version/);
 });
+
+test("releasePolicy reads checked-in thresholds and expands version placeholders", async t => {
+  const release = new Release();
+  release.desktop = await fs.mkdtemp(join(tmpdir(), "openseek-release-policy-"));
+  t.after(() => fs.rm(release.desktop, { recursive: true, force: true }));
+  await fs.writeFile(
+    join(release.desktop, "release-policy.json"),
+    JSON.stringify({
+      platforms: {
+        "macos-arm64": {
+          min_autoupdate_version: "0.3.0",
+          download_url: "https://moonbit365.com/desktop/releases/{version}/MoonBit365.dmg",
+          message: "Download the new installer.",
+        },
+      },
+    }),
+  );
+  assert.deepEqual(await release.releasePolicy("v0.3.1"), {
+    "macos-arm64": {
+      min_autoupdate_version: "0.3.0",
+      download_url: "https://moonbit365.com/desktop/releases/v0.3.1/MoonBit365.dmg",
+      message: "Download the new installer.",
+    },
+  });
+});

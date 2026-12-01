@@ -103,15 +103,20 @@ async fn SelfUpdate::check(self : SelfUpdate) -> @protocol.CheckUpdateReply {
     error => raise error
   }
   guard info is Some(info) else { return UpToDate }
-  let (installable, unavailable_reason) = if info.artifact is Some(_) &&
+  if info.artifact is Some(_) &&
     self.work_dir is Some(_) &&
     self.bundle_path is Some(bundle) {
     let reason = @update.self_update_unavailable_reason(bundle_path=bundle)
-    (reason is None, reason)
+    Available(
+      version=info.version,
+      installable=reason is None,
+      unavailable_reason=reason,
+    )
+  } else if info.download_url is Some(download_url) {
+    ManualUpdate(version=info.version, download_url~, message=info.message)
   } else {
-    (false, None)
+    Available(version=info.version, installable=false, unavailable_reason=None)
   }
-  Available(version=info.version, installable~, unavailable_reason~)
 }
 
 ///|
@@ -162,6 +167,13 @@ async fn SelfUpdate::download_package(
   }
   guard info is Some(info) else {
     raise HostError("no newer release is published")
+  }
+  guard info.artifact is Some(_) else {
+    raise HostError(
+      info.message.unwrap_or(
+        "this update must be downloaded and installed manually",
+      ),
+    )
   }
   let staged = @update.stage_update(info, work_dir=dir, bundle_path=bundle, on_progress=(
     downloaded_bytes,

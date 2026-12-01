@@ -711,6 +711,7 @@ pub impl @json.ToJson for ChatWorkspaceRoot
 pub(all) enum CheckUpdateReply {
   UpToDate
   Available(version~ : String, installable~ : Bool, unavailable_reason~ : String?)
+  ManualUpdate(version~ : String, download_url~ : String, message~ : String?)
   Unreachable(reason~ : String)
   Malformed(reason~ : String)
   Broken(version~ : String, reason~ : String)

@@ -1886,6 +1886,7 @@ pub(all) enum CheckUpdateReply {
     installable~ : Bool,
     unavailable_reason~ : String?,
   )
+  ManualUpdate(version~ : String, download_url~ : String, message~ : String?)
   Unreachable(reason~ : String)
   Malformed(reason~ : String)
   Broken(version~ : String, reason~ : String)
@@ -1906,6 +1907,18 @@ pub impl ToJson for CheckUpdateReply with fn to_json(self) {
         fields["unavailable_reason"] = Json(reason)
       } else {
         fields["unavailable_reason"] = null
+      }
+      Json(fields)
+    }
+    ManualUpdate(version~, download_url~, message~) => {
+      let fields : Map[String, Json] = Map::from_array([
+        ("kind", Json("manual_update")),
+        ("version", Json(version)),
+        ("download_url", Json(download_url)),
+      ])
+      fields["message"] = match message {
+        Some(message) => Json(message)
+        None => null
       }
       Json(fields)
     }
@@ -1947,6 +1960,17 @@ pub impl FromJson for CheckUpdateReply with fn from_json(json, path) {
         )
       }
       InstallInterrupted(version~)
+    }
+    "manual_update" => {
+      guard fields.get("version") is Some(String(version)) &&
+        fields.get("download_url") is Some(String(download_url)) else {
+        raise JsonDecodeError((path, "malformed manual update"))
+      }
+      let message = match fields.get("message") {
+        Some(String(message)) => Some(message)
+        _ => None
+      }
+      ManualUpdate(version~, download_url~, message~)
     }
     "unreachable" => {
       guard fields.get("reason") is Some(String(reason)) else {

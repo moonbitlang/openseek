@@ -405,6 +405,24 @@ export class Release {
     await verifyWindowsInstaller((await get(entry.url)).body, entry, target.publicKey);
   }
 
+  // Optional per-platform upgrade policy (`min_autoupdate_version`,
+  // `download_url`, `message`) checked into `desktop/release-policy.json` so
+  // scheduled daily releases carry breaking-change thresholds forward.
+  async releasePolicy(version) {
+    const policyPath = join(this.desktop, "release-policy.json");
+    if (!existsSync(policyPath)) return {};
+    const raw = JSON.parse(await readFile(policyPath, "utf8"));
+    const platforms = {};
+    for (const [platform, entry] of Object.entries(raw.platforms ?? {})) {
+      const next = {};
+      if (entry.min_autoupdate_version) next.min_autoupdate_version = entry.min_autoupdate_version;
+      if (entry.download_url) next.download_url = entry.download_url.replaceAll("{version}", version);
+      if (entry.message) next.message = entry.message;
+      platforms[platform] = next;
+    }
+    return platforms;
+  }
+
   // Publish and rollback share the same API contract. The runner supplies the
   // filenames, SHA-256 digests and sizes GitHub reports; the API knows only
   // the public release base URL and owns latest.json generation.
@@ -421,11 +439,17 @@ export class Release {
     } else if (release.draft) {
       throw new Error(`GitHub release ${version} is a draft and cannot be rolled back to`);
     }
+    const policy = fromCheckout ? await this.releasePolicy(version) : {};
     const platforms = {};
     for (const artifact of Artifacts) {
       const local = fromCheckout ? await this.localArtifact(artifact) : undefined;
       const served = this.githubAsset(release, artifact, local, { allowLegacy: !fromCheckout });
-      platforms[artifact.platform] = { file: served.file, sha256: served.sha256, size: served.size };
+      platforms[artifact.platform] = {
+        file: served.file,
+        sha256: served.sha256,
+        size: served.size,
+        ...(policy[artifact.platform] ?? {}),
+      };
     }
     if (fromCheckout) {
       for (const metadata of WindowsMetadata) {
@@ -463,13 +487,22 @@ export class Release {
     const published = Object.keys(manifest.platforms ?? {}).sort().join(" ");
     const requested = Object.keys(platforms).sort().join(" ");
     if (published !== requested) throw new Error(`manifest platforms "${published}" are not "${requested}"`);
-    for (const [platform, { file, sha256, size }] of Object.entries(platforms)) {
+    for (const [platform, { file, sha256, size, min_autoupdate_version, download_url, message }] of Object.entries(platforms)) {
       const entry = manifest.platforms[platform];
       if (entry.sha256 !== sha256) throw new Error(`manifest digest for ${platform} is not ${sha256}`);
       if (entry.size !== undefined && entry.size !== size) {
         throw new Error(`manifest size for ${platform} is not ${size} bytes`);
       }
       if (!entry.url.endsWith(`/${version}/${file}`)) throw new Error(`manifest URL for ${platform} is not ${file}: ${entry.url}`);
+      if (min_autoupdate_version && entry.min_autoupdate_version !== min_autoupdate_version) {
+        throw new Error(`manifest min_autoupdate_version for ${platform} is not ${min_autoupdate_version}`);
+      }
+      if (download_url && entry.download_url !== download_url) {
+        throw new Error(`manifest download_url for ${platform} is not ${download_url}`);
+      }
+      if (message && entry.message !== message) {
+        throw new Error(`manifest message for ${platform} is not ${message}`);
+      }
     }
   }
 
