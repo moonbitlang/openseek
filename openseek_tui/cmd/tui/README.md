@@ -100,8 +100,7 @@ simplify sweep (`@builtin/simplify.mbtx`), which opens one pull request per
 package it simplifies; the focus text, if any, is passed to the workflow. It
 sends the same prompt as Desktop's `/simplify`. For example,
 `/simplify 16 --rounds 4 --pr` scouts once and processes up to 16 distinct
-packages per round until the queue is empty or four rounds have run. Use
-`/simplify --resume ID` to continue the checkpoint printed by the workflow. Workers start in isolated
+packages per round until the queue is empty or four rounds have run. Workers start in isolated
 worktrees at the fetched origin base, including when the session checkout
 has local edits or commits. The workflow reports the selected branch and commit.
 

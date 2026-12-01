@@ -533,9 +533,9 @@ const UltrareviewPrompt : String =
 const SimplifyPrompt : String =
   #|Sweep this repository for safe simplifications with the bundled simplify workflow.
   #|
-  #|1. Call the `mbtx` tool with `filename: "@builtin/simplify.mbtx"` and `ptc: true` so it can start subagents. Pass a leading width and workflow options (`--rounds N`, `--pr`, `--no-pr`, `--scouts N`, `--max-prs N`, `--path DIR`) as separate args. For example, `/simplify 16 --rounds 4 --pr` uses `["16", "--rounds", "4", "--pr"]`. Pass remaining focus text after `--`. For `/simplify --resume ID`, pass `["--resume", "ID"]` with the actual checkpoint ID. With no flags or focus, pass no args.
+  #|1. Call the `mbtx` tool with `filename: "@builtin/simplify.mbtx"` and `ptc: true` so it can start subagents. Pass a leading width and workflow options (`--rounds N`, `--pr`, `--no-pr`, `--scouts N`, `--max-prs N`, `--path DIR`) as separate args. For example, `/simplify 16 --rounds 4 --pr` uses `["16", "--rounds", "4", "--pr"]`. Pass remaining focus text after `--`. With no flags or focus, pass no args.
   #|2. Wait for the job with `job_wait` and read it with `job_output`. Report the base branch and commit the sweep used. If preflight fails, report why and stop. Leave the session checkout as it is.
-  #|3. Report the checkpoint ID, stop reason, remaining package and unreviewed commit counts, pull requests it opened, rejected changes, skipped packages and their reasons. Include worker and reviewer validation issues for each affected package, even after a successful retry or an accepted review.
+  #|3. Report the stop reason, remaining package and unreviewed commit counts, pull requests it opened, rejected changes, skipped packages and their reasons. Include worker and reviewer validation issues for each affected package, even after a successful retry or an accepted review.
   #|
   #|Focus:
 

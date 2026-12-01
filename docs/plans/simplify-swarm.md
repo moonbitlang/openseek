@@ -57,7 +57,6 @@ reviewing it. The host already provides everything the script needs:
   and maximum 16).
 - A leading width sets both `--scouts` and `--max-prs`.
 - `--rounds N`: consume the ranked queue for up to N rounds (default and maximum 4).
-- `--resume RUN_ID`: continue from a saved checkpoint in the same checkout with its original base and options.
 - `--pr`: publish accepted changes (default).
 - `--no-pr`: stop after review; accepted changes stay on their local branches
   and are listed. Nothing is pushed.
