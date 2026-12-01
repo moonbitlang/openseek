@@ -50,6 +50,12 @@ pub const GoalContinuePrompt : String =
   #|that by calling the goal tool with status "met".
 
 ///|
+/// Exact text of the prompt the serve engine submits to auto-continue a turn
+/// that yielded at the context ceiling with a fresh checkpoint.
+pub const CeilingContinuePrompt : String =
+  #|Continue the interrupted task from the compacted checkpoint and remaining work.
+
+///|
 /// A standing goal derived from the durable event log.
 #derive(Debug)
 struct StandingGoal {

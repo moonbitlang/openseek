@@ -461,6 +461,10 @@ pub(all) enum SessionItem {
   /// JSON tag: `summary`. Projection skips covered earlier events when a later
   /// summary covers their sequence and emits the summary text instead.
   Summary(SessionSummary)
+  /// Append-only tool-result pruning metadata. JSON tag: `prune`. Projection
+  /// replaces oversized `Tool` outputs listed in `entries` with bounded
+  /// head + re-read marker + tail while keeping raw events intact.
+  Prune(SessionPrune)
   /// Completion status for an agent turn. JSON tag: `terminal`.
   /// `Finished(text)` can project as a final assistant message; aborted,
   /// interrupted, and failed terminals project assistant status messages.
@@ -761,7 +765,7 @@ pub fn Session::fork(
         in_turn = false
         settled = copied.length()
       }
-      Assistant(_) | Tool(_) | Runtime(_) | Summary(_) =>
+      Assistant(_) | Tool(_) | Runtime(_) | Summary(_) | Prune(_) =>
         if !in_turn {
           settled = copied.length()
         }

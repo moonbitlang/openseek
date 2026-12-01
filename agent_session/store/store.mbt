@@ -970,6 +970,26 @@ pub async fn SessionStore::compact(
 }
 
 ///|
+/// Persist non-destructive tool-result pruning metadata into the session log.
+pub async fn SessionStore::prune(
+  self : SessionStore,
+  session : @agent_session.Session,
+  entries : Array[@agent_session.PruneEntry],
+) -> @agent_session.Session {
+  ensure_session_dir(self, session.id())
+  with_session_lock(self, session.id(), Exclusive, () => {
+    let repair_tail = ensure_session_is_current(self, session)
+    let (next, event) = session.append_event(
+      session.prune_item(entries),
+      unix_ms=@env.now().reinterpret_as_int64(),
+    )
+    persist_event(self, next, event, repair_tail~)
+    record_mark(self, next)
+    next
+  })
+}
+
+///|
 /// Return the prospective job directory without creating a session. The
 /// runtime creates it on first execution, after the first durable append.
 /// Logs move with archives and are removed with explicit session deletion.
