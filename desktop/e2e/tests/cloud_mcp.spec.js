@@ -148,6 +148,9 @@ test('answering on one device closes the card on another connected page', async 
     await expect(card).toHaveCount(0);
     await devices[1].publishControl(sessionA, { questions: devices[0].controlState(sessionA).data.questions });
     await expect(otherPage.locator('.user-question-card')).toHaveCount(0);
+    // A delayed control snapshot cannot reopen a request that the other client resolved.
+    await devices[1].publishControl(sessionA, { questions: { generation: 1, requests: [question] } });
+    await expect(otherPage.locator('.user-question-card')).toHaveCount(0);
     expect(devices.flatMap(d => d.requests.filter(r => r.path.endsWith('/questions/answer')))).toHaveLength(1);
   } finally {
     await otherPage.close();

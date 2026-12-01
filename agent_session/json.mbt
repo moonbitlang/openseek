@@ -140,6 +140,8 @@ pub impl FromJson for TurnTerminal with fn from_json(
 /// `runtime_notice`, `summary`, and `terminal`.
 impl ToJson for SessionItem with fn to_json(item : SessionItem) -> Json {
   let (kind, payload) = match item {
+    QuestionRequested(request) => ("question_requested", request.to_json())
+    QuestionResolved(answer) => ("question_resolved", answer.to_json())
     User(message) => ("user", ToJson::to_json(message))
     Assistant(message) => ("assistant", ToJson::to_json(message))
     Tool(result) => ("tool_result", ToJson::to_json(result))
@@ -166,6 +168,10 @@ pub impl FromJson for SessionItem with fn from_json(
     _ => json_decode_error(path.add_key("payload"), "expected payload")
   }
   match string_field(fields, path, "kind") {
+    "question_requested" =>
+      QuestionRequested(@json.from_json(payload, path=path.add_key("payload")))
+    "question_resolved" =>
+      QuestionResolved(@json.from_json(payload, path=path.add_key("payload")))
     "user" => User(@json.from_json(payload, path=path.add_key("payload")))
     "assistant" =>
       Assistant(@json.from_json(payload, path=path.add_key("payload")))

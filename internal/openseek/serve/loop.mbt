@@ -180,6 +180,34 @@ async fn run_serve(
         child_session?,
       ),
     )
+    let records = @async.Mutex()
+    async fn append_session_item(
+      item : @agent_session.SessionItem,
+    ) -> @agent_session.Session {
+      records.acquire()
+      defer records.release()
+      session = match writer {
+        Some(writer) => writer.append(session, item)
+        None => session.append(item)
+      }
+      session
+    }
+    let enabled_questions = writer is Some(_) &&
+      @env.get_env_var("OPENSEEK_SESSION_QUESTIONS") == Some("1")
+    async fn ask(payload : @protocol.AskUserPayload) -> String {
+      guard @env.rand(16) is Some(bytes) else {
+        fail("could not generate question id")
+      }
+      let request : @protocol.PendingUserQuestion = {
+        id: "question-" + @hex.encode(bytes),
+        session: session.id().value(),
+        questions: payload.questions,
+      }
+      let recorded = append_session_item(QuestionRequested(request))
+      @emit.emit(QuestionSnapshot(recorded.questions().snapshot()))
+      request.id
+    }
+    let ask_user = if enabled_questions { Some(ask) } else { None }
     let runtime = @agent_runtime.AgentRuntime(workspace_root~, approval?)
     let mcp = @execution.start_mcp(
       scope,
@@ -262,6 +290,7 @@ async fn run_serve(
       extra_tools~,
       mcp_service?=mcp.serve(
         scope,
+        ask_user?,
         image_directory?=session_scratch_dir.map(dir => "\{dir}/mcp-images"),
       ),
     )
@@ -336,20 +365,19 @@ async fn run_serve(
     }
     async fn compact_and_report(
       current : @agent_session.Session,
-    ) -> @agent_session.Session noraise {
-      @compact.compact_session(
-        store?,
-        current,
-        api_key~,
-        model~,
-        api_url?,
-        retry_attempts?,
-        retry_backoff_ms?,
+    ) -> Unit noraise {
+      ignore(
+        @compact.compact_session(
+          append_item=append_session_item,
+          current,
+          api_key~,
+          model~,
+          api_url?,
+          retry_attempts?,
+          retry_backoff_ms?,
+        ),
       ) catch {
-        error => {
-          @emit.emit(CompactionFailed(error="\{error}"))
-          current
-        }
+        error => @emit.emit(CompactionFailed(error="\{error}"))
       }
     }
 
@@ -361,17 +389,11 @@ async fn run_serve(
       item : @agent_session.SessionItem,
       what : String,
     ) -> Bool {
-      session = match writer {
-        Some(writer) =>
-          writer.append(session, item) catch {
-            error => {
-              @emit.emit(
-                SessionError(error="failed to append \{what}: \{error}"),
-              )
-              return false
-            }
-          }
-        None => session.append(item)
+      ignore(append_session_item(item)) catch {
+        error => {
+          @emit.emit(SessionError(error="failed to append \{what}: \{error}"))
+          return false
+        }
       }
       true
     }
@@ -505,14 +527,7 @@ async fn run_serve(
           content~,
           submission_id?,
           on_goal_met?,
-          append_item=(current, item) => {
-            let next = match writer {
-              Some(writer) => writer.append(current, item)
-              None => current.append(item)
-            }
-            session = next
-            next
-          },
+          append_item=(_, item) => append_session_item(item),
           max_steps?,
           thinking~,
           api_url?,
@@ -537,16 +552,14 @@ async fn run_serve(
       }
     }
 
-    fn start_compaction(
-      current : @agent_session.Session,
-    ) -> @core_async.Task[Unit] {
+    fn start_compaction() -> @core_async.Task[Unit] {
       group.spawn() <| () => {
         errdefer {
           @emit.emit(CompactionFailed(error="cancelled"))
-          ignore(steps.try_put(CompactDone(current)) catch { _ => false })
+          ignore(steps.try_put(CompactDone) catch { _ => false })
         }
-        let next = compact_and_report(current)
-        ignore(steps.try_put(CompactDone(next)) catch { _ => false })
+        compact_and_report(session)
+        ignore(steps.try_put(CompactDone) catch { _ => false })
       }
     }
 
@@ -558,7 +571,7 @@ async fn run_serve(
           PendingPrompt(content, submission_id~) =>
             active_work = Some(ActiveTurn(start_turn(content, submission_id)))
           PendingCompact =>
-            active_work = Some(ActiveCompact(start_compaction(session)))
+            active_work = Some(ActiveCompact(start_compaction()))
           // Instant work: append the goal at its ordered position and keep
           // draining the queue. A notice queued BEFORE the goal lands first:
           // durable order must match arrival order.
@@ -581,6 +594,13 @@ async fn run_serve(
       }
     }
 
+    if enabled_questions {
+      let restored = session.questions()
+      @emit.emit(QuestionSnapshot(restored.snapshot()))
+      for (answer, input) in restored.undelivered() {
+        @emit.emit(QuestionResolved(answer, input=Some(input)))
+      }
+    }
     serve~: for ;; {
       let step = steps.get() catch { _ => break serve~ }
       match step {
@@ -683,6 +703,39 @@ async fn run_serve(
               remove_next_pending_prompt(pending)
           }
         }
+        Wire(AnswerQuestion(answer)) => {
+          let id = answer.id
+          if !enabled_questions {
+            @emit.emit(
+              QuestionAnswerRejected(
+                id~,
+                error="session questions are not enabled",
+              ),
+            )
+            continue serve~
+          }
+          let questions = session.questions()
+          match questions.needs_resolution(answer) {
+            Err(error) => @emit.emit(QuestionAnswerRejected(id~, error~))
+            Ok(fresh) => {
+              if fresh {
+                ignore(append_session_item(QuestionResolved(answer))) catch {
+                  error => {
+                    @emit.emit(
+                      QuestionAnswerRejected(id~, error=error.to_string()),
+                    )
+                    continue serve~
+                  }
+                }
+              }
+              let state = session.questions()
+              if fresh {
+                @emit.emit(QuestionSnapshot(state.snapshot()))
+              }
+              @emit.emit(QuestionResolved(answer, input=state.input(answer.id)))
+            }
+          }
+        }
         // Never queued behind active work, and never queued at all: the tool
         // it answers is ALREADY running, inside the active turn, blocked on
         // this reply. Deferring it the way a prompt is deferred would wait for
@@ -692,7 +745,7 @@ async fn run_serve(
           if active_work is Some(_) {
             pending.push(PendingCompact)
           } else {
-            active_work = Some(ActiveCompact(start_compaction(session)))
+            active_work = Some(ActiveCompact(start_compaction()))
           }
         Wire(Goal(action)) => {
           // Any new goal command supersedes the previous auto state; a set
@@ -851,8 +904,7 @@ async fn run_serve(
             prediction = Some((source_sequence, task))
           }
         }
-        CompactDone(next) => {
-          session = next
+        CompactDone => {
           active_work = None
           start_next_pending()
           // Only drain if compaction left the engine idle: a notice deferred

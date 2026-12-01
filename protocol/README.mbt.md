@@ -175,3 +175,35 @@ events are not log entries, so a line does not say when it was written or where
 it was emitted. A client that needs ordering uses stream order (the engine
 writes events in order), and one that needs an authoritative time uses the
 durable session record.
+
+## Session questions
+
+A controller that supports question cards may start a durable `serve` session
+with `OPENSEEK_SESSION_QUESTIONS=1`. Scripts can then call
+`@mcp.call("seekmoon", "ask_user", {"questions":[{"id":"branch","title":"Which branch?"}]})`.
+The engine appends a `question_requested` journal item, publishes
+`{"event":"question_snapshot","snapshot":{"generation":1,"requests":[...]}}`, and immediately returns
+`{"id":"…","status":"pending","answers":null}` to the script.
+
+The controller forwards a user's selection to the owning session with
+`{"command":"question_answer","answer":{"session":"…","id":"…","answers":{"branch":"main"}}}`.
+Use `"answers":null` to skip the whole request. The engine validates all
+answers and records the first accepted one as a `question_resolved` item.
+Identical retries succeed. An invalid or conflicting answer produces
+`question_answer_rejected` with the question `id` and `error`.
+
+On acceptance the engine emits `question_resolved` with `answer` and
+`input`. When `input` contains `{submission_id,text}`, the controller admits
+that text through its ordinary session-input path using the supplied ID:
+steer the active turn or register and start a new turn if idle. The controller
+coalesces in-flight deliveries by that ID and uses its usual durable
+submission receipt before retrying an ambiguous delivery. Receipt of a
+`question_answer` command never starts a turn by itself.
+
+On engine restart, accepted answers without a matching user input record
+are emitted again with the same submission ID. After the input is recorded,
+an identical answer retry returns `input:null`. The engine publishes a complete question snapshot on startup and on each
+change. The host retains the newest generation in session control state for
+clients that reconnect or page through history while the engine is offline.
+The engine rebuilds that snapshot from the journal. Forks start with their
+own set of questions.

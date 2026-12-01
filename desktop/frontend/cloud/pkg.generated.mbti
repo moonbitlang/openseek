@@ -20,9 +20,9 @@ import {
 }
 
 // Values
-pub let cloud_origin : String
+pub async fn answer_question(String, @openseek_protocol.UserQuestionAnswer) -> @openseek_protocol.UserQuestionSnapshot
 
-pub async fn answer_question(String, @protocol.UserQuestionAnswer) -> @protocol.UserQuestionSnapshot
+pub let cloud_origin : String
 
 pub fn discard_legacy_credential() -> Unit
 
@@ -146,7 +146,7 @@ pub struct ControlState {
   steers : Array[SteerReceipt]
   compact_queued : Bool
   compacting : Bool
-  questions : @protocol.UserQuestionSnapshot?
+  questions : @openseek_protocol.UserQuestionSnapshot?
   approval : ControlApproval?
 }
 pub fn ControlState::equal(Self, Self) -> Bool

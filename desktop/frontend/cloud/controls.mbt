@@ -392,7 +392,7 @@ fn Conversation::control_snapshot(
     control: Some(data),
     questions: match data.questions {
       Some(snapshot) => self.questions.apply_snapshot(snapshot)
-      None => @user_questions.Model()
+      None => self.questions
     },
     approval_answered: self.approval_answered.filter(id => {
       data.approval is Some(question) && question.id == id

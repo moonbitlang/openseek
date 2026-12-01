@@ -44,6 +44,7 @@ fn append_item_message(
   messages : Array[@deepseek.ChatMessage],
 ) -> Unit {
   match item {
+    QuestionRequested(_) | QuestionResolved(_) => ()
     User(message) =>
       messages.push(
         ChatMessage(User, content=to_deepseek_parts(message.content())),
@@ -168,7 +169,7 @@ pub fn Session::chat_messages(self : Session) -> Array[@deepseek.ChatMessage] {
     }
     match event.item() {
       // Already emitted at the start of its covered range.
-      Summary(_) => ()
+      Summary(_) | QuestionRequested(_) | QuestionResolved(_) => ()
       Assistant(message) => {
         flush_pending_tool_calls(pending_tool_calls, messages)
         append_item_message(Assistant(message), messages)

@@ -80,6 +80,9 @@ pub(all) enum Event {
   /// engine with no controller answers, and such an engine emits no request in
   /// the first place.
   ApprovalResolved(id~ : String, outcome~ : String)
+  QuestionSnapshot(UserQuestionSnapshot)
+  QuestionResolved(UserQuestionAnswer, input~ : QuestionInput?)
+  QuestionAnswerRejected(id~ : String, error~ : String)
 
   // ── steering ───────────────────────────────────────────────────────────
   SteerApplied(kind~ : String, content~ : Content, submission_id~ : String?)

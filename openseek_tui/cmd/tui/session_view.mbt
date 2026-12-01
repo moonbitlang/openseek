@@ -42,6 +42,7 @@ fn session_items(
 ) -> Array[@ui.TranscriptItem] {
   let items : Array[@ui.TranscriptItem] = []
   match item {
+    QuestionRequested(_) | QuestionResolved(_) => ()
     User(message) =>
       match command_text_item(message.content().text()) {
         Some(item) => items.push(item)

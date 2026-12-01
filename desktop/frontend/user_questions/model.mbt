@@ -39,6 +39,9 @@ pub fn Model::apply_snapshot(
   self : Model,
   snapshot : @protocol.UserQuestionSnapshot,
 ) -> Model {
+  if self.generation is Some(generation) && snapshot.generation < generation {
+    return self
+  }
   {
     generation: Some(snapshot.generation),
     cards: snapshot.requests.map(request => {
@@ -82,12 +85,7 @@ pub fn Model::update(
   submit? : (@protocol.UserQuestionAnswer, @cmd.Emit[Msg]) -> @cmd.Cmd,
 ) -> (@cmd.Cmd, Model) {
   match msg {
-    Snapshot(snapshot) => {
-      if self.generation is Some(generation) && snapshot.generation < generation {
-        return (@cmd.none, self)
-      }
-      (@cmd.none, self.apply_snapshot(snapshot))
-    }
+    Snapshot(snapshot) => (@cmd.none, self.apply_snapshot(snapshot))
     Interact(request~, Submit(skip~)) => {
       guard self.cards.iter().find_first(card => card.request.id == request)
         is Some(card) &&

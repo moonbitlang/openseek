@@ -307,12 +307,14 @@ The desktop `cloud.mcp` dispatcher offers `browser_open` and `preview_open`.
 An explicit browser open joins its Cloud conversation's dock. Web and phone
 clients send ordinary chat messages without connecting to this tool relay.
 
-The Cloud host embeds the same MoonBit question service as Local. Its
-`seekmoon_questions` MCP server returns timely answers to the waiting tool
-and retains unanswered questions across the 30-second deadline and engine
-retirement. All clients render the same session control snapshot and post
-answers to the owning session. Late answers enter that conversation with a
-stable submission ID, including when the user reopens it on another device.
+For Cloud sessions with questions enabled, the engine supplies
+`seekmoon.ask_user` to scripts. It records the question in the session before
+returning its pending receipt. Clients display the session's pending questions
+from its control snapshot. The host forwards answers to that session's engine
+and submits the resulting input using ordinary prompt or steer admission.
+The journal keeps the accepted answer across engine retirement and host
+restart. See the [serve protocol](../../../protocol/README.mbt.md#session-questions)
+for the delivery and retry contract.
 
 ## Showing workspace files
 

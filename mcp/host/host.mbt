@@ -35,6 +35,7 @@ struct Service {
   token : String
   /// The configured servers, in configuration order, being connected.
   servers : Array[@mcptools.Server]
+  ask_user : (async (@protocol.AskUserPayload) -> String)?
   snapshots : Snapshots
   /// Where a result's images are saved, when there is anywhere.
   image_directory : String?
@@ -54,6 +55,7 @@ pub async fn Service::start(
   group : @async.TaskGroup,
   servers : Array[@mcptools.Server],
   image_directory? : String,
+  ask_user? : async (@protocol.AskUserPayload) -> String,
 ) -> Service {
   guard @env.rand(32) is Some(entropy) else {
     fail("MCP host: secure random capability unavailable")
@@ -63,6 +65,7 @@ pub async fn Service::start(
     server,
     token: @crypto.bytes_to_hex_string(entropy),
     servers,
+    ask_user,
     snapshots: { kept: [], next: 0, },
     image_directory,
     stop: None,
@@ -174,16 +177,29 @@ async fn Service::answer(self : Service, input : Json) -> Json {
       },
       ..
     } => {
-      let action = match
-        self.servers.search_by(configured => {
-          configured.config().name() == server
-        }) {
-        Some(index) => self.servers[index].call(tool, arguments)
-        None =>
+      let action = if server == "seekmoon" &&
+        tool == "ask_user" &&
+        self.ask_user is Some(ask) {
+        try {
+          let payload : @protocol.AskUserPayload = @json.from_json(arguments)
           @agent_tool.respond(
-            "no MCP server `\{@agent_tool.brief_line(server, limit=128)}`; list them with `@mcp.search()`",
-            is_error=true,
+            @protocol.question_receipt(ask(payload)).stringify(),
           )
+        } catch {
+          error => @agent_tool.respond(error.to_string(), is_error=true)
+        }
+      } else {
+        match
+          self.servers.search_by(configured => {
+            configured.config().name() == server
+          }) {
+          Some(index) => self.servers[index].call(tool, arguments)
+          None =>
+            @agent_tool.respond(
+              "no MCP server `\{@agent_tool.brief_line(server, limit=128)}`; list them with `@mcp.search()`",
+              is_error=true,
+            )
+        }
       }
       match action {
         Respond(output) =>
@@ -224,7 +240,25 @@ async fn Service::list(self : Service, fields : Map[String, Json]) -> Json {
       _ => raise InvalidList("MCP host list requires a string server")
     }
     @mcptools.settle(self.servers, server?)
-    self.snapshots.take(@mcptools.catalog_items(self.servers))
+    let items = @mcptools.catalog_items(self.servers)
+    if self.ask_user is Some(_) {
+      if !items.any(item => item is { "server": "seekmoon", .. }) {
+        items.push({ "server": "seekmoon" })
+      }
+      items.retain(item => {
+        !(item
+        is { "server": "seekmoon", "tool": { "name": "ask_user", .. }, .. })
+      })
+      items.push({
+        "server": "seekmoon",
+        "tool": {
+          "name": "ask_user",
+          "description": @protocol.AskUserDescription,
+          "input_schema": @protocol.ask_user_schema(),
+        },
+      })
+    }
+    self.snapshots.take(items)
   }
   list_reply(snapshot, cursor)
 }

@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub const AskUserDescription : String = "Ask the user questions in this conversation. Supply unique question ids, clear titles, and optional suggested choices; the user can always type their own answer. This is for information and preferences, not permission approval. Returns immediately with the request id and pending status. The answer or skip arrives as a new message in this conversation. Continue independent work and wait for the reply before making decisions that depend on it."
+
 pub const MaxImageBytes : Int32 = 20971520
 
 pub const MaxJobRecordBytes : Int64 = 8388608
@@ -14,6 +16,10 @@ pub const MaxJobRecordBytes : Int64 = 8388608
 pub const RunRequestVersion : Int32 = 1
 
 pub const RunResultVersion : Int32 = 1
+
+pub fn ask_user_schema() -> @json.Json
+
+pub fn encode_question_response(String, Array[UserQuestion], Map[String, String]?) -> String
 
 pub fn job_id_from_storage(String) -> String
 
@@ -24,6 +30,8 @@ pub fn parse(@json.Json) -> Event?
 pub fn parse_run_request(@json.Json) -> RunRequest raise RunRequestError
 
 pub fn parse_run_result(@json.Json) -> RunResult raise RunResultError
+
+pub fn question_receipt(String) -> @json.Json
 
 pub fn split_child_session_id(String) -> (String, Int32)?
 
@@ -62,6 +70,18 @@ pub fn RunResultError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) struct AskUserPayload {
+  questions : Array[UserQuestion]
+}
+pub fn AskUserPayload::equal(Self, Self) -> Bool
+pub fn AskUserPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn AskUserPayload::not_equal(Self, Self) -> Bool
+pub fn AskUserPayload::to_json(Self) -> @json.Json
+pub fn AskUserPayload::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for AskUserPayload
+pub impl @json.ToJson for AskUserPayload
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Command {
   Prompt(content~ : Content, submission_id~ : String?)
   Steer(content~ : Content, submission_id~ : String?)
@@ -72,6 +92,7 @@ pub(all) enum Command {
   GoalSet(text~ : String, auto~ : Bool)
   GoalClear
   ApprovalDecision(id~ : String, allow~ : Bool)
+  AnswerQuestion(UserQuestionAnswer)
 }
 pub fn Command::equal(Self, Self) -> Bool
 pub fn Command::not_equal(Self, Self) -> Bool
@@ -123,6 +144,9 @@ pub(all) enum Event {
   ToolCallDecodeError(tool_call_id~ : String, tool_name~ : String, error~ : String)
   ApprovalRequested(id~ : String, tool_name~ : String, detail~ : String, body~ : String?)
   ApprovalResolved(id~ : String, outcome~ : String)
+  QuestionSnapshot(UserQuestionSnapshot)
+  QuestionResolved(UserQuestionAnswer, input~ : QuestionInput?)
+  QuestionAnswerRejected(id~ : String, error~ : String)
   SteerApplied(kind~ : String, content~ : Content, submission_id~ : String?)
   SteerDropped(content~ : Content, submission_id~ : String?)
   BackgroundNotice(content~ : String)
@@ -353,6 +377,21 @@ pub fn McpTransport::not_equal(Self, Self) -> Bool
 pub fn McpTransport::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub(all) struct PendingUserQuestion {
+  id : String
+  session : String
+  questions : Array[UserQuestion]
+}
+pub fn PendingUserQuestion::accepts(Self, UserQuestionAnswer) -> Bool
+pub fn PendingUserQuestion::equal(Self, Self) -> Bool
+pub fn PendingUserQuestion::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn PendingUserQuestion::not_equal(Self, Self) -> Bool
+pub fn PendingUserQuestion::to_json(Self) -> @json.Json
+pub fn PendingUserQuestion::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for PendingUserQuestion
+pub impl @json.ToJson for PendingUserQuestion
+
+#derive(Eq, @debug.Debug)
 pub(all) enum PredictionOutcome {
   Completed(text~ : String?, input_tokens~ : Int32, output_tokens~ : Int32)
   Skipped
@@ -379,6 +418,12 @@ pub fn PredictionRecord::to_json(Self) -> @json.Json
 pub fn PredictionRecord::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PredictionRecord
 pub impl @json.ToJson for PredictionRecord
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct QuestionInput {
+  submission_id : String
+  text : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RunRequest {
@@ -533,6 +578,48 @@ pub fn Usage::equal(Self, Self) -> Bool
 pub fn Usage::not_equal(Self, Self) -> Bool
 pub fn Usage::to_json(Self) -> @json.Json
 pub fn Usage::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UserQuestion {
+  id : String
+  title : String
+  options : Array[String]?
+}
+pub fn UserQuestion::equal(Self, Self) -> Bool
+pub fn UserQuestion::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn UserQuestion::not_equal(Self, Self) -> Bool
+pub fn UserQuestion::to_json(Self) -> @json.Json
+pub fn UserQuestion::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for UserQuestion
+pub impl @json.ToJson for UserQuestion
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UserQuestionAnswer {
+  id : String
+  session : String
+  answers : Map[String, String]?
+}
+pub fn UserQuestionAnswer::equal(Self, Self) -> Bool
+pub fn UserQuestionAnswer::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn UserQuestionAnswer::not_equal(Self, Self) -> Bool
+pub fn UserQuestionAnswer::submission_id(Self) -> String
+pub fn UserQuestionAnswer::to_json(Self) -> @json.Json
+pub fn UserQuestionAnswer::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for UserQuestionAnswer
+pub impl @json.ToJson for UserQuestionAnswer
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UserQuestionSnapshot {
+  generation : Int32
+  requests : Array[PendingUserQuestion]
+}
+pub fn UserQuestionSnapshot::equal(Self, Self) -> Bool
+pub fn UserQuestionSnapshot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn UserQuestionSnapshot::not_equal(Self, Self) -> Bool
+pub fn UserQuestionSnapshot::to_json(Self) -> @json.Json
+pub fn UserQuestionSnapshot::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for UserQuestionSnapshot
+pub impl @json.ToJson for UserQuestionSnapshot
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Worktree {

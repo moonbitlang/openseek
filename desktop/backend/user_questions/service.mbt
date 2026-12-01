@@ -90,10 +90,7 @@ pub fn Service::answer(
     raise QuestionError("question request no longer exists")
   }
   let outcome = if answer.answers is Some(answers) {
-    guard answers.length() == entry.pending.questions.length() &&
-      entry.pending.questions.all(question => {
-        answers.get(question.id).map_or(false, text => !text.is_blank())
-      }) else {
+    guard entry.pending.accepts(answer) else {
       raise QuestionError("answer every question, or skip the request")
     }
     Answered(answers.copy())
@@ -113,7 +110,7 @@ pub fn Service::answer(
     questions=entry.pending.questions,
     answers=answer.answers,
   )
-  self.inputs.push((answer.session, response.encode(), answer.id + "-result"))
+  self.inputs.push((answer.session, response.encode(), answer.submission_id()))
   self.changed.broadcast()
 }
 

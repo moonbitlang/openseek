@@ -1,34 +1,4 @@
 ///|
-fn encode_question_response(
-  request_id : String,
-  questions : Array[@protocol.UserQuestion],
-  answers : Map[String, String]?,
-) -> String {
-  let status = if answers is Some(_) { "answered" } else { "skipped" }
-  let output = StringBuilder()
-  output.write_string(
-    "<user_question_response request_id=\"\{attribute(request_id)}\" status=\"\{status}\">\n",
-  )
-  for question in questions {
-    output.write_string("<question id=\"\{attribute(question.id)}\">\n")
-    output.write_string("<title>\{attribute(question.title)}</title>\n")
-    if question.options is Some(options) {
-      output.write_string("<options>\n")
-      for option in options {
-        output.write_string("<option>\{attribute(option)}</option>\n")
-      }
-      output.write_string("</options>\n")
-    }
-    if answers is Some(answers) && answers.get(question.id) is Some(answer) {
-      output.write_string("<answer>\{attribute(answer)}</answer>\n")
-    }
-    output.write_string("</question>\n")
-  }
-  output.write_string("</user_question_response>")
-  output.to_string()
-}
-
-///|
 /// Parse the canonical envelope emitted by the host. Text nodes are escaped,
 /// so a user's literal closing tag cannot terminate a question or an answer.
 /// Incomplete/malformed envelopes fall back to the ordinary transcript text.

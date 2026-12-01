@@ -124,9 +124,17 @@ pub async fn McpRegistry::serve(
   self : McpRegistry,
   scope : @agent_runtime.AgentTaskScope,
   image_directory? : String,
+  ask_user? : async (@protocol.AskUserPayload) -> String,
 ) -> @mcphost.Service? {
-  guard !self.servers.is_empty() else { return None }
-  Some(@mcphost.Service::start(scope.group(), self.servers, image_directory?))
+  guard ask_user is Some(_) || !self.servers.is_empty() else { return None }
+  Some(
+    @mcphost.Service::start(
+      scope.group(),
+      self.servers,
+      image_directory?,
+      ask_user?,
+    ),
+  )
 }
 
 ///|

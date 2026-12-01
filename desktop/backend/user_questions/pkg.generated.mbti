@@ -2,8 +2,8 @@
 package "openseek_desktop/backend/user_questions"
 
 import {
+  "moonbitlang/openseek_protocol",
   "openseek_desktop/backend/mcp",
-  "openseek_desktop/protocol",
 }
 
 // Values
@@ -19,10 +19,10 @@ pub impl Show for QuestionError
 // Types and methods
 type Service
 pub fn Service::Service() -> Self
-pub fn Service::answer(Self, @protocol.UserQuestionAnswer) -> Unit raise QuestionError
-pub fn Service::request(Self, String, @protocol.AskUserPayload) -> String raise
+pub fn Service::answer(Self, @openseek_protocol.UserQuestionAnswer) -> Unit raise QuestionError
+pub fn Service::request(Self, String, @openseek_protocol.AskUserPayload) -> String raise
 pub async fn Service::run(Self, async (String, String, String) -> Unit, (String, String) -> Unit) -> Unit
-pub fn Service::snapshot(Self) -> @protocol.UserQuestionSnapshot
+pub fn Service::snapshot(Self) -> @openseek_protocol.UserQuestionSnapshot
 pub fn Service::take_inputs(Self) -> Array[(String, String, String)]
 pub fn Service::tool(Self, async (String) -> Unit, () -> Unit) -> @mcp.Tool
 

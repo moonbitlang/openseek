@@ -253,6 +253,7 @@ fn ends_with_turn(command : @wire.Command) -> Bool {
     Cancel | Steer(..) | ApprovalDecision(..) => true
     Prompt(..)
     | Compact
+    | AnswerQuestion(_)
     | GoalSet(..)
     | GoalClear
     | JobsSnapshot(..)

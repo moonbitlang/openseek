@@ -4,6 +4,7 @@ package "moonbitlang/openseek/mcp/host"
 import {
   "moonbitlang/core/async",
   "moonbitlang/openseek/mcp/tools",
+  "moonbitlang/openseek_protocol",
 }
 
 // Values
@@ -13,7 +14,7 @@ import {
 // Types and methods
 type Service
 pub fn Service::env(Self) -> Map[String, String]
-pub async fn Service::start(@async.TaskGroup, Array[@tools.Server], image_directory? : String) -> Self
+pub async fn Service::start(@async.TaskGroup, Array[@tools.Server], image_directory? : String, ask_user? : async (@openseek_protocol.AskUserPayload) -> String) -> Self
 
 // Type aliases
 

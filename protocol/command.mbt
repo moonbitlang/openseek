@@ -45,6 +45,7 @@ pub(all) enum Command {
   /// commands like this one") would have to say what the grant's equivalence
   /// class is, which nothing on either end of this wire can currently define.
   ApprovalDecision(id~ : String, allow~ : Bool)
+  AnswerQuestion(UserQuestionAnswer)
 }
 
 ///|
@@ -84,6 +85,8 @@ pub fn Command::to_json(self : Command) -> Json {
         { "command": "goal", "action": "set", "text": text }
       }
     GoalClear => { "command": "goal", "action": "clear" }
+    AnswerQuestion(answer) =>
+      { "command": "question_answer", "answer": answer.to_json() }
     ApprovalDecision(id~, allow~) =>
       { "command": "approval", "id": id, "allow": allow }
   }
@@ -194,6 +197,12 @@ pub fn Command::parse(line : Json) -> Result[Command, String] {
     { "command": "approval", "id": String(_), .. } =>
       Err("expected a boolean \"allow\" field")
     { "command": "approval", .. } => Err("expected a string \"id\" field")
+    { "command": "question_answer", "answer": value, .. } => {
+      let answer : UserQuestionAnswer = @json.from_json(value) catch {
+        error => return Err("invalid question answer: \{error}")
+      }
+      Ok(AnswerQuestion(answer))
+    }
     { "command": String(other), .. } => Err("unknown command: \{other}")
     _ => Err("expected a {\"command\": ...} object")
   }

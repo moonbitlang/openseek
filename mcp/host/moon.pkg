@@ -9,11 +9,8 @@ import {
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
   "moonbitlang/x/crypto",
-}
-
-import {
   "moonbitlang/core/json",
-} for "wbtest"
+}
 
 supported_targets = "+wasm+native"
 

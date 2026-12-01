@@ -490,6 +490,7 @@ fn event_card(
         step_label~,
         session_id=subrun.parent,
       )
+    QuestionRequested(_) | QuestionResolved(_) => @html.text("")
     Tool(result) => tool_card(seq, time, result, escalated, tags, subrun)
     Runtime(notice) => runtime_card(seq, time, notice.content())
     Summary(summary) => summary_card(seq, time, summary)
@@ -1896,6 +1897,7 @@ fn terminal_projects_model_message(
 fn item_projects_model_message(item : @agent_session.SessionItem) -> Bool {
   match item {
     User(_) | Runtime(_) | Summary(_) | Assistant(_) | Tool(_) => true
+    QuestionRequested(_) | QuestionResolved(_) => false
     Terminal(terminal) => terminal_projects_model_message(terminal)
   }
 }
@@ -1964,7 +1966,11 @@ fn model_message_origins(
       Runtime(_) => FromRuntime
       Summary(summary) =>
         FromSummary(from=summary.from_sequence(), to=summary.to_sequence())
-      Assistant(_) | Tool(_) | Terminal(_) => Other
+      Assistant(_)
+      | Tool(_)
+      | Terminal(_)
+      | QuestionRequested(_)
+      | QuestionResolved(_) => Other
     }
   }
   model_message_labels(
@@ -2024,8 +2030,8 @@ fn[T] model_message_labels(
       continue
     }
     match event.item() {
-      // Labeled above at the start of its covered range.
-      Summary(_) => ()
+      // Summaries are labeled above; question state has no model message.
+      Summary(_) | QuestionRequested(_) | QuestionResolved(_) => ()
       Assistant(message) => {
         flush_pending_tool_labels(pending_tool_calls, out, unbacked~)
         out.push(label_of(event))

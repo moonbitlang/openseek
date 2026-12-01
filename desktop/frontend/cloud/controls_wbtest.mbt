@@ -718,3 +718,38 @@ test "only a question a live snapshot newly publishes is reported" {
   let answered = approval_answer(asked, true).conversations["session"]
   assert_true(answered.published_approval(before) is None)
 }
+
+///|
+test "partial or older Cloud control snapshots cannot revive or lose questions" {
+  let conversation = controls_fixture().conversations["session"]
+  let control = conversation.control.unwrap()
+  let pending : @protocol.UserQuestionSnapshot = {
+    generation: 4,
+    requests: [
+      {
+        id: "request",
+        session: "session",
+        questions: [{ id: "q", title: "Which?", options: None, }],
+      },
+    ],
+  }
+  let with_question = conversation.control_snapshot(None, {
+    ..control,
+    questions: Some(pending),
+  })
+  assert_true(with_question.questions.awaits_answer("session"))
+  assert_true(
+    with_question.control_snapshot(None, control).questions.awaits_answer(
+      "session",
+    ),
+  )
+  let answered = with_question.control_snapshot(None, {
+    ..control,
+    questions: Some({ generation: 5, requests: [], }),
+  })
+  assert_false(
+    answered.control_snapshot(None, { ..control, questions: Some(pending), }).questions.awaits_answer(
+      "session",
+    ),
+  )
+}
