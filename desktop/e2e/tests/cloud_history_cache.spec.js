@@ -2,8 +2,6 @@ import { test, expect } from './support/test.js';
 import { historyCacheRows } from './support/cloud_history_cache.js';
 import { CloudHarness, cloudOrigin, sessionA, sessionB, settledResponse } from './support/cloud_harness.js';
 
-const cacheOrigin = 'https://cloud.moonbitlang.com';
-
 for (const desktop of [true, false]) {
   test(`${desktop ? 'desktop files' : 'browser IndexedDB'} reopen cached Cloud turns offline and revalidate them after restart`, async ({ page }) => {
     const cloud = new CloudHarness(page, { desktop });
@@ -46,7 +44,7 @@ for (const desktop of [true, false]) {
           tx.oncomplete = () => { db.close(); resolve(); };
           tx.onabort = () => reject(tx.error);
         };
-      }), [cacheOrigin, sessionB]);
+      }), [cloudOrigin, sessionB]);
     }
 
     let releaseList;
@@ -168,7 +166,7 @@ test('logout clears only its account and fences a delayed history response befor
   const account = page.getByRole('region', { name: 'Account', exact: true });
   await account.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(account.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect.poll(async () => (await historyCacheRows(page)).filter(row => row.origin === cacheOrigin && row.user === '123').length).toBe(0);
+  await expect.poll(async () => (await historyCacheRows(page)).filter(row => row.origin === cloudOrigin && row.user === '123').length).toBe(0);
   release();
   expect((await delayedResponse).status()).toBe(200);
   cloud.pauseHistory = null;
@@ -182,7 +180,7 @@ test('logout clears only its account and fences a delayed history response befor
   await expect(page.locator('#transcript')).not.toContainText('Old account answer');
   await expect.poll(async () => (await historyCacheRows(page)).filter(row => row.user === '789').length).toBe(1);
   const rows = await historyCacheRows(page);
-  expect(rows.filter(row => row.origin === cacheOrigin && row.user === '123')).toEqual([]);
-  expect(rows.filter(row => row.origin !== cacheOrigin || row.user === '456')).toHaveLength(2);
+  expect(rows.filter(row => row.origin === cloudOrigin && row.user === '123')).toEqual([]);
+  expect(rows.filter(row => row.origin !== cloudOrigin || row.user === '456')).toHaveLength(2);
   expect(JSON.stringify(rows)).not.toContain('ts_fixture');
 });

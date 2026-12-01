@@ -1,13 +1,4 @@
 ///|
-/// Existing overseas IndexedDB rows use this origin as their storage key.
-let history_cache_origin : String = if @cloud_client.cloud_origin ==
-  @protocol.CloudOrigin {
-  "https://cloud.moonbitlang.com"
-} else {
-  @cloud_client.cloud_origin
-}
-
-///|
 priv struct BrowserHistoryCache {
   mutex : @async.Mutex
   mut epoch : Int32
@@ -113,7 +104,7 @@ fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
               store
               .index("account")
               .delete_all(
-                key=Array([String(history_cache_origin), String(user)]),
+                key=Array([String(@cloud_client.cloud_origin), String(user)]),
               )
             },
           ),
@@ -162,14 +153,14 @@ async fn State::indexed_history_cache(
     },
     (name, store) => {
       let key : @indexeddb.Key = Array([
-        String(history_cache_origin),
+        String(@cloud_client.cloud_origin),
         String(user),
         String(session.unwrap_or("")),
       ])
       match action {
         List => {
           let account : @indexeddb.Key = Array([
-            String(history_cache_origin),
+            String(@cloud_client.cloud_origin),
             String(user),
           ])
           let index = store.index("account")
@@ -182,14 +173,14 @@ async fn State::indexed_history_cache(
         Read(..) => store.get(key)
         Write(session~, page~, ..) if name == "catalog" =>
           store.put({
-            "origin": history_cache_origin,
+            "origin": @cloud_client.cloud_origin,
             "user": user,
             "session": session,
             "label": page.label(session),
           })
         Write(session~, page~, ..) =>
           store.put({
-            "origin": history_cache_origin,
+            "origin": @cloud_client.cloud_origin,
             "user": user,
             "session": session,
             "page": page.to_json(),
