@@ -1,30 +1,8 @@
 ///|
-/// Default endpoint base: DeepSeek's Anthropic-compatible Messages API, `/v1`
-/// included (`/messages` is appended). This is NOT the chat-completions base
-/// the agent's own client talks to (`https://api.deepseek.com`), so the tool
-/// deliberately does not reuse `--api-url` — only the API key is shared.
-const DefaultBaseUrl : String = "https://api.deepseek.com/anthropic/v1"
-
-///|
-/// Default Anthropic-format model name for the auxiliary search call. The
-/// flash tier's canonical name is `deepseek-flash`, and the retired
-/// `deepseek-v4-flash` name is only a temporary alias for it: the call exists
-/// to trigger native search and return result blocks, not to think.
-const DefaultSearchModel : String = "deepseek-flash"
-
-///|
-/// `anthropic-version` header value sent on every request.
-const AnthropicVersion : String = "2023-06-01"
-
-///|
-/// Upper bound on generated tokens for the Messages request. The searching
-/// model's prose is discarded (only result blocks and citations survive), so
-/// this caps cost, not quality.
-const DefaultMaxTokens : Int32 = 4096
-
-///|
-/// Maximum native `web_search` server-tool uses per request.
-const DefaultMaxUses : Int32 = 5
+/// Default endpoint: DeepSeek's standalone Search API (`/v1/tools/search`).
+/// Separate from the chat-completions endpoint (`--api-url`), so a custom chat
+/// proxy is never silently reused unless an explicit search URL is provided.
+const DefaultSearchUrl : String = "https://api.deepseek.com/v1/tools/search"
 
 ///|
 /// Upper bound on sources returned to the model. Owned by this consumer, not
@@ -33,19 +11,26 @@ const DefaultMaxUses : Int32 = 5
 const DefaultMaxResults : Int32 = 8
 
 ///|
-/// Wall bound on one whole search call. Server-side search runs a model turn
-/// with up to `max_uses` searches, so it is bounded like a chat request, not
-/// like a plain HTTP fetch.
-const DefaultTimeoutMs : Int32 = 120_000
+/// DeepSeek `/v1/tools/search` accepts `count` in `1..=50`.
+const MaxApiCount : Int32 = 50
 
 ///|
-/// Input cap: a query is a question, not a document.
-const MaxQueryChars : Int32 = 2_000
+/// Maximum characters rendered per source summary in the model-facing text
+/// output. DeepSeek's LLM-oriented `summary` field is typically 600–800 chars.
+const MaxRenderedSummaryChars : Int32 = 800
 
 ///|
-/// One citeable source parsed out of a `web_search_tool_result` block.
-/// `snippet` is joined in from a `text` block's citations by URL — the result
-/// items themselves typically carry none.
+/// Wall bound on one search call.
+const DefaultTimeoutMs : Int32 = 60_000
+
+///|
+/// Input cap matching DeepSeek `/v1/tools/search` (1..=128 Unicode characters).
+const MaxQueryChars : Int32 = 128
+
+///|
+/// One citeable source parsed out of a `/v1/tools/search` result item.
+/// `snippet` prefers DeepSeek's LLM-oriented `summary` and falls back to the
+/// shorter `snippet` when `summary` is absent or blank.
 priv struct WebSource {
   url : String
   title : String?
@@ -78,34 +63,26 @@ impl Show for SearchFailure with fn output(
 }
 
 ///|
-/// Tool definition for `web_search`: search the web through DeepSeek's native
-/// server-side search and return a bounded, citeable source list.
+/// Tool definition for `web_search`: search the web through DeepSeek's
+/// `/v1/tools/search` API (or a compatible proxy endpoint) and return a
+/// bounded, citeable source list.
 ///
 /// ## Arguments
-/// - `query` (string, required): the search query; non-blank, at most
-///   `MaxQueryChars` characters.
+/// - `query` (string, required): concise search query; non-blank, at most
+///   `MaxQueryChars` Unicode characters. Supports `site:`, `-site:`, and quoted
+///   phrases.
 ///
 /// ## Result
-/// - `Respond` with a markdown source list (`- [title](url) — snippet
+/// - `Respond` with a markdown source list (`- [title](url) — summary
 ///   (published)`), a refine-the-query note when the result cap dropped
 ///   sources, and a standing cite-your-sources instruction.
 /// - Malformed arguments, provider errors, and timeouts produce
 ///   `Respond(is_error=true)` so the model can rephrase or move on — a failed
 ///   search never breaks the turn.
-///
-/// The backend is one DeepSeek Anthropic-compatible Messages call carrying the
-/// native `web_search_20250305` server tool: each search costs a model turn,
-/// but returns structured result blocks; absence of those blocks is an error
-/// rather than a prose-scraping fallback. Only the DeepSeek API key is shared
-/// with the agent's own client — the endpoint base is separate (see
-/// `DefaultBaseUrl`), so `--api-url` proxies are not consulted.
 pub fn definition(
   api_key~ : String,
-  base_url~ : String = DefaultBaseUrl,
-  model~ : String = DefaultSearchModel,
+  search_url~ : String = DefaultSearchUrl,
   max_results~ : Int32 = DefaultMaxResults,
-  max_uses~ : Int32 = DefaultMaxUses,
-  max_tokens~ : Int32 = DefaultMaxTokens,
   timeout_ms~ : Int32 = DefaultTimeoutMs,
 ) -> @agent_tool.AgentToolDefinition {
   AgentToolDefinition(
@@ -113,55 +90,59 @@ pub fn definition(
     name="web_search",
     concurrent_safe=true,
     description=(
-      #|Search the web for current information. Returns a list of source URLs with titles and snippets. Use it when the answer may have changed since your training data or lives outside this workspace — current releases, external documentation, error messages you do not recognize. Independent questions? Issue SEVERAL web_search calls in the same step — they run concurrently. Cite relevant sources using numbered Markdown footnotes: put [^1] after the supported claim and [^1]: [Source title](URL) at the end. Reuse a number for the same source and location. Cite only sources that support the claim.
+      #|Search the web for current information. Returns a list of source URLs with titles and summaries. Use it when the answer may have changed since your training data or lives outside this workspace — current releases, external documentation, error messages you do not recognize. Keep each `query` concise (at most 128 characters; supports `site:`, `-site:`, and quoted phrases). Independent questions? Issue SEVERAL web_search calls in the same step — they run concurrently. Cite relevant sources using numbered Markdown footnotes: put [^1] after the supported claim and [^1]: [Source title](URL) at the end. Reuse a number for the same source and location. Cite only sources that support the claim.
     ),
     schema=JsonSchema({
       "type": "object",
       "properties": {
-        "query": { "type": "string", "description": "The search query." },
+        "query": {
+          "type": "string",
+          "description": "Concise search query (1–128 characters; supports site:, -site:, and quotes).",
+        },
       },
       "required": ["query"],
       "additionalProperties": false,
     }),
     execute=Async(arguments => {
-      execute(
-        api_key, base_url, model, max_results, max_uses, max_tokens, timeout_ms,
-        arguments,
-      )
+      execute(api_key, search_url, max_results, timeout_ms, arguments)
     }),
   )
 }
 
 ///|
+fn unicode_char_count(text : String) -> Int32 {
+  let mut count = 0
+  for _ in text {
+    count += 1
+  }
+  count
+}
+
+///|
 async fn execute(
   api_key : String,
-  base_url : String,
-  model : String,
+  search_url : String,
   max_results : Int32,
-  max_uses : Int32,
-  max_tokens : Int32,
   timeout_ms : Int32,
   arguments : Json,
 ) -> @agent_tool.ToolAction {
-  guard arguments is { "query": String(query), .. } && !query.is_blank() else {
+  guard arguments is { "query": String(raw_query), .. } && !raw_query.is_blank() else {
     return @agent_tool.respond(
       "error: web_search requires a non-empty string `query`",
       is_error=true,
     )
   }
-  guard query.length() <= MaxQueryChars else {
+  let query = raw_query.trim().to_owned()
+  guard unicode_char_count(query) <= MaxQueryChars else {
     return @agent_tool.respond(
-      "error: web_search query exceeds \{MaxQueryChars} chars — ask one focused question",
+      "error: web_search query exceeds \{MaxQueryChars} chars — use concise search keywords",
       is_error=true,
     )
   }
   let outcome = perform_search(
     api_key~,
-    base_url~,
-    model~,
+    search_url~,
     max_results~,
-    max_uses~,
-    max_tokens~,
     timeout_ms~,
     query,
   ) catch {
@@ -202,50 +183,24 @@ fn markdown_label(text : String) -> String {
 }
 
 ///|
-/// One search: POST the Messages request with the native server tool, bounded
-/// by `timeout_ms`, and map the response to a normalized outcome.
+/// One search: POST to DeepSeek's `/v1/tools/search` (or a compatible proxy),
+/// bounded by `timeout_ms`, and map the response to a normalized outcome.
 async fn perform_search(
   api_key~ : String,
-  base_url~ : String,
-  model~ : String,
+  search_url~ : String,
   max_results~ : Int32,
-  max_uses~ : Int32,
-  max_tokens~ : Int32,
   timeout_ms~ : Int32,
   query : String,
 ) -> SearchOutcome {
-  let body : Json = {
-    "model": Json(model),
-    "max_tokens": Json(max_tokens),
-    "messages": [
-      {
-        "role": "user",
-        "content": [
-          {
-            "type": "text",
-            "text": Json("Perform a web search for the query: \{query}"),
-          },
-        ],
-      },
-    ],
-    "tools": [
-      {
-        "type": "web_search_20250305",
-        "name": "web_search",
-        "max_uses": Json(max_uses),
-      },
-    ],
-  }
-  let endpoint = "\{base_url}/messages"
-  @deepseek_user.attach(endpoint, body)
-  // Official DeepSeek expects `x-api-key`; an Anthropic-compatible proxy may
-  // expect `Authorization: Bearer` — send both so either resolves.
+  // Request one extra item when below the API ceiling so we can tell whether
+  // more results existed beyond `max_results` and set `truncated` accurately.
+  let capped_max = Int32::max(1, max_results)
+  let request_count = Int32::min(capped_max + 1, MaxApiCount)
+  let body : Json = { "query": Json(query), "count": Json(request_count) }
   let attempt = () => {
-    @http.post_text(endpoint, body.stringify(), headers={
+    @http.post_text(search_url, body.stringify(), headers={
       "Content-Type": "application/json",
-      "X-Api-Key": api_key,
       "Authorization": "Bearer \{api_key}",
-      "Anthropic-Version": AnthropicVersion,
     })
   }
   guard @async.with_timeout_opt(timeout_ms, attempt)
@@ -261,14 +216,14 @@ async fn perform_search(
   let payload = @json.parse(text) catch {
     _ => raise SearchFailure("DeepSeek search response is not JSON")
   }
-  parse_search_response(payload, max_results~)
+  parse_search_response(payload, max_results=capped_max)
 }
 
 ///|
-/// Best-effort human message from an error body: the Anthropic-style
-/// `error.message` (or flat `error`/`message` string) when present, else the
-/// raw body capped to one short line — gateways return HTML pages that must
-/// not flood the transcript.
+/// Best-effort human message from an error body: the nested `error.message`
+/// (or flat `error`/`message` string) when present, else the raw body capped
+/// to one short line — gateways return HTML pages that must not flood the
+/// transcript.
 fn error_detail(text : String) -> String {
   let parsed = @json.parse(text) catch {
     _ => return @agent_tool.brief_line(text, limit=200)
@@ -282,99 +237,74 @@ fn error_detail(text : String) -> String {
 }
 
 ///|
-/// Map a DeepSeek Anthropic Messages response to a normalized outcome. Walks
-/// `web_search_tool_result` blocks for citeable `web_search_result` items,
-/// joins each to its citation excerpt as `snippet` (the excerpt lives in a
-/// separate `text` block's `citations[]`, keyed by URL, first occurrence
-/// wins), dedupes by URL (a `max_uses > 1` request can surface the same URL
-/// across searches), and cuts to `max_results`. Raises when native search
-/// produced no result block at all — that is a provider misfire, not an empty
-/// result.
+/// Trim an RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SS...`) down to its calendar
+/// date for concise display; leave non-ISO date strings untouched.
+fn normalize_published_at(raw : String) -> String {
+  let trimmed = raw.trim().to_owned()
+  if trimmed.length() >= 10 &&
+    trimmed =~ (re"^[0-9]{4}-[0-9]{2}-[0-9]{2}T", before~) &&
+    before.is_empty() {
+    trimmed[:10].to_owned()
+  } else {
+    trimmed
+  }
+}
+
+///|
+/// Map a DeepSeek `/v1/tools/search` JSON response (`{ "results": [...] }`) to
+/// a normalized outcome. Prefers each item's LLM-oriented `summary` and falls
+/// back to `snippet`, dedupes by URL, and cuts to `max_results`.
 fn parse_search_response(
   payload : Json,
   max_results~ : Int32,
 ) -> SearchOutcome raise {
-  guard payload is { "content": Array(blocks), .. } else {
-    raise SearchFailure("DeepSeek search response has no content blocks")
+  guard payload is { "results": Array(items), .. } else {
+    raise SearchFailure("DeepSeek search response has no results array")
   }
-  // url → cited_text from every text block's citations; the snippet source.
-  let snippets : Map[String, String] = Map([])
-  for block in blocks {
-    guard block is { "type": "text", .. } else { continue }
-    guard block is { "citations": Array(citations), .. } else { continue }
-    for citation in citations {
-      guard citation is { "url": String(url), "cited_text": String(cited), .. } &&
-        url != "" &&
-        cited != "" else {
-        continue
-      }
-      if !snippets.contains(url) {
-        snippets[url] = cited
-      }
-    }
-  }
-  let mut found_result_block = false
   let sources : Array[WebSource] = []
-  let error_codes : Array[String] = []
   let mut dropped = false
-  for block in blocks {
-    guard block is { "type": "web_search_tool_result", .. } else { continue }
-    found_result_block = true
-    // A server-side search failure arrives as an OBJECT content
-    // (`{"type":"web_search_tool_result_error","error_code":...}`) instead of
-    // the item array. Collect the code rather than skipping, so an all-error
-    // response raises below instead of rendering as a clean "No results
-    // found." the model would trust.
-    if block is { "content": { .. } as error_content, .. } {
-      let code = match error_content {
-        { "error_code": String(code), .. } => code
-        _ => "unknown error"
-      }
-      error_codes.push(code)
+  for item in items {
+    guard item is { "url": String(raw_url), .. } && !raw_url.is_blank() else {
       continue
     }
-    guard block is { "content": Array(items), .. } else { continue }
-    for item in items {
-      guard item is { "type": "web_search_result", "url": String(url), .. } &&
-        url != "" else {
-        continue
-      }
-      if sources.any(source => source.url == url) {
-        continue
-      }
-      if sources.length() >= max_results {
-        dropped = true
-        continue
-      }
-      let title = match item {
-        { "title": String(title), .. } if title != "" => Some(title)
-        _ => None
-      }
-      let published_at = match item {
-        { "page_age": String(age), .. } if age != "" => Some(age)
-        _ => None
-      }
-      sources.push({ url, title, snippet: snippets.get(url), published_at, })
+    let url = raw_url.trim().to_owned()
+    if sources.any(source => source.url == url) {
+      continue
     }
-  }
-  guard found_result_block else {
-    raise SearchFailure(
-      "DeepSeek returned no web_search_tool_result blocks; the request may not have triggered native web search",
-    )
-  }
-  // Partial failures (one errored search among successful ones) still return
-  // the gathered sources; only an all-error response is a tool error.
-  if sources.is_empty() && !error_codes.is_empty() {
-    raise SearchFailure(
-      "DeepSeek native web search failed server-side: \{error_codes.join(", ")}",
-    )
+    if sources.length() >= max_results {
+      dropped = true
+      continue
+    }
+    let title = match item {
+      { "title": String(title), .. } if !title.is_blank() => Some(title)
+      _ => None
+    }
+    let summary = match item {
+      { "summary": String(summary), .. } if !summary.is_blank() => Some(summary)
+      _ => None
+    }
+    let snippet = match summary {
+      Some(_) => summary
+      None =>
+        match item {
+          { "snippet": String(snippet), .. } if !snippet.is_blank() =>
+            Some(snippet)
+          _ => None
+        }
+    }
+    let published_at = match item {
+      { "date": String(date), .. } if !date.is_blank() =>
+        Some(normalize_published_at(date))
+      _ => None
+    }
+    sources.push({ url, title, snippet, published_at, })
   }
   { sources, truncated: dropped, }
 }
 
 ///|
 /// Format a search outcome as one model-facing text block: a markdown source
-/// list with snippet and date metadata (or `No results found.`), a
+/// list with summary and date metadata (or `No results found.`), a
 /// refine-the-query note when truncated, and a standing cite-your-sources
 /// instruction.
 fn format_output(outcome : SearchOutcome) -> String {
@@ -395,7 +325,9 @@ fn format_output(outcome : SearchOutcome) -> String {
         )
         let meta : Array[String] = []
         if source.snippet is Some(snippet) {
-          meta.push(@agent_tool.brief_line(snippet, limit=300))
+          meta.push(
+            @agent_tool.brief_line(snippet, limit=MaxRenderedSummaryChars),
+          )
         }
         if source.published_at is Some(published) {
           let capped = @agent_tool.brief_line(published, limit=40)
@@ -466,13 +398,13 @@ test "host_label extracts the hostname and falls back to the raw string" {
 }
 
 ///|
-test "parse_search_response treats a missing result block as a provider error" {
+test "parse_search_response treats a missing results array as a provider error" {
   let _ = parse_search_response(
     { "content": [{ "type": "text", "text": "just prose" }] },
     max_results=8,
   ) catch {
     error => {
-      assert_true("\{error}".contains("no web_search_tool_result blocks"))
+      assert_true("\{error}".contains("no results array"))
       return
     }
   }
@@ -498,57 +430,40 @@ test "error_detail extracts the provider message and caps raw bodies" {
 }
 
 ///|
-test "parse_search_response raises on an all-error result block" {
-  let _ = parse_search_response(
-    {
-      "content": [
-        {
-          "type": "web_search_tool_result",
-          "content": {
-            "type": "web_search_tool_result_error",
-            "error_code": "max_uses_exceeded",
-          },
-        },
-      ],
-    },
-    max_results=8,
-  ) catch {
-    error => {
-      assert_true("\{error}".contains("failed server-side: max_uses_exceeded"))
-      return
-    }
-  }
-  fail("expected the error block to raise")
+test "parse_search_response handles an empty results array cleanly" {
+  let outcome = parse_search_response({ "results": [] }, max_results=8)
+  assert_eq(outcome.sources.length(), 0)
+  assert_false(outcome.truncated)
 }
 
 ///|
-test "parse_search_response keeps sources from a partially errored response" {
+test "parse_search_response prefers summary and falls back to snippet" {
   let outcome = parse_search_response(
     {
-      "content": [
+      "results": [
         {
-          "type": "web_search_tool_result",
-          "content": {
-            "type": "web_search_tool_result_error",
-            "error_code": "too_many_requests",
-          },
+          "url": "https://example.com/a",
+          "title": "A",
+          "summary": "Long summary for model",
+          "snippet": "Short snippet",
+          "date": "2026-11-25T16:00:00+00:00",
         },
         {
-          "type": "web_search_tool_result",
-          "content": [
-            {
-              "type": "web_search_result",
-              "url": "https://example.com/a",
-              "title": "Example A",
-            },
-          ],
+          "url": "https://example.com/b",
+          "title": "B",
+          "summary": "   ",
+          "snippet": "Fallback snippet",
+          "date": "November 2026",
         },
       ],
     },
     max_results=8,
   )
-  assert_eq(outcome.sources.length(), 1)
-  assert_false(outcome.truncated)
+  assert_eq(outcome.sources.length(), 2)
+  assert_eq(outcome.sources[0].snippet, Some("Long summary for model"))
+  assert_eq(outcome.sources[0].published_at, Some("2026-11-25"))
+  assert_eq(outcome.sources[1].snippet, Some("Fallback snippet"))
+  assert_eq(outcome.sources[1].published_at, Some("November 2026"))
 }
 
 ///|
@@ -580,21 +495,21 @@ test "format_output collapses, caps, and escapes provider text" {
 }
 
 ///|
-test "format_output caps runaway snippets" {
+test "format_output caps runaway summaries" {
   let outcome : SearchOutcome = {
     sources: [
       {
         url: "https://example.com/a",
         title: None,
-        snippet: Some("s".repeat(1000)),
+        snippet: Some("s".repeat(1500)),
         published_at: None,
       },
     ],
     truncated: false,
   }
   let rendered = format_output(outcome)
-  // The 300-char field cap (plus ellipsis) keeps the whole render bounded.
-  assert_true(rendered.length() < 500)
+  // The 800-char field cap (plus ellipsis) keeps the whole render bounded.
+  assert_true(rendered.length() < 1100)
   assert_true(rendered.contains("…"))
 }
 

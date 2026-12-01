@@ -1,39 +1,24 @@
 ///|
-/// A canned Anthropic-style Messages response body: two searched sources, one
-/// carrying a citation excerpt in a separate text block.
+/// A canned DeepSeek `/v1/tools/search` response body with two sources: one
+/// carrying a full LLM summary and RFC 3339 date, and one title-less URL.
 fn sample_response_body() -> String {
   (
     {
-      "content": [
+      "results": [
         {
-          "type": "server_tool_use",
-          "id": "srvtoolu_1",
-          "name": "web_search",
-          "input": { "query": "moonbit language" },
+          "url": "https://example.com/a",
+          "title": "Example A",
+          "date": "2026-01-05T10:00:00+00:00",
+          "summary": "MoonBit is a fast language.",
+          "snippet": "Short snippet.",
+          "rerank_score": 2.7,
+          "authority": 3,
         },
         {
-          "type": "web_search_tool_result",
-          "tool_use_id": "srvtoolu_1",
-          "content": [
-            {
-              "type": "web_search_result",
-              "url": "https://example.com/a",
-              "title": "Example A",
-              "page_age": "January 5, 2026",
-            },
-            { "type": "web_search_result", "url": "https://example.org/b" },
-          ],
-        },
-        {
-          "type": "text",
-          "text": "According to Example A, MoonBit is fast.",
-          "citations": [
-            {
-              "type": "citations_web_search_result_location",
-              "url": "https://example.com/a",
-              "cited_text": "MoonBit is a fast language.",
-            },
-          ],
+          "url": "https://example.org/b",
+          "title": "",
+          "summary": "",
+          "snippet": "",
         },
       ],
     } : Json).stringify()
@@ -54,7 +39,7 @@ async fn bind_test_server(skip_message : String) -> @http.Server? {
 }
 
 ///|
-async test "web_search executes end-to-end against a mock messages endpoint" {
+async test "web_search executes end-to-end against a mock /v1/tools/search endpoint" {
   @async.with_task_group(group => {
     guard bind_test_server(
         "local TCP bind unavailable; skipping web_search test",
@@ -62,11 +47,14 @@ async test "web_search executes end-to-end against a mock messages endpoint" {
       is Some(server) else {
       return
     }
+    let seen_body : Ref[String] = Ref("")
+    let seen_auth : Ref[String?] = Ref(None)
     group.spawn_bg(no_wait=true) <| () => {
       server.run_forever(
         (request, conn) => {
-          let _ = conn.read_all()
-          assert_eq(request.path, "/anthropic/v1/messages")
+          seen_auth.val = request.headers.get("authorization")
+          seen_body.val = conn.text.read_all()
+          assert_eq(request.path, "/v1/tools/search")
           conn.send_response(200, "OK", extra_headers={
             "Content-Type": "application/json",
           })
@@ -77,7 +65,7 @@ async test "web_search executes end-to-end against a mock messages endpoint" {
     }
     let tool = @web_search.definition(
       api_key="test-key",
-      base_url="http://127.0.0.1:\{server.local_addr().port}/anthropic/v1",
+      search_url="http://127.0.0.1:\{server.local_addr().port}/v1/tools/search",
     )
     assert_eq(tool.name, "web_search")
     guard tool.execute is Async(execute) else {
@@ -85,8 +73,15 @@ async test "web_search executes end-to-end against a mock messages endpoint" {
     }
     let action = execute({ "query": "moonbit language" })
     guard action is Respond(output) else { fail("expected Respond") }
-    assert_false(output.is_error)
-    assert_true(output.content.contains("[Example A](https://example.com/a)"))
+    guard !output.is_error else { fail(output.content) }
+    assert_eq(seen_auth.val, Some("Bearer test-key"))
+    assert_true(seen_body.val.contains("\"query\":\"moonbit language\""))
+    assert_true(seen_body.val.contains("\"count\":9"))
+    assert_true(
+      output.content.contains(
+        "- [Example A](https://example.com/a) — MoonBit is a fast language. (2026-01-05)",
+      ),
+    )
     assert_true(
       output.content.contains("- [example.org](https://example.org/b)"),
     )
@@ -113,7 +108,7 @@ async test "web_search surfaces a provider error as a recoverable tool error" {
             "Content-Type": "application/json",
           })
           conn.text.write(
-            "{\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+            "{\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid api key\"}}",
           )
         },
         max_connections=4,
@@ -121,7 +116,7 @@ async test "web_search surfaces a provider error as a recoverable tool error" {
     }
     let tool = @web_search.definition(
       api_key="bad-key",
-      base_url="http://127.0.0.1:\{server.local_addr().port}/anthropic/v1",
+      search_url="http://127.0.0.1:\{server.local_addr().port}/v1/deepseek/tools/search",
     )
     guard tool.execute is Async(execute) else {
       fail("expected async executor")
@@ -130,7 +125,7 @@ async test "web_search surfaces a provider error as a recoverable tool error" {
     guard action is Respond(output) else { fail("expected Respond") }
     assert_true(output.is_error)
     assert_true(output.content.contains("401"))
-    assert_true(output.content.contains("invalid x-api-key"))
+    assert_true(output.content.contains("invalid api key"))
   })
 }
 
@@ -144,8 +139,8 @@ async test "web_search rejects blank and oversized queries locally" {
   }
   assert_true(blank.is_error)
   assert_true(blank.content.contains("non-empty string `query`"))
-  // One past the tool's documented 2000-char query cap.
-  guard execute({ "query": Json("q".repeat(2001)) }) is Respond(oversized) else {
+  // One past DeepSeek `/v1/tools/search`'s 128-character query cap.
+  guard execute({ "query": Json("q".repeat(129)) }) is Respond(oversized) else {
     fail("expected Respond")
   }
   assert_true(oversized.is_error)
@@ -153,35 +148,10 @@ async test "web_search rejects blank and oversized queries locally" {
 }
 
 ///|
-/// Live check against the real DeepSeek Anthropic-compatible endpoint. Opt-in
+/// Live check against the real DeepSeek `/v1/tools/search` endpoint. Opt-in
 /// like `deepseek/client/client_realworld_test.mbt`: runs only when the
-/// `DEEPSEEK` key is exported, prints a skip notice otherwise. The real
-/// endpoint is exercised end to end — the tool must come back with at least
-/// one citeable source rendered as a markdown link, plus a success brief.
-///
-/// A typical live result looks like (this exact output came from a real run of
-/// this very test):
-///
-///     Sources:
-///     - [docs.moonbitlang.com](https://docs.moonbitlang.com/zh-cn/stable/_downloads/78d8998d78e60fd7b1b2f4c9bb2819fb/summary.md)
-///     - [docs.moonbitlang.com](https://docs.moonbitlang.com/en/stable/_downloads/78d8998d78e60fd7b1b2f4c9bb2819fb/summary.md)
-///     - [MoonBit - 计算机编程语言](https://baike.baidu.com/item/MoonBit/64190586?fr=ge_ala#1)
-///     - [MoonBit Language](https://docs.moonbitlang.com/en/stable/language/index.html)
-///     - [MoonBit: Explore the Design of an AI-Friendly Programming Language](https://llm4code.github.io/assets/pdf/papers/7.pdf#1#1)
-///     - [About us | MoonBit](https://www.moonbitlang.com/about-us)
-///     - [MoonBit](https://baike.baidu.com/item/MoonBit)
-///     - [docs.moonbitlang.cn](https://docs.moonbitlang.cn/_sources/tutorial/for-go-programmers/index.md)
-///
-///     (Showing the first 8 sources. Refine the query for more.)
-///
-///     Cite the relevant URLs above with numbered footnotes: ...
-///
-/// Only the SHAPE is stable, not the contents: which URLs surface, whether
-/// titles are present (a title-less source falls back to its hostname label,
-/// as the first two lines above show), whether citation snippets and dates
-/// are joined in, and whether the result cap actually truncates — all drift
-/// between runs.
-async test "realworld web_search performs a native search against DeepSeek" {
+/// `DEEPSEEK` key is exported, prints a skip notice otherwise.
+async test "realworld web_search performs a search against DeepSeek" {
   guard @env.get_env_var("DEEPSEEK") is Some(api_key) && api_key != "" else {
     println(
       "DEEPSEEK environment variable is not set or is empty; skipping realworld web_search test",
@@ -192,14 +162,8 @@ async test "realworld web_search performs a native search against DeepSeek" {
   guard tool.execute is Async(execute) else { fail("expected async executor") }
   let action = execute({ "query": "MoonBit programming language" })
   guard action is Respond(output) else { fail("expected Respond") }
-  // debug_inspect(output.content, content="typical live web_search output")
-  // Uncomment while iterating to see the exact current output; it stays
-  // commented because real results drift between runs (see the doc comment
-  // above) and must not become a stable fixture.
-  assert_false(output.is_error)
+  guard !output.is_error else { fail(output.content) }
   assert_true(output.content.contains("Sources:"))
-  // A real search must return at least one citeable source with a markdown
-  // link; the URL itself is provider-chosen, only the shape is stable.
   assert_true(output.content.contains("](https://"))
   guard output.brief is Some(brief) else { fail("expected a brief") }
   assert_true(brief.contains("web_search"))

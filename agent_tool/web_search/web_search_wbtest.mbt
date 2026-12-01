@@ -1,44 +1,21 @@
 ///|
-/// A canned Anthropic-style Messages response with two searched sources, one
-/// carrying a citation excerpt, plus a duplicate result item to exercise the
-/// URL dedup.
+/// A canned DeepSeek `/v1/tools/search` response with two distinct sources
+/// plus a duplicate URL to exercise deduplication.
 fn sample_response() -> Json {
   {
-    "content": [
+    "results": [
       {
-        "type": "server_tool_use",
-        "id": "srvtoolu_1",
-        "name": "web_search",
-        "input": { "query": "moonbit language" },
+        "url": "https://example.com/a",
+        "title": "Example A",
+        "date": "2026-01-05T16:00:00+00:00",
+        "summary": "MoonBit is a fast language.",
+        "snippet": "Short snippet.",
       },
+      { "url": "https://example.org/b" },
       {
-        "type": "web_search_tool_result",
-        "tool_use_id": "srvtoolu_1",
-        "content": [
-          {
-            "type": "web_search_result",
-            "url": "https://example.com/a",
-            "title": "Example A",
-            "page_age": "January 5, 2026",
-          },
-          { "type": "web_search_result", "url": "https://example.org/b" },
-          {
-            "type": "web_search_result",
-            "url": "https://example.com/a",
-            "title": "Example A duplicate",
-          },
-        ],
-      },
-      {
-        "type": "text",
-        "text": "According to Example A, MoonBit is fast.",
-        "citations": [
-          {
-            "type": "citations_web_search_result_location",
-            "url": "https://example.com/a",
-            "cited_text": "MoonBit is a fast language.",
-          },
-        ],
+        "url": "https://example.com/a",
+        "title": "Example A duplicate",
+        "summary": "Duplicate summary.",
       },
     ],
   }
@@ -58,7 +35,7 @@ test "parse_search_response cuts to max_results and flags the cut" {
 }
 
 ///|
-test "parse_search_response joins citations, dedupes, and formats" {
+test "parse_search_response extracts summaries, dedupes, and formats" {
   let outcome = parse_search_response(sample_response(), max_results=8)
   assert_eq(outcome.sources.length(), 2)
   assert_false(outcome.truncated)
@@ -67,7 +44,7 @@ test "parse_search_response joins citations, dedupes, and formats" {
     rendered,
     (
       #|Sources:
-      #|- [Example A](https://example.com/a) — MoonBit is a fast language. (January 5, 2026)
+      #|- [Example A](https://example.com/a) — MoonBit is a fast language. (2026-01-05)
       #|- [example.org](https://example.org/b)
       #|
       #|Cite the relevant URLs above with numbered footnotes: claim[^1], then [^1]: [Title](URL) at the end. Reuse numbers for repeated sources.

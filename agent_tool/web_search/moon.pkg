@@ -1,5 +1,4 @@
 import {
-  "moonbitlang/openseek/internal/deepseek_user",
   "moonbitlang/openseek/agent_tool",
   "moonbitlang/core/async",
   "moonbitlang/core/async/http",

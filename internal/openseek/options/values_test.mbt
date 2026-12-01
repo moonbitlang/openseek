@@ -179,3 +179,33 @@ test "ambient OPENSEEK_API_KEY never outranks provider keys for built-in models"
   let custom = @deepseek.Model::parse("gemini-4-hydrogen")
   assert_eq(@cli.resolve_api_key(custom, env_only), Some("custom-key"))
 }
+
+///|
+test "cli reads web_search_url from flag or environment and ignores blanks" {
+  let unset = @testkit.run_matches(argv=["write"], env={ "DEEPSEEK": "k" })
+  assert_eq(@options.web_search_url(unset), None)
+  let blank = @testkit.run_matches(argv=["write"], env={
+    "DEEPSEEK": "k",
+    "OPENSEEK_WEB_SEARCH_URL": "   ",
+  })
+  assert_eq(@options.web_search_url(blank), None)
+  let from_env = @testkit.run_matches(argv=["write"], env={
+    "DEEPSEEK": "k",
+    "OPENSEEK_WEB_SEARCH_URL": " https://moonbit365.com/v1/deepseek/tools/search ",
+  })
+  assert_eq(
+    @options.web_search_url(from_env),
+    Some("https://moonbit365.com/v1/deepseek/tools/search"),
+  )
+  let from_flag = @testkit.run_matches(
+    argv=["--web-search-url", "https://custom.example/tools/search", "write"],
+    env={
+      "DEEPSEEK": "k",
+      "OPENSEEK_WEB_SEARCH_URL": "https://moonbit365.com/v1/deepseek/tools/search",
+    },
+  )
+  assert_eq(
+    @options.web_search_url(from_flag),
+    Some("https://custom.example/tools/search"),
+  )
+}
