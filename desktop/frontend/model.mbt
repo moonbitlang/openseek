@@ -1814,10 +1814,6 @@ priv enum Msg {
   // action route distinct so an identical thread/session-shaped id can never
   // be mistaken for an OpenSeek conversation owned by the root store.
   CodexComposerAction(@composer.Action)
-  // Jump the editor side-panel to a mention chip's resolved location, by
-  // index. A no-op for a chip with no `path` (a skill, or an unresolved
-  // symbol).
-  JumpToMention(Int32)
   // Jump the editor side-panel to a transcript chip's resolved location — a
   // sent message's mention, parsed back out of its `<user_mentions>` envelope,
   // so it carries the location itself rather than a draft index. The path is
