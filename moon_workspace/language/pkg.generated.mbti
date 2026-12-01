@@ -20,7 +20,7 @@ pub async fn moonide_definition(MoonCliState, @types.MoonIdeNavigationPayload) -
 
 pub async fn moonide_references(MoonCliState, @types.MoonIdeNavigationPayload) -> @types.MoonIdeNavigationReply
 
-pub async fn workspace_symbols(MoonCliState, @types.WorkspaceSymbolsPayload) -> @types.WorkspaceSymbolsReply
+pub async fn workspace_symbols(MoonCliState, @types.WorkspaceSymbolsPayload, timeout_ms? : Int32, accept_path? : async (String) -> Bool) -> @types.WorkspaceSymbolsReply
 
 // Errors
 #derive(@debug.Debug)

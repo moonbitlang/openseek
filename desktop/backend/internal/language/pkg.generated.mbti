@@ -22,7 +22,7 @@ pub async fn moonide_references(@moonbitlang/moon_workspace/language.MoonCliStat
 
 pub fn new_state(String, runtime_dir? : @pathx.Path, source~ : @moonbit.ToolchainSource) -> @moonbitlang/moon_workspace/language.MoonCliState
 
-pub async fn workspace_symbols(@moonbitlang/moon_workspace/language.MoonCliState, @types.WorkspaceSymbolsPayload) -> @types.WorkspaceSymbolsReply
+pub async fn workspace_symbols(@moonbitlang/moon_workspace/language.MoonCliState, @types.WorkspaceSymbolsPayload, timeout_ms? : Int32, accept_path? : async (String) -> Bool) -> @types.WorkspaceSymbolsReply
 
 // Errors
 

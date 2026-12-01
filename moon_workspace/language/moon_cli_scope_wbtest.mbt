@@ -42,3 +42,42 @@ async test "standalone script checks do not require or inherit a module" {
   assert_eq(state.published.get(script), Some([file]))
   assert_eq(state.published.get(module_scope), Some([scripts.join("lib.mbt")]))
 }
+
+///|
+async test "a symbol search keeps completed modules at its deadline" {
+  if @async.platform is Windows {
+    return
+  }
+  let dir = @fs.tmpdir(prefix="openseek-symbol-deadline-")
+  defer @fs.remove(dir, recursive=true)
+  let root = @pathx.Path(@fs.realpath(dir)).resolve()
+  for name in ["a", "b"] {
+    let module_dir = root.join(@pathx.Relative(name)).to_string()
+    @fs.mkdir(module_dir)
+    @fs.write_text(module_dir + "/moon.mod", "name = \"test/" + name + "\"")
+    @fs.write_text(
+      module_dir + "/ide",
+      if name == "a" {
+        (
+          #|echo '[{"name":"hidden","location":{"path":"missing.mbt"}},{"name":"visible","location":{"path":"file.mbt"}}]'
+        )
+      } else {
+        "exec sleep 10"
+      },
+    )
+  }
+  let state = MoonCliState(lookup=(_, _) => Some(root), toolchain=() => {
+    command: "/bin/sh",
+    env: None,
+    stdlib_root: None,
+  })
+  let reply = workspace_symbols(
+    state,
+    { session: "s", root: root.to_string(), query: "", },
+    timeout_ms=1000,
+    accept_path=path => path == "a/file.mbt",
+  )
+  assert_eq(reply.symbols.map(row => (row.name, row.path)), [
+    ("visible", "a/file.mbt"),
+  ])
+}
