@@ -82,7 +82,8 @@ fn navigation_context_for_file(
     Host(host) => if !@resource.belongs_to(root, host.channel) { return None }
     Cloud(account~, session~) => {
       guard cloud is Some(_) &&
-        @resource.cloud_root(@cloud.cloud_origin, account, session) == Some(root) else {
+        @resource.cloud_root(@cloud.cloud_origin, account, session) ==
+        Some(root) else {
         return None
       }
     }

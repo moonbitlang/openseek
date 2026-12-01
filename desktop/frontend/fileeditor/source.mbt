@@ -126,9 +126,7 @@ async fn read_source(
           @resource.relative_to(path, root) is Some(relative) {
           @cloud.read_file(cloud.token, session, relative.0, allow_large~)
         } else if @resource.cloud_stdlib_root(
-            @cloud.cloud_origin,
-            account,
-            session,
+            @cloud.cloud_origin, account, session,
           )
           is Some(root) &&
           @resource.relative_to(path, root) is Some(relative) {
@@ -187,7 +185,8 @@ async fn read_directory_source(
     }
     Cloud(account~, session~) => {
       guard cloud is Some(cloud) &&
-        @resource.cloud_root(@cloud.cloud_origin, account, session) == Some(root) else {
+        @resource.cloud_root(@cloud.cloud_origin, account, session) ==
+        Some(root) else {
         raise SourceError(CloudDirectoryOwnershipLost)
       }
       @cloud.read_directory(cloud.token, session, path.0) catch {

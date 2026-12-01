@@ -233,9 +233,7 @@ test "Cloud file menu downloads an unopened target without changing the active p
     pending.file_panel.download_generation,
   )
   let foreign = @resource.cloud_root(
-    @cloud.cloud_origin,
-    "other-account",
-    "cloud-a",
+    @cloud.cloud_origin, "other-account", "cloud-a",
   ).unwrap()
   for
     path in [
