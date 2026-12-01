@@ -19,7 +19,7 @@ async fn read_cloud_subagent(
 ) -> Array[@transcript.TranscriptItem] {
   let path = "/v1/sessions/\{@uri.encode_component(session)}/subagents"
   let body = @cloud_client.request(
-    @cloud_client.CloudOrigin,
+    @cloud_client.cloud_origin,
     "\{path}/\{@uri.encode_component(child)}",
     Get,
     token~,

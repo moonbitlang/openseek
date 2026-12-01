@@ -13,9 +13,9 @@ import {
 // Values
 pub const RenameFieldId : String = "conversation-rename-input"
 
-pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], Actions, @rabbita.Val[Search]) -> @rabbita.Val[(String, @html.Html)]
+pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], Actions, @rabbita.Val[Search], scope? : String) -> @rabbita.Val[(String, @html.Html)]
 
-pub fn open_id(Id) -> String
+pub fn open_id(Id, scope? : String) -> String
 
 // Errors
 
@@ -25,7 +25,7 @@ pub(all) struct Actions {
   archive : (Id) -> @cmd.Cmd
   restore : (Id) -> @cmd.Cmd
   delete : (Id) -> @cmd.Cmd
-  rename : (Id, String) -> @cmd.Cmd
+  rename : (Id, String, String?) -> @cmd.Cmd
   rename_edit : (Id, RenameEdit) -> @cmd.Cmd
 }
 
@@ -88,7 +88,7 @@ pub(all) struct Input {
 }
 pub fn Input::equal(Self, Self) -> Bool
 pub fn Input::id(Self) -> Id
-pub fn Input::menu_entries(locale? : @i18n.Locale, Self, Actions) -> Array[@action_menu.Entry]?
+pub fn Input::menu_entries(locale? : @i18n.Locale, Self, Actions, scope? : String) -> Array[@action_menu.Entry]?
 pub fn Input::not_equal(Self, Self) -> Bool
 pub fn Input::to_repr(Self) -> @debug.Repr
 
@@ -118,6 +118,7 @@ pub fn PullRequestTone::to_repr(Self) -> @debug.Repr
 pub(all) struct Rename {
   draft : String
   saving : Bool
+  scope : String?
 }
 pub fn Rename::equal(Self, Self) -> Bool
 pub fn Rename::not_equal(Self, Self) -> Bool

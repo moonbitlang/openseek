@@ -10,9 +10,9 @@ import {
 }
 
 // Values
-pub const CloudOrigin : String = "https://cloud.moonbitlang.com"
-
 pub fn check_status(Int32) -> Unit raise RequestError
+
+pub let cloud_origin : String
 
 pub async fn create_preview(String, String, String) -> String
 

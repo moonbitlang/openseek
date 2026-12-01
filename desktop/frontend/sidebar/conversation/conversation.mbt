@@ -25,10 +25,8 @@ fn ConversationSource::key(self : ConversationSource) -> String {
 }
 
 ///|
-/// Stable identity for one conversation component. `source` prevents two
-/// sidebar sections that list the same channel-local id — a live chat and an
-/// archived record, or another conversation source entirely — from sharing
-/// Rabbita state.
+/// Session identity shared across its row occurrences. The source and root
+/// distinguish records that reuse the same channel-local session ID.
 #derive(Debug, Eq, Hash)
 pub(all) struct Id {
   source : ConversationSource
@@ -136,6 +134,7 @@ pub(all) enum TrailingAction {
 pub(all) struct Rename {
   draft : String
   saving : Bool
+  scope : String?
 }
 
 ///|
@@ -203,7 +202,7 @@ pub(all) struct Actions {
   archive : (Id) -> @cmd.Cmd
   restore : (Id) -> @cmd.Cmd
   delete : (Id) -> @cmd.Cmd
-  rename : (Id, String) -> @cmd.Cmd
+  rename : (Id, String, String?) -> @cmd.Cmd
   rename_edit : (Id, RenameEdit) -> @cmd.Cmd
 }
 
@@ -318,6 +317,7 @@ fn Input::menu_entries_for_kind(
   self : Input,
   actions : Actions,
   kind : MenuKind,
+  scope : String?,
 ) -> Array[@action_menu.Entry] {
   let delete_enabled = self.trailing.any(action => action is Delete(..))
   match kind {
@@ -329,7 +329,7 @@ fn Input::menu_entries_for_kind(
           icon: None,
           enabled: true,
           destructive: false,
-          command: (actions.rename)(self.id, self.label),
+          command: (actions.rename)(self.id, self.label, scope),
         }),
         Separator,
         Action({
@@ -411,9 +411,11 @@ pub fn Input::menu_entries(
   locale~ : @i18n.Locale = English,
   self : Input,
   actions : Actions,
+  scope? : String,
 ) -> Array[@action_menu.Entry]? {
   match self.menu_kind() {
-    Some(kind) => Some(self.menu_entries_for_kind(locale~, actions, kind))
+    Some(kind) =>
+      Some(self.menu_entries_for_kind(locale~, actions, kind, scope))
     None => None
   }
 }
@@ -423,9 +425,18 @@ pub fn Input::menu_entries(
 pub const RenameFieldId : String = "conversation-rename-input"
 
 ///|
+/// DOM identity of a row occurrence; the session ID is shared by both lists.
+fn Id::row_key(self : Id, scope : String?) -> String {
+  match scope {
+    Some(scope) => scope + ":" + self.key()
+    None => self.key()
+  }
+}
+
+///|
 /// The id of a row's title button, where focus returns after a rename.
-pub fn open_id(id : Id) -> String {
-  id.key() + ":open"
+pub fn open_id(id : Id, scope? : String) -> String {
+  id.row_key(scope) + ":open"
 }
 
 ///|
@@ -597,6 +608,7 @@ pub fn component(
   input : @rabbita.Val[Input],
   actions : Actions,
   search : @rabbita.Val[Search],
+  scope? : String,
 ) -> @rabbita.Val[(String, @html.Html)] {
   let menu = input
     .map2(locale, (input, locale) => (input, locale))
@@ -604,11 +616,11 @@ pub fn component(
       pair => {
         let (input, locale) = pair
         guard input.menu_kind() is Some(LiveMenu) &&
-          input.menu_entries(locale~, actions) is Some(entries) else {
+          input.menu_entries(locale~, actions, scope?) is Some(entries) else {
           return @rabbita.Val::constant(@html.nothing)
         }
         @action_menu.dropdown(
-          input.id.key(),
+          input.id.row_key(scope),
           { label: @messages.text(locale, ConversationActions), entries, },
           class="row-archive row-menu-button",
           @icons.icon(@icons.icon_more),
@@ -648,18 +660,19 @@ pub fn component(
     if input.running {
       class += " running"
     }
-    let renaming = input.rename is Some(_)
+    let rename = input.rename.filter(rename => rename.scope == scope)
+    let renaming = rename is Some(_)
     if renaming {
       class += " renaming"
     }
     let children : Array[@html.Html] = [
-      if input.rename is Some(rename) {
+      if rename is Some(rename) {
         rename_field(locale, input.id, rename, actions)
       } else if input.openable {
         // Keyboard activation and title clicks share the content area's
         // open handler; trailing actions are outside that area.
         @html.button(
-          id=open_id(input.id),
+          id=open_id(input.id, scope?),
           type_="button",
           class="sidebar-label conversation-open",
           attrs=@html.Attrs::build()
@@ -745,7 +758,7 @@ pub fn component(
         }
         buttons.push(
           @html.button(
-            id=input.id.key() + ":direct:" + id_suffix,
+            id=input.id.row_key(scope) + ":direct:" + id_suffix,
             class=button_class,
             type_="button",
             title~,
@@ -773,13 +786,13 @@ pub fn component(
       children,
     )
     let context : @action_menu.RowContext = {
-      target: input.id.key(),
+      target: input.id.row_key(scope),
       revision: Repr::Repr(
         (
           input.id,
           input.label,
           input.title,
-          input.rename,
+          rename,
           input.openable,
           input.active,
           input.trailing,
@@ -792,7 +805,7 @@ pub fn component(
         None
       } else {
         input
-        .menu_entries(locale~, actions)
+        .menu_entries(locale~, actions, scope?)
         .map(entries => {
           label: @messages.text(locale, ConversationActions),
           entries,

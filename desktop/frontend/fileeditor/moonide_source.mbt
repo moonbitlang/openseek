@@ -62,7 +62,7 @@ async fn request_cloud_moonide(
   fields["source"] = Json(source)
   fields["path"] = Json(path.0)
   @cloud_client.request(
-    @cloud.CloudOrigin,
+    @cloud.cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/moonide/\{operation}",
     Post,
     token=cloud.token,
@@ -96,7 +96,7 @@ fn cloud_moonide_locations(
   let result = []
   for entry in locations {
     let root = if entry.source == "stdlib" {
-      @resource.cloud_stdlib_root(@cloud.CloudOrigin, account, session)
+      @resource.cloud_stdlib_root(@cloud.cloud_origin, account, session)
     } else {
       Some(context.root)
     }

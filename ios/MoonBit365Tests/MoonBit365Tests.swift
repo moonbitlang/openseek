@@ -716,14 +716,14 @@ import XCTest
         let east = ConsoleCatalog.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true, projectNotice: nil)
         let west = ConsoleCatalog.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true, projectNotice: nil)
         let offline = ConsoleCatalog.Device(id: "remote.c", name: "Office", hostname: nil, online: false, projectNotice: nil)
-        let remote = ConsoleCatalog.Remote(devices: [east, west, offline], projects: [], recent: [], loading: false, error: nil)
+        let remote = ConsoleCatalog.Remote(devices: [east, west, offline], projects: [], loading: false, error: nil)
         XCTAssertEqual(remote.displayName(for: east), "Mac · east.local")
         XCTAssertEqual(remote.displayName(for: west), "Mac · west.local")
         XCTAssertEqual(remote.displayName(for: offline), "Office")
     }
 
     func testEmptyWorkspacesCanPullToRefresh() async throws {
-        let remote = ConsoleCatalog.Remote(devices: [], projects: [], recent: [], loading: false, error: nil)
+        let remote = ConsoleCatalog.Remote(devices: [], projects: [], loading: false, error: nil)
         let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: false, canImport: false,
                                      canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
         let refreshed = expectation(description: "Workspace refresh requested")
@@ -760,7 +760,7 @@ import XCTest
         await fulfillment(of: [loaded.loaded], timeout: 10)
         _ = try await web.evaluateJavaScript("document.querySelector('#task').value = 'Unsent draft'")
 
-        let remote = ConsoleCatalog.Remote(devices: [], projects: [], recent: [], loading: false, error: nil)
+        let remote = ConsoleCatalog.Remote(devices: [], projects: [], loading: false, error: nil)
         let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: true, canImport: true,
                                      canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
         let closed = expectation(description: "Sidebar closed")

@@ -550,7 +550,7 @@ async fn cloud_request(
     fail("Cloud account changed")
   }
   @cloud_client.request(
-    @cloud_client.CloudOrigin,
+    @cloud_client.cloud_origin,
     "/v1/sessions/\{@uri.encode_component(session)}/" + path,
     method_,
     token=auth.token,

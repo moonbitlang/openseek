@@ -40,7 +40,7 @@ fn request_account_preferences(
         Ok(
           decode_account_preferences(
             @cloud_client.request(
-              @cloud_client.CloudOrigin,
+              @cloud_client.cloud_origin,
               "/v1/me/preferences",
               if enabled is Some(_) {
                 Patch

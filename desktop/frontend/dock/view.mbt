@@ -212,16 +212,9 @@ pub fn tabs_bar(
       on_click=dispatch(TabActivated(tab)),
       [
         @html.span(class="tab-name", chip.label),
-        @html.button(
-          class="tab-close",
-          title=ui(locale, CloseLabel),
-          attrs=@html.Attrs::build()
-            .aria_label(ui(locale, CloseLabel))
-            .on_click(event => {
-              event.stop_propagation()
-              dispatch(TabClosed(tab))
-            }),
-          @icons.icon(@icons.icon_close),
+        @ui.close_button(
+          ui(locale, CloseLabel),
+          on_click=dispatch(TabClosed(tab)),
         ),
       ],
     )

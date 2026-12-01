@@ -199,12 +199,12 @@ async fn request_symbols(
     }
     Cloud(account~, session~) => {
       guard cloud is Some(access) &&
-        @resource.cloud_root(@cloud_client.CloudOrigin, account, session) ==
+        @resource.cloud_root(@cloud_client.cloud_origin, account, session) ==
         Some(root) else {
         fail("workspace owner changed")
       }
       let json = @cloud_client.request(
-        @cloud_client.CloudOrigin,
+        @cloud_client.cloud_origin,
         "/v1/sessions/\{@uri.encode_component(session)}/moonide/workspace-symbols",
         Post,
         token=access.token,

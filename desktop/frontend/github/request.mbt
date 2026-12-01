@@ -13,7 +13,7 @@ pub async fn[Payload : ToJson, Reply : FromJson] GithubHost::request(
         fields.remove("session")
       }
       let (response, data) = @http.request(
-        @cloud_client.CloudOrigin +
+        @cloud_client.cloud_origin +
         "/v1/sessions/\{@uri.encode_component(session)}/github/\{command.name()}",
         Post,
         {

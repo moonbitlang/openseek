@@ -162,6 +162,9 @@ const NotificationCornerStorageKey : String = "openseek.notification_corner"
 const TreeLayoutStorageKey : String = "openseek.tree_layout"
 
 ///|
+const WorkSidebarLayoutStorageKey : String = "openseek.work_sidebar_layout"
+
+///|
 /// The page-local appearance override. An absent value keeps following the
 /// host color scheme until the user chooses a theme in Settings.
 const ThemeStorageKey : String = "openseek.theme"
@@ -1194,6 +1197,7 @@ priv enum SelectMenu {
   LanguageMenu
   NotificationCornerMenu
   TreeLayoutMenu
+  WorkSidebarLayoutMenu
   ProjectMenu
 }
 
@@ -1258,6 +1262,30 @@ priv enum ChatSelection {
 
 ///|
 #derive(Eq)
+priv enum WorkSidebarLayout {
+  BrowseByProject
+  RecentConversations
+}
+
+///|
+fn WorkSidebarLayout::parse(value : String) -> WorkSidebarLayout? {
+  match value {
+    "projects" => Some(BrowseByProject)
+    "recent" => Some(RecentConversations)
+    _ => None
+  }
+}
+
+///|
+fn WorkSidebarLayout::wire(self : WorkSidebarLayout) -> String {
+  match self {
+    BrowseByProject => "projects"
+    RecentConversations => "recent"
+  }
+}
+
+///|
+#derive(Eq)
 priv struct DisplayPreferences {
   theme : Theme
   language : @i18n.Preference
@@ -1265,6 +1293,7 @@ priv struct DisplayPreferences {
   minimal_transcript : Bool
   notification_corner : NotificationCorner
   tree_layout : @fileeditor.TreeLayout
+  work_sidebar_layout : WorkSidebarLayout
 }
 
 ///|
@@ -1353,6 +1382,8 @@ priv struct Model {
   // The APK still uses the relay console, but already has the app installed.
   // Read from the shell's User-Agent token once at startup.
   is_android_app : Bool
+  // The iPhone shell builds Workspaces from the mounted project tree.
+  native_sidebar : Bool
   // Whether the native window is currently focused. Conversation navigation
   // has its own `focused` channel; both facts, together with `screen`, decide
   // whether a completed turn was actually visible to the reader.
@@ -1755,6 +1786,7 @@ priv enum Msg {
     openseek_effort~ : String?,
     glm_effort~ : String?,
   )
+  WorkSidebarLayoutLoaded(WorkSidebarLayout)
   CloudFollowupLoaded(String?)
   // Deliberate actions emitted by the component-local input composer. Raw
   // keystrokes never enter this root message loop.
@@ -1831,6 +1863,7 @@ priv enum Msg {
   NotificationCornerChanged(String)
   // The Settings choice of where the editor's file tree docks.
   TreeLayoutChanged(String)
+  WorkSidebarLayoutChanged(String)
   // A toast's lifetime elapsed; drops it unless a click already did.
   NotificationExpired(Int32)
   // A toast was clicked: dismiss it now.
@@ -2133,7 +2166,11 @@ priv enum Msg {
   ConfirmDeleteSession
   DeleteCloudSession(account~ : String, session~ : String)
   CancelDeleteSession
-  ConversationRenameRequested(id~ : @conversation.Id, label~ : String)
+  ConversationRenameRequested(
+    id~ : @conversation.Id,
+    label~ : String,
+    scope~ : String?,
+  )
   ConversationRenameEdited(
     id~ : @conversation.Id,
     edit~ : @conversation.RenameEdit,
@@ -2873,6 +2910,7 @@ fn initial_model(
     custom_model: None,
     is_desktop: desktop,
     is_android_app: android,
+    native_sidebar,
     window_focused: !desktop || @interop.page_has_focus(),
     page_hidden: !desktop && document_hidden(),
     app_version: "development",
@@ -2894,6 +2932,7 @@ fn initial_model(
       minimal_transcript: true,
       notification_corner: BottomRight,
       tree_layout: RightSidebar,
+      work_sidebar_layout: BrowseByProject,
     },
     locale: English,
     fps_overlay_enabled: false,

@@ -118,7 +118,7 @@ test "Cloud cache retirement is scoped to one session or one account" {
   let docs = Map([
     (
       @resource.join_relative(
-        @resource.cloud_root(@cloud.CloudOrigin, "account", "a").unwrap(),
+        @resource.cloud_root(@cloud.cloud_origin, "account", "a").unwrap(),
         Relative("a.txt"),
       ),
       loaded_doc("a.txt"),

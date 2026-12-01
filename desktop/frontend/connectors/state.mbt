@@ -53,7 +53,7 @@ fn request(
       if cloud_token is Some(token) {
         @json.from_json(
           @cloud_client.request(
-            @cloud_client.CloudOrigin,
+            @cloud_client.cloud_origin,
             "/v1/me/connectors/" + operation,
             Post,
             token~,

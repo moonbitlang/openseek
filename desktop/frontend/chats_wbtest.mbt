@@ -67,13 +67,16 @@ test "Chats exclude retired local history and user named workspaces remain proje
   assert_true(!model.dev().is_chat_workspace(prefix_sibling))
   assert_true(!model.can_choose_new_chat_project())
   assert_eq(model.transcript_projects().length(), 2)
-  // Each list is its own sidebar mode; archived conversations are on
-  // Settings' archived page.
-  let input = model.sidebar_component_input()
-  assert_eq(input.work_sections.map(section => section.label), [None])
-  assert_eq(input.work_sections[0].entries.length(), 2)
-  assert_eq(input.chat_sections.map(section => section.label), [None])
-  assert_true(input.chat_sections[0].entries is [_])
+  let work_roots = model
+    .work_overview_entries(model.dev())
+    .filter_map(entry => {
+      match entry {
+        @section.Project(project) => Some(project.id.root())
+        _ => None
+      }
+    })
+  assert_eq(work_roots, [named.path, prefix_sibling.path])
+  assert_true(model.cloud_chat_rows().is_empty())
   // The retired chat's archive reaches neither the sidebar nor the archived
   // page.
   assert_true(model.archive_groups_for_test().is_empty())

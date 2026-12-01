@@ -1,5 +1,5 @@
 import {
-  "openseek_desktop/protocol",
+  "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/uri",
   "moonbitlang/core/json",
   "moonbitlang/core/encoding/utf8",

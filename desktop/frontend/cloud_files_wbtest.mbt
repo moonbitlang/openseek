@@ -166,7 +166,7 @@ test "deleting an inactive Cloud session clears its documents and dock bookmarks
   let model = integrated_cloud_model()
   let owner = @interop.Cloud(account="fixture-user", session="cloud-b")
   let path = @resource.join_relative(
-    @resource.cloud_root(@cloud.CloudOrigin, "fixture-user", "cloud-b").unwrap(),
+    @resource.cloud_root(@cloud.cloud_origin, "fixture-user", "cloud-b").unwrap(),
     Relative("private.txt"),
   )
   let tab = @dock.File(path~)

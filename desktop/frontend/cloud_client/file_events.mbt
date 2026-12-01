@@ -54,7 +54,7 @@ pub async fn watch_files(
   invalidated : (Array[@protocol.FsEventPayload]?) -> Unit,
   published~ : (String, Array[@protocol.LspDiagnostic]) -> Unit = (_, _) => (),
 ) -> Unit {
-  let client = @http.Client(CloudOrigin, headers={
+  let client = @http.Client(cloud_origin, headers={
     "Authorization": "Bearer " + token,
     "Content-Type": "application/json",
     "Accept": "text/event-stream",

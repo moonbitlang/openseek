@@ -2596,11 +2596,6 @@ pub fn update(
   } else {
     @cmd.none
   }
-  let bind_filter = if next.explorer_mode is ExplorerChanges {
-    @cmd.custom_cmd(_ => bind_change_types(), kind=@cmd.after_render)
-  } else {
-    @cmd.none
-  }
   let change_focus = if ctx.checkout_ready() &&
     next.change_tree_focus is Some(_) {
     change_tree_focus_target(next, change_tree_rows(next))
@@ -2618,7 +2613,7 @@ pub fn update(
     @cmd.none
   }
   (
-    @cmd.batch([cmd, restore, restore_changes, bind_filter]),
+    @cmd.batch([cmd, restore, restore_changes]),
     { ..next, tree_focus: focus, change_tree_focus: change_focus, },
   )
 }
