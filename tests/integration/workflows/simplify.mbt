@@ -330,12 +330,12 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
   for
     mode in [
       "simplify-publish", "simplify-limit", "simplify-incomplete", "simplify-unmergeable",
-      "simplify-refused", "simplify-refusals", "simplify-unknown-option", "simplify-review-recovered",
-      "simplify-review-missing", "simplify-pr-fails", "simplify-parallel", "simplify-contended",
-      "simplify-transient", "simplify-bad-number", "simplify-subdir", "simplify-dirty",
-      "simplify-ahead", "simplify-master", "simplify-unavailable", "simplify-rounds",
-      "simplify-cap", "simplify-empty", "simplify-bad-rounds", "simplify-interrupted",
-      "simplify-local",
+      "simplify-refused", "simplify-review-missing", "simplify-pr-fails", "simplify-parallel",
+      "simplify-contended", "simplify-transient", "simplify-bad-number", "simplify-subdir",
+      "simplify-dirty", "simplify-ahead", "simplify-master", "simplify-unavailable",
+      "simplify-rounds", "simplify-cap", "simplify-empty", "simplify-bad-rounds",
+      "simplify-interrupted", "simplify-local", "simplify-refusals", "simplify-review-recovered",
+      "simplify-unknown-option",
     ] {
     let host = fake_host("simplify", mode)
     host.fixture["head"] = head
@@ -630,7 +630,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-unknown-option" => {
         assert_eq(labels.length(), 0)
         assert_eq(gh_calls.length(), 0)
-        (false, ["unknown option: --resume"])
+        (false, ["unsupported option: --resume"])
       }
       "simplify-refusals" => {
         assert_eq(labels, ["simplify:scout-1", "simplify:alpha"])
@@ -663,7 +663,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
           (
             false,
             [
-              "remaining=0 stop=incomplete unreviewed=1", "prs=1 accepted=1", "the review of alpha did not report after two attempts",
+              "remaining=0 stop=incomplete unreviewed=1", "prs=1 accepted=1", "the review of alpha: no report: failed: step limit",
             ],
           )
         } else {
