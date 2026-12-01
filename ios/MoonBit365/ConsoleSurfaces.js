@@ -6,8 +6,123 @@ function consoleViewportFits() {
     const viewport = window.visualViewport;
     return !viewport || Math.abs(viewport.width - document.documentElement.clientWidth) < 1;
 }
+
+// Register the web-owned controls with UIKit. The DOM still owns the form,
+// file picker, tab strip and scroll action, including their keyboard behavior.
+function installHostedGlass(bridge) {
+    const root = document.documentElement;
+    const transfers = '#session-import-dialog, #conversation-export-dialog, #file-share-dialog';
+    const contrast = matchMedia('(prefers-contrast: more)');
+    const reduced = matchMedia('(prefers-reduced-transparency: reduce)');
+    let frame, last, jump, transfer, token, captureWidth, captureTheme;
+    let observed = [];
+    const resize = new ResizeObserver(schedule);
+    function schedule() {
+        if (!frame) frame = requestAnimationFrame(() => { frame = 0; update(); });
+    }
+    function bounds(node) {
+        if (!node || getComputedStyle(node).visibility !== 'visible') return null;
+        const {x, y, width, height} = node.getBoundingClientRect();
+        return width > 0 && height > 0 && x < innerWidth && y < innerHeight && x + width > 0 && y + height > 0
+            ? {x, y, width, height} : null;
+    }
+    function setTransfer(node, theme) {
+        if (node === transfer && (!node || (innerWidth === captureWidth && theme === captureTheme))) return;
+        root.removeAttribute('data-ios-transfer-glass');
+        root.querySelectorAll('[data-ios-transfer-pane]').forEach(pane => {
+            pane.removeAttribute('data-ios-transfer-pane');
+            pane.style.removeProperty('--ios-transfer-in-pane');
+        });
+        transfer = node;
+        token = node ? crypto.randomUUID() : null;
+        if (!node) return;
+        captureWidth = innerWidth;
+        captureTheme = theme;
+        // Keep the unobscured page for one paint so the native material can
+        // sample it. A slow capture leaves the live form usable in the meantime.
+        const capture = token;
+        root.dataset.iosTransferGlass = 'preparing';
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (token === capture && root.dataset.iosTransferGlass === 'preparing') root.dataset.iosTransferGlass = 'pending';
+        }));
+    }
+    window.consoleGlassPrepared = (id, available) => {
+        if (id !== token || !['preparing','pending'].includes(root.dataset.iosTransferGlass)) return false;
+        root.dataset.iosTransferGlass = available ? 'shown' : 'web';
+        schedule();
+        return true;
+    };
+    window.consoleJumpLatest = () => {
+        if (!jump?.isConnected || !reachableJump(jump)) return false;
+        jump.click();
+        return true;
+    };
+    function reachableJump(node) {
+        const r = bounds(node);
+        return r && !document.querySelector('dialog:modal, [popover]:popover-open') &&
+            node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }
+    function update() {
+        const fits = consoleViewportFits() && !visualViewport?.offsetLeft && !visualViewport?.offsetTop;
+        const dialogs = document.querySelectorAll('dialog[open]');
+        const modal = dialogs.length === 1 && dialogs[0].matches(':modal') ? dialogs[0] : null;
+        const app = modal?.matches(transfers) && (modal.closest('.app') || document.getElementById('app'));
+        const opaque = root.hasAttribute('data-ios-opaque') || contrast.matches || reduced.matches;
+        const theme = root.dataset.theme || 'system';
+        const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+        setTransfer(fits && !opaque && app ? modal : null, theme === 'system' ? (dark ? 'dark' : 'light') : theme);
+        const rect = bounds(transfer);
+        if (rect) {
+            const style = root.style;
+            style.setProperty('--ios-transfer-size', rect.width + 'px ' + rect.height + 'px');
+            style.setProperty('--ios-transfer-position', rect.x + 'px ' + rect.y + 'px');
+            // A mask on a dialog ancestor also masks its top-layer contents in
+            // WebKit. Punch out just the background panes, never the dialog tree.
+            for (const pane of app.children) {
+                if (pane.tagName === 'DIALOG' || pane.contains(transfer)) continue;
+                const r = pane.getBoundingClientRect();
+                pane.style.setProperty('--ios-transfer-in-pane', (rect.x - r.x) + 'px ' + (rect.y - r.y) + 'px');
+                pane.toggleAttribute('data-ios-transfer-pane', true);
+            }
+        }
+        const candidate = fits && !dialogs.length && document.querySelector('#transcript .jump-latest');
+        const next = candidate && reachableJump(candidate) ? candidate : null;
+        if (next !== jump) {
+            if (jump) { jump.removeAttribute('data-ios-jump'); jump.removeAttribute('aria-hidden'); jump.removeAttribute('tabindex'); }
+            jump = next;
+            if (jump) { jump.dataset.iosJump = ''; jump.setAttribute('aria-hidden', 'true'); jump.tabIndex = -1; }
+        }
+        const file = fits && !opaque && !dialogs.length ? document.querySelector('.content.panel-open > .editor .editor-tabsbar') : null;
+        const codex = fits && !opaque && !dialogs.length ? document.querySelector('.content:not(.panel-open) > main > .codex-topbar') : null;
+        const fileRect = bounds(file), codexRect = bounds(codex);
+        if (fileRect) root.style.setProperty('--ios-file-bar-height', fileRect.height + 'px');
+        root.toggleAttribute('data-ios-file-glass', !!fileRect);
+        root.toggleAttribute('data-ios-codex-glass', !!codexRect);
+        const nodes = [transfer, jump, file, codex].filter(Boolean);
+        if (nodes.length !== observed.length || nodes.some((node, i) => node !== observed[i])) {
+            resize.disconnect();
+            nodes.forEach(node => resize.observe(node));
+            observed = nodes;
+        }
+        const data = {theme, file: fileRect, codex: codexRect,
+            jump: bounds(jump), label: jump?.title,
+            transfer: root.dataset.iosTransferGlass !== 'web' && rect ? {token, rect} : null};
+        const key = JSON.stringify(data);
+        if (last !== key) { last = key; bridge.postMessage({event: 'glass', data}); }
+    }
+    contrast.addEventListener('change', schedule);
+    reduced.addEventListener('change', schedule);
+    new MutationObserver(schedule).observe(root, {attributes: true, attributeFilter: ['data-ios-opaque']});
+    document.addEventListener('scroll', () => { if (jump || transfer) schedule(); }, {capture: true, passive: true});
+    document.addEventListener('transitionend', event => {
+        if (transfer || event.target.matches?.('.editor, .content')) schedule();
+    }, true);
+    return update;
+}
+
 function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity) {
     const root = document.documentElement;
+    const hostedGlass = mobile.hostedGlass ? installHostedGlass(bridge) : null;
     installOutgoingPreview();
     const media = matchMedia('(prefers-color-scheme: dark)');
     media.addEventListener('change', scheduleUpdate);
@@ -182,6 +297,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
     };
     return () => {
         updateComposer();
+        hostedGlass?.();
         actions.clear();
         const dialog = skillsDialog();
         const skills = skillsBar(dialog);

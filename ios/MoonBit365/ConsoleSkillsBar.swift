@@ -44,7 +44,9 @@ struct ConsoleSkillsBar: View {
             }
         }
         .padding(.horizontal, 16)
-        .background(Color(uiColor: .systemBackground))
+        .background {
+            if #unavailable(iOS 26.0) { Color(uiColor: .systemBackground) }
+        }
     }
 
     private func icon(_ action: Page.Action, symbol: String, identifier: String) -> some View {

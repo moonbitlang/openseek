@@ -7,6 +7,7 @@ import WebKit
     private var menuButton: UIButton?
     private var menuBounds: CGRect?
     private var composerGlass: UIVisualEffectView?
+    private var hostedGlass: ConsoleHostedGlass?
     private var composerLayout: (leading: NSLayoutConstraint, bottom: NSLayoutConstraint,
                                  width: NSLayoutConstraint, height: NSLayoutConstraint)?
     private var settings: UIHostingController<ConsoleSettingsScreen>?
@@ -35,6 +36,7 @@ import WebKit
             glass.translatesAutoresizingMaskIntoConstraints = false
             container.insertSubview(glass, belowSubview: web)
             composerGlass = glass
+            hostedGlass = ConsoleHostedGlass(web: web, container: container)
             let safe = parent.inputViewport
             let layout = (leading: glass.leftAnchor.constraint(equalTo: safe.leftAnchor),
                           bottom: glass.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
@@ -49,6 +51,7 @@ import WebKit
         parent.view.addGestureRecognizer(edge)
         NotificationCenter.default.addObserver(self, selector: #selector(updateTransparency),
             name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+        web.registerForTraitChanges([UITraitAccessibilityContrast.self], target: self, action: #selector(updateTransparency))
         guard let url = Bundle.main.url(forResource: "ConsoleNavigation", withExtension: "js"),
               let source = try? String(contentsOf: url, encoding: .utf8),
               let cssURL = Bundle.main.url(forResource: "ConsoleMobile", withExtension: "css"),
@@ -56,7 +59,7 @@ import WebKit
               let surfacesURL = Bundle.main.url(forResource: "ConsoleSurfaces", withExtension: "js"),
               let surfaces = try? String(contentsOf: surfacesURL, encoding: .utf8),
               let options = try? JSONSerialization.data(withJSONObject: ["style": css, "nativeMenu": menuButton != nil,
-                  "glassMenu": composerGlass != nil]) else { return }
+                  "glassMenu": composerGlass != nil, "hostedGlass": hostedGlass != nil]) else { return }
         let script = "((mobile) => {\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
         let scripts = web.configuration.userContentController
         scripts.add(self, contentWorld: .defaultClient, name: "consoleNavigation")
@@ -85,6 +88,12 @@ import WebKit
         }
         if event == "composer" {
             updateComposer(body["data"] as? [String: Any])
+            return
+        }
+        if event == "glass", let hostedGlass {
+            let data = (body["data"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+            hostedGlass.update(data.flatMap { try? JSONDecoder().decode(ConsoleHostedGlass.Placement.self, from: $0) })
+            updateWebBacking()
             return
         }
         if event == "settings" {
@@ -144,6 +153,7 @@ import WebKit
 
     func layoutControls() {
         guard let web else { return }
+        hostedGlass?.layout()
         if let skillsBar, let parent {
             let frame = parent.view.safeAreaLayoutGuide.layoutFrame
             skillsBar.view.frame = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: skillsBar.rootView.page.height)
@@ -175,21 +185,24 @@ import WebKit
             case "light": web.overrideUserInterfaceStyle = .light
             default: web.overrideUserInterfaceStyle = .unspecified
             }
-            if glass.isHidden {
-                web.isOpaque = false
-                web.backgroundColor = .clear
-                web.underPageBackgroundColor = .clear
-            }
             glass.overrideUserInterfaceStyle = data["theme"] as? String == "dark" ? .dark : .light
             glass.isHidden = false
         } else if !glass.isHidden {
             glass.isHidden = true
-            web.isOpaque = true
-            web.backgroundColor = nil
-            web.underPageBackgroundColor = nil
             web.overrideUserInterfaceStyle = .unspecified
             parent?.setComposerCanvas(nil)
         }
+        updateWebBacking()
+    }
+
+    private func updateWebBacking() {
+        guard let web else { return }
+        parent?.hostedGlassCanvas = hostedGlass?.canvasColor
+        let transparent = composerGlass?.isHidden == false || hostedGlass?.needsTransparentWeb == true
+        guard web.isOpaque == transparent else { return }
+        web.isOpaque = !transparent
+        web.backgroundColor = transparent ? .clear : nil
+        web.underPageBackgroundColor = transparent ? .clear : nil
     }
 
     private func showSkillsBar(_ page: ConsoleSkillsBar.Page?) {
@@ -211,6 +224,7 @@ import WebKit
         } else {
             let host = UIHostingController(rootView: bar)
             host.safeAreaRegions = []
+            host.view.backgroundColor = .clear
             parent.addChild(host)
             parent.view.addSubview(host.view)
             host.didMove(toParent: parent)
@@ -242,6 +256,7 @@ import WebKit
             settings.rootView = screen
         } else {
             let host = UIHostingController(rootView: screen)
+            host.view.backgroundColor = .clear
             parent.addChild(host)
             parent.view.addSubview(host.view)
             host.didMove(toParent: parent)
@@ -255,6 +270,7 @@ import WebKit
     }
 
     func reset() {
+        hostedGlass?.update(nil)
         updateComposer(nil)
         showSkillsBar(nil)
         showSettings(nil)
@@ -264,8 +280,9 @@ import WebKit
 
     @objc private func updateTransparency() {
         guard let web, Console.isPage(web.url) else { return }
-        web.callAsyncJavaScript("document.documentElement.toggleAttribute('data-ios-opaque', reduce)",
-            arguments: ["reduce": UIAccessibility.isReduceTransparencyEnabled], in: nil, in: .defaultClient,
+        let opaque = UIAccessibility.isReduceTransparencyEnabled || web.traitCollection.accessibilityContrast == .high
+        web.callAsyncJavaScript("document.documentElement.toggleAttribute('data-ios-opaque', opaque)",
+            arguments: ["opaque": opaque], in: nil, in: .defaultClient,
             completionHandler: nil)
     }
 

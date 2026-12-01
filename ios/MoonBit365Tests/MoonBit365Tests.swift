@@ -662,14 +662,21 @@ import XCTest
         let drawer = SidebarDrawer(panel: panel, conversation: web) { closed.fulfill() }
         drawer.view.frame = CGRect(x: 0, y: 0, width: 400, height: 874)
         drawer.view.layoutIfNeeded()
+        let surface = try XCTUnwrap(drawer.view.subviews.first { $0.accessibilityIdentifier == "navigation.surface" })
         drawer.track(openingDistance: 60)
-        XCTAssertEqual(web.transform.tx, 60, accuracy: 0.01)
+        XCTAssertEqual(surface.frame.maxX, 60, accuracy: 0.01)
+        if #available(iOS 26.0, *) {
+            XCTAssertTrue((surface as? UIVisualEffectView)?.effect is UIGlassEffect)
+            XCTAssertEqual(web.transform, .identity)
+        } else {
+            XCTAssertEqual(web.transform.tx, 60, accuracy: 0.01)
+        }
         drawer.settle(open: true, animated: false)
-        XCTAssertEqual(web.transform.tx, 220, accuracy: 0.01)
+        XCTAssertEqual(surface.frame.maxX, 220, accuracy: 0.01)
         drawer.view.frame.size = CGSize(width: 874, height: 400)
         drawer.view.setNeedsLayout()
         drawer.view.layoutIfNeeded()
-        XCTAssertEqual(web.transform.tx, 480.7, accuracy: 0.01)
+        XCTAssertEqual(surface.frame.maxX, 480.7, accuracy: 0.01)
         drawer.settle(open: false, animated: false)
         await fulfillment(of: [closed], timeout: 2)
         XCTAssertEqual(web.transform, .identity)

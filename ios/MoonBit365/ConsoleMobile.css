@@ -1,12 +1,23 @@
 /* Installed by the iPhone shell in its trusted console document. Keep the
    document canvas intact so WebKit can extend it into both safe areas. */
 :root {
-    --ios-chat-canvas: light-dark(white, black);
+    --ios-chat-canvas: Canvas;
     --ios-dialog-dim: 50%;
     --ios-glass: color-mix(in srgb, var(--color-bg-surface) 81%, transparent);
     --ios-blur: saturate(155%) blur(18px);
     --ios-edge: color-mix(in srgb, var(--color-text-primary) 14%, transparent);
     --ios-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), 0 2px 8px rgb(0 0 0 / 8%);
+}
+
+@supports (color: light-dark(white, black)) {
+    :root { --ios-chat-canvas: light-dark(white, black); }
+}
+@supports not (color: light-dark(white, black)) {
+    :root {
+        --color-bg-canvas: Canvas; --color-bg-surface: Canvas; --color-bg-content: ButtonFace;
+        --color-text-primary: CanvasText; --color-text-secondary: CanvasText; --color-text-muted: GrayText;
+        --color-border: GrayText;
+    }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -219,7 +230,67 @@ html[data-ios-skills-bar="list"] #management-dialog :is(.skills-refresh, .skills
 }
 
 #session-import-dialog .session-import-actions :is(button, input) { min-height: 44px; }
-#session-import-dialog .session-import-actions input { font-size: max(16px, 1em); }
+#session-import-dialog .session-import-actions input { font-size: max(16px, 1em) !important; }
+
+.iphone-picker { position: relative; }
+.iphone-picker > select {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    opacity: 0; margin: 0; font-size: max(16px, 1em);
+}
+.iphone-picker:has(select:focus-visible) > .composer-model { outline: 2px solid var(--color-focus-ring); }
+.iphone-picker:has(select:disabled) { opacity: .55; }
+
+/* Hosted controls retain their own actions, accents, text and focus rings. */
+.app :is(.menu-surface, .jump-latest, .editor-tabsbar, .codex-topbar),
+dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
+    background: var(--ios-glass) !important;
+    border: 1px solid var(--ios-edge) !important;
+    box-shadow: var(--ios-shadow);
+    -webkit-backdrop-filter: var(--ios-blur);
+    backdrop-filter: var(--ios-blur);
+}
+.app .menu-surface { border-radius: 16px; }
+.app :is(.editor-tabsbar, .codex-topbar) { border-radius: 16px; }
+dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
+    border-radius: 22px !important;
+}
+.jump-latest { min-width: 44px; min-height: 44px; transform: translateY(-48px); }
+.jump-latest[data-ios-jump] { opacity: 0; }
+
+/* The web tab strip and Codex header paint their contents over UIKit. The
+   file pane still paints a canvas behind the file tree and preview. */
+html:is([data-ios-file-glass], [data-ios-codex-glass]),
+html:is([data-ios-file-glass], [data-ios-codex-glass]) :is(body, #app, .app, .content, main) {
+    background-color: transparent !important;
+}
+html[data-ios-file-glass] .content.panel-open > .editor {
+    background: linear-gradient(to bottom, transparent var(--ios-file-bar-height), var(--color-bg-canvas) var(--ios-file-bar-height));
+}
+html[data-ios-file-glass] .editor-tabsbar, html[data-ios-codex-glass] .codex-topbar,
+html[data-ios-transfer-glass="shown"] dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog):modal {
+    background: transparent !important; border-color: transparent !important; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+@media (max-width: 760px) {
+    html[data-ios-file-glass] .content.panel-open > main > .topbar { visibility: hidden; }
+}
+
+/* The top-layer dialog keeps its original interactive DOM. Reveal the native
+   material through the app and its scrim only within the dialog's bounds. */
+html[data-ios-transfer-glass="preparing"] dialog:modal,
+html[data-ios-transfer-glass="preparing"] dialog:modal::backdrop { opacity: 0 !important; transition: none; }
+html[data-ios-transfer-glass="shown"], html[data-ios-transfer-glass="shown"] :is(body, #app, .app) { background: transparent !important; }
+html[data-ios-transfer-glass="shown"] [data-ios-transfer-pane],
+html[data-ios-transfer-glass="shown"] dialog:modal::backdrop {
+    /* The cutout follows the rounded UIKit panel too, so the four corners
+       continue to show the dimmed page. */
+    mask-image: linear-gradient(white, white), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Crect width='100%25' height='100%25' rx='22' fill='white'/%3E%3C/svg%3E");
+    mask-repeat: no-repeat;
+    mask-size: 100% 100%, var(--ios-transfer-size);
+    mask-position: 0 0, var(--ios-transfer-in-pane);
+    mask-composite: exclude;
+}
+html[data-ios-transfer-glass="shown"] dialog:modal::backdrop { mask-position: 0 0, var(--ios-transfer-position); }
 
 /* Match the sidebar's system background; keep raised surfaces and message
    bubbles on their own palette. The document also supplies WebKit's under-page fill. */

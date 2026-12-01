@@ -3,6 +3,7 @@ import SwiftUI
 /// Keeps the live conversation visible to the right as the sidebar slides in.
 @MainActor final class SidebarDrawer: UIViewController, UIGestureRecognizerDelegate {
     private let panel: UIHostingController<ConsoleNavigator>
+    private let surface: UIView
     private weak var conversation: UIView?
     private let backdrop = UIButton(type: .custom)
     private var onDismiss: (() -> Void)?
@@ -11,6 +12,16 @@ import SwiftUI
 
     init(panel: ConsoleNavigator, conversation: UIView, onDismiss: @escaping () -> Void) {
         self.panel = UIHostingController(rootView: panel)
+        if #available(iOS 26.0, *) {
+            let effect = UIGlassEffect(style: .regular)
+            effect.tintColor = UIColor.systemBackground.withAlphaComponent(0.48)
+            let glass = UIVisualEffectView(effect: effect)
+            glass.cornerConfiguration = .uniformCorners(radius: 24)
+            surface = glass
+        } else {
+            surface = UIView()
+            surface.backgroundColor = .systemBackground
+        }
         self.conversation = conversation
         self.onDismiss = onDismiss
         super.init(nibName: nil, bundle: nil)
@@ -30,7 +41,13 @@ import SwiftUI
         backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(backdrop)
         addChild(panel)
-        view.addSubview(panel.view)
+        surface.accessibilityIdentifier = "navigation.surface"
+        view.addSubview(surface)
+        let content = (surface as? UIVisualEffectView)?.contentView ?? surface
+        panel.view.backgroundColor = .clear
+        panel.view.frame = content.bounds
+        panel.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        content.addSubview(panel.view)
         panel.didMove(toParent: self)
         let swipe = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
         swipe.delegate = self
@@ -41,8 +58,8 @@ import SwiftUI
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        panel.view.bounds.size = CGSize(width: width, height: view.bounds.height)
-        panel.view.center = CGPoint(x: width / 2, y: view.bounds.midY)
+        surface.bounds.size = CGSize(width: width, height: view.bounds.height)
+        surface.center = CGPoint(x: width / 2, y: view.bounds.midY)
         apply(progress)
     }
 
@@ -53,8 +70,11 @@ import SwiftUI
 
     private func apply(_ value: CGFloat) {
         progress = min(1, max(0, value))
-        panel.view.transform = CGAffineTransform(translationX: (progress - 1) * width, y: 0)
-        conversation?.transform = CGAffineTransform(translationX: progress * width, y: 0)
+        surface.transform = CGAffineTransform(translationX: (progress - 1) * width, y: 0)
+        // The glass samples the live conversation beneath the sliding drawer.
+        if #unavailable(iOS 26.0) {
+            conversation?.transform = CGAffineTransform(translationX: progress * width, y: 0)
+        }
         backdrop.alpha = progress * 0.24
     }
 
