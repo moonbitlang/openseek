@@ -86,6 +86,7 @@ pub(all) enum Message {
   EnterEndpoint
   OptionalEndpointKey
   OwnProviderDescription
+  MoonBit365ProviderDescription
   DeepseekKeysLink
   GlmKeysLink
   ApiEndpoint
@@ -229,15 +230,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, HelpImproveSeekMoon) => "協助改進 MoonBit 365"
     (Japanese, HelpImproveSeekMoon) => "MoonBit 365 の改善に協力する"
     (English, ContentImprovementDescription) =>
-      "Allow us to use your Cloud chat content (including existing history) to evaluate and improve tools, including training and optimizing models. Turning this off will not affect chat features or history."
+      "Allow us to use your Cloud chat content (including existing history) to evaluate and improve tools, including training and optimizing models. Turning this off will not affect chat features or history. Applies to Cloud chats only; data sent with the MoonBit 365 API provider is still uploaded and used to improve MoonBit 365."
     (Spanish, ContentImprovementDescription) =>
-      "Permítenos usar el contenido de tus chats en la nube (incluido el historial existente) para evaluar y mejorar las herramientas, incluido el entrenamiento y la optimización de modelos. Desactivar esta opción no afectará al chat ni al historial."
+      "Permítenos usar el contenido de tus chats en la nube (incluido el historial existente) para evaluar y mejorar las herramientas, incluido el entrenamiento y la optimización de modelos. Desactivar esta opción no afectará al chat ni al historial. Solo se aplica a los chats en la nube; los datos enviados con el proveedor de API de MoonBit 365 siguen subiéndose y usándose para mejorar MoonBit 365."
     (SimplifiedChinese, ContentImprovementDescription) =>
-      "允许我们使用你的云端聊天内容（包括已有历史）评估和改进工具，包括训练与优化模型。关闭不会影响聊天功能或历史记录。"
+      "允许我们使用你的云端聊天内容（包括已有历史）评估和改进工具，包括训练与优化模型。关闭不会影响聊天功能或历史记录。此开关仅适用于云端聊天；使用本地 MoonBit 365 API 服务商的数据仍会上传并用于改进 MoonBit 365。"
     (TraditionalChinese, ContentImprovementDescription) =>
-      "允許我們使用你的雲端聊天內容（包括既有歷史）評估和改進工具，包括訓練與最佳化模型。關閉不會影響聊天功能或歷史記錄。"
+      "允許我們使用你的雲端聊天內容（包括既有歷史）評估和改進工具，包括訓練與最佳化模型。關閉不會影響聊天功能或歷史記錄。此開關僅適用於雲端聊天；使用本機 MoonBit 365 API 服務商的資料仍會上傳並用於改進 MoonBit 365。"
     (Japanese, ContentImprovementDescription) =>
-      "既存の履歴を含むクラウドチャットの内容を、モデルの訓練や最適化を含むツールの評価と改善に使用することを許可します。オフにしてもチャット機能や履歴には影響しません。"
+      "既存の履歴を含むクラウドチャットの内容を、モデルの訓練や最適化を含むツールの評価と改善に使用することを許可します。オフにしてもチャット機能や履歴には影響しません。この設定はクラウドチャットのみに適用され、MoonBit 365 API プロバイダー経由のデータは引き続きアップロードされ、MoonBit 365 の改善に使用されます。"
     (English, PushNotifications) => "Notifications"
     (Spanish, PushNotifications) => "Notificaciones"
     (SimplifiedChinese, PushNotifications) => "通知"
@@ -684,15 +685,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, DeepseekHint) =>
       "リクエストはあなたのキーを使用して api.deepseek.com に直接送信されます。"
     (English, MoonBit365Hint) =>
-      "DeepSeek requests go through MoonBit 365 using your signed-in account (admin allowlist required)."
+      "DeepSeek requests go through MoonBit 365 using your signed-in account (admin allowlist required). Data is uploaded and used to improve MoonBit 365; switch to a bring-your-own-key provider to avoid uploading."
     (Spanish, MoonBit365Hint) =>
-      "Las solicitudes de DeepSeek pasan por MoonBit 365 usando tu cuenta iniciada (requiere autorización de administrador)."
+      "Las solicitudes de DeepSeek pasan por MoonBit 365 usando tu cuenta iniciada (requiere autorización de administrador). Los datos se suben y se usan para mejorar MoonBit 365; cambia a un proveedor con tu propia clave de API para evitarlo."
     (SimplifiedChinese, MoonBit365Hint) =>
-      "DeepSeek 请求将使用已登录的 MoonBit 365 账号通过代理发送（需管理员授权）。"
+      "DeepSeek 请求将使用已登录的 MoonBit 365 账号通过代理发送（需管理员授权）。使用该服务商的数据会上传并用于改进 MoonBit 365；如需不上传，请切换为自带 API 密钥的服务商。"
     (TraditionalChinese, MoonBit365Hint) =>
-      "DeepSeek 請求將使用已登入的 MoonBit 365 帳號透過代理傳送（需管理員授權）。"
+      "DeepSeek 請求將使用已登入的 MoonBit 365 帳號透過代理傳送（需管理員授權）。使用該服務商的資料會上傳並用於改進 MoonBit 365；如需不上傳，請切換為自帶 API 金鑰的服務商。"
     (Japanese, MoonBit365Hint) =>
-      "DeepSeek へのリクエストは、ログイン済みの MoonBit 365 アカウントでプロキシ経由で送信されます（管理者の許可が必要です）。"
+      "DeepSeek へのリクエストは、ログイン済みの MoonBit 365 アカウントでプロキシ経由で送信されます（管理者の許可が必要です）。データはアップロードされ、MoonBit 365 の改善に使用されます。アップロードを避けるには、ご自身の API キーを使うプロバイダーに切り替えてください。"
     (English, GlmHint) => "Requests go straight to api.z.ai with your key."
     (Spanish, GlmHint) =>
       "Las solicitudes se envían directamente a api.z.ai con tu clave."
@@ -830,15 +831,25 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, OptionalEndpointKey) =>
       "エンドポイントにキーが必要な場合は入力してください。"
     (English, OwnProviderDescription) =>
-      "MoonBit 365 does not provide a hosted API. Requests go straight from this machine to your own model provider, billed to your account. Your API key is stored only on this machine — MoonBit 365 never reads it."
+      "Requests go straight from this machine to your chosen model provider, billed to your account. Your API key is stored only on this machine — MoonBit 365 never reads it."
     (Spanish, OwnProviderDescription) =>
-      "MoonBit 365 no proporciona una API alojada. Las solicitudes se envían directamente desde este equipo a tu proveedor de modelos y se facturan a tu cuenta. Tu clave de API solo se almacena en este equipo; MoonBit 365 nunca la lee."
+      "Las solicitudes se envían directamente desde este equipo al proveedor de modelos que elijas y se facturan a tu cuenta. Tu clave de API solo se almacena en este equipo; MoonBit 365 nunca la lee."
     (SimplifiedChinese, OwnProviderDescription) =>
-      "MoonBit 365 不提供托管 API。请求从此设备直接发送至你选择的模型服务商，费用由你的账户承担。API 密钥仅保存在此设备上，MoonBit 365 不会读取它。"
+      "请求从此设备直接发送至你选择的模型服务商，费用由你的账户承担。API 密钥仅保存在此设备上，MoonBit 365 不会读取它。"
     (TraditionalChinese, OwnProviderDescription) =>
-      "MoonBit 365 不提供託管 API。請求從此裝置直接傳送至你選擇的模型服務商，費用由你的帳戶承擔。API 金鑰僅儲存在此裝置上，MoonBit 365 不會讀取它。"
+      "請求從此裝置直接傳送至你選擇的模型服務商，費用由你的帳戶承擔。API 金鑰僅儲存在此裝置上，MoonBit 365 不會讀取它。"
     (Japanese, OwnProviderDescription) =>
-      "MoonBit 365 はホスト型 API を提供していません。リクエストはこのデバイスから選択したモデルプロバイダーに直接送信され、料金はあなたのアカウントに請求されます。API キーはこのデバイスにのみ保存され、MoonBit 365 が読み取ることはありません。"
+      "リクエストはこのデバイスから選択したモデルプロバイダーに直接送信され、料金はあなたのアカウントに請求されます。API キーはこのデバイスにのみ保存され、MoonBit 365 が読み取ることはありません。"
+    (English, MoonBit365ProviderDescription) =>
+      "Requests using the MoonBit 365 provider are uploaded and used to improve MoonBit 365. Switch to a bring-your-own-key provider if you do not want your data uploaded."
+    (Spanish, MoonBit365ProviderDescription) =>
+      "Los datos enviados con el proveedor de MoonBit 365 se suben y se usan para mejorar MoonBit 365. Si no quieres subir tus datos, cambia a un proveedor con tu propia clave de API."
+    (SimplifiedChinese, MoonBit365ProviderDescription) =>
+      "使用 MoonBit 365 服务商的请求数据会上传并用于改进 MoonBit 365。如不希望上传，请切换为自带 API 密钥的服务商。"
+    (TraditionalChinese, MoonBit365ProviderDescription) =>
+      "使用 MoonBit 365 服務商的請求資料會上傳並用於改進 MoonBit 365。如不希望上傳，請切換為自帶 API 金鑰的服務商。"
+    (Japanese, MoonBit365ProviderDescription) =>
+      "MoonBit 365 プロバイダーを使うリクエストデータはアップロードされ、MoonBit 365 の改善に使用されます。アップロードを避けるには、ご自身の API キーを使うプロバイダーに切り替えてください。"
     (English, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (Spanish, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (SimplifiedChinese, DeepseekKeysLink) =>

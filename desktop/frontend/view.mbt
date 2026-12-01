@@ -1295,7 +1295,16 @@ fn byok_setup_guide(
     class="setup-guide",
     attrs=@html.Attrs::build().hidden(model.ready),
     [
-      @html.p(@settings.text(model.locale, OwnProviderDescription)),
+      @html.p(
+        @settings.text(
+          model.locale,
+          if provider is MoonBit365 {
+            MoonBit365ProviderDescription
+          } else {
+            OwnProviderDescription
+          },
+        ),
+      ),
       @html.div(class="setup-guide-steps", steps),
       ..if provider is Deepseek {
         [

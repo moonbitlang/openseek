@@ -24,6 +24,7 @@ import WebKit
     private let transfer = UIView()
     private let backdrop = UIImageView()
     private var placement: Placement?
+    private(set) var canvasColor: UIColor?
 
     @available(iOS 26.0, *)
     init(web: WKWebView, container: UIView) {
@@ -79,6 +80,9 @@ import WebKit
         let previous = placement?.transfer?.token
         placement = next
         let style: UIUserInterfaceStyle = next?.theme == "dark" ? .dark : next?.theme == "light" ? .light : .unspecified
+        canvasColor = needsTransparentWeb && style != .unspecified
+            ? UIColor.systemBackground.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            : nil
         for view in [file, transfer, jump] { view.overrideUserInterfaceStyle = style }
         jump.accessibilityLabel = next?.label
         if previous != next?.transfer?.token {

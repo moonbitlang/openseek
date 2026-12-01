@@ -154,6 +154,9 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     }
     context.push(@composer.ApiSetupNotice(text~))
   }
+  if self.moonbit365_privacy_notice_visible() {
+    context.push(@composer.MoonBit365PrivacyNotice)
+  }
   // First among the notices, because it is the only one the turn is waiting
   // on: everything else here is advice, and this is a question with a tool
   // blocked behind it.
