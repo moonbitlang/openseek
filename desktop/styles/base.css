@@ -323,6 +323,15 @@ html {
 .codicon-stop-circle::before {
   content: "\eba5";
 }
+.codicon-chip::before {
+  content: "\ec19";
+}
+.codicon-vm-connect::before {
+  content: "\eba9";
+}
+.codicon-plug::before {
+  content: "\eb2d";
+}
 
 /* Shared by the composer's running mark and live sub-run marks. */
 @keyframes lane-pulse {

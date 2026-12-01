@@ -42,6 +42,8 @@ pub fn icon_chevron_down() -> @html.Html
 
 pub fn icon_chevron_right() -> @html.Html
 
+pub fn icon_chip() -> @html.Html
+
 pub fn icon_circle() -> @html.Html
 
 pub fn icon_circle_small_filled() -> @html.Html
@@ -132,6 +134,8 @@ pub fn icon_pin() -> @html.Html
 
 pub fn icon_play() -> @html.Html
 
+pub fn icon_plug() -> @html.Html
+
 pub fn icon_preview() -> @html.Html
 
 pub fn icon_pull_request() -> @html.Html
@@ -169,6 +173,8 @@ pub fn icon_tools() -> @html.Html
 pub fn icon_trash() -> @html.Html
 
 pub fn icon_vm() -> @html.Html
+
+pub fn icon_vm_connect() -> @html.Html
 
 pub fn icon_watch() -> @html.Html
 

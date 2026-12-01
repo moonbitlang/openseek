@@ -1118,7 +1118,7 @@ fn remote_access_settings(
   }
 
   @ui.form_section(
-    icon_link_external,
+    @icons.icon_vm_connect,
     @settings.text(locale, RemoteAccess),
     rows,
   )
@@ -1582,7 +1582,11 @@ fn engine_preferences_section(
       disabled=!settings_loaded,
     ),
   ]
-  @ui.form_section(icon_sparkle, @settings.text(locale, Engine), engine_rows)
+  @ui.form_section(
+    @icons.icon_chip,
+    @settings.text(locale, Engine),
+    engine_rows,
+  )
 }
 
 ///|
