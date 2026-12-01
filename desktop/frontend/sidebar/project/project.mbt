@@ -75,9 +75,12 @@ pub(all) struct Actions {
 }
 
 ///|
-priv enum Msg {
-  ToggleDisclosure
-  ShowMore
+/// Project focus owns disclosure at the slot, independently of the keyed
+/// project branch and its compact preview.
+pub(all) struct Focus {
+  scope : String
+  folded : @rabbita.Val[Bool]
+  toggle : @cmd.Cmd
 }
 
 ///|
@@ -87,14 +90,37 @@ priv enum Msg {
 #derive(Eq)
 priv enum Fold {
   Open
-  Folded(during~ : String?, preview_limit~ : Int32)
+  Folded(String?)
 }
 
 ///|
-#derive(Eq)
-priv struct State {
-  fold : Fold
-  preview_limit : Int32
+fn Fold::is_folded(self : Fold, activation : String?) -> Bool {
+  guard self is Folded(during) else { return false }
+  activation is None || activation == during
+}
+
+///|
+fn Fold::toggle(self : Fold, activation : String?) -> Fold {
+  if self.is_folded(activation) {
+    Open
+  } else {
+    Folded(activation)
+  }
+}
+
+///|
+fn overview_disclosure(
+  input : @rabbita.Val[Input],
+) -> (@rabbita.Val[Bool], @cmd.Cmd) {
+  let activation = input.map(input => input.activation)
+  let (fold, toggle) = @rabbita.create_state_with_input(
+    input=activation,
+    init=(_, _) => (Open, @cmd.none),
+    update=(fold, activation, _ : Unit, _) => {
+      (fold.toggle(activation), @cmd.none)
+    },
+  )
+  (fold.map2(activation, Fold::is_folded), toggle(()))
 }
 
 ///|
@@ -102,39 +128,6 @@ const PreviewLimit : Int32 = 5
 
 ///|
 const PreviewStep : Int32 = 7
-
-///|
-fn State::update(self : State, input : Input, msg : Msg) -> State {
-  match msg {
-    ToggleDisclosure =>
-      // Toggle the fold the user sees: a stored fold currently overridden by
-      // an activation reveal must fold on click, not silently flip to open.
-      if self.folded(input) {
-        { ..self, fold: Open, }
-      } else {
-        // Keep the outgoing preview intact throughout the closing animation.
-        // The next opening, including an activation reveal, starts at five.
-        {
-          fold: Folded(
-            during=input.activation,
-            preview_limit=self.presented_preview_limit(input),
-          ),
-          preview_limit: PreviewLimit,
-        }
-      }
-    ShowMore => { ..self, preview_limit: self.next_preview_limit(input), }
-  }
-}
-
-///|
-/// Whether the branch renders folded. A stored fold holds — including while
-/// its own activation stays current, so the disclosure button works inside
-/// the active project — and only a new activation reveals the branch:
-/// jumping into a folded project opens it to show where you are.
-fn State::folded(self : State, input : Input) -> Bool {
-  guard self.fold is Folded(during~, ..) else { return false }
-  input.activation is None || input.activation == during
-}
 
 ///|
 /// A row the compact preview must not hide: the conversation on screen, and
@@ -145,50 +138,22 @@ fn stays_visible(row : @conversation.Input) -> Bool {
 }
 
 ///|
-fn State::conversation_visible(
-  self : State,
-  input : Input,
-  index : Int32,
-  stays_visible : Bool,
-) -> Bool {
-  index < self.presented_preview_limit(input) || stays_visible
-}
-
-///|
-fn State::presented_preview_limit(self : State, input : Input) -> Int32 {
-  if self.folded(input) && self.fold is Folded(preview_limit~, ..) {
-    preview_limit
-  } else {
-    self.preview_limit
-  }
-}
-
-///|
 /// Advance past seven conversations that are actually hidden. A row may
 /// already be visible beyond the compact prefix (`stays_visible`); skipping
 /// it here means one click still reveals seven new rows rather than six.
-fn State::next_preview_limit(self : State, input : Input) -> Int32 {
-  let mut limit = self.preview_limit
+fn next_preview_limit(
+  current : Int32,
+  rows : Array[@conversation.Input],
+) -> Int32 {
+  let mut limit = current
   let mut revealed = 0
-  while limit < input.conversations.length() && revealed < PreviewStep {
-    if !stays_visible(input.conversations[limit]) {
+  while limit < rows.length() && revealed < PreviewStep {
+    if !stays_visible(rows[limit]) {
       revealed += 1
     }
     limit += 1
   }
   limit
-}
-
-///|
-fn State::has_hidden_conversation(self : State, input : Input) -> Bool {
-  for index = self.presented_preview_limit(input)
-      index < input.conversations.length()
-      index = index + 1 {
-    if !stays_visible(input.conversations[index]) {
-      return true
-    }
-  }
-  false
 }
 
 ///|
@@ -350,18 +315,17 @@ pub fn disclosure_branch(
 }
 
 ///|
-/// One keyed project component owns disclosure and compact-preview state.
-/// Those values therefore cannot leak to an equal path rendered by a
-/// different sidebar source. The shared action-menu component owns the
-/// context-menu overlay.
+/// The compact preview belongs to the keyed project row. In Project focus,
+/// disclosure belongs to the slot so it survives a change of project.
 /// Conversations stay mounted inside the branch while it animates closed.
 pub fn component(
   input : @rabbita.Val[Input],
   actions : Actions,
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
-  scope? : String,
+  focus? : Focus,
 ) -> @rabbita.Val[(String, @html.Html)] {
+  let scope = focus.map(focus => focus.scope)
   let input = input.map(input => {
     ..input,
     // Only an edit in this copy of the row should expand the preview.
@@ -373,10 +337,16 @@ pub fn component(
       }
     }),
   })
-  let (state, emit) = @rabbita.create_state_with_input(
-    input~,
-    init=(_, _) => ({ fold: Open, preview_limit: PreviewLimit, }, @cmd.none),
-    update=(state, input, msg, _) => (state.update(input, msg), @cmd.none),
+  let (folded, toggle) = match focus {
+    Some(focus) => (focus.folded, focus.toggle)
+    None => overview_disclosure(input)
+  }
+  let (preview_limit, show_more) = @rabbita.create_state_with_input(
+    input=input.map(input => input.conversations),
+    init=(_, _) => (PreviewLimit, @cmd.none),
+    update=(limit, rows, _ : Unit, _) => {
+      (next_preview_limit(limit, rows), @cmd.none)
+    },
   )
   let conversation_inputs = input.map3(locale, search, (input, locale, search) => {
     @vector.from_array(input.conversations.map(row => (locale, row, search)))
@@ -415,17 +385,19 @@ pub fn component(
         Repr::Repr((pair.0.id, pair.0.managed, pair.0.host, pair.1)).to_string()
       },
     )
-  let input = input.map2(menu, (input, menu) => (input, menu))
-  let rendered = state.map5(input, conversation_rows, locale, search, (
-    state,
+  let input = input.map3(menu, folded, (input, menu, folded) => {
+    (input, menu, folded)
+  })
+  let rendered = preview_limit.map5(input, conversation_rows, locale, search, (
+    limit,
     pair,
     conversation_rows,
     locale,
     search,
   ) => {
-    let (input, menu) = pair
+    let (input, menu, folded) = pair
     let searching = !search.query.is_blank()
-    let collapsed = !searching && state.folded(input)
+    let collapsed = !searching && folded
     let key = input.id.key()
     let trailing : Array[@html.Html] = []
     if input.host is Some(host) {
@@ -477,7 +449,7 @@ pub fn component(
         input.label,
         input.title,
         collapsed~,
-        emit(ToggleDisclosure),
+        toggle,
         channel=input.id.channel(),
       ),
       definition: if input.managed {
@@ -490,23 +462,21 @@ pub fn component(
       },
     }
     let rows : Map[String, @html.Html] = Map([])
+    let mut hidden = false
     for index in 0..<conversation_rows.length() {
-      if searching ||
-        state.conversation_visible(
-          input,
-          index,
-          stays_visible(input.conversations[index]),
-        ) {
+      if searching || index < limit || stays_visible(input.conversations[index]) {
         let (key, row) = conversation_rows[index]
         rows[key] = row
+      } else {
+        hidden = true
       }
     }
-    if !searching && state.has_hidden_conversation(input) {
+    if hidden {
       rows[key + ":more"] = @html.button(
         class="project-show-more",
         type_="button",
         title=@messages.text(locale, ShowMoreChats),
-        on_click=emit(ShowMore),
+        on_click=show_more(()),
         @messages.text(locale, ShowMore),
       )
     }

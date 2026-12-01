@@ -206,7 +206,7 @@ async function expectRetainedFold(disclosure) {
   expect(result).toMatchObject({ foldedHeight: 0, retained: true, hidden: 'true', inert: true, focusable: false });
 }
 
-test('folding a project retains its expanded preview and reopens with five chats', { tag: '@motion' }, async ({ page }) => {
+test('a project keeps its expanded preview when folded and reopened', { tag: '@motion' }, async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.liveSessions = Array.from({ length: 12 }, (_, i) => ({
     id: `session-${i + 1}`, title: `Conversation ${i + 1}`, updated_at_ms: 12 - i,
@@ -221,7 +221,7 @@ test('folding a project retains its expanded preview and reopens with five chats
   await expectRetainedFold(disclosure);
   await expect(rows).toHaveCount(12);
   await disclosure.click();
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(12);
   await expect(project.getByRole('button', { name: 'Conversation 1', exact: true })).toBeVisible();
 });
 
