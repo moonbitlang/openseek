@@ -79,7 +79,7 @@ async test "web_search executes end-to-end against a mock /v1/tools/search endpo
     assert_true(seen_body.val.contains("\"count\":9"))
     assert_true(
       output.content.contains(
-        "- [Example A](https://example.com/a) — MoonBit is a fast language. (2026-01-05)",
+        "- [Example A](https://example.com/a) — MoonBit is a fast language. (2026-01-05T10:00:00+00:00)",
       ),
     )
     assert_true(

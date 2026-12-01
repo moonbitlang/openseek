@@ -44,7 +44,7 @@ test "parse_search_response extracts summaries, dedupes, and formats" {
     rendered,
     (
       #|Sources:
-      #|- [Example A](https://example.com/a) — MoonBit is a fast language. (2026-01-05)
+      #|- [Example A](https://example.com/a) — MoonBit is a fast language. (2026-01-05T16:00:00+00:00)
       #|- [example.org](https://example.org/b)
       #|
       #|Cite the relevant URLs above with numbered footnotes: claim[^1], then [^1]: [Title](URL) at the end. Reuse numbers for repeated sources.

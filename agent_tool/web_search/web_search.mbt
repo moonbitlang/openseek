@@ -237,20 +237,6 @@ fn error_detail(text : String) -> String {
 }
 
 ///|
-/// Trim an RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SS...`) down to its calendar
-/// date for concise display; leave non-ISO date strings untouched.
-fn normalize_published_at(raw : String) -> String {
-  let trimmed = raw.trim().to_owned()
-  if trimmed.length() >= 10 &&
-    trimmed =~ (re"^[0-9]{4}-[0-9]{2}-[0-9]{2}T", before~) &&
-    before.is_empty() {
-    trimmed[:10].to_owned()
-  } else {
-    trimmed
-  }
-}
-
-///|
 /// Map a DeepSeek `/v1/tools/search` JSON response (`{ "results": [...] }`) to
 /// a normalized outcome. Prefers each item's LLM-oriented `summary` and falls
 /// back to `snippet`, dedupes by URL, and cuts to `max_results`.
@@ -293,8 +279,7 @@ fn parse_search_response(
         }
     }
     let published_at = match item {
-      { "date": String(date), .. } if !date.is_blank() =>
-        Some(normalize_published_at(date))
+      { "date": String(date), .. } if !date.is_blank() => Some(date)
       _ => None
     }
     sources.push({ url, title, snippet, published_at, })
@@ -461,7 +446,7 @@ test "parse_search_response prefers summary and falls back to snippet" {
   )
   assert_eq(outcome.sources.length(), 2)
   assert_eq(outcome.sources[0].snippet, Some("Long summary for model"))
-  assert_eq(outcome.sources[0].published_at, Some("2026-11-25"))
+  assert_eq(outcome.sources[0].published_at, Some("2026-11-25T16:00:00+00:00"))
   assert_eq(outcome.sources[1].snippet, Some("Fallback snippet"))
   assert_eq(outcome.sources[1].published_at, Some("November 2026"))
 }
