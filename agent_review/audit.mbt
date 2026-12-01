@@ -133,8 +133,7 @@ pub fn ReviewReport::digest(self : ReviewReport) -> String {
   }
   out <+ " — \{@agent_tool.brief_line(self.summary, limit=160)}"
   let shown = self.findings.length().min(digest_max_findings)
-  for index in 0..<shown {
-    let finding = self.findings[index]
+  for finding in self.findings[:shown] {
     let line = finding.line.map(line => ":\{line}").unwrap_or("")
     let entry = @agent_tool.brief_line(
       "[\{finding.severity}] \{finding.file}\{line} — \{finding.title}",
@@ -160,22 +159,23 @@ pub fn ReviewReport::digest(self : ReviewReport) -> String {
 
 ///|
 test "digest is bounded and counts severities" {
-  let many : Array[Finding] = []
-  for index in 0..<25 {
-    many.push({
-      file: "src/file\{index}.mbt",
-      line: Some(index),
-      severity: if index < 2 {
-        "blocker"
-      } else {
-        "low"
-      },
-      category: "correctness",
-      title: "finding number \{index} with a reasonably descriptive title",
-      detail: "detail",
-      suggestion: None,
-    })
-  }
+  let many : Array[Finding] = [
+    for index in 0..<25 => {
+      {
+        file: "src/file\{index}.mbt",
+        line: Some(index),
+        severity: if index < 2 {
+          "blocker"
+        } else {
+          "low"
+        },
+        category: "correctness",
+        title: "finding number \{index} with a reasonably descriptive title",
+        detail: "detail",
+        suggestion: None,
+      }
+    }
+  ]
   let report : ReviewReport = {
     schema_version: 1,
     scope: { base: "abc", head: "WORKTREE", files: [], },
