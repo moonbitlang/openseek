@@ -2,7 +2,12 @@ import SwiftUI
 
 /// Keeps the live conversation visible to the right as the sidebar slides in.
 @MainActor final class SidebarDrawer: UIViewController, UIGestureRecognizerDelegate {
-    private let panel: UIHostingController<ConsoleNavigator>
+    private let model: NavigationModel
+    private let perform: (String, String?) -> Void
+    private lazy var panel = UIHostingController(rootView: ConsoleNavigator(
+        model: model, perform: perform, openWorkspaces: { [weak self] in self?.showWorkspaces() },
+        close: { [weak self] in self?.settle(open: false) }))
+    private var workspaces: UIHostingController<RemoteWorkspaces>?
     private let surface: UIView
     private weak var conversation: UIView?
     private let backdrop = UIButton(type: .custom)
@@ -10,8 +15,10 @@ import SwiftUI
     private var progress: CGFloat = 0
     private var closing = false
 
-    init(panel: ConsoleNavigator, conversation: UIView, onDismiss: @escaping () -> Void) {
-        self.panel = UIHostingController(rootView: panel)
+    init(model: NavigationModel, conversation: UIView, perform: @escaping (String, String?) -> Void,
+         onDismiss: @escaping () -> Void) {
+        self.model = model
+        self.perform = perform
         if #available(iOS 26.0, *) {
             let effect = UIGlassEffect(style: .regular)
             effect.tintColor = UIColor.systemBackground.withAlphaComponent(0.48)
@@ -56,6 +63,35 @@ import SwiftUI
 
     private var width: CGFloat { view.bounds.width * 0.55 }
 
+    func showWorkspaces() {
+        guard workspaces == nil, !closing else { return }
+        view.endEditing(true)
+        let host = UIHostingController(rootView: RemoteWorkspaces(
+            model: model, perform: perform, showSidebar: { [weak self] in self?.showSidebar() },
+            close: { [weak self] in self?.settle(open: false) }))
+        workspaces = host
+        addChild(host)
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.view.backgroundColor = .systemBackground
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+        surface.isHidden = true
+        backdrop.isHidden = true
+        UIAccessibility.post(notification: .screenChanged, argument: host.view)
+    }
+
+    private func showSidebar() {
+        guard let workspaces else { return }
+        workspaces.willMove(toParent: nil)
+        workspaces.view.removeFromSuperview()
+        workspaces.removeFromParent()
+        self.workspaces = nil
+        surface.isHidden = false
+        backdrop.isHidden = false
+        UIAccessibility.post(notification: .screenChanged, argument: panel.view)
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         surface.bounds.size = CGSize(width: width, height: view.bounds.height)
@@ -76,6 +112,7 @@ import SwiftUI
             conversation?.transform = CGAffineTransform(translationX: progress * width, y: 0)
         }
         backdrop.alpha = progress * 0.24
+        workspaces?.view.alpha = progress
     }
 
     func settle(open: Bool, animated: Bool = true) {
@@ -95,7 +132,7 @@ import SwiftUI
     private func didSettle(open: Bool) {
         guard closing == !open, let onDismiss else { return }
         if open {
-            UIAccessibility.post(notification: .screenChanged, argument: panel.view)
+            UIAccessibility.post(notification: .screenChanged, argument: workspaces?.view ?? panel.view)
         } else {
             self.onDismiss = nil
             onDismiss()
@@ -123,7 +160,7 @@ import SwiftUI
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard !closing, progress == 1, let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+        guard workspaces == nil, !closing, progress == 1, let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
         let velocity = pan.velocity(in: view)
         return velocity.x < -abs(velocity.y)
     }

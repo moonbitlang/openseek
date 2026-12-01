@@ -95,6 +95,7 @@ import XCTest
         let conversation = controller.conversationView
         let web = try XCTUnwrap(conversation.subviews.compactMap { $0 as? WKWebView }.first)
         let button = try XCTUnwrap(conversation.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        let edge = try XCTUnwrap(controller.view.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first)
         let welcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in conversation.accessibilityElementsHidden }, object: nil)
         await fulfillment(of: [welcome], timeout: 10)
 
@@ -118,6 +119,17 @@ import XCTest
             await fulfillment(of: [state], timeout: 5)
         }
         await waitForButton(visible: true)
+        _ = try await web.evaluateJavaScript("""
+            const cover = document.createElement('div');
+            cover.id = 'navigation-cover';
+            cover.style.cssText = 'position:fixed;inset:0;z-index:9000';
+            document.body.append(cover);
+            """)
+        await waitForButton(visible: false)
+        XCTAssertFalse(edge.isEnabled)
+        _ = try await web.evaluateJavaScript("document.getElementById('navigation-cover').style.pointerEvents = 'none'")
+        await waitForButton(visible: true)
+        XCTAssertTrue(edge.isEnabled)
         let replaced = try await web.evaluateJavaScript("""
             const anchor = document.querySelector('.sidebar-toggle');
             getComputedStyle(anchor).opacity === '0' && anchor.getAttribute('aria-hidden') === 'true' && anchor.tabIndex === -1
@@ -139,6 +151,7 @@ import XCTest
         let covered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isUserInteractionEnabled }, object: nil)
         await fulfillment(of: [covered], timeout: 5)
         XCTAssertFalse(button.isHidden)
+        XCTAssertFalse(edge.isEnabled)
         XCTAssertFalse(button.isAccessibilityElement)
         XCTAssertLessThan(try XCTUnwrap(conversation.subviews.firstIndex(of: button)), try XCTUnwrap(conversation.subviews.firstIndex(of: web)))
         let preserved = try await web.evaluateJavaScript("""
@@ -158,6 +171,7 @@ import XCTest
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button.isUserInteractionEnabled }, object: nil)
         await fulfillment(of: [restored], timeout: 5)
         XCTAssertTrue(button.isAccessibilityElement)
+        XCTAssertTrue(edge.isEnabled)
         XCTAssertTrue(try XCTUnwrap(conversation.backgroundColor).getWhite(&white, alpha: &opacity))
         XCTAssertEqual(white * opacity, 1, accuracy: 0.01)
         XCTAssertEqual(button.overrideUserInterfaceStyle, .light)
@@ -668,6 +682,46 @@ import XCTest
         XCTAssertThrowsError(try flow.code(from: wrongHost))
     }
 
+    func testRemoteWorkspaceFiltersCanDistinguishComputersWithTheSameName() {
+        let east = ConsoleCatalog.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true, projectNotice: nil)
+        let west = ConsoleCatalog.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true, projectNotice: nil)
+        let offline = ConsoleCatalog.Device(id: "remote.c", name: "Office", hostname: nil, online: false, projectNotice: nil)
+        let remote = ConsoleCatalog.Remote(devices: [east, west, offline], projects: [], recent: [], loading: false, error: nil)
+        XCTAssertEqual(remote.displayName(for: east), "Mac · east.local")
+        XCTAssertEqual(remote.displayName(for: west), "Mac · west.local")
+        XCTAssertEqual(remote.displayName(for: offline), "Office")
+    }
+
+    func testEmptyWorkspacesCanPullToRefresh() async throws {
+        let remote = ConsoleCatalog.Remote(devices: [], projects: [], recent: [], loading: false, error: nil)
+        let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: false, canImport: false,
+                                     canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
+        let refreshed = expectation(description: "Workspace refresh requested")
+        let model = NavigationModel(catalog) { refreshed.fulfill() }
+        let host = UIHostingController(rootView: RemoteWorkspaces(
+            model: model, perform: { _, _ in }, showSidebar: {}, close: {}))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func refreshableScroll(in view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView, scroll.refreshControl != nil { return scroll }
+            return view.subviews.lazy.compactMap { refreshableScroll(in: $0) }.first
+        }
+        let mounted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            refreshableScroll(in: host.view) != nil
+        }, object: nil)
+        await fulfillment(of: [mounted], timeout: 5)
+        let scroll = try XCTUnwrap(refreshableScroll(in: host.view))
+        XCTAssertTrue(scroll.alwaysBounceVertical)
+        XCTAssertLessThan(scroll.contentSize.height, scroll.bounds.height)
+        let control = try XCTUnwrap(scroll.refreshControl)
+        control.beginRefreshing()
+        control.sendActions(for: .valueChanged)
+        await fulfillment(of: [refreshed], timeout: 5)
+    }
+
     func testSidebarTracksTheDragUsesFiftyFivePercentAfterRotationAndKeepsTheDraft() async throws {
         let web = WKWebView()
         let loaded = DocumentLoaded()
@@ -676,11 +730,11 @@ import XCTest
         await fulfillment(of: [loaded.loaded], timeout: 10)
         _ = try await web.evaluateJavaScript("document.querySelector('#task').value = 'Unsent draft'")
 
-        let catalog = ConsoleCatalog(chats: [], tools: [], projects: [], canCreate: true, canImport: true,
+        let remote = ConsoleCatalog.Remote(devices: [], projects: [], recent: [], loading: false, error: nil)
+        let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: true, canImport: true,
                                      canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
-        let panel = ConsoleNavigator(model: NavigationModel(catalog), perform: { _, _ in }, close: {})
         let closed = expectation(description: "Sidebar closed")
-        let drawer = SidebarDrawer(panel: panel, conversation: web) { closed.fulfill() }
+        let drawer = SidebarDrawer(model: NavigationModel(catalog, refreshDevices: {}), conversation: web, perform: { _, _ in }) { closed.fulfill() }
         drawer.view.frame = CGRect(x: 0, y: 0, width: 400, height: 874)
         drawer.view.layoutIfNeeded()
         let surface = try XCTUnwrap(drawer.view.subviews.first { $0.accessibilityIdentifier == "navigation.surface" })
@@ -694,10 +748,18 @@ import XCTest
         }
         drawer.settle(open: true, animated: false)
         XCTAssertEqual(surface.frame.maxX, 220, accuracy: 0.01)
+        drawer.showWorkspaces()
+        let browser = try XCTUnwrap(drawer.children.last as? UIHostingController<RemoteWorkspaces>)
+        XCTAssertEqual(browser.view.frame, drawer.view.bounds)
+        XCTAssertTrue(surface.isHidden)
         drawer.view.frame.size = CGSize(width: 874, height: 400)
         drawer.view.setNeedsLayout()
         drawer.view.layoutIfNeeded()
         XCTAssertEqual(surface.frame.maxX, 480.7, accuracy: 0.01)
+        XCTAssertEqual(browser.view.frame, drawer.view.bounds)
+        browser.rootView.showSidebar()
+        XCTAssertNil(browser.parent)
+        XCTAssertFalse(surface.isHidden)
         drawer.settle(open: false, animated: false)
         await fulfillment(of: [closed], timeout: 2)
         XCTAssertEqual(web.transform, .identity)

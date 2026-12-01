@@ -9,6 +9,7 @@
 
     const bridge = window.webkit.messageHandlers.consoleNavigation;
     const cloudGroup = 'aside .sidebar-group-content[id^="section:cloud.chats:"]';
+    const workGroup = 'aside .sidebar-group-content[id^="section:openseek.projects:"]';
     const toggle = '.app.sidebar-collapsed button.sidebar-toggle';
     const chinese = navigator.language.startsWith('zh');
     const navLabel = chinese ? '导航' : 'Navigation';
@@ -19,6 +20,7 @@
     let bypass = false;
     let lastGroup;
     let lastCatalog;
+    let deviceRefresh;
     let nativeAnchor;
     let lastPlacement;
     let lastGate;
@@ -38,11 +40,12 @@
         return cloud && !cloud.querySelector('.cloud-sign-in') && !document.querySelector('.cloud-home') ? cloud : null;
     }
 
-    function conversations(container) {
+    function conversations(container, standalone = false) {
         return Array.from(container.querySelectorAll('button.conversation-open[id]'))
-            .filter(button => !button.closest('.conversation-children'))
+            .filter(button => !button.closest('.conversation-children') && (!standalone || !button.closest('.sidebar-project')))
             .map(button => ({
-                id: button.id, title: button.textContent.trim(), current: button.getAttribute('aria-current') === 'true'
+                id: button.id, title: (button.querySelector('.conversation-open-title') || button).textContent.trim(),
+                current: button.getAttribute('aria-current') === 'true', channel: button.dataset.channel || null
             }));
     }
 
@@ -92,28 +95,40 @@
 
     const headerLabel = button => button.getAttribute('aria-label') || button.title || button.textContent.trim();
 
-    function catalog() {
-        const cloud = signedInCloudGroup();
-        if (!cloud) return null;
-        const status = cloud.querySelector('.conversation-row.placeholder');
-        const projects = workspaceRows().flatMap(row => {
+    function remoteWorkspaces() {
+        const roster = JSON.parse(document.querySelector('button.sidebar-toggle[data-remote-roster]')?.dataset.remoteRoster || '{}');
+        const devices = (roster.devices || []).filter(device => device.id.startsWith('remote.'));
+        // A new handshake can invalidate project rows cached for the same computer.
+        const incompatible = new Set(devices
+            .filter(device => device.projectNotice?.kind === 'incompatible')
+            .map(device => device.id));
+        const canBrowse = channel => channel?.startsWith('remote.') && !incompatible.has(channel);
+        const work = document.querySelector(workGroup);
+        const projects = Array.from(work?.querySelectorAll('.workspace-row') || []).flatMap(row => {
             const content = projectContent(row);
-            const title = row.querySelector('.workspace-disclosure .sidebar-label')?.textContent.trim();
-            if (!content || !title) return [];
+            const disclosure = row.querySelector('.workspace-disclosure');
+            const channel = disclosure?.dataset.channel;
+            const title = disclosure?.querySelector('.sidebar-label')?.textContent.trim();
+            if (!canBrowse(channel) || !content || !title) return [];
             const create = newWorkspaceChat(row);
             return [{
-                id: content.id, title,
-                host: row.querySelector('.workspace-host-name')?.textContent.trim() || '',
-                offline: Boolean(row.querySelector('.workspace-host-status.offline')),
+                id: content.id, title, channel, current: row.classList.contains('active'),
                 chats: conversations(content), canCreate: Boolean(create && !create.disabled),
                 hasMore: Boolean(content.querySelector('.project-show-more'))
             }];
         });
+        const recent = work ? conversations(work, true).filter(chat => canBrowse(chat.channel)) : [];
+        return {devices, projects, recent, loading: roster.loading === true, error: roster.error ?? null};
+    }
+
+    function catalog(cloud) {
+        if (!cloud) return null;
+        const status = cloud.querySelector('.conversation-row.placeholder');
         const create = cloudAction('primary');
         const importButton = cloudAction('import');
         const identity = accountIdentity();
         return {
-            chats: conversations(cloud), projects, canCreate: Boolean(create && !create.disabled),
+            chats: conversations(cloud), remote: remoteWorkspaces(), canCreate: Boolean(create && !create.disabled),
             canImport: Boolean(importButton && !importButton.disabled),
             notice: status?.querySelector('.sidebar-label')?.textContent.trim() || '',
             canRetry: Boolean(status?.querySelector('button:enabled')),
@@ -146,14 +161,14 @@
             button.setAttribute('aria-label', navLabel);
             button.title = navLabel;
         }
-        // Cache the catalog before a native edge pan starts, so the drawer can
-        // track the finger immediately. A covered toggle belongs to a background page.
+        // Hit testing controls the native button and edge swipe. The signed-in
+        // sidebar can supply its catalog even while another surface covers it.
         const rect = button?.getBoundingClientRect();
-        const reachable = rect && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        const reachable = !!rect && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         // A dialog makes the chat inert, but its header and composer are still
         // visible behind the backdrop. Keep layout tied to the mounted chat.
         const pane = mobile.nativeMenu && cloud && button ? button.parentElement.querySelector(
-            ':scope > .content:not(.panel-open):has(> main > .topbar:not(.codex-topbar))'
+            ':scope > .content:not(.panel-open):has(> main > .topbar)'
         ) : null;
         const content = inline || pane?.querySelector(':scope > main > :is(#transcript, .transcript, .composer)') ? pane : null;
         if (content !== compactContent) {
@@ -167,9 +182,9 @@
         document.documentElement.toggleAttribute('data-ios-chat-dialog', covered);
         updateSurfaces();
         const behindWeb = covered && document.documentElement.hasAttribute('data-ios-glass-composer');
-        const group = reachable || behindWeb ? cloud : null;
+        const canSwipe = !!cloud && reachable && !button.disabled && !behindWeb;
         const viewport = window.visualViewport;
-        const anchor = mobile.nativeMenu && group && !button.disabled &&
+        const anchor = mobile.nativeMenu && cloud && (reachable || behindWeb) && !button.disabled &&
             consoleViewportFits() && (behindWeb || (!viewport?.offsetTop && !viewport?.offsetLeft)) ? button : null;
         if (anchor !== nativeAnchor) {
             if (nativeAnchor) {
@@ -187,27 +202,51 @@
         const commands = reachable ? headerButtons(content).map(headerLabel) : [];
         const menu = anchor ? {x: rect.x, y: rect.y, size: rect.width, covered: behindWeb} : null;
         const theme = document.documentElement.dataset.theme || '';
-        const placement = JSON.stringify([menu, theme, commands]);
-        if (group === lastGroup && (!group || !sidebarChanged) && placement === lastPlacement) return;
-        lastGroup = group;
-        const data = group ? catalog() : null;
+        const placement = JSON.stringify([menu, theme, commands, canSwipe]);
+        if (cloud === lastGroup && (!cloud || !sidebarChanged) && placement === lastPlacement) return;
+        lastGroup = cloud;
+        const data = catalog(cloud);
         const serialized = JSON.stringify(data);
         if (serialized !== lastCatalog || placement !== lastPlacement) {
             lastCatalog = serialized;
             lastPlacement = placement;
-            bridge.postMessage({event: 'update', data, menu, theme, commands});
+            bridge.postMessage({event: 'update', data, menu, theme, commands, canSwipe});
         }
     }
 
     document.addEventListener('click', event => {
         if (bypass || !isConsole() || !event.target.closest?.(toggle)) return;
-        const data = catalog();
+        const data = catalog(signedInCloudGroup());
         if (!data) return; // Changed or unsupported web layout keeps its own drawer.
         event.preventDefault();
         event.stopImmediatePropagation();
         lastCatalog = JSON.stringify(data);
         bridge.postMessage({event: 'open', data});
     }, true);
+
+    window.consoleRefreshWorkspaces = () => {
+        if (deviceRefresh) return deviceRefresh;
+        const button = document.getElementById('ios-refresh-devices');
+        if (!isConsole() || !button) return false;
+        const generation = button.value;
+        const alreadyLoading = button.disabled;
+        deviceRefresh = new Promise(resolve => {
+            const observer = new MutationObserver(() => {
+                const current = document.getElementById(button.id);
+                if (!current || (!current.disabled && (alreadyLoading || current.value !== generation))) finish();
+            });
+            function finish() {
+                observer.disconnect();
+                window.removeEventListener('pagehide', finish);
+                resolve();
+            }
+            observer.observe(document.documentElement, {subtree: true, childList: true, attributes: true,
+                attributeFilter: ['disabled', 'value']});
+            window.addEventListener('pagehide', finish, {once: true});
+            if (!alreadyLoading) button.click();
+        }).finally(() => { deviceRefresh = null; });
+        return deviceRefresh;
+    };
 
     window.consoleNavigationAction = (action, id) => {
         if (!isConsole()) return false;
@@ -290,17 +329,25 @@
     window.addEventListener('resize', scheduleUpdate);
     window.visualViewport?.addEventListener('resize', scheduleUpdate);
     window.visualViewport?.addEventListener('scroll', scheduleUpdate);
-    document.addEventListener('toggle', scheduleUpdate, true);
+    for (const event of ['toggle', 'transitionend', 'transitioncancel', 'animationend', 'animationcancel']) {
+        document.addEventListener(event, scheduleUpdate, true);
+    }
+    // An inline style can reveal the button without changing the sidebar.
+    // Glass layout also writes CSS properties, sometimes with the same value.
+    new MutationObserver(records => {
+        if (records.some(({target, oldValue}) => !target.closest('#transcript') && target.getAttribute('style') !== oldValue)) {
+            scheduleUpdate();
+        }
+    }).observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true});
     new MutationObserver(records => {
         if (records.every(record => record.target.parentElement?.closest('#transcript'))) return;
-        sidebarChanged ||= records.some(record =>
-            (record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement)?.closest('aside')
-        );
+        sidebarChanged ||= records.some(record => record.attributeName === 'data-remote-roster' ||
+            (record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement)?.closest('aside'));
         scheduleUpdate();
     }).observe(document.documentElement, {
         childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ['class', 'hidden', 'aria-busy', 'data-route-unavailable', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
-            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
+            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label', 'data-remote-roster']
     });
     const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity);
     render();

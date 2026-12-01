@@ -1239,6 +1239,7 @@ fn main {
           sidebar_html,
           shell_overlays,
           workspace_settings_html,
+          native_sidebar~,
         )
       },
     )

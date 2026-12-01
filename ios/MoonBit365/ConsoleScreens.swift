@@ -40,11 +40,39 @@ struct ConsoleCatalog: Decodable {
     struct Chat: Decodable, Identifiable {
         let id, title: String
         let current: Bool
+        let channel: String?
     }
     struct Project: Decodable, Identifiable {
-        let id, title, host: String
-        let offline, canCreate, hasMore: Bool
+        let id, title, channel: String
+        let current, canCreate, hasMore: Bool
         let chats: [Chat]
+    }
+    struct Device: Decodable, Identifiable {
+        struct ProjectNotice: Decodable {
+            enum Kind: String, Decodable { case incompatible, loading, failed }
+            let kind: Kind
+            let text: String
+        }
+        let id, name: String
+        let hostname: String?
+        let online: Bool
+        let projectNotice: ProjectNotice?
+    }
+    struct Remote: Decodable {
+        let devices: [Device]
+        let projects: [Project]
+        let recent: [Chat]
+        let loading: Bool
+        let error: String?
+
+        func displayName(for device: Device) -> String {
+            let peers = devices.filter { $0.id != device.id && $0.name == device.name }
+            guard !peers.isEmpty else { return device.name }
+            if let host = device.hostname, !host.isEmpty, host != device.name, !peers.contains(where: { $0.hostname == host }) {
+                return "\(device.name) · \(host)"
+            }
+            return "\(device.name) · \(device.id.dropFirst("remote.".count))"
+        }
     }
     struct Tool: Decodable, Identifiable {
         let id, title: String
@@ -59,7 +87,7 @@ struct ConsoleCatalog: Decodable {
     }
     let chats: [Chat]
     let tools: [Tool]
-    let projects: [Project]
+    let remote: Remote
     let canCreate, canImport, canRetry, inWorkspace: Bool
     let notice, account: String
     let avatar: URL?
@@ -67,25 +95,20 @@ struct ConsoleCatalog: Decodable {
 
 final class NavigationModel: ObservableObject {
     @Published var catalog: ConsoleCatalog
-    init(_ catalog: ConsoleCatalog) { self.catalog = catalog }
+    let refreshDevices: @MainActor () async -> Void
+    init(_ catalog: ConsoleCatalog, refreshDevices: @escaping @MainActor () async -> Void) {
+        self.catalog = catalog
+        self.refreshDevices = refreshDevices
+    }
 }
 
 struct ConsoleNavigator: View {
     @ObservedObject var model: NavigationModel
     let perform: (String, String?) -> Void
+    let openWorkspaces: () -> Void
     let close: () -> Void
-    @State private var showWorkspaces: Bool
-    @State private var expandedProject: String?
     @State private var query = ""
     @FocusState private var searching: Bool
-
-    init(model: NavigationModel, perform: @escaping (String, String?) -> Void, close: @escaping () -> Void) {
-        self.model = model
-        self.perform = perform
-        self.close = close
-        _showWorkspaces = State(initialValue: model.catalog.inWorkspace)
-        _expandedProject = State(initialValue: model.catalog.projects.first { $0.chats.contains(where: \.current) }?.id)
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -132,16 +155,15 @@ struct ConsoleNavigator: View {
                         }
                         .disabled(!model.catalog.canImport).accessibilityHint("Import into Cloud chats")
                         .accessibilityIdentifier("navigation.importCloud")
-                        Button { showWorkspaces.toggle() } label: {
+                        Button(action: openWorkspaces) {
                             HStack {
                                 actionLabel("Workspaces", icon: "folder")
-                                disclosure(expanded: showWorkspaces)
+                                Image(systemName: "chevron.right").font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary).padding(.trailing, 7).accessibilityHidden(true)
                             }
                             .contentShape(Rectangle())
                         }
-                        .accessibilityValue(showWorkspaces ? Text("Expanded") : Text("Collapsed"))
                         .accessibilityIdentifier("navigation.workspaces")
-                        if showWorkspaces { workspaces }
                         ForEach(model.catalog.tools.filter { $0.id != "settings" }) { tool in
                             Button { perform("tool", tool.id) } label: {
                                 HStack(spacing: 7) {
@@ -191,49 +213,11 @@ struct ConsoleNavigator: View {
         .foregroundStyle(.primary).buttonStyle(.plain)
     }
 
-    @ViewBuilder private var workspaces: some View {
-        if model.catalog.projects.isEmpty {
-            note("On your Mac, open a project and turn on Remote access with the same account.")
-        }
-        ForEach(model.catalog.projects) { project in
-            Button {
-                expandedProject = expandedProject == project.id ? nil : project.id
-            } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: project.title).lineLimit(2)
-                        if !project.host.isEmpty { Text(verbatim: project.host).font(.caption).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                    if project.offline { Text("Offline").font(.caption).foregroundStyle(.secondary) }
-                    disclosure(expanded: expandedProject == project.id)
-                }
-                .padding(.leading, 11).frame(minHeight: 44).contentShape(Rectangle())
-            }
-            if expandedProject == project.id {
-                VStack(alignment: .leading, spacing: 0) {
-                    if project.canCreate {
-                        Button { perform("newWork", project.id) } label: { actionLabel("New workspace chat", icon: "square.and.pencil") }
-                    }
-                    chatRows(project.chats, identifier: "navigation.workspaceChat")
-                    if project.hasMore { Button("Show more") { perform("more", project.id) }.padding(10) }
-                    if project.chats.isEmpty { note("No conversations in this workspace.") }
-                }
-                .padding(.leading, 9)
-            }
-        }
-    }
-
     private func actionLabel(_ title: LocalizedStringKey, icon: String) -> some View {
         HStack(spacing: 7) {
             Image(systemName: icon).frame(width: 18)
             Text(title).fontWeight(.medium)
         }.padding(.horizontal, 7).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-    }
-
-    private func disclosure(expanded: Bool) -> some View {
-        Image(systemName: expanded ? "chevron.down" : "chevron.right")
-            .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.trailing, 7).accessibilityHidden(true)
     }
 
     private func note(_ text: LocalizedStringKey) -> some View {

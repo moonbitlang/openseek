@@ -93,18 +93,16 @@ function installHostedGlass(bridge) {
             if (jump) { jump.dataset.iosJump = ''; jump.setAttribute('aria-hidden', 'true'); jump.tabIndex = -1; }
         }
         const file = fits && !opaque && !dialogs.length ? document.querySelector('.content.panel-open > .editor .editor-tabsbar') : null;
-        const codex = fits && !opaque && !dialogs.length ? document.querySelector('.content:not(.panel-open) > main > .codex-topbar') : null;
-        const fileRect = bounds(file), codexRect = bounds(codex);
+        const fileRect = bounds(file);
         if (fileRect) root.style.setProperty('--ios-file-bar-height', fileRect.height + 'px');
         root.toggleAttribute('data-ios-file-glass', !!fileRect);
-        root.toggleAttribute('data-ios-codex-glass', !!codexRect);
-        const nodes = [transfer, jump, file, codex].filter(Boolean);
+        const nodes = [transfer, jump, file].filter(Boolean);
         if (nodes.length !== observed.length || nodes.some((node, i) => node !== observed[i])) {
             resize.disconnect();
             nodes.forEach(node => resize.observe(node));
             observed = nodes;
         }
-        const data = {theme, file: fileRect, codex: codexRect,
+        const data = {theme, file: fileRect,
             jump: bounds(jump), label: jump?.title,
             transfer: root.dataset.iosTransferGlass !== 'web' && rect ? {token, rect} : null};
         const key = JSON.stringify(data);

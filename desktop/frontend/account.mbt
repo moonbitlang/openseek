@@ -270,6 +270,12 @@ fn account_loaded(
             error: Some(failure),
           },
           account_checked: true,
+          console: if model.is_relay_console() &&
+            model.console.roster_sync is RosterRefreshing {
+            { ..model.console, roster_sync: RosterFailed(failure), }
+          } else {
+            model.console
+          },
         },
       )
     }

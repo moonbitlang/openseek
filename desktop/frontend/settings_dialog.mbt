@@ -60,7 +60,7 @@ fn settings_devices(
       @ui.form_row(
         @settings.text(
           locale,
-          if console.roster_sync is RosterLoading {
+          if console.roster_sync.loading() {
             LoadingDevices
           } else {
             NoDevices
@@ -100,7 +100,7 @@ fn settings_devices(
     },
     @html.button(
       class="button",
-      disabled=console.busy || console.roster_sync is RosterLoading,
+      disabled=console.busy || console.roster_sync.loading(),
       on_click=dispatch(Console(RefreshClicked)),
       @sidebar_messages.text(locale, Refresh),
     ),
