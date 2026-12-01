@@ -297,11 +297,8 @@ fn Model::push_group_component_inputs(
 }
 
 ///|
-/// When one project row holds conversations from two sources, recency is the
-/// only shared ordering. This session's still-composing rows lead (nothing
-/// durable stamps them yet), stamped rows follow newest-first, and rows whose
-/// stamp could not be read keep the tail — the same place the engine's own
-/// listing puts them.
+/// The shared order across engines: composing rows have no durable stamp
+/// yet and lead, while records with unreadable timestamps stay at the tail.
 #derive(Eq)
 priv enum RowStamp {
   ComposingNow
@@ -319,9 +316,7 @@ fn RowStamp::rank(self : RowStamp) -> Int32 {
 }
 
 ///|
-/// Order one project's rows for display. Equal ranks and equal stamps keep
-/// the assembly order — OpenSeek's composing rows, its durable listing, then
-/// Codex's — so the sort is stable across both sources.
+/// Equal ranks and equal stamps keep assembly order across projects and sources.
 fn ordered_by_recency(
   rows : Array[(RowStamp, @conversation.Input)],
 ) -> Array[@conversation.Input] {
@@ -343,14 +338,48 @@ fn ordered_by_recency(
 }
 
 ///|
-/// One device's sections: each attached project as a folder row with its
-/// conversations nested beneath it, and the archived group at the tail. Rows
-/// stay clickable while runs are active — switching between conversations
-/// mid-run is the point of keeping them concurrent.
-fn Model::work_sidebar_sections(
+priv struct WorkSidebarProject {
+  workspace : @common.Uri
+  row : @project.Input
+  conversations : Array[(RowStamp, @conversation.Input)]
+}
+
+///|
+fn WorkSidebarProject::project_input(
+  self : WorkSidebarProject,
+) -> @project.Input {
+  { ..self.row, conversations: ordered_by_recency(self.conversations), }
+}
+
+///|
+fn Model::work_sidebar_chat_activation(
   self : Model,
   dev : DeviceState,
-) -> Array[@section.Input] {
+) -> String? {
+  if !self.cloud_selected() &&
+    self.screen is Chat &&
+    dev.channel == self.focused {
+    Some(self.active_session)
+  } else {
+    None
+  }
+}
+
+///|
+fn Model::can_start_work_chat(self : Model, dev : DeviceState) -> Bool {
+  dev.bridge is Connected ||
+  (
+    self.is_desktop &&
+    self.ssh_ui.hosts.any(host => dev.channel == Remote(host.id))
+  )
+}
+
+///|
+fn Model::work_sidebar_projects(
+  self : Model,
+  dev : DeviceState,
+  codex_context : @codex.SidebarContext?,
+) -> Array[WorkSidebarProject] {
   let channel = dev.channel.uri_authority()
   let listed_ids = Set::from_iter(dev.sessions.iter().map(item => item.id))
   let listed = (id : String) => listed_ids.contains(id)
@@ -359,30 +388,8 @@ fn Model::work_sidebar_sections(
   // archive reply and the list refetch that follows it.
   let archived_ids = Set::from_iter(dev.archived.iter().map(item => item.id))
   let archived = (id : String) => archived_ids.contains(id)
-  let chat_selected = !self.cloud_selected() &&
-    self.screen is Chat &&
-    dev.channel == self.focused
-  // The activation identity handed to sections and projects: which
-  // conversation is on screen. A branch folded during one activation stays
-  // folded until a different one lands in it.
-  let activation = (holds_active : Bool) => {
-    if chat_selected && holds_active {
-      Some(self.active_session)
-    } else {
-      None
-    }
-  }
-  let sections : Array[@section.Input] = []
-  // Codex conversations share the Projects section instead of owning one:
-  // its threads nest under the same project rows, grouped by the registered
-  // root. Codex state mirrors the focused device only, so other devices'
-  // rows are OpenSeek's alone.
-  let codex_context : @codex.SidebarContext? = if dev.channel == self.focused {
-    Some(self.codex_sidebar_context(dev))
-  } else {
-    None
-  }
-  let projects : Array[@section.Entry] = []
+  let chat_activation = self.work_sidebar_chat_activation(dev)
+  let projects : Array[WorkSidebarProject] = []
   for path in dev.projects {
     if dev.is_chat_workspace(path) {
       continue
@@ -405,18 +412,21 @@ fn Model::work_sidebar_sections(
           context,
           root,
         ) {
-        let stamp = match row.updated_at_ms {
-          Some(ms) => ActiveAt(ms)
-          None => Unstamped
-        }
-        stamped.push((stamp, self.decorate_conversation_input(row.input)))
+        stamped.push(
+          (
+            row.updated_at_ms.map_or(Unstamped, ms => ActiveAt(ms)),
+            self.decorate_conversation_input(row.input),
+          ),
+        )
       }
       codex_activation = self.codex.project_activation(context, root)
     }
-    let openseek_activation = activation(
-      dev.active_project is Some(project) && project == path,
-    )
-    let conversations = ordered_by_recency(stamped)
+    let activation = if dev.active_project == Some(path) &&
+      chat_activation is Some(_) {
+      chat_activation
+    } else {
+      codex_activation
+    }
     let host_name = if dev.channel == Local {
       None
     } else {
@@ -425,8 +435,10 @@ fn Model::work_sidebar_sections(
       .find_first(host => host.id == dev.channel.device_id())
       .map(host => host.name)
     }
-    projects.push(
-      @section.Project({
+    projects.push({
+      workspace: path,
+      conversations: stamped,
+      row: {
         id: @project.Id(source="openseek.projects", channel~, root=path.path),
         title: match host_name {
           None => path.path
@@ -442,61 +454,129 @@ fn Model::work_sidebar_sections(
             details: @interop.is_native_ssh(dev.channel),
           })
         },
-        // The Chat and Codex screens are exclusive, so at most one side
-        // claims the row's activation.
-        activation: if openseek_activation is Some(_) {
-          openseek_activation
-        } else {
-          codex_activation
-        },
-        can_start: dev.bridge is Connected ||
-        (
-          self.is_desktop &&
-          self.ssh_ui.hosts.any(host => dev.channel == Remote(host.id))
-        ),
+        activation,
+        can_start: self.can_start_work_chat(dev),
         managed: true,
-        conversations,
-      }),
-    )
+        conversations: [],
+      },
+    })
   }
-  let openseek_section_activation = activation(
-    dev.active_project is Some(project) && !dev.is_chat_workspace(project),
-  )
-  let work : @section.Input = {
-    id: @section.Id(source="openseek.projects", channel~),
-    label: None,
-    activation: if openseek_section_activation is Some(_) {
-      openseek_section_activation
-    } else if codex_context is Some(context) && context.selected {
-      self.codex.active_id()
-    } else {
-      None
-    },
-    action: Some({
-      title: @sidebar_messages.text(self.locale, New),
-      disabled: !self.can_pick_project(dev.channel),
-    }),
-    secondary_actions: [],
-    entries: projects,
-  }
-  sections.push(work)
-  sections
+  projects
 }
 
 ///|
-/// Codex's view of the focused device's sidebar: which roots are registered
-/// projects, and whether a Codex conversation is the one on screen.
+fn Model::work_overview_entries(
+  self : Model,
+  dev : DeviceState,
+) -> Array[@section.Entry] {
+  self
+  .work_sidebar_projects(dev, self.codex_sidebar_context(dev))
+  .map(project => @section.Project(project.project_input()))
+}
+
+///|
+fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
+  let mut current : @project.Input? = None
+  let recent : Array[(RowStamp, @conversation.Input)] = []
+  for dev in self.devices {
+    let context = self.codex_sidebar_context(dev)
+    for project in self.work_sidebar_projects(dev, context) {
+      let is_current = dev.channel == self.focused &&
+        (if self.screen is Codex {
+          project.row.activation is Some(_)
+        } else {
+          dev.active_project == Some(project.workspace)
+        })
+      if is_current {
+        current = Some(project.project_input())
+      }
+      for (stamp, row) in project.conversations {
+        recent.push((stamp, { ..row, nested: false, }))
+      }
+    }
+  }
+  let current = match current {
+    Some(project) => @section.Project(project)
+    None =>
+      @section.ConversationGroup({
+        id: "openseek.current-workspace",
+        label: @sidebar_messages.text(self.locale, CurrentWorkspace),
+        action: Some({
+          title: @sidebar_messages.text(self.locale, NewConversation),
+          disabled: !self
+          .focused_device()
+          .map_or(false, dev => self.can_start_work_chat(dev)),
+          intent: NewWorkConversation,
+        }),
+        conversations: [],
+      })
+  }
+  [
+    current,
+    @section.ConversationGroup({
+      id: "openseek.recent-conversations",
+      label: @settings.text(self.locale, RecentConversations),
+      action: None,
+      conversations: ordered_by_recency(recent),
+    }),
+  ]
+}
+
+///|
+fn Model::work_sidebar_sections(self : Model) -> Array[@section.Input] {
+  let project_focus = !self.native_sidebar &&
+    self.display.work_sidebar_layout is RecentConversations
+  if self.devices.is_empty() && !project_focus {
+    return []
+  }
+  // A relay can browse projects from several devices, but can only add to
+  // the device the page is working on.
+  let picker_owner = if self.is_relay_console() {
+    self.focused_device()
+  } else {
+    self.devices.get(0)
+  }
+  [
+    @section.Input::{
+      id: "openseek.projects",
+      action: picker_owner.map(dev => {
+        title: @sidebar_messages.text(self.locale, New),
+        disabled: !self.can_pick_project(dev.channel),
+        intent: PickProject(dev.channel),
+      }),
+      secondary_actions: [],
+      project_row_scope: if project_focus {
+        Some("openseek.current-workspace")
+      } else {
+        None
+      },
+      entries: if project_focus {
+        self.work_focus_entries()
+      } else {
+        let entries : Array[@section.Entry] = []
+        for dev in self.devices {
+          entries.append(self.work_overview_entries(dev))
+        }
+        entries
+      },
+    },
+  ]
+}
+
+///|
+/// Codex only has a catalog for the focused device.
 fn Model::codex_sidebar_context(
   self : Model,
   dev : DeviceState,
-) -> @codex.SidebarContext {
-  {
+) -> @codex.SidebarContext? {
+  guard dev.channel == self.focused else { return None }
+  Some({
     channel: dev.channel,
     selected: self.screen is Codex,
     registered_projects: dev.projects.filter_map(project => {
       @resource.path_for(project, dev.channel)
     }),
-  }
+  })
 }
 
 ///|
@@ -525,13 +605,9 @@ fn Model::sidebar_activation(self : Model) -> (@sidebar.Mode, String)? {
 ///|
 /// The sole root-to-sidebar projection. This method is data-only and is
 /// mapped into `Val[Input]` once in `boot`; the sidebar package owns all DOM
-/// composition and child state after that boundary. Both the desktop window
-/// and browser console project only the sections for one selected device
-/// channel. In the browser, `?device=` makes that selection a page/tab
-/// boundary: another device belongs in another page, not in this scroll box.
-/// Roster loading and failure states only replace the sections when that
-/// channel has no connected device state; an existing device remains usable
-/// while a refresh is in flight.
+/// composition and child state after that boundary. Work lists projects or
+/// conversations from every held device. In the browser, `?device=` still
+/// bounds which device this page is working on.
 fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
   let notices : Array[String] = []
   if self.cloud.notice is Some(notice) {
@@ -540,60 +616,20 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
   if self.focused_device() is Some({ chat_root: Some(Err(message)), .. }) {
     notices.push(dynamic_text(self.locale, DStorageUnavailable(message)))
   }
-  // Every held device's projects share the Work list; each row names its
-  // device. A merged section's own actions (adding or importing a project)
-  // name one device: on a relay page, whose project picker cannot change
-  // device, that is the device the page works on, and with none there is
-  // no such action.
-  let work_sections = if !self.devices.is_empty() {
-    let combined : Array[@section.Input] = []
-    for dev in self.devices {
-      let owns_actions = !self.is_relay_console() || dev.channel == self.focused
-      for section in self.work_sidebar_sections(dev) {
-        let section = if owns_actions {
-          section
+  if self.devices.is_empty() && self.console.page_device is Some(_) {
+    match self.console.roster_sync {
+      RosterLoading | RosterRefreshing =>
+        notices.push(shell_text(self.locale, LoadingDevice))
+      RosterFailed(message) => notices.push(message.text(self.locale))
+      RosterReady =>
+        if self.console.roster.is_empty() {
+          notices.push(shell_text(self.locale, NoDevices))
         } else {
-          { ..section, action: None, secondary_actions: [], }
+          notices.push(shell_text(self.locale, NoOnlineDevice))
         }
-        match
-          combined.search_by(item => item.id.source() == section.id.source()) {
-          Some(index) => {
-            let previous = combined[index]
-            let owner = if self.is_relay_console() && owns_actions {
-              section
-            } else {
-              previous
-            }
-            combined[index] = {
-              ..owner,
-              entries: previous.entries + section.entries,
-              activation: match section.activation {
-                Some(_) => section.activation
-                None => previous.activation
-              },
-            }
-          }
-          None => combined.push(section)
-        }
-      }
     }
-    combined
-  } else {
-    if self.console.page_device is Some(_) {
-      match self.console.roster_sync {
-        RosterLoading | RosterRefreshing =>
-          notices.push(shell_text(self.locale, LoadingDevice))
-        RosterFailed(message) => notices.push(message.text(self.locale))
-        RosterReady =>
-          if self.console.roster.is_empty() {
-            notices.push(shell_text(self.locale, NoDevices))
-          } else {
-            notices.push(shell_text(self.locale, NoOnlineDevice))
-          }
-      }
-    }
-    []
   }
+  let work_sections = self.work_sidebar_sections()
   // The Account menu tracks the automatic download and offers a restart
   // once the release is staged.
   let update_label : String? = match self.update_ux {
@@ -615,7 +651,7 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
     has_host: self.has_host(),
     work_available: self.work_available(),
     skills_available: self.has_host() || self.account is Some(_),
-    chat_sections: self.chat_sidebar_sections(self.focused.uri_authority()),
+    chat_sections: self.chat_sidebar_sections(),
     work_sections,
     update_label,
     update_enabled: self.update_ux is (UpdateAvailable(..) | UpdateReady(..)),
@@ -1592,8 +1628,35 @@ fn settings_general_group(
   locale : @i18n.Locale,
   menu : SelectMenu?,
   cloud_followup : FollowupBehavior?,
+  show_sidebar_layout~ : Bool,
 ) -> @html.Html {
   let rows : Array[@html.Html] = [
+    ..if show_sidebar_layout {
+      [
+        @ui.form_row(@settings.text(locale, SidebarLayout), [
+          WorkSidebarLayoutMenu.setting_control(
+            dispatch,
+            menu,
+            id="sidebar-layout-select",
+            options=[
+              @select_control.ViewOption(
+                value=WorkSidebarLayout::BrowseByProject.wire(),
+                label=@settings.text(locale, ProjectOverview),
+              ),
+              @select_control.ViewOption(
+                value=WorkSidebarLayout::RecentConversations.wire(),
+                label=@settings.text(locale, ProjectFocus),
+              ),
+            ],
+            selected=model.work_sidebar_layout.wire(),
+            aria_label=@settings.text(locale, SidebarLayout),
+            change=dispatch.map(value => WorkSidebarLayoutChanged(value)),
+          ),
+        ]),
+      ]
+    } else {
+      []
+    },
     @ui.form_row(
       @settings.text(locale, TranscriptView),
       [
@@ -2970,21 +3033,34 @@ test "project component receives the complete conversation list" {
     projects: [project],
     sessions,
   })
-  let sections = model.work_sidebar_sections(model.dev())
-  let mut project : @project.Input? = None
-  for section in sections {
-    if section.id().source() == "openseek.projects" {
-      for entry in section.entries {
-        if entry is @section.Project(value) {
-          project = Some(value)
-        }
-      }
+  for entry in model.work_overview_entries(model.dev()) {
+    if entry is @section.Project(row) && row.id.root() == project.path {
+      assert_eq(row.conversations.length(), 6)
+      assert_eq(row.conversations[4].label, "Project chat 5")
+      assert_eq(row.conversations[5].label, "Project chat 6")
+      return
     }
   }
-  guard project is Some(project) else { fail("missing project input") }
-  assert_eq(project.conversations.length(), 6)
-  assert_eq(project.conversations[4].label, "Project chat 5")
-  assert_eq(project.conversations[5].label, "Project chat 6")
+  fail("missing project input")
+}
+
+///|
+test "search finds a conversation once in project focus" {
+  let workspace = @interop.ChannelId::Local.test_project()
+  let model = test_model()
+    .with_dev(dev => { ..dev, active_project: Some(workspace), })
+    .with_listed(["desktop-test"])
+  let focus = {
+    ..model,
+    display: { ..model.display, work_sidebar_layout: RecentConversations, },
+  }
+  let (_, searching) = update(
+    test_dispatch(),
+    SessionSearch(Changed("desktop-test")),
+    focus,
+  )
+  let ids = searching.sidebar_component_input().search_results()
+  assert_eq(ids.map(id => id.conversation()), ["desktop-test"])
 }
 
 ///|
@@ -3003,20 +3079,26 @@ test "Work search only finds Codex conversations from registered projects" {
     }),
   }
   let attached = model.with_dev(dev => { ..dev, projects: [project], })
-  let (_, searching) = update(
-    test_dispatch(),
-    SessionSearch(Changed("Review project history")),
-    attached,
-  )
-  let results = (model : Model) => {
-    model
-    .sidebar_component_input()
-    .search_results()
-    .map(id => id.conversation())
+  for layout in [BrowseByProject, RecentConversations] {
+    let model = {
+      ..attached,
+      display: { ..attached.display, work_sidebar_layout: layout, },
+    }
+    let (_, searching) = update(
+      test_dispatch(),
+      SessionSearch(Changed("Review project history")),
+      model,
+    )
+    let results = (model : Model) => {
+      model
+      .sidebar_component_input()
+      .search_results()
+      .map(id => id.conversation())
+    }
+    assert_eq(results(searching), ["codex-history"])
+    let detached = searching.with_dev(dev => { ..dev, projects: [], })
+    assert_eq(results(detached), [])
   }
-  assert_eq(results(searching), ["codex-history"])
-  let detached = searching.with_dev(dev => { ..dev, projects: [], })
-  assert_eq(results(detached), [])
 }
 
 ///|
@@ -3051,20 +3133,10 @@ test "same-id records in two project stores keep distinct row keys" {
     ],
   })
   let keys : Array[String] = []
-  for section in model.work_sidebar_sections(model.dev()) {
-    for entry in section.entries {
-      match entry {
-        @section.Project(project) =>
-          for conversation in project.conversations {
-            if conversation.id.conversation() == "desktop-shared" {
-              keys.push(conversation.id.key())
-            }
-          }
-        @section.Conversation(conversation) =>
-          if conversation.id.conversation() == "desktop-shared" {
-            keys.push(conversation.id.key())
-          }
-        _ => ()
+  for entry in model.work_overview_entries(model.dev()) {
+    for conversation in entry.conversations() {
+      if conversation.id.conversation() == "desktop-shared" {
+        keys.push(conversation.id.key())
       }
     }
   }
@@ -3080,19 +3152,13 @@ test "the token pill reads the same count as the composer's running row" {
 }
 
 ///|
-fn Model::chat_sidebar_sections(
-  self : Model,
-  channel : String,
-) -> Array[@section.Input] {
+fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
   let entries : Array[@section.Entry] = []
   if self.account is None {
+    let can_cancel = self.is_desktop && self.account_controls.login is Some(_)
     entries.push(
       @section.Placeholder({
-        id: if self.is_desktop && self.account_controls.login is Some(_) {
-          "cloud-sign-in-cancel"
-        } else {
-          "cloud-sign-in"
-        },
+        id: "cloud-sign-in",
         label: match self.account_controls.login {
           Some(Cancelling(..)) => shell_text(self.locale, StatusCancelling)
           Some(Waiting) => @settings.text(self.locale, WaitingBrowser)
@@ -3100,17 +3166,21 @@ fn Model::chat_sidebar_sections(
         },
         class_name: "cloud-sign-in",
         nested: false,
-        openable: false,
         action: Some({
           title: @settings.text(
             self.locale,
-            if self.is_desktop && self.account_controls.login is Some(_) {
+            if can_cancel {
               Cancel
             } else {
               SignIn
             },
           ),
-          disabled: if self.is_desktop && self.account_controls.login is Some(_) {
+          intent: if can_cancel {
+            CancelCloudSignIn
+          } else {
+            CloudSignIn
+          },
+          disabled: if can_cancel {
             self.account_controls.login is Some(Cancelling(..))
           } else {
             self.account_controls.connecting
@@ -3134,10 +3204,10 @@ fn Model::chat_sidebar_sections(
         label,
         class_name: "",
         nested: false,
-        openable: false,
         action: Some({
           title: shell_text(self.locale, RetryLabel),
           disabled: loading,
+          intent: RefreshCloudConversations,
         }),
       }),
     )
@@ -3147,12 +3217,12 @@ fn Model::chat_sidebar_sections(
   }
   // Archived Cloud chats live on Settings' archived page.
   let chats : @section.Input = {
-    id: @section.Id(source="cloud.chats", channel~),
-    label: None,
-    activation: self.cloud_identity().map(owner => owner.session()),
+    id: "cloud.chats",
+    project_row_scope: None,
     action: Some({
       title: @sidebar_messages.text(self.locale, New),
       disabled: self.cloud_account() is None || self.cloud.creating_session(),
+      intent: NewCloudConversation,
     }),
     secondary_actions: [
       ImportConversation(disabled=self.cloud_account() is None),

@@ -77,6 +77,8 @@ test('bundled iPhone drawer and composer follow the shared console in both orien
 
 test('iPhone remote projects keep device identities, project history and actions together', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
+  // Native Workspaces still needs the project tree with Project focus saved.
+  await page.addInitScript(() => localStorage.setItem('openseek.work_sidebar_layout', 'recent'));
   cloud.device.liveSessions = Array.from({ length: 9 }, (_, index) => ({
     id: 'session-' + (index + 1), title: 'First Mac chat ' + (index + 1), updated_at_ms: 10 - index,
   }));

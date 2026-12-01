@@ -29,7 +29,7 @@ fn menu_actions(input : @conversation.Input) -> Array[(String, Bool, Bool)] {
     archive: _ => @cmd.none,
     restore: _ => @cmd.none,
     delete: _ => @cmd.none,
-    rename: (_, _) => @cmd.none,
+    rename: (_, _, _) => @cmd.none,
     rename_edit: (_, _) => @cmd.none,
   }
   let items : Array[(String, Bool, Bool)] = []

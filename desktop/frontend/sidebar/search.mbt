@@ -25,33 +25,28 @@ pub fn Input::filtered(self : Input) -> Input {
   let body_matches = self.search_state.body_matches
   let sections = self
     .sections(self.mode)
-    .filter_map(section => {
+    .map(section => {
       let entries = section.entries.filter_map(entry => {
+        let conversations = matching_rows(
+          entry.conversations(),
+          query,
+          body_matches,
+        )
         match entry {
-          @section.Project(project) => {
-            let conversations = matching_rows(
-              project.conversations,
-              query,
-              body_matches,
-            )
+          @section.Project(project) =>
             if conversations.is_empty() {
               None
             } else {
               Some(@section.Project({ ..project, conversations, }))
             }
-          }
-          @section.Conversation(row) =>
-            matching_rows([row], query, body_matches)
-            .get(0)
-            .map(row => @section.Conversation(row))
+          @section.Conversation(_) =>
+            conversations.get(0).map(row => @section.Conversation(row))
+          @section.ConversationGroup(group) =>
+            Some(@section.ConversationGroup({ ..group, conversations, }))
           @section.Placeholder(_) => None
         }
       })
-      if entries.is_empty() && section.label is Some(_) {
-        None
-      } else {
-        Some({ ..section, entries, })
-      }
+      { ..section, entries, }
     })
   match self.mode {
     ChatMode => { ..self, chat_sections: sections, }
@@ -62,36 +57,35 @@ pub fn Input::filtered(self : Input) -> Input {
 ///|
 fn push_results(
   results : Array[@conversation.Id],
+  seen : Set[@conversation.Id],
   rows : Array[@conversation.Input],
   query : String,
   body_matches : Set[@conversation.Id],
 ) -> Unit {
   for row in rows {
+    let id = row.id()
     if row.openable &&
-      (row.label.to_lower().contains(query) || body_matches.contains(row.id())) {
-      results.push(row.id())
+      !seen.contains(id) &&
+      (row.label.to_lower().contains(query) || body_matches.contains(id)) {
+      seen.insert(id)
+      results.push(id)
     }
   }
 }
 
 ///|
-/// Keyboard order is the displayed folder/row order, across all sources.
+/// Keyboard order follows the list, visiting each session only once.
 pub fn Input::search_results(self : Input) -> Array[@conversation.Id] {
   let results : Array[@conversation.Id] = []
   let query = self.search.query().trim().to_owned().to_lower()
   if query.is_empty() {
     return results
   }
+  let seen : Set[@conversation.Id] = Set([])
   let body_matches = self.search_state.body_matches
   for section in self.sections(self.mode) {
     for entry in section.entries {
-      match entry {
-        @section.Project(project) =>
-          push_results(results, project.conversations, query, body_matches)
-        @section.Conversation(row) =>
-          push_results(results, [row], query, body_matches)
-        @section.Placeholder(_) => ()
-      }
+      push_results(results, seen, entry.conversations(), query, body_matches)
     }
   }
   results

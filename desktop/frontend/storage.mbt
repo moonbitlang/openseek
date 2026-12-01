@@ -37,6 +37,10 @@ fn load_saved_settings(
         ),
       ),
     )
+    if load_setting(WorkSidebarLayoutStorageKey).bind(WorkSidebarLayout::parse)
+      is Some(layout) {
+      scheduler.add(dispatch(WorkSidebarLayoutLoaded(layout)))
+    }
     if load_setting(SidebarModeStorageKey).bind(parse_sidebar_mode)
       is Some(mode) {
       scheduler.add(dispatch(SidebarModeLoaded(mode)))
@@ -75,6 +79,11 @@ fn parse_sidebar_mode(text : String) -> @sidebar.Mode? {
     "work" => Some(WorkMode)
     _ => None
   }
+}
+
+///|
+fn save_work_sidebar_layout(layout : WorkSidebarLayout) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => save_setting(WorkSidebarLayoutStorageKey, layout.wire()))
 }
 
 ///|

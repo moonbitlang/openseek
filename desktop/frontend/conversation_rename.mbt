@@ -6,6 +6,7 @@
 #derive(Eq)
 priv struct ConversationRename {
   id : @conversation.Id
+  scope : String?
   // The title when editing began: a draft that still matches it saves nothing.
   original : String
   draft : String
@@ -59,7 +60,7 @@ fn ConversationRename::row_input(
   id : @conversation.Id,
 ) -> @conversation.Rename? {
   guard self.id == id else { return None }
-  Some({ draft: self.draft, saving: self.saving, })
+  Some({ draft: self.draft, saving: self.saving, scope: self.scope, })
 }
 
 ///|
@@ -87,11 +88,11 @@ fn focus_conversation_rename() -> @cmd.Cmd {
 ///|
 /// Hand focus from the closing title field back to the row's title, for an
 /// edit that ended with focus still in the field.
-fn focus_conversation_title(id : @conversation.Id) -> @cmd.Cmd {
+fn ConversationRename::focus_title(self : ConversationRename) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
       if @dom.document()
-        .get_element_by_id(@conversation.open_id(id))
+        .get_element_by_id(@conversation.open_id(self.id, scope?=self.scope))
         .to_option()
         is Some(title) &&
         title.to_html_element() is Some(title) {
@@ -126,7 +127,7 @@ fn Model::edit_conversation_rename(
   fn close(refocus : Bool) -> (@cmd.Cmd, Model) {
     (
       if refocus {
-        focus_conversation_title(rename.id)
+        rename.focus_title()
       } else {
         @cmd.none
       },
@@ -187,7 +188,7 @@ fn Model::finish_conversation_rename(
     if rename.focus_left {
       @cmd.none
     } else {
-      focus_conversation_title(rename.id)
+      rename.focus_title()
     },
     { ..self, conversation_rename: None, },
   )

@@ -122,6 +122,10 @@ pub(all) enum Message {
   Interface
   TranscriptView
   TranscriptViewDescription
+  SidebarLayout
+  ProjectOverview
+  ProjectFocus
+  RecentConversations
   MinimalView
   DetailView
   Engine
@@ -1033,6 +1037,26 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "選擇對話顯示的詳細程度。窄螢幕使用精簡模式。"
     (Japanese, TranscriptViewDescription) =>
       "会話の詳しさを選択します。狭い画面では簡易表示になります。"
+    (English, SidebarLayout) => "Sidebar layout"
+    (Spanish, SidebarLayout) => "Diseño de la barra lateral"
+    (SimplifiedChinese, SidebarLayout) => "侧栏布局"
+    (TraditionalChinese, SidebarLayout) => "側欄版面"
+    (Japanese, SidebarLayout) => "サイドバーのレイアウト"
+    (English, ProjectOverview) => "Project overview"
+    (Spanish, ProjectOverview) => "Vista general de proyectos"
+    (SimplifiedChinese, ProjectOverview) => "项目总览"
+    (TraditionalChinese, ProjectOverview) => "專案總覽"
+    (Japanese, ProjectOverview) => "プロジェクト一覧"
+    (English, ProjectFocus) => "Project focus"
+    (Spanish, ProjectFocus) => "Enfoque en el proyecto actual"
+    (SimplifiedChinese, ProjectFocus) => "项目聚焦"
+    (TraditionalChinese, ProjectFocus) => "專案聚焦"
+    (Japanese, ProjectFocus) => "現在のプロジェクトに集中"
+    (English, RecentConversations) => "Recent conversations"
+    (Spanish, RecentConversations) => "Conversaciones recientes"
+    (SimplifiedChinese, RecentConversations) => "最近对话"
+    (TraditionalChinese, RecentConversations) => "最近對話"
+    (Japanese, RecentConversations) => "最近の会話"
     (English, MinimalView) => "Minimal"
     (Spanish, MinimalView) => "Mínima"
     (SimplifiedChinese, MinimalView) => "精简"

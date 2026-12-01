@@ -131,6 +131,10 @@ pub(all) enum Message {
   Interface
   TranscriptView
   TranscriptViewDescription
+  SidebarLayout
+  ProjectOverview
+  ProjectFocus
+  RecentConversations
   MinimalView
   DetailView
   Engine

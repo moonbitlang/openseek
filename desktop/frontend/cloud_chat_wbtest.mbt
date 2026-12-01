@@ -244,7 +244,7 @@ test "another conversation prevents a pending Cloud creation from taking foregro
 }
 
 ///|
-test "Chats use the shared section with existing ordering and create action" {
+test "Cloud sidebar orders conversations by recency and offers creation" {
   let channel = @interop.ChannelId::Local
   let root = channel.test_resource("/app-data/workspaces")
   let managed = channel.test_resource("/app-data/workspaces/old-chat")
@@ -305,17 +305,21 @@ test "Chats use the shared section with existing ordering and create action" {
     },
   }
   let sections = model.sidebar_component_input().chat_sections
-  let ids = (section : @section.Input) => {
-    section.entries.filter_map(entry => {
-      match entry {
-        @section.Conversation(row) => Some(row.id.conversation())
-        _ => None
+  let ids : Array[String] = []
+  for section in sections {
+    for entry in section.entries {
+      for row in entry.conversations() {
+        ids.push(row.id.conversation())
       }
-    })
+    }
   }
-  assert_eq(sections.map(section => section.label), [None])
-  assert_eq(ids(sections[0]), ["cloud-b", "cloud-a"])
-  assert_true(sections[0].action is Some(_))
+  assert_eq(ids, ["cloud-b", "cloud-a"])
+  assert_true(
+    sections.any(section => {
+      section.action
+      is Some({ intent: NewCloudConversation, disabled: false, .. })
+    }),
+  )
 }
 
 ///|

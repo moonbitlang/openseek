@@ -59,6 +59,20 @@ test "picking the mode already on screen leaves the column and intents alone" {
 }
 
 ///|
+test "Work layout selection is a display preference, not navigation" {
+  let work = work_after_cloud()
+  assert_true(work.display.work_sidebar_layout is BrowseByProject)
+  let (_, changed) = update(
+    test_dispatch(),
+    WorkSidebarLayoutChanged("recent"),
+    { ..work, select_menu: Some(WorkSidebarLayoutMenu), },
+  )
+  assert_true(changed.display.work_sidebar_layout is RecentConversations)
+  assert_true(changed.select_menu is None)
+  assert_true(changed.navigation.location == work.navigation.location)
+}
+
+///|
 test "the narrow drawer stays open across a mode switch" {
   let work = { ..work_after_cloud(), narrow: true, sidebar_open: true, }
   let (_, chat) = update(test_dispatch(), SidebarModeSelected(ChatMode), work)
