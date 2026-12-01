@@ -42,6 +42,8 @@ fn session_items(
 ) -> Array[@ui.TranscriptItem] {
   let items : Array[@ui.TranscriptItem] = []
   match item {
+    User(message) if message.content().text() ==
+      @agent_session.CeilingContinuePrompt => ()
     User(message) =>
       match command_text_item(message.content().text()) {
         Some(item) => items.push(item)
@@ -67,6 +69,7 @@ fn session_items(
       is Some(_) => ()
     Runtime(notice) => items.push(runtime_notice_item(notice.content()))
     Summary(summary) => items.push(summary_item(summary))
+    Prune(_) => ()
     Terminal(terminal) =>
       if terminal_item(terminal) is Some(item) {
         items.push(item)
@@ -144,6 +147,11 @@ test "session items project to transcript items" {
     fail("expected input")
   }
   assert_eq(text, "hello")
+  assert_true(
+    session_items(
+      User(UserMessage(Content([Text(@agent_session.CeilingContinuePrompt)]))),
+    ).is_empty(),
+  )
   guard session_items(Terminal(Finished("done"))) is [Response(answer)] else {
     fail("expected response")
   }

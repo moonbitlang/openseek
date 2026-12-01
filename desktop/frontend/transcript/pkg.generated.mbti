@@ -64,6 +64,8 @@ pub(all) enum EngineEvent {
   SteerApplied(content~ : @openseek_protocol.Content, submission_id~ : String?)
   SteerDropped(content~ : @openseek_protocol.Content, submission_id~ : String?)
   AutoCompactionFinished(String)
+  CeilingContinue
+  CeilingContinuePaused(String)
   CompactionStarted
   CompactionFinished(String)
   CompactionFailed(String)

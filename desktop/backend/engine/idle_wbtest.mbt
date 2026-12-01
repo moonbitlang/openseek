@@ -462,3 +462,76 @@ async test "a conversation resumes on a fresh engine after an idle stop" {
     group.return_immediately()
   })
 }
+
+///|
+#cfg(not(platform="windows"))
+async test "queue_run updates queued_runs and CeilingContinue opens a run from Idle" {
+  let manager = new_engine_manager("/bin/sh")
+  let emitted : Array[EngineEvent] = []
+  let sink = EventSink(event => emitted.push(event))
+  @async.with_task_group(group => {
+    let sessions : Map[String, SessionSlot] = Map([])
+    manager.pump = Serving(sessions~)
+    let running = start_fake_idle_engine(
+      group,
+      manager,
+      sessions,
+      "s-queue-defer",
+      sink~,
+      phase=Running(run_id="r-1", compact_queued=false),
+    )
+    assert_true(
+      queue_run(manager, {
+        run_id: "r-1",
+        action: QueueAdd(id="q-1", text="follow up", images=[]),
+      }).accepted,
+    )
+    assert_eq(running.queued_runs.length(), 1)
+    assert_true(
+      queue_run(manager, { run_id: "r-1", action: QueueWithdraw(id="q-1"), }).accepted,
+    )
+    assert_true(running.queued_runs.is_empty())
+
+    let process = @process.spawn(
+      group,
+      "/bin/sh",
+      [
+        "-c", "printf '%s\\n' '{\"event\":\"ceiling_continue\"}'; cat >/dev/null",
+      ],
+      stdin=FeedFromParent,
+      stdout=Collect,
+      no_wait=true,
+    )
+    let engine = test_serve_engine(
+      "s-ceiling-open",
+      process.stdin,
+      process,
+      sink,
+      phase=Idle(last_run=Some("r-0")),
+    )
+    group.spawn_bg(no_wait=true, allow_failure=true, () => {
+      engine.write_commands()
+    })
+    slot_for(sessions, "s-ceiling-open").engine = Some(engine)
+    let stderr_task = group.spawn(no_wait=true, () => "")
+    engine.consumer = Some(
+      group.spawn(no_wait=true, allow_failure=true, () => {
+        engine.run(manager, process.stdout, stderr_task)
+      }),
+    )
+    assert_true(
+      @async.with_timeout_opt(3000, () => {
+        while !(engine.phase is Running(..)) {
+          @async.sleep(1)
+        }
+      })
+      is Some(_),
+    )
+    assert_true(
+      emitted
+      .iter()
+      .any(ev => ev is Started(payload) && payload.run_id != "r-0"),
+    )
+    group.return_immediately()
+  })
+}
