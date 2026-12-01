@@ -7223,8 +7223,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        words.append(rest.to_owned())
           #|        break
           #|      }
-          #|      [word, ..] if word.has_prefix("--") =>
-          #|        fail("unknown option: \{word}\n\{Usage}")
+          #|      ["--resume", ..] => fail("unsupported option: --resume")
           #|      [word, .. rest] => {
           #|        words.push(word)
           #|        continue rest
@@ -7499,38 +7498,28 @@ fn bundled_workflow(name : StringView) -> String? {
           #|                !detail.is_blank() {
           #|                work.validation.push("reviewer unresolved: \{detail}")
           #|              }
-          #|              let review = verdict(report, answer)
-          #|              if review is Unreviewed(why) {
-          #|                failures.push("the review of \{shown(work.pkg.dir)}: \{why}")
-          #|              }
-          #|              review
+          #|              verdict(report, answer)
           #|            }
           #|            None => {
           #|              // Leave room for queued workers and their first reviews.
           #|              let reserved = pending.length() +
           #|                pending.iter().filter(r => r is Worker(_)).count() +
           #|                live.values().filter(r => r is Worker(_)).count()
-          #|              if !work.retried &&
+          #|              if work.review is Pending &&
           #|                slots.refusals < 2 &&
           #|                StartQuota - slots.starts > reserved {
-          #|                work.retried = true
+          #|                work.review = Unreviewed("no report: \{end.outcome}")
           #|                work.validation.push(
-          #|                  "reviewer did not report; retry the same commit",
+          #|                  "reviewer did not report (\{end.outcome}); retry the same commit",
           #|                )
           #|                pending.push(Reviewer(index))
-          #|                Pending
-          #|              } else {
-          #|                let why = if work.retried {
-          #|                  "after two attempts"
-          #|                } else {
-          #|                  "and no retry slot was available"
-          #|                }
-          #|                failures.push(
-          #|                  "the review of \{shown(work.pkg.dir)} did not report \{why}",
-          #|                )
-          #|                Unreviewed("no report: \{end.outcome}")
+          #|                continue
           #|              }
+          #|              Unreviewed("no report: \{end.outcome}")
           #|            }
+          #|          }
+          #|          if work.review is Unreviewed(why) {
+          #|            failures.push("the review of \{shown(work.pkg.dir)}: \{why}")
           #|          }
           #|        }
           #|      }
@@ -7872,7 +7861,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  candidates : Array[Candidate]
           #|  name : String
           #|  validation : Array[String]
-          #|  mut retried : Bool
           #|  mut worker : String
           #|  mut change : Change?
           #|  mut review : Review
@@ -7905,7 +7893,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        candidates,
           #|        name: worktree_name(pkg.dir),
           #|        validation: [],
-          #|        retried: false,
           #|        worker: "not started",
           #|        change: None,
           #|        review: Pending,
@@ -8403,15 +8390,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      { "report": { "chunk": String(chunk), "complete": complete, .. }, .. } => {
           #|        text.write_string(chunk)
           #|        if complete is True {
-          #|          let report = @json.parse(text.to_string()) catch {
-          #|            _ =>
-          #|              return {
-          #|                report: None,
-          #|                subagent,
-          #|                outcome: "invalid report JSON",
-          #|                tokens,
-          #|              }
-          #|          }
+          #|          let report = @json.parse(text.to_string())
           #|          return { report: Some(report), subagent, outcome, tokens, }
           #|        }
           #|      }
