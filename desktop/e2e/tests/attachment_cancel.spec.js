@@ -51,3 +51,18 @@ test('native picker failure shows an error without blocking the draft', async ({
   await expect(page.getByText('Reading attachments…', { exact: true })).toBeHidden();
   expect(app.requests.some(r => r.method === 'fs.prepare_attachment')).toBe(false);
 });
+
+test('a rejected native image selection leaves the draft usable after the warning expires', async ({ page }) => {
+  await openNative(page, () => ({ path: '/workspace/shot.png' }),
+    () => ({ kind: 'image', name: 'shot.png', url: 'data:image/png;base64,YQ==' }));
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
+  await page.clock.install();
+  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'This model does not support images' });
+  await expect(warning).toBeVisible();
+  await page.clock.fastForward(3100);
+  await expect(warning).toBeHidden();
+  await expect(page.locator('#task')).toHaveValue('Keep this draft');
+  await expect(page.locator('#send')).toBeEnabled();
+});
