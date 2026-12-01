@@ -48,6 +48,7 @@ pub(all) enum Action {
   ReviewContextChanged(identity~ : Identity, selections~ : Array[@mention_context.ReviewChanges])
   ReviewChangesRemoved(identity~ : Identity, selections~ : Array[@mention_context.ReviewChanges])
   ReviewChangesOpened(identity~ : Identity, selection~ : @mention_context.ReviewChanges)
+  AttachmentRejected(identity~ : Identity, reason~ : AttachmentFailure)
   RootMentionRemoved(identity~ : Identity, mention~ : Mention)
   FeedbackSignIn(identity~ : Identity, draft~ : String, held~ : String?)
   FeedbackSubmitted(identity~ : Identity, request~ : String, message~ : String)
@@ -119,6 +120,7 @@ pub(all) enum AttachmentFailure {
 }
 pub fn AttachmentFailure::equal(Self, Self) -> Bool
 pub fn AttachmentFailure::not_equal(Self, Self) -> Bool
+pub fn AttachmentFailure::text(Self, @i18n.Locale) -> String
 
 #derive(Eq)
 pub(all) struct CodexRequestInput {

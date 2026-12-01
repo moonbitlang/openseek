@@ -3000,6 +3000,11 @@ fn notifications_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     toasts.push(
       @html.div(
         class="notification",
+        attrs?=if toast.message is AttachmentFailure(_) {
+          Some(@html.Attrs::build().role("alert"))
+        } else {
+          None
+        },
         title=shell_text(model.locale, DismissLabel),
         on_click=dispatch(DismissNotification(toast.id)),
         toast.message.text(model.locale),

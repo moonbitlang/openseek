@@ -94,7 +94,6 @@ priv struct Entry {
   followup_menu_open : Bool
   image_reads : Int32
   image_error : AttachmentFailure?
-  unsupported_image_sequence : Int32
   feedback : FeedbackStatus?
   attachment_requests : Array[AttachmentRequest]
   attachment_sequence : Int32
@@ -132,7 +131,6 @@ fn Entry::Entry(input : Input) -> Entry {
     followup_menu_open: false,
     image_reads: 0,
     image_error: None,
-    unsupported_image_sequence: 0,
     feedback: None,
     attachment_requests: input.staged_attachments.mapi((index, source) => {
       id: index + 1,
@@ -528,7 +526,6 @@ priv enum Msg {
   SubmitRequested
   RetryFeedback
   FeedbackConfirmationExpired(String)
-  UnsupportedImageWarningExpired(Identity, Int32)
   QuoteReplied(QuoteReply)
   CommandResultReceived(CommandResult)
   FollowupMenuToggled
@@ -766,6 +763,14 @@ fn Model::commit_entry_change(
   command : @cmd.Cmd,
   action_emit : @cmd.Emit[Action],
 ) -> (Model, @cmd.Cmd) {
+  let (entry, notice) = match entry.image_error {
+    Some(reason) if reason is (ImagesUnsupported | Image(ImagesUnsupported)) =>
+      (
+        { ..entry, image_error: None, },
+        action_emit(AttachmentRejected(identity=entry.identity(), reason~)),
+      )
+    _ => (entry, @cmd.none)
+  }
   let presence = if previous.holds_draft() != entry.holds_draft() {
     action_emit(
       DraftPresenceChanged(
@@ -781,31 +786,7 @@ fn Model::commit_entry_change(
   } else {
     @cmd.none
   }
-  (self.with_entry(entry), @cmd.batch([command, presence]))
-}
-
-///|
-fn Model::warn_images_unsupported(
-  self : Model,
-  previous : Entry,
-  settled : Entry,
-  emit : @cmd.Emit[Msg],
-  action_emit : @cmd.Emit[Action],
-) -> (Model, @cmd.Cmd) {
-  let sequence = settled.unsupported_image_sequence + 1
-  self.commit_entry_change(
-    previous,
-    {
-      ..settled,
-      image_error: Some(ImagesUnsupported),
-      unsupported_image_sequence: sequence,
-    },
-    @cmd.delay(
-      emit(UnsupportedImageWarningExpired(settled.identity(), sequence)),
-      3000,
-    ),
-    action_emit,
-  )
+  (self.with_entry(entry), @cmd.batch([command, notice, presence]))
 }
 
 ///|
@@ -892,16 +873,6 @@ fn Model::update(
       }
       (self.with_entry({ ..target, feedback: None, }), @cmd.none)
     }
-    UnsupportedImageWarningExpired(original, sequence) => {
-      guard input.resolve_identity(original) is Some(identity) &&
-        self.entries.iter().find_first(entry => entry.identity() == identity)
-        is Some(target) &&
-        target.unsupported_image_sequence == sequence &&
-        target.image_error is Some(ImagesUnsupported) else {
-        return (self, @cmd.none)
-      }
-      (self.with_entry({ ..target, image_error: None, }), @cmd.none)
-    }
     PredictionAccepted => {
       guard entry.prediction_text(input) is Some(text) else {
         return (self, @cmd.none)
@@ -976,13 +947,11 @@ fn Model::update(
         }
         @image_input.Failed(message) => {
           guard target.image_reads > 0 else { return (self, @cmd.none) }
-          let settled = { ..target, image_reads: target.image_reads - 1, }
-          if message is ImagesUnsupported {
-            return self.warn_images_unsupported(
-              target, settled, emit, action_emit,
-            )
+          {
+            ..target,
+            image_reads: target.image_reads - 1,
+            image_error: Some(Image(message)),
           }
-          { ..settled, image_error: Some(Image(message)), }
         }
         @image_input.DocumentsReady(..) | @image_input.NativePicked(_) => target
       }
@@ -1013,12 +982,10 @@ fn Model::update(
               },
             }
           } else {
-            return self.warn_images_unsupported(
-              target,
-              target.without_attachment(id),
-              emit,
-              action_emit,
-            )
+            {
+              ..target.without_attachment(id),
+              image_error: Some(ImagesUnsupported),
+            }
           }
         Err(message) => target.attachment_failed(id, message)
       }

@@ -613,6 +613,7 @@ fn State::apply_composer_action(
     | @composer.GoalSubmitted(..)
     | @composer.CommandResultRecovered(..)
     | @composer.CommandResultSubmitted(..)
+    | @composer.AttachmentRejected(..)
     | @composer.FeedbackSignIn(..)
     | @composer.FeedbackSubmitted(..)
     | @composer.ShellCommandSubmitted(..)

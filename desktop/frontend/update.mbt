@@ -2674,6 +2674,13 @@ fn update_msg(
     // apply it once the last write settles.
     CodexComposerAction(action) =>
       match action {
+        @composer.AttachmentRejected(identity~, reason~) => {
+          guard model.screen is Codex &&
+            model.codex.accepts_composer_identity(identity, model.focused) else {
+            return (@cmd.none, model)
+          }
+          model.notify(dispatch, AttachmentFailure(reason))
+        }
         @composer.DraftSubmitted(..) if model.codex_project_adoption_pending() =>
           // The new project owns this draft as soon as Add is confirmed.
           // Do not start a thread in its old cwd while the registry settles.
@@ -2778,6 +2785,14 @@ fn update_msg(
         }
         _ => codex_composer_action(dispatch, model, action)
       }
+    ComposerAction(@composer.AttachmentRejected(identity~, reason~)) => {
+      guard model.screen is Chat &&
+        model.accepts_composer_action(identity) &&
+        model.composer_input().identity.owner == identity.owner else {
+        return (@cmd.none, model)
+      }
+      model.notify(dispatch, AttachmentFailure(reason))
+    }
     ComposerAction(@composer.FeedbackSignIn(identity~, draft~, held~)) => {
       guard model.accepts_composer_action(identity) &&
         !model.account_controls.connecting else {
@@ -3002,7 +3017,8 @@ fn update_msg(
         }
       }
       match action {
-        @composer.FeedbackSignIn(..)
+        @composer.AttachmentRejected(..)
+        | @composer.FeedbackSignIn(..)
         | @composer.FeedbackSubmitted(..)
         | @composer.DraftAttachmentsSubmitted(..)
         | @composer.CommandResultSubmitted(..)

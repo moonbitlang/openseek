@@ -60,20 +60,16 @@ test('image-only OpenSeek input is sent and renders from durable history after r
   await expect(page.locator('.user-image')).toHaveAttribute('src', url);
 });
 
-test('an unsupported image warning expires after the most recent paste', async ({ page }) => {
+test('pasting an unsupported image shows a temporary error notification', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
   await page.locator('#task').fill('Keep this draft');
   await page.clock.install();
-  const warning = page.getByRole('alert').filter({ hasText: 'This model does not support images' });
+  const warning = page.locator('.notifications').getByRole('alert').filter({ hasText: 'This model does not support images' });
   await paste(page);
   await expect(warning).toBeVisible();
-  await page.clock.fastForward(2000);
-  await paste(page);
-  await page.clock.fastForward(1500);
-  await expect(warning).toBeVisible();
-  await page.clock.fastForward(2000);
+  await page.clock.fastForward(6100);
   await expect(warning).toBeHidden();
   await expect(page.locator('#task')).toHaveValue('Keep this draft');
 });
