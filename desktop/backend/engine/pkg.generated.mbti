@@ -13,6 +13,8 @@ import {
 }
 
 // Values
+pub async fn api_balance(EngineManager) -> @protocol.ApiBalanceReply
+
 pub fn approve_run(EngineManager, @protocol.ApprovalPayload) -> @protocol.ApprovalReply
 
 pub async fn archive_session(EngineManager, String, (String, String) -> Unit, force? : Bool, on_worktree_changed? : (String, Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.ArchiveReply
@@ -72,6 +74,8 @@ pub async fn session_artifacts_update(EngineManager, String, update~ : (@protoco
 pub async fn session_command(EventSink, EngineManager, @protocol.SessionCommandPayload) -> @protocol.SessionCommandReply
 
 pub async fn settings_status(EngineManager) -> @protocol.SettingsStatusPayload
+
+pub async fn settings_status_changed(EngineManager) -> @protocol.SettingsStatusPayload
 
 pub async fn ssh_model_credentials(EngineManager) -> Map[String, String]
 

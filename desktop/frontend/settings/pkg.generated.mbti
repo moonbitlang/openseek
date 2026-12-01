@@ -118,6 +118,25 @@ pub(all) enum Message {
   ConnectionSuccessful
   SaveApiKey
   KeyStorageDescription
+  Balance
+  Quota
+  CheckingBalance
+  BalanceExhausted
+  QuotaLimitReached
+  QuotaDisabled
+  QuotaUnlimited
+  QuotaPeriodFiveHour
+  QuotaPeriodWeekly
+  QuotaPeriodMonthly
+  QuotaPeriodTotal
+  OpenRouterBalanceDescription
+  OpenRouterUncapped
+  LowBalanceNotice(String, String)
+  ExhaustedBalanceNotice(String)
+  QuotaDisabledNotice
+  LowQuotaNotice(String, String)
+  ExhaustedQuotaNotice(String)
+  ViewBalance
   Language
   LanguageDescription
   System

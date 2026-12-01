@@ -689,6 +689,7 @@ pub fn endpoints(
     Endpoint(@commands.settings_test, payload => {
       @engine.test_api_connection(state.manager, payload)
     }),
+    Endpoint(@commands.settings_balance, _ => @engine.api_balance(state.manager)),
     @endpoint.Endpoint::sync(@commands.app_info, _ => {
       version: state.app_version,
       console_url: state.console_url,

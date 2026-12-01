@@ -38,6 +38,7 @@ import {
   "openseek_desktop/backend/resources",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/http",
   "moonbitlang/core/async/process",
   "moonbitlang/core/debug",
   "moonbitlang/core/env" @sys,
@@ -47,7 +48,6 @@ import {
 }
 
 import {
-  "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",
   "openseek_desktop/backend/internal/gitx",
   "openseek_desktop/backend/internal/work_dir",

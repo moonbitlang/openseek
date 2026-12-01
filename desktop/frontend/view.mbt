@@ -1508,6 +1508,7 @@ fn api_settings_rows(
         hidden=!is_moonbit365,
       ),
     )
+    rows.push(api_balance_row(dispatch, model))
   }
   // The custom models this endpoint serves close the section: one row each,
   // with the editor in place of the entry it changes.

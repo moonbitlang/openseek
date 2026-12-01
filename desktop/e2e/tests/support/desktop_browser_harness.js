@@ -834,6 +834,8 @@ export class DesktopBrowserHarness {
         this.hostSettings.revision += 1;
         return this.hostSettings;
       }
+      case 'settings.balance':
+        return { status: 'unsupported' };
       case 'skills.installed':
         return { skills: this.installedSkills, builtin_errors: this.builtinSkillErrors };
       case 'skills.catalog':

@@ -16,6 +16,8 @@ priv struct ApiSettingsInput {
   models : Array[@protocol.CustomModel]
   can_probe : Bool
   probe : ApiConnectionProbe?
+  balance_queryable : Bool
+  balance : ApiBalanceState
 }
 
 ///|
@@ -29,7 +31,7 @@ fn api_settings_value(
   host.map8(
     state.map(m => m.focused),
     state.map(m => m.setup_api_key),
-    state.map(m => m.api_connection_probe),
+    state.map(m => (m.api_connection_probe, m.api_balance)),
     state.map(m => m.custom_model),
     state.map(m => m.select_menu),
     state.map(m => m.locale),
@@ -38,12 +40,13 @@ fn api_settings_value(
       host,
       focused,
       key,
-      probe,
+      probe_and_balance,
       custom_model,
       select_menu,
       locale,
       desktop_remote,
     ) => {
+      let (probe, balance) = probe_and_balance
       let (is_desktop, remote_connecting) = desktop_remote
       let settings = host.bind(h => h.0.current)
       {
@@ -72,6 +75,9 @@ fn api_settings_value(
             mirror.probe_payload(bridge, key, model_id=p.payload.model),
           )
         }),
+        balance_queryable: host is Some((mirror, bridge, _)) &&
+        api_balance_queryable_for(focused, bridge, mirror.current),
+        balance,
       }
     },
   )
