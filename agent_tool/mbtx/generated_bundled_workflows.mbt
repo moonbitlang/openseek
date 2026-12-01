@@ -7047,7 +7047,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|import {
           #|  "moonbitlang/openseek_tools@0.4.2" @tools,
           #|  "moonbitlang/core/async",
-          #|  "moonbitlang/core/async/fs",
           #|  "moonbitlang/core/async/process",
           #|  "moonbitlang/core/env",
           #|  "moonbitlang/core/json",
@@ -7062,28 +7061,35 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// reviews each change, and each accepted one is pushed and opened as its own
           #|/// pull request, never merged (docs/plans/simplify-swarm.md).
           #|const Usage : String =
-          #|  #|usage: @builtin/simplify.mbtx [--path DIR ...] [--scouts N] [--max-prs N]
-          #|  #|                              [--no-pr] [--] [FOCUS...]
+          #|  #|usage: @builtin/simplify.mbtx [width] [--path DIR ...] [--scouts N] [--max-prs N]
+          #|  #|                              [--rounds N] [--pr | --no-pr] [--] [FOCUS...]
           #|  #|
           #|  #|Sweeps this repository's MoonBit packages for safe, obvious
           #|  #|simplifications. Scouts list candidates, one worker per chosen package
           #|  #|makes the change in its own worktree, a fresh reviewer reads each change,
           #|  #|and each accepted change is pushed and opened as its own pull request.
-          #|  #|Nothing is merged. Run it from the repository root with no uncommitted
-          #|  #|changes to tracked files; unless --no-pr, HEAD must be an ancestor of
-          #|  #|origin/HEAD and gh must be signed in. Needs an OpenSeek session that can
-          #|  #|start subagents.
+          #|  #|Run at the repository root. Publishing fetches the base from origin and
+          #|  #|requires gh authentication. Workers use isolated worktrees at that commit.
+          #|  #|Needs an OpenSeek session that can start subagents.
           #|  #|
           #|  #|--path DIR (repeatable) sweeps only packages under DIR. --scouts N runs N
           #|  #|scouts (default and maximum 16). --max-prs N changes at most N packages
-          #|  #|in parallel (default and maximum 16). --no-pr keeps accepted changes on
-          #|  #|their local branches. FOCUS, joined with spaces, is an emphasis for scouts and workers.
+          #|  #|per round (default and maximum 16). --rounds N consumes the ranked queue
+          #|  #|for up to N rounds (default 1, maximum 4), stopping when empty. A leading
+          #|  #|number sets both --scouts and --max-prs. --pr publishes accepted changes
+          #|  #|(the default). --no-pr keeps accepted changes on
+          #|  #|their local branches and reads cached origin refs (HEAD in a local-only
+          #|  #|repository). FOCUS, joined with spaces, is an emphasis for scouts and workers.
           #|
           #|///|
           #|const MaxScouts : Int32 = 16
           #|
           #|///|
           #|const MaxPrs : Int32 = 16
+          #|
+          #|///|
+          #|/// The engine's per-script subagent limit. Reserve one review per worker.
+          #|const StartQuota : Int32 = 128
           #|
           #|///|
           #|const ScoutSteps : Int32 = 80
@@ -7160,7 +7166,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|  instead of failing to compile;
           #|  #|- touch generated files (generated_*.mbt, *.mbti) or vendored code, or add
           #|  #|  files.
-          #|  #|
+          #|
+          #|///|
+          #|const VerifyChange : String =
           #|  #|## Verify
           #|  #|`moon check` and `moon test` for the package, then `moon fmt` with the
           #|  #|package path, and confirm pkg.generated.mbti is unchanged. `moon ide hover`
@@ -7171,9 +7179,18 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let paths : Array[String] = []
           #|  let mut scouts = MaxScouts
           #|  let mut max_prs = MaxPrs
+          #|  let mut rounds = 1
           #|  let mut publish = true
           #|  let words : Array[String] = []
-          #|  for args = @env.args()[1:] {
+          #|  let args = match @env.args()[1:] {
+          #|    [n, .. rest] if !n.is_empty() && n.iter().all(c => c >= '0' && c <= '9') => {
+          #|      scouts = count("width", n, MaxScouts)
+          #|      max_prs = scouts
+          #|      rest
+          #|    }
+          #|    args => args
+          #|  }
+          #|  for args = args {
           #|    match args {
           #|      [] => break
           #|      ["--help" | "-h", ..] => {
@@ -7192,11 +7209,15 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        max_prs = count("--max-prs", value, MaxPrs)
           #|        continue rest
           #|      }
-          #|      ["--no-pr", .. rest] => {
-          #|        publish = false
+          #|      ["--rounds", value, .. rest] => {
+          #|        rounds = count("--rounds", value, 4)
           #|        continue rest
           #|      }
-          #|      ["--path" | "--scouts" | "--max-prs" as flag] =>
+          #|      ["--pr" | "--no-pr" as mode, .. rest] => {
+          #|        publish = mode == "--pr"
+          #|        continue rest
+          #|      }
+          #|      ["--path" | "--scouts" | "--max-prs" | "--rounds" as flag] =>
           #|        fail("\{flag} needs a value\n\{Usage}")
           #|      ["--", .. rest] => {
           #|        words.append(rest.to_owned())
@@ -7217,15 +7238,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      "run this from the repository root, not \{prefix}: workers' worktrees are made from the session's workspace, which must be the root",
           #|    )
           #|  }
-          #|  let changed = run("git", ["status", "--porcelain", "--untracked-files=no"])
-          #|  guard changed.trim().is_empty() else {
-          #|    fail(
-          #|      "commit or stash the changes to tracked files first: scouts read the checkout, while workers start from HEAD\n\{changed}",
-          #|    )
-          #|  }
-          #|  let head = run("git", ["rev-parse", "HEAD"]).trim().to_owned()
-          #|  let target = if publish { Some(pr_target()) } else { None }
-          #|  let packages = inventory(paths)
+          #|  let (base, head, target) = sweep_base(publish)
+          #|  println("base=\{base} commit=\{head}")
+          #|  let packages = inventory(paths, head)
           #|  guard packages is [_, ..] else {
           #|    fail("no MoonBit package with source files to sweep")
           #|  }
@@ -7233,7 +7248,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let groups = slices(packages, scouts)
           #|  let launches : Array[Launch] = []
           #|  let mut scouts_live : Array[String] = []
-          #|  let slots : Slots = { total: MaxPrs, workers: MaxPrs, }
+          #|  let slots : Slots = { total: MaxPrs, workers: MaxPrs, starts: 0, }
           #|  for index, group in groups {
           #|    for ;; {
           #|      if slots.total <= 0 && !scouts_live.is_empty() {
@@ -7243,7 +7258,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      }
           #|      let launch = start(
           #|        "explore",
-          #|        scout_input(group, focus),
+          #|        scout_input(group, focus, head),
           #|        "simplify:scout-\{index + 1}",
           #|        ScoutSteps,
           #|      )
@@ -7251,6 +7266,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        Busy(_) if !scouts_live.is_empty() => slots.total = 0
           #|        _ => {
           #|          if launch is Running(id) {
+          #|            slots.starts += 1
           #|            scouts_live.push(id)
           #|            slots.total -= 1
           #|          }
@@ -7296,8 +7312,65 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  guard reported > 0 else {
           #|    fail("no scout reported: the sweep did not run (\{failures.join("; ")})")
           #|  }
-          #|  // Select: the packages with the most candidates, one unit of work each.
-          #|  let works = select(packages, found, max_prs)
+          #|  let queue = rank_packages(packages, found)
+          #|  let mut chosen = 0
+          #|  let mut completed = 0
+          #|  while completed < rounds && chosen < queue.length() {
+          #|    let room = (StartQuota - slots.starts) / 2
+          #|    if room == 0 {
+          #|      break
+          #|    }
+          #|    let end = chosen + max_prs.min(room).min(queue.length() - chosen)
+          #|    println("round=\{completed + 1} packages=\{end - chosen}")
+          #|    tokens += run_round(
+          #|      queue[chosen:end],
+          #|      chosen,
+          #|      focus,
+          #|      head,
+          #|      target,
+          #|      slots,
+          #|      failures,
+          #|    )
+          #|    for work in queue[chosen:end] {
+          #|      report_package(work)
+          #|    }
+          #|    chosen = end
+          #|    completed += 1
+          #|    if !failures.is_empty() {
+          #|      break
+          #|    }
+          #|  }
+          #|  let stop = if !failures.is_empty() {
+          #|    "incomplete"
+          #|  } else if chosen == queue.length() {
+          #|    "queue empty"
+          #|  } else if StartQuota - slots.starts < 2 {
+          #|    "subagent limit"
+          #|  } else {
+          #|    "round limit"
+          #|  }
+          #|  println(
+          #|    "rounds=\{completed} remaining=\{queue.length() - chosen} stop=\{stop}",
+          #|  )
+          #|  // Reviewers may build a change in a worktree inside their scratch lab;
+          #|  // the lab is gone once they end, and this drops the records left behind.
+          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
+          #|    _ => ()
+          #|  }
+          #|  report(packages, queue[:chosen], failures, tokens)
+          #|}
+          #|
+          #|///|
+          #|async fn run_round(
+          #|  works : ArrayView[Work],
+          #|  offset : Int32,
+          #|  focus : String,
+          #|  head : String,
+          #|  target : Target?,
+          #|  slots : Slots,
+          #|  failures : Array[String],
+          #|) -> Int32 {
+          #|  let mut tokens = 0
           #|  // Each selected package occupies one slot, first as a worker and then,
           #|  // if its change passes the gate, as a reviewer.
           #|  let live : Map[String, Role] = Map([])
@@ -7315,17 +7388,18 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      }
           #|      let work = works[index]
           #|      let launch = match role {
-          #|        Worker(_) => start_worker(work, focus)
+          #|        Worker(_) => start_worker(work, focus, head)
           #|        Reviewer(_) =>
           #|          start(
           #|            "explore",
           #|            review_input(work, work.change.unwrap()),
-          #|            "simplify:review-\{index + 1}",
+          #|            "simplify:review-\{offset + index + 1}",
           #|            ReviewSteps,
           #|          )
           #|      }
           #|      match launch {
           #|        Running(id) => {
+          #|          slots.starts += 1
           #|          live[id] = role
           #|          slots.total -= 1
           #|          if role is Worker(_) {
@@ -7444,12 +7518,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        }
           #|    }
           #|  }
-          #|  // Reviewers may build a change in a worktree inside their scratch lab;
-          #|  // the lab is gone once they end, and this drops the records left behind.
-          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
-          #|    _ => ()
-          #|  }
-          #|  report(packages, works, failures, tokens)
+          #|  tokens
           #|}
           #|
           #|///|
@@ -7485,30 +7554,85 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|async fn pr_target() -> Target {
-          #|  let resolved = run_output(
-          #|    "git",
-          #|    ["rev-parse", "--abbrev-ref", "origin/HEAD"],
-          #|    timeout_ms=30000,
-          #|  )
-          #|  let default_ref = resolved.stdout_text().trim().to_owned()
-          #|  guard resolved.exit_code == 0 &&
-          #|    default_ref.strip_prefix("origin/") is Some(base) &&
-          #|    !base.is_empty() else {
-          #|    fail(
-          #|      "origin/HEAD does not name the default branch: run `git remote set-head origin --auto`, or pass --no-pr",
+          #|async fn sweep_base(publish : Bool) -> (String, String, Target?) {
+          #|  if !publish &&
+          #|    !run("git", ["remote"]).split("\n").any(name => name == "origin") {
+          #|    return (
+          #|      "HEAD",
+          #|      run("git", ["rev-parse", "--verify", "HEAD^{commit}"]).trim().to_owned(),
+          #|      None,
           #|    )
           #|  }
-          #|  let ancestor = run_output(
-          #|    "git",
-          #|    ["merge-base", "--is-ancestor", "HEAD", default_ref],
-          #|    timeout_ms=30000,
-          #|  )
-          #|  guard ancestor.exit_code == 0 else {
-          #|    fail(
-          #|      "HEAD is not on \{default_ref}, so each pull request would carry local commits too: update HEAD to \{default_ref}, or pass --no-pr",
+          #|  // Query the remote for publication, or the local tracking refs for an offline run.
+          #|  let (prefix, head, refs) = if publish {
+          #|    (
+          #|      "refs/heads/",
+          #|      "HEAD",
+          #|      run("git", [
+          #|        "ls-remote", "--symref", "origin", "HEAD", "refs/heads/main", "refs/heads/master",
+          #|      ]),
+          #|    )
+          #|  } else {
+          #|    // Emit the same symref and name columns using only the local ref database.
+          #|    (
+          #|      "refs/remotes/origin/",
+          #|      "refs/remotes/origin/HEAD",
+          #|      run("git", [
+          #|        "for-each-ref", "--format=ref: %(symref)%09%(refname)", "refs/remotes/origin/HEAD",
+          #|        "refs/remotes/origin/main", "refs/remotes/origin/master",
+          #|      ]),
           #|    )
           #|  }
+          #|  let mut default_branch = None
+          #|  let branches : Array[String] = []
+          #|  for line in refs.split("\n") {
+          #|    guard line.split_once("\t") is Some((value, name)) else { continue }
+          #|    if name == head {
+          #|      if value.strip_prefix("ref: \{prefix}") is Some(branch) {
+          #|        default_branch = Some(branch.to_owned())
+          #|      }
+          #|    } else if name.strip_prefix(prefix) is Some(branch) {
+          #|      branches.push(branch.to_owned())
+          #|    }
+          #|  }
+          #|  let branch = match default_branch {
+          #|    Some("main" | "master" as name) if branches.contains(name) => name
+          #|    _ if branches.contains("main") => "main"
+          #|    _ if branches.contains("master") => "master"
+          #|    Some(name) => name
+          #|    None =>
+          #|      fail(
+          #|        "cannot find origin/main, origin/master or origin's default branch\{if publish { "" } else { " in the local refs; fetch origin first" }}",
+          #|      )
+          #|  }
+          #|  let tracking = "refs/remotes/origin/\{branch}"
+          #|  if publish {
+          #|    ignore(
+          #|      run("git", [
+          #|        "fetch",
+          #|        "--no-tags",
+          #|        "--no-recurse-submodules",
+          #|        "--no-write-fetch-head",
+          #|        "origin",
+          #|        "+refs/heads/\{branch}:\{tracking}",
+          #|      ]),
+          #|    )
+          #|  }
+          #|  (
+          #|    "origin/\{branch}",
+          #|    run("git", ["rev-parse", "--verify", "\{tracking}^{commit}"])
+          #|    .trim()
+          #|    .to_owned(),
+          #|    if publish {
+          #|      Some(pr_target(branch))
+          #|    } else {
+          #|      None
+          #|    },
+          #|  )
+          #|}
+          #|
+          #|///|
+          #|async fn pr_target(base : String) -> Target {
           #|  // The repository branches are pushed to, so every PR is opened where its
           #|  // head branch is, whatever gh would pick by default.
           #|  let origin = run("git", ["remote", "get-url", "origin"]).trim().to_owned()
@@ -7519,53 +7643,47 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    fail("gh repo view named no repository for origin (\{origin})")
           #|  }
           #|  ignore(run("gh", ["auth", "status"]))
-          #|  { base: base.to_owned(), repo: repo.to_owned(), }
+          #|  { base, repo: repo.to_owned(), }
           #|}
           #|
           #|///|
           #|/// One MoonBit package: its directory ("" for the root) and its own tracked
-          #|/// source files, with their total size for dealing packages to scouts.
+          #|/// source files. Counting files for scout assignment requires only Git trees.
           #|priv struct Package {
           #|  dir : String
           #|  files : Array[String]
-          #|  size : Int32
           #|}
           #|
           #|///|
           #|/// The tracked packages under `paths` (all when empty) that have source
           #|/// files of their own, sorted by directory. Generated files are left out,
           #|/// and so are files of nested packages.
-          #|async fn inventory(paths : Array[String]) -> Array[Package] {
-          #|  let listed = [
-          #|    for entry in run("git", ["ls-files", "-z"]).split("\u{0}") if !entry.is_empty() => {
-          #|      entry.to_owned()
+          #|async fn inventory(paths : Array[String], head : String) -> Array[Package] {
+          #|  let packages_by_dir : Map[String, Package] = Map([])
+          #|  let sources : Array[(String, String)] = []
+          #|  let tree = run("git", ["ls-tree", "-rz", head])
+          #|  for entry in tree.split("\u{0}") {
+          #|    guard entry.split_once("\t") is Some((metadata, path)) &&
+          #|      metadata.contains(" blob ") else {
+          #|      continue
           #|    }
+          #|    let file = path.to_owned()
+          #|    let (dir, name) = parts(file)
+          #|    guard within(dir, paths) else { continue }
+          #|    if name is ("moon.pkg" | "moon.pkg.json") {
+          #|      packages_by_dir[dir] = { dir, files: [], }
+          #|    } else if name.has_suffix(".mbt") && !name.has_prefix("generated_") {
+          #|      sources.push((dir, file))
+          #|    }
+          #|  }
+          #|  for (dir, file) in sources {
+          #|    if packages_by_dir.get(dir) is Some(pkg) {
+          #|      pkg.files.push(file)
+          #|    }
+          #|  }
+          #|  let packages = [
+          #|    for _, pkg in packages_by_dir if !pkg.files.is_empty() => pkg
           #|  ]
-          #|  let owned : Map[String, Array[String]] = Map([])
-          #|  for file in listed {
-          #|    let (dir, name) = parts(file)
-          #|    if name is ("moon.pkg" | "moon.pkg.json") && within(dir, paths) {
-          #|      owned[dir] = []
-          #|    }
-          #|  }
-          #|  for file in listed {
-          #|    let (dir, name) = parts(file)
-          #|    if owned.get(dir) is Some(files) &&
-          #|      name.has_suffix(".mbt") &&
-          #|      !name.has_prefix("generated_") {
-          #|      files.push(file)
-          #|    }
-          #|  }
-          #|  let packages : Array[Package] = []
-          #|  for dir, files in owned {
-          #|    if files is [_, ..] {
-          #|      let mut size = 0
-          #|      for file in files {
-          #|        size += @fs.read_text(file).length()
-          #|      }
-          #|      packages.push({ dir, files, size, })
-          #|    }
-          #|  }
           #|  packages.sort_by((a, b) => a.dir.lexical_compare(b.dir))
           #|  packages
           #|}
@@ -7611,27 +7729,30 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// Deal sorted packages into at most `count` runs of roughly equal total
-          #|/// size, keeping each package whole and the order intact.
+          #|/// Give each requested scout a nonempty group when enough packages exist.
+          #|/// Balance by source file count, preserving package boundaries and order.
           #|fn slices(packages : Array[Package], count : Int32) -> Array[Array[Package]] {
           #|  let count = if count < packages.length() { count } else { packages.length() }
-          #|  let total = packages.fold(init=0, (sum, pkg) => sum + pkg.size)
+          #|  let total = packages.fold(init=0, (sum, pkg) => sum + pkg.files.length())
           #|  let share = (total + count - 1) / count
           #|  let groups : Array[Array[Package]] = [[]]
           #|  let mut filled = 0
-          #|  for pkg in packages {
-          #|    if filled >= share && groups.length() < count {
+          #|  for index, pkg in packages {
+          #|    let slots_left = count - groups.length()
+          #|    if slots_left > 0 &&
+          #|      index > 0 &&
+          #|      (filled >= share || packages.length() - index == slots_left) {
           #|      groups.push([])
           #|      filled = 0
           #|    }
           #|    groups[groups.length() - 1].push(pkg)
-          #|    filled += pkg.size
+          #|    filled += pkg.files.length()
           #|  }
           #|  groups
           #|}
           #|
           #|///|
-          #|fn scout_input(group : Array[Package], focus : String) -> Json {
+          #|fn scout_input(group : Array[Package], focus : String, head : String) -> Json {
           #|  let dirs = group.map(pkg => "- \{shown(pkg.dir)}").join("\n")
           #|  let focus = if focus.is_empty() {
           #|    ""
@@ -7639,11 +7760,12 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    "\nEmphasis from the user (never a reason to break the guidance): \{focus}\n"
           #|  }
           #|  let query =
-          #|    $|Find simplification candidates in these MoonBit packages of this repository. Read their code; change nothing.
+          #|    $|Find simplification candidates in these MoonBit packages at commit \{head}. The session checkout may have different files or local edits. Read the pinned tree with git ls-tree, git show \{head}:<file> and git grep <pattern> \{head}. Cite paths relative to the repository root.
           #|    $|
           #|    $|Packages (each directory's own .mbt files; not nested packages, not generated_*.mbt):
           #|    $|\{dirs}
           #|    $|\{focus}
+          #|    $|Search for the listed idioms with path-scoped git grep first, then read the matching lines and enough surrounding code to verify each citation. Skip candidates that need a scratch experiment to decide. Workers compile and test the selected changes.
           #|    $|Report at most 12 candidates, only obvious, behavior-preserving wins that the guidance in the hints allows. Submit each as one citation: the file (repository-relative), its line, and a note of at most 200 characters in the form `<idiom>: <the rewrite>`. In the answer, say how many candidates each package has. If nothing is clearly worth changing, submit no citations and say so: an empty sweep is a good result.
           #|  { "query": query, "hints": Guidance }
           #|}
@@ -7709,11 +7831,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// The packages with the most candidates (ties by directory), at most `limit`.
-          #|fn select(
+          #|/// Rank each candidate package once, breaking ties by directory.
+          #|fn rank_packages(
           #|  packages : Array[Package],
           #|  found : Array[Candidate],
-          #|  limit : Int32,
           #|) -> Array[Work] {
           #|  let ranked : Array[(Package, Array[Candidate])] = []
           #|  for pkg in packages {
@@ -7729,16 +7850,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|  })
           #|  [
-          #|    for
-          #|      entry in ranked[:if ranked.length() < limit {
-          #|        ranked.length()
-          #|      } else {
-          #|        limit
-          #|      }] => {
+          #|    for (pkg, candidates) in ranked => {
           #|      {
-          #|        pkg: entry.0,
-          #|        candidates: entry.1,
-          #|        name: worktree_name(entry.0.dir),
+          #|        pkg,
+          #|        candidates,
+          #|        name: worktree_name(pkg.dir),
           #|        validation: [],
           #|        worker: "not started",
           #|        change: None,
@@ -7795,7 +7911,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// Start the worker for `work`, in its own worktree, allowed to change only
           #|/// its package's files.
-          #|async fn start_worker(work : Work, focus : String) -> Launch {
+          #|async fn start_worker(work : Work, focus : String, head : String) -> Launch {
           #|  let dir = shown(work.pkg.dir)
           #|  let files = work.pkg.files.join("\n")
           #|  let hints = work.candidates
@@ -7825,15 +7941,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|- Apply only the candidates that are clearly safe and strictly simpler; you may fix the same idiom elsewhere in these files. Skip anything doubtful, and say in your report what you skipped and why.
           #|    $|- First read the AGENTS.md files on the path from the repository root to `\{dir}`, and the guidance they link, and run the validation they require for this package.
           #|    $|- At least run `moon check` and `moon test` for the package in its module or workspace, with the target it needs. Then run `moon fmt` with the package path only, never over the whole module (a newer toolchain can rewrite other packages' files), and confirm pkg.generated.mbti is unchanged.
+          #|    $|- Before submitting, inspect `git status --short --untracked-files=all` from the worktree root. Clean up diagnostic files you created (for example, `moon --trace` writes `trace.json`) so only the intended package changes go to capture.
           #|    $|- Report status done only when every required check passed, and name each command and its result in verification. If you change nothing, say why.
           #|    $|- End verification with the validation summary described below, even for partial or unchanged work.
           #|    $|\{ValidationSummaryInstructions}
           #|  let started = @tools.call("subagent", {
           #|    "kind": "worker",
-          #|    "input": { "task": task, "context": Guidance },
+          #|    "input": { "task": task, "context": Guidance + "\n\n" + VerifyChange },
           #|    "label": "simplify:\{dir}",
           #|    "worktree": {
           #|      "name": work.name,
+          #|      "base": head,
           #|      "allowed_paths": Json::array(work.pkg.files.map(Json::string)),
           #|    },
           #|  })
@@ -7846,7 +7964,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// Whether a worker's change may go on to review: committed, on the pinned
-          #|/// HEAD, by a worker that reported `done`. The engine commits a worker's
+          #|/// base commit, by a worker that reported `done`. The engine commits a worker's
           #|/// change whatever its outcome, so a commit alone proves nothing.
           #|fn gate(end : End, head : String) -> Result[Change, String] {
           #|  guard end.subagent
@@ -7868,7 +7986,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    return Err("the worktree has no base or branch")
           #|  }
           #|  guard base == head else {
-          #|    return Err("started from \{short(base)}, not HEAD \{short(head)}")
+          #|    return Err(
+          #|      "started from \{short(base)}, expected sweep base \{short(head)}",
+          #|    )
           #|  }
           #|  guard end.report is Some(report) else {
           #|    return Err("no report (\{end.outcome})")
@@ -7917,7 +8037,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|followed by your reasoning. Cite each problem with its file, line and a short note.
           #|    $|End your answer with the validation summary described below. Include limitations even when accepting the change.
           #|    $|\{ValidationSummaryInstructions}
-          #|  { "query": query, "hints": Guidance }
+          #|  { "query": query, "hints": Guidance + "\n\n" + VerifyChange }
           #|}
           #|
           #|///|
@@ -8057,10 +8177,33 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// Print each package's outcome and validation, then the sweep totals.
+          #|/// Print a finished package before the next round starts.
+          #|fn report_package(work : Work) -> Unit {
+          #|  let review = match work.review {
+          #|    Pending => "-"
+          #|    Accepted(_) => "accepted"
+          #|    Rejected(_) => "rejected"
+          #|    Unreviewed(why) => "unreviewed: \{why}"
+          #|  }
+          #|  println(
+          #|    "\{shown(work.pkg.dir)}: candidates=\{work.candidates.length()} worker=\{work.worker} review=\{review} pr=\{work.pr}",
+          #|  )
+          #|  for detail in work.validation {
+          #|    println("  validation (\{shown(work.pkg.dir)}): \{detail}")
+          #|  }
+          #|  if work.review is Rejected(why) {
+          #|    println("  rejected: \{why}")
+          #|  }
+          #|  if work.change is Some(change) && !(work.review is Accepted(_)) {
+          #|    println("  kept locally: \{change.branch} (git branch -D \{change.branch})")
+          #|  }
+          #|}
+          #|
+          #|///|
+          #|/// Print the totals across all completed rounds.
           #|fn report(
           #|  packages : Array[Package],
-          #|  works : Array[Work],
+          #|  works : ArrayView[Work],
           #|  failures : Array[String],
           #|  tokens : Int32,
           #|) -> Unit raise {
@@ -8069,12 +8212,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let mut rejected = 0
           #|  let mut skipped = 0
           #|  for work in works {
-          #|    let review = match work.review {
-          #|      Pending => "-"
-          #|      Accepted(_) => "accepted"
-          #|      Rejected(_) => "rejected"
-          #|      Unreviewed(why) => "unreviewed: \{why}"
-          #|    }
           #|    match work.review {
           #|      Accepted(_) => accepted += 1
           #|      Rejected(_) => rejected += 1
@@ -8085,20 +8222,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|    if work.pr.has_prefix("https://") {
           #|      prs += 1
-          #|    }
-          #|    println(
-          #|      "\{shown(work.pkg.dir)}: candidates=\{work.candidates.length()} worker=\{work.worker} review=\{review} pr=\{work.pr}",
-          #|    )
-          #|    for detail in work.validation {
-          #|      println("  validation (\{shown(work.pkg.dir)}): \{detail}")
-          #|    }
-          #|    if work.review is Rejected(why) {
-          #|      println("  rejected: \{why}")
-          #|    }
-          #|    if work.change is Some(change) && !(work.review is Accepted(_)) {
-          #|      println(
-          #|        "  kept locally: \{change.branch} (git branch -D \{change.branch})",
-          #|      )
           #|    }
           #|  }
           #|  println(
@@ -8147,6 +8270,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|priv struct Slots {
+          #|  mut starts : Int32
           #|  mut total : Int32
           #|  mut workers : Int32
           #|}

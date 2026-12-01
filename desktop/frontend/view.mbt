@@ -601,7 +601,8 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
   } else {
     if self.console.page_device is Some(_) {
       match self.console.roster_sync {
-        RosterLoading => notices.push(shell_text(self.locale, LoadingDevice))
+        RosterLoading | RosterRefreshing =>
+          notices.push(shell_text(self.locale, LoadingDevice))
         RosterFailed(message) => notices.push(message.text(self.locale))
         RosterReady =>
           if self.console.roster.is_empty() {
@@ -1294,7 +1295,16 @@ fn byok_setup_guide(
     class="setup-guide",
     attrs=@html.Attrs::build().hidden(model.ready),
     [
-      @html.p(@settings.text(model.locale, OwnProviderDescription)),
+      @html.p(
+        @settings.text(
+          model.locale,
+          if provider is MoonBit365 {
+            MoonBit365ProviderDescription
+          } else {
+            OwnProviderDescription
+          },
+        ),
+      ),
       @html.div(class="setup-guide-steps", steps),
       ..if provider is Deepseek {
         [
@@ -1894,7 +1904,7 @@ fn overview_view(
     model.overview,
     changes=@session_changes.summary(
       locale=model.locale,
-      key,
+      Host(key),
       checkout,
       model.changes,
     ).map(summary => {
@@ -1902,7 +1912,7 @@ fn overview_view(
       rows: () => {
         @session_changes.rows(
           locale=model.locale,
-          key,
+          Host(key),
           checkout,
           model.changes,
           dispatch.map(msg => Changes(msg)),
@@ -2069,6 +2079,7 @@ fn console_gate_view(
   host_incompatible~ : Bool = false,
 ) -> @html.Html {
   let card : Array[@html.Html] = []
+  let mut checking = false
   let error = if console.access_error is Some(_) {
     console.access_error.map(failure => failure.text(locale))
   } else {
@@ -2082,6 +2093,7 @@ fn console_gate_view(
   } else if console.page_device is Some(id) {
     match console.auth {
       AuthChecking => {
+        checking = error is None
         card.push(@html.p(error.unwrap_or(shell_text(locale, CheckingSignIn))))
         if error is Some(_) {
           card.push(
@@ -2108,8 +2120,10 @@ fn console_gate_view(
       }
       AuthSignedIn(..) =>
         match console.roster_sync {
-          RosterLoading =>
+          RosterLoading | RosterRefreshing => {
+            checking = error is None
             card.push(@html.p(shell_text(locale, CheckingDevice)))
+          }
           RosterFailed(message) => {
             card.push(@html.h2(shell_text(locale, CannotLoadDevice)))
             card.push(@html.p(message.text(locale)))
@@ -2127,6 +2141,7 @@ fn console_gate_view(
               .find_first(meta => meta.id == id)
             if selected is Some(meta) {
               if meta.online {
+                checking = error is None
                 card.push(
                   @html.h2(
                     dynamic_text(locale, DConnecting(meta.name.to_string())),
@@ -2174,12 +2189,16 @@ fn console_gate_view(
       card.push(@html.p(message))
     }
   }
-  @html.section(class="portal", [
-    @html.div(class="portal-inner", [
-      @html.header(class="portal-header", [@html.h1("MoonBit 365")]),
-      @html.div(class="portal-card", card),
-    ]),
-  ])
+  @html.section(
+    class="portal",
+    attrs=@html.Attrs::build().aria_busy(checking.to_string()),
+    [
+      @html.div(class="portal-inner", [
+        @html.header(class="portal-header", [@html.h1("MoonBit 365")]),
+        @html.div(class="portal-card", card),
+      ]),
+    ],
+  )
 }
 
 ///|
@@ -2234,6 +2253,7 @@ fn Model::selected_conversation_loaded(self : Model) -> Bool {
 fn conversation_loading_view(locale~ : @i18n.Locale = English) -> @html.Html {
   @html.div(
     class="conversation-load-state",
+    attrs=@html.Attrs::build().aria_busy("true"),
     shell_text(locale, LoadingConversation),
   )
 }
@@ -2267,6 +2287,30 @@ fn conversation_load_failed_view(
 }
 
 ///|
+fn DeviceMeta::workspace_notice(
+  self : DeviceMeta,
+  locale : @i18n.Locale,
+  device : DeviceState?,
+) -> Json {
+  match device {
+    _ if !self.online => Json::null()
+    Some({ bridge: HostIncompatible, .. }) =>
+      {
+        "kind": "incompatible",
+        "text": @settings.text(locale, DeviceIncompatible),
+      }
+    Some({ bridge: Connected, project_catalog: Some(Ok(_)), .. }) =>
+      Json::null()
+    Some({ bridge: BridgeLost(message), .. })
+    | Some({ bridge: Connected, project_catalog: Some(Err(message)), .. }) =>
+      { "kind": "failed", "text": message }
+    Some({ bridge: Connected, .. }) =>
+      { "kind": "loading", "text": @settings.text(locale, LoadingDevices) }
+    _ => { "kind": "loading", "text": ssh_text(locale, Connecting) }
+  }
+}
+
+///|
 fn view(
   dispatch : @cmd.Emit[Msg],
   toggle_terminal : @cmd.Cmd,
@@ -2280,6 +2324,7 @@ fn view(
   sidebar_html : @html.Html,
   shell_overlays : (@html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
+  native_sidebar~ : Bool = false,
 ) -> @html.Html {
   let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
   let codex_emit = dispatch.map(msg => Codex(channel=model.focused, msg))
@@ -2431,10 +2476,37 @@ fn view(
               if model.overview_open &&
                 model.cloud_identity() is Some(owner) &&
                 model.file_panel.owner == Some(owner) {
+                let workspace = model.file_panel.overview_changes(model.locale)
+                let attached = @session_changes.summary(
+                  locale=model.locale,
+                  owner,
+                  None,
+                  model.changes,
+                )
                 @conversation_overview.view(
                   locale=model.locale,
                   model.overview,
-                  changes=model.file_panel.overview_changes(model.locale),
+                  changes=match attached {
+                    None => workspace
+                    Some(summary) =>
+                      Some({
+                        summary: match workspace {
+                          Some(w) if !w.summary.is_empty() =>
+                            w.summary + " · " + summary
+                          _ => summary
+                        },
+                        rows: () => {
+                          workspace.map_or([], w => (w.rows)()) +
+                          @session_changes.rows(
+                            locale=model.locale,
+                            owner,
+                            None,
+                            model.changes,
+                            dispatch.map(msg => Changes(msg)),
+                          )
+                        },
+                      })
+                  },
                   dispatch.map(msg => Overview(msg)),
                 )
               } else {
@@ -2591,6 +2663,35 @@ fn view(
   } else {
     @sidebar_messages.text(model.locale, ShowSidebar)
   }
+  let sidebar_attrs = @html.Attrs::build().aria_label(sidebar_toggle_label)
+  let sidebar_attrs = if native_sidebar {
+    // A paired computer can have zero projects. Give the native browser the
+    // same roster and identity that own the WebView's project actions.
+    let devices : Array[Json] = model.console.roster.map(device => {
+      let channel = @interop.ChannelId::of_device(device.id)
+      {
+        "id": channel.uri_authority(),
+        "name": device.name,
+        "hostname": device.hostname.map_or(Json::null(), Json::string),
+        "online": device.online,
+        "projectNotice": device.workspace_notice(
+          model.locale,
+          model.device_state(channel),
+        ),
+      }
+    })
+    let roster : Json = {
+      "devices": devices,
+      "loading": model.console.roster_sync.loading(),
+      "error": match model.console.roster_sync {
+        RosterFailed(failure) => Json::string(failure.text(model.locale))
+        _ => Json::null()
+      },
+    }
+    sidebar_attrs.data_set("remote-roster", roster.stringify())
+  } else {
+    sidebar_attrs
+  }
   let children : Array[@html.Html] = [
     // Keep reading order aligned with the control's top-left position,
     // outside all animated content tracks.
@@ -2598,7 +2699,7 @@ fn view(
       class="sidebar-toggle",
       title=sidebar_toggle_label,
       on_click=dispatch(ToggleSidebar),
-      attrs=@html.Attrs::build().aria_label(sidebar_toggle_label),
+      attrs=sidebar_attrs,
       icon(icon_layout_sidebar_left),
     ),
     sidebar_html,
@@ -2716,6 +2817,21 @@ fn view(
     children[index] = @action_menu.content_region(
       "overlay:\{index}",
       children[index],
+    )
+  }
+  if native_sidebar && model.console.auth is AuthSignedIn(..) {
+    // The native pull gesture invokes the same command as Settings. Its
+    // completion follows the roster generation even for an unchanged reply.
+    children.push(
+      @html.button(
+        id="ios-refresh-devices",
+        hidden=true,
+        type_="button",
+        value=model.console.roster_request_generation.to_string(),
+        disabled=model.console.busy || model.console.roster_sync.loading(),
+        on_click=dispatch(Console(RefreshClicked)),
+        @sidebar_messages.text(model.locale, Refresh),
+      ),
     )
   }
   @html.div(class=app_shell_class(model.sidebar_open), children)
@@ -3082,9 +3198,12 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
       ),
     )
   }
-  @html.section(class="cloud-home management-page", [
-    @html.div(class="empty", children),
-  ])
+  let checking = !model.account_checked && model.account_controls.error is None
+  @html.section(
+    class="cloud-home management-page",
+    attrs=@html.Attrs::build().aria_busy(checking.to_string()),
+    [@html.div(class="empty", children)],
+  )
 }
 
 ///|

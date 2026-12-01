@@ -236,10 +236,12 @@ async fn perform_search(
       },
     ],
   }
+  let endpoint = "\{base_url}/messages"
+  @deepseek_user.attach(endpoint, body)
   // Official DeepSeek expects `x-api-key`; an Anthropic-compatible proxy may
   // expect `Authorization: Bearer` — send both so either resolves.
   let attempt = () => {
-    @http.post_text("\{base_url}/messages", body.stringify(), headers={
+    @http.post_text(endpoint, body.stringify(), headers={
       "Content-Type": "application/json",
       "X-Api-Key": api_key,
       "Authorization": "Bearer \{api_key}",

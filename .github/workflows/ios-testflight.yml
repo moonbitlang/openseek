@@ -1,0 +1,233 @@
+name: iOS TestFlight
+
+run-name: iOS TestFlight v${{ inputs.version || 'default' }} (#${{ inputs.build_number || github.run_number }})${{ inputs.upload == false && ' [dry run]' || '' }} by @${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Marketing version (CFBundleShortVersionString, e.g. 0.1.0). Defaults to MARKETING_VERSION in project.pbxproj.
+        required: false
+        type: string
+      build_number:
+        description: Build number (CFBundleVersion). Must increase on every upload; defaults to github.run_number.
+        required: false
+        type: string
+      upload:
+        description: Upload to App Store Connect / TestFlight (uncheck to run tests and archive verification only)
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  testflight:
+    name: Build, test, and upload iOS
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      APPLE_TEAM_ID: NYZ3LQ5QWC
+      IOS_BUNDLE_ID: com.moonbit.moonbit365
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Resolve version and validate configuration
+        id: config
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+          DO_UPLOAD: ${{ inputs.upload }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+
+          version="$INPUT_VERSION"
+          if [[ -z "$version" ]]; then
+            version="$(
+              xcodebuild -project ios/MoonBit365.xcodeproj \
+                -scheme MoonBit365 \
+                -configuration Release \
+                -destination 'generic/platform=iOS' \
+                -showBuildSettings |
+                awk -F ' = ' '$1 ~ /^[[:space:]]*MARKETING_VERSION$/ { print $2; exit }'
+            )"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid marketing version '$version' (expected X.Y.Z)."
+            exit 1
+          fi
+
+          build_number="${INPUT_BUILD_NUMBER:-$GITHUB_RUN_NUMBER}"
+          if [[ ! "$build_number" =~ ^[0-9]+$ ]] || (( build_number < 1 )); then
+            echo "::error::Invalid build number '$build_number' (expected a positive integer)."
+            exit 1
+          fi
+
+          if [[ "$DO_UPLOAD" == "true" ]]; then
+            missing=()
+            [[ -z "$ASC_KEY_ID" ]] && missing+=(ASC_KEY_ID)
+            [[ -z "$ASC_ISSUER_ID" ]] && missing+=(ASC_ISSUER_ID)
+            [[ -z "$ASC_KEY_P8" ]] && missing+=(ASC_KEY_P8)
+            if (( ${#missing[@]} > 0 )); then
+              echo "::error::Missing required GitHub Secrets for TestFlight upload: ${missing[*]}"
+              exit 1
+            fi
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up MoonBit
+        run: |
+          version="$(cat "$GITHUB_WORKSPACE/desktop/.moonbit-version")"
+          test -n "$version"
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Update MoonBit package registry
+        run: |
+          moon version --all
+          moon update
+
+      - name: Build shared browser frontend
+        env:
+          SEEKMOON_BROWSER_RELEASE: ${{ steps.config.outputs.version }} (${{ steps.config.outputs.build_number }})
+        run: |
+          set -euo pipefail
+          staging="$RUNNER_TEMP/seekmoon-browser"
+          node desktop/package/build.mjs browser --release --staging-dir "$staging"
+          test -f "$staging/browser/index.html"
+          echo "SEEKMOON_BROWSER_DIR=$staging/browser" >> "$GITHUB_ENV"
+
+      - name: Run iOS unit tests
+        run: |
+          set -euo pipefail
+          sim_id="$(
+            xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          candidates = []
+          for runtime, devices in data.items():
+              if "SimRuntime.iOS-" not in runtime:
+                  continue
+              ver = tuple(int(p) for p in runtime.split("SimRuntime.iOS-")[1].split("-") if p.isdigit())
+              for d in devices:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      candidates.append((ver, d["name"], d["udid"]))
+          if not candidates:
+              sys.exit("No available iPhone simulator found")
+          candidates.sort()
+          print(candidates[-1][2])
+          '
+          )"
+          echo "Testing on simulator $sim_id"
+          xcodebuild test \
+            -project ios/MoonBit365.xcodeproj \
+            -scheme MoonBit365 \
+            -destination "platform=iOS Simulator,id=$sim_id" \
+            -derivedDataPath "$RUNNER_TEMP/derived-sim" \
+            -parallel-testing-enabled NO \
+            MARKETING_VERSION="${{ steps.config.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.config.outputs.build_number }}" \
+            SEEKMOON_BROWSER_DIR="$SEEKMOON_BROWSER_DIR"
+
+      - name: Archive Release build
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project ios/MoonBit365.xcodeproj \
+            -scheme MoonBit365 \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/MoonBit365.xcarchive" \
+            -derivedDataPath "$RUNNER_TEMP/derived-archive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            MARKETING_VERSION="${{ steps.config.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.config.outputs.build_number }}" \
+            SEEKMOON_BROWSER_DIR="$SEEKMOON_BROWSER_DIR" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Verify archive metadata and bundle contents
+        env:
+          EXPECTED_VERSION: ${{ steps.config.outputs.version }}
+          EXPECTED_BUILD: ${{ steps.config.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/MoonBit365.xcarchive/Products/Applications/MoonBit365.app"
+          test -d "$app"
+          test -s "$app/Console.webarchive"
+          test -f "$app/PrivacyInfo.xcprivacy"
+
+          python3 - "$app/Info.plist" "$IOS_BUNDLE_ID" "$EXPECTED_VERSION" "$EXPECTED_BUILD" <<'PY'
+          import plistlib, sys
+          plist_path, bundle_id, version, build = sys.argv[1:5]
+          with open(plist_path, "rb") as f:
+              info = plistlib.load(f)
+          assert info["CFBundleIdentifier"] == bundle_id, info.get("CFBundleIdentifier")
+          assert info["CFBundleDisplayName"] == "MoonBit 365", info.get("CFBundleDisplayName")
+          assert info["CFBundleShortVersionString"] == version, info.get("CFBundleShortVersionString")
+          assert info["CFBundleVersion"] == build, info.get("CFBundleVersion")
+          assert info.get("ITSAppUsesNonExemptEncryption") is False, info.get("ITSAppUsesNonExemptEncryption")
+          print("Verified Info.plist:", bundle_id, version, f"({build})")
+          PY
+
+      - name: Sign and upload to TestFlight
+        if: inputs.upload == true
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key_path="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$key_path"' EXIT
+
+          if printf '%s' "$ASC_KEY_P8" | grep -q 'BEGIN PRIVATE KEY'; then
+            printf '%s\n' "$ASC_KEY_P8" > "$key_path"
+          else
+            printf '%s' "$ASC_KEY_P8" | tr -d '[:space:]' | base64 -D > "$key_path"
+          fi
+          head -n 1 "$key_path" | grep -q 'BEGIN PRIVATE KEY'
+
+          # Ensure macOS /usr/bin/rsync precedes Homebrew rsync when packaging the IPA.
+          PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH" xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/MoonBit365.xcarchive" \
+            -exportOptionsPlist ios/ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$key_path" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Summarize result
+        shell: bash
+        run: |
+          {
+            echo "### iOS TestFlight"
+            echo "- **App**: MoonBit 365 (\`$IOS_BUNDLE_ID\`)"
+            echo "- **Version**: \`${{ steps.config.outputs.version }}\` (\`${{ steps.config.outputs.build_number }}\`)"
+            if [[ "${{ inputs.upload }}" == "true" ]]; then
+              echo "- **Status**: Uploaded to App Store Connect (TestFlight processing typically takes 5–15 minutes)."
+            else
+              echo "- **Status**: Dry run succeeded (tests passed and archive verified; upload skipped)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

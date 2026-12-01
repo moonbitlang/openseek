@@ -110,7 +110,7 @@ and `editor`, a Monaco mirror published as its own module).
 
 ### 0. Preflight
 
-As in simplify: the session is at the repository root and tracked files are
+The session is at the repository root and tracked files are
 clean. Unless `--no-pr`, the PR target is resolved: the repository comes from
 `origin`'s URL, `gh auth status` must succeed, and HEAD must be an ancestor
 of `origin/HEAD` (or equal `origin/<--stack-on>`). Then:
@@ -245,8 +245,7 @@ most once more than it makes progress, and a run always ends.
 
 ### 3. Checkout
 
-Workers fork from the session's HEAD; there is no host argument for another
-base. So each round checks out its base, and at the end the script checks out
+Shrink forks workers from the session's HEAD. Each round checks out its base, and at the end the script checks out
 the starting branch (or commit) again, success or failure.
 
 If the run is killed (the session ends, the job is stopped), the

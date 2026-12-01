@@ -321,6 +321,7 @@ pub fn component(
           title=input.title,
           on_click=emit(ToggleDisclosure),
           attrs=@html.Attrs::build()
+            .data_set("channel", input.id.channel())
             .aria_expanded((!collapsed).to_string())
             .aria_controls("\{input.id.key()}:content")
             // Pointer disclosure should not pin the hover controls open.

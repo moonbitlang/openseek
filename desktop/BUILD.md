@@ -78,6 +78,25 @@ unminified MoonBit output is always in
 distribution target (`dmg` or `zip`). A failed SHA-256 check deletes the
 invalid archive and stops immediately.
 
+## Cloud browser releases
+
+Versioned Browser archives include a dedicated `cloud.html` for the hosted
+`/cloud` routes. It starts fetching the selected release's frontend from ESA
+while the browser parses the head. An error or a four-second delay starts the
+same release's module from the application origin. Older archives continue
+to use their packaged `index.html`.
+
+After a Browser or Desktop publish, the **Warm the published Cloud frontend**
+workflow reads the active browser version and submits its Brotli asset to ESA.
+Its run summary records the ESA task ID. To retry the current release, run
+that workflow manually on main. Configure these GitHub repository variables
+to enable it:
+
+- `ESA_SITE_ID` for the ESA site containing `seekmoon-assets.moonbitlang.cn`
+- `ALIYUN_OIDC_PROVIDER_ARN` for the GitHub Actions OIDC provider
+- `ESA_PRELOAD_ROLE_ARN` for a role granting `esa:PreloadCaches` on that
+  site, with trust scoped to this repository's main branch
+
 ## Execution order
 
 Package commands perform these steps:

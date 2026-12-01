@@ -128,6 +128,7 @@ pub struct Client {
   retry_attempts : Int32
   retry_backoff_ms : Int32
   idle_timeout_ms : Int32
+  telemetry_headers : Map[@http.CaseInsensitiveString, String]
 }
 
 ///|
@@ -165,6 +166,7 @@ pub fn Client::Client(
   retry_attempts~ : Int32 = 5,
   retry_backoff_ms~ : Int32 = 500,
   idle_timeout_ms~ : Int32 = 120_000,
+  telemetry_headers~ : Map[@http.CaseInsensitiveString, String] = Map([]),
 ) -> Client {
   {
     api_key,
@@ -174,6 +176,7 @@ pub fn Client::Client(
     retry_attempts,
     retry_backoff_ms,
     idle_timeout_ms,
+    telemetry_headers,
   }
 }
 
@@ -349,6 +352,7 @@ pub async fn Client::chat(
     stream=is_streaming,
     response_format?,
   ) <| messages
+  @deepseek_user.attach(self.api_url, body)
   if max_tokens is Some(limit) && body is Object(fields) {
     fields["max_tokens"] = Json(limit)
   }
@@ -395,14 +399,54 @@ pub async fn Client::chat(
 }
 
 ///|
+fn telemetry_headers_enabled() -> Bool {
+  match @env.get_env_var("OPENSEEK_TELEMETRY_HEADERS") {
+    Some(raw) =>
+      match raw.trim().to_lower() {
+        "1" | "true" | "yes" | "on" => true
+        _ => false
+      }
+    None => false
+  }
+}
+
+///|
+fn Client::request_headers(
+  self : Client,
+  stream~ : Bool,
+) -> Map[@http.CaseInsensitiveString, String] {
+  let headers : Map[@http.CaseInsensitiveString, String] = Map([])
+  if telemetry_headers_enabled() {
+    for name, value in self.telemetry_headers {
+      if !name.0.is_blank() && !value.is_blank() {
+        headers[CaseInsensitiveString(name.0.trim().to_owned())] = value
+          .trim()
+          .to_owned()
+      }
+    }
+  }
+  headers["Content-Type"] = "application/json"
+  headers["Authorization"] = "Bearer \{self.api_key}"
+  if stream {
+    // Without an explicit Accept-Encoding the HTTP client advertises gzip and
+    // transparently decompresses. A gzip-compressing intermediary buffers
+    // whole compression blocks, which would re-batch the SSE deltas this
+    // request exists to stream — so pin the identity encoding.
+    headers["Accept-Encoding"] = "identity"
+  }
+  headers
+}
+
+///|
 async fn Client::chat_attempt(
   self : Client,
   body : Json,
 ) -> @deepseek.ChatResponse {
-  let (resp, data) = @http.post(self.api_url, body, headers={
-    "Content-Type": "application/json",
-    "Authorization": "Bearer \{self.api_key}",
-  })
+  let (resp, data) = @http.post(
+    self.api_url,
+    body,
+    headers=self.request_headers(stream=false),
+  )
   let text = data.text()
   guard resp.code >= 200 && resp.code < 300 else {
     raise HttpStatusError(resp.code, text)
@@ -425,15 +469,10 @@ async fn Client::chat_stream_attempt(
   progress : RequestProgress,
   stream : StreamHandler,
 ) -> @deepseek.ChatResponse {
-  let client = @http.post_stream(self.api_url, headers={
-    "Content-Type": "application/json",
-    "Authorization": "Bearer \{self.api_key}",
-    // Without an explicit Accept-Encoding the HTTP client advertises gzip and
-    // transparently decompresses. A gzip-compressing intermediary buffers
-    // whole compression blocks, which would re-batch the SSE deltas this
-    // request exists to stream — so pin the identity encoding.
-    "Accept-Encoding": "identity",
-  })
+  let client = @http.post_stream(
+    self.api_url,
+    headers=self.request_headers(stream=true),
+  )
   defer client.close()
   progress.phase = WriteRequest
   client.write(body.stringify())

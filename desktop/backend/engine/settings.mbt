@@ -29,7 +29,7 @@ const EngineSettingsFileName = "engine-settings.json"
 /// update manifest live here. The hosted chat proxy that used to live on
 /// this origin is retired — runs are bring-your-own-key only — so this
 /// origin no longer serves any chat-completions traffic.
-const RelayServerOrigin : String = "https://seekmoon.moonbitlang.com"
+const RelayServerOrigin : String = "https://moonbit365.com"
 
 ///|
 /// Active MoonBit 365 account session used to authenticate requests to the
@@ -526,6 +526,11 @@ pub async fn pattern_repair_environment(
     Some(url) => env["OPENSEEK_API_URL"] = url
     None => env.remove("OPENSEEK_API_URL")
   }
+  if settings.provider is MoonBit365 {
+    env["OPENSEEK_TELEMETRY_HEADERS"] = "1"
+  } else {
+    env.remove("OPENSEEK_TELEMETRY_HEADERS")
+  }
   // Model and thinking travel in argv. Unspecified options use the child
   // defaults, including its kind-specific step limit.
   env.remove("OPENSEEK_MODEL")
@@ -759,7 +764,7 @@ async test "retired hosted providers converge on the DeepSeek default" {
     assert_true(text.contains("\"provider\": \"deepseek\""))
     // Remote access is a SeekMoon relay service and no longer depends on
     // the chat provider, so it stays on the production origin.
-    assert_eq(remote_server_base(), "https://seekmoon.moonbitlang.com")
+    assert_eq(remote_server_base(), "https://moonbit365.com")
   })
 }
 
@@ -1162,7 +1167,7 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
     }
     assert_true(missing_signin)
     session.val = Some({
-      server_url: "https://seekmoon.moonbitlang.com/",
+      server_url: "https://moonbit365.com/",
       token: "ts_session_tok",
     })
     let signed_in = settings_status(manager)
@@ -1172,7 +1177,7 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
     )
     assert_eq(
       signed_in.providers.get("moonbit365").bind(p => p.api_url),
-      Some("https://seekmoon.moonbitlang.com/v1/deepseek/chat/completions"),
+      Some("https://moonbit365.com/v1/deepseek/chat/completions"),
     )
     let endpoint = resolved_endpoint(
       load_engine_settings(manager.runtime_dir),
@@ -1181,7 +1186,7 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
     assert_eq(endpoint.api_key, "ts_session_tok")
     assert_eq(
       endpoint.api_url,
-      Some("https://seekmoon.moonbitlang.com/v1/deepseek/chat/completions"),
+      Some("https://moonbit365.com/v1/deepseek/chat/completions"),
     )
   })
 }

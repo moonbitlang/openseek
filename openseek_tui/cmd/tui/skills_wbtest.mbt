@@ -45,7 +45,7 @@ test "startup built-in sync stays quiet when unchanged or offline, and notifies 
   let state = skills_test_state()
   state.skills_syncing = true
   let err : @skill_library.BuiltinSkillError = {
-    registry: { module_name: "moonbitlang/typst", package_path: "", },
+    registry: { module_name: "moonbitlang/typst", },
     message: "offline",
   }
   assert_true(update(state, SkillsSynced(installed=0, errors=[err])).is_empty())
@@ -79,7 +79,7 @@ async test "format_skills_summary renders workspace, global, built-in, disabled,
   )
   @fs.write_text(
     "\{lib}/moonbitlang-typst/.mooncakes.json",
-    "{\"kind\":\"standalone\",\"module\":\"moonbitlang/typst\",\"version\":\"1.0.0\",\"package\":\"\"}",
+    "{\"kind\":\"standalone\",\"module\":\"moonbitlang/typst\",\"version\":\"1.0.0\"}",
     create_mode=CreateOrTruncate,
   )
   @skill_library.set_skill_enabled(
@@ -93,7 +93,7 @@ async test "format_skills_summary renders workspace, global, built-in, disabled,
     syncing=true,
     builtin_errors=[
       {
-        registry: { module_name: "moonbitlang/office-cli", package_path: "", },
+        registry: { module_name: "moonbitlang/office-cli", },
         message: "network unreachable",
       },
     ],
@@ -132,7 +132,7 @@ async test "format_skills_summary preserves workspace skills and sync errors whe
     syncing=false,
     builtin_errors=[
       {
-        registry: { module_name: "moonbitlang/typst", package_path: "", },
+        registry: { module_name: "moonbitlang/typst", },
         message: "cannot lock skills library",
       },
     ],

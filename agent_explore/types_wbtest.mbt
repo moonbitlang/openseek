@@ -46,10 +46,8 @@ test "validate rejects empties and oversizes" {
     many.push({ file: "f\{i}.mbt", line: None, note: None, })
   }
   assert_true({ ..sample_report(), citations: many, }.validate().length() > 0)
+  let no_file : Array[Citation] = [{ file: "", line: None, note: None, }]
   assert_true(
-    { ..sample_report(), citations: [{ file: "", line: None, note: None, }], }
-    .validate()
-    .length() >
-    0,
+    { ..sample_report(), citations: no_file, }.validate().length() > 0,
   )
 }

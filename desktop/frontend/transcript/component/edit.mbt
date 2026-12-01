@@ -253,13 +253,10 @@ fn MessageEditor::view(
         RemoveLabel,
       )
       children.push(
-        @html.button(
-          class="mention-remove",
-          type_="button",
-          title="\{remove} \{label}",
+        @ui.close_button(
+          "\{remove} \{label}",
           disabled=action.disabled,
           on_click=emit(RemoveAnnotation(index)),
-          @icons.icon(@icons.icon_close),
         ),
       )
     }

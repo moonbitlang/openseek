@@ -59,7 +59,7 @@ async fn format_skills_summary(
     lines.push(header)
     for skill in global {
       let tags : Array[String] = []
-      if skill.registry is Some(identity) && @skill_library.is_builtin(identity) {
+      if skill.is_builtin() {
         tags.push("built-in")
       }
       if !skill.enabled {

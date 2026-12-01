@@ -77,7 +77,9 @@ served from and spliced through to the host. A browser page takes its one
 first notification, `agent.connected`, carries its `protocol` revision. A page
 starts its automatic resync only once that revision matches its own; a host
 built for another revision (or one that predates the field) has its socket
-closed without retrying, and every page except Cloud shows it as unavailable.
+closed, and every page except Cloud shows it as unavailable. An explicit
+device refresh retries the handshake for online hosts. A rejected handshake
+does not start an automatic retry loop.
 Requests are not gated at the transport, so a manual read made in the moment
 before `agent.connected` arrives can still reach such a host. There is no
 compatibility layer for older hosts. Frames are
@@ -156,7 +158,7 @@ credentials and is unchanged by it. Device ids are stable database ids,
 not secrets — the barrier is ownership:
 
 - **Accounts** use one `ts_` session for Cloud, shares, and account-level
-  device operations, issued by `https://seekmoon.moonbitlang.com`.
+  device operations, issued by `https://moonbit365.com`.
   `GET /v2/auth/me` and `POST /v2/auth/logout` select an explicit Bearer
   before cookies; an invalid Bearer never falls back to a cookie. Existing
   v1 endpoints retain their legacy contract for older clients. The configured
@@ -756,26 +758,26 @@ these are ordinary command replies, with no transport-level wrapper.
 | method | params | result |
 |---|---|---|
 | `skills.catalog` | `{}` | `{skills: […]}` — the registry's installable skills |
-| `skills.installed` | `{}` | `{skills: […], builtin_errors: [{registry: {module_name, package_path}, message}]}` — the global library and current startup sync failures |
-| `skills.content` | `{module_name, version, package_path?}` | `{content}` — the published SKILL.md |
+| `skills.installed` | `{}` | `{skills: […], builtin_errors: [{registry: {module_name}, message}]}` — the global library and current startup sync failures |
+| `skills.content` | `{module_name, version}` | `{content}` — the published SKILL.md |
 | `skills.installed_content` | `{id}` | `{content}` — the installed SKILL.md |
-| `skills.install` | `{module_name, version, package_path?}` | `{installed}` |
+| `skills.install` | `{module_name, version}` | `{installed}` |
 | `skills.uninstall` | `{id}` | `{removed}` |
 | `skills.set_enabled` | `{id, enabled: boolean}` | `{ok: true}` — move an installed entry into or out of `skills/.disabled/` |
 
-Installed entries include an optional `registry: {module_name, package_path}`
-identifying the installed registry skill. Root packages use `package_path: ""`;
-non-registry skills omit `registry`. Every installed entry includes a required
+`module_name` is the standalone skill's `owner/name` in the registry. Installed
+entries with a standalone installation record include `registry: {module_name}`;
+other entries omit `registry`. Every installed entry includes a required
 `enabled: boolean`, derived from its location. Both enabled and disabled entries
 are listed and can be previewed; hand-written entries can also be toggled.
 Every installed entry also includes a required `builtin: boolean`, derived from
-its registry identity and the current host built-in list. Built-in entries can
-be toggled and updated; `skills.uninstall` returns an error directing the user
-to disable them instead. The installed-library success reply includes a required
-`builtin_errors` array (empty on success), whose entries pair a registry identity
-with a startup-sync failure message. These failures coexist with installed
-entries, including an empty library, and clear when the corresponding manual
-installation or update commits.
+its standard directory, registry identity, and the current host built-in list.
+Built-in entries can be toggled and updated; `skills.uninstall` returns an error
+directing the user to disable them instead. The installed-library success reply
+includes a required `builtin_errors` array (empty on success), whose entries pair
+a registry identity with a startup-sync failure message. These failures coexist
+with installed entries, including an empty library, and clear when the
+corresponding manual installation or update commits.
 
 Each desktop backend checks the built-in list once at startup in a background
 task. It installs missing entries and updates entries whose source differs from
@@ -853,7 +855,7 @@ The status shape, also the params of every `auth.changed` notification:
 
 ```jsonc
 {
-  "server_url": "https://seekmoon.moonbitlang.com",
+  "server_url": "https://moonbit365.com",
                                  // signed in: the token's issuer; signed out: the
                                  // SeekMoon relay origin — always present now that
                                  // the relay no longer depends on the chat provider

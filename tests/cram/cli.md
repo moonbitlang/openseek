@@ -56,7 +56,7 @@ binary (its own repository, `moonbitlang/openseek_tui`).
 
 ```mooncram
 $ openseek.exe --version
-openseek 0.8.1
+openseek 0.8.2
 ```
 
 ## A Misspelled Subcommand Is An Error, Not A Prompt

@@ -58,7 +58,7 @@ pub(all) struct LauncherActions {
   search : @cmd.Cmd
   files : @cmd.Cmd
   review : @cmd.Cmd
-  github : @cmd.Cmd
+  github : @cmd.Cmd?
   workflows : @cmd.Cmd
   jobs : @cmd.Cmd?
 }
@@ -106,10 +106,10 @@ fn LauncherActions::rows(
       self.review,
     ),
   )
+  if self.github is Some(action) {
+    entries.push(("GitHub", ui(locale, GithubHint), @icons.icon_github, action))
+  }
   if self.host_tools {
-    entries.push(
-      ("GitHub", ui(locale, GithubHint), @icons.icon_github, self.github),
-    )
     entries.push(
       (
         ui(locale, WorkflowsLabel),
@@ -212,16 +212,9 @@ pub fn tabs_bar(
       on_click=dispatch(TabActivated(tab)),
       [
         @html.span(class="tab-name", chip.label),
-        @html.button(
-          class="tab-close",
-          title=ui(locale, CloseLabel),
-          attrs=@html.Attrs::build()
-            .aria_label(ui(locale, CloseLabel))
-            .on_click(event => {
-              event.stop_propagation()
-              dispatch(TabClosed(tab))
-            }),
-          @icons.icon(@icons.icon_close),
+        @ui.close_button(
+          ui(locale, CloseLabel),
+          on_click=dispatch(TabClosed(tab)),
         ),
       ],
     )

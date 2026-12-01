@@ -28,7 +28,7 @@
 // OPENSEEK_API_ORIGIN and OPENSEEK_DEPLOY_TOKEN.
 
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { appendFile, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -38,14 +38,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // dist/ and the asset name in the version's GitHub release; `label` names the
 // download in the release summary.
 const Artifacts = [
-  { platform: "macos-arm64", label: "Updater ZIP", file: "MoonBit365.app.zip" },
-  { platform: "macos-arm64-dmg", label: "Installer DMG", file: "MoonBit365.dmg" },
+  { platform: "macos-arm64", label: "Updater ZIP", file: "MoonBit365.app.zip", legacyFile: "SeekMoon.app.zip" },
+  { platform: "macos-arm64-dmg", label: "Installer DMG", file: "MoonBit365.dmg", legacyFile: "SeekMoon.dmg" },
   // Also uploaded to the API: `/console/` serves it from the API origin.
   // Keep `SeekMoon.browser.tar.gz` until existing Android installs no longer hardcode it.
   { platform: "browser", label: "Browser bundle", file: "SeekMoon.browser.tar.gz" },
-  { platform: "android", label: "Android APK", file: "MoonBit365-android.apk" },
+  { platform: "android", label: "Android APK", file: "MoonBit365-android.apk", legacyFile: "SeekMoon-android.apk" },
   // Renamed from Proton's `moonbit365-setup.exe` by the release workflow.
-  { platform: "windows-x64", label: "Windows installer", file: "MoonBit365-windows-x64-setup.exe" },
+  { platform: "windows-x64", label: "Windows installer", file: "MoonBit365-windows-x64-setup.exe", legacyFile: "SeekMoon-windows-x64-setup.exe" },
 ];
 const Browser = Artifacts.find(artifact => artifact.platform === "browser");
 
@@ -105,21 +105,36 @@ export class Release {
     return found[0];
   }
 
+  supersededAssets(release) {
+    const legacy = new Set(Artifacts.map(artifact => artifact.legacyFile).filter(file => file));
+    return (release?.assets ?? []).filter(asset => legacy.has(asset.name));
+  }
+
   // The asset GitHub serves for an artifact: present, with the digest GitHub
   // computed on upload, and, when the checkout holds the artifact, the very
-  // bytes the checkout holds.
-  githubAsset(release, artifact, local) {
-    const asset = release.assets.find(asset => asset.name === artifact.file);
-    if (!asset) throw new Error(`GitHub release ${release.tag_name} has no ${artifact.file}`);
+  // bytes the checkout holds. Rollbacks may resolve pre-rename legacy names.
+  githubAsset(release, artifact, local, { allowLegacy = false } = {}) {
+    const candidates = allowLegacy && artifact.legacyFile
+      ? [artifact.file, artifact.legacyFile]
+      : [artifact.file];
+    const matches = release.assets.filter(asset => candidates.includes(asset.name));
+    if (matches.length > 1) {
+      throw new Error(`GitHub release ${release.tag_name} has both ${artifact.file} and ${artifact.legacyFile}`);
+    }
+    const [asset] = matches;
+    if (!asset) {
+      const expected = candidates.join(" or ");
+      throw new Error(`GitHub release ${release.tag_name} has no ${expected}`);
+    }
     const sha256 = asset.digest?.match(/^sha256:([0-9a-f]{64})$/)?.[1];
-    if (!sha256) throw new Error(`GitHub reports no SHA-256 digest for ${artifact.file}`);
+    if (!sha256) throw new Error(`GitHub reports no SHA-256 digest for ${asset.name}`);
     if (!Number.isSafeInteger(asset.size) || asset.size < 0) {
-      throw new Error(`GitHub reports no valid size for ${artifact.file}`);
+      throw new Error(`GitHub reports no valid size for ${asset.name}`);
     }
     if (local && (asset.size !== local.size || sha256 !== local.sha256)) {
       throw new Error(`GitHub asset does not match the built artifact: ${artifact.platform}`);
     }
-    return { size: asset.size, sha256 };
+    return { file: asset.name, size: asset.size, sha256 };
   }
 
   async moduleVersion() {
@@ -261,15 +276,26 @@ export class Release {
       if (!release) {
         this.gh(["release", "create", version, "--repo", repository, "--draft",
           "--target", commit, "--title", `MoonBit 365 ${version}`,
-          "--notes", `MoonBit 365 Desktop ${version}.`]);
-      } else if (release.target_commitish !== commit) {
-        this.gh(["release", "edit", version, "--repo", repository, "--target", commit]);
+          "--notes", `MoonBit 365 Desktop ${version}.\n\nSeekMoon has been renamed to MoonBit 365. Existing SeekMoon users should download and install MoonBit 365 instead of updating in place.`]);
+      } else {
+        if (release.target_commitish !== commit) {
+          this.gh(["release", "edit", version, "--repo", repository, "--target", commit]);
+        }
+        // `gh release upload --clobber` replaces only identical filenames; remove
+        // any pre-rename assets left on a reused draft before uploading new ones.
+        for (const stale of this.supersededAssets(release)) {
+          this.gh(["release", "delete-asset", version, stale.name, "--repo", repository, "--yes"]);
+        }
       }
       for (const artifact of Artifacts) {
         const local = await this.localArtifact(artifact);
         this.gh(["release", "upload", version, local.path, "--repo", repository, "--clobber"]);
       }
       release = this.githubRelease(version);
+      const stale = this.supersededAssets(release);
+      if (stale.length > 0) {
+        throw new Error(`GitHub draft ${version} still has superseded assets: ${stale.map(asset => asset.name).join(", ")}`);
+      }
       for (const artifact of Artifacts) {
         this.githubAsset(release, artifact, await this.localArtifact(artifact));
         console.log(`${artifact.platform} verified on GitHub`);
@@ -345,11 +371,19 @@ export class Release {
     else if (!/^v[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(version)) throw new Error(`invalid rollback version: ${version}`);
     const release = this.githubRelease(version);
     if (!release) throw new Error(`${version} has no GitHub release`);
+    if (fromCheckout) {
+      const stale = this.supersededAssets(release);
+      if (stale.length > 0) {
+        throw new Error(`GitHub release ${version} has superseded assets: ${stale.map(asset => asset.name).join(", ")}`);
+      }
+    } else if (release.draft) {
+      throw new Error(`GitHub release ${version} is a draft and cannot be rolled back to`);
+    }
     const platforms = {};
     for (const artifact of Artifacts) {
       const local = fromCheckout ? await this.localArtifact(artifact) : undefined;
-      const served = this.githubAsset(release, artifact, local);
-      platforms[artifact.platform] = { file: artifact.file, sha256: served.sha256, size: served.size };
+      const served = this.githubAsset(release, artifact, local, { allowLegacy: !fromCheckout });
+      platforms[artifact.platform] = { file: served.file, sha256: served.sha256, size: served.size };
     }
 
     // The manifest sends clients to these assets, which anonymous clients can
@@ -426,12 +460,17 @@ export class Release {
     const page = await this.fetch("/cloud", { auth: false });
     if (!page.ok) throw new Error(`GET /cloud failed: HTTP ${page.status}`);
     const html = await page.text();
-    const packaged = await readFile(join(this.dist, "browser/index.html"), "utf8");
-    if (html !== packaged) {
+    const cloudEntry = join(this.dist, "browser/cloud.html");
+    if (existsSync(cloudEntry)) {
+      if (html !== await readFile(cloudEntry, "utf8")) {
+        throw new Error("GET /cloud did not serve the packaged cloud entry");
+      }
+    } else {
+      const packaged = await readFile(join(this.dist, "browser/index.html"), "utf8");
       const direct = '<script type="module" src="/assets/frontend.js"></script>';
       const normalized = html.replace(/<script type="module">[\s\S]*?<\/script>/g, script =>
         script.includes("/assets/frontend.js") ? direct : script);
-      if (normalized !== packaged) throw new Error("GET /cloud did not serve the Browser entry page");
+      if (html !== packaged && normalized !== packaged) throw new Error("GET /cloud did not serve the Browser entry page");
     }
     for (const [file, path] of [
       ["index.html", `/console/releases/v${bare}/index.html`],

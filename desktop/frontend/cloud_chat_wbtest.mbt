@@ -9,6 +9,7 @@ fn integrated_cloud_model() -> Model {
         id: "cloud-a",
         title: Some("Cloud conversation"),
         updated_at: Some(100),
+        pull_requests: [],
         generating: false,
         archived: false,
         approval: "ask",
@@ -282,6 +283,7 @@ test "Chats use the shared section with existing ordering and create action" {
           id: "cloud-a",
           title: Some("Older cloud"),
           updated_at: Some(100),
+          pull_requests: [],
           generating: false,
           archived: false,
           approval: "ask",
@@ -292,6 +294,7 @@ test "Chats use the shared section with existing ordering and create action" {
           id: "cloud-b",
           title: Some("Newer cloud"),
           updated_at: Some(300),
+          pull_requests: [],
           generating: false,
           archived: false,
           approval: "ask",
@@ -578,9 +581,7 @@ test "remote toggle preserves Cloud while account sign-out clears it" {
     remote_access: Some({
       connected: true,
       managed_by_env: false,
-      device_url: Some(
-        "https://seekmoon.moonbitlang.com/console/?device=fixture",
-      ),
+      device_url: Some("https://moonbit365.com/console/?device=fixture"),
     }),
   }
   let (_, disconnected) = update(test_dispatch(), RemoteAccessSet(false), model)

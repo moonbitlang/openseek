@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import { DesktopBrowserHarness } from './desktop_browser_harness.js';
 import { installNativeBridge } from './native_bridge.js';
 
-export const authOrigin = 'https://seekmoon.moonbitlang.com';
+export const authOrigin = 'https://moonbit365.com';
 export const cloudOrigin = 'https://cloud.moonbitlang.com';
 export const sessionA = '11111111-1111-4111-8111-111111111111';
 export const sessionB = '22222222-2222-4222-8222-222222222222';
@@ -53,7 +53,7 @@ export class CloudHarness {
     this.cloudSkills = [{
       id: 'moonbitlang-typst', name: 'typst', description: 'Compile Typst documents.',
       source: 'moonbitlang/typst@0.1.10',
-      registry: { module_name: 'moonbitlang/typst', package_path: '' },
+      registry: { module_name: 'moonbitlang/typst' },
       enabled: true, builtin: true,
     }];
     this.skillCatalog = [];
@@ -286,6 +286,17 @@ export class CloudHarness {
       await this.publishControl(session, {questions});
       return json(questions);
     }
+    const github = path.match(/^\/v1\/sessions\/([^/]+)\/github\/([^/]+)$/);
+    if (github && request.method() === 'POST') {
+      return json(await this.device.dispatchRpc({ method: github[2], params: request.postDataJSON() }));
+    }
+    const artifacts = path.match(/^\/v1\/sessions\/([^/]+)\/artifacts$/);
+    if (artifacts) {
+      const remove = request.method() === 'DELETE';
+      return json(this.device.replyFor({ method: remove ? 'session.artifacts_remove' : 'session.artifacts_list',
+        params: { session: artifacts[1], artifact: remove ? request.postDataJSON() : undefined } }));
+    }
+    if (path === '/v1/me/connectors/list') return json({ connectors: [], authorization: null, error: null });
     const moonide = path.match(/^\/v1\/sessions\/[^/]+\/moonide\/(hover|definition|references|diagnostics|codelens)$/);
     if (moonide && request.method() === 'POST') {
       const empty = {
@@ -373,7 +384,7 @@ export class CloudHarness {
       const previous = this.cloudSkills.find(skill => skill.id === id);
       const skill = {
         id, name: market.name, description: market.description, source: `${module_name}@${version}`,
-        registry: { module_name, package_path: '' }, enabled: previous?.enabled ?? true, builtin: false,
+        registry: { module_name }, enabled: previous?.enabled ?? true, builtin: false,
       };
       this.cloudSkills = [...this.cloudSkills.filter(item => item.id !== id), skill];
       return json(skill);
@@ -414,7 +425,7 @@ export class CloudHarness {
       if (this.pauseList) await this.pauseList;
       const status = this.listStatus;
       if (status === 401) this.listStatus = 200;
-      return json({ sessions: this.sessionIds.map(id => ({ id, title: this.titles.get(id) ?? null, updated_at: 1000, generating: this.generating.has(id), archived: this.archived.has(id), approval: this.approvals.get(id) ?? 'ask', model: 'deepseek-flash', thinking: 'high', ...this.sessionSettings.get(id) })) }, status);
+      return json({ sessions: this.sessionIds.map(id => ({ id, title: this.titles.get(id) ?? null, pull_requests: (this.device.sessionArtifacts[id] ?? []).filter(a => a.type === 'pull_request').map(a => a.url), updated_at: 1000, generating: this.generating.has(id), archived: this.archived.has(id), approval: this.approvals.get(id) ?? 'ask', model: 'deepseek-flash', thinking: 'high', ...this.sessionSettings.get(id) })) }, status);
     }
     if (request.method() === 'PATCH' && /^\/v1\/sessions\/[^/]+$/.test(path)) {
       const body = request.postDataJSON();

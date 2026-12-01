@@ -23,7 +23,7 @@ pub async fn integrate_continue(Geometry, SubtaskEntry) -> IntegrateOutcome
 
 pub async fn load_entries(String) -> (Array[SubtaskEntry], Array[String])
 
-pub async fn provision(String, name~ : String, allowed_paths~ : Array[String], nonce~ : String, parent_session? : String) -> Result[Provisioned, String]
+pub async fn provision(String, name~ : String, allowed_paths~ : Array[String], nonce~ : String, parent_session? : String, base? : String) -> Result[Provisioned, String]
 
 pub async fn resolve_geometry(String) -> Result[Geometry, String]
 

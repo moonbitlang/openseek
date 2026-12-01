@@ -112,7 +112,7 @@ async fn upload_grant(
   desktop~ : Bool,
 ) -> @protocol.ShareAuthorization {
   let base : String = if desktop {
-    "https://seekmoon.moonbitlang.com/"
+    "https://moonbit365.com/"
   } else {
     @js.Value::cast_from(@dom.document()).get_with_string("baseURI")
   }

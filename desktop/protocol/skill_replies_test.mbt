@@ -25,7 +25,7 @@ test "SkillsCatalogReply owns its success and error wire shapes" {
 test "InstalledSkillsReply owns its success and error wire shapes" {
   let success : @protocol.InstalledSkillsReply = InstalledSkills([], builtin_errors=[
     {
-      registry: { module_name: "acme/tools", package_path: "widget", },
+      registry: { module_name: "acme/widget", },
       message: "Registry unavailable",
     },
   ])
@@ -64,7 +64,7 @@ test "InstalledSkillsReply preserves independent builtin and enabled flags" {
     name: "office-cli",
     description: "",
     source: "moonbitlang/office@1.0.0",
-    registry: Some({ module_name: "moonbitlang/office", package_path: "", }),
+    registry: Some({ module_name: "moonbitlang/office", }),
     builtin: true,
     enabled: false,
   }
@@ -88,13 +88,22 @@ test "InstalledSkillsReply preserves independent builtin and enabled flags" {
 }
 
 ///|
+test "skill install and preview payloads use a standalone name and version" {
+  let json : Json = { "module_name": "acme/widget", "version": "1.0.0" }
+  let payload : @protocol.InstallSkillPayload = @json.from_json(json)
+  assert_eq(payload.module_name, "acme/widget")
+  assert_eq(payload.version, "1.0.0")
+  assert_eq(payload.to_json(), json)
+}
+
+///|
 test "InstallSkillReply owns its success and error wire shapes" {
   let success : @protocol.InstallSkillReply = SkillInstalled({
     id: "test",
     name: "test",
     description: "test",
     source: "acme/test@1.0.0",
-    registry: Some({ module_name: "acme/test", package_path: "", }),
+    registry: Some({ module_name: "acme/test", }),
     builtin: false,
     enabled: true,
   })

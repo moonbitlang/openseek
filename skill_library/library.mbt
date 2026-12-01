@@ -19,8 +19,6 @@ const SidecarFile = ".mooncakes.json"
 pub(all) struct RegistrySkillIdentity {
   /// Owner/name skill identity (e.g. `moonbitlang/typst`).
   module_name : String
-  /// Legacy subpackage path, empty for standalone skills.
-  package_path : String
 }
 
 ///|
@@ -32,11 +30,9 @@ pub struct InstalledSkill {
   name : String
   /// One-line description from SKILL.md frontmatter.
   description : String
-  /// `module@version[/package]` recorded at install time; `None` for a skill
-  /// the user wrote by hand (which this package never overwrites or
-  /// uninstalls).
+  /// `owner/name@version` from the standalone installation record, if present.
   source : String?
-  /// Registry identity when installed from mooncakes.io; `None` for hand-written skills.
+  /// Registry identity from the standalone installation record, if present.
   registry : RegistrySkillIdentity?
   /// Whether this skill sits live in the library (`true`) or under `.disabled` (`false`).
   enabled : Bool
@@ -151,33 +147,21 @@ fn slugify(name : String) -> String {
 }
 
 ///|
-fn source_label(
-  module_name : String,
-  version : String,
-  package_path : String,
-) -> String {
-  entry_path(module_name, version, package_path)
-}
-
-///|
 fn decode_sidecar(text : String) -> InstalledSource? {
   let json = @json.parse(text) catch { _ => return None }
   guard json
-    is { "module": String(module_name), "version": String(version), .. } else {
+    is {
+      "kind": String("standalone"),
+      "module": String(module_name),
+      "version": String(version),
+      ..
+    } else {
     return None
   }
-  let package_path = if json is { "package": String(package_path), .. } {
-    package_path
-  } else {
-    ""
-  }
-  let identity : RegistrySkillIdentity = { module_name, package_path, }
-  let registry = match json {
-    { "kind": String("standalone"), .. } => identity
-    { "kind": _, .. } => return None
-    _ => standalone_identity(identity)
-  }
-  Some({ label: source_label(module_name, version, package_path), registry, })
+  Some({
+    label: skill_reference(module_name, version),
+    registry: { module_name, },
+  })
 }
 
 ///|
@@ -213,14 +197,12 @@ priv enum InstallMode {
 async fn install_skill_impl(
   module_name~ : String,
   version~ : String,
-  package_path~ : String,
   registry~ : String,
   library_dir~ : String,
   mode~ : InstallMode = Replace,
   on_committed~ : () -> Unit,
 ) -> InstalledSkill? {
-  let entry = skill_reference(module_name, version, package_path)
-  let identity : RegistrySkillIdentity = { module_name, package_path, }
+  let entry = skill_reference(module_name, version)
   let slug = slugify(module_name)
   guard valid_slug(slug) else {
     raise SkillsError("registry entry \{entry} has no installable name")
@@ -236,25 +218,11 @@ async fn install_skill_impl(
     "kind": "standalone",
     "module": module_name,
     "version": version,
-    "package": package_path,
     "digest": digest,
   }
   with_library_lock(library_dir, () => {
     let root : SkillLibrary = { root: Path(library_dir), }
     root.recover_all()
-    // Reuse an older built-in's owned directory, including its disabled location.
-    // Its sidecar is rewritten with standalone coordinates in the same commit.
-    let slug = if legacy_builtin_slug(identity) is Some(legacy) {
-      let previous = root.locate(legacy)
-      if read_installed_source(previous.library.target(legacy)) is Some(source) &&
-        source.registry == identity {
-        legacy
-      } else {
-        slug
-      }
-    } else {
-      slug
-    }
     let location = root.locate(slug)
     let library = location.library
     let target = library.target(slug)
@@ -278,8 +246,8 @@ async fn install_skill_impl(
       id: slug,
       name,
       description,
-      source: Some(source_label(module_name, version, package_path)),
-      registry: Some({ module_name, package_path, }),
+      source: Some(entry),
+      registry: Some({ module_name, }),
       enabled: location.enabled,
     })
   })
@@ -289,8 +257,7 @@ async fn install_skill_impl(
 /// The library's contents, mirroring the engine's discovery rules: every
 /// `<name>.md`, plus every `<name>/SKILL.md`. A missing or unreadable
 /// library is an empty one. Enabled and disabled entries are both included.
-/// Entries we installed carry their registry source; everything else is the
-/// user's own.
+/// Entries with a standalone installation record include their registry source.
 pub async fn installed_skills(library_dir? : String) -> Array[InstalledSkill] {
   let library_dir = resolve_library_dir(library_dir)
   with_existing_library_lock(library_dir, () => {
@@ -408,7 +375,7 @@ pub async fn uninstall_skill(
         )
       }
       if read_installed_source(target) is Some(source) &&
-        is_builtin(source.registry) {
+        is_builtin_install(id, source.registry) {
         raise SkillsError(
           "built-in skills cannot be uninstalled; disable the skill instead",
         )

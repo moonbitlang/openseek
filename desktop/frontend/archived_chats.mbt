@@ -55,7 +55,7 @@ fn cloud_archive_value(
     (key, session) => {
       let (account, id) = key
       let conversation = histories.map(histories => histories.get(id))
-      session.map7(
+      session.map8(
         locale,
         confirmed,
         active.map(owner => owner == Some(@interop.Cloud(account~, session=id))),
@@ -64,7 +64,8 @@ fn cloud_archive_value(
         .map(d => d.contains(id))
         .map2(saves.map(s => s.contains(id)), (d, s) => d || s),
         rename,
-        (item, locale, confirmed, active, history, pending, rename) => {
+        state.map(m => m.changes),
+        (item, locale, confirmed, active, history, pending, rename, changes) => {
           cloud_chat_row(
             item.1,
             account,
@@ -74,6 +75,12 @@ fn cloud_archive_value(
             history,
             pending,
             rename,
+            pull_request=pull_request_badge(
+              changes,
+              locale,
+              item.1.pull_requests,
+              owner=@interop.Cloud(account~, session=id),
+            ),
           )
         },
       )

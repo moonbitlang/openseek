@@ -139,7 +139,7 @@ internal class FrontendUpdater(private val activity: Activity) {
 
     private fun enqueue(release: String) {
         val request = DownloadManager.Request(FrontendUpdate.archiveUrl(release).toUri())
-            .setTitle("SeekMoon frontend $release")
+            .setTitle("MoonBit 365 frontend $release")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
             .setAllowedOverMetered(false)
             .setAllowedOverRoaming(false)

@@ -58,6 +58,8 @@ test('Review combines extension checkboxes with paths and clears both filters', 
   const rows = changes.locator('.change-row');
   const trigger = page.getByRole('button', { name: 'Filter by file extension' });
   const menu = page.getByRole('dialog', { name: 'File types', exact: true });
+  await expect(trigger).toHaveAttribute('popovertarget', 'review-file-types');
+  expect(await trigger.evaluate((element) => element.popoverTargetElement?.id)).toBe('review-file-types');
   await expect(rows).toHaveCount(4);
   await expect(trigger).toHaveAccessibleName("Filter by file extension, all file types");
   await expect(trigger).toHaveAccessibleDescription("Filtering working tree");

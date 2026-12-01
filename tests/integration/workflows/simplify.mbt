@@ -21,8 +21,15 @@ fn FakeHost::simplify_child(
         fail("scout input: \{input.stringify()}")
       }
       assert_true(hints.contains("# Simplifying MoonBit safely"), msg=hints)
+      assert_true(
+        query.contains("git show \{self.fixture["head"]}:<file>"),
+        msg=query,
+      )
       if self.mode == "simplify-publish" {
-        assert_true(query.contains("pattern matching"), msg=query)
+        assert_true(
+          query.contains("pattern matching") && !query.contains("--pr"),
+          msg=query,
+        )
       }
       // Every scout cites everything; the script keeps a citation only from
       // the scout whose packages own its file.
@@ -95,6 +102,7 @@ fn FakeHost::simplify_child(
         is {
           "worktree": {
             "name": String(name),
+            "base": String(worker_base),
             "allowed_paths": Array(paths),
             ..
           },
@@ -117,12 +125,13 @@ fn FakeHost::simplify_child(
         msg=name,
       )
       assert_true(context.contains("# Simplifying MoonBit safely"))
+      assert_eq(worker_base, self.fixture["head"])
       assert_true(task.contains("AGENTS.md"), msg=task)
       // Only the package's own source: no generated file, no nested package.
       if dir == "alpha" {
         assert_eq(Json::array(paths), ["alpha/a.mbt", "alpha/b.mbt"])
       }
-      if self.mode == "simplify-incomplete" {
+      if self.mode is ("simplify-incomplete" | "simplify-interrupted") {
         return Err("failed: step limit")
       }
       let head = self.fixture["head"]
@@ -263,11 +272,14 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
   write(repo + "/gamma/moon.pkg.json", "{}\n")
   write(repo + "/gamma/g.mbt", "fn g() -> Int {\n  7\n}\n")
   write(repo + "/empty/moon.pkg", "")
-  // Equal-sized packages fill all 16 scout groups with one candidate each.
+  // An uneven inventory must still give all 16 scouts a package.
   for index in 1..<=16 {
     @fs.mkdir(repo + "/queue/p\{index}", recursive=true)
     write(repo + "/queue/p\{index}/moon.pkg", "")
     write(repo + "/queue/p\{index}/q.mbt", "fn q() -> Int {\n  1\n}\n")
+  }
+  for index in 1..<=24 {
+    write(repo + "/queue/p1/extra\{index}.mbt", "// extra source\n")
   }
   ignore(git(repo, ["init", "-q", "-b", "main"]))
   ignore(git(repo, ["add", "-A"]))
@@ -310,7 +322,9 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-publish", "simplify-limit", "simplify-incomplete", "simplify-unmergeable",
       "simplify-refused", "simplify-review-missing", "simplify-pr-fails", "simplify-parallel",
       "simplify-contended", "simplify-transient", "simplify-bad-number", "simplify-subdir",
-      "simplify-dirty", "simplify-ahead",
+      "simplify-dirty", "simplify-ahead", "simplify-master", "simplify-unavailable",
+      "simplify-rounds", "simplify-cap", "simplify-empty", "simplify-bad-rounds",
+      "simplify-interrupted", "simplify-local",
     ] {
     let host = fake_host("simplify", mode)
     host.fixture["head"] = head
@@ -326,18 +340,56 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
         for index in 0..<15 {
           host.running.push("unrelated-\{index}")
         }
-      "simplify-dirty" => append(repo + "/alpha/a.mbt", "// local edit")
+      "simplify-dirty" => {
+        ignore(git(repo, ["rm", "-q", "alpha/a.mbt"]))
+        append(repo + "/alpha/b.mbt", "// local edit")
+      }
+      "simplify-master" => {
+        ignore(git(origin, ["branch", "master", head]))
+        ignore(git(origin, ["symbolic-ref", "HEAD", "refs/heads/master"]))
+        ignore(git(origin, ["branch", "-D", "main"]))
+      }
+      "simplify-unavailable" =>
+        ignore(git(repo, ["remote", "remove", "origin"]))
       "simplify-pr-fails" => write(calls + "/fail-pr", "")
       "simplify-ahead" => {
-        append(repo + "/README.md", "local")
+        // An unrelated populated submodule cannot be reached during the sweep.
+        ignore(
+          git(repo, [
+            "-c", "protocol.file.allow=always", "submodule", "add", "-q", "-b", "main",
+            origin, "sub",
+          ]),
+        )
+        ignore(
+          git(repo + "/sub", [
+            "remote",
+            "set-url",
+            "origin",
+            temp + "/unreachable",
+          ]),
+        )
+        ignore(git(repo, ["config", "fetch.recurseSubmodules", "true"]))
+        ignore(git(repo, ["rm", "-q", "beta/moon.pkg"]))
         ignore(git(repo, ["commit", "-q", "-am", "local commit"]))
+        // A publish run must refresh a stale tracking ref.
+        ignore(git(repo, ["update-ref", "refs/remotes/origin/main", "HEAD"]))
+        write(repo + "/.git/FETCH_HEAD", commits["alpha"] + "\t\tprior fetch\n")
       }
       _ => ()
     }
     let args = match mode {
       "simplify-publish" | "simplify-pr-fails" =>
-        ["--scouts", "2", "--max-prs", "8", "--", "pattern", "matching"]
+        ["--pr", "--scouts", "2", "--max-prs", "8", "--", "pattern", "matching"]
+      "simplify-rounds" => ["2", "--rounds", "4", "--no-pr"]
+      "simplify-cap" | "simplify-interrupted" =>
+        ["1", "--rounds", "4", "--no-pr"]
+      "simplify-empty" => ["1", "--rounds", "4", "--no-pr", "--path", "queue"]
+      "simplify-bad-rounds" => ["--rounds", "5"]
       "simplify-limit" => ["--no-pr", "--max-prs", "2"]
+      "simplify-dirty" | "simplify-local" =>
+        ["--no-pr", "--path", "alpha", "--max-prs", "1"]
+      "simplify-ahead" => ["--path", "beta"]
+      "simplify-master" => ["--path", "alpha", "--max-prs", "1"]
       "simplify-incomplete" => ["--no-pr", "--path", "beta"]
       "simplify-unmergeable" => ["--no-pr", "--path", "delta"]
       "simplify-refused" | "simplify-review-missing" =>
@@ -348,6 +400,8 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       _ => []
     }
     let cwd = if mode == "simplify-subdir" { repo + "/alpha" } else { repo }
+    let before = git(repo, ["status", "--porcelain=v1"])
+    let before_head = git(repo, ["rev-parse", "HEAD"])
     let (code, output) = run_against(
       Some(host),
       artifact,
@@ -356,9 +410,30 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       extra_env~,
     )
     match mode {
-      "simplify-dirty" => ignore(git(repo, ["checkout", "--", "alpha/a.mbt"]))
+      "simplify-dirty" => {
+        assert_eq(git(repo, ["status", "--porcelain=v1"]), before)
+        assert_eq(
+          @fs.read_text(repo + "/alpha/b.mbt"),
+          "fn b() -> Int {\n  2\n}\n// local edit\n",
+        )
+        ignore(
+          git(repo, [
+            "restore", "--source=HEAD", "--staged", "--worktree", "alpha",
+          ]),
+        )
+      }
       "simplify-pr-fails" => @fs.remove(calls + "/fail-pr")
-      "simplify-ahead" => ignore(git(repo, ["reset", "-q", "--hard", head]))
+      "simplify-ahead" => {
+        assert_eq(
+          @fs.read_text(repo + "/.git/FETCH_HEAD"),
+          commits["alpha"] + "\t\tprior fetch\n",
+        )
+        assert_eq(git(repo, ["rev-parse", "HEAD"]), before_head)
+        assert_eq(git(repo, ["status", "--porcelain=v1"]), before)
+        ignore(git(repo, ["submodule", "deinit", "-q", "-f", "--", "sub"]))
+        ignore(git(repo, ["config", "--unset", "fetch.recurseSubmodules"]))
+        ignore(git(repo, ["reset", "-q", "--hard", head]))
+      }
       _ => ()
     }
     let labels = host.starts.map(start => {
@@ -454,6 +529,53 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
           ],
         )
       }
+      "simplify-rounds" | "simplify-cap" => {
+        let cap = mode == "simplify-cap"
+        let workers = labels.filter(label => {
+          !label.has_prefix("simplify:scout-") &&
+          !label.has_prefix("simplify:review-")
+        })
+        let expected_workers = [
+          "simplify:alpha", "simplify:alpha/nested", "simplify:beta", "simplify:delta",
+        ]
+        if !cap {
+          expected_workers.push("simplify:gamma")
+        }
+        assert_eq(workers, expected_workers)
+        assert_eq(labels.filter(l => l.has_prefix("simplify:review-")), [
+          "simplify:review-1", "simplify:review-3",
+        ])
+        assert_eq(
+          labels.filter(l => l.has_prefix("simplify:scout-")).length(),
+          if cap {
+            1
+          } else {
+            2
+          },
+        )
+        (
+          true,
+          [
+            if cap {
+              "rounds=4 remaining=1 stop=round limit"
+            } else {
+              "rounds=3 remaining=0 stop=queue empty"
+            },
+          ],
+        )
+      }
+      "simplify-empty" => {
+        assert_eq(labels, ["simplify:scout-1"])
+        (true, ["rounds=0 remaining=0 stop=queue empty"])
+      }
+      "simplify-bad-rounds" => {
+        assert_eq(labels, [])
+        (false, ["--rounds takes a number from 1 to 4"])
+      }
+      "simplify-interrupted" => {
+        assert_eq(labels, ["simplify:scout-1", "simplify:alpha"])
+        (false, ["rounds=1 remaining=4 stop=incomplete"])
+      }
       "simplify-limit" => {
         assert_eq(
           labels.filter(label => !label.has_prefix("simplify:scout-")),
@@ -534,14 +656,36 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-subdir" =>
         (false, ["run this from the repository root, not alpha/"])
       "simplify-dirty" =>
-        (false, ["commit or stash the changes to tracked files first"])
-      _ => (false, ["HEAD is not on origin/main"])
+        (
+          true,
+          [
+            "base=origin/main commit=\{head}",
+            "alpha: candidates=2 worker=committed",
+            "review=accepted",
+          ],
+        )
+      "simplify-ahead" =>
+        (
+          true,
+          [
+            "base=origin/main commit=\{head}",
+            "beta: candidates=1 worker=committed",
+            "review=rejected",
+          ],
+        )
+      "simplify-master" => {
+        assert_true(
+          gh_calls[2]
+          is [.., "--base", "master", "--head", _, "--title", _, "--body", _],
+        )
+        (true, ["base=origin/master commit=\{head}", "prs=1"])
+      }
+      "simplify-local" =>
+        (true, ["base=HEAD commit=\{head}", "review=accepted"])
+      _ => (false, ["ls-remote"])
     }
     if mode
-      is ("simplify-bad-number"
-      | "simplify-subdir"
-      | "simplify-dirty"
-      | "simplify-ahead") {
+      is ("simplify-bad-number" | "simplify-subdir" | "simplify-unavailable") {
       // Preflight stops the run before any child starts.
       assert_eq(labels, [], msg=output)
     }
@@ -554,4 +698,37 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
     }
     println("simplify: \{mode} passed")
   }
+  // Inventory only needs trees. Keep the blobs missing and disable the
+  // transport entirely, including the one git ls-remote would use on ".".
+  let partial = temp + "/simplify-partial"
+  ignore(git(origin, ["config", "uploadpack.allowFilter", "true"]))
+  ignore(
+    git(temp, [
+      "clone", "-q", "--no-local", "--filter=blob:none", "--no-checkout", origin,
+      partial,
+    ]),
+  )
+  ignore(git(partial, ["update-ref", "refs/remotes/origin/main", head]))
+  ignore(git(partial, ["config", "protocol.file.allow", "never"]))
+  ignore(git(partial, ["config", "protocol.version", "0"]))
+  let list_objects = ["rev-list", "--objects", "--all", "--missing=print"]
+  let before = git(partial, list_objects)
+  assert_true(before.contains("\n?"), msg="expected a clone with missing blobs")
+  let host = fake_host("simplify", "simplify-offline")
+  host.fixture["head"] = head
+  let (code, output) = run_against(
+    Some(host),
+    artifact,
+    ["--no-pr", "--path", "delta"],
+    cwd=partial,
+    extra_env~,
+  )
+  assert_eq(code, 0, msg=output)
+  assert_true(
+    output.contains("base=origin/master commit=\{head}") &&
+    output.contains("packages=1 chosen=1"),
+    msg=output,
+  )
+  assert_eq(git(partial, list_objects), before)
+  println("simplify: offline blobless checkout passed")
 }

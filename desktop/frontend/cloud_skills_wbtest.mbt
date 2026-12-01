@@ -13,7 +13,7 @@ fn cloud_skills_test_item(
     name: id,
     description: "",
     source: "acme/\{id}@1.0.0",
-    registry: Some({ module_name: "acme/\{id}", package_path: "", }),
+    registry: Some({ module_name: "acme/\{id}", }),
     enabled: true,
     builtin,
   }

@@ -139,6 +139,7 @@ test "construct DeepSeek client configuration" {
       #|  retry_attempts: 5,
       #|  retry_backoff_ms: 200,
       #|  idle_timeout_ms: 120000,
+      #|  telemetry_headers: {},
       #|}
     ),
   )
@@ -332,3 +333,5 @@ tool-call, and multi-turn reasoning-content smokes use `kimi-k2.7-code`.
 The GLM streaming tool-call smoke test runs when `GLM` is set.
 Without those environment variables, the smoke tests print skip messages and
 return successfully.
+
+Hosts can set `OPENSEEK_DEEPSEEK_USER_ID` to a stable, non-personal account identifier for DeepSeek cache isolation. Direct chat completions carry it as `user_id`, and native web search carries it as `metadata.user_id`. Compatible third-party endpoints omit it.

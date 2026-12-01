@@ -204,7 +204,7 @@ pub fn Launcher::report(self : Launcher, session : String) -> Json? {
 /// the report kept.
 ///
 /// With a `workplace`, the child is a worker. In a `Worktree` it runs in a
-/// worktree forked for it from the launching checkout, whose geometry is
+/// worktree forked at `worktree_base` (default HEAD), whose geometry is
 /// added to its `input` (an object), and what it changed there is captured
 /// from git and handed over when it ends. In a `Directory` it runs there,
 /// which no other running worker's directory may overlap, and what it changed
@@ -218,7 +218,11 @@ pub async fn Launcher::start(
   launch~ : @protocol.SubagentLaunch,
   validate~ : (Json) -> Result[Json, String],
   workplace? : Workplace,
+  worktree_base? : String,
 ) -> StartResult {
+  guard worktree_base is None || workplace is Some(Worktree(_)) else {
+    return Unavailable("only a worktree worker takes a base commit")
+  }
   guard workplace is None || input is Object(_) else {
     return Unavailable("a worker's input must be an object")
   }
@@ -287,7 +291,7 @@ pub async fn Launcher::start(
     (Some(Worktree(slice)), Object(fields)) => {
       self.working[session] = ()
       admitted()
-      match self.provision(slice, claimed) {
+      match self.provision(slice, claimed, base?=worktree_base) {
         Ok(provisioned) =>
           (
             Some(provisioned),

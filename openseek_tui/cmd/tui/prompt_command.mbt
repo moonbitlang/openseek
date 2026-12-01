@@ -19,9 +19,9 @@ const UltrareviewPrompt : String =
 const SimplifyPrompt : String =
   #|Sweep this repository for safe simplifications with the bundled simplify workflow.
   #|
-  #|1. Call the `mbtx` tool with `filename: "@builtin/simplify.mbtx"` and `args: ["--", <focus>]`, where the focus is the Focus text below; when it is empty, pass no args.
-  #|2. Wait for the job with `job_wait` and read it with `job_output`. If the sweep stops before starting (not at the repository root, uncommitted changes, HEAD not on the default branch, gh not signed in), report why and stop: do not commit, stash or push anything to get past it.
-  #|3. Report the pull requests it opened, rejected changes, skipped packages and their reasons. Include worker and reviewer validation issues for each affected package, even after a successful retry or an accepted review.
+  #|1. Call the `mbtx` tool with `filename: "@builtin/simplify.mbtx"` and `ptc: true` so it can start subagents. Pass a leading width and workflow options (`--rounds N`, `--pr`, `--no-pr`, `--scouts N`, `--max-prs N`, `--path DIR`) as separate args. For example, `/simplify 16 --rounds 4 --pr` uses `["16", "--rounds", "4", "--pr"]`. Pass remaining focus text after `--`. With no flags or focus, pass no args.
+  #|2. Wait for the job with `job_wait` and read it with `job_output`. Report the base branch and commit the sweep used. If preflight fails, report why and stop. Leave the session checkout as it is.
+  #|3. Report the stop reason, remaining package count, pull requests it opened, rejected changes, skipped packages and their reasons. Include worker and reviewer validation issues for each affected package, even after a successful retry or an accepted review.
   #|
   #|Focus:
 

@@ -663,6 +663,7 @@ pub fn component(
           type_="button",
           class="sidebar-label conversation-open",
           attrs=@html.Attrs::build()
+            .data_set("channel", input.id.channel())
             .aria_current(if input.active { "true" } else { "false" })
             // A pointer press must not leave focus on the title. The row
             // reveals its actions on hover and on keyboard focus; a button

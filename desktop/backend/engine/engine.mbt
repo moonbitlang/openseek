@@ -1478,6 +1478,11 @@ async fn engine_process_env(
   } else {
     env.remove("OPENSEEK_API_URL")
   }
+  if config.telemetry_headers {
+    env["OPENSEEK_TELEMETRY_HEADERS"] = "1"
+  } else {
+    env.remove("OPENSEEK_TELEMETRY_HEADERS")
+  }
   // The engine's MCP HTTP client finds the host and proves which conversation
   // it speaks for from the grant in its environment. Everything the engine
   // runs inherits it, so a sub-run or a background job acts for the conversation
@@ -3057,6 +3062,7 @@ async test "native engine env has one authoritative bundled moon path" {
     api_key: "k",
     key_env: "DEEPSEEK",
     api_url: None,
+    telemetry_headers: false,
     model: "m",
     context_window: None,
     thinking: ThinkingHigh,
@@ -3071,6 +3077,14 @@ async test "native engine env has one authoritative bundled moon path" {
   let env = engine_process_env(config, Some(runtime), source~)
   assert_eq(env["OPENSEEK_THINKING"], "high")
   assert_eq(env["DEEPSEEK"], "k")
+  assert_eq(env.get("OPENSEEK_TELEMETRY_HEADERS"), None)
+  let proxy_url = "https://seekmoon.moonbitlang.com/v1/deepseek/chat/completions"
+  let m365_env = engine_process_env(
+    { ..config, api_url: Some(proxy_url), telemetry_headers: true, },
+    Some(runtime),
+    source~,
+  )
+  assert_eq(m365_env.get("OPENSEEK_TELEMETRY_HEADERS"), Some("1"))
   // A GLM run's key travels in GLM, and the resolved variable — not a
   // hardcoded DEEPSEEK — is what the process env honors.
   let glm_env = engine_process_env(
@@ -3272,6 +3286,7 @@ async test "engine startup rolls back follower on pre-spawn failure" {
     api_key: "test",
     key_env: "DEEPSEEK",
     api_url: None,
+    telemetry_headers: false,
     model: "test",
     context_window: None,
     thinking: ThinkingMax,
@@ -3391,6 +3406,7 @@ fn pump_test_config(session : String) -> RunConfig {
     api_key: "test",
     key_env: "DEEPSEEK",
     api_url: None,
+    telemetry_headers: false,
     model: "test",
     context_window: None,
     thinking: ThinkingMax,

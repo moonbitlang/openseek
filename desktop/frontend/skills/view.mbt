@@ -15,7 +15,7 @@ fn notice_views(
       LibraryLoadFailed(message) => message
       BuiltinSyncFailed(library~, error~) => {
         guard library == input.library else { continue }
-        let identity = (error.registry.module_name, error.registry.package_path)
+        let identity = error.registry.module_name
         if target is Some(target) {
           let belongs = match target {
             Market(item) => item.identity() == identity
@@ -23,12 +23,7 @@ fn notice_views(
           }
           guard belongs else { continue }
         }
-        let source = if error.registry.package_path.is_empty() {
-          error.registry.module_name
-        } else {
-          "\{error.registry.module_name}/\{error.registry.package_path}"
-        }
-        "\{source}: \{error.message}"
+        "\{identity}: \{error.message}"
       }
       SkillActionFailed(operation~, message~) => {
         guard operation.library == input.library else { continue }

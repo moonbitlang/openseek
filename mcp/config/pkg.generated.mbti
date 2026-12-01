@@ -18,7 +18,7 @@ pub suberror ConfigError {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub(all) struct AuthorizationCodeConfig {
+pub struct AuthorizationCodeConfig {
   issuer : String
   scopes : String
 }
