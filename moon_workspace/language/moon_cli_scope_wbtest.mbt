@@ -81,3 +81,32 @@ async test "a symbol search keeps completed modules at its deadline" {
     ("visible", "a/file.mbt"),
   ])
 }
+
+///|
+async test "checking one file publishes sibling diagnostics and later clears" {
+  let dir = @fs.tmpdir(prefix="openseek-diagnostic-push-")
+  defer @fs.remove(dir, recursive=true)
+  let root = @pathx.Path(@fs.realpath(dir)).resolve()
+  @fs.write_text(dir + "/moon.mod", "name = \"test/diagnostic_push\"")
+  @fs.write_text(dir + "/moon.pkg", "")
+  @fs.write_text(dir + "/a.mbt", "pub fn first() -> Int { 1 }")
+  @fs.write_text(dir + "/b.mbt", "pub fn second() -> Int { true }")
+  let state = MoonCliState(lookup=(_, _) => Some(root), toolchain=() => {
+    command: "moon",
+    env: None,
+    stdlib_root: None,
+  })
+  let payload : @protocol.LspOpenPayload = {
+    session: "s",
+    root: root.resource_path(),
+    path: "a.mbt",
+  }
+  let pushes : Array[DiagnosticsPush] = []
+  let reply = lsp_open(state, payload, publish=push => pushes.push(push))
+  assert_true(reply.diagnostics is Some([]))
+  assert_true(pushes.any(p => p.path == "b.mbt" && !p.diagnostics.is_empty()))
+  pushes.clear()
+  @fs.write_text(dir + "/b.mbt", "pub fn second() -> Int { 2 }")
+  ignore(lsp_open(state, payload, publish=push => pushes.push(push)))
+  assert_true(pushes.any(p => p.path == "b.mbt" && p.diagnostics.is_empty()))
+}

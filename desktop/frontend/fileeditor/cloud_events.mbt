@@ -117,6 +117,20 @@ fn cloud_files_subscription(
                   )
                 }
               },
+              published=(path, diagnostics) => {
+                if active.val {
+                  scheduler.add(
+                    emit(
+                      CloudDiagnosticsPublished(
+                        root~,
+                        generation~,
+                        path~,
+                        diagnostics~,
+                      ),
+                    ),
+                  )
+                }
+              },
             )
             true
           } catch {

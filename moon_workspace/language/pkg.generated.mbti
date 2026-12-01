@@ -10,7 +10,7 @@ import {
 // Values
 pub async fn lsp_hover(MoonCliState, @types.LspHoverPayload) -> @types.LspHoverReply
 
-pub async fn lsp_open(MoonCliState, @types.LspOpenPayload) -> @types.LspDiagnosticsReply
+pub async fn lsp_open(MoonCliState, @types.LspOpenPayload, publish? : (DiagnosticsPush) -> Unit) -> @types.LspDiagnosticsReply
 
 pub async fn moon_package_graph(MoonCliState, @types.MoonPackageGraphPayload) -> @types.MoonPackageGraphReply
 

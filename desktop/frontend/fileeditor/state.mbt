@@ -1461,6 +1461,12 @@ pub(all) enum Msg {
     absolute~ : @common.Uri,
     diagnostics~ : Array[@protocol.LspDiagnostic],
   )
+  CloudDiagnosticsPublished(
+    root~ : @common.Uri,
+    generation~ : String,
+    path~ : String,
+    diagnostics~ : Array[@protocol.LspDiagnostic],
+  )
   // A later diagnostics push from the host. The wire event is channel-scoped
   // but carries no session, so the main package first rejects background
   // channels and this handler then verifies the panel still serves it.

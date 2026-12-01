@@ -73,3 +73,19 @@ test "watcher HTTP failures preserve terminal authentication and missing status"
   assert_true(failure(404) is Some(Http(404)))
   assert_true(failure(503) is Some(Http(503)))
 }
+
+///|
+test "diagnostic events decode marker updates and explicit clears" {
+  let clear = workspace_diagnostics("{\"path\":\"b.mbt\",\"diagnostics\":[]}")
+  assert_eq(clear.path, "b.mbt")
+  assert_true(clear.diagnostics.is_empty())
+  assert_true(
+    try {
+      ignore(workspace_diagnostics("{\"path\":\"b.mbt\"}"))
+      false
+    } catch {
+      RequestError(Malformed) => true
+      _ => false
+    },
+  )
+}

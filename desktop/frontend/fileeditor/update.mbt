@@ -5107,6 +5107,16 @@ fn update_inner(
       } else {
         (@cmd.none, state)
       }
+    CloudDiagnosticsPublished(root~, generation~, path~, diagnostics~) => {
+      let absolute = @resource.join_relative(root, @pathx.Relative(path))
+      if ctx.owner is Cloud(..) &&
+        state.accepts_watch(ctx, root, generation) &&
+        @resource.contains(root, absolute) {
+        (apply_diagnostics(absolute, diagnostics), state)
+      } else {
+        (@cmd.none, state)
+      }
+    }
     DiagnosticsPublished(channel~, absolute~, diagnostics~) =>
       if state.owner is Some(@interop.Host(owner)) &&
         owner.channel == channel &&

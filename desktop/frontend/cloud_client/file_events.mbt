@@ -26,6 +26,22 @@ fn workspace_event(
 }
 
 ///|
+#derive(FromJson)
+priv struct WorkspaceDiagnostics {
+  path : String
+  diagnostics : Array[@protocol.LspDiagnostic]
+}
+
+///|
+fn workspace_diagnostics(
+  data : String,
+) -> WorkspaceDiagnostics raise RequestError {
+  @json.from_json(@json.parse(data)) catch {
+    _ => raise RequestError(Malformed)
+  }
+}
+
+///|
 /// Watch one connection. The owner closes the exposed client on unload and
 /// decides whether to reconnect after EOF or failure. The active guard also
 /// fences a response that arrives after the owner has unloaded.
@@ -36,6 +52,7 @@ pub async fn watch_files(
   opened : (@http.Client) -> Unit,
   active : () -> Bool,
   invalidated : (Array[@protocol.FsEventPayload]?) -> Unit,
+  published~ : (String, Array[@protocol.LspDiagnostic]) -> Unit = (_, _) => (),
 ) -> Unit {
   let client = @http.Client(CloudOrigin, headers={
     "Authorization": "Bearer " + token,
@@ -66,8 +83,11 @@ pub async fn watch_files(
     }
     guard active() else { break }
     guard line is Some(line) else { break }
-    if parser.line(line) is Some((event, data)) &&
-      workspace_event(event, data) is Some(batch) {
+    guard parser.line(line) is Some((event, data)) else { continue }
+    if event == "diagnostics" {
+      let push = workspace_diagnostics(data)
+      published(push.path, push.diagnostics)
+    } else if workspace_event(event, data) is Some(batch) {
       invalidated(batch.events)
     }
   }

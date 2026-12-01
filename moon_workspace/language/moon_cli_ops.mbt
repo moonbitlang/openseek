@@ -324,6 +324,7 @@ pub async fn lsp_hover(
 pub async fn lsp_open(
   state : MoonCliState,
   payload : @protocol.LspOpenPayload,
+  publish? : (DiagnosticsPush) -> Unit,
 ) -> @protocol.LspDiagnosticsReply {
   let stdlib_root = if payload.path.has_prefix("/") {
     state.resolve_command().bind(config => config.stdlib_root)
@@ -364,7 +365,10 @@ pub async fn lsp_open(
   }
   let previous = state.published.get(scope).unwrap_or([])
   for push in diagnostics_pushes(request_root, previous, current) {
-    ignore(state.diagnostics.try_put(push) catch { _ => false })
+    match publish {
+      Some(emit) => emit(push)
+      None => ignore(state.diagnostics.try_put(push) catch { _ => false })
+    }
   }
   state.published.set(scope, current.keys().to_array())
   { diagnostics: Some(current.get(file).unwrap_or([])), }
