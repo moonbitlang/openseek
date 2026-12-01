@@ -346,8 +346,6 @@ test "the mbtx description carries the rendered spawn list" {
       #|call job_wait with job_ids, alone in its tool batch. It pauses the turn until
       #|completion or user input, without a timeout. Explicitly finish when your
       #|work is complete.
-      #|
-      #|
     ),
   )
 }
