@@ -9,29 +9,12 @@ priv struct JsonObject {
 }
 
 ///|
-/// Require `json` to be an object. `expected` names the payload in the failure
-/// message, e.g. "Git history payload" reads as "expected Git history payload
-/// object".
 fn JsonObject::decode(
   json : Json,
   path : @json.JsonPath,
-  expected : String,
+  message : String,
 ) -> JsonObject raise @json.JsonDecodeError {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected \{expected} object"))
-  }
-  { fields, path, }
-}
-
-///|
-/// A reader over fields the caller has already destructured. The message and
-/// reply payloads phrase their own top-level failure — "expected worktree
-/// creation payload", not "expected worktree creation object" — so they guard
-/// first and read fields through this.
-fn JsonObject::of(
-  fields : Map[String, Json],
-  path : @json.JsonPath,
-) -> JsonObject {
+  guard json is Object(fields) else { raise JsonDecodeError((path, message)) }
   { fields, path, }
 }
 
@@ -48,11 +31,13 @@ fn JsonObject::required_json(
 }
 
 ///|
-/// The value at `name`, treating an explicit `null` the same as absence.
-fn JsonObject::optional_json(self : JsonObject, name : String) -> Json? {
+fn[T : FromJson] JsonObject::optional(
+  self : JsonObject,
+  name : String,
+) -> T? raise @json.JsonDecodeError {
   match self.fields.get(name) {
     Some(Null) | None => None
-    Some(value) => Some(value)
+    Some(value) => Some(@json.from_json(value, path=self.path.add_key(name)))
   }
 }
 
@@ -68,9 +53,9 @@ fn JsonObject::required_string(
 }
 
 ///|
-fn JsonObject::required_int(
+fn[T : FromJson] JsonObject::required(
   self : JsonObject,
   name : String,
-) -> Int32 raise @json.JsonDecodeError {
+) -> T raise @json.JsonDecodeError {
   @json.from_json(self.required_json(name), path=self.path.add_key(name))
 }

@@ -324,7 +324,7 @@ pub async fn lsp_hover(
 pub async fn lsp_open(
   state : MoonCliState,
   payload : @protocol.LspOpenPayload,
-  publish? : (DiagnosticsPush) -> Unit,
+  publish? : async (DiagnosticsPush) -> Unit,
 ) -> @protocol.LspDiagnosticsReply {
   let stdlib_root = if payload.path.has_prefix("/") {
     state.resolve_command().bind(config => config.stdlib_root)

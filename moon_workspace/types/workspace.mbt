@@ -29,10 +29,9 @@ pub(all) struct MoonPackageGraphPayload {
 
 ///|
 pub impl FromJson for MoonPackageGraphPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected Moon package-graph payload"))
-  }
-  let object = JsonObject::of(fields, path)
+  let object = JsonObject::decode(
+    json, path, "expected Moon package-graph payload",
+  )
   {
     session: object.required_string("session"),
     root: object.required_string("root"),
@@ -61,10 +60,7 @@ pub(all) struct LspOpenPayload {
 
 ///|
 pub impl FromJson for LspOpenPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected LSP open payload"))
-  }
-  let object = JsonObject::of(fields, path)
+  let object = JsonObject::decode(json, path, "expected LSP open payload")
   let session = object.required_string("session")
   let root = object.required_string("root")
   let file_path = object.required_string("path")
@@ -91,15 +87,12 @@ pub(all) struct LspHoverPayload {
 
 ///|
 pub impl FromJson for LspHoverPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected LSP hover payload"))
-  }
-  let object = JsonObject::of(fields, path)
+  let object = JsonObject::decode(json, path, "expected LSP hover payload")
   let session = object.required_string("session")
   let root = object.required_string("root")
   let file_path = object.required_string("path")
-  let line = object.required_int("line")
-  let character = object.required_int("character")
+  let line = object.required("line")
+  let character = object.required("character")
   // Hover converts these zero-based coordinates to one-based CLI arguments.
   guard line >= 0 &&
     character >= 0 &&
@@ -135,10 +128,9 @@ pub(all) struct WorkspaceSymbolsPayload {
 
 ///|
 pub impl FromJson for WorkspaceSymbolsPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected workspace-symbol payload"))
-  }
-  let object = JsonObject::of(fields, path)
+  let object = JsonObject::decode(
+    json, path, "expected workspace-symbol payload",
+  )
   let session = object.required_string("session")
   let root = object.required_string("root")
   let query = object.required_string("query")
@@ -165,15 +157,14 @@ pub(all) struct MoonIdeNavigationPayload {
 
 ///|
 pub impl FromJson for MoonIdeNavigationPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected Moon IDE navigation payload"))
-  }
-  let object = JsonObject::of(fields, path)
+  let object = JsonObject::decode(
+    json, path, "expected Moon IDE navigation payload",
+  )
   let session = object.required_string("session")
   let root = object.required_string("root")
   let file_path = object.required_string("path")
-  let line = object.required_int("line")
-  let column = object.required_int("column")
+  let line = object.required("line")
+  let column = object.required("column")
   guard line > 0 && column > 0 else {
     raise JsonDecodeError(
       (path, "line and column must be positive one-based integers"),
@@ -206,10 +197,9 @@ pub(all) struct MoonIdeCodeLensPayload {
 
 ///|
 pub impl FromJson for MoonIdeCodeLensPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected Moon IDE CodeLens payload"))
-  }
-  let object = JsonObject::of(fields, path)
+  let object = JsonObject::decode(
+    json, path, "expected Moon IDE CodeLens payload",
+  )
   {
     session: object.required_string("session"),
     root: object.required_string("root"),
@@ -328,29 +318,15 @@ pub extend WorkspaceSymbolsPayload with ToJson::{to_json}
 
 ///|
 pub impl FromJson for WatchWorkspacePayload with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "WatchWorkspacePayload")
+  let object = JsonObject::decode(
+    json, path, "expected WatchWorkspacePayload object",
+  )
   {
-    path: @json.from_json(
-      object.required_json("path"),
-      path=path.add_key("path"),
-    ),
-    files: @json.from_json(
-      object.required_json("files"),
-      path=path.add_key("files"),
-    ),
-    directories: @json.from_json(
-      object.required_json("directories"),
-      path=path.add_key("directories"),
-    ),
-    recursive: match object.optional_json("recursive") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("recursive")))
-    },
-    generation: @json.from_json(
-      object.required_json("generation"),
-      path=path.add_key("generation"),
-    ),
+    path: object.required("path"),
+    files: object.required("files"),
+    directories: object.required("directories"),
+    recursive: object.optional("recursive"),
+    generation: object.required("generation"),
   }
 }
 
@@ -527,17 +503,13 @@ pub impl ToJson for MoonIdeCodeLensAction with fn to_json(self) {
 
 ///|
 pub impl FromJson for MoonIdeCodeLensAction with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "Moon IDE CodeLens action")
-  let position : LspPosition = @json.from_json(
-    object.required_json("position"),
-    path=path.add_key("position"),
+  let object = JsonObject::decode(
+    json, path, "expected Moon IDE CodeLens action object",
   )
+  let position : LspPosition = object.required("position")
   match object.required_string("kind") {
     "local" => {
-      let locations : Array[MoonIdeLocation] = @json.from_json(
-        object.required_json("locations"),
-        path=path.add_key("locations"),
-      )
+      let locations : Array[MoonIdeLocation] = object.required("locations")
       Local(position~, locations~)
     }
     "outside" => Outside(position~)
@@ -560,17 +532,13 @@ pub(all) struct MoonIdeCodeLens {
 
 ///|
 pub impl FromJson for MoonIdeCodeLens with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "Moon IDE CodeLens")
+  let object = JsonObject::decode(
+    json, path, "expected Moon IDE CodeLens object",
+  )
   {
-    range: @json.from_json(
-      object.required_json("range"),
-      path=path.add_key("range"),
-    ),
+    range: object.required("range"),
     title: object.required_string("title"),
-    action: @json.from_json(
-      object.required_json("action"),
-      path=path.add_key("action"),
-    ),
+    action: object.required("action"),
   }
 }
 
@@ -588,13 +556,10 @@ pub(all) struct MoonIdeCodeLensReply {
 
 ///|
 pub impl FromJson for MoonIdeCodeLensReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "Moon IDE CodeLens reply")
-  {
-    lenses: @json.from_json(
-      object.required_json("lenses"),
-      path=path.add_key("lenses"),
-    ),
-  }
+  let object = JsonObject::decode(
+    json, path, "expected Moon IDE CodeLens reply object",
+  )
+  { lenses: object.required("lenses"), }
 }
 
 ///|
@@ -858,13 +823,10 @@ pub extend WorkspaceSymbolsReply with ToJson::{to_json}
 
 ///|
 pub impl FromJson for MoonIdeLocationsReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "MoonIdeLocationsReply")
-  {
-    locations: @json.from_json(
-      object.required_json("locations"),
-      path=path.add_key("locations"),
-    ),
-  }
+  let object = JsonObject::decode(
+    json, path, "expected MoonIdeLocationsReply object",
+  )
+  { locations: object.required("locations"), }
 }
 
 ///|
@@ -874,17 +836,8 @@ pub impl ToJson for MoonIdeLocationsReply with fn to_json(self) {
 
 ///|
 pub impl FromJson for LspPosition with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "LspPosition")
-  {
-    line: @json.from_json(
-      object.required_json("line"),
-      path=path.add_key("line"),
-    ),
-    character: @json.from_json(
-      object.required_json("character"),
-      path=path.add_key("character"),
-    ),
-  }
+  let object = JsonObject::decode(json, path, "expected LspPosition object")
+  { line: object.required("line"), character: object.required("character"), }
 }
 
 ///|
@@ -894,14 +847,8 @@ pub impl ToJson for LspPosition with fn to_json(self) {
 
 ///|
 pub impl FromJson for LspRange with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "LspRange")
-  {
-    start: @json.from_json(
-      object.required_json("start"),
-      path=path.add_key("start"),
-    ),
-    end: @json.from_json(object.required_json("end"), path=path.add_key("end")),
-  }
+  let object = JsonObject::decode(json, path, "expected LspRange object")
+  { start: object.required("start"), end: object.required("end"), }
 }
 
 ///|
@@ -911,24 +858,12 @@ pub impl ToJson for LspRange with fn to_json(self) {
 
 ///|
 pub impl FromJson for LspDiagnostic with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "LspDiagnostic")
+  let object = JsonObject::decode(json, path, "expected LspDiagnostic object")
   {
-    range: @json.from_json(
-      object.required_json("range"),
-      path=path.add_key("range"),
-    ),
-    message: @json.from_json(
-      object.required_json("message"),
-      path=path.add_key("message"),
-    ),
-    severity: match object.optional_json("severity") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("severity")))
-    },
-    tags: match object.optional_json("tags") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("tags")))
-    },
+    range: object.required("range"),
+    message: object.required("message"),
+    severity: object.optional("severity"),
+    tags: object.optional("tags"),
   }
 }
 
@@ -948,14 +883,10 @@ pub impl ToJson for LspDiagnostic with fn to_json(self) {
 
 ///|
 pub impl FromJson for LspDiagnosticsReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "LspDiagnosticsReply")
-  {
-    diagnostics: match object.optional_json("diagnostics") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("diagnostics")))
-    },
-  }
+  let object = JsonObject::decode(
+    json, path, "expected LspDiagnosticsReply object",
+  )
+  { diagnostics: object.optional("diagnostics"), }
 }
 
 ///|
@@ -969,36 +900,15 @@ pub impl ToJson for LspDiagnosticsReply with fn to_json(self) {
 
 ///|
 pub impl FromJson for LspHoverReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "LspHoverReply")
+  let object = JsonObject::decode(json, path, "expected LspHoverReply object")
   {
-    value: @json.from_json(
-      object.required_json("value"),
-      path=path.add_key("value"),
-    ),
-    markdown: @json.from_json(
-      object.required_json("markdown"),
-      path=path.add_key("markdown"),
-    ),
-    has_range: @json.from_json(
-      object.required_json("has_range"),
-      path=path.add_key("has_range"),
-    ),
-    start_line: @json.from_json(
-      object.required_json("start_line"),
-      path=path.add_key("start_line"),
-    ),
-    start_character: @json.from_json(
-      object.required_json("start_character"),
-      path=path.add_key("start_character"),
-    ),
-    end_line: @json.from_json(
-      object.required_json("end_line"),
-      path=path.add_key("end_line"),
-    ),
-    end_character: @json.from_json(
-      object.required_json("end_character"),
-      path=path.add_key("end_character"),
-    ),
+    value: object.required("value"),
+    markdown: object.required("markdown"),
+    has_range: object.required("has_range"),
+    start_line: object.required("start_line"),
+    start_character: object.required("start_character"),
+    end_line: object.required("end_line"),
+    end_character: object.required("end_character"),
   }
 }
 
@@ -1017,14 +927,8 @@ pub impl ToJson for LspHoverReply with fn to_json(self) {
 
 ///|
 pub impl FromJson for SymbolPosition with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "SymbolPosition")
-  {
-    line: @json.from_json(
-      object.required_json("line"),
-      path=path.add_key("line"),
-    ),
-    col: @json.from_json(object.required_json("col"), path=path.add_key("col")),
-  }
+  let object = JsonObject::decode(json, path, "expected SymbolPosition object")
+  { line: object.required("line"), col: object.required("col"), }
 }
 
 ///|
@@ -1034,14 +938,8 @@ pub impl ToJson for SymbolPosition with fn to_json(self) {
 
 ///|
 pub impl FromJson for SymbolRange with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "SymbolRange")
-  {
-    start: @json.from_json(
-      object.required_json("start"),
-      path=path.add_key("start"),
-    ),
-    end: @json.from_json(object.required_json("end"), path=path.add_key("end")),
-  }
+  let object = JsonObject::decode(json, path, "expected SymbolRange object")
+  { start: object.required("start"), end: object.required("end"), }
 }
 
 ///|
@@ -1051,29 +949,13 @@ pub impl ToJson for SymbolRange with fn to_json(self) {
 
 ///|
 pub impl FromJson for SymbolItem with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "SymbolItem")
+  let object = JsonObject::decode(json, path, "expected SymbolItem object")
   {
-    name: @json.from_json(
-      object.required_json("name"),
-      path=path.add_key("name"),
-    ),
-    kind: match object.optional_json("kind") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("kind")))
-    },
-    container: match object.optional_json("container") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("container")))
-    },
-    path: @json.from_json(
-      object.required_json("path"),
-      path=path.add_key("path"),
-    ),
-    range: @json.from_json(
-      object.required_json("range"),
-      path=path.add_key("range"),
-    ),
+    name: object.required("name"),
+    kind: object.optional("kind"),
+    container: object.optional("container"),
+    path: object.required("path"),
+    range: object.required("range"),
   }
 }
 
@@ -1094,13 +976,10 @@ pub impl ToJson for SymbolItem with fn to_json(self) {
 
 ///|
 pub impl FromJson for WorkspaceSymbolsReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "WorkspaceSymbolsReply")
-  {
-    symbols: @json.from_json(
-      object.required_json("symbols"),
-      path=path.add_key("symbols"),
-    ),
-  }
+  let object = JsonObject::decode(
+    json, path, "expected WorkspaceSymbolsReply object",
+  )
+  { symbols: object.required("symbols"), }
 }
 
 ///|
@@ -1126,7 +1005,9 @@ pub impl ToJson for MoonIdeNavigationReply with fn to_json(self) {
 
 ///|
 pub impl FromJson for MoonIdeNavigationReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "Moon IDE navigation reply")
+  let object = JsonObject::decode(
+    json, path, "expected Moon IDE navigation reply object",
+  )
   match object.required_string("kind") {
     "locations" => NavigationLocations(FromJson::from_json(json, path))
     "error" => NavigationError(object.required_string("message"))
