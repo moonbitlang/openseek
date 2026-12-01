@@ -32,6 +32,8 @@ pub fn icon_bell() -> @html.Html
 
 pub fn icon_book() -> @html.Html
 
+pub fn icon_browser() -> @html.Html
+
 pub fn icon_chat_export() -> @html.Html
 
 pub fn icon_chat_import() -> @html.Html
@@ -88,6 +90,8 @@ pub fn icon_folder_opened() -> @html.Html
 
 pub fn icon_git_branch() -> @html.Html
 
+pub fn icon_git_branch_checkout() -> @html.Html
+
 pub fn icon_git_merge() -> @html.Html
 
 pub fn icon_git_pull_request() -> @html.Html
@@ -111,6 +115,8 @@ pub fn icon_layout_sidebar_left() -> @html.Html
 pub fn icon_layout_sidebar_right() -> @html.Html
 
 pub fn icon_lightbulb() -> @html.Html
+
+pub fn icon_link() -> @html.Html
 
 pub fn icon_link_external() -> @html.Html
 
@@ -140,11 +146,17 @@ pub fn icon_preview() -> @html.Html
 
 pub fn icon_pull_request() -> @html.Html
 
+pub fn icon_pulse() -> @html.Html
+
 pub fn icon_question() -> @html.Html
 
 pub fn icon_region_capture() -> @html.Html
 
+pub fn icon_repo() -> @html.Html
+
 pub fn icon_robot() -> @html.Html
+
+pub fn icon_save() -> @html.Html
 
 pub fn icon_search() -> @html.Html
 
@@ -153,6 +165,8 @@ pub fn icon_send() -> @html.Html
 pub fn icon_server() -> @html.Html
 
 pub fn icon_settings_gear() -> @html.Html
+
+pub fn icon_settings_sliders() -> @html.Html
 
 pub fn icon_shield() -> @html.Html
 
@@ -171,6 +185,8 @@ pub fn icon_terminal() -> @html.Html
 pub fn icon_tools() -> @html.Html
 
 pub fn icon_trash() -> @html.Html
+
+pub fn icon_unarchive() -> @html.Html
 
 pub fn icon_vm() -> @html.Html
 

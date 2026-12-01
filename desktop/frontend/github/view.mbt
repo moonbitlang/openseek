@@ -207,10 +207,7 @@ fn checkout_button(
     if pending || updating {
       @icons.icon(@icons.icon_sync)
     } else {
-      @html.span(
-        class="github-checkout-arrow",
-        @icons.icon(@icons.icon_arrow_up),
-      )
+      @icons.icon(@icons.icon_git_branch_checkout)
     },
   )
 }

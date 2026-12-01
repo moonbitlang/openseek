@@ -356,7 +356,7 @@ fn Input::menu_entries_for_kind(
           Action({
             label: ui(locale, DeleteLabel),
             title,
-            icon: Some(@icons.icon(@icons.icon_close)),
+            icon: Some(@icons.icon(@icons.icon_trash)),
             enabled: delete_enabled,
             destructive: true,
             command: (actions.delete)(self.id),
@@ -370,7 +370,7 @@ fn Input::menu_entries_for_kind(
         Action({
           label: ui(locale, RestoreLabel),
           title: ui(locale, RestoreConversation),
-          icon: Some(@icons.icon(@icons.icon_arrow_up)),
+          icon: Some(@icons.icon(@icons.icon_unarchive)),
           enabled: true,
           destructive: false,
           command: (actions.restore)(self.id),
@@ -383,7 +383,7 @@ fn Input::menu_entries_for_kind(
           } else {
             ui(locale, DeleteUnavailable)
           },
-          icon: Some(@icons.icon(@icons.icon_close)),
+          icon: Some(@icons.icon(@icons.icon_trash)),
           enabled: delete_enabled,
           destructive: true,
           command: (actions.delete)(self.id),
@@ -394,7 +394,7 @@ fn Input::menu_entries_for_kind(
         Action({
           label: ui(locale, RestoreLabel),
           title: ui(locale, RestoreConversation),
-          icon: Some(@icons.icon(@icons.icon_arrow_up)),
+          icon: Some(@icons.icon(@icons.icon_unarchive)),
           enabled: true,
           destructive: false,
           command: (actions.restore)(self.id),
@@ -752,9 +752,9 @@ pub fn component(
           Archive(title~) =>
             (title, "row-archive", @icons.icon_archive, "archive")
           Restore(title~) =>
-            (title, "row-archive", @icons.icon_arrow_up, "restore")
+            (title, "row-archive", @icons.icon_unarchive, "restore")
           Delete(title~) =>
-            (title, "row-archive row-delete", @icons.icon_close, "delete")
+            (title, "row-archive row-delete", @icons.icon_trash, "delete")
         }
         buttons.push(
           @html.button(
