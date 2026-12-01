@@ -8186,7 +8186,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|  instead of failing to compile;
           #|  #|- touch generated files (generated_*.mbt, *.mbti) or vendored code, or add
           #|  #|  files.
-          #|  #|
+          #|
+          #|///|
+          #|const VerifyChange : String =
           #|  #|## Verify
           #|  #|`moon check` and `moon test` for the package, then `moon fmt` with the
           #|  #|package path, and confirm pkg.generated.mbti is unchanged. `moon ide hover`
@@ -8783,6 +8785,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|Packages (each directory's own .mbt files; not nested packages, not generated_*.mbt):
           #|    $|\{dirs}
           #|    $|\{focus}
+          #|    $|Search for the listed idioms with path-scoped git grep first, then read the matching lines and enough surrounding code to verify each citation. Skip candidates that need a scratch experiment to decide. Workers compile and test the selected changes.
           #|    $|Report at most 12 candidates, only obvious, behavior-preserving wins that the guidance in the hints allows. Submit each as one citation: the file (repository-relative), its line, and a note of at most 200 characters in the form `<idiom>: <the rewrite>`. In the answer, say how many candidates each package has. If nothing is clearly worth changing, submit no citations and say so: an empty sweep is a good result.
           #|  { "query": query, "hints": Guidance }
           #|}
@@ -8963,7 +8966,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|\{ValidationSummaryInstructions}
           #|  let started = @tools.call("subagent", {
           #|    "kind": "worker",
-          #|    "input": { "task": task, "context": Guidance },
+          #|    "input": { "task": task, "context": Guidance + "\n\n" + VerifyChange },
           #|    "label": "simplify:\{dir}",
           #|    "worktree": {
           #|      "name": work.name,
@@ -9053,7 +9056,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|followed by your reasoning. Cite each problem with its file, line and a short note.
           #|    $|End your answer with the validation summary described below. Include limitations even when accepting the change.
           #|    $|\{ValidationSummaryInstructions}
-          #|  { "query": query, "hints": Guidance }
+          #|  { "query": query, "hints": Guidance + "\n\n" + VerifyChange }
           #|}
           #|
           #|///|

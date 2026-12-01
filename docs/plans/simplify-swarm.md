@@ -117,8 +117,9 @@ source file count, keeping each package whole. When fewer packages than scouts a
 
 `explore` is the right kind because it is read-only outside its scratch lab,
 and its report (`answer`, `citations`) already carries one location and a note
-per item. It may still run experiments in its lab, so its cost is not
-build-free.
+per item. Scouts search the pinned tree for matching idioms and inspect the
+surrounding code. They skip candidates that need an experiment to establish
+safety. Workers and reviewers receive the change-verification instructions.
 
 ### 3. Select
 
