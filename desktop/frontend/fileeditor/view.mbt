@@ -3933,7 +3933,8 @@ fn change_extension_filter(
         )
         .aria_describedby("review-filter-scope")
         .aria_haspopup("dialog")
-        .aria_controls("review-file-types"),
+        .aria_controls("review-file-types")
+        .attribute("popovertarget", "review-file-types"),
       [
         @html.span(class="review-type-label", label),
         @icons.icon(@icons.icon_chevron_down),
@@ -3975,17 +3976,6 @@ fn change_extension_filter(
     ),
   ])
 }
-
-///|
-// Rabbita does not expose the popovertarget attribute yet. Bind the native
-// invoker after rendering instead of duplicating light-dismiss behavior.
-extern "js" fn bind_change_types() -> Unit =
-  #| () => {
-  #|   if (typeof document === "undefined") return;
-  #|   const trigger = document.getElementById("review-file-types-trigger");
-  #|   const menu = document.getElementById("review-file-types");
-  #|   if (trigger && menu) trigger.popoverTargetElement = menu;
-  #| }
 
 ///|
 fn review_git_layout(
