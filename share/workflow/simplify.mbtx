@@ -138,9 +138,6 @@ fn main {
   let mut publish = true
   let words : Array[String] = []
   let args = match @env.args()[1:] {
-    ["--resume", id] if !id.is_empty() &&
-      id.iter().all(c => c >= '0' && c <= '9') =>
-      fail("unsupported option: --resume")
     [n, .. rest] if !n.is_empty() && n.iter().all(c => c >= '0' && c <= '9') => {
       scouts = count("width", n, MaxScouts)
       max_prs = scouts

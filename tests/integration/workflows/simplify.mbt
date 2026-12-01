@@ -337,7 +337,7 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-dirty", "simplify-ahead", "simplify-master", "simplify-unavailable",
       "simplify-rounds", "simplify-cap", "simplify-empty", "simplify-bad-rounds",
       "simplify-interrupted", "simplify-local", "simplify-refusals", "simplify-review-recovered",
-      "simplify-unknown-option", "simplify-review-unreadable",
+      "simplify-review-unreadable",
     ] {
     let host = fake_host("simplify", mode)
     host.fixture["head"] = head
@@ -406,12 +406,8 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-master" => ["--path", "alpha", "--max-prs", "1"]
       "simplify-incomplete" => ["--no-pr", "--path", "beta"]
       "simplify-unmergeable" => ["--no-pr", "--path", "delta"]
-      "simplify-unknown-option" => ["--resume", "123"]
       "simplify-review-unreadable" =>
-        [
-          "1", "--no-pr", "--path", "alpha", "--path", "beta", "simplify", "--resume",
-          "handling",
-        ]
+        ["1", "--no-pr", "--path", "alpha", "--path", "beta"]
       "simplify-refusals" => ["4", "--scouts", "1", "--no-pr"]
       "simplify-review-missing" =>
         ["1", "--pr", "--path", "alpha", "--path", "beta"]
@@ -634,11 +630,6 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
             "skipped=1",
           ],
         )
-      "simplify-unknown-option" => {
-        assert_eq(labels.length(), 0)
-        assert_eq(gh_calls.length(), 0)
-        (false, ["unsupported option: --resume"])
-      }
       "simplify-review-unreadable" => {
         assert_eq(labels, [
           "simplify:scout-1", "simplify:alpha", "simplify:review-1", "simplify:alpha/nested",
