@@ -1,6 +1,23 @@
-# MoonBit 365 for iPhone (local prototype)
+# MoonBit 365 for iPhone
 
-Install the repository’s Node.js and MoonBit build tools, then open `ios/MoonBit365.xcodeproj` in Xcode, select **MoonBit365** and an iPhone simulator (iOS 17.4 or newer), then press **⌘R**. No developer account is needed for the simulator. To run on your iPhone, select it as the destination and choose your own development team in Signing & Capabilities. There is no release workflow for this project.
+Install the repository’s Node.js and MoonBit build tools, then open `ios/MoonBit365.xcodeproj` in Xcode, select **MoonBit365** and an iPhone simulator (iOS 17.4 or newer), then press **⌘R**. No developer account is needed for the simulator. To run on your iPhone, select it as the destination and choose your development team in Signing & Capabilities.
+
+## TestFlight
+
+The app uses bundle identifier `com.moonbit.moonbit365`, display name **MoonBit 365**, and Apple Team ID `NYZ3LQ5QWC`.
+
+Before the first TestFlight upload:
+
+1. Register the explicit App ID `com.moonbit.moonbit365` in the Apple Developer Portal.
+2. Create the iOS app **MoonBit 365** bound to `com.moonbit.moonbit365` in App Store Connect.
+3. For GitHub Actions uploads, create an App Store Connect API Key (**Users and Access → Integrations → App Store Connect API**, role `App Manager` or `Admin` with Cloud Managed Distribution signing access) and save these repository secrets:
+   - `ASC_KEY_ID`
+   - `ASC_ISSUER_ID`
+   - `ASC_KEY_P8` (raw `.p8` PEM text or base64-encoded `.p8`)
+
+To upload from GitHub Actions, trigger **Actions → iOS TestFlight** (`workflow_dispatch`). Leave `version` empty to use `MARKETING_VERSION` from the Release build settings, and `build_number` defaults to `github.run_number`. Uncheck `upload` for a dry run that runs unit tests and verifies the Release archive without touching App Store Connect.
+
+To upload manually from Xcode, select **Any iOS Device (arm64)**, run **Product → Archive**, and choose **Distribute App → App Store Connect**.
 
 The Xcode build packages the shared Browser release as `Console.webarchive`. A persistent WKWebView loads its HTML, scripts, styles and other assets locally at the original HTTPS Cloud or device URL. Cloud chats need no computer; for Connect, turn on Remote access in the desktop app, sign in with the same account and open **Navigation → Workspaces** and choose the project. The shared MoonBit/Rabbita page owns conversation history, streaming, approvals, stop and reconnection. The iPhone does not run an agent. Sign-in and conversations require internet access. While a saved workspace opens, a native loading screen stays visible until the console renders. A slow or failed load offers Retry and Open Cloud.
 

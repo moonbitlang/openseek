@@ -3,7 +3,7 @@ import XCTest
 final class LiveSmoke: XCTestCase {
     @MainActor func testChatKeyboardKeepsHeaderAndRestoresComposer() throws {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "com.moonbit.seekmoon.ios.prototype")
+        let app = XCUIApplication(bundleIdentifier: "com.moonbit.moonbit365")
         app.launch()
         let editor = app.webViews.textViews.firstMatch
         let login = app.buttons["welcome.github"]
@@ -46,7 +46,7 @@ final class LiveSmoke: XCTestCase {
 
     @MainActor func testPackagedConsoleEntry() {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "com.moonbit.seekmoon.ios.prototype")
+        let app = XCUIApplication(bundleIdentifier: "com.moonbit.moonbit365")
         app.launch()
         let login = app.buttons["welcome.github"]
         let navigation = app.buttons["navigation.open"]
@@ -254,7 +254,7 @@ final class LiveSmoke: XCTestCase {
 
     @MainActor func testSkillsFromNewChat() throws {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "com.moonbit.seekmoon.ios.prototype")
+        let app = XCUIApplication(bundleIdentifier: "com.moonbit.moonbit365")
         app.launch()
         let navigation = app.buttons["navigation.open"]
         let login = app.buttons["welcome.github"]
