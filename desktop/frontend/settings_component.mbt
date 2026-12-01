@@ -9,7 +9,7 @@ fn settings_component(
   let locale = state.map(model => model.locale)
   let enter = (section : SettingsSection) => {
     if section is Connectors {
-      dispatch(Connectors(@connectors.Refresh))
+      dispatch(RefreshConnectors)
     } else {
       @cmd.none
     }
@@ -204,15 +204,41 @@ fn settings_section_component(
         },
       )
     Connectors =>
-      state
-      .map(model => model.connectors)
-      .view2(locale, (connectors, locale) => {
-        @connectors.view(
-          dispatch.map(msg => Connectors(msg)),
-          connectors,
-          locale,
-        )
-      })
+      locale.view5(
+        state.map(m => m.is_desktop),
+        state.map(m => m.connectors),
+        state.map(m => {
+          if m.account is Some(_) {
+            Some(m.cloud.epoch)
+          } else {
+            None
+          }
+        }),
+        state.map(m => m.cloud_connectors),
+        (locale, desktop, connectors, epoch, cloud_connectors) => {
+          @html.fragment([
+            if desktop {
+              @connectors.view(
+                dispatch.map(msg => Connectors(msg)),
+                connectors,
+                locale,
+              )
+            } else {
+              @html.nothing
+            },
+            if epoch is Some(epoch) {
+              @connectors.view(
+                dispatch.map(msg => CloudConnectors(epoch, msg)),
+                cloud_connectors,
+                locale,
+                cloud=true,
+              )
+            } else {
+              @html.nothing
+            },
+          ])
+        },
+      )
     ArchivedChats =>
       @archived_chats.component(
         locale,

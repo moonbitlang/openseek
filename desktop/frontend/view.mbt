@@ -1904,7 +1904,7 @@ fn overview_view(
     model.overview,
     changes=@session_changes.summary(
       locale=model.locale,
-      key,
+      Host(key),
       checkout,
       model.changes,
     ).map(summary => {
@@ -1912,7 +1912,7 @@ fn overview_view(
       rows: () => {
         @session_changes.rows(
           locale=model.locale,
-          key,
+          Host(key),
           checkout,
           model.changes,
           dispatch.map(msg => Changes(msg)),
@@ -2475,10 +2475,37 @@ fn view(
               if model.overview_open &&
                 model.cloud_identity() is Some(owner) &&
                 model.file_panel.owner == Some(owner) {
+                let workspace = model.file_panel.overview_changes(model.locale)
+                let attached = @session_changes.summary(
+                  locale=model.locale,
+                  owner,
+                  None,
+                  model.changes,
+                )
                 @conversation_overview.view(
                   locale=model.locale,
                   model.overview,
-                  changes=model.file_panel.overview_changes(model.locale),
+                  changes=match attached {
+                    None => workspace
+                    Some(summary) =>
+                      Some({
+                        summary: match workspace {
+                          Some(w) if !w.summary.is_empty() =>
+                            w.summary + " · " + summary
+                          _ => summary
+                        },
+                        rows: () => {
+                          workspace.map_or([], w => (w.rows)()) +
+                          @session_changes.rows(
+                            locale=model.locale,
+                            owner,
+                            None,
+                            model.changes,
+                            dispatch.map(msg => Changes(msg)),
+                          )
+                        },
+                      })
+                  },
                   dispatch.map(msg => Overview(msg)),
                 )
               } else {
