@@ -109,6 +109,25 @@ pub(all) enum Message {
   ConnectionSuccessful
   SaveApiKey
   KeyStorageDescription
+  Balance
+  Quota
+  CheckingBalance
+  BalanceExhausted
+  QuotaLimitReached
+  QuotaDisabled
+  QuotaUnlimited
+  QuotaPeriodFiveHour
+  QuotaPeriodWeekly
+  QuotaPeriodMonthly
+  QuotaPeriodTotal
+  OpenRouterBalanceDescription
+  OpenRouterUncapped
+  LowBalanceNotice(String, String)
+  ExhaustedBalanceNotice(String)
+  QuotaDisabledNotice
+  LowQuotaNotice(String, String)
+  ExhaustedQuotaNotice(String)
+  ViewBalance
   Language
   LanguageDescription
   System
@@ -1452,5 +1471,139 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "自訂端點還沒有任何模型。請先在設定中新增一個，然後開始對話。"
     (Japanese, CustomModelsMissingNotice) =>
       "カスタムエンドポイントにはまだモデルがありません。設定で追加してから会話を始めてください。"
+    (English, Balance) => "Balance"
+    (Spanish, Balance) => "Saldo"
+    (SimplifiedChinese, Balance) => "余额"
+    (TraditionalChinese, Balance) => "餘額"
+    (Japanese, Balance) => "残高"
+    (English, Quota) => "Quota"
+    (Spanish, Quota) => "Cuota"
+    (SimplifiedChinese, Quota) => "额度"
+    (TraditionalChinese, Quota) => "額度"
+    (Japanese, Quota) => "利用枠"
+    (English, CheckingBalance) => "Checking…"
+    (Spanish, CheckingBalance) => "Consultando…"
+    (SimplifiedChinese, CheckingBalance) => "正在查询…"
+    (TraditionalChinese, CheckingBalance) => "正在查詢…"
+    (Japanese, CheckingBalance) => "確認中…"
+    (English, BalanceExhausted) => "not enough for new requests"
+    (Spanish, BalanceExhausted) => "no alcanza para nuevas solicitudes"
+    (SimplifiedChinese, BalanceExhausted) => "余额不足，新请求将失败"
+    (TraditionalChinese, BalanceExhausted) =>
+      "餘額不足，新請求將失敗"
+    (Japanese, BalanceExhausted) =>
+      "残高不足のため新しいリクエストは失敗します"
+    (English, QuotaLimitReached) => "limit reached"
+    (Spanish, QuotaLimitReached) => "límite alcanzado"
+    (SimplifiedChinese, QuotaLimitReached) => "已达上限"
+    (TraditionalChinese, QuotaLimitReached) => "已達上限"
+    (Japanese, QuotaLimitReached) => "上限に達しました"
+    (English, QuotaDisabled) => "Proxy access is not enabled for this account"
+    (Spanish, QuotaDisabled) =>
+      "El acceso al proxy no está habilitado para esta cuenta"
+    (SimplifiedChinese, QuotaDisabled) => "此账号未开通代理权限"
+    (TraditionalChinese, QuotaDisabled) => "此帳號未開通代理權限"
+    (Japanese, QuotaDisabled) =>
+      "このアカウントではプロキシ利用が有効になっていません"
+    (English, QuotaUnlimited) => "no limit"
+    (Spanish, QuotaUnlimited) => "sin límite"
+    (SimplifiedChinese, QuotaUnlimited) => "无上限"
+    (TraditionalChinese, QuotaUnlimited) => "無上限"
+    (Japanese, QuotaUnlimited) => "上限なし"
+    (English, QuotaPeriodFiveHour) => "5h"
+    (Spanish, QuotaPeriodFiveHour) => "5 h"
+    (SimplifiedChinese, QuotaPeriodFiveHour) => "5小时"
+    (TraditionalChinese, QuotaPeriodFiveHour) => "5小時"
+    (Japanese, QuotaPeriodFiveHour) => "5時間"
+    (English, QuotaPeriodWeekly) => "Week"
+    (Spanish, QuotaPeriodWeekly) => "Semana"
+    (SimplifiedChinese, QuotaPeriodWeekly) => "本周"
+    (TraditionalChinese, QuotaPeriodWeekly) => "本週"
+    (Japanese, QuotaPeriodWeekly) => "今週"
+    (English, QuotaPeriodMonthly) => "Month"
+    (Spanish, QuotaPeriodMonthly) => "Mes"
+    (SimplifiedChinese, QuotaPeriodMonthly) => "本月"
+    (TraditionalChinese, QuotaPeriodMonthly) => "本月"
+    (Japanese, QuotaPeriodMonthly) => "今月"
+    (English, QuotaPeriodTotal) => "Total"
+    (Spanish, QuotaPeriodTotal) => "Total"
+    (SimplifiedChinese, QuotaPeriodTotal) => "总计"
+    (TraditionalChinese, QuotaPeriodTotal) => "總計"
+    (Japanese, QuotaPeriodTotal) => "合計"
+    (English, OpenRouterBalanceDescription) =>
+      "What this key may still spend under its credit limit."
+    (Spanish, OpenRouterBalanceDescription) =>
+      "Lo que esta clave aún puede gastar dentro de su límite de crédito."
+    (SimplifiedChinese, OpenRouterBalanceDescription) =>
+      "这把密钥在其额度上限内还能使用的金额。"
+    (TraditionalChinese, OpenRouterBalanceDescription) =>
+      "這把金鑰在其額度上限內還能使用的金額。"
+    (Japanese, OpenRouterBalanceDescription) =>
+      "このキーのクレジット上限内で残っている利用可能額です。"
+    (English, OpenRouterUncapped) =>
+      "This key has no credit limit. OpenRouter shows account credits only on its website."
+    (Spanish, OpenRouterUncapped) =>
+      "Esta clave no tiene límite de crédito. OpenRouter solo muestra los créditos de la cuenta en su sitio web."
+    (SimplifiedChinese, OpenRouterUncapped) =>
+      "这把密钥未设额度上限。OpenRouter 只在其网站上显示账户余额。"
+    (TraditionalChinese, OpenRouterUncapped) =>
+      "這把金鑰未設額度上限。OpenRouter 只在其網站上顯示帳戶餘額。"
+    (Japanese, OpenRouterUncapped) =>
+      "このキーにはクレジット上限がありません。アカウントのクレジットは OpenRouter のウェブサイトでのみ確認できます。"
+    (English, LowBalanceNotice(provider, amount)) =>
+      "Your \{provider} balance is low (\{amount})."
+    (Spanish, LowBalanceNotice(provider, amount)) =>
+      "Tu saldo de \{provider} es bajo (\{amount})."
+    (SimplifiedChinese, LowBalanceNotice(provider, amount)) =>
+      "\{provider} 余额偏低（\{amount}）。"
+    (TraditionalChinese, LowBalanceNotice(provider, amount)) =>
+      "\{provider} 餘額偏低（\{amount}）。"
+    (Japanese, LowBalanceNotice(provider, amount)) =>
+      "\{provider} の残高が少なくなっています（\{amount}）。"
+    (English, ExhaustedBalanceNotice(provider)) =>
+      "Your \{provider} balance has run out — new requests will fail."
+    (Spanish, ExhaustedBalanceNotice(provider)) =>
+      "Tu saldo de \{provider} se agotó; las nuevas solicitudes fallarán."
+    (SimplifiedChinese, ExhaustedBalanceNotice(provider)) =>
+      "\{provider} 余额已用完，新请求将失败。"
+    (TraditionalChinese, ExhaustedBalanceNotice(provider)) =>
+      "\{provider} 餘額已用完，新請求將失敗。"
+    (Japanese, ExhaustedBalanceNotice(provider)) =>
+      "\{provider} の残高がなくなりました。新しいリクエストは失敗します。"
+    (English, QuotaDisabledNotice) =>
+      "MoonBit 365 proxy access is not enabled for this account."
+    (Spanish, QuotaDisabledNotice) =>
+      "El acceso al proxy de MoonBit 365 no está habilitado para esta cuenta."
+    (SimplifiedChinese, QuotaDisabledNotice) =>
+      "此账号未开通 MoonBit 365 代理权限。"
+    (TraditionalChinese, QuotaDisabledNotice) =>
+      "此帳號未開通 MoonBit 365 代理權限。"
+    (Japanese, QuotaDisabledNotice) =>
+      "このアカウントでは MoonBit 365 プロキシ利用が有効になっていません。"
+    (English, LowQuotaNotice(period, amount)) =>
+      "Your MoonBit 365 \{period} quota is low (\{amount} left)."
+    (Spanish, LowQuotaNotice(period, amount)) =>
+      "Tu cuota de MoonBit 365 (\{period}) es baja (quedan \{amount})."
+    (SimplifiedChinese, LowQuotaNotice(period, amount)) =>
+      "MoonBit 365 \{period}额度偏低（剩余 \{amount}）。"
+    (TraditionalChinese, LowQuotaNotice(period, amount)) =>
+      "MoonBit 365 \{period}額度偏低（剩餘 \{amount}）。"
+    (Japanese, LowQuotaNotice(period, amount)) =>
+      "MoonBit 365 の\{period}利用枠が少なくなっています（残り \{amount}）。"
+    (English, ExhaustedQuotaNotice(period)) =>
+      "Your MoonBit 365 \{period} quota has run out — new requests will fail."
+    (Spanish, ExhaustedQuotaNotice(period)) =>
+      "Tu cuota de MoonBit 365 (\{period}) se agotó; las nuevas solicitudes fallarán."
+    (SimplifiedChinese, ExhaustedQuotaNotice(period)) =>
+      "MoonBit 365 \{period}额度已用完，新请求将失败。"
+    (TraditionalChinese, ExhaustedQuotaNotice(period)) =>
+      "MoonBit 365 \{period}額度已用完，新請求將失敗。"
+    (Japanese, ExhaustedQuotaNotice(period)) =>
+      "MoonBit 365 の\{period}利用枠に達しました。新しいリクエストは失敗します。"
+    (English, ViewBalance) => "Details"
+    (Spanish, ViewBalance) => "Detalles"
+    (SimplifiedChinese, ViewBalance) => "查看"
+    (TraditionalChinese, ViewBalance) => "查看"
+    (Japanese, ViewBalance) => "詳細"
   }
 }

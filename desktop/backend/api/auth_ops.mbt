@@ -25,7 +25,7 @@ async fn auth_connect(state : ApiState) -> @protocol.AuthStatusPayload {
     error => raise @host.HostError("sign-in failed: \{error}")
   }
   state.hub.publish(AuthChanged(store.status()))
-  let settings = @engine.settings_status(state.manager) catch {
+  let settings = @engine.settings_status_changed(state.manager) catch {
     _ => return auth_status(state)
   }
   state.hub.publish(SettingsChanged(settings))
@@ -55,7 +55,7 @@ async fn auth_disconnect(state : ApiState) -> @protocol.AuthStatusPayload {
     @auth.AuthError(message) => raise @host.HostError(message)
     error => raise @host.HostError("sign-out failed: \{error}")
   }
-  if (Some(@engine.settings_status(state.manager)) catch { _ => None })
+  if (Some(@engine.settings_status_changed(state.manager)) catch { _ => None })
     is Some(settings) {
     state.hub.publish(SettingsChanged(settings))
   }

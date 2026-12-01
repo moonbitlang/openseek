@@ -116,6 +116,43 @@ pub impl @json.FromJson for AgentEventPayload
 pub impl @json.ToJson for AgentEventPayload
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ApiBalance {
+  available : Bool
+  amounts : Array[ApiBalanceAmount]
+}
+pub fn ApiBalance::equal(Self, Self) -> Bool
+pub fn ApiBalance::not_equal(Self, Self) -> Bool
+pub fn ApiBalance::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ApiBalanceAmount {
+  currency : String
+  amount : Double
+}
+pub fn ApiBalanceAmount::equal(Self, Self) -> Bool
+pub fn ApiBalanceAmount::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ApiBalanceAmount::not_equal(Self, Self) -> Bool
+pub fn ApiBalanceAmount::to_json(Self) -> @json.Json
+pub fn ApiBalanceAmount::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for ApiBalanceAmount
+pub impl @json.ToJson for ApiBalanceAmount
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ApiBalanceReply {
+  BalanceReported(ApiBalance)
+  QuotaReported(ApiQuota)
+  BalanceUnsupported
+  BalanceFailed(String)
+}
+pub fn ApiBalanceReply::equal(Self, Self) -> Bool
+pub fn ApiBalanceReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ApiBalanceReply::not_equal(Self, Self) -> Bool
+pub fn ApiBalanceReply::to_json(Self) -> @json.Json
+pub fn ApiBalanceReply::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for ApiBalanceReply
+pub impl @json.ToJson for ApiBalanceReply
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ApiConnectionProbePayload {
   revision : Int32
   model : String?
@@ -129,6 +166,44 @@ pub(all) struct ApiConnectionProbeReply {
 }
 pub impl @json.FromJson for ApiConnectionProbeReply
 pub impl @json.ToJson for ApiConnectionProbeReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ApiQuota {
+  enabled : Bool
+  windows : Array[ApiQuotaWindow]
+}
+pub fn ApiQuota::equal(Self, Self) -> Bool
+pub fn ApiQuota::not_equal(Self, Self) -> Bool
+pub fn ApiQuota::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ApiQuotaPeriod {
+  FiveHour
+  Weekly
+  Monthly
+  Total
+}
+pub fn ApiQuotaPeriod::equal(Self, Self) -> Bool
+pub fn ApiQuotaPeriod::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ApiQuotaPeriod::not_equal(Self, Self) -> Bool
+pub fn ApiQuotaPeriod::to_json(Self) -> @json.Json
+pub fn ApiQuotaPeriod::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for ApiQuotaPeriod
+pub impl @json.ToJson for ApiQuotaPeriod
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ApiQuotaWindow {
+  period : ApiQuotaPeriod
+  used : Double
+  limit : Double?
+}
+pub fn ApiQuotaWindow::equal(Self, Self) -> Bool
+pub fn ApiQuotaWindow::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ApiQuotaWindow::not_equal(Self, Self) -> Bool
+pub fn ApiQuotaWindow::to_json(Self) -> @json.Json
+pub fn ApiQuotaWindow::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for ApiQuotaWindow
+pub impl @json.ToJson for ApiQuotaWindow
 
 #derive(Eq, @debug.Debug)
 pub(all) struct AppFocusedBrowserReply {

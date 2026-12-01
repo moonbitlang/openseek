@@ -1350,6 +1350,9 @@ priv struct Model {
   // `DeviceState`.
   setup_api_key : String
   api_connection_probe : ApiConnectionProbe?
+  // What the focused host's provider says the configured credential or
+  // MoonBit 365 account can still spend, read through `settings.balance`.
+  api_balance : ApiBalanceState
   // The custom-model editor, open while `Some`. Its draft lives here rather
   // than in the settings page so navigating cannot lose typed fields.
   custom_model : CustomModelDraft?
@@ -1854,6 +1857,8 @@ priv enum Msg {
   OpenSeekEffortPicked(String)
   Prompt(@prompt.Msg)
   RetryHostSettings
+  // Re-read the focused host's provider balance or MoonBit 365 quota.
+  RefreshApiBalance
   MaxStepsChanged(String)
   SetupApiKeyChanged(String)
   ProviderChanged(String)
@@ -2373,6 +2378,9 @@ priv enum DeviceMsg {
   HostSettingsApplied(HostSettings, connection_generation~ : Int32)
   // A `settings.set` this client sent failed; the message pops as a toast.
   HostSettingsSaveFailed(String, connection_generation~ : Int32)
+  // A `settings.balance` reply (or its transport failure, folded into
+  // `BalanceFailed`); only the newest request's reply is applied.
+  ApiBalanceLoaded(@protocol.ApiBalanceReply, request~ : Int32)
   // A `skills.installed` reply is channel-scoped just like the invalidation
   // that prompted it. Only the currently focused host may replace the
   // page's library mirror.
@@ -2906,6 +2914,7 @@ fn initial_model(
     max_steps: DefaultMaxSteps,
     cloud_followup_behavior: FollowupSteer,
     api_connection_probe: None,
+    api_balance: ApiBalanceState::empty(),
     setup_api_key: "",
     custom_model: None,
     is_desktop: desktop,
@@ -3257,6 +3266,7 @@ fn Model::reset_api_setup(self : Model) -> Model {
     ..self,
     api_setup_open: false,
     setup_api_key: "",
+    api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
   }
 }
