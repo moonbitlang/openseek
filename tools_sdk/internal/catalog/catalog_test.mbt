@@ -72,7 +72,11 @@ test "a query ranks tools across servers with their schemas" {
       "Arguments schema: {\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}},\"required\":[\"title\"]}",
     ),
   )
-  assert_true(page.text.contains("@mcp.call(server, tool, arguments)"))
+  assert_true(
+    page.text.contains(
+      "@mcp.call(server, tool, arguments)` -> `CallResult { content : String, is_error : Bool, data : Json?, images : Array[String] }`",
+    ),
+  )
   assert_false(page.text.contains("@mcp.call(\"calendar\""))
   // Only a search that names a server shows its instructions.
   assert_false(page.text.contains("Manage the user's calendar"))
