@@ -981,6 +981,7 @@ fn open_explorer(
     screen,
     right_panel_open: true,
     right_panel_menu_open: false,
+    file_panel: { ..model.file_panel, tree_open: true, },
   }
   let next = next.with_dock_state(@dock.open_picker(next.dock_state()))
   let (cmd, file_panel) = @fileeditor.update(
@@ -996,8 +997,8 @@ fn open_explorer(
 
 ///|
 /// Reveal a transcript-linked directory in the file picker. Retain existing
-/// document tabs without turning the picker's temporary tree into a preference.
-/// Expand and load the target and each ancestor, without collapsing open rows.
+/// document tabs, keep the explorer open, and expand/load the target and each
+/// ancestor without collapsing open rows.
 fn reveal_local_directory(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -1543,9 +1544,18 @@ fn sync_file_panel(
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (Model, @cmd.Cmd) {
+  // The FilePicker tab hides the breadcrumb and its tree toggle, so whenever
+  // it is the visible tab the explorer tree must be open.
+  let file_panel = if model.file_panel_visible() &&
+    model.dock_state().active is Some(FilePicker) &&
+    !model.file_panel.tree_open {
+    { ..model.file_panel, tree_open: true, }
+  } else {
+    model.file_panel
+  }
   let (panel, cmd) = @fileeditor.sync(
     dispatch.map(msg => FileEditor(msg)),
-    model.file_panel,
+    file_panel,
     file_ctx(model),
     review_context=if model.cloud_identity() is Some(owner) {
       if model.file_panel.owner == Some(owner) {
@@ -21462,7 +21472,7 @@ test "JumpToMention opens the editor panel and selects the mention's file" {
 }
 
 ///|
-test "directory reveal opens a picker without changing the manual tree preference" {
+test "directory reveal opens the explorer and keeps it open when prior files settle" {
   let dispatch = test_dispatch()
   for filename in ["report.pdf", "extensionless"] {
     let (_, pending) = update(dispatch, OpenFile(filename), test_model())
@@ -21511,11 +21521,11 @@ test "directory reveal opens a picker without changing the manual tree preferenc
     assert_true(revealed.file_panel.explorer_mode is ExplorerFiles)
     assert_true(revealed.file_panel.expanded.contains(Relative("src")))
     assert_true(revealed.file_panel.expanded.contains(Relative("src/nested")))
-    assert_false(revealed.file_panel.tree_open)
+    assert_true(revealed.file_panel.tree_open)
     assert_true(revealed.dock_state().active is Some(FilePicker))
     let (_, settled) = update(dispatch, file_loaded, revealed)
     assert_true(settled.file_panel.docs[file].state is @fileeditor.TabPdf(..))
-    assert_false(settled.file_panel.tree_open)
+    assert_true(settled.file_panel.tree_open)
   }
 }
 
@@ -21538,6 +21548,8 @@ test "resolved transcript files and directories stay in the right panel" {
   )
   assert_true(file.right_panel_open)
   assert_true(file.active_workspace_file() is Some(Relative("src/main.mbt")))
+  // Direct transcript file links keep the file tree closed until requested.
+  assert_false(file.file_panel.tree_open)
 
   let (_, directory_pending) = update(dispatch, OpenFile("src"), model)
   let directory_msg = OpenPathResolved(
@@ -21553,8 +21565,8 @@ test "resolved transcript files and directories stay in the right panel" {
     ),
   )
   assert_true(directory.file_panel.expanded.contains(Relative("src")))
-  // The picker temporarily shows the tree; selecting a file hides it.
-  assert_false(directory.file_panel.tree_open)
+  // Opening the explorer sets tree_open; selecting a file on wide screens keeps it open.
+  assert_true(directory.file_panel.tree_open)
   let (_, child_pending) = update(
     dispatch,
     FileEditor(FileSelected(path=Relative("src/main.mbt"), name="main.mbt")),
@@ -21562,7 +21574,7 @@ test "resolved transcript files and directories stay in the right panel" {
   )
   let child = child_pending.test_resolve_editor("src/main.mbt")
   assert_true(child.active_workspace_file() is Some(Relative("src/main.mbt")))
-  assert_false(child.file_panel.tree_open)
+  assert_true(child.file_panel.tree_open)
   // Repeating the same link is a reveal, not the row's collapse toggle.
   let (_, repeated) = update(dispatch, directory_msg, directory)
   assert_true(repeated.file_panel.expanded.contains(Relative("src")))
@@ -24304,7 +24316,7 @@ test "launcher rows open Browser and all Explorer destinations" {
   assert_true(model.file_panel.explorer_mode is ExplorerFiles)
   let (_, model) = update(dispatch, ExplorerRequested(ExplorerSearch), model)
   assert_true(model.file_panel.explorer_mode is ExplorerSearch)
-  assert_false(model.file_panel.tree_open)
+  assert_true(model.file_panel.tree_open)
 }
 
 ///|
@@ -25026,7 +25038,7 @@ test "Search reuses the picker and keeps a request when its Explorer tab leaves"
   assert_true(opened.dock_state().active is Some(@dock.DockTab::FilePicker))
   assert_true(opened.dock_state().tabs == [@dock.DockTab::FilePicker])
   assert_true(opened.file_panel.explorer_mode is ExplorerSearch)
-  assert_false(opened.file_panel.tree_open)
+  assert_true(opened.file_panel.tree_open)
   let (_, reopened_picker) = update(
     dispatch,
     ExplorerRequested(ExplorerSearch),
@@ -25054,7 +25066,7 @@ test "Search reuses the picker and keeps a request when its Explorer tab leaves"
 }
 
 ///|
-test "a Search result fulfills the picker without pinning Search beside the file" {
+test "a Search result fulfills the picker and keeps Search open beside the file" {
   let dispatch = test_dispatch()
   let (_, opened) = update(
     dispatch,
@@ -25078,13 +25090,14 @@ test "a Search result fulfills the picker without pinning Search beside the file
   assert_true(selected.dock_state().tabs == [@dock.DockTab::File(path=file)])
   assert_true(@dock.active_file(selected.dock_state()) == Some(file))
   assert_true(selected.file_panel.explorer_mode is ExplorerSearch)
-  assert_false(selected.file_panel.tree_open)
+  assert_true(selected.file_panel.tree_open)
   assert_true(
     selected.file_panel.docs.get(file)
     is Some({ review: None, state: TabLoading, .. }),
   )
 
-  // Opening Search again appends the one shared picker. Picking the already
+  // Opening Search again appends the one shared picker. Returning to an
+  // existing picker tab after hiding the tree reopens it; picking the already
   // open file removes that picker and activates the existing file tab.
   let (_, picker) = update(
     dispatch,
@@ -25095,6 +25108,23 @@ test "a Search result fulfills the picker without pinning Search beside the file
     picker.dock_state().tabs ==
     [@dock.DockTab::File(path=file), @dock.DockTab::FilePicker],
   )
+  let (_, back_to_file) = update(
+    dispatch,
+    Dock(TabActivated(@dock.DockTab::File(path=file))),
+    picker,
+  )
+  let (_, tree_closed) = update(
+    dispatch,
+    FileEditor(@fileeditor.ToggleTree),
+    back_to_file,
+  )
+  assert_false(tree_closed.file_panel.tree_open)
+  let (_, picker) = update(
+    dispatch,
+    Dock(TabActivated(@dock.DockTab::FilePicker)),
+    tree_closed,
+  )
+  assert_true(picker.file_panel.tree_open)
   let (_, reused) = update(
     dispatch,
     FileEditor(SearchMatchSelected(path=path.0, range~)),
@@ -25104,6 +25134,7 @@ test "a Search result fulfills the picker without pinning Search beside the file
   assert_true(reused.dock_state().tabs == [@dock.DockTab::File(path=file)])
   assert_true(@dock.active_file(reused.dock_state()) == Some(file))
   assert_true(reused.file_panel.explorer_mode is ExplorerSearch)
+  assert_true(reused.file_panel.tree_open)
 }
 
 ///|

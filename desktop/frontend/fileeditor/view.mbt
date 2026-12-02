@@ -174,26 +174,14 @@ fn icon(image : () -> @html.Html) -> @html.Html {
 /// The `div.editor` class list the root view wraps the panel's parts in:
 /// tree visibility and the Settings-chosen dock layout are both classes, not
 /// structure, so every state renders the same children in the same order and
-/// the viewer host is never re-keyed. With no file open the breadcrumb row
-/// hides (see `breadcrumb_view`) and takes the tree toggle with it, so the
-/// tree must show regardless of the toggle's state — the panel is otherwise
-/// a dead pane.
+/// the viewer host is never re-keyed.
 pub fn editor_classes(state : State, ctx : Ctx) -> String {
-  let picking = ctx.panel_open &&
-    ctx.active_file is None &&
-    ctx.active_history_diff is None
   let mut classes = "editor"
   if active_office_surface(state, ctx) is Some(_) {
     classes += " office-reading"
   }
-  if state.tree_open || picking {
-    classes += " tree-open"
-  }
   if state.tree_open {
-    classes += " tree-manual-open"
-  }
-  if picking {
-    classes += " tree-picker"
+    classes += " tree-open"
   }
   if ctx.tree_layout is RightSidebar {
     classes += " tree-right"
