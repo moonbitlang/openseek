@@ -9,7 +9,7 @@ pub(all) enum FeedbackFailure {
 #derive(Eq)
 priv enum FeedbackStatus {
   Sending(String, String)
-  Submitted(Int32)
+  Submitted(String)
   Failed(FeedbackFailure, held~ : String?)
   RetryReady(String)
 }
@@ -109,23 +109,15 @@ fn Model::command_result(
         active == request else {
         return (self, @cmd.none)
       }
-      match result {
+      let (next, command) = match result {
         Ok(_) =>
-          self.show_notice(
-            entry,
-            entry,
-            FeedbackConfirmation,
-            emit,
-            action_emit,
+          (
+            { ..entry, feedback: Some(Submitted(request)), },
+            expire_notice(emit, request),
           )
-        Err(reason) =>
-          self.commit_entry_change(
-            entry,
-            entry.feedback_failed(submitted, reason),
-            @cmd.none,
-            action_emit,
-          )
+        Err(reason) => (entry.feedback_failed(submitted, reason), @cmd.none)
       }
+      self.commit_entry_change(entry, next, command, action_emit)
     }
     RestoreFeedback(input, draft, held) => {
       let entry = self.active(input)

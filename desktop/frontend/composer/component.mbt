@@ -94,7 +94,7 @@ priv struct Entry {
   followup_menu_open : Bool
   image_reads : Int32
   image_error : AttachmentFailure?
-  image_notice_id : Int32?
+  image_warning_id : String?
   feedback : FeedbackStatus?
   attachment_requests : Array[AttachmentRequest]
   attachment_sequence : Int32
@@ -132,7 +132,7 @@ fn Entry::Entry(input : Input) -> Entry {
     followup_menu_open: false,
     image_reads: 0,
     image_error: None,
-    image_notice_id: None,
+    image_warning_id: None,
     feedback: None,
     attachment_requests: input.staged_attachments.mapi((index, source) => {
       id: index + 1,
@@ -395,7 +395,6 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
 #derive(Eq)
 priv struct Model {
   entries : Array[Entry]
-  notice_sequence : Int32
   applied_changes : Int32
   review_context_snapshot : (
     @interop.ConversationIdentity,
@@ -407,7 +406,6 @@ priv struct Model {
 fn Model::Model(input : Input) -> Model {
   {
     entries: [Entry(input)],
-    notice_sequence: 0,
     applied_changes: input.entry_changes.length(),
     review_context_snapshot: None,
   }
@@ -529,7 +527,7 @@ priv enum Msg {
   GoalCancelled
   SubmitRequested
   RetryFeedback
-  NoticeExpired(Int32)
+  NoticeExpired(String)
   QuoteReplied(QuoteReply)
   CommandResultReceived(CommandResult)
   FollowupMenuToggled
@@ -786,39 +784,6 @@ fn Model::commit_entry_change(
 }
 
 ///|
-priv enum InlineNotice {
-  FeedbackConfirmation
-  UnsupportedImage
-}
-
-///|
-fn Model::show_notice(
-  self : Model,
-  previous : Entry,
-  entry : Entry,
-  notice : InlineNotice,
-  emit : @cmd.Emit[Msg],
-  action_emit : @cmd.Emit[Action],
-) -> (Model, @cmd.Cmd) {
-  let id = self.notice_sequence + 1
-  let entry = match notice {
-    FeedbackConfirmation => { ..entry, feedback: Some(Submitted(id)), }
-    UnsupportedImage =>
-      {
-        ..entry,
-        image_error: Some(ImagesUnsupported),
-        image_notice_id: Some(id),
-      }
-  }
-  { ..self, notice_sequence: id, }.commit_entry_change(
-    previous,
-    entry,
-    @cmd.delay(emit(NoticeExpired(id)), 3000),
-    action_emit,
-  )
-}
-
-///|
 priv enum FeedbackSubmission {
   Disabled
   Ready(String)
@@ -880,6 +845,11 @@ fn Model::send_feedback(
 }
 
 ///|
+fn expire_notice(emit : @cmd.Emit[Msg], id : String) -> @cmd.Cmd {
+  @cmd.delay(emit(NoticeExpired(id)), 3000)
+}
+
+///|
 fn Model::update(
   self : Model,
   input : Input,
@@ -890,24 +860,37 @@ fn Model::update(
   let self = self.with_entry_changes_applied(input)
   let entry = self.active(input)
   let self = self.with_entry(entry)
+  fn reject_image(previous : Entry, next : Entry) -> (Model, @cmd.Cmd) {
+    let id = @uuid.mint()
+    let next = {
+      ..next,
+      image_error: Some(ImagesUnsupported),
+      image_warning_id: Some(id),
+    }
+    self.commit_entry_change(
+      previous,
+      next,
+      expire_notice(emit, id),
+      action_emit,
+    )
+  }
   match msg {
     CommandResultReceived(result) =>
       self.command_result(result, emit, action_emit)
     NoticeExpired(id) => {
       for target in self.entries {
-        if target.feedback == Some(Submitted(id)) {
-          return (self.with_entry({ ..target, feedback: None, }), @cmd.none)
-        }
-        if target.image_notice_id == Some(id) {
+        let next = if target.feedback == Some(Submitted(id)) {
+          { ..target, feedback: None, }
+        } else if target.image_warning_id == Some(id) {
           let image_error = match target.image_error {
             Some(ImagesUnsupported) => None
             other => other
           }
-          return (
-            self.with_entry({ ..target, image_error, image_notice_id: None, }),
-            @cmd.none,
-          )
+          { ..target, image_error, image_warning_id: None, }
+        } else {
+          continue
         }
+        return (self.with_entry(next), @cmd.none)
       }
       (self, @cmd.none)
     }
@@ -985,17 +968,11 @@ fn Model::update(
         }
         @image_input.Failed(message) => {
           guard target.image_reads > 0 else { return (self, @cmd.none) }
-          let settled = { ..target, image_reads: target.image_reads - 1, }
+          let next = { ..target, image_reads: target.image_reads - 1, }
           if message is ImagesUnsupported {
-            return self.show_notice(
-              target,
-              settled,
-              UnsupportedImage,
-              emit,
-              action_emit,
-            )
+            return reject_image(target, next)
           }
-          { ..settled, image_error: Some(Image(message)), }
+          { ..next, image_error: Some(Image(message)), }
         }
         @image_input.DocumentsReady(..) | @image_input.NativePicked(_) => target
       }
@@ -1026,13 +1003,7 @@ fn Model::update(
               },
             }
           } else {
-            return self.show_notice(
-              target,
-              target.without_attachment(id),
-              UnsupportedImage,
-              emit,
-              action_emit,
-            )
+            return reject_image(target, target.without_attachment(id))
           }
         Err(message) => target.attachment_failed(id, message)
       }

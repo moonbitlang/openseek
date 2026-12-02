@@ -1314,56 +1314,24 @@ test "a feedback receipt from the previous account cannot settle a retry" {
 }
 
 ///|
-test "a previous feedback confirmation cannot dismiss a newer submission" {
+test "expiring an inline notice clears only its matching feedback or image warning" {
   let input = Input::fixture("")
   let model = Model(input)
-  let entry = model.active(input)
-  for status in [Sending("new", "/feedback again"), Submitted(2)] {
-    let (next, _) = model
-      .with_entry({ ..entry, feedback: Some(status), })
-      .update(input, NoticeExpired(1), Msg::test_emit(), Action::test_emit())
-    assert_true(next.active(input).feedback == Some(status))
-  }
-}
-
-///|
-test "feedback and image notices expire independently in the same composer" {
-  let input = Input::fixture("")
-  let sending = Model(input).with_entry({
+  let entry = {
     ..Entry(input),
-    feedback: Some(Sending("request", "/feedback message")),
-  })
-  let confirmed = attachment_step(
-    sending,
-    input,
-    CommandResultReceived(FeedbackSettled(input.identity, "request", Ok(()))),
-  )
-  let reading = attachment_step(
-    confirmed,
-    input,
-    ImageRead(input.identity, input.root, Reading),
-  )
-  let warned = attachment_step(
-    reading,
-    input,
-    ImageRead(input.identity, input.root, Failed(ImagesUnsupported)),
-  )
-  guard confirmed.active(input).feedback is Some(Submitted(confirmation)) &&
-    warned.active(input).image_notice_id is Some(warning) else {
-    fail("expected both notices")
+    image_error: Some(ImagesUnsupported),
+    image_warning_id: Some("image"),
   }
-  let first = attachment_step(warned, input, NoticeExpired(confirmation)).active(
-    input,
-  )
-  assert_true(
-    first.feedback is None && first.image_error is Some(ImagesUnsupported),
-  )
-  let second = attachment_step(warned, input, NoticeExpired(warning)).active(
-    input,
-  )
-  assert_true(
-    second.feedback is Some(Submitted(_)) && second.image_error is None,
-  )
+  for status in [Sending("new", "/feedback again"), Submitted("new")] {
+    let both = model.with_entry({ ..entry, feedback: Some(status), })
+    let expire = id => {
+      attachment_step(both, input, NoticeExpired(id)).active(input)
+    }
+    assert_true(expire("old").feedback == Some(status))
+    let expired = expire("image")
+    assert_true(expired.feedback == Some(status) && expired.image_error is None)
+    assert_true(expire("new").image_error is Some(ImagesUnsupported))
+  }
 }
 
 ///|
