@@ -6,7 +6,6 @@ priv enum DynamicMessage {
   DSessionWorkspace(String, String)
   DSession(String)
   DConnecting(String)
-  DRestartQuestion(String)
   DDeleteConversation(String)
   DDeleteCloudConversation(String)
   DDeleteWorktreeConversation(String, String)
@@ -59,12 +58,6 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (SimplifiedChinese, DConnecting(p0)) => "正在连接 \{p0}…"
     (TraditionalChinese, DConnecting(p0)) => "正在連線 \{p0}…"
     (Japanese, DConnecting(p0)) => "\{p0} に接続中…"
-    (English, DRestartQuestion(p0)) => "Restart into \{p0}?"
-    (Spanish, DRestartQuestion(p0)) => "¿Reiniciar en \{p0}?"
-    (SimplifiedChinese, DRestartQuestion(p0)) => "重启至 \{p0}？"
-    (TraditionalChinese, DRestartQuestion(p0)) => "重啟至 \{p0}？"
-    (Japanese, DRestartQuestion(p0)) =>
-      "再起動して \{p0} に更新しますか？"
     (English, DDeleteCloudConversation(p0)) =>
       "“\{p0}” will be permanently deleted. This cannot be undone. Published shares will remain."
     (Spanish, DDeleteCloudConversation(p0)) =>

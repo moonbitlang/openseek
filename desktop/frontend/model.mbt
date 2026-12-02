@@ -1635,11 +1635,9 @@ priv struct Model {
   notifications : Array[Notification]
   notification_seq : Int32
   // Where the self-update flow stands, from "never checked" through the
-  // download to the restart. One enum, so "checking", "downloading" and
-  // "confirming" cannot overlap. The channel is always production: the
-  // update manifest lives on the SeekMoon origin and no longer derives
-  // from the chat provider.
-  update_ux : UpdateUx
+  // download to the restart. Owned by the `self_update` subpackage so
+  // "checking", "downloading" and "confirming" cannot overlap.
+  self_update : @self_update.State
   // The host's relay sign-in mirror (`auth.status` reply / `auth.changed`
   // broadcast), None until the first reply. Desktop-window-only UI.
   account : @protocol.AccountSession?
@@ -1893,8 +1891,9 @@ priv enum Msg {
   NotificationExpired(Int32)
   // A toast was clicked: dismiss it now.
   DismissNotification(Int32)
-  // The Settings "Check for updates" button.
-  CheckForUpdates
+  // Self-update subsystem messages (startup/Settings check, download progress,
+  // restart confirmation, and host apply reply).
+  SelfUpdate(@self_update.Msg)
   // An `auth.status` reply or `auth.changed` broadcast: the host's relay
   // sign-in state moved.
   AccountLoaded(
@@ -1933,29 +1932,6 @@ priv enum Msg {
   RemoteAccessSetFailed(String)
   // Proton package metadata returned by the native host.
   AppInfoLoaded(version~ : String, console_url~ : String?)
-  // A `check_update` reply (or its failure, folded into `Unreachable`).
-  // `explicit` says a user asked, which is what decides how loudly each
-  // outcome shows; an installable release starts downloading from here.
-  UpdateCheckFinished(result~ : UpdateCheck, explicit~ : Bool)
-  // The accent update button (sidebar or Settings row): from a restored
-  // offer it retries the download; from a staged release it restarts,
-  // confirming first while a conversation runs.
-  UpdateClicked
-  // The interrupt-confirmation modal's two exits.
-  ConfirmUpdateRestart
-  CancelUpdateRestart
-  // The actor-owned download reports throttled byte progress independently
-  // of the short request that accepted it.
-  UpdateDownloadProgress(downloaded_bytes~ : Int64, total_bytes~ : Int64?)
-  // The host's `update.downloaded` event says the bundle is staged and
-  // verified. It names the version actually staged — the host re-checks
-  // the manifest before downloading, so this can be newer than the one the
-  // frontend's check announced.
-  UpdateDownloaded(version~ : String)
-  // The download or the swap failed; back to Available with a toast.
-  UpdateFailed(message~ : String)
-  // The host swapped the bundle; close the window so `main` can relaunch.
-  UpdateRestartReply(@protocol.ApplyUpdateReply)
   OpenSetup
   OpenSettingsAt(SettingsSection)
   CloseManagementDialog
@@ -2998,7 +2974,7 @@ fn initial_model(
     browser_annotation_generation: 0,
     notifications: [],
     notification_seq: 0,
-    update_ux: UpdateUnknown,
+    self_update: @self_update.State(),
     api_setup: Armed,
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
