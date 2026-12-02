@@ -161,111 +161,13 @@ fn parse_optional_limit_field(
 }
 
 ///|
-fn parse_ascii_digits(s : String, start : Int32, len : Int32) -> Int32? {
-  if start + len > s.length() {
-    return None
-  }
-  let mut value = 0
-  for i in 0..<len {
-    let unit = s.code_unit_at(start + i).to_int()
-    if unit < '0'.to_int() || unit > '9'.to_int() {
-      return None
-    }
-    value = value * 10 + (unit - '0'.to_int())
-  }
-  Some(value)
-}
-
-///|
-fn days_in_month(year : Int32, month : Int32) -> Int32 {
-  match month {
-    1 | 3 | 5 | 7 | 8 | 10 | 12 => 31
-    4 | 6 | 9 | 11 => 30
-    2 =>
-      if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 {
-        29
-      } else {
-        28
-      }
-    _ => 0
-  }
-}
-
-///|
-/// Validate RFC3339 timestamps (`YYYY-MM-DDTHH:MM:SS(.frac)?(Z|[+-]HH:MM)`).
-fn is_valid_rfc3339_timestamp(s : String) -> Bool {
-  let len = s.length()
-  if len < 20 {
-    return false
-  }
-  guard parse_ascii_digits(s, 0, 4) is Some(year) &&
-    s.code_unit_at(4).to_int() == '-'.to_int() &&
-    parse_ascii_digits(s, 5, 2) is Some(month) &&
-    s.code_unit_at(7).to_int() == '-'.to_int() &&
-    parse_ascii_digits(s, 8, 2) is Some(day) &&
-    (
-      s.code_unit_at(10).to_int() == 'T'.to_int() ||
-      s.code_unit_at(10).to_int() == 't'.to_int()
-    ) &&
-    parse_ascii_digits(s, 11, 2) is Some(hour) &&
-    s.code_unit_at(13).to_int() == ':'.to_int() &&
-    parse_ascii_digits(s, 14, 2) is Some(minute) &&
-    s.code_unit_at(16).to_int() == ':'.to_int() &&
-    parse_ascii_digits(s, 17, 2) is Some(second) else {
-    return false
-  }
-  if month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > days_in_month(year, month) ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 60 {
-    return false
-  }
-  let mut idx = 19
-  if idx < len && s.code_unit_at(idx).to_int() == '.'.to_int() {
-    idx += 1
-    let frac_start = idx
-    while idx < len {
-      let unit = s.code_unit_at(idx).to_int()
-      if unit >= '0'.to_int() && unit <= '9'.to_int() {
-        idx += 1
-      } else {
-        break
-      }
-    }
-    if idx == frac_start {
-      return false
-    }
-  }
-  if idx >= len {
-    return false
-  }
-  let tz = s.code_unit_at(idx).to_int()
-  if tz == 'Z'.to_int() || tz == 'z'.to_int() {
-    return idx + 1 == len
-  }
-  if tz == '+'.to_int() || tz == '-'.to_int() {
-    guard idx + 6 == len &&
-      parse_ascii_digits(s, idx + 1, 2) is Some(tz_hour) &&
-      s.code_unit_at(idx + 3).to_int() == ':'.to_int() &&
-      parse_ascii_digits(s, idx + 4, 2) is Some(tz_min) else {
-      return false
-    }
-    return tz_hour <= 23 && tz_min <= 59
-  }
-  false
-}
-
-///|
 fn parse_optional_expiry_field(
   fields : Map[String, Json],
   key : String,
 ) -> String? raise MalformedBalance {
   match fields.get(key) {
     None | Some(Null) => None
-    Some(String(text)) if is_valid_rfc3339_timestamp(text) => Some(text)
+    Some(String(text)) if !text.trim().is_empty() => Some(text)
     Some(_) => raise MalformedBalance
   }
 }

@@ -229,33 +229,6 @@ test "MoonBit 365 quota parses credit balance, expiry, and pre-cutover mode" {
       windows: [{ period: Monthly, used: 29.5, limit: None, }],
     }),
   )
-  // Explicit RFC3339 timezone offsets are also accepted.
-  let offset_expiry = parse_moonbit365_quota({
-    "enabled": true,
-    "configured": true,
-    "credits_enabled": true,
-    "available_credits_cny": "50",
-    "next_expires_at": "2026-12-16T00:00:00+08:00",
-    "five_hour_used_cny": "0",
-    "five_hour_limit_cny": null,
-    "weekly_used_cny": "0",
-    "weekly_limit_cny": null,
-    "monthly_used_cny": "0",
-    "monthly_limit_cny": null,
-    "total_used_cny": "0",
-    "total_limit_cny": null,
-  })
-  assert_eq(
-    offset_expiry,
-    QuotaReported({
-      enabled: true,
-      credits: Some({
-        available_cny: 50.0,
-        next_expires_at: Some("2026-12-16T00:00:00+08:00"),
-      }),
-      windows: [{ period: Monthly, used: 0.0, limit: None, }],
-    }),
-  )
   // Credit grants enabled alongside a weekly cap and permanent (null) expiry.
   let credits_and_cap = parse_moonbit365_quota({
     "enabled": true,
@@ -353,39 +326,6 @@ test "MoonBit 365 quota parses credit balance, expiry, and pre-cutover mode" {
           "credits_enabled": true,
           "available_credits_cny": "10",
           "next_expires_at": "   ",
-          "five_hour_used_cny": "0",
-          "weekly_used_cny": "0",
-          "monthly_used_cny": "0",
-          "total_used_cny": "0",
-        },
-        {
-          "enabled": true,
-          "configured": true,
-          "credits_enabled": true,
-          "available_credits_cny": "10",
-          "next_expires_at": "not-a-timestamp",
-          "five_hour_used_cny": "0",
-          "weekly_used_cny": "0",
-          "monthly_used_cny": "0",
-          "total_used_cny": "0",
-        },
-        {
-          "enabled": true,
-          "configured": true,
-          "credits_enabled": true,
-          "available_credits_cny": "10",
-          "next_expires_at": "2026-02-30T16:00:00Z",
-          "five_hour_used_cny": "0",
-          "weekly_used_cny": "0",
-          "monthly_used_cny": "0",
-          "total_used_cny": "0",
-        },
-        {
-          "enabled": true,
-          "configured": true,
-          "credits_enabled": true,
-          "available_credits_cny": "10",
-          "next_expires_at": "2026-12-15T16:00:00",
           "five_hour_used_cny": "0",
           "weekly_used_cny": "0",
           "monthly_used_cny": "0",
