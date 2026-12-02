@@ -99,7 +99,7 @@ async test "Cloud MCP discovers only client tools without loading Local history"
     dispatch("cloud-a", "tools/call", { "name": "browser_navigate" })
     is { "error": { "code": -32602, .. }, .. },
   )
-  assert_true(state.questions.snapshot().requests.is_empty())
+  assert_true(state.hub.questions.snapshot().requests.is_empty())
   let stale = try {
     let _ = state.cloud_mcp(
       Dispatch(account="other", session="cloud-a", message={}),

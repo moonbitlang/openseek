@@ -142,6 +142,7 @@ test('live questions occupy visible space between the transcript and composer', 
   await expect(card.getByRole('button', { name: 'Option 30', exact: true })).toHaveAttribute('aria-pressed', 'true');
   app.notify('user_questions.changed', { generation: 3, requests: [] });
   await expect(region).toBeHidden();
+  expect(app.requests.filter(r => r.method === 'user_questions.answer')).toHaveLength(0);
 });
 
 test('questions survive reload during a turn, accept choices and text, and queue independently of approvals', async ({ page }) => {
@@ -259,16 +260,4 @@ test('XML question responses render answers and skips live and after reload at 3
       await expect.poll(() => response.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }
   }
-});
-
-test('a terminal question snapshot removes the unanswered card and its draft', async ({ page }) => {
-  const { app } = setup(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const card = page.locator('.user-question-card');
-  await card.locator('textarea').fill('Unsubmitted');
-  app.notify('user_questions.changed', { generation: 2, requests: [] });
-  await expect(card).toHaveCount(0);
-  expect(app.requests.filter(r => r.method === 'user_questions.answer')).toHaveLength(0);
 });

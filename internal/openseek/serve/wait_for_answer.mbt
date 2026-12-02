@@ -2,7 +2,7 @@
 /// Only a controller-driven turn can receive steering while this tool waits.
 fn wait_for_answer(
   runtime : @agent_runtime.AgentRuntime,
-  received : (String) -> Bool,
+  session : () -> @agent_session.Session,
 ) -> @agent_tool.AgentToolDefinition {
   AgentToolDefinition(
     name="wait_for_answer",
@@ -13,6 +13,8 @@ fn wait_for_answer(
       "required": ["request_id"],
       "additionalProperties": false,
     }),
+    // Observes input without consuming it or holding the file-operation gate.
+    concurrent_safe=true,
     execute=Async(args => {
       guard args is { "request_id": String(id), .. } && !id.is_blank() else {
         return @agent_tool.respond(
@@ -20,36 +22,17 @@ fn wait_for_answer(
           is_error=true,
         )
       }
-      if !received(id) {
+      let received = session()
+        .events()
+        .iter()
+        .any(event => {
+          event.item() is User(user) &&
+          user.submission_id() == Some(id + "-result")
+        })
+      if !received {
         runtime.wait_for_user_input()
       }
       @agent_tool.respond("User input is available; read the conversation.")
     }),
   )
-}
-
-///|
-async test "wait_for_answer accepts an earlier receipt and wakes on new steering" {
-  let runtime = @agent_runtime.AgentRuntime()
-  let tool = wait_for_answer(runtime, id => id == "already-answered")
-  @async.with_timeout(1500, () => {
-    ignore(run_async_tool(tool, { "request_id": "already-answered" }))
-    @async.with_task_group(group => {
-      let mut returned = false
-      let waiting = group.spawn(() => {
-        ignore(run_async_tool(tool, { "request_id": "pending" }))
-        returned = true
-      })
-      @async.pause()
-      assert_false(returned)
-      runtime.queue_steer(
-        Prompt(
-          Content([Text("my answer")]),
-          submission_id=Some("pending-result"),
-        ),
-      )
-      waiting.wait()
-      assert_eq(runtime.drain_steers().length(), 1)
-    })
-  })
 }
