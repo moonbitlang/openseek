@@ -7228,7 +7228,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      (Some(count("width", n, MaxScouts)), rest)
           #|    _ => (None, argv)
           #|  }
-          #|  let matches = simplify_command.parse(argv=args)
+          #|  let matches = @argparse.parse(simplify_command, argv=args)
           #|  let values = (name : String) => matches.values.get_or_default(name, [])
           #|  fn limit(name : String, maximum : Int32, fallback : Int32) -> Int32 raise {
           #|    values(name).fold(init=fallback, (_, raw) => {
