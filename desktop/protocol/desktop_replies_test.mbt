@@ -2105,3 +2105,35 @@ test "file read limits are optional and round trip only when requested" {
   }
   assert_true(malformed)
 }
+
+///|
+test "update restart outcomes, interruption and large byte counts round-trip" {
+  for
+    reply in [
+      @protocol.ApplyUpdateReply::CloseWindow,
+      RestartRequested,
+      RetryRestart(reason="busy"),
+    ] {
+    assert_eq(
+      (@json.from_json(reply.to_json()) : @protocol.ApplyUpdateReply),
+      reply,
+    )
+  }
+  let interrupted : @protocol.CheckUpdateReply = InstallInterrupted(
+    version="1.2.3",
+  )
+  assert_eq(
+    (@json.from_json(interrupted.to_json()) : @protocol.CheckUpdateReply),
+    interrupted,
+  )
+  let progress : @protocol.UpdateDownloadProgressPayload = {
+    downloaded_bytes: 3100000000L,
+    total_bytes: Some(3200000000L),
+  }
+  assert_eq(
+    (
+      @json.from_json(progress.to_json()) :
+      @protocol.UpdateDownloadProgressPayload),
+    progress,
+  )
+}

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import { createServer } from "node:http";
@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { Release } from "./release.mjs";
+import { signWindowsUpdate, windowsManifest, windowsSignature } from "./windows-update.mjs";
 
 async function server(t, respond) {
   const server = createServer(respond);
@@ -85,6 +86,7 @@ const browserPage = '<div id="app"></div><script type="module" src="/assets/fron
 
 test("verify checks the current Browser bundle the API serves", async t => {
   const release = new Release();
+  t.mock.method(release, "verifyPublicWindowsUpdate", async () => {});
   release.dist = await fs.mkdtemp(join(tmpdir(), "openseek-release-"));
   t.after(() => fs.rm(release.dist, { recursive: true, force: true }));
   t.mock.method(release, "moduleVersion", async () => "0.1.9");
@@ -239,6 +241,15 @@ const ReleaseFiles = {
   android: "MoonBit365-android.apk",
   "windows-x64": "MoonBit365-windows-x64-setup.exe",
 };
+const GithubFiles = [...Object.values(ReleaseFiles), windowsManifest, windowsSignature];
+const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+  modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" },
+});
+
+async function signFixture(release) {
+  const target = release.windowsTarget("v0.1.9");
+  await signWindowsUpdate({ ...target, privateKey, path: join(release.dist, ReleaseFiles["windows-x64"]) });
+}
 
 const LegacyReleaseFiles = {
   "macos-arm64": "SeekMoon.app.zip",
@@ -264,9 +275,11 @@ async function githubFixture(t, { published = false } = {}) {
   t.mock.method(release, "unpackBrowser", async () => {});
   t.mock.method(release, "isPublished", async () => published);
   t.mock.method(release, "env", name => {
+    if (name === "OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY") return publicKey;
     assert.equal(name, "GITHUB_SHA");
     return "0123456789abcdef";
   });
+  await signFixture(release);
   const releases = new Map();
   const github = args => {
     const [command, subcommand, tag] = args;
@@ -333,14 +346,14 @@ test("upload attaches every artifact to a new draft tagged at the built commit, 
   const stage = t.mock.method(release, "fetchJson", async (path, options) => {
     assert.equal(path, "/desktop/releases/v0.1.9/SeekMoon.browser.tar.gz?platform=browser");
     assert.equal(options.method, "PUT");
-    assert.deepEqual(releases.get("v0.1.9").assets.map(asset => asset.name), Object.values(ReleaseFiles),
+    assert.deepEqual(releases.get("v0.1.9").assets.map(asset => asset.name), GithubFiles,
       "every asset is on GitHub before the API sees the Browser");
     return { sha256: createHash("sha256").update(options.body).digest("hex") };
   });
   await release.run("upload", "v0.1.9");
   const [create] = ghCalls(gh, "create");
   assert.equal(create[create.indexOf("--target") + 1], "0123456789abcdef");
-  assert.deepEqual(releases.get("v0.1.9").assets.map(asset => asset.name), Object.values(ReleaseFiles));
+  assert.deepEqual(releases.get("v0.1.9").assets.map(asset => asset.name), GithubFiles);
   assert.equal(releases.get("v0.1.9").draft, true, "upload never makes a release public");
   assert.equal(stage.mock.callCount(), 1);
 
@@ -377,7 +390,7 @@ test("upload moves an earlier commit's draft to the built commit before replacin
   const uploads = gh.mock.calls.map(call => call.arguments[0]);
   assert.ok(uploads.indexOf(edit) < uploads.findIndex(args => args[1] === "upload"), "the target moves before any asset");
   assert.equal(releases.get("v0.1.9").target_commitish, "0123456789abcdef");
-  assert.deepEqual(releases.get("v0.1.9").assets.map(asset => asset.name), Object.values(ReleaseFiles));
+  assert.deepEqual(releases.get("v0.1.9").assets.map(asset => asset.name), GithubFiles);
 });
 
 test("upload removes superseded legacy assets when retrying a pre-rename draft", async t => {
@@ -397,7 +410,7 @@ test("upload removes superseded legacy assets when retrying a pre-rename draft",
     "SeekMoon.app.zip",
     "SeekMoon.dmg",
   ]);
-  assert.deepEqual(releases.get("v0.1.9").assets.map(asset => asset.name).sort(), Object.values(ReleaseFiles).sort());
+  assert.deepEqual(releases.get("v0.1.9").assets.map(asset => asset.name).sort(), [...GithubFiles].sort());
 });
 
 test("upload refuses a public release built from another commit", async t => {
@@ -415,7 +428,16 @@ test("upload refuses a public release built from another commit", async t => {
 
 test("upload adopts a public release's assets instead of replacing them with a rebuild", async t => {
   const { release, releases, gh } = await githubFixture(t, { published: true });
-  releases.set("v0.1.9", publicRelease("v0.1.9"));
+  const canonical = publicRelease("v0.1.9");
+  const setup = canonical.assets.find(asset => asset.name === ReleaseFiles["windows-x64"]);
+  await fs.writeFile(join(release.dist, setup.name), setup.bytes);
+  await signFixture(release);
+  for (const file of [windowsManifest, windowsSignature]) {
+    canonical.assets.push(asset(file, await fs.readFile(join(release.dist, file))));
+    await fs.writeFile(join(release.dist, file), "rebuilt on retry");
+  }
+  await fs.writeFile(join(release.dist, setup.name), "rebuilt installer");
+  releases.set("v0.1.9", canonical);
   const request = t.mock.method(release, "fetchJson", async () => assert.fail("must not replace the published Browser"));
   await release.upload("v0.1.9");
   assert.equal(ghCalls(gh, "create").length + ghCalls(gh, "upload").length, 0);
@@ -427,7 +449,8 @@ test("upload adopts a public release's assets instead of replacing them with a r
 
 test("publish makes the release public and latest before the API publishes GitHub's metadata", async t => {
   const { release, releases, gh } = await githubFixture(t);
-  releases.set("v0.1.9", { ...publicRelease("v0.1.9", file => Buffer.from(`built ${file}`)), draft: true });
+  const draft = publicRelease("v0.1.9", file => readFileSync(join(release.dist, file)), GithubFiles);
+  releases.set("v0.1.9", { ...draft, draft: true });
   let published;
   t.mock.method(release, "fetchJson", async (path, options) => {
     if (path === "/desktop/releases/v0.1.9/publish") {
@@ -448,15 +471,57 @@ test("publish makes the release public and latest before the API publishes GitHu
   assert.equal(ghCalls(gh, "edit").length, 1);
 });
 
+test("public Windows channel authenticates the exact manifest and versioned installer", async t => {
+  const { release } = await githubFixture(t);
+  const version = "v0.1.9";
+  const target = release.windowsTarget(version);
+  const endpoint = "https://github.com/owner/repo/releases/latest/download/windows-update.json";
+  const setup = await fs.readFile(join(release.dist, ReleaseFiles["windows-x64"]));
+  const expected = { size: setup.length, sha256: createHash("sha256").update(setup).digest("hex") };
+  const document = await fs.readFile(join(release.dist, windowsManifest));
+  const signature = await fs.readFile(join(release.dist, windowsSignature));
+  const assets = new Map([[endpoint, document], [endpoint + ".sig", signature], [target.url, setup]]);
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    requests.push(url);
+    assert.ok(assets.has(url), url);
+    return new Response(assets.get(url));
+  });
+  const check = () => release.verifyPublicWindowsUpdate(version, "latest/download", expected);
+  await check();
+  assert.deepEqual(requests, [endpoint, endpoint + ".sig", target.url]);
+  assets.set(endpoint, document.toString("utf8").trim());
+  await assert.rejects(check(), /Invalid Windows manifest signature/);
+  assets.set(endpoint, document);
+  assets.set(target.url, Buffer.concat([setup, Buffer.from("changed")]));
+  await assert.rejects(check(), /installer digest or size mismatch/);
+  assets.set(target.url, setup);
+  const modified = JSON.parse(document);
+  modified.platforms["win32-x64"].signature = "00";
+  const bad = Buffer.from(JSON.stringify(modified));
+  assets.set(endpoint, bad);
+  assets.set(endpoint + ".sig", sign("sha256", bad, privateKey).toString("hex"));
+  await assert.rejects(check(), /Invalid Windows installer signature/);
+});
+
+test("signing rejects a mismatched package key or missing private key", async t => {
+  const { release } = await githubFixture(t);
+  const target = { ...release.windowsTarget("v0.1.9"), path: join(release.dist, ReleaseFiles["windows-x64"]) };
+  await assert.rejects(signWindowsUpdate(target), /OPENSEEK_WINDOWS_UPDATE_PRIVATE_KEY/);
+  const other = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  await assert.rejects(signWindowsUpdate({ ...target, privateKey: other.privateKey }), /does not match the packaged public key/);
+});
+
 for (const scenario of [
   { name: "a missing asset", change: assets => assets.filter(asset => asset.name !== "MoonBit365-android.apk"), error: /has no MoonBit365-android\.apk/ },
   { name: "an asset without a digest", change: assets => assets.map(asset => ({ ...asset, digest: null })), error: /no SHA-256 digest/ },
   { name: "an asset other than the built one", change: assets => assets.map(asset => asset.name === "MoonBit365.dmg" ? { ...asset, size: 1 } : asset), error: /does not match the built artifact: macos-arm64-dmg/ },
   { name: "a superseded legacy asset", change: assets => [...assets, asset("SeekMoon.dmg", Buffer.from("legacy"))], error: /superseded assets: SeekMoon\.dmg/ },
+  { name: "a missing updater signature", change: assets => assets.filter(asset => asset.name !== windowsSignature), error: /has no windows-update\.json\.sig/ },
 ]) {
   test(`publish refuses ${scenario.name} before making the release public`, async t => {
     const { release, releases, gh } = await githubFixture(t);
-    const draft = { ...publicRelease("v0.1.9", file => Buffer.from(`built ${file}`)), draft: true };
+    const draft = { ...publicRelease("v0.1.9", file => readFileSync(join(release.dist, file)), GithubFiles), draft: true };
     releases.set("v0.1.9", { ...draft, assets: scenario.change(draft.assets) });
     const request = t.mock.method(release, "fetchJson", async () => assert.fail("must not publish"));
     await assert.rejects(release.publish("v0.1.9", { fromCheckout: true }), scenario.error);

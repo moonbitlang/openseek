@@ -40,8 +40,9 @@ fn app_runtime_dir(executable : String) -> @pathx.Path? {
 fn state_dir_name(executable : String) -> String {
   // The debug package the build makes is `MoonBit365Dev.app`; a release bundle
   // copied aside for local verification is usually `MoonBit365-dev.app`. Keep
-  // recognizing legacy `SeekMoon*.app` bundles and keep the directory name
-  // unchanged until state-directory migration.
+  // recognizing legacy `SeekMoon*.app` bundles. The Windows installer moves
+  // a colliding program away from this stable data root: stored workspace
+  // paths, Git worktrees and Codex rollout paths can all be absolute.
   if executable.contains("MoonBit365Dev.app") ||
     executable.contains("MoonBit365-dev.app") ||
     executable.contains("MoonBit365 Dev.app") ||

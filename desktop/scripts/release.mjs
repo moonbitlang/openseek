@@ -20,6 +20,9 @@
 // OPENSEEK_DEPLOY_TOKEN, GITHUB_REPOSITORY (owner/name), and an authenticated
 // gh CLI; upload also needs GITHUB_SHA, the commit a new release tags. verify
 // needs only OPENSEEK_API_ORIGIN and the checkout's archives in dist/.
+// Signed Windows releases also require GITHUB_REPOSITORY and the packaged
+// OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY for verification. The private signing
+// key is consumed only by windows-update.mjs when building the installer.
 //
 // browser releases only the console: it stages dist/'s Browser archive with the
 // API and selects it, leaving latest.json and GitHub untouched. Its version is
@@ -33,6 +36,7 @@ import { appendFile, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { windowsManifest, windowsSignature, verifyWindowsInstaller, verifyWindowsManifest } from "./windows-update.mjs";
 
 // Everything one release ships, in upload order. `file` is both the name in
 // dist/ and the asset name in the version's GitHub release; `label` names the
@@ -48,6 +52,11 @@ const Artifacts = [
   { platform: "windows-x64", label: "Windows installer", file: "MoonBit365-windows-x64-setup.exe", legacyFile: "SeekMoon-windows-x64-setup.exe" },
 ];
 const Browser = Artifacts.find(artifact => artifact.platform === "browser");
+const Windows = Artifacts.find(artifact => artifact.platform === "windows-x64");
+// These assets belong to GitHub. The legacy download API still receives
+// precisely the platform list above.
+const WindowsMetadata = [{ file: windowsManifest }, { file: windowsSignature }];
+const GithubArtifacts = [...Artifacts, ...WindowsMetadata];
 
 // The Desktop modules released under one version, relative to `desktop/`,
 // each with the sibling modules its manifest pins.
@@ -132,7 +141,7 @@ export class Release {
       throw new Error(`GitHub reports no valid size for ${asset.name}`);
     }
     if (local && (asset.size !== local.size || sha256 !== local.sha256)) {
-      throw new Error(`GitHub asset does not match the built artifact: ${artifact.platform}`);
+      throw new Error(`GitHub asset does not match the built artifact: ${artifact.platform ?? artifact.file}`);
     }
     return { file: asset.name, size: asset.size, sha256 };
   }
@@ -267,8 +276,8 @@ export class Release {
       // replacing them with a nondeterministic rebuild.
       console.log(`${version} is already public on GitHub; reusing its assets`);
       this.gh(["release", "download", version, "--repo", repository, "--dir", this.dist, "--clobber",
-        ...Artifacts.flatMap(artifact => ["--pattern", artifact.file])]);
-      for (const artifact of Artifacts) this.githubAsset(release, artifact, await this.localArtifact(artifact));
+        ...GithubArtifacts.flatMap(artifact => ["--pattern", artifact.file])]);
+      for (const artifact of GithubArtifacts) this.githubAsset(release, artifact, await this.localArtifact(artifact));
     } else {
       // Until the release is public, a retry replaces the provisional assets
       // of an earlier attempt, and the tag it will create follows them to
@@ -287,7 +296,7 @@ export class Release {
           this.gh(["release", "delete-asset", version, stale.name, "--repo", repository, "--yes"]);
         }
       }
-      for (const artifact of Artifacts) {
+      for (const artifact of GithubArtifacts) {
         const local = await this.localArtifact(artifact);
         this.gh(["release", "upload", version, local.path, "--repo", repository, "--clobber"]);
       }
@@ -296,11 +305,12 @@ export class Release {
       if (stale.length > 0) {
         throw new Error(`GitHub draft ${version} still has superseded assets: ${stale.map(asset => asset.name).join(", ")}`);
       }
-      for (const artifact of Artifacts) {
+      for (const artifact of GithubArtifacts) {
         this.githubAsset(release, artifact, await this.localArtifact(artifact));
-        console.log(`${artifact.platform} verified on GitHub`);
+        console.log(`${artifact.file} verified on GitHub`);
       }
     }
+    await this.verifyLocalWindowsUpdate(version);
     await this.unpackBrowser();
     if (await this.isPublished(version)) {
       console.log(`${version} is ready to publish again`);
@@ -363,6 +373,38 @@ export class Release {
     this.commandRun("tar", ["-xzf", join(this.dist, Browser.file), "-C", this.dist]);
   }
 
+  windowsTarget(version) {
+    return {
+      version: version.replace(/^v/, ""),
+      url: `https://github.com/${this.repository()}/releases/download/${version}/${Windows.file}`,
+      publicKey: this.env("OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY"),
+    };
+  }
+
+  async verifyLocalWindowsUpdate(version) {
+    const target = this.windowsTarget(version);
+    const entry = verifyWindowsManifest(await readFile(join(this.dist, windowsManifest)),
+      await readFile(join(this.dist, windowsSignature), "utf8"), target);
+    await verifyWindowsInstaller(createReadStream(join(this.dist, Windows.file)), entry, target.publicKey);
+  }
+
+  async verifyPublicWindowsUpdate(version, channel, expected) {
+    const base = `https://github.com/${this.repository()}/releases/${channel}`;
+    const get = async url => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`GET ${url} failed: HTTP ${response.status}`);
+      return response;
+    };
+    const target = this.windowsTarget(version);
+    const document = Buffer.from(await (await get(`${base}/${windowsManifest}`)).arrayBuffer());
+    const signature = await (await get(`${base}/${windowsSignature}`)).text();
+    const entry = verifyWindowsManifest(document, signature, target);
+    if (entry.sha256 !== expected.sha256 || entry.size !== expected.size) {
+      throw new Error("Windows update points to a different installer than the release");
+    }
+    await verifyWindowsInstaller((await get(entry.url)).body, entry, target.publicKey);
+  }
+
   // Publish and rollback share the same API contract. The runner supplies the
   // filenames, SHA-256 digests and sizes GitHub reports; the API knows only
   // the public release base URL and owns latest.json generation.
@@ -384,6 +426,17 @@ export class Release {
       const local = fromCheckout ? await this.localArtifact(artifact) : undefined;
       const served = this.githubAsset(release, artifact, local, { allowLegacy: !fromCheckout });
       platforms[artifact.platform] = { file: served.file, sha256: served.sha256, size: served.size };
+    }
+    if (fromCheckout) {
+      for (const metadata of WindowsMetadata) {
+        this.githubAsset(release, metadata, await this.localArtifact(metadata));
+      }
+      await this.verifyLocalWindowsUpdate(version);
+    } else if (WindowsMetadata.some(({ file }) => release.assets.some(asset => asset.name === file))) {
+      // Old releases predate this channel. For a signed rollback, authenticate
+      // the immutable release before switching GitHub's latest pointer to it.
+      for (const metadata of WindowsMetadata) this.githubAsset(release, metadata);
+      await this.verifyPublicWindowsUpdate(version, `download/${version}`, platforms[Windows.platform]);
     }
 
     // The manifest sends clients to these assets, which anonymous clients can
@@ -434,6 +487,7 @@ export class Release {
     this.verifyManifest(manifest, version, platforms);
 
     await this.verifyDownloads(manifest);
+    await this.verifyPublicWindowsUpdate(version, "latest/download", platforms[Windows.platform]);
 
     const consoleUrl = await this.verifyConsole(version.replace(/^v/, ""));
 

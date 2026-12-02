@@ -17,9 +17,10 @@ pub(all) enum Message {
   UpdateTo(String)
   RestartToInstall(String)
   CannotInstallUpdate(String)
+  InstallInterrupted(String)
   RestartingVersion(String)
-  DownloadProgress(String, Int32, Int32, Int32)
-  DownloadBytes(String, Int32)
+  DownloadProgress(String, Int32, Int64, Int64)
+  DownloadBytes(String, Int64)
   DownloadVersion(String)
   Status
   Account

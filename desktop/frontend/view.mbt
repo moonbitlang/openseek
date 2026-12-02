@@ -1164,6 +1164,16 @@ fn update_check_controls(
             @settings.text(locale, CannotInstallUpdate(version)),
           ),
         )
+        controls.push(
+          @html.a(
+            class="button secondary setting-link",
+            href=@downloads.ReleasesUrl,
+            escape=true,
+            target=Blank,
+            rel="noopener",
+            @sidebar_messages.text(locale, DownloadApps),
+          ),
+        )
       }
     UpdateReady(version~) =>
       // The release is staged; this button is the restart the flow waits for.

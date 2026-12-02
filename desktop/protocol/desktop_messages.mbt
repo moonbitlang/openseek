@@ -1754,7 +1754,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 18
+pub const HostProtocolRevision : Int32 = 19
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads
@@ -1791,8 +1791,8 @@ pub impl ToJson for AppInfoReply with fn to_json(self) {
 ///|
 #derive(Debug, Eq)
 pub(all) struct UpdateDownloadProgressPayload {
-  downloaded_bytes : Int32
-  total_bytes : Int32?
+  downloaded_bytes : Int64
+  total_bytes : Int64?
 }
 
 ///|

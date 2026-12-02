@@ -1269,10 +1269,12 @@ pub impl FromJson for RevealPathReply with fn from_json(json, path) {
 }
 
 ///|
-/// Reply to `apply_update`: the swap succeeded and the window may close.
+/// The renderer closes the macOS bundle or leaves restart ownership with the Windows host.
 #derive(Debug, Eq)
-pub(all) struct ApplyUpdateReply {
-  applied : Bool
+pub(all) enum ApplyUpdateReply {
+  CloseWindow
+  RestartRequested
+  RetryRestart(reason~ : String)
 }
 
 ///|
@@ -2196,6 +2198,7 @@ pub(all) enum CheckUpdateReply {
   Unreachable(reason~ : String)
   Malformed(reason~ : String)
   Broken(version~ : String, reason~ : String)
+  InstallInterrupted(version~ : String)
 }
 
 ///|
@@ -2217,6 +2220,8 @@ pub impl ToJson for CheckUpdateReply with fn to_json(self) {
     }
     Unreachable(reason~) => { "kind": "unreachable", "reason": reason }
     Malformed(reason~) => { "kind": "malformed", "reason": reason }
+    InstallInterrupted(version~) =>
+      { "kind": "install_interrupted", "version": version }
     Broken(version~, reason~) =>
       { "kind": "broken", "version": version, "reason": reason }
   }
@@ -2243,6 +2248,14 @@ pub impl FromJson for CheckUpdateReply with fn from_json(json, path) {
         _ => None
       }
       Available(version~, installable~, unavailable_reason~)
+    }
+    "install_interrupted" => {
+      guard fields.get("version") is Some(String(version)) else {
+        raise JsonDecodeError(
+          (path.add_key("version"), "missing interrupted update version"),
+        )
+      }
+      InstallInterrupted(version~)
     }
     "unreachable" => {
       guard fields.get("reason") is Some(String(reason)) else {
@@ -3747,17 +3760,24 @@ pub impl ToJson for OpenPathDirectoryTarget with fn to_json(self) {
 ///|
 pub impl FromJson for ApplyUpdateReply with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "ApplyUpdateReply")
-  {
-    applied: @json.from_json(
-      object.required_json("applied"),
-      path=path.add_key("applied"),
-    ),
+  match object.required_string("kind") {
+    "close_window" => CloseWindow
+    "restart_requested" => RestartRequested
+    "retry_restart" => RetryRestart(reason=object.required_string("reason"))
+    _ =>
+      raise JsonDecodeError(
+        (path.add_key("kind"), "unknown update restart result"),
+      )
   }
 }
 
 ///|
 pub impl ToJson for ApplyUpdateReply with fn to_json(self) {
-  { "applied": Json(self.applied) }
+  match self {
+    CloseWindow => { "kind": "close_window" }
+    RestartRequested => { "kind": "restart_requested" }
+    RetryRestart(reason~) => { "kind": "retry_restart", "reason": reason }
+  }
 }
 
 ///|

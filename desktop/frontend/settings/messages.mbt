@@ -8,9 +8,10 @@ pub(all) enum Message {
   UpdateTo(String)
   RestartToInstall(String)
   CannotInstallUpdate(String)
+  InstallInterrupted(String)
   RestartingVersion(String)
-  DownloadProgress(String, Int32, Int32, Int32)
-  DownloadBytes(String, Int32)
+  DownloadProgress(String, Int32, Int64, Int64)
+  DownloadBytes(String, Int64)
   DownloadVersion(String)
   Status
   Account
@@ -365,6 +366,16 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "重啟以安裝 \{version}"
     (Japanese, RestartToInstall(version)) =>
       "再起動して \{version} をインストール"
+    (English, InstallInterrupted(version)) =>
+      "The update to \{version} did not finish. You can retry it."
+    (Spanish, InstallInterrupted(version)) =>
+      "La actualización a \{version} no terminó. Puedes volver a intentarlo."
+    (SimplifiedChinese, InstallInterrupted(version)) =>
+      "更新到 \{version} 未完成，可以重试。"
+    (TraditionalChinese, InstallInterrupted(version)) =>
+      "更新至 \{version} 未完成，可以重試。"
+    (Japanese, InstallInterrupted(version)) =>
+      "\{version} への更新が完了しませんでした。もう一度お試しください。"
     (English, CannotInstallUpdate(version)) =>
       "\{version} is available, but this build cannot install updates."
     (Spanish, CannotInstallUpdate(version)) =>

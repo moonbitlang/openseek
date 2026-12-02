@@ -199,6 +199,19 @@ fn main {
   // window to the front. It also gives Proton exclusive ownership of the
   // persistent browser profile used by localStorage.
   let single_instance = single_instance_wanted(matches, development~)
+  let windows_updates = if @core_async.platform is Windows &&
+    single_instance &&
+    resources.packaged {
+    configure_windows_updates(app, resources) catch {
+      error if @core_async.is_being_cancelled() => raise error
+      error => {
+        log_windows_update_error("Windows update channel unavailable", error)
+        false
+      }
+    }
+  } else {
+    false
+  }
   let app = if single_instance { app..single_instance() } else { app }
   let app = app..debug_level(1)
   // Proton auto-fills only the Application menu; Edit and Window must be
@@ -305,6 +318,11 @@ fn main {
   app.setup(context => {
     let group = context.task_group()
     is_primary = true
+    if windows_updates && runtime_dir is Some(dir) {
+      state
+      .host_state()
+      .set_windows_updater(windows_updater(context, dir, app_version))
+    }
     // Before the bridge: it prepares the workspace registry first, and
     // no page may attach to a host that has not.
     start_backend(group, state, views)

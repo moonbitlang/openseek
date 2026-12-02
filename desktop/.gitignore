@@ -26,6 +26,7 @@ e2e/test-results/
 # target/, because a project config's relative paths resolve against its own
 # directory.
 /proton.project.dev.json
+/proton.project.windows-*.json
 # The empty file redirected into one-shot child runs as stdin. It normally
 # lives in the per-user runtime dir; with no runtime dir (tests, and any bare
 # invocation) `prepare_engine_stdin` falls back to `<program>.stdin` beside the

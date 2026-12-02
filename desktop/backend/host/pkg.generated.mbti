@@ -60,6 +60,7 @@ pub struct HostResources {
 pub fn HostResources::from_path() -> Self
 
 type HostState
+pub fn HostState::set_windows_updater(Self, WindowsUpdater) -> Unit
 pub async fn HostState::sync_builtin_skills(Self, () -> Unit) -> Unit
 pub async fn HostState::viz_assets(Self) -> VizAssets
 
@@ -68,6 +69,12 @@ pub struct VizAssets {
   bundle : String
 }
 pub async fn VizAssets::read(Self) -> (String, String)
+
+pub(all) struct WindowsUpdater {
+  check : async () -> @protocol.CheckUpdateReply
+  download : async (async (@protocol.UpdateDownloadProgressPayload) -> Unit) -> String
+  restart : async () -> Unit
+}
 
 // Type aliases
 
