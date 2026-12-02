@@ -148,9 +148,9 @@ moonrun _build/wasm/debug/build/moonbitlang/openseek_tui/openseek_tui.wasm -- \
 ## Publishing
 
 The module is published to mooncakes as `moonbitlang/openseek_tui` by the
-repository's `publish-openseek-tui` workflow
-(`.github/workflows/publish-openseek-tui.yml`, run manually via workflow
-dispatch) using the organization's mooncakes token.
+repository's `Publish Mooncakes` workflow
+(`.github/workflows/publish-mooncakes.yml`, dispatched manually with
+`module=openseek_tui`) using the organization's mooncakes token.
 
 It is released in lockstep with the engine: `moonbitlang/openseek_tui@X`
 imports and runs `moonbitlang/openseek@X`. The release PR that bumps the root
@@ -158,10 +158,9 @@ imports and runs `moonbitlang/openseek@X`. The release PR that bumps the root
 `version` and `moonbitlang/openseek` import, `EngineModuleVersion` in
 `cmd/tui/main.mbt`, and the cram fixtures to `X` (tests and a CI step fail
 until they agree). The workflow checks the staged package against the registry,
-so dispatch it after
-`publish-openseek-protocol` (when the protocol changed) and `publish-openseek`,
-and check that the engine release has a published linear-Wasm build, since that
-is what `moonx` downloads.
+so dispatch it after publishing `protocol` (when the protocol changed) and
+`root`, and check that the engine release has a published linear-Wasm build,
+since that is what `moonx` downloads.
 
 ## History
 
