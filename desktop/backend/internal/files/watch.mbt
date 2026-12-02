@@ -51,6 +51,17 @@ priv struct FsWatchActive {
 }
 
 ///|
+fn watch_interest(
+  payload : @protocol.WatchWorkspacePayload,
+) -> @watch.WatchInterest {
+  WatchInterest(
+    files=payload.files,
+    directories=payload.directories,
+    recursive=payload.recursive.unwrap_or(false),
+  )
+}
+
+///|
 /// A repeated request is idempotent only when it names the same concrete
 /// generation and effective pruning rules. A different generation always
 /// activates a replacement and emits its own baseline; renaming an active
@@ -68,7 +79,7 @@ async fn FsWatchRequest::keeps_active_watcher(
           return true
         }
       }
-      let interest = @watch.WatchInterest(payload)
+      let interest = watch_interest(payload)
       if target.alive.val &&
         root == target.root &&
         interest == target.interest &&
@@ -133,7 +144,7 @@ async fn FsWatchRequest::activate(
       }
       let target : FsWatchTarget = {
         root,
-        interest: WatchInterest(payload),
+        interest: watch_interest(payload),
         generation: payload.generation,
         alive: Ref(true),
       }

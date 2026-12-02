@@ -31,17 +31,39 @@ async fn locations(
 }
 
 ///|
-/// Dispatch a remote editor request inside the workspace selected by the host.
-/// The host authorizes regular files and returns their normalized relative path.
-pub async fn query(
-  state : @language.MoonCliState,
+struct Workspace {
+  state : @language.MoonCliState
+  root : @pathx.Absolute
+  core : @pathx.Absolute
+  check_file : async (String, String) -> String
+  publish : async (String, Json) -> Unit
+}
+
+///|
+/// Bind one host-authorized workspace to its Moon executable and standard library.
+/// The host checks regular files and returns their normalized relative paths.
+pub fn Workspace::Workspace(
   root~ : @pathx.Absolute,
+  command~ : String,
   core~ : @pathx.Absolute,
-  operation~ : String,
-  body~ : Json,
   check_file~ : async (String, String) -> String,
   publish~ : async (String, Json) -> Unit,
+) -> Workspace {
+  let state = @language.MoonCliState(lookup=(_, _) => Some(root), toolchain=() => {
+    command,
+    env: None,
+    stdlib_root: Some(core),
+  })
+  { state, root, core, check_file, publish, }
+}
+
+///|
+pub async fn Workspace::query(
+  self : Workspace,
+  operation : String,
+  body : Json,
 ) -> Json {
+  let { state, root, core, check_file, publish, } = self
   async fn file(extra : Array[String]) -> Json {
     guard body is Object(fields) &&
       fields.keys().all(k => k == "path" || k == "source" || extra.contains(k)) else {

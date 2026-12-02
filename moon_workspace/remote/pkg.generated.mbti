@@ -3,12 +3,10 @@ package "moonbitlang/moon_workspace/remote"
 
 import {
   "moonbitlang/core/json",
-  "moonbitlang/moon_workspace/language",
   "moonbitlang/moon_workspace/pathx",
 }
 
 // Values
-pub async fn query(@language.MoonCliState, root~ : @pathx.Absolute, core~ : @pathx.Absolute, operation~ : String, body~ : @json.Json, check_file~ : async (String, String) -> String, publish~ : async (String, @json.Json) -> Unit) -> @json.Json
 
 // Errors
 pub(all) suberror RequestError {
@@ -16,6 +14,9 @@ pub(all) suberror RequestError {
 }
 
 // Types and methods
+type Workspace
+pub fn Workspace::Workspace(root~ : @pathx.Absolute, command~ : String, core~ : @pathx.Absolute, check_file~ : async (String, String) -> String, publish~ : async (String, @json.Json) -> Unit) -> Self
+pub async fn Workspace::query(Self, String, @json.Json) -> @json.Json
 
 // Type aliases
 

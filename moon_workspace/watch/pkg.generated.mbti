@@ -20,7 +20,7 @@ pub struct WatchInterest {
   directories : @set.Set[@pathx.Relative]
   recursive : Bool
 }
-pub fn WatchInterest::WatchInterest(@types.WatchWorkspacePayload) -> Self
+pub fn WatchInterest::WatchInterest(files~ : Array[String], directories~ : Array[String], recursive~ : Bool) -> Self
 
 pub struct Watcher(@fs.Watcher)
 pub fn Watcher::close(Self) -> Unit

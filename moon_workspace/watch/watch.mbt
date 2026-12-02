@@ -12,14 +12,12 @@ pub struct WatchInterest {
 
 ///|
 pub fn WatchInterest::WatchInterest(
-  payload : @protocol.WatchWorkspacePayload,
+  files~ : Array[String],
+  directories~ : Array[String],
+  recursive~ : Bool,
 ) -> WatchInterest {
-  let interest = {
-    paths: Set([]),
-    directories: Set([]),
-    recursive: payload.recursive.unwrap_or(false),
-  }
-  for path in payload.files {
+  let interest = { paths: Set([]), directories: Set([]), recursive, }
+  for path in files {
     let path = @pathx.Relative(path).normalize()
     // A recursive watcher already covers ordinary workspace paths. Retain
     // only explicit selections beneath a pruned directory; this makes shallow
@@ -28,7 +26,7 @@ pub fn WatchInterest::WatchInterest(
       interest.remember(path)
     }
   }
-  for path in payload.directories {
+  for path in directories {
     let path = @pathx.Relative(path).normalize()
     if !interest.recursive || @file_search_policy.excludes_directory(path.0) {
       interest.directories.insert(path)
@@ -120,14 +118,11 @@ test "filesystem events keep their concrete kind and paths on the wire" {
 
 ///|
 test "watch interest retains selected files, listed children, and ancestors" {
-  let payload : @protocol.WatchWorkspacePayload = {
-    path: "/work/project",
-    files: ["src/main.mbt", "node_modules/pkg/index.js"],
-    directories: ["", "docs"],
-    recursive: Some(false),
-    generation: "page-a:7",
-  }
-  let interest = WatchInterest(payload)
+  let interest = WatchInterest(
+    files=["src/main.mbt", "node_modules/pkg/index.js"],
+    directories=["", "docs"],
+    recursive=false,
+  )
   // Root rows and one level under an expanded directory stay observable.
   assert_false(interest.ignores(Relative("README.md")))
   assert_false(interest.ignores(Relative("src")))
@@ -146,13 +141,11 @@ test "watch interest retains selected files, listed children, and ancestors" {
 
 ///|
 test "recursive watch interest covers non-indexed workspace directories" {
-  let interest = WatchInterest({
-    path: "/work/project",
-    files: ["node_modules/pkg/index.js"],
-    directories: ["node_modules/vendor"],
-    recursive: Some(true),
-    generation: "page-a:8",
-  })
+  let interest = WatchInterest(
+    files=["node_modules/pkg/index.js"],
+    directories=["node_modules/vendor"],
+    recursive=true,
+  )
   assert_false(interest.ignores(Relative("empty/deep/new.mbt")))
   assert_false(interest.ignores(Relative("beyond-result-cap/new.mbt")))
   assert_false(interest.ignores(Relative("node_modules")))
@@ -169,20 +162,16 @@ test "recursive watch interest covers non-indexed workspace directories" {
 
 ///|
 test "recursive watch interest ignores shallow non-pruned selections" {
-  let initial = WatchInterest({
-    path: "/work/project",
-    files: ["src/main.mbt"],
-    directories: ["", "src"],
-    recursive: Some(true),
-    generation: "page-a:8",
-  })
-  let navigated = WatchInterest({
-    path: "/work/project",
-    files: ["docs/guide.md"],
-    directories: ["", "docs"],
-    recursive: Some(true),
-    generation: "page-a:9",
-  })
+  let initial = WatchInterest(
+    files=["src/main.mbt"],
+    directories=["", "src"],
+    recursive=true,
+  )
+  let navigated = WatchInterest(
+    files=["docs/guide.md"],
+    directories=["", "docs"],
+    recursive=true,
+  )
   assert_eq(initial, navigated)
 }
 

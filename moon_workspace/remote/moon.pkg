@@ -12,7 +12,6 @@ import {
 } for "wbtest"
 
 import {
-  "moonbitlang/moon_workspace/language",
   "moonbitlang/moon_workspace/pathx",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",

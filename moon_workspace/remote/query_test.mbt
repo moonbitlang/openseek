@@ -1,9 +1,17 @@
 ///|
 async test "remote queries reject unknown operations and client overrides before invoking Moon" {
   let root = @pathx.Path(".").resolve()
-  let state = @language.MoonCliState(
-    lookup=(_, _) => fail("unexpected CLI lookup"),
-    toolchain=() => fail("unexpected CLI call"),
+  let workspace = @remote.Workspace(
+    root~,
+    core=root,
+    command="unused",
+    check_file=(_, path) => {
+      if path == "link.mbt" {
+        raise @remote.RequestError(403, "inaccessible")
+      }
+      path
+    },
+    publish=(_, _) => fail("unexpected event"),
   )
   for
     (operation, body, expected) in [
@@ -24,22 +32,7 @@ async test "remote queries reject unknown operations and client overrides before
       ),
     ] {
     let status = try {
-      ignore(
-        @remote.query(
-          state,
-          root~,
-          core=root,
-          operation~,
-          body~,
-          check_file=(_, path) => {
-            if path == "link.mbt" {
-              raise @remote.RequestError(403, "inaccessible")
-            }
-            path
-          },
-          publish=(_, _) => fail("unexpected event"),
-        ),
-      )
+      ignore(workspace.query(operation, body))
       200
     } catch {
       @remote.RequestError(status, _) => status
@@ -58,28 +51,22 @@ async test "a subsequent remote check clears diagnostics for a deleted sibling" 
   @fs.write_text(dir + "/moon.pkg", "")
   @fs.write_text(dir + "/a.mbt", "pub fn a() -> Int { 1 }")
   @fs.write_text(dir + "/b.mbt", "pub fn b() -> Int { false }")
-  let state = @language.MoonCliState(lookup=(_, _) => Some(root), toolchain=() => {
-    command: "moon",
-    env: None,
-    stdlib_root: None,
-  })
   let events = []
+  let workspace = @remote.Workspace(
+    root~,
+    core=root,
+    command="moon",
+    check_file=(_, path) => {
+      if !@fs.exists(dir + "/" + path) {
+        raise @remote.RequestError(404, path)
+      }
+      path
+    },
+    publish=(name, data) => events.push((name, data)),
+  )
   async fn check() -> Unit {
     ignore(
-      @remote.query(
-        state,
-        root~,
-        core=root,
-        operation="diagnostics",
-        body={ "source": "workspace", "path": "a.mbt" },
-        check_file=(_, path) => {
-          if !@fs.exists(dir + "/" + path) {
-            raise @remote.RequestError(404, path)
-          }
-          path
-        },
-        publish=(name, data) => events.push((name, data)),
-      ),
+      workspace.query("diagnostics", { "source": "workspace", "path": "a.mbt" }),
     )
   }
   check()
