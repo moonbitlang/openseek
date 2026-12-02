@@ -135,8 +135,6 @@ test('file tabs render real DOCX and XLSX packages through the Office surface', 
   await app.openSession();
 
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
 
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('report.docx');
