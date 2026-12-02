@@ -406,8 +406,8 @@ export class Release {
   }
 
   // Validate and normalize per-platform upgrade policy (`min_autoupdate_version`,
-  // `download_url`, `message`) before touching any release pointer.
-  parseReleasePolicy(raw, version) {
+  // `message`) before touching any release pointer.
+  parseReleasePolicy(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       throw new Error("release-policy.json must be a JSON object");
     }
@@ -437,22 +437,6 @@ export class Release {
         }
         next.min_autoupdate_version = entry.min_autoupdate_version;
       }
-      if (entry.download_url !== undefined && entry.download_url !== null) {
-        if (typeof entry.download_url !== "string") {
-          throw new Error(`release-policy.json platforms.${platform}.download_url must be a string`);
-        }
-        const expanded = entry.download_url.replaceAll("{version}", version);
-        let parsed;
-        try {
-          parsed = new URL(expanded);
-        } catch {
-          throw new Error(`release-policy.json platforms.${platform} has an invalid download_url: ${expanded}`);
-        }
-        if (parsed.protocol !== "https:" || !parsed.hostname) {
-          throw new Error(`release-policy.json platforms.${platform} download_url must be https: ${expanded}`);
-        }
-        next.download_url = expanded;
-      }
       if (entry.message !== undefined && entry.message !== null) {
         if (typeof entry.message !== "string") {
           throw new Error(`release-policy.json platforms.${platform}.message must be a string`);
@@ -467,10 +451,10 @@ export class Release {
 
   // Optional per-platform upgrade policy checked into `desktop/release-policy.json`
   // so scheduled daily releases carry breaking-change thresholds forward.
-  async releasePolicy(version) {
+  async releasePolicy() {
     const policyPath = join(this.desktop, "release-policy.json");
     if (!existsSync(policyPath)) return {};
-    return this.parseReleasePolicy(JSON.parse(await readFile(policyPath, "utf8")), version);
+    return this.parseReleasePolicy(JSON.parse(await readFile(policyPath, "utf8")));
   }
 
   // Recover the policy checked in at `version` when rolling back so a rollback
@@ -488,7 +472,7 @@ export class Release {
       if (/\b404\b|Not Found/i.test(error.message)) return {};
       throw error;
     }
-    return this.parseReleasePolicy(JSON.parse(raw), version);
+    return this.parseReleasePolicy(JSON.parse(raw));
   }
 
   // Publish and rollback share the same API contract. The runner supplies the
@@ -507,7 +491,7 @@ export class Release {
     } else if (release.draft) {
       throw new Error(`GitHub release ${version} is a draft and cannot be rolled back to`);
     }
-    const policy = fromCheckout ? await this.releasePolicy(version) : this.rollbackPolicy(version);
+    const policy = fromCheckout ? await this.releasePolicy() : this.rollbackPolicy(version);
     const platforms = {};
     for (const artifact of Artifacts) {
       const local = fromCheckout ? await this.localArtifact(artifact) : undefined;
@@ -555,7 +539,7 @@ export class Release {
     const published = Object.keys(manifest.platforms ?? {}).sort().join(" ");
     const requested = Object.keys(platforms).sort().join(" ");
     if (published !== requested) throw new Error(`manifest platforms "${published}" are not "${requested}"`);
-    for (const [platform, { file, sha256, size, min_autoupdate_version, download_url, message }] of Object.entries(platforms)) {
+    for (const [platform, { file, sha256, size, min_autoupdate_version, message }] of Object.entries(platforms)) {
       const entry = manifest.platforms[platform];
       if (entry.sha256 !== sha256) throw new Error(`manifest digest for ${platform} is not ${sha256}`);
       if (entry.size !== undefined && entry.size !== size) {
@@ -564,9 +548,6 @@ export class Release {
       if (!entry.url.endsWith(`/${version}/${file}`)) throw new Error(`manifest URL for ${platform} is not ${file}: ${entry.url}`);
       if (min_autoupdate_version && entry.min_autoupdate_version !== min_autoupdate_version) {
         throw new Error(`manifest min_autoupdate_version for ${platform} is not ${min_autoupdate_version}`);
-      }
-      if (download_url && entry.download_url !== download_url) {
-        throw new Error(`manifest download_url for ${platform} is not ${download_url}`);
       }
       if (message && entry.message !== message) {
         throw new Error(`manifest message for ${platform} is not ${message}`);
@@ -580,7 +561,7 @@ export class Release {
   async verify(version) {
     await this.checkoutVersion(version);
     const manifest = await this.fetchJson("/desktop/releases/latest.json", { auth: false });
-    const policy = await this.releasePolicy(version);
+    const policy = await this.releasePolicy();
     const platforms = {};
     for (const artifact of Artifacts) {
       const local = await this.localArtifact(artifact);

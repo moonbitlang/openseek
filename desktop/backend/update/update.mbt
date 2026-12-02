@@ -151,10 +151,10 @@ pub async fn self_update_unavailable_reason(bundle_path~ : String) -> String? {
 
 ///|
 /// Decode a manifest and keep it only when it names a strictly newer
-/// version. Respects optional `min_autoupdate_version`, `download_url`, and
-/// `message` on platform entries so breaking changes direct older clients to
-/// download manually instead of attempting an unsafe in-place swap. Pure, so
-/// tests can cover the manifest contract without a server.
+/// version. Respects optional `min_autoupdate_version` and `message` on
+/// platform entries so breaking changes direct older clients to download the
+/// standalone installer instead of attempting an unsafe in-place swap. Pure,
+/// so tests can cover the manifest contract without a server.
 fn newer_update(
   json : Json,
   current~ : String,
@@ -194,34 +194,16 @@ fn newer_update(
   } else {
     manifest_artifact(json, platform_key, version~)
   }
-  let download_entry = platform_entry(json, download_platform_key)
-  let download_url = resolve_download_url(json, entry, download_entry)
-  let message = match non_blank_field(entry, "message") {
-    Some(text) => Some(text)
-    None => non_blank_field(download_entry, "message")
-  }
-  Some({ version, artifact, download_url, message, })
-}
-
-///|
-fn platform_entry(json : Json, key : String?) -> Map[String, Json]? {
-  guard key is Some(key) else { return None }
-  guard json is { "platforms": Object(platforms), .. } else { return None }
-  guard platforms.get(key) is Some(Object(entry)) else { return None }
-  Some(entry)
-}
-
-///|
-fn https_field(entry : Map[String, Json]?, key : String) -> String? {
-  match entry.bind(fields => fields.get(key)) {
+  let download_url = match
+    platform_entry(json, download_platform_key).bind(fields => fields.get("url")) {
     Some(String(url)) if url.has_prefix("https://") => Some(url)
-    _ => None
+    _ =>
+      match json {
+        { "url": String(url), .. } if url.has_prefix("https://") => Some(url)
+        _ => None
+      }
   }
-}
-
-///|
-fn non_blank_field(entry : Map[String, Json]?, key : String) -> String? {
-  match entry.bind(fields => fields.get(key)) {
+  let message = match entry.bind(fields => fields.get("message")) {
     Some(String(text)) => {
       let trimmed = text.trim().to_owned()
       if trimmed.is_empty() {
@@ -232,27 +214,15 @@ fn non_blank_field(entry : Map[String, Json]?, key : String) -> String? {
     }
     _ => None
   }
+  Some({ version, artifact, download_url, message, })
 }
 
 ///|
-fn resolve_download_url(
-  json : Json,
-  entry : Map[String, Json]?,
-  download_entry : Map[String, Json]?,
-) -> String? {
-  if https_field(entry, "download_url") is Some(url) {
-    return Some(url)
-  }
-  if https_field(download_entry, "download_url") is Some(url) {
-    return Some(url)
-  }
-  if https_field(download_entry, "url") is Some(url) {
-    return Some(url)
-  }
-  if json is { "url": String(url), .. } && url.has_prefix("https://") {
-    return Some(url)
-  }
-  None
+fn platform_entry(json : Json, key : String?) -> Map[String, Json]? {
+  guard key is Some(key) else { return None }
+  guard json is { "platforms": Object(platforms), .. } else { return None }
+  guard platforms.get(key) is Some(Object(entry)) else { return None }
+  Some(entry)
 }
 
 ///|
@@ -463,13 +433,21 @@ test "min_autoupdate_version switches older clients to manual download" {
         "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.app.zip",
         "sha256": TestSha,
         "min_autoupdate_version": "0.2.80",
-        "download_url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
         "message": "Download the new MoonBit 365 installer.",
+      },
+      "macos-arm64-dmg": {
+        "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
+        "sha256": TestSha,
       },
     },
   }
   @debug.assert_eq(
-    newer_update(manifest, current="0.2.60", platform_key=Some("macos-arm64")),
+    newer_update(
+      manifest,
+      current="0.2.60",
+      platform_key=Some("macos-arm64"),
+      download_platform_key=Some("macos-arm64-dmg"),
+    ),
     Some({
       version: "0.3.0",
       artifact: None,

@@ -720,7 +720,7 @@ test("browser releases dist/'s archive to the console alone, and a retry publish
   await assert.rejects(release.publishBrowser("v0.1.9"), /never a Desktop version/);
 });
 
-test("releasePolicy validates thresholds, trims messages, and expands placeholders", async t => {
+test("releasePolicy validates thresholds and trims messages", async t => {
   const release = new Release();
   release.desktop = await fs.mkdtemp(join(tmpdir(), "openseek-release-policy-"));
   t.after(() => fs.rm(release.desktop, { recursive: true, force: true }));
@@ -730,7 +730,6 @@ test("releasePolicy validates thresholds, trims messages, and expands placeholde
       platforms: {
         "macos-arm64": {
           min_autoupdate_version: "0.3.0",
-          download_url: "https://moonbit365.com/desktop/releases/{version}/MoonBit365.dmg",
           message: "  Download the new installer.  ",
         },
         "windows-x64": {
@@ -739,10 +738,9 @@ test("releasePolicy validates thresholds, trims messages, and expands placeholde
       },
     }),
   );
-  assert.deepEqual(await release.releasePolicy("v0.3.1"), {
+  assert.deepEqual(await release.releasePolicy(), {
     "macos-arm64": {
       min_autoupdate_version: "0.3.0",
-      download_url: "https://moonbit365.com/desktop/releases/v0.3.1/MoonBit365.dmg",
       message: "Download the new installer.",
     },
     "windows-x64": {},
@@ -751,9 +749,8 @@ test("releasePolicy validates thresholds, trims messages, and expands placeholde
     [{ platforms: { "macos-arm6": { min_autoupdate_version: "0.3.0" } } }, /unknown platform: macos-arm6/],
     [{ platforms: { "windows-x64": { min_autoupdate_version: "0.3.0" } } }, /only supported for macos-arm64/],
     [{ platforms: { "macos-arm64": { min_autoupdate_version: "v0.3.0" } } }, /invalid min_autoupdate_version/],
-    [{ platforms: { "macos-arm64": { download_url: "http://moonbit365.com/x.dmg" } } }, /download_url must be https/],
   ]) {
-    assert.throws(() => release.parseReleasePolicy(bad, "v0.3.1"), pattern);
+    assert.throws(() => release.parseReleasePolicy(bad), pattern);
   }
 });
 
@@ -764,7 +761,6 @@ test("rollback preserves the target tag's policy and publish rejects invalid pol
     platforms: {
       "macos-arm64": {
         min_autoupdate_version: "0.1.8",
-        download_url: "https://moonbit365.com/desktop/releases/{version}/MoonBit365.dmg",
         message: "Reinstall MoonBit 365.",
       },
     },
@@ -787,7 +783,6 @@ test("rollback preserves the target tag's policy and publish rejects invalid pol
   });
   await release.run("rollback", "v0.1.8");
   assert.equal(platforms["macos-arm64"].min_autoupdate_version, "0.1.8");
-  assert.equal(platforms["macos-arm64"].download_url, "https://moonbit365.com/desktop/releases/v0.1.8/MoonBit365.dmg");
   assert.equal(platforms["macos-arm64"].message, "Reinstall MoonBit 365.");
 
   // Invalid policy fails before `gh release edit --latest`.
