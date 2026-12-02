@@ -7234,7 +7234,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      }
           #|    }
           #|  }
-          #|  let focus = words.join(" ").trim().to_owned()
+          #|  let focus = words.join(" ").trim()
           #|  // Preflight: everything that would stop the run is checked before any
           #|  // child starts, so a run that cannot finish spends no tokens.
           #|  let prefix = run("git", ["rev-parse", "--show-prefix"]).trim()
@@ -7355,10 +7355,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  }
           #|  let started = queue.filter(w => !w.worker.has_prefix("not started"))
           #|  let remaining = queue.length() - started.length()
-          #|  let unreviewed = started
-          #|    .iter()
-          #|    .filter(w => w.change is Some(_) && w.review is (Pending | Unreviewed(_)))
-          #|    .count()
+          #|  let unreviewed = started.count_if(w => {
+          #|    w.change is Some(_) && w.review is (Pending | Unreviewed(_))
+          #|  })
           #|  let stop = if slots.refusals >= 2 {
           #|    "launches refused"
           #|  } else if remaining == 0 {
@@ -7385,8 +7384,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|async fn run_round(
           #|  works : ArrayView[Work],
           #|  offset : Int32,
-          #|  focus : String,
-          #|  head : String,
+          #|  focus : StringView,
+          #|  head : StringView,
           #|  target : Target?,
           #|  slots : Slots,
           #|  failures : Array[String],
@@ -7498,7 +7497,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|          match gate(end, head) {
           #|            Err(why) => work.worker = why
           #|            Ok(change) => {
-          #|              work.worker = "committed \{short(change.commit)}"
+          #|              work.worker = "committed \{change.commit[:10]}"
           #|              work.change = Some(change)
           #|              pending.push(Reviewer(index))
           #|            }
@@ -7813,7 +7812,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|fn scout_input(group : Array[Package], focus : String, head : String) -> Json {
+          #|fn scout_input(
+          #|  group : Array[Package],
+          #|  focus : StringView,
+          #|  head : StringView,
+          #|) -> Json {
           #|  let dirs = group.map(pkg => "- \{shown(pkg.dir)}").join("\n")
           #|  let focus = if focus.is_empty() {
           #|    ""
@@ -7972,7 +7975,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// Start the worker for `work`, in its own worktree, allowed to change only
           #|/// its package's files.
-          #|async fn start_worker(work : Work, focus : String, head : String) -> Launch {
+          #|async fn start_worker(
+          #|  work : Work,
+          #|  focus : StringView,
+          #|  head : StringView,
+          #|) -> Launch {
           #|  let dir = shown(work.pkg.dir)
           #|  let files = work.pkg.files.join("\n")
           #|  let hints = work.candidates
@@ -8027,7 +8034,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// Whether a worker's change may go on to review: committed, on the pinned
           #|/// base commit, by a worker that reported `done`. The engine commits a worker's
           #|/// change whatever its outcome, so a commit alone proves nothing.
-          #|fn gate(end : End, head : String) -> Result[Change, String] {
+          #|fn gate(end : End, head : StringView) -> Result[Change, String] {
           #|  guard end.subagent
           #|    is { "workspace": { "kind": "worktree", "worktree": worktree, .. }, .. } else {
           #|    return Err("no worktree (\{end.outcome})")
@@ -8046,10 +8053,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  guard worktree is { "base": String(base), "branch": String(branch), .. } else {
           #|    return Err("the worktree has no base or branch")
           #|  }
-          #|  guard base == head else {
-          #|    return Err(
-          #|      "started from \{short(base)}, expected sweep base \{short(head)}",
-          #|    )
+          #|  guard head == base else {
+          #|    return Err("started from \{base[:10]}, expected sweep base \{head[:10]}")
           #|  }
           #|  guard end.report is Some(report) else {
           #|    return Err("no report (\{end.outcome})")
@@ -8476,11 +8481,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      items.map(item => text_field({ "text": item }, "text")).join("; ")
           #|    _ => ""
           #|  }
-          #|}
-          #|
-          #|///|
-          #|fn short(commit : String) -> String {
-          #|  String::from_iter(commit.iter().take(10))
           #|}
           #|
         ),
