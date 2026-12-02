@@ -1,6 +1,6 @@
 import {
   "moonbitlang/openseek_protocol" @protocol,
-  "moonbitlang/openseek_protocol/session_title",
+  "moonbitlang/openseek/agent_session/title" @session_title,
   "moonbitlang/openseek/internal/workspace_path",
   "moonbitlang/openseek/agent_session",
   "moonbitlang/openseek/agent_session/log" @session_log,

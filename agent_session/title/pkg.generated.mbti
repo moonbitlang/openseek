@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "moonbitlang/openseek_protocol/session_title"
+package "moonbitlang/openseek/agent_session/title"
 
 // Values
 pub fn from_prompt(String, has_image? : Bool) -> String
