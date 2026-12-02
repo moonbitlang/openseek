@@ -136,6 +136,20 @@ pub fn deepseek_api_key(matches : @argparse.Matches) -> String? {
 }
 
 ///|
+/// Explicit search endpoint (`OPENSEEK_WEB_SEARCH_URL`), trimmed, or `None`
+/// when absent or blank. Used by hosts such as MoonBit 365 to route
+/// `web_search` through a DeepSeek `/v1/tools/search`-compatible proxy.
+pub let web_search_url : String? = parse_web_search_url(
+  @env.get_env_var("OPENSEEK_WEB_SEARCH_URL"),
+)
+
+///|
+fn parse_web_search_url(raw : String?) -> String? {
+  guard raw is Some(url) && !url.is_blank() else { return None }
+  Some(url.trim().to_owned())
+}
+
+///|
 /// The ordered `--mcp-config` paths. Explicit arguments replace the single
 /// environment fallback; empty values name no file.
 pub fn mcp_config_paths(matches : @argparse.Matches) -> Array[String] {

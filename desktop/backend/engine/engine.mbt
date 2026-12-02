@@ -1478,6 +1478,11 @@ async fn engine_process_env(
   } else {
     env.remove("OPENSEEK_API_URL")
   }
+  if config.web_search_url is Some(url) {
+    env["OPENSEEK_WEB_SEARCH_URL"] = url
+  } else {
+    env.remove("OPENSEEK_WEB_SEARCH_URL")
+  }
   if config.telemetry_headers {
     env["OPENSEEK_TELEMETRY_HEADERS"] = "1"
   } else {
@@ -3062,6 +3067,7 @@ async test "native engine env has one authoritative bundled moon path" {
     api_key: "k",
     key_env: "DEEPSEEK",
     api_url: None,
+    web_search_url: None,
     telemetry_headers: false,
     model: "m",
     context_window: None,
@@ -3078,13 +3084,21 @@ async test "native engine env has one authoritative bundled moon path" {
   assert_eq(env["OPENSEEK_THINKING"], "high")
   assert_eq(env["DEEPSEEK"], "k")
   assert_eq(env.get("OPENSEEK_TELEMETRY_HEADERS"), None)
+  assert_eq(env.get("OPENSEEK_WEB_SEARCH_URL"), None)
   let proxy_url = "https://seekmoon.moonbitlang.com/v1/deepseek/chat/completions"
+  let search_url = "https://seekmoon.moonbitlang.com/v1/deepseek/tools/search"
   let m365_env = engine_process_env(
-    { ..config, api_url: Some(proxy_url), telemetry_headers: true, },
+    {
+      ..config,
+      api_url: Some(proxy_url),
+      web_search_url: Some(search_url),
+      telemetry_headers: true,
+    },
     Some(runtime),
     source~,
   )
   assert_eq(m365_env.get("OPENSEEK_TELEMETRY_HEADERS"), Some("1"))
+  assert_eq(m365_env.get("OPENSEEK_WEB_SEARCH_URL"), Some(search_url))
   // A GLM run's key travels in GLM, and the resolved variable — not a
   // hardcoded DEEPSEEK — is what the process env honors.
   let glm_env = engine_process_env(
@@ -3286,6 +3300,7 @@ async test "engine startup rolls back follower on pre-spawn failure" {
     api_key: "test",
     key_env: "DEEPSEEK",
     api_url: None,
+    web_search_url: None,
     telemetry_headers: false,
     model: "test",
     context_window: None,
@@ -3406,6 +3421,7 @@ fn pump_test_config(session : String) -> RunConfig {
     api_key: "test",
     key_env: "DEEPSEEK",
     api_url: None,
+    web_search_url: None,
     telemetry_headers: false,
     model: "test",
     context_window: None,

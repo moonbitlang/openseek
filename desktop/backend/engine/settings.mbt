@@ -46,6 +46,9 @@ const MoonBit365DeepseekProxyPath : String = "/v1/deepseek/chat/completions"
 const MoonBit365DeepseekStatusPath : String = "/v1/deepseek/status"
 
 ///|
+const MoonBit365WebSearchProxyPath : String = "/v1/deepseek/tools/search"
+
+///|
 fn moonbit365_proxy_url(server_url : String) -> String {
   server_url.trim_end(chars="/").to_owned() + MoonBit365DeepseekProxyPath
 }
@@ -53,6 +56,11 @@ fn moonbit365_proxy_url(server_url : String) -> String {
 ///|
 fn moonbit365_status_url(server_url : String) -> String {
   server_url.trim_end(chars="/").to_owned() + MoonBit365DeepseekStatusPath
+}
+
+///|
+fn moonbit365_web_search_url(server_url : String) -> String {
+  server_url.trim_end(chars="/").to_owned() + MoonBit365WebSearchProxyPath
 }
 
 ///|
@@ -457,6 +465,7 @@ async fn write_settings_file(runtime_dir : @pathx.Path, text : String) -> Unit {
 priv struct ResolvedEndpoint {
   api_key : String
   api_url : String?
+  web_search_url : String?
 }
 
 ///|
@@ -471,7 +480,7 @@ fn resolved_endpoint(
         env_key?=@env.get("DEEPSEEK"),
         missing="DeepSeek API key is required; add it in Settings or set DEEPSEEK",
       )
-      { api_key: key, api_url: None, }
+      { api_key: key, api_url: None, web_search_url: None, }
     }
     MoonBit365 => {
       guard account_session() is Some({ server_url, token, }) &&
@@ -480,7 +489,11 @@ fn resolved_endpoint(
           "Sign in to your MoonBit 365 account in Settings to use the MoonBit 365 DeepSeek proxy",
         )
       }
-      { api_key: token, api_url: Some(moonbit365_proxy_url(server_url)), }
+      {
+        api_key: token,
+        api_url: Some(moonbit365_proxy_url(server_url)),
+        web_search_url: Some(moonbit365_web_search_url(server_url)),
+      }
     }
     Glm => {
       let key = configured_api_key(
@@ -488,14 +501,18 @@ fn resolved_endpoint(
         env_key?=@env.get("GLM"),
         missing="GLM API key is required; add it in Settings or set GLM",
       )
-      { api_key: key, api_url: None, }
+      { api_key: key, api_url: None, web_search_url: None, }
     }
     OpenRouter => {
       let key = configured_api_key(
         stored_key?=settings.provider_config(OpenRouter).api_key,
         missing="OpenRouter API key is required; add it in Settings",
       )
-      { api_key: key, api_url: Some(OpenRouterChatCompletionsUrl), }
+      {
+        api_key: key,
+        api_url: Some(OpenRouterChatCompletionsUrl),
+        web_search_url: None,
+      }
     }
     Custom => {
       guard settings.provider_config(Custom).api_url is Some(url) else {
@@ -506,7 +523,7 @@ fn resolved_endpoint(
         stored_key?=settings.provider_config(Custom).api_key,
         api_url=url,
       )
-      { api_key: key, api_url: Some(url), }
+      { api_key: key, api_url: Some(url), web_search_url: None, }
     }
   }
 }
@@ -551,6 +568,7 @@ pub async fn pattern_repair_environment(
     Some(url) => env["OPENSEEK_API_URL"] = url
     None => env.remove("OPENSEEK_API_URL")
   }
+  env.remove("OPENSEEK_WEB_SEARCH_URL")
   if settings.provider is MoonBit365 {
     env["OPENSEEK_TELEMETRY_HEADERS"] = "1"
   } else {
@@ -1212,6 +1230,10 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
     assert_eq(
       endpoint.api_url,
       Some("https://moonbit365.com/v1/deepseek/chat/completions"),
+    )
+    assert_eq(
+      endpoint.web_search_url,
+      Some("https://moonbit365.com/v1/deepseek/tools/search"),
     )
     let previous_home = @sys.get_env_var(test_home_env_name())
     defer restore_home_env(previous_home)
