@@ -85,6 +85,7 @@ test "MoonBit 365 quota reports configured limits, uncapped usage, disabled acco
     capped,
     QuotaReported({
       enabled: true,
+      credits: None,
       windows: [
         { period: FiveHour, used: 1.25, limit: Some(20.0), },
         { period: Monthly, used: 45.2, limit: Some(300.0), },
@@ -107,6 +108,7 @@ test "MoonBit 365 quota reports configured limits, uncapped usage, disabled acco
     uncapped,
     QuotaReported({
       enabled: true,
+      credits: None,
       windows: [{ period: Monthly, used: 18.75, limit: None, }],
     }),
   )
@@ -122,7 +124,10 @@ test "MoonBit 365 quota reports configured limits, uncapped usage, disabled acco
     "total_used_cny": "0",
     "total_limit_cny": null,
   })
-  assert_eq(disabled, QuotaReported({ enabled: false, windows: [], }))
+  assert_eq(
+    disabled,
+    QuotaReported({ enabled: false, credits: None, windows: [], }),
+  )
   let unconfigured = parse_moonbit365_quota({
     "enabled": true,
     "configured": false,
@@ -182,6 +187,7 @@ async test "api_balance queries /v1/deepseek/status with the signed-in MoonBit 3
         reply,
         QuotaReported({
           enabled: true,
+          credits: None,
           windows: [
             { period: FiveHour, used: 2.5, limit: Some(20.0), },
             { period: Weekly, used: 10.0, limit: Some(100.0), },
@@ -191,4 +197,130 @@ async test "api_balance queries /v1/deepseek/status with the signed-in MoonBit 3
       )
     })
   })
+}
+
+///|
+test "MoonBit 365 quota parses credit balance, expiry, and pre-cutover mode" {
+  // Credit grants enabled with no spending caps: do not emit an uncapped Monthly window.
+  let credits_only = parse_moonbit365_quota({
+    "enabled": true,
+    "configured": true,
+    "credits_enabled": true,
+    "available_credits_cny": "70.5",
+    "next_expires_at": "2026-12-15T16:00:00.000000Z",
+    "five_hour_used_cny": "0",
+    "five_hour_limit_cny": null,
+    "weekly_used_cny": "0",
+    "weekly_limit_cny": null,
+    "monthly_used_cny": "29.5",
+    "monthly_limit_cny": null,
+    "total_used_cny": "29.5",
+    "total_limit_cny": null,
+  })
+  assert_eq(
+    credits_only,
+    QuotaReported({
+      enabled: true,
+      credits: Some({
+        available_cny: 70.5,
+        next_expires_at: Some("2026-12-15T16:00:00.000000Z"),
+      }),
+      windows: [],
+    }),
+  )
+  // Credit grants enabled alongside a weekly cap and permanent (null) expiry.
+  let credits_and_cap = parse_moonbit365_quota({
+    "enabled": true,
+    "configured": true,
+    "credits_enabled": true,
+    "available_credits_cny": "100",
+    "next_expires_at": null,
+    "five_hour_used_cny": "0",
+    "five_hour_limit_cny": null,
+    "weekly_used_cny": "5",
+    "weekly_limit_cny": 20,
+    "monthly_used_cny": "5",
+    "monthly_limit_cny": null,
+    "total_used_cny": "5",
+    "total_limit_cny": null,
+  })
+  assert_eq(
+    credits_and_cap,
+    QuotaReported({
+      enabled: true,
+      credits: Some({ available_cny: 100.0, next_expires_at: None, }),
+      windows: [{ period: Weekly, used: 5.0, limit: Some(20.0), }],
+    }),
+  )
+  // Pre-cutover (`credits_enabled: false`) ignores credit fields and keeps legacy mode.
+  let pre_cutover = parse_moonbit365_quota({
+    "enabled": true,
+    "configured": true,
+    "credits_enabled": false,
+    "available_credits_cny": "100",
+    "next_expires_at": "2026-12-15T16:00:00.000000Z",
+    "five_hour_used_cny": "0",
+    "five_hour_limit_cny": null,
+    "weekly_used_cny": "0",
+    "weekly_limit_cny": null,
+    "monthly_used_cny": "12",
+    "monthly_limit_cny": null,
+    "total_used_cny": "12",
+    "total_limit_cny": null,
+  })
+  assert_eq(
+    pre_cutover,
+    QuotaReported({
+      enabled: true,
+      credits: None,
+      windows: [{ period: Monthly, used: 12.0, limit: None, }],
+    }),
+  )
+  // Malformed credit payloads fail cleanly rather than reading as zero.
+  for
+    bad in (
+      [
+        {
+          "enabled": true,
+          "configured": true,
+          "credits_enabled": "yes",
+          "five_hour_used_cny": "0",
+          "weekly_used_cny": "0",
+          "monthly_used_cny": "0",
+          "total_used_cny": "0",
+        },
+        {
+          "enabled": true,
+          "configured": true,
+          "credits_enabled": true,
+          "five_hour_used_cny": "0",
+          "weekly_used_cny": "0",
+          "monthly_used_cny": "0",
+          "total_used_cny": "0",
+        },
+        {
+          "enabled": true,
+          "configured": true,
+          "credits_enabled": true,
+          "available_credits_cny": "-1",
+          "five_hour_used_cny": "0",
+          "weekly_used_cny": "0",
+          "monthly_used_cny": "0",
+          "total_used_cny": "0",
+        },
+        {
+          "enabled": true,
+          "configured": true,
+          "credits_enabled": true,
+          "available_credits_cny": "10",
+          "next_expires_at": 12345,
+          "five_hour_used_cny": "0",
+          "weekly_used_cny": "0",
+          "monthly_used_cny": "0",
+          "total_used_cny": "0",
+        },
+      ] : Array[Json]) {
+    let result = Ok(parse_moonbit365_quota(bad)) catch { error => Err(error) }
+    assert_true(result is Err(MalformedBalance))
+  }
 }

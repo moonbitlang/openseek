@@ -11,6 +11,15 @@ const LowBalanceCny : Double = 2.0
 const LowBalanceUsd : Double = 0.3
 
 ///|
+/// Grace margin past `next_expires_at` before re-querying so the server clock
+/// has crossed the expiry boundary.
+const BalanceExpiryGraceMs : Int64 = 1_000L
+
+///|
+/// Maximum single timer step (24h), well below JS `setTimeout`'s 32-bit limit.
+const MaxExpiryTimerMs : Int64 = 86_400_000L
+
+///|
 #derive(Eq)
 priv enum ApiBalanceLoad {
   Idle
@@ -28,11 +37,14 @@ priv struct ApiBalanceState {
   // The host settings revision the newest request was made for, so the
   // settings echo of one save (reply plus broadcast) asks only once.
   revision : Int32?
+  // The last `next_expires_at` timestamp for which an automatic expiry refresh
+  // already ran, preventing tight refresh loops under client/server clock skew.
+  refreshed_expiry : String?
 }
 
 ///|
 fn ApiBalanceState::empty() -> ApiBalanceState {
-  { load: Idle, request: 0, revision: None, }
+  { load: Idle, request: 0, revision: None, refreshed_expiry: None, }
 }
 
 ///|
@@ -85,6 +97,7 @@ fn Model::refresh_api_balance(
   self : Model,
   dispatch : @cmd.Emit[Msg],
   force~ : Bool,
+  refreshed_expiry? : String,
 ) -> (@cmd.Cmd, Model) {
   guard self.api_balance_queryable() else {
     return (@cmd.none, { ..self, api_balance: self.api_balance.forget(), })
@@ -103,8 +116,61 @@ fn Model::refresh_api_balance(
   }
   (
     fetch_api_balance(dispatch, self.focused, request),
-    { ..self, api_balance: { load: Loading(previous~), request, revision, }, },
+    {
+      ..self,
+      api_balance: {
+        load: Loading(previous~),
+        request,
+        revision,
+        refreshed_expiry,
+      },
+    },
   )
+}
+
+///|
+extern "js" fn balance_now_ms() -> Double =
+  #| () => Date.now()
+
+///|
+extern "js" fn parse_iso_timestamp_ms(value : String) -> Double =
+  #| value => Date.parse(value)
+
+///|
+/// Milliseconds to wait before checking whether `expires_at` has elapsed.
+/// Long horizons step in 24-hour chunks so `setTimeout` never overflows 32 bits.
+fn balance_expiry_delay_ms(expires_at : String, now_ms : Int64) -> Int32? {
+  let parsed = parse_iso_timestamp_ms(expires_at)
+  if parsed.is_nan() || parsed.is_inf() {
+    return None
+  }
+  let remaining = parsed.to_int64() - now_ms + BalanceExpiryGraceMs
+  let clamped = if remaining <= BalanceExpiryGraceMs {
+    BalanceExpiryGraceMs
+  } else if remaining > MaxExpiryTimerMs {
+    MaxExpiryTimerMs
+  } else {
+    remaining
+  }
+  Some(clamped.to_int())
+}
+
+///|
+fn schedule_balance_expiry(
+  dispatch : @cmd.Emit[Msg],
+  channel : @interop.ChannelId,
+  request : Int32,
+  expires_at : String,
+  now_ms : Int64,
+) -> @cmd.Cmd {
+  match balance_expiry_delay_ms(expires_at, now_ms) {
+    Some(delay_ms) =>
+      @cmd.delay(
+        dispatch(FromDevice(channel, ApiBalanceExpired(request~, expires_at~))),
+        delay_ms,
+      )
+    None => @cmd.none
+  }
 }
 
 ///|
@@ -130,17 +196,99 @@ fn fetch_api_balance(
 }
 
 ///|
-/// Apply a reply when it answers the newest request for the focused host.
-fn Model::receive_api_balance(
+/// Apply a reply when it answers the newest request for the focused host, and
+/// arm a refresh timer when an active credit grant has a known next expiry.
+fn Model::receive_api_balance_at(
   self : Model,
+  dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   reply : @protocol.ApiBalanceReply,
   request : Int32,
-) -> Model {
+  now_ms : Int64,
+) -> (@cmd.Cmd, Model) {
   guard channel == self.focused && request == self.api_balance.request else {
-    return self
+    return (@cmd.none, self)
   }
-  { ..self, api_balance: { ..self.api_balance, load: Loaded(reply), }, }
+  let next = {
+    ..self,
+    api_balance: { ..self.api_balance, load: Loaded(reply), },
+  }
+  let cmd = match reply {
+    QuotaReported(
+      {
+        enabled: true,
+        credits: Some({ available_cny, next_expires_at: Some(expires_at), }),
+        ..
+      },
+    ) if available_cny > 0.0 &&
+      self.api_balance.refreshed_expiry != Some(expires_at) =>
+      schedule_balance_expiry(dispatch, channel, request, expires_at, now_ms)
+    _ => @cmd.none
+  }
+  (cmd, next)
+}
+
+///|
+fn Model::receive_api_balance(
+  self : Model,
+  dispatch : @cmd.Emit[Msg],
+  channel : @interop.ChannelId,
+  reply : @protocol.ApiBalanceReply,
+  request : Int32,
+) -> (@cmd.Cmd, Model) {
+  self.receive_api_balance_at(
+    dispatch,
+    channel,
+    reply,
+    request,
+    balance_now_ms().to_int64(),
+  )
+}
+
+///|
+/// Re-query the focused host once a grant's `next_expires_at` boundary passes.
+/// Distant expiries re-arm another bounded timer until the timestamp is reached.
+fn Model::handle_api_balance_expired_at(
+  self : Model,
+  dispatch : @cmd.Emit[Msg],
+  channel : @interop.ChannelId,
+  request : Int32,
+  expires_at : String,
+  now_ms : Int64,
+) -> (@cmd.Cmd, Model) {
+  guard channel == self.focused &&
+    request == self.api_balance.request &&
+    self.api_balance.refreshed_expiry != Some(expires_at) else {
+    return (@cmd.none, self)
+  }
+  let parsed = parse_iso_timestamp_ms(expires_at)
+  if parsed.is_nan() || parsed.is_inf() {
+    return (@cmd.none, self)
+  }
+  if now_ms < parsed.to_int64() {
+    return (
+      schedule_balance_expiry(dispatch, channel, request, expires_at, now_ms),
+      self,
+    )
+  }
+  self.refresh_api_balance(dispatch, force=true, refreshed_expiry=expires_at)
+}
+
+///|
+fn Model::handle_api_balance_expired(
+  self : Model,
+  dispatch : @cmd.Emit[Msg],
+  channel : @interop.ChannelId,
+  request : Int32,
+  expires_at : String,
+) -> (@cmd.Cmd, Model) {
+  self.handle_api_balance_expired_at(
+    dispatch,
+    channel,
+    request,
+    expires_at,
+    balance_now_ms().to_int64(),
+  )
 }
 
 ///|
@@ -156,6 +304,17 @@ fn format_money_number(amount : Double) -> String {
 ///|
 fn format_cny(amount : Double) -> String {
   "¥\{format_money_number(amount)}"
+}
+
+///|
+/// Format available CNY credits while keeping positive sub-cent balances
+/// visibly distinct from an exhausted zero balance.
+fn format_credit_cny(amount : Double) -> String {
+  if amount > 0.0 && (amount * 100.0).round().to_int64() == 0L {
+    "<¥0.01"
+  } else {
+    format_cny(amount)
+  }
 }
 
 ///|
@@ -190,6 +349,17 @@ fn quota_period_label(
 }
 
 ///|
+extern "js" fn format_expiry_timestamp(
+  value : String,
+  locale : String,
+) -> String =
+  #| (value, locale) => {
+  #|   const date = new Date(value);
+  #|   if (!Number.isFinite(date.getTime())) return value;
+  #|   return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  #| }
+
+///|
 fn quota_window_exhausted(window : @protocol.ApiQuotaWindow) -> Bool {
   window.limit is Some(limit) && window.used >= limit
 }
@@ -203,13 +373,28 @@ fn format_quota(
     return (@settings.text(locale, QuotaDisabled), true)
   }
   let parts : Array[String] = []
-  let mut exhausted = false
+  let mut credits_exhausted = false
+  let mut cap_exhausted = false
+  if quota.credits is Some(credits) {
+    let amount = format_credit_cny(credits.available_cny)
+    if credits.available_cny <= 0.0 {
+      credits_exhausted = true
+      parts.push(@settings.text(locale, QuotaAvailableCredits(amount)))
+    } else if credits.next_expires_at is Some(timestamp) {
+      let expiry = format_expiry_timestamp(timestamp, locale.tag())
+      parts.push(
+        @settings.text(locale, QuotaAvailableCreditsWithExpiry(amount, expiry)),
+      )
+    } else {
+      parts.push(@settings.text(locale, QuotaAvailableCredits(amount)))
+    }
+  }
   for window in quota.windows {
     let label = quota_period_label(locale, window.period)
     match window.limit {
       Some(limit) => {
         if window.used >= limit {
-          exhausted = true
+          cap_exhausted = true
         }
         parts.push("\{label} \{format_cny(window.used)} / \{format_cny(limit)}")
       }
@@ -220,7 +405,9 @@ fn format_quota(
     }
   }
   let summary = parts.join(" · ")
-  if exhausted {
+  if credits_exhausted {
+    ("\{summary} — \{@settings.text(locale, BalanceExhausted)}", true)
+  } else if cap_exhausted {
     ("\{summary} — \{@settings.text(locale, QuotaLimitReached)}", true)
   } else {
     (summary, false)
@@ -253,14 +440,18 @@ fn balance_warning(
 
 ///|
 /// The composer's warning for a MoonBit 365 proxy quota, if one is due.
-/// Checks longest-lived windows first (Total -> Monthly -> Weekly -> FiveHour),
-/// matching `openseek-api`'s admission order.
+/// Checks access, available credits, and longest-lived spending caps first
+/// (Credits -> Total -> Monthly -> Weekly -> FiveHour), matching
+/// `openseek-api`'s admission order.
 fn quota_warning(
   locale : @i18n.Locale,
   quota : @protocol.ApiQuota,
 ) -> @settings.Message? {
   if !quota.enabled {
     return Some(QuotaDisabledNotice)
+  }
+  if quota.credits is Some(credits) && credits.available_cny <= 0.0 {
+    return Some(ExhaustedCreditsNotice)
   }
   for
     period in (
@@ -283,9 +474,25 @@ fn quota_warning(
       }
     }
   }
-  tightest.map(entry => {
-    LowQuotaNotice(quota_period_label(locale, entry.0), format_cny(entry.1))
-  })
+  let credit_low = match quota.credits {
+    Some(credits) if credits.available_cny < LowBalanceCny =>
+      Some(credits.available_cny)
+    _ => None
+  }
+  match (credit_low, tightest) {
+    (Some(available), Some((_, cap_remaining))) if available <= cap_remaining =>
+      Some(LowCreditsNotice(format_credit_cny(available)))
+    (Some(available), None) =>
+      Some(LowCreditsNotice(format_credit_cny(available)))
+    (_, Some((period, cap_remaining))) =>
+      Some(
+        LowQuotaNotice(
+          quota_period_label(locale, period),
+          format_cny(cap_remaining),
+        ),
+      )
+    (None, None) => None
+  }
 }
 
 ///|

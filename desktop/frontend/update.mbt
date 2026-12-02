@@ -8793,7 +8793,9 @@ fn update_device_msg(
       }
     }
     ApiBalanceLoaded(reply, request~) =>
-      (@cmd.none, model.receive_api_balance(channel, reply, request))
+      model.receive_api_balance(dispatch, channel, reply, request)
+    ApiBalanceExpired(request~, expires_at~) =>
+      model.handle_api_balance_expired(dispatch, channel, request, expires_at)
     HostSettingsSaveFailed(message, connection_generation~) => {
       guard connection_generation == dev.connection_generation else {
         return (@cmd.none, model)

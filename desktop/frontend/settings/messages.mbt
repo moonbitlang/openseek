@@ -121,11 +121,15 @@ pub(all) enum Message {
   QuotaPeriodWeekly
   QuotaPeriodMonthly
   QuotaPeriodTotal
+  QuotaAvailableCredits(String)
+  QuotaAvailableCreditsWithExpiry(String, String)
   OpenRouterBalanceDescription
   OpenRouterUncapped
   LowBalanceNotice(String, String)
   ExhaustedBalanceNotice(String)
   QuotaDisabledNotice
+  LowCreditsNotice(String)
+  ExhaustedCreditsNotice
   LowQuotaNotice(String, String)
   ExhaustedQuotaNotice(String)
   ViewBalance
@@ -1541,6 +1545,23 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, QuotaPeriodTotal) => "总计"
     (TraditionalChinese, QuotaPeriodTotal) => "總計"
     (Japanese, QuotaPeriodTotal) => "合計"
+    (English, QuotaAvailableCredits(amount)) => "Available \{amount}"
+    (Spanish, QuotaAvailableCredits(amount)) => "Disponible \{amount}"
+    (SimplifiedChinese, QuotaAvailableCredits(amount)) =>
+      "可用额度 \{amount}"
+    (TraditionalChinese, QuotaAvailableCredits(amount)) =>
+      "可用額度 \{amount}"
+    (Japanese, QuotaAvailableCredits(amount)) => "利用可能 \{amount}"
+    (English, QuotaAvailableCreditsWithExpiry(amount, expiry)) =>
+      "Available \{amount} (next expiry \{expiry})"
+    (Spanish, QuotaAvailableCreditsWithExpiry(amount, expiry)) =>
+      "Disponible \{amount} (próximo vencimiento: \{expiry})"
+    (SimplifiedChinese, QuotaAvailableCreditsWithExpiry(amount, expiry)) =>
+      "可用额度 \{amount}（最近到期 \{expiry}）"
+    (TraditionalChinese, QuotaAvailableCreditsWithExpiry(amount, expiry)) =>
+      "可用額度 \{amount}（最近到期 \{expiry}）"
+    (Japanese, QuotaAvailableCreditsWithExpiry(amount, expiry)) =>
+      "利用可能 \{amount}（直近の有効期限 \{expiry}）"
     (English, OpenRouterBalanceDescription) =>
       "What this key may still spend under its credit limit."
     (Spanish, OpenRouterBalanceDescription) =>
@@ -1591,6 +1612,26 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "此帳號未開通 MoonBit 365 代理權限。"
     (Japanese, QuotaDisabledNotice) =>
       "このアカウントでは MoonBit 365 プロキシ利用が有効になっていません。"
+    (English, LowCreditsNotice(amount)) =>
+      "Your MoonBit 365 credits are low (\{amount} left)."
+    (Spanish, LowCreditsNotice(amount)) =>
+      "Tus créditos de MoonBit 365 son bajos (quedan \{amount})."
+    (SimplifiedChinese, LowCreditsNotice(amount)) =>
+      "MoonBit 365 可用额度偏低（剩余 \{amount}）。"
+    (TraditionalChinese, LowCreditsNotice(amount)) =>
+      "MoonBit 365 可用額度偏低（剩餘 \{amount}）。"
+    (Japanese, LowCreditsNotice(amount)) =>
+      "MoonBit 365 の利用可能額が少なくなっています（残り \{amount}）。"
+    (English, ExhaustedCreditsNotice) =>
+      "Your MoonBit 365 credits have run out — new requests will fail."
+    (Spanish, ExhaustedCreditsNotice) =>
+      "Tus créditos de MoonBit 365 se agotaron; las nuevas solicitudes fallarán."
+    (SimplifiedChinese, ExhaustedCreditsNotice) =>
+      "MoonBit 365 可用额度已用完，新请求将失败。"
+    (TraditionalChinese, ExhaustedCreditsNotice) =>
+      "MoonBit 365 可用額度已用完，新請求將失敗。"
+    (Japanese, ExhaustedCreditsNotice) =>
+      "MoonBit 365 の利用可能額がなくなりました。新しいリクエストは失敗します。"
     (English, LowQuotaNotice(period, amount)) =>
       "Your MoonBit 365 \{period} quota is low (\{amount} left)."
     (Spanish, LowQuotaNotice(period, amount)) =>

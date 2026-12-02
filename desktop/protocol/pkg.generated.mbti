@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbitlang.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 19
+pub const HostProtocolRevision : Int32 = 20
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -168,8 +168,22 @@ pub impl @json.FromJson for ApiConnectionProbeReply
 pub impl @json.ToJson for ApiConnectionProbeReply
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ApiCreditBalance {
+  available_cny : Double
+  next_expires_at : String?
+}
+pub fn ApiCreditBalance::equal(Self, Self) -> Bool
+pub fn ApiCreditBalance::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ApiCreditBalance::not_equal(Self, Self) -> Bool
+pub fn ApiCreditBalance::to_json(Self) -> @json.Json
+pub fn ApiCreditBalance::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for ApiCreditBalance
+pub impl @json.ToJson for ApiCreditBalance
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ApiQuota {
   enabled : Bool
+  credits : ApiCreditBalance?
   windows : Array[ApiQuotaWindow]
 }
 pub fn ApiQuota::equal(Self, Self) -> Bool
