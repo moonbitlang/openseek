@@ -137,7 +137,7 @@ let spawnable_commands : Array[(String, Array[String])] = [
   ("git", ["reset"]),
   ("git", ["revert"]),
   ("git", ["rm"]),
-  ("git", ["mv", "--"]),
+  ("git", ["mv"]),
   ("git", ["init"]),
   ("git", ["fetch"]),
   ("git", ["pull"]),

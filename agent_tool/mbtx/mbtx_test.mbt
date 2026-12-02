@@ -706,9 +706,8 @@ async test "the spawn allowlist discriminates between subcommands" {
       #|  println("status: \{probe("git", ["status", "--short"])}")
       #|  @fs.write_text("before.txt", "tracked", create_mode=CreateNew)
       #|  @shell.Cmd("git", ["add", "before.txt"]).output() |> ignore
-      #|  let moved = @shell.Cmd("git", ["mv", "--", "before.txt", "after.txt"]).output()
+      #|  let moved = @shell.Cmd("git", ["mv", "before.txt", "after.txt"]).output()
       #|  println("mv exit=\{moved.exit_code()}")
-      #|  println("mv-force: \{probe("git", ["mv", "-f", "after.txt", "before.txt"])}")
       #|  println("clean: \{probe("git", ["clean", "-n"])}")
       #|  println("stash-list: \{probe("git", ["stash", "list"])}")
       #|  println("stash-pop: \{probe("git", ["stash", "pop"])}")
@@ -730,7 +729,6 @@ async test "the spawn allowlist discriminates between subcommands" {
   assert_true(out.content.contains("status: ran"))
   assert_true(out.content.contains("clean: refused"))
   assert_true(out.content.contains("mv exit=0"))
-  assert_true(out.content.contains("mv-force: refused"))
   // A two-token prefix reaches one verb deep, so a subcommand can be split:
   // reading the stash is allowed while mutating the shared stack is not.
   assert_true(out.content.contains("stash-list: ran"))

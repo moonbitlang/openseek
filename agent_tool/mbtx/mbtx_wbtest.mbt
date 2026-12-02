@@ -287,10 +287,10 @@ test "the mbtx description carries the rendered spawn list" {
       #|  rev-parse, rev-list, show-ref, for-each-ref, cat-file, check-ignore,
       #|  merge-base, range-diff, ls-files, ls-tree, ls-remote, shortlog, grep,
       #|  branch, tag, remote, reflog, add, commit, checkout, switch, restore, reset,
-      #|  revert, rm, init, fetch, pull, push, rebase, cherry-pick, merge, plus `mv
-      #|  --`, `submodule update|status`, `worktree list|add|prune`, `stash
-      #|  list|show`. Not `config`. A global option BEFORE the subcommand (`-c`, `-C`,
-      #|  `--git-dir`, `--work-tree`) is refused.
+      #|  revert, rm, mv, init, fetch, pull, push, rebase, cherry-pick, merge, plus
+      #|  `submodule update|status`, `worktree list|add|prune`, `stash list|show`. Not
+      #|  `config`. A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`,
+      #|  `--work-tree`) is refused.
       #|- `gh` — pr, issue, run, api, plus `repo view|list`, `search
       #|  repos|code|issues|prs|commits`, `release list|view`, `workflow list|view`,
       #|  `auth status`.
@@ -404,10 +404,10 @@ test "the mbtx description for the main agent" {
       #|  rev-parse, rev-list, show-ref, for-each-ref, cat-file, check-ignore,
       #|  merge-base, range-diff, ls-files, ls-tree, ls-remote, shortlog, grep,
       #|  branch, tag, remote, reflog, add, commit, checkout, switch, restore, reset,
-      #|  revert, rm, init, fetch, pull, push, rebase, cherry-pick, merge, plus `mv
-      #|  --`, `submodule update|status`, `worktree list|add|prune`, `stash
-      #|  list|show`. Not `config`. A global option BEFORE the subcommand (`-c`, `-C`,
-      #|  `--git-dir`, `--work-tree`) is refused.
+      #|  revert, rm, mv, init, fetch, pull, push, rebase, cherry-pick, merge, plus
+      #|  `submodule update|status`, `worktree list|add|prune`, `stash list|show`. Not
+      #|  `config`. A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`,
+      #|  `--work-tree`) is refused.
       #|- `gh` — pr, issue, run, api, plus `repo view|list`, `search
       #|  repos|code|issues|prs|commits`, `release list|view`, `workflow list|view`,
       #|  `auth status`.
@@ -570,10 +570,10 @@ test "the mbtx description for a read-only child" {
       #|  rev-parse, rev-list, show-ref, for-each-ref, cat-file, check-ignore,
       #|  merge-base, range-diff, ls-files, ls-tree, ls-remote, shortlog, grep,
       #|  branch, tag, remote, reflog, add, commit, checkout, switch, restore, reset,
-      #|  revert, rm, init, fetch, pull, push, rebase, cherry-pick, merge, plus `mv
-      #|  --`, `submodule update|status`, `worktree list|add|prune`, `stash
-      #|  list|show`. Not `config`. A global option BEFORE the subcommand (`-c`, `-C`,
-      #|  `--git-dir`, `--work-tree`) is refused.
+      #|  revert, rm, mv, init, fetch, pull, push, rebase, cherry-pick, merge, plus
+      #|  `submodule update|status`, `worktree list|add|prune`, `stash list|show`. Not
+      #|  `config`. A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`,
+      #|  `--work-tree`) is refused.
       #|- `gh` — pr, issue, run, api, plus `repo view|list`, `search
       #|  repos|code|issues|prs|commits`, `release list|view`, `workflow list|view`,
       #|  `auth status`.
