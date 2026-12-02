@@ -4,7 +4,7 @@ version = "0.1.5"
 
 import {
   "moonbitlang/openseek_protocol@0.4.3",
-  "moonbit-community/cmark@0.4.17",
+  "moonbit-community/cmark@0.4.18",
   "moonbit-community/fuzzy_match@0.2.6",
   "moonbit-community/rabbita@0.17.0",
   "moonbit-community/rui@0.5.3",
