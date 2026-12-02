@@ -102,6 +102,20 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/e2e/package-lock.json
 
+      - name: Check and test Desktop build and release scripts
+        working-directory: desktop
+        run: |
+          node --check package/build.mjs
+          node --check scripts/release.mjs
+          node --test \
+            pwa/sw.test.mjs \
+            package/resources.test.mjs \
+            package/notarization.test.mjs \
+            package/office_fonts.test.mjs \
+            package/office_pdf.test.mjs \
+            package/precompress.test.mjs \
+            scripts/release.test.mjs
+
       - name: Install E2E dependencies
         working-directory: desktop/e2e
         run: npm ci
