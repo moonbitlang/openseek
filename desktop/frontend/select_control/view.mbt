@@ -480,7 +480,7 @@ pub fn Control::render(self : Control) -> @html.Html {
           .role("listbox")
           .aria_label(self.aria_label)
           .popover("manual"),
-        [@html.div(class="custom-select-viewport", menu)],
+        menu,
       ),
     )
   }

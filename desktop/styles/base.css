@@ -173,7 +173,9 @@ samp,
      the trigger instead of shifting the anchored box across it. */
   max-height: min(360px, calc(100dvh - 24px), calc(100% - 12px));
   margin: 6px 0 0;
-  overflow: clip;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Action menus and selects share visual treatment, not value-selection state. */
@@ -187,24 +189,15 @@ samp,
   box-shadow: var(--shadow-surface);
 }
 
+.menu-surface.custom-select-menu {
+  background: var(--color-bg-select-option);
+}
+
 [id="conversation-transfer:actions"] {
   min-width: 140px;
 }
 
-.custom-select-menu:popover-open {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  padding: 0;
-}
-
-.custom-select-viewport {
-  padding: var(--menu-surface-padding);
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.custom-select-viewport,
+.custom-select-menu:popover-open,
 .custom-select-group,
 .menu-surface[data-slot="select-content"] > [data-slot="select-viewport"] {
   display: grid;
