@@ -2,22 +2,28 @@ import { test, expect } from './support/test.js';
 import { selectAccountMenuItem } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-test('auth/me HTTP 500 remains a retryable failure', async ({ page }) => {
+test('auth/me network and HTTP 500 failures remain retryable', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
-  let failing = true;
+  let mode = 'abort';
   let attempts = 0;
   await page.route('**/v2/auth/me', route => {
     attempts++;
-    return failing ? route.fulfill({ status: 500, body: 'unavailable' }) : route.fallback();
+    if (mode === 'abort') return route.abort('failed');
+    if (mode === '500') return route.fulfill({ status: 500, body: 'unavailable' });
+    return route.fallback();
   });
   await page.goto('/index.html?device=device-a');
   const gate = page.getByRole('main');
-  await expect(gate.getByText(/500/)).toBeVisible();
+  await expect(gate.getByText(/the relay is unreachable:/)).toBeVisible();
   const retry = gate.getByRole('button', { name: 'Try again', exact: true });
   await expect(retry).toBeVisible();
+  mode = '500';
+  await retry.click();
+  await expect(gate.getByText(/500/)).toBeVisible();
+  await expect(retry).toBeVisible();
   const failedAttempts = attempts;
-  failing = false;
+  mode = 'ok';
   await retry.click();
   await expect.poll(() => attempts).toBeGreaterThan(failedAttempts);
   await app.openSession();
@@ -25,16 +31,7 @@ test('auth/me HTTP 500 remains a retryable failure', async ({ page }) => {
   await expect(retry).toBeHidden();
 });
 
-test('network failure reaches the retry UI', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await page.route('**/v2/auth/me', route => route.abort('failed'));
-  await page.goto('/index.html?device=device-a');
-  await expect(page.getByRole('main').getByText(/the relay is unreachable:/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
-});
-
-test('same-origin cookies and empty logout POST survive HTTP transport replacement', async ({ page, context, baseURL }) => {
+test('same-origin cookies, logout failure decoding, and empty logout POST survive HTTP transport replacement', async ({ page, context, baseURL }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await context.addCookies([{ name: 'session', value: 'fixture', url: baseURL }]);
@@ -42,8 +39,17 @@ test('same-origin cookies and empty logout POST survive HTTP transport replaceme
   await page.goto('/index.html?device=device-a');
   await app.openSession();
   expect((await (await meRequest).allHeaders()).cookie).toContain('session=fixture');
+  let failLogout = true;
   let logout;
   await page.route('**/v2/auth/logout', async route => {
+    if (failLogout) {
+      return route.fulfill({
+        status: 503, contentType: 'application/json',
+        body: Buffer.concat([
+          Buffer.from('\uFEFF{"error":"Retry '), Buffer.from([0xff]), Buffer.from('"}'),
+        ]),
+      });
+    }
     logout = {
       method: route.request().method(),
       body: route.request().postDataBuffer(),
@@ -52,26 +58,14 @@ test('same-origin cookies and empty logout POST survive HTTP transport replaceme
     await route.fulfill({ status: 204 });
   });
   await selectAccountMenuItem(page, 'Account');
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+  await signOut.click();
+  await expect(page.getByText('Retry \uFFFD', { exact: true })).toBeVisible();
+  await expect(signOut).toBeEnabled();
+  failLogout = false;
+  await signOut.click();
   await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
   expect(logout.method).toBe('POST');
   expect(logout.body?.length ?? 0).toBe(0);
   expect(logout.headers.cookie).toContain('session=fixture');
-});
-
-test('logout failure retains the session and decodes the response text', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await page.route('**/v2/auth/logout', route => route.fulfill({
-    status: 503, contentType: 'application/json',
-    body: Buffer.concat([
-      Buffer.from('\uFEFF{"error":"Retry '), Buffer.from([0xff]), Buffer.from('"}'),
-    ]),
-  }));
-  await page.goto('/index.html?device=device-a');
-  await app.openSession();
-  await selectAccountMenuItem(page, 'Account');
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText('Retry �', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeEnabled();
 });

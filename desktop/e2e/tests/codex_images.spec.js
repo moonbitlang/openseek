@@ -53,11 +53,18 @@ class CodexImagesHarness extends DesktopBrowserHarness {
   }
 }
 
-test('selected image-only input reaches Codex and remains visible in history', async ({ page }) => {
+test('canceling the file picker cleans up, and selected image-only input reaches Codex history', async ({ page }) => {
   const app = new CodexImagesHarness(page);
   await app.openCodex();
   await expect(page).toHaveURL(/\/codex\/new$/);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  const input = (await chooser).element();
+  await input.evaluate(element => element.dispatchEvent(new Event('cancel')));
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await expect(page.locator('.composer-image')).toHaveCount(0);
   await app.select(image);
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
   await expect(page).toHaveURL(/\/codex\/draft\//);
   await expect(page.locator('.composer-image img')).toHaveAttribute('src', `data:image/png;base64,${png}`);
   await expect(page.locator('#send')).toBeEnabled();
@@ -171,18 +178,4 @@ test('Codex remote image URLs retain their position between text parts', async (
   expect(await user.locator('.msg-content, .user-images').evaluateAll(nodes =>
     nodes.map(node => node.querySelector('img') ? 'image' : node.textContent),
   )).toEqual(['Before remote picture', 'image', 'After remote picture']);
-});
-
-test('canceling the file picker removes its input and permits another selection', async ({ page }) => {
-  const app = new CodexImagesHarness(page);
-  await app.openCodex();
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
-  const input = (await chooser).element();
-  await input.evaluate(element => element.dispatchEvent(new Event('cancel')));
-  await expect(page.locator('input[type="file"]')).toHaveCount(0);
-  await expect(page.locator('.composer-image')).toHaveCount(0);
-  await app.select(image);
-  await expect(page.locator('.composer-image')).toHaveCount(1);
-  await expect(page.locator('input[type="file"]')).toHaveCount(0);
 });

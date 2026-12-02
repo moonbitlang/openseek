@@ -136,6 +136,25 @@ test('Cloud questions deliver choices and free text to the session that asked', 
   expect(JSON.stringify(command.content)).toContain('Keep the keyboard workflow');
   expect(app.requests.some(r => r.path === `/v1/sessions/${sessionB}/commands`)).toBe(false);
   expect(app.hostRequests.some(r => r.method === 'session.load' && [sessionA, sessionB].includes(r.params.session))).toBe(false);
+
+  // Reconnect preserves a pending question and delivers its answer as steer to an active task.
+  request(app, sessionA, 40, 'tools/call', { name: 'ask_user', arguments: { questions: [{ id: 'plan', title: 'Which plan?' }] } });
+  await expect(card).toBeVisible();
+  await expect.poll(() => app.mcpFrames.filter(f => f.frame.id === 40).length).toBe(1);
+  const authBefore = app.mcpFrames.filter(f => f.session === sessionA && f.frame.type === 'auth').length;
+  app.mcpSockets.get(sessionA).close({ code: 1012, reason: 'fixture restart' });
+  await expect.poll(() => app.mcpFrames.filter(f => f.session === sessionA && f.frame.type === 'auth').length).toBe(authBefore + 1);
+  const snapshot = app.controlState(sessionA);
+  app.controlSnapshots.set(sessionA, { ...snapshot, task_id: 'active-question', data: { ...snapshot.data, active_task_id: 'active-question', status: 'running' } });
+  await card.locator('textarea').fill('Keep the same question');
+  await card.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => commands().length).toBe(3);
+  const delivery = JSON.parse(commands()[2].body);
+  expect(delivery.command.command).toBe('steer');
+  expect(delivery.task_id).toBe('active-question');
+  expect(delivery.command.submission_id).toBe('question-40-result');
+  expect(app.mcpFrames.filter(f => f.frame.id === 40)).toHaveLength(1);
+  expect(app.hostRequests.filter(r => r.method === 'cloud.mcp' && r.params.action === 'dispatch' && r.params.message.id === 40)).toHaveLength(1);
 });
 
 test('desktop sends wait for MCP ready and logout closes every connection', async ({ page }) => {
@@ -158,33 +177,6 @@ test('desktop sends wait for MCP ready and logout closes every connection', asyn
   await page.getByRole('tab', { name: 'Account', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect.poll(() => app.mcpSockets.size).toBe(0);
-});
-
-
-test('reconnect preserves the question and delivers its answer to the active Cloud task', async ({ page }) => {
-  const app = new CloudHarness(page, { desktop: true });
-  clientTools(app);
-  await app.install();
-  await app.goto();
-  await app.open();
-  await connected(app);
-  request(app, sessionA, 40, 'tools/call', { name: 'ask_user', arguments: { questions: [{ id: 'plan', title: 'Which plan?' }] } });
-  const card = page.locator('.user-question-card');
-  await expect(card).toBeVisible();
-  await expect.poll(() => app.mcpFrames.filter(f => f.frame.id === 40).length).toBe(1);
-  app.mcpSockets.get(sessionA).close({ code: 1012, reason: 'fixture restart' });
-  await expect.poll(() => app.mcpFrames.filter(f => f.session === sessionA && f.frame.type === 'auth').length).toBe(2);
-  const snapshot = app.controlState(sessionA);
-  app.controlSnapshots.set(sessionA, { ...snapshot, task_id: 'active-question', data: { ...snapshot.data, active_task_id: 'active-question', status: 'running' } });
-  await card.locator('textarea').fill('Keep the same question');
-  await card.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'POST' && r.path.endsWith('/commands')).length).toBe(1);
-  const delivery = JSON.parse(app.requests.find(r => r.method === 'POST' && r.path.endsWith('/commands')).body);
-  expect(delivery.command.command).toBe('steer');
-  expect(delivery.task_id).toBe('active-question');
-  expect(delivery.command.submission_id).toBe('question-40-result');
-  expect(app.mcpFrames.filter(f => f.frame.id === 40)).toHaveLength(1);
-  expect(app.hostRequests.filter(r => r.method === 'cloud.mcp' && r.params.action === 'dispatch' && r.params.message.id === 40)).toHaveLength(1);
 });
 
 test('an ordinary desktop browser answers Cloud ask_user without a connected host', async ({ page }) => {

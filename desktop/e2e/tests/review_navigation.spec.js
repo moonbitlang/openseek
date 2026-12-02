@@ -112,36 +112,25 @@ for (const mode of ['Line', 'Tree']) {
     await page.keyboard.press('n');
     await expect(main).toHaveAttribute('aria-current', 'page');
     await expect(position).toHaveText('Change 1 of 2');
+    if (mode === 'Tree') {
+      // Tree review toolbar receives n/p/m keyboard shortcuts when focused.
+      const next = navigation.getByRole('button', { name: 'Next change', exact: true });
+      const mark = page.locator('.review-navigation-controls .review-progress');
+      await expect(page.locator('#review-navigation-controls')).toHaveAttribute('aria-busy', 'false');
+      await expect(next).toBeEnabled();
+      await next.focus();
+      await expect(next).toBeFocused();
+      await page.keyboard.press('n');
+      await expect(position).toHaveText('Change 2 of 2');
+      await page.keyboard.press('p');
+      await expect(position).toHaveText('Change 1 of 2');
+      await page.keyboard.press('m');
+      await expect(mark).toHaveAttribute('aria-pressed', 'true');
+      await page.keyboard.press('m');
+      await expect(mark).toHaveAttribute('aria-pressed', 'false');
+    }
   });
 }
-
-test('Tree review toolbar receives n/p/m keyboard shortcuts', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  const baseline = ['fn review {', ...Array.from({ length: 60 }, (_, i) => `  println("line ${i}")`), '}', ''].join('\n');
-  app.gitFilesByRevision[app.gitBaseline]['src/main.mbt'] = baseline;
-  app.workingFiles['src/main.mbt'] = baseline.replace('line 5"', 'changed 5"').replace('line 45"', 'changed 45"');
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  await app.openReview();
-  await page.locator('#review-changes-body').getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
-  await selectDiffMode(page, 'Tree');
-  const navigation = page.getByRole('group', { name: 'Diff change navigation' });
-  const next = navigation.getByRole('button', { name: 'Next change', exact: true });
-  const position = navigation.locator('.review-hunk-position');
-  const mark = page.locator('.review-navigation-controls .review-progress');
-  await expect(next).toBeEnabled();
-  await next.focus();
-  await expect(next).toBeFocused();
-  await page.keyboard.press('n');
-  await expect(position).toHaveText('Change 2 of 2');
-  await page.keyboard.press('p');
-  await expect(position).toHaveText('Change 1 of 2');
-  await page.keyboard.press('m');
-  await expect(mark).toHaveAttribute('aria-pressed', 'true');
-  await page.keyboard.press('m');
-  await expect(mark).toHaveAttribute('aria-pressed', 'false');
-});
 
 test('review shortcuts preserve modified keys, composition, repeats, and feedback typing', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);

@@ -88,6 +88,11 @@ test('a ! command runs in a terminal tab and its output becomes a card', async (
   await expect(card.locator('.user-shell-status')).toHaveText('exit 2');
   await expect(card.locator('.user-shell-output')).toHaveText('total 0\nls: cannot access x');
   await expect(page.locator('.user-bubble', { hasText: '<user_shell_command>' })).toHaveCount(0);
+  // The command that ran comes back from history as the draft that ran it.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await task.press('ArrowUp');
+  await expect(task).toHaveValue('!ls -la');
+  await expect(page.locator('.composer-mode-chip')).toHaveText(['shell', 'History 2/2']);
 });
 
 test('the running row opens the terminal, where Ctrl+C interrupts the command', async ({ page }) => {
@@ -126,8 +131,9 @@ test('closing a running command tab settles the command as cancelled', async ({ 
   await expect(page.locator('.shell-commands-running')).toHaveCount(0);
 });
 
-test('a first ! command in a fresh worktree-mode chat creates its worktree first', async ({ page }) => {
+test('a first ! command in a fresh worktree-mode chat handles setup failure and creates its worktree on retry', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
+  app.rpcErrors.set('worktree.create', 'not a git repository');
   app.onRpc('worktree.create', request => {
     const worktrees = [{
       name: 'shell-e2e', branch: 'test', base: 'main', path: '/workspace/worktrees/shell-e2e', present: true,
@@ -142,32 +148,27 @@ test('a first ! command in a fresh worktree-mode chat creates its worktree first
   await app.goto();
   await page.locator('button.composer-worktree').click();
   await typeCommand(page, '!pwd');
+  await expect(page.getByText('the command did not run', { exact: false }).first()).toBeVisible();
+  await expect(page.locator('.composer-mode-chip')).toBeVisible();
+  await expect(page.locator('#task')).toHaveValue('!pwd');
+  expect(app.requests.some(r => r.method === 'terminal.open')).toBe(false);
+  expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
+
+  app.rpcErrors.delete('worktree.create');
+  await page.locator('#task').focus();
+  await page.locator('#task').press('Enter');
   const id = await commandTerminal(app, 'pwd');
   const methods = app.requests.map(r => r.method);
-  const create = app.requests.find(r => r.method === 'worktree.create');
+  const create = app.requests.filter(r => r.method === 'worktree.create').at(-1);
   const terminal = app.requests.find(r => r.method === 'terminal.open');
-  expect(methods.indexOf('worktree.create')).toBeLessThan(methods.indexOf('terminal.open'));
+  expect(methods.lastIndexOf('worktree.create')).toBeLessThan(methods.indexOf('terminal.open'));
   expect(terminal.params.session).toBe(create.params.session);
   print(app, id, '/workspace/worktrees/shell-e2e\r\n');
   exit(app, id, 0);
   // The result then starts an ordinary turn in the bound session: the
   // worktree exists, so nothing is created twice.
   await expect.poll(() => app.requests.find(r => r.method === 'agent.start')?.params.session).toBe(create.params.session);
-  expect(app.requests.filter(r => r.method === 'worktree.create')).toHaveLength(1);
-});
-
-test('a ! command whose worktree cannot be set up runs nothing and comes back', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.rpcErrors.set('worktree.create', 'not a git repository');
-  await app.install();
-  await app.goto();
-  await page.locator('button.composer-worktree').click();
-  await typeCommand(page, '!pwd');
-  await expect(page.getByText('the command did not run', { exact: false }).first()).toBeVisible();
-  await expect(page.locator('.composer-mode-chip')).toBeVisible();
-  await expect(page.locator('#task')).toHaveValue('!pwd');
-  expect(app.requests.some(r => r.method === 'terminal.open')).toBe(false);
-  expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
+  expect(app.requests.filter(r => r.method === 'worktree.create')).toHaveLength(2);
 });
 
 test('a quick command that ends before its terminal reply still delivers its output', async ({ page }) => {
@@ -246,22 +247,4 @@ test('output that outruns the terminal scrollback is marked truncated', async ({
   expect(result).toContain('truncated=true');
   expect(result).toContain('last line');
   expect(result).not.toContain('first line');
-});
-
-test('a ! command that ran comes back from history as the draft that ran it', async ({ page }) => {
-  const app = await open(page);
-  const task = page.locator('#task');
-  await typeCommand(page, '!git status');
-  const id = await commandTerminal(app, 'git status');
-  print(app, id, 'clean\r\n');
-  exit(app, id, 0);
-  await expect.poll(() => sentResult(app)).toBeTruthy();
-  const event = { sequence: 18, item: { kind: 'user', payload: { content: [{ type: 'text', text: sentResult(app) }] } } };
-  app.sessionEvents.push(event);
-  app.notify('session.event', { session: 'session-1', session_root: '/workspace/.openseek', sequence: 18, event });
-  await expect(page.locator('.user-bubble .user-shell-command')).toBeVisible();
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await task.press('ArrowUp');
-  await expect(task).toHaveValue('!git status');
-  await expect(page.locator('.composer-mode-chip')).toHaveText(['shell', 'History 2/2']);
 });

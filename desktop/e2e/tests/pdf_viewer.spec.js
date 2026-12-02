@@ -171,19 +171,13 @@ test('PDF controls and confirmed text selections retain structured context', asy
   expect([...task.matchAll(/<office_selection>([\s\S]*?)<\/office_selection>/g)]).toHaveLength(2);
 });
 
-test('a malformed PDF reports failure and the next PDF loads normally', async ({ page }) => {
+test('malformed and encrypted PDFs report failure, retry passwords, and release cancelled sessions', async ({ page }) => {
   const app = await setup(page);
   await openFile(app, 'broken.pdf');
   await expect(page.locator('.viewer-notice')).toBeVisible();
   await expect(page.locator('.viewer-notice')).toContainText('Could not preview this PDF. Try reopening the file.');
   await expect(page.locator('.viewer-notice')).not.toContainText(/Invalid PDF|base64|Error:|stack/i);
-  await openFile(app, 'report.pdf');
-  await expectPdf(page);
-  await expect(page.locator('.textLayer').first()).toContainText('OpenSeek PDF preview');
-});
 
-test('encrypted PDFs retry incorrect passwords and release a cancelled session', async ({ page }) => {
-  const app = await setup(page);
   const dialog = page.getByRole('dialog', { name: 'Unlock PDF', exact: true });
   const input = page.getByLabel('PDF password', { exact: true });
   await expect(input).not.toBeAttached();
@@ -212,9 +206,10 @@ test('encrypted PDFs retry incorrect passwords and release a cancelled session',
   expect(await page.evaluate(() => window.cancelledPdf.alive)).toBe(false);
   await openFile(app, 'report.pdf');
   await expectPdf(page);
+  await expect(page.locator('.textLayer').first()).toContainText('OpenSeek PDF preview');
 });
 
-test('PDF uses the shared annotation composer with pinned drafts, Batch, and apply', async ({ page }) => {
+test('PDF uses the shared annotation composer with multiline scroll restore, pinned drafts, Batch, and apply', async ({ page }) => {
   const app = await setup(page);
   await openFile(app, 'report.pdf');
   await expectPdf(page);
@@ -233,6 +228,39 @@ test('PDF uses the shared annotation composer with pinned drafts, Batch, and app
   await select(8);
   await expect(input).toBeVisible();
   await expect(input).not.toBeFocused();
+
+  // A multiline PDF annotation retains its height and position after scrolling away and back.
+  const multiline = Array.from({ length: 10 }, (_, i) => `Draft line ${i}`).join('\n');
+  await input.fill(multiline);
+  const height = await input.evaluate(element => element.clientHeight);
+  expect(height).toBeGreaterThan(100);
+  for (let iteration = 0; iteration < 2; iteration++) {
+    await text.evaluate(element => {
+      let viewport = element.parentElement;
+      while (viewport && !(viewport.scrollHeight > viewport.clientHeight && /auto|scroll/.test(getComputedStyle(viewport).overflowY))) {
+        viewport = viewport.parentElement;
+      }
+      if (!viewport) throw new Error('PDF scroll viewport is missing');
+      window.annotationScroll = { viewport, top: viewport.scrollTop };
+      viewport.scrollTop = viewport.scrollHeight;
+    });
+    await expect(input).toBeHidden();
+    await page.evaluate(() => {
+      const { viewport, top } = window.annotationScroll;
+      viewport.scrollTop = top;
+    });
+    await expect(input).toBeVisible();
+    await expect(input).toHaveValue(multiline);
+    await expect.poll(() => input.evaluate(element => element.clientHeight)).toBe(height);
+    const geometry = await input.evaluate(element => {
+      const box = element.closest('.agent-feedback-input-widget').getBoundingClientRect();
+      const viewport = document.getElementById('office-feedback-input').getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, min: viewport.top, max: viewport.bottom };
+    });
+    expect(geometry.top).toBeGreaterThanOrEqual(geometry.min - 1);
+    expect(geometry.bottom).toBeLessThanOrEqual(geometry.max + 1);
+  }
+
   await input.fill('Explain this');
   await input.press('Shift+Enter');
   await input.press('End');

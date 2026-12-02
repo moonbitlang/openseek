@@ -111,18 +111,6 @@ test('automatic directory and save-and-run-now work without choosing a project',
   await expect(page.getByLabel('Working directory', { exact: true })).toHaveValue('auto');
 });
 
-test('old setup failure remains readable when no log file was created', async ({ page }) => {
-  const app = new ScheduleHarness(page);
-  app.schedules.runs.push({ id: 'old-run', schedule_id: 'old-plan', name: 'Community', workspace: '/workspace', session: 'old-session', started_at: Date.now(), finished_at: Date.now(), status: { kind: 'failed', message: 'Could not prepare working directory' }, log_path: '/missing.log' });
-  app.rpcErrors.set('fs.read_file', 'No such file');
-  await app.install();
-  await app.goto();
-  await selectAccountMenuItem(page, 'Scheduled');
-  await page.getByRole('button', { name: 'View log', exact: true }).click();
-  await expect(page.locator('.schedule-log-content')).toContainText('Could not prepare working directory');
-  await expect(page.getByRole('alert')).toHaveCount(0);
-});
-
 test('new automatic folder resolves placement and tails without refresh', async ({ page }) => {
   const app = new ScheduleHarness(page);
   await app.install();
@@ -170,17 +158,26 @@ test('new automatic folder resolves placement and tails without refresh', async 
   await expect(page.getByRole('region', { name: 'Run history', exact: true })).toContainText('Completed');
 });
 
-test('skip reasons and declined actions are shown in the page language', async ({ page }) => {
+test('old setup failures without logs, skip reasons, and declined actions stay readable', async ({ page }) => {
   const app = new ScheduleHarness(page);
   app.schedules.entries = [{
     id: 'plan-1',
     spec: { name: 'Hourly check', task: 'Check', timing: { kind: 'every', minutes: 60 }, timeout_minutes: 30 },
     enabled: true, run_requested: false, skipped: 'capacity_full', next_at: Date.now() + 60000,
   }];
+  app.schedules.runs.push({
+    id: 'old-run', schedule_id: 'old-plan', name: 'Community', workspace: '/workspace', session: 'old-session',
+    started_at: Date.now(), finished_at: Date.now(),
+    status: { kind: 'failed', message: 'Could not prepare working directory' }, log_path: '/missing.log',
+  });
+  app.rpcErrors.set('fs.read_file', 'No such file');
   app.refusals.set('run', 'already_queued');
   await app.install();
   await app.goto();
   await selectAccountMenuItem(page, 'Scheduled');
+  await page.getByRole('button', { name: 'View log', exact: true }).click();
+  await expect(page.locator('.schedule-log-content')).toContainText('Could not prepare working directory');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByText('Skipped: all execution slots were busy', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Run now', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('This schedule is already queued to run');

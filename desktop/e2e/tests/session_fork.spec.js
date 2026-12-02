@@ -104,14 +104,27 @@ test('a delayed fork cannot replace a newer missing destination', async ({ page 
   await expect(page).toHaveURL(/\/chat\/session\/session-other$/);
 });
 
-test('minimal edit stays inline until Send and preserves the original composer', async ({ page }) => {
+test('minimal edit supports cancel, Escape, failed retry, and stays inline until Send', async ({ page }) => {
   const app = await setup(page, true);
   await page.locator('#task').fill('Keep my original draft');
   const original = page.locator('.conversation-row[title="session-1"]');
   const target = page.locator('.msg.user').filter({ hasText: 'Explore another approach.' });
-  await target.getByRole('button', { name: 'Edit message', exact: true }).click();
   const editor = page.locator('.message-editor');
   const input = editor.getByRole('textbox', { name: 'Edit message', exact: true });
+
+  // Cancel and Escape restore the original bubble without creating a conversation.
+  for (const escape of [false, true]) {
+    await target.getByRole('button', { name: 'Edit message', exact: true }).click();
+    await input.fill('Unsent changes');
+    if (escape) await input.press('Escape');
+    else await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(target).toBeVisible();
+    await expect(page.locator('#task')).toHaveValue('Keep my original draft');
+  }
+  expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(0);
+
+  await target.getByRole('button', { name: 'Edit message', exact: true }).click();
   await expect(input).toHaveValue('Explore another approach.');
   await expect(input).toBeFocused();
   await expect(original).toHaveClass(/active/);
@@ -127,15 +140,27 @@ test('minimal edit stays inline until Send and preserves the original composer',
   await expect(input).toBeFocused();
   await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
   expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(0);
+
+  // A failed edit retains the edited text and later transcript for retry.
+  app.rpcErrors.set('session.edit', 'Fork temporarily unavailable');
+  await editor.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('Fork temporarily unavailable', { exact: false })).toBeVisible();
+  await expect(input).toHaveValue('Try my revised approach.\nx');
+  await expect(input).toBeEnabled();
+  await expect(page.locator('#transcript')).toContainText('Second answer.');
+  expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(1);
+
+  app.rpcErrors.delete('session.edit');
   app.rpcDelays.set('session.edit', 500);
   // Use the same Enter-to-send contract as the bottom composer.
+  await input.focus();
   await input.press('Enter');
   await expect(input).toBeDisabled();
   await expect(page.locator('#transcript')).toContainText('Second answer.');
   await expect(page.locator('.conversation-row[title="fork-session"]')).toHaveClass(/active/);
-  await expect.poll(() => app.requests.filter(r => r.method === 'session.edit').length).toBe(1);
-  expect(app.requests.filter(r => r.method === 'session.edit').map(r => r.params.through)).toEqual([3]);
-  const sent = app.requests.find(r => r.method === 'session.edit');
+  await expect.poll(() => app.requests.filter(r => r.method === 'session.edit').length).toBe(2);
+  const sent = app.requests.filter(r => r.method === 'session.edit').at(-1);
+  expect(sent.params.through).toBe(3);
   expect(sent.params.session).toBe('session-1');
   expect(sent.params.source_sequence).toBe(8);
   expect(sent.params.task).toBe('Try my revised approach.\nx');
@@ -161,22 +186,6 @@ test('minimal first-message edit creates a new chat only on Send', async ({ page
   expect(app.requests.filter(r => r.method === 'session.fork')).toHaveLength(0);
   await expect(page.locator('#transcript')).not.toContainText('First answer.');
   await expect(page).toHaveURL(/\/chat\/session\/fork-session$/);
-});
-
-test('cancel and Escape restore the original bubble without creating a conversation', async ({ page }) => {
-  const app = await setup(page, true);
-  await page.locator('#task').fill('My separate draft');
-  for (const escape of [false, true]) {
-    await page.getByRole('button', { name: 'Edit message', exact: true }).nth(1).click();
-    const editor = page.locator('.message-editor');
-    await editor.locator('textarea').fill('Unsent changes');
-    if (escape) await editor.locator('textarea').press('Escape');
-    else await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(editor).toHaveCount(0);
-    await expect(page.locator('.msg.user').filter({ hasText: 'Explore another approach.' })).toBeVisible();
-    await expect(page.locator('#task')).toHaveValue('My separate draft');
-  }
-  expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(0);
 });
 
 test('expanding an older message keeps the reader in place while later answers stream', async ({ page }) => {
@@ -208,25 +217,6 @@ test('expanding an older message keeps the reader in place while later answers s
   await expect(editor.locator('textarea')).toBeFocused();
   await expect.poll(async () => Math.abs((await editor.boundingBox()).y - before.y)).toBeLessThan(4);
   expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(0);
-});
-
-test('failed fork retains the edited text and later transcript for retry', async ({ page }) => {
-  const app = await setup(page, true);
-  app.rpcErrors.set('session.edit', 'Fork temporarily unavailable');
-  await page.getByRole('button', { name: 'Edit message', exact: true }).nth(1).click();
-  const editor = page.locator('.message-editor');
-  await editor.locator('textarea').fill('Retry this edited request');
-  await editor.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByText('Fork temporarily unavailable', { exact: false })).toBeVisible();
-  await expect(editor.locator('textarea')).toHaveValue('Retry this edited request');
-  await expect(editor.locator('textarea')).toBeEnabled();
-  await expect(page.locator('#transcript')).toContainText('Second answer.');
-  expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(1);
-  app.rpcErrors.delete('session.edit');
-  await editor.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'session.edit').length).toBe(2);
-  await expect(page.locator('.conversation-row[title="fork-session"]')).toHaveClass(/active/);
-  expect(app.requests.find(r => r.method === 'session.edit').params.task).toBe('Retry this edited request');
 });
 
 test('an edit error after another client deletes its source retires the deleted conversation', async ({ page }) => {

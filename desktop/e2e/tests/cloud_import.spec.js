@@ -24,7 +24,7 @@ async function expectOpened(page, cloud, dialog) {
   expect(cloud.hostRequests.filter(request => request.method === 'session.import')).toEqual([]);
 }
 
-test('a share link imports into Cloud chats and opens the new chat', async ({ page }) => {
+test('share links and JSON files import into Cloud chats and open the new chat', async ({ page }) => {
   const { cloud, dialog } = await setup(page);
   await expect(dialog).toContainText('new Cloud chat');
   await dialog.getByRole('textbox', { name: 'OpenSeek share link' }).fill(shareUrl);
@@ -34,14 +34,14 @@ test('a share link imports into Cloud chats and opens the new chat', async ({ pa
   expect(imports(cloud)[0].method).toBe('POST');
   expect(imports(cloud)[0].headers.authorization).toBe('Bearer ts_fixture-123');
   expect(JSON.parse(imports(cloud)[0].body)).toEqual({ source: { kind: 'share', url: shareUrl } });
-});
 
-test('a JSON file imports into Cloud chats', async ({ page }) => {
-  const { cloud, dialog } = await setup(page);
+  await page.locator('aside .sidebar-tools').getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(dialog).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
   await dialog.getByRole('button', { name: 'Import JSON file', exact: true }).click();
   await (await chooser).setFiles({ name: 'conversation.json', mimeType: 'application/json', buffer: Buffer.from(exportJson) });
   await expectOpened(page, cloud, dialog);
-  expect(JSON.parse(imports(cloud)[0].body)).toEqual({ source: { kind: 'json', text: exportJson } });
+  expect(imports(cloud)).toHaveLength(2);
+  expect(JSON.parse(imports(cloud)[1].body)).toEqual({ source: { kind: 'json', text: exportJson } });
 });
 

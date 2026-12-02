@@ -21,7 +21,7 @@ for (const mode of ['Cloud', 'Local']) {
     }));
     await app.install();
     const posts = [];
-    const gates = Array.from({ length: 5 }, () => {
+    const gates = Array.from({ length: local ? 5 : 6 }, () => {
       let finish;
       const pending = new Promise(resolve => { finish = resolve; });
       return { pending, finish };
@@ -133,6 +133,34 @@ for (const mode of ['Cloud', 'Local']) {
     await dialog.getByRole('button', { name: 'Share', exact: true }).click();
     await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(/\/v1\/shares\//);
     expect(posts).toHaveLength(5);
+
+    if (!local) {
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      // Deliver input and Enter before the composer can render the typed draft,
+      // and send the next chat message while feedback is still pending.
+      await task.evaluate((field, cmd) => {
+        field.focus();
+        field.value = cmd;
+        field.dispatchEvent(new InputEvent('input', { bubbles: true, data: cmd, inputType: 'insertText' }));
+        field.dispatchEvent(new KeyboardEvent('keydown', {
+          bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13,
+        }));
+      }, command);
+      await expect(status).toContainText('Submitting feedback…');
+      await expect(task).toHaveValue('');
+      await task.fill('next chat message');
+      await task.press('Enter');
+      await expect.poll(() => app.requests.some(r =>
+        r.path.endsWith('/commands') && JSON.parse(r.body).command?.content === 'next chat message'
+      )).toBe(true);
+      await expect(status.locator('.composer-feedback-message')).toHaveJSProperty('textContent', message);
+      await task.fill('unsent draft while feedback is pending');
+      gates[5].finish();
+      await expect(status).toHaveText('Feedback submitted');
+      await expect(task).toHaveValue('unsent draft while feedback is pending');
+      expect(posts).toHaveLength(6);
+    }
   });
 }
 
@@ -213,40 +241,4 @@ test('browser sign-in restores newer typing and the separate feedback retry', as
   await expect(status).toHaveText('Feedback submitted');
   await expect(task).toHaveValue('draft for my next message');
   expect(uploads).toBe(2);
-});
-
-test('a Cloud conversation can send the next chat message before feedback finishes', async ({ page }) => {
-  const app = new CloudHarness(page);
-  await app.install();
-  let release;
-  const pending = new Promise(resolve => { release = resolve; });
-  await page.route(`${cloudOrigin}/v1/sessions/${sessionA}/feedback`, async route => {
-    await pending;
-    await route.fulfill({ status: 201, json: { id: 'fb_test', url } });
-  });
-  await app.goto();
-  await app.open();
-  const task = page.locator('#task');
-  const status = page.locator('.composer-feedback-status');
-  // Deliver input and Enter before the composer can render the typed draft.
-  await task.evaluate((field, command) => {
-    field.focus();
-    field.value = command;
-    field.dispatchEvent(new InputEvent('input', { bubbles: true, data: command, inputType: 'insertText' }));
-    field.dispatchEvent(new KeyboardEvent('keydown', {
-      bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13,
-    }));
-  }, '/feedback ' + message);
-  await expect(status).toContainText('Submitting feedback…');
-  await expect(task).toHaveValue('');
-  await task.fill('next chat message');
-  await task.press('Enter');
-  await expect.poll(() => app.requests.some(r =>
-    r.path.endsWith('/commands') && JSON.parse(r.body).command?.content === 'next chat message'
-  )).toBe(true);
-  await expect(status.locator('.composer-feedback-message')).toHaveJSProperty('textContent', message);
-  await task.fill('unsent draft while feedback is pending');
-  release();
-  await expect(status).toHaveText('Feedback submitted');
-  await expect(task).toHaveValue('unsent draft while feedback is pending');
 });

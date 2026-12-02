@@ -43,7 +43,7 @@ async function open(page) {
   return app;
 }
 
-test('accepting and clearing restores the broadcast suggestion without requests', async ({ page }) => {
+test('broadcast suggestion accepts via Tab, yields to whitespace drafts, and restores across reload without requests', async ({ page }) => {
   const app = await open(page);
   await app.finish();
   app.publish();
@@ -60,16 +60,8 @@ test('accepting and clearing restores the broadcast suggestion without requests'
   await expect(input).toBeFocused();
   await input.fill('');
   await expect(input).toHaveAttribute('placeholder', 'Commit the fix');
-  expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(0);
-  app.assertNoPredictionRequests();
-});
 
-test('whitespace preserves the draft and lets Tab move focus', async ({ page }) => {
-  const app = await open(page);
-  await app.finish();
-  app.publish();
-  const input = page.locator('#task');
-  await expect(input).toHaveAttribute('placeholder', 'Commit the fix');
+  // Whitespace preserves the draft and lets Tab move focus.
   for (const text of ['   ', '\n', '\t', '\u3000']) {
     await input.fill(text);
     await expect(input).not.toHaveAttribute('placeholder', 'Commit the fix');
@@ -83,17 +75,13 @@ test('whitespace preserves the draft and lets Tab move focus', async ({ page }) 
   await expect(input).toHaveAttribute('placeholder', 'Commit the fix');
   await input.press('Tab');
   await expect(input).toHaveValue('Commit the fix');
-  app.assertNoPredictionRequests();
-});
+  await input.fill('');
 
-test('reopening restores the persisted broadcast without a prediction request', async ({ page }) => {
-  const app = await open(page);
-  await app.finish();
-  app.publish();
-  await expect(page.locator('#task')).toHaveAttribute('placeholder', 'Commit the fix');
+  // Reopening restores the persisted broadcast without a prediction request.
   await page.reload();
   await app.openSession();
-  await expect(page.locator('#task')).toHaveAttribute('placeholder', 'Commit the fix');
-  await expect(page.locator('#task')).toHaveValue('');
+  await expect(input).toHaveAttribute('placeholder', 'Commit the fix');
+  await expect(input).toHaveValue('');
+  expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(0);
   app.assertNoPredictionRequests();
 });

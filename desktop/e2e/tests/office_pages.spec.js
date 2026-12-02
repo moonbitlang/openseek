@@ -52,6 +52,20 @@ test('PDF thumbnails paint real pages, navigate, follow scrolling, and rotate', 
   await page.getByRole('button', { name: 'Rotate clockwise', exact: true }).click();
   await expect(thumbnail(page, 2)).toHaveAttribute('data-painted', 'true');
   await expect.poll(() => thumbnail(page, 2).locator('canvas').evaluate(canvas => canvas.width > canvas.height)).toBe(true);
+
+  // A narrow preview floats the page window without shrinking the live document.
+  await page.getByRole('button', { name: 'Hide page thumbnails', exact: true }).click();
+  await expect(page.locator('#openseek-office-pages')).toBeHidden();
+  await page.evaluate(() => { document.querySelector('.viewer-stack').style.maxWidth = '460px'; });
+  const before = await page.locator('#openseek-office-surface').evaluate(host => host.clientWidth);
+  await page.getByRole('button', { name: 'Page thumbnails', exact: true }).click();
+  await expect(rail(page)).toHaveAttribute('data-overlay', 'true');
+  await expect.poll(() => page.locator('#openseek-office-surface').evaluate(host => host.clientWidth)).toBe(before);
+  await thumbnail(page, 3).click();
+  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('3');
+  await page.getByRole('button', { name: 'Hide page thumbnails', exact: true }).click();
+  await expect(page.locator('#openseek-office-pages')).toBeHidden();
+  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('3');
 });
 
 test('Word thumbnails preserve SVG content and the live surface while navigating by click and keyboard', async ({ page }) => {
@@ -103,20 +117,4 @@ test('long PDFs load nearby thumbnails and release the old navigator on document
   await openFile(app, 'book1.xlsx');
   await expect(page.locator('#openseek-office-pages')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Page thumbnails', exact: true })).toHaveCount(0);
-});
-
-test('a narrow preview floats the page window without shrinking the live document', async ({ page }) => {
-  const app = await setup(page);
-  await openFile(app, 'pages.pdf');
-  await expect(page.locator('#openseek-office-surface')).toHaveAttribute('data-pdf-ready', 'true');
-  await page.evaluate(() => { document.querySelector('.viewer-stack').style.maxWidth = '460px'; });
-  const before = await page.locator('#openseek-office-surface').evaluate(host => host.clientWidth);
-  await page.getByRole('button', { name: 'Page thumbnails', exact: true }).click();
-  await expect(rail(page)).toHaveAttribute('data-overlay', 'true');
-  await expect.poll(() => page.locator('#openseek-office-surface').evaluate(host => host.clientWidth)).toBe(before);
-  await thumbnail(page, 3).click();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('3');
-  await page.getByRole('button', { name: 'Hide page thumbnails', exact: true }).click();
-  await expect(page.locator('#openseek-office-pages')).toBeHidden();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('3');
 });

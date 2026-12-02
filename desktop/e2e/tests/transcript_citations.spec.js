@@ -76,6 +76,37 @@ test('detailed answers render reusable citation numbers and open their sources',
   await page.setViewportSize({ width: 760, height: 850 });
   const sizes = await sources.evaluate(element => ({ scroll: element.scrollWidth, client: element.clientWidth }));
   expect(sizes.scroll).toBeLessThanOrEqual(sizes.client + 1);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Citation actions stay message-local and code, unused definitions, and unsafe URLs stay inert.
+  const extra = [
+    { sequence: 3, item: { kind: 'assistant', payload: { content: 'First[^1]\n\n[^1]: [First file](/workspace/first.docx) — Results.' } } },
+    { sequence: 4, item: { kind: 'assistant', payload: { content: [
+      'Second[^1], a plain note[^2], and an unsafe link[^3]. `[^4]`',
+      '```text\n[^4]\n```',
+      '[^1]: [Second file](/workspace/second.mbt:42) — Calculation.',
+      '[^2]: Context without a link.',
+      '[^3]: [Blocked](javascript:alert%281%29)',
+      '[^4]: [Unused](https://example.test/unused)',
+    ].join('\n\n') } } },
+  ];
+  for (const event of extra) {
+    app.sessionEvents.push(event);
+    app.notify('session.event', { session: 'session-1', session_root: '/workspace/.openseek', sequence: event.sequence, event });
+  }
+  const messages = page.locator('#transcript .msg-content.markdown');
+  await expect(messages).toHaveCount(3);
+  await expect(messages.nth(1).locator('.citation-source')).toHaveCount(1);
+  await expect(messages.nth(2).locator('.citation-source')).toHaveCount(3);
+  await expect(messages.nth(2).locator('.citation[data-citation="2"] :is(a, button)')).toHaveCount(0);
+  await expect(messages.nth(2).locator('.citation[data-citation="3"] :is(a, button)')).toHaveCount(0);
+  await expect(messages.nth(2).locator('a[href^="javascript:"]')).toHaveCount(0);
+  await expect(messages.nth(2).getByRole('link', { name: 'Unused', exact: true })).toHaveCount(0);
+  await expect(messages.nth(2).locator('code').last()).toHaveText('[^4]');
+  for (const [index, path] of [[1, '/workspace/first.docx'], [2, '/workspace/second.mbt:42']]) {
+    await messages.nth(index).locator('.citation[data-citation="1"] button').click();
+    await expect.poll(() => app.requests.filter(r => r.method === 'host.open_path').map(r => r.params.path)).toContain(path);
+  }
 });
 
 test('streaming citations resolve when definitions arrive and survive message completion', async ({ page }) => {
@@ -116,36 +147,4 @@ test('streaming citations resolve when definitions arrive and survive message co
   await expect(live).toHaveCount(0);
   await expect(page.locator('#transcript .citation')).toHaveText(['1', '1']);
   await expect(page.locator('#transcript .citation-source')).toHaveCount(1);
-});
-
-test('citation actions stay message-local and code, unused definitions, and unsafe URLs stay inert', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.sessionEvents = [
-    { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture citations' } } },
-    { sequence: 2, item: { kind: 'assistant', payload: { content: 'First[^1]\n\n[^1]: [First file](/workspace/first.docx) — Results.' } } },
-    { sequence: 3, item: { kind: 'assistant', payload: { content: [
-      'Second[^1], a plain note[^2], and an unsafe link[^3]. `[^4]`',
-      '```text\n[^4]\n```',
-      '[^1]: [Second file](/workspace/second.mbt:42) — Calculation.',
-      '[^2]: Context without a link.',
-      '[^3]: [Blocked](javascript:alert%281%29)',
-      '[^4]: [Unused](https://example.test/unused)',
-    ].join('\n\n') } } },
-  ];
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const messages = page.locator('#transcript .msg-content.markdown');
-  await expect(messages).toHaveCount(2);
-  await expect(messages.nth(0).locator('.citation-source')).toHaveCount(1);
-  await expect(messages.nth(1).locator('.citation-source')).toHaveCount(3);
-  await expect(messages.nth(1).locator('.citation[data-citation="2"] :is(a, button)')).toHaveCount(0);
-  await expect(messages.nth(1).locator('.citation[data-citation="3"] :is(a, button)')).toHaveCount(0);
-  await expect(messages.nth(1).locator('a[href^="javascript:"]')).toHaveCount(0);
-  await expect(messages.nth(1).getByRole('link', { name: 'Unused', exact: true })).toHaveCount(0);
-  await expect(messages.nth(1).locator('code').last()).toHaveText('[^4]');
-  for (const [index, path] of [[0, '/workspace/first.docx'], [1, '/workspace/second.mbt:42']]) {
-    await messages.nth(index).locator('.citation[data-citation="1"] button').click();
-    await expect.poll(() => app.requests.filter(r => r.method === 'host.open_path').map(r => r.params.path)).toContain(path);
-  }
 });
