@@ -5797,16 +5797,19 @@ fn update_msg(
         (@cmd.none, model)
       }
     }
-    CloudQuestions(account~, session~, msg) => {
+    CloudQuestions(account~, session~, task~, msg) => {
       guard model.account is Some(credentials) &&
         credentials.user.user_id == account &&
-        model.cloud.conversations.get(session) is Some(conversation) else {
+        model.cloud.conversations.get(session) is Some(conversation) &&
+        conversation.control
+        is Some({ status: Running, active_task_id: Some(current), .. }) &&
+        current == task else {
         return (@cmd.none, model)
       }
       let (command, questions) = conversation.questions.update(
         msg,
         Local,
-        dispatch.map(msg => CloudQuestions(account~, session~, msg)),
+        dispatch.map(msg => CloudQuestions(account~, session~, task~, msg)),
         submit=(answer, emit) => {
           @cmd.attempt(
             result => {

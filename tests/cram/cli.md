@@ -530,10 +530,8 @@ $ printf '{"command":"reboot"}\n{"command":"cancel"}\n' | env DEEPSEEK=test-key 
 "event":"command_error"
 ```
 
-A durable controller can submit a question answer while the engine is idle.
-The engine records it and returns the input for the controller to deliver.
-If the engine restarts before delivery, it reissues that input. Both processes
-here run offline.
+Restarting an engine closes the previous turn's unanswered questions. A late
+skip is rejected, and repeated attempts create no user input.
 
 ```mooncram
 $ sh <<'EOF'
@@ -547,11 +545,11 @@ $ sh <<'EOF'
 > JSONL
 > serve() { OPENSEEK_SESSION_QUESTIONS=1 openseek.exe serve --session demo --session-root "$tmp" --dir "$tmp" --api-key test --mcp-config '' 2>/dev/null; }
 > printf '%s\n' '{"command":"question_answer","answer":{"id":"r","session":"demo","answers":null}}' | serve > "$tmp/first"
-> serve </dev/null > "$tmp/resumed"
-> for run in first resumed; do grep '"event":"question_resolved"' "$tmp/$run" | grep -o '"submission_id":"r-result"'; done
+> printf '%s\n' '{"command":"question_answer","answer":{"id":"r","session":"demo","answers":null}}' | serve > "$tmp/resumed"
+> for run in first resumed; do grep -o '"event":"question_answer_rejected"' "$tmp/$run"; done
 > EOF
-"submission_id":"r-result"
-"submission_id":"r-result"
+"event":"question_answer_rejected"
+"event":"question_answer_rejected"
 ```
 
 A steer with no turn to land in is rejected rather than converted into a prompt:

@@ -4,6 +4,7 @@
 struct SessionQuestions {
   session : String
   requests : Map[String, @protocol.PendingUserQuestion]
+  pending : Map[String, @protocol.PendingUserQuestion]
   answers : Map[String, @protocol.UserQuestionAnswer]
   receipts : Set[String]
   generation : Int32
@@ -11,30 +12,38 @@ struct SessionQuestions {
 
 ///|
 /// Replay question requests, answers and user input receipts from this session.
-pub fn Session::questions(self : Session) -> SessionQuestions {
+pub fn Session::questions(
+  self : Session,
+  turn_start : Int32?,
+) -> SessionQuestions {
   let state : SessionQuestions = {
     session: self.id.value(),
     requests: {},
+    pending: {},
     answers: {},
     receipts: Set([]),
-    generation: 0,
+    // Closing a turn can change its cards without writing another journal
+    // item (e.g. stop or process exit). Reserve that sequence's next generation.
+    generation: self.last_sequence * 2 +
+    (if turn_start is None { 1 } else { 0 }),
   }
-  let mut generation = 0
   for event in self.events {
     match event.item {
       QuestionRequested(q) if q.session == state.session => {
         state.requests[q.id] = q
-        generation = event.sequence
+        if turn_start is Some(start) && event.sequence > start {
+          state.pending[q.id] = q
+        }
       }
       QuestionResolved(a) if a.session == state.session => {
         state.answers[a.id] = a
-        generation = event.sequence
+        state.pending.remove(a.id)
       }
       User({ submission_id: Some(id), .. }) => state.receipts.insert(id)
       _ => ()
     }
   }
-  { ..state, generation, }
+  state
 }
 
 ///|
@@ -42,13 +51,7 @@ pub fn Session::questions(self : Session) -> SessionQuestions {
 pub fn SessionQuestions::snapshot(
   self : SessionQuestions,
 ) -> @protocol.UserQuestionSnapshot {
-  {
-    generation: self.generation,
-    requests: self.requests
-    .values()
-    .filter(q => !self.answers.contains(q.id))
-    .collect(),
-  }
+  { generation: self.generation, requests: self.pending.values().collect(), }
 }
 
 ///|
@@ -67,6 +70,9 @@ pub fn SessionQuestions::needs_resolution(
     } else {
       Err("question was already answered")
     }
+  }
+  guard self.pending.contains(answer.id) else {
+    return Err("the asking turn has ended")
   }
   guard request.accepts(answer) else {
     return Err("answer every question, or skip the request")

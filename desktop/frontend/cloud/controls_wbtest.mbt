@@ -722,7 +722,11 @@ test "only a question a live snapshot newly publishes is reported" {
 ///|
 test "partial or older Cloud control snapshots cannot revive or lose questions" {
   let conversation = controls_fixture().conversations["session"]
-  let control = conversation.control.unwrap()
+  let control = {
+    ..conversation.control.unwrap(),
+    status: Running,
+    active_task_id: Some("asking"),
+  }
   let pending : @protocol.UserQuestionSnapshot = {
     generation: 4,
     requests: [
@@ -743,6 +747,19 @@ test "partial or older Cloud control snapshots cannot revive or lose questions" 
       "session",
     ),
   )
+  for status in [Stopping, Idle] {
+    let ended = with_question.control_snapshot(None, {
+      ..control,
+      status,
+      questions: Some(pending),
+    })
+    assert_false(ended.questions.awaits_answer("session"))
+  }
+  let other = with_question.control_snapshot(None, {
+    ..control,
+    active_task_id: Some("next"),
+  })
+  assert_false(other.questions.awaits_answer("session"))
   let answered = with_question.control_snapshot(None, {
     ..control,
     questions: Some({ generation: 5, requests: [], }),

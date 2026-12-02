@@ -181,20 +181,43 @@ async fn run_serve(
       ),
     )
     let records = @async.Mutex()
-    async fn append_session_item(
+    let enabled_questions = writer is Some(_) &&
+      @env.get_env_var("OPENSEEK_SESSION_QUESTIONS") == Some("1")
+    let mut question_turn : Int32? = None
+    fn close_questions() -> Unit {
+      if question_turn is Some(_) {
+        question_turn = None
+        @emit.emit(QuestionSnapshot(session.questions(None).snapshot()))
+      }
+    }
+    // Callers hold records from validation through the durable write.
+    async fn append_locked(
       item : @agent_session.SessionItem,
     ) -> @agent_session.Session {
-      records.acquire()
-      defer records.release()
       session = match writer {
         Some(writer) => writer.append(session, item)
         None => session.append(item)
       }
       session
     }
-    let enabled_questions = writer is Some(_) &&
-      @env.get_env_var("OPENSEEK_SESSION_QUESTIONS") == Some("1")
+    async fn append_session_item(
+      item : @agent_session.SessionItem,
+    ) -> @agent_session.Session {
+      records.acquire()
+      defer records.release()
+      let next = append_locked(item)
+      if item is Terminal(_) {
+        close_questions()
+      }
+      next
+    }
     async fn ask(payload : @protocol.AskUserPayload) -> String {
+      let owner = question_turn
+      records.acquire()
+      defer records.release()
+      guard owner is Some(_) && question_turn == owner else {
+        fail("question requires an active turn")
+      }
       guard @env.rand(16) is Some(bytes) else {
         fail("could not generate question id")
       }
@@ -203,8 +226,8 @@ async fn run_serve(
         session: session.id().value(),
         questions: payload.questions,
       }
-      let recorded = append_session_item(QuestionRequested(request))
-      @emit.emit(QuestionSnapshot(recorded.questions().snapshot()))
+      let recorded = append_locked(QuestionRequested(request))
+      @emit.emit(QuestionSnapshot(recorded.questions(question_turn).snapshot()))
       request.id
     }
     let ask_user = if enabled_questions { Some(ask) } else { None }
@@ -522,7 +545,11 @@ async fn run_serve(
       content : @agent_session.Content,
       submission_id : String?,
     ) -> @core_async.Task[Unit] {
+      if enabled_questions {
+        question_turn = Some(session.last_sequence())
+      }
       group.spawn() <| () => {
+        defer close_questions()
         errdefer {
           @emit.emit(AgentAborted(reason="interrupted"))
           ignore(steps.try_put(TurnDone(finished=false)) catch { _ => false })
@@ -604,7 +631,7 @@ async fn run_serve(
     }
 
     if enabled_questions {
-      let restored = session.questions()
+      let restored = session.questions(None)
       @emit.emit(QuestionSnapshot(restored.snapshot()))
       for (answer, input) in restored.undelivered() {
         @emit.emit(QuestionResolved(answer, input=Some(input)))
@@ -698,6 +725,7 @@ async fn run_serve(
           }
         }
         Wire(Cancel) => {
+          close_questions()
           // A user interrupt stops the autonomous loop, not just one turn —
           // including any auto intent still queued behind pending work.
           goal_command_serial += 1
@@ -723,12 +751,14 @@ async fn run_serve(
             )
             continue serve~
           }
-          let questions = session.questions()
+          records.acquire()
+          defer records.release()
+          let questions = session.questions(question_turn)
           match questions.needs_resolution(answer) {
             Err(error) => @emit.emit(QuestionAnswerRejected(id~, error~))
             Ok(fresh) => {
               if fresh {
-                ignore(append_session_item(QuestionResolved(answer))) catch {
+                ignore(append_locked(QuestionResolved(answer))) catch {
                   error => {
                     @emit.emit(
                       QuestionAnswerRejected(id~, error=error.to_string()),
@@ -737,7 +767,7 @@ async fn run_serve(
                   }
                 }
               }
-              let state = session.questions()
+              let state = session.questions(question_turn)
               if fresh {
                 @emit.emit(QuestionSnapshot(state.snapshot()))
               }

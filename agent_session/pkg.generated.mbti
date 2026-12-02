@@ -84,7 +84,7 @@ pub fn Session::fork(Self, SessionId, system_prompt~ : String, through? : Int32)
 pub fn Session::id(Self) -> SessionId
 pub fn Session::last_sequence(Self) -> Int32
 pub fn Session::last_terminal(Self) -> TurnTerminal?
-pub fn Session::questions(Self) -> SessionQuestions
+pub fn Session::questions(Self, Int32?) -> SessionQuestions
 pub fn Session::summary_item(Self, content~ : String, from_sequence~ : Int32, to_sequence~ : Int32) -> SessionItem raise
 pub fn Session::system_prompt(Self) -> String
 pub impl @json.FromJson for Session

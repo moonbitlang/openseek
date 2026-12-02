@@ -2258,7 +2258,12 @@ priv enum Msg {
   // of that conversation's agent (`browser.event` kind `open_requested`).
   // The page allocates the tab, as it does every tab, and names `request`
   // in the `browser.open` that creates the view.
-  CloudQuestions(account~ : String, session~ : String, @user_questions.Msg)
+  CloudQuestions(
+    account~ : String,
+    session~ : String,
+    task~ : String,
+    @user_questions.Msg,
+  )
   CloudBrowserOpenRequested(
     account~ : String,
     request~ : String,

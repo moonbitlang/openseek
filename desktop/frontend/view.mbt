@@ -2496,12 +2496,16 @@ fn view(
               transcript_html,
               if model.cloud_identity()
                 is Some(@interop.Cloud(account~, session~)) &&
-                model.cloud.conversations.get(session) is Some(conversation) {
+                model.cloud.conversations.get(session) is Some(conversation) &&
+                conversation.control
+                is Some({ status: Running, active_task_id: Some(task), .. }) {
                 conversation.questions.view(
                   session,
                   model.locale,
                   true,
-                  dispatch.map(msg => CloudQuestions(account~, session~, msg)),
+                  dispatch.map(msg => {
+                    CloudQuestions(account~, session~, task~, msg)
+                  }),
                 )
               } else {
                 @html.nothing

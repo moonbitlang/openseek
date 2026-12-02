@@ -109,7 +109,7 @@ for (const desktop of [false, true]) {
     const app = new CloudHarness(page, { desktop });
     if (desktop) clientTools(app);
     const pending = { generation: 1, requests: [{ id: 'question-1', session: sessionA, questions: [{ id: 'branch', title: 'Which branch?' }] }] };
-    app.controlSnapshots.set(sessionA, { ...app.controlState(sessionA), data: { ...app.controlState(sessionA).data, questions: pending } });
+    app.controlSnapshots.set(sessionA, { ...app.controlState(sessionA), data: { ...app.controlState(sessionA).data, status: 'running', active_task_id: 'asking-run', questions: pending } });
     await app.install();
     await app.goto();
     await app.open();
@@ -138,7 +138,7 @@ test('answering on one device closes the card on another connected page', async 
     for (const device of devices) {
       await device.install();
       const initial = device.controlState(sessionA);
-      device.controlSnapshots.set(sessionA, { ...initial, data: { ...initial.data, questions: { generation: 1, requests: [question] } } });
+      device.controlSnapshots.set(sessionA, { ...initial, data: { ...initial.data, status: 'running', active_task_id: 'asking-run', questions: { generation: 1, requests: [question] } } });
       await device.page.goto(`${authOrigin}/cloud/session/${sessionA}`);
       await expect(device.page.locator('.user-question-card')).toContainText('Use this plan?');
     }

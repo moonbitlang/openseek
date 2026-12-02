@@ -183,7 +183,7 @@ with `OPENSEEK_SESSION_QUESTIONS=1`. Scripts can then call
 `@mcp.call("seekmoon", "ask_user", {"questions":[{"id":"branch","title":"Which branch?"}]})`.
 The engine appends a `question_requested` journal item, publishes
 `{"event":"question_snapshot","snapshot":{"generation":1,"requests":[...]}}`, and immediately returns
-`{"id":"…","status":"pending","answers":null}` to the script.
+`{"id":"…","status":"pending","answers":null}` to the script. If progress requires the answer, the model calls `wait_for_answer` with this ID. The wait is interruptible.
 
 The controller forwards a user's selection to the owning session with
 `{"command":"question_answer","answer":{"session":"…","id":"…","answers":{"branch":"main"}}}`.
@@ -203,7 +203,7 @@ submission receipt before retrying an ambiguous delivery. Receipt of a
 On engine restart, accepted answers without a matching user input record
 are emitted again with the same submission ID. After the input is recorded,
 an identical answer retry returns `input:null`. The engine publishes a complete question snapshot on startup and on each
-change. The host retains the newest generation in session control state for
-clients that reconnect or page through history while the engine is offline.
-The engine rebuilds that snapshot from the journal. Forks start with their
-own set of questions.
+change. Cards belong to the run that asked. The controller retains the newest
+snapshot while that run lives, and clears its unanswered cards on completion,
+stop or engine loss, including when the engine cannot send a final snapshot.
+Expiry produces no user input. Restart and fork start with no open cards.

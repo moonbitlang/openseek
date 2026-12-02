@@ -1,5 +1,5 @@
 ///|
-async test "restore pending questions and recover an accepted answer until its input is committed" {
+async test "expire unanswered questions and recover an accepted answer until its input is committed" {
   let store = new_store()
   defer @fs.remove(store.root(), recursive=true)
   let id = @agent_session.SessionId("q-session")
@@ -12,30 +12,41 @@ async test "restore pending questions and recover an accepted answer until its i
   }
   ignore(store.append(session, QuestionRequested(request)))
   let restored = store.load(id)
-  assert_eq(restored.questions().snapshot().requests, [request])
+  assert_eq(restored.questions(Some(0)).snapshot().requests, [request])
   assert_true(
     restored
-    .questions()
+    .questions(Some(0))
     .needs_resolution({ id: "req", session: "other", answers: None, })
     is Err(_),
   )
   assert_true(
     restored
-    .questions()
+    .questions(Some(0))
     .needs_resolution({ id: "req", session: id.value(), answers: Some({}), })
     is Err(_),
   )
   let fork = restored.fork(SessionId("child"), system_prompt="test")
-  assert_true(fork.questions().snapshot().requests.is_empty())
+  assert_true(fork.questions(Some(0)).snapshot().requests.is_empty())
   let answer : @protocol.UserQuestionAnswer = {
     id: "req",
     session: id.value(),
     answers: Some({ "q": "A" }),
   }
-  assert_true(restored.questions().needs_resolution(answer) is Ok(true))
+  let expired = restored.questions(None)
+  assert_true(
+    expired.snapshot().generation >
+    restored.questions(Some(0)).snapshot().generation,
+  )
+  assert_true(expired.snapshot().requests.is_empty())
+  assert_true(expired.needs_resolution(answer) is Err(_))
+  assert_true(
+    restored.questions(Some(restored.last_sequence())).needs_resolution(answer)
+    is Err(_),
+  )
+  assert_true(restored.questions(Some(0)).needs_resolution(answer) is Ok(true))
   ignore(store.append(restored, QuestionResolved(answer)))
   let accepted = store.load(id)
-  let state = accepted.questions()
+  let state = accepted.questions(None)
   assert_true(state.snapshot().requests.is_empty())
   assert_true(state.needs_resolution(answer) is Ok(false))
   assert_true(state.needs_resolution({ ..answer, answers: None, }) is Err(_))
@@ -56,7 +67,7 @@ async test "restore pending questions and recover an accepted answer until its i
       ),
     ),
   )
-  let delivered = store.load(id).questions()
+  let delivered = store.load(id).questions(None)
   assert_true(delivered.undelivered().is_empty())
   assert_true(delivered.needs_resolution(answer) is Ok(false))
   assert_true(delivered.input(answer.id) is None)

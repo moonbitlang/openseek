@@ -567,7 +567,7 @@ test.describe('Cloud ask_user on a phone', () => {
     const app = new CloudHarness(page);
     app.device.connectionAvailable = false;
     const question = { id: 'same-question', session: sessionA, questions: [{ id: 'plan', title: 'Which plan?', options: ['Small change'] }] };
-    app.controlSnapshots.set(sessionA, { ...app.controlState(sessionA), data: { ...app.controlState(sessionA).data, questions: {generation: 1, requests: [question]} } });
+    app.controlSnapshots.set(sessionA, { ...app.controlState(sessionA), data: { ...app.controlState(sessionA).data, status: 'running', active_task_id: 'asking-run', questions: {generation: 1, requests: [question]} } });
     await app.install();
     await page.goto(`${authOrigin}/cloud/session/${sessionA}`);
     const card = page.locator('.user-question-card');
