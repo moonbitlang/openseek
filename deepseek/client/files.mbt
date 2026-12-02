@@ -12,9 +12,6 @@ pub struct UploadedFile {
 }
 
 ///|
-pub extend UploadedFile with Debug::{to_repr}
-
-///|
 /// Files API failures distinct from transport errors and cancellation.
 /// Match variants to handle failures; display messages are not an API contract.
 /// Payloads retain offending values or typed decoding errors. `HttpStatus`
@@ -39,12 +36,6 @@ pub(all) suberror FileUploadError {
   InvalidExpiresAt(Double)
   MissingExpiresAt
 }
-
-///|
-pub extend FileUploadError with Debug::{to_repr}
-
-///|
-pub extend FileUploadError with Eq::{equal, not_equal}
 
 ///|
 impl Show for FileUploadError with fn output(self, logger) {

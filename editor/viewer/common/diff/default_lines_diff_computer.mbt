@@ -145,12 +145,3 @@ pub impl DocumentDiffProvider for LineDocumentDiffProvider with fn on_did_change
 ) {
   @base_common.Disposable::from(() => ())
 }
-
-///|
-pub extend LineDocumentDiffProvider with Debug::{to_repr}
-
-///|
-pub extend LineDocumentDiffProvider with Eq::{equal, not_equal}
-
-///|
-pub extend LineDocumentDiffProvider with DocumentDiffProvider::{on_did_change}

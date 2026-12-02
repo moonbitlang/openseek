@@ -25,18 +25,6 @@ pub impl ToJson for SessionSearchRole with fn to_json(self) {
 }
 
 ///|
-pub extend SessionSearchRole with Debug::{to_repr}
-
-///|
-pub extend SessionSearchRole with Eq::{equal, not_equal}
-
-///|
-pub extend SessionSearchRole with FromJson::{from_json}
-
-///|
-pub extend SessionSearchRole with ToJson::{to_json}
-
-///|
 #derive(Debug, Eq)
 pub(all) struct SessionSearchExcerpt {
   text : String
@@ -70,18 +58,6 @@ pub impl ToJson for SessionSearchExcerpt with fn to_json(self) {
 }
 
 ///|
-pub extend SessionSearchExcerpt with Debug::{to_repr}
-
-///|
-pub extend SessionSearchExcerpt with Eq::{equal, not_equal}
-
-///|
-pub extend SessionSearchExcerpt with FromJson::{from_json}
-
-///|
-pub extend SessionSearchExcerpt with ToJson::{to_json}
-
-///|
 #derive(Debug, Eq)
 pub(all) struct SessionSearchError {
   code : String
@@ -104,18 +80,6 @@ pub impl ToJson for SessionSearchError with fn to_json(self) {
     "message": ToJson::to_json(self.message),
   })
 }
-
-///|
-pub extend SessionSearchError with Debug::{to_repr}
-
-///|
-pub extend SessionSearchError with Eq::{equal, not_equal}
-
-///|
-pub extend SessionSearchError with FromJson::{from_json}
-
-///|
-pub extend SessionSearchError with ToJson::{to_json}
 
 ///|
 #derive(Debug, Eq)
@@ -153,15 +117,6 @@ pub impl ToJson for SessionSearchPayload with fn to_json(self) {
 }
 
 ///|
-pub extend SessionSearchPayload with Debug::{to_repr}
-
-///|
-pub extend SessionSearchPayload with Eq::{equal, not_equal}
-
-///|
-pub extend SessionSearchPayload with FromJson::{from_json}
-
-///|
 pub extend SessionSearchPayload with ToJson::{to_json}
 
 ///|
@@ -180,15 +135,6 @@ pub impl FromJson for CancelSessionSearchPayload with fn from_json(json, path) {
 pub impl ToJson for CancelSessionSearchPayload with fn to_json(self) {
   Json({ "generation": ToJson::to_json(self.generation) })
 }
-
-///|
-pub extend CancelSessionSearchPayload with Debug::{to_repr}
-
-///|
-pub extend CancelSessionSearchPayload with Eq::{equal, not_equal}
-
-///|
-pub extend CancelSessionSearchPayload with FromJson::{from_json}
 
 ///|
 pub extend CancelSessionSearchPayload with ToJson::{to_json}
@@ -242,18 +188,6 @@ pub impl ToJson for SessionSearchHit with fn to_json(self) {
 }
 
 ///|
-pub extend SessionSearchHit with Debug::{to_repr}
-
-///|
-pub extend SessionSearchHit with Eq::{equal, not_equal}
-
-///|
-pub extend SessionSearchHit with FromJson::{from_json}
-
-///|
-pub extend SessionSearchHit with ToJson::{to_json}
-
-///|
 #derive(Debug, Eq)
 pub(all) struct SessionSearchReply {
   hits : Array[SessionSearchHit]
@@ -299,15 +233,6 @@ pub impl ToJson for SessionSearchReply with fn to_json(self) {
   }
   Json(fields)
 }
-
-///|
-pub extend SessionSearchReply with Debug::{to_repr}
-
-///|
-pub extend SessionSearchReply with Eq::{equal, not_equal}
-
-///|
-pub extend SessionSearchReply with FromJson::{from_json}
 
 ///|
 pub extend SessionSearchReply with ToJson::{to_json}

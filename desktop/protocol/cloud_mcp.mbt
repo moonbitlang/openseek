@@ -112,25 +112,4 @@ pub impl ToJson for CloudMcpEvent with fn to_json(self) {
 }
 
 ///|
-pub extend CloudMcpRequest with Debug::{to_repr}
-
-///|
-pub extend CloudMcpRequest with Eq::{equal, not_equal}
-
-///|
-pub extend CloudMcpRequest with FromJson::{from_json}
-
-///|
 pub extend CloudMcpRequest with ToJson::{to_json}
-
-///|
-pub extend CloudMcpEvent with Debug::{to_repr}
-
-///|
-pub extend CloudMcpEvent with Eq::{equal, not_equal}
-
-///|
-pub extend CloudMcpEvent with FromJson::{from_json}
-
-///|
-pub extend CloudMcpEvent with ToJson::{to_json}

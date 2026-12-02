@@ -93,18 +93,6 @@ pub impl Debug for Image with fn to_repr(self) {
 }
 
 ///|
-pub extend Image with Eq::{equal, not_equal}
-
-///|
-pub extend ImageError with Debug::{to_repr}
-
-///|
-pub extend ImageError with Eq::{equal, not_equal}
-
-///|
-pub extend Image with Debug::{to_repr}
-
-///|
 /// Decode an inline raster image URL, retaining its original file bytes.
 pub fn Image::from_data_url(url : String) -> Image raise ImageError {
   guard url.strip_prefix("data:") is Some(value) &&

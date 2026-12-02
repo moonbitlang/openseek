@@ -55,9 +55,6 @@ pub(all) struct ProjectChoice {
 }
 
 ///|
-pub extend ProjectChoice with Eq::{equal, not_equal}
-
-///|
 /// The conversation data rendered by the component. The application computes
 /// durable chronology and active-run ownership; this package owns only the
 /// transcript subtree and its scroll behavior.
@@ -1198,15 +1195,6 @@ fn TranscriptObservers::disconnect(self : Self) -> Unit {
   self.resize.disconnect()
   self.mount.dispose()
 }
-
-///|
-pub extend Input with Eq::{equal, not_equal}
-
-///|
-pub extend Source with Eq::{equal, not_equal}
-
-///|
-pub extend VisibleRow with Eq::{equal, not_equal}
 
 ///|
 extern "js" fn upward_wheel(event : @dom.Event) -> Bool =

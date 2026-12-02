@@ -10,23 +10,11 @@ pub(all) enum Target {
 }
 
 ///|
-pub extend Target with Eq::{equal, not_equal}
-
-///|
-pub extend Target with Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct Reference {
   path : String
   target : Target
 }
-
-///|
-pub extend Reference with Eq::{equal, not_equal}
-
-///|
-pub extend Reference with Debug::{to_repr}
 
 ///|
 fn positive(value : StringView, maximum~ : Int32) -> Int32? {

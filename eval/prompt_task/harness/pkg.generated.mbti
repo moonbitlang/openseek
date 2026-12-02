@@ -52,7 +52,6 @@ pub struct RunManifest {
   out_dir : String
   // private fields
 }
-pub fn RunManifest::to_json(Self) -> @json.Json
 
 type SuiteConfig
 
@@ -61,7 +60,6 @@ pub struct SuiteManifest {
   out_dir : String
   // private fields
 }
-pub fn SuiteManifest::to_json(Self) -> @json.Json
 
 type SuiteReport
 pub fn SuiteReport::failure_message(Self) -> String
@@ -70,7 +68,6 @@ pub fn SuiteReport::passed(Self) -> Bool
 
 #derive(@json.ToJson)
 type ValidationProbeSpec
-pub fn ValidationProbeSpec::to_json(Self) -> @json.Json
 
 // Type aliases
 

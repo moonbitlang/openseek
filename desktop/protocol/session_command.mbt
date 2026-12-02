@@ -53,25 +53,4 @@ pub impl ToJson for SessionCommandReply with fn to_json(self) {
 }
 
 ///|
-pub extend SessionCommandPayload with Eq::{equal, not_equal}
-
-///|
-pub extend SessionCommandPayload with Debug::{to_repr}
-
-///|
 pub extend SessionCommandPayload with ToJson::{to_json}
-
-///|
-pub extend SessionCommandPayload with FromJson::{from_json}
-
-///|
-pub extend SessionCommandReply with Eq::{equal, not_equal}
-
-///|
-pub extend SessionCommandReply with Debug::{to_repr}
-
-///|
-pub extend SessionCommandReply with ToJson::{to_json}
-
-///|
-pub extend SessionCommandReply with FromJson::{from_json}

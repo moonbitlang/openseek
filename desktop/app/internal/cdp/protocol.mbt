@@ -154,36 +154,3 @@ fn decode_incoming(json : Json) -> Incoming raise {
     Notification(decode_event(json))
   }
 }
-
-///|
-pub extend BackendNodeId with Debug::{to_repr}
-
-///|
-pub extend BackendNodeId with Eq::{equal, not_equal}
-
-///|
-pub extend RemoteObjectId with Debug::{to_repr}
-
-///|
-pub extend RemoteObjectId with Eq::{equal, not_equal}
-
-///|
-pub extend RemoteObject with Debug::{to_repr}
-
-///|
-pub extend RemoteObject with Eq::{equal, not_equal}
-
-///|
-pub extend Evaluation with Debug::{to_repr}
-
-///|
-pub extend Evaluation with Eq::{equal, not_equal}
-
-///|
-pub extend Event with Debug::{to_repr}
-
-///|
-pub extend Event with Eq::{equal, not_equal}
-
-///|
-pub extend CDPError with Debug::{to_repr}

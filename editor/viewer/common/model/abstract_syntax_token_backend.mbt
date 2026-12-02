@@ -305,9 +305,3 @@ fn line_range_arrays_equal(
 ) -> Bool {
   left == right
 }
-
-///|
-pub extend VisibleLineRange with Debug::{to_repr}
-
-///|
-pub extend VisibleLineRange with Eq::{equal, not_equal}

@@ -55,9 +55,6 @@ pub(all) struct AccountSession {
   token : String
   user : AccountUser
 }
-pub fn AccountSession::equal(Self, Self) -> Bool
-pub fn AccountSession::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AccountSession::not_equal(Self, Self) -> Bool
 pub fn AccountSession::to_json(Self) -> @json.Json
 pub impl @json.FromJson for AccountSession
 pub impl @json.ToJson for AccountSession
@@ -66,10 +63,6 @@ pub impl @json.ToJson for AccountSession
 pub(all) struct AccountSessionReply {
   session : AccountSession?
 }
-pub fn AccountSessionReply::equal(Self, Self) -> Bool
-pub fn AccountSessionReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AccountSessionReply::not_equal(Self, Self) -> Bool
-pub fn AccountSessionReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for AccountSessionReply
 pub impl @json.ToJson for AccountSessionReply
 
@@ -79,9 +72,6 @@ pub(all) struct AccountUser {
   login : String
   avatar_url : String
 }
-pub fn AccountUser::equal(Self, Self) -> Bool
-pub fn AccountUser::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AccountUser::not_equal(Self, Self) -> Bool
 pub fn AccountUser::to_json(Self) -> @json.Json
 pub impl @json.FromJson for AccountUser
 pub impl @json.ToJson for AccountUser
@@ -93,11 +83,6 @@ pub(all) struct AgentErrorPayload {
   exit_code : Int32?
   diagnostics : String?
 }
-pub fn AgentErrorPayload::equal(Self, Self) -> Bool
-pub fn AgentErrorPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AgentErrorPayload::not_equal(Self, Self) -> Bool
-pub fn AgentErrorPayload::to_json(Self) -> @json.Json
-pub fn AgentErrorPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for AgentErrorPayload
 pub impl @json.ToJson for AgentErrorPayload
 
@@ -107,11 +92,7 @@ pub(all) struct AgentEventPayload {
   session : String
   event : @openseek_protocol.Event
 }
-pub fn AgentEventPayload::equal(Self, Self) -> Bool
-pub fn AgentEventPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AgentEventPayload::not_equal(Self, Self) -> Bool
 pub fn AgentEventPayload::to_json(Self) -> @json.Json
-pub fn AgentEventPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for AgentEventPayload
 pub impl @json.ToJson for AgentEventPayload
 
@@ -120,20 +101,13 @@ pub(all) struct ApiBalance {
   available : Bool
   amounts : Array[ApiBalanceAmount]
 }
-pub fn ApiBalance::equal(Self, Self) -> Bool
-pub fn ApiBalance::not_equal(Self, Self) -> Bool
-pub fn ApiBalance::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ApiBalanceAmount {
   currency : String
   amount : Double
 }
-pub fn ApiBalanceAmount::equal(Self, Self) -> Bool
-pub fn ApiBalanceAmount::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ApiBalanceAmount::not_equal(Self, Self) -> Bool
 pub fn ApiBalanceAmount::to_json(Self) -> @json.Json
-pub fn ApiBalanceAmount::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ApiBalanceAmount
 pub impl @json.ToJson for ApiBalanceAmount
 
@@ -144,11 +118,7 @@ pub(all) enum ApiBalanceReply {
   BalanceUnsupported
   BalanceFailed(String)
 }
-pub fn ApiBalanceReply::equal(Self, Self) -> Bool
-pub fn ApiBalanceReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ApiBalanceReply::not_equal(Self, Self) -> Bool
 pub fn ApiBalanceReply::to_json(Self) -> @json.Json
-pub fn ApiBalanceReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ApiBalanceReply
 pub impl @json.ToJson for ApiBalanceReply
 
@@ -172,11 +142,7 @@ pub(all) struct ApiCreditBalance {
   available_cny : Double
   next_expires_at : String?
 }
-pub fn ApiCreditBalance::equal(Self, Self) -> Bool
-pub fn ApiCreditBalance::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ApiCreditBalance::not_equal(Self, Self) -> Bool
 pub fn ApiCreditBalance::to_json(Self) -> @json.Json
-pub fn ApiCreditBalance::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ApiCreditBalance
 pub impl @json.ToJson for ApiCreditBalance
 
@@ -186,9 +152,6 @@ pub(all) struct ApiQuota {
   credits : ApiCreditBalance?
   windows : Array[ApiQuotaWindow]
 }
-pub fn ApiQuota::equal(Self, Self) -> Bool
-pub fn ApiQuota::not_equal(Self, Self) -> Bool
-pub fn ApiQuota::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ApiQuotaPeriod {
@@ -197,11 +160,7 @@ pub(all) enum ApiQuotaPeriod {
   Monthly
   Total
 }
-pub fn ApiQuotaPeriod::equal(Self, Self) -> Bool
-pub fn ApiQuotaPeriod::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ApiQuotaPeriod::not_equal(Self, Self) -> Bool
 pub fn ApiQuotaPeriod::to_json(Self) -> @json.Json
-pub fn ApiQuotaPeriod::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ApiQuotaPeriod
 pub impl @json.ToJson for ApiQuotaPeriod
 
@@ -211,11 +170,7 @@ pub(all) struct ApiQuotaWindow {
   used : Double
   limit : Double?
 }
-pub fn ApiQuotaWindow::equal(Self, Self) -> Bool
-pub fn ApiQuotaWindow::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ApiQuotaWindow::not_equal(Self, Self) -> Bool
 pub fn ApiQuotaWindow::to_json(Self) -> @json.Json
-pub fn ApiQuotaWindow::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ApiQuotaWindow
 pub impl @json.ToJson for ApiQuotaWindow
 
@@ -223,11 +178,7 @@ pub impl @json.ToJson for ApiQuotaWindow
 pub(all) struct AppFocusedBrowserReply {
   id : Int32?
 }
-pub fn AppFocusedBrowserReply::equal(Self, Self) -> Bool
-pub fn AppFocusedBrowserReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AppFocusedBrowserReply::not_equal(Self, Self) -> Bool
 pub fn AppFocusedBrowserReply::to_json(Self) -> @json.Json
-pub fn AppFocusedBrowserReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for AppFocusedBrowserReply
 pub impl @json.ToJson for AppFocusedBrowserReply
 
@@ -236,11 +187,6 @@ pub(all) struct AppInfoReply {
   version : String
   console_url : String?
 }
-pub fn AppInfoReply::equal(Self, Self) -> Bool
-pub fn AppInfoReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AppInfoReply::not_equal(Self, Self) -> Bool
-pub fn AppInfoReply::to_json(Self) -> @json.Json
-pub fn AppInfoReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for AppInfoReply
 pub impl @json.ToJson for AppInfoReply
 
@@ -248,11 +194,6 @@ pub impl @json.ToJson for AppInfoReply
 pub(all) struct AppSystemAppearanceReply {
   dark : Bool
 }
-pub fn AppSystemAppearanceReply::equal(Self, Self) -> Bool
-pub fn AppSystemAppearanceReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AppSystemAppearanceReply::not_equal(Self, Self) -> Bool
-pub fn AppSystemAppearanceReply::to_json(Self) -> @json.Json
-pub fn AppSystemAppearanceReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for AppSystemAppearanceReply
 pub impl @json.ToJson for AppSystemAppearanceReply
 
@@ -278,11 +219,7 @@ pub(all) enum ApplyUpdateReply {
   RestartRequested
   RetryRestart(reason~ : String)
 }
-pub fn ApplyUpdateReply::equal(Self, Self) -> Bool
-pub fn ApplyUpdateReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ApplyUpdateReply::not_equal(Self, Self) -> Bool
 pub fn ApplyUpdateReply::to_json(Self) -> @json.Json
-pub fn ApplyUpdateReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ApplyUpdateReply
 pub impl @json.ToJson for ApplyUpdateReply
 
@@ -292,11 +229,7 @@ pub(all) struct ApprovalPayload {
   allow : Bool
   run_id : String?
 }
-pub fn ApprovalPayload::equal(Self, Self) -> Bool
-pub fn ApprovalPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ApprovalPayload::not_equal(Self, Self) -> Bool
 pub fn ApprovalPayload::to_json(Self) -> @json.Json
-pub fn ApprovalPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ApprovalPayload
 pub impl @json.ToJson for ApprovalPayload
 
@@ -304,11 +237,7 @@ pub impl @json.ToJson for ApprovalPayload
 pub(all) struct ApprovalReply {
   delivered : Bool
 }
-pub fn ApprovalReply::equal(Self, Self) -> Bool
-pub fn ApprovalReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ApprovalReply::not_equal(Self, Self) -> Bool
 pub fn ApprovalReply::to_json(Self) -> @json.Json
-pub fn ApprovalReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ApprovalReply
 pub impl @json.ToJson for ApprovalReply
 
@@ -317,11 +246,7 @@ pub(all) struct ApprovalSnapshot {
   generation : Int32
   approvals : Array[PendingApprovalPayload]
 }
-pub fn ApprovalSnapshot::equal(Self, Self) -> Bool
-pub fn ApprovalSnapshot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ApprovalSnapshot::not_equal(Self, Self) -> Bool
 pub fn ApprovalSnapshot::to_json(Self) -> @json.Json
-pub fn ApprovalSnapshot::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ApprovalSnapshot
 pub impl @json.ToJson for ApprovalSnapshot
 
@@ -331,11 +256,6 @@ pub(all) struct ArchiveNeedsForceReply {
   dirty_paths : Array[String]
   dirty_path_count : Int32
 }
-pub fn ArchiveNeedsForceReply::equal(Self, Self) -> Bool
-pub fn ArchiveNeedsForceReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ArchiveNeedsForceReply::not_equal(Self, Self) -> Bool
-pub fn ArchiveNeedsForceReply::to_json(Self) -> @json.Json
-pub fn ArchiveNeedsForceReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ArchiveNeedsForceReply
 pub impl @json.ToJson for ArchiveNeedsForceReply
 
@@ -344,11 +264,7 @@ pub(all) enum ArchiveReply {
   Archived(SessionsReply)
   NeedsForce(ArchiveNeedsForceReply)
 }
-pub fn ArchiveReply::equal(Self, Self) -> Bool
-pub fn ArchiveReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ArchiveReply::not_equal(Self, Self) -> Bool
 pub fn ArchiveReply::to_json(Self) -> @json.Json
-pub fn ArchiveReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ArchiveReply
 pub impl @json.ToJson for ArchiveReply
 
@@ -357,11 +273,6 @@ pub(all) struct ArchivedSessionPayload {
   session : String
   workspace : String
 }
-pub fn ArchivedSessionPayload::equal(Self, Self) -> Bool
-pub fn ArchivedSessionPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ArchivedSessionPayload::not_equal(Self, Self) -> Bool
-pub fn ArchivedSessionPayload::to_json(Self) -> @json.Json
-pub fn ArchivedSessionPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ArchivedSessionPayload
 pub impl @json.ToJson for ArchivedSessionPayload
 
@@ -369,11 +280,7 @@ pub impl @json.ToJson for ArchivedSessionPayload
 pub(all) struct AskUserPayload {
   questions : Array[UserQuestion]
 }
-pub fn AskUserPayload::equal(Self, Self) -> Bool
-pub fn AskUserPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AskUserPayload::not_equal(Self, Self) -> Bool
 pub fn AskUserPayload::to_json(Self) -> @json.Json
-pub fn AskUserPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for AskUserPayload
 pub impl @json.ToJson for AskUserPayload
 
@@ -382,11 +289,7 @@ pub(all) enum AttachmentSource {
   AttachmentPath(String)
   AttachmentBytes(name~ : String, data_base64~ : String)
 }
-pub fn AttachmentSource::equal(Self, Self) -> Bool
-pub fn AttachmentSource::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AttachmentSource::not_equal(Self, Self) -> Bool
 pub fn AttachmentSource::to_json(Self) -> @json.Json
-pub fn AttachmentSource::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for AttachmentSource
 pub impl @json.ToJson for AttachmentSource
 
@@ -396,11 +299,7 @@ pub(all) struct AuthDevicePayload {
   name : String
   url : String
 }
-pub fn AuthDevicePayload::equal(Self, Self) -> Bool
-pub fn AuthDevicePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AuthDevicePayload::not_equal(Self, Self) -> Bool
 pub fn AuthDevicePayload::to_json(Self) -> @json.Json
-pub fn AuthDevicePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for AuthDevicePayload
 pub impl @json.ToJson for AuthDevicePayload
 
@@ -412,11 +311,7 @@ pub(all) struct AuthStatusPayload {
   user : AuthUserPayload?
   device : AuthDevicePayload?
 }
-pub fn AuthStatusPayload::equal(Self, Self) -> Bool
-pub fn AuthStatusPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AuthStatusPayload::not_equal(Self, Self) -> Bool
 pub fn AuthStatusPayload::to_json(Self) -> @json.Json
-pub fn AuthStatusPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for AuthStatusPayload
 pub impl @json.ToJson for AuthStatusPayload
 
@@ -425,11 +320,7 @@ pub(all) struct AuthUserPayload {
   login : String
   avatar_url : String
 }
-pub fn AuthUserPayload::equal(Self, Self) -> Bool
-pub fn AuthUserPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AuthUserPayload::not_equal(Self, Self) -> Bool
 pub fn AuthUserPayload::to_json(Self) -> @json.Json
-pub fn AuthUserPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for AuthUserPayload
 pub impl @json.ToJson for AuthUserPayload
 
@@ -437,11 +328,6 @@ pub impl @json.ToJson for AuthUserPayload
 pub(all) struct BrowseDirectoryPayload {
   path : String?
 }
-pub fn BrowseDirectoryPayload::equal(Self, Self) -> Bool
-pub fn BrowseDirectoryPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowseDirectoryPayload::not_equal(Self, Self) -> Bool
-pub fn BrowseDirectoryPayload::to_json(Self) -> @json.Json
-pub fn BrowseDirectoryPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowseDirectoryPayload
 pub impl @json.ToJson for BrowseDirectoryPayload
 
@@ -451,11 +337,7 @@ pub(all) enum BrowseDirectoryReply {
   Drives(entries~ : Array[String])
   BrowseError(String)
 }
-pub fn BrowseDirectoryReply::equal(Self, Self) -> Bool
-pub fn BrowseDirectoryReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowseDirectoryReply::not_equal(Self, Self) -> Bool
 pub fn BrowseDirectoryReply::to_json(Self) -> @json.Json
-pub fn BrowseDirectoryReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowseDirectoryReply
 pub impl @json.ToJson for BrowseDirectoryReply
 
@@ -467,11 +349,7 @@ pub(all) struct BrowserBoundsPayload {
   width : Int32
   height : Int32
 }
-pub fn BrowserBoundsPayload::equal(Self, Self) -> Bool
-pub fn BrowserBoundsPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowserBoundsPayload::not_equal(Self, Self) -> Bool
 pub fn BrowserBoundsPayload::to_json(Self) -> @json.Json
-pub fn BrowserBoundsPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowserBoundsPayload
 pub impl @json.ToJson for BrowserBoundsPayload
 
@@ -484,11 +362,7 @@ pub(all) struct BrowserElement {
   text : String
   html : String
 }
-pub fn BrowserElement::equal(Self, Self) -> Bool
-pub fn BrowserElement::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowserElement::not_equal(Self, Self) -> Bool
 pub fn BrowserElement::to_json(Self) -> @json.Json
-pub fn BrowserElement::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowserElement
 pub impl @json.ToJson for BrowserElement
 
@@ -502,11 +376,7 @@ pub(all) enum BrowserEventPayload {
   LoadFailed(id~ : Int32, url~ : String, code~ : Int32, text~ : String)
   RendererProcessTerminated(id~ : Int32, url~ : String, code~ : Int32, text~ : String)
 }
-pub fn BrowserEventPayload::equal(Self, Self) -> Bool
-pub fn BrowserEventPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowserEventPayload::not_equal(Self, Self) -> Bool
 pub fn BrowserEventPayload::to_json(Self) -> @json.Json
-pub fn BrowserEventPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowserEventPayload
 pub impl @json.ToJson for BrowserEventPayload
 
@@ -514,11 +384,6 @@ pub impl @json.ToJson for BrowserEventPayload
 pub(all) struct BrowserIdPayload {
   id : Int32
 }
-pub fn BrowserIdPayload::equal(Self, Self) -> Bool
-pub fn BrowserIdPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowserIdPayload::not_equal(Self, Self) -> Bool
-pub fn BrowserIdPayload::to_json(Self) -> @json.Json
-pub fn BrowserIdPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowserIdPayload
 pub impl @json.ToJson for BrowserIdPayload
 
@@ -530,11 +395,7 @@ pub(all) struct BrowserOpenPayload {
   session : String?
   request : String?
 }
-pub fn BrowserOpenPayload::equal(Self, Self) -> Bool
-pub fn BrowserOpenPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowserOpenPayload::not_equal(Self, Self) -> Bool
 pub fn BrowserOpenPayload::to_json(Self) -> @json.Json
-pub fn BrowserOpenPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowserOpenPayload
 pub impl @json.ToJson for BrowserOpenPayload
 
@@ -543,11 +404,6 @@ pub(all) struct BrowserPickPayload {
   id : Int32
   request : String
 }
-pub fn BrowserPickPayload::equal(Self, Self) -> Bool
-pub fn BrowserPickPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowserPickPayload::not_equal(Self, Self) -> Bool
-pub fn BrowserPickPayload::to_json(Self) -> @json.Json
-pub fn BrowserPickPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowserPickPayload
 pub impl @json.ToJson for BrowserPickPayload
 
@@ -556,11 +412,7 @@ pub(all) enum BrowserPickReply {
   Selected(BrowserElement)
   Cancelled
 }
-pub fn BrowserPickReply::equal(Self, Self) -> Bool
-pub fn BrowserPickReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowserPickReply::not_equal(Self, Self) -> Bool
 pub fn BrowserPickReply::to_json(Self) -> @json.Json
-pub fn BrowserPickReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowserPickReply
 pub impl @json.ToJson for BrowserPickReply
 
@@ -572,11 +424,7 @@ pub(all) struct BrowserPreviewPayload {
   dark : Bool
   session : String?
 }
-pub fn BrowserPreviewPayload::equal(Self, Self) -> Bool
-pub fn BrowserPreviewPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowserPreviewPayload::not_equal(Self, Self) -> Bool
 pub fn BrowserPreviewPayload::to_json(Self) -> @json.Json
-pub fn BrowserPreviewPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowserPreviewPayload
 pub impl @json.ToJson for BrowserPreviewPayload
 
@@ -585,11 +433,6 @@ pub(all) struct BrowserThemePayload {
   id : Int32
   dark : Bool
 }
-pub fn BrowserThemePayload::equal(Self, Self) -> Bool
-pub fn BrowserThemePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowserThemePayload::not_equal(Self, Self) -> Bool
-pub fn BrowserThemePayload::to_json(Self) -> @json.Json
-pub fn BrowserThemePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowserThemePayload
 pub impl @json.ToJson for BrowserThemePayload
 
@@ -598,11 +441,6 @@ pub(all) struct BrowserVisiblePayload {
   id : Int32
   visible : Bool
 }
-pub fn BrowserVisiblePayload::equal(Self, Self) -> Bool
-pub fn BrowserVisiblePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BrowserVisiblePayload::not_equal(Self, Self) -> Bool
-pub fn BrowserVisiblePayload::to_json(Self) -> @json.Json
-pub fn BrowserVisiblePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BrowserVisiblePayload
 pub impl @json.ToJson for BrowserVisiblePayload
 
@@ -611,11 +449,6 @@ pub(all) struct BuiltinSkillError {
   registry : RegistrySkillIdentity
   message : String
 }
-pub fn BuiltinSkillError::equal(Self, Self) -> Bool
-pub fn BuiltinSkillError::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn BuiltinSkillError::not_equal(Self, Self) -> Bool
-pub fn BuiltinSkillError::to_json(Self) -> @json.Json
-pub fn BuiltinSkillError::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for BuiltinSkillError
 pub impl @json.ToJson for BuiltinSkillError
 
@@ -623,11 +456,7 @@ pub impl @json.ToJson for BuiltinSkillError
 pub(all) struct CancelPayload {
   run_id : String?
 }
-pub fn CancelPayload::equal(Self, Self) -> Bool
-pub fn CancelPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CancelPayload::not_equal(Self, Self) -> Bool
 pub fn CancelPayload::to_json(Self) -> @json.Json
-pub fn CancelPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CancelPayload
 pub impl @json.ToJson for CancelPayload
 
@@ -635,11 +464,7 @@ pub impl @json.ToJson for CancelPayload
 pub(all) struct CancelReply {
   run_id : String?
 }
-pub fn CancelReply::equal(Self, Self) -> Bool
-pub fn CancelReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CancelReply::not_equal(Self, Self) -> Bool
 pub fn CancelReply::to_json(Self) -> @json.Json
-pub fn CancelReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CancelReply
 pub impl @json.ToJson for CancelReply
 
@@ -648,11 +473,7 @@ pub(all) struct CancelSearchFilesPayload {
   cache_key : String
   generation : Int32
 }
-pub fn CancelSearchFilesPayload::equal(Self, Self) -> Bool
-pub fn CancelSearchFilesPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CancelSearchFilesPayload::not_equal(Self, Self) -> Bool
 pub fn CancelSearchFilesPayload::to_json(Self) -> @json.Json
-pub fn CancelSearchFilesPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CancelSearchFilesPayload
 pub impl @json.ToJson for CancelSearchFilesPayload
 
@@ -661,11 +482,6 @@ pub(all) struct CancelSearchSemanticPayload {
   session_key : String
   generation : Int32
 }
-pub fn CancelSearchSemanticPayload::equal(Self, Self) -> Bool
-pub fn CancelSearchSemanticPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CancelSearchSemanticPayload::not_equal(Self, Self) -> Bool
-pub fn CancelSearchSemanticPayload::to_json(Self) -> @json.Json
-pub fn CancelSearchSemanticPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CancelSearchSemanticPayload
 pub impl @json.ToJson for CancelSearchSemanticPayload
 
@@ -674,11 +490,7 @@ pub(all) struct CancelSearchTextPayload {
   session_key : String
   generation : Int32
 }
-pub fn CancelSearchTextPayload::equal(Self, Self) -> Bool
-pub fn CancelSearchTextPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CancelSearchTextPayload::not_equal(Self, Self) -> Bool
 pub fn CancelSearchTextPayload::to_json(Self) -> @json.Json
-pub fn CancelSearchTextPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CancelSearchTextPayload
 pub impl @json.ToJson for CancelSearchTextPayload
 
@@ -686,11 +498,7 @@ pub impl @json.ToJson for CancelSearchTextPayload
 pub(all) struct CancelSessionSearchPayload {
   generation : Int32
 }
-pub fn CancelSessionSearchPayload::equal(Self, Self) -> Bool
-pub fn CancelSessionSearchPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CancelSessionSearchPayload::not_equal(Self, Self) -> Bool
 pub fn CancelSessionSearchPayload::to_json(Self) -> @json.Json
-pub fn CancelSessionSearchPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CancelSessionSearchPayload
 pub impl @json.ToJson for CancelSessionSearchPayload
 
@@ -699,11 +507,7 @@ pub(all) enum ChatWorkspaceRoot {
   Ready(String)
   Failed(String)
 }
-pub fn ChatWorkspaceRoot::equal(Self, Self) -> Bool
-pub fn ChatWorkspaceRoot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ChatWorkspaceRoot::not_equal(Self, Self) -> Bool
 pub fn ChatWorkspaceRoot::to_json(Self) -> @json.Json
-pub fn ChatWorkspaceRoot::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ChatWorkspaceRoot
 pub impl @json.ToJson for ChatWorkspaceRoot
 
@@ -717,11 +521,7 @@ pub(all) enum CheckUpdateReply {
   Broken(version~ : String, reason~ : String)
   InstallInterrupted(version~ : String)
 }
-pub fn CheckUpdateReply::equal(Self, Self) -> Bool
-pub fn CheckUpdateReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CheckUpdateReply::not_equal(Self, Self) -> Bool
 pub fn CheckUpdateReply::to_json(Self) -> @json.Json
-pub fn CheckUpdateReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CheckUpdateReply
 pub impl @json.ToJson for CheckUpdateReply
 
@@ -731,11 +531,7 @@ pub(all) struct CheckoutRemoval {
   dirty_paths : Array[String]
   dirty_path_count : Int32
 }
-pub fn CheckoutRemoval::equal(Self, Self) -> Bool
-pub fn CheckoutRemoval::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CheckoutRemoval::not_equal(Self, Self) -> Bool
 pub fn CheckoutRemoval::to_json(Self) -> @json.Json
-pub fn CheckoutRemoval::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CheckoutRemoval
 pub impl @json.ToJson for CheckoutRemoval
 
@@ -743,11 +539,7 @@ pub impl @json.ToJson for CheckoutRemoval
 pub(all) struct ClearFileSearchCachePayload {
   cache_key : String
 }
-pub fn ClearFileSearchCachePayload::equal(Self, Self) -> Bool
-pub fn ClearFileSearchCachePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ClearFileSearchCachePayload::not_equal(Self, Self) -> Bool
 pub fn ClearFileSearchCachePayload::to_json(Self) -> @json.Json
-pub fn ClearFileSearchCachePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ClearFileSearchCachePayload
 pub impl @json.ToJson for ClearFileSearchCachePayload
 
@@ -756,11 +548,7 @@ pub(all) struct CloudFileCache {
   etag : String
   data_base64 : String
 }
-pub fn CloudFileCache::equal(Self, Self) -> Bool
-pub fn CloudFileCache::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CloudFileCache::not_equal(Self, Self) -> Bool
 pub fn CloudFileCache::to_json(Self) -> @json.Json
-pub fn CloudFileCache::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CloudFileCache
 pub impl @json.ToJson for CloudFileCache
 
@@ -771,11 +559,7 @@ pub(all) struct CloudFileDownloadPayload {
   path : String
   cached : CloudFileCache?
 }
-pub fn CloudFileDownloadPayload::equal(Self, Self) -> Bool
-pub fn CloudFileDownloadPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CloudFileDownloadPayload::not_equal(Self, Self) -> Bool
 pub fn CloudFileDownloadPayload::to_json(Self) -> @json.Json
-pub fn CloudFileDownloadPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CloudFileDownloadPayload
 pub impl @json.ToJson for CloudFileDownloadPayload
 
@@ -784,11 +568,7 @@ pub(all) enum CloudFileDownloadReply {
   Saved(path~ : String, revealed~ : Bool)
   Failed(message~ : String)
 }
-pub fn CloudFileDownloadReply::equal(Self, Self) -> Bool
-pub fn CloudFileDownloadReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CloudFileDownloadReply::not_equal(Self, Self) -> Bool
 pub fn CloudFileDownloadReply::to_json(Self) -> @json.Json
-pub fn CloudFileDownloadReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CloudFileDownloadReply
 pub impl @json.ToJson for CloudFileDownloadReply
 
@@ -803,8 +583,6 @@ pub(all) struct CloudHistoryCacheEntry {
   session : String
   label : String
 }
-pub fn CloudHistoryCacheEntry::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CloudHistoryCacheEntry::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudHistoryCacheEntry
 pub impl @json.ToJson for CloudHistoryCacheEntry
 
@@ -815,7 +593,6 @@ pub(all) struct CloudHistoryCachePage {
   offset : Int32?
   etag : String?
 }
-pub fn CloudHistoryCachePage::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn CloudHistoryCachePage::label(Self, String) -> String
 pub fn CloudHistoryCachePage::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudHistoryCachePage
@@ -826,8 +603,6 @@ pub(all) enum CloudHistoryCacheReply {
   Page(CloudHistoryCachePage?)
   Entries(Array[CloudHistoryCacheEntry])
 }
-pub fn CloudHistoryCacheReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CloudHistoryCacheReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudHistoryCacheReply
 pub impl @json.ToJson for CloudHistoryCacheReply
 
@@ -835,8 +610,6 @@ pub(all) struct CloudHistoryCacheRequest {
   token : String
   action : CloudHistoryCacheAction
 }
-pub fn CloudHistoryCacheRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CloudHistoryCacheRequest::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudHistoryCacheRequest
 pub impl @json.ToJson for CloudHistoryCacheRequest
 
@@ -852,11 +625,6 @@ pub(all) enum CloudMcpEvent {
   Questions(account~ : String, snapshot~ : UserQuestionSnapshot)
   Input(account~ : String, session~ : String, text~ : String, id~ : String)
 }
-pub fn CloudMcpEvent::equal(Self, Self) -> Bool
-pub fn CloudMcpEvent::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CloudMcpEvent::not_equal(Self, Self) -> Bool
-pub fn CloudMcpEvent::to_json(Self) -> @json.Json
-pub fn CloudMcpEvent::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CloudMcpEvent
 pub impl @json.ToJson for CloudMcpEvent
 
@@ -867,11 +635,7 @@ pub(all) enum CloudMcpRequest {
   Answer(account~ : String, answer~ : UserQuestionAnswer)
 }
 pub fn CloudMcpRequest::account(Self) -> String
-pub fn CloudMcpRequest::equal(Self, Self) -> Bool
-pub fn CloudMcpRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CloudMcpRequest::not_equal(Self, Self) -> Bool
 pub fn CloudMcpRequest::to_json(Self) -> @json.Json
-pub fn CloudMcpRequest::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CloudMcpRequest
 pub impl @json.ToJson for CloudMcpRequest
 
@@ -879,11 +643,6 @@ pub impl @json.ToJson for CloudMcpRequest
 pub(all) struct CodexAccountLoginCancelPayload {
   login_id : String
 }
-pub fn CodexAccountLoginCancelPayload::equal(Self, Self) -> Bool
-pub fn CodexAccountLoginCancelPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexAccountLoginCancelPayload::not_equal(Self, Self) -> Bool
-pub fn CodexAccountLoginCancelPayload::to_json(Self) -> @json.Json
-pub fn CodexAccountLoginCancelPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexAccountLoginCancelPayload
 pub impl @json.ToJson for CodexAccountLoginCancelPayload
 
@@ -893,11 +652,6 @@ pub(all) struct CodexAccountLoginStartPayload {
   use_hosted_login_success_page : Bool
   app_brand : String
 }
-pub fn CodexAccountLoginStartPayload::equal(Self, Self) -> Bool
-pub fn CodexAccountLoginStartPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexAccountLoginStartPayload::not_equal(Self, Self) -> Bool
-pub fn CodexAccountLoginStartPayload::to_json(Self) -> @json.Json
-pub fn CodexAccountLoginStartPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexAccountLoginStartPayload
 pub impl @json.ToJson for CodexAccountLoginStartPayload
 
@@ -905,11 +659,6 @@ pub impl @json.ToJson for CodexAccountLoginStartPayload
 pub(all) struct CodexAccountReadPayload {
   refresh_token : Bool
 }
-pub fn CodexAccountReadPayload::equal(Self, Self) -> Bool
-pub fn CodexAccountReadPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexAccountReadPayload::not_equal(Self, Self) -> Bool
-pub fn CodexAccountReadPayload::to_json(Self) -> @json.Json
-pub fn CodexAccountReadPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexAccountReadPayload
 pub impl @json.ToJson for CodexAccountReadPayload
 
@@ -918,18 +667,12 @@ pub struct CodexAccountReply {
   account : @json.Json?
   requires_openai_auth : Bool
 }
-pub fn CodexAccountReply::equal(Self, Self) -> Bool
-pub fn CodexAccountReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexAccountReply::not_equal(Self, Self) -> Bool
-pub fn CodexAccountReply::to_json(Self) -> @json.Json
-pub fn CodexAccountReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexAccountReply
 pub impl @json.ToJson for CodexAccountReply
 
 pub struct CodexArchiveReply {
   value : @json.Json
 }
-pub fn CodexArchiveReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn CodexArchiveReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CodexArchiveReply
 pub impl @json.ToJson for CodexArchiveReply
@@ -938,7 +681,6 @@ pub(all) enum CodexCommandReply[Reply] {
   CodexCommandSuccess(Reply)
   CodexCommandError(String)
 }
-pub fn[Reply : @json.FromJson] CodexCommandReply::from_json(@json.Json, @json.DecodeContext) -> Self[Reply] raise @json.JsonDecodeError
 pub fn[Reply : @json.ToJson] CodexCommandReply::to_json(Self[Reply]) -> @json.Json
 pub impl[Reply : @json.FromJson] @json.FromJson for CodexCommandReply[Reply]
 pub impl[Reply : @json.ToJson] @json.ToJson for CodexCommandReply[Reply]
@@ -948,11 +690,7 @@ pub struct CodexDataReply {
   data : Array[@json.Json]
   next_cursor : String?
 }
-pub fn CodexDataReply::equal(Self, Self) -> Bool
-pub fn CodexDataReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexDataReply::not_equal(Self, Self) -> Bool
 pub fn CodexDataReply::to_json(Self) -> @json.Json
-pub fn CodexDataReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexDataReply
 pub impl @json.ToJson for CodexDataReply
 
@@ -960,11 +698,6 @@ pub impl @json.ToJson for CodexDataReply
 pub(all) struct CodexDraftClosePayload {
   draft_id : String
 }
-pub fn CodexDraftClosePayload::equal(Self, Self) -> Bool
-pub fn CodexDraftClosePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexDraftClosePayload::not_equal(Self, Self) -> Bool
-pub fn CodexDraftClosePayload::to_json(Self) -> @json.Json
-pub fn CodexDraftClosePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexDraftClosePayload
 pub impl @json.ToJson for CodexDraftClosePayload
 
@@ -973,11 +706,6 @@ pub(all) struct CodexDraftOpenPayload {
   draft_id : String
   cwd : String
 }
-pub fn CodexDraftOpenPayload::equal(Self, Self) -> Bool
-pub fn CodexDraftOpenPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexDraftOpenPayload::not_equal(Self, Self) -> Bool
-pub fn CodexDraftOpenPayload::to_json(Self) -> @json.Json
-pub fn CodexDraftOpenPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexDraftOpenPayload
 pub impl @json.ToJson for CodexDraftOpenPayload
 
@@ -987,11 +715,6 @@ pub(all) struct CodexDraftOpenReply {
   cwd : String
   project_root : String
 }
-pub fn CodexDraftOpenReply::equal(Self, Self) -> Bool
-pub fn CodexDraftOpenReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexDraftOpenReply::not_equal(Self, Self) -> Bool
-pub fn CodexDraftOpenReply::to_json(Self) -> @json.Json
-pub fn CodexDraftOpenReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexDraftOpenReply
 pub impl @json.ToJson for CodexDraftOpenReply
 
@@ -1001,18 +724,12 @@ pub struct CodexFileSearchPayload {
   cwd : String
   query : String
 }
-pub fn CodexFileSearchPayload::equal(Self, Self) -> Bool
-pub fn CodexFileSearchPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexFileSearchPayload::not_equal(Self, Self) -> Bool
-pub fn CodexFileSearchPayload::to_json(Self) -> @json.Json
-pub fn CodexFileSearchPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexFileSearchPayload
 pub impl @json.ToJson for CodexFileSearchPayload
 
 pub(all) struct CodexFileSearchReply {
   value : @json.Json
 }
-pub fn CodexFileSearchReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn CodexFileSearchReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CodexFileSearchReply
 pub impl @json.ToJson for CodexFileSearchReply
@@ -1022,11 +739,6 @@ pub struct CodexLoginStartReply {
   login_id : String
   auth_url : String
 }
-pub fn CodexLoginStartReply::equal(Self, Self) -> Bool
-pub fn CodexLoginStartReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexLoginStartReply::not_equal(Self, Self) -> Bool
-pub fn CodexLoginStartReply::to_json(Self) -> @json.Json
-pub fn CodexLoginStartReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexLoginStartReply
 pub impl @json.ToJson for CodexLoginStartReply
 
@@ -1035,11 +747,6 @@ pub(all) struct CodexModelListPayload {
   limit : Int32
   include_hidden : Bool
 }
-pub fn CodexModelListPayload::equal(Self, Self) -> Bool
-pub fn CodexModelListPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexModelListPayload::not_equal(Self, Self) -> Bool
-pub fn CodexModelListPayload::to_json(Self) -> @json.Json
-pub fn CodexModelListPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexModelListPayload
 pub impl @json.ToJson for CodexModelListPayload
 
@@ -1049,11 +756,7 @@ pub(all) enum CodexPermissionMode {
   AutoReview
   FullAccess
 }
-pub fn CodexPermissionMode::equal(Self, Self) -> Bool
-pub fn CodexPermissionMode::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexPermissionMode::not_equal(Self, Self) -> Bool
 pub fn CodexPermissionMode::to_json(Self) -> @json.Json
-pub fn CodexPermissionMode::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexPermissionMode
 pub impl @json.ToJson for CodexPermissionMode
 
@@ -1062,11 +765,6 @@ pub(all) struct CodexReviewStartPayload {
   thread_id : String
   target : CodexReviewTarget
 }
-pub fn CodexReviewStartPayload::equal(Self, Self) -> Bool
-pub fn CodexReviewStartPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexReviewStartPayload::not_equal(Self, Self) -> Bool
-pub fn CodexReviewStartPayload::to_json(Self) -> @json.Json
-pub fn CodexReviewStartPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexReviewStartPayload
 pub impl @json.ToJson for CodexReviewStartPayload
 
@@ -1074,11 +772,6 @@ pub impl @json.ToJson for CodexReviewStartPayload
 pub(all) struct CodexReviewTarget {
   kind_ : String
 }
-pub fn CodexReviewTarget::equal(Self, Self) -> Bool
-pub fn CodexReviewTarget::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexReviewTarget::not_equal(Self, Self) -> Bool
-pub fn CodexReviewTarget::to_json(Self) -> @json.Json
-pub fn CodexReviewTarget::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexReviewTarget
 pub impl @json.ToJson for CodexReviewTarget
 
@@ -1088,11 +781,7 @@ pub(all) struct CodexServerRequestRespondPayload {
   request_id : @json.Json
   result : @json.Json
 }
-pub fn CodexServerRequestRespondPayload::equal(Self, Self) -> Bool
-pub fn CodexServerRequestRespondPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexServerRequestRespondPayload::not_equal(Self, Self) -> Bool
 pub fn CodexServerRequestRespondPayload::to_json(Self) -> @json.Json
-pub fn CodexServerRequestRespondPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexServerRequestRespondPayload
 pub impl @json.ToJson for CodexServerRequestRespondPayload
 
@@ -1101,11 +790,7 @@ pub struct CodexServerRequestsReply {
   data : Array[@json.Json]
   generation : Int32
 }
-pub fn CodexServerRequestsReply::equal(Self, Self) -> Bool
-pub fn CodexServerRequestsReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexServerRequestsReply::not_equal(Self, Self) -> Bool
 pub fn CodexServerRequestsReply::to_json(Self) -> @json.Json
-pub fn CodexServerRequestsReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexServerRequestsReply
 pub impl @json.ToJson for CodexServerRequestsReply
 
@@ -1115,11 +800,6 @@ pub(all) struct CodexSkillsListPayload {
   cwd : String
   force_reload : Bool
 }
-pub fn CodexSkillsListPayload::equal(Self, Self) -> Bool
-pub fn CodexSkillsListPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexSkillsListPayload::not_equal(Self, Self) -> Bool
-pub fn CodexSkillsListPayload::to_json(Self) -> @json.Json
-pub fn CodexSkillsListPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexSkillsListPayload
 pub impl @json.ToJson for CodexSkillsListPayload
 
@@ -1128,11 +808,6 @@ pub struct CodexStatusReply {
   status : String
   message : String?
 }
-pub fn CodexStatusReply::equal(Self, Self) -> Bool
-pub fn CodexStatusReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexStatusReply::not_equal(Self, Self) -> Bool
-pub fn CodexStatusReply::to_json(Self) -> @json.Json
-pub fn CodexStatusReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexStatusReply
 pub impl @json.ToJson for CodexStatusReply
 
@@ -1141,11 +816,6 @@ pub(all) struct CodexThreadArchivePayload {
   thread_id : String
   force : Bool
 }
-pub fn CodexThreadArchivePayload::equal(Self, Self) -> Bool
-pub fn CodexThreadArchivePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexThreadArchivePayload::not_equal(Self, Self) -> Bool
-pub fn CodexThreadArchivePayload::to_json(Self) -> @json.Json
-pub fn CodexThreadArchivePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexThreadArchivePayload
 pub impl @json.ToJson for CodexThreadArchivePayload
 
@@ -1155,11 +825,6 @@ pub(all) struct CodexThreadListPayload {
   archived : Bool
   cursor : String?
 }
-pub fn CodexThreadListPayload::equal(Self, Self) -> Bool
-pub fn CodexThreadListPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexThreadListPayload::not_equal(Self, Self) -> Bool
-pub fn CodexThreadListPayload::to_json(Self) -> @json.Json
-pub fn CodexThreadListPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexThreadListPayload
 pub impl @json.ToJson for CodexThreadListPayload
 
@@ -1167,11 +832,6 @@ pub impl @json.ToJson for CodexThreadListPayload
 pub(all) struct CodexThreadPayload {
   thread_id : String
 }
-pub fn CodexThreadPayload::equal(Self, Self) -> Bool
-pub fn CodexThreadPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexThreadPayload::not_equal(Self, Self) -> Bool
-pub fn CodexThreadPayload::to_json(Self) -> @json.Json
-pub fn CodexThreadPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexThreadPayload
 pub impl @json.ToJson for CodexThreadPayload
 
@@ -1180,11 +840,6 @@ pub struct CodexThreadReadPayload {
   thread_id : String
   include_turns : Bool?
 }
-pub fn CodexThreadReadPayload::equal(Self, Self) -> Bool
-pub fn CodexThreadReadPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexThreadReadPayload::not_equal(Self, Self) -> Bool
-pub fn CodexThreadReadPayload::to_json(Self) -> @json.Json
-pub fn CodexThreadReadPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexThreadReadPayload
 pub impl @json.ToJson for CodexThreadReadPayload
 
@@ -1193,11 +848,7 @@ pub(all) struct CodexThreadRenamePayload {
   thread_id : String
   name : String
 }
-pub fn CodexThreadRenamePayload::equal(Self, Self) -> Bool
-pub fn CodexThreadRenamePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexThreadRenamePayload::not_equal(Self, Self) -> Bool
 pub fn CodexThreadRenamePayload::to_json(Self) -> @json.Json
-pub fn CodexThreadRenamePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexThreadRenamePayload
 pub impl @json.ToJson for CodexThreadRenamePayload
 
@@ -1205,11 +856,6 @@ pub impl @json.ToJson for CodexThreadRenamePayload
 pub(all) struct CodexThreadReply {
   thread : @json.Json
 }
-pub fn CodexThreadReply::equal(Self, Self) -> Bool
-pub fn CodexThreadReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexThreadReply::not_equal(Self, Self) -> Bool
-pub fn CodexThreadReply::to_json(Self) -> @json.Json
-pub fn CodexThreadReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexThreadReply
 pub impl @json.ToJson for CodexThreadReply
 
@@ -1218,11 +864,7 @@ pub(all) struct CodexThreadResumePayload {
   thread_id : String
   permission_mode : CodexPermissionMode
 }
-pub fn CodexThreadResumePayload::equal(Self, Self) -> Bool
-pub fn CodexThreadResumePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexThreadResumePayload::not_equal(Self, Self) -> Bool
 pub fn CodexThreadResumePayload::to_json(Self) -> @json.Json
-pub fn CodexThreadResumePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexThreadResumePayload
 pub impl @json.ToJson for CodexThreadResumePayload
 
@@ -1233,11 +875,7 @@ pub(all) struct CodexThreadStartPayload {
   draft_id : String?
   permission_mode : CodexPermissionMode
 }
-pub fn CodexThreadStartPayload::equal(Self, Self) -> Bool
-pub fn CodexThreadStartPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexThreadStartPayload::not_equal(Self, Self) -> Bool
 pub fn CodexThreadStartPayload::to_json(Self) -> @json.Json
-pub fn CodexThreadStartPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexThreadStartPayload
 pub impl @json.ToJson for CodexThreadStartPayload
 
@@ -1246,11 +884,6 @@ pub(all) struct CodexTurnInterruptPayload {
   thread_id : String
   turn_id : String
 }
-pub fn CodexTurnInterruptPayload::equal(Self, Self) -> Bool
-pub fn CodexTurnInterruptPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexTurnInterruptPayload::not_equal(Self, Self) -> Bool
-pub fn CodexTurnInterruptPayload::to_json(Self) -> @json.Json
-pub fn CodexTurnInterruptPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexTurnInterruptPayload
 pub impl @json.ToJson for CodexTurnInterruptPayload
 
@@ -1259,11 +892,6 @@ pub struct CodexTurnReply {
   turn : @json.Json?
   turn_id : String?
 }
-pub fn CodexTurnReply::equal(Self, Self) -> Bool
-pub fn CodexTurnReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexTurnReply::not_equal(Self, Self) -> Bool
-pub fn CodexTurnReply::to_json(Self) -> @json.Json
-pub fn CodexTurnReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexTurnReply
 pub impl @json.ToJson for CodexTurnReply
 
@@ -1276,11 +904,7 @@ pub(all) struct CodexTurnStartPayload {
   cwd : String?
   permission_mode : CodexPermissionMode
 }
-pub fn CodexTurnStartPayload::equal(Self, Self) -> Bool
-pub fn CodexTurnStartPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexTurnStartPayload::not_equal(Self, Self) -> Bool
 pub fn CodexTurnStartPayload::to_json(Self) -> @json.Json
-pub fn CodexTurnStartPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexTurnStartPayload
 pub impl @json.ToJson for CodexTurnStartPayload
 
@@ -1290,11 +914,7 @@ pub(all) struct CodexTurnSteerPayload {
   input : Array[@json.Json]
   expected_turn_id : String
 }
-pub fn CodexTurnSteerPayload::equal(Self, Self) -> Bool
-pub fn CodexTurnSteerPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CodexTurnSteerPayload::not_equal(Self, Self) -> Bool
 pub fn CodexTurnSteerPayload::to_json(Self) -> @json.Json
-pub fn CodexTurnSteerPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CodexTurnSteerPayload
 pub impl @json.ToJson for CodexTurnSteerPayload
 
@@ -1302,11 +922,7 @@ pub impl @json.ToJson for CodexTurnSteerPayload
 pub(all) struct ConnectedPayload {
   protocol : Int32?
 }
-pub fn ConnectedPayload::equal(Self, Self) -> Bool
-pub fn ConnectedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ConnectedPayload::not_equal(Self, Self) -> Bool
 pub fn ConnectedPayload::to_json(Self) -> @json.Json
-pub fn ConnectedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ConnectedPayload
 pub impl @json.ToJson for ConnectedPayload
 
@@ -1315,11 +931,7 @@ pub(all) struct CreateDirectoryPayload {
   parent : String
   name : String
 }
-pub fn CreateDirectoryPayload::equal(Self, Self) -> Bool
-pub fn CreateDirectoryPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CreateDirectoryPayload::not_equal(Self, Self) -> Bool
 pub fn CreateDirectoryPayload::to_json(Self) -> @json.Json
-pub fn CreateDirectoryPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for CreateDirectoryPayload
 pub impl @json.ToJson for CreateDirectoryPayload
 
@@ -1338,11 +950,6 @@ pub(all) struct DiagnosticsPayload {
   path : String
   diagnostics : Array[@moonbitlang/moon_workspace/types.LspDiagnostic]
 }
-pub fn DiagnosticsPayload::equal(Self, Self) -> Bool
-pub fn DiagnosticsPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn DiagnosticsPayload::not_equal(Self, Self) -> Bool
-pub fn DiagnosticsPayload::to_json(Self) -> @json.Json
-pub fn DiagnosticsPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for DiagnosticsPayload
 pub impl @json.ToJson for DiagnosticsPayload
 
@@ -1351,11 +958,6 @@ pub(all) struct DirEntry {
   name : String
   is_dir : Bool
 }
-pub fn DirEntry::equal(Self, Self) -> Bool
-pub fn DirEntry::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn DirEntry::not_equal(Self, Self) -> Bool
-pub fn DirEntry::to_json(Self) -> @json.Json
-pub fn DirEntry::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for DirEntry
 pub impl @json.ToJson for DirEntry
 
@@ -1363,11 +965,6 @@ pub impl @json.ToJson for DirEntry
 pub(all) struct DownloadUpdateAcceptedReply {
   accepted : Bool
 }
-pub fn DownloadUpdateAcceptedReply::equal(Self, Self) -> Bool
-pub fn DownloadUpdateAcceptedReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn DownloadUpdateAcceptedReply::not_equal(Self, Self) -> Bool
-pub fn DownloadUpdateAcceptedReply::to_json(Self) -> @json.Json
-pub fn DownloadUpdateAcceptedReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for DownloadUpdateAcceptedReply
 pub impl @json.ToJson for DownloadUpdateAcceptedReply
 
@@ -1375,11 +972,6 @@ pub impl @json.ToJson for DownloadUpdateAcceptedReply
 pub(all) enum EmptyPayload {
   NoPayload
 }
-pub fn EmptyPayload::equal(Self, Self) -> Bool
-pub fn EmptyPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn EmptyPayload::not_equal(Self, Self) -> Bool
-pub fn EmptyPayload::to_json(Self) -> @json.Json
-pub fn EmptyPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for EmptyPayload
 pub impl @json.ToJson for EmptyPayload
 
@@ -1387,11 +979,6 @@ pub impl @json.ToJson for EmptyPayload
 pub(all) enum EmptyReply {
   Acknowledged
 }
-pub fn EmptyReply::equal(Self, Self) -> Bool
-pub fn EmptyReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn EmptyReply::not_equal(Self, Self) -> Bool
-pub fn EmptyReply::to_json(Self) -> @json.Json
-pub fn EmptyReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for EmptyReply
 pub impl @json.ToJson for EmptyReply
 
@@ -1399,11 +986,6 @@ pub impl @json.ToJson for EmptyReply
 pub(all) struct ExternalLinkPayload {
   url : String
 }
-pub fn ExternalLinkPayload::equal(Self, Self) -> Bool
-pub fn ExternalLinkPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ExternalLinkPayload::not_equal(Self, Self) -> Bool
-pub fn ExternalLinkPayload::to_json(Self) -> @json.Json
-pub fn ExternalLinkPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ExternalLinkPayload
 pub impl @json.ToJson for ExternalLinkPayload
 
@@ -1426,11 +1008,7 @@ pub(all) struct FileSharePayload {
   idempotency_key : String
   authorization : ShareAuthorization
 }
-pub fn FileSharePayload::equal(Self, Self) -> Bool
-pub fn FileSharePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn FileSharePayload::not_equal(Self, Self) -> Bool
 pub fn FileSharePayload::to_json(Self) -> @json.Json
-pub fn FileSharePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for FileSharePayload
 pub impl @json.ToJson for FileSharePayload
 
@@ -1440,11 +1018,7 @@ pub(all) enum FileSignature {
   Present(String)
   Failed(String)
 }
-pub fn FileSignature::equal(Self, Self) -> Bool
-pub fn FileSignature::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn FileSignature::not_equal(Self, Self) -> Bool
 pub fn FileSignature::to_json(Self) -> @json.Json
-pub fn FileSignature::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for FileSignature
 pub impl @json.ToJson for FileSignature
 
@@ -1453,11 +1027,6 @@ pub(all) struct FileStat {
   path : String
   signature : FileSignature
 }
-pub fn FileStat::equal(Self, Self) -> Bool
-pub fn FileStat::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn FileStat::not_equal(Self, Self) -> Bool
-pub fn FileStat::to_json(Self) -> @json.Json
-pub fn FileStat::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for FileStat
 pub impl @json.ToJson for FileStat
 
@@ -1468,11 +1037,7 @@ pub(all) struct FinishedPayload {
   answer : String?
   exit_code : Int32?
 }
-pub fn FinishedPayload::equal(Self, Self) -> Bool
-pub fn FinishedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn FinishedPayload::not_equal(Self, Self) -> Bool
 pub fn FinishedPayload::to_json(Self) -> @json.Json
-pub fn FinishedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for FinishedPayload
 pub impl @json.ToJson for FinishedPayload
 
@@ -1483,11 +1048,6 @@ pub(all) struct FsChangedPayload {
   events : Array[@moonbitlang/moon_workspace/types.FsEventPayload]
   generation : String
 }
-pub fn FsChangedPayload::equal(Self, Self) -> Bool
-pub fn FsChangedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn FsChangedPayload::not_equal(Self, Self) -> Bool
-pub fn FsChangedPayload::to_json(Self) -> @json.Json
-pub fn FsChangedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for FsChangedPayload
 pub impl @json.ToJson for FsChangedPayload
 
@@ -1497,11 +1057,6 @@ pub(all) struct FsWatchFailedPayload {
   message : String
   generation : String
 }
-pub fn FsWatchFailedPayload::equal(Self, Self) -> Bool
-pub fn FsWatchFailedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn FsWatchFailedPayload::not_equal(Self, Self) -> Bool
-pub fn FsWatchFailedPayload::to_json(Self) -> @json.Json
-pub fn FsWatchFailedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for FsWatchFailedPayload
 pub impl @json.ToJson for FsWatchFailedPayload
 
@@ -1511,11 +1066,6 @@ pub(all) struct GitBranchPayload {
   cwd : String?
   base_hint : String?
 }
-pub fn GitBranchPayload::equal(Self, Self) -> Bool
-pub fn GitBranchPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitBranchPayload::not_equal(Self, Self) -> Bool
-pub fn GitBranchPayload::to_json(Self) -> @json.Json
-pub fn GitBranchPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitBranchPayload
 pub impl @json.ToJson for GitBranchPayload
 
@@ -1527,11 +1077,6 @@ pub(all) struct GitChange {
   worktree_status : String
   kind : String
 }
-pub fn GitChange::equal(Self, Self) -> Bool
-pub fn GitChange::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitChange::not_equal(Self, Self) -> Bool
-pub fn GitChange::to_json(Self) -> @json.Json
-pub fn GitChange::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitChange
 pub impl @json.ToJson for GitChange
 
@@ -1540,11 +1085,6 @@ pub(all) struct GitChangesPayload {
   session : String
   workspace : String
 }
-pub fn GitChangesPayload::equal(Self, Self) -> Bool
-pub fn GitChangesPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitChangesPayload::not_equal(Self, Self) -> Bool
-pub fn GitChangesPayload::to_json(Self) -> @json.Json
-pub fn GitChangesPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitChangesPayload
 pub impl @json.ToJson for GitChangesPayload
 
@@ -1555,11 +1095,7 @@ pub(all) struct GitChangesReply {
   baseline : String?
   changes : Array[GitChange]
 }
-pub fn GitChangesReply::equal(Self, Self) -> Bool
-pub fn GitChangesReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitChangesReply::not_equal(Self, Self) -> Bool
 pub fn GitChangesReply::to_json(Self) -> @json.Json
-pub fn GitChangesReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitChangesReply
 pub impl @json.ToJson for GitChangesReply
 
@@ -1569,11 +1105,7 @@ pub(all) struct GitCommitChangesPayload {
   workspace : String?
   commit : String
 }
-pub fn GitCommitChangesPayload::equal(Self, Self) -> Bool
-pub fn GitCommitChangesPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitCommitChangesPayload::not_equal(Self, Self) -> Bool
 pub fn GitCommitChangesPayload::to_json(Self) -> @json.Json
-pub fn GitCommitChangesPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitCommitChangesPayload
 pub impl @json.ToJson for GitCommitChangesPayload
 
@@ -1583,11 +1115,7 @@ pub(all) struct GitCommitChangesReply {
   parent : String?
   changes : Array[GitHistoricalChange]
 }
-pub fn GitCommitChangesReply::equal(Self, Self) -> Bool
-pub fn GitCommitChangesReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitCommitChangesReply::not_equal(Self, Self) -> Bool
 pub fn GitCommitChangesReply::to_json(Self) -> @json.Json
-pub fn GitCommitChangesReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitCommitChangesReply
 pub impl @json.ToJson for GitCommitChangesReply
 
@@ -1598,11 +1126,6 @@ pub(all) struct GitHistoricalChange {
   status : String
   kind : String
 }
-pub fn GitHistoricalChange::equal(Self, Self) -> Bool
-pub fn GitHistoricalChange::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitHistoricalChange::not_equal(Self, Self) -> Bool
-pub fn GitHistoricalChange::to_json(Self) -> @json.Json
-pub fn GitHistoricalChange::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitHistoricalChange
 pub impl @json.ToJson for GitHistoricalChange
 
@@ -1614,11 +1137,6 @@ pub(all) struct GitHistoryCommit {
   author : String
   authored_at : String
 }
-pub fn GitHistoryCommit::equal(Self, Self) -> Bool
-pub fn GitHistoryCommit::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitHistoryCommit::not_equal(Self, Self) -> Bool
-pub fn GitHistoryCommit::to_json(Self) -> @json.Json
-pub fn GitHistoryCommit::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitHistoryCommit
 pub impl @json.ToJson for GitHistoryCommit
 
@@ -1630,11 +1148,7 @@ pub(all) struct GitHistoryPayload {
   skip : Int32
   limit : Int32
 }
-pub fn GitHistoryPayload::equal(Self, Self) -> Bool
-pub fn GitHistoryPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitHistoryPayload::not_equal(Self, Self) -> Bool
 pub fn GitHistoryPayload::to_json(Self) -> @json.Json
-pub fn GitHistoryPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitHistoryPayload
 pub impl @json.ToJson for GitHistoryPayload
 
@@ -1644,11 +1158,6 @@ pub(all) struct GitHistoryRef {
   revision : String
   kind : String
 }
-pub fn GitHistoryRef::equal(Self, Self) -> Bool
-pub fn GitHistoryRef::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitHistoryRef::not_equal(Self, Self) -> Bool
-pub fn GitHistoryRef::to_json(Self) -> @json.Json
-pub fn GitHistoryRef::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitHistoryRef
 pub impl @json.ToJson for GitHistoryRef
 
@@ -1659,11 +1168,7 @@ pub(all) struct GitHistoryReply {
   commits : Array[GitHistoryCommit]
   has_more : Bool
 }
-pub fn GitHistoryReply::equal(Self, Self) -> Bool
-pub fn GitHistoryReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitHistoryReply::not_equal(Self, Self) -> Bool
 pub fn GitHistoryReply::to_json(Self) -> @json.Json
-pub fn GitHistoryReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitHistoryReply
 pub impl @json.ToJson for GitHistoryReply
 
@@ -1674,11 +1179,6 @@ pub(all) struct GitHistorySnapshot {
   refs : Array[GitHistoryRef]
   tips : Array[String]
 }
-pub fn GitHistorySnapshot::equal(Self, Self) -> Bool
-pub fn GitHistorySnapshot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitHistorySnapshot::not_equal(Self, Self) -> Bool
-pub fn GitHistorySnapshot::to_json(Self) -> @json.Json
-pub fn GitHistorySnapshot::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitHistorySnapshot
 pub impl @json.ToJson for GitHistorySnapshot
 
@@ -1689,11 +1189,7 @@ pub(all) struct GitOriginalFilePayload {
   path : String
   revision : String?
 }
-pub fn GitOriginalFilePayload::equal(Self, Self) -> Bool
-pub fn GitOriginalFilePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitOriginalFilePayload::not_equal(Self, Self) -> Bool
 pub fn GitOriginalFilePayload::to_json(Self) -> @json.Json
-pub fn GitOriginalFilePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitOriginalFilePayload
 pub impl @json.ToJson for GitOriginalFilePayload
 
@@ -1704,11 +1200,7 @@ pub(all) enum GitOriginalFileReply {
   OversizedOriginal
   OriginalContent(String)
 }
-pub fn GitOriginalFileReply::equal(Self, Self) -> Bool
-pub fn GitOriginalFileReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitOriginalFileReply::not_equal(Self, Self) -> Bool
 pub fn GitOriginalFileReply::to_json(Self) -> @json.Json
-pub fn GitOriginalFileReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitOriginalFileReply
 pub impl @json.ToJson for GitOriginalFileReply
 
@@ -1718,11 +1210,7 @@ pub(all) struct GitPullRequestPayload {
   cwd : String?
   branch_hint : String?
 }
-pub fn GitPullRequestPayload::equal(Self, Self) -> Bool
-pub fn GitPullRequestPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GitPullRequestPayload::not_equal(Self, Self) -> Bool
 pub fn GitPullRequestPayload::to_json(Self) -> @json.Json
-pub fn GitPullRequestPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GitPullRequestPayload
 pub impl @json.ToJson for GitPullRequestPayload
 
@@ -1731,10 +1219,6 @@ pub(all) struct GithubDraft {
   target : GithubDraftTarget
   body : String
 }
-pub fn GithubDraft::equal(Self, Self) -> Bool
-pub fn GithubDraft::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubDraft::not_equal(Self, Self) -> Bool
-pub fn GithubDraft::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubDraft
 pub impl @json.ToJson for GithubDraft
 
@@ -1743,11 +1227,7 @@ pub(all) enum GithubDraftTarget {
   Line(path~ : String, side~ : String, line~ : Int32, head~ : String)
   Thread(thread~ : String, comment~ : String)
 }
-pub fn GithubDraftTarget::equal(Self, Self) -> Bool
-pub fn GithubDraftTarget::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn GithubDraftTarget::key(Self) -> String
-pub fn GithubDraftTarget::not_equal(Self, Self) -> Bool
-pub fn GithubDraftTarget::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubDraftTarget
 pub impl @json.ToJson for GithubDraftTarget
 
@@ -1756,9 +1236,6 @@ pub(all) struct GithubDrafts {
   url : String
   drafts : Array[GithubDraft]
 }
-pub fn GithubDrafts::equal(Self, Self) -> Bool
-pub fn GithubDrafts::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubDrafts::not_equal(Self, Self) -> Bool
 pub fn GithubDrafts::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubDrafts
 pub impl @json.ToJson for GithubDrafts
@@ -1766,8 +1243,6 @@ pub impl @json.ToJson for GithubDrafts
 pub(all) struct GithubDraftsKey {
   url : String
 }
-pub fn GithubDraftsKey::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubDraftsKey::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubDraftsKey
 pub impl @json.ToJson for GithubDraftsKey
 
@@ -1775,11 +1250,7 @@ pub impl @json.ToJson for GithubDraftsKey
 pub(all) struct GithubPullRequestSummariesPayload {
   urls : Array[String]
 }
-pub fn GithubPullRequestSummariesPayload::equal(Self, Self) -> Bool
-pub fn GithubPullRequestSummariesPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubPullRequestSummariesPayload::not_equal(Self, Self) -> Bool
 pub fn GithubPullRequestSummariesPayload::to_json(Self) -> @json.Json
-pub fn GithubPullRequestSummariesPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GithubPullRequestSummariesPayload
 pub impl @json.ToJson for GithubPullRequestSummariesPayload
 
@@ -1787,11 +1258,7 @@ pub impl @json.ToJson for GithubPullRequestSummariesPayload
 pub(all) struct GithubPullRequestSummariesReply {
   pull_requests : Map[String, @moonbitlang/github_workspace/types.GitPullRequest]
 }
-pub fn GithubPullRequestSummariesReply::equal(Self, Self) -> Bool
-pub fn GithubPullRequestSummariesReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubPullRequestSummariesReply::not_equal(Self, Self) -> Bool
 pub fn GithubPullRequestSummariesReply::to_json(Self) -> @json.Json
-pub fn GithubPullRequestSummariesReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GithubPullRequestSummariesReply
 pub impl @json.ToJson for GithubPullRequestSummariesReply
 
@@ -1799,11 +1266,7 @@ pub impl @json.ToJson for GithubPullRequestSummariesReply
 pub(all) struct GithubPullRequestSummaryPayload {
   url : String
 }
-pub fn GithubPullRequestSummaryPayload::equal(Self, Self) -> Bool
-pub fn GithubPullRequestSummaryPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubPullRequestSummaryPayload::not_equal(Self, Self) -> Bool
 pub fn GithubPullRequestSummaryPayload::to_json(Self) -> @json.Json
-pub fn GithubPullRequestSummaryPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GithubPullRequestSummaryPayload
 pub impl @json.ToJson for GithubPullRequestSummaryPayload
 
@@ -1811,11 +1274,7 @@ pub impl @json.ToJson for GithubPullRequestSummaryPayload
 pub(all) struct GithubPullRequestSummaryReply {
   pull_request : @moonbitlang/github_workspace/types.GitPullRequest?
 }
-pub fn GithubPullRequestSummaryReply::equal(Self, Self) -> Bool
-pub fn GithubPullRequestSummaryReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubPullRequestSummaryReply::not_equal(Self, Self) -> Bool
 pub fn GithubPullRequestSummaryReply::to_json(Self) -> @json.Json
-pub fn GithubPullRequestSummaryReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GithubPullRequestSummaryReply
 pub impl @json.ToJson for GithubPullRequestSummaryReply
 
@@ -1823,11 +1282,6 @@ pub impl @json.ToJson for GithubPullRequestSummaryReply
 pub(all) struct GithubWorkspacePayload {
   cwd : String
 }
-pub fn GithubWorkspacePayload::equal(Self, Self) -> Bool
-pub fn GithubWorkspacePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn GithubWorkspacePayload::not_equal(Self, Self) -> Bool
-pub fn GithubWorkspacePayload::to_json(Self) -> @json.Json
-pub fn GithubWorkspacePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for GithubWorkspacePayload
 pub impl @json.ToJson for GithubWorkspacePayload
 
@@ -1835,11 +1289,6 @@ pub impl @json.ToJson for GithubWorkspacePayload
 pub(all) struct ImportAttachmentReply {
   path : String
 }
-pub fn ImportAttachmentReply::equal(Self, Self) -> Bool
-pub fn ImportAttachmentReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ImportAttachmentReply::not_equal(Self, Self) -> Bool
-pub fn ImportAttachmentReply::to_json(Self) -> @json.Json
-pub fn ImportAttachmentReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ImportAttachmentReply
 pub impl @json.ToJson for ImportAttachmentReply
 
@@ -1848,11 +1297,7 @@ pub(all) struct InstallSkillPayload {
   module_name : String
   version : String
 }
-pub fn InstallSkillPayload::equal(Self, Self) -> Bool
-pub fn InstallSkillPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn InstallSkillPayload::not_equal(Self, Self) -> Bool
 pub fn InstallSkillPayload::to_json(Self) -> @json.Json
-pub fn InstallSkillPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for InstallSkillPayload
 pub impl @json.ToJson for InstallSkillPayload
 
@@ -1861,11 +1306,7 @@ pub(all) enum InstallSkillReply {
   SkillInstalled(InstalledSkill)
   SkillInstallError(String)
 }
-pub fn InstallSkillReply::equal(Self, Self) -> Bool
-pub fn InstallSkillReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn InstallSkillReply::not_equal(Self, Self) -> Bool
 pub fn InstallSkillReply::to_json(Self) -> @json.Json
-pub fn InstallSkillReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for InstallSkillReply
 pub impl @json.ToJson for InstallSkillReply
 
@@ -1879,11 +1320,7 @@ pub(all) struct InstalledSkill {
   enabled : Bool
   builtin : Bool
 }
-pub fn InstalledSkill::equal(Self, Self) -> Bool
-pub fn InstalledSkill::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn InstalledSkill::not_equal(Self, Self) -> Bool
 pub fn InstalledSkill::to_json(Self) -> @json.Json
-pub fn InstalledSkill::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for InstalledSkill
 pub impl @json.ToJson for InstalledSkill
 
@@ -1892,11 +1329,7 @@ pub(all) enum InstalledSkillsReply {
   InstalledSkills(Array[InstalledSkill], builtin_errors~ : Array[BuiltinSkillError])
   InstalledSkillsError(String)
 }
-pub fn InstalledSkillsReply::equal(Self, Self) -> Bool
-pub fn InstalledSkillsReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn InstalledSkillsReply::not_equal(Self, Self) -> Bool
 pub fn InstalledSkillsReply::to_json(Self) -> @json.Json
-pub fn InstalledSkillsReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for InstalledSkillsReply
 pub impl @json.ToJson for InstalledSkillsReply
 
@@ -1906,11 +1339,7 @@ pub(all) struct JobReadPayload {
   offset : Int64?
   limit : Int32
 }
-pub fn JobReadPayload::equal(Self, Self) -> Bool
-pub fn JobReadPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobReadPayload::not_equal(Self, Self) -> Bool
 pub fn JobReadPayload::to_json(Self) -> @json.Json
-pub fn JobReadPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobReadPayload
 pub impl @json.ToJson for JobReadPayload
 
@@ -1923,11 +1352,6 @@ pub(all) struct JobReadReply {
   more : Bool
   output_path : String
 }
-pub fn JobReadReply::equal(Self, Self) -> Bool
-pub fn JobReadReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobReadReply::not_equal(Self, Self) -> Bool
-pub fn JobReadReply::to_json(Self) -> @json.Json
-pub fn JobReadReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobReadReply
 pub impl @json.ToJson for JobReadReply
 
@@ -1935,11 +1359,6 @@ pub impl @json.ToJson for JobReadReply
 pub(all) struct JobStopReply {
   outcome : @openseek_protocol.JobStopOutcome
 }
-pub fn JobStopReply::equal(Self, Self) -> Bool
-pub fn JobStopReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobStopReply::not_equal(Self, Self) -> Bool
-pub fn JobStopReply::to_json(Self) -> @json.Json
-pub fn JobStopReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobStopReply
 pub impl @json.ToJson for JobStopReply
 
@@ -1949,11 +1368,7 @@ pub(all) struct JobTarget {
   generation : String
   job_id : String
 }
-pub fn JobTarget::equal(Self, Self) -> Bool
-pub fn JobTarget::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobTarget::not_equal(Self, Self) -> Bool
 pub fn JobTarget::to_json(Self) -> @json.Json
-pub fn JobTarget::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobTarget
 pub impl @json.ToJson for JobTarget
 
@@ -1964,11 +1379,7 @@ pub(all) struct JobView {
   controllable : Bool
   error : String?
 }
-pub fn JobView::equal(Self, Self) -> Bool
-pub fn JobView::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobView::not_equal(Self, Self) -> Bool
 pub fn JobView::to_json(Self) -> @json.Json
-pub fn JobView::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobView
 pub impl @json.ToJson for JobView
 
@@ -1978,11 +1389,6 @@ pub(all) struct JobsListPayload {
   offset : Int32
   selected : JobTarget?
 }
-pub fn JobsListPayload::equal(Self, Self) -> Bool
-pub fn JobsListPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobsListPayload::not_equal(Self, Self) -> Bool
-pub fn JobsListPayload::to_json(Self) -> @json.Json
-pub fn JobsListPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobsListPayload
 pub impl @json.ToJson for JobsListPayload
 
@@ -1993,11 +1399,6 @@ pub(all) struct JobsListReply {
   errors : Array[String]
   selected : JobView?
 }
-pub fn JobsListReply::equal(Self, Self) -> Bool
-pub fn JobsListReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobsListReply::not_equal(Self, Self) -> Bool
-pub fn JobsListReply::to_json(Self) -> @json.Json
-pub fn JobsListReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobsListReply
 pub impl @json.ToJson for JobsListReply
 
@@ -2007,11 +1408,7 @@ pub(all) struct JobsScope {
   workspace : String?
   archived : Bool
 }
-pub fn JobsScope::equal(Self, Self) -> Bool
-pub fn JobsScope::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobsScope::not_equal(Self, Self) -> Bool
 pub fn JobsScope::to_json(Self) -> @json.Json
-pub fn JobsScope::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobsScope
 pub impl @json.ToJson for JobsScope
 
@@ -2021,11 +1418,6 @@ pub(all) struct KnownRunPayload {
   run_id : String?
   submission_id : String?
 }
-pub fn KnownRunPayload::equal(Self, Self) -> Bool
-pub fn KnownRunPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn KnownRunPayload::not_equal(Self, Self) -> Bool
-pub fn KnownRunPayload::to_json(Self) -> @json.Json
-pub fn KnownRunPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for KnownRunPayload
 pub impl @json.ToJson for KnownRunPayload
 
@@ -2034,11 +1426,6 @@ pub(all) struct LoadSessionPayload {
   session : String
   workspace : String?
 }
-pub fn LoadSessionPayload::equal(Self, Self) -> Bool
-pub fn LoadSessionPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn LoadSessionPayload::not_equal(Self, Self) -> Bool
-pub fn LoadSessionPayload::to_json(Self) -> @json.Json
-pub fn LoadSessionPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for LoadSessionPayload
 pub impl @json.ToJson for LoadSessionPayload
 
@@ -2048,11 +1435,7 @@ pub(all) struct LoadSessionReply {
   watermark : Int32?
   prediction : @openseek_protocol.PredictionRecord?
 }
-pub fn LoadSessionReply::equal(Self, Self) -> Bool
-pub fn LoadSessionReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn LoadSessionReply::not_equal(Self, Self) -> Bool
 pub fn LoadSessionReply::to_json(Self) -> @json.Json
-pub fn LoadSessionReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for LoadSessionReply
 pub impl @json.ToJson for LoadSessionReply
 
@@ -2065,11 +1448,6 @@ pub(all) struct MarketSkill {
   author : String
   repository : String
 }
-pub fn MarketSkill::equal(Self, Self) -> Bool
-pub fn MarketSkill::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MarketSkill::not_equal(Self, Self) -> Bool
-pub fn MarketSkill::to_json(Self) -> @json.Json
-pub fn MarketSkill::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for MarketSkill
 pub impl @json.ToJson for MarketSkill
 
@@ -2082,11 +1460,6 @@ pub(all) struct MaterializeSemanticSelectionPayload {
   exclude_glob : String
   matches : Array[SemanticSelectionMatch]
 }
-pub fn MaterializeSemanticSelectionPayload::equal(Self, Self) -> Bool
-pub fn MaterializeSemanticSelectionPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MaterializeSemanticSelectionPayload::not_equal(Self, Self) -> Bool
-pub fn MaterializeSemanticSelectionPayload::to_json(Self) -> @json.Json
-pub fn MaterializeSemanticSelectionPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for MaterializeSemanticSelectionPayload
 pub impl @json.ToJson for MaterializeSemanticSelectionPayload
 
@@ -2096,11 +1469,6 @@ pub(all) struct MaterializeSemanticSelectionReply {
   match_count : Int32
   file_count : Int32
 }
-pub fn MaterializeSemanticSelectionReply::equal(Self, Self) -> Bool
-pub fn MaterializeSemanticSelectionReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MaterializeSemanticSelectionReply::not_equal(Self, Self) -> Bool
-pub fn MaterializeSemanticSelectionReply::to_json(Self) -> @json.Json
-pub fn MaterializeSemanticSelectionReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for MaterializeSemanticSelectionReply
 pub impl @json.ToJson for MaterializeSemanticSelectionReply
 
@@ -2141,11 +1509,8 @@ pub(all) enum Notification {
   TerminalExit(TerminalExitPayload)
   SemanticSearchProgress(SemanticSearchProgressPayload)
 }
-pub fn Notification::equal(Self, Self) -> Bool
 pub fn Notification::from_wire(String, @json.Json) -> Self?
-pub fn Notification::not_equal(Self, Self) -> Bool
 pub fn Notification::params(Self) -> @json.Json
-pub fn Notification::to_repr(Self) -> @debug.Repr
 pub fn Notification::wire_name(Self) -> String
 
 #derive(Eq, Hash, @debug.Debug)
@@ -2186,22 +1551,12 @@ pub(all) enum NotificationKind {
   SemanticSearchProgress
 }
 pub fn NotificationKind::all() -> Array[Self]
-pub fn NotificationKind::equal(Self, Self) -> Bool
-pub fn NotificationKind::hash(Self) -> Int32
-pub fn NotificationKind::hash_combine(Self, Hasher) -> Unit
-pub fn NotificationKind::not_equal(Self, Self) -> Bool
-pub fn NotificationKind::to_repr(Self) -> @debug.Repr
 pub fn NotificationKind::wire_name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct OpenExternalReply {
   opened : Bool
 }
-pub fn OpenExternalReply::equal(Self, Self) -> Bool
-pub fn OpenExternalReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn OpenExternalReply::not_equal(Self, Self) -> Bool
-pub fn OpenExternalReply::to_json(Self) -> @json.Json
-pub fn OpenExternalReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for OpenExternalReply
 pub impl @json.ToJson for OpenExternalReply
 
@@ -2209,11 +1564,6 @@ pub impl @json.ToJson for OpenExternalReply
 pub(all) struct OpenPathDirectoryTarget {
   path : String
 }
-pub fn OpenPathDirectoryTarget::equal(Self, Self) -> Bool
-pub fn OpenPathDirectoryTarget::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn OpenPathDirectoryTarget::not_equal(Self, Self) -> Bool
-pub fn OpenPathDirectoryTarget::to_json(Self) -> @json.Json
-pub fn OpenPathDirectoryTarget::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for OpenPathDirectoryTarget
 pub impl @json.ToJson for OpenPathDirectoryTarget
 
@@ -2223,11 +1573,7 @@ pub(all) struct OpenPathEditorTarget {
   line : Int32?
   column : Int32?
 }
-pub fn OpenPathEditorTarget::equal(Self, Self) -> Bool
-pub fn OpenPathEditorTarget::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn OpenPathEditorTarget::not_equal(Self, Self) -> Bool
 pub fn OpenPathEditorTarget::to_json(Self) -> @json.Json
-pub fn OpenPathEditorTarget::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for OpenPathEditorTarget
 pub impl @json.ToJson for OpenPathEditorTarget
 
@@ -2237,11 +1583,6 @@ pub(all) struct OpenPathPayload {
   cwd : String?
   path : String
 }
-pub fn OpenPathPayload::equal(Self, Self) -> Bool
-pub fn OpenPathPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn OpenPathPayload::not_equal(Self, Self) -> Bool
-pub fn OpenPathPayload::to_json(Self) -> @json.Json
-pub fn OpenPathPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for OpenPathPayload
 pub impl @json.ToJson for OpenPathPayload
 
@@ -2253,11 +1594,7 @@ pub(all) enum OpenPathReply {
   Directory(OpenPathDirectoryTarget)
   Refused(String)
 }
-pub fn OpenPathReply::equal(Self, Self) -> Bool
-pub fn OpenPathReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn OpenPathReply::not_equal(Self, Self) -> Bool
 pub fn OpenPathReply::to_json(Self) -> @json.Json
-pub fn OpenPathReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for OpenPathReply
 pub impl @json.ToJson for OpenPathReply
 
@@ -2267,12 +1604,8 @@ pub(all) enum OpenSeekApproval {
   ApprovalReview
   ApprovalYolo
 }
-pub fn OpenSeekApproval::equal(Self, Self) -> Bool
-pub fn OpenSeekApproval::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn OpenSeekApproval::not_equal(Self, Self) -> Bool
 pub fn OpenSeekApproval::parse(String) -> Self?
 pub fn OpenSeekApproval::to_json(Self) -> @json.Json
-pub fn OpenSeekApproval::to_repr(Self) -> @debug.Repr
 pub fn OpenSeekApproval::wire(Self) -> String
 pub impl @json.FromJson for OpenSeekApproval
 pub impl @json.ToJson for OpenSeekApproval
@@ -2286,11 +1619,7 @@ pub(all) struct PatternRepairPayload {
   instruction : String
   generation : Int32
 }
-pub fn PatternRepairPayload::equal(Self, Self) -> Bool
-pub fn PatternRepairPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PatternRepairPayload::not_equal(Self, Self) -> Bool
 pub fn PatternRepairPayload::to_json(Self) -> @json.Json
-pub fn PatternRepairPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PatternRepairPayload
 pub impl @json.ToJson for PatternRepairPayload
 
@@ -2303,11 +1632,7 @@ pub(all) struct PatternRepairReply {
   message : String
   trace : Array[String]
 }
-pub fn PatternRepairReply::equal(Self, Self) -> Bool
-pub fn PatternRepairReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PatternRepairReply::not_equal(Self, Self) -> Bool
 pub fn PatternRepairReply::to_json(Self) -> @json.Json
-pub fn PatternRepairReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PatternRepairReply
 pub impl @json.ToJson for PatternRepairReply
 
@@ -2318,9 +1643,6 @@ pub(all) enum PatternRepairStatus {
   TimedOut
   Failed
 }
-pub fn PatternRepairStatus::equal(Self, Self) -> Bool
-pub fn PatternRepairStatus::not_equal(Self, Self) -> Bool
-pub fn PatternRepairStatus::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PendingApprovalPayload {
@@ -2332,11 +1654,7 @@ pub(all) struct PendingApprovalPayload {
   detail : String
   body : String?
 }
-pub fn PendingApprovalPayload::equal(Self, Self) -> Bool
-pub fn PendingApprovalPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PendingApprovalPayload::not_equal(Self, Self) -> Bool
 pub fn PendingApprovalPayload::to_json(Self) -> @json.Json
-pub fn PendingApprovalPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PendingApprovalPayload
 pub impl @json.ToJson for PendingApprovalPayload
 
@@ -2346,11 +1664,6 @@ pub(all) struct PendingUserQuestion {
   session : String
   questions : Array[UserQuestion]
 }
-pub fn PendingUserQuestion::equal(Self, Self) -> Bool
-pub fn PendingUserQuestion::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PendingUserQuestion::not_equal(Self, Self) -> Bool
-pub fn PendingUserQuestion::to_json(Self) -> @json.Json
-pub fn PendingUserQuestion::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PendingUserQuestion
 pub impl @json.ToJson for PendingUserQuestion
 
@@ -2358,11 +1671,7 @@ pub impl @json.ToJson for PendingUserQuestion
 pub(all) struct PickAttachmentReply {
   path : String?
 }
-pub fn PickAttachmentReply::equal(Self, Self) -> Bool
-pub fn PickAttachmentReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PickAttachmentReply::not_equal(Self, Self) -> Bool
 pub fn PickAttachmentReply::to_json(Self) -> @json.Json
-pub fn PickAttachmentReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PickAttachmentReply
 pub impl @json.ToJson for PickAttachmentReply
 
@@ -2371,11 +1680,7 @@ pub(all) struct PredictionReadyPayload {
   session : String
   prediction : @openseek_protocol.PredictionRecord
 }
-pub fn PredictionReadyPayload::equal(Self, Self) -> Bool
-pub fn PredictionReadyPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PredictionReadyPayload::not_equal(Self, Self) -> Bool
 pub fn PredictionReadyPayload::to_json(Self) -> @json.Json
-pub fn PredictionReadyPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PredictionReadyPayload
 pub impl @json.ToJson for PredictionReadyPayload
 
@@ -2385,11 +1690,7 @@ pub(all) struct PrepareAttachmentPayload {
   workspace : String
   source : AttachmentSource
 }
-pub fn PrepareAttachmentPayload::equal(Self, Self) -> Bool
-pub fn PrepareAttachmentPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PrepareAttachmentPayload::not_equal(Self, Self) -> Bool
 pub fn PrepareAttachmentPayload::to_json(Self) -> @json.Json
-pub fn PrepareAttachmentPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PrepareAttachmentPayload
 pub impl @json.ToJson for PrepareAttachmentPayload
 
@@ -2399,18 +1700,12 @@ pub(all) enum PrepareAttachmentReply {
   AttachmentUploadRequired(name~ : String)
   AttachmentImage(name~ : String, url~ : String)
 }
-pub fn PrepareAttachmentReply::equal(Self, Self) -> Bool
-pub fn PrepareAttachmentReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PrepareAttachmentReply::not_equal(Self, Self) -> Bool
-pub fn PrepareAttachmentReply::to_json(Self) -> @json.Json
-pub fn PrepareAttachmentReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PrepareAttachmentReply
 pub impl @json.ToJson for PrepareAttachmentReply
 
 pub struct PreviewOpenArgs {
   path : String
 }
-pub fn PreviewOpenArgs::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub impl @json.FromJson for PreviewOpenArgs
 
 #derive(Eq, @debug.Debug)
@@ -2418,11 +1713,6 @@ pub(all) enum PreviewOpenRequest {
   Local(session~ : String, workspace~ : String, path~ : String)
   Cloud(account~ : String, session~ : String, path~ : String)
 }
-pub fn PreviewOpenRequest::equal(Self, Self) -> Bool
-pub fn PreviewOpenRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PreviewOpenRequest::not_equal(Self, Self) -> Bool
-pub fn PreviewOpenRequest::to_json(Self) -> @json.Json
-pub fn PreviewOpenRequest::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PreviewOpenRequest
 pub impl @json.ToJson for PreviewOpenRequest
 
@@ -2431,11 +1721,7 @@ pub(all) struct ProviderPatch {
   api_url : String?
   api_key : String?
 }
-pub fn ProviderPatch::equal(Self, Self) -> Bool
-pub fn ProviderPatch::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ProviderPatch::not_equal(Self, Self) -> Bool
 pub fn ProviderPatch::to_json(Self) -> @json.Json
-pub fn ProviderPatch::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ProviderPatch
 pub impl @json.ToJson for ProviderPatch
 
@@ -2444,11 +1730,7 @@ pub(all) struct ProviderStatus {
   api_url : String?
   has_api_key : Bool
 }
-pub fn ProviderStatus::equal(Self, Self) -> Bool
-pub fn ProviderStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ProviderStatus::not_equal(Self, Self) -> Bool
 pub fn ProviderStatus::to_json(Self) -> @json.Json
-pub fn ProviderStatus::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ProviderStatus
 pub impl @json.ToJson for ProviderStatus
 
@@ -2459,20 +1741,13 @@ pub(all) enum QueueAction {
   QueueWithdraw(id~ : String)
   QueueSteer(id~ : String)
 }
-pub fn QueueAction::equal(Self, Self) -> Bool
-pub fn QueueAction::not_equal(Self, Self) -> Bool
-pub fn QueueAction::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct QueuePayload {
   action : QueueAction
   run_id : String
 }
-pub fn QueuePayload::equal(Self, Self) -> Bool
-pub fn QueuePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn QueuePayload::not_equal(Self, Self) -> Bool
 pub fn QueuePayload::to_json(Self) -> @json.Json
-pub fn QueuePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for QueuePayload
 pub impl @json.ToJson for QueuePayload
 
@@ -2480,11 +1755,6 @@ pub impl @json.ToJson for QueuePayload
 pub(all) struct QueueReply {
   accepted : Bool
 }
-pub fn QueueReply::equal(Self, Self) -> Bool
-pub fn QueueReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn QueueReply::not_equal(Self, Self) -> Bool
-pub fn QueueReply::to_json(Self) -> @json.Json
-pub fn QueueReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for QueueReply
 pub impl @json.ToJson for QueueReply
 
@@ -2492,11 +1762,6 @@ pub impl @json.ToJson for QueueReply
 pub(all) struct ReadDirPayload {
   path : String
 }
-pub fn ReadDirPayload::equal(Self, Self) -> Bool
-pub fn ReadDirPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ReadDirPayload::not_equal(Self, Self) -> Bool
-pub fn ReadDirPayload::to_json(Self) -> @json.Json
-pub fn ReadDirPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ReadDirPayload
 pub impl @json.ToJson for ReadDirPayload
 
@@ -2504,11 +1769,6 @@ pub impl @json.ToJson for ReadDirPayload
 pub(all) struct ReadDirReply {
   entries : Array[DirEntry]
 }
-pub fn ReadDirReply::equal(Self, Self) -> Bool
-pub fn ReadDirReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ReadDirReply::not_equal(Self, Self) -> Bool
-pub fn ReadDirReply::to_json(Self) -> @json.Json
-pub fn ReadDirReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ReadDirReply
 pub impl @json.ToJson for ReadDirReply
 
@@ -2518,11 +1778,7 @@ pub(all) struct ReadFilePayload {
   root : String?
   max_bytes : Int32?
 }
-pub fn ReadFilePayload::equal(Self, Self) -> Bool
-pub fn ReadFilePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ReadFilePayload::not_equal(Self, Self) -> Bool
 pub fn ReadFilePayload::to_json(Self) -> @json.Json
-pub fn ReadFilePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ReadFilePayload
 pub impl @json.ToJson for ReadFilePayload
 
@@ -2533,11 +1789,7 @@ pub(all) enum ReadFileReply {
   BinaryContent(data_base64~ : String, media_type~ : String, sig~ : String)
   Content(content~ : String, absolute~ : String, sig~ : String)
 }
-pub fn ReadFileReply::equal(Self, Self) -> Bool
-pub fn ReadFileReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ReadFileReply::not_equal(Self, Self) -> Bool
 pub fn ReadFileReply::to_json(Self) -> @json.Json
-pub fn ReadFileReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ReadFileReply
 pub impl @json.ToJson for ReadFileReply
 
@@ -2545,11 +1797,7 @@ pub impl @json.ToJson for ReadFileReply
 pub(all) struct RegistrySkillIdentity {
   module_name : String
 }
-pub fn RegistrySkillIdentity::equal(Self, Self) -> Bool
-pub fn RegistrySkillIdentity::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn RegistrySkillIdentity::not_equal(Self, Self) -> Bool
 pub fn RegistrySkillIdentity::to_json(Self) -> @json.Json
-pub fn RegistrySkillIdentity::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for RegistrySkillIdentity
 pub impl @json.ToJson for RegistrySkillIdentity
 
@@ -2557,10 +1805,6 @@ pub impl @json.ToJson for RegistrySkillIdentity
 pub(all) struct RemoteAccessPayload {
   enabled : Bool
 }
-pub fn RemoteAccessPayload::equal(Self, Self) -> Bool
-pub fn RemoteAccessPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn RemoteAccessPayload::not_equal(Self, Self) -> Bool
-pub fn RemoteAccessPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for RemoteAccessPayload
 pub impl @json.ToJson for RemoteAccessPayload
 
@@ -2569,11 +1813,7 @@ pub(all) enum RevealPathReply {
   Revealed
   RevealRefused(String)
 }
-pub fn RevealPathReply::equal(Self, Self) -> Bool
-pub fn RevealPathReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn RevealPathReply::not_equal(Self, Self) -> Bool
 pub fn RevealPathReply::to_json(Self) -> @json.Json
-pub fn RevealPathReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for RevealPathReply
 pub impl @json.ToJson for RevealPathReply
 
@@ -2585,11 +1825,7 @@ pub(all) struct RunSettlementPayload {
   status : String
   exit_code : Int32?
 }
-pub fn RunSettlementPayload::equal(Self, Self) -> Bool
-pub fn RunSettlementPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn RunSettlementPayload::not_equal(Self, Self) -> Bool
 pub fn RunSettlementPayload::to_json(Self) -> @json.Json
-pub fn RunSettlementPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for RunSettlementPayload
 pub impl @json.ToJson for RunSettlementPayload
 
@@ -2597,11 +1833,7 @@ pub impl @json.ToJson for RunSettlementPayload
 pub(all) struct RunsPayload {
   known : Array[KnownRunPayload]?
 }
-pub fn RunsPayload::equal(Self, Self) -> Bool
-pub fn RunsPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn RunsPayload::not_equal(Self, Self) -> Bool
 pub fn RunsPayload::to_json(Self) -> @json.Json
-pub fn RunsPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for RunsPayload
 pub impl @json.ToJson for RunsPayload
 
@@ -2612,11 +1844,6 @@ pub(all) struct RunsReply {
   settled : Array[RunSettlementPayload]
   approvals : Array[PendingApprovalPayload]
 }
-pub fn RunsReply::equal(Self, Self) -> Bool
-pub fn RunsReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn RunsReply::not_equal(Self, Self) -> Bool
-pub fn RunsReply::to_json(Self) -> @json.Json
-pub fn RunsReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for RunsReply
 pub impl @json.ToJson for RunsReply
 
@@ -2628,11 +1855,7 @@ pub(all) enum ScheduleAction {
   Stop
   Delete
 }
-pub fn ScheduleAction::equal(Self, Self) -> Bool
-pub fn ScheduleAction::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleAction::not_equal(Self, Self) -> Bool
 pub fn ScheduleAction::to_json(Self) -> @json.Json
-pub fn ScheduleAction::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleAction
 pub impl @json.ToJson for ScheduleAction
 
@@ -2641,11 +1864,7 @@ pub(all) struct ScheduleActionPayload {
   id : String
   action : ScheduleAction
 }
-pub fn ScheduleActionPayload::equal(Self, Self) -> Bool
-pub fn ScheduleActionPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleActionPayload::not_equal(Self, Self) -> Bool
 pub fn ScheduleActionPayload::to_json(Self) -> @json.Json
-pub fn ScheduleActionPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleActionPayload
 pub impl @json.ToJson for ScheduleActionPayload
 
@@ -2654,11 +1873,7 @@ pub(all) enum ScheduleChangeReply {
   Changed(SchedulesReply)
   Refused(ScheduleRefusal)
 }
-pub fn ScheduleChangeReply::equal(Self, Self) -> Bool
-pub fn ScheduleChangeReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleChangeReply::not_equal(Self, Self) -> Bool
 pub fn ScheduleChangeReply::to_json(Self) -> @json.Json
-pub fn ScheduleChangeReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleChangeReply
 pub impl @json.ToJson for ScheduleChangeReply
 
@@ -2671,11 +1886,7 @@ pub(all) struct ScheduleEntry {
   skipped : ScheduleSkip?
   next_at : Int64?
 }
-pub fn ScheduleEntry::equal(Self, Self) -> Bool
-pub fn ScheduleEntry::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleEntry::not_equal(Self, Self) -> Bool
 pub fn ScheduleEntry::to_json(Self) -> @json.Json
-pub fn ScheduleEntry::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleEntry
 pub impl @json.ToJson for ScheduleEntry
 
@@ -2689,11 +1900,7 @@ pub(all) enum ScheduleRefusal {
   AlreadyQueued
   StopBeforeDelete
 }
-pub fn ScheduleRefusal::equal(Self, Self) -> Bool
-pub fn ScheduleRefusal::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleRefusal::not_equal(Self, Self) -> Bool
 pub fn ScheduleRefusal::to_json(Self) -> @json.Json
-pub fn ScheduleRefusal::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleRefusal
 pub impl @json.ToJson for ScheduleRefusal
 
@@ -2709,11 +1916,6 @@ pub(all) struct ScheduleRun {
   status : ScheduleRunStatus
   log_path : String
 }
-pub fn ScheduleRun::equal(Self, Self) -> Bool
-pub fn ScheduleRun::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleRun::not_equal(Self, Self) -> Bool
-pub fn ScheduleRun::to_json(Self) -> @json.Json
-pub fn ScheduleRun::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleRun
 pub impl @json.ToJson for ScheduleRun
 
@@ -2726,11 +1928,7 @@ pub(all) enum ScheduleRunStatus {
   TimedOut
   Interrupted
 }
-pub fn ScheduleRunStatus::equal(Self, Self) -> Bool
-pub fn ScheduleRunStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleRunStatus::not_equal(Self, Self) -> Bool
 pub fn ScheduleRunStatus::to_json(Self) -> @json.Json
-pub fn ScheduleRunStatus::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleRunStatus
 pub impl @json.ToJson for ScheduleRunStatus
 
@@ -2740,11 +1938,7 @@ pub(all) struct ScheduleSavePayload {
   spec : ScheduleSpec
   run_now : Bool
 }
-pub fn ScheduleSavePayload::equal(Self, Self) -> Bool
-pub fn ScheduleSavePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleSavePayload::not_equal(Self, Self) -> Bool
 pub fn ScheduleSavePayload::to_json(Self) -> @json.Json
-pub fn ScheduleSavePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleSavePayload
 pub impl @json.ToJson for ScheduleSavePayload
 
@@ -2755,11 +1949,7 @@ pub(all) enum ScheduleSkip {
   MissedTime
   AutomaticFolderUnavailable
 }
-pub fn ScheduleSkip::equal(Self, Self) -> Bool
-pub fn ScheduleSkip::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleSkip::not_equal(Self, Self) -> Bool
 pub fn ScheduleSkip::to_json(Self) -> @json.Json
-pub fn ScheduleSkip::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleSkip
 pub impl @json.ToJson for ScheduleSkip
 
@@ -2772,11 +1962,7 @@ pub(all) struct ScheduleSpec {
   timing : ScheduleTiming
   timeout_minutes : Int32
 }
-pub fn ScheduleSpec::equal(Self, Self) -> Bool
-pub fn ScheduleSpec::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleSpec::not_equal(Self, Self) -> Bool
 pub fn ScheduleSpec::to_json(Self) -> @json.Json
-pub fn ScheduleSpec::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleSpec
 pub impl @json.ToJson for ScheduleSpec
 
@@ -2785,11 +1971,7 @@ pub(all) enum ScheduleTiming {
   Once(Int64)
   Every(Int32)
 }
-pub fn ScheduleTiming::equal(Self, Self) -> Bool
-pub fn ScheduleTiming::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ScheduleTiming::not_equal(Self, Self) -> Bool
 pub fn ScheduleTiming::to_json(Self) -> @json.Json
-pub fn ScheduleTiming::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ScheduleTiming
 pub impl @json.ToJson for ScheduleTiming
 
@@ -2798,11 +1980,7 @@ pub(all) struct SchedulesReply {
   entries : Array[ScheduleEntry]
   runs : Array[ScheduleRun]
 }
-pub fn SchedulesReply::equal(Self, Self) -> Bool
-pub fn SchedulesReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SchedulesReply::not_equal(Self, Self) -> Bool
 pub fn SchedulesReply::to_json(Self) -> @json.Json
-pub fn SchedulesReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SchedulesReply
 pub impl @json.ToJson for SchedulesReply
 
@@ -2814,11 +1992,7 @@ pub(all) struct SearchFilesPayload {
   max_results : Int32
   generation : Int32
 }
-pub fn SearchFilesPayload::equal(Self, Self) -> Bool
-pub fn SearchFilesPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SearchFilesPayload::not_equal(Self, Self) -> Bool
 pub fn SearchFilesPayload::to_json(Self) -> @json.Json
-pub fn SearchFilesPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SearchFilesPayload
 pub impl @json.ToJson for SearchFilesPayload
 
@@ -2829,11 +2003,7 @@ pub(all) struct SearchFilesReply {
   limit_hit : Bool
   cancelled : Bool
 }
-pub fn SearchFilesReply::equal(Self, Self) -> Bool
-pub fn SearchFilesReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SearchFilesReply::not_equal(Self, Self) -> Bool
 pub fn SearchFilesReply::to_json(Self) -> @json.Json
-pub fn SearchFilesReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SearchFilesReply
 pub impl @json.ToJson for SearchFilesReply
 
@@ -2847,11 +2017,6 @@ pub(all) struct SearchSemanticPayload {
   generation : Int32
   max_results : Int32
 }
-pub fn SearchSemanticPayload::equal(Self, Self) -> Bool
-pub fn SearchSemanticPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SearchSemanticPayload::not_equal(Self, Self) -> Bool
-pub fn SearchSemanticPayload::to_json(Self) -> @json.Json
-pub fn SearchSemanticPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SearchSemanticPayload
 pub impl @json.ToJson for SearchSemanticPayload
 
@@ -2867,11 +2032,6 @@ pub(all) struct SearchSemanticReply {
   partial : Bool
   error : SemanticSearchError?
 }
-pub fn SearchSemanticReply::equal(Self, Self) -> Bool
-pub fn SearchSemanticReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SearchSemanticReply::not_equal(Self, Self) -> Bool
-pub fn SearchSemanticReply::to_json(Self) -> @json.Json
-pub fn SearchSemanticReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SearchSemanticReply
 pub impl @json.ToJson for SearchSemanticReply
 
@@ -2888,11 +2048,7 @@ pub(all) struct SearchTextPayload {
   generation : Int32
   max_results : Int32
 }
-pub fn SearchTextPayload::equal(Self, Self) -> Bool
-pub fn SearchTextPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SearchTextPayload::not_equal(Self, Self) -> Bool
 pub fn SearchTextPayload::to_json(Self) -> @json.Json
-pub fn SearchTextPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SearchTextPayload
 pub impl @json.ToJson for SearchTextPayload
 
@@ -2907,11 +2063,7 @@ pub(all) struct SearchTextReply {
   cancelled : Bool
   error : TextSearchError?
 }
-pub fn SearchTextReply::equal(Self, Self) -> Bool
-pub fn SearchTextReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SearchTextReply::not_equal(Self, Self) -> Bool
 pub fn SearchTextReply::to_json(Self) -> @json.Json
-pub fn SearchTextReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SearchTextReply
 pub impl @json.ToJson for SearchTextReply
 
@@ -2921,11 +2073,6 @@ pub(all) struct SemanticContextLine {
   text : String
   is_match : Bool
 }
-pub fn SemanticContextLine::equal(Self, Self) -> Bool
-pub fn SemanticContextLine::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SemanticContextLine::not_equal(Self, Self) -> Bool
-pub fn SemanticContextLine::to_json(Self) -> @json.Json
-pub fn SemanticContextLine::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SemanticContextLine
 pub impl @json.ToJson for SemanticContextLine
 
@@ -2934,11 +2081,6 @@ pub(all) struct SemanticSearchError {
   code : String
   message : String
 }
-pub fn SemanticSearchError::equal(Self, Self) -> Bool
-pub fn SemanticSearchError::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SemanticSearchError::not_equal(Self, Self) -> Bool
-pub fn SemanticSearchError::to_json(Self) -> @json.Json
-pub fn SemanticSearchError::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SemanticSearchError
 pub impl @json.ToJson for SemanticSearchError
 
@@ -2954,11 +2096,6 @@ pub(all) struct SemanticSearchHit {
   matched_source : String
   source_context : Array[SemanticContextLine]
 }
-pub fn SemanticSearchHit::equal(Self, Self) -> Bool
-pub fn SemanticSearchHit::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SemanticSearchHit::not_equal(Self, Self) -> Bool
-pub fn SemanticSearchHit::to_json(Self) -> @json.Json
-pub fn SemanticSearchHit::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SemanticSearchHit
 pub impl @json.ToJson for SemanticSearchHit
 
@@ -2985,11 +2122,6 @@ pub(all) struct SemanticSelectionMatch {
   end_column : Int32
   matched_source : String
 }
-pub fn SemanticSelectionMatch::equal(Self, Self) -> Bool
-pub fn SemanticSelectionMatch::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SemanticSelectionMatch::not_equal(Self, Self) -> Bool
-pub fn SemanticSelectionMatch::to_json(Self) -> @json.Json
-pub fn SemanticSelectionMatch::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SemanticSelectionMatch
 pub impl @json.ToJson for SemanticSelectionMatch
 
@@ -2998,11 +2130,7 @@ pub struct SessionArtifact {
   type_ : SessionArtifactType
   url : String
 }
-pub fn SessionArtifact::equal(Self, Self) -> Bool
-pub fn SessionArtifact::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionArtifact::not_equal(Self, Self) -> Bool
 pub fn SessionArtifact::to_json(Self) -> @json.Json
-pub fn SessionArtifact::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionArtifact
 pub impl @json.ToJson for SessionArtifact
 
@@ -3011,11 +2139,7 @@ pub(all) struct SessionArtifactRemovePayload {
   session : String
   artifact : SessionArtifact
 }
-pub fn SessionArtifactRemovePayload::equal(Self, Self) -> Bool
-pub fn SessionArtifactRemovePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionArtifactRemovePayload::not_equal(Self, Self) -> Bool
 pub fn SessionArtifactRemovePayload::to_json(Self) -> @json.Json
-pub fn SessionArtifactRemovePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionArtifactRemovePayload
 pub impl @json.ToJson for SessionArtifactRemovePayload
 
@@ -3024,11 +2148,7 @@ pub enum SessionArtifactType {
   PullRequest
   Branch
 }
-pub fn SessionArtifactType::equal(Self, Self) -> Bool
-pub fn SessionArtifactType::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionArtifactType::not_equal(Self, Self) -> Bool
 pub fn SessionArtifactType::to_json(Self) -> @json.Json
-pub fn SessionArtifactType::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionArtifactType
 pub impl @json.ToJson for SessionArtifactType
 
@@ -3038,11 +2158,7 @@ pub struct SessionArtifacts {
 }
 pub fn SessionArtifacts::attach(Self, SessionArtifact) -> Self
 pub fn SessionArtifacts::empty() -> Self
-pub fn SessionArtifacts::equal(Self, Self) -> Bool
-pub fn SessionArtifacts::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionArtifacts::not_equal(Self, Self) -> Bool
 pub fn SessionArtifacts::to_json(Self) -> @json.Json
-pub fn SessionArtifacts::to_repr(Self) -> @debug.Repr
 pub fn SessionArtifacts::without(Self, SessionArtifact) -> Self
 pub impl @json.FromJson for SessionArtifacts
 pub impl @json.ToJson for SessionArtifacts
@@ -3051,11 +2167,7 @@ pub impl @json.ToJson for SessionArtifacts
 pub(all) struct SessionArtifactsChangedPayload {
   session : String
 }
-pub fn SessionArtifactsChangedPayload::equal(Self, Self) -> Bool
-pub fn SessionArtifactsChangedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionArtifactsChangedPayload::not_equal(Self, Self) -> Bool
 pub fn SessionArtifactsChangedPayload::to_json(Self) -> @json.Json
-pub fn SessionArtifactsChangedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionArtifactsChangedPayload
 pub impl @json.ToJson for SessionArtifactsChangedPayload
 
@@ -3066,11 +2178,7 @@ pub(all) struct SessionAssistantMessage {
   reasoning_content : String?
   is_replay : Bool?
 }
-pub fn SessionAssistantMessage::equal(Self, Self) -> Bool
-pub fn SessionAssistantMessage::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionAssistantMessage::not_equal(Self, Self) -> Bool
 pub fn SessionAssistantMessage::to_json(Self) -> @json.Json
-pub fn SessionAssistantMessage::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionAssistantMessage
 pub impl @json.ToJson for SessionAssistantMessage
 
@@ -3080,11 +2188,6 @@ pub(all) struct SessionChangedPayload {
   session : String
   workspace : String
 }
-pub fn SessionChangedPayload::equal(Self, Self) -> Bool
-pub fn SessionChangedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionChangedPayload::not_equal(Self, Self) -> Bool
-pub fn SessionChangedPayload::to_json(Self) -> @json.Json
-pub fn SessionChangedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionChangedPayload
 pub impl @json.ToJson for SessionChangedPayload
 
@@ -3094,11 +2197,7 @@ pub(all) struct SessionCommandPayload {
   settings : SessionCommandSettings
   run_id : String?
 }
-pub fn SessionCommandPayload::equal(Self, Self) -> Bool
-pub fn SessionCommandPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionCommandPayload::not_equal(Self, Self) -> Bool
 pub fn SessionCommandPayload::to_json(Self) -> @json.Json
-pub fn SessionCommandPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionCommandPayload
 pub impl @json.ToJson for SessionCommandPayload
 
@@ -3106,11 +2205,6 @@ pub impl @json.ToJson for SessionCommandPayload
 pub(all) struct SessionCommandReply {
   accepted : Bool
 }
-pub fn SessionCommandReply::equal(Self, Self) -> Bool
-pub fn SessionCommandReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionCommandReply::not_equal(Self, Self) -> Bool
-pub fn SessionCommandReply::to_json(Self) -> @json.Json
-pub fn SessionCommandReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionCommandReply
 pub impl @json.ToJson for SessionCommandReply
 
@@ -3124,11 +2218,7 @@ pub(all) struct SessionCommandSettings {
   max_steps : Int32?
   workspace : String?
 }
-pub fn SessionCommandSettings::equal(Self, Self) -> Bool
-pub fn SessionCommandSettings::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionCommandSettings::not_equal(Self, Self) -> Bool
 pub fn SessionCommandSettings::to_json(Self) -> @json.Json
-pub fn SessionCommandSettings::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionCommandSettings
 pub impl @json.ToJson for SessionCommandSettings
 
@@ -3139,11 +2229,6 @@ pub(all) struct SessionCommitPayload {
   event : SessionEvent
   session_root : String
 }
-pub fn SessionCommitPayload::equal(Self, Self) -> Bool
-pub fn SessionCommitPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionCommitPayload::not_equal(Self, Self) -> Bool
-pub fn SessionCommitPayload::to_json(Self) -> @json.Json
-pub fn SessionCommitPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionCommitPayload
 pub impl @json.ToJson for SessionCommitPayload
 
@@ -3152,11 +2237,7 @@ pub(all) struct SessionDeleteCheckPayload {
   session : String
   workspace : String
 }
-pub fn SessionDeleteCheckPayload::equal(Self, Self) -> Bool
-pub fn SessionDeleteCheckPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionDeleteCheckPayload::not_equal(Self, Self) -> Bool
 pub fn SessionDeleteCheckPayload::to_json(Self) -> @json.Json
-pub fn SessionDeleteCheckPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionDeleteCheckPayload
 pub impl @json.ToJson for SessionDeleteCheckPayload
 
@@ -3164,11 +2245,7 @@ pub impl @json.ToJson for SessionDeleteCheckPayload
 pub(all) struct SessionDeleteCheckReply {
   checkout : CheckoutRemoval?
 }
-pub fn SessionDeleteCheckReply::equal(Self, Self) -> Bool
-pub fn SessionDeleteCheckReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionDeleteCheckReply::not_equal(Self, Self) -> Bool
 pub fn SessionDeleteCheckReply::to_json(Self) -> @json.Json
-pub fn SessionDeleteCheckReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionDeleteCheckReply
 pub impl @json.ToJson for SessionDeleteCheckReply
 
@@ -3179,11 +2256,7 @@ pub(all) struct SessionDeletePayload {
   worktree : String?
   force : Bool?
 }
-pub fn SessionDeletePayload::equal(Self, Self) -> Bool
-pub fn SessionDeletePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionDeletePayload::not_equal(Self, Self) -> Bool
 pub fn SessionDeletePayload::to_json(Self) -> @json.Json
-pub fn SessionDeletePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionDeletePayload
 pub impl @json.ToJson for SessionDeletePayload
 
@@ -3192,11 +2265,7 @@ pub(all) enum SessionDeleteReply {
   Deleted
   Unconfirmed(CheckoutRemoval)
 }
-pub fn SessionDeleteReply::equal(Self, Self) -> Bool
-pub fn SessionDeleteReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionDeleteReply::not_equal(Self, Self) -> Bool
 pub fn SessionDeleteReply::to_json(Self) -> @json.Json
-pub fn SessionDeleteReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionDeleteReply
 pub impl @json.ToJson for SessionDeleteReply
 
@@ -3207,11 +2276,7 @@ pub(all) struct SessionDocument {
   system_prompt : String?
   events : Array[SessionEvent]?
 }
-pub fn SessionDocument::equal(Self, Self) -> Bool
-pub fn SessionDocument::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionDocument::not_equal(Self, Self) -> Bool
 pub fn SessionDocument::to_json(Self) -> @json.Json
-pub fn SessionDocument::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionDocument
 pub impl @json.ToJson for SessionDocument
 
@@ -3230,11 +2295,7 @@ pub(all) struct SessionEditPayload {
   approval : OpenSeekApproval?
   max_steps : Int32?
 }
-pub fn SessionEditPayload::equal(Self, Self) -> Bool
-pub fn SessionEditPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionEditPayload::not_equal(Self, Self) -> Bool
 pub fn SessionEditPayload::to_json(Self) -> @json.Json
-pub fn SessionEditPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionEditPayload
 pub impl @json.ToJson for SessionEditPayload
 
@@ -3244,11 +2305,7 @@ pub(all) struct SessionEvent {
   ts : Double?
   item : SessionItem
 }
-pub fn SessionEvent::equal(Self, Self) -> Bool
-pub fn SessionEvent::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionEvent::not_equal(Self, Self) -> Bool
 pub fn SessionEvent::to_json(Self) -> @json.Json
-pub fn SessionEvent::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionEvent
 pub impl @json.ToJson for SessionEvent
 
@@ -3259,11 +2316,7 @@ pub(all) struct SessionExportPayload {
   title : String
   archived : Bool
 }
-pub fn SessionExportPayload::equal(Self, Self) -> Bool
-pub fn SessionExportPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionExportPayload::not_equal(Self, Self) -> Bool
 pub fn SessionExportPayload::to_json(Self) -> @json.Json
-pub fn SessionExportPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionExportPayload
 pub impl @json.ToJson for SessionExportPayload
 
@@ -3272,11 +2325,7 @@ pub(all) struct SessionExportReply {
   path : String?
   opened : Bool
 }
-pub fn SessionExportReply::equal(Self, Self) -> Bool
-pub fn SessionExportReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionExportReply::not_equal(Self, Self) -> Bool
 pub fn SessionExportReply::to_json(Self) -> @json.Json
-pub fn SessionExportReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionExportReply
 pub impl @json.ToJson for SessionExportReply
 
@@ -3307,11 +2356,7 @@ pub(all) struct SessionForkPayload {
   source_title : String
   side_chat : Bool?
 }
-pub fn SessionForkPayload::equal(Self, Self) -> Bool
-pub fn SessionForkPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionForkPayload::not_equal(Self, Self) -> Bool
 pub fn SessionForkPayload::to_json(Self) -> @json.Json
-pub fn SessionForkPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionForkPayload
 pub impl @json.ToJson for SessionForkPayload
 
@@ -3320,11 +2365,6 @@ pub(all) struct SessionForkReply {
   session : String
   title : String
 }
-pub fn SessionForkReply::equal(Self, Self) -> Bool
-pub fn SessionForkReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionForkReply::not_equal(Self, Self) -> Bool
-pub fn SessionForkReply::to_json(Self) -> @json.Json
-pub fn SessionForkReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionForkReply
 pub impl @json.ToJson for SessionForkReply
 
@@ -3336,11 +2376,6 @@ pub(all) struct SessionGroup {
   sessions : Array[SessionListEntry]
   error : String
 }
-pub fn SessionGroup::equal(Self, Self) -> Bool
-pub fn SessionGroup::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionGroup::not_equal(Self, Self) -> Bool
-pub fn SessionGroup::to_json(Self) -> @json.Json
-pub fn SessionGroup::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionGroup
 pub impl @json.ToJson for SessionGroup
 
@@ -3350,11 +2385,7 @@ pub(all) struct SessionImportPayload {
   workspace : String
   worktree_of : String?
 }
-pub fn SessionImportPayload::equal(Self, Self) -> Bool
-pub fn SessionImportPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionImportPayload::not_equal(Self, Self) -> Bool
 pub fn SessionImportPayload::to_json(Self) -> @json.Json
-pub fn SessionImportPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionImportPayload
 pub impl @json.ToJson for SessionImportPayload
 
@@ -3362,7 +2393,6 @@ pub(all) enum SessionImportReply {
   Success(String)
   Failed(String)
 }
-pub fn SessionImportReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn SessionImportReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SessionImportReply
 pub impl @json.ToJson for SessionImportReply
@@ -3372,11 +2402,7 @@ pub(all) enum SessionImportSource {
   JsonFile(text~ : String)
   ShareLink(url~ : String)
 }
-pub fn SessionImportSource::equal(Self, Self) -> Bool
-pub fn SessionImportSource::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionImportSource::not_equal(Self, Self) -> Bool
 pub fn SessionImportSource::to_json(Self) -> @json.Json
-pub fn SessionImportSource::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionImportSource
 pub impl @json.ToJson for SessionImportSource
 
@@ -3391,11 +2417,7 @@ pub(all) enum SessionItem {
   UnknownTerminal(@json.Json)
   Unknown(@json.Json)
 }
-pub fn SessionItem::equal(Self, Self) -> Bool
-pub fn SessionItem::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionItem::not_equal(Self, Self) -> Bool
 pub fn SessionItem::to_json(Self) -> @json.Json
-pub fn SessionItem::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionItem
 pub impl @json.ToJson for SessionItem
 
@@ -3407,11 +2429,6 @@ pub(all) struct SessionListEntry {
   model_settings : SessionModelSettings?
   pull_requests : Array[String]
 }
-pub fn SessionListEntry::equal(Self, Self) -> Bool
-pub fn SessionListEntry::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionListEntry::not_equal(Self, Self) -> Bool
-pub fn SessionListEntry::to_json(Self) -> @json.Json
-pub fn SessionListEntry::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionListEntry
 pub impl @json.ToJson for SessionListEntry
 
@@ -3420,11 +2437,6 @@ pub(all) struct SessionModelSettings {
   model : String
   thinking : Thinking
 }
-pub fn SessionModelSettings::equal(Self, Self) -> Bool
-pub fn SessionModelSettings::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionModelSettings::not_equal(Self, Self) -> Bool
-pub fn SessionModelSettings::to_json(Self) -> @json.Json
-pub fn SessionModelSettings::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionModelSettings
 pub impl @json.ToJson for SessionModelSettings
 
@@ -3433,11 +2445,6 @@ pub(all) struct SessionPayload {
   session : String
   force : Bool?
 }
-pub fn SessionPayload::equal(Self, Self) -> Bool
-pub fn SessionPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionPayload::not_equal(Self, Self) -> Bool
-pub fn SessionPayload::to_json(Self) -> @json.Json
-pub fn SessionPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionPayload
 pub impl @json.ToJson for SessionPayload
 
@@ -3447,11 +2454,7 @@ pub(all) struct SessionRenamePayload {
   workspace : String
   title : String
 }
-pub fn SessionRenamePayload::equal(Self, Self) -> Bool
-pub fn SessionRenamePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionRenamePayload::not_equal(Self, Self) -> Bool
 pub fn SessionRenamePayload::to_json(Self) -> @json.Json
-pub fn SessionRenamePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionRenamePayload
 pub impl @json.ToJson for SessionRenamePayload
 
@@ -3459,11 +2462,6 @@ pub impl @json.ToJson for SessionRenamePayload
 pub(all) struct SessionRuntimeNotice {
   content : String
 }
-pub fn SessionRuntimeNotice::equal(Self, Self) -> Bool
-pub fn SessionRuntimeNotice::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionRuntimeNotice::not_equal(Self, Self) -> Bool
-pub fn SessionRuntimeNotice::to_json(Self) -> @json.Json
-pub fn SessionRuntimeNotice::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionRuntimeNotice
 pub impl @json.ToJson for SessionRuntimeNotice
 
@@ -3472,11 +2470,6 @@ pub(all) struct SessionSearchError {
   code : String
   message : String
 }
-pub fn SessionSearchError::equal(Self, Self) -> Bool
-pub fn SessionSearchError::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionSearchError::not_equal(Self, Self) -> Bool
-pub fn SessionSearchError::to_json(Self) -> @json.Json
-pub fn SessionSearchError::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionSearchError
 pub impl @json.ToJson for SessionSearchError
 
@@ -3487,11 +2480,6 @@ pub(all) struct SessionSearchExcerpt {
   match_start : Int32
   match_end : Int32
 }
-pub fn SessionSearchExcerpt::equal(Self, Self) -> Bool
-pub fn SessionSearchExcerpt::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionSearchExcerpt::not_equal(Self, Self) -> Bool
-pub fn SessionSearchExcerpt::to_json(Self) -> @json.Json
-pub fn SessionSearchExcerpt::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionSearchExcerpt
 pub impl @json.ToJson for SessionSearchExcerpt
 
@@ -3505,11 +2493,6 @@ pub(all) struct SessionSearchHit {
   title_matched : Bool
   excerpt : SessionSearchExcerpt?
 }
-pub fn SessionSearchHit::equal(Self, Self) -> Bool
-pub fn SessionSearchHit::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionSearchHit::not_equal(Self, Self) -> Bool
-pub fn SessionSearchHit::to_json(Self) -> @json.Json
-pub fn SessionSearchHit::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionSearchHit
 pub impl @json.ToJson for SessionSearchHit
 
@@ -3520,11 +2503,7 @@ pub(all) struct SessionSearchPayload {
   generation : Int32?
   limit : Int32?
 }
-pub fn SessionSearchPayload::equal(Self, Self) -> Bool
-pub fn SessionSearchPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionSearchPayload::not_equal(Self, Self) -> Bool
 pub fn SessionSearchPayload::to_json(Self) -> @json.Json
-pub fn SessionSearchPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionSearchPayload
 pub impl @json.ToJson for SessionSearchPayload
 
@@ -3537,11 +2516,7 @@ pub(all) struct SessionSearchReply {
   cancelled : Bool
   body_error : SessionSearchError?
 }
-pub fn SessionSearchReply::equal(Self, Self) -> Bool
-pub fn SessionSearchReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionSearchReply::not_equal(Self, Self) -> Bool
 pub fn SessionSearchReply::to_json(Self) -> @json.Json
-pub fn SessionSearchReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionSearchReply
 pub impl @json.ToJson for SessionSearchReply
 
@@ -3550,11 +2525,6 @@ pub(all) enum SessionSearchRole {
   User
   Assistant
 }
-pub fn SessionSearchRole::equal(Self, Self) -> Bool
-pub fn SessionSearchRole::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionSearchRole::not_equal(Self, Self) -> Bool
-pub fn SessionSearchRole::to_json(Self) -> @json.Json
-pub fn SessionSearchRole::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionSearchRole
 pub impl @json.ToJson for SessionSearchRole
 
@@ -3565,11 +2535,7 @@ pub(all) struct SessionSharePayload {
   idempotency_key : String
   authorization : ShareAuthorization
 }
-pub fn SessionSharePayload::equal(Self, Self) -> Bool
-pub fn SessionSharePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionSharePayload::not_equal(Self, Self) -> Bool
 pub fn SessionSharePayload::to_json(Self) -> @json.Json
-pub fn SessionSharePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionSharePayload
 pub impl @json.ToJson for SessionSharePayload
 
@@ -3578,11 +2544,7 @@ pub(all) struct SessionShareProgress {
   generation : Int32
   progress : ShareProgress
 }
-pub fn SessionShareProgress::equal(Self, Self) -> Bool
-pub fn SessionShareProgress::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionShareProgress::not_equal(Self, Self) -> Bool
 pub fn SessionShareProgress::to_json(Self) -> @json.Json
-pub fn SessionShareProgress::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionShareProgress
 pub impl @json.ToJson for SessionShareProgress
 
@@ -3592,11 +2554,7 @@ pub(all) enum SessionShareReply {
   SignInRequired
   Failed(message~ : String)
 }
-pub fn SessionShareReply::equal(Self, Self) -> Bool
-pub fn SessionShareReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionShareReply::not_equal(Self, Self) -> Bool
 pub fn SessionShareReply::to_json(Self) -> @json.Json
-pub fn SessionShareReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionShareReply
 pub impl @json.ToJson for SessionShareReply
 
@@ -3605,10 +2563,6 @@ pub(all) struct SessionSnapshot {
   html : String
   json : String
 }
-pub fn SessionSnapshot::equal(Self, Self) -> Bool
-pub fn SessionSnapshot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionSnapshot::not_equal(Self, Self) -> Bool
-pub fn SessionSnapshot::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SessionSnapshot
 pub impl @json.ToJson for SessionSnapshot
 
@@ -3618,11 +2572,6 @@ pub struct SessionSummary {
   from_sequence : Int32
   to_sequence : Int32
 }
-pub fn SessionSummary::equal(Self, Self) -> Bool
-pub fn SessionSummary::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionSummary::not_equal(Self, Self) -> Bool
-pub fn SessionSummary::to_json(Self) -> @json.Json
-pub fn SessionSummary::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionSummary
 pub impl @json.ToJson for SessionSummary
 
@@ -3635,11 +2584,6 @@ pub(all) enum SessionTerminal {
   MaxStepsExhausted
   Failed(String)
 }
-pub fn SessionTerminal::equal(Self, Self) -> Bool
-pub fn SessionTerminal::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionTerminal::not_equal(Self, Self) -> Bool
-pub fn SessionTerminal::to_json(Self) -> @json.Json
-pub fn SessionTerminal::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionTerminal
 pub impl @json.ToJson for SessionTerminal
 
@@ -3649,11 +2593,6 @@ pub(all) struct SessionToolCall {
   name : String
   arguments : String
 }
-pub fn SessionToolCall::equal(Self, Self) -> Bool
-pub fn SessionToolCall::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionToolCall::not_equal(Self, Self) -> Bool
-pub fn SessionToolCall::to_json(Self) -> @json.Json
-pub fn SessionToolCall::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionToolCall
 pub impl @json.ToJson for SessionToolCall
 
@@ -3666,11 +2605,7 @@ pub(all) struct SessionToolResult {
   brief : String?
   data : @json.Json?
 }
-pub fn SessionToolResult::equal(Self, Self) -> Bool
-pub fn SessionToolResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionToolResult::not_equal(Self, Self) -> Bool
 pub fn SessionToolResult::to_json(Self) -> @json.Json
-pub fn SessionToolResult::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionToolResult
 pub impl @json.ToJson for SessionToolResult
 
@@ -3679,11 +2614,7 @@ pub(all) struct SessionUserMessage {
   content : @openseek_protocol.Content
   submission_id : String?
 }
-pub fn SessionUserMessage::equal(Self, Self) -> Bool
-pub fn SessionUserMessage::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionUserMessage::not_equal(Self, Self) -> Bool
 pub fn SessionUserMessage::to_json(Self) -> @json.Json
-pub fn SessionUserMessage::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionUserMessage
 pub impl @json.ToJson for SessionUserMessage
 
@@ -3691,11 +2622,7 @@ pub impl @json.ToJson for SessionUserMessage
 pub(all) struct SessionsReply {
   groups : Array[SessionGroup]
 }
-pub fn SessionsReply::equal(Self, Self) -> Bool
-pub fn SessionsReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SessionsReply::not_equal(Self, Self) -> Bool
 pub fn SessionsReply::to_json(Self) -> @json.Json
-pub fn SessionsReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionsReply
 pub impl @json.ToJson for SessionsReply
 
@@ -3704,11 +2631,7 @@ pub(all) struct SetSkillEnabledPayload {
   id : String
   enabled : Bool
 }
-pub fn SetSkillEnabledPayload::equal(Self, Self) -> Bool
-pub fn SetSkillEnabledPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SetSkillEnabledPayload::not_equal(Self, Self) -> Bool
 pub fn SetSkillEnabledPayload::to_json(Self) -> @json.Json
-pub fn SetSkillEnabledPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SetSkillEnabledPayload
 pub impl @json.ToJson for SetSkillEnabledPayload
 
@@ -3717,11 +2640,7 @@ pub(all) enum SetSkillEnabledReply {
   SkillEnabledSet
   SkillEnabledError(String)
 }
-pub fn SetSkillEnabledReply::equal(Self, Self) -> Bool
-pub fn SetSkillEnabledReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SetSkillEnabledReply::not_equal(Self, Self) -> Bool
 pub fn SetSkillEnabledReply::to_json(Self) -> @json.Json
-pub fn SetSkillEnabledReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SetSkillEnabledReply
 pub impl @json.ToJson for SetSkillEnabledReply
 
@@ -3734,11 +2653,7 @@ pub(all) struct SettingsSetPayload {
   custom_prompt : String?
   models : Array[CustomModel]?
 }
-pub fn SettingsSetPayload::equal(Self, Self) -> Bool
-pub fn SettingsSetPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SettingsSetPayload::not_equal(Self, Self) -> Bool
 pub fn SettingsSetPayload::to_json(Self) -> @json.Json
-pub fn SettingsSetPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SettingsSetPayload
 pub impl @json.ToJson for SettingsSetPayload
 
@@ -3752,11 +2667,7 @@ pub(all) struct SettingsStatusPayload {
   custom_prompt : String
   models : Array[CustomModel]
 }
-pub fn SettingsStatusPayload::equal(Self, Self) -> Bool
-pub fn SettingsStatusPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SettingsStatusPayload::not_equal(Self, Self) -> Bool
 pub fn SettingsStatusPayload::to_json(Self) -> @json.Json
-pub fn SettingsStatusPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SettingsStatusPayload
 pub impl @json.ToJson for SettingsStatusPayload
 
@@ -3765,11 +2676,7 @@ pub(all) enum ShareAuthorization {
   LocalAccount(user_id~ : String)
   UploadGrant(upload_token~ : String)
 }
-pub fn ShareAuthorization::equal(Self, Self) -> Bool
-pub fn ShareAuthorization::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ShareAuthorization::not_equal(Self, Self) -> Bool
 pub fn ShareAuthorization::to_json(Self) -> @json.Json
-pub fn ShareAuthorization::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ShareAuthorization
 pub impl @json.ToJson for ShareAuthorization
 
@@ -3780,11 +2687,7 @@ pub(all) enum ShareProgress {
   Uploading(attempt~ : Int32)
   Waiting(attempt~ : Int32)
 }
-pub fn ShareProgress::equal(Self, Self) -> Bool
-pub fn ShareProgress::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ShareProgress::not_equal(Self, Self) -> Bool
 pub fn ShareProgress::to_json(Self) -> @json.Json
-pub fn ShareProgress::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ShareProgress
 pub impl @json.ToJson for ShareProgress
 
@@ -3793,11 +2696,7 @@ pub(all) enum SkillContentReply {
   SkillContent(String)
   SkillContentError(String)
 }
-pub fn SkillContentReply::equal(Self, Self) -> Bool
-pub fn SkillContentReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SkillContentReply::not_equal(Self, Self) -> Bool
 pub fn SkillContentReply::to_json(Self) -> @json.Json
-pub fn SkillContentReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SkillContentReply
 pub impl @json.ToJson for SkillContentReply
 
@@ -3806,11 +2705,7 @@ pub(all) enum SkillsCatalogReply {
   SkillsCatalog(Array[MarketSkill])
   SkillsCatalogError(String)
 }
-pub fn SkillsCatalogReply::equal(Self, Self) -> Bool
-pub fn SkillsCatalogReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SkillsCatalogReply::not_equal(Self, Self) -> Bool
 pub fn SkillsCatalogReply::to_json(Self) -> @json.Json
-pub fn SkillsCatalogReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SkillsCatalogReply
 pub impl @json.ToJson for SkillsCatalogReply
 
@@ -3819,9 +2714,6 @@ pub(all) struct SnapshotSavePayload {
   session : String
   html : String
 }
-pub fn SnapshotSavePayload::equal(Self, Self) -> Bool
-pub fn SnapshotSavePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SnapshotSavePayload::not_equal(Self, Self) -> Bool
 pub fn SnapshotSavePayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SnapshotSavePayload
 pub impl @json.ToJson for SnapshotSavePayload
@@ -3831,7 +2723,6 @@ pub(all) enum SshAuthAnswer {
   Accept
   Cancel
 }
-pub fn SshAuthAnswer::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn SshAuthAnswer::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshAuthAnswer
 pub impl @json.ToJson for SshAuthAnswer
@@ -3843,9 +2734,6 @@ pub(all) enum SshAuthKind {
   Challenge
   Confirm
 }
-pub fn SshAuthKind::equal(Self, Self) -> Bool
-pub fn SshAuthKind::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SshAuthKind::not_equal(Self, Self) -> Bool
 pub fn SshAuthKind::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshAuthKind
 pub impl @json.ToJson for SshAuthKind
@@ -3858,9 +2746,6 @@ pub(all) struct SshAuthRequest {
   target : String?
   retry : Bool
 }
-pub fn SshAuthRequest::equal(Self, Self) -> Bool
-pub fn SshAuthRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SshAuthRequest::not_equal(Self, Self) -> Bool
 pub fn SshAuthRequest::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshAuthRequest
 pub impl @json.ToJson for SshAuthRequest
@@ -3872,7 +2757,6 @@ pub(all) struct SshAuthResponse {
   request_id : Int32
   answer : SshAuthAnswer
 }
-pub fn SshAuthResponse::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn SshAuthResponse::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshAuthResponse
 pub impl @json.ToJson for SshAuthResponse
@@ -3881,8 +2765,6 @@ pub(all) struct SshConnect {
   id : String
   attempt : Int32
 }
-pub fn SshConnect::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SshConnect::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshConnect
 pub impl @json.ToJson for SshConnect
 
@@ -3892,7 +2774,6 @@ pub(all) struct SshEvent {
   epoch : Int32
   event : @json.Json
 }
-pub fn SshEvent::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn SshEvent::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshEvent
 pub impl @json.ToJson for SshEvent
@@ -3906,9 +2787,6 @@ pub(all) struct SshProfile {
 }
 pub fn SshProfile::connection_label(Self) -> String
 pub fn SshProfile::display_label(Self) -> String
-pub fn SshProfile::equal(Self, Self) -> Bool
-pub fn SshProfile::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SshProfile::not_equal(Self, Self) -> Bool
 pub fn SshProfile::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshProfile
 pub impl @json.ToJson for SshProfile
@@ -3916,15 +2794,12 @@ pub impl @json.ToJson for SshProfile
 pub(all) struct SshProfileTarget {
   id : String
 }
-pub fn SshProfileTarget::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SshProfileTarget::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshProfileTarget
 pub impl @json.ToJson for SshProfileTarget
 
 pub(all) struct SshProfiles {
   hosts : Array[SshProfile]
 }
-pub fn SshProfiles::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn SshProfiles::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshProfiles
 pub impl @json.ToJson for SshProfiles
@@ -3933,8 +2808,6 @@ pub(all) struct SshProjects {
   id : String
   projects : Array[String]
 }
-pub fn SshProjects::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SshProjects::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshProjects
 pub impl @json.ToJson for SshProjects
 
@@ -3944,8 +2817,6 @@ pub(all) enum SshReply {
   SshRefused(String)
   SshUnknown(String)
 }
-pub fn SshReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SshReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshReply
 pub impl @json.ToJson for SshReply
 
@@ -3955,7 +2826,6 @@ pub(all) struct SshRequest {
   method_ : String
   params : @json.Json
 }
-pub fn SshRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn SshRequest::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SshRequest
 pub impl @json.ToJson for SshRequest
@@ -3967,11 +2837,7 @@ pub(all) struct StageAttachmentsPayload {
   source_root : String
   paths : Array[String]
 }
-pub fn StageAttachmentsPayload::equal(Self, Self) -> Bool
-pub fn StageAttachmentsPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn StageAttachmentsPayload::not_equal(Self, Self) -> Bool
 pub fn StageAttachmentsPayload::to_json(Self) -> @json.Json
-pub fn StageAttachmentsPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for StageAttachmentsPayload
 pub impl @json.ToJson for StageAttachmentsPayload
 
@@ -3988,11 +2854,7 @@ pub(all) struct StartPayload {
   session : String
   workspace : String?
 }
-pub fn StartPayload::equal(Self, Self) -> Bool
-pub fn StartPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn StartPayload::not_equal(Self, Self) -> Bool
 pub fn StartPayload::to_json(Self) -> @json.Json
-pub fn StartPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for StartPayload
 pub impl @json.ToJson for StartPayload
 
@@ -4002,11 +2864,7 @@ pub(all) struct StartReply {
   status : String
   exit_code : Int32
 }
-pub fn StartReply::equal(Self, Self) -> Bool
-pub fn StartReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn StartReply::not_equal(Self, Self) -> Bool
 pub fn StartReply::to_json(Self) -> @json.Json
-pub fn StartReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for StartReply
 pub impl @json.ToJson for StartReply
 
@@ -4020,11 +2878,7 @@ pub(all) struct StartedPayload {
   session : String
   session_root : String?
 }
-pub fn StartedPayload::equal(Self, Self) -> Bool
-pub fn StartedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn StartedPayload::not_equal(Self, Self) -> Bool
 pub fn StartedPayload::to_json(Self) -> @json.Json
-pub fn StartedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for StartedPayload
 pub impl @json.ToJson for StartedPayload
 
@@ -4032,11 +2886,6 @@ pub impl @json.ToJson for StartedPayload
 pub(all) struct StatFilesPayload {
   paths : Array[String]
 }
-pub fn StatFilesPayload::equal(Self, Self) -> Bool
-pub fn StatFilesPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn StatFilesPayload::not_equal(Self, Self) -> Bool
-pub fn StatFilesPayload::to_json(Self) -> @json.Json
-pub fn StatFilesPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for StatFilesPayload
 pub impl @json.ToJson for StatFilesPayload
 
@@ -4044,11 +2893,7 @@ pub impl @json.ToJson for StatFilesPayload
 pub(all) struct StatFilesReply {
   stats : Array[FileStat]
 }
-pub fn StatFilesReply::equal(Self, Self) -> Bool
-pub fn StatFilesReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn StatFilesReply::not_equal(Self, Self) -> Bool
 pub fn StatFilesReply::to_json(Self) -> @json.Json
-pub fn StatFilesReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for StatFilesReply
 pub impl @json.ToJson for StatFilesReply
 
@@ -4059,11 +2904,7 @@ pub(all) struct SteerPayload {
   run_id : String?
   submission_id : String?
 }
-pub fn SteerPayload::equal(Self, Self) -> Bool
-pub fn SteerPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SteerPayload::not_equal(Self, Self) -> Bool
 pub fn SteerPayload::to_json(Self) -> @json.Json
-pub fn SteerPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SteerPayload
 pub impl @json.ToJson for SteerPayload
 
@@ -4072,11 +2913,7 @@ pub(all) struct SteerReply {
   steered : Bool
   run_id : String?
 }
-pub fn SteerReply::equal(Self, Self) -> Bool
-pub fn SteerReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SteerReply::not_equal(Self, Self) -> Bool
 pub fn SteerReply::to_json(Self) -> @json.Json
-pub fn SteerReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SteerReply
 pub impl @json.ToJson for SteerReply
 
@@ -4087,11 +2924,6 @@ pub(all) struct SubrunProgressPayload {
   steps : Int32
   activity : String
 }
-pub fn SubrunProgressPayload::equal(Self, Self) -> Bool
-pub fn SubrunProgressPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SubrunProgressPayload::not_equal(Self, Self) -> Bool
-pub fn SubrunProgressPayload::to_json(Self) -> @json.Json
-pub fn SubrunProgressPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SubrunProgressPayload
 pub impl @json.ToJson for SubrunProgressPayload
 
@@ -4100,11 +2932,6 @@ pub(all) struct TerminalAckPayload {
   id : String
   sequence : Int32
 }
-pub fn TerminalAckPayload::equal(Self, Self) -> Bool
-pub fn TerminalAckPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn TerminalAckPayload::not_equal(Self, Self) -> Bool
-pub fn TerminalAckPayload::to_json(Self) -> @json.Json
-pub fn TerminalAckPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for TerminalAckPayload
 pub impl @json.ToJson for TerminalAckPayload
 
@@ -4112,11 +2939,6 @@ pub impl @json.ToJson for TerminalAckPayload
 pub(all) struct TerminalClosePayload {
   id : String
 }
-pub fn TerminalClosePayload::equal(Self, Self) -> Bool
-pub fn TerminalClosePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn TerminalClosePayload::not_equal(Self, Self) -> Bool
-pub fn TerminalClosePayload::to_json(Self) -> @json.Json
-pub fn TerminalClosePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for TerminalClosePayload
 pub impl @json.ToJson for TerminalClosePayload
 
@@ -4125,11 +2947,6 @@ pub(all) struct TerminalExitPayload {
   id : String
   code : Int32
 }
-pub fn TerminalExitPayload::equal(Self, Self) -> Bool
-pub fn TerminalExitPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn TerminalExitPayload::not_equal(Self, Self) -> Bool
-pub fn TerminalExitPayload::to_json(Self) -> @json.Json
-pub fn TerminalExitPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for TerminalExitPayload
 pub impl @json.ToJson for TerminalExitPayload
 
@@ -4139,11 +2956,7 @@ pub(all) struct TerminalInputPayload {
   data : String?
   data_base64 : String?
 }
-pub fn TerminalInputPayload::equal(Self, Self) -> Bool
-pub fn TerminalInputPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn TerminalInputPayload::not_equal(Self, Self) -> Bool
 pub fn TerminalInputPayload::to_json(Self) -> @json.Json
-pub fn TerminalInputPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for TerminalInputPayload
 pub impl @json.ToJson for TerminalInputPayload
 
@@ -4155,11 +2968,7 @@ pub(all) struct TerminalOpenPayload {
   rows : Int32
   command : String?
 }
-pub fn TerminalOpenPayload::equal(Self, Self) -> Bool
-pub fn TerminalOpenPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn TerminalOpenPayload::not_equal(Self, Self) -> Bool
 pub fn TerminalOpenPayload::to_json(Self) -> @json.Json
-pub fn TerminalOpenPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for TerminalOpenPayload
 pub impl @json.ToJson for TerminalOpenPayload
 
@@ -4167,11 +2976,6 @@ pub impl @json.ToJson for TerminalOpenPayload
 pub(all) struct TerminalOpenReply {
   id : String
 }
-pub fn TerminalOpenReply::equal(Self, Self) -> Bool
-pub fn TerminalOpenReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn TerminalOpenReply::not_equal(Self, Self) -> Bool
-pub fn TerminalOpenReply::to_json(Self) -> @json.Json
-pub fn TerminalOpenReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for TerminalOpenReply
 pub impl @json.ToJson for TerminalOpenReply
 
@@ -4181,11 +2985,6 @@ pub(all) struct TerminalOutputPayload {
   sequence : Int32
   data : String
 }
-pub fn TerminalOutputPayload::equal(Self, Self) -> Bool
-pub fn TerminalOutputPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn TerminalOutputPayload::not_equal(Self, Self) -> Bool
-pub fn TerminalOutputPayload::to_json(Self) -> @json.Json
-pub fn TerminalOutputPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for TerminalOutputPayload
 pub impl @json.ToJson for TerminalOutputPayload
 
@@ -4195,11 +2994,6 @@ pub(all) struct TerminalResizePayload {
   cols : Int32
   rows : Int32
 }
-pub fn TerminalResizePayload::equal(Self, Self) -> Bool
-pub fn TerminalResizePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn TerminalResizePayload::not_equal(Self, Self) -> Bool
-pub fn TerminalResizePayload::to_json(Self) -> @json.Json
-pub fn TerminalResizePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for TerminalResizePayload
 pub impl @json.ToJson for TerminalResizePayload
 
@@ -4208,9 +3002,6 @@ pub(all) struct TextSearchError {
   code : String
   message : String
 }
-pub fn TextSearchError::equal(Self, Self) -> Bool
-pub fn TextSearchError::not_equal(Self, Self) -> Bool
-pub fn TextSearchError::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct TextSearchMatch {
@@ -4220,11 +3011,6 @@ pub(all) struct TextSearchMatch {
   preview_start_column : Int32
   ranges : Array[TextSearchRange]
 }
-pub fn TextSearchMatch::equal(Self, Self) -> Bool
-pub fn TextSearchMatch::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn TextSearchMatch::not_equal(Self, Self) -> Bool
-pub fn TextSearchMatch::to_json(Self) -> @json.Json
-pub fn TextSearchMatch::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for TextSearchMatch
 pub impl @json.ToJson for TextSearchMatch
 
@@ -4233,11 +3019,6 @@ pub(all) struct TextSearchRange {
   start_column : Int32
   end_column : Int32
 }
-pub fn TextSearchRange::equal(Self, Self) -> Bool
-pub fn TextSearchRange::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn TextSearchRange::not_equal(Self, Self) -> Bool
-pub fn TextSearchRange::to_json(Self) -> @json.Json
-pub fn TextSearchRange::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for TextSearchRange
 pub impl @json.ToJson for TextSearchRange
 
@@ -4247,12 +3028,8 @@ pub(all) enum Thinking {
   ThinkingHigh
   ThinkingMax
 }
-pub fn Thinking::equal(Self, Self) -> Bool
-pub fn Thinking::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn Thinking::not_equal(Self, Self) -> Bool
 pub fn Thinking::parse(String) -> Self?
 pub fn Thinking::to_json(Self) -> @json.Json
-pub fn Thinking::to_repr(Self) -> @debug.Repr
 pub fn Thinking::wire(Self) -> String
 pub impl @json.FromJson for Thinking
 pub impl @json.ToJson for Thinking
@@ -4261,11 +3038,7 @@ pub impl @json.ToJson for Thinking
 pub(all) struct UiLanguagePreference {
   language : String?
 }
-pub fn UiLanguagePreference::equal(Self, Self) -> Bool
-pub fn UiLanguagePreference::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UiLanguagePreference::not_equal(Self, Self) -> Bool
 pub fn UiLanguagePreference::to_json(Self) -> @json.Json
-pub fn UiLanguagePreference::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for UiLanguagePreference
 pub impl @json.ToJson for UiLanguagePreference
 
@@ -4273,11 +3046,6 @@ pub impl @json.ToJson for UiLanguagePreference
 pub(all) struct UninstallSkillPayload {
   id : String
 }
-pub fn UninstallSkillPayload::equal(Self, Self) -> Bool
-pub fn UninstallSkillPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UninstallSkillPayload::not_equal(Self, Self) -> Bool
-pub fn UninstallSkillPayload::to_json(Self) -> @json.Json
-pub fn UninstallSkillPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for UninstallSkillPayload
 pub impl @json.ToJson for UninstallSkillPayload
 
@@ -4286,11 +3054,7 @@ pub(all) enum UninstallSkillReply {
   SkillUninstalled
   SkillUninstallError(String)
 }
-pub fn UninstallSkillReply::equal(Self, Self) -> Bool
-pub fn UninstallSkillReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UninstallSkillReply::not_equal(Self, Self) -> Bool
 pub fn UninstallSkillReply::to_json(Self) -> @json.Json
-pub fn UninstallSkillReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for UninstallSkillReply
 pub impl @json.ToJson for UninstallSkillReply
 
@@ -4298,11 +3062,6 @@ pub impl @json.ToJson for UninstallSkillReply
 pub(all) struct UpdateDownloadFailedPayload {
   message : String
 }
-pub fn UpdateDownloadFailedPayload::equal(Self, Self) -> Bool
-pub fn UpdateDownloadFailedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UpdateDownloadFailedPayload::not_equal(Self, Self) -> Bool
-pub fn UpdateDownloadFailedPayload::to_json(Self) -> @json.Json
-pub fn UpdateDownloadFailedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for UpdateDownloadFailedPayload
 pub impl @json.ToJson for UpdateDownloadFailedPayload
 
@@ -4311,11 +3070,7 @@ pub(all) struct UpdateDownloadProgressPayload {
   downloaded_bytes : Int64
   total_bytes : Int64?
 }
-pub fn UpdateDownloadProgressPayload::equal(Self, Self) -> Bool
-pub fn UpdateDownloadProgressPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UpdateDownloadProgressPayload::not_equal(Self, Self) -> Bool
 pub fn UpdateDownloadProgressPayload::to_json(Self) -> @json.Json
-pub fn UpdateDownloadProgressPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for UpdateDownloadProgressPayload
 pub impl @json.ToJson for UpdateDownloadProgressPayload
 
@@ -4323,11 +3078,6 @@ pub impl @json.ToJson for UpdateDownloadProgressPayload
 pub(all) struct UpdateDownloadedPayload {
   version : String
 }
-pub fn UpdateDownloadedPayload::equal(Self, Self) -> Bool
-pub fn UpdateDownloadedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UpdateDownloadedPayload::not_equal(Self, Self) -> Bool
-pub fn UpdateDownloadedPayload::to_json(Self) -> @json.Json
-pub fn UpdateDownloadedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for UpdateDownloadedPayload
 pub impl @json.ToJson for UpdateDownloadedPayload
 
@@ -4337,11 +3087,6 @@ pub(all) struct UserQuestion {
   title : String
   options : Array[String]?
 }
-pub fn UserQuestion::equal(Self, Self) -> Bool
-pub fn UserQuestion::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UserQuestion::not_equal(Self, Self) -> Bool
-pub fn UserQuestion::to_json(Self) -> @json.Json
-pub fn UserQuestion::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for UserQuestion
 pub impl @json.ToJson for UserQuestion
 
@@ -4351,11 +3096,7 @@ pub(all) struct UserQuestionAnswer {
   session : String
   answers : Map[String, String]?
 }
-pub fn UserQuestionAnswer::equal(Self, Self) -> Bool
-pub fn UserQuestionAnswer::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UserQuestionAnswer::not_equal(Self, Self) -> Bool
 pub fn UserQuestionAnswer::to_json(Self) -> @json.Json
-pub fn UserQuestionAnswer::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for UserQuestionAnswer
 pub impl @json.ToJson for UserQuestionAnswer
 
@@ -4364,11 +3105,7 @@ pub(all) struct UserQuestionSnapshot {
   generation : Int32
   requests : Array[PendingUserQuestion]
 }
-pub fn UserQuestionSnapshot::equal(Self, Self) -> Bool
-pub fn UserQuestionSnapshot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UserQuestionSnapshot::not_equal(Self, Self) -> Bool
 pub fn UserQuestionSnapshot::to_json(Self) -> @json.Json
-pub fn UserQuestionSnapshot::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for UserQuestionSnapshot
 pub impl @json.ToJson for UserQuestionSnapshot
 
@@ -4389,11 +3126,6 @@ pub(all) struct WorkflowEntryPayload {
   started_at : Double?
   finished_at : Double?
 }
-pub fn WorkflowEntryPayload::equal(Self, Self) -> Bool
-pub fn WorkflowEntryPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorkflowEntryPayload::not_equal(Self, Self) -> Bool
-pub fn WorkflowEntryPayload::to_json(Self) -> @json.Json
-pub fn WorkflowEntryPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorkflowEntryPayload
 pub impl @json.ToJson for WorkflowEntryPayload
 
@@ -4401,11 +3133,6 @@ pub impl @json.ToJson for WorkflowEntryPayload
 pub(all) struct WorkspacePayload {
   path : String
 }
-pub fn WorkspacePayload::equal(Self, Self) -> Bool
-pub fn WorkspacePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorkspacePayload::not_equal(Self, Self) -> Bool
-pub fn WorkspacePayload::to_json(Self) -> @json.Json
-pub fn WorkspacePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorkspacePayload
 pub impl @json.ToJson for WorkspacePayload
 
@@ -4413,11 +3140,6 @@ pub impl @json.ToJson for WorkspacePayload
 pub(all) struct WorkspaceSettingsGetPayload {
   workspace : String
 }
-pub fn WorkspaceSettingsGetPayload::equal(Self, Self) -> Bool
-pub fn WorkspaceSettingsGetPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorkspaceSettingsGetPayload::not_equal(Self, Self) -> Bool
-pub fn WorkspaceSettingsGetPayload::to_json(Self) -> @json.Json
-pub fn WorkspaceSettingsGetPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorkspaceSettingsGetPayload
 pub impl @json.ToJson for WorkspaceSettingsGetPayload
 
@@ -4428,11 +3150,6 @@ pub(all) struct WorkspaceSettingsPayload {
   checkout_submodules : Bool
   submodule_checkout_timeout_seconds : Int32
 }
-pub fn WorkspaceSettingsPayload::equal(Self, Self) -> Bool
-pub fn WorkspaceSettingsPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorkspaceSettingsPayload::not_equal(Self, Self) -> Bool
-pub fn WorkspaceSettingsPayload::to_json(Self) -> @json.Json
-pub fn WorkspaceSettingsPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorkspaceSettingsPayload
 pub impl @json.ToJson for WorkspaceSettingsPayload
 
@@ -4443,11 +3160,6 @@ pub(all) struct WorkspaceSettingsSetPayload {
   checkout_submodules : Bool?
   submodule_checkout_timeout_seconds : Int32?
 }
-pub fn WorkspaceSettingsSetPayload::equal(Self, Self) -> Bool
-pub fn WorkspaceSettingsSetPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorkspaceSettingsSetPayload::not_equal(Self, Self) -> Bool
-pub fn WorkspaceSettingsSetPayload::to_json(Self) -> @json.Json
-pub fn WorkspaceSettingsSetPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorkspaceSettingsSetPayload
 pub impl @json.ToJson for WorkspaceSettingsSetPayload
 
@@ -4456,11 +3168,7 @@ pub(all) struct WorkspacesChangedPayload {
   workspaces : Array[String]
   chat_root : ChatWorkspaceRoot?
 }
-pub fn WorkspacesChangedPayload::equal(Self, Self) -> Bool
-pub fn WorkspacesChangedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorkspacesChangedPayload::not_equal(Self, Self) -> Bool
 pub fn WorkspacesChangedPayload::to_json(Self) -> @json.Json
-pub fn WorkspacesChangedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorkspacesChangedPayload
 pub impl @json.ToJson for WorkspacesChangedPayload
 
@@ -4469,11 +3177,7 @@ pub(all) enum WorkspacesReply {
   Workspaces(Array[String], chat_root~ : ChatWorkspaceRoot?)
   WorkspaceError(String)
 }
-pub fn WorkspacesReply::equal(Self, Self) -> Bool
-pub fn WorkspacesReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorkspacesReply::not_equal(Self, Self) -> Bool
 pub fn WorkspacesReply::to_json(Self) -> @json.Json
-pub fn WorkspacesReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorkspacesReply
 pub impl @json.ToJson for WorkspacesReply
 
@@ -4482,11 +3186,6 @@ pub(all) struct WorktreeChangedPayload {
   workspace : String
   worktrees : Array[WorktreeInfo]
 }
-pub fn WorktreeChangedPayload::equal(Self, Self) -> Bool
-pub fn WorktreeChangedPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorktreeChangedPayload::not_equal(Self, Self) -> Bool
-pub fn WorktreeChangedPayload::to_json(Self) -> @json.Json
-pub fn WorktreeChangedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorktreeChangedPayload
 pub impl @json.ToJson for WorktreeChangedPayload
 
@@ -4496,11 +3195,7 @@ pub(all) struct WorktreeCreatePayload {
   session : String?
   codex_thread : String?
 }
-pub fn WorktreeCreatePayload::equal(Self, Self) -> Bool
-pub fn WorktreeCreatePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorktreeCreatePayload::not_equal(Self, Self) -> Bool
 pub fn WorktreeCreatePayload::to_json(Self) -> @json.Json
-pub fn WorktreeCreatePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorktreeCreatePayload
 pub impl @json.ToJson for WorktreeCreatePayload
 
@@ -4509,11 +3204,6 @@ pub(all) struct WorktreeCreateReply {
   name : String
   worktrees : Array[WorktreeInfo]
 }
-pub fn WorktreeCreateReply::equal(Self, Self) -> Bool
-pub fn WorktreeCreateReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorktreeCreateReply::not_equal(Self, Self) -> Bool
-pub fn WorktreeCreateReply::to_json(Self) -> @json.Json
-pub fn WorktreeCreateReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorktreeCreateReply
 pub impl @json.ToJson for WorktreeCreateReply
 
@@ -4522,11 +3212,7 @@ pub(all) enum WorktreeCreateResult {
   WorktreeCreatedReply(WorktreeCreateReply)
   WorktreeCreateError(String)
 }
-pub fn WorktreeCreateResult::equal(Self, Self) -> Bool
-pub fn WorktreeCreateResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorktreeCreateResult::not_equal(Self, Self) -> Bool
 pub fn WorktreeCreateResult::to_json(Self) -> @json.Json
-pub fn WorktreeCreateResult::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorktreeCreateResult
 pub impl @json.ToJson for WorktreeCreateResult
 
@@ -4540,11 +3226,7 @@ pub(all) struct WorktreeInfo {
   path : String
   present : Bool
 }
-pub fn WorktreeInfo::equal(Self, Self) -> Bool
-pub fn WorktreeInfo::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorktreeInfo::not_equal(Self, Self) -> Bool
 pub fn WorktreeInfo::to_json(Self) -> @json.Json
-pub fn WorktreeInfo::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorktreeInfo
 pub impl @json.ToJson for WorktreeInfo
 
@@ -4552,11 +3234,6 @@ pub impl @json.ToJson for WorktreeInfo
 pub(all) struct WorktreeListPayload {
   workspace : String
 }
-pub fn WorktreeListPayload::equal(Self, Self) -> Bool
-pub fn WorktreeListPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorktreeListPayload::not_equal(Self, Self) -> Bool
-pub fn WorktreeListPayload::to_json(Self) -> @json.Json
-pub fn WorktreeListPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorktreeListPayload
 pub impl @json.ToJson for WorktreeListPayload
 
@@ -4566,11 +3243,7 @@ pub struct WorktreeRemovePayload {
   name : String
   force : Bool?
 }
-pub fn WorktreeRemovePayload::equal(Self, Self) -> Bool
-pub fn WorktreeRemovePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorktreeRemovePayload::not_equal(Self, Self) -> Bool
 pub fn WorktreeRemovePayload::to_json(Self) -> @json.Json
-pub fn WorktreeRemovePayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorktreeRemovePayload
 pub impl @json.ToJson for WorktreeRemovePayload
 
@@ -4578,11 +3251,6 @@ pub impl @json.ToJson for WorktreeRemovePayload
 pub(all) struct WorktreesReply {
   worktrees : Array[WorktreeInfo]
 }
-pub fn WorktreesReply::equal(Self, Self) -> Bool
-pub fn WorktreesReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorktreesReply::not_equal(Self, Self) -> Bool
-pub fn WorktreesReply::to_json(Self) -> @json.Json
-pub fn WorktreesReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorktreesReply
 pub impl @json.ToJson for WorktreesReply
 

@@ -219,73 +219,16 @@ pub impl ToJson for ApiBalanceReply with fn to_json(self) {
 }
 
 ///|
-pub extend ApiBalanceAmount with Debug::{to_repr}
-
-///|
-pub extend ApiBalanceAmount with Eq::{equal, not_equal}
-
-///|
-pub extend ApiBalanceAmount with FromJson::{from_json}
-
-///|
 pub extend ApiBalanceAmount with ToJson::{to_json}
-
-///|
-pub extend ApiBalance with Debug::{to_repr}
-
-///|
-pub extend ApiBalance with Eq::{equal, not_equal}
-
-///|
-pub extend ApiQuotaPeriod with Debug::{to_repr}
-
-///|
-pub extend ApiQuotaPeriod with Eq::{equal, not_equal}
-
-///|
-pub extend ApiQuotaPeriod with FromJson::{from_json}
 
 ///|
 pub extend ApiQuotaPeriod with ToJson::{to_json}
 
 ///|
-pub extend ApiQuotaWindow with Debug::{to_repr}
-
-///|
-pub extend ApiQuotaWindow with Eq::{equal, not_equal}
-
-///|
-pub extend ApiQuotaWindow with FromJson::{from_json}
-
-///|
 pub extend ApiQuotaWindow with ToJson::{to_json}
 
 ///|
-pub extend ApiCreditBalance with Debug::{to_repr}
-
-///|
-pub extend ApiCreditBalance with Eq::{equal, not_equal}
-
-///|
-pub extend ApiCreditBalance with FromJson::{from_json}
-
-///|
 pub extend ApiCreditBalance with ToJson::{to_json}
-
-///|
-pub extend ApiQuota with Debug::{to_repr}
-
-///|
-pub extend ApiQuota with Eq::{equal, not_equal}
-
-///|
-pub extend ApiBalanceReply with Debug::{to_repr}
-
-///|
-pub extend ApiBalanceReply with Eq::{equal, not_equal}
-
-///|
-pub extend ApiBalanceReply with FromJson::{from_json}
 
 ///|
 pub extend ApiBalanceReply with ToJson::{to_json}

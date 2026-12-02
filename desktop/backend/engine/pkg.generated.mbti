@@ -96,7 +96,6 @@ pub async fn update_settings(EngineManager, SettingsPatch, followup_behavior? : 
 pub(all) suberror EngineError {
   EngineError(String)
 }
-pub fn EngineError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 pub struct ConversationExport {
@@ -149,7 +148,6 @@ pub enum PatternRepairEnvironment {
   Configuration(String)
   Unavailable
 }
-pub fn PatternRepairEnvironment::to_repr(Self) -> @debug.Repr
 
 pub(all) struct ProxyAccount {
   server_url : String

@@ -468,78 +468,6 @@ pub fn Action::identity(self : Action) -> Identity {
 }
 
 ///|
-pub extend PendingSteerInput with Eq::{equal, not_equal}
-
-///|
-pub extend QueuedInputState with Eq::{equal, not_equal}
-
-///|
-pub extend QueuedInput with Eq::{equal, not_equal}
-
-///|
-pub extend Draft with Debug::{to_repr}
-
-///|
-pub extend Draft with Eq::{equal, not_equal}
-
-///|
-pub extend FileIndex with Debug::{to_repr}
-
-///|
-pub extend FileIndex with Eq::{equal, not_equal}
-
-///|
-pub extend GoalInput with Eq::{equal, not_equal}
-
-///|
-pub extend GoalPending with Debug::{to_repr}
-
-///|
-pub extend GoalPending with Eq::{equal, not_equal}
-
-///|
-pub extend Identity with Debug::{to_repr}
-
-///|
-pub extend Identity with Eq::{equal, not_equal}
-
-///|
-pub extend Input with Eq::{equal, not_equal}
-
-///|
-pub extend Mention with Debug::{to_repr}
-
-///|
-pub extend Mention with Eq::{equal, not_equal}
-
-///|
-pub extend Presentation with Eq::{equal, not_equal}
-
-///|
-pub extend PrimaryAction with Debug::{to_repr}
-
-///|
-pub extend PrimaryAction with Eq::{equal, not_equal}
-
-///|
-pub extend RunningSubmit with Debug::{to_repr}
-
-///|
-pub extend RunningSubmit with Eq::{equal, not_equal}
-
-///|
-pub extend SlashCommand with Debug::{to_repr}
-
-///|
-pub extend SlashCommand with Eq::{equal, not_equal}
-
-///|
-pub extend FollowupChoice with Eq::{equal, not_equal}
-
-///|
-pub extend FollowupChoice with @debug.Debug::{to_repr}
-
-///|
 /// Changes to cached editor ownership, applied in order even while hidden.
 #derive(Eq)
 pub(all) enum EntryChange {
@@ -560,6 +488,3 @@ pub fn EntryChange::retires(
     Move(from~, ..) => from == owner
   }
 }
-
-///|
-pub extend EntryChange with Eq::{equal, not_equal}

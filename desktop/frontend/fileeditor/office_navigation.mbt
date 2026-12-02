@@ -9,12 +9,6 @@ pub struct OfficeCitationNavigation {
 }
 
 ///|
-pub extend OfficeCitationNavigation with Eq::{equal, not_equal}
-
-///|
-pub extend OfficeCitationNavigation with Debug::{to_repr}
-
-///|
 fn OfficeCitationNavigation::is_current(
   self : OfficeCitationNavigation,
   state : State,

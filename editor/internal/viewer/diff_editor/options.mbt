@@ -67,15 +67,3 @@ pub fn DiffEditorOptions::DiffEditorOptions(
 pub fn DiffEditorOptions::default() -> DiffEditorOptions {
   DiffEditorOptions()
 }
-
-///|
-pub extend DiffEditorLayout with Eq::{equal, not_equal}
-
-///|
-pub extend DiffEditorLayout with Debug::{to_repr}
-
-///|
-pub extend DiffWordWrap with Eq::{equal, not_equal}
-
-///|
-pub extend DiffWordWrap with Debug::{to_repr}

@@ -9,9 +9,6 @@ pub(all) struct OfficeSelectionSummary {
 }
 
 ///|
-pub extend OfficeSelectionSummary with Eq::{equal, not_equal}
-
-///|
 fn selection_page(value : Json) -> Int32? {
   guard value is Number(number, ..) &&
     !number.is_nan() &&

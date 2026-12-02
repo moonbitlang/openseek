@@ -22,9 +22,6 @@ pub(all) enum OpenLocationMode {
   Current
   Side
 }
-pub fn OpenLocationMode::equal(Self, Self) -> Bool
-pub fn OpenLocationMode::not_equal(Self, Self) -> Bool
-pub fn OpenLocationMode::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct OpenLocationRequest {
@@ -32,7 +29,6 @@ pub(all) struct OpenLocationRequest {
   location : @language.Location
   mode : OpenLocationMode
 }
-pub fn OpenLocationRequest::to_repr(Self) -> @debug.Repr
 
 type TextModelReference
 pub fn TextModelReference::TextModelReference(@model.TextModel, release~ : () -> Unit) -> Self

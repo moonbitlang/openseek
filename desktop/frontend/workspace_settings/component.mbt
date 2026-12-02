@@ -370,10 +370,3 @@ pub fn component(
 ///|
 /// The component's exported `Eq` methods are promoted explicitly, keeping
 /// the package's public interface stable across toolchain upgrades.
-pub extend Input with Eq::{equal, not_equal}
-
-///|
-pub extend SettingsSnapshot with Eq::{equal, not_equal}
-
-///|
-pub extend Target with Eq::{equal, not_equal}

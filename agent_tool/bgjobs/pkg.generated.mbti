@@ -77,9 +77,6 @@ pub(all) struct ImageOutput {
   content : String
   images : Array[@openseek_protocol.Image]
 }
-pub fn ImageOutput::equal(Self, Self) -> Bool
-pub fn ImageOutput::not_equal(Self, Self) -> Bool
-pub fn ImageOutput::to_repr(Self) -> @debug.Repr
 
 pub(all) enum JobEnd {
   Exited(Int32)

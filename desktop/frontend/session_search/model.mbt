@@ -57,9 +57,3 @@ pub fn Model::update(
       }
   }
 }
-
-///|
-pub extend Model with Eq::{equal, not_equal}
-
-///|
-pub extend Model with Debug::{to_repr}

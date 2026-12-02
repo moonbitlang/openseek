@@ -93,16 +93,4 @@ pub fn parse_run_request(json : Json) -> RunRequest raise RunRequestError {
 }
 
 ///|
-pub extend RunRequest with Debug::{to_repr}
-
-///|
-pub extend RunRequest with Eq::{equal, not_equal}
-
-///|
 pub extend RunRequest with ToJson::{to_json}
-
-///|
-pub extend RunRequestError with Debug::{to_repr}
-
-///|
-pub extend RunRequestError with Eq::{equal, not_equal}

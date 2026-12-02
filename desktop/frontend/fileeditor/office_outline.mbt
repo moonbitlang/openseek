@@ -7,9 +7,6 @@ pub(all) enum OfficePagesTab {
 }
 
 ///|
-pub extend OfficePagesTab with Eq::{equal, not_equal}
-
-///|
 /// Resolved PDF bookmark entry emitted by `office-viewer`'s PDF.js runtime.
 #derive(Eq)
 pub(all) struct PdfOutlineItem {
@@ -17,9 +14,6 @@ pub(all) struct PdfOutlineItem {
   page : Int32?
   items : Array[PdfOutlineItem]
 }
-
-///|
-pub extend PdfOutlineItem with Eq::{equal, not_equal}
 
 ///|
 fn parse_pdf_outline_depth(

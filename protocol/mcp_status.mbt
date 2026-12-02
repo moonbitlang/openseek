@@ -16,12 +16,6 @@ pub(all) struct McpTool {
 }
 
 ///|
-pub extend McpTool with Eq::{equal, not_equal}
-
-///|
-pub extend McpTool with Debug::{to_repr}
-
-///|
 pub impl ToJson for McpTool with fn to_json(self) {
   { "name": Json(self.name), "description": Json(self.description) }
 }
@@ -35,12 +29,6 @@ pub impl FromJson for McpTool with fn from_json(json, path) {
 }
 
 ///|
-pub extend McpTool with ToJson::{to_json}
-
-///|
-pub extend McpTool with FromJson::{from_json}
-
-///|
 /// How a configured server is reached: a subprocess speaking over stdio, or a
 /// Streamable HTTP endpoint.
 #derive(Eq, Debug)
@@ -48,12 +36,6 @@ pub(all) enum McpTransport {
   Stdio
   Http
 }
-
-///|
-pub extend McpTransport with Eq::{equal, not_equal}
-
-///|
-pub extend McpTransport with Debug::{to_repr}
 
 ///|
 /// What the engine holds of one configured server.
@@ -78,12 +60,6 @@ pub(all) enum McpServerState {
 }
 
 ///|
-pub extend McpServerState with Eq::{equal, not_equal}
-
-///|
-pub extend McpServerState with Debug::{to_repr}
-
-///|
 /// One server of the merged configuration — a later file replaces an earlier
 /// server of the same name. `target` is its command (stdio) or its URL without credentials (http);
 /// arguments, environment, and headers are never reported because they are
@@ -95,12 +71,6 @@ pub(all) struct McpServerStatus {
   target : String
   state : McpServerState
 }
-
-///|
-pub extend McpServerStatus with Eq::{equal, not_equal}
-
-///|
-pub extend McpServerStatus with Debug::{to_repr}
 
 ///|
 pub impl ToJson for McpServerStatus with fn to_json(self) {
@@ -185,12 +155,6 @@ pub impl FromJson for McpServerStatus with fn from_json(json, path) {
 }
 
 ///|
-pub extend McpServerStatus with ToJson::{to_json}
-
-///|
-pub extend McpServerStatus with FromJson::{from_json}
-
-///|
 /// What came of reading one configuration file.
 #derive(Eq, Debug)
 pub(all) enum McpConfigState {
@@ -202,24 +166,12 @@ pub(all) enum McpConfigState {
 }
 
 ///|
-pub extend McpConfigState with Eq::{equal, not_equal}
-
-///|
-pub extend McpConfigState with Debug::{to_repr}
-
-///|
 /// One configuration file the engine was given, in the order it was given.
 #derive(Eq, Debug)
 pub(all) struct McpConfigStatus {
   path : String
   state : McpConfigState
 }
-
-///|
-pub extend McpConfigStatus with Eq::{equal, not_equal}
-
-///|
-pub extend McpConfigStatus with Debug::{to_repr}
 
 ///|
 pub impl ToJson for McpConfigStatus with fn to_json(self) {
@@ -246,12 +198,6 @@ pub impl FromJson for McpConfigStatus with fn from_json(json, path) {
 }
 
 ///|
-pub extend McpConfigStatus with ToJson::{to_json}
-
-///|
-pub extend McpConfigStatus with FromJson::{from_json}
-
-///|
 /// The engine's MCP configuration files and what came of them. An engine
 /// started without any has no configs and no servers.
 #derive(Eq, Debug)
@@ -261,12 +207,6 @@ pub(all) struct McpStatus {
   /// The servers of the loaded files, merged, in configuration order.
   servers : Array[McpServerStatus]
 }
-
-///|
-pub extend McpStatus with Eq::{equal, not_equal}
-
-///|
-pub extend McpStatus with Debug::{to_repr}
 
 ///|
 pub impl ToJson for McpStatus with fn to_json(self) {
@@ -286,6 +226,3 @@ pub impl FromJson for McpStatus with fn from_json(json, path) {
 
 ///|
 pub extend McpStatus with ToJson::{to_json}
-
-///|
-pub extend McpStatus with FromJson::{from_json}

@@ -6,9 +6,6 @@ pub(all) enum GithubHost {
 }
 
 ///|
-pub extend GithubHost with Eq::{equal, not_equal}
-
-///|
 #derive(Eq)
 pub(all) struct CheckoutScope {
   host : GithubHost
@@ -40,9 +37,6 @@ pub fn State::invalidate_current(self : State) -> State {
     current: None,
   }
 }
-
-///|
-pub extend CheckoutScope with Eq::{equal, not_equal}
 
 ///|
 #derive(Eq)
@@ -536,15 +530,6 @@ fn refresh(emit : @cmd.Emit[Msg], state : State) -> (@cmd.Cmd, State) {
 }
 
 ///|
-pub extend Group with Eq::{equal, not_equal}
-
-///|
-pub extend State with Eq::{equal, not_equal}
-
-///|
-pub extend Detail with Eq::{equal, not_equal}
-
-///|
 pub fn State::checking_out(self : State) -> Bool {
   self.checkout is Some({ phase: Running, .. })
 }
@@ -613,9 +598,3 @@ fn request_current(emit : @cmd.Emit[Msg], state : State) -> (@cmd.Cmd, State) {
   )
   (command, { ..state, current_epoch: epoch, current_loading: true, })
 }
-
-///|
-pub extend CheckoutPhase with Eq::{equal, not_equal}
-
-///|
-pub extend Checkout with Eq::{equal, not_equal}

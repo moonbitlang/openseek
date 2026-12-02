@@ -78,9 +78,6 @@ pub(all) enum DiffEditorLayout {
   SideBySide
   Inline
 }
-pub fn DiffEditorLayout::equal(Self, Self) -> Bool
-pub fn DiffEditorLayout::not_equal(Self, Self) -> Bool
-pub fn DiffEditorLayout::to_repr(Self) -> @debug.Repr
 
 pub(all) struct DiffEditorModel {
   original : @model.TextModel
@@ -101,9 +98,6 @@ pub fn DiffEditorOptions::with_render_indicators(Self, Bool) -> Self
 pub(all) struct DiffEditorRevealEvent {
   modified_range : @common.Range
 }
-pub fn DiffEditorRevealEvent::equal(Self, Self) -> Bool
-pub fn DiffEditorRevealEvent::not_equal(Self, Self) -> Bool
-pub fn DiffEditorRevealEvent::to_repr(Self) -> @debug.Repr
 
 pub(all) struct DiffHunk {
   members : Array[@diff.DetailedLineRangeMapping]
@@ -121,9 +115,6 @@ pub(all) enum DiffWordWrap {
   Inherit
   Off
 }
-pub fn DiffWordWrap::equal(Self, Self) -> Bool
-pub fn DiffWordWrap::not_equal(Self, Self) -> Bool
-pub fn DiffWordWrap::to_repr(Self) -> @debug.Repr
 
 type EditorDecorationsCollection
 pub fn EditorDecorationsCollection::append(Self, Array[@model.ModelDeltaDecoration]) -> Array[String]
@@ -143,9 +134,6 @@ pub(all) enum MarkdownResourceKind {
   OrdinaryMarkdown
   MoonBitMarkdown
 }
-pub fn MarkdownResourceKind::equal(Self, Self) -> Bool
-pub fn MarkdownResourceKind::not_equal(Self, Self) -> Bool
-pub fn MarkdownResourceKind::to_repr(Self) -> @debug.Repr
 
 type MarkdownViewer
 pub fn MarkdownViewer::collapsed_sections(Self) -> Array[Int32]
@@ -183,16 +171,12 @@ pub fn MarkdownViewerModel::MarkdownViewerModel(@model.TextModel, MarkdownResour
 type MarkdownViewerOptions
 pub fn MarkdownViewerOptions::MarkdownViewerOptions(theme? : String, placeholder? : String, show_unused? : Bool) -> Self
 pub fn MarkdownViewerOptions::default() -> Self
-pub fn MarkdownViewerOptions::equal(Self, Self) -> Bool
-pub fn MarkdownViewerOptions::not_equal(Self, Self) -> Bool
-pub fn MarkdownViewerOptions::to_repr(Self) -> @debug.Repr
 pub fn MarkdownViewerOptions::with_placeholder(Self, String) -> Self
 pub fn MarkdownViewerOptions::with_show_unused(Self, Bool) -> Self
 pub fn MarkdownViewerOptions::with_theme(Self, String) -> Self
 
 #derive(@debug.Debug)
 type MarkdownViewerViewState
-pub fn MarkdownViewerViewState::to_repr(Self) -> @debug.Repr
 
 type MermaidDiagram
 pub fn MermaidDiagram::MermaidDiagram(@dom.Element, String, dark_mode~ : Bool, on_size_changed~ : () -> Unit) -> Self
@@ -290,11 +274,8 @@ pub fn Viewer::update_options(Self, ViewerOptions) -> Unit
 type ViewerOptions
 pub fn ViewerOptions::ViewerOptions(soft_wrap? : Bool, tab_size? : Int32, wrapping_indent? : @editor_api.WrappingIndent, render_whitespace? : @editor_api.RenderWhitespace, render_control_characters? : Bool, render_line_highlight? : @editor_api.RenderLineHighlight, render_line_highlight_only_when_focus? : Bool, render_validation_decorations? : @editor_api.RenderValidationDecorations, theme? : String, placeholder? : String, line_decorations_width? : Int32, line_numbers_min_chars? : Int32, folding? : Bool, show_folding_controls? : @editor_api.ShowFoldingControls, folding_highlight? : Bool, folding_maximum_regions? : Int32, unfold_on_click_after_end_of_line? : Bool, smooth_scrolling? : Bool, show_unused? : Bool, show_deprecated? : Bool, code_lens? : Bool, code_lens_font_family? : String, code_lens_font_size? : Double, font_family? : String, font_weight? : String, font_size? : Double, line_height? : Double, letter_spacing? : Double) -> Self
 pub fn ViewerOptions::default() -> Self
-pub fn ViewerOptions::equal(Self, Self) -> Bool
 pub fn ViewerOptions::line_height(Self) -> Double
-pub fn ViewerOptions::not_equal(Self, Self) -> Bool
 pub fn ViewerOptions::soft_wrap(Self) -> Bool
-pub fn ViewerOptions::to_repr(Self) -> @debug.Repr
 pub fn ViewerOptions::with_code_lens(Self, Bool) -> Self
 pub fn ViewerOptions::with_code_lens_font_family(Self, String?) -> Self
 pub fn ViewerOptions::with_code_lens_font_size(Self, Double?) -> Self
@@ -320,7 +301,6 @@ pub fn ViewerServices::dispose(Self) -> Unit
 
 #derive(@debug.Debug)
 type ViewerViewState
-pub fn ViewerViewState::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

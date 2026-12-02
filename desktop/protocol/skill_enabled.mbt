@@ -48,25 +48,7 @@ pub impl FromJson for SetSkillEnabledReply with fn from_json(json, path) {
 }
 
 ///|
-pub extend SetSkillEnabledPayload with Debug::{to_repr}
-
-///|
-pub extend SetSkillEnabledPayload with Eq::{equal, not_equal}
-
-///|
-pub extend SetSkillEnabledPayload with FromJson::{from_json}
-
-///|
 pub extend SetSkillEnabledPayload with ToJson::{to_json}
-
-///|
-pub extend SetSkillEnabledReply with Debug::{to_repr}
-
-///|
-pub extend SetSkillEnabledReply with Eq::{equal, not_equal}
-
-///|
-pub extend SetSkillEnabledReply with FromJson::{from_json}
 
 ///|
 pub extend SetSkillEnabledReply with ToJson::{to_json}

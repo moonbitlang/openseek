@@ -22,19 +22,13 @@ pub(all) struct DetailedLineRangeMapping {
   inner_changes : Array[RangeMapping]?
 }
 pub fn DetailedLineRangeMapping::DetailedLineRangeMapping(@common.LineRange, @common.LineRange, Array[RangeMapping]?) -> Self
-pub fn DetailedLineRangeMapping::equal(Self, Self) -> Bool
 pub fn DetailedLineRangeMapping::get_inner_changes(Self) -> Array[(@common.Range, @common.Range)]?
 pub fn DetailedLineRangeMapping::line_mapping(Self) -> LineRangeMapping
-pub fn DetailedLineRangeMapping::not_equal(Self, Self) -> Bool
-pub fn DetailedLineRangeMapping::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct DocumentDiff {
   changes : Array[DocumentDiffChange]
 }
-pub fn DocumentDiff::equal(Self, Self) -> Bool
-pub fn DocumentDiff::not_equal(Self, Self) -> Bool
-pub fn DocumentDiff::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct DocumentDiffChange {
@@ -42,26 +36,17 @@ pub(all) struct DocumentDiffChange {
   mapping : DetailedLineRangeMapping
 }
 pub fn DocumentDiffChange::DocumentDiffChange(DetailedLineRangeMapping, kind? : DocumentDiffChangeKind) -> Self
-pub fn DocumentDiffChange::equal(Self, Self) -> Bool
-pub fn DocumentDiffChange::not_equal(Self, Self) -> Bool
-pub fn DocumentDiffChange::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DocumentDiffChangeKind {
   Visible
   Ignored
 }
-pub fn DocumentDiffChangeKind::equal(Self, Self) -> Bool
-pub fn DocumentDiffChangeKind::not_equal(Self, Self) -> Bool
-pub fn DocumentDiffChangeKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct DocumentDiffOptions {
   ignore_trim_whitespace : Bool
 }
-pub fn DocumentDiffOptions::equal(Self, Self) -> Bool
-pub fn DocumentDiffOptions::not_equal(Self, Self) -> Bool
-pub fn DocumentDiffOptions::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct LineDocumentDiffProvider {
@@ -69,10 +54,6 @@ pub struct LineDocumentDiffProvider {
 }
 pub fn LineDocumentDiffProvider::LineDocumentDiffProvider() -> Self
 pub fn LineDocumentDiffProvider::compute_diff(Self, @model.TextSnapshot, @model.TextSnapshot, DocumentDiffOptions) -> DocumentDiff
-pub fn LineDocumentDiffProvider::equal(Self, Self) -> Bool
-pub fn LineDocumentDiffProvider::not_equal(Self, Self) -> Bool
-pub fn LineDocumentDiffProvider::on_did_change(Self, () -> Unit) -> @common.Disposable
-pub fn LineDocumentDiffProvider::to_repr(Self) -> @debug.Repr
 pub impl DocumentDiffProvider for LineDocumentDiffProvider
 
 #derive(Eq, @debug.Debug)
@@ -81,9 +62,6 @@ pub(all) struct LineRangeMapping {
   modified : @common.LineRange
 }
 pub fn LineRangeMapping::LineRangeMapping(@common.LineRange, @common.LineRange) -> Self
-pub fn LineRangeMapping::equal(Self, Self) -> Bool
-pub fn LineRangeMapping::not_equal(Self, Self) -> Bool
-pub fn LineRangeMapping::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RangeMapping {
@@ -91,9 +69,6 @@ pub(all) struct RangeMapping {
   modified : @common.Range
 }
 pub fn RangeMapping::RangeMapping(@common.Range, @common.Range) -> Self
-pub fn RangeMapping::equal(Self, Self) -> Bool
-pub fn RangeMapping::not_equal(Self, Self) -> Bool
-pub fn RangeMapping::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

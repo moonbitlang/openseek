@@ -21,7 +21,6 @@ pub(all) suberror ChatMessageError {
   ImageContentNotAllowed(Role)
   EmptyImageUrl
 }
-pub fn ChatMessageError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 #derive(@debug.Debug)
@@ -45,12 +44,9 @@ pub impl @json.FromJson for ChatResponse
 #derive(Eq, @debug.Debug)
 pub(all) struct Content(Array[ContentPart])
 pub fn Content::contains(Self, StringView) -> Bool
-pub fn Content::equal(Self, Self) -> Bool
 pub fn Content::is_text_only(Self) -> Bool
 pub fn Content::iter(Self) -> Iter[ContentPart]
-pub fn Content::not_equal(Self, Self) -> Bool
 pub fn Content::text(Self) -> String
-pub fn Content::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ContentPart {
@@ -58,9 +54,6 @@ pub(all) enum ContentPart {
   File(file_id~ : String)
   ImageUrl(url~ : String)
 }
-pub fn ContentPart::equal(Self, Self) -> Bool
-pub fn ContentPart::not_equal(Self, Self) -> Bool
-pub fn ContentPart::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DsVariant {

@@ -60,8 +60,6 @@ pub enum CommandInput {
   Terminal(@composer.ShellCommand?)
   Prompt(content~ : @openseek_protocol.Content, draft~ : @composer.Draft, attachments~ : Array[@protocol.AttachmentSource])
 }
-pub fn CommandInput::equal(Self, Self) -> Bool
-pub fn CommandInput::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct ControlApproval {
@@ -70,9 +68,6 @@ pub struct ControlApproval {
   detail : String
   body : String?
 }
-pub fn ControlApproval::equal(Self, Self) -> Bool
-pub fn ControlApproval::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ControlApproval::not_equal(Self, Self) -> Bool
 pub impl @json.FromJson for ControlApproval
 
 #derive(Eq)
@@ -87,8 +82,6 @@ pub struct ControlInput {
   unknown : Bool
   result_id : String?
 }
-pub fn ControlInput::equal(Self, Self) -> Bool
-pub fn ControlInput::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum ControlOperation {
@@ -100,16 +93,12 @@ pub enum ControlOperation {
   QueueSteer(id~ : String)
   Approve(id~ : String, allow~ : Bool)
 }
-pub fn ControlOperation::equal(Self, Self) -> Bool
-pub fn ControlOperation::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum ControlResult {
   Accepted
   Rejected(String)
 }
-pub fn ControlResult::equal(Self, Self) -> Bool
-pub fn ControlResult::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum ControlRunStatus {
@@ -117,9 +106,6 @@ pub enum ControlRunStatus {
   Running
   Stopping
 }
-pub fn ControlRunStatus::equal(Self, Self) -> Bool
-pub fn ControlRunStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ControlRunStatus::not_equal(Self, Self) -> Bool
 pub impl @json.FromJson for ControlRunStatus
 
 #derive(Eq)
@@ -129,9 +115,6 @@ pub struct ControlSnapshot {
   seq : Int32
   data : ControlState
 }
-pub fn ControlSnapshot::equal(Self, Self) -> Bool
-pub fn ControlSnapshot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ControlSnapshot::not_equal(Self, Self) -> Bool
 pub impl @json.FromJson for ControlSnapshot
 
 #derive(Eq)
@@ -145,9 +128,6 @@ pub struct ControlState {
   compacting : Bool
   approval : ControlApproval?
 }
-pub fn ControlState::equal(Self, Self) -> Bool
-pub fn ControlState::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ControlState::not_equal(Self, Self) -> Bool
 pub impl @json.FromJson for ControlState
 
 #derive(Eq)
@@ -158,8 +138,6 @@ pub enum ControlStreamEvent {
   NativeEvent(EngineFrame)
   EngineFailed(session~ : String, seq~ : Int32, error~ : String)
 }
-pub fn ControlStreamEvent::equal(Self, Self) -> Bool
-pub fn ControlStreamEvent::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct Conversation {
@@ -219,11 +197,9 @@ pub fn Conversation::awaits_approval(Self) -> Bool
 pub fn Conversation::can_load_older_history(Self) -> Bool
 pub fn Conversation::control_context(Self) -> Array[@composer.ContextComponent]
 pub fn Conversation::control_primary_action(Self, @composer.RunningSubmit) -> @composer.PrimaryAction
-pub fn Conversation::equal(Self, Self) -> Bool
 pub fn Conversation::extends_history_backward(Self, Self) -> Bool
 pub fn Conversation::items(Self, @i18n.Locale) -> Array[@transcript.TranscriptItem]
 pub fn Conversation::job_connection(Self, String, String) -> JobConnection?
-pub fn Conversation::not_equal(Self, Self) -> Bool
 pub fn Conversation::prediction_source(Self, ready~ : Bool) -> Int32?
 pub fn Conversation::published_approval(Self, Self) -> ControlApproval?
 pub fn Conversation::run_heartbeat(Self) -> @transcript.RunHeartbeat?
@@ -239,8 +215,6 @@ pub struct Creation {
   model : @deepseek.DsVariant
   thinking : @protocol.Thinking
 }
-pub fn Creation::equal(Self, Self) -> Bool
-pub fn Creation::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct EngineFrame {
@@ -249,8 +223,6 @@ pub struct EngineFrame {
   seq : Int32
   data : @json.Json
 }
-pub fn EngineFrame::equal(Self, Self) -> Bool
-pub fn EngineFrame::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct Event {
@@ -260,8 +232,6 @@ pub(all) struct Event {
   kind : String
   data : @json.Json
 }
-pub fn Event::equal(Self, Self) -> Bool
-pub fn Event::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct History {
@@ -272,8 +242,6 @@ pub(all) struct History {
   messages : Array[Record]
   generating : Bool
 }
-pub fn History::equal(Self, Self) -> Bool
-pub fn History::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct HistoryWindow {
@@ -281,8 +249,6 @@ pub struct HistoryWindow {
   pages : Array[History]
   detached : Map[Int32, History]
 }
-pub fn HistoryWindow::equal(Self, Self) -> Bool
-pub fn HistoryWindow::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct JobConnection {
@@ -290,9 +256,7 @@ pub struct JobConnection {
   session : String
   stream : StreamLease
 }
-pub fn JobConnection::equal(Self, Self) -> Bool
 pub async fn JobConnection::list_jobs(Self) -> @protocol.JobsListReply
-pub fn JobConnection::not_equal(Self, Self) -> Bool
 pub async fn JobConnection::stop_job(Self, String, String) -> @protocol.JobStopReply
 
 #derive(Eq)
@@ -302,8 +266,6 @@ pub struct MetadataSave {
   navigation : Int32
   confirming : Bool
 }
-pub fn MetadataSave::equal(Self, Self) -> Bool
-pub fn MetadataSave::not_equal(Self, Self) -> Bool
 
 pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
@@ -371,8 +333,6 @@ pub(all) enum Notice {
   DeleteWhileGenerating
   AdditionalInputNotApplied
 }
-pub fn Notice::equal(Self, Self) -> Bool
-pub fn Notice::not_equal(Self, Self) -> Bool
 pub fn Notice::text(Self, @i18n.Locale) -> String
 
 #derive(Eq)
@@ -381,25 +341,18 @@ pub struct PendingAssistant {
   history_request : Int32?
   item : @transcript.TranscriptItem
 }
-pub fn PendingAssistant::equal(Self, Self) -> Bool
-pub fn PendingAssistant::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct PendingCommand {
   request : Int32
   input : CommandInput
 }
-pub fn PendingCommand::equal(Self, Self) -> Bool
-pub fn PendingCommand::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct QueueEntry {
   id : String
   content : @openseek_protocol.Content
 }
-pub fn QueueEntry::equal(Self, Self) -> Bool
-pub fn QueueEntry::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn QueueEntry::not_equal(Self, Self) -> Bool
 pub impl @json.FromJson for QueueEntry
 
 #derive(Eq)
@@ -410,8 +363,6 @@ pub(all) struct Record {
   created_at : Double
   engine_sequence : Int32?
 }
-pub fn Record::equal(Self, Self) -> Bool
-pub fn Record::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct Session {
@@ -425,8 +376,6 @@ pub(all) struct Session {
   model : @deepseek.DsVariant
   thinking : @protocol.Thinking
 }
-pub fn Session::equal(Self, Self) -> Bool
-pub fn Session::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum SessionEdit {
@@ -436,8 +385,6 @@ pub(all) enum SessionEdit {
   SetModel(@deepseek.DsVariant)
   SetThinking(@protocol.Thinking)
 }
-pub fn SessionEdit::equal(Self, Self) -> Bool
-pub fn SessionEdit::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum SessionListStatus {
@@ -445,8 +392,6 @@ pub enum SessionListStatus {
   Retrying
   Failed
 }
-pub fn SessionListStatus::equal(Self, Self) -> Bool
-pub fn SessionListStatus::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct State {
@@ -476,10 +421,8 @@ pub fn State::can_send(Self, String) -> Bool
 pub fn State::creating_session(Self) -> Bool
 pub fn State::draft_identity(Self) -> @interop.ConversationIdentity?
 pub fn State::empty() -> Self
-pub fn State::equal(Self, Self) -> Bool
 pub fn State::is_archived(Self, String) -> Bool
 pub fn State::mark_read(Self, String) -> Self
-pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::replace(Self, String, Conversation) -> Self
 pub fn State::sidebar_sessions(Self) -> Array[Session]
 pub fn State::switch_history_view(Self, @protocol.CloudHistoryView, String?, Int32, String?, @cmd.Emit[Msg]) -> (Self, @cmd.Cmd)
@@ -489,9 +432,6 @@ pub struct SteerReceipt {
   submission_id : String
   status : SteerStatus
 }
-pub fn SteerReceipt::equal(Self, Self) -> Bool
-pub fn SteerReceipt::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SteerReceipt::not_equal(Self, Self) -> Bool
 pub impl @json.FromJson for SteerReceipt
 
 #derive(Eq)
@@ -501,9 +441,6 @@ pub enum SteerStatus {
   Dropped
   Unknown
 }
-pub fn SteerStatus::equal(Self, Self) -> Bool
-pub fn SteerStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SteerStatus::not_equal(Self, Self) -> Bool
 pub impl @json.FromJson for SteerStatus
 
 pub struct StreamLease {
@@ -518,16 +455,12 @@ pub struct Submission {
   known_tasks : Array[String]
   result_id : String?
 }
-pub fn Submission::equal(Self, Self) -> Bool
-pub fn Submission::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct UploadedAttachment {
   source : @protocol.AttachmentSource
   path : String
 }
-pub fn UploadedAttachment::equal(Self, Self) -> Bool
-pub fn UploadedAttachment::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum WatchStatus {
@@ -535,8 +468,6 @@ pub(all) enum WatchStatus {
   Reconnecting
   Disconnected
 }
-pub fn WatchStatus::equal(Self, Self) -> Bool
-pub fn WatchStatus::not_equal(Self, Self) -> Bool
 
 // Type aliases
 pub using @cloud_client {type Failure}

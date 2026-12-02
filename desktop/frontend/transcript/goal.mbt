@@ -56,9 +56,3 @@ pub fn apply_goal_marker(
     GoalUnblocked => goal.map(goal => { ..goal, blocked: None, })
   }
 }
-
-///|
-pub extend GoalMarker with Eq::{equal, not_equal}
-
-///|
-pub extend GoalStanding with Eq::{equal, not_equal}

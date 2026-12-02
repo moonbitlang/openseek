@@ -69,12 +69,6 @@ pub fn GithubDraftTarget::key(self : GithubDraftTarget) -> String {
 }
 
 ///|
-pub extend GithubDraftTarget with Eq::{equal, not_equal}
-
-///|
-pub extend GithubDraft with Eq::{equal, not_equal}
-
-///|
 #derive(Eq)
 pub(all) struct GithubDrafts {
   url : String
@@ -96,18 +90,6 @@ pub impl FromJson for GithubDrafts with fn from_json(json, path) {
 }
 
 ///|
-pub extend GithubDraftTarget with ToJson::{to_json}
-
-///|
-pub extend GithubDraftTarget with FromJson::{from_json}
-
-///|
-pub extend GithubDraft with ToJson::{to_json}
-
-///|
-pub extend GithubDraft with FromJson::{from_json}
-
-///|
 pub(all) struct GithubDraftsKey {
   url : String
 }
@@ -124,16 +106,4 @@ pub impl FromJson for GithubDraftsKey with fn from_json(json, path) {
 }
 
 ///|
-pub extend GithubDrafts with Eq::{equal, not_equal}
-
-///|
 pub extend GithubDrafts with ToJson::{to_json}
-
-///|
-pub extend GithubDrafts with FromJson::{from_json}
-
-///|
-pub extend GithubDraftsKey with ToJson::{to_json}
-
-///|
-pub extend GithubDraftsKey with FromJson::{from_json}

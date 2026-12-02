@@ -21,9 +21,6 @@ pub(all) enum Event {
   Interrupt
   Quit
 }
-pub fn Event::equal(Self, Self) -> Bool
-pub fn Event::not_equal(Self, Self) -> Bool
-pub fn Event::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Input {
@@ -31,25 +28,18 @@ pub(all) enum Input {
   Command(String)
   Notice(String)
 }
-pub fn Input::equal(Self, Self) -> Bool
-pub fn Input::not_equal(Self, Self) -> Bool
 pub fn Input::prefix(Self) -> @displaytext.DisplayText
 pub fn Input::text(Self) -> String
-pub fn Input::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 type ToolCall
 pub fn ToolCall::ToolCall(@doc.Text, status? : ToolStatus, details? : Array[@doc.Text]) -> Self
-pub fn ToolCall::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ToolStatus {
   Completed
   Failed
 }
-pub fn ToolStatus::equal(Self, Self) -> Bool
-pub fn ToolStatus::not_equal(Self, Self) -> Bool
-pub fn ToolStatus::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) enum TranscriptItem {
@@ -60,8 +50,6 @@ pub(all) enum TranscriptItem {
   Thought(ToolCall)
   Error(String)
 }
-pub fn TranscriptItem::to_doc(Self) -> @doc.Doc
-pub fn TranscriptItem::to_repr(Self) -> @debug.Repr
 pub impl @doc.ToDoc for TranscriptItem
 
 // Type aliases

@@ -197,33 +197,3 @@ pub fn bitmap_placement(
     origin: { x: (x - selection.x) * scale, y: (y - selection.y) * scale, },
   }
 }
-
-///|
-pub extend Rect with Eq::{equal, not_equal}
-
-///|
-pub extend Point with Eq::{equal, not_equal}
-
-///|
-pub extend Output with Eq::{equal, not_equal}
-
-///|
-pub extend LinearTransform with Eq::{equal, not_equal}
-
-///|
-pub extend BitmapPlacement with Eq::{equal, not_equal}
-
-///|
-pub extend Rect with @debug.Debug::{to_repr}
-
-///|
-pub extend Point with @debug.Debug::{to_repr}
-
-///|
-pub extend Output with @debug.Debug::{to_repr}
-
-///|
-pub extend LinearTransform with @debug.Debug::{to_repr}
-
-///|
-pub extend BitmapPlacement with @debug.Debug::{to_repr}

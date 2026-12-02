@@ -16,12 +16,6 @@ pub(all) enum Section {
 }
 
 ///|
-pub extend Section with Eq::{equal, not_equal}
-
-///|
-pub extend Section with @debug.Debug::{to_repr}
-
-///|
 pub(all) enum Msg {
   /// The user clicked a card's title.
   Toggled(Section)
@@ -34,9 +28,6 @@ pub struct State {
   changes_open : Bool
   tasks_open : Bool
 }
-
-///|
-pub extend State with Eq::{equal, not_equal}
 
 ///|
 /// Changes starts unfolded. The background tasks card starts folded.

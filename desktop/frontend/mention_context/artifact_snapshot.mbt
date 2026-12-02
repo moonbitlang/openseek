@@ -63,9 +63,3 @@ fn parse_artifact_snapshot(line : String) -> ArtifactSnapshot? {
   guard value is { "reference": String(reference), .. } else { return None }
   decode_artifact_snapshot(reference, value)
 }
-
-///|
-pub extend ArtifactSnapshot with Eq::{equal, not_equal}
-
-///|
-pub extend ArtifactSnapshot with Debug::{to_repr}

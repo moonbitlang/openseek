@@ -1632,12 +1632,6 @@ pub(all) enum PatternRepairStatus {
 }
 
 ///|
-pub extend PatternRepairStatus with Debug::{to_repr}
-
-///|
-pub extend PatternRepairStatus with Eq::{equal, not_equal}
-
-///|
 /// Candidate produced by one Pattern Repair request. The Host marks it `Passed`
 /// after validation; the one-click code-search UI applies a current, validated
 /// candidate immediately and starts a new semantic search.
@@ -1653,12 +1647,6 @@ pub(all) struct PatternRepairReply {
   /// Bounded, content-filtered progress retained for failure diagnosis.
   trace : Array[String]
 }
-
-///|
-pub extend PatternRepairReply with Debug::{to_repr}
-
-///|
-pub extend PatternRepairReply with Eq::{equal, not_equal}
 
 ///|
 pub impl FromJson for ReadFileReply with fn from_json(json, path) {
@@ -2005,919 +1993,127 @@ pub(all) struct DownloadUpdateAcceptedReply {
 }
 
 ///|
-pub extend ApplyUpdateReply with Debug::{to_repr}
-
-///|
-pub extend ApplyUpdateReply with FromJson::{from_json}
-
-///|
-pub extend ApplyUpdateReply with Eq::{equal, not_equal}
-
-///|
 pub extend ApplyUpdateReply with ToJson::{to_json}
-
-///|
-pub extend ApprovalReply with Debug::{to_repr}
-
-///|
-pub extend ApprovalReply with FromJson::{from_json}
-
-///|
-pub extend ApprovalReply with Eq::{equal, not_equal}
 
 ///|
 pub extend ApprovalReply with ToJson::{to_json}
 
 ///|
-pub extend ArchiveNeedsForceReply with Debug::{to_repr}
-
-///|
-pub extend ArchiveNeedsForceReply with FromJson::{from_json}
-
-///|
-pub extend ArchiveNeedsForceReply with Eq::{equal, not_equal}
-
-///|
-pub extend ArchiveNeedsForceReply with ToJson::{to_json}
-
-///|
-pub extend ArchiveReply with Debug::{to_repr}
-
-///|
-pub extend ArchiveReply with FromJson::{from_json}
-
-///|
-pub extend ArchiveReply with Eq::{equal, not_equal}
-
-///|
 pub extend ArchiveReply with ToJson::{to_json}
-
-///|
-pub extend CheckoutRemoval with Debug::{to_repr}
-
-///|
-pub extend CheckoutRemoval with FromJson::{from_json}
-
-///|
-pub extend CheckoutRemoval with Eq::{equal, not_equal}
 
 ///|
 pub extend CheckoutRemoval with ToJson::{to_json}
 
 ///|
-pub extend SessionDeleteCheckReply with Debug::{to_repr}
-
-///|
-pub extend SessionDeleteCheckReply with FromJson::{from_json}
-
-///|
-pub extend SessionDeleteCheckReply with Eq::{equal, not_equal}
-
-///|
 pub extend SessionDeleteCheckReply with ToJson::{to_json}
-
-///|
-pub extend SessionDeleteReply with Debug::{to_repr}
-
-///|
-pub extend SessionDeleteReply with FromJson::{from_json}
-
-///|
-pub extend SessionDeleteReply with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionDeleteReply with ToJson::{to_json}
 
 ///|
-pub extend BrowseDirectoryReply with Debug::{to_repr}
-
-///|
-pub extend BrowseDirectoryReply with FromJson::{from_json}
-
-///|
-pub extend BrowseDirectoryReply with Eq::{equal, not_equal}
-
-///|
 pub extend BrowseDirectoryReply with ToJson::{to_json}
-
-///|
-pub extend CancelReply with Debug::{to_repr}
-
-///|
-pub extend CancelReply with FromJson::{from_json}
-
-///|
-pub extend CancelReply with Eq::{equal, not_equal}
 
 ///|
 pub extend CancelReply with ToJson::{to_json}
 
 ///|
-pub extend CheckUpdateReply with Debug::{to_repr}
-
-///|
-pub extend CheckUpdateReply with FromJson::{from_json}
-
-///|
-pub extend CheckUpdateReply with Eq::{equal, not_equal}
-
-///|
 pub extend CheckUpdateReply with ToJson::{to_json}
-
-///|
-pub extend DirEntry with Debug::{to_repr}
-
-///|
-pub extend DirEntry with FromJson::{from_json}
-
-///|
-pub extend DirEntry with Eq::{equal, not_equal}
-
-///|
-pub extend DirEntry with ToJson::{to_json}
-
-///|
-pub extend DownloadUpdateAcceptedReply with Debug::{to_repr}
-
-///|
-pub extend DownloadUpdateAcceptedReply with FromJson::{from_json}
-
-///|
-pub extend DownloadUpdateAcceptedReply with Eq::{equal, not_equal}
-
-///|
-pub extend DownloadUpdateAcceptedReply with ToJson::{to_json}
-
-///|
-pub extend EmptyPayload with Debug::{to_repr}
-
-///|
-pub extend EmptyPayload with FromJson::{from_json}
-
-///|
-pub extend EmptyPayload with Eq::{equal, not_equal}
-
-///|
-pub extend EmptyPayload with ToJson::{to_json}
-
-///|
-pub extend EmptyReply with Debug::{to_repr}
-
-///|
-pub extend EmptyReply with FromJson::{from_json}
-
-///|
-pub extend EmptyReply with Eq::{equal, not_equal}
-
-///|
-pub extend EmptyReply with ToJson::{to_json}
-
-///|
-pub extend FileSignature with Debug::{to_repr}
-
-///|
-pub extend FileSignature with FromJson::{from_json}
-
-///|
-pub extend FileSignature with Eq::{equal, not_equal}
 
 ///|
 pub extend FileSignature with ToJson::{to_json}
 
 ///|
-pub extend FileStat with Debug::{to_repr}
-
-///|
-pub extend FileStat with FromJson::{from_json}
-
-///|
-pub extend FileStat with Eq::{equal, not_equal}
-
-///|
-pub extend FileStat with ToJson::{to_json}
-
-///|
-pub extend GitChange with Debug::{to_repr}
-
-///|
-pub extend GitChange with FromJson::{from_json}
-
-///|
-pub extend GitChange with Eq::{equal, not_equal}
-
-///|
-pub extend GitChange with ToJson::{to_json}
-
-///|
-pub extend GitChangesReply with Debug::{to_repr}
-
-///|
-pub extend GitChangesReply with FromJson::{from_json}
-
-///|
-pub extend GitChangesReply with Eq::{equal, not_equal}
-
-///|
 pub extend GitChangesReply with ToJson::{to_json}
-
-///|
-pub extend GitCommitChangesReply with Debug::{to_repr}
-
-///|
-pub extend GitCommitChangesReply with FromJson::{from_json}
-
-///|
-pub extend GitCommitChangesReply with Eq::{equal, not_equal}
 
 ///|
 pub extend GitCommitChangesReply with ToJson::{to_json}
 
 ///|
-pub extend GitHistoricalChange with Debug::{to_repr}
-
-///|
-pub extend GitHistoricalChange with FromJson::{from_json}
-
-///|
-pub extend GitHistoricalChange with Eq::{equal, not_equal}
-
-///|
-pub extend GitHistoricalChange with ToJson::{to_json}
-
-///|
-pub extend GitHistoryCommit with Debug::{to_repr}
-
-///|
-pub extend GitHistoryCommit with FromJson::{from_json}
-
-///|
-pub extend GitHistoryCommit with Eq::{equal, not_equal}
-
-///|
-pub extend GitHistoryCommit with ToJson::{to_json}
-
-///|
-pub extend GitHistoryRef with Debug::{to_repr}
-
-///|
-pub extend GitHistoryRef with FromJson::{from_json}
-
-///|
-pub extend GitHistoryRef with Eq::{equal, not_equal}
-
-///|
-pub extend GitHistoryRef with ToJson::{to_json}
-
-///|
-pub extend GitHistoryReply with Debug::{to_repr}
-
-///|
-pub extend GitHistoryReply with FromJson::{from_json}
-
-///|
-pub extend GitHistoryReply with Eq::{equal, not_equal}
-
-///|
 pub extend GitHistoryReply with ToJson::{to_json}
-
-///|
-pub extend GitHistorySnapshot with Debug::{to_repr}
-
-///|
-pub extend GitHistorySnapshot with FromJson::{from_json}
-
-///|
-pub extend GitHistorySnapshot with Eq::{equal, not_equal}
-
-///|
-pub extend GitHistorySnapshot with ToJson::{to_json}
-
-///|
-pub extend GitOriginalFileReply with Debug::{to_repr}
-
-///|
-pub extend GitOriginalFileReply with FromJson::{from_json}
-
-///|
-pub extend GitOriginalFileReply with Eq::{equal, not_equal}
 
 ///|
 pub extend GitOriginalFileReply with ToJson::{to_json}
 
 ///|
-pub extend InstallSkillReply with Debug::{to_repr}
-
-///|
-pub extend InstallSkillReply with FromJson::{from_json}
-
-///|
-pub extend InstallSkillReply with Eq::{equal, not_equal}
-
-///|
 pub extend InstallSkillReply with ToJson::{to_json}
-
-///|
-pub extend InstalledSkill with Debug::{to_repr}
-
-///|
-pub extend InstalledSkill with FromJson::{from_json}
-
-///|
-pub extend InstalledSkill with Eq::{equal, not_equal}
 
 ///|
 pub extend InstalledSkill with ToJson::{to_json}
 
 ///|
-pub extend InstalledSkillsReply with Debug::{to_repr}
-
-///|
-pub extend InstalledSkillsReply with FromJson::{from_json}
-
-///|
-pub extend InstalledSkillsReply with Eq::{equal, not_equal}
-
-///|
 pub extend InstalledSkillsReply with ToJson::{to_json}
-
-///|
-pub extend LoadSessionReply with Debug::{to_repr}
-
-///|
-pub extend LoadSessionReply with FromJson::{from_json}
-
-///|
-pub extend LoadSessionReply with Eq::{equal, not_equal}
 
 ///|
 pub extend LoadSessionReply with ToJson::{to_json}
 
 ///|
-pub extend SessionExportReply with Debug::{to_repr}
-
-///|
-pub extend SessionExportReply with FromJson::{from_json}
-
-///|
-pub extend SessionExportReply with Eq::{equal, not_equal}
-
-///|
 pub extend SessionExportReply with ToJson::{to_json}
-
-///|
-pub extend MarketSkill with Debug::{to_repr}
-
-///|
-pub extend MarketSkill with FromJson::{from_json}
-
-///|
-pub extend MarketSkill with Eq::{equal, not_equal}
-
-///|
-pub extend MarketSkill with ToJson::{to_json}
-
-///|
-pub extend OpenExternalReply with Debug::{to_repr}
-
-///|
-pub extend OpenExternalReply with FromJson::{from_json}
-
-///|
-pub extend OpenExternalReply with Eq::{equal, not_equal}
-
-///|
-pub extend OpenExternalReply with ToJson::{to_json}
-
-///|
-pub extend OpenPathDirectoryTarget with Debug::{to_repr}
-
-///|
-pub extend OpenPathDirectoryTarget with FromJson::{from_json}
-
-///|
-pub extend OpenPathDirectoryTarget with Eq::{equal, not_equal}
-
-///|
-pub extend OpenPathDirectoryTarget with ToJson::{to_json}
-
-///|
-pub extend OpenPathEditorTarget with Debug::{to_repr}
-
-///|
-pub extend OpenPathEditorTarget with FromJson::{from_json}
-
-///|
-pub extend OpenPathEditorTarget with Eq::{equal, not_equal}
 
 ///|
 pub extend OpenPathEditorTarget with ToJson::{to_json}
 
 ///|
-pub extend OpenPathReply with Debug::{to_repr}
-
-///|
-pub extend OpenPathReply with FromJson::{from_json}
-
-///|
-pub extend OpenPathReply with Eq::{equal, not_equal}
-
-///|
 pub extend OpenPathReply with ToJson::{to_json}
-
-///|
-pub extend ReadDirReply with Debug::{to_repr}
-
-///|
-pub extend ReadDirReply with FromJson::{from_json}
-
-///|
-pub extend ReadDirReply with Eq::{equal, not_equal}
-
-///|
-pub extend ReadDirReply with ToJson::{to_json}
-
-///|
-pub extend ReadFileReply with Debug::{to_repr}
-
-///|
-pub extend ReadFileReply with FromJson::{from_json}
-
-///|
-pub extend ReadFileReply with Eq::{equal, not_equal}
 
 ///|
 pub extend ReadFileReply with ToJson::{to_json}
 
 ///|
-pub extend MaterializeSemanticSelectionReply with Debug::{to_repr}
-
-///|
-pub extend MaterializeSemanticSelectionReply with Eq::{equal, not_equal}
-
-///|
-pub extend MaterializeSemanticSelectionReply with FromJson::{from_json}
-
-///|
-pub extend MaterializeSemanticSelectionReply with ToJson::{to_json}
-
-///|
-pub extend RunSettlementPayload with Debug::{to_repr}
-
-///|
-pub extend RunSettlementPayload with FromJson::{from_json}
-
-///|
-pub extend RunSettlementPayload with Eq::{equal, not_equal}
-
-///|
 pub extend RunSettlementPayload with ToJson::{to_json}
-
-///|
-pub extend PendingApprovalPayload with Debug::{to_repr}
-
-///|
-pub extend PendingApprovalPayload with FromJson::{from_json}
-
-///|
-pub extend PendingApprovalPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend PendingApprovalPayload with ToJson::{to_json}
 
 ///|
-pub extend RunsReply with Debug::{to_repr}
-
-///|
-pub extend RunsReply with FromJson::{from_json}
-
-///|
-pub extend RunsReply with Eq::{equal, not_equal}
-
-///|
-pub extend RunsReply with ToJson::{to_json}
-
-///|
-pub extend SearchFilesReply with Debug::{to_repr}
-
-///|
-pub extend SearchFilesReply with FromJson::{from_json}
-
-///|
-pub extend SearchFilesReply with Eq::{equal, not_equal}
-
-///|
 pub extend SearchFilesReply with ToJson::{to_json}
-
-///|
-pub extend SearchTextReply with Debug::{to_repr}
-
-///|
-pub extend SearchTextReply with FromJson::{from_json}
-
-///|
-pub extend SearchTextReply with Eq::{equal, not_equal}
 
 ///|
 pub extend SearchTextReply with ToJson::{to_json}
 
 ///|
-pub extend SessionAssistantMessage with Debug::{to_repr}
-
-///|
-pub extend SessionAssistantMessage with FromJson::{from_json}
-
-///|
-pub extend SessionAssistantMessage with Eq::{equal, not_equal}
-
-///|
 pub extend SessionAssistantMessage with ToJson::{to_json}
-
-///|
-pub extend SessionDocument with Debug::{to_repr}
-
-///|
-pub extend SessionDocument with FromJson::{from_json}
-
-///|
-pub extend SessionDocument with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionDocument with ToJson::{to_json}
 
 ///|
-pub extend SessionEvent with Debug::{to_repr}
-
-///|
-pub extend SessionEvent with FromJson::{from_json}
-
-///|
-pub extend SessionEvent with Eq::{equal, not_equal}
-
-///|
 pub extend SessionEvent with ToJson::{to_json}
-
-///|
-pub extend SessionGroup with Debug::{to_repr}
-
-///|
-pub extend SessionGroup with FromJson::{from_json}
-
-///|
-pub extend SessionGroup with Eq::{equal, not_equal}
-
-///|
-pub extend SessionGroup with ToJson::{to_json}
-
-///|
-pub extend SessionItem with Debug::{to_repr}
-
-///|
-pub extend SessionItem with FromJson::{from_json}
-
-///|
-pub extend SessionItem with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionItem with ToJson::{to_json}
 
 ///|
-pub extend SessionListEntry with Debug::{to_repr}
-
-///|
-pub extend SessionListEntry with FromJson::{from_json}
-
-///|
-pub extend SessionListEntry with Eq::{equal, not_equal}
-
-///|
-pub extend SessionListEntry with ToJson::{to_json}
-
-///|
-pub extend SessionModelSettings with Debug::{to_repr}
-
-///|
-pub extend SessionModelSettings with FromJson::{from_json}
-
-///|
-pub extend SessionModelSettings with Eq::{equal, not_equal}
-
-///|
-pub extend SessionModelSettings with ToJson::{to_json}
-
-///|
-pub extend SessionRuntimeNotice with Debug::{to_repr}
-
-///|
-pub extend SessionRuntimeNotice with FromJson::{from_json}
-
-///|
-pub extend SessionRuntimeNotice with Eq::{equal, not_equal}
-
-///|
-pub extend SessionRuntimeNotice with ToJson::{to_json}
-
-///|
-pub extend SessionSummary with Debug::{to_repr}
-
-///|
-pub extend SessionSummary with FromJson::{from_json}
-
-///|
-pub extend SessionSummary with Eq::{equal, not_equal}
-
-///|
-pub extend SessionSummary with ToJson::{to_json}
-
-///|
-pub extend SessionTerminal with Debug::{to_repr}
-
-///|
-pub extend SessionTerminal with FromJson::{from_json}
-
-///|
-pub extend SessionTerminal with Eq::{equal, not_equal}
-
-///|
-pub extend SessionTerminal with ToJson::{to_json}
-
-///|
-pub extend SessionToolCall with Debug::{to_repr}
-
-///|
-pub extend SessionToolCall with FromJson::{from_json}
-
-///|
-pub extend SessionToolCall with Eq::{equal, not_equal}
-
-///|
-pub extend SessionToolCall with ToJson::{to_json}
-
-///|
-pub extend SessionToolResult with Debug::{to_repr}
-
-///|
-pub extend SessionToolResult with FromJson::{from_json}
-
-///|
-pub extend SessionToolResult with Eq::{equal, not_equal}
-
-///|
 pub extend SessionToolResult with ToJson::{to_json}
-
-///|
-pub extend SessionUserMessage with Debug::{to_repr}
-
-///|
-pub extend SessionUserMessage with FromJson::{from_json}
-
-///|
-pub extend SessionUserMessage with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionUserMessage with ToJson::{to_json}
 
 ///|
-pub extend SessionsReply with Debug::{to_repr}
-
-///|
-pub extend SessionsReply with FromJson::{from_json}
-
-///|
-pub extend SessionsReply with Eq::{equal, not_equal}
-
-///|
 pub extend SessionsReply with ToJson::{to_json}
-
-///|
-pub extend SkillsCatalogReply with Debug::{to_repr}
-
-///|
-pub extend SkillsCatalogReply with FromJson::{from_json}
-
-///|
-pub extend SkillsCatalogReply with Eq::{equal, not_equal}
 
 ///|
 pub extend SkillsCatalogReply with ToJson::{to_json}
 
 ///|
-pub extend StartReply with Debug::{to_repr}
-
-///|
-pub extend StartReply with FromJson::{from_json}
-
-///|
-pub extend StartReply with Eq::{equal, not_equal}
-
-///|
 pub extend StartReply with ToJson::{to_json}
-
-///|
-pub extend StatFilesReply with Debug::{to_repr}
-
-///|
-pub extend StatFilesReply with FromJson::{from_json}
-
-///|
-pub extend StatFilesReply with Eq::{equal, not_equal}
 
 ///|
 pub extend StatFilesReply with ToJson::{to_json}
 
 ///|
-pub extend SteerReply with Debug::{to_repr}
-
-///|
-pub extend SteerReply with FromJson::{from_json}
-
-///|
-pub extend SteerReply with Eq::{equal, not_equal}
-
-///|
 pub extend SteerReply with ToJson::{to_json}
-
-///|
-pub extend QueueReply with Debug::{to_repr}
-
-///|
-pub extend QueueReply with FromJson::{from_json}
-
-///|
-pub extend QueueReply with Eq::{equal, not_equal}
-
-///|
-pub extend QueueReply with ToJson::{to_json}
-
-///|
-pub extend TerminalOpenReply with Debug::{to_repr}
-
-///|
-pub extend TerminalOpenReply with FromJson::{from_json}
-
-///|
-pub extend TerminalOpenReply with Eq::{equal, not_equal}
-
-///|
-pub extend TerminalOpenReply with ToJson::{to_json}
-
-///|
-pub extend TextSearchError with Debug::{to_repr}
-
-///|
-pub extend TextSearchError with Eq::{equal, not_equal}
-
-///|
-pub extend TextSearchMatch with Debug::{to_repr}
-
-///|
-pub extend TextSearchMatch with FromJson::{from_json}
-
-///|
-pub extend TextSearchMatch with Eq::{equal, not_equal}
-
-///|
-pub extend TextSearchMatch with ToJson::{to_json}
-
-///|
-pub extend TextSearchRange with Debug::{to_repr}
-
-///|
-pub extend TextSearchRange with FromJson::{from_json}
-
-///|
-pub extend TextSearchRange with Eq::{equal, not_equal}
-
-///|
-pub extend TextSearchRange with ToJson::{to_json}
-
-///|
-pub extend UninstallSkillReply with Debug::{to_repr}
-
-///|
-pub extend UninstallSkillReply with FromJson::{from_json}
-
-///|
-pub extend UninstallSkillReply with Eq::{equal, not_equal}
 
 ///|
 pub extend UninstallSkillReply with ToJson::{to_json}
 
 ///|
-pub extend WorkspacesReply with Debug::{to_repr}
-
-///|
-pub extend WorkspacesReply with FromJson::{from_json}
-
-///|
-pub extend WorkspacesReply with Eq::{equal, not_equal}
-
-///|
 pub extend WorkspacesReply with ToJson::{to_json}
-
-///|
-pub extend WorktreeCreateReply with Debug::{to_repr}
-
-///|
-pub extend WorktreeCreateReply with FromJson::{from_json}
-
-///|
-pub extend WorktreeCreateReply with Eq::{equal, not_equal}
-
-///|
-pub extend WorktreeCreateReply with ToJson::{to_json}
-
-///|
-pub extend WorktreeCreateResult with Debug::{to_repr}
-
-///|
-pub extend WorktreeCreateResult with FromJson::{from_json}
-
-///|
-pub extend WorktreeCreateResult with Eq::{equal, not_equal}
 
 ///|
 pub extend WorktreeCreateResult with ToJson::{to_json}
 
 ///|
-pub extend WorktreeInfo with Debug::{to_repr}
-
-///|
-pub extend WorktreeInfo with FromJson::{from_json}
-
-///|
-pub extend WorktreeInfo with Eq::{equal, not_equal}
-
-///|
 pub extend WorktreeInfo with ToJson::{to_json}
-
-///|
-pub extend WorktreesReply with Debug::{to_repr}
-
-///|
-pub extend WorktreesReply with FromJson::{from_json}
-
-///|
-pub extend WorktreesReply with Eq::{equal, not_equal}
-
-///|
-pub extend WorktreesReply with ToJson::{to_json}
-
-///|
-pub extend SearchSemanticReply with Debug::{to_repr}
-
-///|
-pub extend SearchSemanticReply with FromJson::{from_json}
-
-///|
-pub extend SearchSemanticReply with Eq::{equal, not_equal}
-
-///|
-pub extend SearchSemanticReply with ToJson::{to_json}
-
-///|
-pub extend SemanticContextLine with Debug::{to_repr}
-
-///|
-pub extend SemanticContextLine with FromJson::{from_json}
-
-///|
-pub extend SemanticContextLine with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticContextLine with ToJson::{to_json}
-
-///|
-pub extend SemanticSearchError with Debug::{to_repr}
-
-///|
-pub extend SemanticSearchError with FromJson::{from_json}
-
-///|
-pub extend SemanticSearchError with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticSearchError with ToJson::{to_json}
-
-///|
-pub extend SemanticSearchHit with Debug::{to_repr}
-
-///|
-pub extend SemanticSearchHit with FromJson::{from_json}
-
-///|
-pub extend SemanticSearchHit with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticSearchHit with ToJson::{to_json}
-
-///|
-pub extend RevealPathReply with Debug::{to_repr}
-
-///|
-pub extend RevealPathReply with FromJson::{from_json}
-
-///|
-pub extend RevealPathReply with Eq::{equal, not_equal}
 
 ///|
 pub extend RevealPathReply with ToJson::{to_json}

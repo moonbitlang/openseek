@@ -43,15 +43,6 @@ pub impl ToJson for GithubCheckoutReply with fn to_json(self) {
 }
 
 ///|
-pub extend GithubCheckoutReply with Eq::{equal, not_equal}
-
-///|
-pub extend GithubCheckoutReply with Debug::{to_repr}
-
-///|
-pub extend GithubCheckoutReply with FromJson::{from_json}
-
-///|
 pub extend GithubCheckoutReply with ToJson::{to_json}
 
 ///|
@@ -142,33 +133,3 @@ pub impl ToJson for GithubCheckoutStatus with fn to_json(self) {
   }
   Json(fields)
 }
-
-///|
-pub extend GithubCheckoutChanges with Eq::{equal, not_equal}
-
-///|
-pub extend GithubCheckoutStatus with Eq::{equal, not_equal}
-
-///|
-pub extend GithubCheckoutPayload with ToJson::{to_json}
-
-///|
-pub extend GithubCheckoutPayload with FromJson::{from_json}
-
-///|
-pub extend GithubCheckoutStatus with ToJson::{to_json}
-
-///|
-pub extend GithubCheckoutStatus with FromJson::{from_json}
-
-///|
-pub extend GithubCheckoutChanges with Debug::{to_repr}
-
-///|
-pub extend GithubCheckoutPayload with Eq::{equal, not_equal}
-
-///|
-pub extend GithubCheckoutPayload with Debug::{to_repr}
-
-///|
-pub extend GithubCheckoutStatus with Debug::{to_repr}

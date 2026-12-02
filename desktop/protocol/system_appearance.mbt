@@ -8,15 +8,3 @@ pub impl FromJson for AppSystemAppearanceReply with fn from_json(json, path) {
 pub impl ToJson for AppSystemAppearanceReply with fn to_json(self) {
   { "dark": Json(self.dark) }
 }
-
-///|
-pub extend AppSystemAppearanceReply with Debug::{to_repr}
-
-///|
-pub extend AppSystemAppearanceReply with Eq::{equal, not_equal}
-
-///|
-pub extend AppSystemAppearanceReply with FromJson::{from_json}
-
-///|
-pub extend AppSystemAppearanceReply with ToJson::{to_json}

@@ -26,12 +26,10 @@ pub(all) enum DocumentChange {
   DocumentDeleted(@common.Uri)
   DocumentChangeFailed(uri~ : @common.Uri, error~ : DocumentError)
 }
-pub fn DocumentChange::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 type DocumentContent
 pub fn DocumentContent::DocumentContent(String, display_name? : String, language_id? : String, revision? : String) -> Self
-pub fn DocumentContent::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub struct DocumentError {
@@ -42,7 +40,6 @@ pub struct DocumentError {
 pub fn DocumentError::DocumentError(FileSystemProviderErrorCode, String, uri? : @common.Uri) -> Self
 pub fn DocumentError::to_file_system_error(Self) -> FileSystemProviderError
 pub fn DocumentError::to_json(Self) -> @json.Json
-pub fn DocumentError::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for DocumentError
 
 #derive(@debug.Debug)
@@ -51,8 +48,6 @@ pub(all) enum DocumentReadResult {
   DocumentNotFound(@common.Uri)
   DocumentReadFailed(DocumentError)
 }
-pub fn DocumentReadResult::to_json(Self) -> @json.Json
-pub fn DocumentReadResult::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for DocumentReadResult
 
 #derive(@debug.Debug)
@@ -75,8 +70,6 @@ pub fn DocumentSnapshot::line_text(Self, Int32) -> String
 pub fn DocumentSnapshot::offset_at_position(Self, @common.Position) -> Int32
 pub fn DocumentSnapshot::position_at_offset(Self, Int32) -> @common.Position
 pub fn DocumentSnapshot::slice(Self, @common.OffsetRange) -> String
-pub fn DocumentSnapshot::to_json(Self) -> @json.Json
-pub fn DocumentSnapshot::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for DocumentSnapshot
 
 #derive(@debug.Debug)
@@ -84,8 +77,6 @@ pub(all) struct FileChange {
   uri : @common.Uri
   change_type : FileChangeType
 }
-pub fn FileChange::to_json(Self) -> @json.Json
-pub fn FileChange::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for FileChange
 
 #derive(Eq, @debug.Debug)
@@ -94,16 +85,12 @@ pub(all) enum FileChangeType {
   Changed
   Deleted
 }
-pub fn FileChangeType::equal(Self, Self) -> Bool
-pub fn FileChangeType::not_equal(Self, Self) -> Bool
-pub fn FileChangeType::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) enum FileReadResult {
   FileReadOk(DocumentContent)
   FileReadError(FileSystemProviderError)
 }
-pub fn FileReadResult::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub struct FileSystemProviderError {
@@ -112,8 +99,6 @@ pub struct FileSystemProviderError {
   uri : @common.Uri?
 }
 pub fn FileSystemProviderError::FileSystemProviderError(FileSystemProviderErrorCode, String, uri? : @common.Uri) -> Self
-pub fn FileSystemProviderError::to_json(Self) -> @json.Json
-pub fn FileSystemProviderError::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for FileSystemProviderError
 
 #derive(Eq, @debug.Debug)
@@ -127,10 +112,7 @@ pub(all) enum FileSystemProviderErrorCode {
   InvalidUri
   InvalidData
 }
-pub fn FileSystemProviderErrorCode::equal(Self, Self) -> Bool
 pub fn FileSystemProviderErrorCode::from_string(String) -> Self
-pub fn FileSystemProviderErrorCode::not_equal(Self, Self) -> Bool
-pub fn FileSystemProviderErrorCode::to_repr(Self) -> @debug.Repr
 pub fn FileSystemProviderErrorCode::to_string(Self) -> String
 
 pub(all) struct FileWatch {
@@ -143,18 +125,12 @@ pub(all) enum SourceError {
   MissingPath
   InvalidPath
 }
-pub fn SourceError::equal(Self, Self) -> Bool
-pub fn SourceError::not_equal(Self, Self) -> Bool
-pub fn SourceError::to_repr(Self) -> @debug.Repr
 pub fn SourceError::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
 type SourcePath
 pub fn SourcePath::display_name(Self) -> String
-pub fn SourcePath::equal(Self, Self) -> Bool
 pub fn SourcePath::normalize_root_relative_path(String) -> SourcePathResult
-pub fn SourcePath::not_equal(Self, Self) -> Bool
-pub fn SourcePath::to_repr(Self) -> @debug.Repr
 pub fn SourcePath::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
@@ -162,9 +138,6 @@ pub enum SourcePathResult {
   ParsedSourcePath(SourcePath)
   SourcePathError(SourceError)
 }
-pub fn SourcePathResult::equal(Self, Self) -> Bool
-pub fn SourcePathResult::not_equal(Self, Self) -> Bool
-pub fn SourcePathResult::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub struct WatchOptions {
@@ -172,17 +145,13 @@ pub struct WatchOptions {
   excludes : Array[String]
 }
 pub fn WatchOptions::default() -> Self
-pub fn WatchOptions::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WorkspaceEntryKind {
   File
   Directory
 }
-pub fn WorkspaceEntryKind::equal(Self, Self) -> Bool
 pub fn WorkspaceEntryKind::from_string(String) -> Self?
-pub fn WorkspaceEntryKind::not_equal(Self, Self) -> Bool
-pub fn WorkspaceEntryKind::to_repr(Self) -> @debug.Repr
 pub fn WorkspaceEntryKind::to_string(Self) -> String
 
 #derive(@debug.Debug)
@@ -190,7 +159,6 @@ pub(all) enum WorkspaceResolveResult {
   WorkspaceResolved(WorkspaceStat)
   WorkspaceResolveError(FileSystemProviderError)
 }
-pub fn WorkspaceResolveResult::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct WorkspaceStat {
@@ -199,7 +167,6 @@ pub(all) struct WorkspaceStat {
   kind : WorkspaceEntryKind
   children : Array[WorkspaceStat]?
 }
-pub fn WorkspaceStat::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

@@ -21,12 +21,6 @@ pub(all) struct Capture {
 }
 
 ///|
-pub extend Region with Eq::{equal, not_equal}
-
-///|
-pub extend Capture with Eq::{equal, not_equal}
-
-///|
 /// Rotate normalized page coordinates clockwise with the displayed PDF page.
 pub fn Region::rotated(self : Region, degrees : Int32) -> Region {
   match degrees {

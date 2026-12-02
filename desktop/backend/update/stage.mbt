@@ -252,6 +252,3 @@ async fn team_identifier(app_path : String) -> String? {
     NoTeam | Unreadable(_) => None
   }
 }
-
-///|
-pub extend UpdateError with Show::{output, to_string}

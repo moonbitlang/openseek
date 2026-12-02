@@ -26,10 +26,8 @@ pub enum Model {
 pub fn Model::Model() -> Self
 pub fn Model::add_device_dialog(Self, @i18n.Locale) -> @html.Html
 pub fn Model::dialog(Self, @i18n.Locale) -> @html.Html
-pub fn Model::equal(Self, Self) -> Bool
 pub fn Model::list(Self, @i18n.Locale) -> @html.Html
 pub fn Model::load(@cmd.Cmd) -> (@cmd.Cmd, Self)
-pub fn Model::not_equal(Self, Self) -> Bool
 pub fn Model::open(Self, @cmd.Cmd) -> (@cmd.Cmd, Self)
 pub fn Model::open_add_device(Self, @cmd.Cmd) -> (@cmd.Cmd, Self)
 pub fn Model::update(Msg) -> Self
@@ -46,9 +44,6 @@ pub(all) enum Os {
   Linux
   Android
 }
-pub fn Os::equal(Self, Self) -> Bool
-pub fn Os::not_equal(Self, Self) -> Bool
-pub fn Os::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub struct Target {
@@ -57,8 +52,6 @@ pub struct Target {
   url : String
   size : Int64?
 }
-pub fn Target::equal(Self, Self) -> Bool
-pub fn Target::not_equal(Self, Self) -> Bool
 
 // Type aliases
 

@@ -142,21 +142,6 @@ pub(all) struct SessionListItem {
 }
 
 ///|
-pub extend ItemKind with Eq::{equal, not_equal}
-
-///|
-pub extend ToolCall with Eq::{equal, not_equal}
-
-///|
-pub extend ToolOutcome with Eq::{equal, not_equal}
-
-///|
-pub extend SessionListItem with Eq::{equal, not_equal}
-
-///|
-pub extend TranscriptItem with Eq::{equal, not_equal}
-
-///|
 /// Only durable successful turn boundaries can back a Fork action.
 pub fn TranscriptItem::fork_through(self : TranscriptItem) -> Int32? {
   match self.kind {

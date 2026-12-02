@@ -7,9 +7,6 @@ pub(all) enum RequestFailure {
 }
 
 ///|
-pub extend RequestFailure with Eq::{equal, not_equal}
-
-///|
 fn RequestFailure::text(self : RequestFailure, locale : @i18n.Locale) -> String {
   match self {
     Cloud(failure) => failure.text(locale)

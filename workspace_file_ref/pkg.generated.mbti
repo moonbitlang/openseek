@@ -33,18 +33,12 @@ pub enum FileKind {
   Text
   Generic
 }
-pub fn FileKind::equal(Self, Self) -> Bool
-pub fn FileKind::not_equal(Self, Self) -> Bool
-pub fn FileKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum MarkdownPart {
   Text(String)
   File(WorkspaceFileRef)
 }
-pub fn MarkdownPart::equal(Self, Self) -> Bool
-pub fn MarkdownPart::not_equal(Self, Self) -> Bool
-pub fn MarkdownPart::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct WorkspaceFileRef {
@@ -55,9 +49,6 @@ pub struct WorkspaceFileRef {
   artifact : Bool
 }
 pub fn WorkspaceFileRef::artifact_path(Self) -> String?
-pub fn WorkspaceFileRef::equal(Self, Self) -> Bool
-pub fn WorkspaceFileRef::not_equal(Self, Self) -> Bool
-pub fn WorkspaceFileRef::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

@@ -21,13 +21,4 @@ pub impl ToJson for AppFocusedBrowserReply with fn to_json(self) {
 }
 
 ///|
-pub extend AppFocusedBrowserReply with Debug::{to_repr}
-
-///|
-pub extend AppFocusedBrowserReply with Eq::{equal, not_equal}
-
-///|
-pub extend AppFocusedBrowserReply with FromJson::{from_json}
-
-///|
 pub extend AppFocusedBrowserReply with ToJson::{to_json}

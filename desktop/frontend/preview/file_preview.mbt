@@ -8,9 +8,6 @@ enum FileObservation {
 }
 
 ///|
-pub extend FileObservation with Eq::{equal, not_equal}
-
-///|
 fn PageState::local_file(self : PageState) -> @common.Uri? {
   self.url
   .bind(@uri.local_file_path)

@@ -41,8 +41,6 @@ pub suberror GithubError {
   InvalidRequest(String)
   DraftsUnavailable
 }
-pub fn GithubError::output(Self, &Logger) -> Unit
-pub fn GithubError::to_string(Self) -> String
 pub impl Show for GithubError
 
 // Types and methods

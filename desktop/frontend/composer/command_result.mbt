@@ -33,9 +33,6 @@ pub(all) struct ShellCommand {
 }
 
 ///|
-pub extend ShellCommand with Eq::{equal, not_equal}
-
-///|
 #derive(Eq)
 priv struct ResultSubmission {
   id : String

@@ -118,13 +118,4 @@ pub impl ToJson for BrowserEventPayload with fn to_json(self) {
 }
 
 ///|
-pub extend BrowserEventPayload with Debug::{to_repr}
-
-///|
-pub extend BrowserEventPayload with Eq::{equal, not_equal}
-
-///|
 pub extend BrowserEventPayload with ToJson::{to_json}
-
-///|
-pub extend BrowserEventPayload with FromJson::{from_json}

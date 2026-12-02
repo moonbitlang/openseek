@@ -53,16 +53,12 @@ pub(all) enum ArtifactInteraction {
 #derive(Eq)
 type Input
 pub fn Input::Input(locale? : @i18n.Locale, dark_mode? : Bool, minimal? : Bool, source~ : Source, focused? : @interop.ChannelId, identity? : String, active_session~ : String, archived? : Bool, can_fork? : Bool, fork_busy? : Bool, edit_busy? : Bool, forking? : Int32, editable_users? : Array[Int32], scroll? : ScrollPosition, older_history? : Bool, loading_older_history? : Bool, project_label? : String, current_project~ : @common.Uri?, projects~ : Array[ProjectChoice], can_choose_project~ : Bool, project_menu_open~ : Bool, project_query~ : String, root~ : @common.Uri?, items~ : Array[VisibleRow], run? : @transcript.RunHeartbeat, streaming_response~ : String?, streaming_reasoning? : String, reasoning_complete? : Bool, streaming_identity~ : String) -> Self
-pub fn Input::equal(Self, Self) -> Bool
-pub fn Input::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct ProjectChoice {
   root : @common.Uri
   label : String
 }
-pub fn ProjectChoice::equal(Self, Self) -> Bool
-pub fn ProjectChoice::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 type ScrollAnchor
@@ -78,8 +74,6 @@ pub(all) enum Source {
   OpenSeek
   Codex
 }
-pub fn Source::equal(Self, Self) -> Bool
-pub fn Source::not_equal(Self, Self) -> Bool
 pub fn Source::wire(Self) -> String
 
 #derive(Eq)
@@ -89,9 +83,7 @@ pub(all) struct VisibleRow {
   turn : String?
   streaming : Bool
 }
-pub fn VisibleRow::equal(Self, Self) -> Bool
 pub fn VisibleRow::history(Array[@transcript.TranscriptItem]) -> Array[Self]
-pub fn VisibleRow::not_equal(Self, Self) -> Bool
 
 // Type aliases
 

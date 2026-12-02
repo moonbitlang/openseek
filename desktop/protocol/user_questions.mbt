@@ -162,61 +162,10 @@ pub impl FromJson for UserQuestionAnswer with fn from_json(json, path) {
 }
 
 ///|
-pub extend UserQuestion with Debug::{to_repr}
-
-///|
-pub extend UserQuestion with Eq::{equal, not_equal}
-
-///|
-pub extend UserQuestion with ToJson::{to_json}
-
-///|
-pub extend UserQuestion with FromJson::{from_json}
-
-///|
-pub extend AskUserPayload with Debug::{to_repr}
-
-///|
-pub extend AskUserPayload with Eq::{equal, not_equal}
-
-///|
 pub extend AskUserPayload with ToJson::{to_json}
-
-///|
-pub extend AskUserPayload with FromJson::{from_json}
-
-///|
-pub extend PendingUserQuestion with Debug::{to_repr}
-
-///|
-pub extend PendingUserQuestion with Eq::{equal, not_equal}
-
-///|
-pub extend PendingUserQuestion with ToJson::{to_json}
-
-///|
-pub extend PendingUserQuestion with FromJson::{from_json}
-
-///|
-pub extend UserQuestionSnapshot with Debug::{to_repr}
-
-///|
-pub extend UserQuestionSnapshot with Eq::{equal, not_equal}
 
 ///|
 pub extend UserQuestionSnapshot with ToJson::{to_json}
 
 ///|
-pub extend UserQuestionSnapshot with FromJson::{from_json}
-
-///|
-pub extend UserQuestionAnswer with Debug::{to_repr}
-
-///|
-pub extend UserQuestionAnswer with Eq::{equal, not_equal}
-
-///|
 pub extend UserQuestionAnswer with ToJson::{to_json}
-
-///|
-pub extend UserQuestionAnswer with FromJson::{from_json}

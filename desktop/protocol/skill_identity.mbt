@@ -17,13 +17,4 @@ pub impl ToJson for RegistrySkillIdentity with fn to_json(self) {
 }
 
 ///|
-pub extend RegistrySkillIdentity with Debug::{to_repr}
-
-///|
-pub extend RegistrySkillIdentity with Eq::{equal, not_equal}
-
-///|
-pub extend RegistrySkillIdentity with FromJson::{from_json}
-
-///|
 pub extend RegistrySkillIdentity with ToJson::{to_json}

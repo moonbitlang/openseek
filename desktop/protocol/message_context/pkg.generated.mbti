@@ -19,9 +19,6 @@ pub(all) enum Context {
   UserQuestionResponse(request_id~ : String, questions~ : Array[@protocol.UserQuestion], answers~ : Map[String, String]?)
 }
 pub fn Context::encode(Self) -> String
-pub fn Context::equal(Self, Self) -> Bool
-pub fn Context::not_equal(Self, Self) -> Bool
-pub fn Context::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

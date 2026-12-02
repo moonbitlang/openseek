@@ -122,6 +122,3 @@ pub fn Location::path(self : Location) -> String? {
   }
   Some("/device/\{@percent.encode(device)}/\{suffix}")
 }
-
-///|
-pub extend RouteError with Eq::{equal, not_equal}

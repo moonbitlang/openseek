@@ -83,40 +83,10 @@ pub impl ToJson for BrowserPickReply with fn to_json(self) {
 }
 
 ///|
-pub extend BrowserElement with Debug::{to_repr}
-
-///|
-pub extend BrowserElement with Eq::{equal, not_equal}
-
-///|
 pub extend BrowserElement with ToJson::{to_json}
 
 ///|
-pub extend BrowserElement with FromJson::{from_json}
-
-///|
-pub extend BrowserPickPayload with Debug::{to_repr}
-
-///|
-pub extend BrowserPickPayload with Eq::{equal, not_equal}
-
-///|
-pub extend BrowserPickPayload with ToJson::{to_json}
-
-///|
-pub extend BrowserPickPayload with FromJson::{from_json}
-
-///|
-pub extend BrowserPickReply with Debug::{to_repr}
-
-///|
-pub extend BrowserPickReply with Eq::{equal, not_equal}
-
-///|
 pub extend BrowserPickReply with ToJson::{to_json}
-
-///|
-pub extend BrowserPickReply with FromJson::{from_json}
 
 ///|
 test "browser snapshot optional selector and required fields are explicit" {

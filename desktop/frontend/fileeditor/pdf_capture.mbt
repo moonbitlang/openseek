@@ -105,12 +105,6 @@ fn State::sync_pdf_capture(self : State, ctx : Ctx) -> (@cmd.Cmd, State) {
 }
 
 ///|
-pub extend PdfCapturePreview with Eq::{equal, not_equal}
-
-///|
-pub extend PdfCaptureDraft with Eq::{equal, not_equal}
-
-///|
 /// Use the shared Office mention envelope for screenshot feedback. Region
 /// geometry has no text-range reference that office.read can resolve.
 fn PdfCapturePreview::materialized_selection(

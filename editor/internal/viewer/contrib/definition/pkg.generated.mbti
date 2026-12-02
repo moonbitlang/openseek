@@ -26,19 +26,13 @@ pub(all) struct DefinitionRequestStamp {
   sequence : Int32
   target : DefinitionTargetFingerprint
 }
-pub fn DefinitionRequestStamp::equal(Self, Self) -> Bool
-pub fn DefinitionRequestStamp::not_equal(Self, Self) -> Bool
-pub fn DefinitionRequestStamp::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 type DefinitionTargetFingerprint
-pub fn DefinitionTargetFingerprint::equal(Self, Self) -> Bool
 pub fn DefinitionTargetFingerprint::from_model(@model.TextModel, Int32, @common.Position, @model.WordAtPosition) -> Self
 pub fn DefinitionTargetFingerprint::is_current(Self, @model.TextModel, Int32) -> Bool
-pub fn DefinitionTargetFingerprint::not_equal(Self, Self) -> Bool
 pub fn DefinitionTargetFingerprint::position(Self) -> @common.Position
 pub fn DefinitionTargetFingerprint::same_word(Self, Self) -> Bool
-pub fn DefinitionTargetFingerprint::to_repr(Self) -> @debug.Repr
 pub fn DefinitionTargetFingerprint::word_range(Self) -> @common.Range
 
 // Type aliases

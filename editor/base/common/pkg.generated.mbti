@@ -65,7 +65,6 @@ pub fn uri_to_fs_path(Uri, Bool) -> String
 pub suberror UriError {
   UriError(String)
 }
-pub fn UriError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 type CharacterClassifier
@@ -115,14 +114,11 @@ pub(all) struct LineRange {
 }
 pub fn LineRange::LineRange(Int32, Int32) -> Self
 pub fn LineRange::contains(Self, Int32) -> Bool
-pub fn LineRange::equal(Self, Self) -> Bool
 pub fn LineRange::equals(Self, Self) -> Bool
 pub fn LineRange::is_empty(Self) -> Bool
 pub fn LineRange::join(Self, Self) -> Self
 pub fn LineRange::join_many(Array[Array[Self]]) -> Array[Self]
 pub fn LineRange::length(Self) -> Int32
-pub fn LineRange::not_equal(Self, Self) -> Bool
-pub fn LineRange::to_repr(Self) -> @debug.Repr
 pub fn LineRange::to_string(Self) -> String
 
 type LineRangeSet
@@ -145,14 +141,11 @@ pub fn OffsetRange::OffsetRange(Int32, Int32) -> Self
 pub fn OffsetRange::add_range(Self, Array[Self]) -> Unit
 pub fn OffsetRange::contains(Self, Int32) -> Bool
 pub fn OffsetRange::empty_at(Int32) -> Self
-pub fn OffsetRange::equal(Self, Self) -> Bool
 pub fn OffsetRange::equals(Self, Self) -> Bool
 pub fn OffsetRange::from_to(Int32, Int32) -> Self
 pub fn OffsetRange::is_empty(Self) -> Bool
 pub fn OffsetRange::length(Self) -> Int32
-pub fn OffsetRange::not_equal(Self, Self) -> Bool
 pub fn OffsetRange::of_length(Int32) -> Self
-pub fn OffsetRange::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Position {
@@ -162,12 +155,9 @@ pub(all) struct Position {
 pub fn Position::Position(Int32, Int32) -> Self
 pub fn Position::compare(Self, Self) -> Int32
 pub fn Position::delta(Self, delta_line_number? : Int32, delta_column? : Int32) -> Self
-pub fn Position::equal(Self, Self) -> Bool
 pub fn Position::equals(Self, Self) -> Bool
 pub fn Position::is_before(Self, Self) -> Bool
 pub fn Position::is_before_or_equal(Self, Self) -> Bool
-pub fn Position::not_equal(Self, Self) -> Bool
-pub fn Position::to_repr(Self) -> @debug.Repr
 pub fn Position::with_(Self, line_number? : Int32, column? : Int32) -> Self
 
 type Posix
@@ -195,17 +185,14 @@ pub fn Range::are_intersecting_or_touching(Self, Self) -> Bool
 pub fn Range::compare_ranges_using_starts(Self, Self) -> Int32
 pub fn Range::contains_position(Self, Position) -> Bool
 pub fn Range::contains_range(Self, Self) -> Bool
-pub fn Range::equal(Self, Self) -> Bool
 pub fn Range::from_positions(Position, Position) -> Self
 pub fn Range::get_end_position(Self) -> Position
 pub fn Range::get_start_position(Self) -> Position
 pub fn Range::intersect_ranges(Self, Self) -> Self?
 pub fn Range::is_empty(Self) -> Bool
-pub fn Range::not_equal(Self, Self) -> Bool
 pub fn Range::plus_range(Self, Self) -> Self
 pub fn Range::set_end_position(Self, Int32, Int32) -> Self
 pub fn Range::strict_contains_range(Self, Self) -> Bool
-pub fn Range::to_repr(Self) -> @debug.Repr
 pub fn Range::to_string(Self) -> String
 
 pub struct Uri {
@@ -216,16 +203,11 @@ pub struct Uri {
   fragment : String
   // private fields
 }
-pub fn Uri::equal(Self, Self) -> Bool
 pub fn Uri::file(String) -> Self
 pub fn Uri::from(scheme~ : String, authority? : String, path? : String, query? : String, fragment? : String, strict? : Bool) -> Self raise UriError
 pub fn Uri::fs_path(Self) -> String
-pub fn Uri::hash(Self) -> Int32
-pub fn Uri::hash_combine(Self, Hasher) -> Unit
 pub fn Uri::join_path(Self, Array[String]) -> Self
-pub fn Uri::not_equal(Self, Self) -> Bool
 pub fn Uri::parse(String, strict? : Bool) -> Self raise UriError
-pub fn Uri::to_repr(Self) -> @debug.Repr
 pub fn Uri::to_string(Self, skip_encoding? : Bool) -> String
 pub fn Uri::with_(Self, scheme? : String, authority? : String, path? : String, query? : String, fragment? : String) -> Self raise UriError
 pub impl Eq for Uri

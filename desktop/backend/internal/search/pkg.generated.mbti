@@ -39,7 +39,6 @@ pub suberror SearchError {
   IndexingFailed(String)
   RankingFailed(String)
 }
-pub fn SearchError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 type FileSearchService

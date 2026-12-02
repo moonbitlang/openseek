@@ -69,18 +69,3 @@ pub impl ToJson for PreviewOpenRequest with fn to_json(self) {
       }
   }
 }
-
-///|
-pub extend PreviewOpenArgs with FromJson::{from_json}
-
-///|
-pub extend PreviewOpenRequest with Debug::{to_repr}
-
-///|
-pub extend PreviewOpenRequest with Eq::{equal, not_equal}
-
-///|
-pub extend PreviewOpenRequest with FromJson::{from_json}
-
-///|
-pub extend PreviewOpenRequest with ToJson::{to_json}

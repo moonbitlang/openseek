@@ -41,8 +41,6 @@ pub(all) enum CompactionPhase {
   Queued
   Compacting
 }
-pub fn CompactionPhase::equal(Self, Self) -> Bool
-pub fn CompactionPhase::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum Delivery {
@@ -50,8 +48,6 @@ pub(all) enum Delivery {
   Rejected
   Unknown
 }
-pub fn Delivery::equal(Self, Self) -> Bool
-pub fn Delivery::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct GoalCommand {
@@ -59,32 +55,23 @@ pub(all) struct GoalCommand {
   request : GoalRequest
   since : Int32
 }
-pub fn GoalCommand::equal(Self, Self) -> Bool
-pub fn GoalCommand::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct GoalEdit {
   draft : String
 }
-pub fn GoalEdit::equal(Self, Self) -> Bool
-pub fn GoalEdit::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum GoalRequest {
   Setting(String)
   Clearing
 }
-pub fn GoalRequest::equal(Self, Self) -> Bool
-pub fn GoalRequest::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Reasoning {
   content : String
   complete : Bool
 }
-pub fn Reasoning::equal(Self, Self) -> Bool
-pub fn Reasoning::not_equal(Self, Self) -> Bool
-pub fn Reasoning::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) struct State {
@@ -99,13 +86,11 @@ pub fn State::act(Self, Action, String, Int32, running~ : Bool) -> (Self, @opens
 pub fn State::awaits(Self, @openseek_protocol.Command, String) -> Bool
 pub fn State::delivered(Self, @openseek_protocol.Command, String, Delivery) -> Self
 pub fn State::empty() -> Self
-pub fn State::equal(Self, Self) -> Bool
 pub fn State::event(Self, @openseek_protocol.Event, live_goal? : Bool) -> Self
 pub fn State::host_failed(Self) -> Self
 pub fn State::input(Self) -> @composer.GoalInput
 pub fn State::is_compact_queued(Self) -> Bool
 pub fn State::is_compacting(Self) -> Bool
-pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::observe_compaction(Self, queued~ : Bool, compacting~ : Bool, baseline~ : Bool) -> Self
 pub fn State::restore_goal(Self, @transcript.GoalStanding?, Array[(Int32, @transcript.GoalMarker)]) -> Self
 pub fn State::seed(Self) -> String
@@ -116,9 +101,7 @@ pub(all) struct Stream {
   reasoning : Reasoning?
 }
 pub fn Stream::empty() -> Self
-pub fn Stream::equal(Self, Self) -> Bool
 pub fn Stream::event(Self, @transcript.EngineEvent) -> Self
-pub fn Stream::not_equal(Self, Self) -> Bool
 pub fn Stream::visible_reasoning(Self, Array[@transcript.TranscriptItem], frontier~ : Int32) -> (String?, Bool)
 
 // Type aliases

@@ -64,12 +64,6 @@ pub impl ToJson for GithubReviewAction with fn to_json(self) {
 }
 
 ///|
-pub extend GithubReviewAction with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReviewAction with Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) enum GithubReviewReply {
   ReviewLoaded(GithubReview?)
@@ -168,12 +162,6 @@ pub impl ToJson for GithubReviewComment with fn to_json(self) {
 }
 
 ///|
-pub extend GithubReviewComment with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReviewComment with Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct GithubReviewThread {
   id : String
@@ -230,12 +218,6 @@ pub impl ToJson for GithubReviewThread with fn to_json(self) {
 }
 
 ///|
-pub extend GithubReviewThread with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReviewThread with Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct GithubReviewFile {
   path : String
@@ -264,12 +246,6 @@ pub impl ToJson for GithubReviewFile with fn to_json(self) {
   }
   Json(fields)
 }
-
-///|
-pub extend GithubReviewFile with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReviewFile with Debug::{to_repr}
 
 ///|
 #derive(Eq, Debug)
@@ -326,30 +302,6 @@ pub impl ToJson for GithubReviewFileReply with fn to_json(self) {
 }
 
 ///|
-pub extend GithubReviewFilePayload with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReviewFilePayload with Debug::{to_repr}
-
-///|
-pub extend GithubReviewFilePayload with FromJson::{from_json}
-
-///|
-pub extend GithubReviewFilePayload with ToJson::{to_json}
-
-///|
-pub extend GithubReviewFileReply with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReviewFileReply with Debug::{to_repr}
-
-///|
-pub extend GithubReviewFileReply with FromJson::{from_json}
-
-///|
-pub extend GithubReviewFileReply with ToJson::{to_json}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct GithubReview {
   url : String
@@ -383,12 +335,6 @@ pub impl ToJson for GithubReview with fn to_json(self) {
 }
 
 ///|
-pub extend GithubReview with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReview with Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct GithubReviewMutationPayload {
   cwd : String
@@ -417,67 +363,13 @@ pub impl ToJson for GithubReviewMutationPayload with fn to_json(self) {
 }
 
 ///|
-pub extend GithubReviewMutationPayload with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReviewMutationPayload with Debug::{to_repr}
-
-///|
 pub extend GithubReviewAction with ToJson::{to_json}
-
-///|
-pub extend GithubReviewAction with FromJson::{from_json}
-
-///|
-pub extend GithubReviewReply with ToJson::{to_json}
-
-///|
-pub extend GithubReviewReply with FromJson::{from_json}
-
-///|
-pub extend GithubReviewReply with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReviewReply with Debug::{to_repr}
-
-///|
-pub extend GithubReviewMutationReply with ToJson::{to_json}
-
-///|
-pub extend GithubReviewMutationReply with FromJson::{from_json}
-
-///|
-pub extend GithubReviewMutationReply with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReviewMutationReply with Debug::{to_repr}
 
 ///|
 pub extend GithubReviewComment with ToJson::{to_json}
 
 ///|
-pub extend GithubReviewComment with FromJson::{from_json}
-
-///|
-pub extend GithubReviewThread with ToJson::{to_json}
-
-///|
-pub extend GithubReviewThread with FromJson::{from_json}
-
-///|
 pub extend GithubReviewFile with ToJson::{to_json}
 
 ///|
-pub extend GithubReviewFile with FromJson::{from_json}
-
-///|
 pub extend GithubReview with ToJson::{to_json}
-
-///|
-pub extend GithubReview with FromJson::{from_json}
-
-///|
-pub extend GithubReviewMutationPayload with ToJson::{to_json}
-
-///|
-pub extend GithubReviewMutationPayload with FromJson::{from_json}

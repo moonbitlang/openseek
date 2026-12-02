@@ -15,8 +15,6 @@ pub(all) suberror ShareError {
   Oversized
   InvalidFilename
 }
-pub fn ShareError::output(Self, &Logger) -> Unit
-pub fn ShareError::to_string(Self) -> String
 pub impl Show for ShareError
 
 // Types and methods

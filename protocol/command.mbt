@@ -257,9 +257,3 @@ fn parse_command_content(line : Json) -> Result[Content, String] {
     _ => Err("expected a string \"text\" field")
   }
 }
-
-///|
-pub extend Command with Debug::{to_repr}
-
-///|
-pub extend Command with Eq::{equal, not_equal}

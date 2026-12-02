@@ -35,7 +35,6 @@ pub(all) enum ClientPacket {
   SwitchWorkspace(HostPathRequest)
 }
 pub fn ClientPacket::to_json(Self) -> @json.Json
-pub fn ClientPacket::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for ClientPacket
 
 #derive(@debug.Debug)
@@ -43,7 +42,6 @@ pub enum ClientPacketDecodeResult {
   DecodedClientPacket(ClientPacket)
   ClientPacketDecodeError(ProtocolError)
 }
-pub fn ClientPacketDecodeResult::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct DefinitionResultPayload {
@@ -52,7 +50,6 @@ pub(all) struct DefinitionResultPayload {
   revision : String
   locations : Array[@language.Location]
 }
-pub fn DefinitionResultPayload::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct DiagnosticsPayload {
@@ -60,21 +57,18 @@ pub(all) struct DiagnosticsPayload {
   revision : String
   diagnostics : Array[@language.Diagnostic]
 }
-pub fn DiagnosticsPayload::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct DirectoryResolvedPayload {
   id : String
   stat : @workspace.WorkspaceStat
 }
-pub fn DirectoryResolvedPayload::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct DocumentPayload {
   id : String
   document : @workspace.DocumentSnapshot
 }
-pub fn DocumentPayload::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct DocumentPositionRequest {
@@ -83,14 +77,12 @@ pub(all) struct DocumentPositionRequest {
   document_revision : String
   offset : Int32
 }
-pub fn DocumentPositionRequest::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct DocumentRequest {
   id : String
   uri : @common.Uri
 }
-pub fn DocumentRequest::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct DocumentRevisionRequest {
@@ -98,7 +90,6 @@ pub(all) struct DocumentRevisionRequest {
   uri : @common.Uri
   document_revision : String
 }
-pub fn DocumentRevisionRequest::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct DocumentSymbolsResultPayload {
@@ -107,7 +98,6 @@ pub(all) struct DocumentSymbolsResultPayload {
   revision : String
   symbols : Array[@language.DocumentSymbol]
 }
-pub fn DocumentSymbolsResultPayload::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct HostDirectoryEntry {
@@ -115,16 +105,12 @@ pub(all) struct HostDirectoryEntry {
   path : String
   is_workspace : Bool
 }
-pub fn HostDirectoryEntry::equal(Self, Self) -> Bool
-pub fn HostDirectoryEntry::not_equal(Self, Self) -> Bool
-pub fn HostDirectoryEntry::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct HostDirectoryListedPayload {
   id : String
   listing : HostDirectoryListing
 }
-pub fn HostDirectoryListedPayload::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct HostDirectoryListing {
@@ -132,16 +118,12 @@ pub(all) struct HostDirectoryListing {
   parent : String?
   entries : Array[HostDirectoryEntry]
 }
-pub fn HostDirectoryListing::equal(Self, Self) -> Bool
-pub fn HostDirectoryListing::not_equal(Self, Self) -> Bool
-pub fn HostDirectoryListing::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct HostPathRequest {
   id : String
   path : String
 }
-pub fn HostPathRequest::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct HoverResultPayload {
@@ -150,7 +132,6 @@ pub(all) struct HoverResultPayload {
   revision : String
   hover : @language.Hover?
 }
-pub fn HoverResultPayload::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub struct ProtocolError {
@@ -162,7 +143,6 @@ pub struct ProtocolError {
 pub fn ProtocolError::ProtocolError(ProtocolErrorCode, String, request_id? : String, provider_code? : String) -> Self
 pub fn ProtocolError::from_file_system_error(@workspace.FileSystemProviderError, request_id? : String) -> Self
 pub fn ProtocolError::to_json(Self) -> @json.Json
-pub fn ProtocolError::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for ProtocolError
 
 #derive(Eq, @debug.Debug)
@@ -174,11 +154,8 @@ pub(all) enum ProtocolErrorCode {
   ProtocolInvalidUri
   ProtocolProviderError
 }
-pub fn ProtocolErrorCode::equal(Self, Self) -> Bool
 pub fn ProtocolErrorCode::from_string(String) -> Self
 pub fn ProtocolErrorCode::label(Self) -> String
-pub fn ProtocolErrorCode::not_equal(Self, Self) -> Bool
-pub fn ProtocolErrorCode::to_repr(Self) -> @debug.Repr
 pub fn ProtocolErrorCode::to_string(Self) -> String
 
 #derive(@debug.Debug)
@@ -186,7 +163,6 @@ pub enum ProtocolNegotiation {
   ProtocolAccepted(Int32)
   ProtocolRejected(ProtocolError)
 }
-pub fn ProtocolNegotiation::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct ReferenceItem {
@@ -197,7 +173,6 @@ pub(all) struct ReferenceItem {
   line_text : String
   is_test : Bool?
 }
-pub fn ReferenceItem::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct ReferencesResultPayload {
@@ -206,7 +181,6 @@ pub(all) struct ReferencesResultPayload {
   revision : String
   references : Array[ReferenceItem]
 }
-pub fn ReferencesResultPayload::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) enum ServerPacket {
@@ -223,7 +197,6 @@ pub(all) enum ServerPacket {
   RemoteError(ProtocolError)
 }
 pub fn ServerPacket::to_json(Self) -> @json.Json
-pub fn ServerPacket::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for ServerPacket
 
 #derive(@debug.Debug)
@@ -231,7 +204,6 @@ pub enum ServerPacketDecodeResult {
   DecodedServerPacket(ServerPacket)
   ServerPacketDecodeError(ProtocolError)
 }
-pub fn ServerPacketDecodeResult::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct WorkspaceSwitchedPayload {
@@ -239,7 +211,6 @@ pub(all) struct WorkspaceSwitchedPayload {
   root : String
   name : String
 }
-pub fn WorkspaceSwitchedPayload::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

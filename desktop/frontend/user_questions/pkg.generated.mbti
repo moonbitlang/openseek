@@ -21,10 +21,7 @@ pub fn fetch(@interop.ChannelId, @cmd.Emit[Msg]) -> @cmd.Cmd
 type Model
 pub fn Model::Model() -> Self
 pub fn Model::awaits_answer(Self, String) -> Bool
-pub fn Model::equal(Self, Self) -> Bool
-pub fn Model::not_equal(Self, Self) -> Bool
 pub fn Model::reconnecting(Self) -> Self
-pub fn Model::to_repr(Self) -> @debug.Repr
 pub fn Model::update(Self, Msg, @interop.ChannelId, @cmd.Emit[Msg], submit? : (@protocol.UserQuestionAnswer, @cmd.Emit[Msg]) -> @cmd.Cmd) -> (@cmd.Cmd, Self)
 pub fn Model::view(Self, String, @i18n.Locale, Bool, @cmd.Emit[Msg]) -> @html.Html
 
@@ -34,9 +31,6 @@ pub(all) enum Msg {
   Interact(request~ : String, @question_card.Action)
   Failed(request~ : String, error~ : String)
 }
-pub fn Msg::equal(Self, Self) -> Bool
-pub fn Msg::not_equal(Self, Self) -> Bool
-pub fn Msg::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

@@ -27,9 +27,3 @@ pub(all) struct AgentFeedbackSubmittedEvent {
   agent_review_count : Int32
   reply_count : Int32
 }
-
-///|
-pub extend AgentFeedbackAddedEvent with Debug::{to_repr}
-
-///|
-pub extend AgentFeedbackSubmittedEvent with Debug::{to_repr}

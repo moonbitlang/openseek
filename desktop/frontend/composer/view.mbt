@@ -1282,9 +1282,3 @@ pub fn is_submit_shortcut(event : @dom.KeyboardEvent) -> Bool {
   !event.is_composing() &&
   !has_ime_key_code(event)
 }
-
-///|
-pub extend WorktreeChoice with Debug::{to_repr}
-
-///|
-pub extend WorktreeChoice with Eq::{equal, not_equal}

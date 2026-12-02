@@ -14,9 +14,6 @@ pub(all) enum Notice {
 }
 
 ///|
-pub extend Notice with Eq::{equal, not_equal}
-
-///|
 pub fn Notice::text(self : Notice, locale : @i18n.Locale) -> String {
   match (locale, self) {
     (_, Failure(failure)) => failure.text(locale)

@@ -328,9 +328,3 @@ pub fn CodeEditorWidget::render_lines(
     model_line_view_counts,
   })
 }
-
-///|
-pub extend CodeEditorRenderLinesDecoration with Debug::{to_repr}
-
-///|
-pub extend CodeEditorRenderLinesDecoration with Eq::{equal, not_equal}

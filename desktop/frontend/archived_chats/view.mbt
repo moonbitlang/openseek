@@ -199,15 +199,3 @@ fn view(
   }
   @ui.dialog_page(class="archived-chats-page", content)
 }
-
-///|
-pub extend GroupKind with Debug::{to_repr}
-
-///|
-pub extend GroupKind with Eq::{equal, not_equal}
-
-///|
-pub extend Group with Debug::{to_repr}
-
-///|
-pub extend Group with Eq::{equal, not_equal}

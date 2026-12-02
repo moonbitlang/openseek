@@ -568,27 +568,3 @@ pub fn component(
     ])
   })
 }
-
-///|
-pub extend Account with Debug::{to_repr}
-
-///|
-pub extend Account with Eq::{equal, not_equal}
-
-///|
-pub extend Input with Debug::{to_repr}
-
-///|
-pub extend Mode with Debug::{to_repr}
-
-///|
-pub extend Mode with Eq::{equal, not_equal}
-
-///|
-pub extend Input with Eq::{equal, not_equal}
-
-///|
-pub extend AccountAction with Debug::{to_repr}
-
-///|
-pub extend AccountAction with Eq::{equal, not_equal}

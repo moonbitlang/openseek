@@ -56,16 +56,7 @@ pub impl ToJson for JobsScope with fn to_json(self) {
 }
 
 ///|
-pub extend JobsScope with Eq::{equal, not_equal}
-
-///|
-pub extend JobsScope with Debug::{to_repr}
-
-///|
 pub extend JobsScope with ToJson::{to_json}
-
-///|
-pub extend JobsScope with FromJson::{from_json}
 
 ///|
 /// Request one page of a conversation's background jobs. `offset` is a
@@ -116,18 +107,6 @@ pub impl ToJson for JobsListPayload with fn to_json(self) {
 }
 
 ///|
-pub extend JobsListPayload with Eq::{equal, not_equal}
-
-///|
-pub extend JobsListPayload with Debug::{to_repr}
-
-///|
-pub extend JobsListPayload with ToJson::{to_json}
-
-///|
-pub extend JobsListPayload with FromJson::{from_json}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct JobTarget {
   scope : JobsScope
@@ -167,16 +146,7 @@ pub impl ToJson for JobTarget with fn to_json(self) {
 }
 
 ///|
-pub extend JobTarget with Eq::{equal, not_equal}
-
-///|
-pub extend JobTarget with Debug::{to_repr}
-
-///|
 pub extend JobTarget with ToJson::{to_json}
-
-///|
-pub extend JobTarget with FromJson::{from_json}
 
 ///|
 #derive(Eq, Debug)
@@ -222,16 +192,7 @@ pub impl ToJson for JobReadPayload with fn to_json(self) {
 }
 
 ///|
-pub extend JobReadPayload with Eq::{equal, not_equal}
-
-///|
-pub extend JobReadPayload with Debug::{to_repr}
-
-///|
 pub extend JobReadPayload with ToJson::{to_json}
-
-///|
-pub extend JobReadPayload with FromJson::{from_json}
 
 ///|
 #derive(Eq, Debug)
@@ -280,16 +241,7 @@ pub impl ToJson for JobView with fn to_json(self) {
 }
 
 ///|
-pub extend JobView with Eq::{equal, not_equal}
-
-///|
-pub extend JobView with Debug::{to_repr}
-
-///|
 pub extend JobView with ToJson::{to_json}
-
-///|
-pub extend JobView with FromJson::{from_json}
 
 ///|
 /// One page of a conversation's jobs, newest first. Each page covers the next
@@ -361,18 +313,6 @@ pub impl ToJson for JobsListReply with fn to_json(self) {
 }
 
 ///|
-pub extend JobsListReply with Eq::{equal, not_equal}
-
-///|
-pub extend JobsListReply with Debug::{to_repr}
-
-///|
-pub extend JobsListReply with ToJson::{to_json}
-
-///|
-pub extend JobsListReply with FromJson::{from_json}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct JobReadReply {
   text : String
@@ -423,18 +363,6 @@ pub impl ToJson for JobReadReply with fn to_json(self) {
 }
 
 ///|
-pub extend JobReadReply with Eq::{equal, not_equal}
-
-///|
-pub extend JobReadReply with Debug::{to_repr}
-
-///|
-pub extend JobReadReply with ToJson::{to_json}
-
-///|
-pub extend JobReadReply with FromJson::{from_json}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct JobStopReply {
   outcome : @wire.JobStopOutcome
@@ -454,15 +382,3 @@ pub impl FromJson for JobStopReply with fn from_json(json, path) {
 pub impl ToJson for JobStopReply with fn to_json(self) {
   { "outcome": self.outcome.to_json() }
 }
-
-///|
-pub extend JobStopReply with Eq::{equal, not_equal}
-
-///|
-pub extend JobStopReply with Debug::{to_repr}
-
-///|
-pub extend JobStopReply with ToJson::{to_json}
-
-///|
-pub extend JobStopReply with FromJson::{from_json}

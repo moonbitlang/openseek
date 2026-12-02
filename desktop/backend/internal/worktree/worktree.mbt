@@ -1897,21 +1897,6 @@ async test "worktree remove prunes an externally deleted checkout" {
 }
 
 ///|
-pub extend CodexWorktreeBinding with Debug::{to_repr}
-
-///|
-pub extend CodexWorktreeBinding with Eq::{equal, not_equal}
-
-///|
-pub extend WorktreeError with Debug::{to_repr}
-
-///|
-pub extend WorktreeOwner with Debug::{to_repr}
-
-///|
-pub extend WorktreeOwner with Eq::{equal, not_equal}
-
-///|
 /// Mark the platform-gated import alias as used: this binding is `_`-prefixed
 /// (never warned about) and its body is never evaluated.
 let _unused_imports : Unit = ignore(@sys.get_env_var)

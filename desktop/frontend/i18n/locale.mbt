@@ -111,15 +111,3 @@ pub fn Preference::resolve(
     }
   }
 }
-
-///|
-pub extend Locale with Eq::{equal, not_equal}
-
-///|
-pub extend Locale with Debug::{to_repr}
-
-///|
-pub extend Preference with Eq::{equal, not_equal}
-
-///|
-pub extend Preference with Debug::{to_repr}

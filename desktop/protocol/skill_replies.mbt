@@ -40,18 +40,6 @@ pub(all) struct BuiltinSkillError {
 }
 
 ///|
-pub extend BuiltinSkillError with Debug::{to_repr}
-
-///|
-pub extend BuiltinSkillError with Eq::{equal, not_equal}
-
-///|
-pub extend BuiltinSkillError with FromJson::{from_json}
-
-///|
-pub extend BuiltinSkillError with ToJson::{to_json}
-
-///|
 pub impl FromJson for BuiltinSkillError with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "BuiltinSkillError")
   {
@@ -195,15 +183,6 @@ pub impl FromJson for SkillContentReply with fn from_json(json, path) {
     )
   }
 }
-
-///|
-pub extend SkillContentReply with Debug::{to_repr}
-
-///|
-pub extend SkillContentReply with Eq::{equal, not_equal}
-
-///|
-pub extend SkillContentReply with FromJson::{from_json}
 
 ///|
 pub extend SkillContentReply with ToJson::{to_json}

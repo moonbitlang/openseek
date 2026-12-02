@@ -7,12 +7,6 @@ pub(all) struct ImageOutput {
 }
 
 ///|
-pub extend ImageOutput with Debug::{to_repr}
-
-///|
-pub extend ImageOutput with Eq::{equal, not_equal}
-
-///|
 /// Default retained-output budget for a background job's inline preview, in
 /// characters. Full output beyond this spills to the job's file (see
 /// `ShellOutputSink`).

@@ -131,12 +131,6 @@ pub(all) struct ChildStarted {
 }
 
 ///|
-pub extend ChildStarted with Eq::{equal, not_equal}
-
-///|
-pub extend ChildStarted with Debug::{to_repr}
-
-///|
 /// A child the sidecar reported ended.
 #derive(Eq, Debug)
 pub(all) struct ChildFinished {
@@ -151,12 +145,6 @@ pub(all) struct ChildFinished {
   /// result, or its launch was cancelled); `None` when they are its account.
   unaccounted : String?
 }
-
-///|
-pub extend ChildFinished with Eq::{equal, not_equal}
-
-///|
-pub extend ChildFinished with Debug::{to_repr}
 
 ///|
 /// One sidecar line, or `None` for a line this build does not read.

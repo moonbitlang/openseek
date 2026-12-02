@@ -405,9 +405,3 @@ pub fn endpoints(
     Endpoint(@commands.host_reveal_path, payload => @opener.reveal_path(payload)),
   ]
 }
-
-///|
-pub extend HostError with Debug::{to_repr}
-
-///|
-pub extend PayloadError with Debug::{to_repr}

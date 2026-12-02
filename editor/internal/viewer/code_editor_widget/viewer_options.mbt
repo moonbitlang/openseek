@@ -448,6 +448,3 @@ fn CodeEditorOptions::view_model_options(
     )
   }
 }
-
-///|
-pub extend CodeEditorOptions with Eq::{equal, not_equal}

@@ -24,12 +24,6 @@ pub enum FileKind {
 }
 
 ///|
-pub extend FileKind with Eq::{equal, not_equal}
-
-///|
-pub extend FileKind with Debug::{to_repr}
-
-///|
 /// A relative file path and its presentation hint extracted from a fenced
 /// block. Path resolution and file reads belong to the owning host.
 #derive(Eq, Debug)
@@ -42,12 +36,6 @@ pub struct WorkspaceFileRef {
 }
 
 ///|
-pub extend WorkspaceFileRef with Eq::{equal, not_equal}
-
-///|
-pub extend WorkspaceFileRef with Debug::{to_repr}
-
-///|
 /// A Markdown source split into ordinary text and recognized workspace-file
 /// fences. Invalid or unfinished fences remain ordinary text so a renderer
 /// never loses model output while it is streaming.
@@ -56,12 +44,6 @@ pub enum MarkdownPart {
   Text(String)
   File(WorkspaceFileRef)
 }
-
-///|
-pub extend MarkdownPart with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownPart with Debug::{to_repr}
 
 ///|
 /// Return the 16x16 filled SVG path used for a file-kind icon. The renderers

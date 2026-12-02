@@ -6,9 +6,6 @@ pub enum ExcelCopyFormat {
 }
 
 ///|
-pub extend ExcelCopyFormat with Eq::{equal, not_equal}
-
-///|
 /// Keep the complete cell contents separately from the bounded Agent preview.
 /// Coordinates retain empty rows/columns and the covered area of merged cells.
 #derive(Eq)
@@ -21,18 +18,12 @@ pub struct ExcelSelectionTable {
 }
 
 ///|
-pub extend ExcelSelectionTable with Eq::{equal, not_equal}
-
-///|
 #derive(Eq)
 pub enum ExcelCopyStatus {
   Copying
   Copied
   Failed
 }
-
-///|
-pub extend ExcelCopyStatus with Eq::{equal, not_equal}
 
 ///|
 #derive(Eq)
@@ -42,9 +33,6 @@ pub struct ExcelCopyFeedback {
   format : ExcelCopyFormat
   status : ExcelCopyStatus
 }
-
-///|
-pub extend ExcelCopyFeedback with Eq::{equal, not_equal}
 
 ///|
 /// Clipboard selection survives closing the optional Agent feedback draft.

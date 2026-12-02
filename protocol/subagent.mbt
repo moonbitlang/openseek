@@ -431,88 +431,22 @@ pub impl FromJson for SubagentInfo with fn from_json(json, path) {
 }
 
 ///|
-pub extend SubagentInfo with Eq::{equal, not_equal}
-
-///|
-pub extend SubagentInfo with Debug::{to_repr}
-
-///|
 pub extend SubagentInfo with ToJson::{to_json}
-
-///|
-pub extend SubagentInfo with FromJson::{from_json}
-
-///|
-pub extend SubagentLaunch with Eq::{equal, not_equal}
-
-///|
-pub extend SubagentLaunch with Debug::{to_repr}
-
-///|
-pub extend SubagentOutcome with Eq::{equal, not_equal}
-
-///|
-pub extend SubagentOutcome with Debug::{to_repr}
-
-///|
-pub extend SubagentUsage with Eq::{equal, not_equal}
-
-///|
-pub extend SubagentUsage with Debug::{to_repr}
-
-///|
-pub extend SubagentUsageSource with Eq::{equal, not_equal}
-
-///|
-pub extend SubagentUsageSource with Debug::{to_repr}
-
-///|
-pub extend SubagentReport with Eq::{equal, not_equal}
-
-///|
-pub extend SubagentReport with Debug::{to_repr}
-
-///|
-pub extend SubagentWorkspace with Eq::{equal, not_equal}
-
-///|
-pub extend SubagentWorkspace with Debug::{to_repr}
 
 ///|
 pub extend SubagentLaunch with ToJson::{to_json}
 
 ///|
-pub extend SubagentLaunch with FromJson::{from_json}
-
-///|
 pub extend SubagentOutcome with ToJson::{to_json}
-
-///|
-pub extend SubagentOutcome with FromJson::{from_json}
 
 ///|
 pub extend SubagentUsage with ToJson::{to_json}
 
 ///|
-pub extend SubagentUsage with FromJson::{from_json}
-
-///|
 pub extend SubagentReport with ToJson::{to_json}
 
 ///|
-pub extend SubagentReport with FromJson::{from_json}
-
-///|
 pub extend SubagentWorkspace with ToJson::{to_json}
-
-///|
-pub extend SubagentWorkspace with FromJson::{from_json}
-
-///|
-pub extend Worktree with Eq::{equal, not_equal}
-
-///|
-pub extend Worktree with Debug::{to_repr}
 
 ///|
 pub extend Worktree with ToJson::{to_json}
@@ -521,13 +455,4 @@ pub extend Worktree with ToJson::{to_json}
 pub extend Worktree with FromJson::{from_json}
 
 ///|
-pub extend WorktreeState with Eq::{equal, not_equal}
-
-///|
-pub extend WorktreeState with Debug::{to_repr}
-
-///|
 pub extend WorktreeState with ToJson::{to_json}
-
-///|
-pub extend WorktreeState with FromJson::{from_json}

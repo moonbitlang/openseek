@@ -540,9 +540,6 @@ pub enum PatternRepairEnvironment {
 }
 
 ///|
-pub extend PatternRepairEnvironment with Debug::{to_repr}
-
-///|
 /// Resolve the credential and endpoint environment for a short-lived host
 /// operation. Credentials stay in the child environment and never enter argv;
 /// callers receive safe configuration guidance without receiving I/O details.

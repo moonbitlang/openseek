@@ -39,12 +39,6 @@ pub(all) enum Connection {
 }
 
 ///|
-pub extend Connection with Eq::{equal, not_equal}
-
-///|
-pub extend Connection with Hash::{hash, hash_combine}
-
-///|
 #derive(Eq)
 priv enum TabStatus {
   /// Waiting for the emulator, or for the one dispatched `terminal.open`.
@@ -379,9 +373,3 @@ pub(all) enum Msg {
   /// Open the panel on the tab running `!` command `shell`.
   RevealCommand(shell~ : String)
 }
-
-///|
-pub extend Ctx with Eq::{equal, not_equal}
-
-///|
-pub extend State with Eq::{equal, not_equal}

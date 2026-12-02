@@ -47,6 +47,3 @@ pub(all) struct ModelContentChange {
   /// The new text for the range.
   text : String
 }
-
-///|
-pub extend ModelContentChange with Debug::{to_repr}

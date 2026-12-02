@@ -21,9 +21,6 @@ pub(all) struct ReferenceGroup {
   references : Array[ReferenceItem]
   is_test : Bool
 }
-pub fn ReferenceGroup::equal(Self, Self) -> Bool
-pub fn ReferenceGroup::not_equal(Self, Self) -> Bool
-pub fn ReferenceGroup::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ReferenceItem {
@@ -35,21 +32,15 @@ pub(all) struct ReferenceItem {
   range : @common.Range
   is_test : Bool?
 }
-pub fn ReferenceItem::equal(Self, Self) -> Bool
 pub fn ReferenceItem::fallback_label(Self) -> String
 pub fn ReferenceItem::location(Self) -> @language.Location
-pub fn ReferenceItem::not_equal(Self, Self) -> Bool
 pub fn ReferenceItem::row_preview(Self, @model.TextModel?) -> ReferenceRowPreview
-pub fn ReferenceItem::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ReferenceRowPreview {
   Snippet(ReferenceSnippet)
   LocationFallback(String)
 }
-pub fn ReferenceRowPreview::equal(Self, Self) -> Bool
-pub fn ReferenceRowPreview::not_equal(Self, Self) -> Bool
-pub fn ReferenceRowPreview::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ReferenceSnippet {
@@ -58,9 +49,6 @@ pub(all) struct ReferenceSnippet {
   after : String
 }
 pub fn ReferenceSnippet::display_text(Self) -> String
-pub fn ReferenceSnippet::equal(Self, Self) -> Bool
-pub fn ReferenceSnippet::not_equal(Self, Self) -> Bool
-pub fn ReferenceSnippet::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ReferencesModel {
@@ -68,22 +56,16 @@ pub(all) struct ReferencesModel {
   references : Array[ReferenceItem]
 }
 pub fn ReferencesModel::ReferencesModel(Array[@language.Location]) -> Self
-pub fn ReferencesModel::equal(Self, Self) -> Bool
 pub fn ReferencesModel::is_empty(Self) -> Bool
 pub fn ReferencesModel::nearest_reference(Self, @common.Uri, @common.Position, prefer_non_test? : Bool) -> ReferenceItem?
 pub fn ReferencesModel::next_reference(Self, ReferenceItem) -> ReferenceItem?
-pub fn ReferencesModel::not_equal(Self, Self) -> Bool
 pub fn ReferencesModel::previous_reference(Self, ReferenceItem) -> ReferenceItem?
-pub fn ReferencesModel::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ReferencesPeekMode {
   Definitions
   References
 }
-pub fn ReferencesPeekMode::equal(Self, Self) -> Bool
-pub fn ReferencesPeekMode::not_equal(Self, Self) -> Bool
-pub fn ReferencesPeekMode::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ReferencesPeekPhase {
@@ -94,9 +76,6 @@ pub(all) enum ReferencesPeekPhase {
   PeekShown(Int32, Int32)
   PeekUnavailable(Int32, Int32)
 }
-pub fn ReferencesPeekPhase::equal(Self, Self) -> Bool
-pub fn ReferencesPeekPhase::not_equal(Self, Self) -> Bool
-pub fn ReferencesPeekPhase::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ReferencesSessionKey {
@@ -105,11 +84,8 @@ pub struct ReferencesSessionKey {
   model_version_id : Int32
   anchor : @common.Position
 }
-pub fn ReferencesSessionKey::equal(Self, Self) -> Bool
 pub fn ReferencesSessionKey::from_model(@model.TextModel, Int32, @common.Position) -> Self
 pub fn ReferencesSessionKey::is_current(Self, @model.TextModel, Int32) -> Bool
-pub fn ReferencesSessionKey::not_equal(Self, Self) -> Bool
-pub fn ReferencesSessionKey::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

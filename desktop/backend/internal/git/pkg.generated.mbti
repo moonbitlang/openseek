@@ -32,8 +32,6 @@ pub suberror GitError {
   Failed(String)
   Stale(String)
 }
-pub fn GitError::output(Self, &Logger) -> Unit
-pub fn GitError::to_string(Self) -> String
 pub impl Show for GitError
 
 // Types and methods

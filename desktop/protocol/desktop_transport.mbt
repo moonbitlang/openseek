@@ -318,18 +318,3 @@ pub fn Notification::params(self : Notification) -> Json {
     SemanticSearchProgress(payload) => ToJson::to_json(payload)
   }
 }
-
-///|
-pub extend Notification with Debug::{to_repr}
-
-///|
-pub extend Notification with Eq::{equal, not_equal}
-
-///|
-pub extend NotificationKind with Debug::{to_repr}
-
-///|
-pub extend NotificationKind with Eq::{equal, not_equal}
-
-///|
-pub extend NotificationKind with Hash::{hash, hash_combine}

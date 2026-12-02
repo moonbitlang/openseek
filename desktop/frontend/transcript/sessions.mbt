@@ -706,9 +706,6 @@ fn goal_body(text : String) -> String? {
 // durable-session-to-transcript mapping.
 
 ///|
-pub extend SessionTreeRow with Eq::{equal, not_equal}
-
-///|
 /// Project durable image bytes to inline URLs once, when building the transcript.
 fn model_content(content : @protocol.Content) -> @deepseek.Content {
   @deepseek.Content(

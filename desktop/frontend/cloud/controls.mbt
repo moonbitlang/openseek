@@ -1003,6 +1003,3 @@ fn State::approval_delivered(
     @cmd.none,
   )
 }
-
-///|
-pub extend ControlInput with Eq::{equal, not_equal}

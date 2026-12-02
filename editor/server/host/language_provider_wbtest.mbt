@@ -35,8 +35,18 @@ async test "moon location providers route exact commands through the configured 
   )
   defer model.dispose()
   let token = @language.CancellationToken::none()
-  let definitions = provider.provide_definition(model, Position(2, 5), token)
-  let references = provider.provide_references(model, Position(2, 5), token)
+  let definitions = @language.DefinitionProvider::provide_definition(
+    provider,
+    model,
+    Position(2, 5),
+    token,
+  )
+  let references = @language.ReferencesProvider::provide_references(
+    provider,
+    model,
+    Position(2, 5),
+    token,
+  )
 
   assert_eq(calls.length(), 2)
   for call in calls {

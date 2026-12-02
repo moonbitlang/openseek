@@ -49,9 +49,6 @@ pub impl Show for ServerError with fn output(self, logger) {
 }
 
 ///|
-pub extend ServerError with Show::{output, to_string}
-
-///|
 struct Server {
   listener : @http.Server
   dispatcher : Dispatcher

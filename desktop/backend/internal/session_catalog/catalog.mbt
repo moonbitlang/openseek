@@ -41,9 +41,6 @@ pub impl FromJson for ListPage with fn from_json(json, path) {
 }
 
 ///|
-pub extend ListPage with FromJson::{from_json}
-
-///|
 pub fn ListPage::page(
   self : ListPage,
   inventory : @protocol.SessionsReply,

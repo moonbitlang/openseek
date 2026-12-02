@@ -10,9 +10,3 @@ pub(all) enum CssLength {
   Pixels(Double)
   Raw(String)
 }
-
-///|
-pub extend CssLength with Debug::{to_repr}
-
-///|
-pub extend CssLength with Eq::{equal, not_equal}
