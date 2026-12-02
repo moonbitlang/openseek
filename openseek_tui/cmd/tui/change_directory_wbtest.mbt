@@ -26,6 +26,27 @@ async test "-C re-roots the workspace and relative flag paths" {
 }
 
 ///|
+async test "-C resolves a wasm engine before moonrun runs it" {
+  @vfs.with_tmpdir(prefix="openseek-tui-chdir-wasm-", root => {
+    let dir = @fs.realpath(root)
+    let parsed = cli_command().parse(
+      argv=["-C", root, "--engine", "bin/openseek.wasm"],
+      env={ "DEEPSEEK": "test-key" },
+    )
+    guard parsed is { values: { "change-directory": [given], .. }, .. } else {
+      fail("-C not parsed as --change-directory")
+    }
+    // Same order as `run`: re-root the relative path, then wrap it.
+    let config = in_directory(parse_config(parsed), given).with_wasm_runner()
+    assert_eq(config.engine, "moonrun")
+    @debug.assert_eq(config.engine_args_prefix, [
+      "\{dir}/bin/openseek.wasm",
+      "--",
+    ])
+  })
+}
+
+///|
 async test "-C rejects a missing directory and a file" {
   @vfs.with_tmpdir(prefix="openseek-tui-chdir-", root => {
     let config = parse_config(

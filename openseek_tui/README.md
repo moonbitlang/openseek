@@ -65,7 +65,8 @@ linear-Wasm build from mooncakes.io (so it needs the network) and caches it;
 later launches start from the cache. The engine is probed with `--help` before
 the UI takes over the terminal, so a missing `moonx` or a failed download is
 reported up front. Pass `--engine <path>` to run a different engine binary
-instead, such as a local openseek build.
+instead, such as a local openseek build. A path ending in `.wasm` is run
+with `moonrun`: `moonrun <path> -- serve …`.
 
 **Sessions.** Every launch converses in a durable session under
 `--session-root` (default `.openseek/`), interoperable with the CLI's own
@@ -130,16 +131,18 @@ needs no API key.
 **Running the checkout's engine.** The workspace only changes what the UI
 compiles against; on its own the UI still spawns the pinned release through
 `moonx`, which may speak an older protocol than the one it was built against.
-From the repository root, `just tui` builds both binaries and runs the UI with
-`--engine` pointing at this checkout's `openseek` (flags pass through, e.g.
-`just tui --continue`, `just tui -C ../other-project`).
+From the repository root, `just tui` builds the wasm UI and the wasm engine
+and runs them under `moonrun`, with `--engine` pointing at this checkout's
+`openseek.wasm` (flags pass through, e.g. `just tui --continue`,
+`just tui -C ../other-project`). Wasm incremental rebuilds skip the native
+link, so this is the edit-and-rerun loop.
 
-To run the wasm UI against the checkout's engine, including before that engine
-version is published, build the native engine and pass its absolute path:
+To do the same by hand, including before that engine version is published:
 
 ```bash
-moon build . --target native
-moon run --target wasm openseek_tui -- --engine "$PWD/_build/native/debug/build/moonbitlang/openseek/openseek.exe"
+moon build . openseek_tui --target wasm
+moonrun _build/wasm/debug/build/moonbitlang/openseek_tui/openseek_tui.wasm -- \
+  --engine "$PWD/_build/wasm/debug/build/moonbitlang/openseek/openseek.wasm"
 ```
 
 ## Publishing

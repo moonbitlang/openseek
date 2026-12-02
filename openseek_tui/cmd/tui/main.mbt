@@ -306,6 +306,18 @@ fn default_engine() -> (String, Array[String]) {
 }
 
 ///|
+/// When `--engine` names a `.wasm` file, run that file with `moonrun`.
+/// `moonrun` accepts its own flags before `--`, so the engine's `--help`,
+/// `--version`, and `serve` arguments are placed after `--`.
+fn AppConfig::with_wasm_runner(self : AppConfig) -> AppConfig {
+  if self.engine.has_suffix(".wasm") {
+    { ..self, engine: "moonrun", engine_args_prefix: [self.engine, "--"], }
+  } else {
+    self
+  }
+}
+
+///|
 /// The initial prompt to send when the UI opens, from `--prompt` (empty → none).
 /// There is no free-form positional: a bare non-subcommand token is a typo the
 /// top-level dispatcher rejects rather than silently treats as a prompt.
@@ -629,6 +641,9 @@ pub async fn run(matches : @argparse.Matches) -> Unit {
   if matches is { values: { "change-directory": [dir, ..], .. }, .. } {
     config = in_directory(config, dir)
   }
+  // Resolve -C paths before wrapping a `.wasm` engine, so moonrun's argv
+  // carries the resolved file.
+  config = config.with_wasm_runner()
   if continue_requested(matches) {
     config = with_latest_session(config)
   }
@@ -882,6 +897,28 @@ test "cli overrides the engine binary" {
   assert_eq(config.engine, "./fake-engine")
   @debug.assert_eq(config.engine_args_prefix, [])
   assert_eq(config.engine_version, None)
+}
+
+///|
+test "a wasm engine runs under moonrun" {
+  let wasm = parse_config(
+    cli_command().parse(argv=["--engine", "build/openseek.wasm"], env={
+      "DEEPSEEK": "k",
+    }),
+  ).with_wasm_runner()
+  assert_eq(wasm.engine, "moonrun")
+  @debug.assert_eq(wasm.engine_args_prefix, ["build/openseek.wasm", "--"])
+  // The engine subcommand follows `--`, which ends moonrun's own flags.
+  @debug.assert_eq(wasm.engine_serve_args()[:3].to_owned(), [
+    "build/openseek.wasm", "--", "serve",
+  ])
+  let native = parse_config(
+    cli_command().parse(argv=["--engine", "./openseek.exe"], env={
+      "DEEPSEEK": "k",
+    }),
+  ).with_wasm_runner()
+  assert_eq(native.engine, "./openseek.exe")
+  @debug.assert_eq(native.engine_args_prefix, [])
 }
 
 ///|
