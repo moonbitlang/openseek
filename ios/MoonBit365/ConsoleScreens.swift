@@ -226,7 +226,7 @@ struct ConsoleNavigator: View {
     private func chatRows(_ chats: [ConsoleCatalog.Chat], identifier: String) -> some View {
         ForEach(chats) { chat in
             Button { perform("chat", chat.id) } label: {
-                Text(verbatim: chat.title).lineLimit(2).multilineTextAlignment(.leading)
+                Text(verbatim: chat.title).lineLimit(1).truncationMode(.tail)
                     .padding(.horizontal, 11).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(chat.current ? Color(uiColor: .secondarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 10))
                     .contentShape(Rectangle())
