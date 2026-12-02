@@ -8,11 +8,9 @@ using @icons {
   icon_extensions,
   icon_folder,
   icon_key,
-  icon_layout,
   icon_layout_sidebar_left,
   icon_layout_sidebar_right,
   icon_link_external,
-  icon_sparkle,
   icon_sync,
   icon_terminal,
 }

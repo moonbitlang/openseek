@@ -121,8 +121,8 @@ fn MinimalCall::icon(self : MinimalCall) -> @html.Html {
     "web_search" | "webSearch" => @icons.icon_search()
     "imageView" => @icons.icon_file_media()
     "imageGeneration" => @icons.icon_sparkle()
-    "enteredReviewMode" | "exitedReviewMode" | "submit_review" =>
-      @icons.icon_search()
+    "enteredReviewMode" | "exitedReviewMode" => @icons.icon_diff_multiple()
+    "submit_review" => @icons.icon_send()
     "review" | "spawn_agent" => @icons.icon_robot()
     "wait_agent" => @icons.icon_watch()
     "send_input" | "send_message" => @icons.icon_comment()
@@ -132,7 +132,7 @@ fn MinimalCall::icon(self : MinimalCall) -> @html.Html {
     "close_agent" => @icons.icon_debug_stop()
     "list_agents" => @icons.icon_organization()
     "submit_result" | "submit_answer" | "submit_pattern_repair" =>
-      @icons.icon_chat_export()
+      @icons.icon_send()
     "plan" => @icons.icon_tasklist()
     "goal" => @icons.icon_target()
     "finish" => @icons.icon_check()
@@ -145,7 +145,7 @@ fn MinimalCall::icon(self : MinimalCall) -> @html.Html {
 /// A folded group uses its first call's icon; individual calls keep their own.
 fn MinimalContent::icon(self : MinimalContent) -> @html.Html {
   if self is ContextSummary(_) {
-    return @icons.icon_pin()
+    return @icons.icon_fold()
   }
   for entry in self.activities() {
     if entry is Call(call) {

@@ -155,7 +155,7 @@ fn settings_section_component(
         locale,
         (account, user, desktop, busy, locale) => {
           @ui.form_section(
-            icon_key,
+            @icons.icon_account,
             section.label(locale),
             settings_account_rows(
               dispatch, account, user, desktop, busy, locale,

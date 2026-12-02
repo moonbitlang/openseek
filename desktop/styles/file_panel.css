@@ -3218,7 +3218,6 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
 .github-checkout:hover:not(:disabled) { background: var(--color-hover-subtle); color: var(--color-text-primary); }
 .github-checkout:disabled { cursor: default; }
 .github-item:hover .github-checkout:disabled:not(.pending) { opacity: .4; }
-.github-checkout-arrow { display: inline-flex; transform: rotate(90deg); }
 .github-checkout.pending .icon { animation: jobs-spin 1s linear infinite; }
 .github-current { display: inline-flex; flex: none; }
 .github-checkout-notification { width: min(27.25rem, calc(100vw - 2.5rem)); padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius-surface); background: var(--color-bg-surface); color: var(--color-text-primary); box-shadow: var(--shadow-overlay); font-size: var(--font-size-md); line-height: var(--line-height-normal); overflow-wrap: anywhere; }

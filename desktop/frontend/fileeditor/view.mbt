@@ -2460,7 +2460,7 @@ pub fn breadcrumb_view(
           title=label,
           attrs=@html.Attrs::build().aria_label(label),
           on_click=command,
-          [@icons.icon_link_external(), @html.text(label)],
+          [@icons.icon_link(), @html.text(label)],
         )
       } else {
         @html.nothing

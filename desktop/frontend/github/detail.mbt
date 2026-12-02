@@ -153,15 +153,17 @@ fn pull_request_state(
   locale~ : @i18n.Locale,
   pr : @protocol.GithubPullRequestDetail,
 ) -> @html.Html {
-  let (label, style) = match pr.state {
-    "OPEN" if pr.item.draft => (ui(locale, DraftLabel), "draft")
-    "OPEN" => (ui(locale, OpenLabel), "open")
-    "MERGED" => (ui(locale, MergedLabel), "merged")
-    "CLOSED" => (ui(locale, ClosedLabel), "closed")
-    state => (state, "unknown")
+  let (label, style, image) = match pr.state {
+    "OPEN" if pr.item.draft =>
+      (ui(locale, DraftLabel), "draft", @icons.icon_git_pull_request_draft)
+    "OPEN" => (ui(locale, OpenLabel), "open", @icons.icon_git_pull_request)
+    "MERGED" => (ui(locale, MergedLabel), "merged", @icons.icon_git_merge)
+    "CLOSED" =>
+      (ui(locale, ClosedLabel), "closed", @icons.icon_git_pull_request_closed)
+    state => (state, "unknown", @icons.icon_git_pull_request)
   }
   @html.span(class="github-pr-state " + style, [
-    @icons.icon(@icons.icon_pull_request),
+    @icons.icon(image),
     @html.text(label),
   ])
 }

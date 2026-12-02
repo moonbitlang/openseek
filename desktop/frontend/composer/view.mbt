@@ -197,7 +197,12 @@ fn WorktreeControl::render(
         dynamic_text(locale, DWorktree(name.to_string())),
       )
   }
-  let body = [@icons.icon(@icons.icon_worktree), @html.span(label)]
+  let glyph = if self.choice is LocalCheckout {
+    @icons.icon(@icons.icon_repo)
+  } else {
+    @icons.icon(@icons.icon_worktree)
+  }
+  let body = [glyph, @html.span(label)]
   if self.enabled && !(self.choice is BoundWorktree(_)) {
     @html.button(
       class=class_name,

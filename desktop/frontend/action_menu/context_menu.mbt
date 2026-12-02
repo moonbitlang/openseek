@@ -221,7 +221,7 @@ fn context_definition(
             context_item(
               ui(locale, OpenLabel),
               ui(locale, OpenLabel),
-              @icons.icon_link_external(),
+              @icons.icon_browser(),
               (actions.open_link)(url),
             ),
           )
@@ -257,7 +257,7 @@ fn context_definition(
         context_item(
           ui(locale, OpenLabel),
           ui(locale, OpenFile),
-          @icons.icon_link_external(),
+          @icons.icon_file(),
           (actions.open_file)(path),
         ),
       )
@@ -290,7 +290,7 @@ fn context_definition(
           context_item(
             ui(locale, ShareFile),
             ui(locale, ShareFile),
-            @icons.icon_link_external(),
+            @icons.icon_link(),
             (actions.share_file)(path),
           ),
         )

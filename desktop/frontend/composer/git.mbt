@@ -129,6 +129,11 @@ fn GitPresentation::render(
 ) -> @html.Html {
   ignore(locale)
   let opened = if open { " open" } else { "" }
+  let glyph = if self.pull_request is Some(_) {
+    @icons.icon_pull_request
+  } else {
+    @icons.icon_git_branch
+  }
   let children : Array[@html.Html] = [
     @html.button(
       class="composer-git-button \{self.tone()}\{opened}",
@@ -136,10 +141,7 @@ fn GitPresentation::render(
       title=self.summary(locale~),
       on_click=toggle,
       [
-        @html.span(
-          class="composer-git-glyph",
-          @icons.icon(@icons.icon_pull_request),
-        ),
+        @html.span(class="composer-git-glyph", @icons.icon(glyph)),
         @html.span(class="composer-git-label", self.label()),
       ],
     ),
@@ -178,6 +180,7 @@ fn GitPresentation::render_details(
         note: Some(pull_request.title),
         href: pull_request.url,
         tone: "none",
+        glyph: @icons.icon(@icons.icon_pull_request),
       }.render(locale~),
     )
     if pull_request.checks is Some(checks) {
@@ -187,6 +190,7 @@ fn GitPresentation::render_details(
           note: Some(checks.summary(locale~)),
           href: "\{pull_request.url}/checks",
           tone: checks.tone(),
+          glyph: @icons.icon(@icons.icon_tasklist),
         }.render(locale~),
       )
     }
@@ -198,6 +202,7 @@ fn GitPresentation::render_details(
         note: None,
         href: url,
         tone: "none",
+        glyph: @icons.icon(@icons.icon_pull_request),
       }.render(locale~),
     )
   } else if self.missing_pull_request is Some(label) {
@@ -289,6 +294,7 @@ priv struct GitPopoverLink {
   note : String?
   href : String
   tone : String
+  glyph : @html.Html
 }
 
 ///|
@@ -298,10 +304,7 @@ fn GitPopoverLink::render(
 ) -> @html.Html {
   ignore(locale)
   let children : Array[@html.Html] = [
-    @html.span(
-      class="composer-git-glyph \{self.tone}",
-      @icons.icon(@icons.icon_pull_request),
-    ),
+    @html.span(class="composer-git-glyph \{self.tone}", self.glyph),
     @html.span(class="composer-git-value", self.label),
   ]
   if self.note is Some(note) {
