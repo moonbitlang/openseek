@@ -54,28 +54,50 @@ async test "direct dispatch uses the host identity and tool groups" {
 }
 
 ///|
-async test "HTTP and direct dispatch share later tool registrations" {
-  with_server(server => {
-    let dispatcher = server.dispatcher()
-    server.add_tools([
+struct TestLogHandler(Array[@xlog.Entry])
+
+///|
+impl @xlog.Handler for TestLogHandler with fn handle(
+  self : TestLogHandler,
+  entry : @xlog.Entry,
+) -> Unit {
+  self.0.push(entry)
+}
+
+///|
+async test "tool errors use the host logger separately from JSON-RPC replies" {
+  let entries : Array[@xlog.Entry] = []
+  @xlog.global().set_handler(TestLogHandler(entries))
+  defer @xlog.global().set_handler(@xlog.Stdout())
+  let dispatcher = @mcp.Dispatcher(test_tools(), version="test")
+  let response = dispatcher.dispatch(
+    request(1, "tools/call", { "name": "broken" }),
+    session="host-session",
+  )
+  assert_true(
+    response
+    is Some(
       {
-        name: "added",
-        description: "A host-owned handler registered after transport setup.",
-        input_schema: { "type": "object" },
-        call: call => [Text(call.session)],
+        "id": 1,
+        "result": {
+          "content": [{ "text": "the page is gone; open it again", .. }],
+          "isError": true,
+          ..
+        },
+        ..
       },
-    ])
-    let direct = dispatcher.dispatch(
-      request(1, "tools/call", { "name": "added" }),
-      session="shared-session",
-    )
-    let (status, http) = post(
-      grant(server, "shared-session"),
-      request(1, "tools/call", { "name": "added" }),
-    )
-    assert_eq(status, 200)
-    assert_eq(direct, http)
-  })
+    ),
+  )
+  assert_eq(entries.length(), 1)
+  assert_true(entries[0].level is Warn)
+  assert_true(entries[0].category is Some("mcp"))
+  assert_eq(entries[0].fields.get("event"), Some(Json("mcp_tool_failed")))
+  assert_eq(entries[0].fields.get("tool"), Some(Json("broken")))
+  assert_eq(entries[0].fields.get("session"), Some(Json("host-session")))
+  assert_eq(
+    entries[0].fields.get("error"),
+    Some(Json("the page is gone; open it again")),
+  )
 }
 
 ///|

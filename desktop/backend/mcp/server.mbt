@@ -88,14 +88,16 @@ pub fn Server::add_tools(
   self : Server,
   tools : Array[Tool],
 ) -> Unit raise ServerError {
-  self.dispatcher.add_tools(tools)
-}
-
-///|
-/// The shared tool dispatcher, also usable with host-owned stdio streams.
-/// It retains the catalog used by this HTTP server, including later additions.
-pub fn Server::dispatcher(self : Server) -> Dispatcher {
-  self.dispatcher
+  let names : Set[String] = Set([])
+  for tool in tools {
+    if self.dispatcher.tools.contains(tool.name) || names.contains(tool.name) {
+      raise ServerError("duplicate host tool: \{tool.name}")
+    }
+    names.insert(tool.name)
+  }
+  for tool in tools {
+    self.dispatcher.tools[tool.name] = tool
+  }
 }
 
 ///|

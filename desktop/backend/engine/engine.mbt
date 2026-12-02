@@ -73,10 +73,6 @@ priv struct ServeEngine {
   // reaper (idle.mbt) stops an engine whose stamp is old enough; the reaper's
   // own job probe is the one exchange that leaves it alone.
   mut last_activity_ms : Int64
-  // The engine's latest `mcp_status` — what this process holds of its MCP
-  // servers, as it last said. `None` until its first report, which comes
-  // once it has connected them.
-  mut mcp_status : @wire.McpStatus?
 }
 
 ///|
@@ -1652,10 +1648,6 @@ async fn start_serve_engine(
     .write_object_end()
   }
   manager.mcp.current_engine_id = Some(engine_id)
-  // No registration event arrives when this launch has no configuration.
-  if manager.mcp.server is None && !mcp_configured(config, env) {
-    manager.mcp.errors.clear()
-  }
   let engine : ServeEngine = {
     session_key: config.session,
     session_root: config.session_root,
@@ -1683,7 +1675,6 @@ async fn start_serve_engine(
     queued_runs: [],
     job_requests: Map([]),
     last_activity_ms: @async.now(),
-    mcp_status: None,
   }
   startup_engine = Some(engine)
   // Spawned before the handle is reachable from any request, so stdin has an
@@ -1907,12 +1898,9 @@ async fn ServeEngine::consume(
             }
             manager.mcp.errors[path] = error
           }
-          // Kept for `mcp.status`, and still forwarded: a page showing this
-          // conversation's status reads it again when it sees one. Its
-          // configs are what this engine made of each file, which replace
+          // Its configs are what this engine made of each file, which replace
           // the failures earlier engines reported.
-          Some(McpStatus(status~)) => {
-            engine.mcp_status = Some(status)
+          Some(McpStatus(status~)) =>
             if manager.mcp.current_engine_id == Some(engine.id) {
               let errors : Map[String, String] = Map([])
               for config in status.configs {
@@ -1922,7 +1910,6 @@ async fn ServeEngine::consume(
               }
               manager.mcp.errors = errors
             }
-          }
           Some(PredictionResult(source_sequence~, outcome~)) => {
             if outcome is Completed(..) {
               sink(
@@ -2399,7 +2386,6 @@ fn test_serve_engine(
     queued_runs: [],
     job_requests: Map([]),
     last_activity_ms,
-    mcp_status: None,
   }
 }
 

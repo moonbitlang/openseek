@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 20;
+    this.hostProtocol = 21;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
