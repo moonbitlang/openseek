@@ -58,7 +58,7 @@ pub async fn Service::start(
   guard @env.rand(32) is Some(entropy) else {
     fail("MCP host: secure random capability unavailable")
   }
-  let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  let server = @socket.TcpServer(@loopback_http.callback_address())
   let service : Service = {
     server,
     token: @crypto.bytes_to_hex_string(entropy),
@@ -149,7 +149,7 @@ pub fn Service::env(self : Service) -> Map[String, String] {
     "OPENSEEK_MCP": (
       {
         "version": 1,
-        "url": "http://127.0.0.1:\{self.server.local_addr().port}/call",
+        "url": "http://\{self.server.local_addr()}/call",
         "token": self.token,
       } : Json).stringify(),
   }
