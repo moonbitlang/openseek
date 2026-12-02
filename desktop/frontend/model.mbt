@@ -1924,7 +1924,7 @@ priv enum Msg {
   CancelUpdateRestart
   // The actor-owned download reports throttled byte progress independently
   // of the short request that accepted it.
-  UpdateDownloadProgress(downloaded_bytes~ : Int32, total_bytes~ : Int32?)
+  UpdateDownloadProgress(downloaded_bytes~ : Int64, total_bytes~ : Int64?)
   // The host's `update.downloaded` event says the bundle is staged and
   // verified. It names the version actually staged — the host re-checks
   // the manifest before downloading, so this can be newer than the one the
@@ -1933,7 +1933,7 @@ priv enum Msg {
   // The download or the swap failed; back to Available with a toast.
   UpdateFailed(message~ : String)
   // The host swapped the bundle; close the window so `main` can relaunch.
-  UpdateApplied
+  UpdateRestartReply(@protocol.ApplyUpdateReply)
   OpenSetup
   OpenSettingsAt(SettingsSection)
   CloseManagementDialog

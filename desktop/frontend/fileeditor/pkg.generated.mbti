@@ -9,6 +9,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/viewer/diff_provider/moondiff",
+  "moonbitlang/moon_workspace/types",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/conversation_overview",
   "openseek_desktop/frontend/dock",
@@ -278,6 +279,7 @@ pub(all) enum FileChange {
   Renamed(old~ : @pathx.Relative, new~ : @pathx.Relative)
 }
 pub fn FileChange::equal(Self, Self) -> Bool
+pub fn FileChange::from_event(@types.FsEventPayload) -> Self?
 pub fn FileChange::not_equal(Self, Self) -> Bool
 
 pub(all) enum FileContent {
@@ -513,9 +515,10 @@ pub(all) enum Msg {
   WorkspaceInvalidated(owner~ : @interop.ConversationIdentity, auth_epoch~ : Int32)
   FileVersionChecked(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, unchanged~ : Bool)
   RefreshExternalFiles
-  StatsLoaded(owner~ : @interop.ConversationKey, epoch~ : Int32, stats~ : Array[FileStat], recheck_diagnostics~ : Bool)
-  DiagnosticsLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, absolute~ : @common.Uri, diagnostics~ : Array[@protocol.LspDiagnostic])
-  DiagnosticsPublished(channel~ : @interop.ChannelId, absolute~ : @common.Uri, diagnostics~ : Array[@protocol.LspDiagnostic])
+  StatsLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, stats~ : Array[FileStat], recheck_diagnostics~ : Bool)
+  DiagnosticsLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, absolute~ : @common.Uri, diagnostics~ : Array[@types.LspDiagnostic])
+  CloudDiagnosticsPublished(root~ : @common.Uri, generation~ : String, path~ : String, diagnostics~ : Array[@types.LspDiagnostic])
+  DiagnosticsPublished(channel~ : @interop.ChannelId, absolute~ : @common.Uri, diagnostics~ : Array[@types.LspDiagnostic])
   LanguageRequestFailed(owner~ : @interop.ConversationIdentity, message~ : Failure, cloud_epoch~ : Int32?)
   EditorCommentAdded(resource~ : ModelUri, file~ : @pathx.Relative, range~ : @common.Range, quote~ : String, comment~ : String, feedback_id~ : String)
   ApplyAllFeedback

@@ -1,0 +1,18 @@
+import {
+  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moon_workspace/policy" @file_search_policy,
+  "moonbitlang/moon_workspace/types" @protocol,
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
+}
+
+supported_targets = "+native"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/os_error",
+  ],
+)

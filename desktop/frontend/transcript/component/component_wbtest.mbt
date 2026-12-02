@@ -40,6 +40,8 @@ test "transcript editor drafts stay immutable and cancel releases the row" {
     items: [
       {
         identity: "s1",
+        turn: None,
+        streaming: false,
         item: {
           kind: User(content=Content([Text("original")])),
           sequence: Some(1),
@@ -146,6 +148,8 @@ test "local pinned transitions are pure" {
             sequence: None,
           },
           identity: "l0",
+          turn: None,
+          streaming: false,
         },
       ],
     },
@@ -163,6 +167,8 @@ test "local pinned transitions are pure" {
     items: [
       {
         identity: "s1",
+        turn: None,
+        streaming: false,
         item: {
           kind: User(content=Content([Text("original")])),
           sequence: Some(1),
@@ -218,6 +224,8 @@ test "a run starting during inline editing keeps the draft and allows cancellati
     items: [
       {
         identity: "s1",
+        turn: None,
+        streaming: false,
         item: {
           kind: User(content=Content([Text("original")])),
           sequence: Some(1),

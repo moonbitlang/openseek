@@ -3,11 +3,12 @@ name = "openseek_desktop"
 version = "0.1.5"
 
 import {
-  "moonbitlang/github_workspace@0.1.0",
+  "moonbitlang/moon_workspace@0.1.0",
+  "moonbitlang/github_workspace@0.1.2",
   "moonbitlang/openseek_connectors@0.1.0",
   "moonbitlang/openseek_protocol@0.5.0",
   "moonbit-community/fuzzy_match@0.2.6",
-  "moonbit-community/proton_contract@0.10.0",
+  "moonbit-community/proton_contract@0.11.0",
 }
 
 readme = "README.md"

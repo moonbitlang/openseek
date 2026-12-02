@@ -68,6 +68,17 @@ async test "platform_app_data_dir uses XDG_DATA_HOME on Linux, falls back to ~/.
 }
 
 ///|
+test "Windows installed and portable applications keep the same data root after a program move" {
+  for
+    executable in [
+      "C:/Users/me/AppData/Local/SeekMoon/seekmoon.exe", "C:/Users/me/AppData/Local/Programs/MoonBit365/moonbit365.exe",
+      "D:/Portable/MoonBit365/moonbit365.exe",
+    ] {
+    assert_eq(state_dir_name(executable), "SeekMoon")
+  }
+}
+
+///|
 test "a development bundle keeps its own state directory" {
   // The name a bundle is installed under is the only difference the runtime can
   // see between a release and a local package of the same app, and the two must

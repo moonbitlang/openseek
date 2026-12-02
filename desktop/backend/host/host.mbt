@@ -50,6 +50,23 @@ struct HostState {
 }
 
 ///|
+/// Windows installer updates run in the Proton application lifecycle.
+pub(all) struct WindowsUpdater {
+  check : async () -> @protocol.CheckUpdateReply
+  download : async (async (@protocol.UpdateDownloadProgressPayload) -> Unit) -> String
+  restart : async () -> Unit
+}
+
+///|
+/// Attach the updater before starting the host pumps and accepting clients.
+pub fn HostState::set_windows_updater(
+  self : HostState,
+  updater : WindowsUpdater,
+) -> Unit {
+  self.updates.windows = Some(updater)
+}
+
+///|
 /// State owned by one client connection. A desktop page and each remote
 /// WebSocket create separate values, so filesystem watches and PTY sessions
 /// cannot leak into another client.
@@ -91,7 +108,7 @@ pub fn new_host_state(
   {
     engine,
     runtime_dir,
-    moon: MoonCliState(engine, runtime_dir?, source=resources.moonbit),
+    moon: @language.new_state(engine, runtime_dir?, source=resources.moonbit),
     updates: SelfUpdate(runtime_dir, executable, app_version~),
     resources,
     skills: BuiltinSkills(),

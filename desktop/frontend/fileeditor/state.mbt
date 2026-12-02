@@ -1448,7 +1448,7 @@ pub(all) enum Msg {
   // External polls only compare file signatures; workspace changes can also
   // invalidate diagnostics without changing the active document itself.
   StatsLoaded(
-    owner~ : @interop.ConversationKey,
+    owner~ : @interop.ConversationIdentity,
     epoch~ : Int32,
     stats~ : Array[FileStat],
     recheck_diagnostics~ : Bool,
@@ -1459,6 +1459,12 @@ pub(all) enum Msg {
     owner~ : @interop.ConversationIdentity,
     epoch~ : Int32,
     absolute~ : @common.Uri,
+    diagnostics~ : Array[@protocol.LspDiagnostic],
+  )
+  CloudDiagnosticsPublished(
+    root~ : @common.Uri,
+    generation~ : String,
+    path~ : String,
     diagnostics~ : Array[@protocol.LspDiagnostic],
   )
   // A later diagnostics push from the host. The wire event is channel-scoped

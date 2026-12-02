@@ -314,8 +314,6 @@ pub fn State::composer_input(
   self : State,
   context : ComposerContext,
 ) -> @composer.Input {
-  // Keep the same permanent first context slot as main: reverse requests are
-  // typed composer state, so the page needs no extra wrapper around composer.
   let requests : Array[@composer.CodexRequestInput] = []
   if self.active_thread() is Some(active) {
     for request in self.pending_requests {
@@ -333,9 +331,10 @@ pub fn State::composer_input(
       }
     }
   }
-  let before : Array[@composer.ContextComponent] = [
-    @composer.CodexRequests(requests~),
-  ]
+  let before : Array[@composer.ContextComponent] = []
+  if !requests.is_empty() {
+    before.push(@composer.CodexRequests(requests~))
+  }
   if self.active_thread() is Some(active) &&
     active.worktree is Some(worktree) &&
     !worktree.present {

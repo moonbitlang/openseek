@@ -2,50 +2,37 @@
 package "openseek_desktop/backend/internal/language"
 
 import {
-  "moonbitlang/core/debug",
+  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moon_workspace/types",
   "openseek_desktop/backend/moonbit",
-  "openseek_desktop/backend/pathx",
-  "openseek_desktop/protocol",
 }
 
 // Values
-pub async fn lsp_hover(MoonCliState, @protocol.LspHoverPayload) -> @protocol.LspHoverReply
+pub async fn lsp_hover(@moonbitlang/moon_workspace/language.MoonCliState, @types.LspHoverPayload) -> @types.LspHoverReply
 
-pub async fn lsp_open(MoonCliState, @protocol.LspOpenPayload) -> @protocol.LspDiagnosticsReply
+pub async fn lsp_open(@moonbitlang/moon_workspace/language.MoonCliState, @types.LspOpenPayload, publish? : async (@moonbitlang/moon_workspace/language.DiagnosticsPush) -> Unit) -> @types.LspDiagnosticsReply
 
-pub async fn moon_package_graph(MoonCliState, @protocol.MoonPackageGraphPayload) -> @protocol.MoonPackageGraphReply
+pub async fn moon_package_graph(@moonbitlang/moon_workspace/language.MoonCliState, @types.MoonPackageGraphPayload) -> @types.MoonPackageGraphReply
 
-pub async fn moonide_codelens(MoonCliState, @protocol.MoonIdeCodeLensPayload) -> @protocol.MoonIdeCodeLensReply
+pub async fn moonide_codelens(@moonbitlang/moon_workspace/language.MoonCliState, @types.MoonIdeCodeLensPayload) -> @types.MoonIdeCodeLensReply
 
-pub async fn moonide_definition(MoonCliState, @protocol.MoonIdeNavigationPayload) -> @protocol.MoonIdeNavigationReply
+pub async fn moonide_definition(@moonbitlang/moon_workspace/language.MoonCliState, @types.MoonIdeNavigationPayload) -> @types.MoonIdeNavigationReply
 
-pub async fn moonide_references(MoonCliState, @protocol.MoonIdeNavigationPayload) -> @protocol.MoonIdeNavigationReply
+pub async fn moonide_references(@moonbitlang/moon_workspace/language.MoonCliState, @types.MoonIdeNavigationPayload) -> @types.MoonIdeNavigationReply
 
-pub async fn workspace_symbols(MoonCliState, @protocol.WorkspaceSymbolsPayload) -> @protocol.WorkspaceSymbolsReply
+pub fn new_state(String, runtime_dir? : @pathx.Path, source~ : @moonbit.ToolchainSource) -> @moonbitlang/moon_workspace/language.MoonCliState
+
+pub async fn workspace_symbols(@moonbitlang/moon_workspace/language.MoonCliState, @types.WorkspaceSymbolsPayload, timeout_ms? : Int32, accept_path? : async (String) -> Bool) -> @types.WorkspaceSymbolsReply
 
 // Errors
-#derive(@debug.Debug)
-pub suberror LanguageError {
-  InvalidRequest(String)
-  RootNotOwned
-  RootMismatch
-  PathOutsideRoot
-  Unavailable(String)
-  MoonIdeFailed(String)
-}
-pub fn LanguageError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
-pub struct DiagnosticsPush {
-  root : String
-  path : String
-  diagnostics : Array[@protocol.LspDiagnostic]
-}
-
-type MoonCliState
-pub fn MoonCliState::MoonCliState(String, runtime_dir? : @pathx.Path, source~ : @moonbit.ToolchainSource) -> Self
-pub async fn MoonCliState::forward_diagnostics(Self, async (DiagnosticsPush) -> Unit) -> Unit
 
 // Type aliases
+pub using @moonbitlang/moon_workspace/language {type DiagnosticsPush}
+
+pub using @moonbitlang/moon_workspace/language {type LanguageError}
+
+pub using @moonbitlang/moon_workspace/language {type MoonCliState}
 
 // Traits

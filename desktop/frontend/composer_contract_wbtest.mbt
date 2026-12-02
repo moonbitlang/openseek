@@ -340,3 +340,30 @@ test "queued save clears its snapshot but retains context added by the editor" {
   assert_eq(annotated.active().mentions, [submitted, added])
   assert_eq(saving.active().mentions, [submitted])
 }
+
+///|
+test "MoonBit 365 provider enables images for DeepSeek Flash but not Pro" {
+  let (_, moonbit_ready) = update_dev(
+    test_dispatch(),
+    HostSettingsLoaded(
+      moonbit365_host_settings(signed_in=true),
+      connection_generation=None,
+    ),
+    test_model(),
+  )
+  let flash = moonbit_ready.replace_conversation({
+    ..test_conversation(),
+    engine_model: Deepseek(V4Flash),
+  })
+  assert_true(flash.composer_input().presentation.images_enabled)
+  let pro = moonbit_ready.replace_conversation({
+    ..test_conversation(),
+    engine_model: Deepseek(V4Pro),
+  })
+  assert_false(pro.composer_input().presentation.images_enabled)
+  let openrouter_flash = flash.with_host_endpoint(
+    provider=OpenRouter,
+    openrouter_key_saved=true,
+  )
+  assert_false(openrouter_flash.composer_input().presentation.images_enabled)
+}

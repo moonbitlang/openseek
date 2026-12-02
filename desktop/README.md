@@ -424,10 +424,31 @@ conversation's engine process on the next prompt.
 
 ## Updates
 
-After the webview connects, the host fetches the hosted release manifest
+Windows users moving from a version without in-app updates install the latest
+`MoonBit365-windows-x64-setup.exe` manually once. Close the running desktop
+before starting setup. The installer keeps the desktop data at its existing
+path so threads and linked Git worktrees retain their absolute paths. When
+the old installation shares that path, setup installs the program under
+`%LOCALAPPDATA%\Programs\MoonBit365`. For an existing custom installation,
+setup puts the program in a dedicated `MoonBit365` subdirectory. Files the
+user saved beside the old executable stay in place through future updates.
+
+The installed Windows app checks the signed `windows-update.json` and
+`windows-update.json.sig` assets on the latest GitHub release. Proton verifies
+the manifest and the installer during the background download. Choosing
+**Restart to install** hands shutdown and relaunch to Proton. The portable
+ZIP directs users to the download page for manual updates.
+
+For a Windows release, configure the repository variable
+`OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY` with an RSA public key in PEM format and
+the Actions secret `OPENSEEK_WINDOWS_UPDATE_PRIVATE_KEY` with the matching
+private key. The Windows installer acceptance workflow generates a separate
+key for its two test packages.
+
+On macOS, after the webview connects, the host fetches the hosted release manifest
 (`/desktop/releases/latest.json` on the SeekMoon relay origin, see
 `internal/version` for the version it compares against) in the background.
-On macOS, when the manifest lists a `macos-arm64` package and the running
+When the manifest lists a `macos-arm64` package and the running
 bundle is Developer ID signed, the host downloads the zip, checks its
 sha256 against the manifest, extracts it, and verifies that the new bundle is
 notarized and has a valid code signature from the same team — only then does a
@@ -438,9 +459,8 @@ as `<name>.app.old` and removed on the next launch), the window closes through
 the normal path, and `main` relaunches the new bundle via `open -n` after the
 run loop exits. If the current installation cannot be replaced, the Update
 button is not shown; a check or installation failure is reported in the
-bottom-right notification area. Anything less than the fully verified path —
-other platforms, dev binaries, or ad-hoc signatures — degrades to a toast that
-opens the release page in the browser.
+bottom-right notification area. Development builds and ad-hoc macOS bundles
+direct users to the release page.
 
 ## Prerequisites
 

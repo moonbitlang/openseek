@@ -4,7 +4,7 @@ version = "0.1.0"
 
 import {
   "moonbitlang/openseek@0.8.2",
-  "moonbit-community/rabbita@0.17.0",
+  "moonbit-community/rabbita@0.17.2",
 }
 
 preferred_target = "js"

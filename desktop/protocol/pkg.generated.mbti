@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbitlang.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 19
+pub const HostProtocolRevision : Int32 = 20
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -259,8 +259,10 @@ pub impl @json.FromJson for AppTitlebarStyleReply
 pub impl @json.ToJson for AppTitlebarStyleReply
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ApplyUpdateReply {
-  applied : Bool
+pub(all) enum ApplyUpdateReply {
+  CloseWindow
+  RestartRequested
+  RetryRestart(reason~ : String)
 }
 pub fn ApplyUpdateReply::equal(Self, Self) -> Bool
 pub fn ApplyUpdateReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -686,6 +688,7 @@ pub(all) enum CheckUpdateReply {
   Unreachable(reason~ : String)
   Malformed(reason~ : String)
   Broken(version~ : String, reason~ : String)
+  InstallInterrupted(version~ : String)
 }
 pub fn CheckUpdateReply::equal(Self, Self) -> Bool
 pub fn CheckUpdateReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -1291,7 +1294,7 @@ pub impl @json.ToJson for CustomModel
 pub(all) struct DiagnosticsPayload {
   root : String
   path : String
-  diagnostics : Array[LspDiagnostic]
+  diagnostics : Array[@moonbitlang/moon_workspace/types.LspDiagnostic]
 }
 pub fn DiagnosticsPayload::equal(Self, Self) -> Bool
 pub fn DiagnosticsPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -1435,7 +1438,7 @@ pub impl @json.ToJson for FinishedPayload
 pub(all) struct FsChangedPayload {
   root : String
   baseline : Bool
-  events : Array[FsEventPayload]
+  events : Array[@moonbitlang/moon_workspace/types.FsEventPayload]
   generation : String
 }
 pub fn FsChangedPayload::equal(Self, Self) -> Bool
@@ -1445,18 +1448,6 @@ pub fn FsChangedPayload::to_json(Self) -> @json.Json
 pub fn FsChangedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for FsChangedPayload
 pub impl @json.ToJson for FsChangedPayload
-
-#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
-pub(all) struct FsEventPayload {
-  kind_ : String
-  path : String
-  old_path : String?
-}
-pub fn FsEventPayload::equal(Self, Self) -> Bool
-pub fn FsEventPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn FsEventPayload::not_equal(Self, Self) -> Bool
-pub fn FsEventPayload::to_json(Self) -> @json.Json
-pub fn FsEventPayload::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FsWatchFailedPayload {
@@ -2024,107 +2015,6 @@ pub impl @json.FromJson for LoadSessionReply
 pub impl @json.ToJson for LoadSessionReply
 
 #derive(Eq, @debug.Debug)
-pub(all) struct LspDiagnostic {
-  range : LspRange
-  message : String
-  severity : Int32?
-  tags : Array[Int32]?
-}
-pub fn LspDiagnostic::equal(Self, Self) -> Bool
-pub fn LspDiagnostic::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn LspDiagnostic::not_equal(Self, Self) -> Bool
-pub fn LspDiagnostic::to_json(Self) -> @json.Json
-pub fn LspDiagnostic::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for LspDiagnostic
-pub impl @json.ToJson for LspDiagnostic
-
-#derive(Eq, @debug.Debug)
-pub(all) struct LspDiagnosticsReply {
-  diagnostics : Array[LspDiagnostic]?
-}
-pub fn LspDiagnosticsReply::equal(Self, Self) -> Bool
-pub fn LspDiagnosticsReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn LspDiagnosticsReply::not_equal(Self, Self) -> Bool
-pub fn LspDiagnosticsReply::to_json(Self) -> @json.Json
-pub fn LspDiagnosticsReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for LspDiagnosticsReply
-pub impl @json.ToJson for LspDiagnosticsReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct LspHoverPayload {
-  session : String
-  root : String
-  path : String
-  line : Int32
-  character : Int32
-}
-pub fn LspHoverPayload::equal(Self, Self) -> Bool
-pub fn LspHoverPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn LspHoverPayload::not_equal(Self, Self) -> Bool
-pub fn LspHoverPayload::to_json(Self) -> @json.Json
-pub fn LspHoverPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for LspHoverPayload
-pub impl @json.ToJson for LspHoverPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct LspHoverReply {
-  value : String
-  markdown : Bool
-  has_range : Bool
-  start_line : Int32
-  start_character : Int32
-  end_line : Int32
-  end_character : Int32
-}
-pub fn LspHoverReply::equal(Self, Self) -> Bool
-pub fn LspHoverReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn LspHoverReply::not_equal(Self, Self) -> Bool
-pub fn LspHoverReply::to_json(Self) -> @json.Json
-pub fn LspHoverReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for LspHoverReply
-pub impl @json.ToJson for LspHoverReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct LspOpenPayload {
-  session : String
-  root : String
-  path : String
-}
-pub fn LspOpenPayload::equal(Self, Self) -> Bool
-pub fn LspOpenPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn LspOpenPayload::not_equal(Self, Self) -> Bool
-pub fn LspOpenPayload::to_json(Self) -> @json.Json
-pub fn LspOpenPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for LspOpenPayload
-pub impl @json.ToJson for LspOpenPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct LspPosition {
-  line : Int32
-  character : Int32
-}
-pub fn LspPosition::equal(Self, Self) -> Bool
-pub fn LspPosition::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn LspPosition::not_equal(Self, Self) -> Bool
-pub fn LspPosition::to_json(Self) -> @json.Json
-pub fn LspPosition::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for LspPosition
-pub impl @json.ToJson for LspPosition
-
-#derive(Eq, @debug.Debug)
-pub(all) struct LspRange {
-  start : LspPosition
-  end : LspPosition
-}
-pub fn LspRange::equal(Self, Self) -> Bool
-pub fn LspRange::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn LspRange::not_equal(Self, Self) -> Bool
-pub fn LspRange::to_json(Self) -> @json.Json
-pub fn LspRange::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for LspRange
-pub impl @json.ToJson for LspRange
-
-#derive(Eq, @debug.Debug)
 pub(all) struct MarketSkill {
   name : String
   module_name : String
@@ -2197,144 +2087,6 @@ pub fn McpStatusReply::to_json(Self) -> @json.Json
 pub fn McpStatusReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for McpStatusReply
 pub impl @json.ToJson for McpStatusReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct MoonIdeCodeLens {
-  range : LspRange
-  title : String
-  action : MoonIdeCodeLensAction
-}
-pub fn MoonIdeCodeLens::equal(Self, Self) -> Bool
-pub fn MoonIdeCodeLens::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MoonIdeCodeLens::not_equal(Self, Self) -> Bool
-pub fn MoonIdeCodeLens::to_json(Self) -> @json.Json
-pub fn MoonIdeCodeLens::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for MoonIdeCodeLens
-pub impl @json.ToJson for MoonIdeCodeLens
-
-#derive(Eq, @debug.Debug)
-pub(all) enum MoonIdeCodeLensAction {
-  Local(position~ : LspPosition, locations~ : Array[MoonIdeLocation])
-  Outside(position~ : LspPosition)
-}
-pub fn MoonIdeCodeLensAction::equal(Self, Self) -> Bool
-pub fn MoonIdeCodeLensAction::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MoonIdeCodeLensAction::not_equal(Self, Self) -> Bool
-pub fn MoonIdeCodeLensAction::to_json(Self) -> @json.Json
-pub fn MoonIdeCodeLensAction::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for MoonIdeCodeLensAction
-pub impl @json.ToJson for MoonIdeCodeLensAction
-
-#derive(Eq, @debug.Debug)
-pub(all) struct MoonIdeCodeLensPayload {
-  session : String
-  root : String
-  path : String
-}
-pub fn MoonIdeCodeLensPayload::equal(Self, Self) -> Bool
-pub fn MoonIdeCodeLensPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MoonIdeCodeLensPayload::not_equal(Self, Self) -> Bool
-pub fn MoonIdeCodeLensPayload::to_json(Self) -> @json.Json
-pub fn MoonIdeCodeLensPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for MoonIdeCodeLensPayload
-pub impl @json.ToJson for MoonIdeCodeLensPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct MoonIdeCodeLensReply {
-  lenses : Array[MoonIdeCodeLens]
-}
-pub fn MoonIdeCodeLensReply::equal(Self, Self) -> Bool
-pub fn MoonIdeCodeLensReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MoonIdeCodeLensReply::not_equal(Self, Self) -> Bool
-pub fn MoonIdeCodeLensReply::to_json(Self) -> @json.Json
-pub fn MoonIdeCodeLensReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for MoonIdeCodeLensReply
-pub impl @json.ToJson for MoonIdeCodeLensReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct MoonIdeLocation {
-  path : String
-  start_line : Int32
-  start_column : Int32
-  end_line : Int32
-  end_column : Int32
-  is_test : Bool?
-}
-pub fn MoonIdeLocation::equal(Self, Self) -> Bool
-pub fn MoonIdeLocation::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MoonIdeLocation::not_equal(Self, Self) -> Bool
-pub fn MoonIdeLocation::to_json(Self) -> @json.Json
-pub fn MoonIdeLocation::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for MoonIdeLocation
-pub impl @json.ToJson for MoonIdeLocation
-
-#derive(Eq, @debug.Debug)
-pub(all) struct MoonIdeLocationsReply {
-  locations : Array[MoonIdeLocation]
-}
-pub fn MoonIdeLocationsReply::equal(Self, Self) -> Bool
-pub fn MoonIdeLocationsReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MoonIdeLocationsReply::not_equal(Self, Self) -> Bool
-pub fn MoonIdeLocationsReply::to_json(Self) -> @json.Json
-pub fn MoonIdeLocationsReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for MoonIdeLocationsReply
-pub impl @json.ToJson for MoonIdeLocationsReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct MoonIdeNavigationPayload {
-  session : String
-  root : String
-  path : String
-  line : Int32
-  column : Int32
-}
-pub fn MoonIdeNavigationPayload::equal(Self, Self) -> Bool
-pub fn MoonIdeNavigationPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MoonIdeNavigationPayload::not_equal(Self, Self) -> Bool
-pub fn MoonIdeNavigationPayload::to_json(Self) -> @json.Json
-pub fn MoonIdeNavigationPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for MoonIdeNavigationPayload
-pub impl @json.ToJson for MoonIdeNavigationPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) enum MoonIdeNavigationReply {
-  NavigationLocations(MoonIdeLocationsReply)
-  NavigationError(String)
-}
-pub fn MoonIdeNavigationReply::equal(Self, Self) -> Bool
-pub fn MoonIdeNavigationReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MoonIdeNavigationReply::not_equal(Self, Self) -> Bool
-pub fn MoonIdeNavigationReply::to_json(Self) -> @json.Json
-pub fn MoonIdeNavigationReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for MoonIdeNavigationReply
-pub impl @json.ToJson for MoonIdeNavigationReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct MoonPackageGraphPayload {
-  session : String
-  root : String
-  path : String
-}
-pub fn MoonPackageGraphPayload::equal(Self, Self) -> Bool
-pub fn MoonPackageGraphPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MoonPackageGraphPayload::not_equal(Self, Self) -> Bool
-pub fn MoonPackageGraphPayload::to_json(Self) -> @json.Json
-pub fn MoonPackageGraphPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for MoonPackageGraphPayload
-pub impl @json.ToJson for MoonPackageGraphPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) enum MoonPackageGraphReply {
-  PackageGraphSource(source~ : String)
-  PackageGraphError(message~ : String)
-}
-pub fn MoonPackageGraphReply::equal(Self, Self) -> Bool
-pub fn MoonPackageGraphReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn MoonPackageGraphReply::not_equal(Self, Self) -> Bool
-pub fn MoonPackageGraphReply::to_json(Self) -> @json.Json
-pub fn MoonPackageGraphReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for MoonPackageGraphReply
-pub impl @json.ToJson for MoonPackageGraphReply
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Notification {
@@ -4312,48 +4064,6 @@ pub impl @json.FromJson for SubrunProgressPayload
 pub impl @json.ToJson for SubrunProgressPayload
 
 #derive(Eq, @debug.Debug)
-pub(all) struct SymbolItem {
-  name : String
-  kind : Int32?
-  container : String?
-  path : String
-  range : SymbolRange
-}
-pub fn SymbolItem::equal(Self, Self) -> Bool
-pub fn SymbolItem::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SymbolItem::not_equal(Self, Self) -> Bool
-pub fn SymbolItem::to_json(Self) -> @json.Json
-pub fn SymbolItem::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for SymbolItem
-pub impl @json.ToJson for SymbolItem
-
-#derive(Eq, @debug.Debug)
-pub(all) struct SymbolPosition {
-  line : Int32
-  col : Int32
-}
-pub fn SymbolPosition::equal(Self, Self) -> Bool
-pub fn SymbolPosition::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SymbolPosition::not_equal(Self, Self) -> Bool
-pub fn SymbolPosition::to_json(Self) -> @json.Json
-pub fn SymbolPosition::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for SymbolPosition
-pub impl @json.ToJson for SymbolPosition
-
-#derive(Eq, @debug.Debug)
-pub(all) struct SymbolRange {
-  start : SymbolPosition
-  end : SymbolPosition
-}
-pub fn SymbolRange::equal(Self, Self) -> Bool
-pub fn SymbolRange::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SymbolRange::not_equal(Self, Self) -> Bool
-pub fn SymbolRange::to_json(Self) -> @json.Json
-pub fn SymbolRange::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for SymbolRange
-pub impl @json.ToJson for SymbolRange
-
-#derive(Eq, @debug.Debug)
 pub(all) struct TerminalAckPayload {
   id : String
   sequence : Int32
@@ -4566,8 +4276,8 @@ pub impl @json.ToJson for UpdateDownloadFailedPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct UpdateDownloadProgressPayload {
-  downloaded_bytes : Int32
-  total_bytes : Int32?
+  downloaded_bytes : Int64
+  total_bytes : Int64?
 }
 pub fn UpdateDownloadProgressPayload::equal(Self, Self) -> Bool
 pub fn UpdateDownloadProgressPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -4588,22 +4298,6 @@ pub fn UpdateDownloadedPayload::to_json(Self) -> @json.Json
 pub fn UpdateDownloadedPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for UpdateDownloadedPayload
 pub impl @json.ToJson for UpdateDownloadedPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WatchWorkspacePayload {
-  path : String
-  files : Array[String]
-  directories : Array[String]
-  recursive : Bool?
-  generation : String
-}
-pub fn WatchWorkspacePayload::equal(Self, Self) -> Bool
-pub fn WatchWorkspacePayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WatchWorkspacePayload::not_equal(Self, Self) -> Bool
-pub fn WatchWorkspacePayload::to_json(Self) -> @json.Json
-pub fn WatchWorkspacePayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for WatchWorkspacePayload
-pub impl @json.ToJson for WatchWorkspacePayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WorkflowEntryPayload {
@@ -4683,32 +4377,6 @@ pub fn WorkspaceSettingsSetPayload::to_json(Self) -> @json.Json
 pub fn WorkspaceSettingsSetPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorkspaceSettingsSetPayload
 pub impl @json.ToJson for WorkspaceSettingsSetPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorkspaceSymbolsPayload {
-  session : String
-  root : String
-  query : String
-}
-pub fn WorkspaceSymbolsPayload::equal(Self, Self) -> Bool
-pub fn WorkspaceSymbolsPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorkspaceSymbolsPayload::not_equal(Self, Self) -> Bool
-pub fn WorkspaceSymbolsPayload::to_json(Self) -> @json.Json
-pub fn WorkspaceSymbolsPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for WorkspaceSymbolsPayload
-pub impl @json.ToJson for WorkspaceSymbolsPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorkspaceSymbolsReply {
-  symbols : Array[SymbolItem]
-}
-pub fn WorkspaceSymbolsReply::equal(Self, Self) -> Bool
-pub fn WorkspaceSymbolsReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorkspaceSymbolsReply::not_equal(Self, Self) -> Bool
-pub fn WorkspaceSymbolsReply::to_json(Self) -> @json.Json
-pub fn WorkspaceSymbolsReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for WorkspaceSymbolsReply
-pub impl @json.ToJson for WorkspaceSymbolsReply
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WorkspacesChangedPayload {
@@ -4856,6 +4524,8 @@ pub using @moonbitlang/openseek_connectors/types {type ConnectorReply}
 
 pub using @moonbitlang/openseek_connectors/types {type ConnectorRequest}
 
+pub using @moonbitlang/moon_workspace/types {type FsEventPayload}
+
 pub using @moonbitlang/github_workspace/types {type GitBranchReply}
 
 pub using @moonbitlang/github_workspace/types {type GitChecks}
@@ -4914,12 +4584,58 @@ pub using @moonbitlang/github_workspace/types {type GithubReviewThread}
 
 pub using @moonbitlang/github_workspace/types {type GithubReviewer}
 
+pub using @moonbitlang/moon_workspace/types {type LspDiagnostic}
+
+pub using @moonbitlang/moon_workspace/types {type LspDiagnosticsReply}
+
+pub using @moonbitlang/moon_workspace/types {type LspHoverPayload}
+
+pub using @moonbitlang/moon_workspace/types {type LspHoverReply}
+
+pub using @moonbitlang/moon_workspace/types {type LspOpenPayload}
+
+pub using @moonbitlang/moon_workspace/types {type LspPosition}
+
+pub using @moonbitlang/moon_workspace/types {type LspRange}
+
+pub using @moonbitlang/moon_workspace/types {type MoonIdeCodeLens}
+
+pub using @moonbitlang/moon_workspace/types {type MoonIdeCodeLensAction}
+
+pub using @moonbitlang/moon_workspace/types {type MoonIdeCodeLensPayload}
+
+pub using @moonbitlang/moon_workspace/types {type MoonIdeCodeLensReply}
+
+pub using @moonbitlang/moon_workspace/types {type MoonIdeLocation}
+
+pub using @moonbitlang/moon_workspace/types {type MoonIdeLocationsReply}
+
+pub using @moonbitlang/moon_workspace/types {type MoonIdeNavigationPayload}
+
+pub using @moonbitlang/moon_workspace/types {type MoonIdeNavigationReply}
+
+pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphPayload}
+
+pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphReply}
+
 pub using @openseek_protocol {type PendingUserQuestion}
+
+pub using @moonbitlang/moon_workspace/types {type SymbolItem}
+
+pub using @moonbitlang/moon_workspace/types {type SymbolPosition}
+
+pub using @moonbitlang/moon_workspace/types {type SymbolRange}
 
 pub using @openseek_protocol {type UserQuestion}
 
 pub using @openseek_protocol {type UserQuestionAnswer}
 
 pub using @openseek_protocol {type UserQuestionSnapshot}
+
+pub using @moonbitlang/moon_workspace/types {type WatchWorkspacePayload}
+
+pub using @moonbitlang/moon_workspace/types {type WorkspaceSymbolsPayload}
+
+pub using @moonbitlang/moon_workspace/types {type WorkspaceSymbolsReply}
 
 // Traits

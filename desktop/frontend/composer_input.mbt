@@ -319,7 +319,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
         conv.engine_model is Custom(_) ||
         (
           conv.engine_model is Deepseek(V4Flash) &&
-          self.api_provider() is (Deepseek | Custom)
+          self.api_provider() is (Deepseek | MoonBit365 | Custom)
         )
       ),
       context,

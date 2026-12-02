@@ -4,6 +4,7 @@ package "openseek_desktop/frontend/cloud_client"
 import {
   "moonbitlang/async/http",
   "moonbitlang/core/json",
+  "moonbitlang/moon_workspace/types",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/protocol",
 }
@@ -16,6 +17,8 @@ pub let cloud_origin : String
 pub async fn create_preview(String, String, String) -> String
 
 pub async fn download_file(String, String, String) -> Bytes
+
+pub async fn file_signature(String, String, String, cached? : String) -> @protocol.FileSignature
 
 pub async fn file_unchanged(String, String, String, String) -> Bool
 
@@ -49,7 +52,7 @@ pub async fn skills_set_enabled(String, @protocol.SetSkillEnabledPayload) -> @pr
 
 pub async fn skills_uninstall(String, String) -> @protocol.UninstallSkillReply
 
-pub async fn watch_files(String, String, (@http.Client) -> Unit, () -> Bool, () -> Unit) -> Unit
+pub async fn watch_files(String, String, String?, (@http.Client) -> Unit, () -> Bool, (Array[@types.FsEventPayload]?) -> Unit, published? : (String, Array[@types.LspDiagnostic]) -> Unit) -> Unit
 
 // Errors
 pub(all) suberror RequestError {

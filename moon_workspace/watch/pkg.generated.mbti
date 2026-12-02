@@ -1,0 +1,32 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moon_workspace/watch"
+
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/set",
+  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moon_workspace/types",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct WatchInterest {
+  paths : @set.Set[@pathx.Relative]
+  directories : @set.Set[@pathx.Relative]
+  recursive : Bool
+}
+pub fn WatchInterest::WatchInterest(files~ : Array[String], directories~ : Array[String], recursive~ : Bool) -> Self
+
+pub struct Watcher(@fs.Watcher)
+pub fn Watcher::close(Self) -> Unit
+pub async fn Watcher::open(String, interest? : WatchInterest) -> Self
+pub async fn Watcher::wait(Self) -> Array[@types.FsEventPayload]
+
+// Type aliases
+
+// Traits

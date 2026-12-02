@@ -4,7 +4,7 @@ package "openseek_desktop/backend/internal/worktree"
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/debug",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/protocol",
 }
 

@@ -60,7 +60,6 @@
 .content.terminal-open .composer {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   max-height: calc(100cqh - var(--topbar-height));
   padding: 0 var(--composer-padding-inline) var(--space-2);
 }
@@ -70,10 +69,13 @@
    unclipped, so menus anchored inside composer-inner can still open upward. */
 .content.terminal-open .composer-context {
   flex: 0 1 auto;
-  margin-bottom: 0;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.content.terminal-open .composer-context:not(:empty) {
+  margin-bottom: var(--space-2);
 }
 
 /* The inline message editor shares the composer's field surface. */
@@ -205,7 +207,6 @@
 
 .content.terminal-open .composer-toolbar {
   flex: none;
-  margin-top: 0;
 }
 
 .content.terminal-open .composer-input > .mention-tray {

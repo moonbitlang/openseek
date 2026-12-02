@@ -59,8 +59,10 @@ test "transcript stream children use stable typed keys in display order" {
           sequence: Some(41),
         },
         identity: "s41",
+        turn: None,
+        streaming: false,
       },
-      { item: response, identity: "s42", },
+      { item: response, identity: "s42", turn: None, streaming: false, },
     ],
     streaming_response=Some("partial answer"),
     streaming_identity="r7",
@@ -96,6 +98,8 @@ test "transcript stream children use stable typed keys in display order" {
           ),
         },
         identity: "s42",
+        turn: None,
+        streaming: false,
       },
     ],
   }
@@ -111,6 +115,8 @@ test "the live response is one node, replaced by the durable one" {
       sequence: Some(1),
     },
     identity: "s1",
+    turn: None,
+    streaming: false,
   }
   let live_input = Input(
     source=OpenSeek,
@@ -151,6 +157,8 @@ test "the live response is one node, replaced by the durable one" {
           sequence: Some(2),
         },
         identity: "s2",
+        turn: None,
+        streaming: false,
       },
     ],
     streaming_reasoning: None,
@@ -178,6 +186,8 @@ test "a streaming delta changes only the live block" {
           sequence: Some(1),
         },
         identity: "s1",
+        turn: None,
+        streaming: false,
       },
       {
         item: {
@@ -193,6 +203,8 @@ test "a streaming delta changes only the live block" {
           sequence: Some(2),
         },
         identity: "s2",
+        turn: None,
+        streaming: false,
       },
     ],
     streaming_response=Some("partial"),

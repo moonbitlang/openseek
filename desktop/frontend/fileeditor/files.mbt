@@ -234,9 +234,9 @@ fn read_package_graph(
         }
       }
       let message = match reply {
-        @protocol.PackageGraphSource(source~) =>
+        PackageGraphSource(source~) =>
           PackageGraphRequestLoaded(owner~, epoch~, path~, generation~, source~)
-        @protocol.PackageGraphError(message~) =>
+        PackageGraphError(message~) =>
           PackageGraphRequestFailed(
             owner~,
             epoch~,
@@ -390,7 +390,7 @@ fn stat_files(
             scheduler.add(
               dispatch(
                 StatsLoaded(
-                  owner~,
+                  owner=@interop.Host(owner),
                   epoch~,
                   stats~,
                   recheck_diagnostics=recheck_diagnostics &&
@@ -404,6 +404,71 @@ fn stat_files(
       }
     ],
   )
+}
+
+///|
+fn cloud_stat_files(
+  dispatch : @cmd.Emit[Msg],
+  ctx : Ctx,
+  session : String,
+  epoch : Int32,
+  paths : Array[@common.Uri],
+  docs : Map[@common.Uri, Doc],
+  baseline~ : Bool,
+  recheck_diagnostics~ : Bool,
+) -> @cmd.Cmd {
+  guard ctx.cloud_files is Some(files) else { return @cmd.none }
+  @cmd.custom_cmd(scheduler => {
+    @js.Promise::from_async(() => {
+      @interop.in_ordered_lane(
+        "cloud-file-stats:\{ctx.owner.key()}:\{files.epoch}",
+        () => {
+          let stats : Array[FileStat] = []
+          for path in paths {
+            guard ctx.relative(path) is Some(relative) else { continue }
+            // A baseline compares cached representations. A pending initial read or
+            // a withheld document has no validator; hashing it cannot refresh it.
+            let doc = docs.get(path)
+            if baseline &&
+              !ctx.preview_files.contains(path) &&
+              doc
+              is Some(
+                {
+                  state: TabLoading
+                  | TabOversized
+                  | TabBinary
+                  | TabUnavailable(_),
+                  ..
+                },
+              ) {
+              continue
+            }
+            let signature = @cloud_client.file_signature(
+              files.token,
+              session,
+              relative.0,
+              cached?=doc.bind(doc => doc.cloud_signature(ctx.owner)),
+            ) catch {
+              error => Failed(review_error_text(error, ctx.locale))
+            }
+            // A 404 before the first successful read belongs to that read. Only a
+            // previously observed document can be reported as deleted on disk.
+            if signature is Missing &&
+              doc is Some({ state: TabLoading | TabReadFailed(_), .. }) {
+              continue
+            }
+            stats.push({ path, signature, })
+          }
+          scheduler.add(
+            dispatch(
+              StatsLoaded(owner=ctx.owner, epoch~, stats~, recheck_diagnostics~),
+            ),
+          )
+        },
+      )
+    })
+    |> ignore
+  })
 }
 
 ///|

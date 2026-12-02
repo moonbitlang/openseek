@@ -3,7 +3,7 @@ package "openseek_desktop/backend/static_preview"
 
 import {
   "moonbitlang/core/async",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
 }
 
 // Values

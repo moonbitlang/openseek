@@ -23,11 +23,13 @@ pub fn Source::wire(self : Source) -> String {
 pub(all) struct VisibleRow {
   item : @transcript.TranscriptItem
   identity : String
+  // Explicit producer turn, when messages from overlapping turns can coexist.
+  turn : String?
+  streaming : Bool
 }
 
 ///|
-/// Give app-server history stable identities without making its owning
-/// package depend on the renderer's private key format.
+/// Key transcript snapshots that supply no row identities of their own.
 pub fn VisibleRow::history(
   items : Array[@transcript.TranscriptItem],
 ) -> Array[VisibleRow] {
@@ -37,7 +39,7 @@ pub fn VisibleRow::history(
       Some(sequence) => "s\{sequence}"
       None => "l\{index}"
     }
-    rows.push({ item, identity, })
+    rows.push({ item, identity, turn: None, streaming: false, })
   }
   rows
 }

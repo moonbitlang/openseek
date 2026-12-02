@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/moon_workspace/types" @workspace_types,
   "moonbitlang/openseek_connectors/types" @connector_types,
   "moonbitlang/github_workspace/types",
   "moonbitlang/openseek_protocol" @wire,

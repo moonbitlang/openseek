@@ -113,6 +113,14 @@ jobs:
           cd "$staged"
           MOON_WORK=off moon test --target native --deny-warn
 
+      - name: Test the standalone Moon workspace module
+        if: matrix.target == 'native'
+        run: |
+          staged="$RUNNER_TEMP/moon-workspace-standalone"
+          node scripts/publish.mjs moon_workspace --stage-only "$staged"
+          cd "$staged"
+          MOON_WORK=off moon test --target native --deny-warn
+
       - name: Test the standalone connector module
         if: matrix.target == 'native'
         run: |

@@ -68,7 +68,8 @@ and exits nonzero. Use `openseek run` / `openseek serve` for headless work.
 
 From the TUI module root, `moon run .` uses the same `moonx`
 default, so it needs no engine build of its own; pass `--engine <path>` to try a
-local openseek build instead. The preflight refuses to start the UI until the
+local openseek build instead. A path ending in `.wasm` is run with `moonrun`.
+The preflight refuses to start the UI until the
 engine is usable.
 
 ## Sessions

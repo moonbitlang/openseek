@@ -12,8 +12,8 @@
 /// optional because HTTP permits responses without Content-Length.
 #derive(Eq)
 priv struct UpdateDownloadProgress {
-  downloaded_bytes : Int32
-  total_bytes : Int32?
+  downloaded_bytes : Int64
+  total_bytes : Int64?
 }
 
 ///|
@@ -39,7 +39,7 @@ fn UpdateDownloadProgress::status_text(
   match (self.percentage(), self.total_bytes) {
     (Some(percent), Some(total)) => {
       let downloaded_mb = self.downloaded_bytes / (1024 * 1024)
-      let total_mb = @cmp.maximum(1, total / (1024 * 1024))
+      let total_mb = @cmp.maximum(1L, total / (1024 * 1024))
       @settings.text(
         locale,
         DownloadProgress(version, percent, downloaded_mb, total_mb),
@@ -144,6 +144,7 @@ priv enum UpdateCheck {
   CheckUnreachable(reason~ : String)
   CheckMalformed(reason~ : String)
   CheckBroken(version~ : String, reason~ : String)
+  CheckInstallInterrupted(version~ : String)
 }
 
 ///|
@@ -152,6 +153,7 @@ fn UpdateCheck::from_reply(reply : @protocol.CheckUpdateReply) -> UpdateCheck {
     @protocol.UpToDate => CheckUpToDate
     @protocol.Available(version~, installable~, unavailable_reason~) =>
       CheckFound(version~, installable~, unavailable_reason~)
+    @protocol.InstallInterrupted(version~) => CheckInstallInterrupted(version~)
     @protocol.Unreachable(reason~) => CheckUnreachable(reason~)
     @protocol.Malformed(reason~) => CheckMalformed(reason~)
     @protocol.Broken(version~, reason~) => CheckBroken(version~, reason~)

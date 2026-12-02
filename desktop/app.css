@@ -1,9 +1,6 @@
-/* Development entrypoint for the application stylesheet.
- *
- * The verified standalone esbuild follows these imports into packaged
- * app.css; development serves them in place so CSS edits need only a refresh.
- */
-@import url('https://fonts.googleapis.com/css2?family=Google+Sans:wght@400..700&family=Noto+Sans+SC:wght@400..700&display=swap');
+/* esbuild bundles the UI font faces and application styles into app.css. */
+@import "@fontsource-variable/google-sans";
+@import "@fontsource-variable/noto-sans-sc";
 @import url("./styles/palette-light.css");
 @import url("./styles/palette-dark.css");
 @import url("./styles/tokens.css");

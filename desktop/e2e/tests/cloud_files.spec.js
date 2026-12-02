@@ -93,6 +93,23 @@ async function openText(page) {
   await expect(source(page)).toContainText('Cloud text');
 }
 
+test('Cloud file events refresh the affected directory and recheck MoonBit sibling edits', async ({ page }) => {
+  const cloud = new CloudFilesHarness(page);
+  await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
+  await openText(page); await showTree(page);
+  const send = events => page.evaluate(({ session, events }) => window.cloudInvalidateFiles(session, events), { session: sessionA, events });
+  const diagnostic = () => page.waitForResponse(response => response.url().endsWith('/moonide/diagnostics') && response.request().method() === 'POST');
+  await Promise.all([diagnostic(), send([{ kind: 'modify', path: 'src/sibling.mbt' }])]);
+
+  const reads = cloud.fileRequests.length;
+  const checks = cloud.requests.filter(r => r.path.endsWith('/moonide/diagnostics')).length;
+  cloud.directories.get(`${sessionA}:src`).push({ name: 'notes.txt', is_dir: false });
+  await send([{ kind: 'create', path: 'src/notes.txt' }]);
+  await expect(file(page, 'notes.txt')).toBeVisible();
+  expect(cloud.fileRequests.slice(reads).map(request => request.path)).toEqual(['src']);
+  expect(cloud.requests.filter(r => r.path.endsWith('/moonide/diagnostics'))).toHaveLength(checks);
+});
+
 for (const desktop of [false, true]) {
   test(`Cloud HTML Preview uses account HTTP from both entry points on ${desktop ? 'Desktop' : 'Web'}`, async ({ page, context }, testInfo) => {
     const cloud = new CloudFilesHarness(page, { desktop });
@@ -244,14 +261,15 @@ test('Cloud file links and mentions reuse source previews and the composer envel
   const input = page.locator('#task');
   const directories = () => cloud.fileRequests.filter(request => !request.content && !request.head && !request.index);
   const indexes = () => cloud.fileRequests.filter(request => request.index);
-  const directoryReads = directories().length;
   await input.fill('@index');
   await expect(page.locator('.completion-item .completion-label')).toHaveText(['index.html']);
-  await expect.poll(() => indexes().length).toBe(1);
-  expect(directories()).toHaveLength(directoryReads);
+  // Activating recursive watching reconciles the initial scan across the handoff.
+  await expect.poll(() => indexes().length).toBe(2);
+  const directoryReads = directories().length;
   await input.fill('@src/index');
   await expect(page.locator('.completion-item .completion-label')).toHaveText(['index.html']);
-  expect(indexes()).toHaveLength(1);
+  expect(indexes()).toHaveLength(2);
+  expect(directories()).toHaveLength(directoryReads);
   await input.press('Enter');
   const chip = page.locator('.composer .mention-chip');
   await expect(chip).toContainText('index.html');
@@ -263,7 +281,7 @@ test('Cloud file links and mentions reuse source previews and the composer envel
   if (await directory.getAttribute('aria-expanded') !== 'true') await directory.click();
   await expect(file(page, 'index.html')).toBeVisible();
   expect(directories().map(request => request.path)).toEqual(expect.arrayContaining(['', 'src']));
-  expect(indexes()).toHaveLength(1);
+  expect(indexes()).toHaveLength(2);
   await input.fill('Update the heading');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => cloud.postCount).toBe(1);
@@ -276,7 +294,7 @@ test('Cloud file links and mentions reuse source previews and the composer envel
   await input.press('ArrowUp');
   await expect(input).toHaveValue('Update the heading');
   await expect(chip).toContainText('index.html');
-  await expect.poll(() => indexes().length).toBe(2);
+  await expect.poll(() => indexes().length).toBe(3);
   expect(fileHostRequests(cloud)).toEqual([]);
 });
 
@@ -286,8 +304,9 @@ test('Cloud browses nested text files through the existing read-only Files pane'
   await expect(page.getByRole('tab', { name: 'Changes', exact: true })).toHaveCount(1);
   await expect(page.getByRole('tab', { name: 'Search', exact: true })).toHaveCount(1);
   await openText(page);
-  expect(cloud.fileRequests.at(-1)).toMatchObject({ session: sessionA, path: 'src/hello #.mbt', content: true });
-  expect(cloud.fileRequests.at(-1).headers.authorization).toBe('Bearer ts_fixture-123');
+  const opened = cloud.fileRequests.findLast(request => request.content);
+  expect(opened).toMatchObject({ session: sessionA, path: 'src/hello #.mbt' });
+  expect(opened.headers.authorization).toBe('Bearer ts_fixture-123');
   await showTree(page);
   cloud.contents.set(`${sessionA}:src/hello #.mbt`, { kind: 'content', content: '// Refreshed text', sig: 'new-sig', absolute: '/src/hello #.mbt' });
   let finishRefresh;

@@ -14,12 +14,14 @@ fn moon_package_graph_args() -> Array[String] {
 /// containment boundary used by language operations, then return its parent
 /// directory as Moon's cwd.
 async fn moon_package_graph_cwd(
+  lookup : async (String, String) -> @pathx.Absolute?,
   payload : @protocol.MoonPackageGraphPayload,
 ) -> @pathx.Absolute {
   let location = LanguagePath::resolve(
     payload.session,
     payload.root,
     payload.path,
+    lookup~,
   )
   let manifest = location.file
   guard manifest.to_path().basename() == "moon.mod" else {
@@ -145,7 +147,7 @@ pub async fn moon_package_graph(
   state : MoonCliState,
   payload : @protocol.MoonPackageGraphPayload,
 ) -> @protocol.MoonPackageGraphReply {
-  let cwd = moon_package_graph_cwd(payload)
+  let cwd = moon_package_graph_cwd(state.lookup, payload)
   guard state.run_moon(moon_package_graph_args(), cwd)
     is Some((code, stdout, stderr)) else {
     return PackageGraphError(message="could not run moon tree --package --json")
@@ -212,11 +214,6 @@ test "package graph process errors retain Moon's best diagnostic" {
 async test "package graph cwd is the authorized moon.mod parent" {
   let root = @fs.tmpdir(prefix="openseek-package-graph-root-")
   defer (@fs.remove(root, recursive=true) catch { _ => () })
-  defer @async.protect_from_cancel(() => {
-    @work_dir.revoke_host_workspace("package-graph-test") catch {
-      _ => ()
-    }
-  })
   @fs.mkdir("\{root}/nested/module", recursive=true)
   @fs.write_text(
     "\{root}/nested/module/moon.mod",
@@ -232,8 +229,10 @@ async test "package graph cwd is the authorized moon.mod parent" {
     root_absolute.to_uri_path() is Some(root_resource) else {
     fail("test root could not be represented as a frontend resource")
   }
-  @work_dir.authorize_host_workspace("package-graph-test", root)
-  let cwd = moon_package_graph_cwd({
+  let lookup : async (String, String) -> @pathx.Absolute? = (_, _) => {
+    Some(root_absolute)
+  }
+  let cwd = moon_package_graph_cwd(lookup, {
     session: "package-graph-test",
     root: root_resource,
     path: "nested/module/moon.mod",
@@ -245,7 +244,7 @@ async test "package graph cwd is the authorized moon.mod parent" {
   assert_eq(cwd, expected.normalize())
   let wrong_name_rejected = try {
     ignore(
-      moon_package_graph_cwd({
+      moon_package_graph_cwd(lookup, {
         session: "package-graph-test",
         root: root_resource,
         path: "nested/module/README.md",

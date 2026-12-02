@@ -423,13 +423,27 @@ jobs:
         env:
           # Generated desktop C can exceed MSVC's default object section limit.
           CL: /bigobj
-        run: moon run ./desktop/package/windows --target native -- --release --target installer
+          OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY: ${{ vars.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY }}
+          OPENSEEK_WINDOWS_UPDATE_ENDPOINT: https://github.com/${{ github.repository }}/releases/latest/download/windows-update.json
+        run: |
+          if (-not $env:OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY) { throw "Configure OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY before releasing" }
+          moon run ./desktop/package/windows --target native -- --release --target installer
 
       # Proton names the installer after the executable. The release keeps
       # the platform in the filename, matching the other download names.
       - name: Rename Windows installer
         shell: bash
         run: mv desktop/dist/moonbit365-setup.exe desktop/dist/MoonBit365-windows-x64-setup.exe
+
+      - name: Sign the Windows installer and Proton update manifest
+        shell: bash
+        env:
+          OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY: ${{ vars.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY }}
+          OPENSEEK_WINDOWS_UPDATE_PRIVATE_KEY: ${{ secrets.OPENSEEK_WINDOWS_UPDATE_PRIVATE_KEY }}
+        run: |
+          setup=MoonBit365-windows-x64-setup.exe
+          node desktop/scripts/windows-update.mjs "$RELEASE_VERSION" "desktop/dist/$setup" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$RELEASE_VERSION/$setup"
 
       # Only a hand-off to the publish job, which attaches the archives to the
       # GitHub release.
@@ -438,7 +452,10 @@ jobs:
         with:
           name: MoonBit365-windows-x64-v${{ needs.release-needed.outputs.version }}-build
           overwrite: true
-          path: desktop/dist/MoonBit365-windows-x64-setup.exe
+          path: |
+            desktop/dist/MoonBit365-windows-x64-setup.exe
+            desktop/dist/windows-update.json
+            desktop/dist/windows-update.json.sig
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
@@ -464,6 +481,7 @@ jobs:
       contents: write
     env:
       OPENSEEK_API_ORIGIN: https://moonbit365.com
+      OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY: ${{ vars.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY }}
       RELEASE_VERSION: ${{ needs.release-needed.outputs.version }}
 
     steps:

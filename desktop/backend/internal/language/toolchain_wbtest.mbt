@@ -39,25 +39,18 @@ async test "language and semantic tools execute the explicit host toolchain" {
     is Some(source) else {
     fail("test fixture seed marker is missing")
   }
-  let state = MoonCliState(
+  let cli = toolchain_config(
     "unbundled-engine",
-    runtime_dir=runtime.to_path(),
-    source~,
+    Some(runtime.to_path()),
+    source,
   )
-  guard state.resolve_command() is Some(cli) else {
-    fail("explicit language toolchain was lost")
-  }
   let expected = payload.join("bin/moon").to_string()
   assert_eq(cli.command, expected)
-  assert_eq(state.run_moon([], root), Some((0, "selected-toolchain", "")))
-  let ide = moonide_spawn_config(state)
-  assert_eq(ide.executable, expected)
-  assert_eq(cli.stdlib_root, ide.stdlib_root)
   let result = @processx.collect_output_no_stdin(
-    ide.executable,
+    cli.command,
     [],
     inherit_env=false,
-    extra_env?=ide.extra_env,
+    extra_env?=cli.env,
   )
   let code = result.exit_code
   assert_eq(code, 0)
@@ -88,13 +81,9 @@ async test "language and semantic tools execute the explicit host toolchain" {
   assert_eq(again.command, selected.command)
   // A selected seed that disappears must not fall back to this machine's moon.
   @fs.remove(seed.join(".openseek-moonbit-seed-version").to_string())
-  let fresh = MoonCliState(
-    "unbundled-engine",
-    runtime_dir=runtime.to_path(),
-    source~,
-  )
-  assert_true(fresh.resolve_command() is None)
-  try moonide_spawn_config(fresh) catch {
+  try
+    toolchain_config("unbundled-engine", Some(runtime.to_path()), source)
+  catch {
     _ => ()
   } noraise {
     _ => fail("IDE fell back after losing the selected seed")

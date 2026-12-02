@@ -745,24 +745,6 @@ pub(all) struct StatFilesPayload {
 }
 
 ///|
-/// `fs.watch` points this client connection's watcher at the absolute root in
-/// `path`. Other desktop or remote connections keep their own watchers.
-/// Stopping is its own method, `fs.unwatch`.
-#derive(Debug, Eq)
-pub(all) struct WatchWorkspacePayload {
-  path : String
-  files : Array[String]
-  directories : Array[String]
-  // Keep every non-ignored descendant observable while a workspace-wide file
-  // index is live. Shallow mode remains sufficient for open files and the
-  // explorer's explicitly listed directories.
-  recursive : Bool?
-  // Concrete watcher/failure identity. Clients change it for every desired
-  // configuration so a replaced watcher's delayed failure is stale.
-  generation : String
-}
-
-///|
 #derive(Debug, Eq)
 pub(all) struct BrowseDirectoryPayload {
   path : String?
@@ -951,198 +933,6 @@ pub impl FromJson for TerminalClosePayload with fn from_json(json, path) {
 ///|
 pub impl ToJson for TerminalClosePayload with fn to_json(self) {
   { "id": self.id }
-}
-
-///|
-/// Request the package dependency graph for one concrete `moon.mod` shown by
-/// the file editor. `root` is the owning conversation checkout and `path` is
-/// relative to it; the Host revalidates both before invoking Moon.
-#derive(Debug, Eq)
-pub(all) struct MoonPackageGraphPayload {
-  session : String
-  root : String
-  path : String
-}
-
-///|
-pub impl FromJson for MoonPackageGraphPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected Moon package-graph payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  {
-    session: object.required_string("session"),
-    root: object.required_string("root"),
-    path: object.required_string("path"),
-  }
-}
-
-///|
-pub impl ToJson for MoonPackageGraphPayload with fn to_json(self) {
-  { "session": self.session, "root": self.root, "path": self.path }
-}
-
-///|
-/// `lsp_open` checks a source in the project named by the explicit `root`.
-/// `path` is workspace-relative or an absolute standard-library resource path.
-/// Workspace files check their module; standard-library files keep project cwd.
-/// The reply carries the file's diagnostics from that run; other files'
-/// changes from the same run — and later runs — arrive as `diagnostics`
-/// events.
-#derive(Debug, Eq)
-pub(all) struct LspOpenPayload {
-  session : String
-  root : String
-  path : String
-}
-
-///|
-pub impl FromJson for LspOpenPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected LSP open payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  let session = object.required_string("session")
-  let root = object.required_string("root")
-  let file_path = object.required_string("path")
-  { session, root, path: file_path, }
-}
-
-///|
-pub impl ToJson for LspOpenPayload with fn to_json(self) {
-  { "session": self.session, "root": self.root, "path": self.path }
-}
-
-///|
-/// `hover` asks for hover at a zero-based `line`/`character` in `path`, which
-/// is workspace-relative or an absolute standard-library resource path. The
-/// explicit `root` remains the owning project context.
-#derive(Debug, Eq)
-pub(all) struct LspHoverPayload {
-  session : String
-  root : String
-  path : String
-  line : Int32
-  character : Int32
-}
-
-///|
-pub impl FromJson for LspHoverPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected LSP hover payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  let session = object.required_string("session")
-  let root = object.required_string("root")
-  let file_path = object.required_string("path")
-  let line = object.required_int("line")
-  let character = object.required_int("character")
-  { session, root, path: file_path, line, character, }
-}
-
-///|
-pub impl ToJson for LspHoverPayload with fn to_json(self) {
-  {
-    "session": self.session,
-    "root": self.root,
-    "path": self.path,
-    "line": self.line,
-    "character": self.character,
-  }
-}
-
-///|
-/// `workspace_symbols` searches the explicit absolute `root` for `query`
-/// (fuzzy-matched by `moon ide workspace-symbols`).
-#derive(Debug, Eq)
-pub(all) struct WorkspaceSymbolsPayload {
-  session : String
-  root : String
-  query : String
-}
-
-///|
-pub impl FromJson for WorkspaceSymbolsPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected workspace-symbol payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  let session = object.required_string("session")
-  let root = object.required_string("root")
-  let query = object.required_string("query")
-  { session, root, query, }
-}
-
-///|
-pub impl ToJson for WorkspaceSymbolsPayload with fn to_json(self) {
-  { "session": self.session, "root": self.root, "query": self.query }
-}
-
-///|
-/// A source position for Moon IDE navigation. `line` and `column` are positive,
-/// one-based numbers which the host passes to `moon ide --loc` unchanged.
-/// `path` is workspace-relative, or an absolute standard-library resource path.
-#derive(Debug, Eq)
-pub(all) struct MoonIdeNavigationPayload {
-  session : String
-  root : String
-  path : String
-  line : Int32
-  column : Int32
-}
-
-///|
-pub impl FromJson for MoonIdeNavigationPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected Moon IDE navigation payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  let session = object.required_string("session")
-  let root = object.required_string("root")
-  let file_path = object.required_string("path")
-  let line = object.required_int("line")
-  let column = object.required_int("column")
-  { session, root, path: file_path, line, column, }
-}
-
-///|
-pub impl ToJson for MoonIdeNavigationPayload with fn to_json(self) {
-  {
-    "session": self.session,
-    "root": self.root,
-    "path": self.path,
-    "line": self.line,
-    "column": self.column,
-  }
-}
-
-///|
-/// Request reference CodeLens rows for a workspace or standard-library source.
-/// Unlike navigation, no cursor position is needed: Moon IDE scans the whole
-/// authorized file and returns zero-based LSP ranges for every lens.
-#derive(Debug, Eq)
-pub(all) struct MoonIdeCodeLensPayload {
-  session : String
-  root : String
-  path : String
-}
-
-///|
-pub impl FromJson for MoonIdeCodeLensPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected Moon IDE CodeLens payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  {
-    session: object.required_string("session"),
-    root: object.required_string("root"),
-    path: object.required_string("path"),
-  }
-}
-
-///|
-pub impl ToJson for MoonIdeCodeLensPayload with fn to_json(self) {
-  { "session": self.session, "root": self.root, "path": self.path }
 }
 
 ///|
@@ -1754,7 +1544,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 19
+pub const HostProtocolRevision : Int32 = 20
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads
@@ -1791,8 +1581,8 @@ pub impl ToJson for AppInfoReply with fn to_json(self) {
 ///|
 #derive(Debug, Eq)
 pub(all) struct UpdateDownloadProgressPayload {
-  downloaded_bytes : Int32
-  total_bytes : Int32?
+  downloaded_bytes : Int64
+  total_bytes : Int64?
 }
 
 ///|
@@ -1838,14 +1628,6 @@ pub(all) struct DiagnosticsPayload {
   root : String
   path : String
   diagnostics : Array[LspDiagnostic]
-}
-
-///|
-#derive(Debug, Eq, FromJson(fields(kind_(rename="kind"))), ToJson(fields(kind_(rename="kind"))))
-pub(all) struct FsEventPayload {
-  kind_ : String
-  path : String
-  old_path : String?
 }
 
 ///|
@@ -2185,18 +1967,6 @@ pub extend FsChangedPayload with Eq::{equal, not_equal}
 pub extend FsChangedPayload with ToJson::{to_json}
 
 ///|
-pub extend FsEventPayload with Debug::{to_repr}
-
-///|
-pub extend FsEventPayload with FromJson::{from_json}
-
-///|
-pub extend FsEventPayload with Eq::{equal, not_equal}
-
-///|
-pub extend FsEventPayload with ToJson::{to_json}
-
-///|
 pub extend FsWatchFailedPayload with Debug::{to_repr}
 
 ///|
@@ -2327,66 +2097,6 @@ pub extend SessionExportPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionExportPayload with ToJson::{to_json}
-
-///|
-pub extend LspHoverPayload with Debug::{to_repr}
-
-///|
-pub extend LspHoverPayload with FromJson::{from_json}
-
-///|
-pub extend LspHoverPayload with Eq::{equal, not_equal}
-
-///|
-pub extend LspHoverPayload with ToJson::{to_json}
-
-///|
-pub extend LspOpenPayload with Debug::{to_repr}
-
-///|
-pub extend LspOpenPayload with FromJson::{from_json}
-
-///|
-pub extend LspOpenPayload with Eq::{equal, not_equal}
-
-///|
-pub extend LspOpenPayload with ToJson::{to_json}
-
-///|
-pub extend MoonIdeNavigationPayload with Debug::{to_repr}
-
-///|
-pub extend MoonIdeNavigationPayload with FromJson::{from_json}
-
-///|
-pub extend MoonIdeNavigationPayload with Eq::{equal, not_equal}
-
-///|
-pub extend MoonIdeNavigationPayload with ToJson::{to_json}
-
-///|
-pub extend MoonPackageGraphPayload with Debug::{to_repr}
-
-///|
-pub extend MoonPackageGraphPayload with FromJson::{from_json}
-
-///|
-pub extend MoonPackageGraphPayload with Eq::{equal, not_equal}
-
-///|
-pub extend MoonPackageGraphPayload with ToJson::{to_json}
-
-///|
-pub extend MoonIdeCodeLensPayload with Debug::{to_repr}
-
-///|
-pub extend MoonIdeCodeLensPayload with FromJson::{from_json}
-
-///|
-pub extend MoonIdeCodeLensPayload with Eq::{equal, not_equal}
-
-///|
-pub extend MoonIdeCodeLensPayload with ToJson::{to_json}
 
 ///|
 pub extend OpenSeekApproval with Debug::{to_repr}
@@ -2815,18 +2525,6 @@ pub extend UpdateDownloadedPayload with Eq::{equal, not_equal}
 pub extend UpdateDownloadedPayload with ToJson::{to_json}
 
 ///|
-pub extend WatchWorkspacePayload with Debug::{to_repr}
-
-///|
-pub extend WatchWorkspacePayload with FromJson::{from_json}
-
-///|
-pub extend WatchWorkspacePayload with Eq::{equal, not_equal}
-
-///|
-pub extend WatchWorkspacePayload with ToJson::{to_json}
-
-///|
 pub extend WorkspacePayload with Debug::{to_repr}
 
 ///|
@@ -2873,18 +2571,6 @@ pub extend WorkspaceSettingsSetPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend WorkspaceSettingsSetPayload with ToJson::{to_json}
-
-///|
-pub extend WorkspaceSymbolsPayload with Debug::{to_repr}
-
-///|
-pub extend WorkspaceSymbolsPayload with FromJson::{from_json}
-
-///|
-pub extend WorkspaceSymbolsPayload with Eq::{equal, not_equal}
-
-///|
-pub extend WorkspaceSymbolsPayload with ToJson::{to_json}
 
 ///|
 pub extend WorkspacesChangedPayload with Debug::{to_repr}
@@ -3641,47 +3327,6 @@ pub impl FromJson for StatFilesPayload with fn from_json(json, path) {
 ///|
 pub impl ToJson for StatFilesPayload with fn to_json(self) {
   { "paths": Json(self.paths) }
-}
-
-///|
-pub impl FromJson for WatchWorkspacePayload with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "WatchWorkspacePayload")
-  {
-    path: @json.from_json(
-      object.required_json("path"),
-      path=path.add_key("path"),
-    ),
-    files: @json.from_json(
-      object.required_json("files"),
-      path=path.add_key("files"),
-    ),
-    directories: @json.from_json(
-      object.required_json("directories"),
-      path=path.add_key("directories"),
-    ),
-    recursive: match object.optional_json("recursive") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("recursive")))
-    },
-    generation: @json.from_json(
-      object.required_json("generation"),
-      path=path.add_key("generation"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for WatchWorkspacePayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["path"] = Json(self.path)
-  fields["files"] = Json(self.files)
-  fields["directories"] = Json(self.directories)
-  if self.recursive is Some(value) {
-    fields["recursive"] = Json(value)
-  }
-  fields["generation"] = Json(self.generation)
-  Json(fields)
 }
 
 ///|

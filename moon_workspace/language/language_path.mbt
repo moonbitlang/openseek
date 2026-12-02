@@ -35,13 +35,10 @@ async fn real_path(path : @pathx.Absolute, subject : String) -> @pathx.Absolute 
 async fn LanguageRoot::authorize(
   session : String,
   root : String,
+  lookup~ : async (String, String) -> @pathx.Absolute?,
 ) -> LanguageRoot {
   let lexical = @pathx.Absolute::parse_resource_path(root)
-  let authorized = match
-    @work_dir.resolve_in_workspace(session, "", workspace=root) {
-    Some(root) => Some(root)
-    None => @work_dir.resolve_in_workspace(session, "")
-  }
+  let authorized = lookup(session, root)
   guard authorized is Some(authorized) else {
     if @xlog.warn(category="language") is Some(event) {
       event
@@ -72,16 +69,6 @@ async fn LanguageRoot::authorize(
 }
 
 ///|
-/// Standard-library authority comes from the selected executable's toolchain.
-async fn toolchain_stdlib_root(
-  toolchain : @moonbit.ResolvedToolchain,
-) -> @pathx.Absolute? {
-  @pathx.Path(@fs.realpath(toolchain.bin_dir.join("../lib/core").to_string())).to_absolute() catch {
-    _ => None
-  }
-}
-
-///|
 /// Keep existing workspace command arguments relative; standard-library
 /// queries use a canonical absolute target with the same project cwd.
 fn LanguagePath::cli_path(self : LanguagePath) -> String {
@@ -105,9 +92,10 @@ async fn LanguagePath::resolve(
   session : String,
   root : String,
   path : String,
+  lookup~ : async (String, String) -> @pathx.Absolute?,
   stdlib_root? : @pathx.Absolute,
 ) -> LanguagePath {
-  let root = LanguageRoot::authorize(session, root)
+  let root = LanguageRoot::authorize(session, root, lookup~)
   if path.has_prefix("/") {
     guard stdlib_root is Some(stdlib) else { raise PathOutsideRoot }
     let file = real_path(@pathx.Absolute::parse_resource_path(path), "path")
