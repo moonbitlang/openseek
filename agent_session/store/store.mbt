@@ -743,12 +743,10 @@ async fn first_prompt_in_log(path : String) -> String {
     }
     if event.item() is User(message) {
       let content = message.content()
-      let text = content.text()
-      return if text.is_blank() && !content.is_text_only() {
-        "[Image]"
-      } else {
-        text
-      }
+      return @session_title.preview_text(
+        content.text(),
+        has_image=!content.is_text_only(),
+      )
     }
   }
   ""

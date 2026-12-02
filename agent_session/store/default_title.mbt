@@ -1,24 +1,6 @@
 ///|
-fn default_title_text(first_prompt : String) -> String {
-  let first_prompt = match @command_context.parse(first_prompt) {
-    Some(shell) => "$ \{shell.command}"
-    None => first_prompt
-  }
-  let content = first_prompt.trim()
-  match content.split_once("\n") {
-    Some((line, _)) => line.trim().to_owned()
-    None => content.to_owned()
-  }
-}
-
-///|
 fn default_title_from_content(content : @protocol.Content) -> String {
-  let text = content.text()
-  if text.is_blank() && !content.is_text_only() {
-    "[Image]"
-  } else {
-    default_title_text(text)
-  }
+  @session_title.from_prompt(content.text(), has_image=!content.is_text_only())
 }
 
 ///|
@@ -108,7 +90,7 @@ pub async fn SessionStore::backfill_title(
 
 ///|
 fn title_from_prompt(prompt : String?) -> String? {
-  let title = default_title_text(prompt.unwrap_or(""))
+  let title = @session_title.from_prompt(prompt.unwrap_or(""))
   if title.is_empty() {
     None
   } else {

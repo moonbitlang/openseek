@@ -6,13 +6,15 @@ for (const desktop of [true, false]) {
   test(`${desktop ? 'desktop files' : 'browser IndexedDB'} reopen cached Cloud turns offline and revalidate them after restart`, async ({ page }) => {
     const cloud = new CloudHarness(page, { desktop });
     const files = new Map();
-    cloud.historyCache = ({ action, session, page: history }) => {
+    let titles = {};
+    cloud.historyCache = ({ action, session, page: history, titles: updated }) => {
+      if (action === 'save_titles') titles = updated;
       if (action === 'write') files.set(session, history);
       if (action === 'remove') files.delete(session);
       if (action === 'read') return { kind: 'page', page: files.get(session) ?? null };
       if (action === 'list') return {
         kind: 'entries',
-        entries: Array.from(files, ([session, page]) => ({ session, label: page.messages[0].data.content })),
+        entries: Array.from(files.keys(), session => ({ session, title: titles[session] ?? null })),
       };
       return { kind: 'done' };
     };
@@ -39,8 +41,14 @@ for (const desktop of [true, false]) {
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const db = open.result;
-          const tx = db.transaction('catalog', 'readwrite');
-          tx.objectStore('catalog').delete([origin, '123', session]);
+          const tx = db.transaction(['titles', 'catalog'], 'readwrite');
+          const store = tx.objectStore('titles');
+          store.get([origin, '123']).onsuccess = event => {
+            const row = event.target.result;
+            delete row.titles[session];
+            store.put(row);
+          };
+          tx.objectStore('catalog').put({ origin, user: '123', session, label: session });
           tx.oncomplete = () => { db.close(); resolve(); };
           tx.onabort = () => reject(tx.error);
         };
@@ -67,9 +75,9 @@ for (const desktop of [true, false]) {
       }
     });
     await cloud.goto();
-    await expect(cloud.row(sessionA)).toHaveText('Cached question A');
+    await expect(cloud.row(sessionA)).toHaveText('Cloud fixture A');
     if (!desktop) {
-      await expect(cloud.row(sessionB)).toHaveText(sessionB);
+      await expect(cloud.row(sessionB)).toHaveText('New chat');
       expect(await page.evaluate(() => window.historyPageReads)).toEqual([]);
     }
     let releaseHistory;
@@ -78,6 +86,7 @@ for (const desktop of [true, false]) {
     const read = page.waitForRequest(request => new URL(request.url()).pathname === historyPath && request.method() === 'GET');
     await cloud.row(sessionA).click();
     const firstRead = await read;
+    await expect(page.locator('main h1')).toHaveText('Cloud fixture A');
     expect(await firstRead.headerValue('if-none-match')).toBe(etag);
     const transcript = page.locator('#transcript');
     await expect(transcript.getByText('Saved reply A')).toBeVisible();
