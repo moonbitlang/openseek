@@ -22,7 +22,7 @@ priv struct MountedViewer {
 /// observe a root without its corresponding text node.
 priv struct PlaceholderDom {
   root : @rdom.Element
-  text : @rdom.Element
+  text : @rdom.Text
 }
 
 ///|

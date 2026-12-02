@@ -138,7 +138,7 @@ fn next_markdown_viewer_id() -> Int32 {
 ///|
 priv struct MarkdownViewerWidgetPlaceholder {
   root : @rdom.Element
-  text : @rdom.Element
+  text : @rdom.Text
 }
 
 ///|
