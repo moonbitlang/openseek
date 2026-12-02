@@ -1692,11 +1692,7 @@ const ChangesPollIntervalMilliseconds = 3000
 
 ///|
 fn explorer_visible(state : State, ctx : Ctx) -> Bool {
-  ctx.panel_open &&
-  (
-    state.tree_open ||
-    (ctx.active_file is None && ctx.active_history_diff is None)
-  )
+  ctx.panel_open && state.tree_open
 }
 
 ///|
@@ -5338,6 +5334,7 @@ fn owned_state_at(ctx : Ctx) -> State {
     ..State::empty(),
     owner: Some(test_ctx().owner),
     placement: PlacementUnknown.reconcile(ctx.placement),
+    tree_open: true,
     explorer_was_visible: true,
   }
 }

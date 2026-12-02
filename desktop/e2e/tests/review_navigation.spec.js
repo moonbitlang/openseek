@@ -86,7 +86,6 @@ for (const mode of ['Line', 'Tree']) {
     const main = changes.getByRole('treeitem', { name: /View diff: src\/main\.mbt/ });
     const lib = changes.getByRole('treeitem', { name: /View diff: src\/lib\.mbt/ });
     await main.click();
-    await page.getByRole('button', { name: 'Show file tree', exact: true }).click();
     await page.getByRole('button', { name: `${mode} diff`, exact: true }).click();
     const navigation = page.getByRole('group', { name: 'Diff change navigation' });
     const position = navigation.locator('.review-hunk-position');
@@ -154,7 +153,6 @@ test('review shortcuts preserve modified keys, composition, repeats, and feedbac
   const changes = page.locator('#review-changes-body');
   const main = changes.getByRole('treeitem', { name: /View diff: src\/main\.mbt/ });
   await main.click();
-  await page.getByRole('button', { name: 'Show file tree', exact: true }).click();
   await page.getByRole('button', { name: 'Line diff', exact: true }).click();
   const next = page.getByRole('button', { name: 'Next change', exact: true });
   const consumed = await next.evaluate(button => ['ctrlKey', 'altKey', 'metaKey', 'shiftKey', 'isComposing', 'repeat'].map(flag => {

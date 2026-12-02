@@ -13,7 +13,6 @@ test('Review filters changed paths live, clears, and preserves the open diff', a
   const rows = changes.locator('.change-row');
   await expect(rows).toHaveCount(3);
   await changes.locator('[data-path="src/main.mbt"]').click();
-  await page.getByRole('button', { name: 'Show file tree', exact: true }).click();
   const activeTab = page.locator('.editor-tab.active');
   await expect(activeTab).toContainText('main.mbt');
   await input.fill('SRC/');

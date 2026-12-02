@@ -95,10 +95,26 @@ async function openText(page) {
 
 test('Cloud file events refresh the affected directory and recheck MoonBit sibling edits', async ({ page }) => {
   const cloud = new CloudFilesHarness(page);
+  let releaseWatch;
+  const watchHeld = new Promise(resolve => { releaseWatch = resolve; });
+  const originalCloudRequest = cloud.cloudRequest.bind(cloud);
+  cloud.cloudRequest = async route => {
+    if (route.request().url().endsWith('/files/events') && route.request().postData()?.includes('hello #.mbt')) {
+      await watchHeld;
+    }
+    return originalCloudRequest(route);
+  };
   await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
-  await openText(page); await showTree(page);
-  const send = events => page.evaluate(({ session, events }) => window.cloudInvalidateFiles(session, events), { session: sessionA, events });
   const diagnostic = () => page.waitForResponse(response => response.url().endsWith('/moonide/diagnostics') && response.request().method() === 'POST');
+  await Promise.all([diagnostic(), openText(page)]);
+  // Let the opened file's event stream attach and settle its baseline relist
+  // and diagnostics before exercising incremental events.
+  await Promise.all([
+    diagnostic(),
+    page.waitForResponse(response => response.url().includes('/files?path=src') && response.request().method() === 'GET'),
+    Promise.resolve().then(releaseWatch),
+  ]);
+  const send = events => page.evaluate(({ session, events }) => window.cloudInvalidateFiles(session, events), { session: sessionA, events });
   await Promise.all([diagnostic(), send([{ kind: 'modify', path: 'src/sibling.mbt' }])]);
 
   const reads = cloud.fileRequests.length;

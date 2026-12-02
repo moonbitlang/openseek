@@ -96,8 +96,7 @@ for (const mode of ['Text', 'Code']) {
     await destination.focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('#viewer-host .view-lines')).toContainText('moon moon');
-    await expect(results).toBeHidden();
-    await page.getByRole('button', { name: 'Show file tree', exact: true }).click();
+    await expect(results).toBeVisible();
     const header = results.getByRole('button', { name: /main.mbt.*src/ });
     await header.click();
     await expect(row).toHaveCount(0);
