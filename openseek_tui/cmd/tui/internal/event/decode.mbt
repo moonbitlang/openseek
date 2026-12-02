@@ -86,10 +86,6 @@ pub fn decode_event(object : Json) -> AgentEvent? {
     SubrunStarted(kind~, label~, ..) => Some(SubrunStarted(kind~, label~))
     SubrunFinished(status~, steps~, unaccounted~, ..) =>
       Some(SubrunFinished(status~, steps~, unaccounted~))
-    // MCP lifecycle diagnostics, surfaced as notices so a typo'd config or a
-    // dead server is visible in the UI instead of silently yielding no tools.
-    // `servers` counts the configuration's entries, not successful contributors
-    // — say so, since some may have failed or been skipped.
     StreamRetry(..) => Some(StreamRetry)
     // Background jobs, workflow runs and the MCP status snapshot have no TUI
     // surface yet; the MCP lifecycle notices below still report each server.
@@ -99,12 +95,8 @@ pub fn decode_event(object : Json) -> AgentEvent? {
     | WorkflowStarted(..)
     | WorkflowFinished(..)
     | McpStatus(..) => None
-    McpToolsRegistered(servers~, tools~, ..) =>
-      Some(
-        BackgroundNotice(
-          "MCP: registered \{tools} tool(s) from \{servers} configured server(s)",
-        ),
-      )
+    // MCP lifecycle diagnostics, surfaced as notices so a typo'd config or a
+    // dead server is visible in the UI instead of silently yielding no tools.
     McpConnectFailed(server~, ..) =>
       Some(
         BackgroundNotice("MCP: server `\{mcp_safe(server)}` failed to connect"),
@@ -144,8 +136,8 @@ pub fn decode_event(object : Json) -> AgentEvent? {
     // model, not news for the user; the standing goal reaches the UI as
     // `goal_updated`. `session_started` and `workspace_created` describe a
     // headless run's setup, which the TUI performs itself. The
-    // remaining MCP events are per-tool registry bookkeeping, already summarized
-    // by `mcp_tools_registered`. `approval_resolved` retires a prompt this UI
+    // remaining MCP events are per-tool discovery diagnostics that do not need
+    // their own banner. `approval_resolved` retires a prompt this UI
     // never showed — the request arm above is a one-off notice, not a live
     // card — so there is nothing here to take back. `prediction_result`
     // reports an auxiliary completion that never reaches the transcript.
@@ -164,9 +156,6 @@ pub fn decode_event(object : Json) -> AgentEvent? {
     | WorkspaceCreated(..)
     | McpConfigIgnored(..)
     | McpToolDuplicate(..)
-    | McpToolRenamed(..)
-    | McpToolsCapped(..)
-    | McpServerSkippedOverCap(..)
     | McpNoTools(..) => None
   }
 }

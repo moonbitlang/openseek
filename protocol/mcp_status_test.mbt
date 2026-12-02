@@ -19,13 +19,13 @@ test "an mcp_status survives the wire with every config and server state" {
         name: "playwright",
         transport: Stdio,
         target: "npx",
-        state: Connected([tool("mcp__playwright__browser_click")]),
+        state: Connected([tool("browser_click")]),
       },
       {
         name: "notes",
         transport: Stdio,
         target: "notes-mcp",
-        state: Lost([tool("mcp__notes__read")]),
+        state: Lost([tool("read")]),
       },
       { name: "quiet", transport: Stdio, target: "quiet", state: NoTools, },
       {
@@ -34,7 +34,7 @@ test "an mcp_status survives the wire with every config and server state" {
         target: "https://example.com/mcp",
         state: Failed("connection refused"),
       },
-      { name: "late", transport: Stdio, target: "late", state: Skipped, },
+      { name: "lazy", transport: Stdio, target: "lazy", state: Idle, },
       {
         name: "auth",
         transport: Http,
@@ -115,8 +115,8 @@ test "a malformed MCP status is refused, not guessed" {
   assert_true(refused(server("stdio", { "state": "lost" })))
   assert_true(refused(server("stdio", { "state": "failed" })))
   assert_true(refused(server("stdio", { "state": "up" })))
-  assert_true(refused(server("pipe", { "state": "skipped" })))
-  assert_false(refused(server("stdio", { "state": "skipped" })))
+  assert_true(refused(server("pipe", { "state": "idle" })))
+  assert_false(refused(server("stdio", { "state": "idle" })))
   // A failed config carries its error.
   try {
     let _ : @openseek_protocol.McpConfigStatus = @json.from_json({
@@ -135,5 +135,45 @@ test "a malformed MCP status is refused, not guessed" {
       "status": { "configs": [] },
     })
     is None,
+  )
+}
+
+///|
+test "a legacy skipped server decodes alongside connected servers" {
+  guard @openseek_protocol.parse({
+      "event": "mcp_status",
+      "status": {
+        "configs": [{ "path": "/a.json", "state": "loaded" }],
+        "servers": [
+          {
+            "name": "playwright",
+            "transport": "stdio",
+            "target": "npx",
+            "state": "connected",
+            "tools": [{ "name": "browser_click", "description": "click" }],
+          },
+          {
+            "name": "late",
+            "transport": "stdio",
+            "target": "late",
+            "state": "skipped",
+          },
+        ],
+      },
+    })
+    is Some(McpStatus(status~)) else {
+    fail("legacy mcp_status with skipped server should still decode")
+  }
+  assert_eq(status.configs.length(), 1)
+  assert_true(
+    status.servers
+    is [
+      {
+        name: "playwright",
+        state: Connected([{ name: "browser_click", .. }]),
+        ..
+      },
+      { name: "late", state: Failed(_), .. },
+    ],
   )
 }

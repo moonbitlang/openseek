@@ -204,19 +204,15 @@ pub(all) enum Event {
 
   // ── mcp ────────────────────────────────────────────────────────────────
   /// What the engine holds of its configured MCP servers. Nobody asks for it:
-  /// the engine sends one when it has finished connecting them — whatever
-  /// came of that, no configuration at all included — and another each time
-  /// the answer changes, which is a connected server's connection closing.
-  /// Each is the whole state and replaces the one before it.
+  /// the engine sends one on startup (with configured servers `Idle`, or empty
+  /// when unconfigured) and another each time a server starts connecting,
+  /// settles, or loses its connection. Each is the whole state and replaces
+  /// the one before it.
   McpStatus(status~ : McpStatus)
   McpConfigIgnored(reason~ : String)
   McpConfigUnreadable(path~ : String, error~ : String)
   McpConfigInvalid(path~ : String, error~ : String)
-  McpToolsRegistered(servers~ : Int32, tools~ : Int32, names~ : Array[String])
   McpToolDuplicate(server~ : String, tool~ : String)
-  McpToolRenamed(from~ : String, to~ : String)
-  McpToolsCapped(server~ : String, kept~ : Int32)
-  McpServerSkippedOverCap(server~ : String)
   /// `error` is the connect failure's text: the spawn or transport error, a
   /// handshake error, or the handshake timeout.
   McpConnectFailed(server~ : String, error~ : String)

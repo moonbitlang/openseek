@@ -46,24 +46,3 @@ test "an MCP failure stamped with a run this page has not opened yet still lands
   }
   assert_true(message.contains("/home/.openseek/mcp.json"))
 }
-
-///|
-test "a server cut off by the MCP tool limit is reported" {
-  let dispatch = test_dispatch()
-  // The server connected, so nothing else marks it: without the toast the
-  // tools past the limit are simply absent.
-  let (_, reported) = update_dev(
-    dispatch,
-    Engine(
-      None,
-      @wire.McpToolsCapped(server="playwright", kept=100),
-      session="desktop-test",
-    ),
-    test_model(),
-  )
-  guard reported.notifications.last() is Some({ message: Raw(message), .. }) else {
-    fail("the dropped tools should be reported")
-  }
-  assert_true(message.contains("playwright"))
-  assert_true(message.contains("100"))
-}

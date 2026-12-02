@@ -338,9 +338,8 @@ exiting, say. Each event carries the whole state: every configuration file in
 the order given, `loaded` or `failed` with the error, and each server of the
 merged configuration with its `transport`, its `target` (the command, or the
 URL without credentials), and a `state` — `idle` until a script reaches it,
-`connecting` until it has come to anything, `connected` with the tools it registered, `lost` when it connected and the connection has closed
-since, `no_tools`, `failed` with the error, or `skipped` when earlier servers
-used up the tool budget. A controller keeps the latest one; it is this engine's
+`connecting` until it has come to anything, `connected` with the tools it offers, `lost` when it connected and the connection has closed
+since, `no_tools`, or `failed` with the error. A controller keeps the latest one; it is this engine's
 own connections, not what connecting again would yield.
 
 Resources and prompts (the other MCP capabilities) are not consumed: openseek's

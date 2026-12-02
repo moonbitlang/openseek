@@ -219,21 +219,8 @@ pub fn Event::to_json(self : Event) -> Json {
       { "event": "mcp_config_unreadable", "path": path, "error": error }
     McpConfigInvalid(path~, error~) =>
       { "event": "mcp_config_invalid", "path": path, "error": error }
-    McpToolsRegistered(servers~, tools~, names~) =>
-      {
-        "event": "mcp_tools_registered",
-        "servers": servers,
-        "tools": tools,
-        "names": Json(names),
-      }
     McpToolDuplicate(server~, tool~) =>
       { "event": "mcp_tool_duplicate", "server": server, "tool": tool }
-    McpToolRenamed(from~, to~) =>
-      { "event": "mcp_tool_renamed", "from": from, "to": to }
-    McpToolsCapped(server~, kept~) =>
-      { "event": "mcp_tools_capped", "server": server, "kept": kept }
-    McpServerSkippedOverCap(server~) =>
-      { "event": "mcp_server_skipped_over_cap", "server": server }
     McpConnectFailed(server~, error~) =>
       { "event": "mcp_connect_failed", "server": server, "error": error }
     McpListToolsFailed(server~, error~) =>

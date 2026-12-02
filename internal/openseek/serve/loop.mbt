@@ -196,7 +196,7 @@ async fn run_serve(
       web_search_url?=@options.web_search_url,
     )
     // What this engine holds of its MCP servers goes out unasked: once now,
-    // with the servers still connecting, and again on every `McpChanged`.
+    // with configured servers idle until first use, and again on every `McpChanged`.
     // Only the loop reports, so nothing is sent once it has stopped and the
     // group is closing every connection on the way out.
     let mut reported_mcp = mcp.status()

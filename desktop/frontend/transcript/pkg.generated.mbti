@@ -72,7 +72,6 @@ pub(all) enum EngineEvent {
   SessionAppendFailed(String)
   McpConfigFailed(path~ : String, error~ : String)
   McpServerFailed(server~ : String, error~ : String)
-  McpToolsDropped(server~ : String, limit~ : Int32)
 }
 pub fn EngineEvent::ends_retry(Self) -> Bool
 
