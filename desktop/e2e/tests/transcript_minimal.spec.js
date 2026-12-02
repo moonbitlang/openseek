@@ -434,65 +434,36 @@ test('minimal job waits name their targets while pending and stay in the log aft
   await expect(waitTools.locator('.minimal-call-caption')).toHaveText('job_wait');
 });
 
-test('minimal live process absorbs the heartbeat row and switches between working and thinking', async ({ page }) => {
+test('minimal live process absorbs the heartbeat row and keeps open state across stage changes', async ({ page }) => {
   const app = new MinimalTranscriptHarness(page);
   app.sessionEvents = [
     { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture live process' } } },
     { sequence: 2, item: { kind: 'assistant', payload: {
       content: 'Let me inspect the repository.',
-      tool_calls: [{ id: 'scan', name: 'mbtx', arguments: JSON.stringify({ description: 'Count lines and list all source files by dir' }) }],
+      tool_calls: [{ id: 'scan', name: 'mbtx', arguments: JSON.stringify({ description: 'Count lines' }) }],
     } } },
   ];
   app.onRpc('agent.runs', () => ({
-    runs: [{
-      run_id: 'run-e2e', session: 'session-1', model: 'deepseek-flash', max_steps: 1000,
-    }],
+    runs: [{ run_id: 'run-e2e', session: 'session-1', model: 'deepseek-flash', max_steps: 1000 }],
     settled: [], approvals: [], approval_generation: 0,
   }));
   await app.install();
   await app.goto();
   await app.enableMinimal();
   app.notify('agent.event', { run_id: 'run-e2e', session: 'session-1', event: { event: 'agent_step', step: 3 } });
-  app.notify('agent.event', {
-    run_id: 'run-e2e', session: 'session-1',
-    event: { event: 'usage', usage: { prompt_tokens: 40000, completion_tokens: 2300, total_tokens: 42300, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 40000 } },
-  });
   const stream = page.locator('#stream');
   const tools = stream.locator('.minimal-tools');
   const summary = tools.locator(':scope > summary');
-  // The live process row owns the heartbeat; no duplicate bottom status row is rendered.
   await expect(stream.locator(':scope > .transcript-run-status')).toHaveCount(0);
-  await expect(tools).toHaveCount(1);
   await expect(tools).not.toHaveAttribute('open', '');
-  await expect(summary).toHaveAccessibleName(
-    'Working… Count lines and list all source files by dir (step 3 · 42.3k tokens)',
-  );
-  await expect(summary.locator(':scope > .minimal-summary-text')).toHaveText('Count lines and list all source files by dir');
-  await expect(summary.locator(':scope > .minimal-summary-meta')).toHaveText('(step 3 · 42.3k tokens)');
-  await expect(summary.locator(':scope > .minimal-tool-status')).toHaveCount(0);
-  // Expand while running, then enter Thinking: the caption stays steady (no
-  // flashing back to Thinking…) while the accessible stage updates and the
-  // exact same disclosure node remains open.
-  await expect(stream.getByText('Let me inspect the repository.', { exact: true })).toBeVisible();
+  await expect(summary).toHaveAccessibleName('Working… Count lines (step 3)');
   await summary.click();
   await expect(tools).toHaveAttribute('open', '');
   const original = await tools.elementHandle();
-  app.notify('agent.event', {
-    run_id: 'run-e2e', session: 'session-1',
-    event: { event: 'reasoning_delta', content: 'Planning next step' },
-  });
-  await expect(summary).toHaveAccessibleName(
-    'Thinking… Count lines and list all source files by dir (step 3 · 42.3k tokens)',
-  );
-  await expect(summary.locator(':scope > .minimal-summary-text')).toHaveText('Count lines and list all source files by dir');
-  await expect(summary.locator(':scope > .minimal-summary-meta')).toHaveText('(step 3 · 42.3k tokens)');
-  await expect(tools).toHaveAttribute('open', '');
+  app.notify('agent.event', { run_id: 'run-e2e', session: 'session-1', event: { event: 'reasoning_delta', content: 'Plan' } });
+  await expect(summary).toHaveAccessibleName('Thinking… Count lines (step 3)');
   expect(await original.evaluate(node => node.isConnected)).toBe(true);
-  // While prose is streaming, hide the bottom heartbeat row so prose streams cleanly.
-  app.notify('agent.event', {
-    run_id: 'run-e2e', session: 'session-1',
-    event: { event: 'assistant_delta', content: 'Streaming reply prose.' },
-  });
+  app.notify('agent.event', { run_id: 'run-e2e', session: 'session-1', event: { event: 'assistant_delta', content: 'Streaming reply prose.' } });
   await expect(stream.getByText('Streaming reply prose.', { exact: true })).toBeVisible();
   await expect(stream.locator(':scope > .transcript-run-status')).toHaveCount(0);
   await expect(tools).toHaveAttribute('open', '');

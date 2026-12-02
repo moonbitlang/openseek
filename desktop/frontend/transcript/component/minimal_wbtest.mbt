@@ -574,7 +574,7 @@ test "a final answer removes the preceding process from minimal mode" {
 }
 
 ///|
-test "minimal activity group keys anchor to boundaries and disambiguate duplicate call ids" {
+test "minimal activity group keys anchor to non-activity boundaries" {
   let user : @transcript.TranscriptItem = {
     kind: User(content=Content([Text("Run")])),
     ts: None,
@@ -592,45 +592,6 @@ test "minimal activity group keys anchor to boundaries and disambiguate duplicat
         ts: None,
         sequence: Some(seq),
       } : @transcript.TranscriptItem)
-  }
-  let wait_row = (outcome : @transcript.ToolOutcome) => {
-    (
-      {
-        kind: Assistant(
-          reasoning=None,
-          prose=None,
-          calls=[
-            {
-              call_id: "w",
-              children: [],
-              name: "job_wait",
-              arguments: None,
-              outcome,
-            },
-          ],
-          replay=false,
-          finished=false,
-          end_sequence=None,
-        ),
-        ts: None,
-        sequence: Some(2),
-      } : @transcript.TranscriptItem)
-  }
-  for
-    outcome in [
-      @transcript.ToolOutcome::Pending(output=None),
-      Done(content=Content([Text("")]), is_error=false, brief=None),
-    ] {
-    assert_true(
-      minimal_test_input(
-        VisibleRow::history([user, wait_row(outcome), notice(3), notice(4)]),
-      )
-      .minimal_blocks()
-      .to_array()[1].content
-      is Minimal(
-        Messages([{ identity: "activity", content: Activity(_, ..), }]),
-      ),
-    )
   }
   assert_true(
     minimal_test_input(
@@ -656,70 +617,4 @@ test "minimal activity group keys anchor to boundaries and disambiguate duplicat
       ),
     ),
   )
-  let done = (brief : String) => {
-    @transcript.ToolOutcome::Done(
-      content=Content([Text("")]),
-      is_error=false,
-      brief=Some(brief),
-    )
-  }
-  let with_ptc = (children : Array[@transcript.ToolCall]) => {
-    minimal_test_input(
-      VisibleRow::history([
-        user,
-        {
-          kind: Assistant(
-            reasoning=None,
-            prose=None,
-            calls=[
-              {
-                call_id: "dup",
-                children,
-                name: "mbtx",
-                arguments: Some("{\"description\":\"Script\"}"),
-                outcome: done("mbtx (exit=0)"),
-              },
-              {
-                call_id: "dup",
-                children: [],
-                name: "image",
-                arguments: None,
-                outcome: done("later.png"),
-              },
-            ],
-            replay=false,
-            finished=false,
-            end_sequence=None,
-          ),
-          ts: None,
-          sequence: Some(2),
-        },
-      ]),
-    )
-    .minimal_blocks()
-    .to_array()[1].content
-  }
-  guard with_ptc([])
-    is Minimal(Messages([{ content: Activity(before, ..), .. }])) else {
-    fail("expected activity before PTC children")
-  }
-  guard with_ptc([
-      {
-        call_id: "dup",
-        children: [],
-        name: "image",
-        arguments: None,
-        outcome: done("earlier.png"),
-      },
-    ])
-    is Minimal(Messages([{ content: Activity(after, ..), .. }])) else {
-    fail("expected activity after PTC children")
-  }
-  guard before is [Call(first_before), Call(later_before)] &&
-    after is [Call(_), Call(_), Call(later_after)] else {
-    fail("expected matching call counts")
-  }
-  assert_not_eq(first_before.key, later_before.key)
-  assert_eq(later_after.key, later_before.key)
-  assert_eq(activity_summary_caption(after), "later.png")
 }

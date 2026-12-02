@@ -53,34 +53,24 @@ test "the heartbeat reports only the detail it actually has" {
   )
   assert_eq(run_stage_label(English, Working), "Working…")
   assert_eq(run_stage_label(English, Stopping), "Stopping…")
-  // Live minimal process rows keep the latest tool caption across Working and
-  // Thinking to avoid flashing between calls; blocking/exceptional stages still
-  // surface their own stage label.
-  let running : @transcript.RunHeartbeat = {
-    stage: Working,
-    step: Some(3),
-    started_ms: Some(clock_ms - 9_000.0),
-    tokens: 42_300,
-  }
-  let caption = "Count lines and list all source files by dir"
   for stage in [@transcript.RunStage::Working, Thinking] {
     assert_eq(
       run_status_parts(
         English,
-        { ..running, stage, },
+        { ..full, stage, step: Some(3), },
         clock_ms,
-        working_caption=caption,
+        working_caption="Read api.mbt",
       ),
-      (caption, Some("(step 3 · 9s · 42.3k tokens)")),
+      ("Read api.mbt", Some("(step 3 · 2m 14s · 12.3k tokens)")),
     )
   }
   assert_eq(
     run_status_parts(
       English,
-      { ..running, stage: AwaitingApproval, },
+      { ..full, stage: AwaitingApproval, },
       clock_ms,
-      working_caption=caption,
+      working_caption="Read api.mbt",
     ),
-    ("Waiting for your approval…", Some("(step 3 · 9s · 42.3k tokens)")),
+    ("Waiting for your approval…", Some("(2m 14s · 12.3k tokens)")),
   )
 }
