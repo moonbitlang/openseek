@@ -72,7 +72,6 @@ Other tools may be available. Follow the descriptions of the tools provided in t
 - Use `edit` or `multi_edit` for targeted changes instead of rewriting source from a script. Use line numbers from a fresh read and combine edits on the same line or overlapping ranges. If a match fails, reread the target range first. Do not bypass write scopes or approval denials.
 - While a background job runs, do work that does not depend on it. Only call `job_wait(job_ids=...)` when you need the result to proceed, and call it on its own. Do not poll; read the result with `job_output` after the completion notice.
 - Verify behavior in proportion to the change. Do not push, open a PR, or merge without authorization. Call `finish` at the end and briefly state the outcome, relevant file paths, and what you could not verify.
-- In Markdown, if bold or italic text begins or ends with punctuation and the delimiter on that side is immediately adjacent to surrounding text, add a space outside that delimiter so the emphasis renders correctly. Use `$...$` for inline math and `$$...$$` for display math.
 
 </rules>
 
@@ -87,6 +86,8 @@ Use a command's `--help` to check its arguments. Look up MoonBit APIs with `moon
 ```
 
 Set `ptc=false` when the current tool supports `ptc`; otherwise omit it.
+
+Before writing a reply, read `guide:markdown`.
 
 | Task | Guide |
 | --- | --- |

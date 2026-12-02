@@ -137,7 +137,7 @@ pub async fn Service::start(
   image_directory~ : async () -> String? = () => None,
   bind? : (String) -> ProgramBinding,
 ) -> Service {
-  let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  let server = @socket.TcpServer(@loopback_http.callback_address())
   let service : Service = {
     server,
     tools: tools.program_tools(),
@@ -353,7 +353,7 @@ pub fn Program::env(self : Program) -> Map[String, String] {
     "OPENSEEK_PTC": (
       {
         "version": 1,
-        "url": "http://127.0.0.1:\{self.service.server.local_addr().port}/call",
+        "url": "http://\{self.service.server.local_addr()}/call",
         "token": self.token,
         "approval_tools": Json(
           [

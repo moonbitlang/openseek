@@ -39,16 +39,6 @@ async test "runs a pure-core program and returns its output" {
 }
 
 ///|
-/// The text of a `share/examples` script the prompt deliberately does not
-/// link. `cli_greet.mbtx` is not shown to the model — `prompt/examples/
-/// check.mbtx` already teaches the `args` contract in the language guide —
-/// but it stays the fixture driven through the real tool below, being the
-/// smallest script whose whole behavior is its arguments.
-async fn unlinked_example(name : String) -> String {
-  @fs.read_text("share/examples/\{name}")
-}
-
-///|
 /// The text of a `prompt/examples` script shown inline in the language guide,
 /// verified against the very file the prompt embeds.
 async fn prompt_example(name : String) -> String {
@@ -89,28 +79,6 @@ async test "language guide reusable check script forwards arguments" {
     })
     assert_true(invalid.is_error)
     assert_true(invalid.content.contains("--not-a-moon-option"))
-  })
-}
-
-///|
-async test "cli_greet example reads process arguments implicitly" {
-  let source = unlinked_example("cli_greet.mbtx")
-  @vfs.with_tmpdir(ws => {
-    let saved = run_in(ws, {
-      "source": source,
-      "filename": "scripts/greet.mbtx",
-      "args": ["--name", "Ada Lovelace"],
-    })
-    assert_false(saved.is_error, msg=saved.content)
-    assert_true(saved.content.contains("Hello, Ada Lovelace!\n"))
-    let defaults = run_in(ws, { "filename": "scripts/greet.mbtx" })
-    assert_false(defaults.is_error, msg=defaults.content)
-    assert_eq(defaults.content, "Hello, world!\n")
-    let invalid = run_in(ws, {
-      "filename": "scripts/greet.mbtx",
-      "args": ["--unknown"],
-    })
-    assert_true(invalid.is_error)
   })
 }
 
@@ -689,7 +657,7 @@ async test "the spawn allowlist discriminates between subcommands" {
   let out = run(
     (
       #|---
-      #|import { "moonbitlang/core/async/shell", "moonbitlang/core/async" }
+      #|import { "moonbitlang/core/async/shell", "moonbitlang/core/async", "moonbitlang/core/async/fs" }
       #|---
       #|
       #|fn main {
@@ -704,6 +672,10 @@ async test "the spawn allowlist discriminates between subcommands" {
       #|    } catch { _ => "refused" }
       #|  }
       #|  println("status: \{probe("git", ["status", "--short"])}")
+      #|  @fs.write_text("before.txt", "tracked", create_mode=CreateNew)
+      #|  @shell.Cmd("git", ["add", "before.txt"]).output() |> ignore
+      #|  let moved = @shell.Cmd("git", ["mv", "before.txt", "after.txt"]).output()
+      #|  println("mv exit=\{moved.exit_code()}")
       #|  println("clean: \{probe("git", ["clean", "-n"])}")
       #|  println("stash-list: \{probe("git", ["stash", "list"])}")
       #|  println("stash-pop: \{probe("git", ["stash", "pop"])}")
@@ -724,6 +696,7 @@ async test "the spawn allowlist discriminates between subcommands" {
   // are per subcommand, so `git` as such is not a capability.
   assert_true(out.content.contains("status: ran"))
   assert_true(out.content.contains("clean: refused"))
+  assert_true(out.content.contains("mv exit=0"))
   // A two-token prefix reaches one verb deep, so a subcommand can be split:
   // reading the stash is allowed while mutating the shared stack is not.
   assert_true(out.content.contains("stash-list: ran"))
