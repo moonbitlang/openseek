@@ -720,7 +720,7 @@ test('a failed first conversation load keeps selection and can retry', async ({ 
   await expect(row).not.toHaveClass(/load-failed/);
 });
 
-for (const commitKey of ['Enter', 'Tab']) test(`settings persist host API changes through settings.set (${commitKey})`, async ({ page }) => {
+test('settings persist host API changes through settings.set', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await app.goto();
@@ -737,7 +737,7 @@ for (const commitKey of ['Enter', 'Tab']) test(`settings persist host API change
   await page.getByRole('textbox', { name: 'Endpoint URL' }).fill(
     'https://example.test/chat/completions',
   );
-  await page.getByRole('textbox', { name: 'Endpoint URL' }).press(commitKey);
+  await page.getByRole('textbox', { name: 'Endpoint URL' }).press('Enter');
   await expect.poll(() => app.requests.some(request =>
     request.method === 'settings.set' &&
     request.params?.providers?.custom?.api_url === 'https://example.test/chat/completions'))

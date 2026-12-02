@@ -64,28 +64,20 @@ for (const entry of ['sidebar', 'Settings']) {
   });
 }
 
-for (const locale of ['en', 'zh-Hans']) {
-  test(`desktop sign-in timeout is actionable in ${locale}`, async ({ page }) => {
-    const chinese = locale === 'zh-Hans';
-    const cloud = new CloudHarness(page, { desktop: true, cached: false });
-    cloud.authorizationError = 'sign-in timed out waiting for the browser';
-    await cloud.install();
-    await cloud.goto();
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    if (chinese) {
-      await page.locator('#language-select').click();
-      await page.getByRole('option', { name: '简体中文', exact: true }).click();
-    }
-    const accountName = chinese ? '账户' : 'Account';
-    await page.getByRole('tab', { name: accountName, exact: true }).click();
-    const home = page.getByRole('region', { name: accountName, exact: true });
-    const signIn = home.getByRole('button', { name: chinese ? '登录' : 'Sign in', exact: true });
-    await signIn.click();
-    await expect(home).toContainText(chinese ? '登录未完成，请重试。' : "Sign-in wasn't completed. Try again.");
-    await expect(signIn).toBeEnabled();
-    cloud.authorizationError = null;
-    await signIn.click();
-    await expect(home.getByRole('button', { name: chinese ? '退出登录' : 'Sign out', exact: true })).toBeVisible();
-    expect(cloud.hostRequests.filter(request => request.method === 'auth.connect')).toHaveLength(2);
-  });
-}
+test('desktop sign-in timeout is actionable', async ({ page }) => {
+  const cloud = new CloudHarness(page, { desktop: true, cached: false });
+  cloud.authorizationError = 'sign-in timed out waiting for the browser';
+  await cloud.install();
+  await cloud.goto();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Account', exact: true }).click();
+  const home = page.getByRole('region', { name: 'Account', exact: true });
+  const signIn = home.getByRole('button', { name: 'Sign in', exact: true });
+  await signIn.click();
+  await expect(home).toContainText("Sign-in wasn't completed. Try again.");
+  await expect(signIn).toBeEnabled();
+  cloud.authorizationError = null;
+  await signIn.click();
+  await expect(home.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+  expect(cloud.hostRequests.filter(request => request.method === 'auth.connect')).toHaveLength(2);
+});

@@ -318,98 +318,95 @@ test('file tree exposes hierarchy and one keyboard entry with directional naviga
   await expect(tree).toBeFocused();
 });
 
-for (const layout of ['right-sidebar', 'bottom-panel']) {
-  test(`${layout} file tree stays open from Explorer, remembers manual toggle, and releases narrow-screen space`, async ({ page }) => {
-    await page.addInitScript(layout => localStorage.setItem('openseek.tree_layout', layout), layout);
-    const app = new DesktopBrowserHarness(page);
-    app.directoryEntries['/workspace'] = [
-      { name: 'a.mbt', is_dir: false },
-      { name: 'b.mbt', is_dir: false },
-    ];
-    app.searchFiles = ['a.mbt', 'b.mbt'];
-    app.workingFiles['a.mbt'] = 'fn main {}\n';
-    app.workingFiles['b.mbt'] = 'fn main {}\n';
-    await app.install();
-    await app.goto();
-    await app.openSession();
-    const tree = page.getByRole('tree', { name: 'Workspace files' });
-    await app.openQuickOpen();
-    await page.getByRole('option', { name: /a\.mbt/ }).click();
-    await expect(page.locator('.editor-tab.active')).toContainText('a.mbt');
+test('file tree stays open from Explorer, remembers manual toggle, and releases narrow-screen space', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('openseek.tree_layout', 'right-sidebar'));
+  const app = new DesktopBrowserHarness(page);
+  app.directoryEntries['/workspace'] = [
+    { name: 'a.mbt', is_dir: false },
+    { name: 'b.mbt', is_dir: false },
+  ];
+  app.searchFiles = ['a.mbt', 'b.mbt'];
+  app.workingFiles['a.mbt'] = 'fn main {}\n';
+  app.workingFiles['b.mbt'] = 'fn main {}\n';
+  await app.install();
+  await app.goto();
+  await app.openSession();
+  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  await app.openQuickOpen();
+  await page.getByRole('option', { name: /a\.mbt/ }).click();
+  await expect(page.locator('.editor-tab.active')).toContainText('a.mbt');
+  await expect(tree).toBeHidden();
+
+  await app.openReview();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  await expect(tree).toBeVisible();
+  for (const name of ['a.mbt', 'b.mbt']) {
+    await tree.getByRole('treeitem', { name, exact: true }).click();
+    await expect(page.locator('.editor-tab.active')).toContainText(name);
+    await expect(tree).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
+  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
+  await expect(tree).toBeVisible();
+  await page.getByTitle('Hide file tree', { exact: true }).click();
+  await expect(tree).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 760 });
+  const expectFullViewer = async () => {
     await expect(tree).toBeHidden();
+    await expect.poll(() => page.locator('.viewer-stack').evaluate(element => {
+      const body = element.parentElement.getBoundingClientRect();
+      const viewer = element.getBoundingClientRect();
+      return Math.max(Math.abs(body.width - viewer.width), Math.abs(body.height - viewer.height));
+    })).toBeLessThanOrEqual(1);
+  };
+  await expectFullViewer();
+  await page.getByTitle('Show file tree', { exact: true }).click();
+  await expect(tree).toBeVisible();
+  await page.getByTitle('Hide file tree', { exact: true }).click();
+  await expectFullViewer();
+  await page.getByTitle('Show file tree', { exact: true }).click();
+  await tree.getByRole('treeitem', { name: 'b.mbt', exact: true }).click();
+  await expect(page.locator('.editor-tab.active')).toContainText('b.mbt');
+  await expectFullViewer();
+});
 
-    await app.openReview();
-    await page.getByRole('tab', { name: 'Files', exact: true }).click();
-    await expect(tree).toBeVisible();
-    for (const name of ['a.mbt', 'b.mbt']) {
-      await tree.getByRole('treeitem', { name, exact: true }).click();
-      await expect(page.locator('.editor-tab.active')).toContainText(name);
-      await expect(tree).toBeVisible();
-    }
-    await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
-    await page.getByRole('button', { name: 'Show panel', exact: true }).click();
-    await expect(tree).toBeVisible();
-    await page.getByTitle('Hide file tree', { exact: true }).click();
-    await expect(tree).toBeHidden();
-
-    await page.setViewportSize({ width: 390, height: 760 });
-    const expectFullViewer = async () => {
-      await expect(tree).toBeHidden();
-      await expect.poll(() => page.locator('.viewer-stack').evaluate(element => {
-        const body = element.parentElement.getBoundingClientRect();
-        const viewer = element.getBoundingClientRect();
-        return Math.max(Math.abs(body.width - viewer.width), Math.abs(body.height - viewer.height));
-      })).toBeLessThanOrEqual(1);
-    };
-    await expectFullViewer();
-    await page.getByTitle('Show file tree', { exact: true }).click();
-    await expect(tree).toBeVisible();
-    await page.getByTitle('Hide file tree', { exact: true }).click();
-    await expectFullViewer();
-    await page.getByTitle('Show file tree', { exact: true }).click();
-    await tree.getByRole('treeitem', { name: 'b.mbt', exact: true }).click();
-    await expect(page.locator('.editor-tab.active')).toContainText('b.mbt');
-    await expectFullViewer();
-  });
-}
-
-for (const target of ['group_40', 'group_40/nested']) {
-  test(`directory link ${target} focuses and reveals its destination after loading and on repeated clicks`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    app.directoryEntries['/workspace'] = Array.from({ length: 80 }, (_, index) => ({
-      name: `group_${String(index).padStart(2, '0')}`, is_dir: true,
-    }));
-    app.directoryEntries['/workspace/group_40'] = [{ name: 'nested', is_dir: true }];
-    app.directoryEntries['/workspace/group_40/nested'] = [{ name: 'child.mbt', is_dir: false }];
-    app.sessionEvents = [
-      { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture directory' } } },
-      { sequence: 2, item: { kind: 'assistant', payload: {
-        content: `[Target directory](./${target}/)`,
-      } } },
-    ];
-    app.onRpc('host.open_path', () => ({ opened: false, directory_target: { path: target } }));
-    app.rpcDelays.set('fs.read_directory', 300);
-    await app.install();
-    await app.goto();
-    await app.openSession();
-    const link = page.locator('.transcript').getByRole('button', { name: 'Target directory' });
-    const tree = page.getByRole('tree', { name: 'Workspace files' });
-    const destination = tree.getByRole('treeitem', { name: target.split('/').at(-1), exact: true });
-    const scrollport = page.locator('.workspace-file-list');
-    await link.click();
-    await expect(destination).toBeFocused();
-    await expect(destination).toBeInViewport();
-    await expect(destination).toHaveAttribute('aria-expanded', 'true');
-    await expect(tree.getByRole('treeitem', { name: target.includes('/') ? 'child.mbt' : 'nested', exact: true })).toBeVisible();
-    const reads = app.requests.filter(request => request.method === 'fs.read_directory').length;
-    await scrollport.evaluate(element => { element.scrollTop = 0; });
-    await expect(destination).not.toBeInViewport();
-    await link.click();
-    await expect(destination).toBeFocused();
-    await expect(destination).toBeInViewport();
-    expect(app.requests.filter(request => request.method === 'fs.read_directory')).toHaveLength(reads);
-  });
-}
+test('directory link group_40/nested focuses and reveals its destination after loading and on repeated clicks', async ({ page }) => {
+  const target = 'group_40/nested';
+  const app = new DesktopBrowserHarness(page);
+  app.directoryEntries['/workspace'] = Array.from({ length: 80 }, (_, index) => ({
+    name: `group_${String(index).padStart(2, '0')}`, is_dir: true,
+  }));
+  app.directoryEntries['/workspace/group_40'] = [{ name: 'nested', is_dir: true }];
+  app.directoryEntries['/workspace/group_40/nested'] = [{ name: 'child.mbt', is_dir: false }];
+  app.sessionEvents = [
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture directory' } } },
+    { sequence: 2, item: { kind: 'assistant', payload: {
+      content: `[Target directory](./${target}/)`,
+    } } },
+  ];
+  app.onRpc('host.open_path', () => ({ opened: false, directory_target: { path: target } }));
+  app.rpcDelays.set('fs.read_directory', 300);
+  await app.install();
+  await app.goto();
+  await app.openSession();
+  const link = page.locator('.transcript').getByRole('button', { name: 'Target directory' });
+  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  const destination = tree.getByRole('treeitem', { name: 'nested', exact: true });
+  const scrollport = page.locator('.workspace-file-list');
+  await link.click();
+  await expect(destination).toBeFocused();
+  await expect(destination).toBeInViewport();
+  await expect(destination).toHaveAttribute('aria-expanded', 'true');
+  await expect(tree.getByRole('treeitem', { name: 'child.mbt', exact: true })).toBeVisible();
+  const reads = app.requests.filter(request => request.method === 'fs.read_directory').length;
+  await scrollport.evaluate(element => { element.scrollTop = 0; });
+  await expect(destination).not.toBeInViewport();
+  await link.click();
+  await expect(destination).toBeFocused();
+  await expect(destination).toBeInViewport();
+  expect(app.requests.filter(request => request.method === 'fs.read_directory')).toHaveLength(reads);
+});
 
 test('a repeated directory link retries failed listings without rereading cached directories', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);

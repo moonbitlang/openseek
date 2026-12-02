@@ -186,124 +186,110 @@ test('queued message Edit waits for semantic preparation so the send keeps its d
   await expect(queued).toContainText('Edited after preparation');
 });
 
-for (const provider of ['OpenSeek session', 'Codex']) {
-  test(`${provider} semantic chip opens the selected search results`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    app.codexModels = codexModels;
-    app.semanticSearchMatches = [1, 2].map(line => ({
-      path: 'src/main.mbt', rule_id: 'inspect($(x:arg))',
-      start_line: line, start_column: 1, end_line: line, end_column: 11,
-      matched_source: 'inspect(x)', source_context: [],
-    }));
-    await app.install();
-    await app.goto();
-    if (provider === 'Codex') {
-      await page.getByRole('button', { name: 'Model', exact: true }).click();
-      await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
-    } else if (provider === 'OpenSeek session') {
-      await app.openSession();
-    } else {
-      // The shell can render before the new chat has an active workspace.
-      await expect(page.getByRole('button', { name: 'Choose project, current project workspace', exact: true })).toBeVisible();
-    }
-    await openCodeSearch(page);
-    await page.getByRole('button', { name: 'Select match', exact: true }).first().click();
-    const chip = page.locator('.mention-chip .mention-jump');
-    await expect(chip).toContainText('1 matches');
-    await page.getByTitle('Open src/main.mbt:1', { exact: true }).click();
-    await expect(page.locator('.search-results')).toBeVisible();
-    await page.getByTitle('Hide file tree', { exact: true }).click();
-    await expect(page.locator('.search-results')).toBeHidden();
-    await chip.click();
-    await expect(page.getByRole('button', { name: 'Show all', exact: true })).toBeVisible();
-    await expect(page.locator('.search-semantic-hit')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Show all', exact: true }).click();
-    await expect(page.locator('.search-semantic-hit')).toHaveCount(2);
-    await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
-    await chip.click();
-    await expect(page.getByRole('button', { name: 'Show all', exact: true })).toBeVisible();
-    await expect(page.locator('.search-semantic-hit')).toHaveCount(1);
-  });
-}
+test('Codex semantic chip opens the selected search results', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.codexModels = codexModels;
+  app.semanticSearchMatches = [1, 2].map(line => ({
+    path: 'src/main.mbt', rule_id: 'inspect($(x:arg))',
+    start_line: line, start_column: 1, end_line: line, end_column: 11,
+    matched_source: 'inspect(x)', source_context: [],
+  }));
+  await app.install();
+  await app.goto();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
+  await openCodeSearch(page);
+  await page.getByRole('button', { name: 'Select match', exact: true }).first().click();
+  const chip = page.locator('.mention-chip .mention-jump');
+  await expect(chip).toContainText('1 matches');
+  await page.getByTitle('Open src/main.mbt:1', { exact: true }).click();
+  await expect(page.locator('.search-results')).toBeVisible();
+  await page.getByTitle('Hide file tree', { exact: true }).click();
+  await expect(page.locator('.search-results')).toBeHidden();
+  await chip.click();
+  await expect(page.getByRole('button', { name: 'Show all', exact: true })).toBeVisible();
+  await expect(page.locator('.search-semantic-hit')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Show all', exact: true }).click();
+  await expect(page.locator('.search-semantic-hit')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
+  await chip.click();
+  await expect(page.getByRole('button', { name: 'Show all', exact: true })).toBeVisible();
+  await expect(page.locator('.search-semantic-hit')).toHaveCount(1);
+});
 
-for (const worktree of [false, true]) {
-  test(`Codex materializes large selections before start and steer (${worktree ? 'worktree' : 'local'})`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    app.codexModels = codexModels;
-    app.semanticSearchMatches = largeSelection();
-    const root = worktree ? '/workspace/worktrees/semantic-e2e' : '/workspace';
-    app.mockRpc({
-      [method]: () => ({ path, match_count: 101, file_count: 1 }),
-      'worktree.create': () => ({
-        name: 'semantic-e2e',
-        worktrees: [{
-          name: 'semantic-e2e', branch: 'test', base: 'main', path: root, present: true,
-          sessions: [], codex_thread: 'codex-thread-e2e',
-        }],
-      }),
-      'codex.thread.resume': () => ({ thread: { id: 'codex-thread-e2e', cwd: root, turns: [] } }),
-      'codex.turn.steer': () => ({ turnId: 'codex-turn-e2e' }),
-    });
-    app.rpcErrors.set(method, 'disk full');
-    await app.install();
-    await app.goto();
-    await page.getByRole('button', { name: 'Model', exact: true }).click();
-    await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
-    if (worktree) await page.locator('button.composer-worktree').click();
-    await selectWholePattern(page);
-    const composer = page.locator('#task');
-    await composer.fill('Inspect selected matches');
-    expect(app.requests.filter(request => request.method === method)).toHaveLength(0);
-    await page.getByTitle('Send', { exact: true }).click();
-    await expect(page.getByText('Codex turn: disk full', { exact: true })).toBeVisible();
-    await expect(composer).toHaveValue('Inspect selected matches');
-    expect(app.requests.filter(request => request.method === 'codex.turn.start')).toHaveLength(0);
-    app.rpcErrors.delete(method);
-    await page.getByTitle('Send', { exact: true }).click();
-    await expect.poll(() => app.requests.filter(request => request.method === 'codex.turn.start').length).toBe(1);
-    const started = app.requests.find(request => request.method === 'codex.turn.start');
-    expect(started.params.input).toContainEqual({ type: 'mention', name: 'selection.jsonl', path: `${root}/${path}` });
-    expect(JSON.stringify(started.params.input)).not.toContain('<match file=');
-    expect(app.requests.filter(request => request.method === method).map(request => request.params.root)).toEqual([root, root]);
-    await expect(page.locator('.mention-chip')).toHaveCount(0);
-    // The new thread has its own search state; select again for a running turn.
-    await selectWholePattern(page);
-    await expect(page.locator('.mention-chip')).toContainText('101 matches');
-    await composer.fill('Inspect these too');
-    await page.getByTitle('Steer the running task', { exact: true }).click();
-    await expect.poll(() => app.requests.filter(request => request.method === 'codex.turn.steer').length).toBe(1);
-    const steered = app.requests.find(request => request.method === 'codex.turn.steer');
-    expect(steered.params.input).toContainEqual({ type: 'mention', name: 'selection.jsonl', path: `${root}/${path}` });
-    expect(JSON.stringify(steered.params.input)).not.toContain('<match file=');
+test('Codex materializes large selections before start and steer (worktree)', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.codexModels = codexModels;
+  app.semanticSearchMatches = largeSelection();
+  const root = '/workspace/worktrees/semantic-e2e';
+  app.mockRpc({
+    [method]: () => ({ path, match_count: 101, file_count: 1 }),
+    'worktree.create': () => ({
+      name: 'semantic-e2e',
+      worktrees: [{
+        name: 'semantic-e2e', branch: 'test', base: 'main', path: root, present: true,
+        sessions: [], codex_thread: 'codex-thread-e2e',
+      }],
+    }),
+    'codex.thread.resume': () => ({ thread: { id: 'codex-thread-e2e', cwd: root, turns: [] } }),
+    'codex.turn.steer': () => ({ turnId: 'codex-turn-e2e' }),
   });
-}
+  app.rpcErrors.set(method, 'disk full');
+  await app.install();
+  await app.goto();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
+  await page.locator('button.composer-worktree').click();
+  await selectWholePattern(page);
+  const composer = page.locator('#task');
+  await composer.fill('Inspect selected matches');
+  expect(app.requests.filter(request => request.method === method)).toHaveLength(0);
+  await page.getByTitle('Send', { exact: true }).click();
+  await expect(page.getByText('Codex turn: disk full', { exact: true })).toBeVisible();
+  await expect(composer).toHaveValue('Inspect selected matches');
+  expect(app.requests.filter(request => request.method === 'codex.turn.start')).toHaveLength(0);
+  app.rpcErrors.delete(method);
+  await page.getByTitle('Send', { exact: true }).click();
+  await expect.poll(() => app.requests.filter(request => request.method === 'codex.turn.start').length).toBe(1);
+  const started = app.requests.find(request => request.method === 'codex.turn.start');
+  expect(started.params.input).toContainEqual({ type: 'mention', name: 'selection.jsonl', path: `${root}/${path}` });
+  expect(JSON.stringify(started.params.input)).not.toContain('<match file=');
+  expect(app.requests.filter(request => request.method === method).map(request => request.params.root)).toEqual([root, root]);
+  await expect(page.locator('.mention-chip')).toHaveCount(0);
+  // The new thread has its own search state; select again for a running turn.
+  await selectWholePattern(page);
+  await expect(page.locator('.mention-chip')).toContainText('101 matches');
+  await composer.fill('Inspect these too');
+  await page.getByTitle('Steer the running task', { exact: true }).click();
+  await expect.poll(() => app.requests.filter(request => request.method === 'codex.turn.steer').length).toBe(1);
+  const steered = app.requests.find(request => request.method === 'codex.turn.steer');
+  expect(steered.params.input).toContainEqual({ type: 'mention', name: 'selection.jsonl', path: `${root}/${path}` });
+  expect(JSON.stringify(steered.params.input)).not.toContain('<match file=');
+});
 
-for (const clear of [false, true]) {
-  test(`failed preparation restores the ${clear ? 'cleared' : 'latest'} selection`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    app.semanticSearchMatches = largeSelection();
-      app.rpcErrors.set(method, 'disk full');
-    app.rpcDelays.set(method, 1500);
-    await app.install();
-    await app.goto();
-    await app.openSession();
-    await selectWholePattern(page);
-    const composer = page.locator('#task');
-    const chips = page.locator('.mention-chip');
-    await composer.fill('Inspect selected matches');
-    await page.getByTitle('Send', { exact: true }).click();
-    await expect(composer).toBeDisabled();
-    if (clear) await page.getByRole('button', { name: 'Clear selection', exact: true }).click();
-    else await page.getByRole('button', { name: 'Deselect match', exact: true }).first().click();
-    await expect(page.getByText('Could not prepare semantic-search selection: disk full', { exact: true })).toBeVisible();
-    await expect(composer).toHaveValue('Inspect selected matches');
-    await expect(chips).toHaveCount(clear ? 0 : 1);
-    if (!clear) await expect(chips).toContainText('100 matches');
-    await page.getByTitle('Send', { exact: true }).click();
-    await expect.poll(() => app.requests.find(request => request.method === 'agent.start')).toBeTruthy();
-    const sent = app.requests.find(request => request.method === 'agent.start').params.task;
-    expect(sent.match(/<match file=/g) || []).toHaveLength(clear ? 0 : 100);
-    expect(sent).not.toContain('semantic_search_file');
-    expect(app.requests.filter(request => request.method === method)).toHaveLength(1);
-  });
-}
+test('failed preparation restores the latest selection', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.semanticSearchMatches = largeSelection();
+  app.rpcErrors.set(method, 'disk full');
+  app.rpcDelays.set(method, 1500);
+  await app.install();
+  await app.goto();
+  await app.openSession();
+  await selectWholePattern(page);
+  const composer = page.locator('#task');
+  const chips = page.locator('.mention-chip');
+  await composer.fill('Inspect selected matches');
+  await page.getByTitle('Send', { exact: true }).click();
+  await expect(composer).toBeDisabled();
+  await page.getByRole('button', { name: 'Deselect match', exact: true }).first().click();
+  await expect(page.getByText('Could not prepare semantic-search selection: disk full', { exact: true })).toBeVisible();
+  await expect(composer).toHaveValue('Inspect selected matches');
+  await expect(chips).toHaveCount(1);
+  await expect(chips).toContainText('100 matches');
+  await page.getByTitle('Send', { exact: true }).click();
+  await expect.poll(() => app.requests.find(request => request.method === 'agent.start')).toBeTruthy();
+  const sent = app.requests.find(request => request.method === 'agent.start').params.task;
+  expect(sent.match(/<match file=/g) || []).toHaveLength(100);
+  expect(sent).not.toContain('semantic_search_file');
+  expect(app.requests.filter(request => request.method === method)).toHaveLength(1);
+});

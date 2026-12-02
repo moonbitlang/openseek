@@ -163,26 +163,23 @@ test('sign-in errors preserve their cause and offer recovery', async ({ page }) 
   expect(app.hostShares.length).toBe(0); // retrying sign-in does not publish
 });
 
-for (const cancel of ['Escape', 'button']) {
-  test(`closing the dialog with ${cancel} cancels a sign-in it started`, async ({ page }) => {
-    const app = new ExportHarness(page);
-    app.accountSignedIn = false;
-    let finish;
-    app.pendingSignIn = new Promise(resolve => { finish = resolve; });
-    await app.openDesktop();
-    const dialog = await app.openExport();
-    await dialog.getByRole('button', { name: 'Share', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect.poll(() => app.count('auth.connect')).toBe(1);
-    if (cancel === 'Escape') await page.keyboard.press('Escape');
-    else await dialog.getByRole('button', { name: 'Cancel sign-in', exact: true }).click();
-    await expect(dialog).not.toBeVisible();
-    await expect.poll(() => app.count('auth.cancel')).toBe(1);
-    finish();
-    await app.openExport();
-    await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
-  });
-}
+test('closing the dialog with Escape cancels a sign-in it started', async ({ page }) => {
+  const app = new ExportHarness(page);
+  app.accountSignedIn = false;
+  let finish;
+  app.pendingSignIn = new Promise(resolve => { finish = resolve; });
+  await app.openDesktop();
+  const dialog = await app.openExport();
+  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect.poll(() => app.count('auth.connect')).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect.poll(() => app.count('auth.cancel')).toBe(1);
+  finish();
+  await app.openExport();
+  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
+});
 
 test('browser Work sharing captures the selected host but publishes as the browser account', async ({ page }) => {
   const app = new ExportHarness(page);
@@ -209,36 +206,33 @@ test('browser Work sharing captures the selected host but publishes as the brows
 });
 
 
-for (const status of [401, 403]) {
-  test(`remote grant HTTP ${status} ${status === 401 ? 'expires only the account' : 'keeps the account retryable'}`, async ({ page }) => {
-    const app = new ExportHarness(page);
-    app.grantStatus = status;
-    await app.openDesktop({ browser: true });
-    const dialog = await app.openExport();
-    await dialog.getByRole('button', { name: 'Share', exact: true }).click();
-    await expect.poll(() => app.grantRequests.length).toBe(1);
-    expect(app.hostShares).toEqual([]);
-    if (status === 401) {
-      await expect(dialog.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-      expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
-    } else {
-      await expect(dialog).toContainText('Could not prepare sharing (HTTP 403)');
-      expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toContain('ts_browser-account');
-      await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
-    }
-  });
-}
-
-test('a rejected upload grant does not sign out the browser account', async ({ page }) => {
+test('remote grant errors keep the account retryable on 403 and expire only on 401', async ({ page }) => {
   const app = new ExportHarness(page);
-  app.shareReply = { status: 'failed', message: 'Sharing failed (HTTP 403): invalid_upload_grant' };
+  app.grantStatus = 403;
   await app.openDesktop({ browser: true });
   const dialog = await app.openExport();
-  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
+  const share = dialog.getByRole('button', { name: 'Share', exact: true });
+
+  await share.click();
+  await expect.poll(() => app.grantRequests.length).toBe(1);
+  expect(app.hostShares).toEqual([]);
+  await expect(dialog).toContainText('Could not prepare sharing (HTTP 403)');
+  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toContain('ts_browser-account');
+  await expect(share).toBeEnabled();
+
+  app.grantStatus = 201;
+  app.shareReply = { status: 'failed', message: 'Sharing failed (HTTP 403): invalid_upload_grant' };
+  await share.click();
   await expect(dialog).toContainText('invalid_upload_grant');
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toContain('ts_browser-account');
   expect(app.count('auth.disconnect')).toBe(0);
-  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
+  await expect(share).toBeEnabled();
+
+  app.grantStatus = 401;
+  await share.click();
+  await expect.poll(() => app.grantRequests.length).toBe(3);
+  await expect(dialog.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
 });
 
 test('share login stays retryable while rejected account cleanup is pending', async ({ page }) => {

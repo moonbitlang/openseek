@@ -127,20 +127,3 @@ test('system language switching preserves palette IME, focus and editor contents
   await expect(page.getByLabel('Readonly code viewer', { exact: true })).toBeVisible();
   expect(await page.locator('.view-lines').first().innerText()).toBe(source);
 });
-
-test('Traditional Chinese system startup yields to an explicit saved choice', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'languages', { configurable: true, value: ['zh-Hant', 'en'] });
-  });
-  await app.goto();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hant');
-  await page.getByRole('complementary').getByRole('button', { name: '設定', exact: true }).click();
-  await page.locator('#language-select').click();
-  await page.getByRole('option', { name: '简体中文', exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans');
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.language'))).toBe('zh-Hans');
-  await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans');
-});

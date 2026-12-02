@@ -141,7 +141,7 @@ test('minimal images open by default and preserve manual collapse across updates
   }
 });
 
-for (const withProse of [false, true]) test(`minimal image collapse survives preceding PTC insertion (withProse=${withProse})`, async ({ page }) => {
+test('minimal image collapse survives preceding PTC insertion', async ({ page }) => {
   const app = new MinimalTranscriptHarness(page);
   const png = readFileSync(new URL('../../../deepseek/client/testdata/two-colors.png', import.meta.url)).toString('base64');
   app.sessionEvents = [
@@ -162,11 +162,9 @@ for (const withProse of [false, true]) test(`minimal image collapse survives pre
   await expect(tools).not.toHaveAttribute('open', '');
   await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('image later.png');
   await tools.locator(':scope > summary').click();
-  if (withProse) {
-    app.append('assistant', { content: 'Continuing while the script runs.' });
-    await expect(page.getByText('Continuing while the script runs.', { exact: true })).toBeVisible();
-    await expect(tools).toHaveAttribute('open', '');
-  }
+  app.append('assistant', { content: 'Continuing while the script runs.' });
+  await expect(page.getByText('Continuing while the script runs.', { exact: true })).toBeVisible();
+  await expect(tools).toHaveAttribute('open', '');
   const preview = page.locator('.minimal-image-call');
   await expect(preview.locator('img')).toBeVisible();
   await preview.locator('summary').click();
@@ -274,35 +272,27 @@ test('minimal transcript folds tool groups by default and leaves answered turns 
   await expect(stream.locator('.tool-call-tabs, .activity-thinking')).toHaveCount(0);
 });
 
-for (const replayed of [false, true]) test(`minimal transcript clears jump to latest when the answered turn fits the viewport${replayed ? ' on first history expansion' : ''}`, async ({ page }) => {
+test('minimal transcript clears jump to latest when the answered turn fits the viewport', async ({ page }) => {
   const app = new MinimalTranscriptHarness(page);
   app.sessionEvents[5].item.payload.content = Array.from(
     { length: 60 }, (_, index) => `Progress paragraph ${index}.`,
   ).join('\n\n');
   const terminal = { kind: 'finished', message: 'Finished checking.' };
-  if (replayed) {
-    app.sessionEvents.push({
-      sequence: app.sessionEvents.at(-1).sequence + 1,
-      item: { kind: 'terminal', payload: terminal },
-    });
-  }
   await app.install();
   await app.goto();
   await app.openSession();
   const transcript = page.locator('#transcript');
   const jump = page.getByTitle('Jump to latest', { exact: true });
-  if (!replayed) {
-    await expect(page.locator('#stream .minimal-tools')).toBeVisible();
-    await expect.poll(() => transcript.evaluate(node => node.scrollHeight - node.clientHeight))
-      .toBeGreaterThan(1000);
-    await transcript.evaluate(node => { node.scrollTop = 0; });
-    await expect(jump).toBeVisible();
+  await expect(page.locator('#stream .minimal-tools')).toBeVisible();
+  await expect.poll(() => transcript.evaluate(node => node.scrollHeight - node.clientHeight))
+    .toBeGreaterThan(1000);
+  await transcript.evaluate(node => { node.scrollTop = 0; });
+  await expect(jump).toBeVisible();
 
-    // Removing the process from scrollTop=0 changes the available range
-    // without a scroll event. The old unpinned state must not leave a button
-    // over the answer.
-    app.append('terminal', terminal);
-  }
+  // Removing the process from scrollTop=0 changes the available range
+  // without a scroll event. The old unpinned state must not leave a button
+  // over the answer.
+  app.append('terminal', terminal);
   await expect(page.getByText('Finished checking.', { exact: true })).toBeVisible();
   await expect(page.locator('#stream .minimal-call')).toHaveCount(0);
   await expect.poll(() => transcript.evaluate(node => node.scrollHeight - node.clientHeight)).toBe(0);

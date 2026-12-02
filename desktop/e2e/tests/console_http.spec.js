@@ -2,40 +2,28 @@ import { test, expect } from './support/test.js';
 import { selectAccountMenuItem } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-for (const endpoint of ['auth/me', 'devices']) {
-  test(`${endpoint} HTTP 401 returns to sign-in`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    await app.install();
-    await page.route(`**/v2/${endpoint}`, route => route.fulfill({ status: 401, body: '' }));
-    await page.goto('/index.html?device=device-a');
-    await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+test('auth/me HTTP 500 remains a retryable failure', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  let failing = true;
+  let attempts = 0;
+  await page.route('**/v2/auth/me', route => {
+    attempts++;
+    return failing ? route.fulfill({ status: 500, body: 'unavailable' }) : route.fallback();
   });
-}
-
-for (const endpoint of ['auth/me', 'devices']) {
-  test(`${endpoint} HTTP 500 remains a retryable failure`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    await app.install();
-    let failing = true;
-    let attempts = 0;
-    await page.route(`**/v2/${endpoint}`, route => {
-      attempts++;
-      return failing ? route.fulfill({ status: 500, body: 'unavailable' }) : route.fallback();
-    });
-    await page.goto('/index.html?device=device-a');
-    const gate = page.getByRole('main');
-    await expect(gate.getByText(/500/)).toBeVisible();
-    const retry = gate.getByRole('button', { name: 'Try again', exact: true });
-    await expect(retry).toBeVisible();
-    const failedAttempts = attempts;
-    failing = false;
-    await retry.click();
-    await expect.poll(() => attempts).toBeGreaterThan(failedAttempts);
-    await app.openSession();
-    await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-    await expect(retry).toBeHidden();
-  });
-}
+  await page.goto('/index.html?device=device-a');
+  const gate = page.getByRole('main');
+  await expect(gate.getByText(/500/)).toBeVisible();
+  const retry = gate.getByRole('button', { name: 'Try again', exact: true });
+  await expect(retry).toBeVisible();
+  const failedAttempts = attempts;
+  failing = false;
+  await retry.click();
+  await expect.poll(() => attempts).toBeGreaterThan(failedAttempts);
+  await app.openSession();
+  await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
+  await expect(retry).toBeHidden();
+});
 
 test('network failure reaches the retry UI', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);

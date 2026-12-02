@@ -484,19 +484,18 @@ test('long engine-start failures remain readable within the phone viewport and r
   await expect(notice).toHaveCount(0);
 });
 
-for (const viewport of [
-  { width: 393, height: 851 },
-  { width: 851, height: 393 },
-]) {
-  test(`conversation and drawer fit ${viewport.width}x${viewport.height}`, { tag: '@webkit-layout' }, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    const app = await installConsole(page);
-    await app.goto();
-    // Initial host activation is navigation and closes a phone drawer.
-    await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', /.+/);
-    if (viewport.width <= 760) await page.locator('.sidebar-toggle').click();
-    await app.openSession();
-    await page.locator('#task').fill('An unsent mobile browser draft');
+test('conversation and drawer fit portrait and landscape phone viewports', { tag: '@webkit-layout' }, async ({ page }) => {
+  const portrait = { width: 393, height: 851 };
+  const landscape = { width: 851, height: 393 };
+  await page.setViewportSize(portrait);
+  const app = await installConsole(page);
+  await app.goto();
+  // Initial host activation is navigation and closes a phone drawer.
+  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', /.+/);
+  await page.locator('.sidebar-toggle').click();
+  await app.openSession();
+  await page.locator('#task').fill('An unsent mobile browser draft');
+  const expectControlsFit = async viewport => {
     await assertFits(page);
     for (const selector of ['.topbar', '#task', '#send']) {
       const box = await page.locator(selector).boundingBox();
@@ -505,19 +504,20 @@ for (const viewport of [
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
       expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
     }
-    if (viewport.width <= 760) {
-      await page.locator('.sidebar-toggle').click();
-      await expect(page.locator('.sidebar-backdrop')).toHaveClass(/open/);
-      const mode = await page.locator('.sidebar-mode').boundingBox();
-      const option = await page.locator('.sidebar-mode-option').first().boundingBox();
-      expect(option.y).toBeGreaterThanOrEqual(mode.y);
-      expect(option.y + option.height).toBeLessThanOrEqual(mode.y + mode.height);
-      await page.locator('.sidebar-backdrop').click({ position: { x: viewport.width - 5, y: 100 } });
-      await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
-    }
-    await expect(page.locator('#task')).toHaveValue('An unsent mobile browser draft');
-  });
-}
+  };
+  await expectControlsFit(portrait);
+  await page.locator('.sidebar-toggle').click();
+  await expect(page.locator('.sidebar-backdrop')).toHaveClass(/open/);
+  const mode = await page.locator('.sidebar-mode').boundingBox();
+  const option = await page.locator('.sidebar-mode-option').first().boundingBox();
+  expect(option.y).toBeGreaterThanOrEqual(mode.y);
+  expect(option.y + option.height).toBeLessThanOrEqual(mode.y + mode.height);
+  await page.locator('.sidebar-backdrop').click({ position: { x: portrait.width - 5, y: 100 } });
+  await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
+  await page.setViewportSize(landscape);
+  await expectControlsFit(landscape);
+  await expect(page.locator('#task')).toHaveValue('An unsent mobile browser draft');
+});
 
 test('signed-out entry fits a phone viewport', { tag: '@webkit-layout' }, async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 851 });

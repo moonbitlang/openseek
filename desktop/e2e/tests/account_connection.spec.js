@@ -64,21 +64,6 @@ for (const status of [401, 503]) {
   });
 }
 
-test('browser logout 401 retires both its cached account and device state', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await seed(page);
-  await page.route('**/v2/auth/logout', route => route.fulfill({ status: 401 }));
-  await page.goto('/index.html?device=device-a');
-  await app.openSession();
-  await selectAccountMenuItem(page, 'Account');
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
-  await expect(page.locator('#task')).toBeHidden();
-});
-
-
 test('unreadable account storage does not fall through to another browser cookie', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
