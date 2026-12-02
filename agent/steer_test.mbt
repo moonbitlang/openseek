@@ -91,163 +91,110 @@ async test "queued steering is folded in at the next step boundary" {
 }
 
 ///|
-/// A two-request stand-in for the override path: while handling the first
-/// request it steers the running turn, then answers content-only — which
-/// without the pending steer would have finished the turn. The second
-/// request must carry the steer and gets the real final answer.
-async fn override_test_server(
-  group : @async.TaskGroup,
-  runtime : @agent_runtime.AgentRuntime,
-  skip_message : String,
-  steer : @agent_runtime.SteerInput,
+/// Exercise input on either side of the model's plain-text reply.
+async fn check_steer_on_final_reply(
+  text : String,
+  submission_id? : String,
   expected~ : Array[String],
-  final_answer~ : String,
-) -> String? {
-  let mut requests = 0
-  serve_chat_completions(group, skip_message, max_connections=2, (
-    _request,
-    request_body,
-    conn,
-  ) => {
-    requests += 1
-    conn.send_response(200, "OK", extra_headers={
-      "Content-Type": "text/event-stream",
-    })
-    if requests == 1 {
-      // The steer arrives while this "final" call is in flight.
-      runtime.queue_steer(steer)
-      conn.text.write(
-        "data: {\"choices\":[{\"delta\":{\"content\":\"draft answer\"}}]}\n\n",
+  question_inputs? : Set[String],
+) -> Unit {
+  @async.with_task_group() <| group => {
+    let runtime = @agent_runtime.AgentRuntime()
+    let input : @agent_runtime.SteerInput = Prompt(
+      Content([Text(text)]),
+      submission_id~,
+    )
+    let bodies = []
+    guard goal_check_test_server(
+        group,
+        bodies,
+        [final_answer_payload("draft answer"), final_answer_payload("done")],
+        on_request=() => {
+          if bodies.length() == 1 && question_inputs is None {
+            runtime.queue_steer(input)
+          }
+        },
       )
-    } else {
-      for fragment in expected {
-        assert_true(request_body.contains(fragment), msg=fragment)
-      }
-      assert_true(request_body.contains("draft answer"))
-      conn.text.write(
-        "data: {\"choices\":[{\"delta\":{\"content\":\"\{final_answer}\"}}]}\n\n",
-      )
+      is Some(url) else {
+      return
     }
-    conn.text.write("data: [DONE]\n\n")
-  })
+    let result = @agent.run_turn_in_scope(
+      runtime~,
+      scope=AgentTaskScope(group),
+      api_key="test-key",
+      model=Deepseek(V4Flash),
+      session=Session(SessionId("steer"), system_prompt="system"),
+      content=Content([Text("do the task")]),
+      question_inputs?,
+      append_item=(session, item) => {
+        if question_inputs is Some(_) &&
+          item is Assistant(draft) &&
+          draft.content() == "draft answer" {
+          group.spawn_bg(() => {
+            @async.pause()
+            runtime.queue_steer(input)
+          })
+        }
+        session.append(item)
+      },
+      api_url=url,
+      max_steps=3,
+    )
+    assert_eq(bodies.length(), 2)
+    for fragment in expected {
+      assert_true(bodies[1].contains(fragment), msg=fragment)
+    }
+    assert_true(bodies[1].contains("draft answer"))
+    let events = result.events()
+    assert_eq(events.length(), 5)
+    assert_true(events[0].item() is User(_))
+    assert_true(
+      events[1].item() is Assistant(draft) && draft.content() == "draft answer",
+    )
+    guard events[2].item() is User(steer) else { fail("expected steer") }
+    assert_eq(steer.content().text(), text)
+    assert_eq(steer.submission_id(), submission_id)
+    assert_true(
+      events[3].item() is Assistant(answer) && answer.content() == "done",
+    )
+    assert_true(events[4].item() is Terminal(Finished("done")))
+  }
 }
 
 ///|
 async test "a steer racing the final call keeps the turn alive" {
-  @async.with_task_group() <| group => {
-    let runtime = @agent_runtime.AgentRuntime()
-    guard override_test_server(
-        group,
-        runtime,
-        "local TCP bind unavailable; skipping override test",
-        Prompt(Content([Text("actually, make it rhyme")]), submission_id=None),
-        expected=["actually, make it rhyme"],
-        final_answer="rhymed answer",
-      )
-      is Some(url) else {
-      return
-    }
-    let scope = @agent_runtime.AgentTaskScope(group)
-    let session = @agent_session.Session(
-      SessionId("steer-override"),
-      system_prompt="system",
-    )
-    let result = @agent.run_turn_in_scope(
-      runtime~,
-      scope~,
-      api_key="test-key",
-      model=Deepseek(V4Flash),
-      session~,
-      content=Content([Text("write a poem")]),
-      append_item=(session, item) => session.append(item),
-      max_steps=3,
-      api_url=url,
-    )
-    // User input beat the model's completion: the draft stayed an ordinary
-    // assistant message, the steer follows it, and the turn finished on the
-    // second answer.
-    let events = result.events()
-    assert_eq(events.length(), 5)
-    assert_true(events[0].item() is User(_))
-    guard events[1].item() is Assistant(draft) else {
-      fail("expected the draft as an assistant message")
-    }
-    assert_eq(draft.content(), "draft answer")
-    guard events[2].item() is User(steer) else { fail("expected steer event") }
-    assert_eq(steer.content().text(), "actually, make it rhyme")
-    guard events[3].item() is Assistant(response) else {
-      fail("expected durable final response")
-    }
-    assert_eq(response.content(), "rhymed answer")
-    guard events[4].item() is Terminal(Finished(answer)) else {
-      fail("expected finished terminal")
-    }
-    assert_eq(answer, "rhymed answer")
-  }
+  check_steer_on_final_reply("actually, make it rhyme", expected=[
+    "actually, make it rhyme",
+  ])
 }
 
 ///|
 async test "inject racing the final call keeps the turn alive" {
-  @async.with_task_group() <| group => {
-    let runtime = @agent_runtime.AgentRuntime()
-    let context =
-      #|<user_shell_command>
-      #|<command>
-      #|ls
-      #|</command>
-      #|<result>
-      #|exit=0
-      #|_build
-      #|</result>
-      #|</user_shell_command>
-    guard override_test_server(
-        group,
-        runtime,
-        "local TCP bind unavailable; skipping inject test",
-        Prompt(Content([Text(context)]), submission_id=Some("command-context")),
-        expected=["<user_shell_command>", "<command>", "exit=0", "_build"],
-        final_answer="contextual answer",
-      )
-      is Some(url) else {
-      return
-    }
-    let scope = @agent_runtime.AgentTaskScope(group)
-    let session = @agent_session.Session(
-      SessionId("inject-override"),
-      system_prompt="system",
+  let context =
+    #|<user_shell_command>
+    #|<command>
+    #|ls
+    #|</command>
+    #|<result>
+    #|exit=0
+    #|_build
+    #|</result>
+    #|</user_shell_command>
+  check_steer_on_final_reply(context, submission_id="command-context", expected=[
+    "<user_shell_command>", "<command>", "exit=0", "_build",
+  ])
+}
+
+///|
+async test "plain text waits for a question reply and then finishes normally" {
+  @async.with_timeout(5000, () => {
+    check_steer_on_final_reply(
+      "release",
+      submission_id="q-result",
+      expected=["release"],
+      question_inputs=Set(["q-result"]),
     )
-    let result = @agent.run_turn_in_scope(
-      runtime~,
-      scope~,
-      api_key="test-key",
-      model=Deepseek(V4Flash),
-      session~,
-      content=Content([Text("inspect files")]),
-      append_item=(session, item) => session.append(item),
-      max_steps=3,
-      api_url=url,
-    )
-    let events = result.events()
-    assert_eq(events.length(), 5)
-    assert_true(events[0].item() is User(_))
-    guard events[1].item() is Assistant(draft) else {
-      fail("expected the draft as an assistant message")
-    }
-    assert_eq(draft.content(), "draft answer")
-    guard events[2].item() is User(inject_message) else {
-      fail("expected inject")
-    }
-    assert_eq(inject_message.content().text(), context)
-    assert_eq(inject_message.submission_id(), Some("command-context"))
-    guard events[3].item() is Assistant(response) else {
-      fail("expected durable final response")
-    }
-    assert_eq(response.content(), "contextual answer")
-    guard events[4].item() is Terminal(Finished(answer)) else {
-      fail("expected finished terminal")
-    }
-    assert_eq(answer, "contextual answer")
-  }
+  })
 }
 
 ///|

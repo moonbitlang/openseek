@@ -144,6 +144,17 @@ async fn AgentLoop::run(
   question_inputs? : Set[String],
 ) -> @agent_session.Session {
   let turn_start = session.events().length()
+  fn awaiting_answer(current : @agent_session.Session) -> Bool {
+    guard question_inputs is Some(ids) && !ids.is_empty() else { return false }
+    // A reply may have arrived before its MCP receipt.
+    let events = current.events()
+    for index in turn_start..<events.length() {
+      if events[index].item() is User(user) && user.submission_id() is Some(id) {
+        ids.remove(id)
+      }
+    }
+    !ids.is_empty()
+  }
   self.last_session = session
   let mut failure : Error? = None
   errdefer self.seal_unwinding_turn(failure)
@@ -163,31 +174,14 @@ async fn AgentLoop::run(
       if response.tool_calls.is_empty() {
         let steer_inputs = self.runtime.pending_steers()
         if steer_inputs.is_empty() {
+          let waiting = awaiting_answer(session)
           if step + 1 < max_steps &&
             !self.at_soft_context_ceiling(response.usage) &&
-            question_inputs is Some(ids) &&
-            !ids.is_empty() {
-            // An answer may already have been applied at an earlier step.
-            let events = session.events()
-            for index in turn_start..<events.length() {
-              if events[index].item() is User(user) &&
-                user.submission_id() is Some(id) {
-                ids.remove(id)
-              }
-            }
-            if !ids.is_empty() {
-              let session = self.record_assistant(session, response)
-              self.runtime.wait_for_user_input()
-              continue self.apply_steer_inputs(
-                  session,
-                  self.runtime.pending_steers(),
-                )
-            }
-          }
-          if step + 1 < max_steps &&
-            !self.at_soft_context_ceiling(response.usage) &&
-            self.background_finish_notice() is Some(_) {
+            (waiting || self.background_finish_notice() is Some(_)) {
             let session = self.record_assistant(session, response)
+            if waiting {
+              self.runtime.wait_for_user_input()
+            }
             // Appending may yield: input or completion takes precedence over
             // a reminder based on the earlier snapshot.
             let inputs = self.runtime.pending_steers()
