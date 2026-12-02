@@ -370,8 +370,8 @@ fn renderings(entry : Entry) -> Array[String] {
 }
 
 ///|
-/// How a page with tools closes: the call form.
-const FooterNote : String = "\n\nChoose the tool and arguments using these descriptions and schemas. Return this page to the model when that choice needs its judgment. Call with `@mcp.call(server, tool, arguments)`. `result.data` is `Json?`: match it."
+/// How a page with tools closes: the call form and its `CallResult` fields.
+const FooterNote : String = "\n\nChoose the tool and arguments using these descriptions and schemas. Return this page to the model when that choice needs its judgment. Call with `@mcp.call(server, tool, arguments)` -> `CallResult { content : String, is_error : Bool, data : Json?, images : Array[String] }`. Check `result.is_error`; read `result.content` for text, or match `result.data` with `Some(data)` before matching or calling `data.stringify()`."
 
 ///|
 /// The page of `matches` starting at `offset`: at most `limit` whole entries
