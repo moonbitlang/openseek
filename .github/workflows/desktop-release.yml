@@ -136,30 +136,20 @@ jobs:
 
     steps:
       - name: Checkout main
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      # Proton 0.2 installs its immutable runtime and versioned helper in the
-      # shared user-level store selected by the dependency in desktop/app/moon.mod.
-      - name: Cache Proton runtime
-        uses: actions/cache@v4
+      - name: Cache Proton runtime and MoonBit seed
+        uses: ./.github/actions/setup-proton
         with:
-          path: |
-            ~/.proton/store
-            ~/.proton/helpers
-          key: proton-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/app/moon.mod') }}
-
-      # The packager stages the seed toolchain pinned by
-      # `desktop/.moonbit-version` from archives downloaded into this directory.
-      - name: Cache MoonBit toolchain seed
-        uses: actions/cache@v4
-        with:
-          path: desktop/target/moonbit/cache
-          key: moonbit-seed-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/.moonbit-version') }}
+          run-setup: "false"
+          cache-moonbit-seed: "true"
 
       # Stamp only this runner's checkout. The three Desktop module manifests
       # and Proton's package.version must agree before packaging.
@@ -169,17 +159,7 @@ jobs:
 
       # Build with the same pinned toolchain as CI and the bundled seed.
       - name: Set up MoonBit
-        run: |
-          version="$(cat "$GITHUB_WORKSPACE/desktop/.moonbit-version")"
-          test -n "$version"
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-
-      - name: Show MoonBit version
-        run: moon version --all
-
-      - name: Update MoonBit package registry
-        run: moon update
+        uses: ./.github/actions/setup-moonbit
 
       # GitHub's runner starts without the Developer ID identity available on
       # the developer Mac. Import it into an ephemeral keychain for codesign.
@@ -263,31 +243,21 @@ jobs:
     name: Build and sign Android
     needs: [release-needed, release-browser]
     if: github.ref == 'refs/heads/main' && needs.release-needed.outputs.release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       RELEASE_VERSION: ${{ needs.release-needed.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - uses: android-actions/setup-android@v3
-        with:
-          # The action defaults to the retired `tools` package.
-          packages: platform-tools
-          log-accepted-android-sdk-licenses: 'false'
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Install Android SDK
-        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Set up Android SDK
+        uses: ./.github/actions/setup-android
 
       - name: Stamp release version
         run: node desktop/scripts/release.mjs stamp "$RELEASE_VERSION"
@@ -356,7 +326,9 @@ jobs:
 
     steps:
       - name: Checkout main
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -378,43 +350,13 @@ jobs:
 
       # Build with the same pinned toolchain as CI and the bundled seed.
       - name: Set up MoonBit
-        run: |
-          $env:MOONBIT_INSTALL_VERSION = (Get-Content "$env:GITHUB_WORKSPACE/desktop/.moonbit-version" -Raw -ErrorAction Stop).Trim()
-          if (-not $env:MOONBIT_INSTALL_VERSION) { throw "desktop/.moonbit-version is empty" }
-          Invoke-RestMethod https://cli.moonbitlang.com/install/powershell.ps1 | Invoke-Expression
-          "$env:USERPROFILE\.moon\bin" >> $env:GITHUB_PATH
+        uses: ./.github/actions/setup-moonbit
 
-      - name: Show MoonBit version
-        run: moon version --all
-
-      - name: Update MoonBit package registry
-        run: moon update
-
-      - name: Cache Proton runtime
-        uses: actions/cache@v4
+      - name: Set up Proton runtime
+        uses: ./.github/actions/setup-proton
         with:
-          path: |
-            ~/.proton/store
-            ~/.proton/helpers
-          key: proton-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/app/moon.mod') }}
+          cache-moonbit-seed: "true"
 
-      - name: Cache MoonBit toolchain seed
-        uses: actions/cache@v4
-        with:
-          path: desktop/target/moonbit/cache
-          key: moonbit-seed-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/.moonbit-version') }}
-
-      - name: Assemble Proton CEF runtime
-        working-directory: desktop
-        run: |
-          $manifest = Get-Content app/moon.mod -Raw
-          if ($manifest -notmatch '"moonbit-community/proton@([^"]+)"') {
-            throw 'desktop/app/moon.mod does not pin Proton'
-          }
-          moonx "moonbit-community/proton_cli@$($Matches[1])" setup
-
-      # After the cache steps: stamping edits app/moon.mod, whose hash keys
-      # the Proton runtime cache.
       - name: Stamp release version
         shell: bash
         run: node desktop/scripts/release.mjs stamp "$RELEASE_VERSION"
@@ -486,7 +428,9 @@ jobs:
 
     steps:
       - name: Checkout main
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

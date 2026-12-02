@@ -1,0 +1,39 @@
+name: Set up Android SDK
+description: Install Temurin JDK, Android SDK platform/build-tools, and Gradle.
+
+inputs:
+  java-version:
+    description: Temurin JDK version to install.
+    required: false
+    default: "21"
+  platform:
+    description: Android SDK platform package to install with sdkmanager.
+    required: false
+    default: platforms;android-36
+  build-tools:
+    description: Android SDK build-tools package to install with sdkmanager.
+    required: false
+    default: build-tools;36.0.0
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+
+    - uses: android-actions/setup-android@v3
+      with:
+        # The action defaults to the retired `tools` package.
+        packages: platform-tools
+        log-accepted-android-sdk-licenses: "false"
+
+    - uses: gradle/actions/setup-gradle@v4
+
+    - name: Install Android SDK
+      shell: bash
+      env:
+        ANDROID_PLATFORM: ${{ inputs.platform }}
+        ANDROID_BUILD_TOOLS: ${{ inputs.build-tools }}
+      run: sdkmanager "$ANDROID_PLATFORM" "$ANDROID_BUILD_TOOLS"
