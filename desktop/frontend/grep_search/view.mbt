@@ -146,7 +146,7 @@ fn submit_search_on_enter(
   event : @dom.KeyboardEvent,
   emit : @cmd.Emit[Msg],
 ) -> @cmd.Cmd {
-  if event.key() == "Enter" && !event.shift_key() {
+  if event.key() == "Enter" && !event.shift_key() && !event.is_composing() {
     event.prevent_default()
     emit(Submit)
   } else {
