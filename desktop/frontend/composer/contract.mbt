@@ -190,6 +190,9 @@ pub(all) enum ContextComponent {
   ConnectionBanner(device_name~ : String?)
   SubrunDock(lanes~ : Array[@subrun.Lane])
   ApiSetupNotice(text~ : String)
+  // The provider balance or MoonBit 365 quota is about to stop runs; the
+  // button opens API settings where the details live.
+  BalanceNotice(text~ : String, button~ : String)
   MoonBit365PrivacyNotice
   ApprovalRequest(ApprovalNotice)
   CodexRequests(requests~ : Array[CodexRequestInput])

@@ -263,10 +263,16 @@ fn Hub::engine_connected(
 fn Hub::sink(
   self : Hub,
   on_finished? : (@protocol.FinishedPayload) -> Unit,
+  on_connected? : () -> Unit,
 ) -> @engine.EventSink {
   EventSink(event => {
     match event {
-      Connected(payload) => self.engine_connected(payload)
+      Connected(payload) => {
+        if on_connected is Some(notify) {
+          notify()
+        }
+        self.engine_connected(payload)
+      }
       Started(payload) => self.publish(AgentStarted(payload))
       StreamEvent(payload) => self.publish(AgentEvent(payload))
       Error(payload) => self.publish(AgentError(payload))

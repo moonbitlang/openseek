@@ -229,7 +229,7 @@ fn Entry::action_buttons(
         title: ui(locale, SetGoal),
         disabled: self.goal_draft.unwrap_or("").is_blank(),
         command: emit(SubmitRequested),
-        content: @icons.icon(@icons.icon_newline),
+        content: @icons.icon(@icons.icon_target),
       },
     ]
   }
@@ -251,15 +251,17 @@ fn Entry::action_buttons(
       guard !self.draft.is_blank() || !self.attachment_requests.is_empty() else {
         return []
       }
+      let (label, glyph) = if input.presentation.primary_action
+        is SaveQueuedInput(..) {
+        (SaveQueued, @icons.icon_save)
+      } else {
+        (SendLabel, @icons.icon_newline)
+      }
       [
         {
           id: "send",
           class_name: "icon-button send-button",
-          title: if input.presentation.primary_action is SaveQueuedInput(..) {
-            ui(locale, SaveQueued)
-          } else {
-            ui(locale, SendLabel)
-          },
+          title: ui(locale, label),
           disabled: !available ||
           self.image_reads > 0 ||
           !self.attachment_requests.all(request => {
@@ -271,7 +273,7 @@ fn Entry::action_buttons(
             command.is_blank()
           ),
           command: emit(SubmitRequested),
-          content: @icons.icon(@icons.icon_newline),
+          content: @icons.icon(glyph),
         },
       ]
     }
@@ -300,17 +302,18 @@ fn Entry::action_buttons(
           self.owner is @interop.Cloud(..) &&
           !self.attachment_requests.is_empty()
         ) {
+        let (label, glyph) = match submit {
+          Steer => (SteerTask, @icons.icon_newline)
+          Queue => (QueueNextTurn, @icons.icon_newline)
+          SaveQueue => (SaveQueued, @icons.icon_save)
+        }
         actions.push({
           id: "send",
           class_name: "icon-button send-button",
-          title: match submit {
-            Steer => ui(locale, SteerTask)
-            Queue => ui(locale, QueueNextTurn)
-            SaveQueue => ui(locale, SaveQueued)
-          },
+          title: ui(locale, label),
           disabled: !self.can_send(input),
           command: emit(SubmitRequested),
-          content: @icons.icon(@icons.icon_newline),
+          content: @icons.icon(glyph),
         })
       }
       actions
@@ -338,6 +341,7 @@ fn Entry::view(
       ConnectionBanner(..) => "connection"
       SubrunDock(..) => "subruns"
       ApiSetupNotice(..) => "api-setup"
+      BalanceNotice(..) => "balance"
       MoonBit365PrivacyNotice => "moonbit365-privacy"
       ApprovalRequest(_) => "approval"
       CodexRequests(..) => "codex-requests"

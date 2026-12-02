@@ -76,6 +76,13 @@ fn FakeHost::simplify_child(
         msg=query,
       )
       match dir {
+        "alpha" if self.mode == "simplify-review-unreadable" =>
+          Err("failed: unreadable result")
+        "alpha" if self.mode == "simplify-review-recovered" &&
+          !self.fixture.contains("failed-once") => {
+          self.fixture["failed-once"] = "yes"
+          Err("finished without a report")
+        }
         "alpha" if self.mode == "simplify-review-missing" =>
           Err("failed: step limit")
         "alpha" =>
@@ -86,6 +93,11 @@ fn FakeHost::simplify_child(
               "VERDICT: ACCEPT.\nbehavior unchanged\nboth rewrites keep the order\nValidation: subprocess test denied on both base and head\nPackage check passed."
             },
             "unresolved": "could not verify subprocess behavior",
+            "citations": [],
+          })
+        "beta" if self.mode == "simplify-review-missing" =>
+          Ok({
+            "answer": "VERDICT: ACCEPT\nBehavior preserved.",
             "citations": [],
           })
         "beta" =>
@@ -324,7 +336,8 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       "simplify-contended", "simplify-transient", "simplify-bad-number", "simplify-subdir",
       "simplify-dirty", "simplify-ahead", "simplify-master", "simplify-unavailable",
       "simplify-rounds", "simplify-cap", "simplify-empty", "simplify-bad-rounds",
-      "simplify-interrupted", "simplify-local",
+      "simplify-interrupted", "simplify-local", "simplify-refusals", "simplify-review-recovered",
+      "simplify-review-unreadable",
     ] {
     let host = fake_host("simplify", mode)
     host.fixture["head"] = head
@@ -378,22 +391,29 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
       _ => ()
     }
     let args = match mode {
-      "simplify-publish" | "simplify-pr-fails" =>
+      "simplify-pr-fails" => ["--pr", "--scouts", "2", "--max-prs", "2"]
+      "simplify-publish" =>
         ["--pr", "--scouts", "2", "--max-prs", "8", "--", "pattern", "matching"]
-      "simplify-rounds" => ["2", "--rounds", "4", "--no-pr"]
+      "simplify-rounds" => ["2", "--no-pr"]
       "simplify-cap" | "simplify-interrupted" =>
         ["1", "--rounds", "4", "--no-pr"]
       "simplify-empty" => ["1", "--rounds", "4", "--no-pr", "--path", "queue"]
       "simplify-bad-rounds" => ["--rounds", "5"]
-      "simplify-limit" => ["--no-pr", "--max-prs", "2"]
+      "simplify-limit" => ["--no-pr", "--max-prs", "2", "--rounds", "1"]
       "simplify-dirty" | "simplify-local" =>
         ["--no-pr", "--path", "alpha", "--max-prs", "1"]
       "simplify-ahead" => ["--path", "beta"]
       "simplify-master" => ["--path", "alpha", "--max-prs", "1"]
       "simplify-incomplete" => ["--no-pr", "--path", "beta"]
       "simplify-unmergeable" => ["--no-pr", "--path", "delta"]
-      "simplify-refused" | "simplify-review-missing" =>
-        ["--no-pr", "--path", "alpha"]
+      "simplify-review-unreadable" =>
+        ["1", "--no-pr", "--path", "alpha", "--path", "beta"]
+      "simplify-refusals" => ["4", "--scouts", "1", "--no-pr"]
+      "simplify-review-missing" =>
+        ["1", "--pr", "--path", "alpha", "--path", "beta"]
+      "simplify-review-recovered" =>
+        ["3", "--scouts", "1", "--no-pr", "--path", "alpha", "--path", "beta"]
+      "simplify-refused" => ["--no-pr", "--path", "alpha"]
       "simplify-parallel" | "simplify-contended" | "simplify-transient" =>
         ["--no-pr", "--path", "queue"]
       "simplify-bad-number" => ["--max-prs", "17"]
@@ -573,8 +593,11 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
         (false, ["--rounds takes a number from 1 to 4"])
       }
       "simplify-interrupted" => {
-        assert_eq(labels, ["simplify:scout-1", "simplify:alpha"])
-        (false, ["rounds=1 remaining=4 stop=incomplete"])
+        assert_eq(labels, [
+          "simplify:scout-1", "simplify:alpha", "simplify:alpha/nested", "simplify:beta",
+          "simplify:delta",
+        ])
+        (false, ["rounds=4 remaining=1 stop=round limit"])
       }
       "simplify-limit" => {
         assert_eq(
@@ -607,6 +630,26 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
             "skipped=1",
           ],
         )
+      "simplify-review-unreadable" => {
+        assert_eq(labels, [
+          "simplify:scout-1", "simplify:alpha", "simplify:review-1", "simplify:alpha/nested",
+          "simplify:beta", "simplify:review-3",
+        ])
+        (
+          false,
+          [
+            "stop=queue empty unreviewed=2", "failed: unreadable result", "report read failed",
+            "prs=0 accepted=0",
+          ],
+        )
+      }
+      "simplify-refusals" => {
+        assert_eq(labels, ["simplify:scout-1", "simplify:alpha"])
+        (
+          false,
+          ["remaining=4 stop=launches refused unreviewed=1", "chosen=1 prs=0"],
+        )
+      }
       "simplify-refused" =>
         (
           false,
@@ -615,13 +658,37 @@ async fn verify_simplify(root : String, temp : String, exe : String) -> Unit {
             "the review of alpha was not started",
           ],
         )
-      "simplify-review-missing" =>
-        (
-          false,
-          [
-            "review=unreviewed: no report: failed: step limit", "the review of alpha did not report",
-          ],
-        )
+      "simplify-review-missing" | "simplify-review-recovered" =>
+        if mode == "simplify-review-missing" {
+          assert_eq(labels, [
+            "simplify:scout-1", "simplify:alpha", "simplify:review-1", "simplify:review-1",
+            "simplify:alpha/nested", "simplify:beta", "simplify:review-3",
+          ])
+          let created = gh_calls.filter(call => call is ["pr", "create", ..])
+          assert_true(
+            created is [row] &&
+            row is Array(args) &&
+            args.contains("refactor(beta): simplify"),
+            msg=output,
+          )
+          (
+            false,
+            [
+              "remaining=0 stop=queue empty unreviewed=1", "prs=1 accepted=1", "the review of alpha did not report",
+            ],
+          )
+        } else {
+          assert_eq(labels, [
+            "simplify:scout-1", "simplify:alpha", "simplify:alpha/nested", "simplify:beta",
+            "simplify:review-1", "simplify:review-3", "simplify:review-1",
+          ])
+          (
+            true,
+            [
+              "remaining=0 stop=queue empty unreviewed=0", "accepted=1 rejected=1",
+            ],
+          )
+        }
       "simplify-pr-fails" =>
         (
           // The report is still printed, and the failure ends the run.

@@ -154,6 +154,9 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     }
     context.push(@composer.ApiSetupNotice(text~))
   }
+  if self.balance_notice() is Some(notice) {
+    context.push(notice)
+  }
   if self.moonbit365_privacy_notice_visible() {
     context.push(@composer.MoonBit365PrivacyNotice)
   }

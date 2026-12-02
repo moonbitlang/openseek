@@ -8,6 +8,7 @@ priv enum Outcome {
 
 ///|
 priv struct Request {
+  run_id : String?
   pending : @protocol.PendingUserQuestion
   mut outcome : Outcome
 }
@@ -41,6 +42,7 @@ pub fn Service::request(
   self : Service,
   session : String,
   payload : @protocol.AskUserPayload,
+  run_id? : String,
 ) -> String raise {
   // Validate typed callers as well as the MCP JSON boundary.
   let payload : @protocol.AskUserPayload = @json.from_json(payload.to_json())
@@ -53,11 +55,27 @@ pub fn Service::request(
       session,
       questions: payload.questions,
     },
+    run_id,
     outcome: Pending,
   }
   self.entries.push(entry)
   self.generation += 1
   entry.pending.id
+}
+
+///|
+/// Retire unanswered requests owned by this run. Already accepted inputs
+/// retain their delivery and retry receipts.
+pub fn Service::expire_run(self : Service, run_id : String) -> Bool {
+  let before = self.entries.length()
+  self.entries.retain(entry => {
+    !(entry.run_id == Some(run_id) && entry.outcome is Pending)
+  })
+  if self.entries.length() == before {
+    return false
+  }
+  self.generation += 1
+  true
 }
 
 ///|

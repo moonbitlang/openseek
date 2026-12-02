@@ -43,8 +43,16 @@ pub(all) struct ProxyAccount {
 const MoonBit365DeepseekProxyPath : String = "/v1/deepseek/chat/completions"
 
 ///|
+const MoonBit365DeepseekStatusPath : String = "/v1/deepseek/status"
+
+///|
 fn moonbit365_proxy_url(server_url : String) -> String {
   server_url.trim_end(chars="/").to_owned() + MoonBit365DeepseekProxyPath
+}
+
+///|
+fn moonbit365_status_url(server_url : String) -> String {
+  server_url.trim_end(chars="/").to_owned() + MoonBit365DeepseekStatusPath
 }
 
 ///|
@@ -256,6 +264,23 @@ pub async fn settings_status(
 ) -> @protocol.SettingsStatusPayload {
   manager.settings_lock.acquire()
   defer manager.settings_lock.release()
+  settings_status_payload(
+    load_engine_settings(manager.runtime_dir),
+    manager.settings_revision,
+    custom_prompt=load_custom_prompt(),
+    account_session=manager.account_session,
+  )
+}
+
+///|
+/// Advance the settings revision after an out-of-file change (such as signing
+/// in or out of MoonBit 365) and return the authoritative status.
+pub async fn settings_status_changed(
+  manager : EngineManager,
+) -> @protocol.SettingsStatusPayload {
+  manager.settings_lock.acquire()
+  defer manager.settings_lock.release()
+  manager.settings_revision += 1
   settings_status_payload(
     load_engine_settings(manager.runtime_dir),
     manager.settings_revision,

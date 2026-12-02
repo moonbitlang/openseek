@@ -323,6 +323,15 @@ html {
 .codicon-stop-circle::before {
   content: "\eba5";
 }
+.codicon-chip::before {
+  content: "\ec19";
+}
+.codicon-vm-connect::before {
+  content: "\eba9";
+}
+.codicon-plug::before {
+  content: "\eb2d";
+}
 
 /* Shared by the composer's running mark and live sub-run marks. */
 @keyframes lane-pulse {
@@ -617,7 +626,25 @@ html.native-titlebar-overlay .app
   padding-inline-start: var(--main-titlebar-leading-inset);
 }
 
-/* Account glyph from the bundled Codicon font. */
+/* App chrome glyphs from the bundled Codicon font. */
 .codicon-account::before {
   content: "\eb99";
+}
+.codicon-browser::before {
+  content: "\eaae";
+}
+.codicon-link::before {
+  content: "\eb15";
+}
+.codicon-pulse::before {
+  content: "\eb31";
+}
+.codicon-repo::before {
+  content: "\ea62";
+}
+.codicon-save::before {
+  content: "\eb4b";
+}
+.codicon-settings::before {
+  content: "\eb52";
 }

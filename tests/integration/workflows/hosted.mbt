@@ -67,6 +67,10 @@ fn FakeHost::answer(
         ) {
         return reply("error: 16 subagents are already running", is_error=true)
       }
+      if self.mode == "simplify-refusals" &&
+        arguments is { "label": "simplify:alpha/nested" | "simplify:beta", .. } {
+        return reply("worker start refused", is_error=true)
+      }
       if self.mode == "simplify-refused" &&
         arguments is { "label": String(label), .. } &&
         label.has_prefix("simplify:review-") {
@@ -196,6 +200,11 @@ fn FakeHost::answer(
         { "offset": Number(offset, ..), .. } => offset.to_int()
         _ => 0
       }
+      if self.mode == "simplify-review-unreadable" &&
+        report is Ok({ "answer": String(answer), .. }) &&
+        answer.has_prefix("VERDICT: REJECT") {
+        return reply("report read failed", is_error=true)
+      }
       let usage : Json = {
         "kind": "known",
         "prompt_tokens": 10,
@@ -203,6 +212,13 @@ fn FakeHost::answer(
         "source": "result",
       }
       let subagent : Map[String, Json] = { "usage": usage }
+      if self.name == "simplify" && report is Err(why) {
+        subagent["outcome"] = match why {
+          "finished without a report" => { "kind": "no_report" }
+          "failed: step limit" => { "kind": "max_steps" }
+          _ => { "kind": "failed", "reason": why }
+        }
+      }
       if self.workspaces.get(job) is Some(workspace) {
         subagent["workspace"] = workspace
       }

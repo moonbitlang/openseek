@@ -1118,7 +1118,7 @@ fn remote_access_settings(
   }
 
   @ui.form_section(
-    icon_link_external,
+    @icons.icon_vm_connect,
     @settings.text(locale, RemoteAccess),
     rows,
   )
@@ -1508,6 +1508,7 @@ fn api_settings_rows(
         hidden=!is_moonbit365,
       ),
     )
+    rows.push(api_balance_row(dispatch, model))
   }
   // The custom models this endpoint serves close the section: one row each,
   // with the editor in place of the entry it changes.
@@ -1581,7 +1582,11 @@ fn engine_preferences_section(
       disabled=!settings_loaded,
     ),
   ]
-  @ui.form_section(icon_sparkle, @settings.text(locale, Engine), engine_rows)
+  @ui.form_section(
+    @icons.icon_chip,
+    @settings.text(locale, Engine),
+    engine_rows,
+  )
 }
 
 ///|
@@ -1828,7 +1833,11 @@ fn settings_general_group(
       desc=@settings.text(locale, FileTreeDescription),
     ),
   ]
-  @ui.form_section(icon_layout, @settings.text(locale, General), rows)
+  @ui.form_section(
+    @icons.icon_settings_sliders,
+    @settings.text(locale, General),
+    rows,
+  )
 }
 
 ///|
@@ -1837,23 +1846,19 @@ fn settings_diagnostics_group(
   locale : @i18n.Locale,
   fps_overlay_enabled : Bool,
 ) -> @html.Html {
-  @ui.form_section(
-    @icons.icon_settings_gear,
-    @settings.text(locale, Diagnostics),
-    [
-      @ui.form_row(
-        @settings.text(locale, FpsOverlay),
-        [
-          @ui.switch_control(
-            enabled=fps_overlay_enabled,
-            label=@settings.text(locale, FpsOverlay),
-            on_click=dispatch(FpsOverlayChanged(!fps_overlay_enabled)),
-          ),
-        ],
-        desc=@settings.text(locale, FpsDescription),
-      ),
-    ],
-  )
+  @ui.form_section(@icons.icon_pulse, @settings.text(locale, Diagnostics), [
+    @ui.form_row(
+      @settings.text(locale, FpsOverlay),
+      [
+        @ui.switch_control(
+          enabled=fps_overlay_enabled,
+          label=@settings.text(locale, FpsOverlay),
+          on_click=dispatch(FpsOverlayChanged(!fps_overlay_enabled)),
+        ),
+      ],
+      desc=@settings.text(locale, FpsDescription),
+    ),
+  ])
 }
 
 ///|

@@ -546,17 +546,23 @@
 }
 
 /* The codicon font/base class ships in viewer.css. These are the symbol
-   codepoints registered by VS Code's codiconsLibrary.ts. */
+   codepoints of the desktop's codicon font; VS Code registers the alias names
+   with the same codepoint, so one rule groups each glyph. */
 .quick-open-kind.codicon-symbol-file::before {
   content: "\eb60";
 }
-.quick-open-kind.codicon-symbol-namespace::before {
+.quick-open-kind.codicon-symbol-module::before,
+.quick-open-kind.codicon-symbol-namespace::before,
+.quick-open-kind.codicon-symbol-package::before,
+.quick-open-kind.codicon-symbol-object::before {
   content: "\ea8b";
 }
 .quick-open-kind.codicon-symbol-class::before {
   content: "\eb5b";
 }
-.quick-open-kind.codicon-symbol-method::before {
+.quick-open-kind.codicon-symbol-method::before,
+.quick-open-kind.codicon-symbol-function::before,
+.quick-open-kind.codicon-symbol-constructor::before {
   content: "\ea8c";
 }
 .quick-open-kind.codicon-symbol-property::before {
@@ -577,11 +583,30 @@
 .quick-open-kind.codicon-symbol-constant::before {
   content: "\eb5d";
 }
+.quick-open-kind.codicon-symbol-boolean::before,
+.quick-open-kind.codicon-symbol-null::before {
+  content: "\ea8f";
+}
+.quick-open-kind.codicon-symbol-string::before {
+  content: "\eb8d";
+}
+.quick-open-kind.codicon-symbol-number::before {
+  content: "\ea90";
+}
+.quick-open-kind.codicon-symbol-array::before {
+  content: "\ea8a";
+}
+.quick-open-kind.codicon-symbol-key::before {
+  content: "\ea93";
+}
 .quick-open-kind.codicon-symbol-enum-member::before {
   content: "\eb5e";
 }
 .quick-open-kind.codicon-symbol-struct::before {
   content: "\ea91";
+}
+.quick-open-kind.codicon-symbol-event::before {
+  content: "\ea86";
 }
 .quick-open-kind.codicon-symbol-operator::before {
   content: "\eb64";

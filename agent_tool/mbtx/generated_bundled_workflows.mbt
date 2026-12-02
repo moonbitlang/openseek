@@ -7075,7 +7075,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|--path DIR (repeatable) sweeps only packages under DIR. --scouts N runs N
           #|  #|scouts (default and maximum 16). --max-prs N changes at most N packages
           #|  #|per round (default and maximum 16). --rounds N consumes the ranked queue
-          #|  #|for up to N rounds (default 1, maximum 4), stopping when empty. A leading
+          #|  #|for up to N rounds (default and maximum 4), stopping when empty. A leading
           #|  #|number sets both --scouts and --max-prs. --pr publishes accepted changes
           #|  #|(the default). --no-pr keeps accepted changes on
           #|  #|their local branches and reads cached origin refs (HEAD in a local-only
@@ -7179,7 +7179,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let paths : Array[String] = []
           #|  let mut scouts = MaxScouts
           #|  let mut max_prs = MaxPrs
-          #|  let mut rounds = 1
+          #|  let mut rounds = 4
           #|  let mut publish = true
           #|  let words : Array[String] = []
           #|  let args = match @env.args()[1:] {
@@ -7248,8 +7248,16 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let groups = slices(packages, scouts)
           #|  let launches : Array[Launch] = []
           #|  let mut scouts_live : Array[String] = []
-          #|  let slots : Slots = { total: MaxPrs, workers: MaxPrs, starts: 0, }
+          #|  let slots : Slots = {
+          #|    total: MaxPrs,
+          #|    workers: MaxPrs,
+          #|    starts: 0,
+          #|    refusals: 0,
+          #|  }
           #|  for index, group in groups {
+          #|    if slots.refusals >= 2 {
+          #|      break
+          #|    }
           #|    for ;; {
           #|      if slots.total <= 0 && !scouts_live.is_empty() {
           #|        let ended = wait_any(scouts_live, slots)
@@ -7269,6 +7277,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|            slots.starts += 1
           #|            scouts_live.push(id)
           #|            slots.total -= 1
+          #|            slots.refusals = 0
+          #|          } else {
+          #|            slots.refusals += 1
           #|          }
           #|          launches.push(launch)
           #|          break
@@ -7315,7 +7326,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let queue = rank_packages(packages, found)
           #|  let mut chosen = 0
           #|  let mut completed = 0
-          #|  while completed < rounds && chosen < queue.length() {
+          #|  while completed < rounds && chosen < queue.length() && slots.refusals < 2 {
           #|    let room = (StartQuota - slots.starts) / 2
           #|    if room == 0 {
           #|      break
@@ -7336,28 +7347,33 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|    chosen = end
           #|    completed += 1
-          #|    if !failures.is_empty() {
-          #|      break
-          #|    }
           #|  }
-          #|  let stop = if !failures.is_empty() {
-          #|    "incomplete"
-          #|  } else if chosen == queue.length() {
+          #|  let started = queue.filter(w => !w.worker.has_prefix("not started"))
+          #|  let remaining = queue.length() - started.length()
+          #|  let unreviewed = started
+          #|    .iter()
+          #|    .filter(w => w.change is Some(_) && w.review is (Pending | Unreviewed(_)))
+          #|    .count()
+          #|  let stop = if slots.refusals >= 2 {
+          #|    "launches refused"
+          #|  } else if remaining == 0 {
           #|    "queue empty"
+          #|  } else if chosen == queue.length() {
+          #|    "workers not started"
           #|  } else if StartQuota - slots.starts < 2 {
           #|    "subagent limit"
           #|  } else {
           #|    "round limit"
           #|  }
           #|  println(
-          #|    "rounds=\{completed} remaining=\{queue.length() - chosen} stop=\{stop}",
+          #|    "rounds=\{completed} remaining=\{remaining} stop=\{stop} unreviewed=\{unreviewed}",
           #|  )
           #|  // Reviewers may build a change in a worktree inside their scratch lab;
           #|  // the lab is gone once they end, and this drops the records left behind.
           #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
           #|    _ => ()
           #|  }
-          #|  report(packages, queue[:chosen], failures, tokens)
+          #|  report(packages, started[:], failures, tokens)
           #|}
           #|
           #|///|
@@ -7377,8 +7393,20 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let pending : Array[Role] = [
           #|    for index in works.length()>..0 => Worker(index)
           #|  ]
-          #|  while !pending.is_empty() || !live.is_empty() {
-          #|    while pending.last() is Some(role) {
+          #|  let retries : Array[Role] = []
+          #|  for ;; {
+          #|    while slots.refusals < 2 && pending.last() is Some(role) {
+          #|      if slots.starts >= StartQuota {
+          #|        for role in pending {
+          #|          if role is Reviewer(i) {
+          #|            failures.push(
+          #|              "review of \{shown(works[i].pkg.dir)} not started: subagent limit",
+          #|            )
+          #|          }
+          #|        }
+          #|        pending.clear()
+          #|        break
+          #|      }
           #|      if !live.is_empty() &&
           #|        (slots.total <= 0 || (role is Worker(_) && slots.workers <= 0)) {
           #|        break
@@ -7400,6 +7428,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      match launch {
           #|        Running(id) => {
           #|          slots.starts += 1
+          #|          slots.refusals = 0
           #|          live[id] = role
           #|          slots.total -= 1
           #|          if role is Worker(_) {
@@ -7409,7 +7438,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        Busy(_) if !live.is_empty() =>
           #|          // Capacity changed between the last wait and this start.
           #|          break
-          #|        Refused(why) | Busy(why) =>
+          #|        Refused(why) | Busy(why) => {
+          #|          slots.refusals += 1
           #|          match role {
           #|            Worker(_) => {
           #|              work.worker = "not started: \{why}"
@@ -7424,11 +7454,18 @@ fn bundled_workflow(name : StringView) -> String? {
           #|              )
           #|            }
           #|          }
+          #|        }
           #|      }
           #|      ignore(pending.pop())
           #|    }
           #|    if live.is_empty() {
-          #|      break
+          #|      if retries.is_empty() || slots.refusals >= 2 {
+          #|        break
+          #|      }
+          #|      // Use spare starts only after all workers and first reviews have finished.
+          #|      pending.append(retries)
+          #|      retries.clear()
+          #|      continue
           #|    }
           #|    for id in wait_any(live.keys().collect(), slots) {
           #|      guard live.get(id) is Some(role) else { continue }
@@ -7478,6 +7515,25 @@ fn bundled_workflow(name : StringView) -> String? {
           #|              verdict(report, answer)
           #|            }
           #|            None => {
+          #|              if work.review is Pending &&
+          #|                end.subagent
+          #|                is {
+          #|                  "outcome": {
+          #|                    "kind": "no_report"
+          #|                    | "max_steps"
+          #|                    | "context_yield"
+          #|                    | "timed_out",
+          #|                    ..
+          #|                  },
+          #|                  ..
+          #|                } {
+          #|                work.review = Unreviewed("no report: \{end.outcome}")
+          #|                work.validation.push(
+          #|                  "first reviewer did not report: \{end.outcome}",
+          #|                )
+          #|                retries.push(Reviewer(index))
+          #|                continue
+          #|              }
           #|              failures.push(
           #|                "the review of \{shown(work.pkg.dir)} did not report",
           #|              )
@@ -8180,6 +8236,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// Print a finished package before the next round starts.
           #|fn report_package(work : Work) -> Unit {
           #|  let review = match work.review {
+          #|    Pending if work.change is Some(_) => "unreviewed: pending"
           #|    Pending => "-"
           #|    Accepted(_) => "accepted"
           #|    Rejected(_) => "rejected"
@@ -8270,6 +8327,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|priv struct Slots {
+          #|  mut refusals : Int32
           #|  mut starts : Int32
           #|  mut total : Int32
           #|  mut workers : Int32
@@ -8314,20 +8372,26 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// Read an ended child, its report in chunks that each fit one reply.
           #|async fn finish(id : String) -> End {
+          #|  read_end(id) catch {
+          #|    err =>
+          #|      {
+          #|        report: None,
+          #|        subagent: Json::null(),
+          #|        outcome: "job_output: \{err}",
+          #|        tokens: 0,
+          #|      }
+          #|  }
+          #|}
+          #|
+          #|///|
+          #|async fn read_end(id : String) -> End {
           #|  let text = StringBuilder()
           #|  for ;; {
           #|    let read = @tools.call("job_output", {
           #|      "job_id": id,
           #|      "offset": text.to_string().char_length(),
           #|    })
-          #|    guard read.data is Some(data) else {
-          #|      return {
-          #|        report: None,
-          #|        subagent: Json::null(),
-          #|        outcome: read.content,
-          #|        tokens: 0,
-          #|      }
-          #|    }
+          #|    guard !read.is_error && read.data is Some(data) else { fail(read.content) }
           #|    let subagent = match data {
           #|      { "subagent": subagent, .. } => subagent
           #|      _ => Json::null()

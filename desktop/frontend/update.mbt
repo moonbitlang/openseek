@@ -198,6 +198,13 @@ fn focus_channel(
   // own the default model before the caller places a fresh chat; the
   // refetch reply arrives too late for a chat that was already sent. Its
   // committed prompt default refills the Settings editor the same way.
+  let focused = next
+    .receive_default_prompt()
+    .align_new_chats_with_provider(channel)
+  let (balance_cmd, focused) = focused.refresh_api_balance(
+    dispatch,
+    force=false,
+  )
   (
     @cmd.batch([
       @dialog.close("api-setup-dialog"),
@@ -206,8 +213,9 @@ fn focus_channel(
       focus_cmd,
       unwatch_cmd,
       catalogs_cmd,
+      balance_cmd,
     ]),
-    next.receive_default_prompt().align_new_chats_with_provider(channel),
+    focused,
   )
 }
 
@@ -4527,6 +4535,7 @@ fn update_msg(
         )
       }
     }
+    RefreshApiBalance => model.refresh_api_balance(dispatch, force=true)
     RetryHostSettings =>
       (
         fetch_host_settings(
@@ -8722,7 +8731,7 @@ fn update_device_msg(
         } else {
           next
         }
-        (next.api_setup_dialog(channel, was_open=model.api_setup_open), next)
+        next.settled(dispatch, channel, was_open=model.api_setup_open)
       }
     }
     HostSettingsApplied(settings, connection_generation~) => {
@@ -8733,13 +8742,16 @@ fn update_device_msg(
       // the device it was issued against.
       let mirror = dev.host_settings.write_settled().hold(settings)
       let next = model.map_host_settings(channel, _ => mirror)
-      let next = if mirror.saves > 0 {
-        next
+      if mirror.saves > 0 {
+        (next.api_setup_dialog(channel, was_open=model.api_setup_open), next)
       } else {
-        next.flush_host_settings(channel)
+        next
+        .flush_host_settings(channel)
+        .settled(dispatch, channel, was_open=model.api_setup_open)
       }
-      (next.api_setup_dialog(channel, was_open=model.api_setup_open), next)
     }
+    ApiBalanceLoaded(reply, request~) =>
+      (@cmd.none, model.receive_api_balance(channel, reply, request))
     HostSettingsSaveFailed(message, connection_generation~) => {
       guard connection_generation == dev.connection_generation else {
         return (@cmd.none, model)
@@ -11234,6 +11246,16 @@ fn update_device_msg(
           )
           commands.push(panel_cmd)
           next = panel_next
+          // The run just spent from the provider balance or MoonBit 365 quota;
+          // re-read it so the composer can warn before the next turn fails.
+          if channel == next.focused {
+            let (balance, refreshed) = next.refresh_api_balance(
+              dispatch,
+              force=true,
+            )
+            commands.push(balance)
+            next = refreshed
+          }
         }
         // A run that recorded nothing needs this pass as much as any other:
         // the read answers "this conversation is empty" rather than failing,

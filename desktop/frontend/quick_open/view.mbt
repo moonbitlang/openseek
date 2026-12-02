@@ -62,29 +62,35 @@ fn scroll_selection_after_render(index : Int32) -> @cmd.Cmd {
 }
 
 ///|
-/// Codicon class for the LSP SymbolKind numeric wire value. Related kinds are
-/// intentionally grouped so the small quick-pick row has a stable visual
-/// vocabulary rather than 26 barely distinguishable glyphs.
+/// Codicon class for the LSP `SymbolKind` wire value, following VS Code's
+/// `SYMBOL_ICON_IDS`. Upstream aliases share one glyph: module/namespace/
+/// package/object, method/function/constructor, and boolean/null.
 fn symbol_kind_icon_class(kind : Int32?) -> String {
   match kind {
     Some(1) => "codicon-symbol-file"
-    Some(2) | Some(3) | Some(4) | Some(19) => "codicon-symbol-namespace"
+    Some(2) => "codicon-symbol-module"
+    Some(3) => "codicon-symbol-namespace"
+    Some(4) => "codicon-symbol-package"
     Some(5) => "codicon-symbol-class"
-    Some(6) | Some(9) | Some(12) | Some(24) => "codicon-symbol-method"
+    Some(6) => "codicon-symbol-method"
     Some(7) => "codicon-symbol-property"
     Some(8) => "codicon-symbol-field"
+    Some(9) => "codicon-symbol-constructor"
     Some(10) => "codicon-symbol-enum"
     Some(11) => "codicon-symbol-interface"
-    Some(13)
-    | Some(15)
-    | Some(16)
-    | Some(17)
-    | Some(18)
-    | Some(20)
-    | Some(21) => "codicon-symbol-variable"
+    Some(12) => "codicon-symbol-function"
+    Some(13) => "codicon-symbol-variable"
     Some(14) => "codicon-symbol-constant"
+    Some(15) => "codicon-symbol-string"
+    Some(16) => "codicon-symbol-number"
+    Some(17) => "codicon-symbol-boolean"
+    Some(18) => "codicon-symbol-array"
+    Some(19) => "codicon-symbol-object"
+    Some(20) => "codicon-symbol-key"
+    Some(21) => "codicon-symbol-null"
     Some(22) => "codicon-symbol-enum-member"
     Some(23) => "codicon-symbol-struct"
+    Some(24) => "codicon-symbol-event"
     Some(25) => "codicon-symbol-operator"
     Some(26) => "codicon-symbol-type-parameter"
     _ => "codicon-symbol-misc"
