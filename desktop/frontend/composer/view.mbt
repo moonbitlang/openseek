@@ -1225,7 +1225,7 @@ fn KeyboardActions::attrs(self : KeyboardActions) -> @html.Attrs {
           self.accept
         }
         "Enter" =>
-          if !event.shift_key() && !event.is_composing() {
+          if is_submit_shortcut(event) {
             event.prevent_default()
             self.accept
           } else {
@@ -1269,11 +1269,18 @@ fn KeyboardActions::attrs(self : KeyboardActions) -> @html.Attrs {
 }
 
 ///|
-/// Enter submits a composer unless Shift requests a newline or an IME is
-/// still composing text. Keeping this rule with the composer makes every
-/// caller use the same keyboard contract.
+/// Safari can deliver the confirming Enter after compositionend. That keydown
+/// still carries the IME process key code even though isComposing is false.
+extern "js" fn has_ime_key_code(event : @dom.KeyboardEvent) -> Bool =
+  #|(event) => event.keyCode === 229
+
+///|
+/// Enter submits unless Shift requests a newline or the IME owns the keystroke.
 pub fn is_submit_shortcut(event : @dom.KeyboardEvent) -> Bool {
-  event.key() == "Enter" && !event.shift_key() && !event.is_composing()
+  event.key() == "Enter" &&
+  !event.shift_key() &&
+  !event.is_composing() &&
+  !has_ime_key_code(event)
 }
 
 ///|
