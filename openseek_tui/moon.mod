@@ -5,12 +5,12 @@ version = "0.8.2"
 import {
   "moonbitlang/jsonl@0.2.1",
   "moonbitlang/openseek@0.8.2",
-  "moonbitlang/openseek_protocol@0.4.3",
+  "moonbitlang/openseek_protocol@0.4.4",
   "moonbit-community/displaytext@0.1.7",
   "moonbit-community/tty@0.6.2",
-  "moonbitlang/async@0.22.10",
-  "bobzhang/open_in_browser@0.1.2",
-  "moonbitlang/x@0.5.7",
+  "moonbitlang/async@0.22.11",
+  "bobzhang/open_in_browser@0.1.3",
+  "moonbitlang/x@0.5.9",
 }
 
 readme = "README.md"
