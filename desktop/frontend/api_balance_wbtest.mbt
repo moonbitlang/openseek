@@ -70,16 +70,17 @@ test "the composer warns only when a BYOK balance is exhausted or nearly so" {
 ///|
 test "MoonBit 365 quota formatting and warnings cover disabled, capped, uncapped, low, and exhausted states" {
   assert_eq(
-    format_quota(English, { enabled: false, windows: [], }),
+    format_quota(English, { enabled: false, credits: None, windows: [], }),
     ("Proxy access is not enabled for this account", true),
   )
   assert_true(
-    quota_warning(English, { enabled: false, windows: [], })
+    quota_warning(English, { enabled: false, credits: None, windows: [], })
     is Some(QuotaDisabledNotice),
   )
   assert_eq(
     format_quota(SimplifiedChinese, {
       enabled: true,
+      credits: None,
       windows: [
         { period: FiveHour, used: 1.25, limit: Some(20.0), },
         { period: Monthly, used: 45.2, limit: Some(300.0), },
@@ -90,6 +91,7 @@ test "MoonBit 365 quota formatting and warnings cover disabled, capped, uncapped
   assert_eq(
     format_quota(English, {
       enabled: true,
+      credits: None,
       windows: [{ period: Monthly, used: 18.75, limit: None, }],
     }),
     ("Month ¥18.75 (no limit)", false),
@@ -98,6 +100,7 @@ test "MoonBit 365 quota formatting and warnings cover disabled, capped, uncapped
   assert_true(
     quota_warning(English, {
       enabled: true,
+      credits: None,
       windows: [
         { period: FiveHour, used: 20.0, limit: Some(20.0), },
         { period: Monthly, used: 300.0, limit: Some(300.0), },
@@ -109,6 +112,7 @@ test "MoonBit 365 quota formatting and warnings cover disabled, capped, uncapped
   assert_true(
     quota_warning(English, {
       enabled: true,
+      credits: None,
       windows: [
         { period: FiveHour, used: 18.8, limit: Some(20.0), },
         { period: Weekly, used: 99.5, limit: Some(100.0), },
@@ -119,7 +123,119 @@ test "MoonBit 365 quota formatting and warnings cover disabled, capped, uncapped
   assert_true(
     quota_warning(English, {
       enabled: true,
+      credits: None,
       windows: [{ period: Monthly, used: 10.0, limit: Some(100.0), }],
+    })
+    is None,
+  )
+}
+
+///|
+test "MoonBit 365 credit balance formatting and warnings follow server admission priority" {
+  let expiry = "2026-12-15T16:00:00.000000Z"
+  // Independently verify 6-digit fractional RFC3339 localization in a fixed zone.
+  let utc_formatted = format_expiry_timestamp_in_zone(expiry, "en-US", "UTC")
+  assert_true(utc_formatted.has_prefix("Dec 15, 2026"))
+  assert_true(utc_formatted.contains("4:00"))
+  assert_true(utc_formatted.contains("PM"))
+  // Uncapped Monthly fallback window on the wire is hidden when credits are shown.
+  let (credit_summary, credit_warn) = format_quota(English, {
+    enabled: true,
+    credits: Some({ available_cny: 70.0, next_expires_at: Some(expiry), }),
+    windows: [{ period: Monthly, used: 29.5, limit: None, }],
+  })
+  assert_false(credit_warn)
+  assert_true(credit_summary.has_prefix("Available ¥70.00 (next expiry "))
+  assert_true(credit_summary.has_suffix(")"))
+  assert_false(credit_summary.contains(expiry))
+  assert_false(credit_summary.contains("Month"))
+  assert_eq(
+    format_quota(SimplifiedChinese, {
+      enabled: true,
+      credits: Some({ available_cny: 100.0, next_expires_at: None, }),
+      windows: [{ period: Weekly, used: 5.0, limit: Some(20.0), }],
+    }),
+    ("可用额度 ¥100.00 · 本周 ¥5.00 / ¥20.00", false),
+  )
+  // Zero available credits marks the status as exhausted even with no spending cap hit.
+  assert_eq(
+    format_quota(English, {
+      enabled: true,
+      credits: Some({ available_cny: 0.0, next_expires_at: None, }),
+      windows: [{ period: Weekly, used: 0.0, limit: Some(20.0), }],
+    }),
+    (
+      "Available ¥0.00 · Week ¥0.00 / ¥20.00 — not enough for new requests",
+      true,
+    ),
+  )
+  // Credit exhaustion takes precedence over spending-cap exhaustion.
+  assert_true(
+    quota_warning(English, {
+      enabled: true,
+      credits: Some({ available_cny: 0.0, next_expires_at: None, }),
+      windows: [{ period: Total, used: 100.0, limit: Some(100.0), }],
+    })
+    is Some(ExhaustedCreditsNotice),
+  )
+  // Low warning compares available credits against tightest spending cap.
+  assert_true(
+    quota_warning(English, {
+      enabled: true,
+      credits: Some({ available_cny: 1.2, next_expires_at: None, }),
+      windows: [{ period: Weekly, used: 18.5, limit: Some(20.0), }],
+    })
+    is Some(LowCreditsNotice("¥1.20")),
+  )
+  assert_true(
+    quota_warning(English, {
+      enabled: true,
+      credits: Some({ available_cny: 1.5, next_expires_at: None, }),
+      windows: [{ period: Weekly, used: 19.5, limit: Some(20.0), }],
+    })
+    is Some(LowQuotaNotice("Week", "¥0.50")),
+  )
+  // Equal sub-cent headroom (¥0.004 credits vs ¥10 - ¥9.996 weekly cap) prefers
+  // credits at fixed-point precision and avoids rounding either notice to ¥0.00.
+  assert_true(
+    quota_warning(English, {
+      enabled: true,
+      credits: Some({ available_cny: 0.004, next_expires_at: None, }),
+      windows: [{ period: Weekly, used: 9.996, limit: Some(10.0), }],
+    })
+    is Some(LowCreditsNotice("<¥0.01")),
+  )
+  assert_true(
+    quota_warning(English, {
+      enabled: true,
+      credits: Some({ available_cny: 0.01, next_expires_at: None, }),
+      windows: [{ period: Weekly, used: 9.996, limit: Some(10.0), }],
+    })
+    is Some(LowQuotaNotice("Week", "<¥0.01")),
+  )
+  // Positive sub-cent credits stay distinct from an exhausted zero balance.
+  assert_eq(
+    format_quota(English, {
+      enabled: true,
+      credits: Some({ available_cny: 0.004, next_expires_at: None, }),
+      windows: [],
+    }),
+    ("Available <¥0.01", false),
+  )
+  assert_true(
+    quota_warning(English, {
+      enabled: true,
+      credits: Some({ available_cny: 0.004, next_expires_at: None, }),
+      windows: [],
+    })
+    is Some(LowCreditsNotice("<¥0.01")),
+  )
+  // Healthy credit balance with no low cap emits no warning.
+  assert_true(
+    quota_warning(English, {
+      enabled: true,
+      credits: Some({ available_cny: 50.0, next_expires_at: Some(expiry), }),
+      windows: [],
     })
     is None,
   )
@@ -205,6 +321,7 @@ test "MoonBit 365 settings settle triggers quota query only when signed in and w
     ApiBalanceLoaded(
       QuotaReported({
         enabled: true,
+        credits: None,
         windows: [{ period: FiveHour, used: 20.0, limit: Some(20.0), }],
       }),
       request=signed_in.api_balance.request,
@@ -213,6 +330,20 @@ test "MoonBit 365 settings settle triggers quota query only when signed in and w
   )
   assert_false(exhausted.api_balance.loading())
   assert_true(exhausted.balance_notice() is Some(BalanceNotice(..)))
+  // Zero credit balance also surfaces a composer notice when no spending cap is set.
+  let (_, credits_exhausted) = update_dev(
+    test_dispatch(),
+    ApiBalanceLoaded(
+      QuotaReported({
+        enabled: true,
+        credits: Some({ available_cny: 0.0, next_expires_at: None, }),
+        windows: [],
+      }),
+      request=signed_in.api_balance.request,
+    ),
+    signed_in,
+  )
+  assert_true(credits_exhausted.balance_notice() is Some(BalanceNotice(..)))
 }
 
 ///|
