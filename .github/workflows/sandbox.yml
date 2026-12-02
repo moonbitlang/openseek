@@ -18,6 +18,10 @@ on:
       - "!android/**"
       - "!ios/**"
       - "!docs/**"
+      - "!web/**"
+      - "!.github/**"
+      - ".github/workflows/sandbox.yml"
+      - ".github/actions/setup-moonbit/**"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
