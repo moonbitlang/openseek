@@ -1041,9 +1041,9 @@ They retain drafts and the current page across snapshot replays, reconnects,
 and conversation switches, and queue separately from permission cards. Selecting
 a suggestion leaves the custom-reply field empty; typing a reply replaces the
 selection. The final send submits all answers together. The close button skips
-the entire request. Requests live for the host process, surviving frontend
-reconnects but not host shutdown. A delivery failure emits a session error and
-is not automatically retried.
+the entire request. The current run owns each local card. Reconnecting clients recover its pending
+requests. Late submissions to an expired request fail. The host retries a
+definitely dropped steer once and reports unconfirmed delivery as a session error.
 
 ## Native SSH working hosts
 
