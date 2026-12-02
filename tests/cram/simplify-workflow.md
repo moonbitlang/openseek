@@ -12,12 +12,25 @@ $ SIMPLIFY="$TESTDIR/../../share/workflow/simplify.mbtx"
 ```
 
 ```mooncram
-$ moonx "$SIMPLIFY" --help > help
-```
-
-```mooncram
-$ head -1 help
+$ moonx "$SIMPLIFY" --help
 Usage: @builtin/simplify.mbtx [options] [focus...]
+
+Sweep MoonBit packages from the repository root with OpenSeek subagents.
+A leading width (1–16) sets both --scouts and --max-prs.
+Each accepted package gets its own pull request. Publishing fetches the base
+from origin and requires gh authentication. With --no-pr the sweep uses
+cached origin refs (HEAD in a local-only repository) and keeps local branches.
+
+Arguments:
+  focus...  Emphasis for scouts and workers. Use -- before literal numbers or options.
+
+Options:
+  -h, --help           Show help information.
+  --[no-]pr            Publish accepted changes (default).
+  --path <path>        Sweep packages under this directory (repeatable).
+  --scouts <scouts>    Number of scouts (1–16, default 16).
+  --max-prs <max-prs>  Packages to attempt per round (1–16, default 16).
+  --rounds <rounds>    Maximum rounds (1–4, default 4).
 ```
 
 Each `--path` requires a directory. A following workflow flag leaves that
