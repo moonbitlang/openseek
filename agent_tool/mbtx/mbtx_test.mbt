@@ -657,7 +657,7 @@ async test "the spawn allowlist discriminates between subcommands" {
   let out = run(
     (
       #|---
-      #|import { "moonbitlang/core/async/shell", "moonbitlang/core/async" }
+      #|import { "moonbitlang/core/async/shell", "moonbitlang/core/async", "moonbitlang/core/async/fs" }
       #|---
       #|
       #|fn main {
@@ -672,6 +672,10 @@ async test "the spawn allowlist discriminates between subcommands" {
       #|    } catch { _ => "refused" }
       #|  }
       #|  println("status: \{probe("git", ["status", "--short"])}")
+      #|  @fs.write_text("before.txt", "tracked", create_mode=CreateNew)
+      #|  @shell.Cmd("git", ["add", "before.txt"]).output() |> ignore
+      #|  let moved = @shell.Cmd("git", ["mv", "before.txt", "after.txt"]).output()
+      #|  println("mv exit=\{moved.exit_code()}")
       #|  println("clean: \{probe("git", ["clean", "-n"])}")
       #|  println("stash-list: \{probe("git", ["stash", "list"])}")
       #|  println("stash-pop: \{probe("git", ["stash", "pop"])}")
@@ -692,6 +696,7 @@ async test "the spawn allowlist discriminates between subcommands" {
   // are per subcommand, so `git` as such is not a capability.
   assert_true(out.content.contains("status: ran"))
   assert_true(out.content.contains("clean: refused"))
+  assert_true(out.content.contains("mv exit=0"))
   // A two-token prefix reaches one verb deep, so a subcommand can be split:
   // reading the stash is allowed while mutating the shared stack is not.
   assert_true(out.content.contains("stash-list: ran"))

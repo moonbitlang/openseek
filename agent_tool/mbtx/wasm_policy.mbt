@@ -137,8 +137,10 @@ let spawnable_commands : Array[(String, Array[String])] = [
   ("git", ["reset"]),
   ("git", ["revert"]),
   ("git", ["rm"]),
+  ("git", ["mv"]),
   ("git", ["init"]),
   ("git", ["fetch"]),
+  ("git", ["pull"]),
   ("git", ["push"]),
   // Once limited to --continue/--abort/--skip, to keep `--exec` out. That
   // guards nothing next to `moon run`, already here and running arbitrary
@@ -169,8 +171,7 @@ let spawnable_commands : Array[(String, Array[String])] = [
   ("git", ["stash", "show"]),
   // Deliberately absent, matching the forms the shell tool pre-blocked:
   // `am`/`apply` (import arbitrary bytes), `clean` (permanently removes
-  // untracked files), `bisect` (`run` executes a command), `pull`
-  // (`-X`/strategy resolve an external merge driver, and it fetches too), `mv`,
+  // untracked files), `bisect` (`run` executes a command),
   // `clone`, and the plumbing (`fast-import`, `read-tree`, `update-index`,
   // `filter-branch`). In each of those the dangerous form is selected by a
   // FLAG, which follows the subcommand and so cannot be excluded by a prefix —
@@ -190,6 +191,16 @@ let spawnable_commands : Array[(String, Array[String])] = [
   ("gh", ["issue"]),
   ("gh", ["run"]),
   ("gh", ["repo", "view"]),
+  ("gh", ["repo", "list"]),
+  ("gh", ["search", "repos"]),
+  ("gh", ["search", "code"]),
+  ("gh", ["search", "issues"]),
+  ("gh", ["search", "prs"]),
+  ("gh", ["search", "commits"]),
+  ("gh", ["release", "list"]),
+  ("gh", ["release", "view"]),
+  ("gh", ["workflow", "list"]),
+  ("gh", ["workflow", "view"]),
   ("gh", ["api"]),
   ("gh", ["auth", "status"]),
   // The Codex CLI, one verb only: `review` reads the current branch/diff and
