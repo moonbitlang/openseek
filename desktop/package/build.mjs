@@ -133,6 +133,15 @@ const WebArchives = {
   },
 };
 
+const UiFontArchives = [
+  ["google-sans", "5.3.2", "b48b54bd077e5e9cdebbd5898c0e038e825cee78f54d68a2ff1730a4c2c871cf"],
+  ["noto-sans-sc", "5.3.1", "95a11c5bbacd9995d94fc8cf964ee687307aacf20957ca6a4a16077519388163"],
+].map(([name, version, sha]) => {
+  const path = `@fontsource-variable/${name}`;
+  const filename = `${name}-${version}.tgz`;
+  return { name, path, filename, sha, url: `https://registry.npmjs.org/${path}/-/${filename}` };
+});
+
 class Build {
   constructor(command, argv) {
     this.command = command;
@@ -260,7 +269,7 @@ class Build {
     await rm(output, { recursive: true, force: true });
     await mkdir(work, { recursive: true });
     await mkdir(output, { recursive: true });
-    for (const archive of Object.values(WebArchives)) {
+    for (const archive of [...Object.values(WebArchives), ...UiFontArchives]) {
       const cached = join(vendor, "cache", archive.filename);
       await this.download(archive.url, cached, archive.sha);
       const extracted = join(work, archive.path);
@@ -283,18 +292,24 @@ class Build {
     // web() minifies the browser bundle with the same verified binary.
     this.esbuildBinary = esbuildBinary;
 
-    // esbuild remains the authority for CSS imports, URL handling, the xterm
-    // module graph, and the minification of the browser bundle in web(). It is
-    // a verified standalone tool, not an npm install.
+    // The weights and Unicode ranges come from Fontsource's CSS; emit only
+    // the WOFF2 subsets it references, alongside the other staged fonts.
+    const uiFontAliases = UiFontArchives.map(({ path }) =>
+      `--alias:${path}=${join(work, path, "index.css")}`);
     for (const [entry, name] of [
       [join(this.desktop, "app.css"), "app.css"],
       [join(this.desktop, "frontend/build/viewer.css"), "viewer.css"],
     ]) {
       await this.commandRun(esbuildBinary, [entry, "--bundle", "--external:*.ttf",
-        "--external:*.woff2", "--loader:.png=dataurl", `--outfile=${join(output, name)}`]);
+        "--loader:.woff2=file", "--asset-names=fonts/ui/[name]-[hash]",
+        "--loader:.png=dataurl", ...uiFontAliases, `--outfile=${join(output, name)}`]);
+    }
+    const fontLicenses = join(output, "fonts", "LICENSES");
+    await mkdir(fontLicenses, { recursive: true });
+    for (const { name, path } of UiFontArchives) {
+      await cp(join(work, path, "LICENSE"), join(fontLicenses, `${name}-OFL.txt`));
     }
     const officeFonts = this.officeFontSource();
-    await mkdir(join(output, "fonts", "LICENSES"), { recursive: true });
     for (const name of OfficeFontFiles) {
       await cp(join(officeFonts, name), join(output, "fonts", name));
     }
@@ -405,11 +420,11 @@ class Build {
       await cp(join(generated, name), join(output, name));
     }
     await cp(join(this.repo, "editor/viewer/browser/view/codicon/codicon.ttf"), join(output, "codicon.ttf"));
-    const officeFonts = join(generated, "fonts");
-    if (!OfficeFontFiles.every(name => existsSync(join(officeFonts, name)))) {
-      throw new Error(`generated Office font assets are missing under ${officeFonts}`);
+    const fonts = join(generated, "fonts");
+    if (!OfficeFontFiles.every(name => existsSync(join(fonts, name)))) {
+      throw new Error(`generated Office font assets are missing under ${fonts}`);
     }
-    await cp(officeFonts, join(output, "fonts"), { recursive: true });
+    await cp(fonts, join(output, "fonts"), { recursive: true });
     await cp(join(generated, "licenses/office-viewer"), join(output, "licenses/office-viewer"), { recursive: true });
     await cp(join(generated, "pdf-runtime.js"), join(output, "pdf-runtime.js"));
     await cp(join(generated, "vendor/pdfjs"), join(output, "vendor/pdfjs"), { recursive: true });
