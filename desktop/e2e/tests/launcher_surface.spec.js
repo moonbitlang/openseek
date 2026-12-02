@@ -49,21 +49,13 @@ test('new-tab popup supports keyboard navigation and dismissal', async ({ page }
   await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
   await expect(menu).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Restore panel', exact: true })).toBeVisible();
-});
 
-// Ordinary and expanded panels are covered by dock_tab_actions.spec.js.
-// Keep the short viewport here to exercise vertical overflow.
-test('new-tab popup fits a short narrow viewport', async ({ page }) => {
+  // Ordinary and expanded panels are covered by dock_tab_actions.spec.js.
+  // Exercise vertical overflow in a short narrow viewport.
+  await page.getByRole('button', { name: 'Restore panel', exact: true }).click();
   const viewport = { width: 420, height: 320 };
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  await app.openReview();
-  // Open the fixture before narrowing; the phone layout hides navigation.
   await page.setViewportSize(viewport);
-  await page.getByTitle('New tab', { exact: true }).click();
-  const menu = page.getByRole('menu', { name: 'New tab' });
+  await trigger.click();
   await expect(menu).toBeVisible();
   const bounds = await menu.boundingBox();
   expect(bounds.x).toBeGreaterThanOrEqual(0);

@@ -117,7 +117,7 @@ test('Excel citation cards switch worksheets and highlight only the exact cited 
   await expect(detail.locator('[data-cell="A1"]')).toHaveClass(/office-citation-target/);
 });
 
-test('Excel citations reveal a far virtual range without a native scroll and keep recycled cells highlighted', async ({ page }) => {
+test('Excel citations reveal a far virtual range from a closed or open panel without native scroll and keep recycled cells highlighted', async ({ page }) => {
   // The virtual viewer has already scrolled its target into view. A native
   // scroll on a mounted cell would reinterpret the compressed canvas.
   await page.addInitScript(() => {
@@ -132,17 +132,8 @@ test('Excel citations reveal a far virtual range without a native scroll and kee
     '稀疏工作表的远端范围。[^1]',
     '[^1]: [大型工作簿](/workspace/docs/large-workbook.xlsx#sheet=Sparse&range=A1200:B1201)',
   ].join('\n\n'));
-  // Open the workbook before citing it: a cold open can reveal before the
-  // virtual sheet has a laid-out viewport, which this test does not cover.
-  app.directoryEntries['/workspace'] = [{ name: 'docs', is_dir: true }];
-  app.directoryEntries['/workspace/docs'] = [{ name: 'large-workbook.xlsx', is_dir: false }];
-  app.searchFiles = ['docs/large-workbook.xlsx'];
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  await app.openQuickOpen();
-  await page.locator('#quick-open-input').fill('large-workbook.xlsx');
-  await page.getByRole('option', { name: /large-workbook\.xlsx/ }).click();
-  await expect(page.locator('td[data-cell="A1"]')).toHaveText('START');
+  // The panel opens with the citation, so the first reveal can run before the
+  // virtual viewport has a size. It must reveal once the sheet is laid out.
   await page.locator('.citation[data-citation="1"] button').click();
   const sparse = page.locator('section[data-sheet="Sparse"]');
   const viewport = sparse.locator('.office-sheet-viewport');
@@ -152,6 +143,7 @@ test('Excel citations reveal a far virtual range without a native scroll and kee
   await expect(target).toHaveText('BEYOND_1000');
   await expect(target).toBeInViewport();
   await expect(sparse.locator('td.office-citation-target')).toHaveCount(4);
+  await expect(page.locator('.file-panel-error')).toBeHidden();
   expect(await page.evaluate(() => window.virtualCellScrolls)).toBe(0);
   const scrollTop = await viewport.evaluate(node => node.scrollTop);
   expect(scrollTop).toBeGreaterThan(0);
@@ -160,25 +152,16 @@ test('Excel citations reveal a far virtual range without a native scroll and kee
   await viewport.evaluate(node => { node.scrollTop = 0; });
   await expect(target).toHaveCount(0);
   await expect(sparse.locator('td.office-citation-target')).toHaveCount(0);
+  await expect(sparse.locator('td[data-cell="A1"]')).toHaveText('START');
   await viewport.evaluate((node, top) => { node.scrollTop = top; }, scrollTop);
   await expect(target).toHaveClass(/office-citation-target/);
   await expect(sparse.locator('td.office-citation-target')).toHaveCount(4);
-  expect(await page.evaluate(() => window.virtualCellScrolls)).toBe(0);
-  await expect(page.locator('.office-selection-preview')).toBeHidden();
-});
-
-test('Excel citations into a closed panel wait for the virtual sheet layout before revealing', async ({ page }) => {
-  // The panel opens with the citation, so the first reveal can run before the
-  // virtual viewport has a size. It must reveal once the sheet is laid out.
-  const app = await openAnswer(page, [
-    '稀疏工作表的远端范围。[^1]',
-    '[^1]: [大型工作簿](/workspace/docs/large-workbook.xlsx#sheet=Sparse&range=A1200:B1201)',
-  ].join('\n\n'));
+  // Clicking the citation again when the sheet is already open and scrolled to top also reveals without native scroll.
+  await viewport.evaluate(node => { node.scrollTop = 0; });
+  await expect(target).toHaveCount(0);
   await page.locator('.citation[data-citation="1"] button').click();
-  const sparse = page.locator('section[data-sheet="Sparse"]');
-  const target = sparse.locator('td[data-cell="A1200"]');
   await expect(target).toHaveClass(/office-citation-target/);
   await expect(target).toBeInViewport();
-  await expect(sparse.locator('td.office-citation-target')).toHaveCount(4);
-  await expect(page.locator('.file-panel-error')).toBeHidden();
+  expect(await page.evaluate(() => window.virtualCellScrolls)).toBe(0);
+  await expect(page.locator('.office-selection-preview')).toBeHidden();
 });

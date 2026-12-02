@@ -2,9 +2,9 @@ import { test, expect } from './support/test.js';
 import { readFileSync } from 'node:fs';
 import { fixture, openHTMLPR, prURL } from './support/github_body_html.js';
 
-test('PR descriptions and comments use GitHub HTML', async ({ page }) => {
+test('PR descriptions and comments use GitHub HTML with native code highlighting and task lists', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-09-20T03:51:43Z') });
-  const { app, body } = await openHTMLPR(page, fixture('review-summary'), { comments: [fixture('attributes')] });
+  const { app, body } = await openHTMLPR(page, fixture('review-summary'), { comments: [fixture('attributes'), fixture('code')] });
   await expect(body.getByRole('heading', { name: 'Codex Review Summary' })).toBeVisible();
   await expect(body.locator('markdown-accessiblity-table table[role="table"] th')).toHaveText(['Review', 'Status', 'Commit', 'Review trigger']);
   await expect(body.locator('code.notranslate')).toHaveText('fdab425');
@@ -15,12 +15,25 @@ test('PR descriptions and comments use GitHub HTML', async ({ page }) => {
   await expect(details.locator('li')).toHaveCount(3);
   await expect(details.locator('a.user-mention.notranslate')).toHaveCount(2);
   await expect(details.locator('a.user-mention').first()).toHaveAttribute('data-hovercard-url', '/users/codex/hovercard');
-  const comment = page.locator('.github-comment:not(.github-description) .markdown');
-  await expect(comment.locator('#user-content-box')).toHaveAttribute('dir', 'rtl');
-  await expect(comment.locator('table')).toHaveAttribute('cellpadding', '3');
-  await expect(comment.locator('th')).toHaveAttribute('rowspan', '3');
-  await expect(comment.locator('details')).toHaveAttribute('name', 'user-content-group');
-  await expect(comment.locator('#user-content-link')).toHaveAttribute('href', `${prURL}#box`);
+  const comments = page.locator('.github-comment:not(.github-description) .markdown');
+  const attributes = comments.first();
+  await expect(attributes.locator('#user-content-box')).toHaveAttribute('dir', 'rtl');
+  await expect(attributes.locator('table')).toHaveAttribute('cellpadding', '3');
+  await expect(attributes.locator('th')).toHaveAttribute('rowspan', '3');
+  await expect(attributes.locator('details')).toHaveAttribute('name', 'user-content-group');
+  await expect(attributes.locator('#user-content-link')).toHaveAttribute('href', `${prURL}#box`);
+  const code = comments.nth(1);
+  await expect(code.locator('.highlight-source-js .pl-k')).toHaveText('const');
+  await expect(code.locator('.highlight-source-js .pl-s')).toHaveText('"Hello GitHub"');
+  await expect(code.locator('.highlight-source-mermaid')).toHaveText('flowchart LR\nAlpha --> Beta');
+  await expect(code.locator('.highlight-source-d2')).toHaveText('one -> two');
+  await expect(code.locator('pre[lang="uml"] code.notranslate')).toContainText('@startuml');
+  await expect(code.locator('.chat-code-block, .chat-mermaid, .moonbit-viewer-markdown-diagram-viewport')).toHaveCount(0);
+  const tasks = code.locator('input.task-list-item-checkbox');
+  await expect(tasks).toHaveCount(2);
+  await expect(tasks.nth(0)).toBeChecked();
+  await expect(tasks.nth(1)).not.toBeChecked();
+  for (const task of await tasks.all()) await expect(task).toBeDisabled();
   await expect(page.locator('.github-detail')).not.toContainText('Legacy');
 });
 
@@ -50,21 +63,6 @@ test('unchanged bodyHTML preserves native disclosure nodes and changed HTML repl
     await expect.poll(() => handles[i].evaluate(el => el.isConnected)).toBe(false);
     await expect(root.locator('details').first()).not.toHaveAttribute('open');
   }
-});
-
-test('GitHub code highlighting and task lists remain native without local diagram enhancements', async ({ page }) => {
-  const { app, body } = await openHTMLPR(page, fixture('code'));
-  await expect(body.locator('.highlight-source-js .pl-k')).toHaveText('const');
-  await expect(body.locator('.highlight-source-js .pl-s')).toHaveText('"Hello GitHub"');
-  await expect(body.locator('.highlight-source-mermaid')).toHaveText('flowchart LR\nAlpha --> Beta');
-  await expect(body.locator('.highlight-source-d2')).toHaveText('one -> two');
-  await expect(body.locator('pre[lang="uml"] code.notranslate')).toContainText('@startuml');
-  await expect(body.locator('.chat-code-block, .chat-mermaid, .moonbit-viewer-markdown-diagram-viewport')).toHaveCount(0);
-  const tasks = body.locator('input.task-list-item-checkbox');
-  await expect(tasks).toHaveCount(2);
-  await expect(tasks.nth(0)).toBeChecked();
-  await expect(tasks.nth(1)).not.toBeChecked();
-  for (const task of await tasks.all()) await expect(task).toBeDisabled();
 });
 
 test('GitHub media keeps proxy URLs, native playback and responsive sizing', async ({ page }) => {

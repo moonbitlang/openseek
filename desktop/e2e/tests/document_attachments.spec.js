@@ -78,7 +78,7 @@ test('PDF upload waits for confirmation then opens from its existing file mentio
   ]);
 });
 
-test('cancelling or failing a document import keeps the editable draft', async ({ page }) => {
+test('cancelling, import failure, and staging failure keep the draft and document reference for retry', async ({ page }) => {
   const app = await open(page);
   await page.locator('#task').fill('Keep this draft');
   await select(page);
@@ -97,6 +97,19 @@ test('cancelling or failing a document import keeps the editable draft', async (
   await select(page);
   await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
   await expect(page.locator('.mention-chip')).toContainText(pdf.name);
+
+  // A staging failure keeps the document reference and rejects the prompt before starting an agent.
+  await page.locator('#task').fill('Read this document');
+  app.rpcErrors.set('fs.stage_attachments', 'Could not stage attachment');
+  await page.locator('#send').click();
+  await expect(page.getByText('Could not stage attachment', { exact: false }).first()).toBeVisible();
+  expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
+  await expect(page.locator('#task')).toHaveValue('Read this document');
+  await expect(page.locator('.mention-chip')).toContainText(pdf.name);
+  app.rpcErrors.delete('fs.stage_attachments');
+  await page.locator('#send').click();
+  await expect.poll(() => app.requests.filter(r => r.method === 'agent.start').length).toBe(1);
+  expect(imports(app)).toHaveLength(2);
 });
 
 test('DOCX, XLSX and PPTX drops with empty MIME types use original-file previews', async ({ page }) => {
@@ -134,22 +147,4 @@ test('DOCX, XLSX and PPTX drops with empty MIME types use original-file previews
   for (const document of documents) {
     expect(imports(app).find(r => r.params.source.name === document.name).params.source.data_base64).toBe(document.bytes);
   }
-});
-
-test('a staging failure keeps the document reference and rejects the prompt before starting an agent', async ({ page }) => {
-  const app = await open(page);
-  await select(page);
-  await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
-  await expect(page.locator('.mention-chip')).toContainText(pdf.name);
-  await page.locator('#task').fill('Read this document');
-  app.rpcErrors.set('fs.stage_attachments', 'Could not stage attachment');
-  await page.locator('#send').click();
-  await expect(page.getByText('Could not stage attachment', { exact: false }).first()).toBeVisible();
-  expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
-  await expect(page.locator('#task')).toHaveValue('Read this document');
-  await expect(page.locator('.mention-chip')).toContainText(pdf.name);
-  app.rpcErrors.delete('fs.stage_attachments');
-  await page.locator('#send').click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'agent.start').length).toBe(1);
-  expect(imports(app)).toHaveLength(1);
 });

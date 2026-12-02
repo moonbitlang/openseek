@@ -208,6 +208,16 @@ test('inline discussions work across Line, Token and Tree with shared reply, res
     await expect(right).toBeVisible();
     await changedLine.hover();
     await expect(feedbackGlyph).toBeHidden();
+    if (mode !== 'Line') {
+      // Semantic comment actions preserve the full-file coordinate allowed by GitHub.
+      await editor.locator('.moonbit-diff-editor-original .view-line').filter({ hasText: /^\s*3\s*$/ }).hover();
+      await editor.getByRole('button', { name: 'Add line comment', exact: true }).click();
+      const input = page.getByRole('textbox', { name: 'Write a comment', exact: true });
+      await input.fill(`Coordinate QA in ${mode}`);
+      await expect.poll(() => page.evaluate(url => JSON.parse(localStorage.getItem(`seekmoon.github-comment-drafts.v1:${url}`) || '[]'), prURL))
+        .toEqual([{ target: { kind: 'line', path: 'src/main.mbt', side: 'LEFT', line: 8, head }, body: `Coordinate QA in ${mode}` }]);
+      await page.locator('.github-review-inline-block').filter({ has: input }).getByRole('button', { name: 'Cancel', exact: true }).click();
+    }
   }
   const reply = right.getByRole('textbox', { name: 'Reply', exact: true });
   await reply.click();
@@ -229,12 +239,27 @@ test('inline discussions work across Line, Token and Tree with shared reply, res
   expect(app.requests.filter(r => r.method === 'github.review_mutate').map(r => r.params.action.kind)).toEqual(['reply', 'resolve', 'resolve', 'delete']);
 });
 
-test('local line draft survives reload, failures and layout changes; Send publishes the anchored revision', async ({ page }) => {
-  const { app, fixture } = await openComments(page);
+test('comment actions follow GitHub patch lines and local line drafts survive reload, failures and layout changes', async ({ page }) => {
+  const { app, fixture } = await openComments(page, {
+    unchangedTail: Array.from({ length: 24 }, (_, i) => `// untouched ${i + 1}\n`).join(''),
+  });
   const editor = page.locator('#diff-editor-host');
+  const add = editor.getByRole('button', { name: 'Add line comment', exact: true });
+  // Comment actions use GitHub patch lines and exclude missing or unchanged sides.
+  await editor.locator('.moonbit-diff-editor-original .view-line').filter({ hasText: /pub.*fn.*retry_delay/ }).hover();
+  await expect(add).toBeHidden();
+  await editor.locator('.moonbit-diff-editor-original .view-line').filter({ hasText: /500.*attempt/ }).hover();
+  await expect(add).toBeVisible();
+  await editor.locator('.moonbit-diff-editor-modified .view-line').filter({ hasText: /pub.*fn.*retry_delay/ }).hover();
+  await expect(add).toBeVisible();
+  await page.mouse.wheel(0, 1200);
+  await editor.locator('.moonbit-diff-editor-modified .view-line').filter({ hasText: /^\/\/\s+untouched\s+24$/ }).hover();
+  await expect(add).toBeHidden();
+  await page.mouse.wheel(0, -1200);
+  expect(app.requests.filter(r => r.method === 'github.review_mutate')).toEqual([]);
+
   const modified = editor.locator('.moonbit-diff-editor-modified');
   await modified.locator('.view-line').filter({ hasText: /250.*attempt/ }).hover();
-  const add = editor.getByRole('button', { name: 'Add line comment', exact: true });
   await expect(add).toBeVisible();
   await add.click();
   let input = page.getByRole('textbox', { name: 'Write a comment' });
@@ -334,36 +359,4 @@ test('Panel and Review share PR discovery and a pending refresh closes comments 
   await expect(page.getByRole('switch', { name: 'GitHub comments' })).toHaveCount(0);
   await expect(page.locator('.github-review-inline-block [data-thread-id="right"]')).toHaveCount(0);
   expect(statusReads()).toBe(initial + 1);
-});
-
-test('comment actions use GitHub patch lines and exclude missing or unchanged sides', async ({ page }) => {
-  const { app } = await openComments(page, { unchangedTail: Array.from({ length: 24 }, (_, i) => `// untouched ${i + 1}\n`).join('') });
-  const editor = page.locator('#diff-editor-host');
-  const action = editor.getByRole('button', { name: 'Add line comment', exact: true });
-  await editor.locator('.moonbit-diff-editor-original .view-line').filter({ hasText: /pub.*fn.*retry_delay/ }).hover();
-  await expect(action).toBeHidden();
-  await editor.locator('.moonbit-diff-editor-original .view-line').filter({ hasText: /500.*attempt/ }).hover();
-  await expect(action).toBeVisible();
-  await editor.locator('.moonbit-diff-editor-modified .view-line').filter({ hasText: /pub.*fn.*retry_delay/ }).hover();
-  await expect(action).toBeVisible();
-  await page.mouse.wheel(0, 1200);
-  await editor.locator('.moonbit-diff-editor-modified .view-line').filter({ hasText: /^\/\/\s+untouched\s+24$/ }).hover();
-  await expect(action).toBeHidden();
-  expect(app.requests.filter(r => r.method === 'github.review_mutate')).toEqual([]);
-});
-
-test('semantic comment actions preserve the full-file coordinate allowed by GitHub', async ({ page }) => {
-  const { app } = await openComments(page);
-  for (const mode of ['Token', 'Tree']) {
-    await page.getByRole('button', { name: `${mode} diff`, exact: true }).click();
-    const surface = page.locator(`.semantic-review[data-mode="${mode.toLowerCase()}"]`);
-    await surface.locator('.moonbit-diff-editor-original .view-line').filter({ hasText: /^\s*3\s*$/ }).hover();
-    await surface.getByRole('button', { name: 'Add line comment', exact: true }).click();
-    const input = page.getByRole('textbox', { name: 'Write a comment', exact: true });
-    await input.fill(`Coordinate QA in ${mode}`);
-    await expect.poll(() => page.evaluate(url => JSON.parse(localStorage.getItem(`seekmoon.github-comment-drafts.v1:${url}`) || '[]'), prURL))
-      .toEqual([{ target: { kind: 'line', path: 'src/main.mbt', side: 'LEFT', line: 8, head }, body: `Coordinate QA in ${mode}` }]);
-    await page.locator('.github-review-inline-block').filter({ has: input }).getByRole('button', { name: 'Cancel', exact: true }).click();
-  }
-  expect(app.requests.filter(r => r.method === 'github.review_mutate')).toEqual([]);
 });

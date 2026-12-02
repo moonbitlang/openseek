@@ -64,16 +64,7 @@ test('local console opens a session without a device query', async ({ page }) =>
   expect(app.ticketRequests).toEqual([]);
 });
 
-test('dialogs can open over an invalid route without changing it', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page); await app.install();
-  const invalid = '/device/%64evice-a/not-a-page';
-  await page.goto(invalid); await expect(page.locator('.navigation-notice')).toBeVisible();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(dialog(page)).toBeVisible(); await expect(page).toHaveURL(new RegExp(invalid + '$'));
-  await page.keyboard.press('Escape'); await expect(page.locator('.navigation-notice')).toBeVisible();
-});
-
-test('session deep links wait for catalogs and distinguish missing from failed loading', async ({ page }) => {
+test('session deep links wait for catalogs, distinguish missing from failed loading, and allow dialogs over invalid routes', async ({ page }) => {
   const app = new DesktopBrowserHarness(page); app.rpcDelays.set('session.list', 500);
   await app.install(); await page.goto(path('chat/session/session-1'));
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
@@ -86,6 +77,15 @@ test('session deep links wait for catalogs and distinguish missing from failed l
   await expect(page.locator('.navigation-notice')).toContainText('catalog unavailable');
   await expect(page.locator('.navigation-notice')).not.toHaveAttribute('data-route-unavailable', '');
   await expect(page.locator('.navigation-notice')).not.toContainText('no longer exists');
+
+  // Dialogs can open over an invalid route without changing it.
+  app.rpcErrors.delete('session.list');
+  app.rpcDelays.delete('session.list');
+  const invalid = '/device/%64evice-a/not-a-page';
+  await page.goto(invalid); await expect(page.locator('.navigation-notice')).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(dialog(page)).toBeVisible(); await expect(page).toHaveURL(new RegExp(invalid + '$'));
+  await page.keyboard.press('Escape'); await expect(page.locator('.navigation-notice')).toBeVisible();
 });
 
 test('first send promotes an OpenSeek draft in place without adding a history entry', async ({ page }) => {
@@ -128,11 +128,12 @@ test('sending a transferred draft behind Settings promotes its work URL', async 
   expect(await page.evaluate(() => history.length)).toBe(entries);
 });
 
-for (const engine of ['chat', 'codex']) {
-  test(`${engine} blank routes remain stable until content exists`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    app.codexModels = [{ id: 'gpt-test', displayName: 'Navigation Codex', isDefault: true }];
-    await app.install(); await page.goto(path(`${engine}/new`)); await expect(page.locator('#task')).toBeEditable();
+test('chat and codex blank routes remain stable until content exists', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.codexModels = [{ id: 'gpt-test', displayName: 'Navigation Codex', isDefault: true }];
+  await app.install();
+  for (const engine of ['chat', 'codex']) {
+    await page.goto(path(`${engine}/new`)); await expect(page.locator('#task')).toBeEditable();
     const entries = await page.evaluate(() => history.length);
     await page.locator('.workspace-row').hover();
     const newChat = page.getByRole('button', { name: 'New conversation in this project', exact: true });
@@ -147,8 +148,8 @@ for (const engine of ['chat', 'codex']) {
       await app.openSession(); await page.goBack(); await expect(page).toHaveURL(draft);
     }
     await expect(page.locator('#task')).toHaveValue('');
-  });
-}
+  }
+});
 
 test('history restores the project before creating the next conversation', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);

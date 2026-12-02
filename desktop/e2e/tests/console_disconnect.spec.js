@@ -54,14 +54,8 @@ test('one connection notice replaces pending inventory failures and preserves th
   await expect(page.locator('#send')).toBeEnabled();
   await expect(page.locator('#task')).toHaveValue('Keep this unsent draft');
   expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(0);
-});
 
-test('a host rejection with connection-like wording is still reported', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  // The Cloud-capable shell renders before a device socket is connected.
-  await expect.poll(() => app.socket !== null).toBe(true);
+  // A host rejection with connection-like wording is still reported once connected.
   app.rpcErrors.set('worktree.list', 'MoonBit 365 connection lost');
   app.notify('workspace.changed', { workspaces: ['/workspace', '/rejected-project'] });
   await expect(page.locator('.notification').filter({ hasText: '/rejected-project' })).toContainText('MoonBit 365 connection lost');

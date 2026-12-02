@@ -87,8 +87,11 @@ class ExportHarness extends DesktopBrowserHarness {
   }
 }
 
-test('export opens choices and downloads locally without publishing', async ({ page }) => {
+test('export downloads locally without publishing, then share publishes once and copies the returned link', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const app = new ExportHarness(page);
+  let finish;
+  app.pendingShare = new Promise(resolve => { finish = resolve; });
   await app.openDesktop();
   const dialog = await app.openExport();
   expect(app.count('session.export')).toBe(0);
@@ -101,15 +104,7 @@ test('export opens choices and downloads locally without publishing', async ({ p
     session: 'session-1', workspace: '/workspace', archived: false,
   });
   expect(app.hostShares.length).toBe(0);
-});
 
-test('share publishes once and copies the returned link', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const app = new ExportHarness(page);
-  let finish;
-  app.pendingShare = new Promise(resolve => { finish = resolve; });
-  await app.openDesktop();
-  const dialog = await app.openExport();
   await dialog.getByRole('button', { name: 'Share', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Sharing…' })).toBeDisabled();
   await expect(dialog.getByRole('button', { name: 'Download' })).toBeDisabled();
@@ -120,32 +115,16 @@ test('share publishes once and copies the returned link', async ({ page, context
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(app.shareReply.url);
   await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeDisabled();
   expect(app.hostShares.length).toBe(1);
-  expect(app.count('session.export')).toBe(0);
+  expect(app.count('session.export')).toBe(1);
   // Downloading afterward keeps the completed link in the same dialog.
   await dialog.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect.poll(() => app.count('session.export')).toBe(2);
   await expect(dialog.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
   await expect(link).toHaveValue(app.shareReply.url);
   await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeDisabled();
 });
 
-test('share offers sign-in and keeps upload failures actionable', async ({ page }) => {
-  const app = new ExportHarness(page);
-  app.accountSignedIn = false;
-  await app.openDesktop();
-  const dialog = await app.openExport();
-  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
-  expect(app.count('auth.connect')).toBe(1);
-  expect(app.hostShares.length).toBe(0); // sign-in does not silently publish
-  app.shareReply = { status: 'failed', message: 'Sharing is unavailable on this server.' };
-  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
-  await expect(dialog).toContainText('Sharing is unavailable on this server.');
-  await expect(dialog.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
-  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
-});
-
-test('sign-in errors preserve their cause and offer recovery', async ({ page }) => {
+test('share offers sign-in with error recovery and keeps upload failures actionable', async ({ page }) => {
   const app = new ExportHarness(page);
   app.accountSignedIn = false;
   app.signInError = 'TLS certificate verification failed';
@@ -160,7 +139,12 @@ test('sign-in errors preserve their cause and offer recovery', async ({ page }) 
   await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
   await expect(dialog).not.toContainText('TLS certificate verification failed');
   expect(app.count('auth.connect')).toBe(2);
-  expect(app.hostShares.length).toBe(0); // retrying sign-in does not publish
+  expect(app.hostShares.length).toBe(0); // sign-in does not silently publish
+  app.shareReply = { status: 'failed', message: 'Sharing is unavailable on this server.' };
+  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
+  await expect(dialog).toContainText('Sharing is unavailable on this server.');
+  await expect(dialog.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
 });
 
 test('closing the dialog with Escape cancels a sign-in it started', async ({ page }) => {

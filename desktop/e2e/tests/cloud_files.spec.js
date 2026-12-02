@@ -314,7 +314,7 @@ test('Cloud file links and mentions reuse source previews and the composer envel
   expect(fileHostRequests(cloud)).toEqual([]);
 });
 
-test('Cloud browses nested text files through the existing read-only Files pane', async ({ page }) => {
+test('Cloud browses nested text files and refreshes directories and open previews after generation', async ({ page }) => {
   const cloud = new CloudFilesHarness(page);
   await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
   await expect(page.getByRole('tab', { name: 'Changes', exact: true })).toHaveCount(1);
@@ -334,6 +334,16 @@ test('Cloud browses nested text files through the existing read-only Files pane'
   await expect(page.locator('.viewer-notice')).toBeHidden();
   finishRefresh(); cloud.holdRead = null;
   await expect(source(page)).toContainText('Refreshed text');
+
+  // Generation completion refreshes Cloud directories and the open text preview.
+  const beforeGeneration = cloud.fileRequests.filter(request => request.content).length;
+  cloud.contents.set(`${sessionA}:src/hello #.mbt`, { kind: 'content', content: '// Generated text', sig: 'generated', absolute: '/src/hello #.mbt' });
+  cloud.directories.get(`${sessionA}:src`).push({ name: 'new.txt', is_dir: false });
+  await page.locator('#task').fill('Update the example');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(source(page)).toContainText('Generated text');
+  expect(cloud.fileRequests.filter(request => request.content).length).toBeGreaterThan(beforeGeneration);
+  await showTree(page); await expect(file(page, 'new.txt')).toBeVisible();
   expect(fileHostRequests(cloud)).toEqual([]);
 });
 
@@ -434,20 +444,6 @@ for (const [name, surface, button, kind] of [
   });
 }
 
-test('generation completion refreshes Cloud directories and an open text preview', async ({ page }) => {
-  const cloud = new CloudFilesHarness(page);
-  await cloud.install(); await cloud.goto(); await openFiles(page, cloud); await openText(page);
-  const previousReads = cloud.fileRequests.filter(request => request.content).length;
-  cloud.contents.set(`${sessionA}:src/hello #.mbt`, { kind: 'content', content: '// Generated text', sig: 'generated', absolute: '/src/hello #.mbt' });
-  cloud.directories.get(`${sessionA}:src`).push({ name: 'new.txt', is_dir: false });
-  await page.locator('#task').fill('Update the example');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(source(page)).toContainText('Generated text');
-  expect(cloud.fileRequests.filter(request => request.content).length).toBeGreaterThan(previousReads);
-  await showTree(page); await expect(file(page, 'new.txt')).toBeVisible();
-  expect(fileHostRequests(cloud)).toEqual([]);
-});
-
 test('Cloud directory and file errors are visible and retry without Host fallback', async ({ page }) => {
   const cloud = new CloudFilesHarness(page);
   cloud.fileStatus = 403;
@@ -514,18 +510,23 @@ test('Cloud text search reuses options, results, keyboard tabs and positioned fi
   expect(fileHostRequests(cloud)).toEqual([]);
 });
 
-test('Cloud code search streams shared results, navigates ranges, and cancels an obsolete query', async ({ page }) => {
+test('Cloud code search streams shared results, navigates ranges, cancels obsolete queries, and repairs patterns', async ({ page }) => {
   const cloud = new CloudFilesHarness(page);
   cloud.contents.set(`${sessionA}:src/hello #.mbt`, { kind: 'content', content: 'fn hello {\n  inspect(1)\n}', sig: 'semantic', absolute: '/src/hello #.mbt' });
   const requests = [];
+  const repairs = [];
   let resume;
   cloud.eventPauses = new Map([[0, new Promise(resolve => { resume = resolve; })]]);
   await cloud.install();
-  await page.route(`${cloudOrigin}/v1/sessions/*/files/search/semantic`, async route => {
+  await page.route(`${cloudOrigin}/v1/sessions/*/files/search/semantic**`, async route => {
     const headers = { 'Access-Control-Allow-Origin': authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Expose-Headers': 'x-fixture-event-boundaries' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const request = route.request();
     const body = request.postDataJSON();
+    if (new URL(request.url()).pathname.endsWith('/repair')) {
+      repairs.push(body);
+      return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ generation: body.generation, validation_status: 'passed', candidate_pattern: 'inspect($_)', message: '', trace: [] }) });
+    }
     requests.push({ body, headers: await request.allHeaders() });
     const hit = { path: 'src/hello #.mbt', rule_id: body.patterns[0], start_line: 2, start_column: 3, end_line: 2, end_column: 13, matched_source: body.patterns[0] === 'inspect($_)' ? 'inspect(1)' : 'inspect(2)', source_context: [] };
     const progress = `event: progress\ndata: ${JSON.stringify({ generation: body.generation, matches: [hit], match_count: 1, file_count: 1 })}\n\n`;
@@ -552,6 +553,14 @@ test('Cloud code search streams shared results, navigates ranges, and cancels an
     await expect(search.locator('.search-summary')).toHaveText('1 match in 1 file');
     await search.locator('.search-result-row').getByRole('button').click();
     await expect(source(page)).toContainText('inspect(1)');
+
+    // Cloud AI pattern repair sends no client configuration overrides.
+    await pattern.fill('broken');
+    await search.locator('.pattern-repair-button').click();
+    await expect.poll(() => repairs.length).toBe(1);
+    expect(repairs[0]).toEqual({ pattern: 'broken', generation: expect.any(Number) });
+    await expect(pattern).toHaveValue('inspect($_)');
+
     expect(fileHostRequests(cloud)).toEqual([]);
     expect(await page.evaluate(() => window.cloudUnhandledRejections)).toEqual([]);
   } finally { resume(); }
@@ -688,9 +697,20 @@ test('Cloud file sharing works before preview and from an unpreviewable file pat
   expect(fileHostRequests(cloud)).toEqual([]);
 });
 
-test('Cloud Quick Open finds and opens files without a host', async ({ page }) => {
+test('Cloud Quick Open finds files and workspace symbols without a host and attaches symbol mentions', async ({ page }) => {
   const cloud = new CloudFilesHarness(page);
-  await cloud.install(); await page.goto(`${authOrigin}/cloud`);
+  await cloud.install();
+  const queries = [];
+  await page.route(`${cloudOrigin}/v1/sessions/${sessionA}/moonide/workspace-symbols`, async route => {
+    const body = route.request().postDataJSON();
+    queries.push(body);
+    expect((await route.request().allHeaders()).authorization).toBe('Bearer ts_fixture-123');
+    return route.fulfill({ json: { symbols: [{
+      name: 'hello', kind: 12, path: 'src/hello #.mbt',
+      range: { start: { line: 1, col: 3 }, end: { line: 1, col: 8 } },
+    }] } });
+  });
+  await page.goto(`${authOrigin}/cloud`);
   await expect(page.locator('#task')).toBeEnabled();
   await cloud.open();
   const palette = page.getByRole('dialog', { name: 'Search workspace files', exact: true });
@@ -706,6 +726,25 @@ test('Cloud Quick Open finds and opens files without a host', async ({ page }) =
   // The pick opened the panel; reconciling it must not read the file again.
   expect(cloud.fileRequests.filter(request => request.content && request.path === 'src/hello #.mbt')).toHaveLength(1);
   expect(cloud.fileRequests.some(request => request.index && request.session === sessionA)).toBe(true);
+
+  // Cloud workspace symbols open declarations and attach composer mentions.
+  await page.keyboard.press('ControlOrMeta+t');
+  const symbols = page.getByRole('dialog', { name: 'Search workspace symbols' });
+  await expect(symbols.getByRole('option')).toContainText('src/hello #.mbt:2');
+  await symbols.getByRole('combobox').fill('#hell');
+  await expect.poll(() => queries).toContainEqual({ query: 'hell' });
+  await symbols.getByRole('option').click();
+  await expect(source(page)).toContainText('Cloud text');
+
+  await page.locator('#task').fill('Explain #hello');
+  await page.locator('.completion-item').filter({ hasText: 'hello' }).click();
+  await expect(page.locator('.composer .mention-chip')).toContainText('hello');
+  await page.locator('#send').click();
+  await expect.poll(() => cloud.postCount).toBe(1);
+  const command = JSON.parse(cloud.requests.find(r => r.method === 'POST' && r.path.endsWith('/commands')).body).command;
+  expect(command.content).toContain('src/hello #.mbt');
+  expect(queries).toEqual([{ query: '' }, { query: 'hell' }, { query: 'hello' }]);
+  expect(cloud.device.requests.filter(r => r.method === 'lsp.workspace_symbols')).toEqual([]);
   expect(fileHostRequests(cloud)).toEqual([]);
 });
 
@@ -780,65 +819,6 @@ test('preview_open reuses Local file reads and the existing HTML preview command
   await expect(page.locator('.word-page')).toBeVisible();
   await preview('index.htm');
   await expect.poll(() => native.some(r => r.method === 'browser.preview' && r.params.path === '/workspace/index.htm' && r.params.root === '/workspace' && r.params.session === 'session-1')).toBe(true);
-});
-
-test('Cloud AI pattern repair sends no client configuration overrides', async ({ page }) => {
-  const cloud = new CloudFilesHarness(page);
-  const repairs = [];
-  await cloud.install(); await cloud.goto(); await cloud.open();
-  await page.route(`${cloudOrigin}/v1/sessions/*/files/search/semantic**`, async route => {
-    const headers = { 'Access-Control-Allow-Origin': authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    const body = route.request().postDataJSON();
-    if (new URL(route.request().url()).pathname.endsWith('/repair')) {
-      repairs.push(body);
-      return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ generation: body.generation, validation_status: 'passed', candidate_pattern: 'inspect($_)', message: '', trace: [] }) });
-    }
-    const result = { generation: body.generation, matches: [], match_count: 0, file_count: 0, limit_hit: false, cancelled: false, partial: false };
-    return route.fulfill({ headers, contentType: 'text/event-stream', body: `event: result\ndata: ${JSON.stringify(result)}\n\n` });
-  });
-  await openFiles(page, cloud);
-  await page.getByRole('tab', { name: 'Search', exact: true }).click();
-  const search = page.locator('.workspace-search');
-  await search.getByRole('button', { name: 'Code search', exact: true }).click();
-  await search.getByRole('textbox', { name: 'pattern', exact: true }).fill('broken');
-  await search.locator('.pattern-repair-button').click();
-  await expect.poll(() => repairs.length).toBe(1);
-  expect(repairs[0]).toEqual({ pattern: 'broken', generation: expect.any(Number) });
-  await expect(search.getByRole('textbox', { name: 'pattern', exact: true })).toHaveValue('inspect($_)');
-});
-
-test('Cloud workspace symbols open declarations and attach composer mentions', async ({ page }) => {
-  const cloud = new CloudFilesHarness(page);
-  await cloud.install();
-  const queries = [];
-  await page.route(`${cloudOrigin}/v1/sessions/${sessionA}/moonide/workspace-symbols`, async route => {
-    const body = route.request().postDataJSON();
-    queries.push(body);
-    expect((await route.request().allHeaders()).authorization).toBe('Bearer ts_fixture-123');
-    return route.fulfill({ json: { symbols: [{
-      name: 'hello', kind: 12, path: 'src/hello #.mbt',
-      range: { start: { line: 1, col: 3 }, end: { line: 1, col: 8 } },
-    }] } });
-  });
-  await cloud.goto(); await cloud.open();
-  await page.keyboard.press('ControlOrMeta+t');
-  const palette = page.getByRole('dialog', { name: 'Search workspace symbols' });
-  await expect(palette.getByRole('option')).toContainText('src/hello #.mbt:2');
-  await palette.getByRole('combobox').fill('#hell');
-  await expect.poll(() => queries).toContainEqual({ query: 'hell' });
-  await palette.getByRole('option').click();
-  await expect(source(page)).toContainText('Cloud text');
-
-  await page.locator('#task').fill('Explain #hello');
-  await page.locator('.completion-item').filter({ hasText: 'hello' }).click();
-  await expect(page.locator('.composer .mention-chip')).toContainText('hello');
-  await page.locator('#send').click();
-  await expect.poll(() => cloud.postCount).toBe(1);
-  const command = JSON.parse(cloud.requests.find(r => r.method === 'POST' && r.path.endsWith('/commands')).body).command;
-  expect(command.content).toContain('src/hello #.mbt');
-  expect(queries).toEqual([{ query: '' }, { query: 'hell' }, { query: 'hello' }]);
-  expect(cloud.device.requests.filter(r => r.method === 'lsp.workspace_symbols')).toEqual([]);
 });
 
 test('Cloud moon.mod loads its package graph on demand and retries a diagnostic', async ({ page }) => {

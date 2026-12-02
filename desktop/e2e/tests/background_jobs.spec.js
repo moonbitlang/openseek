@@ -46,6 +46,16 @@ test('real background output follows, pauses, resumes, copies its file and stops
   app.write('new output while reading earlier lines\n');
   await expect.poll(() => readFileSync(app.livePath, 'utf8')).toContain('new output while reading');
   await expect.poll(() => output.evaluate(el => el.scrollTop)).toBe(top);
+
+  // Page reconnect recovers retained job identity and folded history.
+  app.write('persist across reconnect\n');
+  await expect.poll(() => readFileSync(app.livePath, 'utf8')).toContain('persist across reconnect');
+  await page.reload(); await app.openSession(); await app.openJobs();
+  await expect(output).toContainText('persist across reconnect');
+  await expect(page.getByRole('button', { name: /Earlier failing test run/ })).toHaveCount(0);
+  await expandHistory(page);
+  await expect(page.getByRole('button', { name: /Earlier failing test run/ })).toBeVisible();
+
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.getByRole('button', { name: 'Stop job', exact: true }).click();
   await expect(page.locator('.jobs-detail-title')).toContainText('Stopped');
@@ -81,17 +91,6 @@ test('historical selection rejects late reads, reports errors and fits a narrow 
   await page.setViewportSize({ width: 1000, height: 850 });
   await expect.poll(() => page.locator('.jobs-panel').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await expect(page.getByRole('button', { name: 'Copy tail command', exact: true })).toBeInViewport();
-});
-
-test('page reconnect recovers retained job identity and history', async ({ page }) => {
-  await mount(page);
-  app.write('persist across reconnect\n');
-  await expect(page.getByRole('region', { name: 'Job output' })).toContainText('persist across reconnect');
-  await page.reload(); await app.openSession(); await app.openJobs();
-  await expect(page.getByRole('region', { name: 'Job output' })).toContainText('persist across reconnect');
-  await expect(page.getByRole('button', { name: /Earlier failing test run/ })).toHaveCount(0);
-  await expandHistory(page);
-  await expect(page.getByRole('button', { name: /Earlier failing test run/ })).toBeVisible();
 });
 
 test('a controllable job without a log still exposes Stop and its full ID', async ({ page, context }) => {
@@ -278,7 +277,7 @@ test('background program calls update live and retain edit diffs after reload', 
   await expect(trace.locator('.tool-status-spinner')).toHaveCount(0);
 });
 
-test('subagent jobs read as agents with their outcome, spend and transcript', async ({ page }) => {
+test('subagent and worker jobs read as agents with outcome, spend, transcript, and worktree status', async ({ page }) => {
   app = new BackgroundJobsHarness(page);
   const live = app.view('runtime-new', 'agent-live', app.oldPath, { kind: 'running' });
   live.job.command = 'openseek run --kind explore --session session-1-sr-1';
@@ -295,25 +294,6 @@ test('subagent jobs read as agents with their outcome, spend and transcript', as
     usage: { kind: 'known', steps: 12, prompt_tokens: 1000, completion_tokens: 200, source: 'result' },
     report: { kind: 'stored' },
   };
-  app.jobs.splice(0, app.jobs.length, live, done);
-  await app.install(); await app.goto(); await app.openSession(); await app.openJobs();
-  const active = page.getByRole('group', { name: 'In progress', exact: true });
-  await expect(active.locator('.jobs-row')).toHaveCount(1);
-  await expect(active.locator('.jobs-command')).toHaveText('explore: where is the parser built?');
-  await expandHistory(page);
-  const history = page.getByRole('group', { name: 'History', exact: true });
-  const row = history.locator('.jobs-row');
-  await expect(row.locator('.jobs-command')).toHaveText('review: audit the CSV change');
-  await expect(row.locator('.jobs-status')).toHaveText('Reported');
-  await expect(row.locator('.jobs-row-meta')).toContainText('12 steps · 1200 tokens');
-  await row.click();
-  await expect(page.locator('.jobs-detail')).toContainText('Session: session-1-sr-2');
-  await expect(page.getByRole('button', { name: 'Open transcript', exact: true })).toBeVisible();
-  await page.emulateMedia({ colorScheme: 'dark' });
-});
-
-test('a worker job shows its worktree, where its changes stand and why', async ({ page }) => {
-  app = new BackgroundJobsHarness(page);
   const worktree = (state) => ({
     name: 'csv-quotes', path: '/work/demo/.worktrees/csv-quotes',
     branch: 'openseek/csv-quotes--1a2b3c4d-sr-3', base: '5e1f0a7', allowed_paths: ['src/csv'], state,
@@ -337,12 +317,23 @@ test('a worker job shows its worktree, where its changes stand and why', async (
     outcome: { kind: 'captured' },
     report: { kind: 'stored' },
   };
-  app.jobs.splice(0, app.jobs.length, committed, rejected);
+  app.jobs.splice(0, app.jobs.length, live, done, committed, rejected);
   await app.install(); await app.goto(); await app.openSession(); await app.openJobs();
+  const active = page.getByRole('group', { name: 'In progress', exact: true });
+  await expect(active.locator('.jobs-row')).toHaveCount(1);
+  await expect(active.locator('.jobs-command')).toHaveText('explore: where is the parser built?');
   await expandHistory(page);
   const history = page.getByRole('group', { name: 'History', exact: true });
-  await history.locator('.jobs-row', { hasText: 'worker: handle escaped quotes' }).click();
+  const reviewRow = history.locator('.jobs-row', { hasText: 'review: audit the CSV change' });
+  await expect(reviewRow.locator('.jobs-command')).toHaveText('review: audit the CSV change');
+  await expect(reviewRow.locator('.jobs-status')).toHaveText('Reported');
+  await expect(reviewRow.locator('.jobs-row-meta')).toContainText('12 steps · 1200 tokens');
+  await reviewRow.click();
   const detail = page.locator('.jobs-detail');
+  await expect(detail).toContainText('Session: session-1-sr-2');
+  await expect(page.getByRole('button', { name: 'Open transcript', exact: true })).toBeVisible();
+
+  await history.locator('.jobs-row', { hasText: 'worker: handle escaped quotes' }).click();
   await expect(detail).toContainText('Worktree csv-quotes · branch openseek/csv-quotes--1a2b3c4d-sr-3');
   await expect(detail.locator('.jobs-worktree-state')).toHaveText('Worktree: committed 9c41d2e8f0 on its branch, ready to take');
   await expect(detail).toContainText('/work/demo/.worktrees/csv-quotes');

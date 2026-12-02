@@ -51,18 +51,25 @@ test('inline title search reuses project rows and keeps results when opening unl
   await expect(rows(page)).toHaveCount(2);
 });
 
-test('clear and Escape restore the normal list and keep typing focus; switching modes clears', async ({ page }) => {
+test('clear and Escape restore the normal list, survive a late catalog refresh, and switching modes clears', async ({ page }) => {
   const app = fixture(page);
+  app.rpcDelays.set('session.list', 700);
   const input = await openSearch(page, app);
+  // A late catalog refresh respects the current cleared query.
+  await input.fill('unicode');
+  await input.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(rows(page).filter({ hasText: 'Terminal rendering' })).toHaveCount(1);
+  await expect(rows(page)).toHaveCount(3);
+  await expect(input).toHaveValue('');
+  app.rpcDelays.delete('session.list');
+
   await input.fill('no matching text');
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
   await expect(input).toHaveValue('');
   await expect(input).toBeFocused();
   await expect(rows(page)).toHaveCount(3);
-  await input.fill('unicode');
-  await input.press('Escape');
-  await expect(input).toHaveValue('');
-  await expect(input).toBeFocused();
   await input.fill('unicode');
   await page.getByRole('button', { name: 'Chat', exact: true }).click();
   await expect(input).toHaveValue('');
@@ -166,17 +173,6 @@ test('Chat and Work searches isolate Cloud and project history and leave archive
   await input.fill('matching');
   await expect(rows(page)).toHaveText(['Matching work']);
   await expect(projects).toHaveText('workspace');
-});
-
-test('a late catalog refresh respects the current cleared query', async ({ page }) => {
-  const app = fixture(page);
-  app.rpcDelays.set('session.list', 700);
-  const input = await openSearch(page, app);
-  await input.fill('unicode');
-  await input.press('Escape');
-  await expect(input).toHaveValue('');
-  await expect(rows(page).filter({ hasText: 'Terminal rendering' })).toHaveCount(1);
-  await expect(input).toHaveValue('');
 });
 
 test('body search finds non-title matches, deduplicates title+body, renders excerpts, and opens via keyboard', async ({ page }) => {

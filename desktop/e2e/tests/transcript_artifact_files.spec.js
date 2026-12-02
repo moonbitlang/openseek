@@ -98,20 +98,17 @@ test('repeated references share a file read but keep independent application sta
   expect(app.requests.filter(request => request.method === 'fs.read_file')).toHaveLength(1);
 });
 
-test('non-HTML artifact cards resolve their owning file before opening it', async ({ page }) => {
-  const app = fixture(page, fence('revenue.csv'));
+test('non-HTML and oversized artifact cards resolve their owning file without executing partial HTML', async ({ page }) => {
+  const app = fixture(page, fence('revenue.csv') + '\n\n' + fence('large.html'));
+  app.onRpc('fs.read_file', (request, next) => request.params.path.endsWith('large.html')
+    ? { kind: 'oversized' }
+    : next());
   await app.install(); await app.goto(); await app.openSession();
+  await expect(page.getByRole('button', { name: 'Open large.html', exact: true })).toBeVisible();
+  await expect(page.locator('.chat-artifact-frame')).toBeHidden();
   await page.getByRole('button', { name: 'Open revenue.csv', exact: true }).click();
   await expect.poll(() => app.requests.filter(request => request.method === 'host.open_path' || request.method === 'host.open_path_preview').length).toBeGreaterThan(0);
   const open = app.requests.find(request => request.method === 'host.open_path' || request.method === 'host.open_path_preview');
   expect(open.params.path).toBe('.openseek/sessions/session-1/scratch/artifact/revenue.csv');
   expect(open.params.cwd).toBe('/workspace');
-});
-
-test('an oversized file keeps its open card without executing partial HTML', async ({ page }) => {
-  const app = fixture(page, fence('large.html'));
-  app.onRpc('fs.read_file', () => ({ kind: 'oversized' }));
-  await app.install(); await app.goto(); await app.openSession();
-  await expect(page.getByRole('button', { name: 'Open large.html', exact: true })).toBeVisible();
-  await expect(page.locator('.chat-artifact-frame')).toBeHidden();
 });

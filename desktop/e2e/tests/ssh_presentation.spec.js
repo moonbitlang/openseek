@@ -57,28 +57,7 @@ test('the project source selector connects only on confirmation and keeps the cu
   expect(app.requests.some(r => r.method === 'workspace.add')).toBe(false);
 });
 
-test('SSH failure output scrolls without widening the page and narrow retry remains usable', async ({ page }) => {
-  const app = await start(page);
-  await app.sshEvent({ disconnected: warning });
-  await expect(page.locator('.onboarding-card')).toContainText('Connection failed');
-  const error = page.locator('.onboarding-card .ssh-error');
-  await expect(error).toHaveText(warning);
-  await expect(error).toHaveCSS('white-space', 'pre');
-  await expectContained(error);
-  expect(await error.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-
-  await page.setViewportSize({ width: 900, height: 700 });
-  const retry = page.getByRole('button', { name: 'Retry connection', exact: true });
-  await expectContained(retry);
-  await expect(page.getByRole('status', { name: 'Connection failed', exact: true })).toBeVisible();
-  await retry.click();
-  await expect.poll(() => app.attempt).toBe(2);
-  await expect(page.locator('.onboarding-card')).toContainText('Connecting…');
-  await page.getByRole('button', { name: 'Cancel connection', exact: true }).click();
-  await expect(page.locator('.onboarding-card')).toContainText('Disconnected');
-});
-
-test('SSH host identity keeps fingerprint lines scrollable and confirmation controls reachable', async ({ page }) => {
+test('SSH failure output and host identity fingerprints scroll without widening and keep controls reachable', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 });
   const app = await start(page);
   const prompt = 'The authenticity of host example.test cannot be established.\n' +
@@ -95,6 +74,28 @@ test('SSH host identity keeps fingerprint lines scrollable and confirmation cont
   await expectContained(accept);
   await accept.click();
   await expect.poll(() => app.requests.some(r => r.method === 'ssh.auth.respond')).toBe(true);
+  await expect(dialog).toBeHidden();
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const retry = page.getByRole('button', { name: 'Retry connection', exact: true });
+  await retry.click();
+  await expect.poll(() => app.attempt).toBe(2);
+  await app.sshEvent({ disconnected: warning });
+  await expect(page.locator('.onboarding-card')).toContainText('Connection failed');
+  const error = page.locator('.onboarding-card .ssh-error');
+  await expect(error).toHaveText(warning);
+  await expect(error).toHaveCSS('white-space', 'pre');
+  await expectContained(error);
+  expect(await error.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expectContained(retry);
+  await expect(page.getByRole('status', { name: 'Connection failed', exact: true })).toBeVisible();
+  await retry.click();
+  await expect.poll(() => app.attempt).toBe(3);
+  await expect(page.locator('.onboarding-card')).toContainText('Connecting…');
+  await page.getByRole('button', { name: 'Cancel connection', exact: true }).click();
+  await expect(page.locator('.onboarding-card')).toContainText('Disconnected');
 });
 
 test('SSH terminal stops claiming recovery after failure or cancellation in a narrow main pane', async ({ page }) => {

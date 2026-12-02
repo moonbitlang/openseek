@@ -70,47 +70,7 @@ async function waitUntilScrollable(transcript) {
     node.scrollHeight - node.clientHeight)).toBeGreaterThan(1000);
 }
 
-test('sending re-pins a transcript the reader had scrolled up', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.sessionEvents = longSessionEvents('First fixture:');
-  await app.install();
-  await app.goto();
-  await openConversation(page, 'Rabbita browser fixture', /^First fixture: question 1$/);
-
-  const transcript = page.locator('#transcript');
-  await waitUntilScrollable(transcript);
-  await transcript.evaluate(node => { node.scrollTop = 0; });
-  await expect.poll(() => transcript.evaluate(node => node.scrollTop)).toBe(0);
-
-  await page.locator('#task').fill('Run the browser E2E turn');
-  await page.getByTitle('Send', { exact: true }).click();
-  await expect.poll(() => app.requests.some(request =>
-    request.method === 'agent.start')).toBe(true);
-  await expect.poll(() => distanceFromBottom(transcript)).toBeLessThanOrEqual(4);
-
-  // The pin must survive the jump: streamed content keeps the tail in view.
-  const heightBeforeStream = await transcript.evaluate(node => node.scrollHeight);
-  app.notify('agent.started', {
-    run_id: 'run-e2e',
-    session: 'session-1',
-    session_root: '/workspace/.openseek',
-    model: 'deepseek-v4-pro',
-    max_steps: 1000,
-  });
-  app.notify('agent.event', {
-    run_id: 'run-e2e',
-    session: 'session-1',
-    event: {
-      event: 'assistant_delta',
-      content: Array.from({ length: 40 }, (_, line) => `Streamed line ${line}`).join('\n\n'),
-    },
-  });
-  await expect.poll(() => transcript.evaluate(node => node.scrollHeight))
-    .toBeGreaterThan(heightBeforeStream);
-  await expect.poll(() => distanceFromBottom(transcript)).toBeLessThanOrEqual(4);
-});
-
-test('returning to a conversation restores where the reader left it', async ({ page }) => {
+test('returning to a conversation restores scroll position and sending re-pins a scrolled-up transcript', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   const first = longSessionEvents('First fixture:');
   const second = longMarkdownEvents();
@@ -164,4 +124,37 @@ test('returning to a conversation restores where the reader left it', async ({ p
   await expect(paragraph).toContainText('Paragraph 80:');
   await expect.poll(async () => Math.abs(await relativeTopInTranscript(paragraph))).toBeLessThan(2);
   expect(await transcript.evaluate(node => node.scrollTop)).toBeGreaterThan(topBeforeResize + 200);
+
+  // Sending re-pins a transcript the reader had scrolled up, and streamed deltas stay pinned.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('.conversation-row[title="session-1"]').click();
+  await page.locator('.transcript .msg-content', { hasText: /^First fixture: question 1$/ }).waitFor();
+  await transcript.evaluate(node => { node.scrollTop = 0; });
+  await expect.poll(() => transcript.evaluate(node => node.scrollTop)).toBe(0);
+
+  await page.locator('#task').fill('Run the browser E2E turn');
+  await page.getByTitle('Send', { exact: true }).click();
+  await expect.poll(() => app.requests.some(request =>
+    request.method === 'agent.start')).toBe(true);
+  await expect.poll(() => distanceFromBottom(transcript)).toBeLessThanOrEqual(4);
+
+  const heightBeforeStream = await transcript.evaluate(node => node.scrollHeight);
+  app.notify('agent.started', {
+    run_id: 'run-e2e',
+    session: 'session-1',
+    session_root: '/workspace/.openseek',
+    model: 'deepseek-v4-pro',
+    max_steps: 1000,
+  });
+  app.notify('agent.event', {
+    run_id: 'run-e2e',
+    session: 'session-1',
+    event: {
+      event: 'assistant_delta',
+      content: Array.from({ length: 40 }, (_, line) => `Streamed line ${line}`).join('\n\n'),
+    },
+  });
+  await expect.poll(() => transcript.evaluate(node => node.scrollHeight))
+    .toBeGreaterThan(heightBeforeStream);
+  await expect.poll(() => distanceFromBottom(transcript)).toBeLessThanOrEqual(4);
 });

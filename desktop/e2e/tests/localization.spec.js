@@ -32,12 +32,30 @@ test('Chinese covers feature pages, composer and dock after live switching', asy
   await expect(page.getByRole('button', { name: '保存计划', exact: true })).toBeVisible();
 });
 
-test('language selection updates Settings and sidebar and persists across reload', async ({ page }) => {
+test('system language resolves at startup, handles storage failure, and manual selection persists across reload', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { configurable: true, value: ['zh-Hans-CN'] });
+  });
   await app.goto();
   const sidebar = page.getByRole('complementary');
-  await sidebar.getByRole('button', { name: 'Settings', exact: true }).click();
+  // Chinese system preference resolves at startup, and a failed save keeps the selected language.
+  await sidebar.getByRole('button', { name: '设置', exact: true }).click();
+  await page.evaluate(() => {
+    window.__originalSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'openseek.language') throw new DOMException('Storage denied', 'SecurityError');
+      return window.__originalSetItem.call(this, key, value);
+    };
+  });
+  await page.locator('#language-select').click();
+  await page.getByRole('option', { name: 'English', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(page.getByText(/Could not access the language preference:/)).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.evaluate(() => { Storage.prototype.setItem = window.__originalSetItem; });
+
   await page.locator('#language-select').click();
   await page.getByRole('option', { name: '简体中文', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans');
@@ -61,28 +79,6 @@ test('language selection updates Settings and sidebar and persists across reload
   await page.locator('#language-select').click();
   await page.getByRole('option', { name: 'English', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-});
-
-test('Chinese system preference resolves at startup and a failed save keeps the selected language', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'languages', { configurable: true, value: ['zh-Hans-CN'] });
-  });
-  await app.goto();
-  await page.getByRole('complementary').getByRole('button', { name: '设置', exact: true }).click();
-  await page.evaluate(() => {
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'openseek.language') throw new DOMException('Storage denied', 'SecurityError');
-      return original.call(this, key, value);
-    };
-  });
-  await page.locator('#language-select').click();
-  await page.getByRole('option', { name: 'English', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  await expect(page.getByText(/Could not access the language preference:/)).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
 
