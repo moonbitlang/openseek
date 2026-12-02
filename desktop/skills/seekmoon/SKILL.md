@@ -10,7 +10,7 @@ The MoonBit 365 desktop app offers tools through its MCP server
   beside the conversation.
 - `session_*`: list and read the user's other chats, and send one a message
   the user approves.
-- `ask_user`: post questions with optional suggested answers. The call returns immediately. Answers and skips arrive as new messages. Continue independent work. If progress depends on the answer, call the engine tool `wait_for_answer` with the returned `id` as `request_id`. Finishing or stopping the asking turn closes its unanswered questions.
+- `ask_user`: post questions with optional suggested answers. The call returns immediately. Answers and skips arrive as new messages. Continue independent work. If progress depends on the answer, say what you need and end your message. The turn waits for user input. Use `finish` when your work is complete. Finishing or stopping the asking turn closes its unanswered questions.
 - `preview_open`: show a workspace file (HTML, PDF, an image, an Office
   document, code) to the user.
 - `artifacts_*`: list and attach this session's pull requests and branches.

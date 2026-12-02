@@ -432,3 +432,48 @@ async test "mixed job_wait batch returns an error and executes the following too
     )
   })
 }
+
+///|
+async test "plain text waits for a question reply and then finishes normally" {
+  @async.with_timeout(5000, () => {
+    @async.with_task_group(group => {
+      let runtime = @agent_runtime.AgentRuntime()
+      let bodies = []
+      guard goal_check_test_server(group, bodies, [
+          final_answer_payload("Which branch?"),
+          final_answer_payload("Done"),
+        ])
+        is Some(url) else {
+        return
+      }
+      let shown : @async.Queue[Unit] = Queue(kind=Unbounded)
+      let turn = group.spawn(() => {
+        @agent.run_turn_in_scope(
+          runtime~,
+          scope=AgentTaskScope(group),
+          api_key="test",
+          model=Deepseek(V4Flash),
+          session=Session(SessionId("question"), system_prompt="system"),
+          content=Content([Text("Choose a branch")]),
+          api_url=url,
+          tools=Tools([]),
+          question_inputs=Set(["q-result"]),
+          append_item=(session, item) => {
+            if item is Assistant(message) &&
+              message.content() == "Which branch?" {
+              shown.put(())
+            }
+            session.append(item)
+          },
+        )
+      })
+      shown.get()
+      runtime.queue_steer(
+        Prompt(Content([Text("release")]), submission_id=Some("q-result")),
+      )
+      assert_true(turn.wait().last_terminal() is Some(Finished("Done")))
+      assert_eq(bodies.length(), 2)
+      assert_true(bodies[1].contains("release"))
+    })
+  })
+}

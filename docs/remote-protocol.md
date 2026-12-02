@@ -1021,7 +1021,8 @@ Finishing or stopping the turn expires its unanswered questions. Expiry removes
 the cards and produces no user input. An answer already accepted remains deliverable. A user's answer or skip arrives as a new input in the
 original conversation, including the request ID and original questions.
 Independent work can continue as soon as the question is posted. Work that
-depends on the answer calls `wait_for_answer` with the receipt ID to keep the turn open.
+depends on the answer can end its message with plain text. The engine then
+waits for user input while a question is outstanding. Explicit `finish` closes the turn.
 
 Frontend commands and notifications are independent of approvals:
 

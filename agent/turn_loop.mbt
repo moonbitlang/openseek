@@ -141,6 +141,7 @@ async fn AgentLoop::run(
   self : Self,
   session : @agent_session.Session,
   max_steps : Int32,
+  question_inputs? : Set[String],
 ) -> @agent_session.Session {
   self.last_session = session
   let mut failure : Error? = None
@@ -161,6 +162,25 @@ async fn AgentLoop::run(
       if response.tool_calls.is_empty() {
         let steer_inputs = self.runtime.pending_steers()
         if steer_inputs.is_empty() {
+          if step + 1 < max_steps &&
+            !self.at_soft_context_ceiling(response.usage) &&
+            question_inputs is Some(ids) &&
+            !ids.is_empty() {
+            // An answer may already have been applied at an earlier step.
+            for event in session.events() {
+              if event.item() is User(user) && user.submission_id() is Some(id) {
+                ids.remove(id)
+              }
+            }
+            if !ids.is_empty() {
+              let session = self.record_assistant(session, response)
+              self.runtime.wait_for_user_input()
+              continue self.apply_steer_inputs(
+                  session,
+                  self.runtime.pending_steers(),
+                )
+            }
+          }
           if step + 1 < max_steps &&
             !self.at_soft_context_ceiling(response.usage) &&
             self.background_finish_notice() is Some(_) {
