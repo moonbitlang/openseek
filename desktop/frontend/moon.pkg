@@ -79,6 +79,7 @@ import {
   "openseek_desktop/frontend/workflow",
   "openseek_desktop/frontend/project_picker",
   "openseek_desktop/frontend/preview",
+  "openseek_desktop/frontend/browser_chrome",
   "openseek_desktop/frontend/resource",
   "openseek_desktop/frontend/select_control",
   "openseek_desktop/frontend/self_update",

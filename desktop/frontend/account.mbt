@@ -24,7 +24,8 @@ fn fetch_account(
             Ok(Some(account)) => Ok(Some(account))
             Ok(None) if local_console => Ok(None)
             Ok(None) => {
-              let base = match resolve_browser_url("/v2/auth/me") {
+              let base = match
+                @browser_chrome.resolve_browser_url("/v2/auth/me") {
                 Ok((url, _)) => url
                 Err(message) => {
                   scheduler.add(
@@ -37,7 +38,8 @@ fn fetch_account(
               match me.code {
                 401 => Ok(None)
                 200 => {
-                  let url = match resolve_browser_url("/v2/auth/session") {
+                  let url = match
+                    @browser_chrome.resolve_browser_url("/v2/auth/session") {
                     Ok((url, _)) => url
                     Err(message) => {
                       scheduler.add(

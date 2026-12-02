@@ -2728,13 +2728,10 @@ fn update_msg(
       // Permission questions remain actionable until answered and therefore
       // continue to contribute to the independently derived badge count.
       let model = { ..model, window_focused: focused, }
-      let cmd = if focused &&
-        desired_browser_view(model) is Some(id) &&
-        model.browser_pane.shown == Some(id) {
-        // Reassert visibility when focus returns from the native page. On
-        // Windows the host also restores its stacking above the main browser,
-        // without taking keyboard focus away from the composer.
-        browser_set_visible(dispatch, id, true)
+      let cmd = if focused {
+        model.browser_chrome.reassert_visibility(
+          desired?=desired_browser_view(model),
+        )
       } else {
         @cmd.none
       }
@@ -2780,7 +2777,9 @@ fn update_msg(
       // drag): its ResizeObserver stays silent and the geometry signature
       // never changes, so the resize itself must trigger the re-measure.
       if desired_browser_view(model) is Some(_) {
-        cmds.push(measure_browser_pane(dispatch))
+        cmds.push(
+          @browser_chrome.measure_pane(dispatch.map(msg => Browser(msg))),
+        )
       }
       let cmd = @cmd.batch(cmds)
       if narrow == model.narrow {
@@ -3818,7 +3817,7 @@ fn update_msg(
           (
             @cmd.batch([
               System.apply(dark),
-              browser_set_theme_for_pages(dispatch, model, dark),
+              @browser_chrome.set_theme_for_pages(model.preview, dark~),
             ]),
             model,
           )
@@ -3841,10 +3840,9 @@ fn update_msg(
         (
           @cmd.batch([
             theme.apply(model.system_dark),
-            browser_set_theme_for_pages(
-              dispatch,
-              model,
-              theme.is_dark(model.system_dark),
+            @browser_chrome.set_theme_for_pages(
+              model.preview,
+              dark=theme.is_dark(model.system_dark),
             ),
             theme.save(),
           ]),
@@ -4178,22 +4176,14 @@ fn update_msg(
                 }
               }
               Browser(id~) => {
-                let cmds : Array[@cmd.Cmd] = [browser_close_view(dispatch, id)]
-                // Closing owns the native view's teardown. Retire its cached
-                // placement at the same transition so the outer browser sync
-                // does not enqueue a hide behind the close; the ordered bridge
-                // lane would then try to hide a view the host already removed.
-                // Clearing `geo` also makes a successor Browser tab re-measure.
-                let browser_pane = if model.browser_pane.shown is Some(shown_id) &&
-                  shown_id == id {
-                  { shown: None, rect: None, geo: None, }
-                } else {
-                  model.browser_pane
-                }
+                let (close_cmd, browser_chrome) = model.browser_chrome.close_tab(
+                  id,
+                )
+                let cmds : Array[@cmd.Cmd] = [close_cmd]
                 let model = {
                   ..model,
                   preview: @preview.close_page(model.preview, id),
-                  browser_pane,
+                  browser_chrome,
                 }
                 if was_active && next_file is Some(path) {
                   cmds.push(@fileeditor.request_viewer_remeasure())
@@ -4248,47 +4238,29 @@ fn update_msg(
       }
     }
     Preview(msg) => {
-      // A navigation replaces the page realm, so reapply the app theme both
-      // at commit time and after loading settles. The first call minimizes a
-      // mismatched flash; the second covers engines whose document element
-      // did not exist at the earlier event.
-      let theme_cmd = match msg {
-        @preview.Msg::Navigated(id~, ..) =>
-          browser_set_theme(
-            dispatch,
-            id,
-            model.display.theme.is_dark(model.system_dark),
-          )
-        @preview.Msg::LoadingChanged(id~, loading~) =>
-          if loading {
-            @cmd.none
-          } else {
-            browser_set_theme(
-              dispatch,
-              id,
-              model.display.theme.is_dark(model.system_dark),
-            )
-          }
-        _ => @cmd.none
-      }
-      let navigating = match msg {
-        @preview.Msg::Navigated(id~, ..) => Some(id)
-        @preview.Msg::LoadingChanged(id~, loading=true) => Some(id)
-        _ => None
-      }
-      let (cancel_cmd, model) = if model.browser_annotation is Some(session) &&
-        session.state is Selecting &&
-        navigating == Some(session.id) {
-        update_browser_annotation(dispatch, Cancel, model)
-      } else {
-        (@cmd.none, model)
-      }
+      let (chrome_cmd, browser_chrome) = model.browser_chrome.on_preview_msg(
+        msg,
+        dark=model.display.theme.is_dark(model.system_dark),
+      )
       (
-        @cmd.batch([theme_cmd, cancel_cmd]),
-        { ..model, preview: @preview.update(msg, model.preview), },
+        chrome_cmd,
+        {
+          ..model,
+          browser_chrome,
+          preview: @preview.update(msg, model.preview),
+        },
       )
     }
-    BrowserAnnotation(msg) => update_browser_annotation(dispatch, msg, model)
+    Browser(msg) => apply_browser_chrome(dispatch, model, msg)
+    Window(msg) =>
+      (
+        @browser_chrome.window_command(
+          on_error=dispatch.map(m => HostActionFailed(m)),
+          msg,
+          is_desktop=model.is_desktop,
+        ),
+        model,
+      )
     CloudBrowserOpenRequested(account~, request~, session~, url~) => {
       guard model.is_desktop &&
         model.account.map(a => a.user.user_id) == Some(account) else {
@@ -4297,12 +4269,12 @@ fn update_msg(
       let owner = @interop.Cloud(account~, session~)
       let (id, next) = model.add_browser_tab(owner, url~, cloud_preview=true)
       (
-        browser_open(
-          dispatch,
-          id,
-          url,
-          model.display.theme.is_dark(model.system_dark),
-          Some({ channel: Local, session, }),
+        @browser_chrome.open_view(
+          on_error=dispatch.map(msg => HostActionFailed(msg)),
+          id~,
+          url~,
+          dark=model.display.theme.is_dark(model.system_dark),
+          owner=Some({ channel: Local, session, }),
           request~,
         ),
         next,
@@ -4322,7 +4294,7 @@ fn update_msg(
         model.dock_owner().host(),
         cloud_preview=model.cloud_selected(),
       )
-      (@cmd.batch([cmd, focus_browser_address()]), model)
+      (@cmd.batch([cmd, @browser_chrome.focus_address()]), model)
     }
     ExplorerRequested(mode) => open_explorer(dispatch, model, mode)
     // The Workflows tab: opened like the explorer inventories, keeping the
@@ -4455,132 +4427,6 @@ fn update_msg(
           @dock.open_workflows(model.dock_state()),
         ),
       )
-    BrowserAddressEdited(value) =>
-      match @dock.active_browser(model.dock_state()) {
-        Some(id) =>
-          (
-            @cmd.none,
-            {
-              ..model,
-              preview: @preview.update(
-                @preview.Msg::InputChanged(id~, value~),
-                model.preview,
-              ),
-            },
-          )
-        None => (@cmd.none, model)
-      }
-    BrowserNavigateSubmitted => {
-      guard @dock.active_browser(model.dock_state()) is Some(id) &&
-        @preview.page(model.preview, id) is Some(page) &&
-        @preview.normalize_url(page.input) is Some(url) else {
-        return (@cmd.none, model)
-      }
-      // A committed browser navigation is newer than any pending transcript
-      // file link. Spend the token only after validation so an invalid address
-      // draft remains a pure no-op.
-      let model = model.begin_editor_navigation()
-      // A blank tab's first navigation creates the native view; later ones
-      // navigate the existing view.
-      let (cmd, pane) = if page.url is Some(_) {
-        // `browser.navigate` builds the view back when it is gone — a create
-        // the host refused, or one a reload's `close_all` swept — and a
-        // rebuilt view arrives hidden at a placeholder size. No view op is
-        // acknowledged, so the cached placement may describe a view that
-        // never existed; forgetting it has the next sync measure and place
-        // whatever the host actually has now.
-        (
-          browser_navigate(
-            dispatch,
-            id,
-            url,
-            model.display.theme.is_dark(model.system_dark),
-            model.dock_owner().host(),
-          ),
-          { shown: None, rect: None, geo: None, },
-        )
-      } else {
-        // The blank tab's own placement is already absent (a page without a
-        // URL is never the desired view), so the create needs no reset.
-        (
-          browser_open(
-            dispatch,
-            id,
-            url,
-            model.display.theme.is_dark(model.system_dark),
-            model.dock_owner().host(),
-          ),
-          model.browser_pane,
-        )
-      }
-      (
-        cmd,
-        {
-          ..model,
-          preview: @preview.navigate(model.preview, id, url),
-          browser_pane: pane,
-        },
-      )
-    }
-    BrowserBack =>
-      (
-        browser_history_for_active(dispatch, model, @commands.browser_back),
-        model,
-      )
-    BrowserForward =>
-      (
-        browser_history_for_active(dispatch, model, @commands.browser_forward),
-        model,
-      )
-    BrowserReload =>
-      (
-        browser_history_for_active(dispatch, model, @commands.browser_reload),
-        model,
-      )
-    BrowserOpenExternal => {
-      guard @dock.active_browser(model.dock_state()) is Some(id) &&
-        @preview.page(model.preview, id) is Some(page) &&
-        page.url is Some(url) else {
-        return (@cmd.none, model)
-      }
-      (open_external_link(dispatch, url), model)
-    }
-    AppToggleMaximizedRequested =>
-      if model.is_desktop {
-        (
-          browser_op(
-            dispatch,
-            @commands.app_toggle_maximized,
-            @protocol.NoPayload,
-            quiet=false,
-          ),
-          model,
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    AppDeveloperToolsRequested =>
-      (
-        browser_op(
-          dispatch,
-          @commands.app_open_devtools,
-          @protocol.NoPayload,
-          quiet=false,
-        ),
-        model,
-      )
-    AppCloseWindowRequested => {
-      guard model.is_desktop else { return (@cmd.none, model) }
-      (
-        browser_op(
-          dispatch,
-          @commands.app_close_window,
-          @protocol.NoPayload,
-          quiet=false,
-        ),
-        model,
-      )
-    }
     CloseActiveDockTab => {
       guard model.is_desktop else { return (@cmd.none, model) }
       match model.dock_state().active {
@@ -4590,35 +4436,6 @@ fn update_msg(
         }
         None => (@cmd.none, model)
       }
-    }
-    BrowserPaneMeasured(rect~) => {
-      // A rectangle for a view that already left the screen (or a zero
-      // rectangle from the observer watching a hidden pane) is stale.
-      guard desired_browser_view(model) is Some(id) &&
-        rect.width > 0 &&
-        rect.height > 0 else {
-        return (@cmd.none, model)
-      }
-      let pane = model.browser_pane
-      let cmds : Array[@cmd.Cmd] = []
-      if pane.rect != Some(rect) || pane.shown != Some(id) {
-        cmds.push(browser_set_bounds(dispatch, id, rect))
-      }
-      if pane.shown != Some(id) {
-        // Bounds land before visibility so the view never flashes at its
-        // previous place.
-        if pane.shown is Some(old) {
-          cmds.push(browser_set_visible(dispatch, old, false))
-        }
-        cmds.push(browser_set_visible(dispatch, id, true))
-      }
-      (
-        @cmd.batch(cmds),
-        {
-          ..model,
-          browser_pane: { ..pane, shown: Some(id), rect: Some(rect), },
-        },
-      )
     }
     Terminal(@terminal.LinkActivated(url~)) =>
       update_msg(dispatch, ExternalLinkClicked(url), model)
@@ -4876,94 +4693,6 @@ fn update_msg(
     }
     ExternalLinkClicked(url) => open_user_link(dispatch, model, url)
     FromDevice(channel, msg) => update_device_msg(dispatch, channel, msg, model)
-  }
-}
-
-///|
-fn open_user_link(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-  url : String,
-  cloud_preview~ : Bool = false,
-) -> (@cmd.Cmd, Model) {
-  // Web links open in the dock's Browser tabs by default — the
-  // toolbar's open-external button hands the page to the system
-  // browser when its chrome or logins are needed. Non-web schemes
-  // (mailto:, vscode:, …) and remote consoles (no native views) keep
-  // the external path. A same-URL tab already in this strip
-  // re-activates instead of duplicating.
-  //
-  // Only from conversation screens: the capture listener behind this
-  // message is document-wide, so it also reports anchors on screens where
-  // the dock is not rendered and a tab would be invisible. Chat and Codex
-  // deliberately share this route — their PR links must open in the same
-  // built-in Browser instead of changing behavior with the conversation
-  // provider. Settings' device-page link is the clearest external case:
-  // it wants the browser where the user is already signed in.
-  if !model.is_desktop {
-    (open_browser_link(url), model)
-  } else if model.management_dialog is None && @preview.is_web_url(url) {
-    // Opening or reusing a Browser tab is a newer dock navigation than a
-    // transcript text-file link still waiting on `host.open_path`. Spend the
-    // shared token before either branch so its delayed reply cannot put a
-    // file back over the URL the user chose later.
-    let model = model.begin_editor_navigation()
-    // The scan is over this strip's tabs, not the global page map: a
-    // parked conversation may hold the same URL, and matching its page
-    // first would shadow this strip's own tab forever.
-    let reuse = for tab in model.dock_state().tabs {
-      if tab is Browser(id~) &&
-        @preview.page(model.preview, id) is Some(page) &&
-        page.url is Some(page_url) &&
-        page_url == url &&
-        page.cloud_preview == cloud_preview {
-        break Some(id)
-      }
-    } nobreak {
-      None
-    }
-    match reuse {
-      Some(id) => {
-        let dock = @dock.open_browser(model.dock_state(), id)
-        // The reuse matched this page's optimistic URL mirror, which can
-        // drift from what the native view actually shows — a host op that
-        // failed, or a reload's `close_all` that swept the view. Focusing
-        // alone would present the stale page under the clicked URL, so a
-        // reuse re-navigates: `browser.navigate` rebuilds the view when
-        // it is gone, and dropping the pane placement makes the next sync
-        // measure and show whatever the host has now.
-        (
-          browser_navigate(
-            dispatch,
-            id,
-            url,
-            model.display.theme.is_dark(model.system_dark),
-            model.dock_owner().host(),
-          ),
-          {
-            ..model,
-            preview: @preview.navigate(model.preview, id, url),
-            browser_pane: {
-              shown: model.browser_pane.shown.filter(shown => shown != id),
-              rect: None,
-              geo: None,
-            },
-            right_panel_open: true,
-            right_panel_menu_open: false,
-          }.with_dock_state(dock),
-        )
-      }
-      None =>
-        open_browser_tab(
-          dispatch,
-          model,
-          model.dock_owner().host(),
-          url~,
-          cloud_preview~,
-        )
-    }
-  } else {
-    (open_external_link(dispatch, url), model)
   }
 }
 
@@ -21316,7 +21045,7 @@ test "user and agent tab creation share placement without sharing navigation pri
   let (_, user) = update(dispatch, ExternalLinkClicked(url), model)
   assert_true(agent.preview == user.preview)
   assert_true(agent.dock_state() == user.dock_state())
-  assert_true(agent.browser_pane == user.browser_pane)
+  assert_true(agent.browser_chrome == user.browser_chrome)
   assert_eq(agent.right_panel_open, user.right_panel_open)
   assert_eq(agent.right_panel_menu_open, user.right_panel_menu_open)
   assert_eq(
@@ -21334,7 +21063,7 @@ test "user and agent tab creation share placement without sharing navigation pri
     let (_, second) = update(dispatch, msg, model)
     assert_true(first.preview == second.preview)
     assert_true(first.dock_state() == second.dock_state())
-    assert_true(first.browser_pane == second.browser_pane)
+    assert_true(first.browser_chrome == second.browser_chrome)
     assert_eq(first.right_panel_open, second.right_panel_open)
     assert_eq(first.right_panel_menu_open, second.right_panel_menu_open)
   }
@@ -21521,8 +21250,8 @@ test "re-clicking a chat link re-navigates the reused tab to the clicked URL" {
     model,
   )
   let rect : @preview.Rect = { x: 480, y: 46, width: 640, height: 700, }
-  let (_, model) = update(dispatch, BrowserPaneMeasured(rect~), model)
-  assert_true(model.browser_pane.shown == Some(1))
+  let (_, model) = update(dispatch, Browser(PaneMeasured(rect~)), model)
+  assert_true(model.browser_chrome.shown() == Some(1))
   let (_, model) = update(
     dispatch,
     ExternalLinkClicked("https://github.com/moonbit"),
@@ -21544,84 +21273,38 @@ test "re-clicking a chat link re-navigates the reused tab to the clicked URL" {
   assert_true(page.failure is None)
   // A rebuilt view arrives hidden at a placeholder size, so the placement
   // the old view had is dropped for the next sync to re-measure.
-  assert_true(model.browser_pane.shown is None)
-  assert_true(model.browser_pane.rect is None)
+  assert_true(model.browser_chrome.shown() is None)
+  assert_true(model.browser_chrome.rect() is None)
   // …and the re-measure places the view again.
-  let (_, model) = update(dispatch, BrowserPaneMeasured(rect~), model)
-  assert_true(model.browser_pane.shown == Some(1))
-  assert_true(model.browser_pane.rect == Some(rect))
+  let (_, model) = update(dispatch, Browser(PaneMeasured(rect~)), model)
+  assert_true(model.browser_chrome.shown() == Some(1))
+  assert_true(model.browser_chrome.rect() == Some(rect))
 }
 
 ///|
-test "submitting the address bar normalizes the draft and commits it" {
+test "submitting the address bar advances editor navigation only for valid URLs" {
   let dispatch = test_dispatch()
   let model = desktop_model()
   let (_, model) = update(dispatch, ToggleRightPanel, model)
   let (_, model) = update(dispatch, BrowserTabRequested, model)
   let (_, model) = update(
     dispatch,
-    BrowserAddressEdited("localhost:5173"),
+    Browser(AddressEdited("localhost:5173")),
     model,
   )
   let generation = model.file_panel.file_link_generation
-  let (_, model) = update(dispatch, BrowserNavigateSubmitted, model)
-  let page = @preview.page(model.preview, 1).unwrap()
-  assert_true(page.url == Some("http://localhost:5173"))
-  assert_eq(page.input, "http://localhost:5173")
-  assert_true(page.loading)
-  assert_eq(model.file_panel.file_link_generation, generation + 1)
-  // A non-navigable draft changes nothing — including a bare scheme, which
-  // the host would reject after the URL had already been committed.
-  let (_, edited) = update(dispatch, BrowserAddressEdited("two words"), model)
-  let (_, unchanged) = update(dispatch, BrowserNavigateSubmitted, edited)
-  assert_true(
-    @preview.page(unchanged.preview, 1).unwrap().url ==
+  let (_, model) = update(dispatch, Browser(NavigateSubmitted), model)
+  assert_eq(
+    @preview.page(model.preview, 1).unwrap().url,
     Some("http://localhost:5173"),
   )
+  assert_eq(model.file_panel.file_link_generation, generation + 1)
+  let (_, edited) = update(dispatch, Browser(AddressEdited("two words")), model)
+  let (_, unchanged) = update(dispatch, Browser(NavigateSubmitted), edited)
   assert_eq(
     unchanged.file_panel.file_link_generation,
     model.file_panel.file_link_generation,
   )
-  let (_, edited) = update(dispatch, BrowserAddressEdited("http://"), unchanged)
-  let (_, still) = update(dispatch, BrowserNavigateSubmitted, edited)
-  assert_true(
-    @preview.page(still.preview, 1).unwrap().url ==
-    Some("http://localhost:5173"),
-  )
-  assert_eq(
-    still.file_panel.file_link_generation,
-    model.file_panel.file_link_generation,
-  )
-}
-
-///|
-test "navigating an already-placed tab re-places its view" {
-  let dispatch = test_dispatch()
-  let model = desktop_model()
-  let (_, model) = update(
-    dispatch,
-    ExternalLinkClicked("http://127.0.0.1:5173/"),
-    model,
-  )
-  let rect : @preview.Rect = { x: 480, y: 46, width: 640, height: 700, }
-  let (_, model) = update(dispatch, BrowserPaneMeasured(rect~), model)
-  assert_true(model.browser_pane.shown == Some(1))
-  // The host may have rebuilt the view under `browser.navigate` (nothing
-  // acknowledges the ops that placed the old one), and a rebuilt view is
-  // hidden at a placeholder size. Keeping the placement would leave the tab
-  // blank until an unrelated resize, so the submission drops it…
-  let (_, edited) = update(
-    dispatch,
-    BrowserAddressEdited("https://github.com/moonbit"),
-    model,
-  )
-  let (_, navigated) = update(dispatch, BrowserNavigateSubmitted, edited)
-  assert_true(navigated.browser_pane.shown is None)
-  assert_true(navigated.browser_pane.rect is None)
-  // …and the re-measure it provokes places the view again.
-  let (_, replaced) = update(dispatch, BrowserPaneMeasured(rect~), navigated)
-  assert_true(replaced.browser_pane.shown == Some(1))
-  assert_true(replaced.browser_pane.rect == Some(rect))
 }
 
 ///|
@@ -21806,28 +21489,6 @@ test "Search requests survive hidden Explorer Browser and panel states" {
 }
 
 ///|
-test "pane measurements place the active view and idempotently settle" {
-  let dispatch = test_dispatch()
-  let model = desktop_model()
-  let (_, model) = update(
-    dispatch,
-    ExternalLinkClicked("http://127.0.0.1:5173/"),
-    model,
-  )
-  let rect : @preview.Rect = { x: 480, y: 46, width: 640, height: 700, }
-  let (_, model) = update(dispatch, BrowserPaneMeasured(rect~), model)
-  assert_true(model.browser_pane.shown == Some(1))
-  assert_true(model.browser_pane.rect == Some(rect))
-  let (_, again) = update(dispatch, BrowserPaneMeasured(rect~), model)
-  assert_true(again == model)
-  // A zero-size measurement (the observer firing against a hidden pane)
-  // never places the view.
-  let zero : @preview.Rect = { x: 0, y: 0, width: 0, height: 0, }
-  let (_, still) = update(dispatch, BrowserPaneMeasured(rect=zero), model)
-  assert_true(still.browser_pane.rect == Some(rect))
-}
-
-///|
 test "the launcher popup and final tab close both retire the shown view" {
   let dispatch = test_dispatch()
   let model = desktop_model()
@@ -21837,11 +21498,11 @@ test "the launcher popup and final tab close both retire the shown view" {
     model,
   )
   let rect : @preview.Rect = { x: 480, y: 46, width: 640, height: 700, }
-  let (_, model) = update(dispatch, BrowserPaneMeasured(rect~), model)
-  assert_true(model.browser_pane.shown == Some(1))
+  let (_, model) = update(dispatch, Browser(PaneMeasured(rect~)), model)
+  assert_true(model.browser_chrome.shown() == Some(1))
   // The popup overlaps the pane, so the native view must hide under it.
   let (_, covered) = update(dispatch, ToggleRightPanelMenu, model)
-  assert_true(covered.browser_pane.shown is None)
+  assert_true(covered.browser_chrome.shown() is None)
   // Closing the tab drops the page and the placement.
   let closing = { ..model, right_panel_expanded: true, }
   let (_, closed) = update(
@@ -21855,7 +21516,7 @@ test "the launcher popup and final tab close both retire the shown view" {
     closing,
   )
   assert_true(closed_again == closed)
-  assert_true(closed.browser_pane.shown is None)
+  assert_true(closed.browser_chrome.shown() is None)
   assert_true(@preview.page(closed.preview, 1) is None)
   assert_true(closed.dock_state().tabs.is_empty())
   assert_false(closed.right_panel_open)
@@ -21877,15 +21538,15 @@ test "closing a background Browser tab keeps the shown view placement" {
     first,
   )
   let rect : @preview.Rect = { x: 480, y: 46, width: 640, height: 700, }
-  let (_, shown) = update(dispatch, BrowserPaneMeasured(rect~), second)
-  assert_true(shown.browser_pane.shown == Some(2))
+  let (_, shown) = update(dispatch, Browser(PaneMeasured(rect~)), second)
+  assert_true(shown.browser_chrome.shown() == Some(2))
   let (_, closed) = update(
     dispatch,
     Dock(TabClosed(@dock.DockTab::Browser(id=1))),
     shown,
   )
-  assert_true(closed.browser_pane.shown == Some(2))
-  assert_true(closed.browser_pane.rect == Some(rect))
+  assert_true(closed.browser_chrome.shown() == Some(2))
+  assert_true(closed.browser_chrome.rect() == Some(rect))
   assert_true(@preview.page(closed.preview, 1) is None)
   assert_true(@preview.page(closed.preview, 2) is Some(_))
   assert_true(closed.right_panel_open)
@@ -21901,21 +21562,21 @@ test "full-screen modals hide the native view and closing restores it" {
     model,
   )
   let rect : @preview.Rect = { x: 480, y: 46, width: 640, height: 700, }
-  let (_, model) = update(dispatch, BrowserPaneMeasured(rect~), model)
-  assert_true(model.browser_pane.shown == Some(1))
+  let (_, model) = update(dispatch, Browser(PaneMeasured(rect~)), model)
+  assert_true(model.browser_chrome.shown() == Some(1))
   // The workspace picker's modal covers the pane; native views z-order
   // above HTML, so the view must hide first.
   let (_, covered) = update(dispatch, PickProject(Local), model)
   assert_true(covered.project_picker is Some(_))
-  assert_true(covered.browser_pane.shown is None)
+  assert_true(covered.browser_chrome.shown() is None)
   // Closing the modal re-measures; the next measurement re-places the view.
   let (_, closed) = update(
     dispatch,
     ProjectPicker(@project_picker.Msg::Close),
     covered,
   )
-  let (_, restored) = update(dispatch, BrowserPaneMeasured(rect~), closed)
-  assert_true(restored.browser_pane.shown == Some(1))
+  let (_, restored) = update(dispatch, Browser(PaneMeasured(rect~)), closed)
+  assert_true(restored.browser_chrome.shown() == Some(1))
   // Setup API owns the whole screen too. The browser is a native view above
   // the HTML shell, so opening the modal must hide it; dismissing the modal
   // then re-measures and restores the active Browser tab.
@@ -21927,15 +21588,15 @@ test "full-screen modals hide the native view and closing restores it" {
     restored,
   )
   assert_true(setup.api_setup.is_open())
-  assert_true(setup.browser_pane.shown is None)
+  assert_true(setup.browser_chrome.shown() is None)
   let (_, setup_closed) = update(dispatch, DismissApiSetup, setup)
   assert_false(setup_closed.api_setup.is_open())
   let (_, setup_restored) = update(
     dispatch,
-    BrowserPaneMeasured(rect~),
+    Browser(PaneMeasured(rect~)),
     setup_closed,
   )
-  assert_true(setup_restored.browser_pane.shown == Some(1))
+  assert_true(setup_restored.browser_chrome.shown() == Some(1))
   // The composer's git popover opens upward over the pane's bottom-left
   // corner, so a native view left showing would paint straight over it. The
   // popover needs a branch to have a trigger at all, so give the
@@ -21948,7 +21609,7 @@ test "full-screen modals hide the native view and closing restores it" {
     ),
     on_branch,
   )
-  assert_true(detailing.browser_pane.shown is None)
+  assert_true(detailing.browser_chrome.shown() is None)
   // So do the other two surfaces `view.mbt` appends beside the picker: the
   // archive-discard confirmation and Quick Open.
   let (_, archiving) = update_dev(
@@ -21961,14 +21622,14 @@ test "full-screen modals hide the native view and closing restores it" {
     restored,
   )
   assert_true(archiving.archive_confirm is Some(_))
-  assert_true(archiving.browser_pane.shown is None)
+  assert_true(archiving.browser_chrome.shown() is None)
   let (_, searching) = update(
     dispatch,
     QuickOpenOpen(@quick_open.Symbols),
     restored,
   )
   assert_true(searching.quick_open.is_open())
-  assert_true(searching.browser_pane.shown is None)
+  assert_true(searching.browser_chrome.shown() is None)
 }
 
 ///|

@@ -1,0 +1,102 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/browser_chrome"
+
+import {
+  "moonbit-community/rabbita/cmd",
+  "moonbitlang/core/debug",
+  "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/preview",
+  "openseek_desktop/protocol",
+}
+
+// Values
+pub fn apply_language(on_error~ : @cmd.Emit[String], language~ : String?) -> @cmd.Cmd
+
+pub fn classify_event(@protocol.BrowserEventPayload) -> HostEvent?
+
+pub fn focus_address() -> @cmd.Cmd
+
+pub fn measure_pane(@cmd.Emit[Msg]) -> @cmd.Cmd
+
+pub fn navigate_view(on_error~ : @cmd.Emit[String], id~ : Int32, url~ : String, dark~ : Bool, owner~ : @interop.ConversationKey?) -> @cmd.Cmd
+
+pub fn open_browser_link(String) -> @cmd.Cmd
+
+pub fn open_external_link(on_error~ : @cmd.Emit[String], String) -> @cmd.Cmd
+
+pub fn open_view(on_error~ : @cmd.Emit[String], id~ : Int32, url~ : String, dark~ : Bool, owner~ : @interop.ConversationKey?, request? : String) -> @cmd.Cmd
+
+pub fn preview_view(on_error~ : @cmd.Emit[String], id~ : Int32, path~ : String, root~ : String?, dark~ : Bool, session~ : String?) -> @cmd.Cmd
+
+pub fn reload_page(on_error~ : @cmd.Emit[String], id~ : Int32) -> @cmd.Cmd
+
+pub fn resolve_browser_url(String) -> Result[(String, String), String]
+
+pub fn set_theme_for_pages(@preview.State, dark~ : Bool) -> @cmd.Cmd
+
+pub fn window_command(on_error~ : @cmd.Emit[String], WindowMsg, is_desktop~ : Bool) -> @cmd.Cmd
+
+// Errors
+
+// Types and methods
+#derive(Eq)
+pub(all) enum Effect {
+  NotifyError(String)
+  BeginEditorNavigation
+  AttachAnnotation(owner~ : @interop.ConversationIdentity, codex~ : Bool, element~ : @protocol.BrowserElement)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Geometry {
+  desired : Int32
+  sidebar_open : Bool
+  narrow : Bool
+  terminal_open : Bool
+  right_panel_expanded : Bool
+  tree_layout : String
+}
+
+pub(all) enum HostEvent {
+  Preview(@preview.Msg)
+  OpenRequested(request~ : String, session~ : String, url~ : String)
+  CloudOpenRequested(account~ : String, request~ : String, session~ : String, url~ : String)
+}
+
+pub(all) enum Msg {
+  AddressEdited(String)
+  NavigateSubmitted
+  Back
+  Forward
+  Reload
+  OpenExternal
+  PaneMeasured(rect~ : @preview.Rect)
+  Annotation(@preview.AnnotationMsg)
+  HostError(String)
+}
+
+#derive(Eq)
+type State
+pub fn State::State() -> Self
+pub fn State::annotation(Self) -> @preview.Annotation
+pub fn State::annotation_request(Self) -> String?
+pub fn State::close_tab(Self, Int32) -> (@cmd.Cmd, Self)
+pub fn State::on_preview_msg(Self, @preview.Msg, dark~ : Bool) -> (@cmd.Cmd, Self)
+pub fn State::reassert_visibility(Self, desired? : Int32) -> @cmd.Cmd
+pub fn State::reconcile_annotation(Self, owner~ : @interop.ConversationIdentity, codex~ : Bool, desired? : Int32) -> (@cmd.Cmd, Self)
+pub fn State::rect(Self) -> @preview.Rect?
+pub fn State::reset_pane(Self) -> Self
+pub fn State::reset_pane_for_reuse(Self, Int32) -> Self
+pub fn State::shown(Self) -> Int32?
+pub fn State::sync(Self, @cmd.Emit[Msg], Geometry?) -> (@cmd.Cmd, Self)
+pub fn State::update(Self, @cmd.Emit[Msg], Msg, preview~ : @preview.State, active_browser? : Int32, desired? : Int32, is_desktop? : Bool, dark? : Bool, owner? : @interop.ConversationIdentity, codex? : Bool, can_compose? : Bool) -> (@cmd.Cmd, Self, @preview.State, Effect?)
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WindowMsg {
+  ToggleMaximized
+  OpenDevTools
+  Close
+}
+
+// Type aliases
+
+// Traits

@@ -11,7 +11,7 @@ fn console_request(
   token? : String,
 ) -> Unit {
   @js.Promise::from_async(() => {
-    let url = match resolve_browser_url(path) {
+    let url = match @browser_chrome.resolve_browser_url(path) {
       Ok((url, _)) => url
       Err(message) => {
         on_fail(message)
