@@ -773,7 +773,7 @@
 
 .msg-content.markdown {
   white-space: normal;
-  --markdown-paragraph-margin: 0.55em 0;
+  --markdown-paragraph-margin: 1em 0;
   --markdown-block-margin: 0.55em 0;
   --markdown-heading-margin: 0.95em 0 0.45em;
   --markdown-heading-size: 1.15em;
