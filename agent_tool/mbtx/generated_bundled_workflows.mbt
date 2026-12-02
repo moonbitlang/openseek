@@ -7224,7 +7224,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|fn sweep_options(argv : ArrayView[String]) -> SweepOptions raise {
           #|  let (width, args) = match argv {
-          #|    [n, .. rest] if !n.is_empty() && n.iter().all(c => c >= '0' && c <= '9') =>
+          #|    [n, .. rest] if n =~ re"^[0-9]+$" =>
           #|      (Some(count("width", n, MaxScouts)), rest)
           #|    _ => (None, argv)
           #|  }
