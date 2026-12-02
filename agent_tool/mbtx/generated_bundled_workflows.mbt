@@ -7797,19 +7797,59 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let total = packages.fold(init=0, (sum, pkg) => sum + pkg.files.length())
           #|  let share = (total + count - 1) / count
           #|  let groups : Array[Array[Package]] = [[]]
-          #|  let mut filled = 0
-          #|  for index, pkg in packages {
+          #|  for index, pkg in packages; filled = 0 {
           #|    let slots_left = count - groups.length()
-          #|    if slots_left > 0 &&
+          #|    let filled = if slots_left > 0 &&
           #|      index > 0 &&
           #|      (filled >= share || packages.length() - index == slots_left) {
           #|      groups.push([])
-          #|      filled = 0
+          #|      0
+          #|    } else {
+          #|      filled
           #|    }
           #|    groups[groups.length() - 1].push(pkg)
-          #|    filled += pkg.files.length()
+          #|    continue filled + pkg.files.length()
           #|  }
           #|  groups
+          #|}
+          #|
+          #|///|
+          #|test "slices" {
+          #|  fn pkg(dir : String, files : Int32) -> Package {
+          #|    { dir, files: [ for _ in 0..<files => dir ], }
+          #|  }
+          #|  fn grouped(packages : Array[Package], count : Int32) -> Array[Array[String]] {
+          #|    slices(packages, count).map(group => {
+          #|      group.map(pkg => "\{pkg.dir}:\{pkg.files.length()}")
+          #|    })
+          #|  }
+          #|  // More scouts than packages: one package each.
+          #|  debug_inspect(
+          #|    grouped([pkg("a", 1), pkg("b", 1)], 5),
+          #|    content=(
+          #|      #|[["a:1"], ["b:1"]]
+          #|    ),
+          #|  )
+          #|  // A full share starts the next group.
+          #|  debug_inspect(
+          #|    grouped([pkg("a", 3), pkg("b", 3), pkg("c", 3), pkg("d", 3)], 2),
+          #|    content=(
+          #|      #|[["a:3", "b:3"], ["c:3", "d:3"]]
+          #|    ),
+          #|  )
+          #|  // A remaining slot claims the next package before the share is full.
+          #|  debug_inspect(
+          #|    grouped([pkg("a", 1), pkg("b", 1), pkg("c", 1), pkg("d", 1)], 3),
+          #|    content=(
+          #|      #|[["a:1", "b:1"], ["c:1"], ["d:1"]]
+          #|    ),
+          #|  )
+          #|  debug_inspect(
+          #|    grouped([pkg("only", 2)], 4),
+          #|    content=(
+          #|      #|[["only:2"]]
+          #|    ),
+          #|  )
           #|}
           #|
           #|///|
@@ -8112,7 +8152,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// the verdict token alone (trailing periods aside). A literal `\n` also ends
           #|/// the line, as live children sometimes write one instead of a newline.
           #|fn verdict(report : Json, answer : String) -> Review {
-          #|  let (head, reasoning) = match answer.trim().split("\n").to_array() {
+          #|  let (head, reasoning) = match [..answer.trim().split("\n")] {
           #|    [] => ("", "")
           #|    [head, .. rest] =>
           #|      (
