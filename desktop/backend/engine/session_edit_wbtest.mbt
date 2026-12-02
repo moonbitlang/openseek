@@ -1,15 +1,16 @@
 ///|
-#cfg(not(platform="windows"))
 async test "edit cleanup requires its durable receipt and an unchanged source" {
   ambient_env_test_lock.acquire()
   defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  let previous = @sys.get_env_var(test_home_env_name())
   defer restore_home_env(previous)
   let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-edit-cleanup-"))
   defer @fs.remove(dir, recursive=true)
   let root = @pathx.Path(dir)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  let workspace = attach_run_workspace(root)
+  set_test_home(root.join("global").to_string())
+  let workspace = @pathx.Path(attach_run_workspace(root))
+    .resolve()
+    .resource_path()
   let selected = @session_store.ArchivedStore::for_workspace(workspace)
   let store = @store.SessionStore(selected.root.to_string())
   let source = @agent_session.Session(SessionId("source"), system_prompt="test")
@@ -168,17 +169,18 @@ async test "first-message replacement keeps its source's dirty checkout" {
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "single edit waits for the submitted message before deleting its source" {
   ambient_env_test_lock.acquire()
   defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  let previous = @sys.get_env_var(test_home_env_name())
   defer restore_home_env(previous)
   let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-single-edit-"))
   defer @fs.remove(dir, recursive=true)
   let root = @pathx.Path(dir)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  let workspace = attach_run_workspace(root)
+  set_test_home(root.join("global").to_string())
+  let workspace = @pathx.Path(attach_run_workspace(root))
+    .resolve()
+    .resource_path()
   let selected = @session_store.ArchivedStore::for_workspace(workspace)
   let store = @store.SessionStore(selected.root.to_string())
   let source = @agent_session.Session(SessionId("source"), system_prompt="test")
@@ -271,4 +273,66 @@ async test "single edit waits for the submitted message before deleting its sour
       custom_prompt,
     )
   })
+}
+
+///|
+async test "delete_records rolls back the moved family when post-move edit validation fails" {
+  ambient_env_test_lock.acquire()
+  defer ambient_env_test_lock.release()
+  let previous = @sys.get_env_var(test_home_env_name())
+  defer restore_home_env(previous)
+  let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-edit-rollback-"))
+  defer @fs.remove(dir, recursive=true)
+  let root = @pathx.Path(dir)
+  set_test_home(root.join("global").to_string())
+  let workspace = @pathx.Path(attach_run_workspace(root))
+    .resolve()
+    .resource_path()
+  let selected = @session_store.ArchivedStore::for_workspace(workspace)
+  let store = @store.SessionStore(selected.root.to_string())
+  let source = @agent_session.Session(SessionId("source"), system_prompt="test")
+    .append(User(UserMessage(Content([Text("original")]))))
+    .append(Terminal(Finished("answer")))
+  store.create(source)
+  store.create(
+    @agent_session.Session(SessionId("source-sr-1"), system_prompt="test").append(
+      User(UserMessage(Content([Text("subrun")]))),
+    ),
+  )
+  let manager = new_engine_manager("unused")
+  manager.pump = Serving(sessions=Map([]))
+  let family = manager.claim_session_family_move(
+    "source",
+    archived=false,
+    selected~,
+  )
+  defer family.release()
+  let notifications : Array[String] = []
+  let detail = try {
+    family.delete_records(archived=false, (id, _) => notifications.push(id), before_commit=deleting => {
+      // Simulate a concurrent append landing in the source record before the
+      // move completed: reading from `deleting` closes `session.lock` before
+      // raising, so the rollback rename succeeds on Windows too.
+      let moved = @session_record.read_document_in_dir(
+        deleting.join("source"),
+        "source",
+      )
+      guard session_max_sequence(moved) == 1 else {
+        raise EngineError("the original conversation changed; it was kept")
+      }
+    })
+    "committed"
+  } catch {
+    EngineError(message) => message
+    error => "\{error}"
+  }
+  assert_eq(detail, "the original conversation changed; it was kept")
+  assert_true(notifications.is_empty())
+  assert_true(store.exists(SessionId("source")))
+  assert_true(store.exists(SessionId("source-sr-1")))
+  assert_false(
+    @fsx.exists(
+      @session_store.deleting_root(selected.root).join("source").to_path(),
+    ),
+  )
 }
