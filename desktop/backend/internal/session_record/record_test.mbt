@@ -282,49 +282,43 @@ async test "read_document answers with the whole record at once" {
 }
 
 ///|
-async test "with_document excludes a writer until its consuming callback finishes" {
-  let (root, path) = record_fixture("locked-edit")
-  write_record(path, header_line("locked-edit") + event_line(1, "one"))
+async test "read_document_in_dir reads a moved directory under its lock and releases handles" {
+  let (root, path) = record_fixture("moved-edit")
+  write_record(path, header_line("moved-edit") + event_line(1, "one"))
+  let lock_file = path.dirname().join("session.lock")
+  @fs.write_text(lock_file.to_string(), "", create_mode=CreateOrTruncate)
+  // Reading from a moved directory waits for any in-flight writer holding its
+  // lock, then releases every handle so the caller can rename the directory
+  // back on Windows too.
+  let source_dir = root.join("sessions").join("moved-edit")
+  let moved_dir = root.join("deleting").join("moved-edit")
+  @fsx.ensure_dir(root.join("deleting").to_path())
+  @fs.rename(source_dir.to_string(), moved_dir.to_string())
   let writer = @fs.open(
-    path.dirname().join("session.lock").to_string(),
+    moved_dir.join("session.lock").to_string(),
     mode=ReadWrite,
-    create_mode=OpenOrCreate,
+    create_mode=OpenExisting,
   )
-  defer writer.close()
-  @session_record.with_document(root, "locked-edit", document => {
-    assert_eq(document.events.unwrap_or([]).length(), 1)
-    assert_true(
-      @async.with_timeout_opt(100, () => {
-        writer.lock(Exclusive)
-        writer.unlock()
-      })
-      is None,
-    )
-  })
-  @async.with_timeout(1000, () => writer.lock(Exclusive))
+  writer.lock(Exclusive)
+  append_record(
+    moved_dir.join("openseek_session-moved-edit.jsonl").to_path(),
+    event_line(2, "two"),
+  )
+  assert_true(
+    @async.with_timeout_opt(100, () => {
+      @session_record.read_document_in_dir(moved_dir, "moved-edit")
+    })
+    is None,
+  )
   writer.unlock()
-}
-
-///|
-async test "with_document refuses a missing lock before consuming a snapshot" {
-  let (root, path) = record_fixture("no-edit-lock")
-  write_record(path, header_line("no-edit-lock") + event_line(1, "one"))
-  // Plain readers still accept this record, but a consumer must not commit
-  // destructive work when it cannot exclude an arriving writer.
+  writer.close()
+  let document = @session_record.read_document_in_dir(moved_dir, "moved-edit")
+  assert_eq(document.events.unwrap_or([]).length(), 2)
+  @fs.rename(moved_dir.to_string(), source_dir.to_string())
   assert_eq(
-    @session_record.read_document(root, "no-edit-lock").events
+    @session_record.read_document(root, "moved-edit").events
     .unwrap_or([])
     .length(),
-    1,
+    2,
   )
-  let mut called = false
-  let refused = try {
-    @session_record.with_document(root, "no-edit-lock", _ => called = true)
-    false
-  } catch {
-    @session_record.Unreadable(_) => true
-    error => raise error
-  }
-  assert_true(refused)
-  assert_false(called)
 }
