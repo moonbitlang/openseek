@@ -161,10 +161,7 @@ async test "call_tool proxies tools/call and returns the result" {
     let transport = new_transport()
     let rpc = @jsonrpc.Client(transport)
     wire(group, transport, rpc)
-    let exec = args => @tools.call_tool(McpClient(rpc), "echo", args)
-    guard exec({ "text": "hi" }) is Respond(output) else {
-      fail("expected a respond action")
-    }
+    let output = @tools.call_tool(McpClient(rpc), "echo", { "text": "hi" })
     assert_false(output.is_error)
     assert_true(output.content.contains("echoed"))
     assert_true(output.content.contains("hi"))
@@ -177,11 +174,10 @@ async test "a structured result reaches scripts as data beside its text" {
     let transport = new_transport()
     let rpc = @jsonrpc.Client(transport)
     wire(group, transport, rpc)
-    let exec = args => @tools.call_tool(McpClient(rpc), "echo", args)
     let structured : Json = { "repo": "alpha", "open": 7 }
-    guard exec({ "structured": structured }) is Respond(output) else {
-      fail("expected a respond action")
-    }
+    let output = @tools.call_tool(McpClient(rpc), "echo", {
+      "structured": structured,
+    })
     assert_eq(output.data, Some(structured))
     assert_eq(output.content, "status: ok")
   })
@@ -193,11 +189,10 @@ async test "a large structured result fits beside the server text" {
     let transport = new_transport()
     let rpc = @jsonrpc.Client(transport)
     wire(group, transport, rpc)
-    let exec = args => @tools.call_tool(McpClient(rpc), "echo", args)
     let structured : Json = { "blob": "x".repeat(40000) }
-    guard exec({ "structured": structured }) is Respond(output) else {
-      fail("expected a respond action")
-    }
+    let output = @tools.call_tool(McpClient(rpc), "echo", {
+      "structured": structured,
+    })
     assert_eq(output.data, Some(structured))
     assert_eq(output.content, "status: ok")
   })
@@ -209,11 +204,10 @@ async test "a structured result over the reply budget keeps the server text" {
     let transport = new_transport()
     let rpc = @jsonrpc.Client(transport)
     wire(group, transport, rpc)
-    let exec = args => @tools.call_tool(McpClient(rpc), "echo", args)
     let structured : Json = { "blob": "x".repeat(70000) }
-    guard exec({ "structured": structured }) is Respond(output) else {
-      fail("expected a respond action")
-    }
+    let output = @tools.call_tool(McpClient(rpc), "echo", {
+      "structured": structured,
+    })
     assert_true(output.data is None)
     assert_eq(output.content, "status: ok")
   })
@@ -225,8 +219,7 @@ async test "call_tool returns image content as image input" {
     let transport = new_transport()
     let rpc = @jsonrpc.Client(transport)
     wire(group, transport, rpc, reply=image_reply)
-    let exec = args => @tools.call_tool(McpClient(rpc), "echo", args)
-    guard exec({}) is Respond(output) else { fail("expected a respond action") }
+    let output = @tools.call_tool(McpClient(rpc), "echo", {})
     assert_false(output.is_error)
     assert_eq(
       output.content,
@@ -243,7 +236,6 @@ async test "call_tool returns image content as image input" {
 /// discovery deadline instead of hanging the script that reached it.
 async test "connect times out discovery on a wedged server" {
   @async.with_task_group(group => {
-    let scope = @agent_runtime.AgentTaskScope(group)
     let script =
       #|read _
       #|printf '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"legacy"}}\n'
@@ -254,7 +246,7 @@ async test "connect times out discovery on a wedged server" {
       @config.Stdio(name="w", command="sh", args=["-c", script], env=Map([])),
     ]
     let entries = connect_all(
-      scope,
+      group,
       servers,
       client_name="openseek",
       client_version="0.1",
@@ -267,7 +259,6 @@ async test "connect times out discovery on a wedged server" {
 ///|
 async test "a server that cannot start is recorded as failed" {
   @async.with_task_group(group => {
-    let scope = @agent_runtime.AgentTaskScope(group)
     let servers = [
       @config.Stdio(
         name="bad",
@@ -277,15 +268,13 @@ async test "a server that cannot start is recorded as failed" {
       ),
     ]
     let entries = connect_all(
-      scope,
+      group,
       servers,
       client_name="openseek",
       client_version="0.1",
     )
     assert_true(entries is [{ connection: Failed(_), tools: [], .. }])
-    guard entries[0].call("anything", {}) is Respond(output) else {
-      fail("expected a respond action")
-    }
+    let output = entries[0].call("anything", {})
     assert_true(output.is_error)
     assert_true(output.content.contains("`bad` is unavailable"))
   })
@@ -389,7 +378,6 @@ async test "connect reaches an HTTP server's tools directly and through the MCP 
         max_connections=8,
       )
     }
-    let scope = @agent_runtime.AgentTaskScope(group)
     let servers = [
       @config.Http(
         headers_helper=None,
@@ -400,12 +388,7 @@ async test "connect reaches an HTTP server's tools directly and through the MCP 
       ),
     ]
     let configured = servers.map(server => {
-      @tools.Server::new(
-        scope,
-        server,
-        client_name="openseek",
-        client_version="0.1",
-      )
+      @tools.Server(group, server, client_name="openseek", client_version="0.1")
     })
     guard configured is [connecting] else { fail("expected one server") }
     let remote = connecting.settled()
@@ -428,14 +411,10 @@ async test "connect reaches an HTTP server's tools directly and through the MCP 
     assert_eq(description.char_length(), 1025)
     assert_eq(input, open)
     assert_false(big is { "output_schema": _, .. })
-    guard remote.call("ping", Json::empty_object()) is Respond(output) else {
-      fail("expected a respond action")
-    }
+    let output = remote.call("ping", Json::empty_object())
     assert_false(output.is_error)
     assert_eq(output.content, "pong")
-    guard remote.call("pong", Json::empty_object()) is Respond(missing) else {
-      fail("expected a respond action")
-    }
+    let missing = remote.call("pong", Json::empty_object())
     assert_true(missing.is_error)
     assert_true(missing.content.contains("has no tool `pong`"))
     // Through the real MCP host: a call to the server, and to one that is not
@@ -479,7 +458,6 @@ async test "connect reaches an HTTP server's tools directly and through the MCP 
 /// a live connection goes on saying whether it is still there.
 async test "connect keeps what each server came to, and a live one reports its loss" {
   @async.with_task_group(group => {
-    let scope = @agent_runtime.AgentTaskScope(group)
     // Offers one tool, then exits a moment later.
     let brief =
       #|read _
@@ -510,7 +488,7 @@ async test "connect keeps what each server came to, and a live one reports its l
     }
 
     let entries = connect_all(
-      scope,
+      group,
       [
         sh("brief", brief),
         sh("empty", empty),
@@ -559,7 +537,7 @@ async test "connect keeps what each server came to, and a live one reports its l
 ///|
 /// Start connecting `servers` and wait for every one to settle.
 async fn connect_all(
-  scope : @agent_runtime.AgentTaskScope,
+  group : @async.TaskGroup,
   servers : Array[@config.McpServer],
   client_name~ : String,
   client_version~ : String,
@@ -569,8 +547,8 @@ async fn connect_all(
   let entries : Array[@tools.ServerEntry] = []
   for
     server in servers.map(server => {
-      @tools.Server::new(
-        scope,
+      @tools.Server(
+        group,
         server,
         client_name~,
         client_version~,
@@ -585,9 +563,7 @@ async fn connect_all(
 
 ///|
 /// A configured server whose spawn fails, once it has settled.
-async fn unavailable(
-  scope : @agent_runtime.AgentTaskScope,
-) -> Array[@tools.Server] {
+async fn unavailable(group : @async.TaskGroup) -> Array[@tools.Server] {
   let configs : Array[@config.McpServer] = [
     Stdio(
       name="bad",
@@ -597,12 +573,7 @@ async fn unavailable(
     ),
   ]
   let servers = configs.map(server => {
-    @tools.Server::new(
-      scope,
-      server,
-      client_name="openseek",
-      client_version="0.1",
-    )
+    @tools.Server(group, server, client_name="openseek", client_version="0.1")
   })
   for server in servers {
     ignore(server.settled())
@@ -613,7 +584,7 @@ async fn unavailable(
 ///|
 async test "the catalog lists an unavailable server with its error and no tools" {
   @async.with_task_group(group => {
-    let items = @tools.catalog_items(unavailable(AgentTaskScope(group)))
+    let items = @tools.catalog_items(unavailable(group))
     assert_true(
       items is [{ "server": "bad", "error": String(_), .. } as item] &&
       !(item is { "tool": _, .. }),
@@ -688,8 +659,8 @@ async test "a call or search before a server settles gets the real result, and a
         ),
       ]
       let servers = configs.map(server => {
-        @tools.Server::new(
-          AgentTaskScope(group),
+        @tools.Server(
+          group,
           server,
           client_name="openseek",
           client_version="0.1",
@@ -735,9 +706,7 @@ async test "a call or search before a server settles gets the real result, and a
       }
       // A server that never settles ends a call's and a search's wait at
       // their bounds.
-      guard stuck.call("ping", {}, wait_ms=100) is Respond(late) else {
-        fail("expected a respond action")
-      }
+      let late = stuck.call("ping", {}, wait_ms=100)
       assert_true(late.is_error)
       @tools.settle(servers, timeout_ms=100)
       assert_true(stuck.try_wait() is None)
@@ -817,8 +786,8 @@ async test "a script that stops mid-call cancels the call on its server" {
         ),
       ]
       let servers = configs.map(server => {
-        @tools.Server::new(
-          AgentTaskScope(group),
+        @tools.Server(
+          group,
           server,
           client_name="openseek",
           client_version="0.1",

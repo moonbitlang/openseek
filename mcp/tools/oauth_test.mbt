@@ -33,9 +33,8 @@ async test "a corrupt OAuth credential is isolated and a repaired credential ret
     })
     let path = "\{dir}/\{@oauth.key(url, oauth)}.json"
     @fs.write_text(path, "malformed")
-    let scope = @agent_runtime.AgentTaskScope(group)
-    let broken = @tools.Server::new(
-      scope,
+    let broken = @tools.Server(
+      group,
       Http(
         name="oauth",
         url~,
@@ -46,8 +45,8 @@ async test "a corrupt OAuth credential is isolated and a repaired credential ret
       client_name="test",
       client_version="1",
     )
-    let healthy = @tools.Server::new(
-      scope,
+    let healthy = @tools.Server(
+      group,
       Http(name="healthy", url~, headers={}, headers_helper=None, oauth=None),
       client_name="test",
       client_version="1",

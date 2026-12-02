@@ -1,14 +1,17 @@
 import {
   "moonbitlang/openseek/mcp/oauth",
-  "moonbitlang/openseek/agent_tool",
-  "moonbitlang/openseek/agent_runtime",
   "moonbitlang/openseek/mcp",
   "moonbitlang/openseek/mcp/stdio",
   "moonbitlang/openseek/mcp/streamhttp",
   "moonbitlang/openseek/mcp/config",
-  "moonbitlang/openseek/mcp/config/headers_helper",
+  "moonbitlang/openseek_protocol" @protocol,
   "moonbitlang/openseek_protocol/emit",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio" @async_stdio,
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
 }
 
 import {
@@ -16,7 +19,6 @@ import {
   "moonbitlang/openseek/mcp/oauth",
   "moonbitlang/openseek/mcp/host" @mcphost,
   "moonbitlang/openseek/jsonrpc",
-  "moonbitlang/openseek/agent_runtime",
   "moonbitlang/openseek/mcp/config",
   "moonbitlang/core/async",
   "moonbitlang/core/async/http",
@@ -32,6 +34,8 @@ options(
     "moonbitlang/core/async",
     "moonbitlang/core/async/fs",
     "moonbitlang/core/async/http",
+    "moonbitlang/core/async/process",
     "moonbitlang/core/async/socket",
+    "moonbitlang/core/async/stdio",
   ],
 )

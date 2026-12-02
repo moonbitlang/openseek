@@ -20,6 +20,12 @@ pub fn HttpConnection::client(self : HttpConnection) -> @mcp.McpClient {
 }
 
 ///|
+/// What discovery or legacy initialization reported.
+pub fn HttpConnection::init(self : HttpConnection) -> @mcp.InitializeResult {
+  self.init
+}
+
+///|
 /// Tear the connection down eagerly: close the client and its transport
 /// (cancelling any in-flight exchange); the reader/writer tasks end on their
 /// own once their queues close. Idempotent.

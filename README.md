@@ -114,7 +114,7 @@ git submodule update --init editor/vscode     # opt-in performance suite
 | `moonbitlang/openseek/agent_tool` | Tool registry, executor, output, and control-action types; one subpackage per built-in tool. | `agent_tool/README.mbt.md` |
 | `moonbitlang/openseek/agent_skill` | Workspace skills: markdown playbooks discovered from skill libraries and listed in the system prompt. | `agent_skill/README.mbt.md` |
 | `moonbitlang/openseek/jsonrpc` | Duplex JSON-RPC 2.0 client (concurrent requests, notifications, out-of-order replies). | — |
-| `moonbitlang/openseek/mcp` (+ `config`, `stdio`, `streamhttp`, `tools`) | MCP client: `mcp.json` decoding, stdio and Streamable HTTP transports, and the bridge that namespaces server tools into the registry. | — |
+| `moonbitlang/openseek/mcp` (+ `wire`, `config`, `oauth`, `stdio`, `streamhttp`, `tools`, `host`) | MCP client: `mcp.json` decoding, OAuth, stdio and Streamable HTTP transports, lazy server lifecycle, and the loopback MCP host serving tools to `.mbtx` scripts. | `mcp/README.md` |
 | `moonbitlang/openseek/prompt` | Built-in system prompt text (generated from Markdown) and prompt-selection policy. | `prompt/README.mbt.md` |
 | `moonbitlang/openseek_protocol` | Typed engine event stream (own module): the `openseek serve` stdout wire contract (`openseek run` renders it as minimal text), decodable on every backend. | `protocol/README.mbt.md` |
 | `moonbitlang/openseek_protocol/emit` | Writer for that stream (native or wasm): owns each event's log level. | `protocol/emit/README.mbt.md` |

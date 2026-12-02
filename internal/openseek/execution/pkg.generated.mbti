@@ -15,10 +15,6 @@ import {
 }
 
 // Values
-pub const McpClientVersion : String = "0.2.2"
-
-pub const SkillDirEnv : String = "OPENSEEK_SKILL_DIR"
-
 pub fn approval_channel(ApprovalPolicy, ApprovalDesk, reviewer~ : ApprovalReviewer) -> @agent_runtime.ApprovalChannel?
 
 pub fn approval_intent(@agent_session.Session) -> Array[String]
