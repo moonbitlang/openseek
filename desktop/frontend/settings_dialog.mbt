@@ -88,7 +88,7 @@ fn settings_devices(
       ),
     )
   }
-  @ui.form_section(@icons.icon_vm, @settings.text(locale, Devices), rows, actions=[
+  @ui.form_section(icon=@icons.icon_vm, @settings.text(locale, Devices), rows, actions=[
     if relay {
       @html.button(
         class="button",

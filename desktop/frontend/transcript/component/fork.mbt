@@ -55,7 +55,7 @@ fn ForkAction::render(
     if self.pending {
       @html.span(class="message-fork-spinner", @icons.icon(@icons.icon_loading))
     } else {
-      @icons.icon(@icons.icon_worktree)
+      @icons.icon(@icons.icon_message_fork)
     },
   )
 }

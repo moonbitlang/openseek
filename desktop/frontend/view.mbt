@@ -1106,7 +1106,7 @@ fn remote_access_settings(
   }
 
   @ui.form_section(
-    @icons.icon_vm_connect,
+    icon=@icons.icon_vm_connect,
     @settings.text(locale, RemoteAccess),
     rows,
   )
@@ -1465,7 +1465,7 @@ fn engine_preferences_section(
     ),
   ]
   @ui.form_section(
-    @icons.icon_chip,
+    icon=@icons.icon_chip,
     @settings.text(locale, Engine),
     engine_rows,
   )
@@ -1716,7 +1716,7 @@ fn settings_general_group(
     ),
   ]
   @ui.form_section(
-    @icons.icon_settings_sliders,
+    icon=@icons.icon_settings_sliders,
     @settings.text(locale, General),
     rows,
   )
@@ -1728,19 +1728,23 @@ fn settings_diagnostics_group(
   locale : @i18n.Locale,
   fps_overlay_enabled : Bool,
 ) -> @html.Html {
-  @ui.form_section(@icons.icon_pulse, @settings.text(locale, Diagnostics), [
-    @ui.form_row(
-      @settings.text(locale, FpsOverlay),
-      [
-        @ui.switch_control(
-          enabled=fps_overlay_enabled,
-          label=@settings.text(locale, FpsOverlay),
-          on_click=dispatch(FpsOverlayChanged(!fps_overlay_enabled)),
-        ),
-      ],
-      desc=@settings.text(locale, FpsDescription),
-    ),
-  ])
+  @ui.form_section(
+    icon=@icons.icon_pulse,
+    @settings.text(locale, Diagnostics),
+    [
+      @ui.form_row(
+        @settings.text(locale, FpsOverlay),
+        [
+          @ui.switch_control(
+            enabled=fps_overlay_enabled,
+            label=@settings.text(locale, FpsOverlay),
+            on_click=dispatch(FpsOverlayChanged(!fps_overlay_enabled)),
+          ),
+        ],
+        desc=@settings.text(locale, FpsDescription),
+      ),
+    ],
+  )
 }
 
 ///|
@@ -1750,7 +1754,7 @@ fn settings_updates_group(
   app_version : String,
   self_update : @self_update.State,
 ) -> @html.Html {
-  @ui.form_section(icon_sync, @settings.text(locale, Updates), [
+  @ui.form_section(icon=icon_sync, @settings.text(locale, Updates), [
     @ui.form_row(
       @settings.text(locale, CheckUpdates),
       self_update.settings_controls(dispatch.map(m => SelfUpdate(m)), locale~),

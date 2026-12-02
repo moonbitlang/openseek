@@ -159,7 +159,7 @@ pub fn view(
     }
   }
   @ui.form_section(
-    @icons.icon_plug,
+    icon=@icons.icon_plug,
     if cloud {
       "Cloud MCP"
     } else {
