@@ -803,8 +803,8 @@
   --markdown-note-size: var(--font-size-sm);
 }
 
-.msg .msg-content.markdown > p + p {
-  margin-block-start: 1em;
+.msg .msg-content.markdown {
+  --markdown-paragraph-margin: 1em 0;
 }
 
 /* Skip offscreen blocks inside multi-block replies so window resize and
