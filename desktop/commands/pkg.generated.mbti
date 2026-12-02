@@ -184,7 +184,7 @@ pub let fs_stat_files : Command[@protocol.StatFilesPayload, @protocol.StatFilesR
 
 pub let fs_unwatch : Command[@protocol.EmptyPayload, @protocol.EmptyReply]
 
-pub let fs_watch : Command[@protocol.WatchWorkspacePayload, @protocol.EmptyReply]
+pub let fs_watch : Command[@moonbitlang/moon_workspace/types.WatchWorkspacePayload, @protocol.EmptyReply]
 
 pub let git_branch : Command[@protocol.GitBranchPayload, @moonbitlang/github_workspace/types.GitBranchReply]
 
@@ -236,21 +236,21 @@ pub let jobs_read : Command[@protocol.JobReadPayload, @protocol.JobReadReply]
 
 pub let jobs_stop : Command[@protocol.JobTarget, @protocol.JobStopReply]
 
-pub let lsp_hover : Command[@protocol.LspHoverPayload, @protocol.LspHoverReply]
+pub let lsp_hover : Command[@moonbitlang/moon_workspace/types.LspHoverPayload, @moonbitlang/moon_workspace/types.LspHoverReply]
 
-pub let lsp_open : Command[@protocol.LspOpenPayload, @protocol.LspDiagnosticsReply]
+pub let lsp_open : Command[@moonbitlang/moon_workspace/types.LspOpenPayload, @moonbitlang/moon_workspace/types.LspDiagnosticsReply]
 
-pub let lsp_workspace_symbols : Command[@protocol.WorkspaceSymbolsPayload, @protocol.WorkspaceSymbolsReply]
+pub let lsp_workspace_symbols : Command[@moonbitlang/moon_workspace/types.WorkspaceSymbolsPayload, @moonbitlang/moon_workspace/types.WorkspaceSymbolsReply]
 
 pub let mcp_status : Command[@protocol.McpStatusPayload, @protocol.McpStatusReply]
 
-pub let moon_package_graph : Command[@protocol.MoonPackageGraphPayload, @protocol.MoonPackageGraphReply]
+pub let moon_package_graph : Command[@moonbitlang/moon_workspace/types.MoonPackageGraphPayload, @moonbitlang/moon_workspace/types.MoonPackageGraphReply]
 
-pub let moonide_codelens : Command[@protocol.MoonIdeCodeLensPayload, @protocol.MoonIdeCodeLensReply]
+pub let moonide_codelens : Command[@moonbitlang/moon_workspace/types.MoonIdeCodeLensPayload, @moonbitlang/moon_workspace/types.MoonIdeCodeLensReply]
 
-pub let moonide_definition : Command[@protocol.MoonIdeNavigationPayload, @protocol.MoonIdeNavigationReply]
+pub let moonide_definition : Command[@moonbitlang/moon_workspace/types.MoonIdeNavigationPayload, @moonbitlang/moon_workspace/types.MoonIdeNavigationReply]
 
-pub let moonide_references : Command[@protocol.MoonIdeNavigationPayload, @protocol.MoonIdeNavigationReply]
+pub let moonide_references : Command[@moonbitlang/moon_workspace/types.MoonIdeNavigationPayload, @moonbitlang/moon_workspace/types.MoonIdeNavigationReply]
 
 pub let pattern_repair : Command[@protocol.PatternRepairPayload, @protocol.PatternRepairReply]
 

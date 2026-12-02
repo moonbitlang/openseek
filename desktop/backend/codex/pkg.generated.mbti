@@ -4,8 +4,8 @@ package "openseek_desktop/backend/codex"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
+  "moonbitlang/moon_workspace/pathx",
   "moonbitlang/openseek/jsonrpc",
-  "openseek_desktop/backend/pathx",
 }
 
 // Values

@@ -7186,7 +7186,7 @@ fn update_msg(
       }
       let preview = if msg
         is @fileeditor.StatsLoaded(owner~, epoch~, stats~, ..) &&
-        model.file_panel.owner == Some(@interop.Host(owner)) &&
+        model.file_panel.owner == Some(owner) &&
         model.file_panel.request_epoch == epoch {
         let mut preview = model.preview
         for stat in stats {

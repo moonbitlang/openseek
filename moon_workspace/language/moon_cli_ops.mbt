@@ -35,7 +35,7 @@ const MaxSymbolResults = 50
 ///|
 /// One resolved way to launch the selected toolchain's `moon` binary with its
 /// complete child environment.
-priv struct ToolSpawnConfig {
+pub(all) struct ToolSpawnConfig {
   command : String
   env : Map[String, String]?
   stdlib_root : @pathx.Absolute?
@@ -69,9 +69,8 @@ pub struct DiagnosticsPush {
 /// (so a fixed file gets an explicit clear), and the bounded lane that
 /// carries diagnostic pushes to the transports.
 struct MoonCliState {
-  engine : String
-  source : @moonbit.ToolchainSource
-  runtime_dir : @pathx.Path?
+  lookup : async (String, String) -> @pathx.Absolute?
+  toolchain : async () -> ToolSpawnConfig
   // Resolved on first use; concurrent first requests may both resolve, which
   // is benign — bundled preparation serializes itself and the results agree.
   mut command : ToolSpawnResolution
@@ -85,14 +84,12 @@ struct MoonCliState {
 
 ///|
 pub fn MoonCliState::MoonCliState(
-  engine : String,
-  runtime_dir? : @pathx.Path,
-  source~ : @moonbit.ToolchainSource,
+  lookup~ : async (String, String) -> @pathx.Absolute?,
+  toolchain~ : async () -> ToolSpawnConfig,
 ) -> MoonCliState {
   {
-    engine,
-    source,
-    runtime_dir,
+    lookup,
+    toolchain,
     command: ToolUnresolved,
     published: Map([]),
     diagnostics: Queue(kind=DiscardOldest(256)),
@@ -117,22 +114,7 @@ async fn MoonCliState::resolve_command(self : MoonCliState) -> ToolSpawnConfig? 
     ToolUnavailable => return None
     ToolUnresolved => ()
   }
-  let toolchain = @moonbit.resolve_toolchain(
-    self.engine,
-    runtime_dir?=self.runtime_dir,
-    source=self.source,
-  ) catch {
-    @moonbit.ToolchainUnavailable as unavailable => {
-      if @xlog.warn() is Some(event) {
-        event
-        ..write_object_begin()
-        ..write_object_field("event", "desktop_moon_cli_toolchain_unavailable")
-        ..write_object_field("reason", "\{unavailable}")
-        .write_object_end()
-      }
-      self.command = ToolUnavailable
-      return None
-    }
+  let config = (self.toolchain)() catch {
     error => {
       if @xlog.warn() is Some(event) {
         event
@@ -144,11 +126,6 @@ async fn MoonCliState::resolve_command(self : MoonCliState) -> ToolSpawnConfig? 
       self.command = ToolUnavailable
       return None
     }
-  }
-  let config = {
-    stdlib_root: toolchain_stdlib_root(toolchain),
-    command: toolchain.moon.to_string(),
-    env: Some(toolchain.tool_env()),
   }
   self.command = ToolResolved(config)
   Some(config)
@@ -313,6 +290,7 @@ pub async fn lsp_hover(
     payload.session,
     payload.root,
     payload.path,
+    lookup=state.lookup,
     stdlib_root?,
   )
   let request_root = location.root.lexical
@@ -346,6 +324,7 @@ pub async fn lsp_hover(
 pub async fn lsp_open(
   state : MoonCliState,
   payload : @protocol.LspOpenPayload,
+  publish? : async (DiagnosticsPush) -> Unit,
 ) -> @protocol.LspDiagnosticsReply {
   let stdlib_root = if payload.path.has_prefix("/") {
     state.resolve_command().bind(config => config.stdlib_root)
@@ -356,6 +335,7 @@ pub async fn lsp_open(
     payload.session,
     payload.root,
     payload.path,
+    lookup=state.lookup,
     stdlib_root?,
   )
   let request_root = location.root.lexical
@@ -385,7 +365,10 @@ pub async fn lsp_open(
   }
   let previous = state.published.get(scope).unwrap_or([])
   for push in diagnostics_pushes(request_root, previous, current) {
-    ignore(state.diagnostics.try_put(push) catch { _ => false })
+    match publish {
+      Some(emit) => emit(push)
+      None => ignore(state.diagnostics.try_put(push) catch { _ => false })
+    }
   }
   state.published.set(scope, current.keys().to_array())
   { diagnostics: Some(current.get(file).unwrap_or([])), }
@@ -749,26 +732,42 @@ test "diagnostics_pushes uses root-relative paths and clears dropped files" {
 pub async fn workspace_symbols(
   state : MoonCliState,
   payload : @protocol.WorkspaceSymbolsPayload,
+  timeout_ms? : Int32,
+  accept_path? : async (String) -> Bool,
 ) -> @protocol.WorkspaceSymbolsReply {
-  let workspace = LanguageRoot::authorize(payload.session, payload.root).lexical
   let symbols : Array[@protocol.SymbolItem] = []
-  for root in workspace_module_roots(workspace) {
-    if symbols.length() >= MaxSymbolResults {
-      break
-    }
-    guard state.run_moon(
-        ["ide", "workspace-symbols", payload.query, "--json"],
-        root,
-      )
-      is Some((0, output, _)) else {
-      continue
-    }
-    for symbol in parse_symbol_rows(output, workspace) {
+  async fn collect() -> Unit {
+    let workspace = LanguageRoot::authorize(
+        payload.session,
+        payload.root,
+        lookup=state.lookup,
+      ).lexical
+    for root in workspace_module_roots(workspace) {
       if symbols.length() >= MaxSymbolResults {
         break
       }
-      symbols.push(symbol)
+      guard state.run_moon(
+          ["ide", "workspace-symbols", payload.query, "--json"],
+          root,
+        )
+        is Some((0, output, _)) else {
+        continue
+      }
+      for
+        symbol in parse_symbol_rows(
+          output,
+          workspace,
+          module_root=root,
+          accept_path?,
+          limit=MaxSymbolResults - symbols.length(),
+        ) {
+        symbols.push(symbol)
+      }
     }
+  }
+  match timeout_ms {
+    Some(ms) => ignore(@async.with_timeout_opt(ms, collect))
+    None => collect()
   }
   { symbols, }
 }
@@ -780,15 +779,18 @@ pub async fn workspace_symbols(
 /// relativized against the workspace, and the 1-based span shifted to the
 /// 0-based range the wire speaks (all zeros when the row carries none). A row
 /// missing a name or path is skipped; unparseable output yields no symbols.
-fn parse_symbol_rows(
+async fn parse_symbol_rows(
   output : String,
   workspace : @pathx.Absolute,
+  module_root? : @pathx.Absolute,
+  accept_path? : async (String) -> Bool,
+  limit~ : Int32 = MaxSymbolResults,
 ) -> Array[@protocol.SymbolItem] {
   let json = @json.parse(output.trim()) catch { _ => return [] }
   guard json is Array(items) else { return [] }
   let symbols : Array[@protocol.SymbolItem] = []
   for item in items {
-    if symbols.length() >= MaxSymbolResults {
+    if symbols.length() >= limit {
       break
     }
     guard item is Object(fields) else { continue }
@@ -803,11 +805,15 @@ fn parse_symbol_rows(
     } else {
       None
     }
-    let display_path = if @pathx.Path(path).to_absolute() is Some(absolute) &&
-      absolute.relative_to(root=workspace) is Some(relative) {
-      relative.0
-    } else {
-      path
+    let absolute = match @pathx.Path(path).to_absolute() {
+      Some(absolute) => absolute
+      None => module_root.unwrap_or(workspace).join(@pathx.Relative(path))
+    }
+    let display_path = absolute
+      .relative_to(root=workspace)
+      .map_or(absolute.to_string(), rel => rel.0)
+    if accept_path is Some(accept) && !accept(display_path) {
+      continue
     }
     symbols.push({
       name,
@@ -883,7 +889,7 @@ fn lsp_symbol_kind(kind : String) -> Int32? {
 }
 
 ///|
-test "parse_symbol_rows strips declaration heads and relativizes paths" {
+async test "parse_symbol_rows strips declaration heads and relativizes paths" {
   guard @pathx.Path("/w").to_absolute() is Some(workspace) else {
     fail("expected an absolute fixture workspace")
   }
@@ -924,7 +930,7 @@ test "parse_symbol_rows strips declaration heads and relativizes paths" {
 }
 
 ///|
-test "parse_symbol_rows tolerates unparseable output" {
+async test "parse_symbol_rows tolerates unparseable output" {
   guard @pathx.Path("/w").to_absolute() is Some(workspace) else {
     fail("expected an absolute fixture workspace")
   }

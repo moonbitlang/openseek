@@ -77,6 +77,7 @@ fn moonide_relative_path(
 /// spelling used by existing client models, and the canonical physical root
 /// used for CLI cwd, relative locations, and symlink containment.
 async fn resolve_moonide_request(
+  state : MoonCliState,
   payload : @protocol.MoonIdeNavigationPayload,
   stdlib_root? : @pathx.Absolute,
 ) -> MoonIdeRequest {
@@ -87,6 +88,7 @@ async fn resolve_moonide_request(
     payload.session,
     payload.root,
     payload.path,
+    lookup=state.lookup,
     stdlib_root?,
   )
   {
@@ -103,16 +105,11 @@ async fn resolve_moonide_request(
 /// surfaces to the caller instead of spawning whatever `moon` the ambient
 /// environment happens to serve.
 async fn moonide_spawn_config(state : MoonCliState) -> MoonIdeSpawnConfig {
-  let toolchain = @moonbit.resolve_toolchain(
-    state.engine,
-    runtime_dir?=state.runtime_dir,
-    source=state.source,
-  )
-  let stdlib_root = toolchain_stdlib_root(toolchain)
+  let config = (state.toolchain)()
   {
-    stdlib_root,
-    executable: toolchain.moon.to_string(),
-    extra_env: Some(toolchain.tool_env()),
+    stdlib_root: config.stdlib_root,
+    executable: config.command,
+    extra_env: config.env,
   }
 }
 
@@ -399,6 +396,7 @@ async fn moonide_navigation_op(
 ) -> @protocol.MoonIdeLocationsReply {
   let config = moonide_spawn_config(state)
   let request = resolve_moonide_request(
+    state,
     payload,
     stdlib_root?=config.stdlib_root,
   )
@@ -470,6 +468,7 @@ pub async fn moonide_codelens(
     payload.session,
     payload.root,
     payload.path,
+    lookup=state.lookup,
     stdlib_root?=config.stdlib_root,
   )
   let result = @processx.collect_output_no_stdin(

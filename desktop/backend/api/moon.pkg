@@ -16,7 +16,7 @@ import {
   "openseek_desktop/backend/internal/shares",
   "openseek_desktop/backend/user_questions",
   "openseek_desktop/backend/internal/session_catalog",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/protocol",
   "openseek_desktop/backend/uuid",
   "openseek_desktop/backend/internal/work_dir",
