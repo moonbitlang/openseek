@@ -7050,11 +7050,12 @@ fn bundled_workflow(name : StringView) -> String? {
         (
           #|---
           #|import {
-          #|  "moonbitlang/openseek_tools@0.4.2" @tools,
+          #|  "moonbitlang/openseek_tools@0.4.2" @openseek_tools,
           #|  "moonbitlang/core/async",
           #|  "moonbitlang/core/async/process",
           #|  "moonbitlang/core/env",
           #|  "moonbitlang/core/json",
+          #|  "moonbitlang/core/string",
           #|}
           #|---
           #|
@@ -7818,11 +7819,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  head : StringView,
           #|) -> Json {
           #|  let dirs = group.map(pkg => "- \{shown(pkg.dir)}").join("\n")
-          #|  let focus = if focus.is_empty() {
-          #|    ""
-          #|  } else {
-          #|    "\nEmphasis from the user (never a reason to break the guidance): \{focus}\n"
-          #|  }
+          #|  let focus = emphasis(focus)
           #|  let query =
           #|    $|Find simplification candidates in these MoonBit packages at commit \{head}. The session checkout may have different files or local edits. Read the pinned tree with git ls-tree, git show \{head}:<file> and git grep <pattern> \{head}. Cite paths relative to the repository root.
           #|    $|
@@ -7835,11 +7832,30 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
+          #|/// The user's focus, or nothing when they gave none.
+          #|fn emphasis(focus : StringView) -> String {
+          #|  if focus.is_empty() {
+          #|    ""
+          #|  } else {
+          #|    "\nEmphasis from the user (never a reason to break the guidance): \{focus}\n"
+          #|  }
+          #|}
+          #|
+          #|///|
           #|/// One place a scout found worth simplifying.
           #|priv struct Candidate {
           #|  file : String
           #|  line : Int32?
           #|  note : String
+          #|}
+          #|
+          #|///|
+          #|/// `file:line` when the scout named a line, otherwise the file.
+          #|fn location(candidate : Candidate) -> String {
+          #|  match candidate.line {
+          #|    Some(line) => "\{candidate.file}:\{line}"
+          #|    None => candidate.file
+          #|  }
           #|}
           #|
           #|///|
@@ -7948,9 +7964,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  }
           #|  let hash = short_hash(dir)
           #|  let room = NameChars - "simp--".length() - hash.length()
-          #|  let slug = String::from_iter(slug.to_string().iter().take(room)).trim_end(
-          #|    chars="-",
-          #|  )
+          #|  let slug = slug.to_string()[:room].trim_end(chars="-")
           #|  let slug = if slug.is_empty() { "root" } else { slug.to_owned() }
           #|  "simp-\{hash}-\{slug}"
           #|}
@@ -7983,19 +7997,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let dir = shown(work.pkg.dir)
           #|  let files = work.pkg.files.join("\n")
           #|  let hints = work.candidates
-          #|    .map(candidate => {
-          #|      let at = match candidate.line {
-          #|        Some(line) => "\{candidate.file}:\{line}"
-          #|        None => candidate.file
-          #|      }
-          #|      "- \{at}: \{candidate.note}"
-          #|    })
+          #|    .map(candidate => "- \{location(candidate)}: \{candidate.note}")
           #|    .join("\n")
-          #|  let focus = if focus.is_empty() {
-          #|    ""
-          #|  } else {
-          #|    "\nEmphasis from the user (never a reason to break the guidance): \{focus}\n"
-          #|  }
+          #|  let focus = emphasis(focus)
           #|  let task =
           #|    $|Simplify the MoonBit package `\{dir}` of this repository, following the guidance in your context. You work in your own git worktree, and your change becomes one pull request on its own, so keep it to this package.
           #|    $|
@@ -8013,21 +8017,18 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|- Report status done only when every required check passed, and name each command and its result in verification. If you change nothing, say why.
           #|    $|- End verification with the validation summary described below, even for partial or unchanged work.
           #|    $|\{ValidationSummaryInstructions}
-          #|  let started = @tools.call("subagent", {
-          #|    "kind": "worker",
-          #|    "input": { "task": task, "context": Guidance + "\n\n" + VerifyChange },
-          #|    "label": "simplify:\{dir}",
-          #|    "worktree": {
-          #|      "name": work.name,
-          #|      "base": head,
-          #|      "allowed_paths": Json::array(work.pkg.files.map(Json::string)),
-          #|    },
-          #|  })
-          #|  match started.data {
-          #|    Some({ "job_id": String(id), .. }) => Running(id)
-          #|    Some({ "reason": "capacity", .. }) => Busy(started.content)
-          #|    _ => Refused(started.content)
-          #|  }
+          #|  launched(
+          #|    @openseek_tools.call("subagent", {
+          #|      "kind": "worker",
+          #|      "input": { "task": task, "context": Guidance + "\n\n" + VerifyChange },
+          #|      "label": "simplify:\{dir}",
+          #|      "worktree": {
+          #|        "name": work.name,
+          #|        "base": head,
+          #|        "allowed_paths": Json::array(work.pkg.files.map(Json::string)),
+          #|      },
+          #|    }),
+          #|  )
           #|}
           #|
           #|///|
@@ -8167,13 +8168,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    "refactor(\{dir}): simplify"
           #|  }
           #|  let hints = work.candidates
-          #|    .map(candidate => {
-          #|      let at = match candidate.line {
-          #|        Some(line) => "\{candidate.file}:\{line}"
-          #|        None => candidate.file
-          #|      }
-          #|      "- `\{at}`: \{candidate.note}"
-          #|    })
+          #|    .map(candidate => "- `\{location(candidate)}`: \{candidate.note}")
           #|    .join("\n")
           #|  let body =
           #|    $|Simplifies `\{dir}`, with no behavior change intended.
@@ -8274,23 +8269,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  failures : Array[String],
           #|  tokens : Int32,
           #|) -> Unit raise {
-          #|  let mut prs = 0
-          #|  let mut accepted = 0
-          #|  let mut rejected = 0
-          #|  let mut skipped = 0
-          #|  for work in works {
-          #|    match work.review {
-          #|      Accepted(_) => accepted += 1
-          #|      Rejected(_) => rejected += 1
-          #|      _ => ()
-          #|    }
-          #|    if work.change is None {
-          #|      skipped += 1
-          #|    }
-          #|    if work.pr.has_prefix("https://") {
-          #|      prs += 1
-          #|    }
-          #|  }
+          #|  let prs = works.count_if(work => work.pr.has_prefix("https://"))
+          #|  let accepted = works.count_if(work => work.review is Accepted(_))
+          #|  let rejected = works.count_if(work => work.review is Rejected(_))
+          #|  let skipped = works.count_if(work => work.change is None)
           #|  println(
           #|    "packages=\{packages.length()} chosen=\{works.length()} prs=\{prs} accepted=\{accepted} rejected=\{rejected} skipped=\{skipped} tokens=\{tokens}",
           #|  )
@@ -8322,12 +8304,19 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  label : String,
           #|  max_steps : Int32,
           #|) -> Launch {
-          #|  let started = @tools.call("subagent", {
-          #|    "kind": kind,
-          #|    "input": input,
-          #|    "label": label,
-          #|    "max_steps": max_steps,
-          #|  })
+          #|  launched(
+          #|    @openseek_tools.call("subagent", {
+          #|      "kind": kind,
+          #|      "input": input,
+          #|      "label": label,
+          #|      "max_steps": max_steps,
+          #|    }),
+          #|  )
+          #|}
+          #|
+          #|///|
+          #|/// A host reply as a launch: a job id, a capacity refusal, or any other refusal.
+          #|fn launched(started : @openseek_tools.CallResult) -> Launch {
           #|  match started.data {
           #|    Some({ "job_id": String(id), .. }) => Running(id)
           #|    Some({ "reason": "capacity", .. }) => Busy(started.content)
@@ -8347,7 +8336,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// Wait until at least one of `ids` has ended, or a minute has passed, and
           #|/// return the ones that ended.
           #|async fn wait_any(ids : Array[String], slots : Slots) -> Array[String] {
-          #|  let waited = @tools.call("job_wait", {
+          #|  let waited = @openseek_tools.call("job_wait", {
           #|    "job_ids": Json::array(ids.map(Json::string)),
           #|  })
           #|  guard waited.data
@@ -8386,7 +8375,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    err =>
           #|      {
           #|        report: None,
-          #|        subagent: Json::null(),
+          #|        subagent: null,
           #|        outcome: "job_output: \{err}",
           #|        tokens: 0,
           #|      }
@@ -8397,7 +8386,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|async fn read_end(id : String) -> End {
           #|  let text = StringBuilder()
           #|  for ;; {
-          #|    let read = @tools.call("job_output", {
+          #|    let read = @openseek_tools.call("job_output", {
           #|      "job_id": id,
           #|      "offset": text.to_string().char_length(),
           #|    })
@@ -8437,32 +8426,18 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// A count argument from 1 to `maximum`.
           #|fn count(flag : String, value : String, maximum : Int32) -> Int32 raise {
-          #|  let mut result = 0
-          #|  guard !value.is_empty() && value.length() <= 2 else {
-          #|    fail("\{flag} takes a number from 1 to \{maximum}\n\{Usage}")
-          #|  }
-          #|  for char in value {
-          #|    guard char >= '0' && char <= '9' else {
-          #|      fail("\{flag} takes a number from 1 to \{maximum}\n\{Usage}")
-          #|    }
-          #|    result = result * 10 + char.to_int() - '0'.to_int()
-          #|  }
-          #|  guard result >= 1 && result <= maximum else {
-          #|    fail("\{flag} takes a number from 1 to \{maximum}\n\{Usage}")
-          #|  }
+          #|  let usage = "\{flag} takes a number from 1 to \{maximum}\n\{Usage}"
+          #|  let result = @string.parse_int(value) catch { _ => fail(usage) }
+          #|  guard result >= 1 && result <= maximum else { fail(usage) }
           #|  result
           #|}
           #|
           #|///|
           #|fn text_field(json : Json, name : String) -> String {
-          #|  match json {
-          #|    Object(fields) =>
-          #|      match fields.get(name) {
-          #|        Some(String(text)) => text
-          #|        _ => ""
-          #|      }
-          #|    _ => ""
+          #|  guard json is Object(fields) && fields.get(name) is Some(String(text)) else {
+          #|    return ""
           #|  }
+          #|  text
           #|}
           #|
           #|///|
@@ -8478,7 +8453,14 @@ fn bundled_workflow(name : StringView) -> String? {
           #|fn listed(json : Json) -> String {
           #|  match json {
           #|    Array(items) =>
-          #|      items.map(item => text_field({ "text": item }, "text")).join("; ")
+          #|      items
+          #|      .map(item => {
+          #|        match item {
+          #|          String(text) => text
+          #|          _ => ""
+          #|        }
+          #|      })
+          #|      .join("; ")
           #|    _ => ""
           #|  }
           #|}
