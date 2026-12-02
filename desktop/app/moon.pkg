@@ -33,5 +33,6 @@ pkgtype(kind: "executable")
 
 options(
   "allow-experimental-packages": [ "moonbitlang/core/async" ],
+  "native-stub": [ "windows_subsystem.c" ],
   targets: { "main.mbt": [ "native" ] },
 )

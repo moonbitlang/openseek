@@ -88,6 +88,27 @@ jobs:
           CL: /bigobj
         run: moon run ./desktop/package/windows --target native -- --release --target app
 
+      - name: Verify the packaged GUI host opens a window
+        run: |
+          $exe = (Resolve-Path desktop/dist/moonbit365/moonbit365.exe).Path
+          $headers = dumpbin /headers $exe
+          if ($LASTEXITCODE -ne 0 -or !($headers -match '^\s*2 subsystem \(Windows GUI\)')) {
+            throw 'Expected the packaged host to use the Windows GUI subsystem'
+          }
+          $hostProcess = Start-Process -FilePath $exe -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            while ([DateTime]::UtcNow -lt $deadline) {
+              $hostProcess.Refresh()
+              if ($hostProcess.HasExited) { throw "Desktop exited before opening a window ($($hostProcess.ExitCode))" }
+              if ($hostProcess.MainWindowHandle -ne [IntPtr]::Zero) { break }
+              Start-Sleep -Milliseconds 250
+            }
+            if ($hostProcess.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Desktop did not open a window' }
+          } finally {
+            if (!$hostProcess.HasExited) { $hostProcess.Kill($true) }
+          }
+
       - name: Test Windows background job paths and retained reads
         env:
           CL: /bigobj
