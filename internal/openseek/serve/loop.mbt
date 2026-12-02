@@ -310,7 +310,8 @@ async fn run_serve(
         user.submission_id() == Some(id + "-result")
       })
     }
-    let can_ask = reported_mcp.servers.any(server => server.name == "seekmoon")
+    let can_ask = enabled_questions ||
+      reported_mcp.servers.any(server => server.name == "seekmoon")
     let tools = @agent.build_tools(
       runtime,
       scope,

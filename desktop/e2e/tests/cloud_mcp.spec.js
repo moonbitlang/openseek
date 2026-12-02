@@ -156,3 +156,25 @@ test('answering on one device closes the card on another connected page', async 
     await otherPage.close();
   }
 });
+
+test('stopping the Cloud turn closes its unanswered question, including after reload', async ({ page }) => {
+  const app = new CloudHarness(page);
+  const initial = app.controlState(sessionA);
+  const questions = { generation: 1, requests: [{
+    id: 'pending', session: sessionA, questions: [{ id: 'plan', title: 'Which plan?' }],
+  }] };
+  app.controlSnapshots.set(sessionA, { ...initial, data: {
+    ...initial.data, status: 'running', active_task_id: 'asking-run', questions,
+  } });
+  await app.install();
+  await page.goto(`${authOrigin}/cloud/session/${sessionA}`);
+  const card = page.locator('.user-question-card');
+  await expect(card).toContainText('Which plan?');
+  await app.publishControl(sessionA, { status: 'stopping' });
+  await expect(card).toHaveCount(0);
+  await app.publishControl(sessionA, { status: 'idle', active_task_id: null, questions });
+  await page.reload();
+  await expect(page.locator('#task')).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(app.requests.filter(r => r.path.endsWith('/questions/answer'))).toHaveLength(0);
+});
