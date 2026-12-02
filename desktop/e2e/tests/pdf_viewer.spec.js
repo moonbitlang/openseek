@@ -184,9 +184,10 @@ test('a malformed PDF reports failure and the next PDF loads normally', async ({
 
 test('encrypted PDFs retry incorrect passwords and release a cancelled session', async ({ page }) => {
   const app = await setup(page);
-  await openFile(app, 'encrypted.pdf');
   const dialog = page.getByRole('dialog', { name: 'Unlock PDF', exact: true });
   const input = page.getByLabel('PDF password', { exact: true });
+  await expect(input).not.toBeAttached();
+  await openFile(app, 'encrypted.pdf');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('alert')).toBeHidden();
   await input.fill('incorrect');
@@ -197,14 +198,14 @@ test('encrypted PDFs retry incorrect passwords and release a cancelled session',
   await input.fill('open-seek');
   await dialog.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expectPdf(page);
-  await expect(dialog).toBeHidden();
-  await expect(input).toHaveValue('');
+  await expect(input).not.toBeAttached();
   await openFile(app, 'report.docx');
   await openFile(app, 'encrypted.pdf');
   await expect(dialog).toBeVisible();
   await page.locator('#openseek-office-surface').evaluate(host => { window.cancelledPdf = host.__officeViewerPdf; });
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toBeHidden();
+  await expect(input).not.toBeAttached();
   await expect(page.locator('.viewer-notice')).toHaveText('PDF preview cancelled. Reopen the file to try again.');
   expect(await page.evaluate(() => window.cancelledPdf.alive)).toBe(false);
   await openFile(app, 'report.pdf');
