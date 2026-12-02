@@ -4908,8 +4908,6 @@ fn update_msg(
         is (UpdateUnknown
         | CheckingForUpdate
         | UpToDate
-        | UpdateAvailable(..)
-        | ManualUpdateRequired(..)
         | UpdateCheckFailed(..)) else {
         return (@cmd.none, model)
       }
@@ -23133,6 +23131,16 @@ test "manual update stores the download link and surfaces migration notices" {
   )
   assert_eq(quiet.notifications.length(), 0)
   assert_true(quiet.update_ux is ManualUpdateRequired(version="0.3.0", ..))
+  // A late background failure cannot clear an already-resolved manual offer.
+  let (_, preserved) = update(
+    dispatch,
+    UpdateCheckFinished(
+      result=CheckUnreachable(reason="timed out"),
+      explicit=false,
+    ),
+    quiet,
+  )
+  assert_true(preserved.update_ux == quiet.update_ux)
 }
 
 ///|

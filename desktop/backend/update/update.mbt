@@ -173,8 +173,21 @@ fn newer_update(
   let entry = platform_entry(json, platform_key)
   let autoupdate_blocked = match
     entry.bind(fields => fields.get("min_autoupdate_version")) {
-    Some(String(minimum)) => is_newer(minimum, than=current)
-    _ => false
+    None | Some(Null) => false
+    Some(String(minimum)) =>
+      match parse_version(minimum) {
+        Some(_) => is_newer(minimum, than=current)
+        None =>
+          raise MalformedArtifact(
+            version~,
+            reason="the platform min_autoupdate_version is not semver: \{minimum}",
+          )
+      }
+    Some(_) =>
+      raise MalformedArtifact(
+        version~,
+        reason="the platform min_autoupdate_version is not a string",
+      )
   }
   let artifact = if autoupdate_blocked {
     None
@@ -470,6 +483,30 @@ test "min_autoupdate_version switches older clients to manual download" {
     newer_update(manifest, current="0.2.80", platform_key=Some("macos-arm64")).unwrap().artifact
     is Some(_),
   )
+  // A malformed minimum fails closed as a broken platform entry instead of
+  // silently allowing in-place self-update.
+  for bad in [Json("0.3"), Json(3)] {
+    let broken : Json = {
+      "version": "0.3.0",
+      "platforms": {
+        "macos-arm64": {
+          "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.app.zip",
+          "sha256": TestSha,
+          "min_autoupdate_version": bad,
+        },
+      },
+    }
+    let failed = try {
+      ignore(
+        newer_update(broken, current="0.2.60", platform_key=Some("macos-arm64")),
+      )
+      false
+    } catch {
+      MalformedArtifact(version="0.3.0", ..) => true
+      _ => false
+    }
+    assert_true(failed)
+  }
 }
 
 ///|
