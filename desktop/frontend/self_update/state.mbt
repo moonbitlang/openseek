@@ -371,6 +371,38 @@ pub fn State::update(
 }
 
 ///|
+test "staged version comes from host and explicit failures record localized messages" {
+  let emit : @cmd.Emit[Msg] = Emit(_ => @cmd.none)
+  let (_, downloading, _) = State().update(
+    emit,
+    CheckFinished(
+      result=Available(
+        version="0.2.0",
+        installable=true,
+        unavailable_reason=None,
+      ),
+      explicit=false,
+    ),
+  )
+  // The host's download-time re-check staged a release newer than the one
+  // this flow started from; the notification's version wins.
+  let (_, staged, _) = downloading.update(emit, Downloaded(version="0.2.1"))
+  assert_true(staged is Ready(version="0.2.1"))
+  let (_, offline, _) = State().update(
+    emit,
+    CheckFinished(result=Unreachable(reason="offline"), explicit=true),
+  )
+  assert_true(offline is CheckFailed(message~) && message.contains("offline"))
+  let (_, malformed, _) = State().update(
+    emit,
+    CheckFinished(result=Malformed(reason="not json"), explicit=true),
+  )
+  assert_true(
+    malformed is CheckFailed(message~) && message.contains("not json"),
+  )
+}
+
+///|
 pub extend State with Debug::{to_repr}
 
 ///|

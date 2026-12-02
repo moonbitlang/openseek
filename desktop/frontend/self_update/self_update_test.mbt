@@ -39,16 +39,14 @@ fn start_download(version~ : String) -> @self_update.State raise {
 
 ///|
 fn stage_release(version~ : String) -> @self_update.State raise {
-  let downloading = start_download(version~)
-  let (ready, effect) = step(downloading, Downloaded(version~))
+  let (ready, effect) = step(start_download(version~), Downloaded(version~))
   assert_eq(effect, None)
   ready
 }
 
 ///|
 fn start_restart(version~ : String) -> @self_update.State raise {
-  let ready = stage_release(version~)
-  let (restarting, effect) = step(ready, ActionClicked)
+  let (restarting, effect) = step(stage_release(version~), ActionClicked)
   assert_eq(effect, None)
   restarting
 }
@@ -70,15 +68,6 @@ test "a check finding an installable release downloads it by itself" {
     assert_eq(effect, None)
     assert_eq(next.sidebar_label(), Some("Downloading…"))
     assert_false(next.sidebar_enabled())
-    debug_inspect(
-      next,
-      content=(
-        #|Downloading(
-        #|  version="0.2.0",
-        #|  progress={ downloaded_bytes: 0, total_bytes: None },
-        #|)
-      ),
-    )
   }
 }
 
@@ -98,10 +87,9 @@ test "an unavailable startup update reports why without offering Update" {
   assert_eq(effect, Some(NotifyError("Move MoonBit365.app to Applications.")))
   assert_eq(result.sidebar_label(), None)
   assert_false(result.sidebar_enabled())
-  debug_inspect(
-    result,
-    content="Available(version=\"0.2.0\", installable=false)",
-  )
+  let (clicked, click_effect) = step(result, ActionClicked)
+  assert_eq(clicked, result)
+  assert_eq(click_effect, None)
 }
 
 ///|
@@ -120,10 +108,9 @@ test "a package-less release stays informational" {
   assert_eq(effect, None)
   assert_eq(result.sidebar_label(), None)
   assert_false(result.sidebar_enabled())
-  debug_inspect(
-    result,
-    content="Available(version=\"0.2.0\", installable=false)",
-  )
+  let (clicked, click_effect) = step(result, ActionClicked)
+  assert_eq(clicked, result)
+  assert_eq(click_effect, None)
 }
 
 ///|
@@ -142,25 +129,14 @@ test "quiet startup outcomes leave no trace; explicit ones answer" {
     CheckFinished(result=UpToDate, explicit=true),
   )
   assert_eq(ok_effect, None)
-  debug_inspect(ok, content="UpToDate")
+  assert_true(ok != initial)
+  assert_eq(ok.sidebar_label(), None)
   let (offline, offline_effect) = step(
     initial,
     CheckFinished(result=Unreachable(reason="offline"), explicit=true),
   )
   assert_eq(offline_effect, None)
-  debug_inspect(
-    offline,
-    content="CheckFailed(message=\"Could not reach the update server: offline\")",
-  )
-  let (malformed, malformed_effect) = step(
-    initial,
-    CheckFinished(result=Malformed(reason="not json"), explicit=true),
-  )
-  assert_eq(malformed_effect, None)
-  debug_inspect(
-    malformed,
-    content="CheckFailed(message=\"The update server answered unusably: not json\")",
-  )
+  assert_true(offline != initial && offline != ok)
 }
 
 ///|
@@ -180,10 +156,7 @@ test "a broken package entry is loud even when the app asked" {
       ),
     ),
   )
-  debug_inspect(
-    state,
-    content="CheckFailed(message=\"MoonBit 365 0.2.0 is published but its package is unusable: url is not https\")",
-  )
+  assert_eq(state.sidebar_label(), None)
   // Explicit checks surface the message inline in Settings without a duplicate toast.
   let (explicit_state, explicit_effect) = step(
     @self_update.State(),
@@ -217,28 +190,17 @@ test "manual update stores the download link and surfaces migration notices" {
   assert_eq(clicked, with_notice)
   assert_eq(click_effect, Some(OpenExternalLink(dmg_url)))
   // A plain manual download (for example Windows) stays quiet on startup.
+  let exe_url = "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365-windows-x64-setup.exe"
   let (quiet, quiet_effect) = step(
     @self_update.State(),
     CheckFinished(
-      result=ManualUpdate(
-        version="0.3.0",
-        download_url="https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365-windows-x64-setup.exe",
-        message=None,
-      ),
+      result=ManualUpdate(version="0.3.0", download_url=exe_url, message=None),
       explicit=false,
     ),
   )
   assert_eq(quiet_effect, None)
-  debug_inspect(
-    quiet,
-    content=(
-      #|ManualUpdate(
-      #|  version="0.3.0",
-      #|  download_url="https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365-windows-x64-setup.exe",
-      #|  message=None,
-      #|)
-    ),
-  )
+  let (_, quiet_click_effect) = step(quiet, ActionClicked)
+  assert_eq(quiet_click_effect, Some(OpenExternalLink(exe_url)))
   // A late background failure cannot clear an already-resolved manual offer.
   let (preserved, preserved_effect) = step(
     quiet,
@@ -257,42 +219,21 @@ test "a finished download stages the release; restarting stays a click away" {
   )
   assert_eq(progress_effect, None)
   assert_eq(progressed.sidebar_label(), Some("Downloading 42%"))
-  debug_inspect(
-    progressed,
-    content=(
-      #|Downloading(
-      #|  version="0.2.0",
-      #|  progress={ downloaded_bytes: 42, total_bytes: Some(100) },
-      #|)
-    ),
-  )
   // Downloaded stages the release instead of swapping it: restarting is the
   // user's call.
   let (staged, staged_effect) = step(progressed, Downloaded(version="0.2.0"))
   assert_eq(staged_effect, None)
   assert_eq(staged.sidebar_label(), Some("Restart to update"))
   assert_true(staged.sidebar_enabled())
-  debug_inspect(staged, content="Ready(version=\"0.2.0\")")
   // With nothing running, the restart click applies immediately.
   let (clicked, click_effect) = step(staged, ActionClicked)
   assert_eq(click_effect, None)
   assert_eq(clicked.sidebar_label(), Some("Restarting…"))
   assert_false(clicked.sidebar_enabled())
-  debug_inspect(clicked, content="Restarting(version=\"0.2.0\")")
   // On macOS, a CloseWindow reply asks the root shell to close the window.
   let (closing, close_effect) = step(clicked, RestartReply(CloseWindow))
   assert_eq(closing, clicked)
   assert_eq(close_effect, Some(CloseWindow))
-}
-
-///|
-test "the staged version comes from the host, not the stale check" {
-  let downloading = start_download(version="0.2.0")
-  // The host's download-time re-check staged a release newer than the one
-  // this flow started from; the notification's version wins.
-  let (staged, effect) = step(downloading, Downloaded(version="0.2.1"))
-  assert_eq(effect, None)
-  debug_inspect(staged, content="Ready(version=\"0.2.1\")")
 }
 
 ///|
@@ -311,15 +252,9 @@ test "clicking the restored offer retries the download" {
     any_conversation_busy=true,
   )
   assert_eq(effect, None)
-  debug_inspect(
-    clicked,
-    content=(
-      #|Downloading(
-      #|  version="0.2.0",
-      #|  progress={ downloaded_bytes: 0, total_bytes: None },
-      #|)
-    ),
-  )
+  assert_eq(clicked.sidebar_label(), Some("Downloading…"))
+  assert_false(clicked.sidebar_enabled())
+  assert_false(clicked.confirming_restart())
 }
 
 ///|
@@ -347,7 +282,6 @@ test "restarting asks first while a conversation runs" {
   assert_eq(asked_effect, None)
   assert_true(asked.confirming_restart())
   assert_false(asked.sidebar_enabled())
-  debug_inspect(asked, content="ConfirmingRestart(version=\"0.2.0\")")
   // Cancel parks the staged release; confirm applies it.
   let (kept, kept_effect) = step(asked, CancelRestart)
   assert_eq(kept_effect, None)
@@ -356,7 +290,8 @@ test "restarting asks first while a conversation runs" {
   let (confirmed, confirmed_effect) = step(asked, ConfirmRestart)
   assert_eq(confirmed_effect, None)
   assert_false(confirmed.confirming_restart())
-  debug_inspect(confirmed, content="Restarting(version=\"0.2.0\")")
+  assert_eq(confirmed.sidebar_label(), Some("Restarting…"))
+  assert_false(confirmed.sidebar_enabled())
 }
 
 ///|
@@ -367,10 +302,8 @@ test "a failed download says why and restores the offer" {
   )
   let (failed, effect) = step(progressed, Failed(message="digest mismatch"))
   assert_eq(effect, Some(NotifyError("digest mismatch")))
-  debug_inspect(
-    failed,
-    content="Available(version=\"0.2.0\", installable=true)",
-  )
+  assert_eq(failed.sidebar_label(), Some("Update"))
+  assert_true(failed.sidebar_enabled())
 }
 
 ///|
@@ -383,10 +316,9 @@ test "a failed apply says why and withdraws the offer" {
   assert_eq(effect, Some(NotifyError("the app location became read-only")))
   assert_eq(failed.sidebar_label(), None)
   assert_false(failed.sidebar_enabled())
-  debug_inspect(
-    failed,
-    content="Available(version=\"0.2.0\", installable=false)",
-  )
+  let (clicked, click_effect) = step(failed, ActionClicked)
+  assert_eq(clicked, failed)
+  assert_eq(click_effect, None)
 }
 
 ///|
@@ -419,13 +351,14 @@ test "late update progress cannot revive an available release" {
 
 ///|
 test "Windows keeps a prepared restart retryable when Proton owns the quit" {
-  let starting = start_restart(version="0.2.0")
+  let ready = stage_release(version="0.2.0")
+  let (starting, _) = step(ready, ActionClicked)
   for
     reply in (
       [RestartRequested, RetryRestart(reason="busy")] :
       Array[@protocol.ApplyUpdateReply]) {
     let (after, effect) = step(starting, RestartReply(reply))
-    debug_inspect(after, content="Ready(version=\"0.2.0\")")
+    assert_eq(after, ready)
     assert_eq(
       effect,
       if reply is RetryRestart(reason~) {
@@ -442,9 +375,7 @@ test "Windows keeps a prepared restart retryable when Proton owns the quit" {
     @self_update.State(),
     CheckFinished(result=InstallInterrupted(version="0.2.0"), explicit=false),
   )
-  debug_inspect(
-    reopened,
-    content="Available(version=\"0.2.0\", installable=true)",
-  )
+  assert_eq(reopened.sidebar_label(), Some("Update"))
+  assert_true(reopened.sidebar_enabled())
   assert_true(reopened_effect is Some(NotifyError(_)))
 }

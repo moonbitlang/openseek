@@ -43,7 +43,7 @@ fn apply_self_update(
     dispatch.map(m => SelfUpdate(m)),
     msg,
     locale=model.locale,
-    any_conversation_busy=model.any_conversation_busy(),
+    any_conversation_busy=msg is ActionClicked && model.any_conversation_busy(),
   )
   let next = { ..model, self_update, }
   match effect {
