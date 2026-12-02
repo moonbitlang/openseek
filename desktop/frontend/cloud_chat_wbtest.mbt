@@ -607,16 +607,16 @@ test "Local setup does not interrupt Cloud selection or background settings" {
     ComposerAction(@composer.ApiSetupRequested(identity=host_identity)),
     model,
   )
-  assert_false(opened.api_setup_open)
+  assert_false(opened.api_setup.is_open())
   let (_, settled) = update_dev(
     test_dispatch(),
     HostSettingsLoaded(
       host_settings(provider="deepseek"),
       connection_generation=None,
     ),
-    { ..model, api_setup_open: true, },
+    { ..model, api_setup: Open, },
   )
-  assert_false(settled.api_setup_open)
+  assert_false(settled.api_setup.is_open())
   assert_true(
     settled.composer_input().presentation.primary_action
     is @composer.Send(available=true),
@@ -669,20 +669,19 @@ test "Cloud suppression does not dismiss Work API setup" {
     model,
   )
   let work = work.settle_api_setup()
-  assert_true(work.api_setup_open)
+  assert_true(work.api_setup.is_open())
   let (_, cloud) = update(
     test_dispatch(),
     OpenCloudConversation(account="fixture-user", session="cloud-a"),
     work,
   )
-  assert_false(cloud.api_setup_open)
-  assert_false(cloud.api_setup_dismissed)
+  assert_true(cloud.api_setup is Armed)
   let (_, returned) = update(
     test_dispatch(),
     OpenSession(Local, "desktop-test"),
     cloud,
   )
-  assert_true(returned.settle_api_setup().api_setup_open)
+  assert_true(returned.settle_api_setup().api_setup.is_open())
   let (_, dismissed) = update(test_dispatch(), DismissApiSetup, work)
   let (_, cloud) = update(
     test_dispatch(),
@@ -694,7 +693,7 @@ test "Cloud suppression does not dismiss Work API setup" {
     OpenSession(Local, "desktop-test"),
     cloud,
   )
-  assert_false(returned.settle_api_setup().api_setup_open)
+  assert_false(returned.settle_api_setup().api_setup.is_open())
 }
 
 ///|

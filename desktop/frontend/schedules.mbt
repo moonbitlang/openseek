@@ -219,10 +219,9 @@ fn open_schedules(
   request_schedules(
     dispatch,
     {
-      ..model,
+      ..model.with_drawer_closed(),
       management_dialog: Some(Schedules),
       schedules: page,
-      sidebar_open: model.sidebar_open && !model.narrow,
     },
     List,
   )

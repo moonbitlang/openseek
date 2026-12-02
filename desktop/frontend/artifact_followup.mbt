@@ -31,11 +31,10 @@ fn confirm_artifact_followup(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   let closed = { ..model, artifact_followup: None, }
-  let close = @dialog.close("artifact-followup-dialog")
   guard model.artifact_followup is Some(followup) &&
     model.artifact_followup_target(followup.slot) == Some(followup.identity) &&
     model.active_conversation() is Some(conversation) else {
-    return (close, closed)
+    return (@cmd.none, closed)
   }
   let mentions : Array[@composer.Mention] = match followup.snapshot {
     Some(snapshot) =>
@@ -54,7 +53,6 @@ fn confirm_artifact_followup(
     }),
     restore_draft=false,
   )
-  let command = @cmd.batch([close, command])
   guard submitted.active_conversation() is Some(next) else {
     return (command, submitted)
   }

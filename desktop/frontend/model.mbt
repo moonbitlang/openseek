@@ -1198,7 +1198,52 @@ priv enum SelectMenu {
   NotificationCornerMenu
   TreeLayoutMenu
   WorkSidebarLayoutMenu
-  ProjectMenu
+  ProjectMenu(query~ : String)
+}
+
+///|
+fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
+  match (self, other) {
+    (ProjectMenu(..), ProjectMenu(..)) => true
+    _ => self == other
+  }
+}
+
+///|
+/// Lifecycle of the bring-your-own-key setup modal:
+/// - `Armed`: eligible to open when a settled host snapshot lacks a usable endpoint.
+/// - `Open`: modal is visible over the page.
+/// - `Dismissed`: the user answered "Not now" for this session; stays quiet
+///   across reconnects and focus switches until a usable endpoint re-arms it
+///   or the user explicitly opens setup.
+#derive(Eq)
+priv enum ApiSetupState {
+  Armed
+  Open
+  Dismissed
+}
+
+///|
+fn ApiSetupState::is_open(self : ApiSetupState) -> Bool {
+  self is Open
+}
+
+///|
+fn ApiSetupState::close(self : ApiSetupState) -> ApiSetupState {
+  match self {
+    Open => Armed
+    Armed | Dismissed => self
+  }
+}
+
+///|
+/// Wide-column visibility and narrow-drawer visibility are stored separately so
+/// drawer interactions never disturb the desktop sidebar preference and viewport
+/// flips across `NarrowBreakpoint` need no save/restore snapshot.
+#derive(Eq)
+priv struct SidebarState {
+  desktop_open : Bool
+  drawer_open : Bool
 }
 
 ///|
@@ -1356,10 +1401,10 @@ priv struct Model {
   // The custom-model editor, open while `Some`. Its draft lives here rather
   // than in the settings page so navigating cannot lose typed fields.
   custom_model : CustomModelDraft?
-  // Whether the API-setup modal is up. Every settled settings snapshot
-  // decides it through `settle_api_setup` — the one place that opens it —
-  // and it closes the moment a usable endpoint arrives.
-  api_setup_open : Bool
+  // Lifecycle of the API-setup modal (`Armed`, `Open`, or `Dismissed`). Every
+  // settled settings snapshot decides it through `settle_api_setup`, and
+  // `sync_native_dialogs` keeps the `<dialog>` element synchronized with it.
+  api_setup : ApiSetupState
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
   session_import_dialog : @session_import.Model
@@ -1369,12 +1414,6 @@ priv struct Model {
   file_share_dialog : @export_dialog.Model
   downloads : @downloads.Model
   workspace_settings_dialog : WorkspaceSettingsDialog?
-  // The user answered "Not now" to the setup modal. Held until a usable
-  // endpoint re-arms the announcement, and deliberately not part of the
-  // host-settings mirror: a reconnect or focus switch clears the mirror but
-  // must not turn a dismissal back into a fresh popup. Session-local — the
-  // next cold start without a key prompts again.
-  api_setup_dismissed : Bool
   // Whether this page is the desktop window (the proton webview) rather than
   // a browser reached through a relay. Probed once at startup. Gates the
   // self-update flow: applying an update swaps the
@@ -1418,13 +1457,8 @@ priv struct Model {
   // query, so layout-dependent behavior (the sidebar drawer, the file
   // panel's drill-down) flips exactly where the CSS does.
   narrow : Bool
-  // Whether the left sidebar (chat list + navigation) is shown. Collapsing it
-  // hands the full width to the conversation; the topbar toggle brings it back.
-  // On the narrow layout the sidebar is a full-screen drawer instead of a
-  // column, and starts closed.
-  sidebar_open : Bool
-  // Snapshot on entry to the narrow layout; drawer actions must not change it.
-  sidebar_open_before_drawer : Bool
+  // Wide-column and narrow-drawer visibility for the left sidebar.
+  sidebar : SidebarState
   // Which list the sidebar shows. The switch in its header sets this, and it
   // follows the conversation on screen: `sidebar_revealed` is the activation
   // the mode last followed, so only a different one moves it again and a
@@ -1546,13 +1580,10 @@ priv struct Model {
   // each conversation's unsent draft; textarea edits never touch this field or
   // any other part of the root Model.
   composer_context_generation : Int32
-  // Transient presentation for the visible select or project menu. It closes
-  // on context changes, selection, and click-away dismissal.
+  // Transient presentation for the visible select or project menu (including
+  // the project menu's live search query). Closes on context changes,
+  // selection, and click-away dismissal.
   select_menu : SelectMenu?
-  // Search text inside the default page's registered-project menu. This stays
-  // beside `select_menu` so the shell can hide native Browser views beneath
-  // the complete top-layer surface.
-  project_menu_query : String
   // The composer consumes ownership moves and retirements in order, including
   // for hidden entries. Archived sessions cannot regain an old local draft
   // when later unarchived.
@@ -2898,8 +2929,7 @@ fn initial_model(
     fps_overlay_enabled: false,
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
-    sidebar_open: !native_sidebar && !narrow,
-    sidebar_open_before_drawer: !native_sidebar,
+    sidebar: { desktop_open: !native_sidebar, drawer_open: false, },
     sidebar_mode: if !desktop && page_device is None {
       ChatMode
     } else {
@@ -2953,7 +2983,6 @@ fn initial_model(
     cloud_skills: [],
     composer_context_generation: 0,
     select_menu: None,
-    project_menu_query: "",
     composer_entry_changes: [],
     quick_open: @quick_open.State::empty(),
     cloud_git: None,
@@ -2970,7 +2999,7 @@ fn initial_model(
     notifications: [],
     notification_seq: 0,
     update_ux: UpdateUnknown,
-    api_setup_open: false,
+    api_setup: Armed,
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
     session_import_dialog: @session_import.Model(),
@@ -2980,13 +3009,67 @@ fn initial_model(
     file_share_dialog: @export_dialog.Model(id_prefix="file-share"),
     downloads: @downloads.Model(),
     workspace_settings_dialog: None,
-    api_setup_dismissed: false,
     account: None,
     account_epoch: 0,
     account_controls: AccountControls::initial(),
     remote_access: None,
     account_checked: false,
     remote_access_error: None,
+  }
+}
+
+///|
+fn Model::sidebar_open(self : Model) -> Bool {
+  if self.narrow {
+    self.sidebar.drawer_open
+  } else {
+    self.sidebar.desktop_open
+  }
+}
+
+///|
+fn Model::with_sidebar_open(self : Model, open : Bool) -> Model {
+  let sidebar = if self.narrow {
+    { ..self.sidebar, drawer_open: open, }
+  } else {
+    { ..self.sidebar, desktop_open: open, }
+  }
+  { ..self, sidebar, }
+}
+
+///|
+fn Model::with_drawer_closed(self : Model) -> Model {
+  if self.sidebar.drawer_open {
+    { ..self, sidebar: { ..self.sidebar, drawer_open: false, }, }
+  } else {
+    self
+  }
+}
+
+///|
+fn Model::project_menu_query(self : Model) -> String {
+  match self.select_menu {
+    Some(ProjectMenu(query~)) => query
+    _ => ""
+  }
+}
+
+///|
+fn Model::toggle_select_menu(self : Model, menu : SelectMenu) -> Model {
+  if menu is ProjectMenu(..) && !self.can_choose_new_chat_project() {
+    return self
+  }
+  let select_menu = if self.select_menu is Some(open_menu) &&
+    open_menu.same_menu(menu) {
+    None
+  } else {
+    Some(menu)
+  }
+  {
+    ..self,
+    select_menu,
+    git_details_open: false,
+    codex: self.codex.with_git_details_closed(),
   }
 }
 
@@ -3215,7 +3298,7 @@ fn Model::map_host_settings(
 fn Model::reset_api_setup(self : Model) -> Model {
   {
     ..self,
-    api_setup_open: false,
+    api_setup: self.api_setup.close(),
     setup_api_key: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
@@ -3240,23 +3323,6 @@ fn Model::receive_default_prompt(self : Model) -> Model {
 /// Why the focused host's last settings read failed, until a status lands.
 fn Model::host_settings_error(self : Model) -> String? {
   self.focused_device().bind(dev => dev.host_settings.error)
-}
-
-///|
-/// Apply the focused host's setup decision after a settings change.
-fn Model::api_setup_dialog(
-  self : Model,
-  channel : @interop.ChannelId,
-  was_open~ : Bool,
-) -> @cmd.Cmd {
-  guard channel == self.focused && self.api_setup_open != was_open else {
-    return @cmd.none
-  }
-  if self.api_setup_open {
-    @dialog.show("api-setup-dialog")
-  } else {
-    @dialog.close("api-setup-dialog")
-  }
 }
 
 ///|
@@ -3483,15 +3549,19 @@ fn Model::settle_api_setup(self : Model) -> Model {
   // A menu rendered inside the modal cannot outlive that modal. Preserve a
   // Settings-page menu when no modal is being retired; both surfaces reuse
   // the same select component and global menu identity.
-  let select_menu = if self.api_setup_open { None } else { self.select_menu }
+  let select_menu = if self.api_setup.is_open() {
+    None
+  } else {
+    self.select_menu
+  }
   if self.api_ready() {
-    { ..self, api_setup_open: false, api_setup_dismissed: false, select_menu, }
-  } else if self.api_setup_dismissed ||
+    { ..self, api_setup: Armed, select_menu, }
+  } else if self.api_setup is Dismissed ||
     self.management_dialog is Some(Settings(_)) ||
     self.cloud_selected() {
-    { ..self, api_setup_open: false, select_menu, }
+    { ..self, api_setup: self.api_setup.close(), select_menu, }
   } else {
-    { ..self, api_setup_open: true, }
+    { ..self, api_setup: Open, }
   }
 }
 

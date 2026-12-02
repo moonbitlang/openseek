@@ -311,7 +311,7 @@ fn update_console_msg(
         model.device_state(@interop.ChannelId::of_device(id))
         is Some({ bridge: Connected, .. }) {
         (
-          @dialog.show("remove-device-dialog"),
+          @cmd.none,
           {
             ..model,
             console: { ..model.console, device_removal: Confirming(meta), },
@@ -323,15 +323,14 @@ fn update_console_msg(
     }
     CancelRemoveDevice =>
       (
-        @dialog.close("remove-device-dialog"),
+        @cmd.none,
         { ..model, console: { ..model.console, device_removal: Idle, }, },
       )
     ConfirmRemoveDevice => {
       guard model.console.device_removal is Confirming(meta) else {
         return (@cmd.none, model)
       }
-      let (cmd, model) = remove_console_device(dispatch, model, meta.id)
-      (@cmd.batch([@dialog.close("remove-device-dialog"), cmd]), model)
+      remove_console_device(dispatch, model, meta.id)
     }
     DeviceRemoved(id~, token~) => {
       guard model.account.map(account => account.token) == Some(token) else {

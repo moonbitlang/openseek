@@ -57,7 +57,7 @@ fn activate_navigation(
       ..model,
       selected_conversation: None,
       loading_conversation: None,
-      api_setup_open: false,
+      api_setup: model.api_setup.close(),
       sidebar_mode: @sidebar.ChatMode,
       navigation: { ..model.navigation, phase: Active, },
     }

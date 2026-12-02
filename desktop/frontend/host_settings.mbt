@@ -309,18 +309,17 @@ fn followup_behavior_patch(
 }
 
 ///|
-/// Follow-ups once a status is `channel`'s mirror: the API-setup modal it
-/// may call for, and, for the focused host, the balance or quota query.
+/// Follow-ups once a status is `channel`'s mirror: for the focused host,
+/// refresh the balance or quota query. Native `<dialog>` state for the
+/// API-setup modal is reconciled from `Model::api_setup` in `sync_native_dialogs`.
 fn Model::settled(
   self : Model,
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
-  was_open~ : Bool,
 ) -> (@cmd.Cmd, Model) {
-  let (balance, next) = if channel == self.focused {
+  if channel == self.focused {
     self.refresh_api_balance(dispatch, force=false)
   } else {
     (@cmd.none, self)
   }
-  (@cmd.batch([next.api_setup_dialog(channel, was_open~), balance]), next)
 }

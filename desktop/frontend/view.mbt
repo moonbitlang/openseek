@@ -2714,7 +2714,7 @@ fn view(
   } else {
     shell_text(model.locale, ShowPanel)
   }
-  let sidebar_toggle_label = if model.sidebar_open {
+  let sidebar_toggle_label = if model.sidebar_open() {
     @sidebar_messages.text(model.locale, HideSidebar)
   } else {
     @sidebar_messages.text(model.locale, ShowSidebar)
@@ -2841,7 +2841,7 @@ fn view(
   if model.narrow {
     children.push(
       @html.div(
-        class=if model.sidebar_open {
+        class=if model.sidebar.drawer_open {
           "sidebar-backdrop open"
         } else {
           "sidebar-backdrop"
@@ -2890,7 +2890,7 @@ fn view(
       ),
     )
   }
-  @html.div(class=app_shell_class(model.sidebar_open), children)
+  @html.div(class=app_shell_class(model.sidebar_open()), children)
 }
 
 ///|
