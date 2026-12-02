@@ -7267,33 +7267,57 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|fn main {
-          #|  let { paths, scouts, max_prs, rounds, publish, focus, } = sweep_options(
-          #|    @env.args()[1:],
-          #|  )
-          #|  // Preflight: everything that would stop the run is checked before any
-          #|  // child starts, so a run that cannot finish spends no tokens.
-          #|  let prefix = run("git", ["rev-parse", "--show-prefix"]).trim()
-          #|  guard prefix.is_empty() else {
-          #|    fail(
-          #|      "run this from the repository root, not \{prefix}: workers' worktrees are made from the session's workspace, which must be the root",
-          #|    )
-          #|  }
-          #|  let (base, head, target) = sweep_base(publish)
-          #|  println("base=\{base} commit=\{head}")
-          #|  let packages = inventory(paths, head)
-          #|  guard packages is [_, ..] else {
-          #|    fail("no MoonBit package with source files to sweep")
-          #|  }
-          #|  // Scout.
-          #|  let groups = slices(packages, scouts)
-          #|  let launches : Array[Launch] = []
-          #|  let mut scouts_live : Array[String] = []
+          #|  let options = sweep_options(@env.args()[1:])
+          #|  let (head, target, packages) = prepare_sweep(options)
           #|  let slots : Slots = {
           #|    total: MaxPrs,
           #|    workers: MaxPrs,
           #|    starts: 0,
           #|    refusals: 0,
           #|  }
+          #|  let failures : Array[String] = []
+          #|  let groups = slices(packages, options.scouts)
+          #|  let launches = run_scouts(groups, options.focus, head, slots)
+          #|  let (found, scout_tokens) = collect_scout_reports(groups, launches, failures)
+          #|  let queue = rank_packages(packages, found)
+          #|  let (started, round_tokens) = run_rounds(
+          #|    queue, options, head, target, slots, failures,
+          #|  )
+          #|  report(packages, started, failures, scout_tokens + round_tokens)
+          #|}
+          #|
+          #|///|
+          #|/// Pin the base and select packages before spending tokens on scouts.
+          #|async fn prepare_sweep(
+          #|  options : SweepOptions,
+          #|) -> (String, Target?, Array[Package]) {
+          #|  let prefix = run("git", ["rev-parse", "--show-prefix"]).trim()
+          #|  guard prefix.is_empty() else {
+          #|    fail(
+          #|      "run this from the repository root, not \{prefix}: workers' worktrees are made from the session's workspace, which must be the root",
+          #|    )
+          #|  }
+          #|  let (base, head, target) = sweep_base(options.publish)
+          #|  println("base=\{base} commit=\{head}")
+          #|  let packages = inventory(options.paths, head)
+          #|  guard packages is [_, ..] else {
+          #|    fail("no MoonBit package with source files to sweep")
+          #|  }
+          #|  (head, target, packages)
+          #|}
+          #|
+          #|///|
+          #|/// Start one scout per group while capacity allows, then wait for all live
+          #|/// scouts. Launches stay in group order so each report can be checked against
+          #|/// the packages assigned to its scout.
+          #|async fn run_scouts(
+          #|  groups : Array[Array[Package]],
+          #|  focus : StringView,
+          #|  head : StringView,
+          #|  slots : Slots,
+          #|) -> Array[Launch] {
+          #|  let launches : Array[Launch] = []
+          #|  let mut scouts_live : Array[String] = []
           #|  for index, group in groups {
           #|    if slots.refusals >= 2 {
           #|      break
@@ -7331,7 +7355,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    let ended = wait_any(scouts_live, slots)
           #|    scouts_live = scouts_live.filter(id => !ended.contains(id))
           #|  }
-          #|  let failures : Array[String] = []
+          #|  launches
+          #|}
+          #|
+          #|///|
+          #|/// Keep citations for files in the reporting scout's group. A partial set of
+          #|/// reports can feed the queue. If none arrive, the sweep ends here.
+          #|async fn collect_scout_reports(
+          #|  groups : Array[Array[Package]],
+          #|  launches : Array[Launch],
+          #|  failures : Array[String],
+          #|) -> (Array[Candidate], Int32) {
           #|  let mut tokens = 0
           #|  let found : Array[Candidate] = []
           #|  let mut reported = 0
@@ -7363,26 +7397,36 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  guard reported > 0 else {
           #|    fail("no scout reported: the sweep did not run (\{failures.join("; ")})")
           #|  }
-          #|  let queue = rank_packages(packages, found)
+          #|  (found, tokens)
+          #|}
+          #|
+          #|///|
+          #|/// Consume the ranked queue in rounds, reserving a reviewer start for every
+          #|/// worker. Return the packages whose workers started and the tokens spent.
+          #|async fn run_rounds(
+          #|  queue : Array[Work],
+          #|  options : SweepOptions,
+          #|  head : StringView,
+          #|  target : Target?,
+          #|  slots : Slots,
+          #|  failures : Array[String],
+          #|) -> (Array[Work], Int32) {
+          #|  let mut tokens = 0
           #|  let mut chosen = 0
           #|  let mut completed = 0
-          #|  while completed < rounds && chosen < queue.length() && slots.refusals < 2 {
+          #|  while completed < options.rounds &&
+          #|        chosen < queue.length() &&
+          #|        slots.refusals < 2 {
           #|    let room = (StartQuota - slots.starts) / 2
           #|    if room == 0 {
           #|      break
           #|    }
-          #|    let end = chosen + max_prs.min(room).min(queue.length() - chosen)
+          #|    let end = chosen + options.max_prs.min(room).min(queue.length() - chosen)
           #|    println("round=\{completed + 1} packages=\{end - chosen}")
-          #|    tokens += run_round(
-          #|      queue[chosen:end],
-          #|      chosen,
-          #|      focus,
-          #|      head,
-          #|      target,
-          #|      slots,
-          #|      failures,
-          #|    )
-          #|    for work in queue[chosen:end] {
+          #|    let batch = queue[chosen:end]
+          #|    tokens += run_round(batch, chosen, options.focus, head, slots, failures)
+          #|    publish_accepted(batch, target, failures)
+          #|    for work in batch {
           #|      report_package(work)
           #|    }
           #|    chosen = end
@@ -7407,21 +7451,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  println(
           #|    "rounds=\{completed} remaining=\{remaining} stop=\{stop} unreviewed=\{unreviewed}",
           #|  )
-          #|  // Reviewers may build a change in a worktree inside their scratch lab;
-          #|  // the lab is gone once they end, and this drops the records left behind.
-          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
-          #|    _ => ()
-          #|  }
-          #|  report(packages, started[:], failures, tokens)
+          #|  (started, tokens)
           #|}
           #|
           #|///|
+          #|/// Workers and reviewers share the same live slots. Queue each eligible
+          #|/// review as its worker finishes, and retry missing reports after first reviews.
           #|async fn run_round(
           #|  works : ArrayView[Work],
           #|  offset : Int32,
           #|  focus : StringView,
           #|  head : StringView,
-          #|  target : Target?,
           #|  slots : Slots,
           #|  failures : Array[String],
           #|) -> Int32 {
@@ -7583,7 +7623,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      }
           #|    }
           #|  }
-          #|  // Publish each accepted change, or list its branch.
+          #|  tokens
+          #|}
+          #|
+          #|///|
+          #|/// Publish accepted changes after the round settles. In local mode, record
+          #|/// each accepted branch for the package report.
+          #|async fn publish_accepted(
+          #|  works : ArrayView[Work],
+          #|  target : Target?,
+          #|  failures : Array[String],
+          #|) -> Unit {
           #|  for work in works {
           #|    guard work.change is Some(change) && work.review is Accepted(reasoning) else {
           #|      continue
@@ -7613,7 +7663,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        }
           #|    }
           #|  }
-          #|  tokens
           #|}
           #|
           #|///|
@@ -8336,13 +8385,18 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// Print the totals across all completed rounds.
-          #|fn report(
+          #|/// Prune expired review worktrees and print totals before surfacing any failures.
+          #|async fn report(
           #|  packages : Array[Package],
           #|  works : ArrayView[Work],
           #|  failures : Array[String],
           #|  tokens : Int32,
-          #|) -> Unit raise {
+          #|) -> Unit {
+          #|  // Reviewers may build a change in a worktree inside their scratch lab;
+          #|  // the lab is gone once they end, and this drops the records left behind.
+          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
+          #|    _ => ()
+          #|  }
           #|  let prs = works.count_if(work => work.pr.has_prefix("https://"))
           #|  let accepted = works.count_if(work => work.review is Accepted(_))
           #|  let rejected = works.count_if(work => work.review is Rejected(_))
