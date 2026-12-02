@@ -247,6 +247,7 @@ async test "run_turn_with_append closes failed persisted turns" {
 /// The caller owns the lifetime of `runtime`, `scope`, and any shared
 /// `tools` registry passed here. Provider reasoning fragments always join the
 /// transient event stream; consumers choose whether and how to present them.
+/// `question_inputs` holds the submission IDs expected from this turn’s question cards.
 pub async fn run_turn_in_scope(
   runtime~ : @agent_runtime.AgentRuntime,
   scope~ : @agent_runtime.AgentTaskScope,

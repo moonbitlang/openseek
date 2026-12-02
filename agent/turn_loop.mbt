@@ -143,6 +143,7 @@ async fn AgentLoop::run(
   max_steps : Int32,
   question_inputs? : Set[String],
 ) -> @agent_session.Session {
+  let turn_start = session.events().length()
   self.last_session = session
   let mut failure : Error? = None
   errdefer self.seal_unwinding_turn(failure)
@@ -167,8 +168,10 @@ async fn AgentLoop::run(
             question_inputs is Some(ids) &&
             !ids.is_empty() {
             // An answer may already have been applied at an earlier step.
-            for event in session.events() {
-              if event.item() is User(user) && user.submission_id() is Some(id) {
+            let events = session.events()
+            for index in turn_start..<events.length() {
+              if events[index].item() is User(user) &&
+                user.submission_id() is Some(id) {
                 ids.remove(id)
               }
             }
