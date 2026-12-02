@@ -54,7 +54,7 @@ jobs:
           arch: x64
 
       - name: Test release and packaging scripts
-        run: node --test desktop/scripts/release.test.mjs desktop/package/notarization.test.mjs
+        run: node --test desktop/scripts/release.test.mjs desktop/package/notarization.test.mjs desktop/package/windows/installer.test.mjs
 
       - name: Set up MoonBit
         uses: ./.github/actions/setup-moonbit
