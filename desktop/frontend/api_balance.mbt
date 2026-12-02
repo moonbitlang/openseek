@@ -308,6 +308,13 @@ fn balance_warning(
 }
 
 ///|
+priv struct LowHeadroom {
+  units : Int64
+  amount : Double
+  period : @protocol.ApiQuotaPeriod?
+}
+
+///|
 /// The composer's warning for a MoonBit 365 proxy quota, if one is due.
 /// Checks access, available credits, and longest-lived spending caps first
 /// (Credits -> Total -> Monthly -> Weekly -> FiveHour), matching
@@ -332,43 +339,46 @@ fn quota_warning(
     }
   }
   let low_threshold_units = cny_to_units(LowBalanceCny)
-  let mut tightest : (@protocol.ApiQuotaPeriod, Int64, Double)? = None
-  for window in quota.windows {
-    if window.limit is Some(limit) {
-      let remaining = limit - window.used
-      let remaining_units = cny_to_units(limit) - cny_to_units(window.used)
-      if remaining_units < low_threshold_units {
-        match tightest {
-          Some((_, best_units, _)) if remaining_units >= best_units => ()
-          _ => tightest = Some((window.period, remaining_units, remaining))
-        }
-      }
-    }
-  }
-  let credit_low = match quota.credits {
+  let mut tightest : LowHeadroom? = match quota.credits {
     Some(credits) => {
-      let available_units = cny_to_units(credits.available_cny)
-      if available_units < low_threshold_units {
-        Some((available_units, credits.available_cny))
+      let units = cny_to_units(credits.available_cny)
+      if units < low_threshold_units {
+        Some({ units, amount: credits.available_cny, period: None, })
       } else {
         None
       }
     }
     None => None
   }
-  match (credit_low, tightest) {
-    (Some((available_units, available)), Some((_, cap_units, _))) if available_units <=
-      cap_units => Some(LowCreditsNotice(format_credit_cny(available)))
-    (Some((_, available)), None) =>
-      Some(LowCreditsNotice(format_credit_cny(available)))
-    (_, Some((period, _, cap_remaining))) =>
+  for window in quota.windows {
+    if window.limit is Some(limit) {
+      let units = cny_to_units(limit) - cny_to_units(window.used)
+      if units < low_threshold_units {
+        let is_tighter = match tightest {
+          Some(best) => units < best.units
+          None => true
+        }
+        if is_tighter {
+          tightest = Some({
+            units,
+            amount: limit - window.used,
+            period: Some(window.period),
+          })
+        }
+      }
+    }
+  }
+  match tightest {
+    None => None
+    Some({ period: None, amount, .. }) =>
+      Some(LowCreditsNotice(format_credit_cny(amount)))
+    Some({ period: Some(period), amount, .. }) =>
       Some(
         LowQuotaNotice(
           quota_period_label(locale, period),
-          format_credit_cny(cap_remaining),
+          format_credit_cny(amount),
         ),
       )
-    (None, None) => None
   }
 }
 
