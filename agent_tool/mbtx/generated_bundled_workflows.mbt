@@ -4956,6 +4956,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      about="Packages per round (1–16, default 8).",
           #|    ),
           #|    @argparse.OptionArg(
+          #|      "max-candidates",
+          #|      action=Append,
+          #|      about="Candidates per package per round (1–99, default 8).",
+          #|    ),
+          #|    @argparse.OptionArg(
           #|      "rounds",
           #|      action=Append,
           #|      about="Stop after this many rounds (1–99).",
@@ -4963,7 +4968,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    @argparse.OptionArg(
           #|      "check-target",
           #|      action=Append,
-          #|      about="Check the combined round for this Moon target (repeatable).",
+          #|      about="Check each commit and the combined round for this Moon target.",
           #|    ),
           #|    @argparse.OptionArg(
           #|      "check-in",
@@ -4986,60 +4991,63 @@ fn bundled_workflow(name : StringView) -> String? {
           #|)
           #|
           #|///|
-          #|const DefaultPackages : Int = 8
+          #|const DefaultPackages : Int32 = 8
           #|
           #|///|
-          #|const MaxPackages : Int = 16
+          #|const MaxPackages : Int32 = 16
+          #|
+          #|///|
+          #|const DefaultCandidates : Int32 = 8
           #|
           #|///|
           #|/// Maximum number of workers this workflow runs concurrently.
-          #|const LiveWorkers : Int = 8
+          #|const LiveWorkers : Int32 = 8
           #|
           #|///|
           #|/// Children one script may start (the engine's `ScriptQuota`); a round of k
           #|/// packages takes at most 2k.
-          #|const StartQuota : Int = 128
+          #|const StartQuota : Int32 = 128
           #|
           #|///|
           #|/// Bytes of tool calls the host retains for one script (`MaxTraceBytes` in
           #|/// agent_tool/ptc). A call past it, or past `CallBudget`, is refused.
-          #|const TraceBudget : Int = 4194304
+          #|const TraceBudget : Int32 = 4194304
           #|
           #|///|
           #|/// Tool calls the host serves one script (`MaxCallsPerProgram` in
           #|/// agent_tool/ptc). A wait that times out with nothing ended counts too.
-          #|const CallBudget : Int = 1024
+          #|const CallBudget : Int32 = 1024
           #|
           #|///|
           #|/// What one package was assumed to add to the trace before any is measured:
           #|/// the second live run averaged 37.5 KB (two briefs of about 9 KB, two
           #|/// reports of about 8 KB, and the waits).
-          #|const PackageTraceBytes : Int = 48000
+          #|const PackageTraceBytes : Int32 = 48000
           #|
           #|///|
           #|/// Calls one package was assumed to take before any is measured: the second
           #|/// live run averaged 7.4, four packages a round.
-          #|const PackageCalls : Int = 16
+          #|const PackageCalls : Int32 = 16
           #|
           #|///|
           #|/// Trace kept free beyond the estimate, for a round that runs over it.
-          #|const TraceReserve : Int = 524288
+          #|const TraceReserve : Int32 = 524288
           #|
           #|///|
           #|/// Calls kept free beyond the estimate, for a round that runs over it.
-          #|const CallReserve : Int = 128
+          #|const CallReserve : Int32 = 128
           #|
           #|///|
           #|/// The host's framing around one call's arguments and result.
-          #|const TraceEntryBytes : Int = 256
+          #|const TraceEntryBytes : Int32 = 256
           #|
           #|///|
           #|/// What this script's tool calls have added to the host's retained trace.
-          #|let traced : Ref[Int] = Ref(0)
+          #|let traced : Ref[Int32] = Ref(0)
           #|
           #|///|
           #|/// The tool calls this script has made.
-          #|let called : Ref[Int] = Ref(0)
+          #|let called : Ref[Int32] = Ref(0)
           #|
           #|///|
           #|/// The host refused a call for one of its per-script limits. Nothing ran;
@@ -5053,8 +5061,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// `worked` packages: each is assumed to cost a quarter more than they
           #|/// averaged so far, and never less than the starting estimates. Rounds are
           #|/// sized by this; a round that still runs over is stopped by `HostLimit`.
-          #|fn host_room(worked : Int) -> Int {
-          #|  let room = (budget : Int, reserve : Int, used : Int, floor : Int) => {
+          #|fn host_room(worked : Int32) -> Int32 {
+          #|  let room = (budget : Int32, reserve : Int32, used : Int32, floor : Int32) => {
           #|    let measured = if worked > 0 { used * 5 / (worked * 4) } else { 0 }
           #|    let each = if measured > floor { measured } else { floor }
           #|    let left = budget - reserve - used
@@ -5091,19 +5099,21 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    @utf8.encode(arguments.stringify()).length() +
           #|    @utf8.encode(Json::object(reply).stringify()).length()
           #|  if result.is_error &&
-          #|    (result.content.contains("PTC trace budget exhausted") ||
-          #|    result.content.contains("PTC program exhausted its")) {
+          #|    (
+          #|      result.content.contains("PTC trace budget exhausted") ||
+          #|      result.content.contains("PTC program exhausted its")
+          #|    ) {
           #|    raise HostLimit(result.content)
           #|  }
           #|  result
           #|}
           #|
           #|///|
-          #|const ReviewSteps : Int = 60
+          #|const ReviewSteps : Int32 = 60
           #|
           #|///|
           #|/// The engine's limit for a worktree name: `[a-z0-9][a-z0-9-]{0,39}`.
-          #|const NameChars : Int = 40
+          #|const NameChars : Int32 = 40
           #|
           #|///|
           #|/// What workers and reviewers are told about shrinking a package's API: the
@@ -5187,12 +5197,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|  or matches it from outside.
           #|  #|
           #|  #|## Verify
-          #|  #|A shrink breaks consumers, not the package, so check the whole workspace:
-          #|  #|`moon check --deny-warn --no-mbti` from the repository root for each
-          #|  #|target the repository builds (its AGENTS.md says which; `--no-mbti` keeps
-          #|  #|the check from rewriting other packages' interface files), and check any
-          #|  #|consumer outside the workspace that `git grep` found. Then `moon test`
-          #|  #|for the package, and `moon check` (which regenerates its
+          #|  #|The workflow checks each captured commit across the requested workspaces
+          #|  #|before review. Run the package's tests and check any additional consumers
+          #|  #|you find. Run `moon check` (which regenerates its
           #|  #|pkg.generated.mbti) and `moon fmt` with the package path only. The
           #|  #|package's pkg.generated.mbti may only lose lines, or change
           #|  #|`pub(all)` to `pub`.
@@ -5210,6 +5217,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    excludes: values("exclude").map(directory),
           #|    skips: values("skip").map(directory),
           #|    max_packages: max_packages.unwrap_or(DefaultPackages),
+          #|    max_candidates: values("max-candidates")
+          #|    .map(v => count("--max-candidates", v, 99))
+          #|    .last()
+          #|    .unwrap_or(DefaultCandidates),
           #|    rounds,
           #|    checks: values("check-target"),
           #|    check_dirs: values("check-in").map(directory),
@@ -5294,8 +5305,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  excludes : Array[String]
           #|  /// Single packages left alone.
           #|  skips : Array[String]
-          #|  max_packages : Int
-          #|  rounds : Int?
+          #|  max_packages : Int32
+          #|  max_candidates : Int32
+          #|  rounds : Int32?
           #|  checks : Array[String]
           #|  /// Separate workspaces whose check also gates a combined round.
           #|  check_dirs : Array[String]
@@ -5319,7 +5331,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// markers are files in this worktree's git directory, looked up by path:
           #|/// as revisions, a branch named `MERGE_HEAD` would resolve too.
           #|async fn idle() -> Unit {
-          #|  for operation in [
+          #|  for
+          #|    operation in [
           #|      ("MERGE_HEAD", "merge"),
           #|      ("CHERRY_PICK_HEAD", "cherry-pick"),
           #|      ("REVERT_HEAD", "revert"),
@@ -5348,6 +5361,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|) -> Unit {
           #|  // Packages given up this run: never offered again, so the rounds end.
           #|  let skipped : Array[String] = []
+          #|  let retry : Array[String] = []
           #|  // The items each package's last accepted change was given; any of them
           #|  // still listed afterwards means the change did not resolve it.
           #|  let given : Map[String, Array[String]] = Map([])
@@ -5362,15 +5376,13 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  }
           #|  // Children started and the tokens they spent, counted as they happen, so
           #|  // a round the host stops still counts.
-          #|  let started : Ref[Int] = Ref(0)
-          #|  let tokens : Ref[Int] = Ref(0)
+          #|  let started : Ref[Int32] = Ref(0)
+          #|  let tokens : Ref[Int32] = Ref(0)
           #|  // Packages given to workers so far, to measure what one costs the trace.
           #|  let mut worked = 0
           #|  let mut round = 0
           #|  let mut ending = ""
-          #|  // The run stopped at the host's limits, before a call or at a refusal:
-          #|  // it prints its continuation even when a round recorded failures.
-          #|  let mut limited = false
+          #|  let mut resumable = true
           #|  for ;; {
           #|    if options.rounds is Some(limit) && round >= limit {
           #|      ending = "stopped: --rounds \{limit}"
@@ -5378,9 +5390,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|    let (analyzed, unmapped) = analyze(kits)
           #|    if unmapped is [_, ..] {
-          #|      println(
-          #|        "  not in this checkout: \{unmapped.join(" ")}",
-          #|      )
+          #|      println("  not in this checkout: \{unmapped.join(" ")}")
           #|    }
           #|    let packages = analyzed.filter(pkg => within(pkg.dir, options.paths))
           #|    let open : Array[Package] = []
@@ -5419,7 +5429,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    let fits = host_room(worked)
           #|    guard fits > 0 else {
           #|      ending = "stopped: the host's call or trace budget is spent"
-          #|      limited = true
           #|      break
           #|    }
           #|    round += 1
@@ -5430,18 +5439,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    if fits < limit {
           #|      limit = fits
           #|    }
-          #|    let works = select(open, limit)
+          #|    let works = select(open, limit, options.max_candidates)
           #|    worked += works.length()
           #|    println(
           #|      "round \{round}: packages=\{open.length()} chosen=\{works.length()}",
           #|    )
-          #|    work_and_review(works, base, options.focus, failures, started, tokens) catch {
+          #|    work_and_review(works, base, options, failures, started, tokens) catch {
           #|      HostLimit(why) => {
           #|        // Nothing of this round is kept: its packages are neither given nor
           #|        // skipped, so the continuation offers them again.
           #|        println("round \{round}: stopped by the host: \{first_line(why)}")
           #|        ending = "stopped: the host refused a call in round \{round}"
-          #|        limited = true
           #|        break
           #|      }
           #|      error => raise error
@@ -5453,6 +5461,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        given[work.pkg.dir] = work.pkg.candidates.map(row => row.code)
           #|      } else {
           #|        skipped.push(work.pkg.dir)
+          #|        if work.review is Unreviewed(_) {
+          #|          retry.push(work.pkg.dir)
+          #|        }
           #|      }
           #|    }
           #|    guard accepted is [_, ..] else {
@@ -5470,6 +5481,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        "round \{round}: the accepted changes do not combine: \{why}",
           #|      )
           #|      ending = "stopped: round \{round} does not combine"
+          #|      resumable = false
           #|      break
           #|    }
           #|    let tip = run("git", ["rev-parse", "HEAD"]).trim().to_owned()
@@ -5489,9 +5501,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|    // Each package was checked alone; this is the first check of them
           #|    // together.
-          #|    if combined_check(options.checks, options.check_dirs) is Some(why) {
+          #|    if options.check_workspace() is Some(why) {
           #|      failures.push("round \{round} (\{branch}) fails its check: \{why}")
           #|      ending = "stopped: round \{round} fails its check"
+          #|      resumable = false
           #|      break
           #|    }
           #|    let api = api_change(base, tip)
@@ -5503,6 +5516,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|          Err(why) => {
           #|            failures.push("round \{round}: \{why}")
           #|            ending = "stopped: round \{round} was not published"
+          #|            resumable = false
           #|            println("round \{round}: tip=\{short(tip)} pr=\{why}")
           #|            break
           #|          }
@@ -5528,13 +5542,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  )
           #|  // A run that stopped short, or gave packages up, can go on from its last
           #|  // round: check out that branch and run again with these arguments.
-          #|  if (failures is [] || limited) && ending != "fixed point" {
+          #|  if resumable && ending != "fixed point" {
           #|    let last = match stack {
           #|      [.., (branch, _)] => Some(branch)
           #|      [] => None
           #|    }
+          #|    if retry is [_, ..] {
+          #|      println("retry on continuation: \{retry.map(shown).join(" ")}")
+          #|    }
+          #|    let skips = skipped.filter(dir => !retry.contains(dir))
           #|    println(
-          #|      "continue from \{last.unwrap_or(start)}: \{continuation(options, last, skipped)}",
+          #|      "continue from \{last.unwrap_or(start)}: \{continuation(options, last, skips)}",
           #|    )
           #|  }
           #|  guard failures is [] else {
@@ -5556,6 +5574,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  }
           #|  if options.max_packages != DefaultPackages {
           #|    args.append(["--max-packages", options.max_packages.to_string()])
+          #|  }
+          #|  if options.max_candidates != DefaultCandidates {
+          #|    args.append(["--max-candidates", options.max_candidates.to_string()])
           #|  }
           #|  for target in options.checks {
           #|    args.append(["--check-target", target])
@@ -6160,7 +6181,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// The counts of a usage comment `usage: N (M in test)`: uses from other
           #|/// packages, and how many of them are in tests.
-          #|fn usage(comment : StringView) -> (Int, Int)? {
+          #|fn usage(comment : StringView) -> (Int32, Int32)? {
           #|  guard comment.strip_prefix("usage: ") is Some(rest) &&
           #|    rest.split_once(" (") is Some((total, rest)) &&
           #|    rest.split_once(" in test") is Some((tests, _)) else {
@@ -6174,7 +6195,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// A decimal count, or None when the text is not one.
-          #|fn number(text : StringView) -> Int? {
+          #|fn number(text : StringView) -> Int32? {
           #|  guard !text.is_empty() else { return None }
           #|  let mut result = 0
           #|  for char in text {
@@ -6288,7 +6309,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// The packages with the most candidates (ties by directory), at most `limit`.
-          #|fn select(packages : Array[Package], limit : Int) -> Array[Work] {
+          #|fn select(
+          #|  packages : Array[Package],
+          #|  limit : Int32,
+          #|  max_candidates : Int32,
+          #|) -> Array[Work] {
           #|  let ranked = packages.copy()
           #|  ranked.sort_by((a, b) => {
           #|    match b.candidates.length().compare(a.candidates.length()) {
@@ -6304,7 +6329,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        limit
           #|      }] => {
           #|      {
-          #|        pkg,
+          #|        pkg: { ..pkg, candidates: pkg.candidates[:max_candidates].to_owned(), },
           #|        name: worktree_name(pkg.dir),
           #|        worker: "not started",
           #|        change: None,
@@ -6343,7 +6368,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// 32-bit FNV-1a over the text's characters, as 8 hex digits.
           #|fn short_hash(text : String) -> String {
-          #|  let mut hash : UInt = 2166136261
+          #|  let mut hash : UInt32 = 2166136261
           #|  for char in text {
           #|    hash = (hash ^ char.to_int().reinterpret_as_uint()) * 16777619
           #|  }
@@ -6365,10 +6390,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|async fn work_and_review(
           #|  works : Array[Work],
           #|  head : String,
-          #|  focus : String,
+          #|  options : Options,
           #|  failures : Array[String],
-          #|  started : Ref[Int],
-          #|  tokens : Ref[Int],
+          #|  started : Ref[Int32],
+          #|  tokens : Ref[Int32],
           #|) -> Unit {
           #|  let live : Map[String, Role] = Map([])
           #|  let mut next = 0
@@ -6377,13 +6402,14 @@ fn bundled_workflow(name : StringView) -> String? {
           #|          live.values().filter(role => role is Worker(_)).count() < LiveWorkers {
           #|      let index = next
           #|      next += 1
-          #|      match start_worker(works[index], focus) {
+          #|      match start_worker(works[index], options) {
           #|        Running(id) => {
           #|          started.val += 1
           #|          live[id] = Worker(index)
           #|        }
           #|        Refused(why) => {
           #|          works[index].worker = "not started: \{why}"
+          #|          works[index].review = Unreviewed("worker was not started")
           #|          failures.push(
           #|            "the worker for \{shown(works[index].pkg.dir)} was not started",
           #|          )
@@ -6416,6 +6442,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        Worker(index) => {
           #|          let work = works[index]
           #|          if end.report is None {
+          #|            work.review = Unreviewed("worker did not report")
           #|            failures.push(
           #|              "the worker for \{shown(work.pkg.dir)} did not report",
           #|            )
@@ -6425,9 +6452,21 @@ fn bundled_workflow(name : StringView) -> String? {
           #|            Ok(change) => {
           #|              work.worker = "committed \{short(change.commit)}"
           #|              work.change = Some(change)
+          #|              // Use the coordinator's writable checkout for prebuild outputs.
+          #|              // Restore the round base before launching another child.
+          #|              ignore(run("git", ["checkout", "-q", "--detach", change.commit]))
+          #|              let why = options.check_workspace()
+          #|              ignore(run("git", ["checkout", "-q", "--detach", head]))
+          #|              if why is Some(failure) {
+          #|                work.review = Rejected("package validation failed: \{failure}")
+          #|                failures.push(
+          #|                  "the commit for \{shown(work.pkg.dir)} failed validation",
+          #|                )
+          #|                continue
+          #|              }
           #|              let launch = start(
           #|                "explore",
-          #|                review_input(work, change),
+          #|                review_input(work, change, options),
           #|                "shrink:review-\{shown(work.pkg.dir)}",
           #|                ReviewSteps,
           #|              )
@@ -6466,7 +6505,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// Start the worker for `work`, in its own worktree, allowed to change only
           #|/// its package's source, its interface file and its `exports.mbt`.
-          #|async fn start_worker(work : Work, focus : String) -> Launch {
+          #|async fn start_worker(work : Work, options : Options) -> Launch {
           #|  let dir = shown(work.pkg.dir)
           #|  let (at, last) = match work.pkg.dir.rev_split_once("/") {
           #|    _ if work.pkg.dir.is_empty() => ("", "root")
@@ -6490,10 +6529,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    }
           #|  }
           #|  let rows = rendered(work.pkg.candidates)
-          #|  let focus = if focus.is_empty() {
+          #|  let focus = if options.focus.is_empty() {
           #|    ""
           #|  } else {
-          #|    "\nEmphasis from the user (never a reason to break the guidance): \{focus}\n"
+          #|    "\nEmphasis from the user (never a reason to break the guidance): \{options.focus}\n"
           #|  }
           #|  let task =
           #|    $|Shrink the public API of the MoonBit package `\{dir}` of this repository, following the guidance in your context. You work in your own git worktree; your change is combined with other packages' changes into one pull request.
@@ -6508,7 +6547,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|- Resolve each candidate one of the four ways in the guidance, and nothing else: no unrelated cleanup.
           #|    $|- First read the AGENTS.md files on the path from the repository root to `\{dir}`, and the guidance they link, and run the validation they require.
           #|    $|- Before any visibility change, `git grep -n -w <name>` the whole repository for uses the analyzer cannot see.
-          #|    $|- At least run `moon check --deny-warn --no-mbti` from the repository root (the whole workspace) for every target the repository builds, and `moon test` for the package. Then run `moon check` (without `--no-mbti`, so it regenerates pkg.generated.mbti) and `moon fmt` with the package path only, never over the whole module (a newer toolchain can rewrite other packages' files, which makes the change unmergeable). Confirm pkg.generated.mbti only lost lines.
+          #|    $|- Run the package tests, regenerate its interface and format the package. Inspect consumers in these workspaces, including inferred record construction. The workflow runs these checks on your captured commit before review: \{options.check_description()}.
           #|    $|- Report status done only when every required check passed. In summary, list every candidate and what you did with it (dropped pub, deleted, narrowed, or moved to exports.mbt with its reason). Name each command and its result in verification.
           #|  let started = tool("subagent", {
           #|    "kind": "worker",
@@ -6572,7 +6611,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// The reviewer's brief: the change by reference, the candidates it had to
           #|/// resolve, the author's claim kept apart from the criteria, and how to
           #|/// answer.
-          #|fn review_input(work : Work, change : Change) -> Json {
+          #|fn review_input(work : Work, change : Change, options : Options) -> Json {
           #|  let rows = rendered(work.pkg.candidates)
           #|  let query =
           #|    $|Review ONE change another agent made to shrink the public API of a MoonBit package, and decide whether it should be published. Review nothing else.
@@ -6581,6 +6620,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|Package: \{shown(work.pkg.dir)}
           #|    $|Base: \{change.base}
           #|    $|Commit: \{change.commit}
+          #|    $|Passed on this commit: \{options.check_description()}. Inspect consumer uses in these workspaces.
           #|    $|It is not checked out. Read it as git objects: `git diff \{change.base} \{change.commit}` for the patch, `git show \{change.commit}:<file>` for a file after it and `git show \{change.base}:<file>` before it. `git grep <name> \{change.base}` searches the whole repository as it was. To build it, check it out with `git worktree add --detach <a directory in your scratch lab> \{change.commit}`; never create a branch.
           #|    $|
           #|    $|## The candidates it had to resolve
@@ -6600,7 +6640,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|Look for a reason to reject first. The first line of your answer must be exactly one of
           #|    $|VERDICT: ACCEPT
           #|    $|VERDICT: REJECT
-          #|    $|followed by your reasoning. Cite each problem with its file, line and a short note.
+          #|    $|followed by your reasoning. Submit the answer with the report tool. Cite each problem with its file, line and a short note.
           #|  { "query": query, "hints": Guidance }
           #|}
           #|
@@ -6646,32 +6686,37 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// Check the combined round: `moon check --deny-warn --no-mbti` once per
-          #|/// target (or once with no target), then once in each separate workspace in
-          #|/// `dirs`. `--no-mbti` keeps the check from rewriting interface files in the
-          #|/// checkout. The first failure's first lines, if any.
-          #|async fn combined_check(
-          #|  targets : Array[String],
-          #|  dirs : Array[String],
-          #|) -> String? {
-          #|  let runs : Array[(Array[String], String)] = if targets is [] {
-          #|    [([], ".")]
-          #|  } else {
-          #|    [
-          #|      for target in targets => (["--target", target], ".")
-          #|    ]
+          #|/// Each check's arguments, working directory and display name.
+          #|fn Options::check_commands(
+          #|  self : Options,
+          #|) -> Array[(Array[String], String, String)] {
+          #|  let check = ["check", "--deny-warn", "--no-mbti"]
+          #|  let commands = []
+          #|  let add = (args : Array[String], cwd : String) => {
+          #|    let location = if cwd == "." { "" } else { " (in \{cwd})" }
+          #|    commands.push((args, cwd, "moon \{args.join(" ")}\{location}"))
           #|  }
-          #|  for dir in dirs {
-          #|    runs.push(([], shown(dir)))
+          #|  if self.checks.is_empty() {
+          #|    add(check, ".")
           #|  }
-          #|  for entry in runs {
-          #|    let (target, cwd) = entry
-          #|    let args = ["check", "--deny-warn", "--no-mbti", ..target]
-          #|    let command = if cwd == "." {
-          #|      "moon \{args.join(" ")}"
-          #|    } else {
-          #|      "moon \{args.join(" ")} (in \{cwd})"
-          #|    }
+          #|  for target in self.checks {
+          #|    add([..check, "--target", target], ".")
+          #|  }
+          #|  for dir in self.check_dirs {
+          #|    add(check, shown(dir))
+          #|  }
+          #|  commands
+          #|}
+          #|
+          #|///|
+          #|fn Options::check_description(self : Options) -> String {
+          #|  self.check_commands().map(command => command.2).join("; ")
+          #|}
+          #|
+          #|///|
+          #|async fn Options::check_workspace(self : Options) -> String? {
+          #|  for entry in self.check_commands() {
+          #|    let (args, cwd, command) = entry
           #|    let checked = @shell.Cmd("moon", args, cwd~).output(
           #|      timeout_ms=1800000,
           #|      max_output_bytes=16777216,
@@ -6892,8 +6937,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// What a running child is to the work loop.
           #|priv enum Role {
-          #|  Worker(Int)
-          #|  Reviewer(Int)
+          #|  Worker(Int32)
+          #|  Reviewer(Int32)
           #|}
           #|
           #|///|
@@ -6902,7 +6947,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  kind : String,
           #|  input : Json,
           #|  label : String,
-          #|  max_steps : Int,
+          #|  max_steps : Int32,
           #|) -> Launch {
           #|  let started = tool("subagent", {
           #|    "kind": kind,
@@ -6939,7 +6984,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  report : Json?
           #|  subagent : Json
           #|  outcome : String
-          #|  tokens : Int
+          #|  tokens : Int32
           #|}
           #|
           #|///|

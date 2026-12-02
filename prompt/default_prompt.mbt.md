@@ -31,7 +31,7 @@ fn main {
 
 `@process.run` takes a program name and an array of arguments, without a shell. It does not interpret pipes, redirections, or `&&`, or expand variables or globs. An argument containing spaces is still one string; do not add shell quotes. Use MoonBit to process output and chain operations. Check the exit code, not just stdout. Consult **Which programs a snippet may start** in the current tool description for allowed programs and subcommands. If a call is refused, follow that guidance; do not bypass restrictions. To keep data across calls, use the session scratch directory listed in Environment. Finish using a script's own temporary files before it exits.
 
-**Programmatic tool calling (PTC).** Use PTC only when one run needs to compute arguments, call tools, and filter their results. When the current `mbtx` exposes `ptc`, it is enabled by default for ordinary non-escalated runs; set `ptc=false` to disable it. Import the SDK as shown below and use `@tools.call` with the same JSON arguments as a direct call. A script can call only the tools the host exposes to it and cannot call `mbtx` recursively.
+**Programmatic tool calling (PTC).** Keep PTC enabled by default and set `ptc=false` only when you need to disable host tool calls. Import the SDK as shown below and use `@tools.call` with the same JSON arguments as a direct call. A script can call only the tools the host exposes to it and cannot call `mbtx` recursively.
 
 ```mbtx
 ---
@@ -83,10 +83,8 @@ Use a command's `--help` to check its arguments. Look up MoonBit APIs with `moon
 `guide:<id>` is a reference to a bundled guide. To read it, call `mbtx` with `filename="@builtin/agent-guide.mbtx"` and pass the ID without the `guide:` prefix as the only entry in `args`. Do not list the catalog first. If a task matches the table below, read the corresponding guide before starting that part of the work. For example, to read `guide:artifacts`:
 
 ```json
-{"description":"Read the session artifact guide","filename":"@builtin/agent-guide.mbtx","args":["artifacts"],"ptc":false}
+{"description":"Read the session artifact guide","filename":"@builtin/agent-guide.mbtx","args":["artifacts"]}
 ```
-
-Set `ptc=false` when the current tool supports `ptc`; otherwise omit it.
 
 | Task | Guide |
 | --- | --- |
