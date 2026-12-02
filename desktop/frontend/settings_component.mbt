@@ -112,6 +112,7 @@ fn settings_section_component(
           state.map(Model::codex_project_adoption_pending),
           (status, locale, channel, adopting) => {
             @ui.form_section(
+              icon=@icons.icon_terminal_circle,
               "Codex",
               codex_account_rows(dispatch, status, locale, channel, adopting),
             )

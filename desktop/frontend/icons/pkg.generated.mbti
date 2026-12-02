@@ -186,6 +186,8 @@ pub fn icon_tasklist() -> @html.Html
 
 pub fn icon_terminal() -> @html.Html
 
+pub fn icon_terminal_circle() -> @html.Html
+
 pub fn icon_tools() -> @html.Html
 
 pub fn icon_trash() -> @html.Html
