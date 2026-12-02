@@ -7050,7 +7050,7 @@ fn bundled_workflow(name : StringView) -> String? {
         (
           #|---
           #|import {
-          #|  "moonbitlang/openseek_tools@0.4.2" @openseek_tools,
+          #|  "moonbitlang/openseek_tools@0.4.2",
           #|  "moonbitlang/core/argparse",
           #|  "moonbitlang/core/async",
           #|  "moonbitlang/core/async/process",
