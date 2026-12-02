@@ -17,7 +17,7 @@ fn main {
   let mut checked = 0
   for
     directory in [
-      "share/workflow", "share/examples", "share/artifact", "prompt/examples",
+      "share/workflow", "share/artifact", "prompt/examples", "cmd/openseek",
     ] {
     let scripts = @fs.readdir(directory, sort=true).filter(name => {
       name.has_suffix(".mbtx")

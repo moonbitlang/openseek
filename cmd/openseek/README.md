@@ -208,7 +208,7 @@ Each attempt gets its own worktree, index and `HEAD`. A plain `cp -R` of a
 checkout that is itself a linked worktree keeps its `.git` pointer, so the
 copies would share the original's index and interfere with each other.
 
-[`share/examples/best-of-n.mbtx`](../../share/examples/best-of-n.mbtx) is the
+[`cmd/openseek/best-of-n.mbtx`](best-of-n.mbtx) is the
 same as a MoonBit script (`moon run best-of-n.mbtx`): it creates the worktrees,
 runs the attempts concurrently, and reports which ones completed, from `run`'s
 exit status.
