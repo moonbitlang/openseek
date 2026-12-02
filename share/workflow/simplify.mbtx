@@ -1,6 +1,7 @@
 ---
 import {
   "moonbitlang/openseek_tools@0.4.2" @openseek_tools,
+  "moonbitlang/core/argparse",
   "moonbitlang/core/async",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
@@ -16,26 +17,53 @@ import {
 /// package makes the change in its own worktree, a fresh explore child
 /// reviews each change, and each accepted one is pushed and opened as its own
 /// pull request, never merged (docs/plans/simplify-swarm.md).
-const Usage : String =
-  #|usage: @builtin/simplify.mbtx [width] [--path DIR ...] [--scouts N] [--max-prs N]
-  #|                              [--rounds N] [--pr | --no-pr] [--] [FOCUS...]
-  #|
-  #|Sweeps this repository's MoonBit packages for safe, obvious
-  #|simplifications. Scouts list candidates, one worker per chosen package
-  #|makes the change in its own worktree, a fresh reviewer reads each change,
-  #|and each accepted change is pushed and opened as its own pull request.
-  #|Run at the repository root. Publishing fetches the base from origin and
-  #|requires gh authentication. Workers use isolated worktrees at that commit.
-  #|Needs an OpenSeek session that can start subagents.
-  #|
-  #|--path DIR (repeatable) sweeps only packages under DIR. --scouts N runs N
-  #|scouts (default and maximum 16). --max-prs N changes at most N packages
-  #|per round (default and maximum 16). --rounds N consumes the ranked queue
-  #|for up to N rounds (default and maximum 4), stopping when empty. A leading
-  #|number sets both --scouts and --max-prs. --pr publishes accepted changes
-  #|(the default). --no-pr keeps accepted changes on
-  #|their local branches and reads cached origin refs (HEAD in a local-only
-  #|repository). FOCUS, joined with spaces, is an emphasis for scouts and workers.
+let simplify_command : @argparse.Command = @argparse.Command(
+  "@builtin/simplify.mbtx",
+  about=(
+    #|Sweep MoonBit packages from the repository root with OpenSeek subagents.
+    #|A leading width (1–16) sets both --scouts and --max-prs.
+    #|Each accepted package gets its own pull request. Publishing fetches the base
+    #|from origin and requires gh authentication. With --no-pr the sweep uses
+    #|cached origin refs (HEAD in a local-only repository) and keeps local branches.
+  ),
+  flags=[
+    @argparse.FlagArg(
+      "pr",
+      negatable=true,
+      about="Publish accepted changes (default).",
+    ),
+  ],
+  options=[
+    @argparse.OptionArg(
+      "path",
+      action=Append,
+      about="Sweep packages under this directory (repeatable).",
+    ),
+    @argparse.OptionArg(
+      "scouts",
+      action=Append,
+      about="Number of scouts (1–16, default 16).",
+    ),
+    @argparse.OptionArg(
+      "max-prs",
+      action=Append,
+      about="Packages to attempt per round (1–16, default 16).",
+    ),
+    @argparse.OptionArg(
+      "rounds",
+      action=Append,
+      about="Maximum rounds (1–4, default 4).",
+    ),
+  ],
+  positionals=[
+    @argparse.PositionArg(
+      "focus",
+      num_args=@argparse.ValueRange(lower=0),
+      allow_hyphen_values=true,
+      about="Emphasis for scouts and workers. Use -- before literal numbers or options.",
+    ),
+  ],
+)
 
 ///|
 const MaxScouts : Int32 = 16
@@ -67,6 +95,9 @@ const Guidance : String =
   #|clear, and never trade an invariant for fewer lines.
   #|
   #|## Worth doing
+  #|- Use `moonbitlang/core/argparse` for a hand-written CLI option loop when
+  #|  the command's help, errors, defaults, repeated options and literal
+  #|  arguments after `--` can keep their existing behavior.
   #|- Patterns that bind what a check guarded: `guard parts is [name, value]`,
   #|  `if xs is [.., last] && last.ok`, `argv is ["env", ..]`,
   #|  `[..s.split("=")] is [key, _, ..]`, string patterns such as
@@ -131,61 +162,64 @@ const VerifyChange : String =
   #|confirms a method resolves on the receiver's type before you call it.
 
 ///|
+priv struct SweepOptions {
+  paths : Array[String]
+  scouts : Int32
+  max_prs : Int32
+  rounds : Int32
+  publish : Bool
+  focus : StringView
+}
+
+///|
+fn sweep_options(argv : ArrayView[String]) -> SweepOptions raise {
+  let (width, args) = match argv {
+    [n, .. rest] if !n.is_empty() && n.iter().all(c => c >= '0' && c <= '9') =>
+      (Some(count("width", n, MaxScouts)), rest)
+    _ => (None, argv)
+  }
+  let matches = simplify_command.parse(argv=args)
+  let values = (name : String) => matches.values.get_or_default(name, [])
+  fn limit(name : String, maximum : Int32, fallback : Int32) -> Int32 raise {
+    values(name).fold(init=fallback, (_, raw) => {
+      count("--\{name}", raw, maximum)
+    })
+  }
+  {
+    paths: values("path").map(directory),
+    scouts: limit("scouts", MaxScouts, width.unwrap_or(MaxScouts)),
+    max_prs: limit("max-prs", MaxPrs, width.unwrap_or(MaxPrs)),
+    rounds: limit("rounds", 4, 4),
+    publish: matches.flags.get_or_default("pr", true),
+    focus: values("focus").join(" ").trim(),
+  }
+}
+
+///|
+test "simplify width, overrides, and literal focus" {
+  let defaults = sweep_options([])
+  assert_eq(defaults.scouts, 16)
+  assert_eq(defaults.max_prs, 16)
+  assert_eq(defaults.rounds, 4)
+  assert_true(defaults.publish)
+  let options = sweep_options([
+    "3", "--scouts", "2", "--path", "./src/", "--path", "other dir", "--rounds",
+    "4", "--rounds", "1", "--pr", "--no-pr", "parser", "--", "--help", "2",
+  ])
+  assert_eq(options.scouts, 2)
+  assert_eq(options.max_prs, 3)
+  assert_eq(options.paths, ["src", "other dir"])
+  assert_eq(options.rounds, 1)
+  assert_false(options.publish)
+  assert_eq(options.focus, "parser --help 2")
+  assert_eq(sweep_options(["--", "3"]).focus, "3")
+}
+
+///|
 fn main {
-  let paths : Array[String] = []
-  let mut scouts = MaxScouts
-  let mut max_prs = MaxPrs
-  let mut rounds = 4
-  let mut publish = true
-  let words : Array[String] = []
-  let args = match @env.args()[1:] {
-    [n, .. rest] if !n.is_empty() && n.iter().all(c => c >= '0' && c <= '9') => {
-      scouts = count("width", n, MaxScouts)
-      max_prs = scouts
-      rest
-    }
-    args => args
-  }
-  for args = args {
-    match args {
-      [] => break
-      ["--help" | "-h", ..] => {
-        println(Usage)
-        return
-      }
-      ["--path", dir, .. rest] => {
-        paths.push(directory(dir))
-        continue rest
-      }
-      ["--scouts", value, .. rest] => {
-        scouts = count("--scouts", value, MaxScouts)
-        continue rest
-      }
-      ["--max-prs", value, .. rest] => {
-        max_prs = count("--max-prs", value, MaxPrs)
-        continue rest
-      }
-      ["--rounds", value, .. rest] => {
-        rounds = count("--rounds", value, 4)
-        continue rest
-      }
-      ["--pr" | "--no-pr" as mode, .. rest] => {
-        publish = mode == "--pr"
-        continue rest
-      }
-      ["--path" | "--scouts" | "--max-prs" | "--rounds" as flag] =>
-        fail("\{flag} needs a value\n\{Usage}")
-      ["--", .. rest] => {
-        words.append(rest.to_owned())
-        break
-      }
-      [word, .. rest] => {
-        words.push(word)
-        continue rest
-      }
-    }
-  }
-  let focus = words.join(" ").trim()
+  let { paths, scouts, max_prs, rounds, publish, focus, } = sweep_options(
+    @env.args()[1:],
+  )
   // Preflight: everything that would stop the run is checked before any
   // child starts, so a run that cannot finish spends no tokens.
   let prefix = run("git", ["rev-parse", "--show-prefix"]).trim()
@@ -1416,9 +1450,12 @@ async fn read_end(id : String) -> End {
 ///|
 /// A count argument from 1 to `maximum`.
 fn count(flag : String, value : String, maximum : Int32) -> Int32 raise {
-  let usage = "\{flag} takes a number from 1 to \{maximum}\n\{Usage}"
-  let result = @string.parse_int(value) catch { _ => fail(usage) }
-  guard result >= 1 && result <= maximum else { fail(usage) }
+  let parsed = Some(@string.parse_int(value)) catch { _ => None }
+  guard parsed is Some(result) && result >= 1 && result <= maximum else {
+    fail(
+      "\{flag} takes a number from 1 to \{maximum}\n\{simplify_command.render_help()}",
+    )
+  }
   result
 }
 

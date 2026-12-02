@@ -363,7 +363,7 @@ fn tui_slash_commands() -> Array[@ui.SlashCommandSpec] {
     ),
     SlashCommandSpec(
       name="simplify",
-      description="sweep the repository for simplifications, one PR per package: /simplify [focus]",
+      description="sweep packages for simplifications: /simplify [width] [options] [-- focus]",
       multiline_arguments=true,
     ),
     SlashCommandSpec(

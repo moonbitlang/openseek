@@ -96,12 +96,14 @@ base with the default branch; the focus text, if any, becomes the review
 criteria. It sends the same prompt as Desktop's `/ultrareview`, which the
 transcript shows as the turn's prompt, and runs only while no task is running.
 
-`/simplify [width] [--rounds N] [--pr | --no-pr] [focus]` starts a turn that asks the agent to run the bundled
-simplify sweep (`@builtin/simplify.mbtx`), which opens one pull request per
-package it simplifies; the focus text, if any, is passed to the workflow. It
-sends the same prompt as Desktop's `/simplify`. For example,
-`/simplify 16 --rounds 4 --pr` scouts once and processes up to 16 distinct
-packages per round until the queue is empty or four rounds have run. Workers start in isolated
+`/simplify [width] [options] [-- focus]` runs the same bundled sweep as
+Desktop. Use `/simplify --help` to see all options. For example,
+`/simplify 4 --path "core libs" --no-pr -- pattern matching` asks four scouts
+to look under `core libs`, attempts up to four packages per round and keeps
+accepted changes on local branches. Repeat `--path DIR` to include another
+directory. Use `--scouts N` or `--max-prs N` to override either limit, and
+`--rounds N` to set the round limit (1–4). By default the sweep opens one
+pull request per accepted package. Workers start in isolated
 worktrees at the fetched origin base, including when the session checkout
 has local edits or commits. The workflow reports the selected branch and commit.
 

@@ -165,7 +165,12 @@ commit. `--pr` explicitly selects publication, the default. `--no-pr` uses cache
 packages among them and cite candidates. Packages are ranked once by candidate
 count. In each round, up to 16 queued packages each get a parallel `worker` in its own worktree, allowed to change only
 that package's source files. Set `--scouts N` or `--max-prs N` to lower the
-scout or per-round package count respectively. A leading width sets both.
+scout or per-round package count respectively. A leading width (1–16) sets both
+defaults. For example, `/simplify 4 --scouts 2 --path "core libs" --no-pr -- pattern matching`
+uses two scouts and attempts up to four packages per round under `core libs`.
+Everything after `--` is focus text, including numbers and option names.
+`/simplify --help` shows the generated usage before repository preflight.
+See the [executable CLI examples](../../tests/cram/simplify-workflow.md).
 `--rounds N` allows 1 to 4 rounds (default 4). Each candidate package gets one worker.
 If a reviewer returns no report, the workflow retries once on the same commit when
 capacity permits. Other packages continue if the retry fails. An empty queue
