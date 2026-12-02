@@ -647,8 +647,13 @@ button.composer-worktree:hover {
   min-width: 0;
 }
 
-.composer-followup:empty {
+.composer-followup:empty,
+.composer-followup .composer-model-glyph {
   display: none;
+}
+
+.composer-followup .composer-model {
+  background: transparent;
 }
 
 /* Do not establish a containing block here: .composer-git-menu must measure
@@ -867,6 +872,7 @@ button.composer-worktree:hover {
    the editor panel. Shared anchor positioning prefers below and flips when
    needed. */
 .composer-picker-menu {
+  overscroll-behavior-y: none;
   width: max-content;
   min-width: min(170px, calc(100cqi - 20px));
   max-width: min(340px, calc(100cqi - 20px));
