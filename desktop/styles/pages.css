@@ -741,8 +741,6 @@ button.archived-chat-open:hover .archived-chat-title {
 .skill-preview-markdown h2 { font-size: 1.18em; }
 .skill-preview-markdown h3 { font-size: 1.08em; }
 
-.skill-preview-markdown p { margin: 0.55em 0; }
-
 .skill-preview-markdown ul,
 .skill-preview-markdown ol {
   margin: 0.45em 0;

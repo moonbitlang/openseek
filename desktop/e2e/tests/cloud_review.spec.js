@@ -72,6 +72,7 @@ test('Cloud review shares diff, selected-change context and feedback with the ow
   await expect(page.getByRole('tree', { name: 'Git commit history' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('cloud-review-list.png') });
   await changedMain(page).click();
+  await page.getByRole('button', { name: 'Hide file tree', exact: true }).click();
   await page.getByRole('button', { name: 'Line diff', exact: true }).click();
   await expect(diff(page)).toContainText('working tree');
   cloud.device.workingFiles['src/main.mbt'] = cloud.device.workingFiles['src/main.mbt'].replace('working tree', 'working tree refreshed');

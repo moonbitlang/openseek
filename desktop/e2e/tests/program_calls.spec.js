@@ -26,13 +26,16 @@ test('PTC results retain nested call summaries and interruptions across reload (
   await app.goto();
   await app.openSession();
   for (let pass = 0; pass < 2; pass++) {
-    // No newer assistant prose follows these calls, so the latest group
-    // is directly expanded both on initial load and after reload.
-    const group = page.locator('#transcript .minimal-tools-live');
+    // Multi-call minimal groups start folded on both initial load and reload.
+    const group = page.locator('#transcript .minimal-tools');
     await expect(group).toBeVisible();
-    await expect(group.locator(':scope > summary')).toHaveCount(0);
+    await expect(group).not.toHaveAttribute('open', '');
+    await expect(group.locator(':scope > summary > .minimal-summary-text')).toHaveText('web_search');
+    await group.locator(':scope > summary').click();
+    await expect(group).toHaveAttribute('open', '');
     const calls = group.locator('.minimal-call');
     await expect(calls).toHaveCount(3);
+    await expect(calls.first()).toBeVisible();
     await expect(calls.nth(0).locator('.minimal-call-caption')).toHaveText('Update note');
     await expect(calls.nth(1).locator('.minimal-call-caption')).toHaveText('edit');
     await expect(calls.nth(1)).not.toContainText('before');

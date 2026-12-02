@@ -402,7 +402,8 @@ fn pdf_feedback_endpoint(
       ([] : FixedArray[@js.Value]),
     )
     guard node.to_option() is Some(node) else { return None }
-    let length = node.get_node_value().length()
+    guard node.get_node_value() is Some(value) else { return None }
+    let length = value.length()
     if remaining <= length {
       return Some((node, remaining))
     }

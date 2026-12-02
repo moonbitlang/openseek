@@ -193,6 +193,7 @@ async fn run_serve(
       api_key~,
       deepseek_api_key?=@options.deepseek_api_key(matches),
       api_url?,
+      web_search_url?=@options.web_search_url,
     )
     // What this engine holds of its MCP servers goes out unasked: once now,
     // with the servers still connecting, and again on every `McpChanged`.

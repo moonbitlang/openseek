@@ -86,14 +86,12 @@
 .transcript-run-status {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-block-start: 12px;
+  gap: 8px;
+  margin-block-start: 0;
   color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
   overflow-wrap: anywhere;
-}
-
-.stream > .transcript-run-status:not(:first-child) {
-  margin-block-start: calc(12px - var(--stream-gap));
 }
 
 .transcript-run-status.retrying {
@@ -101,7 +99,7 @@
 }
 
 .transcript-run-label {
-  font-size: 0.786em;
+  min-width: 0;
 }
 
 .transcript-run-dots {
@@ -773,7 +771,7 @@
 
 .msg-content.markdown {
   white-space: normal;
-  --markdown-paragraph-margin: 0.55em 0;
+  --markdown-paragraph-margin: 1em 0;
   --markdown-block-margin: 0.55em 0;
   --markdown-heading-margin: 0.95em 0 0.45em;
   --markdown-heading-size: 1.15em;
@@ -2021,6 +2019,36 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.minimal-summary-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 480px) {
+  .minimal-activity-summary:has(> .minimal-summary-meta) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .minimal-summary-meta {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+}
+.minimal-tools.retrying > .minimal-activity-summary {
+  color: var(--color-danger);
+  flex-wrap: wrap;
+}
+.minimal-tools.retrying > .minimal-activity-summary > .minimal-summary-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
 .minimal-activity-summary:hover {
   color: var(--color-text-primary);
 }
@@ -2031,7 +2059,7 @@
 }
 .minimal-call-list,
 .minimal-process-body {
-  margin-top: var(--minimal-row-gap);
+  padding-top: var(--minimal-row-gap);
 }
 .minimal-tool-icon {
   display: inline-flex;
@@ -2091,8 +2119,7 @@
   row-gap: var(--minimal-row-gap);
   min-width: 0;
 }
-.minimal-call > .tool-status,
-.minimal-call > .minimal-tool-status {
+.minimal-call > .tool-status {
   grid-column: 3;
   grid-row: 1;
   order: 0;
@@ -2109,7 +2136,7 @@
   min-width: 0;
 }
 .minimal-image-body {
-  margin-top: var(--minimal-row-gap);
+  padding-top: var(--minimal-row-gap);
   padding-left: 22px;
 }
 .minimal-image-body > .user-images {
@@ -2136,8 +2163,10 @@
   height: 14px;
   transform: rotate(-90deg);
 }
-:is(.minimal-tools, .minimal-image-call) > .minimal-activity-summary > .minimal-chevron {
-  transition: transform var(--disclosure-duration) ease;
+@media (prefers-reduced-motion: no-preference) {
+  :is(.minimal-tools, .minimal-image-call) > .minimal-activity-summary > .minimal-chevron {
+    transition: transform var(--disclosure-duration) ease;
+  }
 }
 .minimal-chevron svg {
   width: 14px;
@@ -2154,6 +2183,7 @@
   interpolate-size: allow-keywords;
 }
 :where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call)::details-content {
+  display: flow-root;
   block-size: 0;
   overflow: clip;
   opacity: 0;

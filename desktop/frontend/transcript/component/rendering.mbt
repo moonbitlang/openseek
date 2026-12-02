@@ -549,12 +549,23 @@ fn Block::branch_key(self : Block) -> String {
 }
 
 ///|
+fn Block::has_live_minimal_process(self : Block) -> Bool {
+  match self.content {
+    Minimal(content) => content.has_live_process()
+    _ => false
+  }
+}
+
+///|
 /// The block's Html. The parent's actions are captured by the component and
 /// passed through here; a block never stores them.
 fn Block::render(
   locale~ : @i18n.Locale = English,
   self : Block,
   actions : Actions,
+  clock_ms~ : Double = 0.0,
+  content_version~ : Int32 = 0,
+  live_version~ : Int32 = 0,
   changes? : @review_changes.Control,
   editor? : @html.Html,
   begin_edit~ : @cmd.Cmd,
@@ -564,7 +575,15 @@ fn Block::render(
   let on_open = path => (actions.open)(path)
   match self.content {
     Empty(empty) => empty.render(locale~, actions)
-    Minimal(content) => content.render(locale~, actions, artifact_view?)
+    Minimal(content) =>
+      content.render(
+        locale~,
+        actions,
+        clock_ms~,
+        content_version~,
+        live_version~,
+        artifact_view?,
+      )
     Item(
       item~,
       anchor~,

@@ -2,81 +2,6 @@
 const TranscriptReloadMaxAttempts : Int32 = 3
 
 ///|
-/// Write a large selection through the Host only after the user submits it.
-/// This still sends every match and its source in one request. Proton 0.2.11
-/// rejects serialized payloads above 1 MiB before the Host can write the file;
-/// the Host's artifact-size limit does not make those requests transferable.
-/// The callback identifies this submission without carrying its draft again.
-fn PendingSemanticSubmission::materialize(
-  self : PendingSemanticSubmission,
-  dispatch : @cmd.Emit[Msg],
-  owner : @interop.ConversationKey,
-) -> @cmd.Cmd {
-  let reference = self.reference
-  let submission_id = self.submission_id
-  let pattern_count = reference.patterns.length()
-  let payload = reference.materialize_payload(root=reference.root)
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let reply : @protocol.MaterializeSemanticSelectionReply = @interop.bridge_request(
-        owner.channel,
-        @commands.fs_materialize_semantic_selection,
-        payload,
-      ) catch {
-        error => {
-          scheduler.add(
-            dispatch(
-              SemanticSelectionMaterializationFailed(
-                owner~,
-                submission_id~,
-                message=@interop.bridge_error_text(error),
-              ),
-            ),
-          )
-          return
-        }
-      }
-      scheduler.add(
-        dispatch(
-          SemanticSelectionMaterialized(owner~, submission_id~, artifact={
-            path: reply.path,
-            pattern_count,
-            match_count: reply.match_count,
-          }),
-        ),
-      )
-    })
-    |> ignore
-  })
-}
-
-///|
-/// Show the Search explorer filtered to the selection a semantic composer chip
-/// stands for. The chip is the live selection itself, so nothing is restored.
-fn open_semantic_selection(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> (@cmd.Cmd, Model) {
-  let (open_cmd, opened) = open_explorer(
-    dispatch,
-    model,
-    @fileeditor.ExplorerSearch,
-  )
-  let (filter_cmd, filtered) = update_msg(
-    dispatch,
-    FileEditor(
-      @fileeditor.Search(
-        @grep_search.SetSemanticResultFilter(
-          @grep_search.SelectedSemanticResults,
-        ),
-      ),
-    ),
-    opened,
-  )
-  (@cmd.batch([open_cmd, filter_cmd]), filtered)
-}
-
-///|
 /// Build the request for one transcript generation. Foreground loads may
 /// activate a selected stored session; background refreshes only reconcile
 /// the conversation already in the model.
@@ -981,6 +906,7 @@ fn open_explorer(
     screen,
     right_panel_open: true,
     right_panel_menu_open: false,
+    file_panel: { ..model.file_panel, tree_open: true, },
   }
   let next = next.with_dock_state(@dock.open_picker(next.dock_state()))
   let (cmd, file_panel) = @fileeditor.update(
@@ -996,8 +922,8 @@ fn open_explorer(
 
 ///|
 /// Reveal a transcript-linked directory in the file picker. Retain existing
-/// document tabs without turning the picker's temporary tree into a preference.
-/// Expand and load the target and each ancestor, without collapsing open rows.
+/// document tabs, keep the explorer open, and expand/load the target and each
+/// ancestor without collapsing open rows.
 fn reveal_local_directory(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -1543,9 +1469,18 @@ fn sync_file_panel(
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (Model, @cmd.Cmd) {
+  // The FilePicker tab hides the breadcrumb and its tree toggle, so whenever
+  // it is the visible tab the explorer tree must be open.
+  let file_panel = if model.file_panel_visible() &&
+    model.dock_state().active is Some(FilePicker) &&
+    !model.file_panel.tree_open {
+    { ..model.file_panel, tree_open: true, }
+  } else {
+    model.file_panel
+  }
   let (panel, cmd) = @fileeditor.sync(
     dispatch.map(msg => FileEditor(msg)),
-    model.file_panel,
+    file_panel,
     file_ctx(model),
     review_context=if model.cloud_identity() is Some(owner) {
       if model.file_panel.owner == Some(owner) {
@@ -2374,25 +2309,6 @@ fn close_dock_tabs(
 }
 
 ///|
-/// Hand a Codex composer action the shell does not own to the Codex package.
-fn codex_composer_action(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-  action : @composer.Action,
-) -> (@cmd.Cmd, Model) {
-  let channel = model.focused
-  let (command, codex) = @codex.update(
-    locale=model.locale,
-    dispatch.map(next => Codex(channel~, next)),
-    @codex.Msg::composer_action(action),
-    model.codex,
-    channel,
-    url => open_external_link(dispatch, url),
-  )
-  (command, model.with_codex(codex))
-}
-
-///|
 /// Take Codex's next state. The shell owns its approval menu's open state,
 /// so the menu closes here once the mode can no longer change — a turn
 /// started, from this page or another client — rather than staying open
@@ -2681,888 +2597,8 @@ fn update_msg(
     // while this page has optimistic writes, keep only the newest status and
     // apply it once the last write settles.
     CodexComposerAction(action) =>
-      match action {
-        @composer.DraftSubmitted(..) if model.codex_project_adoption_pending() =>
-          // The new project owns this draft as soon as Add is confirmed.
-          // Do not start a thread in its old cwd while the registry settles.
-          (@cmd.none, model)
-        @composer.ModelMenuToggled(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, ToggleSelectMenu(CodexModelMenu), model)
-        }
-        @composer.ReasoningMenuToggled(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, ToggleSelectMenu(CodexReasoningMenu), model)
-        }
-        @composer.SelectMenuDismissed(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, CloseSelectMenu, model)
-        }
-        @composer.ModelSelected(identity~, value~, draft~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, ModelPicked(value, draft~), model)
-        }
-        @composer.ReasoningSelected(identity~, value~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, CodexEffortPicked(value), model)
-        }
-        @composer.PermissionMenuToggled(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) &&
-            model.codex.can_open_permission_menu() else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, ToggleSelectMenu(CodexPermissionMenu), model)
-        }
-        @composer.PermissionMenuDismissed(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, CloseSelectMenu, model)
-        }
-        @composer.PermissionSelected(identity~, ..) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          // The menu closes with the choice; Codex applies it, or asks to
-          // confirm Full access first.
-          let (_, closed) = update_msg(dispatch, CloseSelectMenu, model)
-          codex_composer_action(dispatch, closed, action)
-        }
-        @composer.ReviewChangesOpened(identity~, selection~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          open_review_context(dispatch, model, selection)
-        }
-        @composer.MentionOpened(identity~, mention~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          if mention.ref_ is @mention_context.SemanticSearch(_) {
-            return open_semantic_selection(dispatch, model)
-          }
-          guard @mention_context.target(mention.ref_) is Some(target) else {
-            return (@cmd.none, model)
-          }
-          let range = if mention.range is Some(_) {
-            mention.range
-          } else {
-            target.range
-          }
-          request_open_path(
-            dispatch,
-            model,
-            target.file,
-            range,
-            annotation?=target.annotation,
-          )
-        }
-        @composer.FileIndexEnsured(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, FileEditor(@fileeditor.EnsureFileIndex), model)
-        }
-        _ => codex_composer_action(dispatch, model, action)
-      }
-    ComposerAction(@composer.FeedbackSignIn(identity~, draft~, held~)) => {
-      guard model.accepts_composer_action(identity) &&
-        !model.account_controls.connecting else {
-        return (@cmd.none, model)
-      }
-      if !model.is_desktop {
-        let saved : Json = {
-          "owner": identity.owner.key(),
-          "draft": draft,
-          "held": match held {
-            Some(command) => Json::string(command)
-            None => Json::null()
-          },
-        }
-        guard remember_feedback_login(saved.stringify()) else {
-          return model.notify_error(
-            dispatch, "Could not save the feedback draft for sign-in.",
-          )
-        }
-      }
-      begin_account_login(
-        dispatch,
-        model,
-        rejected_token?=if model.is_desktop &&
-          identity.owner is @interop.Host(_) {
-          // The local publisher already expired the rejected host credential.
-          None
-        } else {
-          model.account.map(account => account.token)
-        },
-      )
-    }
-    ComposerAction(@composer.FeedbackSubmitted(identity~, request~, message~)) =>
-      model.submit_feedback(dispatch, identity, request, message)
-    ComposerAction(action) => {
-      if action is @composer.CommandResultRecovered(identity~) {
-        return recover_command_result(model, identity)
-      }
-      if action
-        is @composer.CommandResultSubmitted(identity~, id~, text~, choice~) {
-        return submit_command_result(
-          dispatch, model, identity, id, text, choice,
-        )
-      }
-      if action.identity().owner is @interop.Cloud(..) {
-        guard model.accepts_composer_action(action.identity()) else {
-          return (@cmd.none, model)
-        }
-        let selected = model.cloud_identity() == Some(action.identity().owner) ||
-          model.cloud_draft_identity() == Some(action.identity().owner)
-        match action {
-          @composer.GitDetailsToggled(..) if selected =>
-            return update_msg(dispatch, ToggleGitDetails, model)
-          @composer.ContextContinueRequested(identity~) => {
-            guard selected &&
-              model.cloud_display_status() is Some(Finished(ContextYield)) &&
-              model.cloud_conversation() is Some({ queue_edit: None, .. }) else {
-              return (@cmd.none, model)
-            }
-            return update_cloud(
-              dispatch,
-              @cloud.Submit(identity.owner, {
-                task: shell_text(model.locale, ContinuePrompt),
-                mentions: [],
-                images: [],
-              }),
-              model,
-            )
-          }
-          @composer.ShellCommandSubmitted(identity~, command~) =>
-            return submit_cloud_shell(dispatch, model, identity.owner, command)
-          @composer.ShellTerminalRequested(identity~, index~) => {
-            guard model.cloud.conversations.get(identity.owner.session())
-              is Some(conv) &&
-              conv.shell_commands.get(index) is Some(pending) else {
-              return (@cmd.none, model)
-            }
-            return update_msg(
-              dispatch,
-              Terminal(@terminal.RevealCommand(shell=pending.id)),
-              model,
-            )
-          }
-          @composer.StopRequested(identity~)
-          | @composer.ApprovalAnswered(identity~, ..)
-          | @composer.FollowupSubmitted(identity~, ..)
-          | @composer.QueuedInputEditRequested(identity~, ..)
-          | @composer.QueuedInputSteerRequested(identity~, ..)
-          | @composer.QueuedInputDeleteRequested(identity~, ..)
-          | @composer.SlashCommand(identity~, ..)
-          | @composer.GoalEditStarted(identity~)
-          | @composer.GoalCancelled(identity~)
-          | @composer.GoalCleared(identity~)
-          | @composer.GoalSubmitted(identity~, ..) =>
-            return update_cloud(
-              dispatch,
-              @cloud.ControlAction(identity.owner, action),
-              model,
-            )
-          @composer.DraftSubmitted(identity~, draft~) =>
-            return update_cloud(
-              dispatch,
-              @cloud.Submit(identity.owner, draft),
-              model,
-            )
-          @composer.DraftAttachmentsSubmitted(identity~, draft~, attachments~) =>
-            return update_cloud(
-              dispatch,
-              @cloud.SubmitAttachments(identity.owner, draft, attachments),
-              model,
-            )
-          @composer.MentionOpened(identity~, mention~) => {
-            if mention.ref_ is @mention_context.SemanticSearch(_) &&
-              model.cloud_identity() == Some(identity.owner) {
-              return open_semantic_selection(dispatch, model)
-            }
-            guard mention.ref_
-              is (File(..) | Annotation(side=WorkingRevision, ..)) &&
-              @mention_context.target(mention.ref_) is Some(target) else {
-              return (@cmd.none, model)
-            }
-            return open_cloud_file(
-              dispatch,
-              model,
-              identity.owner,
-              target.file,
-              match mention.range {
-                Some(_) => mention.range
-                None => target.range
-              },
-              annotation?=target.annotation,
-            )
-          }
-          @composer.ReviewContextChanged(identity~, selections~) => {
-            guard model.cloud_identity() == Some(identity.owner) &&
-              model.file_panel.owner == Some(identity.owner) else {
-              return (@cmd.none, model)
-            }
-            return (
-              @cmd.none,
-              {
-                ..model,
-                file_panel: { ..model.file_panel, review_context: selections, },
-              },
-            )
-          }
-          @composer.ReviewChangesOpened(identity~, selection~) => {
-            guard model.cloud_identity() == Some(identity.owner) else {
-              return (@cmd.none, model)
-            }
-            return open_review_context(dispatch, model, selection)
-          }
-          @composer.FileIndexEnsured(identity~) => {
-            guard model.cloud_identity() == Some(identity.owner) else {
-              return (@cmd.none, model)
-            }
-            return update_msg(
-              dispatch,
-              FileEditor(@fileeditor.EnsureFileIndex),
-              model,
-            )
-          }
-          // All three options share the draft and server-save lifecycle.
-          @composer.ApprovalMenuToggled(identity~)
-          | @composer.ModelMenuToggled(identity~)
-          | @composer.ReasoningMenuToggled(identity~) => {
-            guard model.screen is Chat &&
-              selected &&
-              model.cloud.can_choose_settings(identity.owner.session()) else {
-              return (@cmd.none, model)
-            }
-            return update_msg(
-              dispatch,
-              ToggleSelectMenu(
-                match action {
-                  @composer.ModelMenuToggled(..) => OpenSeekModelMenu
-                  @composer.ReasoningMenuToggled(..) => OpenSeekReasoningMenu
-                  _ => OpenSeekApprovalMenu
-                },
-              ),
-              model,
-            )
-          }
-          @composer.SelectMenuDismissed(..) => {
-            guard selected else { return (@cmd.none, model) }
-            return update_msg(dispatch, CloseSelectMenu, model)
-          }
-          @composer.ApprovalSelected(identity~, ..)
-          | @composer.ModelSelected(identity~, ..)
-          | @composer.ReasoningSelected(identity~, ..) => {
-            guard selected &&
-              identity.owner is @interop.Cloud(account~, session~) else {
-              return (@cmd.none, model)
-            }
-            let edit = match action {
-              @composer.ApprovalSelected(mode~, ..) =>
-                @cloud.SetApproval(mode.wire())
-              @composer.ModelSelected(value~, ..) => {
-                guard ModelChoice::parse(value)
-                  is Some(OpenSeekModel(Deepseek(engine_model))) else {
-                  return (@cmd.none, model)
-                }
-                @cloud.SetModel(engine_model)
-              }
-              @composer.ReasoningSelected(value~, ..) => {
-                guard @protocol.Thinking::parse(value) is Some(thinking) else {
-                  return (@cmd.none, model)
-                }
-                @cloud.SetThinking(thinking)
-              }
-              _ => return (@cmd.none, model)
-            }
-            let (close, closed) = update_msg(dispatch, CloseSelectMenu, model)
-            let (save, next) = update_cloud(
-              dispatch,
-              @cloud.Edit(account~, session~, edit~),
-              closed,
-            )
-            return (@cmd.batch([close, save]), next)
-          }
-          _ => return (@cmd.none, model)
-        }
-      }
-      match action {
-        @composer.FeedbackSignIn(..)
-        | @composer.FeedbackSubmitted(..)
-        | @composer.DraftAttachmentsSubmitted(..)
-        | @composer.CommandResultSubmitted(..)
-        | @composer.CommandResultRecovered(..)
-        | @composer.ReviewContextChanged(..) => (@cmd.none, model)
-        @composer.ModelMenuToggled(..)
-        | @composer.ReasoningMenuToggled(..)
-        | @composer.SelectMenuDismissed(..)
-        | @composer.ModelSelected(..)
-        | @composer.ReasoningSelected(..)
-        | @composer.ApprovalAnswered(..)
-        | @composer.CodexRequestToggled(..)
-        | @composer.CodexRequestAnswerChanged(..)
-        | @composer.CodexQuestionChanged(..)
-        | @composer.CodexRequestResponded(..)
-        | @composer.PermissionMenuToggled(..)
-        | @composer.PermissionMenuDismissed(..)
-        | @composer.PermissionSelected(..)
-        | @composer.GitDetailsToggled(..)
-        | @composer.WorktreeModeToggled(..)
-        | @composer.ApprovalMenuToggled(..)
-        | @composer.ApprovalSelected(..)
-        | @composer.ApiSetupRequested(..)
-        | @composer.MoonBit365PrivacySettingsRequested(..)
-        | @composer.MoonBit365PrivacyDismissed(..)
-        | @composer.QueuedInputEditRequested(..)
-        | @composer.QueuedInputSteerRequested(..)
-        | @composer.QueuedInputDeleteRequested(..)
-        | @composer.WorktreePlacementRetried(..)
-        | @composer.MissingWorktreeRebuildRequested(..)
-        | @composer.MissingWorktreeArchiveRequested(..)
-        | @composer.ContextContinueRequested(..) => {
-          let identity = action.identity()
-          guard model.screen is Chat &&
-            model.conversation_for_composer_action(identity) is Some(conv) &&
-            conv.device == model.focused &&
-            conv.session_id == model.active_session else {
-            return (@cmd.none, model)
-          }
-          match action {
-            // Continuing after a context yield is an ordinary submission of a
-            // prompt the composer wrote, so it takes the same path the Send
-            // button does rather than a second way to start a turn.
-            @composer.ContextContinueRequested(identity~) =>
-              update_msg(
-                dispatch,
-                ComposerAction(
-                  @composer.DraftSubmitted(identity~, draft={
-                    task: shell_text(model.locale, ContinuePrompt),
-                    mentions: [],
-                    images: [],
-                  }),
-                ),
-                model,
-              )
-            @composer.ModelMenuToggled(..) =>
-              update_msg(dispatch, ToggleSelectMenu(OpenSeekModelMenu), model)
-            @composer.ReasoningMenuToggled(..) =>
-              update_msg(
-                dispatch,
-                ToggleSelectMenu(OpenSeekReasoningMenu),
-                model,
-              )
-            @composer.SelectMenuDismissed(..) =>
-              update_msg(dispatch, CloseSelectMenu, model)
-            @composer.ModelSelected(value~, draft~, ..) =>
-              update_msg(dispatch, ModelPicked(value, draft~), model)
-            @composer.ReasoningSelected(value~, ..) =>
-              update_msg(dispatch, OpenSeekEffortPicked(value), model)
-            @composer.ApprovalAnswered(allow~, ..) =>
-              update_msg(dispatch, ApprovalAnswered(allow~), model)
-            @composer.GitDetailsToggled(..) =>
-              update_msg(dispatch, ToggleGitDetails, model)
-            @composer.WorktreeModeToggled(..) =>
-              update_msg(dispatch, ToggleWorktreeMode, model)
-            @composer.ApiSetupRequested(..) =>
-              update_msg(
-                dispatch,
-                if conv.prompt_ready() {
-                  OpenApiSetup
-                } else {
-                  OpenSettingsAt(Engine)
-                },
-                model,
-              )
-            @composer.MoonBit365PrivacySettingsRequested(..) =>
-              update_msg(dispatch, OpenSettingsAt(Engine), model)
-            @composer.MoonBit365PrivacyDismissed(..) =>
-              (
-                save_moonbit365_privacy_notice_dismissed(),
-                { ..model, moonbit365_privacy_notice: Dismissed, },
-              )
-            @composer.QueuedInputEditRequested(id~, ..) => {
-              // The composer is frozen while a large semantic selection is
-              // written for a submitted draft; loading a queued message over
-              // that draft would lose it and retarget the send.
-              guard conv.run is Open(stage~, ..) &&
-                !(stage is Cancelling) &&
-                conv.pending_semantic_submission is None &&
-                !conv.saving_queue_edit() &&
-                conv.queued_inputs.search_by(item => item.id == id)
-                is Some(index) else {
-                return (@cmd.none, model)
-              }
-              let item = conv.queued_inputs[index]
-              (
-                @cmd.none,
-                model.replace_conversation({
-                  ..conv,
-                  task: editable_text(item.content),
-                  images: item.images,
-                  mentions: [],
-                  composer_draft_present: true,
-                  queue_edit: Some(Editing(id~)),
-                }),
-              )
-            }
-            @composer.QueuedInputSteerRequested(id~, ..) => {
-              guard conv.run is Open(run_id~, stage~) &&
-                !(stage is Cancelling) &&
-                !conv.saving_queue_edit() else {
-                return (@cmd.none, model)
-              }
-              guard conv.queued_inputs.search_by(item => item.id == id)
-                is Some(index) &&
-                !conv.pending_steers.any(input => input.submission_id == id) else {
-                return (@cmd.none, model)
-              }
-              let item = conv.queued_inputs[index]
-              let conv = conv.enqueue_steer(
-                id,
-                Some(run_id),
-                item.content,
-                editable_text(item.content),
-                [],
-                FollowupSteer,
-                images=item.images,
-              )
-              (
-                queue_openseek(
-                  locale=model.locale,
-                  dispatch,
-                  conv.device,
-                  conv.session_id,
-                  @protocol.QueueSteer(id~),
-                  run_id,
-                ),
-                model.replace_conversation(conv),
-              )
-            }
-            @composer.QueuedInputDeleteRequested(id~, ..) => {
-              guard conv.run is Open(run_id~, stage~) &&
-                !(stage is Cancelling) &&
-                !conv.saving_queue_edit() else {
-                return (@cmd.none, model)
-              }
-              let editing = conv.queue_edit is Some(edit) && edit.id() == id
-              // The edit being prepared for sending still targets this row.
-              if editing && conv.pending_semantic_submission is Some(_) {
-                return (@cmd.none, model)
-              }
-              (
-                queue_openseek(
-                  locale=model.locale,
-                  dispatch,
-                  conv.device,
-                  conv.session_id,
-                  @protocol.QueueWithdraw(id~),
-                  run_id,
-                ),
-                if editing {
-                  model.replace_conversation({
-                    ..conv,
-                    task: "",
-                    images: [],
-                    mentions: [],
-                    composer_draft_present: false,
-                    queue_edit: None,
-                  })
-                } else {
-                  model
-                },
-              )
-            }
-            @composer.WorktreePlacementRetried(..) =>
-              update_msg(dispatch, RetryWorktreePlacement, model)
-            @composer.MissingWorktreeRebuildRequested(..) =>
-              update_msg(dispatch, RepairWorktree, model)
-            @composer.MissingWorktreeArchiveRequested(..) =>
-              update_msg(
-                dispatch,
-                ArchiveSession(conv.device, conv.session_id),
-                model,
-              )
-            // A running turn keeps the policy its engine started with; the
-            // menu is locked meanwhile, so a late click changes nothing.
-            @composer.ApprovalMenuToggled(..) =>
-              if conv.is_running() {
-                (@cmd.none, model)
-              } else {
-                update_msg(
-                  dispatch,
-                  ToggleSelectMenu(OpenSeekApprovalMenu),
-                  model,
-                )
-              }
-            @composer.ApprovalSelected(mode=approval, ..) => {
-              let (_, closed) = update_msg(dispatch, CloseSelectMenu, model)
-              guard !conv.is_running() else { return (@cmd.none, closed) }
-              // The next start, compaction, or goal carries the choice, and
-              // the host gives the conversation a new engine when it differs.
-              (
-                save_conversation_approval(
-                  conversation_storage_key(conv.device, conv.session_id),
-                  approval,
-                ),
-                closed.with_approval(conv.device, conv.session_id, approval),
-              )
-            }
-            @composer.PermissionMenuToggled(..)
-            | @composer.PermissionMenuDismissed(..)
-            | @composer.PermissionSelected(..)
-            | @composer.CodexRequestToggled(..)
-            | @composer.CodexRequestAnswerChanged(..)
-            | @composer.CodexQuestionChanged(..)
-            | @composer.CodexRequestResponded(..) => (@cmd.none, model)
-            _ => (@cmd.none, model)
-          }
-        }
-        @composer.DraftSubmitted(identity~, draft~)
-        | @composer.FollowupSubmitted(identity~, draft~, ..) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          // The root model may already be preparing a large semantic snapshot
-          // while the component still holds its previous local draft. Ignore
-          // duplicate submit events until that preparation settles.
-          if conv.pending_semantic_submission is Some(_) ||
-            conv.saving_queue_edit() {
-            return (@cmd.none, model)
-          }
-          let original_focus = model.focused
-          let original_session = model.active_session
-          // `Send` reads the selected conversation synchronously. Select the
-          // action owner only for that update, then restore visible navigation
-          // while retaining the targeted conversation's submission state.
-          let target = {
-            ..model.replace_conversation({
-              ..conv,
-              task: draft.task,
-              images: draft.images,
-              mentions: draft.mentions,
-              composer_draft_present: true,
-            }),
-            focused: conv.device,
-            active_session: conv.session_id,
-          }
-          let submit = match action {
-            @composer.FollowupSubmitted(choice~, ..) => SendFollowup(choice)
-            _ =>
-              if original_focus == conv.device &&
-                original_session == conv.session_id {
-                Send
-              } else {
-                SendInBackground
-              }
-          }
-          let (command, submitted) = update_msg(dispatch, submit, target)
-          (
-            command,
-            {
-              ..submitted,
-              focused: original_focus,
-              active_session: original_session,
-            },
-          )
-        }
-        @composer.DraftPresenceChanged(identity~, present~, cleared_source~) =>
-          if model.conversation_for_composer_action(identity) is Some(conv) {
-            let task = if !present &&
-              cleared_source is Some(source) &&
-              conv.task == source.task {
-              ""
-            } else {
-              conv.task
-            }
-            let mentions = if !present &&
-              cleared_source is Some(source) &&
-              conv.mentions == source.mentions {
-              []
-            } else {
-              conv.mentions
-            }
-            (
-              @cmd.none,
-              model.replace_conversation({
-                ..conv,
-                task,
-                mentions,
-                images: if !present &&
-                  cleared_source is Some(source) &&
-                  conv.images == source.images {
-                  []
-                } else {
-                  conv.images
-                },
-                composer_draft_present: present,
-              }),
-            )
-          } else {
-            (@cmd.none, model)
-          }
-        @composer.ReviewChangesRemoved(identity~, selections~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let mut draft : @composer.Draft = {
-            task: conv.task,
-            mentions: conv.mentions,
-            images: conv.images,
-          }
-          for selection in selections {
-            draft = draft.with_review_changes(selection, adding=false)
-          }
-          (
-            @cmd.none,
-            model.replace_conversation({ ..conv, mentions: draft.mentions, }),
-          )
-        }
-        @composer.ReviewChangesOpened(identity~, selection~) => {
-          guard model.conversation_for_composer_action(identity) is Some(_) else {
-            return (@cmd.none, model)
-          }
-          open_review_context(dispatch, model, selection)
-        }
-        @composer.RootMentionRemoved(identity~, mention~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          (
-            @cmd.none,
-            model.replace_conversation({
-              ..conv,
-              mentions: conv.mentions.filter(existing => {
-                existing.ref_ != mention.ref_
-              }),
-            }),
-          )
-        }
-        @composer.ShellCommandSubmitted(identity~, command~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          submit_shell_command(dispatch, model, conv, command)
-        }
-        @composer.ShellTerminalRequested(identity~, index~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) &&
-            conv.shell_commands.get(index) is Some(pending) else {
-            return (@cmd.none, model)
-          }
-          update_msg(
-            dispatch,
-            Terminal(@terminal.RevealCommand(shell=pending.id)),
-            model,
-          )
-        }
-        @composer.SlashCommand(identity~, command~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let (command, changed) = run_slash_command(
-            dispatch,
-            { ..model, focused: conv.device, active_session: conv.session_id, },
-            command,
-          )
-          (
-            command,
-            {
-              ..changed,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.MentionOpened(identity~, mention~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let selected = {
-            ..model,
-            focused: conv.device,
-            active_session: conv.session_id,
-          }
-          let (command, opened) = if mention.ref_
-            is @mention_context.SemanticSearch(_) {
-            open_semantic_selection(dispatch, selected)
-          } else {
-            guard @mention_context.target(mention.ref_) is Some(target) else {
-              return (@cmd.none, model)
-            }
-            let range = if mention.range is Some(_) {
-              mention.range
-            } else {
-              target.range
-            }
-            request_open_path(
-              dispatch,
-              selected,
-              target.file,
-              range,
-              annotation?=target.annotation,
-              return_to?=model.active_checkout().map(active => active.owner),
-            )
-          }
-          (
-            command,
-            {
-              ..opened,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.GoalCancelled(identity~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          apply_engine_action(dispatch, model, conv, @engine_session.CloseGoal)
-        }
-        @composer.GoalEditStarted(identity~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let (command, changed) = update_msg(dispatch, OpenGoalEditor, {
-            ..model,
-            focused: conv.device,
-            active_session: conv.session_id,
-          })
-          (
-            command,
-            {
-              ..changed,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.GoalCleared(identity~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let (command, changed) = update_msg(dispatch, ClearGoal, {
-            ..model,
-            focused: conv.device,
-            active_session: conv.session_id,
-          })
-          (
-            command,
-            {
-              ..changed,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.GoalSubmitted(identity~, draft~, prompt_present~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          guard conv.controls.edit is Some(_) else { return (@cmd.none, model) }
-          let target = {
-            ..model.replace_conversation({
-              ..conv,
-              controls: { ..conv.controls, edit: Some({ draft, }), },
-              composer_draft_present: prompt_present,
-            }),
-            focused: conv.device,
-            active_session: conv.session_id,
-          }
-          let (command, submitted) = update_msg(dispatch, SubmitGoal, target)
-          (
-            command,
-            {
-              ..submitted,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.FileIndexEnsured(identity~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let (command, indexed) = update_msg(
-            dispatch,
-            FileEditor(@fileeditor.EnsureFileIndex),
-            { ..model, focused: conv.device, active_session: conv.session_id, },
-          )
-          (
-            command,
-            {
-              ..indexed,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.StopRequested(identity~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let (command, stopped) = update_msg(dispatch, Stop, {
-            ..model,
-            focused: conv.device,
-            active_session: conv.session_id,
-          })
-          (
-            command,
-            {
-              ..stopped,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-      }
-    }
-    JumpToMention(index) => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      guard conv.mentions.get(index) is Some(mention) else {
-        return (@cmd.none, model)
-      }
-      guard @mention_context.target(mention.ref_) is Some(target) else {
-        return (@cmd.none, model)
-      }
-      // A draft chip still holds the full resolved range (columns included);
-      // the envelope-shaped target range is the fallback.
-      let range = if mention.range is Some(_) {
-        mention.range
-      } else {
-        target.range
-      }
-      request_open_path(
-        dispatch,
-        model,
-        target.file,
-        range,
-        annotation?=target.annotation,
-      )
-    }
+      update_codex_composer_action(dispatch, action, model)
+    ComposerAction(action) => update_composer_action(dispatch, action, model)
     JumpToLocation(path~, range~, annotation~) =>
       request_open_path(dispatch, model, path, range, annotation?)
     TranscriptReviewChangesOpened(slot~, selection~) => {
@@ -3571,80 +2607,6 @@ fn update_msg(
       }
       open_review_context(dispatch, model, selection)
     }
-    // Intercepted here rather than delegated to the fileeditor package: the
-    // comment becomes an annotation chip on the composer draft, which only
-    // this model knows about. `quote`/`range` come from the panel's viewer.
-    FileEditor(@fileeditor.ReviewContextRevealFinished(source~, found=false)) => {
-      guard model.file_panel.review_context_reveal is Some(selection) &&
-        selection.source == source else {
-        return (@cmd.none, model)
-      }
-      let (command, panel) = @fileeditor.update(
-        dispatch.map(msg => FileEditor(msg)),
-        @fileeditor.ReviewContextRevealFinished(source~, found=false),
-        model.file_panel,
-        file_ctx(model),
-      )
-      let (notice, next) = { ..model, file_panel: panel, }.notify_notice(
-        dispatch,
-        ReviewSelectionMismatch,
-      )
-      (@cmd.batch([command, notice]), next)
-    }
-    FileEditor(@fileeditor.ReviewContextChanged(owner~, selection~, adding~)) => {
-      guard file_ctx(model).owner == owner &&
-        model.file_panel.accepts_review_context(selection) else {
-        return (@cmd.none, model)
-      }
-      if model.screen is Codex {
-        return (
-          @cmd.none,
-          {
-            ..model,
-            codex: model.codex.with_review_changes(selection, adding~),
-          },
-        )
-      }
-      if owner is @interop.Cloud(..) {
-        guard model.composer_input().quote_target() is Some(identity) &&
-          identity.owner == owner else {
-          return (@cmd.none, model)
-        }
-        return (
-          dispatch(
-            ComposerReply({
-              identity,
-              content: @composer.ReviewChanges(selection, adding~),
-              images: [],
-              send: false,
-              accepted: @cmd.none,
-              declined: @cmd.none,
-            }),
-          ),
-          model,
-        )
-      }
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      let draft : @composer.Draft = {
-        task: conv.task,
-        mentions: conv.mentions,
-        images: conv.images,
-      }
-      (
-        @cmd.none,
-        model.replace_conversation({
-          ..conv,
-          mentions: draft.with_review_changes(selection, adding~).mentions,
-        }),
-      )
-    }
-    FileEditor(
-      EditorCommentAdded(..)
-      | ApplyAllFeedback
-      | ApplyEditorFeedback(_) as feedback,
-    ) => update_editor_feedback(dispatch, feedback, model)
     ArtifactFollowupRequested(slot~, prompt~, title~, snapshot~) => {
       guard model.artifact_followup is None &&
         model.artifact_followup_target(slot) is Some(identity) else {
@@ -3665,590 +2627,15 @@ fn update_msg(
     ComposerReply(_)
     | ComposerCommandResult(_)
     | TranscriptArtifactContextRequested(_, ..) => (@cmd.none, model)
-    // Full-diff comments carry both line domains because a deletion has no
-    // working-document position. Prefer the modified line for additions and
-    // context; retain the original line for an original-only deletion. Only a
-    // modified-side comment receives a concrete editor range, so reopening a
-    // deleted-line chip cannot claim stale source columns.
-    FileEditor(
-      DiffCommentAdded(
-        file~,
-        original_line_number~,
-        modified_line_number~,
-        quote~,
-        comment~,
-        resource~,
-        feedback_id~,
-      ),
-    ) => {
-      let clear_feedback = match (resource, feedback_id) {
-        (Some(resource), Some(feedback_id)) =>
-          @fileeditor.remove_editor_feedback(resource, feedback_id)
-        _ => @cmd.none
-      }
-      let (line_number, range, side) = match modified_line_number {
-        Some(line_number) if line_number >= 1 => {
-          let end_column = if quote.is_empty() { 1 } else { quote.length() + 1 }
-          (
-            line_number,
-            Some(@common.Range(line_number, 1, line_number, end_column)),
-            @mention_context.WorkingRevision,
-          )
-        }
-        _ =>
-          match original_line_number {
-            Some(line_number) if line_number >= 1 =>
-              (line_number, None, @mention_context.OriginalRevision)
-            _ => return (clear_feedback, model)
-          }
-      }
-      let end_column = if quote.is_empty() { 1 } else { quote.length() + 1 }
-      let comment_range = range.unwrap_or(
-        @common.Range(line_number, 1, line_number, end_column),
+    SemanticSelectionMaterialized(owner~, submission_id~, artifact~) =>
+      finish_semantic_materialization(
+        dispatch, model, owner, submission_id, artifact,
       )
-      if resource.map_or(false, value => {
-          value.resource().scheme == "openseek-cloud"
-        }) {
-        let command = resource
-          .bind(resource => {
-            model.cloud_feedback_reply(
-              resource,
-              @composer.Annotation(
-                @composer.Mention::editor_annotation(
-                  file.0,
-                  comment_range,
-                  quote,
-                  comment,
-                  side~,
-                ),
-              ),
-              send=false,
-              accepted=clear_feedback,
-            )
-          })
-          .map_or(@cmd.none, reply => dispatch(ComposerReply(reply)))
-        return (command, model)
-      }
-      if model.screen is Codex {
-        return (
-          clear_feedback,
-          {
-            ..model,
-            codex: model.codex.with_editor_comment(
-              file.0,
-              comment_range,
-              comment,
-              quote,
-              side~,
-            ),
-          },
-        )
-      }
-      guard model.active_conversation() is Some(conv) else {
-        return (clear_feedback, model)
-      }
-      let mentions = @composer.Draft::{
-          images: conv.images,
-          task: conv.task,
-          mentions: conv.mentions,
-        }.with_mention(
-          @composer.Mention::editor_annotation(
-            file.0,
-            comment_range,
-            quote,
-            comment,
-            side~,
-          ),
-        ).mentions
-      (clear_feedback, model.replace_conversation({ ..conv, mentions, }))
-    }
-    // Search rows use the same ordinary positioned-open path as definition,
-    // mention, and Quick Open navigation. An active picker is fulfilled in
-    // place; an already-open file is activated.
-    FileEditor(@fileeditor.SearchMatchSelected(path~, range~)) =>
-      match model.cloud_identity() {
-        Some(owner) =>
-          open_cloud_file(dispatch, model, owner, path, Some(range))
-        None => request_open_path(dispatch, model, path, Some(range))
-      }
-    SemanticSelectionMaterialized(owner~, submission_id~, artifact~) => {
-      guard model.find_conversation(owner.channel, owner.session) is Some(conv) &&
-        conv.pending_semantic_submission is Some(pending) &&
-        pending.submission_id == submission_id else {
-        return (@cmd.none, model)
-      }
-      // The composer was frozen while the file was written, so the only
-      // thing that can differ from the captured snapshot is the Search
-      // explorer selection. Whatever changed becomes the next draft, beside
-      // the newly submitted turn.
-      let next_mentions = conv.mentions.filter(mention => {
-        !pending.mentions.any(existing => existing.ref_ == mention.ref_)
-      })
-      // The captured draft is the value the user submitted. Replace only the
-      // matching semantic mention in that snapshot; other mentions are kept
-      // in their original order and later UI edits cannot change this send.
-      let mentions = pending.mentions.map(mention => {
-        if mention.ref_ is @mention_context.SemanticSearch(current) &&
-          current == pending.reference {
-          {
-            ..mention,
-            ref_: @mention_context.SemanticSearchArtifact(artifact),
-          }
-        } else {
-          mention
-        }
-      })
-      let target = model.replace_conversation({
-        ..conv,
-        task: pending.task,
-        mentions,
-        composer_draft_present: true,
-        pending_semantic_submission: None,
-      })
-      let original_focus = model.focused
-      let original_session = model.active_session
-      let target = {
-        ..target,
-        focused: owner.channel,
-        active_session: owner.session,
-      }
-      let submit = pending.followup
-        .map(choice => SendFollowup(choice))
-        .unwrap_or(Send)
-      let (command, submitted) = update_msg(dispatch, submit, target)
-      let submitted = if !next_mentions.is_empty() &&
-        submitted.find_conversation(owner.channel, owner.session)
-        is Some(sent_conv) {
-        submitted.replace_conversation({
-          ..sent_conv,
-          mentions: next_mentions,
-          composer_draft_present: true,
-        })
-      } else {
-        submitted
-      }
-      (
-        command,
-        {
-          ..submitted,
-          focused: original_focus,
-          active_session: original_session,
-        },
+    SemanticSelectionMaterializationFailed(owner~, submission_id~, message~) =>
+      fail_semantic_materialization(
+        dispatch, model, owner, submission_id, message,
       )
-    }
-    SemanticSelectionMaterializationFailed(owner~, submission_id~, message~) => {
-      guard model.find_conversation(owner.channel, owner.session) is Some(conv) &&
-        conv.pending_semantic_submission is Some(pending) &&
-        pending.submission_id == submission_id else {
-        return (@cmd.none, model)
-      }
-      // Failure ends this send attempt. The composer already shows the
-      // user's latest selection; only the frozen snapshot is dropped.
-      let (toast, model) = model.notify_error(
-        dispatch,
-        "Could not prepare semantic-search selection: \{message}",
-      )
-      (
-        toast,
-        model.replace_conversation({
-          ..conv,
-          pending_semantic_submission: None,
-        }),
-      )
-    }
-    FileEditor(@fileeditor.SemanticSelectionChanged(owner~, reference~)) => {
-      // Codex owns a separate composer state from OpenSeek. The file editor
-      // still emits one shared selection event, so route it to the selected
-      // Codex task before looking for an OpenSeek conversation. The exact
-      // owner fence prevents a delayed selection from retargeting a newly
-      // selected task or a different device.
-      if model.screen is Codex {
-        guard owner.channel == model.focused &&
-          model.codex.active_id() is Some(session) &&
-          session == owner.session else {
-          return (@cmd.none, model)
-        }
-        return (
-          @cmd.none,
-          { ..model, codex: model.codex.with_semantic_selection(reference), },
-        )
-      }
-      guard model.active_conversation() is Some(conv) &&
-        conv.device == owner.channel &&
-        conv.session_id == owner.session else {
-        return (@cmd.none, model)
-      }
-      let draft : @composer.Draft = {
-        task: conv.task,
-        mentions: conv.mentions,
-        images: [],
-      }
-      (
-        @cmd.none,
-        model.replace_conversation({
-          ..conv,
-          mentions: draft.with_semantic_selection(reference).mentions,
-        }),
-      )
-    }
-    FileEditor(
-      @fileeditor.OfficeSelectionChanged(
-        owner~,
-        epoch~,
-        path~,
-        sig~,
-        selection~,
-      ),
-    ) => {
-      guard model.file_panel.accepts_office_callback(
-        file_ctx(model),
-        owner,
-        epoch,
-        path,
-        sig,
-      ) else {
-        return (@cmd.none, model)
-      }
-      offer_office_selection(dispatch, model, owner, selection)
-    }
-    FileEditor(@fileeditor.OfficeFeedbackSubmitted(preview, text, apply~)) => {
-      guard model.file_panel.pending_office_selection(file_ctx(model)) ==
-        Some(preview) &&
-        owns_office_selection(model, preview.owner) &&
-        !text.trim().is_empty() else {
-        return (@cmd.none, model)
-      }
-      let (command, model) = confirm_office_selection(
-        model,
-        preview,
-        comment=text,
-      )
-      if apply {
-        let (send, model) = update_msg(
-          dispatch,
-          FileEditor(@fileeditor.ApplyAllFeedback),
-          model,
-        )
-        (@cmd.batch([command, send]), model)
-      } else {
-        (command, model)
-      }
-    }
-    FileEditor(@fileeditor.OfficeRegionRequested) => {
-      let ctx = file_ctx(model)
-      guard model.file_panel.office_region_request is None &&
-        !model.file_panel.has_pinned_office_selection(ctx) &&
-        model.file_panel.pending_region_feedback(ctx) is None else {
-        return (@cmd.none, model)
-      }
-      guard model.can_attach_pdf_capture() else {
-        return model.notify_file_error(dispatch, @fileeditor.CaptureUnavailable)
-      }
-      let (command, panel) = model.file_panel.start_office_region(
-        ctx,
-        dispatch.map(msg => FileEditor(msg)),
-      )
-      (command, { ..model, file_panel: panel, })
-    }
-    FileEditor(@fileeditor.OfficeRegionFinished(request, result)) => {
-      let ctx = file_ctx(model)
-      guard model.file_panel.office_region_request == Some(request) &&
-        owns_office_selection(model, request.owner) &&
-        model.file_panel.accepts_office_region(ctx, request) else {
-        return (@cmd.none, model)
-      }
-      let model = {
-        ..model,
-        file_panel: { ..model.file_panel, office_region_request: None, },
-      }
-      guard result is Some(result) else { return (@cmd.none, model) }
-      guard model.can_attach_pdf_capture() else {
-        return model.notify_file_error(dispatch, @fileeditor.CaptureUnavailable)
-      }
-      match result {
-        Err(message) => model.notify_error(dispatch, message)
-        Ok(capture) =>
-          (
-            @cmd.none,
-            {
-              ..model,
-              file_panel: {
-                ..model.file_panel,
-                office_region: Some({
-                  preview: { request, capture, },
-                  comment: "",
-                }),
-              },
-            },
-          )
-      }
-    }
-    FileEditor(@fileeditor.OfficeRegionSubmissionDeclined(preview)) => {
-      guard model.file_panel
-        .pending_office_region(file_ctx(model))
-        .map(draft => draft.preview) ==
-        Some(preview) else {
-        return (@cmd.none, model)
-      }
-      model.notify_file_error(dispatch, @fileeditor.CaptureSubmissionDeclined)
-    }
-    FileEditor(@fileeditor.PdfCaptureRequested) => {
-      // Text drafts and captured images own their source until submitted or
-      // cancelled. Do not discard either while starting a replacement.
-      guard !model.file_panel.has_pinned_office_selection(file_ctx(model)) &&
-        model.file_panel.pending_region_feedback(file_ctx(model)) is None &&
-        model.file_panel.office_region_request is None else {
-        return (@cmd.none, model)
-      }
-      guard model.can_attach_pdf_capture() else {
-        return model.notify_file_error(dispatch, @fileeditor.CaptureUnavailable)
-      }
-      (
-        @fileeditor.capture_pdf_region(
-          dispatch.map(msg => FileEditor(msg)),
-          model.file_panel,
-          file_ctx(model),
-        ),
-        { ..model, file_panel: { ..model.file_panel, pdf_capture: None, }, },
-      )
-    }
-    FileEditor(
-      @fileeditor.PdfCaptureFinished(
-        owner~,
-        epoch~,
-        path~,
-        sig~,
-        generation~,
-        result~,
-      ),
-    ) => {
-      let ctx = file_ctx(model)
-      guard ctx.panel_open &&
-        owns_office_selection(model, owner) &&
-        model.file_panel.accepts_pdf_callback(
-          ctx, owner, epoch, path, sig, generation,
-        ) else {
-        return (@cmd.none, model)
-      }
-      guard model.can_attach_pdf_capture() else {
-        return model.notify_file_error(dispatch, @fileeditor.CaptureUnavailable)
-      }
-      let capture = match result {
-        Ok(capture) => capture
-        Err(message) => return model.notify_error(dispatch, message)
-      }
-      let preview : @fileeditor.PdfCapturePreview = {
-        id: model.file_panel.pdf_capture_id + 1L,
-        owner,
-        epoch,
-        path,
-        sig,
-        generation,
-        capture,
-      }
-      (
-        @cmd.none,
-        {
-          ..model,
-          file_panel: {
-            ..model.file_panel,
-            pdf_capture: Some({ preview, comment: "", }),
-            pdf_capture_id: preview.id,
-          },
-        },
-      )
-    }
-    FileEditor(@fileeditor.PdfCaptureSubmissionDeclined(preview)) => {
-      guard model.file_panel
-        .pending_pdf_capture(file_ctx(model))
-        .map(draft => draft.preview) ==
-        Some(preview) else {
-        return (@cmd.none, model)
-      }
-      model.notify_file_error(dispatch, @fileeditor.CaptureSubmissionDeclined)
-    }
-    FileEditor(@fileeditor.OfficeSelectionConfirmed(preview)) =>
-      confirm_office_selection(
-        model,
-        preview,
-        comment?=model.file_panel.office_selection_comment,
-      )
-    FileEditor(
-      @fileeditor.PdfSelectionChanged(
-        owner~,
-        epoch~,
-        path~,
-        sig~,
-        generation~,
-        selection~,
-      ),
-    ) => {
-      guard model.file_panel.accepts_pdf_callback(
-        file_ctx(model),
-        owner,
-        epoch,
-        path,
-        sig,
-        generation,
-      ) else {
-        return (@cmd.none, model)
-      }
-      offer_office_selection(dispatch, model, owner, selection)
-    }
-    // The host classifies tree selections before the dock opens their viewer.
-    FileEditor(FileSelected(path~, ..)) =>
-      if model.cloud_selected() {
-        guard file_ctx(model).root() is Some(root) else {
-          return (@cmd.none, model)
-        }
-        open_cloud_relative(dispatch, model, root, path, None)
-      } else {
-        request_open_path(dispatch, model, path.0, None)
-      }
-    // A Changes row is the review action: open/activate the same ordinary file
-    // tab, then let the file subsystem pair its working-tree document with the
-    // row's HEAD path. Deleted rows have no working file but still use the
-    // current path as their tab identity.
-    FileEditor(ChangedFileSelected(change))
-    | FileEditor(ChangedFileNavigated(change, _)) => {
-      let ctx = file_ctx(model)
-      guard ctx.root() is Some(_) &&
-        (
-          ctx.owner is @interop.Cloud(..) ||
-          (ctx.placement is Some(value) && value.is_ready())
-        ) else {
-        return (@cmd.none, model)
-      }
-      guard ctx.root().map(root => @resource.join_relative(root, change.path))
-        is Some(resource) else {
-        return (@cmd.none, model)
-      }
-      let model = model.begin_editor_navigation()
-      let had_active = @dock.active_file(model.dock_state()) is Some(_)
-      let dock = if model.dock_state().active is Some(FilePicker) {
-        @dock.resolve_pick(model.dock_state(), File(path=resource))
-      } else {
-        @dock.open_file(model.dock_state(), resource)
-      }
-      let model = model.with_dock_state(dock)
-      let (cmd, panel) = @fileeditor.open_changed_document(
-        dispatch.map(msg => FileEditor(msg)),
-        model.file_panel,
-        file_ctx(model),
-        change,
-        had_active~,
-      )
-      let panel = match msg {
-        FileEditor(ChangedFileNavigated(_, last)) =>
-          panel.with_review_navigation_destination(
-            file_ctx(model),
-            change,
-            last,
-          )
-        _ =>
-          panel.with_review_navigation_destination(
-            file_ctx(model),
-            change,
-            false,
-            cross_file=false,
-          )
-      }
-      (cmd, { ..model, file_panel: panel, })
-    }
-    // Historical rows open immutable commit/path identities rather than
-    // joining the ordinary filesystem tab projection.
-    FileEditor(HistoricalFileSelected(diff)) => {
-      let ctx = file_ctx(model)
-      guard ctx.root() is Some(_) &&
-        (
-          ctx.owner is @interop.Cloud(..) ||
-          (ctx.placement is Some(value) && value.is_ready())
-        ) else {
-        return (@cmd.none, model)
-      }
-      let model = model.begin_editor_navigation()
-      let dock = @dock.open_history_diff(model.dock_state(), diff)
-      let model = model.with_dock_state(dock)
-      let (cmd, panel) = @fileeditor.open_history_diff(
-        dispatch.map(msg => FileEditor(msg)),
-        model.file_panel,
-        file_ctx(model),
-        diff,
-      )
-      (cmd, { ..model, file_panel: panel, })
-    }
-    // Definition/reference jumps share file routing. Their original owner
-    // stamp rejects a language reply that outlived a conversation switch.
-    FileEditor(OpenNavigationLocation(owner~, path~, range~, cloud_epoch~)) => {
-      let ctx = file_ctx(model)
-      guard model.file_panel.owner == Some(owner) &&
-        ctx.owner == owner &&
-        ctx.cloud_files.map(files => files.epoch) == cloud_epoch else {
-        return (@cmd.none, model)
-      }
-      match owner {
-        Host(_) => request_open_path(dispatch, model, path.path, Some(range))
-        Cloud(..) => {
-          let model = model.begin_editor_navigation()
-          show_editor_resource(
-            dispatch,
-            model,
-            path,
-            Some(range),
-            file_link_generation=model.file_panel.file_link_generation,
-          )
-        }
-      }
-    }
-    // Definition/References providers live inside the imperative Viewer, but
-    // their host failures belong on the app's ordinary toast rail. Fence the
-    // callback by its original conversation and coalesce identical live
-    // toasts: one user gesture can cause Viewer to ask more than once.
-    FileEditor(
-      @fileeditor.LanguageRequestFailed(owner~, message~, cloud_epoch~),
-    ) => {
-      let ctx = file_ctx(model)
-      guard model.file_panel.owner == Some(owner) &&
-        ctx.owner == owner &&
-        ctx.cloud_files.map(files => files.epoch) == cloud_epoch else {
-        return (@cmd.none, model)
-      }
-      if model.notifications.any(toast => toast.message == FileFailure(message)) {
-        (@cmd.none, model)
-      } else {
-        model.notify_file_error(dispatch, message)
-      }
-    }
-    // Keep watcher lifecycle state in the file-editor package, but present an
-    // accepted current-generation failure on the app-owned toast rail. The
-    // before/after check uses that package's owner/root/generation fencing and
-    // also prevents a repeated host notification from stacking duplicates.
-    FileEditor(
-      @fileeditor.FileWatchFailed(channel~, root~, generation~, message~),
-    ) => {
-      let file_message = @fileeditor.FileWatchFailed(
-        channel~,
-        root~,
-        generation~,
-        message~,
-      )
-      let (cmd, panel) = @fileeditor.update(
-        dispatch.map(next => FileEditor(next)),
-        file_message,
-        model.file_panel,
-        file_ctx(model),
-      )
-      let next = { ..model, file_panel: panel, }
-      if panel.watch_error is Some(err) &&
-        err == message &&
-        model.file_panel.watch_error != Some(message) &&
-        !model.notifications.any(toast => toast.message == FileFailure(message)) {
-        let (toast, next) = next.notify_file_error(dispatch, message)
-        (@cmd.batch([cmd, toast]), next)
-      } else {
-        (cmd, next)
-      }
-    }
+    FileEditor(msg) => update_file_editor(dispatch, msg, model)
     QuickOpenOpen(provider) => open_quick_open(dispatch, model, provider)
     QuickOpen(msg) => update_quick_open(dispatch, model, msg)
     ToggleSelectMenu(menu) => {
@@ -4489,50 +2876,6 @@ fn update_msg(
           // Sign-in and connection state live in the Settings page's Codex
           // group.
           update_msg(dispatch, OpenSettingsAt(Engine), model)
-      }
-    }
-    CodexEffortPicked(value) => {
-      let model = { ..model, select_menu: None, }
-      let (effort_cmd, codex) = @codex.update(
-        locale=model.locale,
-        dispatch.map(msg => Codex(channel=model.focused, msg)),
-        @codex.Msg::effort_changed(value),
-        model.codex,
-        model.focused,
-        url => open_external_link(dispatch, url),
-      )
-      (
-        @cmd.batch([effort_cmd, save_codex_reasoning_effort(value)]),
-        { ..model, codex, },
-      )
-    }
-    OpenSeekEffortPicked(value) => {
-      guard @protocol.Thinking::parse(value) is Some(reasoning) else {
-        return (@cmd.none, model)
-      }
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      // Like the model pick: a new chat's choice is the page preference new
-      // chats start from; a started conversation keeps it to itself.
-      if !model.conversation_is_new_chat(conv) {
-        (
-          @cmd.none,
-          {
-            ..model.replace_conversation({ ..conv, reasoning: Some(reasoning), }),
-            select_menu: None,
-          },
-        )
-      } else if conv.engine_model is Glm(_) {
-        (
-          reasoning.save_for_glm(),
-          { ..model, glm_reasoning: reasoning, select_menu: None, },
-        )
-      } else {
-        (
-          reasoning.save(),
-          { ..model, openseek_reasoning: reasoning, select_menu: None, },
-        )
       }
     }
     RefreshApiBalance => model.refresh_api_balance(dispatch, force=true)
@@ -5191,15 +3534,6 @@ fn update_msg(
         @cmd.none,
         { ..model, api_setup_open: false, api_setup_dismissed: true, },
       )
-    OpenApiSetup =>
-      if model.cloud_selected() {
-        (@cmd.none, model)
-      } else {
-        (
-          @dialog.show("api-setup-dialog"),
-          { ..model, api_setup_open: true, api_setup_dismissed: false, },
-        )
-      }
     OpenCodexConfig =>
       (open_codex_config(locale=model.locale, dispatch, model.focused), model)
     CodexConfigOpenFailed(message) => model.notify_error(dispatch, message)
@@ -5553,273 +3887,7 @@ fn update_msg(
         None => (page_cmd, model)
       }
     }
-    Send | SendFollowup(_) | SendInBackground | SendArtifactFollowup => {
-      // Re-pinning is for the reader of this conversation's transcript.
-      let scroll = if msg is SendInBackground {
-        @cmd.none
-      } else {
-        @transcript_component.scroll_to_latest()
-      }
-      let followup = match msg {
-        SendFollowup(choice) => Some(choice)
-        _ => None
-      }
-      let followup_behavior = match msg {
-        SendFollowup(@composer.SteerNow) => FollowupSteer
-        SendFollowup(@composer.QueueNext) => FollowupQueue
-        _ => model.followup_behavior()
-      }
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() || model.scheduled_session_read_only(conv) {
-        return (@cmd.none, model)
-      }
-      // A large selection is not allowed to degrade to a prompt marker while
-      // its immutable JSONL snapshot is still being written.
-      if conv.pending_semantic_submission is Some(_) || conv.saving_queue_edit() {
-        return (@cmd.none, model)
-      }
-      let checkout = model.conversation_placement(conv)
-      // The outgoing prompt is the typed text with the chips folded in as the
-      // `<user_mentions>` envelope. The envelope is itself valid prompt
-      // content, so an explicitly attached chip can be sent without text.
-      let task = @composer.Draft::{
-          images: conv.images,
-          task: conv.task,
-          mentions: conv.mentions,
-        }
-        .prompt()
-        .trim()
-        .to_owned()
-      // A failed artifact follow-up can be retried from its button. Only
-      // composer submissions have a draft to restore after a refusal.
-      let (draft, draft_mentions) = if msg is SendArtifactFollowup {
-        ("", [])
-      } else {
-        (conv.task, conv.mentions)
-      }
-      let sendable = conv.prompt_ready() &&
-        conv.draft_sendable() &&
-        model.bridge_state() is Connected &&
-        model.api_ready() &&
-        checkout is Some(placement) &&
-        !(placement is @interop.MissingWorktree(..))
-      let large_reference = conv.mentions
-        .iter()
-        .filter_map(mention => {
-          if mention.ref_ is @mention_context.SemanticSearch(reference) &&
-            !reference.is_inlineable() {
-            Some(reference)
-          } else {
-            None
-          }
-        })
-        .nth(0)
-      if sendable && large_reference is Some(reference) {
-        let (model, submission_id) = model.allocate_submission_id()
-        // The composer freezes on `pending_semantic_submission` so repeated
-        // clicks are ignored while the Host writes the immutable snapshot.
-        let pending_semantic_submission : PendingSemanticSubmission = {
-          submission_id,
-          reference,
-          task: conv.task,
-          mentions: conv.mentions.copy(),
-          followup,
-        }
-        return (
-          pending_semantic_submission.materialize(dispatch, {
-            channel: conv.device,
-            session: conv.session_id,
-          }),
-          model.replace_conversation({
-            ..conv,
-            pending_semantic_submission: Some(pending_semantic_submission),
-          }),
-        )
-      }
-      if !sendable {
-        (@cmd.none, model)
-      } else if conv.is_running() {
-        // Submitting while this conversation's turn runs steers it: the text
-        // is folded into the running turn at its next step boundary and
-        // echoed back as a `steer_applied` event. A turn being cancelled
-        // cannot be steered — the steer could outlive the dying turn in the
-        // engine's queue and contaminate a later prompt — so the text stays
-        // in the composer.
-        if conv.run is Open(run_id~, stage~) && !(stage is Cancelling) {
-          if conv.queue_edit is Some(Editing(id~)) {
-            return (
-              queue_openseek(
-                locale=model.locale,
-                dispatch,
-                model.focused,
-                conv.session_id,
-                @protocol.QueueEdit(
-                  id~,
-                  text=task,
-                  images=conv.images.map(image => image.url),
-                ),
-                run_id,
-              ),
-              // Freeze this edit until the RPC settles. Both UI and update
-              // guards reject repeated saves without replacing its draft.
-              model.replace_conversation({
-                ..conv,
-                queue_edit: Some(
-                  Saving(id~, run_id~, mentions=conv.mentions.copy()),
-                ),
-              }),
-            )
-          }
-          let (model, submission_id) = model.allocate_submission_id()
-          let conv = conv.enqueue_steer(
-            submission_id,
-            Some(run_id),
-            task,
-            draft,
-            draft_mentions,
-            followup_behavior,
-            images=conv.images,
-          )
-          let command = if followup_behavior is FollowupQueue {
-            queue_openseek(
-              locale=model.locale,
-              dispatch,
-              model.focused,
-              conv.session_id,
-              @protocol.QueueAdd(
-                id=submission_id,
-                text=task,
-                images=conv.images.map(image => image.url),
-              ),
-              run_id,
-            )
-          } else {
-            steer_openseek(
-              dispatch,
-              model.focused,
-              conv.session_id,
-              submission_id,
-              task,
-              run_id,
-              images=conv.images.map(image => image.url),
-            )
-          }
-          (
-            @cmd.batch([command, scroll]),
-            {
-              ..model.replace_conversation({
-                ..conv,
-                task: "",
-                images: [],
-                mentions: [],
-                composer_draft_present: false,
-              }),
-            },
-          )
-        } else {
-          (@cmd.none, model)
-        }
-      } else if !(conv.controls.compaction is NotCompacting) {
-        // A prompt submitted mid-compaction would sit in the serve engine's
-        // queue behind it, where Stop (which cancels only the compaction)
-        // cannot reach it — the user's cancel would not stop the submitted
-        // work. A queued or just-requested compaction is the same gap one
-        // step earlier: the command is on its way and compaction_started has
-        // not yet arrived. The draft stays in the composer until the
-        // compaction settles.
-        (@cmd.none, model)
-      } else {
-        let (model, submission_id) = model.allocate_submission_id()
-        // The worktree launch mode acts until a create has bound the
-        // conversation; the eligibility must survive a rejected setup
-        // attempt (see `wants_fresh_worktree`). Read before the pending
-        // prompt below mutates the conversation.
-        let fresh_worktree = conv.wants_fresh_worktree()
-        let conv = {
-          ..conv,
-          pending_prompt: Some({
-            submission_id,
-            draft,
-            mentions: draft_mentions.copy(),
-            images: conv.images,
-          }),
-        }
-        let next = {
-          ..conv,
-          task: "",
-          images: [],
-          mentions: [],
-          composer_draft_present: false,
-          run: Starting(submission_id~),
-          // A turn starts from nothing observed. That includes the terminal
-          // floor: the store may have advanced through an external CLI while
-          // this page was idle, so only the real Started seam's causal
-          // snapshot may establish this run's predecessor terminal.
-          turn: RunState::for_run(conv.durable_frontier()),
-          // The submit is the moment this run began as far as the user is
-          // concerned: the wait they are watching starts here, not at the
-          // host's `started`.
-          run_started_ms: Some(@interop.now_ms()),
-          // The session records what this turn runs on; a later pick in a
-          // new chat must not move it.
-          reasoning: Some(model.conversation_reasoning(conv)),
-        }
-        // The worktree launch mode's first submit creates the environment
-        // (the host names it, binds this conversation) and starts inside
-        // it, as one command; every other submit is a plain start — a
-        // bound session's cwd comes from the host's registry.
-        let payload = start_payload(
-          task,
-          conv.engine_model,
-          model.conversation_reasoning(conv),
-          model.max_steps,
-          conv.session_id,
-          submission_id,
-          workspace=conv.project(),
-          approval=model.approval_for(conv.device, conv.session_id),
-          system_prompt?=conv.system_prompt,
-          images=conv.images.map(image => image.url),
-        )
-        let start_cmd = if fresh_worktree &&
-          conv.workspace is Project(root=workspace) {
-          start_in_new_worktree(
-            locale=model.locale,
-            dispatch,
-            model.focused,
-            payload,
-            workspace,
-          )
-        } else {
-          start_openseek(
-            dispatch,
-            model.focused,
-            payload,
-            workspace=conv.project(),
-          )
-        }
-        // Re-pin now, before the durable User item arrives, so the early
-        // streamed work is visible even if the reader had scrolled up.
-        (@cmd.batch([start_cmd, scroll]), model.replace_conversation(next))
-      }
-    }
-    Stop => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.run is Open(run_id~, ..) {
-        (
-          cancel_openseek(locale=model.locale, dispatch, model.focused, run_id),
-          model.replace_conversation({
-            ..conv,
-            run: Open(run_id~, stage=Cancelling),
-          }),
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    }
+    Send => send_active_conversation(dispatch, model)
     CloudMcpNotification(event) => {
       guard model.is_desktop else { return (@cmd.none, model) }
       match event {
@@ -5891,28 +3959,6 @@ fn update_msg(
     // send two decisions for one question. The card is marked rather than
     // removed: it comes off screen when the engine says the question settled,
     // which is the only evidence the answer arrived.
-    ApprovalAnswered(allow~) => {
-      guard model.active_conversation() is Some(conv) &&
-        conv.pending_approval is Some(pending) &&
-        !pending.answered else {
-        return (@cmd.none, model)
-      }
-      (
-        approve_openseek(
-          locale=model.locale,
-          dispatch,
-          model.focused,
-          conv.session_id,
-          pending.id,
-          pending.run_id,
-          allow~,
-        ),
-        model.replace_conversation({
-          ..conv,
-          pending_approval: Some({ ..pending, answered: true, }),
-        }),
-      )
-    }
     ApprovalAnswerFailed(channel~, session~, id~) => {
       guard model.find_conversation(channel, session) is Some(conv) &&
         conv.pending_approval is Some(pending) &&
@@ -6068,72 +4114,6 @@ fn update_msg(
         (rotate_session(dispatch, channel, model.navigation.revision), model)
       }
       (@cmd.batch([focus_cmd, start_cmd]), model)
-    }
-    ToggleWorktreeMode => {
-      // One predicate with the chip that offers this — see
-      // `can_choose_launch_mode`. Two spellings of "may still choose" is how
-      // the toggle stayed live through a placement chain the chip had
-      // already committed to.
-      //
-      // The chip decides only THIS conversation. The workspace's default for
-      // future chats is its own durable setting, edited on the workspace
-      // settings page — a per-chat exception must not silently rewrite it.
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if model.can_choose_launch_mode(conv) && conv.workspace is Project(..) {
-        (
-          @cmd.none,
-          model.replace_conversation({
-            ..conv,
-            worktree_mode: !conv.worktree_mode,
-          }),
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    }
-    RetryWorktreePlacement => {
-      guard model.active_conversation() is Some(conv) &&
-        model.conversation_placement(conv) is None &&
-        model.device_state(conv.device) is Some(dev) else {
-        return (@cmd.none, model)
-      }
-      let workspace = conv.project()
-      let request_generation = dev.worktrees_request_generation + 1
-      (
-        fetch_worktrees(
-          dispatch,
-          conv.device,
-          workspace,
-          dev.connection_generation,
-          request_generation,
-        ),
-        model.replace_device({
-          ..dev,
-          worktrees_request_generation: request_generation,
-        }),
-      )
-    }
-    RepairWorktree => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      guard model.conversation_placement(conv)
-        is Some(@interop.MissingWorktree(..)) &&
-        conv.workspace is Worktree(project=workspace, ..) else {
-        return (@cmd.none, model)
-      }
-      (
-        repair_worktree_cmd(
-          locale=model.locale,
-          dispatch,
-          conv.device,
-          workspace.path,
-          conv.session_id,
-        ),
-        model,
-      )
     }
     ConfirmArchiveDiscard =>
       match model.archive_confirm {
@@ -6939,32 +4919,6 @@ fn update_msg(
       } else {
         (@cmd.none, model)
       }
-    ToggleGitDetails => {
-      let opening = !model.git_details_open
-      let model = { ..model, git_details_open: opening, }
-      guard opening && model.cloud_identity() is None else {
-        return (@cmd.none, model)
-      }
-      // Opening it is a request for current information, and everything it
-      // shows goes stale on its own: CI finishes minutes after the run that
-      // started it, and the working tree keeps moving. Nothing else looks
-      // again until the next run, so without this the chip's tint can sit on
-      // "running" long after the checks settled.
-      //
-      // The branch probe is the refresh — it re-counts the lines and, through
-      // its reply, re-runs the pull-request lookup, which is the same path
-      // every run boundary takes, in-flight fencing and all.
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      probe_branch(
-        dispatch,
-        model,
-        conv.device,
-        conv.session_id,
-        model.conversation_root(conv),
-      )
-    }
     CloseGitDetails => (@cmd.none, { ..model, git_details_open: false, })
     ToggleOverview => {
       let overview_open = !model.overview_open
@@ -7073,193 +5027,6 @@ fn update_msg(
         },
       )
     CloseDockTabs(selection) => close_dock_tabs(dispatch, model, selection)
-    OpenGoalEditor => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() {
-        return (@cmd.none, model)
-      }
-      apply_engine_action(dispatch, model, conv, @engine_session.EditGoal)
-    }
-    GoalDraftEdited(draft) => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() {
-        return (@cmd.none, model)
-      }
-      if conv.controls.edit is Some(_) {
-        (
-          @cmd.none,
-          model.replace_conversation({
-            ..conv,
-            controls: { ..conv.controls, edit: Some({ draft, }), },
-          }),
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    }
-    SubmitGoal => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() || model.scheduled_session_read_only(conv) {
-        return (@cmd.none, model)
-      }
-      guard conv.controls.edit is Some(edit) else { return (@cmd.none, model) }
-      apply_engine_action(
-        dispatch,
-        model,
-        conv,
-        @engine_session.SetGoal(edit.draft),
-      )
-    }
-    ClearGoal => {
-      // Always send it, mirrored or not: the row lags the engine by one
-      // durable commit, so a clear racing an in-flight set must not be
-      // dropped on the mirror's say-so. A tombstone on a goalless session is
-      // a harmless no-op the engine still confirms.
-      //
-      // The ✕ belongs to the conversation on screen, and so does the edit it
-      // closes — neither can reach a neighbour's.
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() {
-        return (@cmd.none, model)
-      }
-      apply_engine_action(dispatch, model, conv, @engine_session.ClearGoal)
-    }
-    CloseGoalEditor => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      apply_engine_action(dispatch, model, conv, @engine_session.CloseGoal)
-    }
-    FileEditor(@fileeditor.GithubReview(CheckAvailability)) =>
-      update_msg(dispatch, Github(@github.RefreshCurrent), model)
-    FileEditor(@fileeditor.GithubReview(Refresh)) if !model.github.has_open_pr() =>
-      update_msg(dispatch, Github(@github.RefreshCurrent), model)
-    FileEditor(@fileeditor.UpdatePullRequest) => {
-      guard model.file_panel.github_review.review is Some(review) &&
-        model.file_panel.github_review.checkout is Some(checkout) &&
-        model.github.scope == Some(checkout) &&
-        !model.file_panel.github_review.busy else {
-        return (@cmd.none, model)
-      }
-      update_msg(dispatch, Github(@github.UpdatePullRequest(review.url)), model)
-    }
-    FileEditor(msg) => {
-      // Download handoffs and errors belong to the account, even after
-      // navigation leaves the initiating file panel.
-      if msg
-        is (@fileeditor.FileDownloadReady(owner~, auth_epoch~, ..)
-        | @fileeditor.FileDownloaded(owner~, auth_epoch~, ..)) {
-        guard owner is @interop.Cloud(account~, ..) &&
-          model.cloud.epoch == auth_epoch &&
-          model.account is Some(credentials) &&
-          credentials.user.user_id == account else {
-          return (@cmd.none, model)
-        }
-      }
-      if msg
-        is @fileeditor.FileDownloadReady(
-          owner~,
-          auth_epoch~,
-          generation~,
-          path~,
-          bytes~,
-        ) {
-        return (
-          @fileeditor.browser_download(
-            dispatch.map(next => FileEditor(next)),
-            owner,
-            auth_epoch,
-            generation,
-            path,
-            bytes,
-          ),
-          model,
-        )
-      }
-      let preview = if msg
-        is @fileeditor.StatsLoaded(owner~, epoch~, stats~, ..) &&
-        model.file_panel.owner == Some(owner) &&
-        model.file_panel.request_epoch == epoch {
-        let mut preview = model.preview
-        for stat in stats {
-          preview = preview.observe_file(stat.path, stat.signature)
-        }
-        preview
-      } else {
-        model.preview
-      }
-      let model = { ..model, preview, }
-      let (cmd, panel) = @fileeditor.update(
-        dispatch.map(msg => FileEditor(msg)),
-        msg,
-        model.file_panel,
-        file_ctx(model),
-      )
-      if msg is @fileeditor.FileDownloaded(result=Err(message), ..) {
-        let (notice, next) = { ..model, file_panel: panel, }.notify_file_error(
-          dispatch, message,
-        )
-        return (@cmd.batch([cmd, notice]), next)
-      }
-      // The host can discover a closed/replaced PR while loading comments.
-      // Feed that observation back through the one discovery owner. A retired
-      // comment request must never invalidate a newer checkout's status.
-      let github = if msg
-        is @fileeditor.GithubReview(Loaded(epoch, Ok(ReviewLoaded(review)), _)) &&
-        epoch == model.file_panel.github_review.epoch &&
-        review.map(pr => pr.url) != model.github.current_url() {
-        model.github.invalidate_current()
-      } else {
-        model.github
-      }
-      let next = { ..model, file_panel: panel, github, }
-      let (reveal_cmd, next) = finish_review_context_load(
-        dispatch,
-        msg,
-        model.file_panel,
-        next,
-      )
-      if model.github.review_pending &&
-        msg is @fileeditor.ChangesLoaded(owner~, generation~, files~, ..) &&
-        model.file_panel.owner == Some(owner) &&
-        model.file_panel.changes_generation == generation &&
-        panel.changes_generation == generation &&
-        panel.changes is ChangeListReady(refreshing=false, ..) {
-        let next = {
-          ..next,
-          github: { ..next.github, review_pending: false, },
-        }
-        // Only the Review navigation initiated by checkout may open a file.
-        // A newer user selection wins while the snapshot is being fetched.
-        if next.dock_state().active is Some(FilePicker) &&
-          next.file_panel.explorer_mode is ExplorerChanges &&
-          files
-          .iter()
-          .filter(file => {
-            !(file.kind is (ChangeUntracked | ChangeSubmodule | ChangeSymlink))
-          })
-          .next()
-          is Some(change) {
-          let (open_cmd, next) = update_msg(
-            dispatch,
-            FileEditor(ChangedFileSelected(change)),
-            next,
-          )
-          return (@cmd.batch([cmd, reveal_cmd, open_cmd]), next)
-        }
-        (@cmd.batch([cmd, reveal_cmd]), next)
-      } else {
-        (@cmd.batch([cmd, reveal_cmd]), next)
-      }
-    }
     Dock(msg) => {
       // The strip machine is pure; the cross-package effects of the
       // transition — showing or dropping documents, mounting hosts — are
@@ -17333,7 +15100,16 @@ test "picks in a started conversation leave new chats' defaults alone" {
     }),
     stored,
   )
-  let (_, off) = update(dispatch, OpenSeekEffortPicked("no"), flash)
+  let (_, off) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=flash.composer_input().identity,
+        value="no",
+      ),
+    ),
+    flash,
+  )
   assert_true(off.active().engine_model is Deepseek(V4Flash))
   assert_true(off.conversation_reasoning(off.active()) is ThinkingOff)
   assert_true(off.default_model is Deepseek(V4Flash))
@@ -17353,7 +15129,16 @@ test "picks in a started conversation leave new chats' defaults alone" {
     }),
     fresh,
   )
-  let (_, max) = update(dispatch, OpenSeekEffortPicked("max"), pro)
+  let (_, max) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=pro.composer_input().identity,
+        value="max",
+      ),
+    ),
+    pro,
+  )
   assert_true(max.default_model is Deepseek(V4Pro))
   assert_true(max.openseek_reasoning is ThinkingMax)
 }
@@ -17517,16 +15302,23 @@ test "a goal editor cannot lose its draft through an agent switch" {
 ///|
 test "an agent switch cannot discard a pending goal write" {
   let dispatch = test_dispatch()
+  let editing = test_model().replace_conversation({
+    ..test_conversation(),
+    controls: {
+      ..test_conversation().controls,
+      edit: Some({ draft: "Keep this goal", }),
+    },
+  })
   let (_, pending) = update(
     dispatch,
-    SubmitGoal,
-    test_model().replace_conversation({
-      ..test_conversation(),
-      controls: {
-        ..test_conversation().controls,
-        edit: Some({ draft: "Keep this goal", }),
-      },
-    }),
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=editing.composer_input().identity,
+        draft="Keep this goal",
+        prompt_present=false,
+      ),
+    ),
+    editing,
   )
   assert_true(pending.active().controls.edit is None)
   assert_true(pending.openseek_model_chip(pending.active()).disabled)
@@ -18338,7 +16130,13 @@ test "the composer's BYOK notice outlives a dismissal and reopens the modal" {
   assert_true(!test_model().api_setup_banner_visible())
   // Its "Set up" reopens the modal, and reopening cancels the dismissal so
   // the next settled snapshot leaves the modal the user asked for alone.
-  let (_, reopened) = update(dispatch, OpenApiSetup, dismissed)
+  let (_, reopened) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ApiSetupRequested(identity=dismissed.composer_input().identity),
+    ),
+    dismissed,
+  )
   assert_true(reopened.api_setup_open)
   let (_, still_open) = update_dev(
     dispatch,
@@ -19295,7 +17093,12 @@ test "custom select menus switch and dismiss deterministically" {
   )
   let (_, effort_picked) = update(
     dispatch,
-    OpenSeekEffortPicked("high"),
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=reasoning_open.composer_input().identity,
+        value="high",
+      ),
+    ),
     reasoning_open,
   )
   assert_true(effort_picked.select_menu is None)
@@ -19348,14 +17151,32 @@ test "GLM and DeepSeek remember independent reasoning choices" {
   assert_eq(control.options[0].label, "Low")
   assert_eq(control.title, "Reasoning effort: Low")
   // Max is not DeepSeek's default, so the two sides stay distinguishable.
-  let (_, glm_max) = update(dispatch, OpenSeekEffortPicked("max"), glm)
+  let (_, glm_max) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=glm.composer_input().identity,
+        value="max",
+      ),
+    ),
+    glm,
+  )
   assert_true(glm_max.glm_reasoning is ThinkingMax)
   assert_true(glm_max.openseek_reasoning is ThinkingHigh)
   let deepseek = glm_max.replace_conversation({
     ..glm_max.active(),
     engine_model: Deepseek(V4Pro),
   })
-  let (_, deepseek_off) = update(dispatch, OpenSeekEffortPicked("no"), deepseek)
+  let (_, deepseek_off) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=deepseek.composer_input().identity,
+        value="no",
+      ),
+    ),
+    deepseek,
+  )
   assert_true(deepseek_off.openseek_reasoning is ThinkingOff)
   assert_true(deepseek_off.glm_reasoning is ThinkingMax)
 }
@@ -19371,13 +17192,25 @@ test "the composer's git details popover toggles shut again" {
     test_model(),
   )
   assert_false(on_branch.git_details_open)
-  let (_, opened) = update(dispatch, ToggleGitDetails, on_branch)
+  let (_, opened) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GitDetailsToggled(identity=on_branch.composer_input().identity),
+    ),
+    on_branch,
+  )
   assert_true(opened.git_details_open)
   // Opening re-probes (the command is not inspectable here), which must not
   // disturb what is already on screen: the answer stays until its reply lands.
   assert_eq(opened.active().pull_request, on_branch.active().pull_request)
   assert_eq(opened.active().diffstat, on_branch.active().diffstat)
-  let (_, closed) = update(dispatch, ToggleGitDetails, opened)
+  let (_, closed) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GitDetailsToggled(identity=opened.composer_input().identity),
+    ),
+    opened,
+  )
   assert_false(closed.git_details_open)
   // Switching conversations closes it, and so does the branch going away under
   // the conversation on screen. Neither produces a click for the dismissal
@@ -19637,7 +17470,17 @@ test "archived transcripts reject record-changing actions in update" {
   let (_, sent) = update(dispatch, Send, model)
   assert_true(sent.active().run is NoRun(ended=None))
   inspect(sent.active().task, content="must stay unsent")
-  let (_, goal) = update(dispatch, SubmitGoal, model)
+  let (_, goal) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=model.composer_input().identity,
+        draft="must stay unset",
+        prompt_present=true,
+      ),
+    ),
+    model,
+  )
   assert_true(goal.active().controls.pending is None)
   assert_true(goal.active().controls.edit is Some(_))
   let (_, compacted) = run_slash_command(dispatch, model, "compact")
@@ -21371,7 +19214,6 @@ test "only synchronous file-open messages suppress panel reactivation" {
     owner: @interop.Host(owner),
     archive_generation: 0,
   }
-  assert_false(JumpToMention(0).opens_file_before_panel_reconciliation(host))
   assert_false(
     ComposerAction(
       @composer.MentionOpened(identity~, mention={
@@ -21409,7 +19251,7 @@ test "only synchronous file-open messages suppress panel reactivation" {
 }
 
 ///|
-test "JumpToMention opens the editor panel and selects the mention's file" {
+test "MentionOpened opens the editor panel and selects the mention's file" {
   let dispatch = test_dispatch()
   let mention : Mention = {
     ref_: Symbol(name="parse_hover", file="src/main.mbt", line=5),
@@ -21419,7 +19261,15 @@ test "JumpToMention opens the editor panel and selects the mention's file" {
     ..test_conversation(),
     mentions: [mention],
   })
-  let (_, next) = update(dispatch, JumpToMention(0), model)
+  let identity : ComposerActionIdentity = {
+    owner: @interop.Host({ channel: Local, session: "desktop-test", }),
+    archive_generation: 0,
+  }
+  let (_, next) = update(
+    dispatch,
+    ComposerAction(@composer.MentionOpened(identity~, mention~)),
+    model,
+  )
   assert_false(next.right_panel_open)
   assert_true(next.dock_state().tabs.is_empty())
   let next = next.test_resolve_editor("src/main.mbt")
@@ -21462,7 +19312,7 @@ test "JumpToMention opens the editor panel and selects the mention's file" {
 }
 
 ///|
-test "directory reveal opens a picker without changing the manual tree preference" {
+test "directory reveal opens the explorer and keeps it open when prior files settle" {
   let dispatch = test_dispatch()
   for filename in ["report.pdf", "extensionless"] {
     let (_, pending) = update(dispatch, OpenFile(filename), test_model())
@@ -21511,11 +19361,11 @@ test "directory reveal opens a picker without changing the manual tree preferenc
     assert_true(revealed.file_panel.explorer_mode is ExplorerFiles)
     assert_true(revealed.file_panel.expanded.contains(Relative("src")))
     assert_true(revealed.file_panel.expanded.contains(Relative("src/nested")))
-    assert_false(revealed.file_panel.tree_open)
+    assert_true(revealed.file_panel.tree_open)
     assert_true(revealed.dock_state().active is Some(FilePicker))
     let (_, settled) = update(dispatch, file_loaded, revealed)
     assert_true(settled.file_panel.docs[file].state is @fileeditor.TabPdf(..))
-    assert_false(settled.file_panel.tree_open)
+    assert_true(settled.file_panel.tree_open)
   }
 }
 
@@ -21538,6 +19388,8 @@ test "resolved transcript files and directories stay in the right panel" {
   )
   assert_true(file.right_panel_open)
   assert_true(file.active_workspace_file() is Some(Relative("src/main.mbt")))
+  // Direct transcript file links keep the file tree closed until requested.
+  assert_false(file.file_panel.tree_open)
 
   let (_, directory_pending) = update(dispatch, OpenFile("src"), model)
   let directory_msg = OpenPathResolved(
@@ -21553,8 +19405,8 @@ test "resolved transcript files and directories stay in the right panel" {
     ),
   )
   assert_true(directory.file_panel.expanded.contains(Relative("src")))
-  // The picker temporarily shows the tree; selecting a file hides it.
-  assert_false(directory.file_panel.tree_open)
+  // Opening the explorer sets tree_open; selecting a file on wide screens keeps it open.
+  assert_true(directory.file_panel.tree_open)
   let (_, child_pending) = update(
     dispatch,
     FileEditor(FileSelected(path=Relative("src/main.mbt"), name="main.mbt")),
@@ -21562,7 +19414,7 @@ test "resolved transcript files and directories stay in the right panel" {
   )
   let child = child_pending.test_resolve_editor("src/main.mbt")
   assert_true(child.active_workspace_file() is Some(Relative("src/main.mbt")))
-  assert_false(child.file_panel.tree_open)
+  assert_true(child.file_panel.tree_open)
   // Repeating the same link is a reveal, not the row's collapse toggle.
   let (_, repeated) = update(dispatch, directory_msg, directory)
   assert_true(repeated.file_panel.expanded.contains(Relative("src")))
@@ -22031,14 +19883,22 @@ test "update is pure: a resolved transcript position opens its owning file" {
 }
 
 ///|
-test "JumpToMention is a no-op for a chip without a resolved location" {
+test "MentionOpened is a no-op for a chip without a resolved location" {
   let dispatch = test_dispatch()
   let mention : Mention = { ref_: Skill(name="review-pr"), range: None, }
   let model = test_model().replace_conversation({
     ..test_conversation(),
     mentions: [mention],
   })
-  let (_, next) = update(dispatch, JumpToMention(0), model)
+  let identity : ComposerActionIdentity = {
+    owner: @interop.Host({ channel: Local, session: "desktop-test", }),
+    archive_generation: 0,
+  }
+  let (_, next) = update(
+    dispatch,
+    ComposerAction(@composer.MentionOpened(identity~, mention~)),
+    model,
+  )
   assert_false(next.right_panel_open)
   assert_true(next.dock_state().active is None)
 }
@@ -22263,7 +20123,15 @@ test "original-revision diff comment chip does not navigate into the working fil
     ..test_conversation(),
     mentions: [original_comment],
   })
-  let (_, next) = update(dispatch, JumpToMention(0), model)
+  let identity : ComposerActionIdentity = {
+    owner: @interop.Host({ channel: Local, session: "desktop-test", }),
+    archive_generation: 0,
+  }
+  let (_, next) = update(
+    dispatch,
+    ComposerAction(@composer.MentionOpened(identity~, mention=original_comment)),
+    model,
+  )
   assert_false(next.right_panel_open)
   assert_true(next.dock_state().active is None)
 }
@@ -24304,7 +22172,7 @@ test "launcher rows open Browser and all Explorer destinations" {
   assert_true(model.file_panel.explorer_mode is ExplorerFiles)
   let (_, model) = update(dispatch, ExplorerRequested(ExplorerSearch), model)
   assert_true(model.file_panel.explorer_mode is ExplorerSearch)
-  assert_false(model.file_panel.tree_open)
+  assert_true(model.file_panel.tree_open)
 }
 
 ///|
@@ -25026,7 +22894,7 @@ test "Search reuses the picker and keeps a request when its Explorer tab leaves"
   assert_true(opened.dock_state().active is Some(@dock.DockTab::FilePicker))
   assert_true(opened.dock_state().tabs == [@dock.DockTab::FilePicker])
   assert_true(opened.file_panel.explorer_mode is ExplorerSearch)
-  assert_false(opened.file_panel.tree_open)
+  assert_true(opened.file_panel.tree_open)
   let (_, reopened_picker) = update(
     dispatch,
     ExplorerRequested(ExplorerSearch),
@@ -25054,7 +22922,7 @@ test "Search reuses the picker and keeps a request when its Explorer tab leaves"
 }
 
 ///|
-test "a Search result fulfills the picker without pinning Search beside the file" {
+test "a Search result fulfills the picker and keeps Search open beside the file" {
   let dispatch = test_dispatch()
   let (_, opened) = update(
     dispatch,
@@ -25078,13 +22946,14 @@ test "a Search result fulfills the picker without pinning Search beside the file
   assert_true(selected.dock_state().tabs == [@dock.DockTab::File(path=file)])
   assert_true(@dock.active_file(selected.dock_state()) == Some(file))
   assert_true(selected.file_panel.explorer_mode is ExplorerSearch)
-  assert_false(selected.file_panel.tree_open)
+  assert_true(selected.file_panel.tree_open)
   assert_true(
     selected.file_panel.docs.get(file)
     is Some({ review: None, state: TabLoading, .. }),
   )
 
-  // Opening Search again appends the one shared picker. Picking the already
+  // Opening Search again appends the one shared picker. Returning to an
+  // existing picker tab after hiding the tree reopens it; picking the already
   // open file removes that picker and activates the existing file tab.
   let (_, picker) = update(
     dispatch,
@@ -25095,6 +22964,23 @@ test "a Search result fulfills the picker without pinning Search beside the file
     picker.dock_state().tabs ==
     [@dock.DockTab::File(path=file), @dock.DockTab::FilePicker],
   )
+  let (_, back_to_file) = update(
+    dispatch,
+    Dock(TabActivated(@dock.DockTab::File(path=file))),
+    picker,
+  )
+  let (_, tree_closed) = update(
+    dispatch,
+    FileEditor(@fileeditor.ToggleTree),
+    back_to_file,
+  )
+  assert_false(tree_closed.file_panel.tree_open)
+  let (_, picker) = update(
+    dispatch,
+    Dock(TabActivated(@dock.DockTab::FilePicker)),
+    tree_closed,
+  )
+  assert_true(picker.file_panel.tree_open)
   let (_, reused) = update(
     dispatch,
     FileEditor(SearchMatchSelected(path=path.0, range~)),
@@ -25104,6 +22990,7 @@ test "a Search result fulfills the picker without pinning Search beside the file
   assert_true(reused.dock_state().tabs == [@dock.DockTab::File(path=file)])
   assert_true(@dock.active_file(reused.dock_state()) == Some(file))
   assert_true(reused.file_panel.explorer_mode is ExplorerSearch)
+  assert_true(reused.file_panel.tree_open)
 }
 
 ///|
@@ -25290,7 +23177,13 @@ test "full-screen modals hide the native view and closing restores it" {
   // Setup API owns the whole screen too. The browser is a native view above
   // the HTML shell, so opening the modal must hide it; dismissing the modal
   // then re-measures and restores the active Browser tab.
-  let (_, setup) = update(dispatch, OpenApiSetup, restored)
+  let (_, setup) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ApiSetupRequested(identity=restored.composer_input().identity),
+    ),
+    restored,
+  )
   assert_true(setup.api_setup_open)
   assert_true(setup.browser_pane.shown is None)
   let (_, setup_closed) = update(dispatch, DismissApiSetup, setup)
@@ -25306,7 +23199,13 @@ test "full-screen modals hide the native view and closing restores it" {
   // popover needs a branch to have a trigger at all, so give the
   // conversation one before opening it.
   let (_, on_branch) = update_dev(dispatch, branch_reply("feature/x"), restored)
-  let (_, detailing) = update(dispatch, ToggleGitDetails, on_branch)
+  let (_, detailing) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GitDetailsToggled(identity=on_branch.composer_input().identity),
+    ),
+    on_branch,
+  )
   assert_true(detailing.browser_pane.shown is None)
   // So do the other two surfaces `view.mbt` appends beside the picker: the
   // archive-discard confirmation and Quick Open.
@@ -25689,127 +23588,6 @@ test "file context inherits the conversation model and its reasoning family" {
       },
     )
   }
-}
-
-///|
-#derive(Eq)
-priv struct PendingReviewContext {
-  owner : @interop.ConversationIdentity
-  navigation : Int32
-  selection : @mention_context.ReviewChanges
-}
-
-///|
-fn PendingReviewContext::is_current(
-  self : PendingReviewContext,
-  model : Model,
-) -> Bool {
-  let ctx = file_ctx(model)
-  self.owner == ctx.owner &&
-  self.navigation == model.file_panel.file_link_generation &&
-  ctx
-  .root()
-  .map(root => if ctx.owner is @interop.Cloud(..) { "." } else { root.path }) ==
-  Some(self.selection.source.workspace)
-}
-
-///|
-fn open_review_context(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-  selection : @mention_context.ReviewChanges,
-) -> (@cmd.Cmd, Model) {
-  let ctx = file_ctx(model)
-  let owner = ctx.owner
-  guard ctx
-    .root()
-    .map(root => if ctx.owner is @interop.Cloud(..) { "." } else { root.path }) ==
-    Some(selection.source.workspace) else {
-    return model.notify_notice(dispatch, ReviewSelectionUnavailable)
-  }
-  if model.file_panel.changes
-    is @fileeditor.ChangeListReady(refreshing=false, ..) {
-    return open_loaded_review_context(dispatch, model, selection)
-  }
-  // Opening Changes starts (or joins) its normal owner/generation-fenced
-  // inventory load. Keep the target separately until the authoritative reply
-  // arrives; the viewer's reveal state requires an already-open document.
-  let (command, opened) = open_explorer(dispatch, model, ExplorerChanges)
-  (
-    command,
-    {
-      ..opened,
-      pending_review_context: Some({
-        owner,
-        navigation: opened.file_panel.file_link_generation,
-        selection,
-      }),
-    },
-  )
-}
-
-///|
-fn finish_review_context_load(
-  dispatch : @cmd.Emit[Msg],
-  msg : @fileeditor.Msg,
-  before : @fileeditor.State,
-  model : Model,
-) -> (@cmd.Cmd, Model) {
-  guard model.pending_review_context is Some(pending) &&
-    pending.is_current(model) else {
-    return (@cmd.none, model)
-  }
-  let (owner, generation, error) = match msg {
-    ChangesLoaded(owner~, generation~, ..) => (owner, generation, None)
-    ChangesFailed(owner~, generation~, message~) =>
-      (owner, generation, Some(message))
-    _ => return (@cmd.none, model)
-  }
-  // A coalesced refresh is still loading. Stale/duplicate replies cannot
-  // complete a newer jump, and an intermediate empty list is not deletion.
-  guard before.owner == Some(owner) &&
-    pending.owner == owner &&
-    before.changes_generation == generation &&
-    model.file_panel.changes_generation == generation &&
-    before.changes
-    is (ChangeListLoading(_) | ChangeListReady(refreshing=true, ..)) else {
-    return (@cmd.none, model)
-  }
-  let model = { ..model, pending_review_context: None, }
-  if error is Some(message) {
-    return model.notify_notice(dispatch, ReviewLoadFailed(message))
-  }
-  open_loaded_review_context(dispatch, model, pending.selection)
-}
-
-///|
-fn open_loaded_review_context(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-  selection : @mention_context.ReviewChanges,
-) -> (@cmd.Cmd, Model) {
-  guard model.file_panel.changes
-    is @fileeditor.ChangeListReady(files~, refreshing=false, ..) &&
-    files.search_by(change => {
-      change.path.0 == selection.source.file &&
-      change.original_path.map(path => path.0) == selection.source.original_file
-    })
-    is Some(index) else {
-    return model.notify_notice(dispatch, ReviewSelectionUnavailable)
-  }
-  let (command, opened) = update_msg(
-    dispatch,
-    FileEditor(@fileeditor.ChangedFileSelected(files[index])),
-    model,
-  )
-  (
-    command,
-    {
-      ..opened,
-      right_panel_open: true,
-      file_panel: opened.file_panel.with_review_context_reveal(selection),
-    },
-  )
 }
 
 ///|

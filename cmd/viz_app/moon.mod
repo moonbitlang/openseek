@@ -3,8 +3,8 @@ name = "moonbitlang/openseek-viz-app"
 version = "0.1.0"
 
 import {
-  "moonbitlang/openseek@0.8.2",
-  "moonbit-community/rabbita@0.17.2",
+  "moonbitlang/openseek@0.8.3",
+  "moonbit-community/rabbita@0.18.0",
 }
 
 preferred_target = "js"

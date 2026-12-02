@@ -79,7 +79,7 @@ test('bundled iPhone drawer and composer follow the shared console in both orien
   });
 });
 
-test('iPhone remote projects keep device identities, project history and actions together', { tag: '@webkit-layout' }, async ({ page }) => {
+test('iPhone remote projects keep device identities, project history and actions together', async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   // Native Workspaces still needs the project tree with Project focus saved.
   await page.addInitScript(() => localStorage.setItem('openseek.work_sidebar_layout', 'recent'));
@@ -184,7 +184,7 @@ test('iPhone publishes workspaces while the menu is covered and restores navigat
   await expect.poll(update).toMatchObject({menu: {covered: false}, canSwipe: true});
 });
 
-test('iPhone workspaces distinguish a pending or failed project read from an empty result', { tag: '@webkit-layout' }, async ({ page }) => {
+test('iPhone workspaces distinguish a pending or failed project read from an empty result', async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   const list = Promise.withResolvers();
   cloud.device.onRpc('workspace.list', () => list.promise);
@@ -206,7 +206,7 @@ test('iPhone workspaces distinguish a pending or failed project read from an emp
   await expect.poll(remote).toMatchObject({devices: [{projectNotice: null}], projects: []});
 });
 
-test('iPhone workspace refresh picks up a restarted computer and rechecks a rejected handshake', { tag: '@webkit-layout' }, async ({ page }) => {
+test('iPhone workspace refresh picks up a restarted computer and rechecks a rejected handshake', async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   const supported = cloud.device.hostProtocol;
   let online = false;
@@ -586,7 +586,7 @@ test.describe('Cloud ask_user on a phone', () => {
     } });
   }
 
-  test('discovers ask_user and delivers a choice as session input @webkit-layout', async ({ page }) => {
+  test('discovers ask_user and delivers a choice as session input', async ({ page }) => {
     const app = await openChat(page);
     request(app, 1, 'tools/list', {});
     await expect.poll(() => reply(app, 1)?.tools.map(t => t.name)).toEqual(['ask_user']);

@@ -5,7 +5,7 @@ import { DesktopBrowserHarness } from './desktop_browser_harness.js';
 import { installNativeBridge } from './native_bridge.js';
 
 export const authOrigin = 'https://moonbit365.com';
-export const cloudOrigin = 'https://cloud.moonbitlang.com';
+export const cloudOrigin = 'https://cloud.moonbit365.com';
 export const sessionA = '11111111-1111-4111-8111-111111111111';
 export const sessionB = '22222222-2222-4222-8222-222222222222';
 export const sessionC = '33333333-3333-4333-8333-333333333333';
@@ -215,7 +215,7 @@ export class CloudHarness {
       throw new Error(`Unexpected account request: ${path}`);
     });
     await this.page.route(`${cloudOrigin}/**`, route => this.cloudRequest(route));
-    await this.page.routeWebSocket('wss://cloud.moonbitlang.com/v1/sessions/*/mcp', socket => {
+    await this.page.routeWebSocket('wss://cloud.moonbit365.com/v1/sessions/*/mcp', socket => {
       const session = new URL(socket.url()).pathname.split('/')[3];
       this.mcpSockets.set(session, socket);
       socket.onMessage(async raw => {

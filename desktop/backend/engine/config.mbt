@@ -24,6 +24,9 @@ priv struct RunConfig {
   // Custom chat-completions endpoint; None means the engine's built-in
   // default for the model's provider.
   api_url : String?
+  // Explicit web-search endpoint (e.g. MoonBit 365's `/v1/deepseek/tools/search`);
+  // None leaves the engine's built-in official/custom gate in charge.
+  web_search_url : String?
   // True only when the selected provider is MoonBit 365; gates
   // OPENSEEK_TELEMETRY_HEADERS so BYOK providers never receive local session
   // identifiers.
@@ -316,6 +319,7 @@ async fn serve_config(
     api_key: endpoint.api_key,
     key_env: key_env_for(settings.provider, model),
     api_url: endpoint.api_url,
+    web_search_url: endpoint.web_search_url,
     telemetry_headers: settings.provider is MoonBit365,
     model,
     context_window: configured_context_window(settings, model),
@@ -349,6 +353,7 @@ fn engine_fingerprint(config : RunConfig) -> String {
     // under a different variable is a different endpoint configuration.
     config.key_env,
     config.api_url.unwrap_or(""),
+    config.web_search_url.unwrap_or(""),
     config.telemetry_headers.to_string(),
     config.model,
     config.context_window.map(w => w.to_string()).unwrap_or(""),
@@ -373,6 +378,7 @@ test "a different endpoint cannot reuse a live engine process" {
     api_key: "k",
     key_env: "DEEPSEEK",
     api_url: None,
+    web_search_url: None,
     telemetry_headers: false,
     model: "deepseek-v4-pro",
     context_window: None,
@@ -390,6 +396,13 @@ test "a different endpoint cannot reuse a live engine process" {
     api_url: Some("https://proxy.example/chat/completions"),
   }
   assert_true(engine_fingerprint(base) != engine_fingerprint(custom))
+  assert_true(
+    engine_fingerprint(custom) !=
+    engine_fingerprint({
+      ..custom,
+      web_search_url: Some("https://proxy.example/tools/search"),
+    }),
+  )
   assert_true(
     engine_fingerprint(base) !=
     engine_fingerprint({ ..base, thinking: ThinkingHigh, }),

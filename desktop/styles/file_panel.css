@@ -274,8 +274,7 @@ button.panel-toggle:not(:disabled):hover {
 .viewer-notice.hidden {
   display: none;
 }
-/* Animate the stored manual preference. The temporary picker uses full size
-   independently, so selecting a document does not start a closing animation. */
+/* Animate the file tree drawer via its single `tree-open` state. */
 @property --tree-open-progress {
   syntax: "<number>";
   inherits: false;
@@ -299,7 +298,7 @@ button.panel-toggle:not(:disabled):hover {
     --tree-open-progress var(--drawer-duration) var(--drawer-easing),
     --tree-visibility 0s linear var(--drawer-duration) allow-discrete;
 }
-.editor.tree-manual-open .file-tree-pane {
+.editor.tree-open .file-tree-pane {
   --tree-open-progress: 1;
   --tree-visibility: visible;
   transition-delay: 0s, 0s;
@@ -316,16 +315,6 @@ button.panel-toggle:not(:disabled):hover {
   min-width: 0;
   border-top: none;
   border-left: calc(1px * var(--tree-open-progress)) solid var(--color-seam);
-}
-.editor.tree-picker .file-tree-pane {
-  flex-basis: var(--tree-size);
-  border-top-width: 1px;
-  visibility: inherit;
-  transition: none;
-}
-.editor.tree-right.tree-picker .file-tree-pane {
-  border-top-width: 0;
-  border-left-width: 1px;
 }
 .content:not(.panel-open) > .editor .file-tree-pane {
   visibility: inherit;
@@ -3130,7 +3119,7 @@ button.git-history-file.selected {
 .github-detail .msg-content h1 { font-size: 1.8em; }
 .github-detail .msg-content h2 { font-size: 1.5em; }
 .github-detail .msg-content h3 { font-size: 1.25em; }
-.github-detail .msg-content p, .github-detail .msg-content ul, .github-detail .msg-content ol { margin-bottom: var(--space-6); }
+.github-detail .msg-content ul, .github-detail .msg-content ol { margin-bottom: var(--space-6); }
 .github-detail .msg-content li + li { margin-top: var(--space-2); }
 .github-detail .msg-content code { background: light-dark(#eff1f3, #262c36); color: inherit; border-radius: 4px; padding: .15em .35em; font-size: 85%; }
 .github-detail .msg-content pre { background: var(--gh-subtle); padding: var(--space-6); border-radius: 6px; }

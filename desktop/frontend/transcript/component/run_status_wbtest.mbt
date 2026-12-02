@@ -53,4 +53,24 @@ test "the heartbeat reports only the detail it actually has" {
   )
   assert_eq(run_stage_label(English, Working), "Working…")
   assert_eq(run_stage_label(English, Stopping), "Stopping…")
+  for stage in [@transcript.RunStage::Working, Thinking] {
+    assert_eq(
+      run_status_parts(
+        English,
+        { ..full, stage, step: Some(3), },
+        clock_ms,
+        working_caption="Read api.mbt",
+      ),
+      ("Read api.mbt", Some("(step 3 · 2m 14s · 12.3k tokens)")),
+    )
+  }
+  assert_eq(
+    run_status_parts(
+      English,
+      { ..full, stage: AwaitingApproval, },
+      clock_ms,
+      working_caption="Read api.mbt",
+    ),
+    ("Waiting for your approval…", Some("(2m 14s · 12.3k tokens)")),
+  )
 }

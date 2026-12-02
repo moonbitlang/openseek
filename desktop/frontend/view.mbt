@@ -1448,75 +1448,74 @@ fn api_settings_rows(
   // The key lives on the host and is never echoed back — the page only
   // knows one is saved; saving a new one overwrites it.
   {
-    let is_moonbit365 = model.provider is MoonBit365
-    let key_label = match model.provider {
-      Deepseek | MoonBit365 => @settings.text(model.locale, DeepseekApiKey)
-      Glm => @settings.text(model.locale, GlmApiKey)
-      OpenRouter => @settings.text(model.locale, OpenRouterApiKey)
-      Custom => @settings.text(model.locale, CustomApiKey)
+    let key_label : @settings.Message? = match model.provider {
+      Deepseek => Some(DeepseekApiKey)
+      Glm => Some(GlmApiKey)
+      OpenRouter => Some(OpenRouterApiKey)
+      Custom => Some(CustomApiKey)
+      MoonBit365 => None
     }
     rows.push(
-      @ui.form_row(
-        key_label,
-        [
-          @html.input(
-            class="setting-input field-surface",
-            input_type=@html.InputType::Password,
-            value=model.setup_api_key,
-            placeholder=if model.key_saved {
-              @settings.text(model.locale, SavedKey)
-            } else {
-              "sk-..."
-            },
-            on_input=dispatch.map(value => SetupApiKeyChanged(value)),
-            attrs=@html.Attrs::build()
-              .aria_label(@settings.text(model.locale, ApiKey))
-              .data_set("focus-owner", "")
-              .disabled(!settings_loaded),
-          ),
-          api_key_actions(dispatch, model, settings_loaded~),
-        ],
-        desc=@settings.text(model.locale, KeyStorageDescription),
-        stack=true,
-        hidden=is_moonbit365,
-      ),
-    )
-    rows.push(
-      @ui.form_row(
-        @settings.text(model.locale, Account),
-        [
-          @html.span(
-            class="form-row-description",
-            if model.key_saved {
-              @settings.text(model.locale, MoonBit365AccountSignedIn)
-            } else {
-              @settings.text(model.locale, MoonBit365AccountSignIn)
-            },
-          ),
-          @html.div(class="api-key-actions", [
-            connection_probe_status_line(model),
-            @html.div(
-              class="api-key-buttons",
-              if model.key_saved {
-                [connection_test_button(dispatch, model, compact=false)]
+      if key_label is Some(label) {
+        @ui.form_row(
+          @settings.text(model.locale, label),
+          [
+            @html.input(
+              class="setting-input field-surface",
+              input_type=@html.InputType::Password,
+              value=model.setup_api_key,
+              placeholder=if model.key_saved {
+                @settings.text(model.locale, SavedKey)
               } else {
-                [
-                  @html.button(
-                    class="button primary",
-                    type_="button",
-                    disabled=model.remote_connecting,
-                    on_click=dispatch(RemoteConnectClicked),
-                    @settings.text(model.locale, SignIn),
-                  ),
-                ]
+                "sk-..."
+              },
+              on_input=dispatch.map(value => SetupApiKeyChanged(value)),
+              attrs=@html.Attrs::build()
+                .aria_label(@settings.text(model.locale, ApiKey))
+                .data_set("focus-owner", "")
+                .disabled(!settings_loaded),
+            ),
+            api_key_actions(dispatch, model, settings_loaded~),
+          ],
+          desc=@settings.text(model.locale, KeyStorageDescription),
+          stack=true,
+        )
+      } else {
+        @ui.form_row(
+          @settings.text(model.locale, Account),
+          [
+            @html.span(
+              class="form-row-description",
+              if model.key_saved {
+                @settings.text(model.locale, MoonBit365AccountSignedIn)
+              } else {
+                @settings.text(model.locale, MoonBit365AccountSignIn)
               },
             ),
-          ]),
-        ],
-        desc=@settings.text(model.locale, MoonBit365AccountDescription),
-        stack=true,
-        hidden=!is_moonbit365,
-      ),
+            @html.div(class="api-key-actions", [
+              connection_probe_status_line(model),
+              @html.div(
+                class="api-key-buttons",
+                if model.key_saved {
+                  [connection_test_button(dispatch, model, compact=false)]
+                } else {
+                  [
+                    @html.button(
+                      class="button primary",
+                      type_="button",
+                      disabled=model.remote_connecting,
+                      on_click=dispatch(RemoteConnectClicked),
+                      @settings.text(model.locale, SignIn),
+                    ),
+                  ]
+                },
+              ),
+            ]),
+          ],
+          desc=@settings.text(model.locale, MoonBit365AccountDescription),
+          stack=true,
+        )
+      },
     )
     rows.push(api_balance_row(dispatch, model))
   }
