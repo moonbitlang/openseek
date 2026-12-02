@@ -258,6 +258,10 @@ samp,
   background: var(--color-bg-subtle);
 }
 
+.custom-select-option:hover {
+  background: var(--color-bg-select-option-hover);
+}
+
 .custom-select-option-label {
   min-width: 0;
   overflow-wrap: anywhere;

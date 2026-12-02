@@ -79,6 +79,10 @@
   --rui-menu-item-bg: var(--color-bg-subtle);
 }
 
+.menu-option[data-slot="select-item"]:not(:disabled):not([aria-disabled="true"]):hover {
+  --rui-menu-item-bg: var(--color-bg-select-option-hover);
+}
+
 .menu-option[data-slot="select-item"] > [data-slot="select-item-indicator"] {
   position: static !important;
   color: var(--color-accent);
