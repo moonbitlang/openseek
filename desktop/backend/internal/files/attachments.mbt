@@ -19,7 +19,9 @@ fn is_document_attachment(name : String) -> Bool {
   name.has_suffix(".pdf") ||
   name.has_suffix(".docx") ||
   name.has_suffix(".xlsx") ||
-  name.has_suffix(".pptx")
+  name.has_suffix(".pptx") ||
+  name.has_suffix(".md") ||
+  name.has_suffix(".markdown")
 }
 
 ///|
@@ -78,7 +80,7 @@ async fn load_attachment(
   guard is_document_attachment(loaded.name) ||
     @filekind.classify(loaded.bytes) is Image(_) else {
     raise InvalidRequest(
-      "choose PNG, JPEG, WebP, GIF, PDF, DOCX, XLSX or PPTX files",
+      "choose PNG, JPEG, WebP, GIF, PDF, DOCX, XLSX, PPTX, Markdown or MD files",
     )
   }
   loaded
@@ -88,26 +90,31 @@ async fn load_attachment(
 pub async fn prepare_attachment(
   payload : @protocol.PrepareAttachmentPayload,
 ) -> @protocol.PrepareAttachmentReply {
-  let root = attachment_workspace(payload.session, payload.workspace)
-  let file = load_attachment(payload.source)
-  if !is_document_attachment(file.name) &&
-    @filekind.classify(file.bytes) is Image(media_type~) {
-    guard file.bytes.length() <= @protocol.MaxImageBytes else {
-      raise InvalidRequest(
-        "each image must be \{@protocol.MaxImageBytes / 1024 / 1024} MiB or smaller",
+  try {
+    let root = attachment_workspace(payload.session, payload.workspace)
+    let file = load_attachment(payload.source)
+    if !is_document_attachment(file.name) &&
+      @filekind.classify(file.bytes) is Image(media_type~) {
+      guard file.bytes.length() <= @protocol.MaxImageBytes else {
+        raise InvalidRequest(
+          "each image must be \{@protocol.MaxImageBytes / 1024 / 1024} MiB or smaller",
+        )
+      }
+      return AttachmentImage(
+        name=file.name,
+        url="data:\{media_type};base64,\{@base64.encode(file.bytes)}",
       )
     }
-    return AttachmentImage(
-      name=file.name,
-      url="data:\{media_type};base64,\{@base64.encode(file.bytes)}",
-    )
+    if file.path is Some(path) && path.relative_to(root~) is Some(relative) {
+      return WorkspaceAttachment(path=relative.to_string())
+    }
+    // Preparing never creates a directory or writes bytes. Only the explicit
+    // Upload action invokes import_attachment.
+    AttachmentUploadRequired(name=file.name)
+  } catch {
+    InvalidRequest(message) => AttachmentRefused(message~)
+    error => raise error
   }
-  if file.path is Some(path) && path.relative_to(root~) is Some(relative) {
-    return WorkspaceAttachment(path=relative.to_string())
-  }
-  // Preparing never creates a directory or writes bytes. Only the explicit
-  // Upload action invokes import_attachment.
-  AttachmentUploadRequired(name=file.name)
 }
 
 ///|

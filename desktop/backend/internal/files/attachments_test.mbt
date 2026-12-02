@@ -78,7 +78,10 @@ async test "browser document bytes import one original file and reject traversal
     @work_dir.revoke_host_workspace(session)
   })
   let bytes = b"PK office bytes"
-  for name in ["Report.DOCX", "table.xlsx", "slides.PPTX"] {
+  for
+    name in [
+      "Report.DOCX", "table.xlsx", "slides.PPTX", "Notes.MD", "guide.markdown",
+    ] {
     let payload : @protocol.PrepareAttachmentPayload = {
       session,
       workspace: root.resource_path(),
@@ -153,37 +156,37 @@ async test "attachment preparation rejects unavailable workspace empty and overs
   defer @async.protect_from_cancel(() => {
     @work_dir.revoke_host_workspace(session)
   })
-  let unknown = try {
-    ignore(
-      @files.prepare_attachment({
-        session: "attachment-unbound",
-        workspace: root.resource_path(),
-        source: AttachmentBytes(name="report.pdf", data_base64="JVBERg=="),
-      }),
-    )
-    false
-  } catch {
-    _ => true
-  }
-  assert_true(unknown)
+  assert_eq(
+    @files.prepare_attachment({
+      session: "attachment-unbound",
+      workspace: root.resource_path(),
+      source: AttachmentBytes(name="report.pdf", data_base64="JVBERg=="),
+    }),
+    AttachmentRefused(message="this conversation has no accessible workspace"),
+  )
   for bytes in [b"", Bytes::make(@files.MaxOfficeFileBytes + 1, b'0')] {
-    let rejected = try {
-      ignore(
-        @files.prepare_attachment({
-          session,
-          workspace: root.resource_path(),
-          source: AttachmentBytes(
-            name="report.pdf",
-            data_base64=@base64.encode(bytes),
-          ),
-        }),
-      )
-      false
-    } catch {
-      _ => true
-    }
-    assert_true(rejected)
+    assert_true(
+      @files.prepare_attachment({
+        session,
+        workspace: root.resource_path(),
+        source: AttachmentBytes(
+          name="report.pdf",
+          data_base64=@base64.encode(bytes),
+        ),
+      })
+      is AttachmentRefused(_),
+    )
   }
+  assert_eq(
+    @files.prepare_attachment({
+      session,
+      workspace: root.resource_path(),
+      source: AttachmentBytes(name="archive.zip", data_base64="UEs="),
+    }),
+    AttachmentRefused(
+      message="choose PNG, JPEG, WebP, GIF, PDF, DOCX, XLSX, PPTX, Markdown or MD files",
+    ),
+  )
   assert_false(@fs.exists(root.join(".openseek").to_string()))
 }
 
