@@ -647,8 +647,13 @@ button.composer-worktree:hover {
   min-width: 0;
 }
 
-.composer-followup:empty {
+.composer-followup:empty,
+.composer-followup .composer-model-glyph {
   display: none;
+}
+
+.composer-followup .composer-model {
+  background: transparent;
 }
 
 /* Do not establish a containing block here: .composer-git-menu must measure
