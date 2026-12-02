@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbitlang.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 18
+pub const HostProtocolRevision : Int32 = 19
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -259,8 +259,10 @@ pub impl @json.FromJson for AppTitlebarStyleReply
 pub impl @json.ToJson for AppTitlebarStyleReply
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ApplyUpdateReply {
-  applied : Bool
+pub(all) enum ApplyUpdateReply {
+  CloseWindow
+  RestartRequested
+  RetryRestart(reason~ : String)
 }
 pub fn ApplyUpdateReply::equal(Self, Self) -> Bool
 pub fn ApplyUpdateReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -698,6 +700,7 @@ pub(all) enum CheckUpdateReply {
   Unreachable(reason~ : String)
   Malformed(reason~ : String)
   Broken(version~ : String, reason~ : String)
+  InstallInterrupted(version~ : String)
 }
 pub fn CheckUpdateReply::equal(Self, Self) -> Bool
 pub fn CheckUpdateReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -4609,8 +4612,8 @@ pub impl @json.ToJson for UpdateDownloadFailedPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct UpdateDownloadProgressPayload {
-  downloaded_bytes : Int32
-  total_bytes : Int32?
+  downloaded_bytes : Int64
+  total_bytes : Int64?
 }
 pub fn UpdateDownloadProgressPayload::equal(Self, Self) -> Bool
 pub fn UpdateDownloadProgressPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError

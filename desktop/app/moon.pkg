@@ -3,6 +3,11 @@ import {
   "moonbitlang/async",
   "openseek_desktop/backend/ssh",
   "moonbit-community/proton",
+  "moonbit-community/proton/updater" @proton_updater,
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
+  "moonbitlang/core/json",
+  "openseek_desktop/protocol",
   "moonbit-community/proton_ext/notification",
   "openseek_desktop/backend/api",
   "openseek_desktop/backend/auth",
@@ -32,6 +37,10 @@ supported_targets = "native"
 pkgtype(kind: "executable")
 
 options(
-  "allow-experimental-packages": [ "moonbitlang/core/async" ],
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/os_error",
+  ],
   targets: { "main.mbt": [ "native" ] },
 )

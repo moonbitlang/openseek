@@ -10,6 +10,7 @@ import { stageResources } from "./resources.mjs";
 import { OfficeFontFiles, resolveOfficeFontSource } from "./office_fonts.mjs";
 import { OfficePdfArchive, stageOfficePdfAssets } from "./office_pdf.mjs";
 import { reportNotarizationFailure } from "./notarization.mjs";
+import { packageWindowsInstaller } from "./windows/installer.mjs";
 
 const Hosts = {
   darwin: {
@@ -586,6 +587,13 @@ class Build {
     const engine = await this.native(profile);
     const vendors = await this.vendors();
     await this.stage(profile, engine, vendors);
+    if (this.command === "windows" && !devIdentity && process.env.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY?.trim()) {
+      const endpoint = process.env.OPENSEEK_WINDOWS_UPDATE_ENDPOINT?.trim()
+        || "https://github.com/moonbitlang/openseek/releases/latest/download/windows-update.json";
+      await writeFile(join(this.desktop, "seekmoon/windows-update-channel.json"), JSON.stringify({
+        endpoint, public_key: process.env.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY,
+      }));
+    }
     await this.initializeToolchain();
     // The toolchain's bundles are the one `_build` the bundle is meant to carry,
     // and they are the reason it carries none anywhere else: a checker that
@@ -598,11 +606,6 @@ class Build {
         ? options.targets.map(target => target === "installer" ? "nsis" : target)
         : ["appimage"];
     const config = devIdentity ? await this.developmentConfig() : "proton.project.json";
-    const args = ["-C", ".", "package", "--config", config];
-    for (const format of [...new Set(formats)]) args.push("--format", format);
-    if (options.release) args.push("--release");
-    if (options.sign) args.push("--sign");
-    if (options.notarize) args.push("--notarize");
     const env = {};
     if (this.command === "macos") {
       // LLDB may attach to a running development app. Keep get-task-allow
@@ -637,7 +640,22 @@ class Build {
       if (error.code !== "ENOENT") throw error;
     }
     try {
-      await this.proton(args, env);
+      const build = async (project, targets) => {
+        const args = ["-C", ".", "package", "--config", project];
+        for (const target of new Set(targets)) args.push("--format", target);
+        if (options.release) args.push("--release");
+        if (options.sign) args.push("--sign");
+        if (options.notarize) args.push("--notarize");
+        await this.proton(args, env);
+      };
+      if (this.command === "windows" && !devIdentity && formats.includes("nsis")) {
+        await packageWindowsInstaller({
+          desktop: this.desktop, config, product, targets: formats, build,
+          run: (program, args) => this.commandRun(program, args),
+        });
+      } else {
+        await build(config, formats);
+      }
     } catch (error) {
       if (options.notarize) {
         try {

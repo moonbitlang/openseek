@@ -24,7 +24,7 @@ fn Model::targets_list(
     Unavailable =>
       @html.div([
         @html.p(class="downloads-status", text(locale, NotPublished)),
-        release_link(FallbackReleasesUrl, text(locale, GitHubReleases)),
+        release_link(ReleasesUrl, text(locale, GitHubReleases)),
       ])
     Ready(version~, page_url~, targets~) => {
       let targets = targets.filter(keep)

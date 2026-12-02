@@ -11,6 +11,8 @@ import {
 // Values
 pub const ManifestPath : String = "/desktop/releases/latest.json"
 
+pub const ReleasesUrl : String = "https://github.com/moonbitlang/openseek/releases/latest"
+
 // Errors
 
 // Types and methods
