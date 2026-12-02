@@ -465,7 +465,6 @@ pub fn body_view(
         viewer_host,
         office_surface,
         image_surface,
-        pdf_password_dialog(locale~, dispatch, state, ctx),
         markdown_viewer_host,
         mbti_diagram_host,
         package_diagram_host,
@@ -478,6 +477,7 @@ pub fn body_view(
       ],
     ),
     tree_pane(locale~, dispatch, state, ctx),
+    pdf_password_dialog(locale~, dispatch, state, ctx),
   ])
 }
 

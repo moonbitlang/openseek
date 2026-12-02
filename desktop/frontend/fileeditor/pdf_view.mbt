@@ -180,10 +180,6 @@ fn pdf_password_dialog(
   state : State,
   ctx : Ctx,
 ) -> @html.Html {
-  let document = active_pdf_document(state, ctx).map(tuple => tuple.1)
-  let incorrect = document
-    .map(document => document.status is PdfPasswordRequired(incorrect=true))
-    .unwrap_or(false)
   @rui.dialog(
     id="pdf-password-dialog",
     class="dialog-size-small",
@@ -194,50 +190,60 @@ fn pdf_password_dialog(
       @rui.dialog_header(
         @rui.dialog_title(id="pdf-password-title", ui(locale, PdfUnlockTitle)),
       ),
-      @html.form(
-        attrs=@html.Attrs::build().on_submit(event => {
-          event.prevent_default()
-          dispatch(PdfPasswordSubmitted)
-        }),
-        [
-          @html.div([
-            @html.input(
-              input_type=Password,
-              value=document.map(document => document.password).unwrap_or(""),
-              placeholder=ui(locale, PdfPassword),
-              on_input=dispatch.map(value => PdfPasswordChanged(value)),
-              attrs=@html.Attrs::build().aria_label(
-                ui(locale, PdfPasswordLabel),
-              ),
-            ),
-            @html.div(
-              class=if incorrect {
-                "pdf-password-error"
-              } else {
-                "pdf-password-error hidden"
-              },
-              attrs=@html.Attrs::build().role("alert"),
-              ui(locale, PdfIncorrectPassword),
-            ),
-          ]),
-          @rui.dialog_footer([
-            @html.button(
-              type_="button",
-              class="button secondary",
-              on_click=dispatch(PdfPasswordCancelled),
-              ui(locale, CancelSelection),
-            ),
-            @html.button(
-              type_="submit",
-              class="button primary",
-              disabled=document
-                .map(document => document.password.is_empty())
-                .unwrap_or(true),
-              ui(locale, PdfUnlock),
-            ),
-          ]),
-        ],
-      ),
+      pdf_password_form(locale~, dispatch, state, ctx),
+    ],
+  )
+}
+
+///|
+fn pdf_password_form(
+  locale~ : @i18n.Locale,
+  dispatch : @cmd.Emit[Msg],
+  state : State,
+  ctx : Ctx,
+) -> @html.Html {
+  guard active_pdf_document(state, ctx) is Some((_, document, _)) &&
+    document.status is PdfPasswordRequired(incorrect~) else {
+    return @html.nothing
+  }
+  @html.form(
+    attrs=@html.Attrs::build().on_submit(event => {
+      event.prevent_default()
+      dispatch(PdfPasswordSubmitted)
+    }),
+    [
+      @html.div([
+        @html.input(
+          input_type=Password,
+          value=document.password,
+          placeholder=ui(locale, PdfPassword),
+          on_input=dispatch.map(value => PdfPasswordChanged(value)),
+          attrs=@html.Attrs::build().aria_label(ui(locale, PdfPasswordLabel)),
+        ),
+        @html.div(
+          class=if incorrect {
+            "pdf-password-error"
+          } else {
+            "pdf-password-error hidden"
+          },
+          attrs=@html.Attrs::build().role("alert"),
+          ui(locale, PdfIncorrectPassword),
+        ),
+      ]),
+      @rui.dialog_footer([
+        @html.button(
+          type_="button",
+          class="button secondary",
+          on_click=dispatch(PdfPasswordCancelled),
+          ui(locale, CancelSelection),
+        ),
+        @html.button(
+          type_="submit",
+          class="button primary",
+          disabled=document.password.is_empty(),
+          ui(locale, PdfUnlock),
+        ),
+      ]),
     ],
   )
 }
