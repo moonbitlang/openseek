@@ -252,7 +252,7 @@ samp,
 }
 
 .menu-option:hover,
-.menu-option.selected,
+.menu-option.selected:not(.custom-select-option),
 [id="conversation-transfer:actions"] .action-menu-item:hover,
 [id="conversation-transfer:actions"] .action-menu-item:focus-visible {
   background: var(--color-bg-subtle);
@@ -260,10 +260,6 @@ samp,
 
 .custom-select-option:hover {
   background: var(--color-bg-select-option-hover);
-}
-
-.custom-select-option[aria-selected="true"] {
-  background: transparent;
 }
 
 .custom-select-option-label {
