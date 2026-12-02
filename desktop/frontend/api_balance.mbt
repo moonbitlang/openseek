@@ -159,8 +159,15 @@ fn format_cny(amount : Double) -> String {
 }
 
 ///|
-/// Format available CNY credits while keeping positive sub-cent balances
-/// visibly distinct from an exhausted zero balance.
+/// Convert a CNY decimal amount into `openseek-api`'s fixed-point units
+/// (`100_000_000` units per CNY) so headroom comparisons avoid IEEE-754 drift.
+fn cny_to_units(amount : Double) -> Int64 {
+  (amount * 100_000_000.0).round().to_int64()
+}
+
+///|
+/// Format available CNY credits or remaining cap headroom while keeping
+/// positive sub-cent amounts visibly distinct from zero.
 fn format_credit_cny(amount : Double) -> String {
   if amount > 0.0 && (amount * 100.0).round().to_int64() == 0L {
     "<¥0.01"
@@ -201,15 +208,23 @@ fn quota_period_label(
 }
 
 ///|
-extern "js" fn format_expiry_timestamp(
+extern "js" fn format_expiry_timestamp_in_zone(
   value : String,
   locale : String,
+  time_zone : String,
 ) -> String =
-  #| (value, locale) => {
+  #| (value, locale, timeZone) => {
   #|   const date = new Date(value);
   #|   if (!Number.isFinite(date.getTime())) return value;
-  #|   return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  #|   const options = { dateStyle: "medium", timeStyle: "short" };
+  #|   if (timeZone) options.timeZone = timeZone;
+  #|   return new Intl.DateTimeFormat(locale, options).format(date);
   #| }
+
+///|
+fn format_expiry_timestamp(value : String, locale : String) -> String {
+  format_expiry_timestamp_in_zone(value, locale, "")
+}
 
 ///|
 fn quota_window_exhausted(window : @protocol.ApiQuotaWindow) -> Bool {
@@ -251,9 +266,11 @@ fn format_quota(
         parts.push("\{label} \{format_cny(window.used)} / \{format_cny(limit)}")
       }
       None =>
-        parts.push(
-          "\{label} \{format_cny(window.used)} (\{@settings.text(locale, QuotaUnlimited)})",
-        )
+        if quota.credits is None {
+          parts.push(
+            "\{label} \{format_cny(window.used)} (\{@settings.text(locale, QuotaUnlimited)})",
+          )
+        }
     }
   }
   let summary = parts.join(" · ")
@@ -314,33 +331,41 @@ fn quota_warning(
       return Some(ExhaustedQuotaNotice(quota_period_label(locale, period)))
     }
   }
-  let mut tightest : (@protocol.ApiQuotaPeriod, Double)? = None
+  let low_threshold_units = cny_to_units(LowBalanceCny)
+  let mut tightest : (@protocol.ApiQuotaPeriod, Int64, Double)? = None
   for window in quota.windows {
     if window.limit is Some(limit) {
       let remaining = limit - window.used
-      if remaining < LowBalanceCny {
+      let remaining_units = cny_to_units(limit) - cny_to_units(window.used)
+      if remaining_units < low_threshold_units {
         match tightest {
-          Some((_, best)) if remaining >= best => ()
-          _ => tightest = Some((window.period, remaining))
+          Some((_, best_units, _)) if remaining_units >= best_units => ()
+          _ => tightest = Some((window.period, remaining_units, remaining))
         }
       }
     }
   }
   let credit_low = match quota.credits {
-    Some(credits) if credits.available_cny < LowBalanceCny =>
-      Some(credits.available_cny)
-    _ => None
+    Some(credits) => {
+      let available_units = cny_to_units(credits.available_cny)
+      if available_units < low_threshold_units {
+        Some((available_units, credits.available_cny))
+      } else {
+        None
+      }
+    }
+    None => None
   }
   match (credit_low, tightest) {
-    (Some(available), Some((_, cap_remaining))) if available <= cap_remaining =>
+    (Some((available_units, available)), Some((_, cap_units, _))) if available_units <=
+      cap_units => Some(LowCreditsNotice(format_credit_cny(available)))
+    (Some((_, available)), None) =>
       Some(LowCreditsNotice(format_credit_cny(available)))
-    (Some(available), None) =>
-      Some(LowCreditsNotice(format_credit_cny(available)))
-    (_, Some((period, cap_remaining))) =>
+    (_, Some((period, _, cap_remaining))) =>
       Some(
         LowQuotaNotice(
           quota_period_label(locale, period),
-          format_cny(cap_remaining),
+          format_credit_cny(cap_remaining),
         ),
       )
     (None, None) => None
