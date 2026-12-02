@@ -10,6 +10,10 @@ name: publish-editor
 on:
   workflow_dispatch:
 
+concurrency:
+  group: publish-editor
+  cancel-in-progress: false
+
 jobs:
   publish-editor:
     runs-on: ubuntu-24.04
@@ -25,17 +29,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: install moon
-        run: |
-          version="$(cat "$GITHUB_WORKSPACE/desktop/.moonbit-version")"
-          test -n "$version"
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
-          echo "$HOME/.moon/bin" >> $GITHUB_PATH
-
-      - name: post install
-        run: |
-          moon version --all
-          moon update
+      - name: Set up MoonBit
+        uses: ./.github/actions/setup-moonbit
+        with:
+          working-directory: editor
 
       - name: prepublish check
         run: |
@@ -52,6 +49,7 @@ jobs:
             echo "Please contact an admin to grant access to this secret."
             exit 1
           fi
-          echo "$SECRET" > ~/.moon/credentials.json
+          trap 'rm -f ~/.moon/credentials.json' EXIT
+          umask 077
+          printf '%s\n' "$SECRET" > ~/.moon/credentials.json
           moon publish
-          rm ~/.moon/credentials.json

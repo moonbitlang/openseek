@@ -18,6 +18,8 @@ on:
       - "viz_export/**"
       - "moon.mod"
       - "moon.work"
+      - ".github/actions/setup-moonbit/**"
+      - ".github/actions/setup-proton/**"
       - ".github/workflows/desktop-windows.yml"
       - ".github/workflows/desktop-release.yml"
 
@@ -37,7 +39,9 @@ jobs:
         shell: pwsh
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -53,36 +57,12 @@ jobs:
         run: node --test desktop/scripts/release.test.mjs desktop/package/notarization.test.mjs
 
       - name: Set up MoonBit
-        run: |
-          $env:MOONBIT_INSTALL_VERSION = (Get-Content desktop/.moonbit-version -Raw).Trim()
-          Invoke-RestMethod https://cli.moonbitlang.com/install/powershell.ps1 | Invoke-Expression
-          "$env:USERPROFILE\.moon\bin" >> $env:GITHUB_PATH
+        uses: ./.github/actions/setup-moonbit
 
-      - name: Update MoonBit dependencies
-        run: moon update
-
-      - name: Cache Proton runtime
-        uses: actions/cache@v4
+      - name: Set up Proton runtime
+        uses: ./.github/actions/setup-proton
         with:
-          path: |
-            ~/.proton/store
-            ~/.proton/helpers
-          key: proton-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/app/moon.mod') }}
-
-      - name: Cache MoonBit toolchain seed
-        uses: actions/cache@v4
-        with:
-          path: desktop/target/moonbit/cache
-          key: moonbit-seed-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/.moonbit-version') }}
-
-      - name: Assemble Proton CEF runtime
-        working-directory: desktop
-        run: |
-          $manifest = Get-Content app/moon.mod -Raw
-          if ($manifest -notmatch '"moonbit-community/proton@([^"]+)"') {
-            throw 'desktop/app/moon.mod does not pin Proton'
-          }
-          moonx "moonbit-community/proton_cli@$($Matches[1])" setup
+          cache-moonbit-seed: "true"
 
       - name: Build Windows app
         env:

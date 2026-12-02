@@ -16,6 +16,7 @@ on:
       - "!inspect/**"
       - "!tools_sdk/**"
       - "!android/**"
+      - "!ios/**"
       - "!docs/**"
 
 concurrency:
@@ -35,18 +36,12 @@ jobs:
       OPENSEEK_REQUIRE_SANDBOX_TESTS: "1"
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up MoonBit
-        run: |
-          version="$(cat "$GITHUB_WORKSPACE/desktop/.moonbit-version")"
-          test -n "$version"
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-          "$HOME/.moon/bin/moon" version --all
-
-      - name: Update MoonBit package registry
-        run: moon update
+        uses: ./.github/actions/setup-moonbit
 
       - name: Test sandbox enforcement and oversized profiles
         run: moon test agent_tool/internal/sandbox --target native

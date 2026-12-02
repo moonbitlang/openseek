@@ -36,7 +36,9 @@ jobs:
       IOS_BUNDLE_ID: com.moonbit.moonbit365
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Resolve version and validate configuration
         id: config
@@ -96,16 +98,7 @@ jobs:
           node-version: 22
 
       - name: Set up MoonBit
-        run: |
-          version="$(cat "$GITHUB_WORKSPACE/desktop/.moonbit-version")"
-          test -n "$version"
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-
-      - name: Update MoonBit package registry
-        run: |
-          moon version --all
-          moon update
+        uses: ./.github/actions/setup-moonbit
 
       - name: Build shared browser frontend
         env:

@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - ".github/actions/setup-moonbit/**"
+      - ".github/actions/setup-proton/**"
       - ".github/workflows/windows-update-acceptance.yml"
       - "desktop/package/windows/**"
       - "desktop/app/windows_update*.mbt"
@@ -25,31 +27,27 @@ jobs:
       CL: /bigobj
       OPENSEEK_WINDOWS_UPDATE_ENDPOINT: https://127.0.0.1:18443/windows-update.json
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Install the release build tools
+      - name: Install NSIS
         run: |
           choco install nsis --version=3.12.0 --yes --no-progress
           if ($LASTEXITCODE) { throw "NSIS installation failed" }
           "${env:ProgramFiles(x86)}\NSIS" >> $env:GITHUB_PATH
-          $env:MOONBIT_INSTALL_VERSION = (Get-Content desktop/.moonbit-version -Raw).Trim()
-          Invoke-RestMethod https://cli.moonbitlang.com/install/powershell.ps1 | Invoke-Expression
-          "$env:USERPROFILE\.moon\bin" >> $env:GITHUB_PATH
-      - uses: actions/cache@v4
+      - name: Set up MoonBit
+        uses: ./.github/actions/setup-moonbit
+      - name: Cache Proton runtime and MoonBit seed
+        uses: ./.github/actions/setup-proton
         with:
-          path: |
-            ~/.proton/store
-            ~/.proton/helpers
-          key: proton-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/app/moon.mod') }}
-      - uses: actions/cache@v4
-        with:
-          path: desktop/target/moonbit/cache
-          key: moonbit-seed-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/.moonbit-version') }}
+          run-setup: "false"
+          cache-moonbit-seed: "true"
       - name: Check recovery after a failed migration
         run: |
           $env:TEMP = $env:RUNNER_TEMP
@@ -58,7 +56,6 @@ jobs:
       - name: Build two consecutive installers with an ephemeral signing key
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          moon update
           New-Item -ItemType Directory candidates | Out-Null
           $signingKey = [Security.Cryptography.RSA]::Create(2048)
           $env:OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY = $signingKey.ExportSubjectPublicKeyInfoPem()
@@ -99,7 +96,9 @@ jobs:
       matrix:
         install: [default, custom]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
