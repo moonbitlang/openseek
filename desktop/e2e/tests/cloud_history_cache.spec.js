@@ -12,7 +12,10 @@ for (const desktop of [true, false]) {
       if (action === 'read') return { kind: 'page', page: files.get(session) ?? null };
       if (action === 'list') return {
         kind: 'entries',
-        entries: Array.from(files, ([session, page]) => ({ session, label: page.messages[0].data.content })),
+        // The desktop cache returns the session ID when its label file is missing.
+        entries: Array.from(files, ([session, page]) => ({
+          session, label: session === sessionB ? session : page.messages[0].data.content,
+        })),
       };
       return { kind: 'done' };
     };
@@ -68,8 +71,8 @@ for (const desktop of [true, false]) {
     });
     await cloud.goto();
     await expect(cloud.row(sessionA)).toHaveText('Cached question A');
+    await expect(cloud.row(sessionB)).toHaveText('New chat');
     if (!desktop) {
-      await expect(cloud.row(sessionB)).toHaveText(sessionB);
       expect(await page.evaluate(() => window.historyPageReads)).toEqual([]);
     }
     let releaseHistory;
@@ -95,6 +98,7 @@ for (const desktop of [true, false]) {
     await page.unroute(offlineHistory, offlineRead);
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(cloud.row(sessionA)).toHaveText('Cloud fixture A');
+    await expect(cloud.row(sessionB)).toHaveText('Cloud fixture B');
     await cloud.open(sessionA);
     await expect(transcript.getByText('Saved reply A')).toBeVisible();
 

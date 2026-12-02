@@ -614,7 +614,12 @@ pub fn update(
         } else {
           Some({
             id: entry.session,
-            title: Some(entry.label),
+            // Older cache entries use their session ID for a missing label.
+            title: if entry.label == entry.session {
+              None
+            } else {
+              Some(entry.label)
+            },
             updated_at: None,
             pull_requests: [],
             generating: false,
