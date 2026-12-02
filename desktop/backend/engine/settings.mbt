@@ -1213,6 +1213,36 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
       endpoint.api_url,
       Some("https://moonbit365.com/v1/deepseek/chat/completions"),
     )
+    let previous_home = @sys.get_env_var(test_home_env_name())
+    defer restore_home_env(previous_home)
+    set_test_home(dir.join("global").to_string())
+    let workspace = attach_run_workspace(dir)
+    let flash_run = run_config(manager, {
+      system_prompt: None,
+      images: [],
+      task: "hello",
+      submission_id: None,
+      model: Some("deepseek-flash"),
+      thinking: None,
+      approval: None,
+      max_steps: None,
+      session: "s-moonbit365-flash",
+      workspace: Some(workspace),
+    })
+    assert_true(flash_run.supports_images())
+    let pro_run = run_config(manager, {
+      system_prompt: None,
+      images: [],
+      task: "hello",
+      submission_id: None,
+      model: Some("deepseek-v4-pro"),
+      thinking: None,
+      approval: None,
+      max_steps: None,
+      session: "s-moonbit365-pro",
+      workspace: Some(workspace),
+    })
+    assert_false(pro_run.supports_images())
   })
 }
 
