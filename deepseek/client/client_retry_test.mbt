@@ -7,6 +7,8 @@ async fn flaky_server(
   failures~ : Int32,
   status~ : Int32,
   sse~ : Bool = false,
+  failure_body~ : String = "synthetic failure",
+  failure_content_type~ : String = "text/plain",
 ) -> (String, Ref[Int32])? {
   guard bind_test_server("local TCP bind unavailable; skipping retry test")
     is Some(server) else {
@@ -20,9 +22,9 @@ async fn flaky_server(
         hits.val += 1
         if hits.val <= failures {
           conn.send_response(status, "Error", extra_headers={
-            "Content-Type": "text/plain",
+            "Content-Type": failure_content_type,
           })
-          conn.write("synthetic failure")
+          conn.write(failure_body)
         } else if sse {
           conn.send_response(200, "OK", extra_headers={
             "Content-Type": "text/event-stream",
@@ -363,4 +365,125 @@ async test "chat does not retry an unparseable endpoint URL" {
   }
   assert_eq(retries.val, 0)
   assert_true(message.contains("cannot be retried automatically"))
+}
+
+///|
+async test "chat never retries a 429 insufficient_credits error" {
+  @async.with_task_group() <| group => {
+    let body = "{\"error\":{\"message\":\"Insufficient available DeepSeek proxy credits\",\"type\":\"insufficient_quota\",\"code\":\"insufficient_credits\"}}"
+    guard flaky_server(
+        group,
+        failures=99,
+        status=429,
+        failure_body=body,
+        failure_content_type="application/json",
+      )
+      is Some((url, hits)) else {
+      return
+    }
+    let client = retry_client(url, attempts=3)
+    let _ = client.chat([ChatMessage(User, content=[Text("hello")])]) catch {
+      @client.HttpError(status~, body=err_body, ..) => {
+        assert_eq(status, 429)
+        assert_eq(err_body, body)
+        assert_eq(hits.val, 1)
+        return
+      }
+      error => fail("unexpected error: \{error}")
+    }
+    fail("expected immediate failure on insufficient_credits")
+  }
+}
+
+///|
+async test "streaming chat never retries a 429 spending limit error" {
+  @async.with_task_group() <| group => {
+    let body = "{\"error\":{\"message\":\"5-hour DeepSeek proxy spending limit reached\",\"type\":\"insufficient_quota\",\"code\":\"five_hour_limit_reached\"}}"
+    guard flaky_server(
+        group,
+        failures=99,
+        status=429,
+        sse=true,
+        failure_body=body,
+        failure_content_type="application/json",
+      )
+      is Some((url, hits)) else {
+      return
+    }
+    let retries = Ref(0)
+    let client = retry_client(url, attempts=3)
+    let _ = client.chat(
+      [ChatMessage(User, content=[Text("hello")])],
+      stream=StreamHandler(on_content_delta=_ => (), on_retry=(_, _, _) => {
+        retries.val += 1
+      }),
+    ) catch {
+      @client.HttpError(status~, body=err_body, detail~) => {
+        assert_eq(status, 429)
+        assert_eq(err_body, body)
+        assert_eq(hits.val, 1)
+        assert_eq(retries.val, 0)
+        assert_true(detail.contains("cannot be retried automatically"))
+        return
+      }
+      error => fail("unexpected error: \{error}")
+    }
+    fail("expected immediate failure on spending limit 429")
+  }
+}
+
+///|
+async test "chat never retries a 429 with code-only insufficient_quota" {
+  @async.with_task_group() <| group => {
+    let body = "{\"error\":{\"message\":\"You exceeded your current quota\",\"code\":\"insufficient_quota\"}}"
+    guard flaky_server(
+        group,
+        failures=99,
+        status=429,
+        failure_body=body,
+        failure_content_type="application/json",
+      )
+      is Some((url, hits)) else {
+      return
+    }
+    let client = retry_client(url, attempts=3)
+    let _ = client.chat([ChatMessage(User, content=[Text("hello")])]) catch {
+      @client.HttpError(status~, ..) => {
+        assert_eq(status, 429)
+        assert_eq(hits.val, 1)
+        return
+      }
+      error => fail("unexpected error: \{error}")
+    }
+    fail("expected immediate failure on code-only insufficient_quota")
+  }
+}
+
+///|
+async test "streaming chat still retries a 429 rate_limit_error" {
+  @async.with_task_group() <| group => {
+    let body = "{\"error\":{\"message\":\"Too many concurrent DeepSeek proxy requests\",\"type\":\"rate_limit_error\",\"code\":\"too_many_requests\"}}"
+    guard flaky_server(
+        group,
+        failures=1,
+        status=429,
+        sse=true,
+        failure_body=body,
+        failure_content_type="application/json",
+      )
+      is Some((url, hits)) else {
+      return
+    }
+    let retries = Ref(0)
+    let client = retry_client(url, attempts=3)
+    let response = client.chat(
+      [ChatMessage(User, content=[Text("hello")])],
+      stream=StreamHandler(on_content_delta=_ => (), on_retry=(_, _, _) => {
+        retries.val += 1
+      }),
+    )
+    assert_eq(response.content, "ok")
+    assert_eq(hits.val, 2)
+    assert_eq(retries.val, 1)
+  }
 }

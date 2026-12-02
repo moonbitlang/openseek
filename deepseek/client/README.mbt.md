@@ -113,10 +113,11 @@ thinking fields when the request body is encoded.
 Z.AI GLM models default to `https://api.z.ai/api/paas/v4/chat/completions`;
 GLM 5.3 always reasons, so `thinking=No` maps to `reasoning_effort=low`.
 
-Retries cover transient failures: transport errors, HTTP 429, and HTTP 5xx.
-Other HTTP 4xx responses fail immediately. `retry_attempts` counts total tries;
-`retry_backoff_ms` is the first exponential-backoff delay, capped internally at
-60 seconds.
+Retries cover transient failures: transport errors, rate-limit HTTP 429, and
+HTTP 5xx. Quota-exhaustion HTTP 429 responses (such as `insufficient_quota` or
+`insufficient_credits`) and other HTTP 4xx responses fail immediately.
+`retry_attempts` counts total tries; `retry_backoff_ms` is the first
+exponential-backoff delay, capped internally at 60 seconds.
 
 ```moonbit check
 ///|

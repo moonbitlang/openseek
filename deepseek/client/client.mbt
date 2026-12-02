@@ -138,11 +138,13 @@ pub struct Client {
 /// endpoint, or the Kimi endpoint for Kimi models. `thinking` defaults to
 /// `No`; pass `High` or `Max` to enable DeepSeek V4 thinking mode explicitly.
 ///
-/// Transient failures — transport errors, HTTP 429, and 5xx — are retried up
-/// to `retry_attempts` total tries with exponential backoff starting at
-/// `retry_backoff_ms` (doubling per retry, capped at 60s). Client errors
-/// other than 429 never retry, and a streaming call never retries once the
-/// stream has produced any event — text, tool-call, or usage alike.
+/// Transient failures — transport errors, rate-limit HTTP 429, and 5xx — are
+/// retried up to `retry_attempts` total tries with exponential backoff starting
+/// at `retry_backoff_ms` (doubling per retry, capped at 60s). Quota-exhaustion
+/// 429 responses (`insufficient_quota` / `insufficient_credits` / spending-cap
+/// limits) and other 4xx client errors never retry, and a streaming call never
+/// retries once the stream has produced any event — text, tool-call, or usage
+/// alike.
 ///
 /// `idle_timeout_ms` bounds how long a streaming request may sit with no
 /// progress: it caps both the wait for response headers and the wait between
@@ -225,16 +227,45 @@ pub fn StreamHandler::StreamHandler(
 }
 
 ///|
-/// A response status worth retrying: rate limiting or a server-side failure.
-/// Other 4xx are caller errors (bad key, malformed request) that a retry
-/// cannot fix.
-fn retryable_status(code : Int32) -> Bool {
-  code == 429 || (code >= 500 && code < 600)
+/// Whether an HTTP 429 body reports quota or credit exhaustion rather than a
+/// transient rate limit. Retrying these responses immediately wastes backoff
+/// time without changing the outcome.
+fn is_non_retryable_quota_error(body : String) -> Bool {
+  let parsed = @json.parse(body) catch { _ => return false }
+  guard parsed is { "error": Object(fields), .. } else { return false }
+  let is_quota_marker = fn(value : Json?) -> Bool {
+    match value {
+      Some(String(s)) =>
+        match s.trim().to_lower() {
+          "insufficient_quota"
+          | "insufficient_credits"
+          | "five_hour_limit_reached"
+          | "weekly_limit_reached"
+          | "monthly_limit_reached"
+          | "total_limit_reached" => true
+          _ => false
+        }
+      _ => false
+    }
+  }
+  is_quota_marker(fields.get("type")) || is_quota_marker(fields.get("code"))
+}
+
+///|
+/// Whether an HTTP status and body are worth retrying: transient rate-limit
+/// 429s or server-side 5xx failures. Quota-exhaustion 429s and other 4xx are
+/// caller/account errors that an automatic retry cannot fix.
+fn retryable_http_error(code : Int32, body : String) -> Bool {
+  if code == 429 {
+    !is_non_retryable_quota_error(body)
+  } else {
+    code >= 500 && code < 600
+  }
 }
 
 ///|
 /// Internal chat failure variants tracked across retries. Retryability of
-/// `HttpStatusError` is decided in `with_retries` via `retryable_status`.
+/// `HttpStatusError` is decided in `with_retries` via `retryable_http_error`.
 priv suberror RetryableApiError {
   HttpStatusError(Int32, String)
   IdleTimeout(String, Int32)
@@ -293,7 +324,7 @@ async fn[T] Client::with_retries(
       let stopped = bail(error)
       let fatal = stopped ||
         (match error {
-          HttpStatusError(code, _) => !retryable_status(code)
+          HttpStatusError(code, body) => !retryable_http_error(code, body)
           Failure::_ | @http.URIParseError::_ => true
           _ => false
         })
