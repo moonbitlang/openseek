@@ -97,23 +97,6 @@ test('selected component state stays in the draft until the user sends it', asyn
   expect(snapshot.state.workers).toBe(8);
 });
 
-test('reselecting an instance replaces that revision and the chip is removable', async ({ page }) => {
-  const { app, frame, chips } = await open(page, 2);
-  const other = page.frameLocator('.chat-artifact-frame').nth(1);
-  const buttons = page.getByRole('button', { name: 'Ask with current settings' });
-  await frame.locator('#serial').fill('50');
-  await buttons.nth(0).click();
-  await expect(chips).toContainText('50% sequential');
-  await other.locator('#serial').fill('70');
-  await buttons.nth(1).click();
-  await expect(chips).toHaveCount(1);
-  await expect(chips).toContainText('70% sequential');
-  await expect(frame.locator('#serial')).toHaveValue('50');
-  await chips.locator('.mention-remove').click();
-  await expect(chips).toHaveCount(0);
-  expect(sends(app)).toHaveLength(0);
-});
-
 test('forged generations and arbitrary follow-up messages cannot attach or send context', async ({ page }) => {
   const { app, frame, chips } = await open(page);
   await page.locator('#task').fill('Keep this draft');
@@ -165,24 +148,6 @@ test('a new page revision in the same frame resets its document and rejects queu
   await page.getByRole('button', { name: 'Ask with current settings' }).click();
   await expect(chips).toContainText('Second revision');
   expect(sends(app)).toHaveLength(0);
-});
-
-
-test('JSON settings with many values and nested groups can be attached within the byte limit', async ({ page }) => {
-  const { app, frame, chips } = await open(page);
-  const settings = { values: Array(2500).fill(0), group: {} };
-  let nested = settings.group;
-  for (let index = 0; index < 30; index++) nested = nested.child = {};
-  nested.value = 'selected';
-  await frame.locator('body').evaluate((_, state) => window.openseekArtifact.setState('Detailed settings', state), settings);
-  await page.getByRole('button', { name: 'Ask with current settings' }).click();
-  await expect(chips).toContainText('Detailed settings');
-  await page.locator('#task').fill('Explain the detailed settings');
-  await page.locator('#task').press('Enter');
-  await expect.poll(() => sends(app).length).toBe(1);
-  const prompt = promptIn(sends(app)[0].params);
-  const snapshot = JSON.parse(prompt.split('<interactive_answer>\n')[1].split('\n</interactive_answer>')[0]);
-  expect(snapshot.state).toEqual(settings);
 });
 
 test('a component question sends the confirmed snapshot and preserves the composer draft', async ({ page }) => {

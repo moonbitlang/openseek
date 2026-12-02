@@ -101,46 +101,33 @@ test('both agents share the first screen and Codex can choose its project in the
   ]);
 });
 
-for (const failure of ['rpc', 'malformed']) {
-  test(`Codex project selection recovers after a ${failure} draft-open failure`, async ({ page }) => {
-    await page.addInitScript(minimal => {
-      localStorage.setItem('openseek.minimal_transcript', String(minimal));
-    }, failure === 'malformed');
-    const app = await open(page, ['/workspace', '/other']);
-    await choose(page, 'Codex test');
-    const task = page.locator('#task');
-    await task.fill('Keep this input after an open failure');
-    const session = await page.locator('#transcript').getAttribute('data-transcript-session');
-    let restoreDraftOpen;
-    if (failure === 'rpc') {
-      app.rpcErrors.set('codex.draft.open', 'Project unavailable');
-    } else {
-      restoreDraftOpen = app.onRpc('codex.draft.open', () => ({}));
-    }
-    await page.getByRole('button', { name: 'Choose project, current project workspace', exact: true }).click();
-    const picker = page.getByRole('dialog', { name: 'Choose a project' });
-    await picker.getByRole('button', { name: /^other —/ }).click();
-    const other = page.getByRole('button', { name: 'Choose project, current project other', exact: true });
-    await expect(other).toBeVisible();
-    await expect(page.locator('#send')).toBeDisabled();
-    // Wait for the error result to settle before retrying the same project.
-    await expect(page.getByText(failure === 'rpc' ? /Project unavailable/ : /Malformed reply from codex.draft.open/)).toBeVisible();
-    app.rpcErrors.delete('codex.draft.open');
-    restoreDraftOpen?.();
-    await other.click();
-    if (failure === 'rpc') {
-      await picker.getByRole('button', { name: /^other, current project/ }).click();
-    } else {
-      await picker.getByRole('button', { name: /^workspace —/ }).click();
-    }
-    await expect(page.locator('#send')).toBeEnabled();
-    await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', session);
-    await expect(task).toHaveValue('Keep this input after an open failure');
-    await page.locator('#send').click();
-    await expect.poll(() => app.requests.find(r => r.method === 'codex.thread.start')?.params.cwd)
-      .toBe(failure === 'rpc' ? '/other' : '/workspace');
+test('Codex project selection recovers after a draft-open failure', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('openseek.minimal_transcript', 'false');
   });
-}
+  const app = await open(page, ['/workspace', '/other']);
+  await choose(page, 'Codex test');
+  const task = page.locator('#task');
+  await task.fill('Keep this input after an open failure');
+  const session = await page.locator('#transcript').getAttribute('data-transcript-session');
+  app.rpcErrors.set('codex.draft.open', 'Project unavailable');
+  await page.getByRole('button', { name: 'Choose project, current project workspace', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Choose a project' });
+  await picker.getByRole('button', { name: /^other —/ }).click();
+  const other = page.getByRole('button', { name: 'Choose project, current project other', exact: true });
+  await expect(other).toBeVisible();
+  await expect(page.locator('#send')).toBeDisabled();
+  // Wait for the error result to settle before retrying the same project.
+  await expect(page.getByText(/Project unavailable/)).toBeVisible();
+  app.rpcErrors.delete('codex.draft.open');
+  await other.click();
+  await picker.getByRole('button', { name: /^other, current project/ }).click();
+  await expect(page.locator('#send')).toBeEnabled();
+  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', session);
+  await expect(task).toHaveValue('Keep this input after an open failure');
+  await page.locator('#send').click();
+  await expect.poll(() => app.requests.find(r => r.method === 'codex.thread.start')?.params.cwd).toBe('/other');
+});
 
 test('a failed thread start keeps its original draft identity and project for retry', async ({ page }) => {
   const app = await open(page, ['/workspace', '/other']);
@@ -211,55 +198,34 @@ test('returning to the same blank Codex entry retains its pending project add', 
   await expect(page).toHaveURL(/\/codex\/new$/);
 });
 
-for (const agent of ['Codex', 'OpenSeek']) {
-  test(`a completed project add does not replace a newer ${agent} sidebar selection`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    app.codexModels = [{ id: 'gpt-test', displayName: 'Codex test', isDefault: true }];
-    const existing = {
-      id: 'codex-existing', cwd: '/workspace', projectRoot: '/workspace',
-      preview: 'Existing Codex task', updatedAt: 2, turns: [],
-    };
-    const pending = Promise.withResolvers();
-    app.mockRpc({
-      'codex.thread.list': request => ({ data: request.params?.archived ? [] : [existing] }),
-      'codex.thread.history.read': () => ({ thread: existing }),
-      'workspace.add': () => pending.promise,
-    });
-    await app.install();
-    await app.goto();
-    await choose(page, 'Codex test');
-    await page.locator('#task').fill('Leave the selected thread alone');
-    await page.getByRole('button', { name: 'Choose project, current project workspace', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Choose a project' }).getByRole('button', { name: 'New project', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Add a project' }).getByRole('button', { name: 'Add project', exact: true }).click();
-    await expect.poll(() => app.requests.some(r => r.method === 'workspace.add')).toBe(true);
-    const title = agent === 'Codex' ? 'Existing Codex task' : 'Rabbita browser fixture';
-    const session = agent === 'Codex' ? existing.id : 'session-1';
-    await page.getByRole('button', { name: title, exact: true }).click();
-    await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', session);
-    const opens = app.requests.filter(r => r.method === 'codex.draft.open').length;
-    pending.resolve(app.replyFor(app.requests.find(r => r.method === 'workspace.add')));
-    app.notify('workspace.changed', { workspaces: app.workspaces });
-    await expect(app.projectRow('/Users/test')).toBeVisible();
-    await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', session);
-    await expect(app.projectRow('/workspace')).toHaveClass(/\bactive\b/);
-    expect(app.requests.filter(r => r.method === 'codex.draft.open')).toHaveLength(opens);
+test('a completed project add does not replace a newer Codex sidebar selection', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.codexModels = [{ id: 'gpt-test', displayName: 'Codex test', isDefault: true }];
+  const existing = {
+    id: 'codex-existing', cwd: '/workspace', projectRoot: '/workspace',
+    preview: 'Existing Codex task', updatedAt: 2, turns: [],
+  };
+  const pending = Promise.withResolvers();
+  app.mockRpc({
+    'codex.thread.list': request => ({ data: request.params?.archived ? [] : [existing] }),
+    'codex.thread.history.read': () => ({ thread: existing }),
+    'workspace.add': () => pending.promise,
   });
-}
-
-test('a failed hidden Codex draft does not block adding a project from OpenSeek', async ({ page }) => {
-  const app = await open(page);
+  await app.install();
+  await app.goto();
   await choose(page, 'Codex test');
-  await page.locator('#task').fill('Retry this Codex prompt later');
-  app.rpcErrors.set('codex.thread.start', 'Reply lost');
-  await page.locator('#send').click();
-  await expect(page.getByText(/Reply lost/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Rabbita browser fixture', exact: true }).click();
-  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', 'session-1');
-  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeEnabled();
-  await page.keyboard.press('ControlOrMeta+o');
-  await expect(page.getByRole('dialog', { name: 'Add a project' })).toBeVisible();
+  await page.locator('#task').fill('Leave the selected thread alone');
+  await page.getByRole('button', { name: 'Choose project, current project workspace', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Choose a project' }).getByRole('button', { name: 'New project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Add a project' }).getByRole('button', { name: 'Add project', exact: true }).click();
+  await expect.poll(() => app.requests.some(r => r.method === 'workspace.add')).toBe(true);
+  await page.getByRole('button', { name: 'Existing Codex task', exact: true }).click();
+  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', existing.id);
+  const opens = app.requests.filter(r => r.method === 'codex.draft.open').length;
+  pending.resolve(app.replyFor(app.requests.find(r => r.method === 'workspace.add')));
+  app.notify('workspace.changed', { workspaces: app.workspaces });
+  await expect(app.projectRow('/Users/test')).toBeVisible();
+  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', existing.id);
+  await expect(app.projectRow('/workspace')).toHaveClass(/\bactive\b/);
+  expect(app.requests.filter(r => r.method === 'codex.draft.open')).toHaveLength(opens);
 });

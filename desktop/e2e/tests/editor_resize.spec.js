@@ -46,31 +46,35 @@ test('code editor follows expand and restore panel animations', { tag: '@motion'
   await expectViewportFits();
 });
 
-for (const handleSelector of ['.editor-resize-handle', '.tree-resize-handle']) {
-  test(`${handleSelector} suspends editor mouse events until the drag ends`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    await app.install();
-    await app.goto();
-    await app.openSession();
-    await app.openQuickOpen();
-    await page.getByRole('option', { name: /src\/main\.mbt/ }).click();
+test('editor and tree resize handles suspend editor mouse events until the drag ends', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  await app.goto();
+  await app.openSession();
+  await app.openQuickOpen();
+  await page.getByRole('option', { name: /src\/main\.mbt/ }).click();
 
+  const viewer = page.locator('#viewer-host');
+  await expect(viewer).toBeVisible();
+  const content = viewer.locator('.view-lines');
+  await expect(content).toBeVisible();
+  // Observe actual browser hit testing, rather than dispatching synthetic
+  // events, which would bypass pointer-events and still reach the editor.
+  await viewer.evaluate(element => {
+    element.dataset.testMouseMoves = '0';
+    element.addEventListener('mousemove', () => {
+      element.dataset.testMouseMoves = String(Number(element.dataset.testMouseMoves) + 1);
+    }, true);
+  });
+
+  for (const handleSelector of ['.tree-resize-handle', '.editor-resize-handle']) {
     if (handleSelector === '.tree-resize-handle') {
       await page.getByTitle('Show file tree', { exact: true }).click();
+    } else {
+      await page.getByTitle('Hide file tree', { exact: true }).click();
     }
-
-    const viewer = page.locator('#viewer-host');
-    await expect(viewer).toBeVisible();
-    const content = viewer.locator('.view-lines');
-    await expect(content).toBeVisible();
-    // Observe actual browser hit testing, rather than dispatching synthetic
-    // events, which would bypass pointer-events and still reach the editor.
-    await viewer.evaluate(element => {
-      element.dataset.testMouseMoves = '0';
-      element.addEventListener('mousemove', () => {
-        element.dataset.testMouseMoves = String(Number(element.dataset.testMouseMoves) + 1);
-      }, true);
-    });
+    await page.mouse.move(2, 2);
+    await viewer.evaluate(element => { element.dataset.testMouseMoves = '0'; });
     await content.hover();
     await expect.poll(() => viewer.getAttribute('data-test-mouse-moves'))
       .not.toBe('0');
@@ -106,8 +110,8 @@ for (const handleSelector of ['.editor-resize-handle', '.tree-resize-handle']) {
     await content.hover();
     await expect.poll(() => viewer.getAttribute('data-test-mouse-moves'))
       .not.toBe('0');
-  });
-}
+  }
+});
 
 test('dragging a vertical resize handle highlights only that handle', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);

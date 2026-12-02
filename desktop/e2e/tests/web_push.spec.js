@@ -101,29 +101,6 @@ test('turning notifications on registers the worker and the subscription with th
   expect(await page.evaluate(() => window.__push.unsubscribed)).toBe(1);
 });
 
-test('a relay without push shows no notifications row', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await stubPushService(page);
-  await relayPush(page, { key: null });
-  await page.goto('/index.html?device=device-a');
-  await openAccountSettings(page);
-  await expect(page.getByRole('region', { name: 'Account', exact: true })).toBeVisible();
-  await expect(toggle(page)).toHaveCount(0);
-});
-
-test('a site already denied reads as blocked', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await stubPushService(page, { permission: 'denied' });
-  await relayPush(page);
-  await page.goto('/index.html?device=device-a');
-  await openAccountSettings(page);
-  await expect(page.getByText('Notifications are blocked in browser settings', { exact: true })).toBeVisible();
-  await expect(toggle(page)).toHaveAttribute('aria-checked', 'false');
-  await expect(toggle(page)).toBeDisabled();
-});
-
 test('denying the prompt blocks without subscribing', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();

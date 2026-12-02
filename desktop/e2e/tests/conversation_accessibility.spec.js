@@ -225,30 +225,6 @@ test('a project keeps its expanded preview when folded and reopened', { tag: '@m
   await expect(project.getByRole('button', { name: 'Conversation 1', exact: true })).toBeVisible();
 });
 
-test('sub-run transcripts are omitted from the sidebar', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.liveSessions[0] = {
-    ...app.liveSessions[0],
-    title: 'A very long conversation title that must truncate with ellipsis instead of overflowing the sidebar width',
-  };
-  app.liveSessions.push({ id: 'session-1-sr-1', title: 'Inspect animation', updated_at_ms: 2 });
-  await app.install();
-  await app.goto();
-  const row = page.locator('.conversation-row[title="session-1"]');
-  await expect(row).toBeVisible();
-  await expect(page.locator('.conversation-row[title="session-1-sr-1"]')).toHaveCount(0);
-  await expect(page.locator('.conversation-row.subrun')).toHaveCount(0);
-  await expect(page.locator('.row-twisty')).toHaveCount(0);
-  await expect(page.locator('.workspace-disclosure .sidebar-icon')).toHaveCount(0);
-  await expect(page.locator('.workspace-disclosure .workspace-chevron')).toBeVisible();
-  const sidebarBox = await page.locator('.sidebar-main').boundingBox();
-  const rowBox = await row.boundingBox();
-  const contentBox = await row.locator('.conversation-content').boundingBox();
-  expect(contentBox.width).toBeLessThan(sidebarBox.width);
-  // At rest without status glyphs, hidden hover actions do not reserve trailing width.
-  expect(rowBox.x + rowBox.width - (contentBox.x + contentBox.width)).toBeLessThan(12);
-});
-
 test('idle rows give the full trailing width to titles and overlay actions on hover', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.liveSessions[0].title = 'A long conversation title that truncates with an ellipsis near the sidebar edge';

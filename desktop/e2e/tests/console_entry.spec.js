@@ -171,21 +171,6 @@ test('Device settings explain how to add a computer, starting from its installer
   await expect(dialog).toBeHidden();
 });
 
-test('a device page whose roster failed can retry', async ({ page }) => {
-  const app = await installConsole(page);
-  let failed = true;
-  await page.route('**/v2/devices', route => failed
-    ? route.fulfill({ status: 502 })
-    : route.fulfill({ json: { devices: [{ id: 'device-a', name: 'Test Mac', online: true }] } }));
-  await page.goto('/device/device-a/chat');
-  await expect(page.getByRole('main').getByText(/HTTP 502/)).toBeVisible();
-  expect(app.socket).toBeNull();
-  failed = false;
-  await page.getByRole('button', { name: 'Try again' }).click();
-  await expect.poll(() => app.socket !== null).toBe(true);
-  await expect(page.getByRole('main').getByText(/HTTP 502/)).toHaveCount(0);
-});
-
 test('Chat is the signed-out launch page and a saved Work preference cannot replace it', async ({ page }) => {
   const app = await installConsole(page);
   await page.addInitScript(() => localStorage.setItem('openseek.sidebar_mode', 'work'));

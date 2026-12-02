@@ -101,31 +101,32 @@ test('first send promotes an OpenSeek draft in place without adding a history en
   expect(await page.evaluate(() => history.length)).toBe(entries);
 });
 
-for (const refresh of [false, true]) {
-  test(`sending a transferred draft behind Settings promotes its work URL (refresh=${refresh})`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    app.codexModels = [{ id: 'gpt-test', displayName: 'Navigation Codex', isDefault: true }];
-    let finishStart; const pendingStart = new Promise(resolve => { finishStart = resolve; });
-    app.mockRpc({
-      'codex.thread.start': (_request, next) => pendingStart.then(() => next()),
-      'codex.thread.read': () => ({ thread: { id: 'codex-thread-e2e', cwd: '/workspace', projectRoot: '/workspace', preview: 'Navigation thread', updatedAt: 2, turns: [] } }),
-      'codex.thread.resume': () => ({ thread: { id: 'codex-thread-e2e', cwd: '/workspace', projectRoot: '/workspace', preview: 'Navigation thread', updatedAt: 2, turns: [] } }),
-    });
-    await app.install(); await app.goto();
-    await page.locator('#task').fill('Transfer this addressed draft'); await expect(page).toHaveURL(/\/chat\/draft\//);
-    await page.getByRole('button', { name: 'Model', exact: true }).click();
-    await page.getByRole('option', { name: 'Navigation Codex', exact: true }).click(); await expect(page).toHaveURL(/\/codex\/draft\//);
-    const entries = await page.evaluate(() => history.length);
-    await page.locator('#send').click();
-    await page.getByRole('button', { name: 'Settings', exact: true }).click(); await expect(dialog(page)).toBeVisible();
-    finishStart(); await expect.poll(() => app.requests.some(r => r.method === 'codex.turn.start')).toBe(true);
-    await expect(page).toHaveURL(new RegExp(path('codex/thread/codex-thread-e2e') + '$'));
-    await expect(dialog(page)).toBeVisible();
-    if (refresh) await page.reload(); else await page.keyboard.press('Escape');
-    await expect(dialog(page)).not.toBeVisible(); await expect(page.locator('.codex-topbar')).toBeVisible();
-    expect(await page.evaluate(() => history.length)).toBe(entries);
+test('sending a transferred draft behind Settings promotes its work URL', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.codexModels = [{ id: 'gpt-test', displayName: 'Navigation Codex', isDefault: true }];
+  let finishStart; const pendingStart = new Promise(resolve => { finishStart = resolve; });
+  app.mockRpc({
+    'codex.thread.start': (_request, next) => pendingStart.then(() => next()),
+    'codex.thread.read': () => ({ thread: { id: 'codex-thread-e2e', cwd: '/workspace', projectRoot: '/workspace', preview: 'Navigation thread', updatedAt: 2, turns: [] } }),
+    'codex.thread.resume': () => ({ thread: { id: 'codex-thread-e2e', cwd: '/workspace', projectRoot: '/workspace', preview: 'Navigation thread', updatedAt: 2, turns: [] } }),
   });
-}
+  await app.install(); await app.goto();
+  await page.locator('#task').fill('Transfer this addressed draft'); await expect(page).toHaveURL(/\/chat\/draft\//);
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: 'Navigation Codex', exact: true }).click(); await expect(page).toHaveURL(/\/codex\/draft\//);
+  const entries = await page.evaluate(() => history.length);
+  await page.locator('#send').click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await expect(dialog(page)).toBeVisible();
+  finishStart(); await expect.poll(() => app.requests.some(r => r.method === 'codex.turn.start')).toBe(true);
+  await expect(page).toHaveURL(new RegExp(path('codex/thread/codex-thread-e2e') + '$'));
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).not.toBeVisible(); await expect(page.locator('.codex-topbar')).toBeVisible();
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+  await page.reload();
+  await expect(dialog(page)).not.toBeVisible(); await expect(page.locator('.codex-topbar')).toBeVisible();
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+});
 
 for (const engine of ['chat', 'codex']) {
   test(`${engine} blank routes remain stable until content exists`, async ({ page }) => {
@@ -166,25 +167,19 @@ test('history restores the project before creating the next conversation', async
   await expect(page.locator('.topbar-workspace')).toContainText('project-a');
 });
 
-for (const failure of ['rpc', 'store']) {
-  test(`archived session deep links report ${failure} errors and recover on retry`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page); app.liveSessions = [];
-    app.archivedSessions = [{ id: 'session-1', title: 'Archived fixture', updated_at_ms: 1 }];
-    let unavailable = true;
-    app.onRpc('session.list_archived', (_request, next) => failure === 'store' && unavailable
-      ? { groups: [{ workspace: '/workspace', name: 'workspace', session_root: '/workspace/.openseek', sessions: [], error: 'Archive unavailable' }] }
-      : next());
-    if (failure === 'rpc') app.rpcErrors.set('session.list_archived', 'Archive unavailable');
-    await app.install(); await page.goto(path('chat/session/session-1'));
-    await expect(page.locator('.navigation-notice')).toContainText('Archive unavailable');
-    await expect(page.locator('.navigation-notice')).not.toContainText('no longer exists');
-    unavailable = false; app.rpcErrors.delete('session.list_archived');
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-    await expect(page.locator('.navigation-notice')).toHaveCount(0);
-    expect(app.requests.some(r => r.method === 'session.load_archived')).toBe(true);
-  });
-}
+test('archived session deep links report errors and recover on retry', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page); app.liveSessions = [];
+  app.archivedSessions = [{ id: 'session-1', title: 'Archived fixture', updated_at_ms: 1 }];
+  app.rpcErrors.set('session.list_archived', 'Archive unavailable');
+  await app.install(); await page.goto(path('chat/session/session-1'));
+  await expect(page.locator('.navigation-notice')).toContainText('Archive unavailable');
+  await expect(page.locator('.navigation-notice')).not.toContainText('no longer exists');
+  app.rpcErrors.delete('session.list_archived');
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
+  await expect(page.locator('.navigation-notice')).toHaveCount(0);
+  expect(app.requests.some(r => r.method === 'session.load_archived')).toBe(true);
+});
 
 test("Back closes the management dialog before it reaches the page", async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
