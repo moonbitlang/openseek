@@ -67,7 +67,7 @@ async fn run_task_turn(
       api_key~,
       deepseek_api_key?=@options.deepseek_api_key(matches),
       api_url?,
-      web_search_url?=@options.web_search_url(),
+      web_search_url?=@options.web_search_url,
     )
     // Subagents, for the model and its scripts, in a run that may delegate
     // and has a durable session for its children to record to. A delegated

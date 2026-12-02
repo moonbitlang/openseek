@@ -139,9 +139,9 @@ pub fn deepseek_api_key(matches : @argparse.Matches) -> String? {
 /// Explicit search endpoint (`OPENSEEK_WEB_SEARCH_URL`), trimmed, or `None`
 /// when absent or blank. Used by hosts such as MoonBit 365 to route
 /// `web_search` through a DeepSeek `/v1/tools/search`-compatible proxy.
-pub fn web_search_url() -> String? {
-  parse_web_search_url(@env.get_env_var("OPENSEEK_WEB_SEARCH_URL"))
-}
+pub let web_search_url : String? = parse_web_search_url(
+  @env.get_env_var("OPENSEEK_WEB_SEARCH_URL"),
+)
 
 ///|
 fn parse_web_search_url(raw : String?) -> String? {
