@@ -11,15 +11,6 @@ const LowBalanceCny : Double = 2.0
 const LowBalanceUsd : Double = 0.3
 
 ///|
-/// Grace margin past `next_expires_at` before re-querying so the server clock
-/// has crossed the expiry boundary.
-const BalanceExpiryGraceMs : Int64 = 1_000L
-
-///|
-/// Maximum single timer step (24h), well below JS `setTimeout`'s 32-bit limit.
-const MaxExpiryTimerMs : Int64 = 86_400_000L
-
-///|
 #derive(Eq)
 priv enum ApiBalanceLoad {
   Idle
@@ -37,14 +28,11 @@ priv struct ApiBalanceState {
   // The host settings revision the newest request was made for, so the
   // settings echo of one save (reply plus broadcast) asks only once.
   revision : Int32?
-  // The last `next_expires_at` timestamp for which an automatic expiry refresh
-  // already ran, preventing tight refresh loops under client/server clock skew.
-  refreshed_expiry : String?
 }
 
 ///|
 fn ApiBalanceState::empty() -> ApiBalanceState {
-  { load: Idle, request: 0, revision: None, refreshed_expiry: None, }
+  { load: Idle, request: 0, revision: None, }
 }
 
 ///|
@@ -97,7 +85,6 @@ fn Model::refresh_api_balance(
   self : Model,
   dispatch : @cmd.Emit[Msg],
   force~ : Bool,
-  refreshed_expiry? : String,
 ) -> (@cmd.Cmd, Model) {
   guard self.api_balance_queryable() else {
     return (@cmd.none, { ..self, api_balance: self.api_balance.forget(), })
@@ -116,61 +103,8 @@ fn Model::refresh_api_balance(
   }
   (
     fetch_api_balance(dispatch, self.focused, request),
-    {
-      ..self,
-      api_balance: {
-        load: Loading(previous~),
-        request,
-        revision,
-        refreshed_expiry,
-      },
-    },
+    { ..self, api_balance: { load: Loading(previous~), request, revision, }, },
   )
-}
-
-///|
-extern "js" fn balance_now_ms() -> Double =
-  #| () => Date.now()
-
-///|
-extern "js" fn parse_iso_timestamp_ms(value : String) -> Double =
-  #| value => Date.parse(value)
-
-///|
-/// Milliseconds to wait before checking whether `expires_at` has elapsed.
-/// Long horizons step in 24-hour chunks so `setTimeout` never overflows 32 bits.
-fn balance_expiry_delay_ms(expires_at : String, now_ms : Int64) -> Int32? {
-  let parsed = parse_iso_timestamp_ms(expires_at)
-  if parsed.is_nan() || parsed.is_inf() {
-    return None
-  }
-  let remaining = parsed.to_int64() - now_ms + BalanceExpiryGraceMs
-  let clamped = if remaining <= BalanceExpiryGraceMs {
-    BalanceExpiryGraceMs
-  } else if remaining > MaxExpiryTimerMs {
-    MaxExpiryTimerMs
-  } else {
-    remaining
-  }
-  Some(clamped.to_int())
-}
-
-///|
-fn schedule_balance_expiry(
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-  request : Int32,
-  expires_at : String,
-  now_ms : Int64,
-) -> @cmd.Cmd {
-  match balance_expiry_delay_ms(expires_at, now_ms) {
-    Some(delay_ms) =>
-      @cmd.delay(
-        dispatch(FromDevice(channel, ApiBalanceExpired(request~, expires_at~))),
-        delay_ms,
-      )
-    None => @cmd.none
-  }
 }
 
 ///|
@@ -196,99 +130,17 @@ fn fetch_api_balance(
 }
 
 ///|
-/// Apply a reply when it answers the newest request for the focused host, and
-/// arm a refresh timer when an active credit grant has a known next expiry.
-fn Model::receive_api_balance_at(
-  self : Model,
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-  reply : @protocol.ApiBalanceReply,
-  request : Int32,
-  now_ms : Int64,
-) -> (@cmd.Cmd, Model) {
-  guard channel == self.focused && request == self.api_balance.request else {
-    return (@cmd.none, self)
-  }
-  let next = {
-    ..self,
-    api_balance: { ..self.api_balance, load: Loaded(reply), },
-  }
-  let cmd = match reply {
-    QuotaReported(
-      {
-        enabled: true,
-        credits: Some({ available_cny, next_expires_at: Some(expires_at), }),
-        ..
-      },
-    ) if available_cny > 0.0 &&
-      self.api_balance.refreshed_expiry != Some(expires_at) =>
-      schedule_balance_expiry(dispatch, channel, request, expires_at, now_ms)
-    _ => @cmd.none
-  }
-  (cmd, next)
-}
-
-///|
+/// Apply a reply when it answers the newest request for the focused host.
 fn Model::receive_api_balance(
   self : Model,
-  dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   reply : @protocol.ApiBalanceReply,
   request : Int32,
-) -> (@cmd.Cmd, Model) {
-  self.receive_api_balance_at(
-    dispatch,
-    channel,
-    reply,
-    request,
-    balance_now_ms().to_int64(),
-  )
-}
-
-///|
-/// Re-query the focused host once a grant's `next_expires_at` boundary passes.
-/// Distant expiries re-arm another bounded timer until the timestamp is reached.
-fn Model::handle_api_balance_expired_at(
-  self : Model,
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-  request : Int32,
-  expires_at : String,
-  now_ms : Int64,
-) -> (@cmd.Cmd, Model) {
-  guard channel == self.focused &&
-    request == self.api_balance.request &&
-    self.api_balance.refreshed_expiry != Some(expires_at) else {
-    return (@cmd.none, self)
+) -> Model {
+  guard channel == self.focused && request == self.api_balance.request else {
+    return self
   }
-  let parsed = parse_iso_timestamp_ms(expires_at)
-  if parsed.is_nan() || parsed.is_inf() {
-    return (@cmd.none, self)
-  }
-  if now_ms < parsed.to_int64() {
-    return (
-      schedule_balance_expiry(dispatch, channel, request, expires_at, now_ms),
-      self,
-    )
-  }
-  self.refresh_api_balance(dispatch, force=true, refreshed_expiry=expires_at)
-}
-
-///|
-fn Model::handle_api_balance_expired(
-  self : Model,
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-  request : Int32,
-  expires_at : String,
-) -> (@cmd.Cmd, Model) {
-  self.handle_api_balance_expired_at(
-    dispatch,
-    channel,
-    request,
-    expires_at,
-    balance_now_ms().to_int64(),
-  )
+  { ..self, api_balance: { ..self.api_balance, load: Loaded(reply), }, }
 }
 
 ///|

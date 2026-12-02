@@ -2381,8 +2381,6 @@ priv enum DeviceMsg {
   // A `settings.balance` reply (or its transport failure, folded into
   // `BalanceFailed`); only the newest request's reply is applied.
   ApiBalanceLoaded(@protocol.ApiBalanceReply, request~ : Int32)
-  // Fired when a grant's `next_expires_at` timer elapses for a cached reply.
-  ApiBalanceExpired(request~ : Int32, expires_at~ : String)
   // A `skills.installed` reply is channel-scoped just like the invalidation
   // that prompted it. Only the currently focused host may replace the
   // page's library mirror.
