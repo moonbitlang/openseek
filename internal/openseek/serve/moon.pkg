@@ -13,6 +13,7 @@ import {
   "moonbitlang/openseek/agent_session/compact",
   "moonbitlang/openseek_protocol/emit",
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
   "moonbitlang/openseek/internal/openseek/execution",
   "moonbitlang/jsonl",
   "moonbitlang/openseek/internal/openseek/options",

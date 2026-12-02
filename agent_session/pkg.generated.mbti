@@ -10,6 +10,8 @@ import {
 }
 
 // Values
+pub const CeilingContinuePrompt : String = "Continue the interrupted task from the compacted checkpoint and remaining work."
+
 pub const ContextYieldAnswerPrefix : String = "[context ceiling]"
 
 pub const GoalBlockedPrefix : String = "[goal blocked]"
@@ -30,11 +32,27 @@ pub const MaxStepsExhaustedMessage : String = "max steps exhausted"
 
 pub const PlanReminderPrefix : String = "[plan reminder]"
 
+pub const PruneHeadChars : Int32 = 4_096
+
+pub const PruneTailChars : Int32 = 1_024
+
+pub const PruneToolResultThresholdChars : Int32 = 8_192
+
+pub fn collect_prunable_entries(Session, up_to_sequence~ : Int32, existing? : Map[Int32, PruneEntry], threshold_chars? : Int32, head_chars? : Int32, tail_chars? : Int32) -> Array[PruneEntry]
+
+pub fn compaction_cutoff_sequence(Session, context_window~ : Int32, tail_share_percent? : Int32) -> Int32?
+
+pub fn estimate_messages_tokens(Array[@deepseek.ChatMessage]) -> Int64
+
+pub fn estimate_text_tokens(String) -> Int64
+
 pub fn goal_baseline_notice(sha~ : String, dirty~ : Bool) -> String
 
 pub fn goal_marker(String) -> GoalMarker?
 
 pub fn parse_goal_baseline(String) -> GoalBaseline?
+
+pub fn prune_tool_result_text(String, head_chars? : Int32, tail_chars? : Int32, source? : String) -> String
 
 pub fn to_deepseek_parts(@openseek_protocol.Content) -> Array[@deepseek.ContentPart]
 
@@ -66,6 +84,14 @@ pub enum GoalMarker {
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PruneEntry {
+  sequence : Int32
+  head_chars : Int32
+  tail_chars : Int32
+  source : String?
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 type RuntimeNotice
 pub fn RuntimeNotice::RuntimeNotice(String) -> Self
 pub fn RuntimeNotice::content(Self) -> String
@@ -73,17 +99,22 @@ pub fn RuntimeNotice::content(Self) -> String
 #derive(Eq, @debug.Debug)
 type Session
 pub fn Session::Session(SessionId, system_prompt~ : String, events? : @vector.Vector[SessionEvent]) -> Self
+pub fn Session::active_prunes(Self) -> Map[Int32, PruneEntry]
 pub fn Session::append(Self, SessionItem, unix_ms? : Int64) -> Self
 pub fn Session::append_event(Self, SessionItem, unix_ms? : Int64) -> (Self, SessionEvent)
 pub fn Session::chat_messages(Self) -> Array[@deepseek.ChatMessage]
+pub fn Session::chat_messages_with_prunes(Self, Map[Int32, PruneEntry], up_to_sequence? : Int32) -> Array[@deepseek.ChatMessage]
 pub fn Session::compact(Self, content~ : String, from_sequence~ : Int32, to_sequence~ : Int32, unix_ms? : Int64) -> Self raise
 pub fn Session::current_goal(Self) -> StandingGoal?
 pub fn Session::current_goal_baseline(Self) -> GoalBaseline?
 pub fn Session::events(Self) -> @vector.Vector[SessionEvent]
 pub fn Session::fork(Self, SessionId, system_prompt~ : String, through? : Int32) -> Self raise
+pub fn Session::has_goal_anchor(Self) -> Bool
 pub fn Session::id(Self) -> SessionId
 pub fn Session::last_sequence(Self) -> Int32
 pub fn Session::last_terminal(Self) -> TurnTerminal?
+pub fn Session::prune(Self, Array[PruneEntry], unix_ms? : Int64) -> Self raise
+pub fn Session::prune_item(Self, Array[PruneEntry]) -> SessionItem raise
 pub fn Session::summary_item(Self, content~ : String, from_sequence~ : Int32, to_sequence~ : Int32) -> SessionItem raise
 pub fn Session::system_prompt(Self) -> String
 pub impl @json.FromJson for Session
@@ -110,9 +141,15 @@ pub(all) enum SessionItem {
   Tool(ToolResult)
   Runtime(RuntimeNotice)
   Summary(SessionSummary)
+  Prune(SessionPrune)
   Terminal(TurnTerminal)
 }
 pub impl @json.FromJson for SessionItem
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct SessionPrune {
+  entries : Array[PruneEntry]
+}
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 type SessionSummary

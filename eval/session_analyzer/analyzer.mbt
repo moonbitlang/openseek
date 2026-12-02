@@ -120,7 +120,7 @@ fn summarize_session(session : @agent_session.Session) -> SessionMetrics {
   let mut runtime_notices = 0
   for event in session.events() {
     match event.item() {
-      Assistant(_) | Summary(_) | User(_) => ()
+      Assistant(_) | Summary(_) | Prune(_) | User(_) => ()
       Tool(result) => {
         tool_results += 1
         if result.is_error() {
@@ -153,7 +153,7 @@ fn append_item_text(
   item : @agent_session.SessionItem,
 ) -> Unit {
   match item {
-    User(_) | Summary(_) => ()
+    User(_) | Summary(_) | Prune(_) => ()
     Assistant(message) => {
       if message.reasoning_content() is Some(reasoning) {
         write_line(out, reasoning)

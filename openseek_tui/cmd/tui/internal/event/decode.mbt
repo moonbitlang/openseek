@@ -149,12 +149,15 @@ pub fn decode_event(object : Json) -> AgentEvent? {
     // never showed — the request arm above is a one-off notice, not a live
     // card — so there is nothing here to take back. `prediction_result`
     // reports an auxiliary completion that never reaches the transcript.
+    CeilingContinuePaused(reason~) =>
+      Some(BackgroundNotice("Auto-continuation paused: \{reason}"))
     PredictionResult(..)
     | ApprovalResolved(..)
     | CompactionStarted(..)
     | AutoCompactionStarted(..)
     | AutoCompactionFinished(..)
     | AutoCompactionFailed(..)
+    | CeilingContinue
     | GoalBlocked(..)
     | GoalUnblocked
     | GoalCheck(..)

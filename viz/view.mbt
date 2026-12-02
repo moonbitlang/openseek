@@ -308,7 +308,8 @@ fn format_span_total_seconds(span_ms : Int64) -> String {
 fn turn_preview(turn : Array[@agent_session.SessionEvent]) -> String {
   for event in turn {
     if event.item() is User(message) {
-      return if message.content().text() == @agent_session.GoalContinuePrompt {
+      return if message.content().text() == @agent_session.GoalContinuePrompt ||
+        message.content().text() == @agent_session.CeilingContinuePrompt {
         "↻ auto-continue"
       } else {
         truncate(one_line(message.content().text()), 80)
@@ -392,7 +393,8 @@ priv enum UserInput {
 fn user_input(content : String, delegated~ : Bool) -> UserInput {
   if delegated {
     Delegated
-  } else if content == @agent_session.GoalContinuePrompt {
+  } else if content == @agent_session.GoalContinuePrompt ||
+    content == @agent_session.CeilingContinuePrompt {
     AutoContinue
   } else {
     Typed
@@ -423,6 +425,7 @@ fn user_role_card_style(
   match origin {
     FromRuntime => ("runtime", "Runtime notice")
     FromSummary(from~, to~) => ("summary", summary_label(from~, to~))
+    FromGoalAnchor => ("runtime", "Goal anchor")
     // `Other` cannot reach a user-role card: the projection only synthesizes
     // assistant and tool messages. Classifying it as input is the honest
     // fallback if that ever changes — it says no more than the role does.
@@ -492,6 +495,12 @@ fn event_card(
       )
     Tool(result) => tool_card(seq, time, result, escalated, tags, subrun)
     Runtime(notice) => runtime_card(seq, time, notice.content())
+    Prune(prune) =>
+      card("summary", "Pruned (\{prune.entries.length()})", seq, time~, [
+        text_block(
+          "Pruned \{prune.entries.length()} oversized tool result(s) from model projection.",
+        ),
+      ])
     Summary(summary) => summary_card(seq, time, summary)
     Terminal(terminal) => terminal_card(seq, time, terminal, step_label~)
   }
@@ -1896,6 +1905,7 @@ fn terminal_projects_model_message(
 fn item_projects_model_message(item : @agent_session.SessionItem) -> Bool {
   match item {
     User(_) | Runtime(_) | Summary(_) | Assistant(_) | Tool(_) => true
+    Prune(_) => false
     Terminal(terminal) => terminal_projects_model_message(terminal)
   }
 }
@@ -1947,6 +1957,9 @@ priv enum MessageOrigin {
   /// A compaction summary, carrying the range it covers so the model view can
   /// caption it exactly as the raw log's own card does.
   FromSummary(from~ : Int32, to~ : Int32)
+  /// Synthetic goal anchor emitted after the system prompt when a summary
+  /// covers early context.
+  FromGoalAnchor
   /// An assistant/tool/terminal event, or a message with no durable event at
   /// all: the system prompt and the projection's synthesized tool repairs.
   Other
@@ -1964,7 +1977,7 @@ fn model_message_origins(
       Runtime(_) => FromRuntime
       Summary(summary) =>
         FromSummary(from=summary.from_sequence(), to=summary.to_sequence())
-      Assistant(_) | Tool(_) | Terminal(_) => Other
+      Assistant(_) | Tool(_) | Prune(_) | Terminal(_) => Other
     }
   }
   model_message_labels(
@@ -1972,6 +1985,7 @@ fn model_message_origins(
     label_of=origin_of,
     tool_label_of=origin_of,
     unbacked=Other,
+    anchor_label=FromGoalAnchor,
   )
 }
 
@@ -2003,8 +2017,12 @@ fn[T] model_message_labels(
   label_of~ : (@agent_session.SessionEvent) -> T,
   tool_label_of~ : (@agent_session.SessionEvent) -> T,
   unbacked~ : T,
+  anchor_label? : T,
 ) -> Array[T] {
   let out : Array[T] = [unbacked]
+  if session.has_goal_anchor() {
+    out.push(anchor_label.unwrap_or(unbacked))
+  }
   let pending_tool_calls : Array[String] = []
   let mut previous_assistant_answer : String? = None
   let events = session.events()
@@ -2024,6 +2042,7 @@ fn[T] model_message_labels(
       continue
     }
     match event.item() {
+      Prune(_) => ()
       // Labeled above at the start of its covered range.
       Summary(_) => ()
       Assistant(message) => {
@@ -2108,6 +2127,7 @@ test "model-view user cards keep the caption of the event behind them" {
     captions,
     content=(
       #|[
+      #|  "Goal anchor",
       #|  "Summary · covers events 1..3",
       #|  "Auto-continue",
       #|  "Runtime notice",
@@ -2161,7 +2181,7 @@ test "message origins stay aligned with the projection" {
   assert_eq(origins.length(), messages.length())
   for index, message in messages {
     let from_user_item = match origins[index] {
-      FromUser | FromRuntime | FromSummary(..) => true
+      FromUser | FromRuntime | FromSummary(..) | FromGoalAnchor => true
       Other => false
     }
     assert_eq(from_user_item, message.role is User)
@@ -2738,6 +2758,7 @@ fn message_card(
         match origin {
           FromRuntime => ("runtime", "Runtime notice")
           FromSummary(from~, to~) => ("summary", summary_label(from~, to~))
+          FromGoalAnchor => ("runtime", "Goal anchor")
           FromUser | Other =>
             if subrun.delegated {
               UserInput::Delegated.card_style()

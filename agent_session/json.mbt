@@ -145,6 +145,7 @@ impl ToJson for SessionItem with fn to_json(item : SessionItem) -> Json {
     Tool(result) => ("tool_result", ToJson::to_json(result))
     Runtime(notice) => ("runtime_notice", ToJson::to_json(notice))
     Summary(summary) => ("summary", ToJson::to_json(summary))
+    Prune(prune) => ("prune", ToJson::to_json(prune))
     Terminal(terminal) => ("terminal", ToJson::to_json(terminal))
   }
   { "kind": kind, "payload": payload }
@@ -174,6 +175,7 @@ pub impl FromJson for SessionItem with fn from_json(
     "runtime_notice" =>
       Runtime(@json.from_json(payload, path=path.add_key("payload")))
     "summary" => Summary(@json.from_json(payload, path=path.add_key("payload")))
+    "prune" => Prune(@json.from_json(payload, path=path.add_key("payload")))
     "terminal" =>
       Terminal(@json.from_json(payload, path=path.add_key("payload")))
     other =>

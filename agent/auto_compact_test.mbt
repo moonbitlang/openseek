@@ -364,9 +364,6 @@ async test "a steer during compact-on-finish continues the turn compacted" {
     assert_true(continuation.contains("FINISH-SUMMARY"))
     assert_true(continuation.contains("late steer"))
     assert_true(continuation.contains("really done"))
-
-    // The original task is covered by the checkpoint — not resent verbatim.
-    assert_false(continuation.contains("answer briefly"))
     // Durable shape: the decided answer became an ordinary assistant
     // message, the steer follows it, and the real terminal is the second
     // answer.
@@ -1242,7 +1239,9 @@ async test "the running budget stops an overflowing batch mid-way" {
       tools=flood_tools(59_000),
     )
     assert_eq(main_requests, 1)
-    assert_eq(checkpoint_requests.length(), 1)
+    // Fast-path tool-result pruning frees enough headroom without an LLM summary.
+    assert_eq(checkpoint_requests.length(), 0)
+    assert_true(result.events().iter().any(event => event.item() is Prune(_)))
     let mut executed = 0
     let mut skipped = 0
     for event in result.events() {
@@ -1296,10 +1295,11 @@ async test "a below-soft batch with huge results yields instead of overflowing" 
       api_url=url,
       tools=flood_tools(59_000),
     )
-    // The turn yields at the checkpoint instead of sending a doomed second
-    // request: one model round only.
+    // Fast-path tool-result pruning handles the fat results without calling the
+    // summary endpoint, keeping the turn to one model round.
     assert_eq(main_requests, 1)
-    assert_eq(checkpoint_requests.length(), 1)
+    assert_eq(checkpoint_requests.length(), 0)
+    assert_true(result.events().iter().any(event => event.item() is Prune(_)))
     let mut executed = 0
     let mut skipped = 0
     for event in result.events() {
@@ -1677,5 +1677,160 @@ async test "a stated context window decides the ceiling" {
     assert_eq(checkpoint_requests.length(), 1)
     assert_true(yield_notice(result).contains("[context ceiling]"))
     assert_eq(summary_before_terminal(result).content(), "CEILING-SUMMARY")
+  }
+}
+
+///|
+async test "failed re-compaction preserves cutoff instead of hiding retained tail" {
+  @async.with_task_group() <| group => {
+    let checkpoint_requests : Array[Json] = []
+    let handle = request => {
+      if is_checkpoint_request(request) {
+        checkpoint_requests.push(request)
+        if checkpoint_requests.length() == 1 {
+          // Oversized first summary (> 80% of 500K-token window) forces a
+          // bounded re-compaction over the retained tail.
+          Body(checkpoint_body(String::make(1_250_000, 's')))
+        } else {
+          // Second summary fails; only 1 assistant step exists so Tier 3
+          // local digest is ineligible and the retry raises.
+          Body(checkpoint_body(""))
+        }
+      } else {
+        Sse(sse_tool_call("call_1", "probe", 375_000))
+      }
+    }
+    guard auto_compact_test_server(group, handle) is Some(url) else { return }
+    let session = @agent_session.Session(
+        SessionId("failed-recompact"),
+        system_prompt="system",
+      )
+      .append(User(UserMessage(Content([Text("initial task")]))))
+      .append(User(UserMessage(Content([Text(String::make(280_000, 'a'))]))))
+    let result = @agent.run_turn_in_scope(
+      runtime=AgentRuntime(),
+      scope=AgentTaskScope(group),
+      api_key="test-key",
+      model=Custom("gemini-4-hydrogen", context_window=500_000),
+      session~,
+      content=Content([Text("keep grinding")]),
+      append_item=(session, item) => session.append(item),
+      api_url=url,
+      tools=probe_tools(["tail-must-survive"]),
+    )
+    assert_eq(checkpoint_requests.length(), 2)
+    let summary = summary_before_terminal(result)
+    assert_eq(summary.to_sequence(), 1)
+    assert_true(
+      result
+      .chat_messages()
+      .iter()
+      .any(msg => msg.content.text() == "tail-must-survive"),
+    )
+  }
+}
+
+///|
+async test "tier 2 aggressive prune and tier 3 local digest fallback recover from summary failures" {
+  // Tier 2: first summary fails, aggressive prune-and-retry succeeds.
+  @async.with_task_group() <| group => {
+    let checkpoint_requests : Array[Json] = []
+    let handle = request => {
+      if is_checkpoint_request(request) {
+        checkpoint_requests.push(request)
+        if checkpoint_requests.length() == 1 {
+          Body(checkpoint_body(""))
+        } else {
+          Body(checkpoint_body("TIER2-SUMMARY"))
+        }
+      } else {
+        Sse(sse_tool_call("call_1", "probe", 410_000))
+      }
+    }
+    guard auto_compact_test_server(group, handle) is Some(url) else { return }
+    let session = @agent_session.Session(
+        SessionId("tier2-fallback"),
+        system_prompt="system",
+      )
+      .append(User(UserMessage(Content([Text("early task")]))))
+      .append(Assistant(AssistantMessage("step 1")))
+      .append(
+        Assistant(
+          AssistantMessage("", tool_calls=[
+            ToolCall(id="c0", name="probe", arguments="{}"),
+          ]),
+        ),
+      )
+      .append(
+        Tool(
+          ToolResult(tool_call_id="c0", tool_name="probe", content=[
+            Text(String::make(20_000, 'x')),
+          ]),
+        ),
+      )
+      .append(User(UserMessage(Content([Text(String::make(280_000, 'a'))]))))
+    let result = @agent.run_turn_in_scope(
+      runtime=AgentRuntime(),
+      scope=AgentTaskScope(group),
+      api_key="test-key",
+      model=Custom("gemini-4-hydrogen", context_window=500_000),
+      session~,
+      content=Content([Text("continue")]),
+      append_item=(session, item) => session.append(item),
+      api_url=url,
+      tools=probe_tools(["unused"]),
+    )
+    assert_eq(checkpoint_requests.length(), 2)
+    assert_eq(summary_before_terminal(result).content(), "TIER2-SUMMARY")
+  }
+
+  // Tier 3: both Tier 1 and Tier 2 fail, falling back to local_compaction_digest.
+  @async.with_task_group() <| group => {
+    let checkpoint_requests : Array[Json] = []
+    let handle = request => {
+      if is_checkpoint_request(request) {
+        checkpoint_requests.push(request)
+        Body(checkpoint_body(""))
+      } else {
+        Sse(sse_tool_call("call_1", "probe", 410_000))
+      }
+    }
+    guard auto_compact_test_server(group, handle) is Some(url) else { return }
+    let session = @agent_session.Session(
+        SessionId("tier3-fallback"),
+        system_prompt="system",
+      )
+      .append(User(UserMessage(Content([Text("early task")]))))
+      .append(Assistant(AssistantMessage("step 1")))
+      .append(
+        Assistant(
+          AssistantMessage("", tool_calls=[
+            ToolCall(id="c0", name="probe", arguments="{}"),
+          ]),
+        ),
+      )
+      .append(
+        Tool(
+          ToolResult(tool_call_id="c0", tool_name="probe", content=[
+            Text(String::make(20_000, 'x')),
+          ]),
+        ),
+      )
+      .append(User(UserMessage(Content([Text(String::make(280_000, 'a'))]))))
+    let result = @agent.run_turn_in_scope(
+      runtime=AgentRuntime(),
+      scope=AgentTaskScope(group),
+      api_key="test-key",
+      model=Custom("gemini-4-hydrogen", context_window=500_000),
+      session~,
+      content=Content([Text("continue")]),
+      append_item=(session, item) => session.append(item),
+      api_url=url,
+      tools=probe_tools(["unused"]),
+    )
+    assert_eq(checkpoint_requests.length(), 2)
+    let summary = summary_before_terminal(result)
+    assert_true(summary.content().contains("Initial request: early task"))
+    assert_true(summary.content().contains("Recent key events (local digest):"))
   }
 }

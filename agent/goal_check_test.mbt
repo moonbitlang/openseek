@@ -388,6 +388,8 @@ async test "a goal check at the ceiling checkpoints first" {
     assert_true(bodies[1].contains("GOAL-CEILING-SUMMARY"))
     assert_true(bodies[1].contains("premature answer"))
     assert_true(bodies[1].contains(@agent_session.GoalCheckPrefix))
+    assert_true(bodies[1].contains("[goal anchor]"))
+    assert_true(bodies[1].contains("Standing goal"))
     assert_false(bodies[1].contains("do the big task"))
     // The confirmation seals the turn normally below the ceiling.
     guard result.events().peek() is Some(last) &&

@@ -70,6 +70,8 @@ pub(all) enum EngineEvent {
   // manual lifecycle below, this does not put the conversation into an idle
   // compaction phase.
   AutoCompactionFinished(String)
+  CeilingContinue
+  CeilingContinuePaused(String)
   // Conversation compaction lifecycle: the engine started summarizing the
   // history, finished (carrying the checkpoint summary text), or failed
   // (carrying the reason). Requested while the engine is idle, so these arrive
@@ -153,6 +155,8 @@ pub fn decode_engine_event(event : @protocol.Event) -> EngineEvent? {
       Some(SteerDropped(content~, submission_id~))
     AutoCompactionFinished(summary~, ..) =>
       Some(AutoCompactionFinished(summary))
+    CeilingContinue => Some(CeilingContinue)
+    CeilingContinuePaused(reason~) => Some(CeilingContinuePaused(reason))
     CompactionStarted(..) => Some(CompactionStarted)
     CompactionFinished(summary~, ..) => Some(CompactionFinished(summary))
     CompactionFailed(error~) => Some(CompactionFailed(error))
@@ -272,6 +276,8 @@ pub fn EngineEvent::ends_retry(self : EngineEvent) -> Bool {
     | SteerApplied(..)
     | SteerDropped(..)
     | AutoCompactionFinished(_)
+    | CeilingContinue
+    | CeilingContinuePaused(_)
     | CompactionStarted
     | CompactionFinished(_)
     | CompactionFailed(_)

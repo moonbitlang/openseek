@@ -1034,6 +1034,52 @@ async test "store compacts by appending a durable summary" {
 }
 
 ///|
+async test "store prunes oversized tool results without altering raw events" {
+  let store = new_store()
+  defer @fs.remove(store.root(), recursive=true)
+  let raw_output = String::make(5_000, 'a') +
+    "MIDDLE" +
+    String::make(5_000, 'z')
+  let session = @agent_session.Session(
+      SessionId("s-prune"),
+      system_prompt="system",
+    )
+    .append(User(UserMessage(Content([Text("inspect log")]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="c1", name="read", arguments="{\"path\":\"app.log\"}"),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="c1", tool_name="read", content=[
+          Text(raw_output),
+        ]),
+      ),
+    )
+  store.create(session)
+  let entries = @agent_session.collect_prunable_entries(
+    session,
+    up_to_sequence=session.last_sequence(),
+  )
+  assert_eq(entries.length(), 1)
+  ignore(store.prune(session, entries))
+  let loaded = store.load(SessionId("s-prune"))
+  assert_eq(loaded.events().length(), 4)
+  assert_true(loaded.events()[3].item() is Prune(_))
+  guard loaded.events()[2].item() is Tool(raw_tool) else {
+    fail("expected raw tool event")
+  }
+  assert_true(raw_tool.content().contains("MIDDLE"))
+  let messages = loaded.chat_messages()
+  assert_eq(messages.length(), 4)
+  assert_false(messages[3].content.contains("MIDDLE"))
+  assert_true(messages[3].content.contains("re-read needed lines/pages"))
+}
+
+///|
 async test "job directory lookup does not create a new session" {
   let store = new_store()
   defer @fs.remove(store.root(), recursive=true)

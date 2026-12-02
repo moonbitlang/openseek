@@ -202,6 +202,9 @@ pub fn Event::to_json(self : Event) -> Json {
       { "event": "auto_compaction_failed", "error": error }
     ContextYield(to_sequence~, answer~) =>
       { "event": "context_yield", "to_sequence": to_sequence, "answer": answer }
+    CeilingContinue => { "event": "ceiling_continue" }
+    CeilingContinuePaused(reason~) =>
+      { "event": "ceiling_continue_paused", "reason": reason }
     SessionStarted(session~, session_root~, workspace_root~) =>
       {
         "event": "session_started",

@@ -329,8 +329,6 @@ test "summary events compact covered model context" {
   assert_eq(session.events().length(), 4)
   let messages = session.chat_messages()
   assert_eq(messages.length(), 3)
-  // The summary stands where the covered range stood, before the uncovered
-  // recent user message — not at its own append position after it.
   assert_true(messages[1].role is User)
   assert_true(messages[1].content.contains("[conversation summary]"))
   assert_false(messages[1].content.contains("old user\n"))
@@ -631,4 +629,163 @@ test "a fork needs something that precedes the unfinished turn" {
     ),
     [1],
   )
+}
+
+///|
+test "prune metadata projects head, marker, and tail while keeping raw events" {
+  let long_output = String::make(10_000, 'x')
+  let session = @agent_session.Session(SessionId("s1"), system_prompt="system")
+    .append(User(UserMessage(Content([Text("inspect file")]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="c1", name="read", arguments="{\"path\":\"a.mbt\"}"),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="c1", tool_name="read", content=[
+          Text(long_output),
+        ]),
+      ),
+    )
+  let entries = @agent_session.collect_prunable_entries(
+    session,
+    up_to_sequence=session.last_sequence(),
+  )
+  assert_eq(entries.length(), 1)
+  let pruned = session.prune(entries)
+  // Raw tool event remains intact.
+  guard pruned.events()[2].item() is Tool(raw_tool) else {
+    fail("expected Tool event")
+  }
+  assert_eq(raw_tool.content().text().char_length(), 10_000)
+  // Projected chat message is bounded with re-read marker.
+  let messages = pruned.chat_messages()
+  let projected_tool = messages[3].content.text()
+  assert_true(projected_tool.contains("[truncated "))
+  assert_true(projected_tool.contains("read(a.mbt)"))
+  assert_true(projected_tool.contains("re-read needed lines/pages"))
+  assert_true(projected_tool.char_length() < 6_000)
+  // JSON round-trip preserves Prune items.
+  let decoded : @agent_session.Session = @json.from_json(@json.to_json(pruned))
+  assert_eq(decoded.chat_messages()[3].content.text(), projected_tool)
+}
+
+///|
+test "compaction_cutoff_sequence retains newest tail aligned on tool pairs" {
+  let session = @agent_session.Session(SessionId("s1"), system_prompt="system")
+    .append(User(UserMessage(Content([Text("task")]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="c1", name="read", arguments="{}"),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="c1", tool_name="read", content=[
+          Text(String::make(400, 'a')),
+        ]),
+      ),
+    )
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="c2", name="read", arguments="{}"),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="c2", tool_name="read", content=[
+          Text(String::make(250, 'b')),
+        ]),
+      ),
+    )
+  // 250 'b' chars ~= 84 tokens; tail budget 60 on 300-token window keeps c2
+  // (assistant seq 4 + tool seq 5), cutting off at sequence 3.
+  let cutoff = @agent_session.compaction_cutoff_sequence(
+    session,
+    context_window=300,
+    tail_share_percent=20,
+  )
+  assert_eq(cutoff, Some(3))
+}
+
+///|
+test "chat_messages_with_prunes ignores summaries past up_to_sequence" {
+  let session = @agent_session.Session(
+      SessionId("up-to-seq-summary"),
+      system_prompt="system",
+    )
+    .append(User(UserMessage(Content([Text("first task")]))))
+    .append(Assistant(AssistantMessage("first reply")))
+    .append(User(UserMessage(Content([Text("second task")]))))
+    .compact(content="summary of 1..2", from_sequence=1, to_sequence=2)
+  let prefix = session.chat_messages_with_prunes(Map([]), up_to_sequence=3)
+  assert_eq(prefix.length(), 4)
+  assert_eq(prefix[1].content.text(), "first task")
+  assert_eq(prefix[2].content.text(), "first reply")
+  assert_eq(prefix[3].content.text(), "second task")
+}
+
+///|
+test "compaction_cutoff_sequence never splits before a surviving summary" {
+  let session = @agent_session.Session(
+      SessionId("cutoff-after-summary"),
+      system_prompt="system",
+    )
+    .append(User(UserMessage(Content([Text("early task")]))))
+    .append(Assistant(AssistantMessage("early reply")))
+    .compact(content=String::make(300, 's'), from_sequence=1, to_sequence=2)
+    .append(User(UserMessage(Content([Text("tiny tail")]))))
+  let cutoff = @agent_session.compaction_cutoff_sequence(
+    session,
+    context_window=300,
+    tail_share_percent=20,
+  )
+  assert_eq(cutoff, None)
+}
+
+///|
+test "goal anchor preserves covered goal and plan without anchoring raw user prompts" {
+  let plain = @agent_session.Session(
+      SessionId("anchor-no-goal"),
+      system_prompt="system",
+    )
+    .append(User(UserMessage(Content([Text("random opener")]))))
+    .append(Assistant(AssistantMessage("reply")))
+    .compact(content="summary", from_sequence=1, to_sequence=2)
+  assert_false(plain.has_goal_anchor())
+  let with_goal = @agent_session.Session(
+      SessionId("anchor-with-goal"),
+      system_prompt="system",
+    )
+    .append(User(UserMessage(Content([Text("random opener")]))))
+    .append(Runtime(RuntimeNotice("[goal]\nship feature")))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="p1", name="plan", arguments="{\"steps\":[\"step 1\"]}"),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="p1", tool_name="plan", content=[Text("ok")]),
+      ),
+    )
+    .compact(content="summary", from_sequence=1, to_sequence=4)
+  assert_true(with_goal.has_goal_anchor())
+  let messages = with_goal.chat_messages()
+  assert_eq(messages.length(), 3)
+  assert_true(messages[1].content.contains("[goal anchor]"))
+  assert_true(
+    messages[1].content.contains("Standing goal (active): ship feature"),
+  )
+  assert_true(messages[1].content.contains("Latest plan: [\"step 1\"]"))
+  assert_false(messages[1].content.contains("random opener"))
 }

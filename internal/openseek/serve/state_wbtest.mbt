@@ -307,3 +307,195 @@ test "serve forwards ordered prompt and steer content without splitting images" 
     actual == content,
   )
 }
+
+///|
+test "ceiling auto-continuation enforces all four guardrails" {
+  let base = @agent_session.Session(SessionId("c1"), system_prompt="sys")
+    .append(User(UserMessage(Content([Text("do work")]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="t1", name="edit", arguments="{}"),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="t1", tool_name="edit", content=[Text("ok")]),
+      ),
+    )
+  // No fresh checkpoint -> Compaction failed.
+  let no_checkpoint = base.append(
+    Terminal(ContextYield("\{@agent_session.ContextYieldAnswerPrefix} fail")),
+  )
+  assert_true(
+    evaluate_ceiling_continuation(
+      no_checkpoint,
+      context_window=10_000,
+      idle=true,
+      shutting_down=false,
+      user_deferred=false,
+      zero_progress_yields=0,
+    )
+    is PauseCeiling(reason="Compaction failed"),
+  )
+  // Fresh checkpoint + headroom >= 20% + progress -> ContinueCeiling.
+  let compacted = base
+    .append(
+      Summary(SessionSummary(content="recap", from_sequence=1, to_sequence=2)),
+    )
+    .append(
+      Terminal(ContextYield("\{@agent_session.ContextYieldAnswerPrefix} ok")),
+    )
+  assert_true(
+    evaluate_ceiling_continuation(
+      compacted,
+      context_window=10_000,
+      idle=true,
+      shutting_down=false,
+      user_deferred=false,
+      zero_progress_yields=0,
+    )
+    is ContinueCeiling,
+  )
+  // Headroom < 20% -> PauseCeiling("Headroom < 20%").
+  assert_true(
+    evaluate_ceiling_continuation(
+      compacted,
+      context_window=20,
+      idle=true,
+      shutting_down=false,
+      user_deferred=false,
+      zero_progress_yields=0,
+    )
+    is PauseCeiling(reason="Headroom < 20%"),
+  )
+  // 2 consecutive zero-progress yields -> PauseCeiling("Stalled").
+  assert_true(
+    evaluate_ceiling_continuation(
+      compacted,
+      context_window=10_000,
+      idle=true,
+      shutting_down=false,
+      user_deferred=false,
+      zero_progress_yields=2,
+    )
+    is PauseCeiling(reason="Stalled"),
+  )
+  // User deferral -> DeferToUser (clean pause).
+  assert_true(
+    evaluate_ceiling_continuation(
+      compacted,
+      context_window=10_000,
+      idle=true,
+      shutting_down=false,
+      user_deferred=true,
+      zero_progress_yields=0,
+    )
+    is DeferToUser,
+  )
+  // Repeated identical read-only calls across consecutive turns count as zero progress.
+  let repeated_read = @agent_session.Session(
+      SessionId("c2"),
+      system_prompt="sys",
+    )
+    .append(User(UserMessage(Content([Text("inspect")]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="r1", name="read", arguments="{\"path\":\"a.mbt\"}"),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="r1", tool_name="read", content=[Text("ok")]),
+      ),
+    )
+    .append(
+      Terminal(ContextYield("\{@agent_session.ContextYieldAnswerPrefix} y1")),
+    )
+    .append(User(UserMessage(Content([Text(CeilingContinuePrompt)]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="r2", name="read", arguments="{\"path\":\"a.mbt\"}"),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="r2", tool_name="read", content=[Text("ok")]),
+      ),
+    )
+    .append(
+      Terminal(ContextYield("\{@agent_session.ContextYieldAnswerPrefix} y2")),
+    )
+  assert_false(turn_has_substantive_progress(repeated_read))
+  // Real OpenSeek mbtx @builtin/read.mbtx repeated across turns is also zero progress.
+  let mbtx_read_args = "{\"filename\":\"@builtin/read.mbtx\",\"args\":[\"a.mbt\"]}"
+  let repeated_mbtx_read = @agent_session.Session(
+      SessionId("c3"),
+      system_prompt="sys",
+    )
+    .append(User(UserMessage(Content([Text("inspect mbtx")]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="m1", name="mbtx", arguments=mbtx_read_args),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="m1", tool_name="mbtx", content=[Text("ok")]),
+      ),
+    )
+    .append(
+      Terminal(ContextYield("\{@agent_session.ContextYieldAnswerPrefix} y1")),
+    )
+    .append(User(UserMessage(Content([Text(CeilingContinuePrompt)]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="m2", name="mbtx", arguments=mbtx_read_args),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="m2", tool_name="mbtx", content=[Text("ok")]),
+      ),
+    )
+    .append(
+      Terminal(ContextYield("\{@agent_session.ContextYieldAnswerPrefix} y2")),
+    )
+  assert_false(turn_has_substantive_progress(repeated_mbtx_read))
+  // Different mbtx script (e.g., inline write/test) advances progress.
+  let inline_mbtx = repeated_mbtx_read
+    .append(User(UserMessage(Content([Text(CeilingContinuePrompt)]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(
+            id="m3",
+            name="mbtx",
+            arguments="{\"source\":\"fn main {}\"}",
+          ),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="m3", tool_name="mbtx", content=[Text("ok")]),
+      ),
+    )
+    .append(
+      Terminal(ContextYield("\{@agent_session.ContextYieldAnswerPrefix} y3")),
+    )
+  assert_true(turn_has_substantive_progress(inline_mbtx))
+  assert_true(
+    decode_serve_command({ "command": "defer_continuation", "defer": true })
+    is Ok(DeferContinuation(true)),
+  )
+}

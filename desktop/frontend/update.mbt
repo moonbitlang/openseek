@@ -910,6 +910,8 @@ fn is_idle_event(event : @transcript.EngineEvent) -> Bool {
     CompactionStarted
     | CompactionFinished(_)
     | CompactionFailed(_)
+    | CeilingContinue
+    | CeilingContinuePaused(_)
     | SessionAppendFailed(_)
     | McpConfigFailed(..)
     | McpServerFailed(..)
@@ -1315,6 +1317,19 @@ fn apply_engine_event(
         (None, conv)
       }
     AutoCompactionFinished(_) => (None, conv)
+    CeilingContinue => (None, conv)
+    CeilingContinuePaused(reason) => {
+      let notice = match reason {
+        "Compaction failed" =>
+          "Auto-continuation paused (Compaction failed): retry or start a new session."
+        "Headroom < 20%" =>
+          "Auto-continuation paused (Headroom < 20%): split the task or start a new session."
+        "Stalled" =>
+          "Auto-continuation paused (Stalled): inspect trailing calls or steer the next step."
+        _ => "Auto-continuation paused: \{reason}"
+      }
+      (Some(notice), conv)
+    }
     CompactionStarted => (None, conv)
     CompactionFinished(_) => (None, conv)
     // An idle-time append the engine could not persist. It names what failed

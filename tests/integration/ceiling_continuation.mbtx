@@ -1,0 +1,279 @@
+---
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/http",
+  "moonbitlang/async/process",
+  "moonbitlang/async/socket",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+---
+
+///|
+#derive(Eq)
+enum Scenario {
+  MultiYieldFinish
+  DeferredToUser
+}
+
+///|
+fn field(value : Json, name : String) -> Json raise {
+  guard value is Object(fields) && fields.get(name) is Some(result) else {
+    fail("Missing \{name} in \{value.stringify()}")
+  }
+  result
+}
+
+///|
+fn has_event(value : Json, name : String) -> Bool {
+  value is { "event": String(event), .. } && event == name
+}
+
+///|
+async fn send(writer : @process.WriteToProcess, value : Json) -> Unit {
+  writer.write(value.stringify() + "\n")
+}
+
+///|
+fn tool_delta(step : Int, name : String, args : Json) -> Json {
+  {
+    "tool_calls": [
+      {
+        "index": 0,
+        "id": "call-\{step}",
+        "type": "function",
+        "function": { "name": name, "arguments": args.stringify() },
+      },
+    ],
+  }
+}
+
+///|
+async fn run_case(executable : String, scenario : Scenario) -> Unit {
+  let directory = @fs.tmpdir(prefix="openseek-ceiling-continuation-")
+  defer @fs.rmdir(directory, recursive=true)
+  let store_root = directory + "/store"
+  let session_id = match scenario {
+    MultiYieldFinish => "ceiling-multi"
+    DeferredToUser => "ceiling-defer"
+  }
+  let mut stream_requests = 0
+  let mut summary_requests = 0
+  let mut shutdown_ready = false
+  let mut prediction_finished = false
+  let events : Array[Json] = []
+  let environment = { "DEEPSEEK": "test", "OPENSEEK_RETRY_ATTEMPTS": "1" }
+  @async.with_timeout(120000, () => {
+    @async.with_task_group(group => {
+      let (child_stdin, writer) = @process.write_to_process()
+      defer writer.close()
+      let (reader, child_stdout) = @process.read_from_process()
+      defer reader.close()
+      let (errors, child_stderr) = @process.read_from_process()
+      defer errors.close()
+      let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+      group.spawn_bg(no_wait=true) <| () => {
+        server.run_forever(
+          (request, body, conn) => {
+            assert_eq(request.path, "/chat/completions")
+            let request = @json.parse(body.read_all().text())
+            let messages = field(request, "messages").stringify()
+            if !(request is { "stream": True, .. }) {
+              conn.send_response(200, "OK", extra_headers={
+                "Content-Type": "application/json",
+              })
+              let content = if messages.contains("CONTEXT CHECKPOINT COMPACTION") {
+                summary_requests += 1
+                match scenario {
+                  MultiYieldFinish => "SUMMARY-\{summary_requests}"
+                  DeferredToUser => "SUMMARY-DEFER"
+                }
+              } else {
+                "{\"text\":null}"
+              }
+              let response : Json = {
+                "choices": [{ "message": { "content": content } }],
+              }
+              conn.write(response.stringify())
+              conn.end_response()
+              conn.close()
+              return
+            }
+            stream_requests += 1
+            let step = stream_requests
+            let (delta, total_tokens) = match scenario {
+              MultiYieldFinish =>
+                match step {
+                  1 =>
+                    (
+                      tool_delta(step, "mbtx", {
+                        "source": "fn main { println(\"STEP-1-OK\") }",
+                      }),
+                      750_001,
+                    )
+                  2 => {
+                    assert_true(messages.contains("SUMMARY-1"))
+                    assert_true(
+                      messages.contains(
+                        "Continue the interrupted task from the compacted checkpoint and remaining work.",
+                      ),
+                    )
+                    (
+                      tool_delta(step, "mbtx", {
+                        "source": "fn main { println(\"STEP-2-OK\") }",
+                      }),
+                      750_001,
+                    )
+                  }
+                  3 => {
+                    assert_true(messages.contains("SUMMARY-2"))
+                    (
+                      tool_delta(step, "finish", {
+                        "answer": "all 3 turns done",
+                      }),
+                      101,
+                    )
+                  }
+                  _ => fail("Unexpected stream request \{step}")
+                }
+              DeferredToUser =>
+                match step {
+                  1 =>
+                    (
+                      tool_delta(step, "mbtx", {
+                        "source": "fn main { println(\"STEP-1-DEFER\") }",
+                      }),
+                      750_001,
+                    )
+                  2 => {
+                    assert_true(messages.contains("SUMMARY-DEFER"))
+                    assert_true(messages.contains("user follow up"))
+                    (
+                      tool_delta(step, "finish", {
+                        "answer": "finished after user follow up",
+                      }),
+                      101,
+                    )
+                  }
+                  _ => fail("Unexpected deferred stream request \{step}")
+                }
+            }
+            conn.send_response(200, "OK", extra_headers={
+              "Content-Type": "text/event-stream",
+            })
+            let payload : Json = {
+              "choices": [{ "delta": delta }],
+              "usage": {
+                "prompt_tokens": total_tokens - 1,
+                "completion_tokens": 1,
+                "total_tokens": total_tokens,
+              },
+            }
+            conn.write("data: \{payload.stringify()}\n\ndata: [DONE]\n\n")
+            conn.end_response()
+            conn.close()
+          },
+          max_connections=8,
+          allow_failure=false,
+        )
+      }
+      let process = @process.spawn(
+        group,
+        executable,
+        [
+          "serve",
+          "--dir",
+          directory,
+          "--api-key",
+          "test",
+          "--model",
+          "deepseek-flash",
+          "--api-url",
+          "http://127.0.0.1:\{server.addr.port()}/chat/completions",
+          "--max-steps",
+          "8",
+          "--mcp-config",
+          "",
+          "--session",
+          session_id,
+          "--session-root",
+          store_root,
+        ],
+        extra_env=environment,
+        stdin=child_stdin,
+        stdout=child_stdout,
+        stderr=child_stderr,
+        cancel_handler=@process.hard_cancel(),
+      )
+      let stderr = group.spawn(() => errors.read_all().text())
+      if scenario == DeferredToUser {
+        send(writer, { "command": "defer_continuation", "defer": true })
+      }
+      send(writer, { "command": "prompt", "text": "build feature" })
+      while reader.read_until("\n") is Some(line) {
+        if !line.has_prefix("{") {
+          continue
+        }
+        let event = @json.parse(line)
+        events.push(event)
+        if scenario == DeferredToUser && has_event(event, "context_yield") {
+          send(writer, { "command": "defer_continuation", "defer": false })
+          send(writer, { "command": "prompt", "text": "user follow up" })
+        }
+        if has_event(event, "agent_finished") {
+          shutdown_ready = true
+        }
+        if has_event(event, "prediction_result") {
+          prediction_finished = true
+        }
+        if shutdown_ready && prediction_finished {
+          writer.close()
+        }
+      }
+      let code = process.wait()
+      let diagnostics = stderr.wait()
+      guard code == 0 else {
+        fail("CLI exit \{code}: \{diagnostics}\n\{Json(events).stringify()}")
+      }
+      server.close()
+      let yields = events.filter(e => has_event(e, "context_yield")).length()
+      let continues = events.filter(e => has_event(e, "ceiling_continue")).length()
+      let pauses = events.filter(e => has_event(e, "ceiling_continue_paused")).length()
+      match scenario {
+        MultiYieldFinish => {
+          assert_eq(stream_requests, 3)
+          assert_eq(summary_requests, 2)
+          assert_eq(yields, 2)
+          assert_eq(continues, 2)
+          assert_eq(pauses, 0)
+          assert_true(
+            events.any(e => e is { "event": "agent_finished", "answer": "all 3 turns done", .. }),
+          )
+          println("PASS: real serve auto-continues across multiple context yields")
+        }
+        DeferredToUser => {
+          assert_eq(stream_requests, 2)
+          assert_eq(summary_requests, 1)
+          assert_eq(yields, 1)
+          assert_eq(continues, 0)
+          assert_eq(pauses, 0)
+          assert_true(
+            events.any(e => e is { "event": "agent_finished", "answer": "finished after user follow up", .. }),
+          )
+          println("PASS: real serve defers ceiling continuation on defer_continuation")
+        }
+      }
+    })
+  })
+}
+
+///|
+fn main {
+  guard @env.args() is [_, executable] else {
+    fail("Usage: moon run tests/integration/ceiling_continuation.mbtx EXE")
+  }
+  let executable = @fs.realpath(executable)
+  run_case(executable, MultiYieldFinish)
+  run_case(executable, DeferredToUser)
+}

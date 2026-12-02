@@ -255,6 +255,7 @@ fn ends_with_turn(command : @wire.Command) -> Bool {
     | Compact
     | GoalSet(..)
     | GoalClear
+    | DeferContinuation(..)
     | JobsSnapshot(..)
     | JobStop(..) => false
   }
@@ -2082,6 +2083,15 @@ async fn ServeEngine::consume(
               sink(StreamEvent({ run_id, session: engine.session_key, event, }))
             }
             match event {
+              CeilingContinue =>
+                if engine.phase is Idle(_) {
+                  let next_id = mint_run_id() catch { _ => "" }
+                  if !next_id.is_empty() {
+                    engine.open_run(sink, next_id, None) catch {
+                      _ => ()
+                    }
+                  }
+                }
               // A compaction queued behind an open turn begins only now, so
               // the engine's own event is what flips the phase; entering
               // from anything but Idle would clobber a run's state.
@@ -2133,6 +2143,12 @@ async fn ServeEngine::consume(
                 ) {
                 ignore(engine.queued_runs.remove(0))
                 engine.open_run(sink, next.run_id, Some(next.id))
+                ignore(
+                  engine.submit(
+                    DeferContinuation(deferred=!engine.queued_runs.is_empty()),
+                    failure_reason="failed to update continuation deferral",
+                  ),
+                )
               }
             }
           }

@@ -1277,7 +1277,7 @@ async fn AgentLoop::continue_into_goal_check(
     extra_result_chars=spent_result_chars,
   )
   let (session, compacted) = if at_ceiling {
-    self.checkpoint_at_ceiling(session, [])
+    self.checkpoint_at_ceiling(session, [], allow_fast_prune=false)
   } else {
     (session, false)
   }
@@ -1418,7 +1418,11 @@ async fn AgentLoop::finish_turn(
       usage,
       extra_result_chars=spent_result_chars,
     ) {
-    let (session, compacted) = self.checkpoint_at_ceiling(session, [])
+    let (session, compacted) = self.checkpoint_at_ceiling(
+      session,
+      [],
+      allow_fast_prune=false,
+    )
     // The checkpoint request takes seconds; user input may have queued
     // while it was in flight. Appending it before the terminal would make
     // the decided answer read as its reply, and leaving it queued gets it

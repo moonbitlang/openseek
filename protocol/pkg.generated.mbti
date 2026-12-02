@@ -71,6 +71,7 @@ pub(all) enum Command {
   JobStop(request_id~ : String, generation~ : String, job_id~ : String)
   GoalSet(text~ : String, auto~ : Bool)
   GoalClear
+  DeferContinuation(deferred~ : Bool)
   ApprovalDecision(id~ : String, allow~ : Bool)
 }
 pub fn Command::equal(Self, Self) -> Bool
@@ -145,6 +146,8 @@ pub(all) enum Event {
   AutoCompactionFinished(from_sequence~ : Int32, to_sequence~ : Int32, summary~ : String)
   AutoCompactionFailed(error~ : String)
   ContextYield(to_sequence~ : Int32, answer~ : String)
+  CeilingContinue
+  CeilingContinuePaused(reason~ : String)
   SubrunStarted(id~ : String, kind~ : String, label~ : String)
   SubrunFinished(id~ : String, status~ : String, steps~ : Int32, prompt_tokens~ : Int32, completion_tokens~ : Int32, unaccounted~ : String?)
   WorkflowStarted(id~ : String, journal~ : String, events~ : String, first_child~ : Int32, child_count~ : Int32)

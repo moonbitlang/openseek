@@ -34,6 +34,9 @@ pub(all) enum Command {
   /// protocol, not a private channel, and an external controller drives this.
   GoalSet(text~ : String, auto~ : Bool)
   GoalClear
+  /// Host-controlled deferral signal indicating whether client-side queued
+  /// follow-ups or an active composer draft should pause ceiling continuation.
+  DeferContinuation(deferred~ : Bool)
   /// The answer to an `approval_requested` event, addressed by the `id` that
   /// event carried. The only command that replies to the engine rather than
   /// instructing it, and the only one a controller MUST send: until it
@@ -84,6 +87,8 @@ pub fn Command::to_json(self : Command) -> Json {
         { "command": "goal", "action": "set", "text": text }
       }
     GoalClear => { "command": "goal", "action": "clear" }
+    DeferContinuation(deferred~) =>
+      { "command": "defer_continuation", "defer": deferred }
     ApprovalDecision(id~, allow~) =>
       { "command": "approval", "id": id, "allow": allow }
   }
@@ -179,6 +184,12 @@ pub fn Command::parse(line : Json) -> Result[Command, String] {
     { "command": "goal", "action": "set", "text": String(text), .. } =>
       Ok(GoalSet(text~, auto=false))
     { "command": "goal", "action": "clear", .. } => Ok(GoalClear)
+    { "command": "defer_continuation", "defer": true, .. } =>
+      Ok(DeferContinuation(deferred=true))
+    { "command": "defer_continuation", "defer": false, .. } =>
+      Ok(DeferContinuation(deferred=false))
+    { "command": "defer_continuation", .. } =>
+      Err("expected a boolean \"defer\" field")
     { "command": "goal", .. } =>
       Err(
         "expected {\"action\": \"set\", \"text\": ...} or {\"action\": \"clear\"}",

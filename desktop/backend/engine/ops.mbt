@@ -532,6 +532,7 @@ pub fn queue_run(
   guard open_run_engine(manager, run_id=payload.run_id) is Some(live) else {
     return { accepted: false, }
   }
+  let was_empty = live.queued_runs.is_empty()
   match payload.action {
     QueueAdd(text~, images~, ..) => {
       guard !(live.phase is Running(compact_queued=true, ..)) else {
@@ -589,6 +590,15 @@ pub fn queue_run(
       live.steer_runs.record_sent(submission_id=id)
       ignore(live.queued_runs.remove(index))
     }
+  }
+  let now_empty = live.queued_runs.is_empty()
+  if was_empty != now_empty {
+    ignore(
+      live.submit(
+        DeferContinuation(deferred=!now_empty),
+        failure_reason="failed to update continuation deferral",
+      ),
+    )
   }
   { accepted: true, }
 }

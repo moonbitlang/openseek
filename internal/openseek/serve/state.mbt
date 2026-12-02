@@ -9,6 +9,7 @@ priv enum ServeCommand {
   JobsSnapshot(request_id~ : String)
   JobStop(request_id~ : String, generation~ : String, job_id~ : String)
   Goal(GoalAction)
+  DeferContinuation(Bool)
   /// The answer to an `approval_requested` event: which question, and whether
   /// it is granted. Both labelled, because a bare positional pair reads as
   /// nothing at a call site and the second field is the decision itself.
@@ -42,6 +43,197 @@ const GoalAutoContinueMaxTurns : Int32 = 20
 /// resulting `User` event as engine-injected rather than something the user
 /// said, and a second copy of the text here would let the two drift.
 const GoalContinuePrompt : String = @agent_session.GoalContinuePrompt
+
+///|
+const CeilingContinuePrompt : String = @agent_session.CeilingContinuePrompt
+
+///|
+const MaxZeroProgressYields : Int32 = 2
+
+///|
+priv enum CeilingContinueDecision {
+  ContinueCeiling
+  PauseCeiling(reason~ : String)
+  DeferToUser
+}
+
+///|
+fn is_context_yield_session(session : @agent_session.Session) -> Bool {
+  session.events().peek() is Some(event) &&
+  event.item() is Terminal(ContextYield(_))
+}
+
+///|
+fn turn_has_fresh_checkpoint(session : @agent_session.Session) -> Bool {
+  let events = session.events()
+  let mut skipped_terminal = false
+  for index in (events.length() - 1)>=..0 {
+    let item = events[index].item()
+    match item {
+      Terminal(_) =>
+        if !skipped_terminal {
+          skipped_terminal = true
+        } else {
+          return false
+        }
+      Summary(_) | Prune(_) => return true
+      User(_) => ()
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn session_has_continuation_headroom(
+  session : @agent_session.Session,
+  context_window : Int32,
+) -> Bool {
+  let tokens = @agent_session.estimate_messages_tokens(session.chat_messages())
+  tokens * 100L <= context_window.to_int64() * 80L
+}
+
+///|
+priv enum ToolProgressKind {
+  Control
+  ReadOnly(String)
+  Advancing
+}
+
+///|
+fn is_readonly_builtin_mbtx(filename : String) -> Bool {
+  filename == "@builtin/read.mbtx" ||
+  filename == "@builtin/rg.mbtx" ||
+  filename == "@builtin/ls.mbtx" ||
+  filename == "@builtin/ide.mbtx" ||
+  filename == "@builtin/ci-watch.mbtx" ||
+  filename == "@builtin/change-review.mbtx" ||
+  filename == "@builtin/review.mbtx" ||
+  filename == "@builtin/repo-map.mbtx"
+}
+
+///|
+fn classify_tool_call(name : String, args : String) -> ToolProgressKind {
+  match name {
+    "finish"
+    | "goal"
+    | "plan"
+    | "tool_search"
+    | "job_wait"
+    | "ask_user"
+    | "mcp__seekmoon__ask_user" => Control
+    "read" | "grep" | "glob" | "web_search" | "image" | "job_output" =>
+      ReadOnly("\{name}:\{args}")
+    "mbtx" => {
+      let parsed = @json.parse(args) catch { _ => Json::null() }
+      match parsed {
+        { "filename": String(filename), .. } if is_readonly_builtin_mbtx(
+            filename,
+          ) => {
+          let call_args = match parsed {
+            { "args": a, .. } => a.stringify()
+            _ => ""
+          }
+          ReadOnly("mbtx:\{filename}:\{call_args}")
+        }
+        _ => Advancing
+      }
+    }
+    _ => Advancing
+  }
+}
+
+///|
+fn collect_readonly_signatures(
+  session : @agent_session.Session,
+  start : Int32,
+  end_exclusive : Int32,
+) -> Map[String, Unit] {
+  let events = session.events()
+  let calls : Map[String, (String, String)] = Map([])
+  let sigs : Map[String, Unit] = Map([])
+  for index in start..<end_exclusive {
+    match events[index].item() {
+      Assistant(msg) =>
+        for call in msg.tool_calls() {
+          calls[call.id] = (call.name, call.arguments)
+        }
+      Tool(result) if !result.is_error() =>
+        if calls.get(result.tool_call_id()) is Some((name, args)) &&
+          classify_tool_call(name, args) is ReadOnly(sig) {
+          sigs[sig] = ()
+        }
+      _ => ()
+    }
+  }
+  sigs
+}
+
+///|
+fn turn_has_substantive_progress(session : @agent_session.Session) -> Bool {
+  let events = session.events()
+  let terminals : Array[Int32] = []
+  for index in 0..<events.length() {
+    if events[index].item() is Terminal(_) {
+      terminals.push(index)
+    }
+  }
+  let (prev_start, cur_start) = match terminals.length() {
+    0 | 1 => (-1, 0)
+    2 => (0, terminals[0] + 1)
+    n => (terminals[n - 3] + 1, terminals[n - 2] + 1)
+  }
+  let prior_readonly = if prev_start >= 0 {
+    collect_readonly_signatures(session, prev_start, cur_start - 1)
+  } else {
+    Map([])
+  }
+  let calls : Map[String, (String, String)] = Map([])
+  for index in cur_start..<events.length() {
+    match events[index].item() {
+      Assistant(msg) =>
+        for call in msg.tool_calls() {
+          calls[call.id] = (call.name, call.arguments)
+        }
+      Tool(result) if !result.is_error() =>
+        match calls.get(result.tool_call_id()) {
+          Some((name, args)) =>
+            match classify_tool_call(name, args) {
+              Control => ()
+              ReadOnly(sig) => if !prior_readonly.contains(sig) { return true }
+              Advancing => return true
+            }
+          None => return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn evaluate_ceiling_continuation(
+  session : @agent_session.Session,
+  context_window~ : Int32,
+  idle~ : Bool,
+  shutting_down~ : Bool,
+  user_deferred~ : Bool,
+  zero_progress_yields~ : Int32,
+) -> CeilingContinueDecision {
+  if !idle || shutting_down || user_deferred {
+    return DeferToUser
+  }
+  if !turn_has_fresh_checkpoint(session) {
+    return PauseCeiling(reason="Compaction failed")
+  }
+  if !session_has_continuation_headroom(session, context_window) {
+    return PauseCeiling(reason="Headroom < 20%")
+  }
+  if zero_progress_yields >= MaxZeroProgressYields {
+    return PauseCeiling(reason="Stalled")
+  }
+  ContinueCeiling
+}
 
 ///|
 /// Whether a pending auto intent may be promoted to armed: the persisted
@@ -192,6 +384,7 @@ fn decode_serve_command(json : Json) -> Result[ServeCommand, String] {
         Ok(Goal(SetGoal(text, auto~)))
       }
     GoalClear => Ok(Goal(ClearGoal))
+    DeferContinuation(deferred~) => Ok(DeferContinuation(deferred))
     ApprovalDecision(id~, allow~) => Ok(Approval(id~, allow~))
   }
 }

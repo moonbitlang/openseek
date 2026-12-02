@@ -42,6 +42,36 @@ test "OpenSeek completion behind a maximized terminal stays unread until reveale
 }
 
 ///|
+test "CeilingContinue stays silent while CeilingContinuePaused surfaces cause notices" {
+  let base = running_model().active()
+  let (toast_continue, _) = apply_engine_event(
+    base,
+    CeilingContinue,
+    Some("r7"),
+  )
+  assert_eq(toast_continue, None)
+  for
+    (reason, expected) in [
+      (
+        "Compaction failed", "Auto-continuation paused (Compaction failed): retry or start a new session.",
+      ),
+      (
+        "Headroom < 20%", "Auto-continuation paused (Headroom < 20%): split the task or start a new session.",
+      ),
+      (
+        "Stalled", "Auto-continuation paused (Stalled): inspect trailing calls or steer the next step.",
+      ),
+    ] {
+    let (toast_paused, _) = apply_engine_event(
+      base,
+      CeilingContinuePaused(reason),
+      Some("r7"),
+    )
+    assert_eq(toast_paused, Some(expected))
+  }
+}
+
+///|
 test "Codex outcomes behind a maximized terminal stay unread until revealed" {
   let dispatch = test_dispatch()
   let context : @codex.SidebarContext = {
