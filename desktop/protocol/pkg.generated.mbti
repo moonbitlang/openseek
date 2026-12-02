@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 20
+pub const HostProtocolRevision : Int32 = 21
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -2103,32 +2103,6 @@ pub fn MaterializeSemanticSelectionReply::to_json(Self) -> @json.Json
 pub fn MaterializeSemanticSelectionReply::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for MaterializeSemanticSelectionReply
 pub impl @json.ToJson for MaterializeSemanticSelectionReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct McpStatusPayload {
-  session : String
-}
-pub fn McpStatusPayload::equal(Self, Self) -> Bool
-pub fn McpStatusPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn McpStatusPayload::not_equal(Self, Self) -> Bool
-pub fn McpStatusPayload::to_json(Self) -> @json.Json
-pub fn McpStatusPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for McpStatusPayload
-pub impl @json.ToJson for McpStatusPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) enum McpStatusReply {
-  Stopped
-  Connecting
-  Running(@openseek_protocol.McpStatus)
-}
-pub fn McpStatusReply::equal(Self, Self) -> Bool
-pub fn McpStatusReply::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn McpStatusReply::not_equal(Self, Self) -> Bool
-pub fn McpStatusReply::to_json(Self) -> @json.Json
-pub fn McpStatusReply::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for McpStatusReply
-pub impl @json.ToJson for McpStatusReply
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Notification {

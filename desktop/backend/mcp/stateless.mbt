@@ -1,4 +1,16 @@
 ///|
+fn has_modern_version_field(message : Json) -> Bool {
+  message
+  is {
+    "params": {
+      "_meta": { "io.modelcontextprotocol/protocolVersion": _, .. },
+      ..
+    },
+    ..
+  }
+}
+
+///|
 /// Validate the metadata of this request, without consulting any previous call.
 /// Legacy requests keep their existing handshake and header semantics.
 #cfg(target="native")
@@ -9,15 +21,7 @@ fn Server::validate_http_metadata(
 ) -> Json? {
   let header_version = headers.get("MCP-Protocol-Version")
   let body_version = @wire.request_version(message)
-  let has_metadata = message
-    is {
-      "params": {
-        "_meta": { "io.modelcontextprotocol/protocolVersion": _, .. },
-        ..
-      },
-      ..
-    }
-  guard has_metadata ||
+  guard has_modern_version_field(message) ||
     (header_version is Some(version) && !supported_legacy_version(version)) else {
     return None
   }
@@ -89,16 +93,7 @@ fn Server::validate_http_metadata(
 /// Stateless request metadata shared by every transport. HTTP additionally
 /// checks the mirrored headers before calling the dispatcher.
 fn validate_modern(message : Json) -> Json? {
-  guard message
-    is {
-      "params": {
-        "_meta": { "io.modelcontextprotocol/protocolVersion": _, .. },
-        ..
-      },
-      ..
-    } else {
-    return None
-  }
+  guard has_modern_version_field(message) else { return None }
   guard message
     is { "id": id, "method": String(_), "params": Object(params), .. } else {
     return Some(failure(null, InvalidRequest, "Invalid stateless request"))

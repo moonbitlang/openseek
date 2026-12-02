@@ -517,9 +517,6 @@ pub fn endpoints(
     Endpoint(@commands.jobs_stop, payload => {
       @engine.stop_job(state.manager, payload)
     }),
-    Endpoint(@commands.mcp_status, payload => {
-      @engine.mcp_status(state.manager, payload)
-    }),
     Endpoint(@commands.cloud_mcp, payload => state.cloud_mcp(payload)),
     @endpoint.Endpoint::sync(@commands.user_questions_list, _ => {
       state.hub.questions.snapshot()
