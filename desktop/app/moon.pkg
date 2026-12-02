@@ -42,5 +42,6 @@ options(
     "moonbitlang/core/async/fs",
     "moonbitlang/core/async/os_error",
   ],
+  "native-stub": [ "windows_subsystem.c" ],
   targets: { "main.mbt": [ "native" ] },
 )

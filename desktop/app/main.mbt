@@ -1,5 +1,10 @@
 ///|
+// Reference the native object so MSVC includes its host-only linker directives.
+extern "C" fn link_host_subsystem() = "moonbit365_link_host_subsystem"
+
+///|
 fn main {
+  link_host_subsystem()
   if @env.get_env_var("SEEKMOON_ASKPASS") == Some("1") {
     @ssh.askpass_main()
     return
