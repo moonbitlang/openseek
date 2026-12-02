@@ -252,6 +252,15 @@ async fn run_serve(
     }
     let tools = @agent.build_tools(
       runtime,
+      answer_received=id => {
+        session
+        .events()
+        .iter()
+        .any(event => {
+          event.item() is User(user) &&
+          user.submission_id() == Some(id + "-result")
+        })
+      },
       scope,
       subagents?,
       job_log_dir?,

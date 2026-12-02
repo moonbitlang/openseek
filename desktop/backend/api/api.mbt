@@ -339,14 +339,27 @@ pub fn ApiState::auth_store(self : ApiState) -> @auth.AuthStore {
 /// The engine event sink: fan out to every subscriber, and hand finished
 /// runs to the notification hook.
 fn ApiState::sink(self : ApiState) -> @engine.EventSink {
-  self.hub.sink(on_finished=payload => {
-    if self.hub.active_starts.get(payload.run_id) is Some(run) {
-      self.messages.detach(run.session)
+  fn expire(run_id : String) -> Unit {
+    if self.questions.expire_run(run_id) {
+      self.publish(UserQuestions(self.questions.snapshot()))
     }
-    if self.on_finished is Some(notify) {
-      notify(payload)
-    }
-  })
+  }
+  self.hub.sink(
+    on_connected=() => {
+      for run_id in self.hub.active_starts.keys() {
+        expire(run_id)
+      }
+    },
+    on_finished=payload => {
+      expire(payload.run_id)
+      if self.hub.active_starts.get(payload.run_id) is Some(run) {
+        self.messages.detach(run.session)
+      }
+      if self.on_finished is Some(notify) {
+        notify(payload)
+      }
+    },
+  )
 }
 
 ///|

@@ -1016,11 +1016,12 @@ free-text answer, with or without suggested options. This tool does not grant
 permission and never enters the approval policy or `agent.approval` path.
 
 The tool immediately returns `{id, status: "pending", answers: null}`. The
-question stays open across turn completion and frontend reconnects while the
-host is running. A user's answer or skip arrives as a new input in the
+question stays open across frontend reconnects while the asking turn runs.
+Finishing or stopping the turn expires its unanswered questions. Expiry removes
+the cards and produces no user input. An answer already accepted remains deliverable. A user's answer or skip arrives as a new input in the
 original conversation, including the request ID and original questions.
 Independent work can continue as soon as the question is posted. Work that
-depends on the answer waits for that input.
+depends on the answer calls `wait_for_answer` with the receipt ID to keep the turn open.
 
 Frontend commands and notifications are independent of approvals:
 
