@@ -29,7 +29,6 @@ async function paste(page) {
     transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'pasted.png', { type: 'image/png' }));
     target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
   }, png);
-  await expect(page.locator('.composer-image img')).toHaveAttribute('src', url);
 }
 
 function started(app) {
@@ -61,6 +60,24 @@ test('image-only OpenSeek input is sent and renders from durable history after r
   await expect(page.locator('.user-image')).toHaveAttribute('src', url);
 });
 
+test('an unsupported image warning expires after the most recent paste', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
+  await page.locator('#task').fill('Keep this draft');
+  await page.clock.install();
+  const warning = page.locator('.composer').getByRole('alert').filter({ hasText: 'This model does not support images' });
+  await paste(page);
+  await expect(warning).toBeVisible();
+  await page.clock.fastForward(2000);
+  await paste(page);
+  await page.clock.fastForward(1500);
+  await expect(warning).toBeVisible();
+  await page.clock.fastForward(2000);
+  await expect(warning).toBeHidden();
+  await expect(page.locator('#task')).toHaveValue('Keep this draft');
+});
+
 test('OpenSeek restores images after rejection and includes pasted images in steering', async ({ page }) => {
   const app = await open(page);
   app.rpcErrors.set('agent.start', 'Image start rejected');
@@ -76,6 +93,7 @@ test('OpenSeek restores images after rejection and includes pasted images in ste
   started(app);
   await expect(page.locator('.composer-image')).toHaveCount(0);
   await paste(page);
+  await expect(page.locator('.composer-image img')).toHaveAttribute('src', url);
   app.rpcErrors.set('agent.steer', 'Steer refused');
   await page.locator('#send').click();
   await expect.poll(() => app.requests.find(r => r.method === 'agent.steer')?.params.images).toEqual([url]);

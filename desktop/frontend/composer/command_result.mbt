@@ -113,7 +113,7 @@ fn Model::command_result(
         Ok(_) =>
           (
             { ..entry, feedback: Some(Submitted(request)), },
-            @cmd.delay(emit(FeedbackConfirmationExpired(request)), 3000),
+            expire_notice(emit, request),
           )
         Err(reason) => (entry.feedback_failed(submitted, reason), @cmd.none)
       }

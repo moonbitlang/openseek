@@ -1314,20 +1314,23 @@ test "a feedback receipt from the previous account cannot settle a retry" {
 }
 
 ///|
-test "a previous feedback confirmation cannot dismiss a newer submission" {
+test "expiring an inline notice clears only its matching feedback or image warning" {
   let input = Input::fixture("")
   let model = Model(input)
-  let entry = model.active(input)
+  let entry = {
+    ..Entry(input),
+    image_error: Some(ImagesUnsupported),
+    image_warning_id: Some("image"),
+  }
   for status in [Sending("new", "/feedback again"), Submitted("new")] {
-    let (next, _) = model
-      .with_entry({ ..entry, feedback: Some(status), })
-      .update(
-        input,
-        FeedbackConfirmationExpired("old"),
-        Msg::test_emit(),
-        Action::test_emit(),
-      )
-    assert_true(next.active(input).feedback == Some(status))
+    let both = model.with_entry({ ..entry, feedback: Some(status), })
+    let expire = id => {
+      attachment_step(both, input, NoticeExpired(id)).active(input)
+    }
+    assert_true(expire("old").feedback == Some(status))
+    let expired = expire("image")
+    assert_true(expired.feedback == Some(status) && expired.image_error is None)
+    assert_true(expire("new").image_error is Some(ImagesUnsupported))
   }
 }
 
