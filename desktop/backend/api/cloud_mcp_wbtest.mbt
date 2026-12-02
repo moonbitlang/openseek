@@ -152,7 +152,7 @@ async test "Cloud MCP discovers only client tools without loading Local history"
   assert_eq(session, "cloud-a")
   assert_eq(id, pending.id + "-result")
   assert_true(text.contains("<answer>A</answer>"))
-  assert_true(state.questions.snapshot().requests.is_empty())
+  assert_true(state.hub.questions.snapshot().requests.is_empty())
   let stale = try {
     let _ = state.cloud_mcp(Questions(account="other"))
     false

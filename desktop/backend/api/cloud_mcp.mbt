@@ -33,7 +33,7 @@ fn ApiState::cloud_mcp_client(
       [
         browser(account),
         self.preview_tool(account~),
-        questions.tool(_ => None, () => {
+        questions.tool(_ => (), () => {
           self.cloud_questions_changed(account, questions)
         }),
       ],

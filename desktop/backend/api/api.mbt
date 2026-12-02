@@ -42,7 +42,6 @@ struct ApiState {
   host_mcp : @mcp.Server?
   cloud_clients : Map[String, CloudMcpClient]
   cloud_browser : ((String) -> @mcp.Tool)?
-  questions : @user_questions.Service
   messages : @session_messages.Service
   actions_monitor : @actions_monitor.ActionsMonitor
   // Called for every finished run, alongside the notification fan-out — the
@@ -323,7 +322,6 @@ pub fn ApiState::ApiState(
     cloud_browser,
     cloud_clients: Map([]),
     messages: Service(),
-    questions: Service(),
     actions_monitor: ActionsMonitor(),
     on_finished,
   }
@@ -339,27 +337,14 @@ pub fn ApiState::auth_store(self : ApiState) -> @auth.AuthStore {
 /// The engine event sink: fan out to every subscriber, and hand finished
 /// runs to the notification hook.
 fn ApiState::sink(self : ApiState) -> @engine.EventSink {
-  fn expire(run_id : String) -> Unit {
-    if self.questions.expire_run(run_id) {
-      self.publish(UserQuestions(self.questions.snapshot()))
+  self.hub.sink(on_finished=payload => {
+    if self.hub.active_starts.get(payload.run_id) is Some(run) {
+      self.messages.detach(run.session)
     }
-  }
-  self.hub.sink(
-    on_connected=() => {
-      for run_id in self.hub.active_starts.keys() {
-        expire(run_id)
-      }
-    },
-    on_finished=payload => {
-      expire(payload.run_id)
-      if self.hub.active_starts.get(payload.run_id) is Some(run) {
-        self.messages.detach(run.session)
-      }
-      if self.on_finished is Some(notify) {
-        notify(payload)
-      }
-    },
-  )
+    if self.on_finished is Some(notify) {
+      notify(payload)
+    }
+  })
 }
 
 ///|
@@ -537,11 +522,11 @@ pub fn endpoints(
     }),
     Endpoint(@commands.cloud_mcp, payload => state.cloud_mcp(payload)),
     @endpoint.Endpoint::sync(@commands.user_questions_list, _ => {
-      state.questions.snapshot()
+      state.hub.questions.snapshot()
     }),
     @endpoint.Endpoint::sync(@commands.user_questions_answer, payload => {
-      state.questions.answer(payload)
-      let snapshot = state.questions.snapshot()
+      state.hub.questions.answer(payload)
+      let snapshot = state.hub.questions.snapshot()
       state.publish(UserQuestions(snapshot))
       snapshot
     }),

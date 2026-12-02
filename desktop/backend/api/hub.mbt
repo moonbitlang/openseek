@@ -7,6 +7,7 @@
 /// The hub is owned by `ApiState`; transports reach it through
 /// `ApiState::subscribe`.
 priv struct Hub {
+  questions : @user_questions.Service
   notifications : @broadcast.Channel[@protocol.Notification]
   // The typed `agent.started` payload of every run still in flight, keyed by run
   // id — the source for `agent.runs`, which is how a client that joins (or
@@ -40,6 +41,7 @@ fn Hub::Hub() -> Hub {
   {
     notifications: Channel(),
     active_starts: Map([]),
+    questions: Service(),
     settlements: Map([]),
     pending_approvals: Map([]),
     message_approvals: Map([]),
@@ -114,7 +116,10 @@ fn Hub::publish(self : Hub, notification : @protocol.Notification) -> Unit {
     // a concurrent `agent.runs` snapshot report a still-draining run idle.
     AgentFinished(payload) => {
       self.record_finished(payload)
-      self.active_starts.remove(payload.run_id)
+      if self.active_starts.get(payload.run_id) is Some(run) {
+        self.expire_questions(Some(run.session))
+        self.active_starts.remove(payload.run_id)
+      }
       // A turn cannot end with a tool still blocked inside it, so anything
       // left here belongs to a question that died with the run. The engine
       // settles its own on the way out; this covers the engine that did not
@@ -169,6 +174,13 @@ fn Hub::track_approval(
         self.publish_approvals()
       }
     _ => ()
+  }
+}
+
+///|
+fn Hub::expire_questions(self : Hub, session : String?) -> Unit {
+  if self.questions.expire(session) {
+    self.publish(UserQuestions(self.questions.snapshot()))
   }
 }
 
@@ -246,6 +258,7 @@ fn Hub::engine_connected(
   payload : @protocol.ConnectedPayload,
 ) -> Unit {
   self.active_starts.clear()
+  self.expire_questions(None)
   // A question belongs to the engine process that asked it: the reply queue
   // it was blocking on died with that process, so replaying it would offer an
   // answer with nowhere to go.
@@ -263,16 +276,10 @@ fn Hub::engine_connected(
 fn Hub::sink(
   self : Hub,
   on_finished? : (@protocol.FinishedPayload) -> Unit,
-  on_connected? : () -> Unit,
 ) -> @engine.EventSink {
   EventSink(event => {
     match event {
-      Connected(payload) => {
-        if on_connected is Some(notify) {
-          notify()
-        }
-        self.engine_connected(payload)
-      }
+      Connected(payload) => self.engine_connected(payload)
       Started(payload) => self.publish(AgentStarted(payload))
       StreamEvent(payload) => self.publish(AgentEvent(payload))
       Error(payload) => self.publish(AgentError(payload))

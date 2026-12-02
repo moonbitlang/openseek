@@ -250,20 +250,12 @@ async fn run_serve(
       Some(store) => Some(store.scratch_dir(initial_session.id()))
       None => ephemeral_scratch
     }
-    fn answer_received(id : String) -> Bool {
-      session
-      .events()
-      .iter()
-      .any(event => {
-        event.item() is User(user) &&
-        user.submission_id() == Some(id + "-result")
-      })
+    if reported_mcp.servers.any(server => server.name == "seekmoon") {
+      extra_tools.push(wait_for_answer(runtime, () => session))
     }
-    let can_ask = reported_mcp.servers.any(server => server.name == "seekmoon")
     let tools = @agent.build_tools(
       runtime,
       scope,
-      answer_received?=if can_ask { Some(answer_received) } else { None },
       subagents?,
       job_log_dir?,
       session_scratch_dir?,

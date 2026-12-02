@@ -1,7 +1,7 @@
 ///|
 pub fn Service::tool(
   questions : Service,
-  owner : (String) -> String? raise,
+  validate : async (String) -> Unit,
   changed : () -> Unit,
 ) -> @mcp.Tool {
   {
@@ -33,11 +33,8 @@ pub fn Service::tool(
     },
     call: call => {
       let payload : @protocol.AskUserPayload = @json.from_json(call.arguments)
-      let id = questions.request(
-        call.session,
-        payload,
-        run_id?=owner(call.session),
-      )
+      validate(call.session)
+      let id = questions.request(call.session, payload)
       changed()
       let receipt : Json = {
         "id": Json(id),

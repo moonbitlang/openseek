@@ -74,7 +74,6 @@ fn background_notice_text(snapshot : @bgjobs.BgJobSnapshot) -> String {
 pub async fn build_tools(
   runtime : @agent_runtime.AgentRuntime,
   scope : @agent_runtime.AgentTaskScope,
-  answer_received? : (String) -> Bool,
   on_background_wake? : () -> Unit,
   job_log_dir? : String,
   session_scratch_dir? : String,
@@ -300,10 +299,6 @@ pub async fn build_tools(
       ),
       @job_stop.definition(bg_runtime),
       @job_wait.definition(),
-      ..match answer_received {
-        Some(received) => [wait_for_answer(runtime, received)]
-        None => []
-      },
       @finish.definition(),
       ..match (launcher, subagents) {
         (Some(launcher), Some(spec)) =>

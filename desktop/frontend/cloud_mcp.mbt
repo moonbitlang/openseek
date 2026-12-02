@@ -51,7 +51,7 @@ fn cloud_mcp_connection(
       let dispatcher = browser.map(host => {
         @mcp.Dispatcher(
           [
-            host.questions.tool(_ => None, () => {
+            host.questions.tool(_ => (), () => {
               if active.val {
                 scheduler.add(
                   emit(
