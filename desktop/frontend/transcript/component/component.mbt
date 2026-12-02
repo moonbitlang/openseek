@@ -371,6 +371,7 @@ pub fn component(
   actions : Actions,
 ) -> @rabbita.Val[@html.Html] {
   let localization = @localization.Localization()
+  let synced_artifact_context = Ref(("", ""))
   let (state, emit) = @rabbita.create_state_with_input(
     input~,
     init=(emit, input) => {
@@ -399,8 +400,6 @@ pub fn component(
         emit,
         actions.departed,
         actions.artifact_context,
-        artifact_theme(input.dark_mode),
-        input.locale.tag(),
         if input.older_history {
           Some(actions.load_older)
         } else {
@@ -435,6 +434,7 @@ pub fn component(
   let rows = rows.map2(input.map(input => input.artifact_owner()), (rows, owner) => {
     rows.map(row => (row.0, row.1, row.2, owner))
   })
+  let clock = run_clock(input)
   let rendered = rows.assoc_by(
     (key, row) => {
       let renders = Ref(0)
@@ -448,15 +448,33 @@ pub fn component(
         _,
         _,
       ) => (!previewing, @cmd.none))
-      changes.map3(row, markdown, (changes, row, previewing) => {
+      let block_clock = row
+        .map(row => row.1.has_live_minimal_process())
+        .switch_by(by=live => if live { "live" } else { "static" }, live => {
+          if live {
+            clock
+          } else {
+            @rabbita.Val::constant(0.0)
+          }
+        })
+      let content = changes.map3(row, markdown, (changes, row, previewing) => {
+        renders.val += 1
+        (renders.val, changes, row, previewing)
+      })
+      content.map2(block_clock, (content, clock_ms) => {
+        let (content_version, changes, row, previewing) = content
         let (locale, block, editor, owner) = row
         renders.val += 1
+        let live_version = renders.val
         let html = @html.memo_by(
           block,
           block => {
             block.render(
               locale~,
               actions,
+              clock_ms~,
+              content_version~,
+              live_version~,
               artifact_view=reference => {
                 artifact_file_view(reference, locale, actions.open, owner)
               },
@@ -466,17 +484,39 @@ pub fn component(
               user_markdown={ previewing, toggle: markdown_emit(()), },
             )
           },
-          by=_ => renders.val,
+          by=_ => live_version,
         )
         (block.key.wire(), html)
       })
     },
     by=pair => pair.1.branch_key(),
   )
-  let clock = run_clock(input)
-  state.view4(input, rendered, clock, (state, input, rendered, clock_ms) => {
+  let status_clock = clock.map2(
+    blocks.map(blocks => {
+      blocks.iter().any(pair => pair.1.has_live_minimal_process())
+    }),
+    (clock_ms, live_in_process) => (clock_ms, live_in_process),
+  )
+  state.view4(input, rendered, status_clock, (
+    state,
+    input,
+    rendered,
+    status_clock,
+  ) => {
+    let (clock_ms, live_in_process) = status_clock
     // Incremental input changes do not refresh local subscriptions.
     localization.set_language(transcript_editor_language(input.locale))
+    let next_artifact_context = (
+      artifact_theme(input.dark_mode),
+      input.locale.tag(),
+    )
+    if synced_artifact_context.val != next_artifact_context {
+      synced_artifact_context.val = next_artifact_context
+      sync_artifact_frames_context(
+        next_artifact_context.0,
+        next_artifact_context.1,
+      )
+    }
     transcript_view(
       locale=input.locale,
       input,
@@ -485,7 +525,27 @@ pub fn component(
       overview_emit=emit.map(msg => Overview(msg)),
       stream=keyed_stream(
         rendered,
-        input.run.map(run => run_status_row(input.locale, run, clock_ms)),
+        if live_in_process {
+          None
+        } else {
+          let streaming_prose = input.minimal &&
+            (
+              (input.streaming_response is Some(text) && !text.is_blank()) ||
+              (
+                input.items is [.., last] &&
+                last.streaming &&
+                last.item.kind is Assistant(prose=Some(text), calls=[], ..) &&
+                !text.is_blank()
+              )
+            )
+          input.run.bind(run => {
+            if streaming_prose && run.stage is (Starting | Thinking | Working) {
+              None
+            } else {
+              Some(run_status_row(input.locale, run, clock_ms))
+            }
+          })
+        },
       ),
       on_jump_latest=emit(JumpToLatest),
     )
@@ -689,8 +749,6 @@ priv suberror TranscriptSubscription {
     departed~ : @cmd.Emit[ScrollPosition],
     artifact_owner~ : String,
     artifact_context~ : @cmd.Emit[ArtifactInteraction],
-    artifact_theme~ : String,
-    artifact_locale~ : String,
     load_older~ : @cmd.Cmd?,
     localization~ : @localization.Localization,
     // The Model's current reading, refreshed after every message. The scroll
@@ -710,8 +768,6 @@ fn transcript_subscription(
   emit : @cmd.Emit[Msg],
   departed : @cmd.Emit[ScrollPosition],
   artifact_context : @cmd.Emit[ArtifactInteraction],
-  artifact_theme : String,
-  artifact_locale : String,
   load_older : @cmd.Cmd?,
   localization : @localization.Localization,
 ) -> @sub.Sub {
@@ -723,8 +779,6 @@ fn transcript_subscription(
       departed~,
       artifact_owner=model.artifact_owner.key(),
       artifact_context~,
-      artifact_theme~,
-      artifact_locale~,
       load_older~,
       localization~,
       pinned=model.pinned,
@@ -745,8 +799,6 @@ fn transcript_sub_loader(
       departed~,
       artifact_owner~,
       artifact_context~,
-      artifact_theme~,
-      artifact_locale~,
       load_older~,
       localization~,
       pinned~,
@@ -756,8 +808,6 @@ fn transcript_sub_loader(
       let mut departed = departed
       let mut artifact_owner = artifact_owner
       let mut artifact_context = artifact_context
-      let mut artifact_theme = artifact_theme
-      let mut artifact_locale = artifact_locale
       let mut load_older = load_older
       let mut pinned = pinned
       let mut active = active
@@ -836,22 +886,43 @@ fn transcript_sub_loader(
         capture=true,
         passive=true,
       )
+      // Geometry-only changes (disclosure animations, viewport/diagram/artifact
+      // resizes) keep a pinned reader at the tail and sync pin/overview state
+      // directly without dispatching `ContentRendered` on every frame.
+      let on_size_changed = () => {
+        guard @dom.document().get_element_by_id("transcript").to_option()
+          is Some(transcript) else {
+          return
+        }
+        if pinned {
+          transcript.set_scroll_top(transcript.get_scroll_height())
+        } else if is_scroll_pinned(transcript) {
+          pinned = true
+          scheduler.add(emit(Pinned(true)))
+        }
+        let visible = visible_turn(transcript)
+        if visible != active {
+          active = visible
+          scheduler.add(emit(Overview(ActiveChanged(visible))))
+        }
+      }
       let observers = TranscriptObservers::install(
         () => scheduler.add(emit(ContentRendered)),
+        on_size_changed,
         path => scheduler.add(emit(ImageRequested(path))),
         // Establish the baseline before the mounted scroller's first event,
         // including when a conversation restores a nonzero reading position.
         element => last_top = element.get_scroll_top(),
         localization,
       )
-      let remove_artifact_listener = artifact_frame_listener(
-        () => scheduler.add(emit(ContentRendered)),
-        (owner, interaction) => {
-          if owner == artifact_owner {
-            scheduler.add(artifact_context(interaction))
-          }
-        },
-      )
+      let remove_artifact_listener = artifact_frame_listener(on_size_changed, (
+        owner,
+        interaction,
+      ) => {
+        if owner == artifact_owner {
+          scheduler.add(artifact_context(interaction))
+        }
+      })
       Some({
         unload: scheduler => {
           remove_artifact_listener()
@@ -893,8 +964,6 @@ fn transcript_sub_loader(
               departed=left,
               artifact_owner=next_artifact_owner,
               artifact_context=next_artifact_context,
-              artifact_theme=next_artifact_theme,
-              artifact_locale=next_artifact_locale,
               load_older=next_load_older,
               localization=_,
               pinned=next_pinned,
@@ -906,12 +975,6 @@ fn transcript_sub_loader(
           departed = left
           artifact_owner = next_artifact_owner
           artifact_context = next_artifact_context
-          if next_artifact_theme != artifact_theme ||
-            next_artifact_locale != artifact_locale {
-            artifact_theme = next_artifact_theme
-            artifact_locale = next_artifact_locale
-            sync_artifact_frames_context(artifact_theme, artifact_locale)
-          }
           load_older = next_load_older
           pinned = next_pinned
           active = next_active
@@ -1045,17 +1108,10 @@ fn TranscriptDomMount::observe_content(
   observer : @dom.MutationObserver,
 ) -> Unit {
   if self.element is Some(element) {
-    observer.observe(
-      element.as_node(),
-      child_list=true,
-      character_data=true,
-      subtree=true,
-      attribute_filter=[
-        "data-transcript-diagram", "data-transcript-diagram-source", "data-transcript-theme",
-        // Native disclosures change layout without adding/removing children.
-         "open",
-      ],
-    )
+    observer.observe(element.as_node(), child_list=true, subtree=true, attribute_filter=[
+      "data-transcript-diagram", "data-transcript-diagram-source", "data-transcript-theme",
+      "data-transcript-artifact", "data-transcript-image",
+    ])
   }
 }
 
@@ -1094,12 +1150,13 @@ fn TranscriptDomMount::dispose(self : Self) -> Unit {
 ///|
 fn TranscriptObservers::install(
   on_change : () -> Unit,
+  on_size_changed : () -> Unit,
   on_image : (String) -> Unit,
   on_mount : (@dom.Element) -> Unit,
   localization : @localization.Localization,
 ) -> Self {
-  let mount = TranscriptDomMount(on_change, on_image, localization)
-  let resize = @dom.ResizeObserver::new((_, _) => on_change())
+  let mount = TranscriptDomMount(on_size_changed, on_image, localization)
+  let resize = @dom.ResizeObserver::new((_, _) => on_size_changed())
   let content = @dom.MutationObserver::new((_, observer) => {
     // Reconciliation itself moves the SVG and installs toolbar nodes. Pause
     // this same observer while doing that so those owned mutations cannot
