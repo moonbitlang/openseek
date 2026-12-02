@@ -184,19 +184,12 @@ async fn Service::answer(self : Service, input : Json) -> Json {
       ..
     } => {
       let turn = self.question_inputs
-      let action = match
+      match
         self.servers.search_by(configured => {
           configured.config().name() == server
         }) {
-        Some(index) => self.servers[index].call(tool, arguments)
-        None =>
-          @agent_tool.respond(
-            "no MCP server `\{@agent_tool.brief_line(server, limit=128)}`; list them with `@mcp.search()`",
-            is_error=true,
-          )
-      }
-      match action {
-        Respond(output) => {
+        Some(index) => {
+          let output = self.servers[index].call(tool, arguments)
           if server == "seekmoon" &&
             tool == "ask_user" &&
             !output.is_error &&
@@ -206,7 +199,12 @@ async fn Service::answer(self : Service, input : Json) -> Json {
           }
           deliverable(call_reply(output, image_directory?=self.image_directory))
         }
-        Control(_) => error_result("MCP tool returned unsupported loop control")
+        None =>
+          deliverable(
+            error_result(
+              "no MCP server `\{brief_name(server, limit=128)}`; list them with `@mcp.search()`",
+            ),
+          )
       }
     }
     _ =>
@@ -343,7 +341,7 @@ fn list_reply(snapshot : Snapshot, cursor : Int32) -> Json raise InvalidList {
 /// text and listed in `images`, and the script shows it to the model with
 /// `image`. Images are saved under `image_directory`.
 async fn call_reply(
-  output : @agent_tool.ToolOutput,
+  output : @mcptools.CallOutput,
   image_directory? : String,
 ) -> Json {
   let notes : Array[String] = []
@@ -424,6 +422,24 @@ fn deliverable(reply : Json) -> Json {
     )
   } else {
     reply
+  }
+}
+
+///|
+fn brief_name(text : String, limit~ : Int32) -> String {
+  let sanitized = StringBuilder()
+  for ch in text {
+    match ch {
+      '\n' | '\r' | '\t' => sanitized.write_char(' ')
+      '\u{00}'..<='\u{1F}' | '\u{7F}' => ()
+      _ => sanitized.write_char(ch)
+    }
+  }
+  let one = sanitized.to_string().trim()
+  if one.length() <= limit {
+    "\{one}"
+  } else {
+    "\{String::from_iter(one.iter().take(limit))}…"
   }
 }
 

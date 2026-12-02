@@ -59,7 +59,6 @@ async test "HTTP helpers resolve once before connect and leave configuration unc
         respond_json(conn, id, result)
       })
     })
-    let scope = @agent_runtime.AgentTaskScope(group)
     let servers = @config.decode({
       "mcpServers": {
         "remote": {
@@ -78,7 +77,7 @@ async test "HTTP helpers resolve once before connect and leave configuration unc
       fail("expected an HTTP configuration")
     }
     let entries = connect_all(
-      scope,
+      group,
       servers,
       client_name="test",
       client_version="1",
@@ -95,9 +94,7 @@ async test "HTTP helpers resolve once before connect and leave configuration unc
       "{\"authorization\":\"Bearer second\"}",
       create_mode=CreateOrTruncate,
     )
-    guard entry.call("ping", {}) is Respond(output) else {
-      fail("expected a tool response")
-    }
+    let output = entry.call("ping", {})
     assert_false(output.is_error)
     assert_eq(output.content, "pong")
     for headers in seen {
@@ -109,7 +106,7 @@ async test "HTTP helpers resolve once before connect and leave configuration unc
     assert_eq(@fs.read_text(dir + "/invocations"), "run\n")
     seen.clear()
     let entries = connect_all(
-      scope,
+      group,
       servers,
       client_name="test",
       client_version="1",

@@ -24,6 +24,7 @@ import {
   "moonbitlang/openseek/mcp/config" @mcpconfig,
   "moonbitlang/openseek/mcp/tools" @mcptools,
   "moonbitlang/openseek/internal/openseek/setup",
+  "moonbitlang/openseek/version",
   "moonbitlang/openseek/agent_tool/web_search",
   "moonbitlang/workflow/spawn",
 }

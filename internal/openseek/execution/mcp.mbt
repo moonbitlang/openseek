@@ -1,8 +1,4 @@
 ///|
-/// The client version openseek advertises to MCP servers in the handshake.
-pub const McpClientVersion : String = "0.2.2"
-
-///|
 /// What this engine holds of MCP: each configuration file and what came of
 /// reading it, and each server of the merged configuration with what
 /// connecting it came to once a script has reached it. Built once at startup
@@ -39,7 +35,7 @@ pub async fn start_mcp(
   async fn load(
     path : String,
     env : Map[String, String],
-    prepare : (Array[@mcpconfig.McpServer]) -> Array[@mcpconfig.McpServer] raise,
+    skill_dir : String?,
   ) -> Array[@mcpconfig.McpServer]? {
     let text = @fs.read_text(path) catch {
       error => {
@@ -49,13 +45,18 @@ pub async fn start_mcp(
         return None
       }
     }
-    let servers = prepare(@mcpconfig.decode(@json.parse(text), env~)) catch {
+    let decoded = @mcpconfig.decode(@json.parse(text), env~) catch {
       error => {
         let error = "\{error}"
         @emit.emit(McpConfigInvalid(path~, error~))
         configs.push({ path, state: Failed(error), })
         return None
       }
+    }
+    let servers = if skill_dir is Some(dir) {
+      prepare_skill_servers(decoded, skill_dir=dir)
+    } else {
+      decoded
     }
     configs.push({ path, state: Loaded, })
     Some(servers)
@@ -82,25 +83,22 @@ pub async fn start_mcp(
     guard has_config else { continue }
     let skill_env = host_env.copy()
     skill_env[SkillDirEnv] = dir
-    let prepared = load(path, skill_env, servers => {
-      prepare_skill_servers(servers, skill_dir=dir)
-    })
-    if prepared is Some(servers) {
+    if load(path, skill_env, Some(dir)) is Some(servers) {
       skill_servers.append(servers)
     }
   }
   let loaded : Array[Array[@mcpconfig.McpServer]] = []
   for path in config_paths {
-    if load(path, host_env, servers => servers) is Some(servers) {
+    if load(path, host_env, None) is Some(servers) {
       loaded.push(servers)
     }
   }
   let servers = @mcpconfig.merge([skill_servers, ..loaded]).map(server => {
-    @mcptools.Server::new(
-      scope,
+    @mcptools.Server(
+      scope.group(),
       server,
       client_name="openseek",
-      client_version=McpClientVersion,
+      client_version=@version.VERSION,
       workspace_root~,
       on_change?,
     )
@@ -112,7 +110,26 @@ pub async fn start_mcp(
 /// The variable naming the directory of the skill whose `mcp.json` is being
 /// read: its configuration may reference it as `${OPENSEEK_SKILL_DIR}`, and
 /// its stdio servers find it in their environment.
-pub const SkillDirEnv : String = "OPENSEEK_SKILL_DIR"
+const SkillDirEnv : String = "OPENSEEK_SKILL_DIR"
+
+///|
+/// Preserve stdio commands and arguments and provide the skill directory in
+/// their environment. HTTP configurations, including headers helpers, pass through.
+fn prepare_skill_servers(
+  servers : Array[@mcpconfig.McpServer],
+  skill_dir~ : String,
+) -> Array[@mcpconfig.McpServer] {
+  servers.map(server => {
+    match server {
+      Stdio(name~, command~, args~, env~) => {
+        let program_env = env.copy()
+        program_env[SkillDirEnv] = skill_dir
+        Stdio(name~, command~, args~, env=program_env)
+      }
+      Http(..) => server
+    }
+  })
+}
 
 ///|
 /// Serve these servers to scripts through an MCP host on `scope`'s group,

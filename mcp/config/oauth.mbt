@@ -78,21 +78,3 @@ fn decode_oauth(
     scopes,
   })
 }
-
-///|
-pub extend OAuthConfig with Eq::{equal, not_equal}
-
-///|
-pub extend OAuthConfig with Debug::{to_repr}
-
-///|
-pub extend DeviceOAuthConfig with Eq::{equal, not_equal}
-
-///|
-pub extend DeviceOAuthConfig with Debug::{to_repr}
-
-///|
-pub extend AuthorizationCodeConfig with Eq::{equal, not_equal}
-
-///|
-pub extend AuthorizationCodeConfig with Debug::{to_repr}
