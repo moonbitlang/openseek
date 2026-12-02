@@ -8,8 +8,8 @@ import {
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
-  "moonbitlang/x/crypto",
   "moonbitlang/core/json",
+  "moonbitlang/x/crypto",
 }
 
 supported_targets = "+wasm+native"

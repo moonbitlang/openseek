@@ -293,7 +293,7 @@ fn question_attribute(text : String) -> String {
 }
 
 ///|
-pub const AskUserDescription : String = "Ask the user questions in this conversation. Supply unique question ids, clear titles, and optional suggested choices; the user can always type their own answer. This is for information and preferences, not permission approval. Returns immediately with the request id and pending status. The answer or skip arrives as a new message in this conversation. Continue independent work. When further progress needs the answer, call the wait_for_answer tool with the returned id as request_id. Finishing or stopping the turn closes its unanswered questions."
+pub const AskUserDescription : String = "Ask the user questions in this conversation. Supply unique question ids, clear titles, and optional suggested choices; the user can always type their own answer. This is for information and preferences, not permission approval. Returns immediately with the request id and pending status. The answer or skip arrives as a new message in this conversation. Continue independent work. When progress needs the answer, tell the user what is waiting and end your message. Use finish when your work is complete. Finishing or stopping the turn closes its unanswered questions."
 
 ///|
 pub fn ask_user_schema() -> Json {

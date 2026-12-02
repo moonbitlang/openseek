@@ -262,6 +262,7 @@ pub async fn run_turn_in_scope(
   retry_attempts? : Int32,
   retry_backoff_ms? : Int32,
   tools? : @agent_tool.Tools,
+  question_inputs? : Set[String],
   on_goal_met? : async (String, @agent_session.GoalBaseline?) -> String?,
 ) -> @agent_session.Session {
   let session = session
@@ -316,7 +317,7 @@ pub async fn run_turn_in_scope(
     append_item~,
     session~,
     on_goal_met?,
-  ).run(session, max_steps)
+  ).run(session, max_steps, question_inputs?)
 }
 
 ///|

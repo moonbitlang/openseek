@@ -36,6 +36,7 @@ struct Service {
   /// The configured servers, in configuration order, being connected.
   servers : Array[@mcptools.Server]
   ask_user : (async (@protocol.AskUserPayload) -> String)?
+  mut question_inputs : Set[String]
   snapshots : Snapshots
   /// Where a result's images are saved, when there is anywhere.
   image_directory : String?
@@ -66,6 +67,7 @@ pub async fn Service::start(
     token: @crypto.bytes_to_hex_string(entropy),
     servers,
     ask_user,
+    question_inputs: Set([]),
     snapshots: { kept: [], next: 0, },
     image_directory,
     stop: None,
@@ -133,6 +135,13 @@ pub async fn Service::start(
 }
 
 ///|
+/// Submission IDs expected from successful ask_user calls in this turn.
+pub fn Service::begin_turn(self : Service) -> Set[String] {
+  self.question_inputs = Set([])
+  self.question_inputs
+}
+
+///|
 /// Stop serving and close the listener when the session's group ends. Calls
 /// in flight are cancelled.
 async fn Service::close(self : Service) -> Unit nocancel {
@@ -177,6 +186,7 @@ async fn Service::answer(self : Service, input : Json) -> Json {
       },
       ..
     } => {
+      let turn = self.question_inputs
       let action = if server == "seekmoon" &&
         tool == "ask_user" &&
         self.ask_user is Some(ask) {
@@ -202,8 +212,16 @@ async fn Service::answer(self : Service, input : Json) -> Json {
         }
       }
       match action {
-        Respond(output) =>
+        Respond(output) => {
+          if server == "seekmoon" &&
+            tool == "ask_user" &&
+            !output.is_error &&
+            (@json.parse(output.content) catch { _ => null })
+            is { "status": "pending", "id": String(id), .. } {
+            turn.insert(id + "-result")
+          }
           deliverable(call_reply(output, image_directory?=self.image_directory))
+        }
         Control(_) => error_result("MCP tool returned unsupported loop control")
       }
     }
