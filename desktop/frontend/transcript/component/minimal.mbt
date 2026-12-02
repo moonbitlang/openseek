@@ -364,7 +364,13 @@ fn Input::minimal_blocks(self : Input) -> @vector.Vector[Block] {
   }
   let assistant = self.source.assistant_name()
   let descriptions : Map[String, String] = Map([])
+  let mut previous_turn : String? = None
   for index, row in self.items {
+    // A later Codex answer only retires the process in its own turn.
+    if previous_turn is Some(_) && row.turn != previous_turn {
+      builder.finish(locale~, answered=false)
+    }
+    previous_turn = row.turn
     let identity = row.identity
     match row.item.kind {
       User(..) => {
@@ -398,7 +404,7 @@ fn Input::minimal_blocks(self : Input) -> @vector.Vector[Block] {
               text~,
               assistant~,
               finished=false,
-              live=false,
+              live=row.streaming,
               completed_at=None,
               fork=None,
             ),

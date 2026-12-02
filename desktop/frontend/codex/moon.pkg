@@ -22,6 +22,7 @@ import {
   "openseek_desktop/frontend/resource",
   "openseek_desktop/frontend/sidebar/conversation",
   "openseek_desktop/frontend/transcript",
+  "openseek_desktop/frontend/transcript/component" @transcript_component,
 }
 
 supported_targets = "js"

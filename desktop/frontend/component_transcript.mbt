@@ -189,9 +189,7 @@ fn Model::transcript_content(self : Model) -> TranscriptContent {
         Err(_) => None
       },
       root: placement.bind(value => value.checkout_root()),
-      items: @transcript_component.VisibleRow::history(
-        self.codex.transcript_items(locale=self.locale),
-      ),
+      items: self.codex.transcript_rows(locale=self.locale),
       streaming_response: None,
       streaming_reasoning: None,
       reasoning_complete: false,

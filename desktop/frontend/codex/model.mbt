@@ -2114,6 +2114,11 @@ fn CodexTurn::is_running(self : CodexTurn) -> Bool {
 }
 
 ///|
+fn CodexTurn::is_streaming(self : CodexTurn, item : CodexItem) -> Bool {
+  self.is_running() && item.kind == "agentMessage" && !item.streamed.is_blank()
+}
+
+///|
 fn State::active_turn_id(self : State) -> String? {
   guard self.active_thread() is Some(active) else { return None }
   active.turns
@@ -2215,11 +2220,24 @@ fn State::waiting_for_first_user_item(self : State) -> Bool {
 }
 
 ///|
-/// After the first User item arrives, Codex turns can overlap; there is no
-/// single-turn heartbeat to infer for the transcript.
 pub fn State::run_heartbeat(self : State) -> @transcript.RunHeartbeat? {
-  guard self.waiting_for_first_user_item() else { return None }
-  Some({ stage: Starting, step: None, started_ms: None, tokens: 0, })
+  let stage = if self.waiting_for_first_user_item() {
+    @transcript.Starting
+  } else {
+    guard self.active_thread() is Some(active) else { return None }
+    // The thread can report activity before its running turns are loaded.
+    // Conversely, one turn's completion must not hide another loaded turn.
+    guard self.activity.entry(active.id).running || self.is_running() else {
+      return None
+    }
+    guard !active.turns.any(turn => {
+      turn.items.any(item => turn.is_streaming(item))
+    }) else {
+      return None
+    }
+    @transcript.Working
+  }
+  Some({ stage, step: None, started_ms: None, tokens: 0, })
 }
 
 ///|
@@ -2952,13 +2970,18 @@ fn CodexItem::tool_brief(
 /// The root shell consumes this display-only snapshot with the same transcript
 /// view used for OpenSeek. Notices and per-turn failures become ordinary
 /// danger messages, so Codex does not need a parallel banner/message layout.
-pub fn State::transcript_items(
+pub fn State::transcript_rows(
   locale~ : @i18n.Locale = English,
   self : State,
-) -> Array[@transcript.TranscriptItem] {
-  let items : Array[@transcript.TranscriptItem] = []
+) -> Array[@transcript_component.VisibleRow] {
+  let rows : Array[@transcript_component.VisibleRow] = []
+  let push = (
+    identity : String,
+    turn : String?,
+    item : @transcript.TranscriptItem,
+  ) => rows.push({ item, identity, turn, streaming: false, })
   if !self.notice.is_empty() {
-    items.push({
+    push("notice", None, {
       kind: @transcript.Failure(self.notice),
       ts: None,
       sequence: None,
@@ -2966,7 +2989,11 @@ pub fn State::transcript_items(
   }
   if self.waiting_for_first_user_item() &&
     self.submitted_first_prompt is Some(submitted) {
-    items.push({ kind: submitted.user_item(), ts: None, sequence: None, })
+    push("first-prompt", None, {
+      kind: submitted.user_item(),
+      ts: None,
+      sequence: None,
+    })
   }
   if self.active_thread() is Some(active) {
     for turn in active.turns {
@@ -3013,7 +3040,12 @@ pub fn State::transcript_items(
           is @transcript.Assistant(reasoning=Some(summary), ..) &&
           summary.is_blank()
         if !blank_thought {
-          items.push(transcript_item)
+          rows.push({
+            item: transcript_item,
+            identity: "item\u{0}\{turn.id}\u{0}\{item.id}",
+            turn: Some(turn.id),
+            streaming: turn.is_streaming(item),
+          })
         }
       }
       // A receipt belongs after the canonical items already observed in the
@@ -3021,37 +3053,42 @@ pub fn State::transcript_items(
       // so this projection never shows both representations of one steer.
       for receipt in self.pending_steers {
         if receipt.turn_id == turn.id {
-          items.push(receipt.transcript_item())
+          push(
+            "receipt\u{0}\{receipt.submission_id}",
+            Some(turn.id),
+            receipt.transcript_item(),
+          )
         }
       }
-      if turn.error is Some(message) {
-        items.push({
-          kind: if turn.status == "interrupted" {
-            @transcript.Stopped(message)
-          } else {
-            @transcript.Failure(message)
-          },
-          ts: None,
-          sequence: None,
-        })
-      } else if turn.status == "interrupted" || turn.status == "failed" {
-        items.push({
-          kind: if turn.status == "interrupted" {
-            @transcript.Stopped("Stopped")
-          } else {
-            @transcript.Failure("Failed")
-          },
-          ts: None,
-          sequence: None,
-        })
+      let terminal = if turn.status == "interrupted" {
+        Some(@transcript.Stopped(turn.error.unwrap_or("Stopped")))
+      } else if turn.status == "failed" || turn.error is Some(_) {
+        Some(@transcript.Failure(turn.error.unwrap_or("Failed")))
       } else if turn.status == "completed" && final_id is None {
         // Preserve a successful empty turn as a boundary without inventing an
         // answer or folding its process into a later completed turn.
-        items.push({ kind: @transcript.TurnEnd, ts: None, sequence: None, })
+        Some(@transcript.TurnEnd)
+      } else {
+        None
+      }
+      if terminal is Some(kind) {
+        push("terminal\u{0}\{turn.id}", Some(turn.id), {
+          kind,
+          ts: None,
+          sequence: None,
+        })
       }
     }
   }
-  items
+  rows
+}
+
+///|
+pub fn State::transcript_items(
+  locale~ : @i18n.Locale = English,
+  self : State,
+) -> Array[@transcript.TranscriptItem] {
+  self.transcript_rows(locale~).map(row => row.item)
 }
 
 ///|

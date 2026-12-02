@@ -13,6 +13,7 @@ import {
   "openseek_desktop/frontend/pathx",
   "openseek_desktop/frontend/sidebar/conversation",
   "openseek_desktop/frontend/transcript",
+  "openseek_desktop/frontend/transcript/component",
   "openseek_desktop/routes",
 }
 
@@ -136,6 +137,7 @@ pub fn State::reset_for_channel(Self) -> Self
 pub fn State::restore_navigation_draft(Self, @cmd.Emit[Msg], @interop.ChannelId, String) -> (@cmd.Cmd, Self)?
 pub fn State::run_heartbeat(Self) -> @transcript.RunHeartbeat?
 pub fn State::transcript_items(locale? : @i18n.Locale, Self) -> Array[@transcript.TranscriptItem]
+pub fn State::transcript_rows(locale? : @i18n.Locale, Self) -> Array[@component.VisibleRow]
 pub fn State::with_browser_annotation(Self, @composer.Mention) -> Self
 pub fn State::with_editor_comment(Self, String, @common.Range, String, String, side? : @mention_context.AnnotationSide) -> Self
 pub fn State::with_git_details_closed(Self) -> Self
