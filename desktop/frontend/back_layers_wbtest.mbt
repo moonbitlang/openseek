@@ -5,11 +5,12 @@ test "Back's overlay dismissals close and never reopen" {
   let dispatch = test_dispatch()
   let model = test_model()
   for open in [true, false] {
-    let (_, sidebar) = update(dispatch, CloseSidebar, {
-      ..model,
-      sidebar_open: open,
-    })
-    assert_false(sidebar.sidebar_open)
+    let (_, sidebar) = update(
+      dispatch,
+      CloseSidebar,
+      model.with_sidebar_open(open),
+    )
+    assert_false(sidebar.sidebar_open())
     let (_, overview) = update(dispatch, CloseOverview, {
       ..model,
       overview_open: open,

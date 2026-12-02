@@ -132,7 +132,6 @@ fn focus_channel(
   )
   (
     @cmd.batch([
-      @dialog.close("api-setup-dialog"),
       @dialog.close("codex-permission-dialog"),
       @dialog.close("worktree-archive-dialog"),
       focus_cmd,
@@ -1502,134 +1501,6 @@ fn sync_file_panel(
 }
 
 ///|
-/// Whether a full-screen surface is drawn over the window. Every overlay
-/// `view.mbt` appends after the shell (see its trailing `children.push`
-/// block) belongs here: native views z-order above all HTML, so an overlay
-/// this predicate forgets renders with the browser pane punched through it,
-/// swallowing the clicks that land there.
-fn covering_overlay(model : Model) -> Bool {
-  (model.narrow && model.sidebar_open) ||
-  model.management_dialog is Some(_) ||
-  model.project_picker is Some(_) ||
-  model.ssh_ui.editor_open ||
-  model.ssh_ui.details is Some(_) ||
-  model.cloud_subagents is Some(_) ||
-  model.export_dialog.is_open() ||
-  model.file_share_dialog.is_open() ||
-  model.session_import_dialog.is_open() ||
-  model.workspace_settings_dialog is Some(_) ||
-  model.archive_confirm is Some(_) ||
-  model.delete_confirm is Open(_) ||
-  model.quick_open.is_open() ||
-  model.api_setup_open ||
-  model.update_ux is ConfirmingRestart(_) ||
-  // Best effort: with the bridge gone the hide op may not deliver.
-  model.bridge_state() is BridgeLost(_)
-}
-
-///|
-/// Which browser page's native view belongs on screen: the active Browser
-/// tab's, once it has a URL (a blank tab has no view yet) — and only while
-/// the pane is actually visible and uncovered. Native views z-order above
-/// all HTML, so anything the frontend draws over the pane area — the `+`
-/// launcher popup, a dock tab menu, the narrow layout's sidebar drawer, a
-/// custom select, the composer's Git popover, and every `covering_overlay` —
-/// must hide the view rather than fight it.
-fn desired_browser_view(model : Model) -> Int32? {
-  let conversation_screen = model.screen is Chat || model.screen is Codex
-  let git_details_open = match model.screen {
-    Chat => model.git_details_open
-    Codex => model.codex.git_details_open()
-  }
-  guard model.is_desktop &&
-    conversation_screen &&
-    model.right_panel_open &&
-    !model.right_panel_menu_open &&
-    !model.dock_tab_menu_open &&
-    model.select_menu is None &&
-    !git_details_open &&
-    !covering_overlay(model) else {
-    return None
-  }
-  guard @dock.active_browser(model.dock_state()) is Some(id) &&
-    @preview.page(model.preview, id) is Some(page) &&
-    page.url is Some(_) else {
-    return None
-  }
-  // Explicit Cloud browser tabs, previews, and client-tool opens share placement.
-  // Ordinary links keep their existing behavior.
-  guard !model.cloud_selected() ||
-    (page.cloud_preview && model.file_panel_visible()) else {
-    return None
-  }
-  Some(id)
-}
-
-///|
-fn browser_geometry(model : Model) -> BrowserGeometry {
-  {
-    desired: desired_browser_view(model),
-    sidebar_open: model.sidebar_open,
-    narrow: model.narrow,
-    terminal_open: model.terminal.is_open(),
-    right_panel_expanded: model.right_panel_expanded,
-    tree_layout: model.display.tree_layout,
-  }
-}
-
-///|
-/// Reconcile the native view with the pane after every message. Hiding is
-/// immediate; showing waits for a fresh pane measurement (the measured
-/// rectangle comes back as `BrowserPaneMeasured`, which sends the bounds
-/// and then the visibility flip). The geometry signature keeps this pass
-/// from re-measuring when nothing placement-relevant changed — including
-/// after the measurement message itself, which never alters the signature.
-fn sync_browser_view(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> (Model, @cmd.Cmd) {
-  let pane = model.browser_pane
-  match desired_browser_view(model) {
-    None =>
-      match pane.shown {
-        Some(old) =>
-          (
-            { ..model, browser_pane: { shown: None, rect: None, geo: None, }, },
-            browser_set_visible(dispatch, old, false),
-          )
-        None =>
-          if pane.geo is Some(_) {
-            // A measurement was requested but the view left the screen
-            // before it landed; forget it so a later show re-measures.
-            (
-              {
-                ..model,
-                browser_pane: { shown: None, rect: None, geo: None, },
-              },
-              @cmd.none,
-            )
-          } else {
-            (model, @cmd.none)
-          }
-      }
-    Some(_) => {
-      let geo = browser_geometry(model)
-      if pane.geo is Some(measured) && measured == geo {
-        (model, @cmd.none)
-      } else {
-        (
-          { ..model, browser_pane: { ..pane, geo: Some(geo), }, },
-          @cmd.batch([
-            watch_browser_pane(dispatch),
-            measure_browser_pane(dispatch),
-          ]),
-        )
-      }
-    }
-  }
-}
-
-///|
 /// Replace a selected record that disappeared while it was active or loading,
 /// returning to an existing New chat draft or the supplied fresh id. The
 /// removed record's composer state ends with it. List replies and identity
@@ -1705,22 +1576,7 @@ fn update(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   let previous = model
-  let navigates = match msg {
-    OpenCloudConversation(..)
-    | OpenSession(_, _)
-    | OpenArchivedSession(_, ..)
-    | OpenSessionHere(_)
-    | NewChat
-    | NewChatIn(_, _)
-    | CloudAction(@cloud.Create)
-    | CodexOpenThread(_)
-    | OpenCodex
-    | NewChatRequested
-    | ExplorerRequested(_)
-    | NotificationLinkOpened(_) => true
-    SidebarModeSelected(mode) => model.mode_switch_moves_column(mode)
-    _ => false
-  }
+  let navigates = msg.navigates_conversation(model)
   let model = if navigates {
     {
       ..model,
@@ -1730,540 +1586,14 @@ fn update(
     model
   }
   let (cmd, model) = update_msg(dispatch, msg, model)
-  let (cmd, model) = if model.cloud_subagents is Some(page) &&
-    (
-      model.screen != Chat ||
-      model.cloud_identity() != Some(page.owner) ||
-      previous.account.map(a => a.token) != model.account.map(a => a.token) ||
-      model.cloud.epoch != page.epoch
-    ) {
-    (
-      @cmd.batch([cmd, @dialog.close(CloudSubagentsDialog)]),
-      { ..model, cloud_subagents: None, },
-    )
-  } else {
-    (cmd, model)
-  }
-  let view : @protocol.CloudHistoryView = if model.minimal_transcript_effective() {
-    Minimal
-  } else {
-    Detail
-  }
-  let (cmd, model) = if model.cloud.history_view != view {
-    let (cloud, refresh) = model.cloud.switch_history_view(
-      view,
-      model.cloud_identity().map(owner => owner.session()),
-      model.chat_navigation_generation,
-      model.account.map(account => account.token),
-      dispatch.map(message => CloudAction(message)),
-    )
-    (@cmd.batch([cmd, refresh]), { ..model, cloud, })
-  } else {
-    (cmd, model)
-  }
-  let model = match model.management_dialog {
-    Some(Settings(section)) if !section.available(
-        desktop=model.is_desktop,
-        host=model.has_host(),
-        account=model.account is Some(_),
-      ) =>
-      {
-        ..model,
-        management_dialog: Some(Settings(General)),
-        select_menu: None,
-      }
-    _ => model
-  }
-  let model = if previous.account.map(a => a.token) !=
-    model.account.map(a => a.token) ||
-    (
-      model.console.device_removal is Confirming(_) &&
-      model.management_dialog is None
-    ) {
-    { ..model, console: { ..model.console, device_removal: Idle, }, }
-  } else {
-    model
-  }
-  let model = model.restore_message_approvals()
-  let (cmd, model) = if model.artifact_followup is Some(followup) &&
-    model.transcript_slot().map(slot => slot.key()) != Some(followup.slot) {
-    (
-      @cmd.batch([cmd, @dialog.close("artifact-followup-dialog")]),
-      { ..model, artifact_followup: None, },
-    )
-  } else {
-    (cmd, model)
-  }
-  let model = if navigates {
-    { ..model, management_dialog: None, }
-  } else {
-    model
-  }
-  let (navigation_cmd, model) = reconcile_navigation(
-    dispatch, msg, previous, model,
-  )
-  // Device availability and account/roster changes can alter the Skills
-  // input without a picker action. Refresh that page when its target becomes
-  // usable, or when its old target is no longer one of the account's libraries.
-  let (skills_cmd, model) = if previous.management_dialog is Some(Skills) &&
-    model.management_dialog is Some(Skills) &&
-    !(msg is Skills(@skills.SelectLibrary(_))) {
-    let before = previous.skills_input()
-    let after = model.skills_input()
-    if before.library != after.library {
-      open_skills_library(dispatch, model)
-    } else if !before.available() && after.available() {
-      let (command, skills) = model.skills.opening(
-        dispatch.map(msg => Skills(msg)),
-        after,
-      )
-      (command, { ..model, skills, })
-    } else {
-      (@cmd.none, model)
-    }
-  } else {
-    (@cmd.none, model)
-  }
-  let detail_was_open = previous.skills_detail_dialog_open()
-  let detail_open = model.skills_detail_dialog_open()
-  let dialog_cmd = if (previous.management_dialog is Some(_)) ==
-    (model.management_dialog is Some(_)) {
-    @cmd.none
-  } else if model.management_dialog is Some(_) {
-    @dialog.show("management-dialog")
-  } else {
-    @dialog.close("management-dialog")
-  }
-  let cmd = @cmd.batch([
-    cmd,
-    skills_cmd,
-    if detail_was_open && !detail_open {
-      @dialog.close("skill-detail-dialog")
-    } else {
-      @cmd.none
-    },
-    dialog_cmd,
-    if previous.console.device_removal is Confirming(_) &&
-      !(model.console.device_removal is Confirming(_)) {
-      @dialog.close("remove-device-dialog")
-    } else {
-      @cmd.none
-    },
-    if previous.delete_confirm is Open(_) && !(model.delete_confirm is Open(_)) {
-      @dialog.close("delete-chat-dialog")
-    } else {
-      @cmd.none
-    },
-    if !detail_was_open && detail_open {
-      @dialog.show("skill-detail-dialog")
-    } else {
-      @cmd.none
-    },
-  ])
-  let (preferences_cmd, model) = sync_account_preferences(
-    dispatch, previous, model,
-  )
-  // The empty composer has no durable conversation. Its temporary tabs do
-  // not reappear after leaving it, matching the old strip-switch behavior.
-  let previous_owner = previous.dock_owner()
-  let model = if previous_owner.session().is_empty() &&
-    previous_owner != model.dock_owner() {
-    let docks = model.docks.copy()
-    docks.remove(previous_owner)
-    { ..model, docks, }
-  } else {
-    model
-  }
-  // The native dialog must not cover the desktop's connection-lost screen.
-  // Detaching a workspace or losing its device also dismisses it.
-  let model = {
-    ..model,
-    workspace_settings_dialog: model.workspace_settings_dialog.filter(dialog => {
-      !(model.is_desktop && model.bridge_state() is BridgeLost(_)) &&
-      model
-      .device_state(dialog.target.channel)
-      .map_or(false, dev => dev.projects.contains(dialog.target.workspace))
-    }),
-  }
-  // A retained selection is not a read receipt when a panel covers it.
-  // Reconcile after every transition, including panel restore and resize.
-  let model = model.mark_visible_conversation_read()
-  let notification_badge_cmd = notification_badge_command(
-    previous,
-    model,
-    msg is Init,
-  )
-  let composer_context_changed = model.selected_conversation !=
-    previous.selected_conversation ||
-    model.active_session != previous.active_session ||
-    model.focused != previous.focused ||
-    model.screen != previous.screen
-  let model = if composer_context_changed {
-    {
-      ..model,
-      composer_context_generation: previous.composer_context_generation + 1,
-      select_menu: None,
-    }
-  } else {
-    model
-  }
-  // Manual popovers sit above ordinary fixed backdrops in the browser's top
-  // layer, so a newly covering surface must retire the root-owned select.
-  let model = if !covering_overlay(previous) && covering_overlay(model) {
-    { ..model, select_menu: None, }
-  } else {
-    model
-  }
-  // A registry refresh can retire the title control without changing the
-  // active session. Do not leave its root menu flag hiding a native Browser
-  // view after the control itself has disappeared.
-  let model = if model.select_menu is Some(ProjectMenu) &&
-    !model.can_choose_new_chat_project() {
-    { ..model, select_menu: None, project_menu_query: "", }
-  } else {
-    model
-  }
-  // The query has meaning only while its exact menu is open. Context changes,
-  // covering overlays, and selections close menus in several handlers; keep
-  // all of those paths from reviving an old filter on the next fresh draft.
-  let model = if model.select_menu is Some(ProjectMenu) ||
-    model.project_menu_query.is_empty() {
-    model
-  } else {
-    { ..model, project_menu_query: "", }
-  }
-  // On the narrow layout the sidebar is a full-screen drawer, so any
-  // navigation that lands somewhere else — switching or creating a
-  // conversation, opening Skills or Settings — closes it; centralizing the
-  // rule here keeps every navigation handler drawer-agnostic. The Chat/Work
-  // switch is the exception so the newly picked list stays visible.
-  let model = if model.narrow &&
-    model.sidebar_open &&
-    !(msg is SidebarModeSelected(_)) &&
-    (
-      model.active_session != previous.active_session ||
-      model.focused != previous.focused ||
-      model.screen != previous.screen ||
-      model.management_dialog != previous.management_dialog
-    ) {
-    { ..model, sidebar_open: false, }
-  } else {
-    model
-  }
-  // The sidebar lists one kind of conversation at a time, so a conversation
-  // arriving on screen by any route — a click, Cmd+N, a toast, a restored
-  // session — brings its own list with it. The stamp makes this an edge: the
-  // header switch can browse the other list while the conversation stays up.
-  let model = match model.sidebar_activation() {
-    Some((sidebar_mode, _)) as revealed if revealed != model.sidebar_revealed =>
-      { ..model, sidebar_mode, sidebar_revealed: revealed, }
-    _ => model
-  }
-  let sidebar_mode_changed = model.sidebar_mode != previous.sidebar_mode
-  let model = if sidebar_mode_changed {
-    { ..model, session_search: @session_search.Model(), }
-  } else {
-    model
-  }
-  let session_search_hosts = model.session_search_hosts.reconcile(
-    model.sidebar_mode,
-    model.session_search.query(),
-    model.devices,
-  )
-  let model = { ..model, session_search_hosts, }
-  let sidebar_mode_cmd = if sidebar_mode_changed {
-    @cmd.batch([
-      save_sidebar_mode(model.sidebar_mode),
-      @session_search.clear_input(focus=false),
-    ])
-  } else {
-    @cmd.none
-  }
-  // The quick pick belongs to the focused conversation captured when it
-  // opened, and to that conversation's concrete root. Both can change through
-  // many messages — device/session switches, background pushes, connection
-  // metadata, restored session data, a worktree registry broadcast — so the
-  // package fences the palette once here rather than in every branch.
-  let (quick_open_cmd, quick_open) = match model.quick_open_input() {
-    Some(input) =>
-      model.quick_open.reconcile(dispatch.map(msg => QuickOpen(msg)), input)
-    // No checkout on screen is no owner to fence against — the palette has
-    // nothing left to search, so it closes here for the same reason it does
-    // when its conversation is replaced.
-    None => model.quick_open.close()
-  }
-  let model = { ..model, quick_open, }
-  // The composer's git popover belongs to the checkout that was on screen,
-  // and is fenced the same way and for the same reason. It cannot rely on its
-  // click-away listener here: a switch by keyboard — Cmd+N, Quick Open — makes
-  // no click at all, and neither does a checkout losing its repository under
-  // it. Left standing the flag would spring the popover open on the
-  // conversation arriving, once its branch probe answered, and meanwhile keep
-  // `desired_browser_view` hiding the native browser with no chip on screen to
-  // click — a blank pane with nothing to explain it.
-  //
-  // The second clause is the invariant rather than a list of paths: no chip,
-  // no popover, however the branch came to be gone.
-  let model = if model.git_details_open &&
-    (
-      model.active_session != previous.active_session ||
-      model.focused != previous.focused ||
-      previous.cloud_identity() != model.cloud_identity() ||
-      !(if model.cloud_identity() is Some(_) {
-        model.cloud_git is Some(_)
-      } else {
-        model.active_conversation() is Some(conv) && conv.shows_git_chip()
-      })
-    ) {
-    { ..model, git_details_open: false, }
-  } else {
-    model
-  }
-  let preview_generation = model.file_panel.file_link_generation
-  let (preview_open_cmd, model) = model.open_pending_preview(dispatch)
-  let preview_file_opened = model.file_panel.file_link_generation !=
-    preview_generation
-  let cmd = @cmd.batch([cmd, preview_open_cmd])
-  // Panel visibility is root-owned because it controls both HTML layout and
-  // host-backed editor/browser lifecycles. Reconcile every transition once
-  // here, no matter which semantic action opened or closed the panel.
-  let panel_visibility_changed = model.right_panel_open !=
-    previous.right_panel_open
-  // Resolved replies call `show_editor_at` before this reconciliation. A valid
-  // open already mounts the Viewer and either shows the cached document or
-  // starts its generation-tagged read, including when the same TabLoading
-  // document existed before the message. Activating it again here would start
-  // a second untagged read. Failed/out-of-workspace opens retain an error and
-  // still take the generic path so an older active document is restored.
-  let file_opened_with_panel = !previous.right_panel_open &&
-    model.right_panel_open &&
-    (preview_file_opened || msg.opens_file_before_panel_reconciliation(model)) &&
-    model.file_panel.error is None &&
-    @dock.active_file(model.dock_state()) is Some(_)
-  let (panel_visibility_cmd, model) = if panel_visibility_changed &&
-    !file_opened_with_panel {
-    let (command, file_panel) = @fileeditor.panel_toggle_cmds(
-      dispatch.map(msg => FileEditor(msg)),
-      model.file_panel,
-      file_ctx(model),
-      opening=model.right_panel_open,
-    )
-    (command, { ..model, file_panel, })
-  } else {
-    (@cmd.none, model)
-  }
-  // Codex owns its Git popover flag, while the shell owns screen selection.
-  // Leaving Codex closes the surface here so returning later cannot reopen a
-  // popover for a task that is no longer the visible conversation.
-  let model = if !(model.screen is Codex) && model.codex.git_details_open() {
-    { ..model, codex: model.codex.with_git_details_closed(), }
-  } else {
-    model
-  }
-  let model = if model.cloud.epoch != previous.cloud.epoch {
-    { ..model, cloud_connectors: @connectors.State::empty(), }
-  } else {
-    model
-  }
-  let ctx = file_ctx(model)
-  let owns_panel = model.file_panel.owner == Some(ctx.owner)
-  let source : (@github.GithubHost, String)? = match ctx.owner {
-    Host(owner) =>
-      ctx.placement
-      .bind(placement => placement.checkout_root())
-      .map(root => (@github.Desktop(owner.channel), root.path))
-    Cloud(account~, session~) =>
-      ctx.cloud_files.map(files => {
-        (@github.Cloud(account~, session~, token=files.token), "/")
-      })
-  }
-  let checkout = source.map(source => {
-    let (host, cwd) = source
-    let previous = model.github.scope.filter(scope => {
-      scope.host == host && scope.cwd == cwd
-    })
-    @github.CheckoutScope::{
-      host,
-      cwd,
-      head: if owns_panel {
-        model.file_panel.git_actual_head
-      } else {
-        previous.bind(scope => scope.head)
-      },
-      branch: match (owns_panel, model.file_panel.git_graph) {
-        (true, GitGraphReady(snapshot~, ..)) => snapshot.branch
-        _ => previous.bind(scope => scope.branch)
-      },
-    }
-  })
-  let github_visible = model.file_panel_visible() &&
-    (match ctx.owner {
-      Cloud(..) => ctx.cloud_files is Some(_)
-      Host(owner) =>
-        model.devices.any(dev => {
-          dev.channel == owner.channel &&
-          dev.bridge is Connected &&
-          dev.reconnect_failures == 0
-        })
-    })
-  let (github_cmd, github) = @github.reconcile(
-    dispatch.map(msg => Github(msg)),
-    model.github,
-    checkout,
-    github_visible && model.dock_state().active is Some(Github),
-    review_active=github_visible &&
-      ctx.panel_open &&
-      ctx.active_history_diff is None &&
-      ctx.active_file
-      .bind(path => model.file_panel.docs.get(path))
-      .bind(doc => doc.review)
-      is Some(_),
-    review_busy=model.file_panel.github_review.busy &&
-      model.file_panel.github_review.checkout == checkout,
-  )
-  let (cloud_git_cmd, model) = refresh_cloud_git(
+  let (reconcile_cmd, model) = reconcile_update(
     dispatch,
-    { ..model, github, },
+    msg,
     previous,
-    checkout,
-  )
-  let (model, panel_cmd) = sync_file_panel(dispatch, model)
-  let model = {
-    ..model,
-    pending_review_context: model.pending_review_context.filter(pending => {
-      pending.is_current(model)
-    }),
-  }
-  // The launcher menu belongs to one dock owner. Conversation changes are
-  // already explicit root transitions, so close it here instead of observing a
-  // rendered owner marker through the DOM.
-  let model = if model.right_panel_menu_open &&
-    model.dock_owner() != previous.dock_owner() {
-    { ..model, right_panel_menu_open: false, }
-  } else {
-    model
-  }
-  // The changes card reads attachments when the overview comes on screen
-  // or switches to another conversation.
-  let (overview_cmd, model) = match model.overview_conversation() {
-    Some(conversation) if previous.overview_conversation() != Some(conversation) => {
-      let (changes_cmd, changes) = @session_changes.update(
-        dispatch.map(msg => Changes(msg)),
-        Opened(conversation),
-        model.changes,
-        account?=model.account,
-      )
-      (changes_cmd, { ..model, changes, })
-    }
-    _ => (@cmd.none, model)
-  }
-  // Terminal input changes are reconciled as part of the root transition.
-  // Host transport installation is declared separately by the root
-  // subscriptions, so terminal reconciliation owns only terminal state.
-  let terminal_emit = dispatch.map(msg => Terminal(msg))
-  let terminal_input = model.terminal_input()
-  let (terminal, terminal_cmd) = model.terminal.reconcile(
-    terminal_emit, terminal_input,
-  )
-  let model = { ..model, terminal, }
-  let owner = model.jobs_owner()
-  let connected = match owner {
-    Some(Cloud(_, connection)) => connection is Some(_)
-    Some(Host(channel, _)) =>
-      model.devices.any(dev => {
-        dev.channel == channel &&
-        dev.bridge is Connected &&
-        dev.reconnect_failures == 0
-      })
-    None => false
-  }
-  // The Jobs panel reads the listing and the selected job's output; the
-  // overview's background tasks card reads only the listing. Both describe
-  // the conversation on screen, which is the jobs owner's.
-  let watch : @jobs.Watch = if !connected {
-    Unwatched
-  } else if model.file_panel_visible() &&
-    model.dock_state().active is Some(Jobs) {
-    Panel
-  } else if model.overview_conversation() is Some(_) {
-    Summary
-  } else {
-    Unwatched
-  }
-  let (jobs_cmd, jobs) = @jobs.reconcile(
-    dispatch.map(msg => Jobs(msg)),
-    model.jobs,
-    owner,
-    watch,
-  )
-  let model = { ..model, jobs, }
-  let (preview, reloads) = model.preview.take_file_reloads()
-  let model = { ..model, preview, }
-  let preview_cmd = @cmd.batch(
-    reloads.filter_map(id => {
-      @preview.page(preview, id)
-      .bind(page => page.url)
-      .map(url => {
-        browser_op(dispatch, @commands.browser_reload, { id, }, quiet=false, on_error=message => {
-          Preview(@preview.ReloadFailed(id~, url~, message~))
-        })
-      })
-    }),
-  )
-  let (annotation_cmd, model) = reconcile_browser_annotation(dispatch, model)
-  let (model, browser_cmd) = sync_browser_view(dispatch, model)
-  (
-    @cmd.batch([
-      cmd,
-      navigation_cmd,
-      preferences_cmd,
-      notification_badge_cmd,
-      sidebar_mode_cmd,
-      quick_open_cmd,
-      panel_visibility_cmd,
-      panel_cmd,
-      if previous.editor_feedback_enabled() != model.editor_feedback_enabled() {
-        @fileeditor.sync_feedback_permission(file_ctx(model))
-      } else {
-        @cmd.none
-      },
-      terminal_cmd,
-      jobs_cmd,
-      overview_cmd,
-      cloud_git_cmd,
-      github_cmd,
-      browser_cmd,
-      preview_cmd,
-      annotation_cmd,
-      if msg is Dock(TabClosed(_)) {
-        focus_dock_after_render()
-      } else {
-        @cmd.none
-      },
-      sync_dock_visibility(
-        model.dock_state().active != previous.dock_state().active ||
-        model.dock_state().tabs != previous.dock_state().tabs ||
-        model.dock_owner() != previous.dock_owner() ||
-        panel_visibility_changed ||
-        preview_file_opened ||
-        msg.opens_file_before_panel_reconciliation(model) ||
-        msg is Dock(TabActivated(_)),
-      ),
-    ]),
     model,
+    navigates~,
   )
-}
-
-///|
-/// Host file selections first ask the host to classify the path, so only the
-/// resolved editor reply opens a document during this transition. A Cloud
-/// Quick Open pick names an indexed file and opens it synchronously.
-fn Msg::opens_file_before_panel_reconciliation(
-  self : Msg,
-  model : Model,
-) -> Bool {
-  self is OpenPathResolved(_, Editor(_)) ||
-  (model.cloud_selected() && self is QuickOpen(@quick_open.Pick(_)))
+  (@cmd.batch([cmd, reconcile_cmd]), model)
 }
 
 ///|
@@ -2388,7 +1718,7 @@ fn update_msg(
         return (@cmd.none, model)
       }
       (
-        @dialog.show("delete-chat-dialog"),
+        @cmd.none,
         {
           ..model,
           delete_confirm: Open(
@@ -2409,25 +1739,17 @@ fn update_msg(
         return (@cmd.none, model)
       }
       let (command, next) = update_cloud(dispatch, @cloud.Open(session), {
-        ..model,
+        ..model.with_drawer_closed(),
         screen: Chat,
         selected_conversation: Some(CloudSelection(account~, session~)),
-        api_setup_open: false,
+        api_setup: model.api_setup.close(),
         loading_conversation: None,
         pending_project_adoption: None,
         project_picker: None,
         sidebar_mode: @sidebar.ChatMode,
         select_menu: None,
-        sidebar_open: model.sidebar_open && !model.narrow,
       })
-      (
-        @cmd.batch([
-          @dialog.close("project-picker-dialog"),
-          @dialog.close("api-setup-dialog"),
-          command,
-        ]),
-        next,
-      )
+      (@cmd.batch([@dialog.close("project-picker-dialog"), command]), next)
     }
     Console(SignOutClicked) => sign_out_account(dispatch, model)
     Console(SignOutDone(token~)) => {
@@ -2613,7 +1935,7 @@ fn update_msg(
         return (@cmd.none, model)
       }
       (
-        @dialog.show("artifact-followup-dialog"),
+        @cmd.none,
         {
           ..model,
           artifact_followup: Some({ slot, identity, prompt, title, snapshot, }),
@@ -2638,39 +1960,18 @@ fn update_msg(
     FileEditor(msg) => update_file_editor(dispatch, msg, model)
     QuickOpenOpen(provider) => open_quick_open(dispatch, model, provider)
     QuickOpen(msg) => update_quick_open(dispatch, model, msg)
-    ToggleSelectMenu(menu) => {
-      if menu is ProjectMenu && !model.can_choose_new_chat_project() {
-        return (@cmd.none, model)
-      }
-      let select_menu = if model.select_menu is Some(open_menu) &&
-        open_menu == menu {
-        None
-      } else {
-        Some(menu)
-      }
-      (
-        @cmd.none,
-        {
-          ..model,
-          select_menu,
-          project_menu_query: "",
-          git_details_open: false,
-          codex: model.codex.with_git_details_closed(),
-        },
-      )
-    }
-    CloseSelectMenu =>
-      (@cmd.none, { ..model, select_menu: None, project_menu_query: "", })
+    ToggleSelectMenu(menu) => (@cmd.none, model.toggle_select_menu(menu))
+    CloseSelectMenu => (@cmd.none, { ..model, select_menu: None, })
     ProjectMenuQueryChanged(query) =>
-      if model.select_menu is Some(ProjectMenu) &&
+      if model.select_menu is Some(ProjectMenu(..)) &&
         model.can_choose_new_chat_project() {
-        (@cmd.none, { ..model, project_menu_query: query, })
+        (@cmd.none, { ..model, select_menu: Some(ProjectMenu(query~)), })
       } else {
         (@cmd.none, model)
       }
     ProjectMenuProjectChosen(workspace) => {
-      let menu_open = model.select_menu is Some(ProjectMenu)
-      let closed = { ..model, select_menu: None, project_menu_query: "", }
+      let menu_open = model.select_menu is Some(ProjectMenu(..))
+      let closed = { ..model, select_menu: None, }
       guard menu_open &&
         model.can_choose_new_chat_project() &&
         @resource.belongs_to(workspace, model.focused) &&
@@ -2866,7 +2167,7 @@ fn update_msg(
                     }),
                   ),
                 ],
-                sidebar_open: model.sidebar_open && !model.narrow,
+                sidebar: { ..model.sidebar, drawer_open: false, },
               },
             )
           }
@@ -2960,14 +2261,7 @@ fn update_msg(
       // setup modal the form simply re-renders for the new provider; a
       // switch that breaks a usable endpoint away from the Settings page
       // opens the modal — it is the announcement now, not a toast.
-      let next = next.settle_api_setup()
-      (
-        @cmd.batch([
-          push,
-          next.api_setup_dialog(model.focused, was_open=model.api_setup_open),
-        ]),
-        next,
-      )
+      (push, next.settle_api_setup())
     }
     FollowupBehaviorChanged(value) => {
       let behavior = FollowupBehavior::parse(value)
@@ -3381,10 +2675,7 @@ fn update_msg(
           (open_external_link(dispatch, download_url), model)
         UpdateReady(version~) =>
           if model.any_conversation_busy() {
-            (
-              @dialog.show("update-restart-dialog"),
-              { ..model, update_ux: ConfirmingRestart(version~), },
-            )
+            (@cmd.none, { ..model, update_ux: ConfirmingRestart(version~), })
           } else {
             (
               apply_update(dispatch),
@@ -3396,10 +2687,7 @@ fn update_msg(
     ConfirmUpdateRestart =>
       if model.update_ux is ConfirmingRestart(version~) {
         (
-          @cmd.batch([
-            @dialog.close("update-restart-dialog"),
-            apply_update(dispatch),
-          ]),
+          apply_update(dispatch),
           { ..model, update_ux: RestartingForUpdate(version~), },
         )
       } else {
@@ -3473,24 +2761,24 @@ fn update_msg(
     OpenLocalApiSettings => {
       let (cmd, focused) = focus_channel(dispatch, model, Local)
       (
-        @cmd.batch([cmd, @dialog.close("api-setup-dialog")]),
+        cmd,
         {
           ..focused,
           management_dialog: Some(Settings(Engine)),
           setup_api_key: "",
-          api_setup_open: false,
+          api_setup: focused.api_setup.close(),
           select_menu: None,
         },
       )
     }
     OpenSetup =>
       (
-        @dialog.close("api-setup-dialog"),
+        @cmd.none,
         {
           ..model,
           management_dialog: Some(Settings(General)),
           setup_api_key: "",
-          api_setup_open: false,
+          api_setup: model.api_setup.close(),
           select_menu: None,
         },
       )
@@ -3534,22 +2822,18 @@ fn update_msg(
     }
     OpenSettingsAt(section) =>
       (
-        @dialog.close("api-setup-dialog"),
+        @cmd.none,
         {
           ..model,
           management_dialog: Some(Settings(section)),
-          api_setup_open: false,
+          api_setup: model.api_setup.close(),
           select_menu: None,
         },
       )
     CloseManagementDialog => (@cmd.none, { ..model, management_dialog: None, })
     Navigation(message) => update_navigation(dispatch, message, model)
-    DismissApiSetup if !model.api_setup_open => (@cmd.none, model)
-    DismissApiSetup =>
-      (
-        @cmd.none,
-        { ..model, api_setup_open: false, api_setup_dismissed: true, },
-      )
+    DismissApiSetup if !model.api_setup.is_open() => (@cmd.none, model)
+    DismissApiSetup => (@cmd.none, { ..model, api_setup: Dismissed, })
     OpenCodexConfig =>
       (open_codex_config(locale=model.locale, dispatch, model.focused), model)
     CodexConfigOpenFailed(message) => model.notify_error(dispatch, message)
@@ -3562,15 +2846,7 @@ fn update_msg(
         model.focused,
         url => open_external_link(dispatch, url),
       )
-      (
-        cmd,
-        {
-          ..model,
-          screen: Codex,
-          sidebar_open: model.sidebar_open && !model.narrow,
-          codex,
-        },
-      )
+      (cmd, { ..model.with_drawer_closed(), screen: Codex, codex, })
     }
     CodexDraftRotated(cwd~, id~) => {
       let (cmd, codex) = @codex.update(
@@ -3581,15 +2857,7 @@ fn update_msg(
         model.focused,
         url => open_external_link(dispatch, url),
       )
-      (
-        cmd,
-        {
-          ..model,
-          screen: Codex,
-          sidebar_open: model.sidebar_open && !model.narrow,
-          codex,
-        },
-      )
+      (cmd, { ..model.with_drawer_closed(), screen: Codex, codex, })
     }
     CodexOpenThread(thread_id) => {
       let (cmd, codex) = @codex.update(
@@ -3600,15 +2868,7 @@ fn update_msg(
         model.focused,
         url => open_external_link(dispatch, url),
       )
-      (
-        cmd,
-        {
-          ..model,
-          screen: Codex,
-          sidebar_open: model.sidebar_open && !model.narrow,
-          codex,
-        },
-      )
+      (cmd, { ..model.with_drawer_closed(), screen: Codex, codex, })
     }
     CodexArchiveThread(thread_id) => {
       let (cmd, codex) = @codex.update(
@@ -3661,9 +2921,8 @@ fn update_msg(
         _ => (cmd, model)
       }
     }
-    ToggleSidebar =>
-      (@cmd.none, { ..model, sidebar_open: !model.sidebar_open, })
-    CloseSidebar => (@cmd.none, { ..model, sidebar_open: false, })
+    ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
+    CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
     SidebarModeSelected(sidebar_mode) => {
       guard model.work_available() else {
         return (@cmd.none, { ..model, sidebar_mode: ChatMode, })
@@ -3690,7 +2949,7 @@ fn update_msg(
             ..next,
             sidebar_mode,
             sidebar_revealed: None,
-            sidebar_open: model.sidebar_open,
+            sidebar: model.sidebar,
           },
         )
       } else {
@@ -3772,20 +3031,14 @@ fn update_msg(
       let cmd = @cmd.batch(cmds)
       if narrow == model.narrow {
         (cmd, model)
-      } else if narrow {
+      } else {
         (
           cmd,
           {
             ..model,
             narrow,
-            sidebar_open_before_drawer: model.sidebar_open,
-            sidebar_open: false,
+            sidebar: { ..model.sidebar, drawer_open: false, },
           },
-        )
-      } else {
-        (
-          cmd,
-          { ..model, narrow, sidebar_open: model.sidebar_open_before_drawer, },
         )
       }
     }
@@ -3835,18 +3088,12 @@ fn update_msg(
             }
             let next = next.settle_api_setup()
             (
-              @cmd.batch([
-                push_host_settings(
-                  dispatch,
-                  model.focused,
-                  api_key_settings_patch(provider, api_key),
-                  model.focused_connection_generation(),
-                ),
-                next.api_setup_dialog(
-                  model.focused,
-                  was_open=model.api_setup_open,
-                ),
-              ]),
+              push_host_settings(
+                dispatch,
+                model.focused,
+                api_key_settings_patch(provider, api_key),
+                model.focused_connection_generation(),
+              ),
               next,
             )
           }
@@ -4138,26 +3385,20 @@ fn update_msg(
           // the worktree's uncommitted changes. Same generation dance as
           // the plain archive click.
           guard model.device_state(confirm.channel) is Some(dev) else {
-            return (
-              @dialog.close("chat-worktree-archive-dialog"),
-              { ..model, archive_confirm: None, },
-            )
+            return (@cmd.none, { ..model, archive_confirm: None, })
           }
           let sessions_request_generation = dev.sessions_request_generation + 1
           let archived_request_generation = dev.archived_request_generation + 1
           (
-            @cmd.batch([
-              @dialog.close("chat-worktree-archive-dialog"),
-              archive_session(
-                dispatch,
-                confirm.channel,
-                confirm.session,
-                dev.connection_generation,
-                sessions_request_generation,
-                archived_request_generation,
-                force=true,
-              ),
-            ]),
+            archive_session(
+              dispatch,
+              confirm.channel,
+              confirm.session,
+              dev.connection_generation,
+              sessions_request_generation,
+              archived_request_generation,
+              force=true,
+            ),
             {
               ..model.replace_device({
                 ..dev,
@@ -4607,7 +3848,7 @@ fn update_msg(
         }
       }
       (
-        @dialog.show("delete-chat-dialog"),
+        @cmd.none,
         {
           ..model,
           delete_confirm: Open(
@@ -5014,12 +4255,13 @@ fn update_msg(
       )
     ToggleRightPanelExpanded => {
       guard model.right_panel_open else { return (@cmd.none, model) }
+      let expanded = !model.right_panel_expanded
       let model = {
         ..model,
         right_panel_menu_open: false,
-        right_panel_expanded: !model.right_panel_expanded,
-        sidebar_open: model.right_panel_expanded && model.sidebar_open,
+        right_panel_expanded: expanded,
       }
+      let model = if expanded { model.with_sidebar_open(false) } else { model }
       let cmd = if @dock.active_file(model.dock_state()) is Some(_) {
         @fileeditor.request_viewer_remeasure()
       } else {
@@ -5776,14 +5018,9 @@ fn update_msg(
         model.cloud_identity() == Some(page.owner) else {
         return (@cmd.none, model)
       }
-      let (open, model) = update_msg(dispatch, OpenFile(path), {
-        ..model,
-        cloud_subagents: None,
-      })
-      (@cmd.batch([@dialog.close(CloudSubagentsDialog), open]), model)
+      update_msg(dispatch, OpenFile(path), { ..model, cloud_subagents: None, })
     }
-    CloseCloudSubagents =>
-      (@dialog.close(CloudSubagentsDialog), { ..model, cloud_subagents: None, })
+    CloseCloudSubagents => (@cmd.none, { ..model, cloud_subagents: None, })
     OpenCloudExport => {
       guard model.cloud_identity() is Some(identity) else {
         return (@cmd.none, model)
@@ -6340,9 +5577,6 @@ fn update_device_msg(
         host_settings: HostSettingsMirror::loading(),
       })
       let model = if channel == model.focused {
-        if model.api_setup_open {
-          commands.push(@dialog.close("api-setup-dialog"))
-        }
         { ..model.reset_api_setup(), conversations, }
       } else {
         { ..model, conversations, }
@@ -6556,7 +5790,7 @@ fn update_device_msg(
         } else {
           next
         }
-        next.settled(dispatch, channel, was_open=model.api_setup_open)
+        next.settled(dispatch, channel)
       }
     }
     HostSettingsApplied(settings, connection_generation~) => {
@@ -6568,11 +5802,9 @@ fn update_device_msg(
       let mirror = dev.host_settings.write_settled().hold(settings)
       let next = model.map_host_settings(channel, _ => mirror)
       if mirror.saves > 0 {
-        (next.api_setup_dialog(channel, was_open=model.api_setup_open), next)
+        (@cmd.none, next)
       } else {
-        next
-        .flush_host_settings(channel)
-        .settled(dispatch, channel, was_open=model.api_setup_open)
+        next.flush_host_settings(channel).settled(dispatch, channel)
       }
     }
     ApiBalanceLoaded(reply, request~) =>
@@ -6589,10 +5821,7 @@ fn update_device_msg(
         dispatch,
         SaveSettings(message.to_string()),
       )
-      let commands = [
-        notice,
-        next.api_setup_dialog(channel, was_open=model.api_setup_open),
-      ]
+      let commands = [notice]
       if settled {
         // No successful reply may follow to correct the optimistic form.
         // An authoritative get (same-revision statuses are accepted) restores
@@ -7319,20 +6548,12 @@ fn update_device_msg(
           !rows.any(row => row.sessions.contains(confirm.session)) => None
         other => other
       }
-      let close = if next.archive_confirm is Some(_) && archive_confirm is None {
-        @dialog.close("chat-worktree-archive-dialog")
-      } else {
-        @cmd.none
-      }
       let next = { ..next, conversations, archive_confirm, }
       // `worktree.create` commits and broadcasts the owner row before the
       // initiating frontend receives its turn reply. Apply the same accepted
       // snapshot transition as reconnect, so every frontend displaying this
       // Codex task moves its native roots together.
-      let (command, next) = next.apply_codex_worktree_snapshot(
-        dispatch, channel, workspace, rows,
-      )
-      (@cmd.batch([close, command]), next)
+      next.apply_codex_worktree_snapshot(dispatch, channel, workspace, rows)
     }
     WorktreeCreated(workspace~, name~, session~) => {
       // The chain's checkout exists: bind the composing conversation, so
@@ -7356,7 +6577,7 @@ fn update_device_msg(
       // changes; stage the discard-confirmation dialog, whose confirm
       // retries with force.
       (
-        @dialog.show("chat-worktree-archive-dialog"),
+        @cmd.none,
         { ..model, archive_confirm: Some({ channel, session, refusal, }), },
       )
     DeleteStopped(key~, checkout~) =>
@@ -7376,7 +6597,7 @@ fn update_device_msg(
         return (@cmd.none, model)
       }
       (
-        @dialog.show("delete-chat-dialog"),
+        @cmd.none,
         {
           ..model,
           delete_confirm: Open(
@@ -9510,19 +8731,19 @@ test "sub-run completion reports only abnormal terminal status" {
 test "viewport resize restores the wide sidebar independently of the narrow drawer" {
   let dispatch = test_dispatch()
   for open in [true, false] {
-    let wide = { ..test_model(), narrow: false, sidebar_open: open, }
+    let wide = { ..test_model(), narrow: false, }.with_sidebar_open(open)
     let (_, minimized) = update(dispatch, ViewportResized(width=0), wide)
     assert_false(minimized.narrow)
-    assert_eq(minimized.sidebar_open, open)
+    assert_eq(minimized.sidebar_open(), open)
     let (_, narrow) = update(dispatch, ViewportResized(width=760), minimized)
     assert_true(narrow.narrow)
-    assert_false(narrow.sidebar_open)
+    assert_false(narrow.sidebar_open())
     let (_, drawer) = update(dispatch, ToggleSidebar, narrow)
     let (_, resized) = update(dispatch, ViewportResized(width=390), drawer)
-    assert_true(resized.sidebar_open)
+    assert_true(resized.sidebar_open())
     let (_, restored) = update(dispatch, ViewportResized(width=761), resized)
     assert_false(restored.narrow)
-    assert_eq(restored.sidebar_open, open)
+    assert_eq(restored.sidebar_open(), open)
   }
 }
 
@@ -9599,14 +8820,14 @@ test "the narrow drawer closes when navigation lands elsewhere" {
   let dispatch = test_dispatch()
   let (_, narrow) = update(dispatch, ViewportResized(width=390), test_model())
   let (_, opened) = update(dispatch, ToggleSidebar, narrow)
-  assert_true(opened.sidebar_open)
+  assert_true(opened.sidebar_open())
   // Navigating to the Skills page from the drawer closes it; on the wide
   // layout the same navigation leaves the sidebar column alone.
   let (_, settled) = update(dispatch, OpenSkills, opened)
-  assert_false(settled.sidebar_open)
+  assert_false(settled.sidebar_open())
   let (_, wide) = update(dispatch, ViewportResized(width=1280), settled)
   let (_, back) = update(dispatch, OpenSetup, wide)
-  assert_true(back.sidebar_open)
+  assert_true(back.sidebar_open())
 }
 
 ///|
@@ -15636,7 +14857,7 @@ test "an unusable first settings snapshot opens the setup modal" {
     test_model(),
   )
   assert_true(zero_config.screen is Chat)
-  assert_true(zero_config.api_setup_open)
+  assert_true(zero_config.api_setup.is_open())
   assert_true(zero_config.api_provider() is Deepseek)
   assert_true(zero_config.display_status() is ApiKeyRequired)
   let (_, keyless) = update_dev(
@@ -15648,7 +14869,7 @@ test "an unusable first settings snapshot opens the setup modal" {
     test_model(),
   )
   assert_true(keyless.screen is Chat)
-  assert_true(keyless.api_setup_open)
+  assert_true(keyless.api_setup.is_open())
   assert_true(keyless.display_status() is ApiKeyRequired)
   let (_, restored) = update_dev(
     dispatch,
@@ -15659,7 +14880,7 @@ test "an unusable first settings snapshot opens the setup modal" {
     test_model(),
   )
   assert_true(restored.screen is Chat)
-  assert_true(!restored.api_setup_open)
+  assert_false(restored.api_setup.is_open())
   assert_true(restored.test_endpoint().config(Deepseek).has_api_key)
 }
 
@@ -15674,7 +14895,7 @@ test "the setup modal tracks endpoint usability without toasts" {
     ),
     test_model(),
   )
-  assert_true(keyless.api_setup_open)
+  assert_true(keyless.api_setup.is_open())
   // The modal is the announcement; a toast under it would double-signal.
   assert_eq(keyless.notifications.length(), 0)
   // A snapshot that is usable closes the modal.
@@ -15684,9 +14905,9 @@ test "the setup modal tracks endpoint usability without toasts" {
       host_settings(provider="deepseek", has_deepseek_key=true),
       connection_generation=None,
     ),
-    { ..test_model(), api_setup_open: true, },
+    { ..test_model(), api_setup: Open, },
   )
-  assert_true(!ready.api_setup_open)
+  assert_false(ready.api_setup.is_open())
   assert_eq(ready.notifications.length(), 0)
   // A later change that breaks a usable endpoint reopens the modal.
   let (_, broken) = update_dev(
@@ -15700,14 +14921,14 @@ test "the setup modal tracks endpoint usability without toasts" {
       custom_api_url="https://ok.example/chat",
     ),
   )
-  assert_true(broken.api_setup_open)
+  assert_true(broken.api_setup.is_open())
   // "Not now" dismisses; an unrelated payload that leaves the endpoint
   // unusable does not re-announce it.
   let (_, dismissed) = update(dispatch, DismissApiSetup, {
     ..broken,
-    api_setup_open: true,
+    api_setup: Open,
   })
-  assert_true(!dismissed.api_setup_open)
+  assert_false(dismissed.api_setup.is_open())
   let (_, still) = update_dev(
     dispatch,
     HostSettingsLoaded(
@@ -15716,14 +14937,14 @@ test "the setup modal tracks endpoint usability without toasts" {
     ),
     dismissed,
   )
-  assert_true(!still.api_setup_open)
+  assert_false(still.api_setup.is_open())
   // Opening Settings from the gear closes the modal.
   let (_, on_settings) = update(dispatch, OpenSetup, {
     ..broken,
-    api_setup_open: true,
+    api_setup: Open,
   })
   assert_true(on_settings.management_dialog is Some(Settings(General)))
-  assert_true(!on_settings.api_setup_open)
+  assert_false(on_settings.api_setup.is_open())
   // Breaking while the Settings page is open does not pop the modal over
   // the form; the guide there already explains it.
   let (_, mid_edit) = update_dev(
@@ -15740,7 +14961,7 @@ test "the setup modal tracks endpoint usability without toasts" {
       management_dialog: Some(Settings(Engine)),
     },
   )
-  assert_true(!mid_edit.api_setup_open)
+  assert_false(mid_edit.api_setup.is_open())
 }
 
 ///|
@@ -15751,7 +14972,7 @@ test "switching to a provider missing its key or URL opens the setup modal" {
   // the setup modal is the announcement — no toast underneath it.
   let (_, switched) = update(dispatch, ProviderChanged("custom"), test_model())
   assert_true(switched.api_provider() is Custom)
-  assert_true(switched.api_setup_open)
+  assert_true(switched.api_setup.is_open())
   assert_eq(switched.notifications.length(), 0)
   // A switch that stays usable stays quiet.
   let (_, kept) = update(
@@ -15762,12 +14983,12 @@ test "switching to a provider missing its key or URL opens the setup modal" {
       custom_api_url="https://ok.example/chat",
     ),
   )
-  assert_true(!kept.api_setup_open)
+  assert_false(kept.api_setup.is_open())
   // Switching back to a provider the stored key makes usable retires the
   // modal that the break opened.
   let (_, back) = update(dispatch, ProviderChanged("deepseek"), switched)
   assert_true(back.api_provider() is Deepseek)
-  assert_true(!back.api_setup_open)
+  assert_false(back.api_setup.is_open())
 }
 
 ///|
@@ -16092,7 +15313,7 @@ test "a dismissal survives the mirror reset a reconnect performs" {
   // not re-pop the modal on every WS flap — dismissal is the user's answer
   // for the session.
   let (_, cleared) = update_dev(dispatch, BridgeReady, dismissed)
-  assert_true(!cleared.api_setup_open)
+  assert_false(cleared.api_setup.is_open())
   let (_, reconnected) = update_dev(
     dispatch,
     HostSettingsLoaded(
@@ -16101,7 +15322,7 @@ test "a dismissal survives the mirror reset a reconnect performs" {
     ),
     cleared,
   )
-  assert_true(!reconnected.api_setup_open)
+  assert_false(reconnected.api_setup.is_open())
   // A usable endpoint re-arms the announcement: the next break prompts
   // again even after an earlier "Not now".
   let (_, ready) = update_dev(
@@ -16112,7 +15333,7 @@ test "a dismissal survives the mirror reset a reconnect performs" {
     ),
     reconnected,
   )
-  assert_true(!ready.api_setup_open)
+  assert_false(ready.api_setup.is_open())
   let (_, broken) = update_dev(
     dispatch,
     HostSettingsLoaded(
@@ -16121,7 +15342,7 @@ test "a dismissal survives the mirror reset a reconnect performs" {
     ),
     ready,
   )
-  assert_true(broken.api_setup_open)
+  assert_true(broken.api_setup.is_open())
 }
 
 ///|
@@ -16153,7 +15374,7 @@ test "the composer's BYOK notice outlives a dismissal and reopens the modal" {
     ),
     dismissed,
   )
-  assert_true(reopened.api_setup_open)
+  assert_true(reopened.api_setup.is_open())
   let (_, still_open) = update_dev(
     dispatch,
     HostSettingsLoaded(
@@ -16162,7 +15383,7 @@ test "the composer's BYOK notice outlives a dismissal and reopens the modal" {
     ),
     reopened,
   )
-  assert_true(still_open.api_setup_open)
+  assert_true(still_open.api_setup.is_open())
 }
 
 ///|
@@ -16200,10 +15421,10 @@ test "clearing the mirror never leaves an orphaned setup modal" {
   let dispatch = test_dispatch()
   let open = {
     ..test_model().with_host_endpoint(deepseek_key_saved=false),
-    api_setup_open: true,
+    api_setup: Open,
   }
   let (_, reconnected) = update_dev(dispatch, BridgeReady, open)
-  assert_true(!reconnected.api_setup_open)
+  assert_false(reconnected.api_setup.is_open())
 }
 
 ///|
@@ -16214,17 +15435,17 @@ test "saving from the setup modal stays on the page it opened over" {
   let over_skills = {
     ..test_model().with_host_endpoint(deepseek_key_saved=false),
     management_dialog: Some(Skills),
-    api_setup_open: true,
+    api_setup: Open,
   }
   let (_, typed) = update(dispatch, SetupApiKeyChanged("sk-test"), over_skills)
   let (_, saved) = update(dispatch, SaveApiKey, typed)
   assert_true(saved.management_dialog is Some(Skills))
-  assert_true(!saved.api_setup_open)
+  assert_false(saved.api_setup.is_open())
   // A save that leaves the setup incomplete (Custom, no URL yet) keeps the
   // modal up mid-setup instead of dumping the user on Settings.
   let custom_half = {
     ..test_model().with_host_endpoint(provider=Custom, custom_api_url=""),
-    api_setup_open: true,
+    api_setup: Open,
   }
   let (_, keyed) = update(
     dispatch,
@@ -16233,7 +15454,7 @@ test "saving from the setup modal stays on the page it opened over" {
   )
   let (_, still_open) = update(dispatch, SaveApiKey, keyed)
   assert_true(still_open.screen is Chat)
-  assert_true(still_open.api_setup_open)
+  assert_true(still_open.api_setup.is_open())
 }
 
 ///|
@@ -16241,13 +15462,13 @@ test "saving the key from the setup modal retires it" {
   let dispatch = test_dispatch()
   let open = {
     ..test_model().with_host_endpoint(deepseek_key_saved=false),
-    api_setup_open: true,
+    api_setup: Open,
   }
   let (_, typed) = update(dispatch, SetupApiKeyChanged("sk-test"), open)
   let (_, saved) = update(dispatch, SaveApiKey, typed)
   assert_true(saved.test_endpoint().config(Deepseek).has_api_key)
   assert_true(saved.screen is Chat)
-  assert_true(!saved.api_setup_open)
+  assert_false(saved.api_setup.is_open())
   assert_eq(saved.setup_api_key, "")
 }
 
@@ -16262,18 +15483,18 @@ test "a settled host save that completes the setup closes the modal" {
       custom_api_url="https://ok.example/chat",
     )
     .with_host_settings(mirror => { ..mirror, saves: 1, }),
-    api_setup_open: true,
+    api_setup: Open,
     select_menu: Some(ApiProviderMenu),
   }
   let closed = typing.flush_host_settings(Local)
-  assert_true(!closed.api_setup_open)
+  assert_false(closed.api_setup.is_open())
   assert_true(closed.select_menu is None)
   // The same host reconciliation must not close the API selector when it is
   // owned by the Settings page rather than an open setup modal.
   let page = {
     ..typing,
     management_dialog: Some(Settings(Engine)),
-    api_setup_open: false,
+    api_setup: Armed,
     select_menu: Some(ApiProviderMenu),
   }.flush_host_settings(Local)
   assert_true(page.select_menu == Some(ApiProviderMenu))
@@ -16283,9 +15504,9 @@ test "a settled host save that completes the setup closes the modal" {
       ..HostSettingsMirror::loading(),
       deferred: Some(host_settings(provider="deepseek")),
     }),
-    api_setup_open: true,
+    api_setup: Open,
   }
-  assert_true(still.flush_host_settings(Local).api_setup_open)
+  assert_true(still.flush_host_settings(Local).api_setup.is_open())
 }
 
 ///|
@@ -16314,7 +15535,7 @@ test "a background device's settings broadcast lands on its own mirror" {
   // The form (and the setup modal) keep the focused host's state.
   assert_true(settled.host_settings_mirror() == model.host_settings_mirror())
   assert_true(settled.api_ready())
-  assert_true(!settled.api_setup_open)
+  assert_false(settled.api_setup.is_open())
   guard settled.device_state(background) is Some(dev) &&
     dev.host_settings.current is Some(current) else {
     fail("the background device keeps its own snapshot")
@@ -18941,10 +18162,10 @@ test "Codex sidebar selection uses the main conversation screen" {
       "turns": [],
     },
   })
-  let wide = { ..test_model(), codex, sidebar_open: true, }
+  let wide = { ..test_model(), codex, }.with_sidebar_open(true)
   let (_, opened) = update(dispatch, CodexOpenThread("codex-thread-1"), wide)
   assert_true(opened.screen is Codex)
-  assert_true(opened.sidebar_open)
+  assert_true(opened.sidebar_open())
   assert_true(opened.codex.active_id() is Some("codex-thread-1"))
   assert_true(
     opened.file_panel.owner
@@ -18985,7 +18206,7 @@ test "Codex sidebar selection uses the main conversation screen" {
     wide,
   )
   assert_true(opened_again.screen is Codex)
-  assert_true(opened_again.sidebar_open)
+  assert_true(opened_again.sidebar_open())
   assert_true(opened_again.codex.active_id() is Some("codex-thread-1"))
   assert_true(
     opened_again.file_panel.owner
@@ -19030,15 +18251,12 @@ test "cwd-less Codex tasks keep Files unavailable and use scratch Terminal" {
 ///|
 test "Codex sidebar actions close only the narrow drawer" {
   let dispatch = test_dispatch()
-  let narrow = {
-    ..test_model(),
-    narrow: true,
-    sidebar_open: true,
-    screen: Chat,
-  }
+  let narrow = { ..test_model(), narrow: true, screen: Chat, }.with_sidebar_open(
+    true,
+  )
   let (_, opened) = update(dispatch, OpenCodex, narrow)
   assert_true(opened.screen is Codex)
-  assert_false(opened.sidebar_open)
+  assert_false(opened.sidebar_open())
 
   // Opening a dialog does not turn the underlying blank chat into a
   // different destination. New chat dismisses it without replacing the draft.
@@ -19057,7 +18275,7 @@ test "Codex sidebar actions close only the narrow drawer" {
   let (_, creating) = update(dispatch, NewChat, ready)
   assert_true(creating.screen is Chat)
   assert_true(creating.management_dialog is None)
-  assert_false(creating.sidebar_open)
+  assert_false(creating.sidebar_open())
 
   // Archiving from the shared sidebar acts on that row without changing the
   // OpenSeek conversation currently occupying the main pane.
@@ -23253,10 +22471,10 @@ test "full-screen modals hide the native view and closing restores it" {
     ),
     restored,
   )
-  assert_true(setup.api_setup_open)
+  assert_true(setup.api_setup.is_open())
   assert_true(setup.browser_pane.shown is None)
   let (_, setup_closed) = update(dispatch, DismissApiSetup, setup)
-  assert_false(setup_closed.api_setup_open)
+  assert_false(setup_closed.api_setup.is_open())
   let (_, setup_restored) = update(
     dispatch,
     BrowserPaneMeasured(rect~),

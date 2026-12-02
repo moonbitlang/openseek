@@ -74,13 +74,13 @@ test "Work layout selection is a display preference, not navigation" {
 
 ///|
 test "the narrow drawer stays open across a mode switch" {
-  let work = { ..work_after_cloud(), narrow: true, sidebar_open: true, }
+  let work = { ..work_after_cloud(), narrow: true, }.with_sidebar_open(true)
   let (_, chat) = update(test_dispatch(), SidebarModeSelected(ChatMode), work)
   assert_true(chat.cloud_selected())
-  assert_true(chat.sidebar_open)
+  assert_true(chat.sidebar_open())
   let (_, back) = update(test_dispatch(), SidebarModeSelected(WorkMode), chat)
   assert_false(back.cloud_selected())
-  assert_true(back.sidebar_open)
+  assert_true(back.sidebar_open())
 }
 
 ///|

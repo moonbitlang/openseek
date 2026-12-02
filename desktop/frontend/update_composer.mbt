@@ -193,19 +193,19 @@ fn update_codex_composer_action(
   match action {
     @composer.ModelMenuToggled(..) =>
       if accepted {
-        update_msg(dispatch, ToggleSelectMenu(CodexModelMenu), model)
+        (@cmd.none, model.toggle_select_menu(CodexModelMenu))
       } else {
         (@cmd.none, model)
       }
     @composer.ReasoningMenuToggled(..) =>
       if accepted {
-        update_msg(dispatch, ToggleSelectMenu(CodexReasoningMenu), model)
+        (@cmd.none, model.toggle_select_menu(CodexReasoningMenu))
       } else {
         (@cmd.none, model)
       }
     @composer.SelectMenuDismissed(..) | @composer.PermissionMenuDismissed(..) =>
       if accepted {
-        update_msg(dispatch, CloseSelectMenu, model)
+        (@cmd.none, { ..model, select_menu: None, })
       } else {
         (@cmd.none, model)
       }
@@ -233,7 +233,7 @@ fn update_codex_composer_action(
     }
     @composer.PermissionMenuToggled(..) =>
       if accepted && model.codex.can_open_permission_menu() {
-        update_msg(dispatch, ToggleSelectMenu(CodexPermissionMenu), model)
+        (@cmd.none, model.toggle_select_menu(CodexPermissionMenu))
       } else {
         (@cmd.none, model)
       }
@@ -241,8 +241,7 @@ fn update_codex_composer_action(
       guard accepted else { return (@cmd.none, model) }
       // The menu closes with the choice; Codex applies it, or asks to
       // confirm Full access first.
-      let (_, closed) = update_msg(dispatch, CloseSelectMenu, model)
-      codex_composer_action(dispatch, closed, action)
+      codex_composer_action(dispatch, { ..model, select_menu: None, }, action)
     }
     @composer.ReviewChangesOpened(selection~, ..) =>
       if accepted {
@@ -449,21 +448,20 @@ fn update_cloud_composer_action(
         model.cloud.can_choose_settings(identity.owner.session()) else {
         return (@cmd.none, model)
       }
-      update_msg(
-        dispatch,
-        ToggleSelectMenu(
+      (
+        @cmd.none,
+        model.toggle_select_menu(
           match action {
             @composer.ModelMenuToggled(..) => OpenSeekModelMenu
             @composer.ReasoningMenuToggled(..) => OpenSeekReasoningMenu
             _ => OpenSeekApprovalMenu
           },
         ),
-        model,
       )
     }
     @composer.SelectMenuDismissed(..) => {
       guard selected else { return (@cmd.none, model) }
-      update_msg(dispatch, CloseSelectMenu, model)
+      (@cmd.none, { ..model, select_menu: None, })
     }
     @composer.ApprovalSelected(identity~, ..)
     | @composer.ModelSelected(identity~, ..)
@@ -488,13 +486,10 @@ fn update_cloud_composer_action(
         }
         _ => return (@cmd.none, model)
       }
-      let (close, closed) = update_msg(dispatch, CloseSelectMenu, model)
-      let (save, next) = update_cloud(
-        dispatch,
-        @cloud.Edit(account~, session~, edit~),
-        closed,
-      )
-      (@cmd.batch([close, save]), next)
+      update_cloud(dispatch, @cloud.Edit(account~, session~, edit~), {
+        ..model,
+        select_menu: None,
+      })
     }
     _ => (@cmd.none, model)
   }
@@ -527,11 +522,11 @@ fn update_host_composer_action(
         model,
       )
     @composer.ModelMenuToggled(..) if is_active =>
-      update_msg(dispatch, ToggleSelectMenu(OpenSeekModelMenu), model)
+      (@cmd.none, model.toggle_select_menu(OpenSeekModelMenu))
     @composer.ReasoningMenuToggled(..) if is_active =>
-      update_msg(dispatch, ToggleSelectMenu(OpenSeekReasoningMenu), model)
+      (@cmd.none, model.toggle_select_menu(OpenSeekReasoningMenu))
     @composer.SelectMenuDismissed(..) if is_active =>
-      update_msg(dispatch, CloseSelectMenu, model)
+      (@cmd.none, { ..model, select_menu: None, })
     @composer.ModelSelected(value~, draft~, ..) if is_active =>
       update_msg(dispatch, ModelPicked(value, draft~), model)
     @composer.ReasoningSelected(value~, ..) if is_active => {
@@ -637,10 +632,7 @@ fn update_host_composer_action(
       update_msg(dispatch, ArchiveSession(conv.device, conv.session_id), model)
     @composer.ApiSetupRequested(..) if is_active =>
       if conv.prompt_ready() {
-        (
-          @dialog.show("api-setup-dialog"),
-          { ..model, api_setup_open: true, api_setup_dismissed: false, },
-        )
+        (@cmd.none, { ..model, api_setup: Open, })
       } else {
         update_msg(dispatch, OpenSettingsAt(Engine), model)
       }
@@ -657,10 +649,10 @@ fn update_host_composer_action(
       if conv.is_running() {
         (@cmd.none, model)
       } else {
-        update_msg(dispatch, ToggleSelectMenu(OpenSeekApprovalMenu), model)
+        (@cmd.none, model.toggle_select_menu(OpenSeekApprovalMenu))
       }
     @composer.ApprovalSelected(mode=approval, ..) if is_active => {
-      let (_, closed) = update_msg(dispatch, CloseSelectMenu, model)
+      let closed = { ..model, select_menu: None, }
       guard !conv.is_running() else { return (@cmd.none, closed) }
       // The next start, compaction, or goal carries the choice, and the host
       // gives the conversation a new engine when it differs.

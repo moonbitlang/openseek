@@ -68,11 +68,7 @@ fn new_codex_chat(
     CodexDraftRotation::{ cwd, revision: model.navigation.revision, }.rotate(
       dispatch,
     ),
-    {
-      ..model,
-      screen: Codex,
-      sidebar_open: model.sidebar_open && !model.narrow,
-    },
+    { ..model.with_drawer_closed(), screen: Codex, },
   )
 }
 

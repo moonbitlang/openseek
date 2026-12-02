@@ -72,14 +72,7 @@ fn open_cloud_subagent(
     |> ignore
   })
   (
-    @cmd.batch([
-      if model.cloud_subagents is None {
-        @dialog.show(CloudSubagentsDialog)
-      } else {
-        @cmd.none
-      },
-      read,
-    ]),
+    read,
     {
       ..model,
       cloud_subagents_generation: generation,
