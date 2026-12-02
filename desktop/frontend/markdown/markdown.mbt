@@ -53,7 +53,11 @@ fn render_markdown(
   user_preview~ : Bool = false,
 ) -> Array[@html.Html] {
   @js.Error_::wrap(() => {
-    let doc = @cmark.Doc::from_string(source, strict=false)
+    let doc = @cmark.Doc::from_string(
+      source,
+      strict=false,
+      math_delimiters=Both,
+    )
     let render = MarkdownRender::{
       locale,
       defs: doc.defs,

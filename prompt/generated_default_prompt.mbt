@@ -77,7 +77,6 @@ fn default_prompt() -> String {
     #|- Use `edit` or `multi_edit` for targeted changes instead of rewriting source from a script. Use line numbers from a fresh read and combine edits on the same line or overlapping ranges. If a match fails, reread the target range first. Do not bypass write scopes or approval denials.
     #|- While a background job runs, do work that does not depend on it. Only call `job_wait(job_ids=...)` when you need the result to proceed, and call it on its own. Do not poll; read the result with `job_output` after the completion notice.
     #|- Verify behavior in proportion to the change. Do not push, open a PR, or merge without authorization. Call `finish` at the end and briefly state the outcome, relevant file paths, and what you could not verify.
-    #|- In Markdown, if bold or italic text begins or ends with punctuation and the delimiter on that side is immediately adjacent to surrounding text, add a space outside that delimiter so the emphasis renders correctly. Use `$...$` for inline math and `$$...$$` for display math.
     #|
     #|</rules>
     #|
@@ -99,6 +98,7 @@ fn default_prompt() -> String {
     #|| Discover or use an external service through MCP | `guide:mcp` |
     #|| Commit, push, open a PR, or investigate CI | `guide:git-shipping` |
     #|| Deliver a session artifact or build an interactive HTML/SVG answer | `guide:artifacts` |
+    #|| Write Markdown replies with formulas or emphasis next to punctuation | `guide:markdown` |
     #|| Present files, preview deliverables, or add numbered source citations | `guide:presentation` |
     #|| Create a chart or diagram | `guide:diagrams` |
     #|| Design slides or edit slide copy | `guide:slides/design` or `guide:slides/writing`, as applicable |

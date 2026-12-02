@@ -164,6 +164,22 @@ test "math text has a source owner and participates in section folding" {
 }
 
 ///|
+test "LaTeX delimiters reach the math renderer with source mapping enabled" {
+  let formulas : Array[(String, Bool)] = []
+  let source = "Inline \\(x < y\\).\n\n\\[\nx > y\n\\]"
+  ignore(
+    @markdown.render_markdown(source, source_mapping=true, render_math=(
+      tex,
+      display,
+    ) => {
+      formulas.push((tex.trim().to_owned(), display))
+      "<span>formula</span>"
+    }),
+  )
+  assert_eq(formulas, [("x < y", false), ("x > y", true)])
+}
+
+///|
 test "an owned code renderer writes source boundaries on its existing root" {
   let rendered = @markdown.render_markdown(
     "```custom\ncode\n```",
