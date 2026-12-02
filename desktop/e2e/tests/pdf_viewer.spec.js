@@ -190,6 +190,8 @@ test('encrypted PDFs retry incorrect passwords and release a cancelled session',
   await openFile(app, 'encrypted.pdf');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('alert')).toBeHidden();
+  // Chromium autofill can emit a bubbling keydown with no KeyboardEvent data.
+  await input.evaluate(field => field.dispatchEvent(new Event('keydown', { bubbles: true })));
   await input.fill('incorrect');
   await dialog.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('Incorrect password.');
