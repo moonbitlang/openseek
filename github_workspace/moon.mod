@@ -3,7 +3,7 @@ name = "moonbitlang/github_workspace"
 version = "0.1.2"
 
 import {
-  "moonbitlang/x@0.5.7",
+  "moonbitlang/x@0.5.9",
 }
 
 license = "Apache-2.0"
