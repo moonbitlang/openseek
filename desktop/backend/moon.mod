@@ -4,17 +4,17 @@ version = "0.1.5"
 
 import {
   "moonbitlang/moon_workspace@0.1.0",
-  "moonbitlang/github_workspace@0.1.0",
+  "moonbitlang/github_workspace@0.1.2",
   "moonbitlang/openseek_connectors@0.1.0",
   "tonyfettes/url@0.3.5",
   "moonbitlang/jsonl@0.2.1",
   "moonbitlang/openseek_protocol@0.4.4",
   "moonbit-community/pty@0.4.4",
-  "moonbitlang/x@0.5.7",
-  "moonbitlang/async@0.22.10",
-  "moonbitlang/moonback@0.8.10",
+  "moonbitlang/x@0.5.9",
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/moonback@0.8.11",
   "tonyfettes/xlog@0.5.1",
-  "moonbitlang/openseek@0.8.1",
+  "moonbitlang/openseek@0.8.2",
   "openseek_desktop@0.1.5",
   "Yoorkin/multipart@0.2.2",
 }
