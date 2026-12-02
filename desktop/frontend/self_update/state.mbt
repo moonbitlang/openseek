@@ -401,15 +401,3 @@ test "staged version comes from host and explicit failures record localized mess
     malformed is CheckFailed(message~) && message.contains("not json"),
   )
 }
-
-///|
-pub extend State with Debug::{to_repr}
-
-///|
-pub extend State with Eq::{equal, not_equal}
-
-///|
-pub extend Effect with Debug::{to_repr}
-
-///|
-pub extend Effect with Eq::{equal, not_equal}
