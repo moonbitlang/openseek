@@ -2,7 +2,7 @@
 package "moonbitlang/openseek/version"
 
 // Values
-pub const VERSION : String = "0.8.2"
+pub const VERSION : String = "0.8.3"
 
 // Errors
 
