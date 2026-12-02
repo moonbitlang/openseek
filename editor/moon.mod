@@ -26,7 +26,7 @@ import {
   "moonbit-community/casefold@0.1.7",
   "moonbit-community/diago@0.4.5",
   "moonbitlang/async@0.22.11",
-  "moonbit-community/rabbita@0.17.2",
+  "moonbit-community/rabbita@0.18.0",
   "moonbitlang/x@0.5.9",
   "moonbit-community/uml@0.4.4",
   "moonbitlang/lexer@0.4.5",

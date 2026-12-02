@@ -629,7 +629,7 @@ fn diagram_viewport_test_icon_class(
   node_name : String,
 ) -> String {
   let button = diagram_viewport_test_node(lifetime, index, node_name)
-  match button.get_first_child().to_element() {
+  match button.get_first_child().bind(@rdom.Node::to_element) {
     Some(icon) => element_attribute_or_empty(icon, "class")
     None => ""
   }

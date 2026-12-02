@@ -99,7 +99,9 @@ test('a late transcript response cannot replace the selected child', async ({ pa
   const requested = page.waitForRequest(base + '/' + first);
   await chips.nth(0).click();
   await requested;
+  await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
   await chips.nth(1).click();
   await expect(dialog).toContainText('Current selection');
   const finished = page.waitForEvent('requestfinished', request => request.url() === base + '/' + first);
