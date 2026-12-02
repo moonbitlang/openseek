@@ -803,6 +803,10 @@
   --markdown-note-size: var(--font-size-sm);
 }
 
+.msg .msg-content.markdown > p + p {
+  margin-block-start: 1em;
+}
+
 /* Skip offscreen blocks inside multi-block replies so window resize and
    right-drawer motion only rewrap content near the viewport. Single-block
    replies already skip at `.stream > *`. Leave diagrams, embedded artifacts,
