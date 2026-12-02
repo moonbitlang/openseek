@@ -87,13 +87,14 @@ Use a command's `--help` to check its arguments. Look up MoonBit APIs with `moon
 
 Set `ptc=false` when the current tool supports `ptc`; otherwise omit it.
 
+Before writing a reply, read `guide:markdown`.
+
 | Task | Guide |
 | --- | --- |
 | Develop or refactor a MoonBit project | `guide:moonbit-development` |
 | Discover or use an external service through MCP | `guide:mcp` |
 | Commit, push, open a PR, or investigate CI | `guide:git-shipping` |
 | Deliver a session artifact or build an interactive HTML/SVG answer | `guide:artifacts` |
-| Write Markdown replies with formulas or emphasis next to punctuation | `guide:markdown` |
 | Present files, preview deliverables, or add numbered source citations | `guide:presentation` |
 | Create a chart or diagram | `guide:diagrams` |
 | Design slides or edit slide copy | `guide:slides/design` or `guide:slides/writing`, as applicable |
