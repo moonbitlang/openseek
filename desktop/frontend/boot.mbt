@@ -521,7 +521,7 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     conversation,
   }
   {
-    update: self.emit(UpdateClicked),
+    update: self.emit(SelfUpdate(ActionClicked)),
     search: @cmd.Emit(msg => self.emit(SessionSearch(msg))),
     open_schedules: self.emit(OpenSchedules),
     open_skills: self.emit(OpenSkills),

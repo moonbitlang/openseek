@@ -2511,253 +2511,7 @@ fn update_msg(
       (@cmd.none, { ..model, remote_access_error: Some(message), })
     AppInfoLoaded(version~, console_url~) =>
       (@cmd.none, { ..model, app_version: version, console_url, })
-    CheckForUpdates =>
-      // A user-initiated check; never stacks on an in-flight one, never
-      // interrupts a download already underway, and never clobbers a staged
-      // download waiting for its restart.
-      if model.update_ux
-        is (CheckingForUpdate
-        | ConfirmingRestart(..)
-        | DownloadingUpdate(..)
-        | UpdateReady(..)
-        | RestartingForUpdate(..)) {
-        (@cmd.none, model)
-      } else {
-        (
-          check_for_updates(dispatch, explicit=true),
-          { ..model, update_ux: CheckingForUpdate, },
-        )
-      }
-    UpdateCheckFinished(result~, explicit~) => {
-      // A stale reply must not clobber a flow the user has since started
-      // (confirming, downloading); only the waiting states accept results.
-      guard model.update_ux
-        is (UpdateUnknown
-        | CheckingForUpdate
-        | UpToDate
-        | UpdateCheckFailed(..)) else {
-        return (@cmd.none, model)
-      }
-      match result {
-        CheckFound(version~, installable=true, ..) =>
-          // An installable release downloads itself — restarting into it
-          // stays the user's call.
-          (
-            download_update(dispatch),
-            {
-              ..model,
-              update_ux: DownloadingUpdate(version~, progress={
-                downloaded_bytes: 0,
-                total_bytes: None,
-              }),
-            },
-          )
-        CheckFound(version~, installable=false, unavailable_reason~) => {
-          let (cmd, next) = if unavailable_reason is Some(reason) {
-            model.notify_error(dispatch, reason)
-          } else {
-            (@cmd.none, model)
-          }
-          (
-            cmd,
-            { ..next, update_ux: UpdateAvailable(version~, installable=false), },
-          )
-        }
-        CheckManualUpdate(version~, download_url~, message~) => {
-          let (cmd, next) = if !explicit && message is Some(text) {
-            model.notify_error(dispatch, text)
-          } else {
-            (@cmd.none, model)
-          }
-          (
-            cmd,
-            {
-              ..next,
-              update_ux: ManualUpdateRequired(version~, download_url~, message~),
-            },
-          )
-        }
-        CheckUpToDate =>
-          (
-            @cmd.none,
-            {
-              ..model
-              // Only worth stating when the user asked; a quiet startup
-              // check leaves nothing behind.
-              ,
-              update_ux: if explicit {
-                UpToDate
-              } else {
-                UpdateUnknown
-              },
-            },
-          )
-        CheckUnreachable(reason~) =>
-          // Offline is routine for the app, an answer for the user.
-          if explicit {
-            (
-              @cmd.none,
-              {
-                ..model,
-                update_ux: UpdateCheckFailed(
-                  message=notice_text(
-                    model.locale,
-                    UpdateServer(reason.to_string()),
-                  ),
-                ),
-              },
-            )
-          } else {
-            (@cmd.none, { ..model, update_ux: UpdateUnknown, })
-          }
-        CheckMalformed(reason~) =>
-          // A garbage manifest also happens under captive portals, so the
-          // app asking stays quiet (the host logged it); the user asking
-          // gets the truth.
-          if explicit {
-            (
-              @cmd.none,
-              {
-                ..model,
-                update_ux: UpdateCheckFailed(
-                  message=notice_text(
-                    model.locale,
-                    UpdateReply(reason.to_string()),
-                  ),
-                ),
-              },
-            )
-          } else {
-            (@cmd.none, { ..model, update_ux: UpdateUnknown, })
-          }
-        CheckInstallInterrupted(version~) => {
-          let (cmd, next) = model.notify_error(
-            dispatch,
-            @settings.text(model.locale, InstallInterrupted(version)),
-          )
-          (
-            cmd,
-            { ..next, update_ux: UpdateAvailable(version~, installable=true), },
-          )
-        }
-        CheckBroken(version~, reason~) => {
-          // A broken package entry can only be the publisher's fault:
-          // loud both ways.
-          let message = "MoonBit 365 \{version} is published but its package is unusable: \{reason}"
-          let (cmd, next) = if explicit {
-            (@cmd.none, model)
-          } else {
-            model.notify_error(dispatch, message)
-          }
-          (cmd, { ..next, update_ux: UpdateCheckFailed(message~), })
-        }
-      }
-    }
-    UpdateClicked =>
-      // The one accent button walks the whole flow: from an offer it retries
-      // the download (harmless while conversations run), from a staged
-      // download it restarts — asking first when that would cut a
-      // conversation off. The button does not render in other states, but a
-      // stale click must not restart a download or replay an apply.
-      match model.update_ux {
-        UpdateAvailable(version~, installable=true) =>
-          (
-            download_update(dispatch),
-            {
-              ..model,
-              update_ux: DownloadingUpdate(version~, progress={
-                downloaded_bytes: 0,
-                total_bytes: None,
-              }),
-            },
-          )
-        ManualUpdateRequired(download_url~, ..) =>
-          (open_external_link(dispatch, download_url), model)
-        UpdateReady(version~) =>
-          if model.any_conversation_busy() {
-            (@cmd.none, { ..model, update_ux: ConfirmingRestart(version~), })
-          } else {
-            (
-              apply_update(dispatch),
-              { ..model, update_ux: RestartingForUpdate(version~), },
-            )
-          }
-        _ => (@cmd.none, model)
-      }
-    ConfirmUpdateRestart =>
-      if model.update_ux is ConfirmingRestart(version~) {
-        (
-          apply_update(dispatch),
-          { ..model, update_ux: RestartingForUpdate(version~), },
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    CancelUpdateRestart =>
-      if model.update_ux is ConfirmingRestart(version~) {
-        // The download already happened; declining the restart just parks
-        // the staged release until the user is ready.
-        (@cmd.none, { ..model, update_ux: UpdateReady(version~), })
-      } else {
-        (@cmd.none, model)
-      }
-    UpdateDownloadProgress(downloaded_bytes~, total_bytes~) =>
-      if model.update_ux is DownloadingUpdate(version~, ..) {
-        (
-          @cmd.none,
-          {
-            ..model,
-            update_ux: DownloadingUpdate(version~, progress={
-              downloaded_bytes,
-              total_bytes,
-            }),
-          },
-        )
-      } else {
-        // A late event must not revive a completed, failed, or never-started
-        // download after the UI has moved to another state.
-        (@cmd.none, model)
-      }
-    UpdateDownloaded(version~) =>
-      if model.update_ux is DownloadingUpdate(..) {
-        // Staged, not applied: swapping the bundle under the running app
-        // waits for the user's restart, so nothing is pulled out from
-        // beneath the process (or the person) mid-flight. The version shown
-        // from here on is the one the host actually staged — its deliberate
-        // re-check may have picked up a release newer than the one this
-        // flow started from.
-        (@cmd.none, { ..model, update_ux: UpdateReady(version~), })
-      } else {
-        (@cmd.none, model)
-      }
-    UpdateFailed(message~) => {
-      // A failed download can be retried. A failed swap means the preflight
-      // no longer considers this location replaceable, so withdraw the
-      // button until a fresh check says otherwise. Both failures say why.
-      let (cmd, next) = model.notify_error(dispatch, message)
-      let update_ux = match next.update_ux {
-        DownloadingUpdate(version~, ..) =>
-          UpdateAvailable(version~, installable=true)
-        RestartingForUpdate(version~) =>
-          UpdateAvailable(version~, installable=false)
-        other => other
-      }
-      (cmd, { ..next, update_ux, })
-    }
-    UpdateRestartReply(reply) =>
-      if model.update_ux is RestartingForUpdate(version~) {
-        match reply {
-          CloseWindow => (close_window(), model)
-          RestartRequested =>
-            (@cmd.none, { ..model, update_ux: UpdateReady(version~), })
-          RetryRestart(reason~) =>
-            { ..model, update_ux: UpdateReady(version~), }.notify_error(
-              dispatch, reason,
-            )
-        }
-      } else {
-        (@cmd.none, model)
-      }
+    SelfUpdate(msg) => apply_self_update(dispatch, model, msg)
     OpenLocalApiSettings => {
       let (cmd, focused) = focus_channel(dispatch, model, Local)
       (
@@ -5518,7 +5272,12 @@ fn update_device_msg(
         if model.is_desktop {
           commands.push(fetch_system_appearance(dispatch))
           commands.push(model.fetch_app_info(dispatch))
-          commands.push(check_for_updates(dispatch, explicit=false))
+          commands.push(
+            @self_update.check_for_updates(
+              dispatch.map(m => SelfUpdate(m)),
+              explicit=false,
+            ),
+          )
           commands.push(fetch_remote_status(dispatch))
         }
       }
@@ -20040,371 +19799,67 @@ test "AppInfoLoaded replaces the displayed package version idempotently" {
 }
 
 ///|
-test "a check finding an installable release downloads it by itself" {
+test "self_update shell wiring surfaces notifications and checks busy conversations" {
   let dispatch = test_dispatch()
-  let found = CheckFound(
-    version="0.2.0",
-    installable=true,
-    unavailable_reason=None,
-  )
-  // The quiet startup check and the user asking from Settings download the
-  // same way; only the restart waits for a click.
-  for explicit in [false, true] {
-    let (_, next) = update(
-      dispatch,
-      UpdateCheckFinished(result=found, explicit~),
-      test_model(),
-    )
-    assert_true(next.update_ux is DownloadingUpdate(version="0.2.0", ..))
-    assert_eq(next.notifications.length(), 0)
-  }
-}
-
-///|
-test "an unavailable startup update reports why without offering Update" {
-  let dispatch = test_dispatch()
-  let model = test_model()
-  let msg = UpdateCheckFinished(
-    result=CheckFound(
-      version="0.2.0",
-      installable=false,
-      unavailable_reason=Some("Move MoonBit365.app to Applications."),
-    ),
-    explicit=false,
-  )
-  let (_, first) = update(dispatch, msg, model)
-  let (_, replayed) = update(dispatch, msg, model)
-  for result in [first, replayed] {
-    assert_true(
-      result.update_ux is UpdateAvailable(version="0.2.0", installable=false),
-    )
-    assert_eq(result.notifications.length(), 1)
-    inspect(
-      result.notifications[0].message.text(English),
-      content="Move MoonBit365.app to Applications.",
-    )
-    assert_eq(result.notification_seq, 1)
-  }
-}
-
-///|
-test "a package-less release stays informational" {
-  let dispatch = test_dispatch()
-  let (_, model) = update(
+  let (_, unavailable) = update(
     dispatch,
-    UpdateCheckFinished(
-      result=CheckFound(
-        version="0.2.0",
-        installable=false,
-        unavailable_reason=None,
+    SelfUpdate(
+      CheckFinished(
+        result=Available(
+          version="0.2.0",
+          installable=false,
+          unavailable_reason=Some("Move MoonBit365.app to Applications."),
+        ),
+        explicit=false,
       ),
-      explicit=false,
     ),
     test_model(),
   )
-  assert_true(
-    model.update_ux is UpdateAvailable(version="0.2.0", installable=false),
+  assert_eq(unavailable.notifications.length(), 1)
+  inspect(
+    unavailable.notifications[0].message.text(English),
+    content="Move MoonBit365.app to Applications.",
   )
-  assert_eq(model.notifications.length(), 0)
-}
-
-///|
-test "quiet startup outcomes leave no trace; explicit ones answer" {
-  let dispatch = test_dispatch()
-  for
-    result in [
-      CheckUpToDate,
-      CheckUnreachable(reason="offline"),
-      CheckMalformed(reason="not json"),
-    ] {
-    let (_, silent) = update(
-      dispatch,
-      UpdateCheckFinished(result~, explicit=false),
-      test_model(),
-    )
-    assert_true(silent.update_ux is UpdateUnknown)
-    assert_eq(silent.notifications.length(), 0)
-  }
-  let (_, ok) = update(
+  assert_eq(unavailable.notification_seq, 1)
+  // Running conversations gate restart behind the confirmation modal.
+  let (_, downloading) = update(
     dispatch,
-    UpdateCheckFinished(result=CheckUpToDate, explicit=true),
-    test_model(),
-  )
-  assert_true(ok.update_ux is UpToDate)
-  let (_, offline) = update(
-    dispatch,
-    UpdateCheckFinished(
-      result=CheckUnreachable(reason="offline"),
-      explicit=true,
-    ),
-    test_model(),
-  )
-  assert_true(
-    offline.update_ux is UpdateCheckFailed(..) &&
-    offline.update_ux is UpdateCheckFailed(message~) &&
-    message.contains("offline"),
-  )
-}
-
-///|
-test "a broken package entry is loud even when the app asked" {
-  let dispatch = test_dispatch()
-  let (_, model) = update(
-    dispatch,
-    UpdateCheckFinished(
-      result=CheckBroken(version="0.2.0", reason="url is not https"),
-      explicit=false,
-    ),
-    test_model(),
-  )
-  assert_eq(model.notifications.length(), 1)
-  assert_true(
-    model.notifications[0].message.text(English).contains("url is not https"),
-  )
-  assert_true(model.update_ux is UpdateCheckFailed(..))
-}
-
-///|
-test "manual update stores the download link and surfaces migration notices" {
-  let dispatch = test_dispatch()
-  let (_, with_notice) = update(
-    dispatch,
-    UpdateCheckFinished(
-      result=CheckManualUpdate(
-        version="0.3.0",
-        download_url="https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
-        message=Some("Download the new installer."),
+    SelfUpdate(
+      CheckFinished(
+        result=Available(
+          version="0.2.0",
+          installable=true,
+          unavailable_reason=None,
+        ),
+        explicit=false,
       ),
-      explicit=false,
     ),
-    test_model(),
-  )
-  assert_true(
-    with_notice.update_ux
-    is ManualUpdateRequired(
-      version="0.3.0",
-      download_url="https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
-      message=Some("Download the new installer."),
-    ),
-  )
-  assert_eq(with_notice.notifications.length(), 1)
-  let (_, clicked) = update(dispatch, UpdateClicked, with_notice)
-  assert_true(clicked.update_ux == with_notice.update_ux)
-  // A plain manual download (for example Windows) stays quiet on startup.
-  let (_, quiet) = update(
-    dispatch,
-    UpdateCheckFinished(
-      result=CheckManualUpdate(
-        version="0.3.0",
-        download_url="https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365-windows-x64-setup.exe",
-        message=None,
-      ),
-      explicit=false,
-    ),
-    test_model(),
-  )
-  assert_eq(quiet.notifications.length(), 0)
-  assert_true(quiet.update_ux is ManualUpdateRequired(version="0.3.0", ..))
-  // A late background failure cannot clear an already-resolved manual offer.
-  let (_, preserved) = update(
-    dispatch,
-    UpdateCheckFinished(
-      result=CheckUnreachable(reason="timed out"),
-      explicit=false,
-    ),
-    quiet,
-  )
-  assert_true(preserved.update_ux == quiet.update_ux)
-}
-
-///|
-test "a finished download stages the release; restarting stays a click away" {
-  let dispatch = test_dispatch()
-  let downloading = {
-    ..test_model(),
-    update_ux: DownloadingUpdate(version="0.2.0", progress={
-      downloaded_bytes: 0,
-      total_bytes: None,
-    }),
-  }
-  let progress = UpdateDownloadProgress(
-    downloaded_bytes=42,
-    total_bytes=Some(100),
-  )
-  let (_, progressed) = update(dispatch, progress, downloading)
-  let (_, replayed) = update(dispatch, progress, downloading)
-  assert_true(progressed.update_ux == replayed.update_ux)
-  assert_true(
-    progressed.update_ux
-    is DownloadingUpdate(
-      version="0.2.0",
-      progress={ downloaded_bytes: 42, total_bytes: Some(100), },
-    ),
-  )
-  // Downloaded stages the release instead of swapping it: restarting is the
-  // user's call.
-  let (_, staged) = update(
-    dispatch,
-    UpdateDownloaded(version="0.2.0"),
-    progressed,
-  )
-  assert_true(staged.update_ux is UpdateReady(version="0.2.0"))
-  // With nothing running, the restart click applies immediately.
-  let (_, clicked) = update(dispatch, UpdateClicked, staged)
-  assert_true(clicked.update_ux is RestartingForUpdate(version="0.2.0"))
-}
-
-///|
-test "the staged version comes from the host, not the stale check" {
-  let dispatch = test_dispatch()
-  let downloading = {
-    ..test_model(),
-    update_ux: DownloadingUpdate(version="0.2.0", progress={
-      downloaded_bytes: 0,
-      total_bytes: None,
-    }),
-  }
-  // The host's download-time re-check staged a release newer than the one
-  // this flow started from; the notification's version wins.
-  let (_, staged) = update(
-    dispatch,
-    UpdateDownloaded(version="0.2.1"),
-    downloading,
-  )
-  assert_true(staged.update_ux is UpdateReady(version="0.2.1"))
-}
-
-///|
-test "clicking the restored offer retries the download" {
-  let dispatch = test_dispatch()
-  let available = {
-    ..test_model(),
-    update_ux: UpdateAvailable(version="0.2.0", installable=true),
-  }
-  // A retry starts the download again; it is harmless while conversations
-  // run, so it does not ask first.
-  let (_, clicked) = update(dispatch, UpdateClicked, available)
-  assert_true(clicked.update_ux is DownloadingUpdate(version="0.2.0", ..))
-}
-
-///|
-test "a staged release survives stale check replies and re-check clicks" {
-  let dispatch = test_dispatch()
-  let staged = { ..test_model(), update_ux: UpdateReady(version="0.2.0"), }
-  let (_, after_reply) = update(
-    dispatch,
-    UpdateCheckFinished(result=CheckUpToDate, explicit=false),
-    staged,
-  )
-  assert_true(after_reply.update_ux is UpdateReady(version="0.2.0"))
-  let (_, after_click) = update(dispatch, CheckForUpdates, staged)
-  assert_true(after_click.update_ux is UpdateReady(version="0.2.0"))
-}
-
-///|
-test "restarting asks first while a conversation runs" {
-  let dispatch = test_dispatch()
-  let busy = {
-    ..test_model().replace_conversation({
+    test_model().replace_conversation({
       ..test_conversation(),
       run: Starting(submission_id="pending-update"),
     }),
-    update_ux: UpdateReady(version="0.2.0"),
-  }
-  let (_, asked) = update(dispatch, UpdateClicked, busy)
-  assert_true(asked.update_ux is ConfirmingRestart(version="0.2.0"))
-  // Cancel parks the staged release; confirm applies it.
-  let (_, kept) = update(dispatch, CancelUpdateRestart, asked)
-  assert_true(kept.update_ux is UpdateReady(version="0.2.0"))
-  let (_, confirmed) = update(dispatch, ConfirmUpdateRestart, asked)
-  assert_true(confirmed.update_ux is RestartingForUpdate(version="0.2.0"))
-}
-
-///|
-test "a failed download says why and restores the offer" {
-  let dispatch = test_dispatch()
-  let downloading = {
-    ..test_model(),
-    update_ux: DownloadingUpdate(version="0.2.0", progress={
-      downloaded_bytes: 42,
-      total_bytes: Some(100),
-    }),
-  }
-  let (_, failed) = update(
+  )
+  let (_, staged) = update(
     dispatch,
-    UpdateFailed(message="digest mismatch"),
+    SelfUpdate(Downloaded(version="0.2.0")),
     downloading,
   )
-  assert_eq(failed.notifications.length(), 1)
-  assert_true(
-    failed.notifications[0].message.text(English).contains("digest mismatch"),
-  )
-  assert_true(
-    failed.update_ux is UpdateAvailable(version="0.2.0", installable=true),
-  )
-}
-
-///|
-test "a failed apply says why and withdraws the offer" {
-  let dispatch = test_dispatch()
-  let restarting = {
-    ..test_model(),
-    update_ux: RestartingForUpdate(version="0.2.0"),
-  }
-  let msg = UpdateFailed(message="the app location became read-only")
-  let (_, first) = update(dispatch, msg, restarting)
-  let (_, replayed) = update(dispatch, msg, restarting)
-  for failed in [first, replayed] {
-    assert_eq(failed.notifications.length(), 1)
-    assert_true(
-      failed.notifications[0].message.text(English).contains("read-only"),
-    )
-    assert_eq(failed.notification_seq, 1)
-    assert_true(
-      failed.update_ux is UpdateAvailable(version="0.2.0", installable=false),
-    )
-  }
-}
-
-///|
-test "a stale check reply cannot clobber a download in flight" {
-  let dispatch = test_dispatch()
-  let downloading = {
-    ..test_model(),
-    update_ux: DownloadingUpdate(version="0.2.0", progress={
-      downloaded_bytes: 42,
-      total_bytes: Some(100),
-    }),
-  }
-  let (_, next) = update(
-    dispatch,
-    UpdateCheckFinished(result=CheckUpToDate, explicit=false),
-    downloading,
-  )
-  assert_true(next.update_ux is DownloadingUpdate(version="0.2.0", ..))
-}
-
-///|
-test "late update progress cannot revive an available release" {
-  let dispatch = test_dispatch()
-  let available = {
-    ..test_model(),
-    update_ux: UpdateAvailable(version="0.2.0", installable=true),
-  }
-  let msg = UpdateDownloadProgress(downloaded_bytes=42, total_bytes=Some(100))
-  let (_, first) = update(dispatch, msg, available)
-  let (_, replayed) = update(dispatch, msg, available)
-  assert_true(first.update_ux == available.update_ux)
-  assert_true(replayed.update_ux == available.update_ux)
+  let (_, asked) = update(dispatch, SelfUpdate(ActionClicked), staged)
+  assert_true(asked.self_update.confirming_restart())
+  let (_, kept) = update(dispatch, SelfUpdate(CancelRestart), asked)
+  assert_false(kept.self_update.confirming_restart())
 }
 
 ///|
 test "switching the chat provider leaves the update answer alone" {
   let dispatch = test_dispatch()
-  let available = {
-    ..test_model(),
-    update_ux: UpdateAvailable(version="0.2.0", installable=true),
-  }
+  let (_, available) = update(
+    dispatch,
+    SelfUpdate(
+      CheckFinished(result=InstallInterrupted(version="0.2.0"), explicit=false),
+    ),
+    test_model(),
+  )
   // A retired hosted-provider value lands on the BYOK default and the
   // update channel no longer derives from the chat provider.
   let (_, switched) = update(
@@ -20413,10 +19868,10 @@ test "switching the chat provider leaves the update answer alone" {
     available,
   )
   assert_true(switched.api_provider() is Deepseek)
-  assert_true(switched.update_ux is UpdateAvailable(..))
+  assert_eq(switched.self_update, available.self_update)
   let (_, kept) = update(dispatch, ProviderChanged("custom"), available)
   assert_true(kept.api_provider() is Custom)
-  assert_true(kept.update_ux is UpdateAvailable(..))
+  assert_eq(kept.self_update, available.self_update)
 }
 
 ///|
@@ -23037,43 +22492,4 @@ fn open_host_import(
       navigation: { ..model.navigation, phase: Waiting, sessions: None, },
     },
   )
-}
-
-///|
-test "Windows keeps a prepared restart retryable when Proton owns the quit" {
-  let dispatch = test_dispatch()
-  let starting = {
-    ..test_model(),
-    update_ux: RestartingForUpdate(version="0.2.0"),
-  }
-  for
-    reply in [
-      @protocol.ApplyUpdateReply::RestartRequested,
-      RetryRestart(reason="busy"),
-    ] {
-    let (_, after) = update(dispatch, UpdateRestartReply(reply), starting)
-    assert_true(after.update_ux is UpdateReady(version="0.2.0"))
-    assert_eq(
-      after.notifications.length(),
-      if reply is RetryRestart(..) {
-        1
-      } else {
-        0
-      },
-    )
-    let (_, stale) = update(dispatch, UpdateRestartReply(reply), after)
-    assert_eq(stale.notifications.length(), after.notifications.length())
-  }
-  let (_, reopened) = update(
-    dispatch,
-    UpdateCheckFinished(
-      result=CheckInstallInterrupted(version="0.2.0"),
-      explicit=false,
-    ),
-    test_model(),
-  )
-  assert_true(
-    reopened.update_ux is UpdateAvailable(version="0.2.0", installable=true),
-  )
-  assert_eq(reopened.notifications.length(), 1)
 }

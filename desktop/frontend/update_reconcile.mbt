@@ -20,7 +20,7 @@ fn covering_overlay(model : Model) -> Bool {
   model.delete_confirm is Open(_) ||
   model.quick_open.is_open() ||
   model.api_setup.is_open() ||
-  model.update_ux is ConfirmingRestart(_) ||
+  model.self_update.confirming_restart() ||
   // Best effort: with the bridge gone the hide op may not deliver.
   model.bridge_state() is BridgeLost(_)
 }
@@ -214,9 +214,9 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       model.archive_confirm is Some(_),
     ),
     (
-      "update-restart-dialog",
-      previous.update_ux is ConfirmingRestart(_),
-      model.update_ux is ConfirmingRestart(_),
+      @self_update.RestartDialogId,
+      previous.self_update.confirming_restart(),
+      model.self_update.confirming_restart(),
     ),
   ]
   let ops : Array[NativeDialogOp] = []

@@ -1,0 +1,51 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/self_update"
+
+import {
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/html",
+  "moonbitlang/core/debug",
+  "openseek_desktop/frontend/i18n",
+  "openseek_desktop/protocol",
+}
+
+// Values
+pub const RestartDialogId : String = "update-restart-dialog"
+
+pub fn check_for_updates(@cmd.Emit[Msg], explicit~ : Bool) -> @cmd.Cmd
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Effect {
+  NotifyError(String)
+  OpenExternalLink(String)
+  CloseWindow
+}
+
+pub(all) enum Msg {
+  CheckRequested
+  CheckFinished(result~ : @protocol.CheckUpdateReply, explicit~ : Bool)
+  ActionClicked
+  ConfirmRestart
+  CancelRestart
+  DownloadProgress(downloaded_bytes~ : Int64, total_bytes~ : Int64?)
+  Downloaded(version~ : String)
+  Failed(message~ : String)
+  RestartReply(@protocol.ApplyUpdateReply)
+}
+
+#derive(Eq, @debug.Debug)
+type State
+pub fn State::State() -> Self
+pub fn State::confirm_restart_modal(Self, @cmd.Emit[Msg], locale? : @i18n.Locale) -> @html.Html
+pub fn State::confirming_restart(Self) -> Bool
+pub fn State::settings_controls(Self, @cmd.Emit[Msg], locale? : @i18n.Locale) -> Array[@html.Html]
+pub fn State::sidebar_enabled(Self) -> Bool
+pub fn State::sidebar_label(Self, locale? : @i18n.Locale) -> String?
+pub fn State::update(Self, @cmd.Emit[Msg], Msg, locale? : @i18n.Locale, any_conversation_busy? : Bool) -> (@cmd.Cmd, Self, Effect?)
+
+// Type aliases
+
+// Traits
