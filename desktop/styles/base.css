@@ -262,6 +262,10 @@ samp,
   background: var(--color-bg-select-option-hover);
 }
 
+.custom-select-option[aria-selected="true"] {
+  background: transparent;
+}
+
 .custom-select-option-label {
   min-width: 0;
   overflow-wrap: anywhere;

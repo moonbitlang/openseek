@@ -75,11 +75,11 @@
   overflow-wrap: anywhere;
 }
 
-.menu-option[data-slot="select-item"][aria-selected="true"]:not(:disabled) {
-  --rui-menu-item-bg: var(--color-bg-subtle);
+.menu-option[data-slot="select-item"][aria-selected="true"] {
+  --rui-menu-item-bg: transparent;
 }
 
-.menu-option[data-slot="select-item"]:not(:disabled):not([aria-disabled="true"]):hover {
+.menu-option[data-slot="select-item"][aria-selected="false"]:not(:disabled):not([aria-disabled="true"]):hover {
   --rui-menu-item-bg: var(--color-bg-select-option-hover);
 }
 
