@@ -194,8 +194,8 @@ fn newer_update(
   } else {
     manifest_artifact(json, platform_key, version~)
   }
-  let download_url = match
-    platform_entry(json, download_platform_key).bind(fields => fields.get("url")) {
+  let download_entry = platform_entry(json, download_platform_key)
+  let download_url = match download_entry.bind(fields => fields.get("url")) {
     Some(String(url)) if url.has_prefix("https://") => Some(url)
     _ =>
       match json {
@@ -203,7 +203,16 @@ fn newer_update(
         _ => None
       }
   }
-  let message = match entry.bind(fields => fields.get("message")) {
+  let message = match entry_message(entry) {
+    Some(_) as msg => msg
+    None => entry_message(download_entry)
+  }
+  Some({ version, artifact, download_url, message, })
+}
+
+///|
+fn entry_message(entry : Map[String, Json]?) -> String? {
+  match entry.bind(fields => fields.get("message")) {
     Some(String(text)) => {
       let trimmed = text.trim().to_owned()
       if trimmed.is_empty() {
@@ -214,7 +223,6 @@ fn newer_update(
     }
     _ => None
   }
-  Some({ version, artifact, download_url, message, })
 }
 
 ///|
@@ -460,6 +468,53 @@ test "min_autoupdate_version switches older clients to manual download" {
   assert_true(
     newer_update(manifest, current="0.2.80", platform_key=Some("macos-arm64")).unwrap().artifact
     is Some(_),
+  )
+  // Platforms without an updater entry (e.g. portable Windows) or with a notice
+  // attached to the installer entry still surface the installer's message.
+  let installer_message_manifest : Json = {
+    "version": "0.3.0",
+    "platforms": {
+      "macos-arm64": {
+        "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.app.zip",
+        "sha256": TestSha,
+        "min_autoupdate_version": "0.3.0",
+      },
+      "macos-arm64-dmg": {
+        "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
+        "sha256": TestSha,
+        "message": "Install from DMG.",
+      },
+      "windows-x64": {
+        "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365-windows-x64-setup.exe",
+        "sha256": TestSha,
+        "message": "Run the new Windows installer.",
+      },
+    },
+  }
+  @debug.assert_eq(
+    newer_update(
+      installer_message_manifest,
+      current="0.2.60",
+      platform_key=None,
+      download_platform_key=Some("windows-x64"),
+    ),
+    Some({
+      version: "0.3.0",
+      artifact: None,
+      download_url: Some(
+        "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365-windows-x64-setup.exe",
+      ),
+      message: Some("Run the new Windows installer."),
+    }),
+  )
+  @debug.assert_eq(
+    newer_update(
+      installer_message_manifest,
+      current="0.2.60",
+      platform_key=Some("macos-arm64"),
+      download_platform_key=Some("macos-arm64-dmg"),
+    ).unwrap().message,
+    Some("Install from DMG."),
   )
   // A malformed minimum fails closed as a broken platform entry instead of
   // silently allowing in-place self-update.

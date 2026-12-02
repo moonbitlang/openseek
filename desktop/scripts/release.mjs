@@ -411,11 +411,17 @@ export class Release {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       throw new Error("release-policy.json must be a JSON object");
     }
+    for (const key of Object.keys(raw)) {
+      if (key !== "platforms") {
+        throw new Error(`release-policy.json has unknown key: ${key}`);
+      }
+    }
     if (raw.platforms === undefined) return {};
     if (!raw.platforms || typeof raw.platforms !== "object" || Array.isArray(raw.platforms)) {
       throw new Error("release-policy.json platforms must be a JSON object");
     }
     const knownPlatforms = new Set(Artifacts.map(artifact => artifact.platform));
+    const allowedPolicyKeys = new Set(["min_autoupdate_version", "message"]);
     const semverPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
     const platforms = {};
     for (const [platform, entry] of Object.entries(raw.platforms)) {
@@ -425,6 +431,11 @@ export class Release {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
         throw new Error(`release-policy.json platforms.${platform} must be a JSON object`);
       }
+      for (const key of Object.keys(entry)) {
+        if (!allowedPolicyKeys.has(key)) {
+          throw new Error(`release-policy.json platforms.${platform} has unknown key: ${key}`);
+        }
+      }
       const next = {};
       if (entry.min_autoupdate_version !== undefined && entry.min_autoupdate_version !== null) {
         if (platform !== "macos-arm64") {
@@ -432,7 +443,11 @@ export class Release {
             `min_autoupdate_version is only supported for macos-arm64 (got ${platform}; installed Windows uses its signed Proton update channel)`,
           );
         }
-        if (typeof entry.min_autoupdate_version !== "string" || !semverPattern.test(entry.min_autoupdate_version)) {
+        if (
+          typeof entry.min_autoupdate_version !== "string" ||
+          !semverPattern.test(entry.min_autoupdate_version) ||
+          entry.min_autoupdate_version.split(".").some(part => Number(part) > 2147483647)
+        ) {
           throw new Error(`release-policy.json platforms.${platform} has an invalid min_autoupdate_version: ${entry.min_autoupdate_version}`);
         }
         next.min_autoupdate_version = entry.min_autoupdate_version;
@@ -546,11 +561,17 @@ export class Release {
         throw new Error(`manifest size for ${platform} is not ${size} bytes`);
       }
       if (!entry.url.endsWith(`/${version}/${file}`)) throw new Error(`manifest URL for ${platform} is not ${file}: ${entry.url}`);
-      if (min_autoupdate_version && entry.min_autoupdate_version !== min_autoupdate_version) {
-        throw new Error(`manifest min_autoupdate_version for ${platform} is not ${min_autoupdate_version}`);
+      const actualMin = entry.min_autoupdate_version ?? undefined;
+      if (actualMin !== min_autoupdate_version) {
+        throw new Error(
+          `manifest min_autoupdate_version for ${platform} is ${actualMin ?? "absent"}, expected ${min_autoupdate_version ?? "absent"}`,
+        );
       }
-      if (message && entry.message !== message) {
-        throw new Error(`manifest message for ${platform} is not ${message}`);
+      const actualMessage = entry.message ?? undefined;
+      if (actualMessage !== message) {
+        throw new Error(
+          `manifest message for ${platform} is ${actualMessage ?? "absent"}, expected ${message ?? "absent"}`,
+        );
       }
     }
   }

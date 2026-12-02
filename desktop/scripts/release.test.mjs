@@ -87,8 +87,10 @@ const browserPage = '<div id="app"></div><script type="module" src="/assets/fron
 test("verify checks the current Browser bundle the API serves", async t => {
   const release = new Release();
   t.mock.method(release, "verifyPublicWindowsUpdate", async () => {});
-  release.dist = await fs.mkdtemp(join(tmpdir(), "openseek-release-"));
-  t.after(() => fs.rm(release.dist, { recursive: true, force: true }));
+  release.desktop = await fs.mkdtemp(join(tmpdir(), "openseek-release-"));
+  release.dist = join(release.desktop, "dist");
+  await fs.mkdir(release.dist, { recursive: true });
+  t.after(() => fs.rm(release.desktop, { recursive: true, force: true }));
   t.mock.method(release, "moduleVersion", async () => "0.1.9");
   const files = {
     "macos-arm64": "MoonBit365.app.zip",
@@ -267,8 +269,10 @@ function asset(name, bytes) {
 // against an in-memory GitHub repository that `gh` reads and writes.
 async function githubFixture(t, { published = false } = {}) {
   const release = new Release();
-  release.dist = await fs.mkdtemp(join(tmpdir(), "openseek-release-github-"));
-  t.after(() => fs.rm(release.dist, { recursive: true, force: true }));
+  release.desktop = await fs.mkdtemp(join(tmpdir(), "openseek-release-github-"));
+  release.dist = join(release.desktop, "dist");
+  await fs.mkdir(release.dist, { recursive: true });
+  t.after(() => fs.rm(release.desktop, { recursive: true, force: true }));
   for (const file of Object.values(ReleaseFiles)) await fs.writeFile(join(release.dist, file), `built ${file}`);
   t.mock.method(release, "moduleVersion", async () => "0.1.9");
   t.mock.method(release, "repository", () => "owner/repo");
@@ -746,9 +750,12 @@ test("releasePolicy validates thresholds and trims messages", async t => {
     "windows-x64": {},
   });
   for (const [bad, pattern] of [
+    [{ platform: {} }, /unknown key: platform/],
     [{ platforms: { "macos-arm6": { min_autoupdate_version: "0.3.0" } } }, /unknown platform: macos-arm6/],
+    [{ platforms: { "macos-arm64": { min_auto_update_version: "0.3.0" } } }, /unknown key: min_auto_update_version/],
     [{ platforms: { "windows-x64": { min_autoupdate_version: "0.3.0" } } }, /only supported for macos-arm64/],
     [{ platforms: { "macos-arm64": { min_autoupdate_version: "v0.3.0" } } }, /invalid min_autoupdate_version/],
+    [{ platforms: { "macos-arm64": { min_autoupdate_version: "2147483648.0.0" } } }, /invalid min_autoupdate_version/],
   ]) {
     assert.throws(() => release.parseReleasePolicy(bad), pattern);
   }
@@ -788,8 +795,6 @@ test("rollback preserves the target tag's policy and publish rejects invalid pol
   // Invalid policy fails before `gh release edit --latest`.
   const badDraft = { ...publicRelease("v0.1.9", file => readFileSync(join(release.dist, file)), GithubFiles), draft: true };
   releases.set("v0.1.9", badDraft);
-  release.desktop = await fs.mkdtemp(join(tmpdir(), "openseek-release-bad-policy-"));
-  t.after(() => fs.rm(release.desktop, { recursive: true, force: true }));
   await fs.writeFile(
     join(release.desktop, "release-policy.json"),
     JSON.stringify({ platforms: { "macos-arm64": { min_autoupdate_version: "v0.1.9" } } }),
@@ -821,5 +826,12 @@ test("verify checks checkout release policy against the live manifest", async t 
     ])),
   };
   t.mock.method(release, "fetchJson", async () => manifest);
-  await assert.rejects(release.verify("v0.1.9"), /manifest min_autoupdate_version for macos-arm64 is not 0\.1\.9/);
+  await assert.rejects(release.verify("v0.1.9"), /manifest min_autoupdate_version for macos-arm64 is absent, expected 0\.1\.9/);
+  // Clearing the checkout policy must also catch stale thresholds left in the live manifest.
+  await fs.writeFile(join(release.desktop, "release-policy.json"), "{}\n");
+  manifest.platforms["macos-arm64"].min_autoupdate_version = "0.1.9";
+  await assert.rejects(release.verify("v0.1.9"), /manifest min_autoupdate_version for macos-arm64 is 0\.1\.9, expected absent/);
+  delete manifest.platforms["macos-arm64"].min_autoupdate_version;
+  manifest.platforms["macos-arm64"].message = "stale notice";
+  await assert.rejects(release.verify("v0.1.9"), /manifest message for macos-arm64 is stale notice, expected absent/);
 });
