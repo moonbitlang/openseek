@@ -773,7 +773,7 @@
 
 .msg-content.markdown {
   white-space: normal;
-  --markdown-paragraph-margin: 0.55em 0;
+  --markdown-paragraph-margin: 1em 0;
   --markdown-block-margin: 0.55em 0;
   --markdown-heading-margin: 0.95em 0 0.45em;
   --markdown-heading-size: 1.15em;
@@ -801,10 +801,6 @@
   --markdown-link-color: var(--color-accent);
   --markdown-note-color: var(--color-text-muted);
   --markdown-note-size: var(--font-size-sm);
-}
-
-.msg .msg-content.markdown {
-  --markdown-paragraph-margin: 1em 0;
 }
 
 /* Skip offscreen blocks inside multi-block replies so window resize and

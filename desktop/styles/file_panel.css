@@ -3130,7 +3130,7 @@ button.git-history-file.selected {
 .github-detail .msg-content h1 { font-size: 1.8em; }
 .github-detail .msg-content h2 { font-size: 1.5em; }
 .github-detail .msg-content h3 { font-size: 1.25em; }
-.github-detail .msg-content p, .github-detail .msg-content ul, .github-detail .msg-content ol { margin-bottom: var(--space-6); }
+.github-detail .msg-content ul, .github-detail .msg-content ol { margin-bottom: var(--space-6); }
 .github-detail .msg-content li + li { margin-top: var(--space-2); }
 .github-detail .msg-content code { background: light-dark(#eff1f3, #262c36); color: inherit; border-radius: 4px; padding: .15em .35em; font-size: 85%; }
 .github-detail .msg-content pre { background: var(--gh-subtle); padding: var(--space-6); border-radius: 6px; }
