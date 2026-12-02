@@ -420,7 +420,6 @@ priv enum BlockContent {
   /// transcript under, when this transcript can hold one.
   Item(
     item~ : @transcript.TranscriptItem,
-    streaming~ : Bool,
     anchor~ : String?,
     step_label~ : String?,
     assistant_name~ : String,
@@ -429,11 +428,8 @@ priv enum BlockContent {
     fork~ : ForkAction?,
     edit~ : UserEditAction?,
   )
-  /// The response still streaming, shown through the same view a settled
-  /// response gets. Durable commits are untagged and cannot prove ownership
-  /// of an in-flight preview, so the preview stays visible as the provisional
-  /// next step; `@engine_session.Stream::visible_reasoning` suppresses only an
-  /// exact, completed duplicate after it has durably committed.
+  /// The key distinguishes live output in a producer-owned row from a
+  /// provisional tail that has not been associated with a transcript item.
   Live(
     prose~ : String?,
     reasoning~ : String?,
@@ -461,9 +457,6 @@ fn stream_blocks(input : Input) -> @vector.Vector[Block] {
     return input.minimal_blocks()
   }
   let stream = TranscriptSectionKey::stream(input)
-  // The durable transcript plus client-local notices. Live semantic events
-  // never synthesize durable-looking items here; their store commits populate
-  // the transcript.
   guard !input.items.is_empty() ||
     input.streaming_reasoning is Some(_) ||
     input.streaming_response is Some(_) else {
@@ -498,25 +491,35 @@ fn stream_blocks(input : Input) -> @vector.Vector[Block] {
     } else {
       None
     }
-    let anchor = if item.kind is User(..) {
-      Some(@transcript_overview.TurnKey::of(item, index~).anchor())
-    } else {
-      None
+    let content = match item.kind {
+      Assistant(prose=Some(prose), ..) if row.streaming =>
+        Live(
+          prose=Some(prose),
+          reasoning=None,
+          reasoning_complete=true,
+          step_label~,
+          assistant_name~,
+        )
+      _ =>
+        Item(
+          item~,
+          fork=input.fork_action(item),
+          edit=input.user_edit_action(item),
+          anchor=if item.kind is User(..) {
+            Some(@transcript_overview.TurnKey::of(item, index~).anchor())
+          } else {
+            None
+          },
+          step_label~,
+          assistant_name~,
+          subrun_parent~,
+          wait_labels=job_wait_labels(locale=input.locale, item, descriptions),
+        )
     }
     blocks.push({
       stream,
       key: TranscriptRenderKey::row(row.identity),
-      content: Item(
-        item~,
-        streaming=row.streaming,
-        fork=input.fork_action(item),
-        edit=input.user_edit_action(item),
-        anchor~,
-        step_label~,
-        assistant_name~,
-        subrun_parent~,
-        wait_labels=job_wait_labels(locale=input.locale, item, descriptions),
-      ),
+      content,
     })
   }
   if input.streaming_reasoning is Some(_) || input.streaming_response is Some(_) {
@@ -564,7 +567,6 @@ fn Block::render(
     Minimal(content) => content.render(locale~, actions, artifact_view?)
     Item(
       item~,
-      streaming~,
       anchor~,
       step_label~,
       assistant_name~,
@@ -578,7 +580,6 @@ fn Block::render(
         locale~,
         item,
         on_open,
-        streaming~,
         wait_labels~,
         fork?=fork.map(value => value.render(locale~, actions.fork)),
         edit?=edit.map(value => value.render(locale~, begin_edit)),

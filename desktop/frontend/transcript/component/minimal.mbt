@@ -335,7 +335,6 @@ fn MinimalStream::finish(
             fork=None,
             edit~,
             item=row.item,
-            streaming=false,
             anchor=Some(anchor),
             step_label=None,
             assistant_name=ui(locale, AssistantLabel),

@@ -1172,7 +1172,6 @@ fn transcript_item_view(
   locale~ : @i18n.Locale = English,
   item : @transcript.TranscriptItem,
   on_open : (String) -> @cmd.Cmd,
-  streaming~ : Bool = false,
   user_markdown~ : UserMarkdown,
   wait_labels~ : Map[Int32, String] = Map([]),
   anchor? : String,
@@ -1213,7 +1212,6 @@ fn transcript_item_view(
         step_label?,
         assistant_name~,
         finished~,
-        live=streaming,
         fork?,
         subrun?,
       )
