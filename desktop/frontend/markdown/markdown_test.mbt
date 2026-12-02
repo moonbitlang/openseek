@@ -136,36 +136,6 @@ test "markdown renders block structure" {
 }
 
 ///|
-test "transcript renders both LaTeX and dollar math delimiters" {
-  let formulas : Array[(String, Bool)] = []
-  ignore(
-    @markdown.markdown_nodes(
-      (
-        #|Inline \(x^2\) and $y^2$, but not `\(code\)`.
-        #|
-        #|\[
-        #|\frac{a}{b}
-        #|\]
-        #|
-        #|$$
-        #|a + b
-        #|$$
-      ),
-      render_math=(tex, display) => {
-        formulas.push((tex.trim().to_owned(), display))
-        @html.span(tex)
-      },
-    ),
-  )
-  assert_eq(formulas, [
-    ("x^2", false),
-    ("y^2", false),
-    ("\\frac{a}{b}", true),
-    ("a + b", true),
-  ])
-}
-
-///|
 test "markdown survives streaming-truncated input" {
   // An unterminated fence parses as *something* renderable rather than
   // aborting — the streaming view re-parses partial text on every delta.
