@@ -1016,11 +1016,13 @@ free-text answer, with or without suggested options. This tool does not grant
 permission and never enters the approval policy or `agent.approval` path.
 
 The tool immediately returns `{id, status: "pending", answers: null}`. The
-question stays open across turn completion and frontend reconnects while the
-host is running. A user's answer or skip arrives as a new input in the
+question stays open across frontend reconnects while the asking turn runs.
+Finishing or stopping the turn expires its unanswered questions. Expiry removes
+the cards and produces no user input. An answer already accepted remains deliverable. A user's answer or skip arrives as a new input in the
 original conversation, including the request ID and original questions.
 Independent work can continue as soon as the question is posted. Work that
-depends on the answer waits for that input.
+depends on the answer can end its message with plain text. The engine then
+waits for user input while a question is outstanding. Explicit `finish` closes the turn.
 
 Frontend commands and notifications are independent of approvals:
 
@@ -1040,9 +1042,9 @@ They retain drafts and the current page across snapshot replays, reconnects,
 and conversation switches, and queue separately from permission cards. Selecting
 a suggestion leaves the custom-reply field empty; typing a reply replaces the
 selection. The final send submits all answers together. The close button skips
-the entire request. Requests live for the host process, surviving frontend
-reconnects but not host shutdown. A delivery failure emits a session error and
-is not automatically retried.
+the entire request. The current run owns each local card. Reconnecting clients recover its pending
+requests. Late submissions to an expired request fail. The host retries a
+definitely dropped steer once and reports unconfirmed delivery as a session error.
 
 ## Native SSH working hosts
 

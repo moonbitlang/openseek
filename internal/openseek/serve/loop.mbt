@@ -250,6 +250,10 @@ async fn run_serve(
       Some(store) => Some(store.scratch_dir(initial_session.id()))
       None => ephemeral_scratch
     }
+    let mcp_service = mcp.serve(
+      scope,
+      image_directory?=session_scratch_dir.map(dir => "\{dir}/mcp-images"),
+    )
     let tools = @agent.build_tools(
       runtime,
       scope,
@@ -260,10 +264,7 @@ async fn run_serve(
         ignore(steps.try_put(BackgroundNotice) catch { _ => false })
       },
       extra_tools~,
-      mcp_service?=mcp.serve(
-        scope,
-        image_directory?=session_scratch_dir.map(dir => "\{dir}/mcp-images"),
-      ),
+      mcp_service?,
     )
     group.spawn_bg(no_wait=true) <| () => {
       @jsonl.each(@stdio.stdin, json => {
@@ -505,6 +506,7 @@ async fn run_serve(
           content~,
           submission_id?,
           on_goal_met?,
+          question_inputs?=mcp_service.map(service => service.begin_turn()),
           append_item=(current, item) => {
             let next = match writer {
               Some(writer) => writer.append(current, item)

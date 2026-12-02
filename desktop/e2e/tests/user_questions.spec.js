@@ -142,9 +142,10 @@ test('live questions occupy visible space between the transcript and composer', 
   await expect(card.getByRole('button', { name: 'Option 30', exact: true })).toHaveAttribute('aria-pressed', 'true');
   app.notify('user_questions.changed', { generation: 3, requests: [] });
   await expect(region).toBeHidden();
+  expect(app.requests.filter(r => r.method === 'user_questions.answer')).toHaveLength(0);
 });
 
-test('questions survive reload and a finished turn, accept choices and text, and queue independently of approvals', async ({ page }) => {
+test('questions survive reload during a turn, accept choices and text, and queue independently of approvals', async ({ page }) => {
   const { app, snapshot } = setup(page);
   await app.install();
   await app.goto();
@@ -158,9 +159,6 @@ test('questions survive reload and a finished turn, accept choices and text, and
   await expect(card).toContainText('Which approach should we use?');
   await page.locator('#task').fill('Continue independent work');
   await page.locator('#send').click();
-  app.notify('agent.event', { session: 'session-1', run_id: 'run-e2e', event: { event: 'agent_finished', answer: 'Done' } });
-  app.notify('agent.finished', { run_id: 'run-e2e', status: 'finished', answer: 'Done' });
-  await expect(card).toBeVisible();
   app.notify('agent.approvals', { generation: 1, approvals: [{
     id: 'message-1', session: 'session-1', run_id: null, tool_name: 'session.send', detail: 'Other chat', body: 'Example message', answered: false,
   }] });

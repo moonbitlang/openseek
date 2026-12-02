@@ -42,7 +42,6 @@ struct ApiState {
   host_mcp : @mcp.Server?
   cloud_clients : Map[String, CloudMcpClient]
   cloud_browser : ((String) -> @mcp.Tool)?
-  questions : @user_questions.Service
   messages : @session_messages.Service
   actions_monitor : @actions_monitor.ActionsMonitor
   // Called for every finished run, alongside the notification fan-out — the
@@ -323,7 +322,6 @@ pub fn ApiState::ApiState(
     cloud_browser,
     cloud_clients: Map([]),
     messages: Service(),
-    questions: Service(),
     actions_monitor: ActionsMonitor(),
     on_finished,
   }
@@ -524,11 +522,11 @@ pub fn endpoints(
     }),
     Endpoint(@commands.cloud_mcp, payload => state.cloud_mcp(payload)),
     @endpoint.Endpoint::sync(@commands.user_questions_list, _ => {
-      state.questions.snapshot()
+      state.hub.questions.snapshot()
     }),
     @endpoint.Endpoint::sync(@commands.user_questions_answer, payload => {
-      state.questions.answer(payload)
-      let snapshot = state.questions.snapshot()
+      state.hub.questions.answer(payload)
+      let snapshot = state.hub.questions.snapshot()
       state.publish(UserQuestions(snapshot))
       snapshot
     }),
