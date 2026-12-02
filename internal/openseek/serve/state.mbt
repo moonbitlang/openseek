@@ -193,6 +193,7 @@ fn decode_serve_command(json : Json) -> Result[ServeCommand, String] {
       }
     GoalClear => Ok(Goal(ClearGoal))
     ApprovalDecision(id~, allow~) => Ok(Approval(id~, allow~))
+    _ => Err("unsupported command")
   }
 }
 

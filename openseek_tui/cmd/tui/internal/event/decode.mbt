@@ -155,6 +155,8 @@ pub fn decode_event(object : Json) -> AgentEvent? {
     | AutoCompactionStarted(..)
     | AutoCompactionFinished(..)
     | AutoCompactionFailed(..)
+    | CeilingContinue
+    | CeilingContinuePaused(..)
     | GoalBlocked(..)
     | GoalUnblocked
     | GoalCheck(..)

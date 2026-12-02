@@ -255,6 +255,7 @@ fn ends_with_turn(command : @wire.Command) -> Bool {
     | Compact
     | GoalSet(..)
     | GoalClear
+    | DeferContinuation(..)
     | JobsSnapshot(..)
     | JobStop(..) => false
   }
