@@ -18,16 +18,25 @@ fn run_clock(input : @rabbita.Val[Input]) -> @rabbita.Val[Double] {
 }
 
 ///|
+fn run_status_dots(stage : @transcript.RunStage) -> @html.Html {
+  let dots = match stage {
+    Thinking | Compacting | Retrying(..) => "transcript-run-dots working"
+    AwaitingApproval | AwaitingAnswer => "transcript-run-dots paused"
+    Starting | Working | Stopping => "transcript-run-dots"
+  }
+  @html.div(
+    class=dots,
+    attrs=@html.Attrs::build().aria_hidden("true"),
+    Array::makei(4, _ => @html.span("")),
+  )
+}
+
+///|
 fn run_status_row(
   locale : @i18n.Locale,
   run : @transcript.RunHeartbeat,
   clock_ms : Double,
 ) -> @html.Html {
-  let dots = match run.stage {
-    Thinking | Compacting | Retrying(..) => "transcript-run-dots working"
-    AwaitingApproval | AwaitingAnswer => "transcript-run-dots paused"
-    Starting | Working | Stopping => "transcript-run-dots"
-  }
   @html.div(
     class=if run.stage is Retrying(..) {
       "transcript-run-status retrying"
@@ -35,11 +44,7 @@ fn run_status_row(
       "transcript-run-status"
     },
     [
-      @html.div(
-        class=dots,
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        Array::makei(4, _ => @html.span("")),
-      ),
+      run_status_dots(run.stage),
       @html.span(
         class="transcript-run-label",
         run_status_label(locale, run, clock_ms),
@@ -49,20 +54,15 @@ fn run_status_row(
 }
 
 ///|
-fn run_status_label(
+fn run_status_detail(
   locale : @i18n.Locale,
   run : @transcript.RunHeartbeat,
   clock_ms : Double,
-) -> String {
-  let step = run.step.map(step => run_step_label(locale, step))
-  let (stage, step) = if run.stage is Working {
-    (working_label(locale, step), None)
-  } else {
-    (run_stage_label(locale, run.stage), step)
-  }
+  include_step~ : Bool,
+) -> String? {
   let detail : Array[String] = []
-  if step is Some(step) {
-    detail.push(step)
+  if include_step && run.step is Some(step) {
+    detail.push(run_step_label(locale, step))
   }
   if run.started_ms is Some(started) && clock_ms > started {
     detail.push(@labels.duration(clock_ms - started))
@@ -79,9 +79,48 @@ fn run_status_label(
     )
   }
   if detail.is_empty() {
-    stage
+    None
   } else {
-    "\{stage} (\{detail.join(" · ")})"
+    Some("(\{detail.join(" · ")})")
+  }
+}
+
+///|
+fn run_status_parts(
+  locale : @i18n.Locale,
+  run : @transcript.RunHeartbeat,
+  clock_ms : Double,
+  working_caption? : String,
+) -> (String, String?) {
+  match (run.stage, working_caption) {
+    (Working | Thinking, Some(caption)) =>
+      (caption, run_status_detail(locale, run, clock_ms, include_step=true))
+    (Working, None) =>
+      (
+        working_label(
+          locale,
+          run.step.map(step => run_step_label(locale, step)),
+        ),
+        run_status_detail(locale, run, clock_ms, include_step=false),
+      )
+    _ =>
+      (
+        run_stage_label(locale, run.stage),
+        run_status_detail(locale, run, clock_ms, include_step=true),
+      )
+  }
+}
+
+///|
+fn run_status_label(
+  locale : @i18n.Locale,
+  run : @transcript.RunHeartbeat,
+  clock_ms : Double,
+) -> String {
+  let (stage, detail) = run_status_parts(locale, run, clock_ms)
+  match detail {
+    Some(detail) => "\{stage} \{detail}"
+    None => stage
   }
 }
 
