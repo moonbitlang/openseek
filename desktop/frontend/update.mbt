@@ -3269,6 +3269,20 @@ fn update_msg(
             { ..next, update_ux: UpdateAvailable(version~, installable=false), },
           )
         }
+        CheckManualUpdate(version~, download_url~, message~) => {
+          let (cmd, next) = if !explicit && message is Some(text) {
+            model.notify_error(dispatch, text)
+          } else {
+            (@cmd.none, model)
+          }
+          (
+            cmd,
+            {
+              ..next,
+              update_ux: ManualUpdateRequired(version~, download_url~, message~),
+            },
+          )
+        }
         CheckUpToDate =>
           (
             @cmd.none,
@@ -3363,6 +3377,8 @@ fn update_msg(
               }),
             },
           )
+        ManualUpdateRequired(download_url~, ..) =>
+          (open_external_link(dispatch, download_url), model)
         UpdateReady(version~) =>
           if model.any_conversation_busy() {
             (
@@ -20928,6 +20944,59 @@ test "a broken package entry is loud even when the app asked" {
     model.notifications[0].message.text(English).contains("url is not https"),
   )
   assert_true(model.update_ux is UpdateCheckFailed(..))
+}
+
+///|
+test "manual update stores the download link and surfaces migration notices" {
+  let dispatch = test_dispatch()
+  let (_, with_notice) = update(
+    dispatch,
+    UpdateCheckFinished(
+      result=CheckManualUpdate(
+        version="0.3.0",
+        download_url="https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
+        message=Some("Download the new installer."),
+      ),
+      explicit=false,
+    ),
+    test_model(),
+  )
+  assert_true(
+    with_notice.update_ux
+    is ManualUpdateRequired(
+      version="0.3.0",
+      download_url="https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
+      message=Some("Download the new installer."),
+    ),
+  )
+  assert_eq(with_notice.notifications.length(), 1)
+  let (_, clicked) = update(dispatch, UpdateClicked, with_notice)
+  assert_true(clicked.update_ux == with_notice.update_ux)
+  // A plain manual download (for example Windows) stays quiet on startup.
+  let (_, quiet) = update(
+    dispatch,
+    UpdateCheckFinished(
+      result=CheckManualUpdate(
+        version="0.3.0",
+        download_url="https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365-windows-x64-setup.exe",
+        message=None,
+      ),
+      explicit=false,
+    ),
+    test_model(),
+  )
+  assert_eq(quiet.notifications.length(), 0)
+  assert_true(quiet.update_ux is ManualUpdateRequired(version="0.3.0", ..))
+  // A late background failure cannot clear an already-resolved manual offer.
+  let (_, preserved) = update(
+    dispatch,
+    UpdateCheckFinished(
+      result=CheckUnreachable(reason="timed out"),
+      explicit=false,
+    ),
+    quiet,
+  )
+  assert_true(preserved.update_ux == quiet.update_ux)
 }
 
 ///|

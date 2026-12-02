@@ -6,6 +6,7 @@ pub(all) enum Message {
   DevicePageDescription(String, String)
   RegisterServer(String)
   UpdateTo(String)
+  DownloadUpdate(String)
   RestartToInstall(String)
   CannotInstallUpdate(String)
   InstallInterrupted(String)
@@ -362,6 +363,11 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, UpdateTo(version)) => "更新至 \{version}"
     (TraditionalChinese, UpdateTo(version)) => "更新至 \{version}"
     (Japanese, UpdateTo(version)) => "\{version} に更新"
+    (English, DownloadUpdate(version)) => "Download \{version}"
+    (Spanish, DownloadUpdate(version)) => "Descargar \{version}"
+    (SimplifiedChinese, DownloadUpdate(version)) => "下载 \{version}"
+    (TraditionalChinese, DownloadUpdate(version)) => "下載 \{version}"
+    (Japanese, DownloadUpdate(version)) => "\{version} をダウンロード"
     (English, RestartToInstall(version)) => "Restart to install \{version}"
     (Spanish, RestartToInstall(version)) => "Reiniciar para instalar \{version}"
     (SimplifiedChinese, RestartToInstall(version)) =>

@@ -116,6 +116,13 @@ priv enum UpdateUx {
   // this state is the resting point after a failed download, where the
   // accent button offers a retry.
   UpdateAvailable(version~ : String, installable~ : Bool)
+  // A newer release that must be downloaded manually (below
+  // `min_autoupdate_version` or a platform without in-place self-update).
+  ManualUpdateRequired(
+    version~ : String,
+    download_url~ : String,
+    message~ : String?,
+  )
   // A download in flight — started by the app itself right after a check,
   // or by a retry click on the restored offer.
   DownloadingUpdate(version~ : String, progress~ : UpdateDownloadProgress)
@@ -141,6 +148,11 @@ priv enum UpdateCheck {
     installable~ : Bool,
     unavailable_reason~ : String?,
   )
+  CheckManualUpdate(
+    version~ : String,
+    download_url~ : String,
+    message~ : String?,
+  )
   CheckUnreachable(reason~ : String)
   CheckMalformed(reason~ : String)
   CheckBroken(version~ : String, reason~ : String)
@@ -154,6 +166,8 @@ fn UpdateCheck::from_reply(reply : @protocol.CheckUpdateReply) -> UpdateCheck {
     @protocol.Available(version~, installable~, unavailable_reason~) =>
       CheckFound(version~, installable~, unavailable_reason~)
     @protocol.InstallInterrupted(version~) => CheckInstallInterrupted(version~)
+    @protocol.ManualUpdate(version~, download_url~, message~) =>
+      CheckManualUpdate(version~, download_url~, message~)
     @protocol.Unreachable(reason~) => CheckUnreachable(reason~)
     @protocol.Malformed(reason~) => CheckMalformed(reason~)
     @protocol.Broken(version~, reason~) => CheckBroken(version~, reason~)

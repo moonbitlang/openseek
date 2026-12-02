@@ -633,7 +633,7 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
   // The Account menu tracks the automatic download and offers a restart
   // once the release is staged.
   let update_label : String? = match self.update_ux {
-    UpdateAvailable(installable=true, ..) =>
+    UpdateAvailable(installable=true, ..) | ManualUpdateRequired(..) =>
       Some(shell_text(self.locale, UpdateLabel))
     DownloadingUpdate(progress~, ..) =>
       Some(progress.sidebar_label(locale=self.locale))
@@ -654,7 +654,8 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
     chat_sections: self.chat_sidebar_sections(),
     work_sections,
     update_label,
-    update_enabled: self.update_ux is (UpdateAvailable(..) | UpdateReady(..)),
+    update_enabled: self.update_ux
+    is (UpdateAvailable(..) | ManualUpdateRequired(..) | UpdateReady(..)),
     settings_active: self.management_dialog is Some(Settings(_)),
     downloads: self.show_app_downloads(),
     account: self.sidebar_account(),
@@ -1175,6 +1176,18 @@ fn update_check_controls(
           ),
         )
       }
+    ManualUpdateRequired(version~, message~, ..) => {
+      if message is Some(text) {
+        controls.push(@html.span(class="update-status", text))
+      }
+      controls.push(
+        @html.button(
+          class="button primary",
+          on_click=dispatch(UpdateClicked),
+          @settings.text(locale, DownloadUpdate(version)),
+        ),
+      )
+    }
     UpdateReady(version~) =>
       // The release is staged; this button is the restart the flow waits for.
       controls.push(
