@@ -28,7 +28,7 @@ test "an OpenSeek conversation is auto-reviewed until it asks" {
   let model = test_model()
   assert_true(
     approval_select(model)
-    is Some({ mode: ApprovalReview, open: false, enabled: true, }),
+    is Some({ mode: "review", open: false, enabled: true, }),
   )
   let conv = model.active()
   assert_true(
@@ -53,7 +53,7 @@ test "asking is remembered for that conversation only" {
   let asking = choose_approval(model, ApprovalAsk)
   assert_true(
     approval_select(asking)
-    is Some({ mode: ApprovalAsk, open: false, enabled: true, }),
+    is Some({ mode: "ask", open: false, enabled: true, }),
   )
   assert_true(asking.approval_for(conv.device, conv.session_id) is ApprovalAsk)
   // Another conversation is untouched: asking is never inherited.
@@ -62,19 +62,20 @@ test "asking is remembered for that conversation only" {
   )
   // Choosing auto-review again forgets it.
   let reviewed = choose_approval(asking, ApprovalReview)
-  assert_true(approval_select(reviewed) is Some({ mode: ApprovalReview, .. }))
+  assert_true(approval_select(reviewed) is Some({ mode: "review", .. }))
   assert_true(reviewed.conversation_approval_modes.is_empty())
 }
 
 ///|
-test "YOLO is persisted per conversation alongside legacy Ask choices" {
+test "legacy YOLO and Ask choices are read and written with canonical names" {
   let rows = parse_conversation_approvals(
     "[\"local/old\", [\"local/new\", \"yolo\"]]",
   )
   let model = { ..test_model(), conversation_approval_modes: rows, }
   assert_true(model.approval_for(Local, "old") is ApprovalAsk)
-  assert_true(model.approval_for(Local, "new") is ApprovalYolo)
+  assert_true(model.approval_for(Local, "new") is ApprovalAlways)
   assert_true(model.approval_for(Local, "other") is ApprovalReview)
+  assert_eq(rows[1].1.wire(), "always")
   assert_true(parse_conversation_approvals(Json(rows).stringify()) == rows)
 }
 
@@ -99,7 +100,7 @@ test "the approval mode is locked while a turn runs" {
   let model = test_model().replace_conversation(running_conversation())
   assert_true(
     approval_select(model)
-    is Some({ mode: ApprovalReview, open: false, enabled: false, }),
+    is Some({ mode: "review", open: false, enabled: false, }),
   )
   let conv = model.active()
   let identity = model.composer_input().identity

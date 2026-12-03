@@ -93,9 +93,14 @@ pub fn Event::to_json(self : Event) -> Json {
       }
     QuestionAnswerRejected(id~, error~) =>
       { "event": "question_answer_rejected", "id": id, "error": error }
-    ApprovalRequested(id~, tool_name~, detail~, body~) =>
+    ApprovalRequested(id~, tool_name~, detail~, body~)
+    | ApprovalAutoGranted(id~, tool_name~, detail~, body~) =>
       {
-        "event": "approval_requested",
+        "event": if self is ApprovalRequested(..) {
+          "approval_requested"
+        } else {
+          "approval_auto_granted"
+        },
         "id": id,
         "tool_name": tool_name,
         "detail": detail,

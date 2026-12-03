@@ -153,6 +153,7 @@ pub fn decode_event(object : Json) -> AgentEvent? {
     | QuestionSnapshot(_)
     | QuestionResolved(_, ..)
     | QuestionAnswerRejected(..)
+    | ApprovalAutoGranted(..)
     | ApprovalResolved(..)
     | CompactionStarted(..)
     | AutoCompactionStarted(..)

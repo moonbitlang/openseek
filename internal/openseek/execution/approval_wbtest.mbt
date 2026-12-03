@@ -135,12 +135,20 @@ async test "a question asked after the stream closed does not wait" {
 }
 
 ///|
-async test "YOLO grants tool requests without asking the controller or reviewer" {
+async test "always emits one auto-grant without asking the controller or reviewer" {
   let desk = ApprovalDesk(now_ms=0)
   let reviewer = ApprovalReviewer(_ => fail("unexpected approval review"))
-  guard approval_channel(Yolo, desk, reviewer~) is Some(channel) else {
+  @emit.open()
+  defer @emit.close()
+  guard approval_channel(Always, desk, reviewer~) is Some(channel) else {
     fail("missing channel")
   }
   assert_true(channel.ask(deletion_ask) is AllowedOnce)
+  guard @emit.poll_line() is Some(line) else { fail("missing auto-grant") }
+  assert_true(
+    @json.parse(line)
+    is { "event": "approval_auto_granted", "tool_name": "remove", .. },
+  )
+  assert_eq(@emit.poll_line(), None)
   assert_eq(desk.pending.length(), 0)
 }

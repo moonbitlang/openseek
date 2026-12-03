@@ -12,8 +12,6 @@ pub enum ApprovalPolicy {
   /// Grant without showing it to anyone, but still announced on the wire, so
   /// the transcript records what was auto-granted.
   Always
-  /// Grant each permission request immediately without prompting the controller.
-  Yolo
   /// A reviewer subagent decides each question against the user's own
   /// words. What it cannot settle (it escalates, times out, or never
   /// reports) goes to the controller when `ask_on_escalate`, and is refused
@@ -61,12 +59,11 @@ pub fn approval_policy(
         )
       }
     "never" => Never
-    "always" => Always
-    "yolo" => Yolo
+    "always" | "yolo" => Always
     "review" => Review(ask_on_escalate=interactive)
     other =>
       fail(
-        "unknown --approval value: \{other} (use ask, never, always, review, or yolo)",
+        "unknown --approval value: \{other} (use ask, never, always, or review)",
       )
   }
 }
@@ -76,7 +73,7 @@ pub fn approval_policy(
 pub fn ApprovalPolicy::mbtx_guidance(self : ApprovalPolicy) -> String? {
   match self {
     Never => None
-    Always | Yolo =>
+    Always =>
       Some(
         "This session automatically approves escalation. When the user's task requires a command outside the default allowlist, you can request escalation on the first call.",
       )

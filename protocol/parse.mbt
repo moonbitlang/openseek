@@ -173,14 +173,19 @@ pub fn parse(line : Json) -> Event? {
       }
       Some(ToolCallDecodeError(tool_call_id~, tool_name~, error~))
     }
-    "approval_requested" => {
+    "approval_requested" | "approval_auto_granted" as kind => {
       guard text(fields, "id") is Some(id) &&
         text(fields, "tool_name") is Some(tool_name) &&
         text(fields, "detail") is Some(detail) else {
         return None
       }
+      let body = text(fields, "body")
       Some(
-        ApprovalRequested(id~, tool_name~, detail~, body=text(fields, "body")),
+        if kind == "approval_requested" {
+          ApprovalRequested(id~, tool_name~, detail~, body~)
+        } else {
+          ApprovalAutoGranted(id~, tool_name~, detail~, body~)
+        },
       )
     }
     // `outcome` is carried as the wire's own string rather than decoded into a

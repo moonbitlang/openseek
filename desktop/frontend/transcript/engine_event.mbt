@@ -221,6 +221,7 @@ pub fn decode_engine_event(event : @protocol.Event) -> EngineEvent? {
     // run's setup; the remaining MCP events are registry bookkeeping for
     // tools that did register, or a server that has none to offer.
     QuestionSnapshot(_)
+    | ApprovalAutoGranted(..)
     | QuestionResolved(_, ..)
     | QuestionAnswerRejected(..)
     | GoalUpdated(..)

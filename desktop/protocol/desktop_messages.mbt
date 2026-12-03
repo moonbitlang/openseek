@@ -53,7 +53,7 @@ pub(all) enum OpenSeekApproval {
   /// cannot settle comes to the person as an ordinary question.
   ApprovalReview
   /// Automatically grant each tool permission request.
-  ApprovalYolo
+  ApprovalAlways
 }
 
 ///|
@@ -62,7 +62,7 @@ pub fn OpenSeekApproval::wire(self : OpenSeekApproval) -> String {
   match self {
     ApprovalAsk => "ask"
     ApprovalReview => "review"
-    ApprovalYolo => "yolo"
+    ApprovalAlways => "always"
   }
 }
 
@@ -71,7 +71,7 @@ pub fn OpenSeekApproval::parse(value : String) -> OpenSeekApproval? {
   match value {
     "ask" => Some(ApprovalAsk)
     "review" => Some(ApprovalReview)
-    "yolo" => Some(ApprovalYolo)
+    "always" | "yolo" => Some(ApprovalAlways)
     _ => None
   }
 }
@@ -1544,7 +1544,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 22
+pub const HostProtocolRevision : Int32 = 23
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads

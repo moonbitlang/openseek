@@ -172,16 +172,17 @@ pub fn approval_channel(
   match policy {
     Never => None
     Ask => Some(ApprovalChannel(ask => desk.ask(ask)))
-    // Always records the grant on the wire. YOLO skips the request event
-    // because controllers show it as a question requiring an answer.
-    Always | Yolo =>
+    Always =>
       Some(
         ApprovalChannel(ask => {
-          if policy is Always {
-            let id = desk.mint_request_id()
-            announce_request(id, ask)
-            @emit.emit(ApprovalResolved(id~, outcome="allowed_once"))
-          }
+          @emit.emit(
+            ApprovalAutoGranted(
+              id=desk.mint_request_id(),
+              tool_name=ask.tool_name,
+              detail=ask.detail,
+              body=ask.body,
+            ),
+          )
           AllowedOnce
         }),
       )

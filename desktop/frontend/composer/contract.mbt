@@ -232,11 +232,10 @@ pub(all) struct PermissionControl {
 }
 
 ///|
-/// OpenSeek's approval mode menu: whether the person answers this
-/// conversation's permission questions or a reviewer answers them first.
+/// The current wire value can name a Cloud engine mode this client does not offer.
 #derive(Eq)
 pub(all) struct ApprovalSelect {
-  mode : @protocol.OpenSeekApproval
+  mode : String
   open : Bool
   // Off while a turn runs: its engine keeps the policy it started with, so a
   // mode chosen then would show a mode that is not in effect.

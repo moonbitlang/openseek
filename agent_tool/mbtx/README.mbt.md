@@ -181,13 +181,13 @@ nested sandbox; it is defense in depth, not the cross-platform policy. A denied
 write is surfaced as a tool error with guidance instead of being mistaken for a
 filesystem fault.
 
-## YOLO mode
+## Always approve
 
-Select YOLO in a local Desktop conversation's approval menu, or pass
-`--approval yolo` to `openseek run` or `openseek serve`. The engine grants
+Select **Always approve** in the Desktop approval menu, or pass
+`--approval always` to `openseek run` or `openseek serve`. The engine grants
 tool permission requests immediately. Ordinary snippets use the standard
 sandbox. A snippet requesting `escalated: true` receives a one-call grant
-and runs without the moonrun policy.
+and runs without the snippet’s own moonrun policy. Host restrictions still apply.
 
 ## Escalation
 

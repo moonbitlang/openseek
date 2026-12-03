@@ -24,6 +24,8 @@ test('failed creation retains its approval and draft across navigation and retry
   cloud.createStatus = 503;
   cloud.pauseCreate = new Promise(resolve => { release = resolve; });
   await cloud.install(); await cloud.goto(); await cloud.create();
+  await page.getByRole('button', { name: 'Approval mode' }).click();
+  await page.getByRole('option', { name: /Always approve/ }).click();
   await page.locator('#task').fill('Keep my draft and approval');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   try {
@@ -39,7 +41,21 @@ test('failed creation retains its approval and draft across navigation and retry
   cloud.createStatus = 201; cloud.pauseCreate = null;
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => cloud.postCount).toBe(1);
-  expect(creations(cloud).map(r => JSON.parse(r.body))).toEqual([{ approval: 'review' }, { approval: 'review' }]);
+  expect(creations(cloud).map(r => JSON.parse(r.body))).toEqual([{ approval: 'always' }, { approval: 'always' }]);
   await expect(page.locator('#task')).toHaveValue('');
   await cloud.create();
+});
+
+test('an existing Cloud session reads a legacy grant and saves the canonical mode', async ({ page }) => {
+  const cloud = new CloudHarness(page, { desktop: true });
+  cloud.approvals.set(sessionA, 'yolo');
+  await cloud.install(); await cloud.goto(); await cloud.open(sessionA);
+  const picker = page.getByRole('button', { name: 'Approval mode' });
+  await expect(picker).toHaveText('Always approve');
+  await picker.click();
+  await page.getByRole('option', { name: /Request approval/ }).click();
+  await expect.poll(() => cloud.approvals.get(sessionA)).toBe('ask');
+  await picker.click();
+  await page.getByRole('option', { name: /Always approve/ }).click();
+  await expect.poll(() => cloud.approvals.get(sessionA)).toBe('always');
 });
