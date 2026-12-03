@@ -187,61 +187,16 @@ pub impl ToJson for GithubPullRequestDetail with fn to_json(self) {
 }
 
 ///|
-pub extend GithubPullRequestPayload with Eq::{equal, not_equal}
-
-///|
-pub extend GithubPullRequestPayload with Debug::{to_repr}
-
-///|
-pub extend GithubPullRequestPayload with FromJson::{from_json}
-
-///|
 pub extend GithubPullRequestPayload with ToJson::{to_json}
-
-///|
-pub extend GithubComment with Eq::{equal, not_equal}
-
-///|
-pub extend GithubComment with Debug::{to_repr}
-
-///|
-pub extend GithubComment with FromJson::{from_json}
 
 ///|
 pub extend GithubComment with ToJson::{to_json}
 
 ///|
-pub extend GithubCheck with Eq::{equal, not_equal}
-
-///|
-pub extend GithubCheck with Debug::{to_repr}
-
-///|
-pub extend GithubCheck with FromJson::{from_json}
-
-///|
 pub extend GithubCheck with ToJson::{to_json}
 
 ///|
-pub extend GithubReviewer with Eq::{equal, not_equal}
-
-///|
-pub extend GithubReviewer with Debug::{to_repr}
-
-///|
-pub extend GithubReviewer with FromJson::{from_json}
-
-///|
 pub extend GithubReviewer with ToJson::{to_json}
-
-///|
-pub extend GithubPullRequestDetail with Eq::{equal, not_equal}
-
-///|
-pub extend GithubPullRequestDetail with Debug::{to_repr}
-
-///|
-pub extend GithubPullRequestDetail with FromJson::{from_json}
 
 ///|
 pub extend GithubPullRequestDetail with ToJson::{to_json}
