@@ -162,6 +162,20 @@ struct AssistantMessage {
   // The provider response's token usage, on the first durable record of that
   // response only. Absent on replays and on logs written before it existed.
   usage : TokenUsage?
+  // When the request that produced this answer was issued, in the same unix
+  // milliseconds as the event's own `ts`. Absent on replays and on logs
+  // written before the request clock existed; a reader that finds it can
+  // draw the wait, not just the answer.
+  started_at_ms : Int64?
+  // When the first non-empty content or reasoning delta arrived from the
+  // model stream for the successful attempt, in the same unix milliseconds as
+  // `ts`. Absent on replays, older logs, and non-streaming/empty replies.
+  first_token_at_ms : Int64?
+  // Number of pre-delta stream transport retries and the last retry reason
+  // before this answer succeeded. Absent when zero retries occurred or on
+  // older logs.
+  stream_retries : Int32?
+  stream_retry_reason : String?
 }
 
 ///|
@@ -203,6 +217,10 @@ pub fn AssistantMessage::AssistantMessage(
   tool_calls~ : Array[@deepseek.ToolCall] = [],
   reasoning_content? : String,
   is_replay~ : Bool = false,
+  started_at_ms? : Int64,
+  first_token_at_ms? : Int64,
+  stream_retries? : Int32,
+  stream_retry_reason? : String,
 ) -> AssistantMessage {
   {
     content,
@@ -216,6 +234,10 @@ pub fn AssistantMessage::AssistantMessage(
       None
     },
     usage: None,
+    started_at_ms,
+    first_token_at_ms,
+    stream_retries,
+    stream_retry_reason,
   }
 }
 
@@ -234,6 +256,35 @@ pub fn AssistantMessage::with_usage(
 /// durable record. `None` on replays and on messages from older logs.
 pub fn AssistantMessage::usage(self : AssistantMessage) -> TokenUsage? {
   self.usage
+}
+
+///|
+/// When the request that produced this answer was issued, in unix
+/// milliseconds. `None` on replays, on messages built by a checkpoint, and on
+/// logs written before the request clock existed.
+pub fn AssistantMessage::started_at_ms(self : AssistantMessage) -> Int64? {
+  self.started_at_ms
+}
+
+///|
+/// When the first non-empty content or reasoning delta arrived, in unix
+/// milliseconds. `None` on replays, checkpoints, and older logs.
+pub fn AssistantMessage::first_token_at_ms(self : AssistantMessage) -> Int64? {
+  self.first_token_at_ms
+}
+
+///|
+/// Count of pre-delta stream retries before this answer succeeded, if any.
+pub fn AssistantMessage::stream_retries(self : AssistantMessage) -> Int32? {
+  self.stream_retries
+}
+
+///|
+/// Last stream retry reason before this answer succeeded, if any.
+pub fn AssistantMessage::stream_retry_reason(
+  self : AssistantMessage,
+) -> String? {
+  self.stream_retry_reason
 }
 
 ///|
