@@ -365,7 +365,7 @@ test "finished system notifications preserve status titles and fallback body" {
     answer: None,
   }
   assert_eq(completed.title(), Some("Task finished"))
-  assert_eq(completed.body(), "The conversation is ready for you.")
+  assert_eq(completed.body(), "Conversation ready.")
   let cancelled = { ..completed, status: "cancelled", }
   assert_eq(cancelled.title(), None)
 }

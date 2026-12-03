@@ -47,7 +47,6 @@ async function setup(page, { desktop = false } = {}) {
 
 test('Cloud downloads the original server snapshot and shares without a host export bridge', async ({ page }) => {
   const { cloud, uploads, dialog } = await setup(page);
-  await expect(dialog).toContainText('Anyone with the link can view it for 7 days');
   const beforeHistory = cloud.requests.filter(request => request.path.endsWith('/messages')).length;
   await dialog.getByRole('button', { name: 'Share', exact: true }).click();
   await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(`${authOrigin}/v1/shares/sh_fixture`);

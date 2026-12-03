@@ -89,14 +89,14 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (Japanese, DDeleteWorktreeConversation(p0, p1)) =>
       "「\{p0}」、サブエージェント履歴、ワークツリー \{p1}（無視ファイル含む）を完全削除しますか？コミットやファイル、ブランチは残ります。"
     (English, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "Permanently delete “\{p0}”, its subagent history, and worktree \{p1}? Uncommitted changes\{p2}, untracked, and ignored files will be lost. Commits, project files, and Git branches remain."
+      "Permanently delete “\{p0}”, its subagent history, and worktree \{p1}? Uncommitted changes will be lost.\{p2} Untracked and ignored files are also discarded; commits, project files, and Git branches remain."
     (Spanish, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "¿Eliminar «\{p0}», su historial y la copia \{p1}? Se perderán los cambios sin confirmar\{p2} y archivos sin seguimiento o ignorados. Commits, archivos y ramas se conservan."
+      "¿Eliminar «\{p0}», su historial y la copia \{p1}? Se perderán los cambios sin confirmar.\{p2} También se descartan archivos sin seguimiento o ignorados; commits, archivos y ramas se conservan."
     (SimplifiedChinese, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "永久删除“\{p0}”、子智能体记录及工作树 \{p1}？未提交更改\{p2}、未跟踪和忽略文件将丢失，提交、项目文件和分支将保留。"
+      "永久删除“\{p0}”、子智能体记录及工作树 \{p1}？未提交更改将丢失。\{p2} 未跟踪和忽略文件也会丢弃；提交、项目文件和分支将保留。"
     (TraditionalChinese, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "永久刪除“\{p0}”、子代理程式記錄及工作樹 \{p1}？未提交更改\{p2}、未追蹤和忽略檔案將丟失，提交、專案檔案和分支將保留。"
+      "永久刪除“\{p0}”、子代理程式記錄及工作樹 \{p1}？未提交更改將丟失。\{p2} 未追蹤和忽略檔案也會丟棄；提交、專案檔案和分支將保留。"
     (Japanese, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "「\{p0}」、サブエージェント履歴、ワークツリー \{p1} を完全削除しますか？未コミット変更\{p2}や未追跡・無視ファイルは失われます（コミットやブランチは残ります）。"
+      "「\{p0}」、サブエージェント履歴、ワークツリー \{p1} を完全削除しますか？未コミットの変更は失われます。\{p2} 未追跡・無視ファイルも削除されます（コミットやブランチは残ります）。"
   }
 }

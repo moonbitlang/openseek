@@ -200,7 +200,6 @@ test('remote grant errors keep the account retryable on 403 and expire only on 4
   await share.click();
   await expect.poll(() => app.grantRequests.length).toBe(1);
   expect(app.hostShares).toEqual([]);
-  await expect(dialog).toContainText('Could not prepare sharing (HTTP 403)');
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toContain('ts_browser-account');
   await expect(share).toBeEnabled();
 

@@ -73,9 +73,9 @@ test("finish statuses map to the window's titles", async () => {
   await sw.push({ ...base, kind: "cloud_finished", url: "/cloud/session/c", status: "failed" });
   assert.deepEqual(
     sw.shown.map((item) => item.title),
-    ["Task stopped at the step limit", "Task failed", "Task finished", "Task failed"],
+    ["Step limit reached", "Task failed", "Task finished", "Task failed"],
   );
-  assert.equal(sw.shown[0].body, "The conversation is ready for you.");
+  assert.equal(sw.shown[0].body, "Conversation ready.");
 });
 
 test("an approval names the tool and what it asks for", async () => {

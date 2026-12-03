@@ -230,7 +230,7 @@ test "Cloud notifications preserve cancellation and engine result semantics" {
       ("completed", "ok", Some("Task finished")),
       ("failed", "aborted", None),
       ("failed", "failed", Some("Task failed")),
-      ("failed", "max_steps_exhausted", Some("Task stopped at the step limit")),
+      ("failed", "max_steps_exhausted", Some("Step limit reached")),
     ] {
     let model = cloud_notification_model()
     let (message, next) = cloud_notification_event(model, 3, "task_finished", {

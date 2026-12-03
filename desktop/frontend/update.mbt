@@ -16554,7 +16554,7 @@ test "the delete confirmation states what the host reported" {
   }
   let plain = body(LiveChat(checkout=None))
   assert_true(plain.contains("Fix the parser"))
-  assert_true(plain.contains("Project files and Git branches will remain."))
+  assert_true(plain.contains("Project files and Git branches remain."))
   assert_false(plain.contains("worktree"))
   assert_true(body(ArchivedChat(sessions=["desktop-parent"])) == plain)
   let clean = body(
@@ -16562,9 +16562,9 @@ test "the delete confirmation states what the host reported" {
       checkout=Some({ worktree: "wt-1", dirty_paths: [], dirty_path_count: 0, }),
     ),
   )
-  assert_true(clean.contains("its worktree checkout wt-1 is removed"))
+  assert_true(clean.contains("worktree wt-1"))
   assert_true(clean.contains("ignored files"))
-  assert_false(clean.contains("uncommitted changes"))
+  assert_false(clean.contains("Uncommitted changes"))
   let dirty = body(
     LiveChat(
       checkout=Some({
@@ -16574,7 +16574,7 @@ test "the delete confirmation states what the host reported" {
       }),
     ),
   )
-  assert_true(dirty.contains("That checkout has uncommitted changes."))
+  assert_true(dirty.contains("Uncommitted changes will be lost."))
   assert_true(dirty.contains("Changed paths: notes.txt, todo.md, and 3 more."))
 }
 

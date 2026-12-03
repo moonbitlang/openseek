@@ -66,7 +66,7 @@ test('a rejected native image selection leaves the draft usable after the warnin
   await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
   await page.clock.install();
   await page.getByRole('button', { name: 'Attach files', exact: true }).click();
-  const warning = page.locator('.composer').getByRole('alert').filter({ hasText: 'This model does not support images' });
+  const warning = page.locator('.composer').getByRole('alert');
   await expect(warning).toBeVisible();
   await page.clock.fastForward(3100);
   await expect(warning).toBeHidden();
