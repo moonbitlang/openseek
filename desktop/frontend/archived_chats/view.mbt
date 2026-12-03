@@ -193,7 +193,9 @@ fn view(
       @ui.form_section(
         icon~,
         group_label(locale, group.kind),
-        group.rows.map(row => row_view(locale, row, actions)),
+        Map::from_array(
+          group.rows.map(row => (row.id.key(), row_view(locale, row, actions))),
+        ),
       ),
     )
   }

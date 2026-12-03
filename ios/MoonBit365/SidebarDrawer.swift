@@ -5,8 +5,7 @@ import SwiftUI
     private let model: NavigationModel
     private let perform: (String, String?) -> Void
     private lazy var panel = UIHostingController(rootView: ConsoleNavigator(
-        model: model, perform: perform, openWorkspaces: { [weak self] in self?.showWorkspaces() },
-        close: { [weak self] in self?.settle(open: false) }))
+        model: model, perform: perform, openWorkspaces: { [weak self] in self?.showWorkspaces() }))
     private var workspaces: UIHostingController<RemoteWorkspaces>?
     private let surface: UIView
     private weak var conversation: UIView?
@@ -42,11 +41,9 @@ import SwiftUI
         view.backgroundColor = .clear
         view.accessibilityViewIsModal = true
         backdrop.backgroundColor = .black
-        backdrop.isAccessibilityElement = false // The panel has its own accessible close button.
-        backdrop.accessibilityIdentifier = "navigation.backdrop"
+        backdrop.accessibilityLabel = String(localized: "Close sidebar")
+        backdrop.accessibilityIdentifier = "navigation.close"
         backdrop.addAction(UIAction { [weak self] _ in self?.settle(open: false) }, for: .touchUpInside)
-        backdrop.frame = view.bounds
-        backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(backdrop)
         addChild(panel)
         surface.accessibilityIdentifier = "navigation.surface"
@@ -62,7 +59,7 @@ import SwiftUI
         view.addGestureRecognizer(swipe)
     }
 
-    private var width: CGFloat { view.bounds.width * 0.55 }
+    private var width: CGFloat { min(view.bounds.width * 0.77, 360) }
 
     func showWorkspaces() {
         guard workspaces == nil, !closing else { return }
@@ -124,12 +121,13 @@ import SwiftUI
 
     private func apply(_ value: CGFloat) {
         progress = min(1, max(0, value))
-        surface.transform = CGAffineTransform(translationX: (progress - 1) * width, y: 0)
-        // The glass samples the live conversation beneath the sliding drawer.
-        if #unavailable(iOS 26.0) {
-            conversation?.transform = CGAffineTransform(translationX: progress * width, y: 0)
-            heldConversation?.transform = conversation?.transform ?? .identity
-        }
+        let offset = progress * width
+        surface.transform = CGAffineTransform(translationX: offset - width, y: 0)
+        let translation = CGAffineTransform(translationX: offset, y: 0)
+        conversation?.transform = translation
+        heldConversation?.transform = translation
+        // The exposed chat, including its menu icon, is one large dismiss target.
+        backdrop.frame = CGRect(x: offset, y: 0, width: view.bounds.width - offset, height: view.bounds.height)
         backdrop.alpha = progress * 0.24
         heldConversation?.alpha = progress
         workspaces?.view.alpha = progress

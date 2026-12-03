@@ -36,6 +36,7 @@
 "Back" = "返回";
 "Search recent chats" = "搜索最近对话";
 "Clear search" = "清除搜索";
+"Actions for %@" = "“%@”的操作";
 "No matching conversations." = "没有匹配的对话。";
 "Close" = "关闭";
 "Search" = "搜索";

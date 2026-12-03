@@ -38,7 +38,7 @@ extension View {
         }
     }
 
-    @ViewBuilder func loginButton(prominent: Bool) -> some View {
+    @ViewBuilder func consoleButton(prominent: Bool) -> some View {
         if #available(iOS 26.0, *) {
             if prominent { buttonStyle(.glassProminent) } else { buttonStyle(.glass) }
         } else {

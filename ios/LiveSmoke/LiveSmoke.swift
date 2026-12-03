@@ -86,7 +86,7 @@ final class LiveSmoke: XCTestCase {
     @MainActor private func verifySidebarGesture(_ app: XCUIApplication) {
         let close = app.buttons["navigation.close"]
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.006, dy: 0.46))
-        let inside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.46))
+        let inside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.46))
         edge.press(forDuration: 0.08, thenDragTo: inside)
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         inside.press(forDuration: 0.08, thenDragTo: edge)
@@ -183,13 +183,14 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 8))
         XCTAssertTrue(newChat.exists)
         XCTAssertFalse(app.buttons["navigation.manage"].exists)
-        XCTAssertEqual(close.frame.midX, app.frame.width * 0.55 - 24, accuracy: 3)
+        let search = app.buttons["navigation.openSearch"]
+        XCTAssertGreaterThan(close.frame.minX, search.frame.maxX)
         keepScreenshot(app, name: "Left sidebar")
         let importChat = app.buttons["navigation.importCloud"]
         let workspaces = app.buttons["navigation.workspaces"]
         XCTAssertTrue(importChat.isEnabled)
-        XCTAssertGreaterThan(importChat.frame.midY, newChat.frame.midY)
         XCTAssertLessThan(importChat.frame.midY, workspaces.frame.midY)
+        XCTAssertGreaterThan(newChat.frame.midY, workspaces.frame.midY)
         importChat.tap()
         let json = app.webViews.buttons.matching(NSPredicate(format: "label IN %@", ["Import JSON file", "导入 JSON 文件"])).firstMatch
         let link = app.webViews.textFields.firstMatch
@@ -212,12 +213,13 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(app.buttons["workspaces.all"].waitForExistence(timeout: 5))
         app.buttons["workspaces.sidebar"].tap()
         XCTAssertTrue(newChat.exists)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.46)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.46)).tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
 
         verifySidebarGesture(app)
 
         openSidebar(app, navigation: navigation)
+        search.tap()
         let filter = app.textFields["navigation.search"]
         filter.tap()
         filter.typeText("qzxv-58927")
@@ -252,18 +254,16 @@ final class LiveSmoke: XCTestCase {
             dismiss.tap()
             XCTAssertTrue(navigation.waitForExistence(timeout: 5))
             openSidebar(app, navigation: navigation)
+        } else {
+            app.buttons["navigation.endSearch"].tap()
         }
-        let gear = app.buttons["navigation.settings"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 8))
+        let settings = app.buttons["navigation.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
         let download = app.buttons.matching(NSPredicate(format: "label IN %@", ["Download apps", "下载客户端"])).firstMatch
         XCTAssertFalse(download.exists)
-        let identity = app.staticTexts["navigation.account"]
-        XCTAssertTrue(identity.exists)
-        let name = identity.label
-        identity.tap()
-        XCTAssertTrue(gear.isHittable)
-        XCTAssertFalse(app.buttons["navigation.account"].exists)
-        gear.tap()
+        let name = settings.value as? String ?? ""
+        XCTAssertFalse(name.isEmpty)
+        settings.tap()
         let home = app.buttons["settings.close"]
         let account = app.buttons["settings-tab-account"]
         let general = app.buttons["settings-tab-general"]
@@ -302,10 +302,13 @@ final class LiveSmoke: XCTestCase {
         refresh.tap()
         keepScreenshot(app, name: "Devices")
         back()
+        app.buttons["settings-tab-connectors"].tap()
+        XCTAssertTrue(refresh.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.webViews.buttons.matching(identifier: refresh.label).firstMatch.exists)
+        keepScreenshot(app, name: "MCP")
+        back()
         app.buttons["settings-tab-archived-chats"].tap()
-        let archives = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS %@",
-            "archived conversation", "已归档")).firstMatch
-        XCTAssertTrue(archives.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.scrollViews["settings.archive"].waitForExistence(timeout: 8))
         keepScreenshot(app, name: "Archive")
         back()
         XCTAssertTrue(account.waitForExistence(timeout: 8))

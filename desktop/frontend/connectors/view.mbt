@@ -14,27 +14,23 @@ pub fn view(
   cloud~ : Bool = false,
 ) -> @html.Html {
   let busy = !(state.operation is Idle)
-  let rows : Array[@html.Html] = []
+  let rows : Map[String, @html.Html] = Map([])
   if state.error is Some(error) {
-    rows.push(
-      @ui.form_row(
-        text(locale, "Authorization failed", "授权失败"),
-        [@html.span(class="form-row-status danger", error)],
-        stack=true,
-      ),
+    rows["error"] = @ui.form_row(
+      text(locale, "Authorization failed", "授权失败"),
+      [@html.span(class="form-row-status danger", error)],
+      stack=true,
     )
   }
   if state.operation is Loading {
-    rows.push(@ui.form_row(text(locale, "Loading…", "加载中…"), []))
+    rows["loading"] = @ui.form_row(text(locale, "Loading…", "加载中…"), [])
   }
   if state.is_empty() {
-    rows.push(
-      @ui.form_row(
-        text(
-          locale, "No MCP servers found in installed skills.", "已安装的 skill 中没有 MCP 服务器。",
-        ),
-        [],
+    rows["empty"] = @ui.form_row(
+      text(
+        locale, "No MCP servers found in installed skills.", "已安装的 skill 中没有 MCP 服务器。",
       ),
+      [],
     )
   }
   for row in state.rows {
@@ -97,63 +93,56 @@ pub fn view(
         ),
       )
     }
-    rows.push(
-      @ui.form_row(
-        row.name,
-        controls,
-        desc=text(locale, "Skill: ", "Skill：") + row.skill,
-      ),
+    rows["server:" + row.id] = @ui.form_row(
+      row.name,
+      controls,
+      desc=text(locale, "Skill: ", "Skill：") + row.skill,
     )
     match state.operation {
       Starting(id) if id == row.id =>
-        rows.push(
-          @ui.form_row(
-            text(locale, "Starting authorization…", "正在开始授权…"),
-            [],
-          ),
+        rows["authorization:" + id] = @ui.form_row(
+          text(locale, "Starting authorization…", "正在开始授权…"),
+          [],
         )
       Changing(id) if id == row.id =>
-        rows.push(
-          @ui.form_row(text(locale, "Updating…", "正在更新…"), []),
+        rows["authorization:" + id] = @ui.form_row(
+          text(locale, "Updating…", "正在更新…"),
+          [],
         )
       Waiting(id, authorization) if id == row.id =>
-        rows.push(
-          @ui.form_row(
-            text(
-              locale, "Complete authorization", "在服务提供商处授权",
-            ),
-            [
-              if authorization.code is Some(code) {
-                @html.code(class="form-row-status", code)
-              } else {
-                @html.nothing
-              },
-              @html.a(
-                class="button",
-                href=authorization.url,
-                target=Blank,
-                rel="noopener noreferrer",
-                text(locale, "Open authorization page", "打开授权页面"),
-              ),
-              @html.button(
-                class="button secondary",
-                on_click=emit(Cancel),
-                text(locale, "Cancel", "取消"),
-              ),
-            ],
-            desc=if authorization.code is Some(_) {
-              text(
-                locale, "Enter this code on the authorization page. Waiting for your approval…",
-                "在授权页面输入设备码，等待你确认授权…",
-              )
+        rows["authorization:" + id] = @ui.form_row(
+          text(locale, "Complete authorization", "在服务提供商处授权"),
+          [
+            if authorization.code is Some(code) {
+              @html.code(class="form-row-status", code)
             } else {
-              text(
-                locale, "Complete authorization in a browser on the computer running MoonBit 365.",
-                "请在运行 MoonBit 365 的这台电脑上打开浏览器并完成授权。",
-              )
+              @html.nothing
             },
-            stack=true,
-          ),
+            @html.a(
+              class="button",
+              href=authorization.url,
+              target=Blank,
+              rel="noopener noreferrer",
+              text(locale, "Open authorization page", "打开授权页面"),
+            ),
+            @html.button(
+              class="button secondary",
+              on_click=emit(Cancel),
+              text(locale, "Cancel", "取消"),
+            ),
+          ],
+          desc=if authorization.code is Some(_) {
+            text(
+              locale, "Enter this code on the authorization page. Waiting for your approval…",
+              "在授权页面输入设备码，等待你确认授权…",
+            )
+          } else {
+            text(
+              locale, "Complete authorization in a browser on the computer running MoonBit 365.",
+              "请在运行 MoonBit 365 的这台电脑上打开浏览器并完成授权。",
+            )
+          },
+          stack=true,
         )
       _ => ()
     }
