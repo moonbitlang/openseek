@@ -49,7 +49,6 @@ pub enum ApprovalPolicy {
   Ask
   Never
   Always
-  Yolo
   Review(ask_on_escalate~ : Bool)
 }
 pub fn ApprovalPolicy::mbtx_guidance(Self) -> String?

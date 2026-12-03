@@ -344,7 +344,7 @@ This is lifecycle correlation only; durable transcript items still come from
 
 | method | params | result |
 |---|---|---|
-| `agent.start` | `{task, session, submission_id?, model?, thinking?, approval?, max_steps?, workspace?}` — `session` is a required non-blank durable conversation id. `thinking`, when present, is `no`, `high`, or `max`; `approval`, when present, is `ask`, `review`, or `yolo`. No credentials or store path are accepted: the host resolves settings and durable placement; `workspace` is honored only when registered. A session bound to one of the workspace's worktrees (`worktree.create` binds at creation) runs in that checkout — the start never names or mutates worktrees | `{run_id, status, …}` — `accepted` after the complete prompt command is written; a post-`started` write failure returns `failed`, while pre-`started` failures use the error response. Every reply that returns names the run it opened; the host does not deduplicate a resent `submission_id` |
+| `agent.start` | `{task, session, submission_id?, model?, thinking?, approval?, max_steps?, workspace?}` — `session` is a required non-blank durable conversation id. `thinking`, when present, is `no`, `high`, or `max`; `approval`, when present, is `ask`, `review`, or `always`. No credentials or store path are accepted: the host resolves settings and durable placement; `workspace` is honored only when registered. A session bound to one of the workspace's worktrees (`worktree.create` binds at creation) runs in that checkout — the start never names or mutates worktrees | `{run_id, status, …}` — `accepted` after the complete prompt command is written; a post-`started` write failure returns `failed`, while pre-`started` failures use the error response. Every reply that returns names the run it opened; the host does not deduplicate a resent `submission_id` |
 | `agent.cancel` | `{run_id?}` (absent = the latest run) | `{run_id?}` — the run the cancellation reached, absent when no turn was open. Absence is an answer, not a failure: a Stop racing a turn that just ended wanted the run over, and it is. The call fails only when the cancellation could not be delivered, which means the turn is still running and nobody asked it to stop. Delivery is not the end of the turn — the run ends through its own `agent.finished` |
 | `agent.steer` | `{text, run_id?, submission_id?}` | steer outcome |
 | `agent.command` | `{session, command, run_id?, model?, thinking?, approval?, max_steps?, workspace?}` — `command` uses native OpenSeek JSON. Settings restore an idle session when needed. Run-bound commands require an exact run ID belonging to this session; autonomous goal continuation remains unsupported | `{accepted}` acknowledges host admission only. Native events and durable session records confirm the command result; acceptance does not finish a turn or confirm persistence |
@@ -359,8 +359,9 @@ silently continuing with the previous reasoning mode.
 `approval` works the same way and becomes the engine's `--approval`: `ask`
 sends each permission question to the client as `approval_requested`, and
 `review` lets a reviewer subagent decide first, so only the questions it
-cannot settle reach the client. An absent value is `ask`, which is what every
-host did before the field existed; an older host ignores it.
+cannot settle reach the client. `always` (formerly `yolo`) grants each request
+immediately, emitting `approval_requested` followed by `approval_resolved`.
+An absent value defaults to `ask`; older hosts ignore the field.
 
 Notifications:
 
