@@ -1643,7 +1643,6 @@ button.review-section-header:hover,
 
 .git-ref-upstream { background: var(--git-graph-upstream); }
 .git-ref-base { background: var(--git-graph-base); }
-.git-ref-head { background: var(--git-graph-current); }
 
 .git-ref-icon {
   display: flex;

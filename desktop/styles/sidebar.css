@@ -542,8 +542,6 @@
    pointer moves into the floating surface. */
 .workspace-menu-button[aria-expanded="true"] {
   visibility: visible;
-  background-color: var(--color-hover-subtle);
-  color: var(--color-text-primary);
 }
 .project-show-more {
   width: 100%;

@@ -527,10 +527,6 @@ button.archived-chat-open:hover .archived-chat-title {
   flex-shrink: 0;
 }
 
-.skill-menu-trigger[aria-expanded="true"] {
-  background: var(--color-hover-subtle);
-}
-
 .skill-menu-trigger:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
