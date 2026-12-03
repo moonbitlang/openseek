@@ -42,11 +42,12 @@ test "exact d2 alias renders through the same Diago adapter" {
 }
 
 ///|
-test "exact uml and plantuml fences render through the UML adapter" {
+test "exact uml and plantuml fences wrap the supplied SVG before the caller override" {
   for language in ["uml", "plantuml"] {
     let override_called = Ref(false)
     let rendered = render_markdown(
-      "```\{language}\n@startuml\nparticipant Alice\nAlice -> Bob : hello\n@enduml\n```",
+      "```\{language}\nAlice -> Bob\n```",
+      render_uml_svg=_ => Some("<svg/>"),
       code_block_renderer=fn(_, _) {
         override_called.val = true
         "<pre data-fallback=\"caller\">fallback</pre>"
@@ -58,23 +59,21 @@ test "exact uml and plantuml fences render through the UML adapter" {
         "class=\"moonbit-viewer-markdown-diagram\" data-diagram-language=\"uml\"",
       ),
     )
-    assert_true(rendered.html.contains("<svg"))
-    assert_true(rendered.html.contains("--vscode-editor-foreground"))
+    assert_true(rendered.html.contains("<svg/>"))
     assert_false(rendered.html.contains("data-fallback=\"caller\""))
     assert_true(rendered.has_code_block)
   }
 }
 
 ///|
-test "invalid uml falls through to the supplied tokenized renderer" {
+test "a declined UML render falls through to the supplied tokenized renderer" {
   let rendered = render_markdown(
     (
       #|```uml
-      #|@startuml
       #|@@@
-      #|@enduml
       #|```
     ),
+    render_uml_svg=_ => None,
     code_block_renderer=render_tokenized_code_block,
   )
   assert_true(rendered.html.contains("monaco-tokenized-source"))
@@ -133,6 +132,7 @@ test "unsupported and differently cased fences remain ordinary cmark code" {
       #|Alice -> Bob
       #|```
     ),
+    render_uml_svg=_ => Some("<svg/>"),
   )
   assert_true(
     differently_cased_uml.html.contains(

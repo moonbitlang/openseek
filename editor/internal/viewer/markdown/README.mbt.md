@@ -198,22 +198,20 @@ test "a code block keeps its source range and per-line projection" {
 Failure is contained: a conversion error falls back to one escaped plaintext
 paragraph, reports no code block, and returns an empty projection.
 
-
-The exact lowercase `d2`/`diago` and `uml`/`plantuml` fences are built-in
-synchronous aliases for the Diago and UML adapters respectively. They compile
-source directly to wrapped SVG before a caller-supplied code-block renderer
-runs. UML output uses host CSS variables for its foreground and neutral
-surfaces, so the retained SVG follows theme changes without rerendering. Parse
-or render failures fall through to that caller override, or to cmark's ordinary
-`<pre><code>` output when no override exists. Unknown, differently cased,
-unlabelled, and indented code blocks are never diagrams.
+Exact lowercase `d2`/`diago` fences use the built-in Diago adapter.
+For `uml`/`plantuml`, the browser supplies `render_uml_svg`, which takes the
+fenced source and returns SVG or `None`. The core Markdown renderer wraps a
+successful SVG from either renderer. If the UML callback is absent or either
+renderer declines the block, rendering falls through to the caller's code-block
+renderer, or to cmark's `<pre><code>` when no override exists. Unknown,
+differently cased, unlabelled, and indented code blocks are never diagrams.
 
 ```d2
 direction: right
 
 fence: fenced code block
 lang: supported diagram fence?
-compile: Diago or UML compile
+compile: Diago adapter or UML callback
 svg: wrapped inline SVG
 override: caller override?
 tokens: tokenized editor HTML
