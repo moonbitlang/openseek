@@ -459,7 +459,7 @@ test "agent payload codecs reject unsupported approval values" {
   let ask : @protocol.OpenSeekApproval = @json.from_json(Json("ask"))
   assert_eq(ask, ApprovalAsk)
   @debug.assert_eq(@protocol.ApprovalReview.to_json(), Json("review"))
-  for value in [Json("always"), Json("Review"), Json(true)] {
+  for value in [Json("never"), Json("Review"), Json(true)] {
     let start : @protocol.StartPayload? = Some(
       @json.from_json({
         "task": "inspect",

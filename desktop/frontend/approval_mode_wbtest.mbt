@@ -67,14 +67,15 @@ test "asking is remembered for that conversation only" {
 }
 
 ///|
-test "YOLO is persisted per conversation alongside legacy Ask choices" {
+test "legacy YOLO and Ask choices are read and written with canonical names" {
   let rows = parse_conversation_approvals(
     "[\"local/old\", [\"local/new\", \"yolo\"]]",
   )
   let model = { ..test_model(), conversation_approval_modes: rows, }
   assert_true(model.approval_for(Local, "old") is ApprovalAsk)
-  assert_true(model.approval_for(Local, "new") is ApprovalYolo)
+  assert_true(model.approval_for(Local, "new") is ApprovalAlways)
   assert_true(model.approval_for(Local, "other") is ApprovalReview)
+  assert_eq(rows[1].1.wire(), "always")
   assert_true(parse_conversation_approvals(Json(rows).stringify()) == rows)
 }
 

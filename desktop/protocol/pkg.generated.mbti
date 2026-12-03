@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 22
+pub const HostProtocolRevision : Int32 = 23
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -2236,7 +2236,7 @@ pub impl @json.ToJson for OpenPathReply
 pub(all) enum OpenSeekApproval {
   ApprovalAsk
   ApprovalReview
-  ApprovalYolo
+  ApprovalAlways
 }
 pub fn OpenSeekApproval::equal(Self, Self) -> Bool
 pub fn OpenSeekApproval::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError

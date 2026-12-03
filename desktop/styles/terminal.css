@@ -108,29 +108,30 @@
 .terminal-tab-failed {
   color: var(--color-danger);
 }
+:is(.terminal-tab-close, .terminal-new, .terminal-maximize, .terminal-close) {
+  color: var(--color-text-muted);
+
+  &:hover {
+    color: var(--color-text-primary);
+  }
+}
 .terminal-tab-close {
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-1);
   border: 0;
   background: none;
-  color: var(--color-text-muted);
   font: 500 var(--icon-xs)/1 var(--font-family-sans);
   cursor: pointer;
-}
-.terminal-tab-close:hover {
-  color: var(--color-text-primary);
 }
 .terminal-new {
   padding: var(--space-1) var(--space-3);
   border: 0;
   border-radius: var(--radius-control);
   background: none;
-  color: var(--color-text-muted);
   font: 500 var(--icon-md)/1 var(--font-family-sans);
   cursor: pointer;
 }
 .terminal-new:hover {
   background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 .terminal-host-label {
   max-width: 120px;
@@ -152,7 +153,6 @@
   flex-shrink: 0;
   border: 0;
   background: none;
-  color: var(--color-text-muted);
   font: 500 var(--font-size-sm)/var(--line-height-tight)
     var(--font-family-sans);
   cursor: pointer;
@@ -161,10 +161,6 @@
   display: flex;
   align-items: center;
   margin-left: auto;
-}
-.terminal-maximize:hover,
-.terminal-close:hover {
-  color: var(--color-text-primary);
 }
 .terminal-host {
   position: relative;

@@ -80,7 +80,8 @@ priv enum UiMessage {
   ApprovalMode
   RequestApprovalDescription
   AutoReviewDescription
-  YoloDescription
+  AlwaysApproveLabel
+  AlwaysApproveDescription
   ApprovalLocked
   KeepWorking
   DiscardAndArchive
@@ -633,13 +634,20 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "自動審核權限請求，無法判斷時由你確認"
     (Japanese, AutoReviewDescription) =>
       "権限リクエストを自動で審査し、判断できない場合は手動で確認します"
-    (English, YoloDescription) =>
+    (English, AlwaysApproveLabel) => "Always approve"
+    (Spanish, AlwaysApproveLabel) => "Aprobar siempre"
+    (SimplifiedChinese, AlwaysApproveLabel) => "始终批准"
+    (TraditionalChinese, AlwaysApproveLabel) => "一律核准"
+    (Japanese, AlwaysApproveLabel) => "常に許可"
+    (English, AlwaysApproveDescription) =>
       "Automatically approve tool permission requests"
-    (Spanish, YoloDescription) =>
+    (Spanish, AlwaysApproveDescription) =>
       "Aprobar automáticamente las solicitudes de permiso de las herramientas"
-    (SimplifiedChinese, YoloDescription) => "自动批准工具的权限请求"
-    (TraditionalChinese, YoloDescription) => "自動核准工具的權限請求"
-    (Japanese, YoloDescription) =>
+    (SimplifiedChinese, AlwaysApproveDescription) =>
+      "自动批准工具的权限请求"
+    (TraditionalChinese, AlwaysApproveDescription) =>
+      "自動核准工具的權限請求"
+    (Japanese, AlwaysApproveDescription) =>
       "ツールの権限リクエストを自動で許可します"
     (English, ApprovalLocked) =>
       "The approval mode cannot change while a turn is running"

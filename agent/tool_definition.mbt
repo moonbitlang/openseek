@@ -75,6 +75,7 @@ pub async fn build_tools(
   runtime : @agent_runtime.AgentRuntime,
   scope : @agent_runtime.AgentTaskScope,
   on_background_wake? : () -> Unit,
+  mbtx_approval_guidance? : String,
   job_log_dir? : String,
   session_scratch_dir? : String,
   extra_tools~ : Array[@agent_tool.AgentToolDefinition] = [],
@@ -269,9 +270,7 @@ pub async fn build_tools(
       @goal.definition(),
       // The escalation argument exists for this registry only when the runtime
       // has somewhere to send the question — and the channel IS that fact, so
-      // it is passed straight through rather than tested and rebuilt. What the
-      // tool package receives is the channel and nothing else: it can ask, and
-      // knows nothing about who answers.
+      // it is passed straight through rather than tested and rebuilt.
       // `subagents` only says whether the description teaches delegation: a
       // script starts subagents through the program tools, never by spawning.
       @mbtx.definition(
@@ -281,6 +280,7 @@ pub async fn build_tools(
         job_dir=scratch,
         scratch_dir?=session_scratch_dir,
         approval?=runtime.approval_channel(),
+        approval_guidance?=mbtx_approval_guidance,
         subagents=launcher is Some(_),
         program_service~,
         on_program_trace=data => program_trace.val = Some(data),

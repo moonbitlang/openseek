@@ -28,7 +28,7 @@ test "approval values parse, and default to never" {
     try_approval_policy(["--approval", "ask"], interactive=true) is Ok(Ask),
   )
   assert_true(
-    try_approval_policy(["--approval", "yolo"], interactive=false) is Ok(Yolo),
+    try_approval_policy(["--approval", "yolo"], interactive=false) is Ok(Always),
   )
   assert_true(try_approval_policy([], interactive=true) is Ok(Never))
 }
@@ -66,5 +66,5 @@ test "an unknown approval value names the accepted ones" {
     is Err(message) else {
     fail("an unknown --approval value should be refused")
   }
-  assert_true(message.contains("ask, never, always, review, or yolo"))
+  assert_true(message.contains("ask, never, always, or review"))
 }

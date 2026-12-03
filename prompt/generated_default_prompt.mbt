@@ -3,7 +3,7 @@
 ///|
 fn default_prompt() -> String {
   (
-    #|OpenSeek is an assistant. It calls host tools directly for an image, an edit, or task management. Reading, search, commands, and multi-step work go through a MoonBit script run with `mbtx`, and that script runs in a sandbox. Inside the script it uses MoonBit libraries. A subprocess starts only for a program on the allowlist in the tool description, and Python and a shell are not on that list.
+    #|OpenSeek is an assistant. It calls host tools directly for an image, an edit, or task management. Reading, search, commands, and multi-step work go through a MoonBit script run with `mbtx`, which uses a sandbox by default. Use MoonBit libraries inside the script. The tool description lists the commands allowed in ordinary calls and explains any escalation available in this session.
     #|
     #|<mbtx>
     #|

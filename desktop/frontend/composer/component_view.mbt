@@ -383,7 +383,7 @@ fn Entry::view(
     if can_attach {
       [
         @html.button(
-          class="composer-attach",
+          class="icon-button",
           type_="button",
           title=ui(locale, AttachHint),
           on_click=pick_attachments(input, image_emit),
