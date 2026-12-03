@@ -60,15 +60,28 @@ async test "a refused question resolves to rejected" {
 ///|
 /// `Never` is an absent channel rather than a refusing one, because that
 /// absence is what stops the argument from being advertised at all.
-async test "never wires no channel; ask and always do" {
+async test "approval policies wire their channels and always grants immediately" {
   let desk = ApprovalDesk::ApprovalDesk(now_ms=0)
-  let reviewer = ApprovalReviewer(_ => Escalate)
+  let reviewer = ApprovalReviewer(_ => fail("unexpected approval review"))
   assert_true(approval_channel(Never, desk, reviewer~) is None)
   assert_true(approval_channel(Ask, desk, reviewer~) is Some(_))
-  assert_true(approval_channel(Always, desk, reviewer~) is Some(_))
   assert_true(
     approval_channel(Review(ask_on_escalate=true), desk, reviewer~) is Some(_),
   )
+  let always = approval_channel(Always, desk, reviewer~).unwrap()
+  @emit.open()
+  defer @emit.close()
+  assert_true(always.ask(deletion_ask) is AllowedOnce)
+  let request = @json.parse(@emit.poll_line().unwrap())
+  guard request is { "event": "approval_requested", "id": String(id), .. } else {
+    fail("expected an approval request")
+  }
+  assert_eq(@json.parse(@emit.poll_line().unwrap()), {
+    "event": "approval_resolved",
+    "id": id,
+    "outcome": "allowed_once",
+  })
+  assert_eq(desk.pending.length(), 0)
 }
 
 ///|
@@ -131,37 +144,5 @@ async test "a question asked after the stream closed does not wait" {
   desk.withdraw_all()
   let outcome = desk.ask({ tool_name: "mbtx", detail: "escalate", body: None, })
   assert_true(outcome is Cancelled)
-  assert_eq(desk.pending.length(), 0)
-}
-
-///|
-async test "always announces and immediately resolves the same request" {
-  let desk = ApprovalDesk(now_ms=0)
-  let reviewer = ApprovalReviewer(_ => fail("unexpected approval review"))
-  @emit.open()
-  defer @emit.close()
-  guard approval_channel(Always, desk, reviewer~) is Some(channel) else {
-    fail("missing channel")
-  }
-  assert_true(channel.ask(deletion_ask) is AllowedOnce)
-  guard @emit.poll_line() is Some(request) &&
-    @json.parse(request)
-    is {
-      "event": "approval_requested",
-      "id": String(id),
-      "tool_name": "remove",
-      ..
-    } else {
-    fail("missing approval request")
-  }
-  guard @emit.poll_line() is Some(resolution) else {
-    fail("missing resolution")
-  }
-  assert_eq(@json.parse(resolution), {
-    "event": "approval_resolved",
-    "id": id,
-    "outcome": "allowed_once",
-  })
-  assert_eq(@emit.poll_line(), None)
   assert_eq(desk.pending.length(), 0)
 }

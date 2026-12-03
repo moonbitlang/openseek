@@ -224,32 +224,18 @@ fn ApprovalSelect::render(
   identity : Identity,
   action_emit : @cmd.Emit[Action],
 ) -> @html.Html {
-  let modes : Array[(@protocol.OpenSeekApproval, String, String)] = [
-    (
-      @protocol.ApprovalAsk,
-      ui(locale, RequestApproval),
-      ui(locale, RequestApprovalDescription),
-    ),
-    (
-      @protocol.ApprovalReview,
-      ui(locale, AutoReviewLabel),
-      ui(locale, AutoReviewDescription),
-    ),
+  let modes : Array[(@protocol.OpenSeekApproval, UiMessage, UiMessage)] = [
+    (ApprovalAsk, RequestApproval, RequestApprovalDescription),
+    (ApprovalReview, AutoReviewLabel, AutoReviewDescription),
   ]
   if identity.owner is Host(_) {
-    modes.push(
-      (
-        @protocol.ApprovalAlways,
-        ui(locale, AlwaysApproveLabel),
-        ui(locale, AlwaysApproveDescription),
-      ),
-    )
+    modes.push((ApprovalAlways, AlwaysApproveLabel, AlwaysApproveDescription))
   }
   let mut title = ui(locale, ApprovalLocked)
   if self.enabled {
     for mode in modes {
       if mode.0 == self.mode {
-        title = mode.2
+        title = ui(locale, mode.2)
       }
     }
   }
@@ -261,8 +247,8 @@ fn ApprovalSelect::render(
         options: modes.map(mode => {
           @select_control.ViewOption(
             value=mode.0.wire(),
-            label=mode.1,
-            description=mode.2,
+            label=ui(locale, mode.1),
+            description=ui(locale, mode.2),
           )
         }),
       },
