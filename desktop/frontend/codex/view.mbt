@@ -30,6 +30,32 @@ pub fn AccountStatus::account_label(
 }
 
 ///|
+/// Corresponds to `KnownPlan::display_name` in openai/codex's protocol crate.
+fn plan_display_name(plan : String) -> String {
+  match plan {
+    "free" => "Free"
+    "go" => "Go"
+    "plus" => "Plus"
+    "prolite" => "Pro"
+    "pro" => "Pro (More)"
+    "promax" => "Pro (Max)"
+    "team" => "Team"
+    "self_serve_business_prolite" => "Self Serve Business ProLite"
+    "self_serve_business_usage_based" => "Self Serve Business Usage Based"
+    "business" => "Business"
+    "ent26" | "enterprise" => "Enterprise"
+    "enterprise_cbp_automation" => "Enterprise (Automation)"
+    "enterprise_cbp_usage_based" => "Enterprise CBP Usage Based"
+    "edu" => "Edu"
+    "edu_plus" => "Edu Plus"
+    "edu_pro" => "Edu Pro"
+    "sci" => "Academic Researchers"
+    "sci_plus" => "Academic Researchers Plus"
+    _ => plan
+  }
+}
+
+///|
 fn AccountStatus::account_labels(
   self : AccountStatus,
   locale~ : @i18n.Locale,
@@ -49,7 +75,7 @@ fn AccountStatus::account_labels(
         } else {
           kind
         },
-        ..plan.map_or([], value => [value]),
+        ..plan.map_or([], value => [plan_display_name(value)]),
       ]
   }
 }
