@@ -107,9 +107,10 @@ async fn Ui::read_tty_events(self : Ui) -> Unit {
 ///|
 /// Open a terminal session, run `body` with a live `Ui`, and always restore the
 /// terminal afterwards. Opens the tty in raw mode, requests the kitty keyboard
-/// "disambiguate" enhancement (gracefully ignored where unsupported), draws the
-/// first frame, then spawns the command queue and tty reader for the duration of
-/// `body`.
+/// "disambiguate" enhancement (gracefully ignored where unsupported), enables
+/// bracketed paste so a multi-line paste arrives as one `Paste` event instead
+/// of submitting at its first newline, draws the first frame, then spawns the
+/// command queue and tty reader for the duration of `body`.
 pub async fn[T] with_ui(
   config~ : Config = Config(),
   body : async (Ui) -> T,
@@ -124,6 +125,8 @@ pub async fn[T] with_ui(
   // Terminals without kitty support ignore the request and degrade gracefully.
   let flags = @tty.KeyboardEnhancementFlags::disambiguate()
   tty.with_raw_mode() <| () => {
-    tty.with_keyboard_enhancements(flags) <| () => { run_ui_session(ui, body) }
+    tty.with_keyboard_enhancements(flags) <| () => {
+      tty.with_bracketed_paste() <| () => { run_ui_session(ui, body) }
+    }
   }
 }
