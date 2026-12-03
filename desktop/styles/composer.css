@@ -490,13 +490,13 @@
   color: var(--color-text-muted);
   cursor: pointer;
 
-  &:where(.danger):hover {
-    color: var(--color-danger);
+  &.danger {
+    --queued-action-hover-color: var(--color-danger);
   }
 }
 .queued-input-action:hover:where(:not(:disabled)) {
   background-image: var(--hover-layer);
-  color: var(--color-text-primary);
+  color: var(--queued-action-hover-color, var(--color-text-primary));
 }
 .queued-input-action.active {
   background-color: var(--color-hover-subtle);
@@ -637,9 +637,14 @@ button.composer-worktree:hover:where(:not(:disabled)) {
   flex: none;
 }
 
-.composer-actions .icon-button {
+:is(.composer-add, .composer-actions) > .icon-button {
   --icon-button-size: var(--composer-control-size);
   border-radius: var(--composer-control-radius);
+  color: light-dark(var(--color-text-secondary), var(--color-text-primary));
+
+  &:hover:not(:disabled) {
+    color: var(--color-text-primary);
+  }
 }
 
 .composer-actions .icon-button:disabled {
@@ -966,30 +971,6 @@ button.composer-worktree:hover:where(:not(:disabled)) {
 .composer-add:empty {
   display: none;
 }
-.composer-attach {
-  box-sizing: border-box;
-  width: var(--composer-control-size);
-  min-width: var(--composer-control-size);
-  height: var(--composer-control-size);
-  border: 0;
-  border-radius: var(--composer-control-radius);
-  background: transparent;
-  padding: 0;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: light-dark(var(--color-text-secondary), var(--color-text-primary));
-  cursor: pointer;
-}
-.composer-attach:hover:not(:disabled) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
-}
-.composer-attach:focus-within {
-  outline: 2px solid var(--color-text-primary);
-  outline-offset: 3px;
-}
 .composer-image-notice {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
@@ -1307,11 +1288,6 @@ button.composer-worktree:hover:where(:not(:disabled)) {
 .shell-commands-running {
   display: grid;
   gap: var(--space-2);
-}
-
-.shell-command-text {
-  font-family: var(--font-family-mono);
-  overflow-wrap: anywhere;
 }
 
 .shell-command-state {
