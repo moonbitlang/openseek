@@ -2236,11 +2236,15 @@
   min-width: 0;
 }
 
+.shell-command-text,
 .user-shell-line {
   font-family: var(--font-family-mono);
-  font-weight: 600;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.user-shell-line {
+  font-weight: 600;
 }
 
 .user-shell-status {

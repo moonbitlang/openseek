@@ -154,16 +154,16 @@
    surface remains a stable sibling, including while the rail is collapsed. */
 .office-page-rail,
 .office-slide-rail {
+  --office-pages-text: var(--color-text-secondary);
+  --office-pages-accent: var(--color-accent);
+  --office-pages-selected: var(--color-accent-soft);
+  --office-pages-font-size: var(--font-size-sm);
   --office-pages-hover: var(--color-hover-subtle);
 }
 :is(.office-page-rail, .office-slide-rail) .office-page-item[aria-current="page"]:hover {
   background-image: var(--hover-layer);
 }
 .office-page-rail {
-  --office-pages-text: var(--color-text-secondary);
-  --office-pages-accent: var(--color-accent);
-  --office-pages-selected: var(--color-accent-soft);
-  --office-pages-font-size: var(--font-size-sm);
   position: relative;
   z-index: 3;
   display: flex;
@@ -328,14 +328,31 @@
   flex-wrap: wrap;
   max-width: 100%;
 }
-.pdf-viewer-toolbar input.pdf-page-input {
-  flex: 0 0 54px;
-  width: 54px;
+.office-viewer-toolbar input:is(.pdf-page-input, .office-slide-input) {
+  flex: none;
   min-width: 0;
   background-color: var(--color-bg-canvas);
   text-align: center;
 }
+.pdf-page-input { width: 54px; }
+.office-viewer-toolbar input.office-slide-input {
+  box-sizing: border-box;
+  width: 44px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+.office-slide-total {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
 .pdf-page-total,
+.office-slide-total,
 .pdf-search-count,
 .office-search-count {
   white-space: nowrap;

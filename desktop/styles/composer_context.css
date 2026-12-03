@@ -100,7 +100,7 @@
   color: var(--color-text-muted);
 }
 
-.composer-context-row.error .composer-notice-icon {
+.composer-context-row:is(.error, .blocked) .composer-notice-icon {
   color: inherit;
 }
 

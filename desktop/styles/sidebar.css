@@ -431,9 +431,6 @@
     visibility: hidden;
   }
 }
-.row-menu-button[aria-expanded="true"] {
-  color: var(--color-text-primary);
-}
 
 .sidebar-disclosure {
   transition: row-gap var(--disclosure-duration) ease;

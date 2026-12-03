@@ -113,29 +113,33 @@
   display: none;
 }
 
-.moonbit-viewer-markdown-comment-source-toggle {
+.moonbit-viewer-markdown-comment-source-toggle,
+.moonbit-viewer-markdown-comment-toggle {
   position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border: 0;
+  border-radius: 3px;
+  color: var(--vscode-descriptionForeground, var(--vscode-editor-foreground));
+  background: transparent;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.moonbit-viewer-markdown-comment-source-toggle {
   /* Keep the 22px control top-aligned in ordinary blocks, but shrink and
    * recenter it when a one-line separator ViewZone is shorter than that. */
   top: max(0px, min(6px, calc((100% - 22px) / 2)));
   right: 6px;
   z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   box-sizing: border-box;
   min-width: 28px;
-  height: 22px;
   max-height: 100%;
   padding: 0 4px;
-  border: 0;
-  border-radius: 3px;
-  color: var(--vscode-descriptionForeground, var(--vscode-editor-foreground));
-  background: transparent;
   font-family: var(--monaco-monospace-font, var(--editor-font-family));
   font-size: 11px;
-  cursor: pointer;
-  opacity: 0;
 }
 
 .moonbit-viewer-markdown-comment:hover .moonbit-viewer-markdown-comment-source-toggle,
@@ -143,8 +147,8 @@
   opacity: 1;
 }
 
-.moonbit-viewer-markdown-comment-source-toggle:hover,
-.moonbit-viewer-markdown-comment-source-toggle:focus-visible,
+.moonbit-viewer-markdown-comment-source-toggle:is(:hover, :focus-visible),
+.moonbit-viewer-markdown-comment-toggle:is(:hover, :focus-visible),
 .moonbit-viewer-markdown-comment[data-source-visible="true"]
   .moonbit-viewer-markdown-comment-source-toggle {
   opacity: 1;
@@ -152,7 +156,8 @@
   background: var(--vscode-toolbar-hoverBackground, rgba(127, 127, 127, 0.18));
 }
 
-.moonbit-viewer-markdown-comment-source-toggle:focus-visible {
+.moonbit-viewer-markdown-comment-source-toggle:focus-visible,
+.moonbit-viewer-markdown-comment-toggle:focus-visible {
   outline: 1px solid var(--vscode-focusBorder, currentColor);
   outline-offset: 1px;
 }
@@ -163,38 +168,15 @@
  * focusable and hit-testable while invisible until pointer hover or keyboard
  * focus reveals it. */
 .moonbit-viewer-markdown-comment-toggle {
-  position: absolute;
   top: 6px;
   right: 40px;
   z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 22px;
-  height: 22px;
   padding: 0;
-  border: 0;
-  border-radius: 3px;
-  color: var(--vscode-descriptionForeground, var(--vscode-editor-foreground));
-  background: transparent;
-  cursor: pointer;
-  opacity: 0;
 }
 
 .moonbit-viewer-markdown-comment-toggle[hidden] {
   display: none;
-}
-
-.moonbit-viewer-markdown-comment-toggle:hover,
-.moonbit-viewer-markdown-comment-toggle:focus-visible {
-  opacity: 1;
-  color: var(--vscode-foreground, var(--vscode-editor-foreground));
-  background: var(--vscode-toolbar-hoverBackground, rgba(127, 127, 127, 0.18));
-}
-
-.moonbit-viewer-markdown-comment-toggle:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder, currentColor);
-  outline-offset: 1px;
 }
 
 /* The margin ViewZone node spans the entire gutter for the zone's height.
