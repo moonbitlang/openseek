@@ -251,15 +251,14 @@ samp,
   grid-template-columns: 16px minmax(0, 1fr);
 }
 
-.menu-option:hover,
 .menu-option.selected:not(.custom-select-option),
-[id="conversation-transfer:actions"] .action-menu-item:hover,
 [id="conversation-transfer:actions"] .action-menu-item:focus-visible {
   background: var(--color-bg-subtle);
 }
 
-.custom-select-option:hover {
-  background: var(--color-bg-select-option-hover);
+.menu-option:not(:disabled, [aria-disabled="true"]):hover,
+[id="conversation-transfer:actions"] .action-menu-item:not(:disabled, [aria-disabled="true"]):hover {
+  background-image: var(--hover-layer);
 }
 
 .custom-select-option-label {
