@@ -14,18 +14,20 @@ import WebKit
         let revision: Int
         let disabled, covered, sending, completion, history, prediction, goal: Bool
         let actions: [Action]
+        let attachments: ComposerAttachmentPolicy?
     }
 
     weak var web: WKWebView?
     weak var viewport: UIView?
     let editor = ComposerTextView()
+    let attachmentPicker = ConsoleAttachmentPicker()
     private let placeholder = UILabel()
     private let row = UIStackView()
     private(set) var buttons: [String: UIButton] = [:]
     private var editorHeight: NSLayoutConstraint!
     private var state: State?
     private var revision = 0
-    private var readingPasteItems = 0
+    private var readingAttachments = 0
     private static let documentTypes = ["pdf", "docx", "xlsx", "pptx"].compactMap { UTType(filenameExtension: $0) }
 
     init() {
@@ -124,16 +126,28 @@ import WebKit
 
     func apply(_ next: State?) {
         let changedOwner = next?.token != state?.token
+        let configureAttachments = changedOwner || next?.attachments != state?.attachments
         let startedSending = next?.sending == true && state?.sending != true
         if changedOwner {
             state = nil
             editor.resignFirstResponder()
             editor.undoManager?.removeAllActions()
             revision = next?.revision ?? 0
-            readingPasteItems = 0
+            readingAttachments = 0
         }
         state = next
         isHidden = next == nil || next?.covered == true
+        if configureAttachments, let button = buttons["attach"] {
+            if let next, next.attachments?.allowsImages == true {
+                let token = next.token
+                button.menu = attachmentPicker.menu { [weak self] source in self?.chooseAttachment(source, token: token) }
+                button.preferredMenuElementOrder = .fixed
+                button.showsMenuAsPrimaryAction = true
+            } else {
+                button.menu = nil
+                button.showsMenuAsPrimaryAction = false
+            }
+        }
         guard let next else {
             editor.text = ""
             return
@@ -216,27 +230,70 @@ import WebKit
     private func activate(_ id: String) {
         if id == "dismissKeyboard" { editor.resignFirstResponder(); return }
         guard let state, buttons[id]?.isEnabled == true, let action = state.actions.first(where: { $0.id == id }) else { return }
+        if id == "attach" {
+            if state.attachments?.allowsImages == false { chooseAttachment(.files, token: state.token) }
+            return
+        }
         editor.unmarkText()
         call(state.token, id, ["label": action.label, "text": editor.text ?? ""])
     }
 
+    private func chooseAttachment(_ source: ConsoleAttachmentPicker.Source, token: String) {
+        guard let state, state.token == token, !isHidden, let policy = state.attachments,
+              source == .files || policy.allowsImages,
+              let button = buttons["attach"], !button.isHidden, button.isEnabled else { return }
+        attachmentPicker.present(source, policy: policy, from: button) { [weak self] files in
+            guard let self, self.state?.token == token else { return }
+            self.readingAttachments += 1
+            self.updateEnabledActions()
+            Task {
+                let batch = UUID().uuidString
+                defer { self.finishedReading(token) }
+                do {
+                    for (index, file) in files.enumerated() {
+                        guard self.state?.token == token else { return }
+                        let payload = try await file.payload(for: policy)
+                        guard let web = self.web, Console.isPage(web.url), self.state?.token == token else { return }
+                        let accepted = try await web.callAsyncJavaScript("""
+                            return await window.consoleComposerAction?.(token, 'pickFile', {batch, file, last})
+                            """, arguments: ["token": token, "batch": batch, "file": payload, "last": index == files.count - 1],
+                            in: nil, contentWorld: .defaultClient)
+                        guard accepted as? Bool == true else { return }
+                    }
+                } catch {
+                    guard self.state?.token == token, let presenter = self.attachmentPicker.presenter else { return }
+                    self.call(token, "discardFiles", ["batch": batch])
+                    let alert = UIAlertController(title: String(localized: "Couldn’t attach files"), message: error.localizedDescription, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+                    presenter.present(alert, animated: true)
+                }
+            }
+        }
+    }
+
     private func key(_ key: String) {
-        guard let state, key != "Enter" || state.completion || readingPasteItems == 0 else { return }
+        guard let state, key != "Enter" || state.completion || readingAttachments == 0 else { return }
         let range = editor.selectedRange
         call(state.token, "key", ["key": key, "text": editor.text ?? "", "start": range.location, "end": NSMaxRange(range)])
     }
 
     private func updateEnabledActions() {
         for action in state?.actions ?? [] {
-            buttons[action.id]?.isEnabled = action.enabled && (action.id != "send" || readingPasteItems == 0)
+            buttons[action.id]?.isEnabled = action.enabled && (action.id != "send" || readingAttachments == 0)
         }
     }
 
-    private func call(_ token: String, _ action: String, _ payload: [String: Any], completion: (@MainActor () -> Void)? = nil) {
+    private func finishedReading(_ token: String) {
+        guard state?.token == token else { return }
+        readingAttachments -= 1
+        updateEnabledActions()
+    }
+
+    private func call(_ token: String, _ action: String, _ payload: [String: Any], completion: (@MainActor @Sendable () -> Void)? = nil) {
         guard let web, Console.isPage(web.url) else { completion?(); return }
         web.callAsyncJavaScript("return window.consoleComposerAction?.(token, action, payload)",
             arguments: ["token": token, "action": action, "payload": payload], in: nil, in: .defaultClient,
-            completionHandler: completion.map { finished in { _ in finished() } })
+            completionHandler: { _ in completion?() })
     }
 
     func textPasteConfigurationSupporting(_ supporting: UITextPasteConfigurationSupporting, transform item: UITextPasteItem) {
@@ -246,22 +303,17 @@ import WebKit
                   $0.conforms(to: .image) || Self.documentTypes.contains($0)
               }) else { item.setDefaultResult(); return }
         let name = provider.suggestedName ?? "Attachment"
-        readingPasteItems += 1
+        readingAttachments += 1
         updateEnabledActions()
         provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { [weak self] data, _ in
             Task { @MainActor in
                 guard let self, self.state?.token == token else { item.setNoResult(); return }
-                @MainActor func finished() {
-                    guard self.state?.token == token else { return }
-                    self.readingPasteItems -= 1
-                    self.updateEnabledActions()
-                }
-                guard let data else { item.setDefaultResult(); finished(); return }
+                guard let data else { item.setDefaultResult(); self.finishedReading(token); return }
                 item.setNoResult()
                 let ext = type.preferredFilenameExtension ?? ""
                 let filename = !ext.isEmpty && (name as NSString).pathExtension.isEmpty ? name + "." + ext : name
                 self.call(token, "paste", ["name": filename, "type": type.preferredMIMEType ?? "",
-                                           "base64": data.base64EncodedString()], completion: finished)
+                                           "base64": data.base64EncodedString()]) { self.finishedReading(token) }
             }
         }
     }

@@ -83,6 +83,7 @@ import WebKit
         conversationView.insertSubview(inputViewport, belowSubview: web)
         conversationView.addSubview(composer)
         composer.web = web
+        composer.attachmentPicker.presenter = self
         composer.viewport = inputViewport
         navigation.attach(to: self, web: web)
         // The input viewport follows the keyboard while the page canvas

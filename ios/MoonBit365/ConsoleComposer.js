@@ -8,6 +8,7 @@ function installConsoleComposer(bridge, schedule) {
     const buttons = {attach: '.composer-add .composer-attach', send: '.composer-actions #send',
         stop: '.composer-actions #stop', goal: '.composer-actions #goal-set'};
     const label = element => element.getAttribute('aria-label') || element.title || element.textContent.trim();
+    const selections = new Map();
     let card, editor, owner, path, token, revision = 0, last;
 
     function currentEditor(input = document.querySelector(selector)) {
@@ -30,6 +31,7 @@ function installConsoleComposer(bridge, schedule) {
             path = location.pathname;
             token = editor ? crypto.randomUUID() : null;
             revision = 0;
+            selections.clear();
             if (editor?.hasAttribute('data-draft-value')) editor.value = editor.dataset.draftValue;
         }
         let data = null;
@@ -38,7 +40,9 @@ function installConsoleComposer(bridge, schedule) {
                 const button = card.querySelector(selector);
                 return button ? [{id, label: label(button), enabled: !button.disabled}] : [];
             });
-            data = {token, revision, text: editor.value, placeholder: editor.placeholder, covered: !currentEditor(editor),
+            const attachments = actions.some(action => action.id === 'attach') && editor.dataset.attachmentAccept
+                ? {accept: editor.dataset.attachmentAccept, maxBytes: Number(editor.dataset.attachmentByteLimit)} : null;
+            data = {token, revision, attachments, text: editor.value, placeholder: editor.placeholder, covered: !currentEditor(editor),
                 disabled: editor.disabled || editor.readOnly, sending: card.hasAttribute('data-ios-sending'),
                 completion: !!card.querySelector('.completion-menu'), history: editor.dataset.draftHistory === 'true',
                 prediction: editor.dataset.draftPrediction === 'true', goal: owner.startsWith('goal:'), actions};
@@ -60,7 +64,10 @@ function installConsoleComposer(bridge, schedule) {
         // Rabbita can reuse the same textarea across routes and goal editing.
         // Check the live owner even before the next observer callback.
         if (!editor || token !== source || path !== location.pathname || editor !== document.querySelector(selector) ||
-            editor.dataset.draftOwner !== owner || (action !== 'paste' && !currentEditor(editor))) return false;
+            editor.dataset.draftOwner !== owner) return false;
+        if (action === 'discardFiles') return selections.delete(args.batch);
+        const picking = action === 'pickFile';
+        if (!picking && action !== 'paste' && !currentEditor(editor)) return false;
         if (action === 'edit') {
             if (args.revision <= revision) return false;
             revision = args.revision;
@@ -73,17 +80,24 @@ function installConsoleComposer(bridge, schedule) {
             if (editor.disabled || editor.readOnly || args.text !== editor.value) return false;
             editor.setSelectionRange(args.start, args.end);
             editor.dispatchEvent(new KeyboardEvent('keydown', {key: args.key, bubbles: true, cancelable: true}));
-        } else if (action === 'paste') {
-            if (!card.querySelector(buttons.attach + ':enabled')) return false;
-            const bytes = Uint8Array.from(atob(args.base64), ch => ch.charCodeAt(0));
-            const files = new DataTransfer();
-            files.items.add(new File([bytes], args.name, {type: args.type}));
+        } else if (action === 'paste' || picking) {
+            if (!card.querySelector(buttons.attach + ':enabled')) {
+                if (picking) selections.delete(args.batch);
+                return false;
+            }
+            const files = (picking && selections.get(args.batch)) || new DataTransfer();
+            const item = picking ? args.file : args;
+            const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(item.base64) : Uint8Array.from(atob(item.base64), ch => ch.charCodeAt(0));
+            files.items.add(new File([bytes], item.name, {type: item.type}));
+            // Transfer one file at a time but submit the entire selection together.
+            if (picking && !args.last) { selections.set(args.batch, files); return true; }
+            if (picking) selections.delete(args.batch);
             editor.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: files}));
             // Hand the send button back after the shared renderer has applied
             // its attachment-read state, including a disabled submit action.
             return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { update(); resolve(true); })));
         } else {
-            const button = Object.hasOwn(buttons, action) && card.querySelector(buttons[action]);
+            const button = action !== 'attach' && Object.hasOwn(buttons, action) && card.querySelector(buttons[action]);
             if (!button || button.disabled || label(button) !== args.label || args.text !== editor.value) return false;
             button.click();
         }

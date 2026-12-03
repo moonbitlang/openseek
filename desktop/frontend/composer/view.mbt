@@ -1043,6 +1043,14 @@ fn View::render(locale~ : @i18n.Locale = English, self : View) -> @html.Html {
     input_attrs
     .data_set("draft-owner", kind + self.owner)
     .data_set("draft-value", self.value)
+    .data_set(
+      "attachment-accept",
+      @image_input.picker_accept(allow_images=self.allow_images),
+    )
+    .data_set(
+      "attachment-byte-limit",
+      @image_input.MaxDocumentBytes.max(@protocol.MaxImageBytes).to_string(),
+    )
     .data_set("draft-history", (self.keyboard.history is Some(_)).to_string())
     .data_set(
       "draft-prediction",

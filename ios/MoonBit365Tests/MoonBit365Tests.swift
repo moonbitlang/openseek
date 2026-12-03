@@ -1,5 +1,8 @@
 import CryptoKit
+import ImageIO
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 import XCTest
 @testable import MoonBit365
@@ -210,8 +213,9 @@ import XCTest
             onclick="document.querySelector('#management-dialog').showModal()">Settings</button></div></aside>
             <div class="content"><main><div class="topbar"></div><div id="transcript">Conversation</div>
             <section class="composer"><div class="composer-inner"><div class="composer-add">
-            <button class="composer-attach" title="Attach" onclick="this.title='Attached'">+</button></div>
-            <div class="composer-input"><textarea id="task" data-draft-owner="message:a" placeholder="Message"></textarea></div>
+            <button class="composer-attach" title="Attach">+</button></div>
+            <div class="composer-input"><textarea id="task" data-draft-owner="message:a" data-attachment-accept=".pdf"
+            data-attachment-byte-limit="20971520" placeholder="Message"></textarea></div>
             <div class="composer-actions"><button id="send" title="Send" onclick="window.sent = task.value">Send</button></div>
             </div></section></main></div></div>
             <dialog id="management-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
@@ -246,7 +250,10 @@ import XCTest
         editor.selectedRange = NSRange(location: 0, length: 2)
         let add = try XCTUnwrap(composer.buttons["attach"])
         add.sendActions(for: .primaryActionTriggered)
-        await waitUntil { add.accessibilityLabel == "Attached" }
+        await waitUntil { controller.presentedViewController is UIDocumentPickerViewController }
+        let documents = try XCTUnwrap(controller.presentedViewController as? UIDocumentPickerViewController)
+        documents.delegate?.documentPickerWasCancelled?(documents)
+        await waitUntil { controller.presentedViewController == nil }
         XCTAssertEqual(editor.selectedRange, NSRange(location: 0, length: 2))
         let send = try XCTUnwrap(composer.buttons["send"])
         send.sendActions(for: .primaryActionTriggered)
@@ -303,7 +310,46 @@ import XCTest
         await waitUntil { settings() == nil && !menu.isHidden }
     }
 
-    @available(iOS 18.4, *)
+    func testCameraAndPhotoLibraryProduceSupportedImageAttachments() async throws {
+        let policy = ComposerAttachmentPolicy(accept: "image/png,image/jpeg", maxBytes: 1024 * 1024)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { ctx in
+            UIColor.blue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        let captured = try await ComposerPickedFile.camera(image).payload(for: policy)
+        XCTAssertEqual(captured["type"], "image/jpeg")
+        XCTAssertNotNil(UIImage(data: try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(captured["base64"])))))
+
+        let png = try XCTUnwrap(image.pngData())
+        for type in [UTType.png, .tiff] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(try XCTUnwrap(type.preferredFilenameExtension))
+            defer { try? FileManager.default.removeItem(at: url) }
+            if type == .png {
+                try png.write(to: url)
+            } else {
+                let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
+                CGImageDestinationAddImage(destination, try XCTUnwrap(image.cgImage), nil)
+                XCTAssertTrue(CGImageDestinationFinalize(destination))
+            }
+            let provider = NSItemProvider()
+            provider.suggestedName = "Library"
+            provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { callback in
+                callback(url, false, nil)
+                return nil
+            }
+            let picked = try await ComposerPickedFile.photo(provider).payload(for: policy)
+            let bytes = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(picked["base64"])))
+            if type == .png {
+                XCTAssertEqual(picked["name"], "Library.png")
+                XCTAssertEqual(bytes, png)
+            } else {
+                XCTAssertEqual(picked["type"], "image/jpeg")
+                XCTAssertEqual(picked["name"], "Library.jpg")
+                XCTAssertNotNil(UIImage(data: bytes))
+            }
+        }
+    }
+
     func testPackagedComposerEditsMarkedTextAndOpensTheAttachmentPicker() async throws {
         let controller = testConsole()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -324,11 +370,43 @@ import XCTest
         _ = try await web.callAsyncJavaScript("return window.consoleNavigationAction('newCloud', '')",
             arguments: [:], in: nil, contentWorld: .defaultClient)
         await waitUntil { !composer.isHidden && composer.buttons["attach"]?.isHidden == false }
-        let picker = AttachmentPickerProbe()
-        web.uiDelegate = picker
-        defer { web.uiDelegate = controller }
-        composer.buttons["attach"]?.sendActions(for: .primaryActionTriggered)
-        await fulfillment(of: [picker.opened], timeout: 5)
+        let attach = try XCTUnwrap(composer.buttons["attach"])
+        func select(_ title: String) throws {
+            let actions = attach.menu?.children.compactMap { $0 as? UIAction }
+            attach.sendAction(try XCTUnwrap(actions?.first { $0.title == title }))
+        }
+        func openMenu() async {
+            attach.performPrimaryAction()
+            await waitUntil { attach.isHeld }
+            attach.contextMenuInteraction?.dismissMenu()
+            await waitUntil { !attach.isHeld }
+        }
+        await openMenu()
+        try select(String(localized: "Photo Library"))
+        await waitUntil { controller.presentedViewController is PHPickerViewController }
+        let photos = try XCTUnwrap(controller.presentedViewController as? PHPickerViewController)
+        photos.delegate?.picker(photos, didFinishPicking: [])
+        await waitUntil { controller.presentedViewController == nil }
+        try select(String(localized: "Choose Files"))
+        await waitUntil { controller.presentedViewController is UIDocumentPickerViewController }
+        let picker = try XCTUnwrap(controller.presentedViewController as? UIDocumentPickerViewController)
+        XCTAssertTrue(picker.allowsMultipleSelection)
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).pngData { _ in }
+        let urls = (0..<2).map { _ in FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png") }
+        defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
+        for url in urls { try png.write(to: url) }
+        _ = try await web.evaluateJavaScript("""
+            window.selectedFiles = new Promise(resolve => document.querySelector('#task').addEventListener('paste', async event => {
+                const files = Array.from(event.clipboardData.files);
+                resolve(await Promise.all(files.map(async file => ({name: file.name, bytes: btoa(String.fromCharCode(...new Uint8Array(await file.arrayBuffer())))}))));
+            }, {once:true})); void 0
+            """)
+        picker.delegate?.documentPicker?(picker, didPickDocumentsAt: urls)
+        let selected = try await web.callAsyncJavaScript("""
+            return await Promise.race([window.selectedFiles, new Promise(resolve => setTimeout(() => resolve(null), 4000))])
+            """, arguments: [:], in: nil, contentWorld: .page) as? [[String: String]]
+        XCTAssertEqual(selected, urls.map { ["name": $0.lastPathComponent, "bytes": png.base64EncodedString()] })
+        await waitUntil { controller.presentedViewController == nil }
 
         let editor = composer.editor
         func canTapAboveKeyboard(_ control: UIView) -> Bool {
@@ -360,6 +438,7 @@ import XCTest
         let shared = try await web.evaluateJavaScript("document.querySelector('#task').value")
         XCTAssertEqual(shared as? String, draft)
         XCTAssertEqual(editor.text, draft)
+        await openMenu()
         composer.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
         editor.insertText(String(repeating: "\n长草稿", count: 20))
         await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
@@ -1145,14 +1224,4 @@ import XCTest
 private final class DocumentLoaded: NSObject, WKNavigationDelegate {
     let loaded = XCTestExpectation(description: "WebKit finished loading the test page")
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded.fulfill() }
-}
-
-@available(iOS 18.4, *)
-private final class AttachmentPickerProbe: NSObject, WKUIDelegate {
-    let opened = XCTestExpectation(description: "WebKit requested the shared composer's attachment picker")
-    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
-                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
-        opened.fulfill()
-        completionHandler(nil)
-    }
 }

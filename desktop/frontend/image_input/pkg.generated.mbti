@@ -10,6 +10,8 @@ import {
 }
 
 // Values
+pub const MaxDocumentBytes : Int32 = 20971520
+
 pub fn dragged(@dom.DragEvent) -> @cmd.Cmd
 
 pub fn dropped(allow_images? : Bool, @dom.DragEvent, @cmd.Emit[Event]) -> @cmd.Cmd
@@ -17,6 +19,8 @@ pub fn dropped(allow_images? : Bool, @dom.DragEvent, @cmd.Emit[Event]) -> @cmd.C
 pub fn pasted(allow_images? : Bool, @dom.ClipboardEvent, @cmd.Emit[Event]) -> @cmd.Cmd
 
 pub fn pick(allow_images? : Bool, @cmd.Emit[Event]) -> @cmd.Cmd
+
+pub fn picker_accept(allow_images~ : Bool) -> String
 
 // Errors
 
