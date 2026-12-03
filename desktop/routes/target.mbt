@@ -30,9 +30,3 @@ pub(all) struct Location {
   device : String?
   target : Target
 }
-
-///|
-pub extend Target with Eq::{equal, not_equal}
-
-///|
-pub extend Location with Eq::{equal, not_equal}

@@ -20,8 +20,6 @@ pub(all) struct Location {
   device : String?
   target : Target
 }
-pub fn Location::equal(Self, Self) -> Bool
-pub fn Location::not_equal(Self, Self) -> Bool
 pub fn Location::path(Self) -> String?
 
 #derive(Eq)
@@ -29,8 +27,6 @@ pub(all) enum RouteError {
   OutsideApplication
   InvalidRoute
 }
-pub fn RouteError::equal(Self, Self) -> Bool
-pub fn RouteError::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum Target {
@@ -46,9 +42,7 @@ pub(all) enum Target {
   Thread(String)
   CodexDraft(String)
 }
-pub fn Target::equal(Self, Self) -> Bool
 pub fn Target::is_cloud(Self) -> Bool
-pub fn Target::not_equal(Self, Self) -> Bool
 
 // Type aliases
 
