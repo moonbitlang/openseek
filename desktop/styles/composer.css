@@ -976,8 +976,11 @@ button.composer-worktree:hover {
   color: light-dark(var(--color-text-secondary), var(--color-text-primary));
   cursor: pointer;
 }
+.composer-actions .icon-button:not(:disabled):hover,
 .composer-attach:hover {
-  background: var(--color-composer-attach-hover);
+  background: light-dark(var(--color-bg-subtle), var(--color-hover-subtle));
+}
+.composer-attach:hover {
   color: var(--color-text-primary);
 }
 .composer-attach:focus-within {
