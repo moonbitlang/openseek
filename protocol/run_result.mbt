@@ -167,22 +167,4 @@ pub fn parse_run_result(json : Json) -> RunResult raise RunResultError {
 }
 
 ///|
-pub extend RunStatus with Debug::{to_repr}
-
-///|
-pub extend RunStatus with Eq::{equal, not_equal}
-
-///|
-pub extend RunResult with Debug::{to_repr}
-
-///|
-pub extend RunResult with Eq::{equal, not_equal}
-
-///|
 pub extend RunResult with ToJson::{to_json}
-
-///|
-pub extend RunResultError with Debug::{to_repr}
-
-///|
-pub extend RunResultError with Eq::{equal, not_equal}
