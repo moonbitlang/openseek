@@ -872,7 +872,6 @@ button.composer-worktree:hover {
    the editor panel. Shared anchor positioning prefers below and flips when
    needed. */
 .composer-picker-menu {
-  overscroll-behavior-y: none;
   width: max-content;
   min-width: min(170px, calc(100cqi - 20px));
   max-width: min(340px, calc(100cqi - 20px));

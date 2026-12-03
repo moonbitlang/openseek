@@ -175,7 +175,7 @@ samp,
   margin: 6px 0 0;
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: contain none;
 }
 
 /* Action menus and selects share visual treatment, not value-selection state. */
