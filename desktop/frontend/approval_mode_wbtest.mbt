@@ -28,7 +28,7 @@ test "an OpenSeek conversation is auto-reviewed until it asks" {
   let model = test_model()
   assert_true(
     approval_select(model)
-    is Some({ mode: "review", open: false, enabled: true, }),
+    is Some({ mode: ApprovalReview, open: false, enabled: true, }),
   )
   let conv = model.active()
   assert_true(
@@ -53,7 +53,7 @@ test "asking is remembered for that conversation only" {
   let asking = choose_approval(model, ApprovalAsk)
   assert_true(
     approval_select(asking)
-    is Some({ mode: "ask", open: false, enabled: true, }),
+    is Some({ mode: ApprovalAsk, open: false, enabled: true, }),
   )
   assert_true(asking.approval_for(conv.device, conv.session_id) is ApprovalAsk)
   // Another conversation is untouched: asking is never inherited.
@@ -62,7 +62,7 @@ test "asking is remembered for that conversation only" {
   )
   // Choosing auto-review again forgets it.
   let reviewed = choose_approval(asking, ApprovalReview)
-  assert_true(approval_select(reviewed) is Some({ mode: "review", .. }))
+  assert_true(approval_select(reviewed) is Some({ mode: ApprovalReview, .. }))
   assert_true(reviewed.conversation_approval_modes.is_empty())
 }
 
@@ -100,7 +100,7 @@ test "the approval mode is locked while a turn runs" {
   let model = test_model().replace_conversation(running_conversation())
   assert_true(
     approval_select(model)
-    is Some({ mode: "review", open: false, enabled: false, }),
+    is Some({ mode: ApprovalReview, open: false, enabled: false, }),
   )
   let conv = model.active()
   let identity = model.composer_input().identity

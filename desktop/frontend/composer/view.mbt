@@ -235,17 +235,20 @@ fn ApprovalSelect::render(
       ui(locale, AutoReviewLabel),
       ui(locale, AutoReviewDescription),
     ),
-    (
-      @protocol.ApprovalAlways,
-      ui(locale, AlwaysApproveLabel),
-      ui(locale, AlwaysApproveDescription),
-    ),
   ]
+  if identity.owner is Host(_) {
+    modes.push(
+      (
+        @protocol.ApprovalAlways,
+        ui(locale, AlwaysApproveLabel),
+        ui(locale, AlwaysApproveDescription),
+      ),
+    )
+  }
   let mut title = ui(locale, ApprovalLocked)
   if self.enabled {
-    title = self.mode
     for mode in modes {
-      if mode.0.wire() == self.mode {
+      if mode.0 == self.mode {
         title = mode.2
       }
     }
@@ -264,16 +267,16 @@ fn ApprovalSelect::render(
         }),
       },
     ],
-    selected=self.mode,
+    selected=self.mode.wire(),
     disabled=!self.enabled,
     open=self.open,
     toggle=action_emit(ApprovalMenuToggled(identity~)),
     dismiss=action_emit(SelectMenuDismissed(identity~)),
-    change=@cmd.Emit(value => {
-      guard @protocol.OpenSeekApproval::parse(value) is Some(mode) else {
-        return @cmd.none
-      }
-      action_emit(ApprovalSelected(identity~, mode~))
+    change=action_emit.map(value => {
+      ApprovalSelected(
+        identity~,
+        mode=@protocol.OpenSeekApproval::parse(value).unwrap_or(self.mode),
+      )
     }),
     title~,
     aria_label=ui(locale, ApprovalMode),

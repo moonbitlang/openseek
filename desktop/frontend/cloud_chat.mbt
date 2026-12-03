@@ -558,34 +558,6 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
       }
     }
   }
-  let status : Array[@composer.StatusComponent] = []
-  let id = owner.session()
-  let approval = match self.cloud.creation {
-    Some(creation) if creation.id == id => Some(creation.approval)
-    _ =>
-      self.cloud.sessions
-      .iter()
-      .find_first(session => session.id == id)
-      .map(session => session.approval)
-  }
-  if approval is Some(mode) {
-    status.push(
-      @composer.ApprovalStatus({
-        mode: @protocol.OpenSeekApproval::parse(mode).map_or(mode, known => {
-          known.wire()
-        }),
-        open: self.select_menu is Some(OpenSeekApprovalMenu),
-        enabled: self.cloud.can_choose_settings(id),
-      }),
-    )
-  }
-  if !pending &&
-    self.cloud_git is Some(presentation) &&
-    self.cloud_identity() == Some(owner) {
-    status.push(
-      @composer.GitStatus({ presentation, open: self.git_details_open, }),
-    )
-  }
   let input = self.dormant_composer_input()
   Some({
     ..input,
@@ -670,7 +642,13 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         }
         context
       },
-      status,
+      status: if !pending &&
+        self.cloud_git is Some(presentation) &&
+        self.cloud_identity() == Some(owner) {
+        [@composer.GitStatus({ presentation, open: self.git_details_open, })]
+      } else {
+        []
+      },
       placeholder: shell_text(self.locale, AskPlaceholder),
       disabled: pending || !self.cloud.can_compose(owner.session()),
       primary_action: if conversation.generating ||

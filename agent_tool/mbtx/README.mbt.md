@@ -183,7 +183,7 @@ filesystem fault.
 
 ## Always approve
 
-Select **Always approve** in the Desktop approval menu, or pass
+Select **Always approve** in a local Desktop conversation’s approval menu, or pass
 `--approval always` to `openseek run` or `openseek serve`. The engine grants
 tool permission requests immediately. Ordinary snippets use the standard
 sandbox. A snippet requesting `escalated: true` receives a one-call grant

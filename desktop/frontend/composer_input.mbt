@@ -79,7 +79,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
   }
   status.push(
     @composer.ApprovalStatus({
-      mode: self.approval_for(conv.device, conv.session_id).wire(),
+      mode: self.approval_for(conv.device, conv.session_id),
       open: self.select_menu is Some(OpenSeekApprovalMenu),
       enabled: !conv.is_running(),
     }),

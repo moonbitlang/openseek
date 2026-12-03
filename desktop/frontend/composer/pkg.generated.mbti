@@ -104,7 +104,7 @@ pub(all) struct ApprovalNotice {
 
 #derive(Eq)
 pub(all) struct ApprovalSelect {
-  mode : String
+  mode : @protocol.OpenSeekApproval
   open : Bool
   enabled : Bool
 }
