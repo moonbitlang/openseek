@@ -24,6 +24,3 @@ impl Show for LanguageError with fn output(self, logger) {
     Unavailable(subject) => logger.write_string("\{subject} is unavailable")
   }
 }
-
-///|
-pub extend LanguageError with Debug::{to_repr}

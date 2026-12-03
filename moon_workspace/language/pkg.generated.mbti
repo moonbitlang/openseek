@@ -32,7 +32,6 @@ pub suberror LanguageError {
   Unavailable(String)
   MoonIdeFailed(String)
 }
-pub fn LanguageError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 pub struct DiagnosticsPush {
