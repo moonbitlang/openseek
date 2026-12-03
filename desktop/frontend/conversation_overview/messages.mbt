@@ -77,14 +77,14 @@ fn running_text(locale : @i18n.Locale, count : Int32) -> String {
 }
 
 ///|
-/// How many tasks have ended; `more` when older ones are left unlisted.
+/// Includes unsuccessful terminal outcomes; `more` means older tasks were omitted.
 fn finished_text(locale : @i18n.Locale, count : Int32, more : Bool) -> String {
   let count = if more { "\{count}+" } else { count.to_string() }
   match locale {
     English => "\{count} finished"
     Spanish => "\{count} finalizadas"
-    SimplifiedChinese => "\{count} 个已完成"
-    TraditionalChinese => "\{count} 個已完成"
-    Japanese => "\{count} 件完了"
+    SimplifiedChinese => "\{count} 项已结束"
+    TraditionalChinese => "\{count} 項已結束"
+    Japanese => "\{count} 件終了"
   }
 }

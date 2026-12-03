@@ -85,7 +85,7 @@ fn MinimalCall::icon(self : MinimalCall) -> @html.Html {
     "shell" => @icons.icon_terminal()
     "web_search" | "webSearch" => @icons.icon_search()
     "imageView" => @icons.icon_file_media()
-    "imageGeneration" => @icons.icon_sparkle()
+    "imageGeneration" => @icons.icon_image_sparkle()
     "enteredReviewMode" | "exitedReviewMode" => @icons.icon_diff_multiple()
     "submit_review" => @icons.icon_send()
     "review" | "spawn_agent" => @icons.icon_robot()

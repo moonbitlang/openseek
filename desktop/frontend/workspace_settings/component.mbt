@@ -268,12 +268,12 @@ fn dialog_contents(
       ),
       @html.div(class="form-layout", [
         @ui.form_section(
-          @icons.icon_comment_discussion,
+          icon=@icons.icon_comment_discussion,
           ui(locale, ConversationsLabel),
           conversation_rows,
         ),
         @ui.form_section(
-          @icons.icon_worktree,
+          icon=@icons.icon_worktree,
           ui(locale, WorktreesLabel),
           worktree_rows,
         ),

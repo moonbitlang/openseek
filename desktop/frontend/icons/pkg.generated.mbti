@@ -104,6 +104,8 @@ pub fn icon_github() -> @html.Html
 
 pub fn icon_globe() -> @html.Html
 
+pub fn icon_image_sparkle() -> @html.Html
+
 pub fn icon_indent() -> @html.Html
 
 pub fn icon_key() -> @html.Html
@@ -125,6 +127,8 @@ pub fn icon_linux() -> @html.Html
 pub fn icon_loading() -> @html.Html
 
 pub fn icon_logo() -> @html.Html
+
+pub fn icon_message_fork() -> @html.Html
 
 pub fn icon_more() -> @html.Html
 
@@ -181,6 +185,8 @@ pub fn icon_target() -> @html.Html
 pub fn icon_tasklist() -> @html.Html
 
 pub fn icon_terminal() -> @html.Html
+
+pub fn icon_terminal_circle() -> @html.Html
 
 pub fn icon_tools() -> @html.Html
 

@@ -191,7 +191,7 @@ fn view(
     }
     content.push(
       @ui.form_section(
-        icon,
+        icon~,
         group_label(locale, group.kind),
         group.rows.map(row => row_view(locale, row, actions)),
       ),
