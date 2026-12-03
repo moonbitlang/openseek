@@ -62,15 +62,6 @@ pub impl ToJson for StageAttachmentsPayload with fn to_json(self) {
 }
 
 ///|
-pub extend StageAttachmentsPayload with Eq::{equal, not_equal}
-
-///|
-pub extend StageAttachmentsPayload with Debug::{to_repr}
-
-///|
-pub extend StageAttachmentsPayload with FromJson::{from_json}
-
-///|
 pub extend StageAttachmentsPayload with ToJson::{to_json}
 
 ///|
@@ -176,61 +167,16 @@ pub impl ToJson for PickAttachmentReply with fn to_json(self) {
 }
 
 ///|
-pub extend AttachmentSource with Eq::{equal, not_equal}
-
-///|
-pub extend AttachmentSource with Debug::{to_repr}
-
-///|
-pub extend PrepareAttachmentReply with Eq::{equal, not_equal}
-
-///|
-pub extend PrepareAttachmentReply with Debug::{to_repr}
-
-///|
-pub extend AttachmentSource with FromJson::{from_json}
-
-///|
 pub extend AttachmentSource with ToJson::{to_json}
-
-///|
-pub extend PrepareAttachmentPayload with Eq::{equal, not_equal}
-
-///|
-pub extend PrepareAttachmentPayload with Debug::{to_repr}
-
-///|
-pub extend PrepareAttachmentPayload with FromJson::{from_json}
 
 ///|
 pub extend PrepareAttachmentPayload with ToJson::{to_json}
 
 ///|
-pub extend PrepareAttachmentReply with FromJson::{from_json}
-
-///|
 pub extend PrepareAttachmentReply with ToJson::{to_json}
 
 ///|
-pub extend ImportAttachmentReply with Eq::{equal, not_equal}
-
-///|
-pub extend ImportAttachmentReply with Debug::{to_repr}
-
-///|
-pub extend ImportAttachmentReply with FromJson::{from_json}
-
-///|
 pub extend ImportAttachmentReply with ToJson::{to_json}
-
-///|
-pub extend PickAttachmentReply with Eq::{equal, not_equal}
-
-///|
-pub extend PickAttachmentReply with Debug::{to_repr}
-
-///|
-pub extend PickAttachmentReply with FromJson::{from_json}
 
 ///|
 pub extend PickAttachmentReply with ToJson::{to_json}

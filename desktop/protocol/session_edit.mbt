@@ -78,13 +78,4 @@ pub impl ToJson for SessionEditPayload with fn to_json(self) {
 }
 
 ///|
-pub extend SessionEditPayload with Debug::{to_repr}
-
-///|
-pub extend SessionEditPayload with Eq::{equal, not_equal}
-
-///|
-pub extend SessionEditPayload with FromJson::{from_json}
-
-///|
 pub extend SessionEditPayload with ToJson::{to_json}

@@ -29,13 +29,4 @@ pub impl ToJson for PredictionReadyPayload with fn to_json(self) {
 }
 
 ///|
-pub extend PredictionReadyPayload with Eq::{equal, not_equal}
-
-///|
-pub extend PredictionReadyPayload with Debug::{to_repr}
-
-///|
-pub extend PredictionReadyPayload with FromJson::{from_json}
-
-///|
 pub extend PredictionReadyPayload with ToJson::{to_json}

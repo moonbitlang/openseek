@@ -42,13 +42,4 @@ pub impl ToJson for CloudMcpRequest with fn to_json(self) {
 }
 
 ///|
-pub extend CloudMcpRequest with Debug::{to_repr}
-
-///|
-pub extend CloudMcpRequest with Eq::{equal, not_equal}
-
-///|
-pub extend CloudMcpRequest with FromJson::{from_json}
-
-///|
 pub extend CloudMcpRequest with ToJson::{to_json}

@@ -38,13 +38,4 @@ fn decode_chat_workspace_root(
 }
 
 ///|
-pub extend ChatWorkspaceRoot with Debug::{to_repr}
-
-///|
-pub extend ChatWorkspaceRoot with Eq::{equal, not_equal}
-
-///|
 pub extend ChatWorkspaceRoot with ToJson::{to_json}
-
-///|
-pub extend ChatWorkspaceRoot with FromJson::{from_json}

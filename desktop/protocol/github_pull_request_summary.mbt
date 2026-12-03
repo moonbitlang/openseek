@@ -123,49 +123,13 @@ pub impl ToJson for GithubPullRequestSummariesReply with fn to_json(self) {
 }
 
 ///|
-pub extend GithubPullRequestSummaryPayload with Eq::{equal, not_equal}
-
-///|
-pub extend GithubPullRequestSummaryPayload with Debug::{to_repr}
-
-///|
-pub extend GithubPullRequestSummaryPayload with FromJson::{from_json}
-
-///|
 pub extend GithubPullRequestSummaryPayload with ToJson::{to_json}
-
-///|
-pub extend GithubPullRequestSummaryReply with Eq::{equal, not_equal}
-
-///|
-pub extend GithubPullRequestSummaryReply with Debug::{to_repr}
-
-///|
-pub extend GithubPullRequestSummaryReply with FromJson::{from_json}
 
 ///|
 pub extend GithubPullRequestSummaryReply with ToJson::{to_json}
 
 ///|
-pub extend GithubPullRequestSummariesPayload with Eq::{equal, not_equal}
-
-///|
-pub extend GithubPullRequestSummariesPayload with Debug::{to_repr}
-
-///|
-pub extend GithubPullRequestSummariesPayload with FromJson::{from_json}
-
-///|
 pub extend GithubPullRequestSummariesPayload with ToJson::{to_json}
-
-///|
-pub extend GithubPullRequestSummariesReply with Eq::{equal, not_equal}
-
-///|
-pub extend GithubPullRequestSummariesReply with Debug::{to_repr}
-
-///|
-pub extend GithubPullRequestSummariesReply with FromJson::{from_json}
 
 ///|
 pub extend GithubPullRequestSummariesReply with ToJson::{to_json}

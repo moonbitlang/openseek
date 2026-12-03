@@ -47,25 +47,7 @@ pub impl ToJson for CodexThreadRenamePayload with fn to_json(self) {
 }
 
 ///|
-pub extend SessionRenamePayload with FromJson::{from_json}
-
-///|
 pub extend SessionRenamePayload with ToJson::{to_json}
 
 ///|
-pub extend CodexThreadRenamePayload with FromJson::{from_json}
-
-///|
 pub extend CodexThreadRenamePayload with ToJson::{to_json}
-
-///|
-pub extend SessionRenamePayload with Debug::{to_repr}
-
-///|
-pub extend SessionRenamePayload with Eq::{equal, not_equal}
-
-///|
-pub extend CodexThreadRenamePayload with Debug::{to_repr}
-
-///|
-pub extend CodexThreadRenamePayload with Eq::{equal, not_equal}

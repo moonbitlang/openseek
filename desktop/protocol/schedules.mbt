@@ -528,145 +528,37 @@ pub impl ToJson for ScheduleActionPayload with fn to_json(self) {
 }
 
 ///|
-pub extend ScheduleTiming with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleTiming with Debug::{to_repr}
-
-///|
 pub extend ScheduleTiming with ToJson::{to_json}
-
-///|
-pub extend ScheduleTiming with FromJson::{from_json}
-
-///|
-pub extend ScheduleRunStatus with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleRunStatus with Debug::{to_repr}
 
 ///|
 pub extend ScheduleRunStatus with ToJson::{to_json}
 
 ///|
-pub extend ScheduleRunStatus with FromJson::{from_json}
-
-///|
-pub extend ScheduleSpec with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleSpec with Debug::{to_repr}
-
-///|
 pub extend ScheduleSpec with ToJson::{to_json}
-
-///|
-pub extend ScheduleSpec with FromJson::{from_json}
-
-///|
-pub extend ScheduleEntry with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleEntry with Debug::{to_repr}
 
 ///|
 pub extend ScheduleEntry with ToJson::{to_json}
 
 ///|
-pub extend ScheduleEntry with FromJson::{from_json}
-
-///|
-pub extend ScheduleRun with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleRun with Debug::{to_repr}
-
-///|
 pub extend ScheduleRun with ToJson::{to_json}
-
-///|
-pub extend ScheduleRun with FromJson::{from_json}
-
-///|
-pub extend SchedulesReply with Eq::{equal, not_equal}
-
-///|
-pub extend SchedulesReply with Debug::{to_repr}
 
 ///|
 pub extend SchedulesReply with ToJson::{to_json}
 
 ///|
-pub extend SchedulesReply with FromJson::{from_json}
-
-///|
-pub extend ScheduleSavePayload with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleSavePayload with Debug::{to_repr}
-
-///|
 pub extend ScheduleSavePayload with ToJson::{to_json}
-
-///|
-pub extend ScheduleSavePayload with FromJson::{from_json}
-
-///|
-pub extend ScheduleActionPayload with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleActionPayload with Debug::{to_repr}
 
 ///|
 pub extend ScheduleActionPayload with ToJson::{to_json}
 
 ///|
-pub extend ScheduleActionPayload with FromJson::{from_json}
-
-///|
-pub extend ScheduleSkip with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleSkip with Debug::{to_repr}
-
-///|
 pub extend ScheduleSkip with ToJson::{to_json}
-
-///|
-pub extend ScheduleSkip with FromJson::{from_json}
-
-///|
-pub extend ScheduleAction with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleAction with Debug::{to_repr}
 
 ///|
 pub extend ScheduleAction with ToJson::{to_json}
 
 ///|
-pub extend ScheduleAction with FromJson::{from_json}
-
-///|
-pub extend ScheduleRefusal with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleRefusal with Debug::{to_repr}
-
-///|
 pub extend ScheduleRefusal with ToJson::{to_json}
 
 ///|
-pub extend ScheduleRefusal with FromJson::{from_json}
-
-///|
-pub extend ScheduleChangeReply with Eq::{equal, not_equal}
-
-///|
-pub extend ScheduleChangeReply with Debug::{to_repr}
-
-///|
 pub extend ScheduleChangeReply with ToJson::{to_json}
-
-///|
-pub extend ScheduleChangeReply with FromJson::{from_json}

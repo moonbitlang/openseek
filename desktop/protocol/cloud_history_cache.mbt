@@ -224,25 +224,13 @@ pub impl ToJson for CloudHistoryCacheReply with fn to_json(self) {
 }
 
 ///|
-pub extend CloudHistoryCachePage with FromJson::{from_json}
-
-///|
 pub extend CloudHistoryCachePage with ToJson::{to_json}
-
-///|
-pub extend CloudHistoryCacheRequest with FromJson::{from_json}
 
 ///|
 pub extend CloudHistoryCacheRequest with ToJson::{to_json}
 
 ///|
-pub extend CloudHistoryCacheEntry with FromJson::{from_json}
-
-///|
 pub extend CloudHistoryCacheEntry with ToJson::{to_json}
-
-///|
-pub extend CloudHistoryCacheReply with FromJson::{from_json}
 
 ///|
 pub extend CloudHistoryCacheReply with ToJson::{to_json}
