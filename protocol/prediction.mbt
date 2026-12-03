@@ -9,16 +9,7 @@ pub(all) enum PredictionOutcome {
 }
 
 ///|
-pub extend PredictionOutcome with Eq::{equal, not_equal}
-
-///|
-pub extend PredictionOutcome with Debug::{to_repr}
-
-///|
 pub extend PredictionOutcome with ToJson::{to_json}
-
-///|
-pub extend PredictionOutcome with FromJson::{from_json}
 
 ///|
 pub impl ToJson for PredictionOutcome with fn to_json(self) {
@@ -106,13 +97,4 @@ pub impl FromJson for PredictionRecord with fn from_json(json, path) {
 }
 
 ///|
-pub extend PredictionRecord with Eq::{equal, not_equal}
-
-///|
-pub extend PredictionRecord with Debug::{to_repr}
-
-///|
 pub extend PredictionRecord with ToJson::{to_json}
-
-///|
-pub extend PredictionRecord with FromJson::{from_json}

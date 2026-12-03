@@ -45,9 +45,6 @@ pub(all) suberror ImageError {
   UnsupportedFormat
   MediaTypeMismatch(expected~ : String, actual~ : String)
 }
-pub fn ImageError::equal(Self, Self) -> Bool
-pub fn ImageError::not_equal(Self, Self) -> Bool
-pub fn ImageError::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror RunRequestError {
@@ -55,18 +52,12 @@ pub(all) suberror RunRequestError {
   Malformed(String)
   Unsupported(String)
 }
-pub fn RunRequestError::equal(Self, Self) -> Bool
-pub fn RunRequestError::not_equal(Self, Self) -> Bool
-pub fn RunRequestError::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror RunResultError {
   UnsupportedVersion(Int32)
   Malformed(String)
 }
-pub fn RunResultError::equal(Self, Self) -> Bool
-pub fn RunResultError::not_equal(Self, Self) -> Bool
-pub fn RunResultError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 #derive(Eq, @debug.Debug)
@@ -94,24 +85,17 @@ pub(all) enum Command {
   ApprovalDecision(id~ : String, allow~ : Bool)
   AnswerQuestion(UserQuestionAnswer)
 }
-pub fn Command::equal(Self, Self) -> Bool
-pub fn Command::not_equal(Self, Self) -> Bool
 pub fn Command::parse(@json.Json) -> Result[Self, String]
 pub fn Command::to_json(Self) -> @json.Json
 pub fn Command::to_jsonl(Self) -> String
-pub fn Command::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Content(Array[ContentPart])
 pub fn Content::contains(Self, StringView) -> Bool
-pub fn Content::equal(Self, Self) -> Bool
-pub fn Content::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Content::is_text_only(Self) -> Bool
 pub fn Content::iter(Self) -> Iter[ContentPart]
-pub fn Content::not_equal(Self, Self) -> Bool
 pub fn Content::text(Self) -> String
 pub fn Content::to_json(Self) -> @json.Json
-pub fn Content::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for Content
 pub impl @json.ToJson for Content
 
@@ -120,10 +104,6 @@ pub(all) enum ContentPart {
   Text(String)
   Image(Image)
 }
-pub fn ContentPart::equal(Self, Self) -> Bool
-pub fn ContentPart::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn ContentPart::not_equal(Self, Self) -> Bool
-pub fn ContentPart::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ContentPart
 
 #derive(Eq, @debug.Debug)
@@ -191,10 +171,7 @@ pub(all) enum Event {
   McpListToolsTimeout(server~ : String)
   McpNoTools(server~ : String)
 }
-pub fn Event::equal(Self, Self) -> Bool
-pub fn Event::not_equal(Self, Self) -> Bool
 pub fn Event::to_json(Self) -> @json.Json
-pub fn Event::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub struct Image {
@@ -202,12 +179,9 @@ pub struct Image {
   bytes : Bytes
 }
 pub fn Image::data_url(Self) -> String
-pub fn Image::equal(Self, Self) -> Bool
 pub fn Image::from_base64(media_type~ : StringView, StringView) -> Self raise ImageError
 pub fn Image::from_bytes(Bytes) -> Self raise ImageError
 pub fn Image::from_data_url(String) -> Self raise ImageError
-pub fn Image::not_equal(Self, Self) -> Bool
-pub fn Image::to_repr(Self) -> @debug.Repr
 pub impl @debug.Debug for Image
 
 #derive(Eq, @debug.Debug)
@@ -217,11 +191,7 @@ pub(all) enum JobEventKind {
   Finished
   Failed
 }
-pub fn JobEventKind::equal(Self, Self) -> Bool
-pub fn JobEventKind::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobEventKind::not_equal(Self, Self) -> Bool
 pub fn JobEventKind::to_json(Self) -> @json.Json
-pub fn JobEventKind::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobEventKind
 pub impl @json.ToJson for JobEventKind
 
@@ -250,11 +220,7 @@ pub(all) struct JobRecord {
   data : @json.Json?
   subagent : SubagentInfo?
 }
-pub fn JobRecord::equal(Self, Self) -> Bool
-pub fn JobRecord::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobRecord::not_equal(Self, Self) -> Bool
 pub fn JobRecord::to_json(Self) -> @json.Json
-pub fn JobRecord::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobRecord
 pub impl @json.ToJson for JobRecord
 
@@ -266,12 +232,8 @@ pub(all) enum JobState {
   Stopped(String)
   Interrupted
 }
-pub fn JobState::equal(Self, Self) -> Bool
-pub fn JobState::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn JobState::is_terminal(Self) -> Bool
-pub fn JobState::not_equal(Self, Self) -> Bool
 pub fn JobState::to_json(Self) -> @json.Json
-pub fn JobState::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobState
 pub impl @json.ToJson for JobState
 
@@ -282,11 +244,7 @@ pub(all) enum JobStopOutcome {
   NotFound
   WrongRuntime
 }
-pub fn JobStopOutcome::equal(Self, Self) -> Bool
-pub fn JobStopOutcome::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn JobStopOutcome::not_equal(Self, Self) -> Bool
 pub fn JobStopOutcome::to_json(Self) -> @json.Json
-pub fn JobStopOutcome::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for JobStopOutcome
 pub impl @json.ToJson for JobStopOutcome
 
@@ -295,20 +253,13 @@ pub(all) enum McpConfigState {
   Loaded
   Failed(String)
 }
-pub fn McpConfigState::equal(Self, Self) -> Bool
-pub fn McpConfigState::not_equal(Self, Self) -> Bool
-pub fn McpConfigState::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct McpConfigStatus {
   path : String
   state : McpConfigState
 }
-pub fn McpConfigStatus::equal(Self, Self) -> Bool
-pub fn McpConfigStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn McpConfigStatus::not_equal(Self, Self) -> Bool
 pub fn McpConfigStatus::to_json(Self) -> @json.Json
-pub fn McpConfigStatus::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for McpConfigStatus
 pub impl @json.ToJson for McpConfigStatus
 
@@ -322,9 +273,6 @@ pub(all) enum McpServerState {
   Failed(String)
   Skipped
 }
-pub fn McpServerState::equal(Self, Self) -> Bool
-pub fn McpServerState::not_equal(Self, Self) -> Bool
-pub fn McpServerState::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct McpServerStatus {
@@ -333,11 +281,7 @@ pub(all) struct McpServerStatus {
   target : String
   state : McpServerState
 }
-pub fn McpServerStatus::equal(Self, Self) -> Bool
-pub fn McpServerStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn McpServerStatus::not_equal(Self, Self) -> Bool
 pub fn McpServerStatus::to_json(Self) -> @json.Json
-pub fn McpServerStatus::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for McpServerStatus
 pub impl @json.ToJson for McpServerStatus
 
@@ -346,11 +290,7 @@ pub(all) struct McpStatus {
   configs : Array[McpConfigStatus]
   servers : Array[McpServerStatus]
 }
-pub fn McpStatus::equal(Self, Self) -> Bool
-pub fn McpStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn McpStatus::not_equal(Self, Self) -> Bool
 pub fn McpStatus::to_json(Self) -> @json.Json
-pub fn McpStatus::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for McpStatus
 pub impl @json.ToJson for McpStatus
 
@@ -359,11 +299,7 @@ pub(all) struct McpTool {
   name : String
   description : String
 }
-pub fn McpTool::equal(Self, Self) -> Bool
-pub fn McpTool::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn McpTool::not_equal(Self, Self) -> Bool
 pub fn McpTool::to_json(Self) -> @json.Json
-pub fn McpTool::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for McpTool
 pub impl @json.ToJson for McpTool
 
@@ -372,9 +308,6 @@ pub(all) enum McpTransport {
   Stdio
   Http
 }
-pub fn McpTransport::equal(Self, Self) -> Bool
-pub fn McpTransport::not_equal(Self, Self) -> Bool
-pub fn McpTransport::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PendingUserQuestion {
@@ -398,11 +331,7 @@ pub(all) enum PredictionOutcome {
   Cancelled
   Failed(String)
 }
-pub fn PredictionOutcome::equal(Self, Self) -> Bool
-pub fn PredictionOutcome::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PredictionOutcome::not_equal(Self, Self) -> Bool
 pub fn PredictionOutcome::to_json(Self) -> @json.Json
-pub fn PredictionOutcome::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PredictionOutcome
 pub impl @json.ToJson for PredictionOutcome
 
@@ -411,11 +340,7 @@ pub(all) struct PredictionRecord {
   source_sequence : Int32
   outcome : PredictionOutcome
 }
-pub fn PredictionRecord::equal(Self, Self) -> Bool
-pub fn PredictionRecord::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PredictionRecord::not_equal(Self, Self) -> Bool
 pub fn PredictionRecord::to_json(Self) -> @json.Json
-pub fn PredictionRecord::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PredictionRecord
 pub impl @json.ToJson for PredictionRecord
 
@@ -432,10 +357,7 @@ pub(all) struct RunRequest {
   input : @json.Json
   max_steps : Int32?
 }
-pub fn RunRequest::equal(Self, Self) -> Bool
-pub fn RunRequest::not_equal(Self, Self) -> Bool
 pub fn RunRequest::to_json(Self) -> @json.Json
-pub fn RunRequest::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for RunRequest
 
 #derive(Eq, @debug.Debug)
@@ -447,10 +369,7 @@ pub(all) struct RunResult {
   usage : Usage?
   steps : Int32?
 }
-pub fn RunResult::equal(Self, Self) -> Bool
-pub fn RunResult::not_equal(Self, Self) -> Bool
 pub fn RunResult::to_json(Self) -> @json.Json
-pub fn RunResult::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for RunResult
 
 #derive(Eq, @debug.Debug)
@@ -463,9 +382,6 @@ pub(all) enum RunStatus {
   Interrupted(reason~ : String)
   Failed(reason~ : String)
 }
-pub fn RunStatus::equal(Self, Self) -> Bool
-pub fn RunStatus::not_equal(Self, Self) -> Bool
-pub fn RunStatus::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SubagentInfo {
@@ -478,11 +394,7 @@ pub(all) struct SubagentInfo {
   report : SubagentReport?
   workspace : SubagentWorkspace
 }
-pub fn SubagentInfo::equal(Self, Self) -> Bool
-pub fn SubagentInfo::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SubagentInfo::not_equal(Self, Self) -> Bool
 pub fn SubagentInfo::to_json(Self) -> @json.Json
-pub fn SubagentInfo::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SubagentInfo
 pub impl @json.ToJson for SubagentInfo
 
@@ -491,11 +403,7 @@ pub(all) enum SubagentLaunch {
   Direct
   Script(program~ : String, call~ : Int32)
 }
-pub fn SubagentLaunch::equal(Self, Self) -> Bool
-pub fn SubagentLaunch::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SubagentLaunch::not_equal(Self, Self) -> Bool
 pub fn SubagentLaunch::to_json(Self) -> @json.Json
-pub fn SubagentLaunch::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SubagentLaunch
 pub impl @json.ToJson for SubagentLaunch
 
@@ -509,11 +417,7 @@ pub(all) enum SubagentOutcome {
   Stopped
   Failed(String)
 }
-pub fn SubagentOutcome::equal(Self, Self) -> Bool
-pub fn SubagentOutcome::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SubagentOutcome::not_equal(Self, Self) -> Bool
 pub fn SubagentOutcome::to_json(Self) -> @json.Json
-pub fn SubagentOutcome::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SubagentOutcome
 pub impl @json.ToJson for SubagentOutcome
 
@@ -522,11 +426,7 @@ pub(all) enum SubagentReport {
   Stored
   StoreFailed(String)
 }
-pub fn SubagentReport::equal(Self, Self) -> Bool
-pub fn SubagentReport::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SubagentReport::not_equal(Self, Self) -> Bool
 pub fn SubagentReport::to_json(Self) -> @json.Json
-pub fn SubagentReport::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SubagentReport
 pub impl @json.ToJson for SubagentReport
 
@@ -535,11 +435,7 @@ pub(all) enum SubagentUsage {
   Known(steps~ : Int32?, prompt_tokens~ : Int32, completion_tokens~ : Int32, cost_usd~ : Double?, source~ : SubagentUsageSource, unaccounted~ : String?)
   Unavailable(String)
 }
-pub fn SubagentUsage::equal(Self, Self) -> Bool
-pub fn SubagentUsage::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SubagentUsage::not_equal(Self, Self) -> Bool
 pub fn SubagentUsage::to_json(Self) -> @json.Json
-pub fn SubagentUsage::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SubagentUsage
 pub impl @json.ToJson for SubagentUsage
 
@@ -548,9 +444,6 @@ pub(all) enum SubagentUsageSource {
   Result
   Transcript
 }
-pub fn SubagentUsageSource::equal(Self, Self) -> Bool
-pub fn SubagentUsageSource::not_equal(Self, Self) -> Bool
-pub fn SubagentUsageSource::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SubagentWorkspace {
@@ -558,11 +451,7 @@ pub(all) enum SubagentWorkspace {
   Worktree(Worktree)
   Directory(path~ : String)
 }
-pub fn SubagentWorkspace::equal(Self, Self) -> Bool
-pub fn SubagentWorkspace::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn SubagentWorkspace::not_equal(Self, Self) -> Bool
 pub fn SubagentWorkspace::to_json(Self) -> @json.Json
-pub fn SubagentWorkspace::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SubagentWorkspace
 pub impl @json.ToJson for SubagentWorkspace
 
@@ -574,10 +463,7 @@ pub(all) struct Usage {
   prompt_cache_hit_tokens : Int32
   prompt_cache_miss_tokens : Int32
 }
-pub fn Usage::equal(Self, Self) -> Bool
-pub fn Usage::not_equal(Self, Self) -> Bool
 pub fn Usage::to_json(Self) -> @json.Json
-pub fn Usage::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct UserQuestion {
@@ -630,11 +516,7 @@ pub(all) struct Worktree {
   allowed_paths : Array[String]
   state : WorktreeState
 }
-pub fn Worktree::equal(Self, Self) -> Bool
-pub fn Worktree::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn Worktree::not_equal(Self, Self) -> Bool
 pub fn Worktree::to_json(Self) -> @json.Json
-pub fn Worktree::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for Worktree
 pub impl @json.ToJson for Worktree
 
@@ -646,11 +528,7 @@ pub(all) enum WorktreeState {
   NoChanges
   Unmergeable(defects~ : Array[String])
 }
-pub fn WorktreeState::equal(Self, Self) -> Bool
-pub fn WorktreeState::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn WorktreeState::not_equal(Self, Self) -> Bool
 pub fn WorktreeState::to_json(Self) -> @json.Json
-pub fn WorktreeState::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for WorktreeState
 pub impl @json.ToJson for WorktreeState
 

@@ -287,30 +287,6 @@ pub impl FromJson for JobRecord with fn from_json(json, path) {
 }
 
 ///|
-pub extend JobState with Eq::{equal, not_equal}
-
-///|
-pub extend JobState with Debug::{to_repr}
-
-///|
-pub extend JobRecord with Eq::{equal, not_equal}
-
-///|
-pub extend JobRecord with Debug::{to_repr}
-
-///|
-pub extend JobEventKind with Eq::{equal, not_equal}
-
-///|
-pub extend JobEventKind with Debug::{to_repr}
-
-///|
-pub extend JobStopOutcome with Eq::{equal, not_equal}
-
-///|
-pub extend JobStopOutcome with Debug::{to_repr}
-
-///|
 pub impl ToJson for JobEventKind with fn to_json(self) {
   match self {
     Started => Json("started")
@@ -363,15 +339,3 @@ pub extend JobEventKind with ToJson::{to_json}
 
 ///|
 pub extend JobStopOutcome with ToJson::{to_json}
-
-///|
-pub extend JobState with FromJson::{from_json}
-
-///|
-pub extend JobRecord with FromJson::{from_json}
-
-///|
-pub extend JobEventKind with FromJson::{from_json}
-
-///|
-pub extend JobStopOutcome with FromJson::{from_json}

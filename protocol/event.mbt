@@ -227,9 +227,3 @@ pub(all) enum Event {
   McpListToolsTimeout(server~ : String)
   McpNoTools(server~ : String)
 }
-
-///|
-pub extend Event with Debug::{to_repr}
-
-///|
-pub extend Event with Eq::{equal, not_equal}
