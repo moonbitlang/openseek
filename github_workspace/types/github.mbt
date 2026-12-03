@@ -129,49 +129,13 @@ pub impl ToJson for GithubListReply with fn to_json(self) {
 }
 
 ///|
-pub extend GithubListKind with Eq::{equal, not_equal}
-
-///|
-pub extend GithubListKind with Debug::{to_repr}
-
-///|
-pub extend GithubListKind with FromJson::{from_json}
-
-///|
 pub extend GithubListKind with ToJson::{to_json}
-
-///|
-pub extend GithubListPayload with Eq::{equal, not_equal}
-
-///|
-pub extend GithubListPayload with Debug::{to_repr}
-
-///|
-pub extend GithubListPayload with FromJson::{from_json}
 
 ///|
 pub extend GithubListPayload with ToJson::{to_json}
 
 ///|
-pub extend GithubItem with Eq::{equal, not_equal}
-
-///|
-pub extend GithubItem with Debug::{to_repr}
-
-///|
-pub extend GithubItem with FromJson::{from_json}
-
-///|
 pub extend GithubItem with ToJson::{to_json}
-
-///|
-pub extend GithubListReply with Eq::{equal, not_equal}
-
-///|
-pub extend GithubListReply with Debug::{to_repr}
-
-///|
-pub extend GithubListReply with FromJson::{from_json}
 
 ///|
 pub extend GithubListReply with ToJson::{to_json}
