@@ -1,16 +1,6 @@
-.codex-status-facts {
-  display: inline-flex;
-  gap: var(--space-2);
-}
-
-.codex-status-facts > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .codex-status-facts > span + span::before {
   content: "·" / "";
-  margin-inline-end: var(--space-2);
+  margin-inline: var(--space-2);
 }
 
 .codex-connection {
