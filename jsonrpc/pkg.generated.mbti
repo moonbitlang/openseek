@@ -12,8 +12,6 @@ pub suberror ResponseError {
   Failed(code~ : Int32, message~ : String, data~ : @json.Json?)
   Closed
 }
-pub fn ResponseError::output(Self, &Logger) -> Unit
-pub fn ResponseError::to_string(Self) -> String
 pub impl Show for ResponseError
 
 // Types and methods

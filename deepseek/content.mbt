@@ -5,12 +5,6 @@
 pub(all) struct Content(Array[ContentPart])
 
 ///|
-pub extend Content with Debug::{to_repr}
-
-///|
-pub extend Content with Eq::{equal, not_equal}
-
-///|
 /// Concatenates every text part in order, without adding separators. Images and
 /// file references contribute no text. Empty and image-only content yield "" because
 /// they contain zero text characters; this method does not describe images.
@@ -61,12 +55,6 @@ pub(all) enum ContentPart {
 }
 
 ///|
-pub extend ContentPart with Debug::{to_repr}
-
-///|
-pub extend ContentPart with Eq::{equal, not_equal}
-
-///|
 /// Invalid request content, rejected by request encoders before network IO.
 #derive(Debug)
 pub(all) suberror ChatMessageError {
@@ -75,9 +63,6 @@ pub(all) suberror ChatMessageError {
   ImageContentNotAllowed(Role)
   EmptyImageUrl
 }
-
-///|
-pub extend ChatMessageError with Debug::{to_repr}
 
 ///|
 impl Show for ChatMessageError with fn output(self, logger) {
