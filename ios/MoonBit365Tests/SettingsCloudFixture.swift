@@ -1,11 +1,23 @@
 import WebKit
 import XCTest
+@testable import MoonBit365
 
 /// The packaged console runs its own settings components against disposable Cloud records.
 enum SettingsCloudFixture {
-    static let session = #"{"token":"ts_settings_fixture","user":{"user_id":"123","login":"Lin","avatar_url":""}}"#
+    @MainActor static func install(in controller: ConsoleController) throws -> WKWebView {
+        let account = WKUserScript(source: """
+            localStorage.setItem('seekmoon.account.v1', JSON.stringify({
+                token: 'ts_settings_fixture', user: {user_id: '123', login: 'Lin', avatar_url: ''}
+            }));
+            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
+        controller.accountWeb.configuration.userContentController.addUserScript(account)
+        controller.loadViewIfNeeded()
+        let web = try XCTUnwrap(controller.composer.web)
+        web.configuration.userContentController.addUserScript(script)
+        return web
+    }
 
-    static let script = WKUserScript(source: """
+    private static let script = WKUserScript(source: """
         const sessions = ['SwiftUI 设置页', '周会记录', '周会记录'].map((title, i) => ({
             id: '00000000-0000-4000-8000-00000000000' + i, title, updated_at: 1000 - i,
             generating: false, archived: true, approval: 'ask', model: 'deepseek-flash', thinking: 'high'
