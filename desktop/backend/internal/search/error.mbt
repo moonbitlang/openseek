@@ -19,6 +19,3 @@ impl Show for SearchError with fn output(self, logger) {
       logger.write_string("failed to rank workspace files: \{detail}")
   }
 }
-
-///|
-pub extend SearchError with Debug::{to_repr}

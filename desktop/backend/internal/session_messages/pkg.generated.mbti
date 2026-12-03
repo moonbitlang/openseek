@@ -11,8 +11,6 @@ import {
 pub suberror MessageError {
   MessageError(String)
 }
-pub fn MessageError::output(Self, &Logger) -> Unit
-pub fn MessageError::to_string(Self) -> String
 pub impl Show for MessageError
 
 // Types and methods

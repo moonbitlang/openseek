@@ -38,13 +38,11 @@ pub fn spawn_host_pumps(@async.TaskGroup, HostState, async (@protocol.Notificati
 pub(all) suberror HostError {
   HostError(String)
 }
-pub fn HostError::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) suberror PayloadError {
   PayloadError(String)
 }
-pub fn PayloadError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 type HostConnection

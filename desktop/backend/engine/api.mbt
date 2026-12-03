@@ -104,6 +104,3 @@ fn emit_finished(
 ) -> Unit {
   sink(Finished({ run_id, status: status.wire(), answer, exit_code, }))
 }
-
-///|
-pub extend EngineError with Debug::{to_repr}

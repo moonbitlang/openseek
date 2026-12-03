@@ -55,6 +55,3 @@ pub impl Show for ToolError with fn output(self, logger) {
   let ToolError(message) = self
   logger.write_string(message)
 }
-
-///|
-pub extend ToolError with Show::{to_string, output}

@@ -37,7 +37,6 @@ pub async fn workspace_of(String) -> @pathx.Absolute?
 pub suberror StoreError {
   StoreError(String)
 }
-pub fn StoreError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 pub struct ArchivedStore {

@@ -14,15 +14,11 @@ pub const UrlEnv : String = "OPENSEEK_DESKTOP_TOOLS_URL"
 pub suberror ServerError {
   ServerError(String)
 }
-pub fn ServerError::output(Self, &Logger) -> Unit
-pub fn ServerError::to_string(Self) -> String
 pub impl Show for ServerError
 
 pub(all) suberror ToolError {
   ToolError(String)
 }
-pub fn ToolError::output(Self, &Logger) -> Unit
-pub fn ToolError::to_string(Self) -> String
 pub impl Show for ToolError
 
 // Types and methods

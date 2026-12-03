@@ -634,12 +634,6 @@ test "Codex reverse-request generations advance only on ownership changes" {
 }
 
 ///|
-pub extend CodexError with Debug::{to_repr}
-
-///|
-pub extend CodexError with Show::{output, to_string}
-
-///|
 /// The token names one question, including across host/actor restarts that
 /// reuse JSON-RPC ids and reset the snapshot generation.
 priv struct OwnedReverseRequest {

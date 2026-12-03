@@ -13,6 +13,3 @@ pub impl Show for GithubError with fn output(self, logger) {
       logger.write_string("Local comment draft storage is unavailable.")
   }
 }
-
-///|
-pub extend GithubError with Show::{output, to_string}

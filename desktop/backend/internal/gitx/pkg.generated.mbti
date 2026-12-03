@@ -32,7 +32,6 @@ pub async fn run(@pathx.Absolute, Array[String]) -> String
 pub suberror GitError {
   GitError(String)
 }
-pub fn GitError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 

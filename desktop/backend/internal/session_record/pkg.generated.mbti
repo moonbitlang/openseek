@@ -25,7 +25,6 @@ pub(all) suberror RecordError {
   Absent(String)
   Unreadable(String)
 }
-pub fn RecordError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 type Tail

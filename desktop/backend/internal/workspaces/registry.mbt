@@ -454,9 +454,6 @@ async test "workspace identity follows symlinks and survives deletion" {
 }
 
 ///|
-pub extend WorkspaceError with Debug::{to_repr}
-
-///|
 /// Index a host-created task folder for session discovery. This is a plain
 /// directory, so no Git project or worktree checks apply.
 pub async fn register_task_directory(
