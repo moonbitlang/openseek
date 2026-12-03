@@ -86,10 +86,18 @@ test-moon:
 prompt:
     moon run scripts/md_to_mbt_string -- prompt/default_prompt.mbt.md prompt/generated_default_prompt.mbt
     moon run scripts/md_to_mbt_string -- prompt/moonbit_syntax_and_api.mbt.md prompt/generated_moonbit_syntax_and_api.mbt
+    moon run scripts/md_to_mbt_string -- prompt/slash/ultrareview_prompt.mbt.md prompt/slash/generated_ultrareview_prompt.mbt
+    moon run scripts/md_to_mbt_string -- prompt/slash/simplify_prompt.mbt.md prompt/slash/generated_simplify_prompt.mbt
+    moon run scripts/md_to_mbt_string -- prompt/slash/shrink_prompt.mbt.md prompt/slash/generated_shrink_prompt.mbt
+    moon run scripts/md_to_mbt_string -- prompt/slash/dream_prompt.mbt.md prompt/slash/generated_dream_prompt.mbt
 
 check-prompt:
     moon run scripts/md_to_mbt_string -- --check prompt/default_prompt.mbt.md prompt/generated_default_prompt.mbt
     moon run scripts/md_to_mbt_string -- --check prompt/moonbit_syntax_and_api.mbt.md prompt/generated_moonbit_syntax_and_api.mbt
+    moon run scripts/md_to_mbt_string -- --check prompt/slash/ultrareview_prompt.mbt.md prompt/slash/generated_ultrareview_prompt.mbt
+    moon run scripts/md_to_mbt_string -- --check prompt/slash/simplify_prompt.mbt.md prompt/slash/generated_simplify_prompt.mbt
+    moon run scripts/md_to_mbt_string -- --check prompt/slash/shrink_prompt.mbt.md prompt/slash/generated_shrink_prompt.mbt
+    moon run scripts/md_to_mbt_string -- --check prompt/slash/dream_prompt.mbt.md prompt/slash/generated_dream_prompt.mbt
 
 # Import the latest markdown build (or a specified commit) and regenerate the prompt.
 update-docs commit="latest":

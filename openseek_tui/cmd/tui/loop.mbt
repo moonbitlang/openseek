@@ -527,12 +527,6 @@ fn handle_slash_command(
     "compact" => handle_compact_command(state, arguments, cmds)
     "loop" => handle_loop_command(state, arguments, cmds)
     "goal" => handle_goal_command(state, arguments, cmds)
-    "ultrareview" as command =>
-      handle_prompt_command(state, command, UltrareviewPrompt, arguments, cmds)
-    "simplify" as command =>
-      handle_prompt_command(state, command, SimplifyPrompt, arguments, cmds)
-    "shrink" as command =>
-      handle_prompt_command(state, command, ShrinkPrompt, arguments, cmds)
     "inspect" =>
       if arguments.is_blank() {
         cmds.push(AppendItem(Input(Notice("starting the session viewer…"))))
@@ -542,6 +536,22 @@ fn handle_slash_command(
       }
     "status" => handle_status_command(state, arguments, cmds)
     "skills" => handle_skills_command(arguments, cmds)
+    "ultrareview" as command =>
+      handle_prompt_command(
+        state, command, @slash_prompt.ultrareview, arguments, cmds,
+      )
+    "simplify" as command =>
+      handle_prompt_command(
+        state, command, @slash_prompt.simplify, arguments, cmds,
+      )
+    "shrink" as command =>
+      handle_prompt_command(
+        state, command, @slash_prompt.shrink, arguments, cmds,
+      )
+    "dream" as command =>
+      handle_prompt_command(
+        state, command, @slash_prompt.dream, arguments, cmds,
+      )
     other => cmds.push(AppendItem(Error("Unknown slash command: /\{other}")))
   }
 }
