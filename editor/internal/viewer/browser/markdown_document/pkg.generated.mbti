@@ -54,9 +54,6 @@ pub(all) struct MarkdownSectionFoldControl {
   section_index : Int32
   collapsed : Bool
 }
-pub fn MarkdownSectionFoldControl::equal(Self, Self) -> Bool
-pub fn MarkdownSectionFoldControl::not_equal(Self, Self) -> Bool
-pub fn MarkdownSectionFoldControl::to_repr(Self) -> @debug.Repr
 
 pub struct MarkdownSemanticCodeLineDom {
   block_index : Int32
@@ -89,9 +86,6 @@ pub(all) struct MarkdownTocBarEntry {
   text : String
   source_offset : Int32
 }
-pub fn MarkdownTocBarEntry::equal(Self, Self) -> Bool
-pub fn MarkdownTocBarEntry::not_equal(Self, Self) -> Bool
-pub fn MarkdownTocBarEntry::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

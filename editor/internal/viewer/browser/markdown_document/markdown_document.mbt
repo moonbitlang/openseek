@@ -1151,15 +1151,3 @@ fn MarkdownDocumentView::refresh_localized_labels(
     }
   }
 }
-
-///|
-pub extend MarkdownSectionFoldControl with Debug::{to_repr}
-
-///|
-pub extend MarkdownSectionFoldControl with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownTocBarEntry with Debug::{to_repr}
-
-///|
-pub extend MarkdownTocBarEntry with Eq::{equal, not_equal}

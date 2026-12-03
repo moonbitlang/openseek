@@ -19,9 +19,6 @@ pub(all) enum ChangeType {
   Add
   Delete
 }
-pub fn ChangeType::equal(Self, Self) -> Bool
-pub fn ChangeType::not_equal(Self, Self) -> Bool
-pub fn ChangeType::to_repr(Self) -> @debug.Repr
 
 type QuickDiffService
 pub fn QuickDiffService::QuickDiffService() -> Self
