@@ -6,6 +6,8 @@ import {
 
 import {
   "moonbitlang/openseek/agent_session",
+  "moonbitlang/openseek/trajectory",
+  "moonbitlang/openseek/trajectory_service",
   "moonbitlang/openseek/viz_export",
   "moonbitlang/core/async",
   "moonbitlang/core/async/http",
@@ -13,7 +15,6 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/argparse",
-  "moonbitlang/core/encoding/percent",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
