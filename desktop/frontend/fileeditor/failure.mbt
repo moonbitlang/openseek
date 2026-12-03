@@ -53,7 +53,8 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
         English => "File root moved before read."
         SimplifiedChinese => "读取前根目录已切换主机。"
         TraditionalChinese => "讀取前根目錄已移至另一主機。"
-        Japanese => "読み取り前にルートが別ホストへ移動しました。"
+        Japanese =>
+          "読み取り前にルートが別ホストへ移動しました。"
         Spanish => "La raíz cambió de host antes de leer."
       }
     HostDirectoryOwnerChanged =>
@@ -72,8 +73,7 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
         TraditionalChinese => "已儲存至 \{path}，但無法顯示檔案。"
         Japanese =>
           "\{path} に保存しましたが、ファイルを表示できませんでした。"
-        Spanish =>
-          "Guardado en \{path}, pero no se pudo mostrar el archivo."
+        Spanish => "Guardado en \{path}, pero no se pudo mostrar el archivo."
       }
     BrowserDownloadFailed =>
       match locale {

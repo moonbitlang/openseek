@@ -25,8 +25,10 @@ fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
     (_, Diagnostic(detail)) => detail
     (English, SignInChanged) => "Sign-in changed. Share again."
     (Spanish, SignInChanged) => "La sesión cambió. Comparte de nuevo."
-    (SimplifiedChinese, SignInChanged) => "登录状态已变更，请重新分享。"
-    (TraditionalChinese, SignInChanged) => "登入狀態已變更，請重新分享。"
+    (SimplifiedChinese, SignInChanged) =>
+      "登录状态已变更，请重新分享。"
+    (TraditionalChinese, SignInChanged) =>
+      "登入狀態已變更，請重新分享。"
     (Japanese, SignInChanged) =>
       "ログイン状態が変わりました。再共有してください。"
     (English, ShareAuthorizationHttp(status)) =>

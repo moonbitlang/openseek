@@ -279,7 +279,8 @@ fn ChangedFile::unselectable_title(
     match locale {
       SimplifiedChinese => "Git 符号链接；无法打开其目标"
       TraditionalChinese => "Git 符號連結；無法開啟其目標"
-      Japanese => "Git シンボリックリンク；リンク先を開けません"
+      Japanese =>
+        "Git シンボリックリンク；リンク先を開けません"
       English => "Git symlink; cannot open target"
       Spanish => "Enlace simbólico de Git; no se puede abrir"
     }

@@ -527,12 +527,15 @@ pub fn update(
         Ok({ outcome: NotFound, }) =>
           Some(
             match locale {
-              SimplifiedChinese => "任务不在当前引擎中，请刷新历史。"
-              TraditionalChinese => "任務不在目前引擎中，請重新整理歷史。"
+              SimplifiedChinese =>
+                "任务不在当前引擎中，请刷新历史。"
+              TraditionalChinese =>
+                "任務不在目前引擎中，請重新整理歷史。"
               Japanese =>
                 "現在のエンジンにジョブがありません。履歴を更新してください。"
               English => "Job not on active engine; refresh history."
-              Spanish => "Trabajo fuera del motor activo; actualiza el historial."
+              Spanish =>
+                "Trabajo fuera del motor activo; actualiza el historial."
             },
           )
         Ok({ outcome: WrongRuntime, }) =>

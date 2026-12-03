@@ -311,7 +311,8 @@ pub fn text(locale : Language, message : Message) -> String {
       "Agrupar comentarios para aplicarlos juntos en vez de enviar cada uno"
     (SimplifiedChinese, BatchFeedbackHint) => "汇总反馈后一并应用"
     (TraditionalChinese, BatchFeedbackHint) => "彙整回饋後一併套用"
-    (Japanese, BatchFeedbackHint) => "フィードバックをまとめて適用"
+    (Japanese, BatchFeedbackHint) =>
+      "フィードバックをまとめて適用"
     (English, ApplyFeedbackShortcut) => "Apply all feedback (Alt+Enter)"
     (Spanish, ApplyFeedbackShortcut) =>
       "Aplicar todos los comentarios (Alt+Enter)"

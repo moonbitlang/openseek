@@ -5465,10 +5465,14 @@ fn update_device_msg(
           .notify_error(
             dispatch,
             match model.locale {
-              SimplifiedChinese => "任务已结束，消息未入队，已放回输入框。"
-              TraditionalChinese => "任務已結束，訊息未入佇列，已放回輸入框。"
-              Japanese => "タスク終了のためキューに入れず、入力欄に戻しました。"
-              English => "Task ended; message not queued and restored to composer."
+              SimplifiedChinese =>
+                "任务已结束，消息未入队，已放回输入框。"
+              TraditionalChinese =>
+                "任務已結束，訊息未入佇列，已放回輸入框。"
+              Japanese =>
+                "タスク終了のためキューに入れず、入力欄に戻しました。"
+              English =>
+                "Task ended; message not queued and restored to composer."
               Spanish => "La tarea terminó; el mensaje volvió al editor."
             },
           )

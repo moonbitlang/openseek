@@ -1277,8 +1277,10 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
             show_package_diagram_status(
               host,
               match viewer_locale() {
-                SimplifiedChinese => "无法渲染依赖图，请查看源码。"
-                TraditionalChinese => "無法渲染依賴圖，請檢視原始碼。"
+                SimplifiedChinese =>
+                  "无法渲染依赖图，请查看源码。"
+                TraditionalChinese =>
+                  "無法渲染依賴圖，請檢視原始碼。"
                 Japanese =>
                   "依存関係グラフを表示できません。ソースを確認してください。"
                 English => "Cannot render dependency graph. View source."

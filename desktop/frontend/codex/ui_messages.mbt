@@ -99,8 +99,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, EnableFullCodex) => "Enable full Codex access"
     (Spanish, EnableFullCodex) => "Habilitar acceso completo para Codex"
     (SimplifiedChinese, EnableFullCodex) => "启用 Codex 完全访问权限"
-    (TraditionalChinese, EnableFullCodex) =>
-      "啟用 Codex 完全存取權限"
+    (TraditionalChinese, EnableFullCodex) => "啟用 Codex 完全存取權限"
     (Japanese, EnableFullCodex) => "Codex のフルアクセスを有効化"
     (English, EnableFullQuestion) => "Enable full access?"
     (Spanish, EnableFullQuestion) => "¿Habilitar acceso completo?"

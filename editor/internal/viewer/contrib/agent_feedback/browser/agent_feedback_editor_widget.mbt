@@ -297,7 +297,8 @@ fn AgentFeedbackEditorWidget::build_item(
           "第 \{range.start_line_number}–\{range.end_line_number} 行"
         TraditionalChinese =>
           "第 \{range.start_line_number}–\{range.end_line_number} 行"
-        Japanese => "\{range.start_line_number}〜\{range.end_line_number} 行目"
+        Japanese =>
+          "\{range.start_line_number}〜\{range.end_line_number} 行目"
         English =>
           "Lines \{range.start_line_number.to_string()}-\{range.end_line_number.to_string()}"
         Spanish =>

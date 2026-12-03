@@ -148,8 +148,10 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, BatchHint) => "Add replies to draft instead of sending each"
     (Spanish, BatchHint) =>
       "Añadir respuestas al borrador sin enviarlas una a una"
-    (SimplifiedChinese, BatchHint) => "将回复加入草稿，而非逐条发送"
-    (TraditionalChinese, BatchHint) => "將回覆加入草稿，而非逐則傳送"
+    (SimplifiedChinese, BatchHint) =>
+      "将回复加入草稿，而非逐条发送"
+    (TraditionalChinese, BatchHint) =>
+      "將回覆加入草稿，而非逐則傳送"
     (Japanese, BatchHint) => "返信を個別に送らず下書きに追加"
     (English, SendReply) => "Send reply"
     (Spanish, SendReply) => "Enviar respuesta"

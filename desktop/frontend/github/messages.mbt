@@ -569,7 +569,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       }
     (SimplifiedChinese, ChangedFiles(count)) => "\{count} 个文件已更改"
     (TraditionalChinese, ChangedFiles(count)) => "\{count} 個檔案已變更"
-    (Japanese, ChangedFiles(count)) => "変更されたファイル \{count} 件"
+    (Japanese, ChangedFiles(count)) =>
+      "変更されたファイル \{count} 件"
     (Spanish, ChangedFiles(count)) =>
       if count == 1 {
         "1 archivo modificado"

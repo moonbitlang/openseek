@@ -183,7 +183,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, CancelGoalEditing) => "Cancelar edición (Esc)"
     (SimplifiedChinese, CancelGoalEditing) => "取消编辑目标（Esc）"
     (TraditionalChinese, CancelGoalEditing) => "取消編輯目標（Esc）"
-    (Japanese, CancelGoalEditing) => "目標の編集をキャンセル（Esc）"
+    (Japanese, CancelGoalEditing) =>
+      "目標の編集をキャンセル（Esc）"
     (English, ClearingGoal) => "Clearing goal…"
     (Spanish, ClearingGoal) => "Borrando objetivo…"
     (SimplifiedChinese, ClearingGoal) => "正在清除目标…"
@@ -403,7 +404,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, RefuseHint) => "Denegar y seguir en el entorno aislado"
     (SimplifiedChinese, RefuseHint) => "拒绝请求并在沙盒中继续"
     (TraditionalChinese, RefuseHint) => "拒絕請求並在沙盒中繼續"
-    (Japanese, RefuseHint) => "要求を拒否し、サンドボックス内で続行"
+    (Japanese, RefuseHint) =>
+      "要求を拒否し、サンドボックス内で続行"
     (English, DenyLabel) => "Deny"
     (Spanish, DenyLabel) => "Denegar"
     (SimplifiedChinese, DenyLabel) => "拒绝"
@@ -473,8 +475,10 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "Context full — next turn resumes from summary"
     (Spanish, ContextYieldHint) =>
       "Contexto lleno: el siguiente turno sigue desde el resumen"
-    (SimplifiedChinese, ContextYieldHint) => "上下文已满，下轮将从摘要继续"
-    (TraditionalChinese, ContextYieldHint) => "上下文已滿，下輪將從摘要繼續"
+    (SimplifiedChinese, ContextYieldHint) =>
+      "上下文已满，下轮将从摘要继续"
+    (TraditionalChinese, ContextYieldHint) =>
+      "上下文已滿，下輪將從摘要繼續"
     (Japanese, ContextYieldHint) =>
       "コンテキスト上限です。次のターンは要約から続行します"
     (English, ContextYieldContinueHint) =>
@@ -503,7 +507,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, RetryWorktreeList) => "Recargar lista de worktrees"
     (SimplifiedChinese, RetryWorktreeList) => "重新加载工作树列表"
     (TraditionalChinese, RetryWorktreeList) => "重新載入工作樹列表"
-    (Japanese, RetryWorktreeList) => "ワークツリー一覧を再読み込み"
+    (Japanese, RetryWorktreeList) =>
+      "ワークツリー一覧を再読み込み"
     (English, RetryLabel) => "Retry"
     (Spanish, RetryLabel) => "Reintentar"
     (SimplifiedChinese, RetryLabel) => "重试"
@@ -870,12 +875,13 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, SwitchProviderLabel) => "切换服务商"
     (TraditionalChinese, SwitchProviderLabel) => "切換服務商"
     (Japanese, SwitchProviderLabel) => "プロバイダーを変更"
-    (English, SwitchProviderHint) =>
-      "Switch to your own API key in settings"
+    (English, SwitchProviderHint) => "Switch to your own API key in settings"
     (Spanish, SwitchProviderHint) =>
       "Cambiar a tu propia clave de API en ajustes"
-    (SimplifiedChinese, SwitchProviderHint) => "前往 API 设置切换自有密钥"
-    (TraditionalChinese, SwitchProviderHint) => "前往 API 設定切換自有金鑰"
+    (SimplifiedChinese, SwitchProviderHint) =>
+      "前往 API 设置切换自有密钥"
+    (TraditionalChinese, SwitchProviderHint) =>
+      "前往 API 設定切換自有金鑰"
     (Japanese, SwitchProviderHint) =>
       "API 設定で独自の API キーに切り替え"
     (English, GotItLabel) => "Got it"
