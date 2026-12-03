@@ -379,6 +379,3 @@ pub fn Service::cancel(
   entry.changed.broadcast()
   self.changed.broadcast()
 }
-
-///|
-pub extend MessageError with Show::{to_string, output}

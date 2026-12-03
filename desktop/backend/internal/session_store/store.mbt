@@ -243,6 +243,3 @@ test "a side chat and its sub-runs belong to the conversation beside them" {
   assert_false(is_descendant("chat-sc-1", "chat"))
   assert_false(is_descendant("other-sc-0a1b2c3d", "chat"))
 }
-
-///|
-pub extend StoreError with Debug::{to_repr}

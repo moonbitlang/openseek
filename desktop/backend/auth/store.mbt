@@ -324,12 +324,6 @@ async fn AuthStore::clear_session_locked(self : AuthStore) -> Unit {
 }
 
 ///|
-pub extend AuthError with Show::{output, to_string}
-
-///|
-pub extend ConnectorConfig with Eq::{equal, not_equal}
-
-///|
 /// Read only from the native window's credential endpoint, never auth.changed.
 pub fn AuthStore::account(self : AuthStore) -> @protocol.AccountSession? {
   self.session.map(session => session.account)

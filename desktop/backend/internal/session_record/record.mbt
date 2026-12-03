@@ -475,6 +475,3 @@ pub async fn anchored_at(
     }
   seen == anchor
 }
-
-///|
-pub extend RecordError with Debug::{to_repr}

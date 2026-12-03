@@ -15,8 +15,6 @@ pub fn share_json_url(String) -> String raise
 pub(all) suberror SessionImportError {
   SessionImportError(String)
 }
-pub fn SessionImportError::output(Self, &Logger) -> Unit
-pub fn SessionImportError::to_string(Self) -> String
 pub impl Show for SessionImportError
 
 // Types and methods

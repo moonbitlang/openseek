@@ -35,8 +35,6 @@ pub suberror Unreachable {
 pub(all) suberror UpdateError {
   UpdateError(String)
 }
-pub fn UpdateError::output(Self, &Logger) -> Unit
-pub fn UpdateError::to_string(Self) -> String
 pub impl Show for UpdateError
 
 // Types and methods
@@ -45,9 +43,6 @@ pub struct PackageInfo {
   url : String
   sha256 : String
 }
-pub fn PackageInfo::equal(Self, Self) -> Bool
-pub fn PackageInfo::not_equal(Self, Self) -> Bool
-pub fn PackageInfo::to_repr(Self) -> @debug.Repr
 
 pub struct StagedUpdate {
   version : String
@@ -61,9 +56,6 @@ pub struct UpdateInfo {
   download_url : String?
   message : String?
 }
-pub fn UpdateInfo::equal(Self, Self) -> Bool
-pub fn UpdateInfo::not_equal(Self, Self) -> Bool
-pub fn UpdateInfo::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

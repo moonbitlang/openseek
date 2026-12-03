@@ -13,6 +13,3 @@ pub impl Show for GitError with fn output(self, logger) {
       logger.write_string(message)
   }
 }
-
-///|
-pub extend GitError with Show::{output, to_string}

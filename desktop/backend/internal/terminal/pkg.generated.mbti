@@ -22,8 +22,6 @@ pub suberror TerminalError {
   WriteFailed(String)
   ResizeFailed(String)
 }
-pub fn TerminalError::output(Self, &Logger) -> Unit
-pub fn TerminalError::to_string(Self) -> String
 pub impl Show for TerminalError
 
 // Types and methods

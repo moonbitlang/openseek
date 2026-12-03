@@ -37,9 +37,6 @@ pub impl Show for TerminalError with fn output(self, logger) {
 }
 
 ///|
-pub extend TerminalError with Show::{output, to_string}
-
-///|
 /// The request queue uses this private error only to wake and stop its pump.
 /// Callers instead receive `TerminalError` from their individual reply queue.
 priv suberror TerminalPumpClosed {

@@ -31,6 +31,3 @@ pub async fn prepare(source : @protocol.SessionImportSource) -> Array[Record] {
   }
   decode(text, "desktop-" + @uuid.mint())
 }
-
-///|
-pub extend SessionImportError with Show::{to_string, output}
