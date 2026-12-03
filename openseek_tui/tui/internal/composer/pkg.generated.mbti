@@ -13,10 +13,8 @@ pub const DefaultMaxTextRows : Int32 = 4
 // Types and methods
 #derive(Eq)
 type Mode
-pub fn Mode::equal(Self, Self) -> Bool
 pub fn Mode::is_input(Self) -> Bool
 pub fn Mode::is_shell(Self) -> Bool
-pub fn Mode::not_equal(Self, Self) -> Bool
 
 type Model
 pub fn Model::Model(String, max_text_rows? : Int32) -> Self
