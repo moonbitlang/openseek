@@ -310,6 +310,7 @@ async fn run_serve(
     let tools = @agent.build_tools(
       runtime,
       scope,
+      mbtx_approval_guidance?=approval_policy.mbtx_guidance(),
       subagents?,
       job_log_dir?,
       session_scratch_dir?,
