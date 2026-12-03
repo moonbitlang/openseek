@@ -85,10 +85,18 @@ test('iPhone native edits and actions reach only the mounted Cloud draft', { tag
   const {token} = await state();
   const text = '第一行 🌙\nSecond line';
   const edit = {revision: 1, text, start: text.length, end: text.length, composing: false};
+  const dialog = page.getByRole('dialog');
+  expect(await page.evaluate(() => window.consoleNavigationAction('tool', 'settings'))).toBe(true);
+  await expect(dialog).toBeVisible();
   expect(await act(token, 'edit', edit)).toBe(true);
+  expect(await act(token, 'send', {label: 'Send', text})).toBe(false);
+  await expect.poll(() => page.evaluate(() => window.iphone.panel?.mode)).toBe('settings');
+  expect(await page.evaluate(() => window.consoleSettingsAction(window.iphone.panel.data.close))).toBe(true);
+  await expect(dialog).toBeHidden();
   await expect.poll(state).toMatchObject({text, actions: expect.arrayContaining([{id: 'send', label: 'Send', enabled: true}])});
   expect(await act(token, 'send', {label: 'Send', text})).toBe(true);
   await expect.poll(() => cloud.postCount).toBe(1);
+  expect(cloud.histories.get(sessionA).messages.find(message => message.kind === 'user').data.content).toBe(text);
   await expect.poll(state).toMatchObject({text: '', actions: expect.arrayContaining([{id: 'stop', label: 'Stop', enabled: true}])});
   expect(await act(token, 'stop', {label: 'Stop', text: ''})).toBe(true);
   await expect.poll(() => cloud.controlState(sessionA).data.status).toBe('stopping');

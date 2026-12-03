@@ -5,8 +5,7 @@ function installConsoleComposer(bridge, schedule) {
     root.setAttribute('data-ios-composer-host', '');
     const selector = '.app.sidebar-collapsed > .content:not(.panel-open) > main > .composer ' +
         '.composer-inner .composer-input > textarea#task[data-draft-owner]';
-    const buttons = {attach: '.composer-add .composer-attach', send: '.composer-actions #send',
-        stop: '.composer-actions #stop', goal: '.composer-actions #goal-set'};
+    const buttons = {attach: '#composer-attach', send: '#send', stop: '#stop', goal: '#goal-set'};
     const label = element => element.getAttribute('aria-label') || element.title || element.textContent.trim();
     const selections = new Map();
     let card, editor, owner, path, token, revision = 0, last;
@@ -67,8 +66,8 @@ function installConsoleComposer(bridge, schedule) {
             editor.dataset.draftOwner !== owner) return false;
         if (action === 'discardFiles') return selections.delete(args.batch);
         const picking = action === 'pickFile';
-        if (!picking && action !== 'paste' && !currentEditor(editor)) return false;
         if (action === 'edit') {
+            // The last keystroke can reach WebKit after a dialog covers the same draft.
             if (args.revision <= revision) return false;
             revision = args.revision;
             if (!editor.disabled && !editor.readOnly) {
@@ -76,10 +75,6 @@ function installConsoleComposer(bridge, schedule) {
                 editor.setSelectionRange(args.start, args.end);
                 editor.dispatchEvent(new InputEvent('input', {bubbles: true, isComposing: args.composing}));
             }
-        } else if (action === 'key') {
-            if (editor.disabled || editor.readOnly || args.text !== editor.value) return false;
-            editor.setSelectionRange(args.start, args.end);
-            editor.dispatchEvent(new KeyboardEvent('keydown', {key: args.key, bubbles: true, cancelable: true}));
         } else if (action === 'paste' || picking) {
             if (!card.querySelector(buttons.attach + ':enabled')) {
                 if (picking) selections.delete(args.batch);
@@ -96,6 +91,12 @@ function installConsoleComposer(bridge, schedule) {
             // Hand the send button back after the shared renderer has applied
             // its attachment-read state, including a disabled submit action.
             return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { update(); resolve(true); })));
+        } else if (!currentEditor(editor)) {
+            return false;
+        } else if (action === 'key') {
+            if (editor.disabled || editor.readOnly || args.text !== editor.value) return false;
+            editor.setSelectionRange(args.start, args.end);
+            editor.dispatchEvent(new KeyboardEvent('keydown', {key: args.key, bubbles: true, cancelable: true}));
         } else {
             const button = action !== 'attach' && Object.hasOwn(buttons, action) && card.querySelector(buttons[action]);
             if (!button || button.disabled || label(button) !== args.label || args.text !== editor.value) return false;

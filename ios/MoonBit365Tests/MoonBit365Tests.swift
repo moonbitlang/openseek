@@ -213,7 +213,7 @@ import XCTest
             onclick="document.querySelector('#management-dialog').showModal()">Settings</button></div></aside>
             <div class="content"><main><div class="topbar"></div><div id="transcript">Conversation</div>
             <section class="composer"><div class="composer-inner"><div class="composer-add">
-            <button class="composer-attach" title="Attach">+</button></div>
+            <button id="composer-attach" title="Attach">+</button></div>
             <div class="composer-input"><textarea id="task" data-draft-owner="message:a" data-attachment-accept=".pdf"
             data-attachment-byte-limit="20971520" placeholder="Message"></textarea></div>
             <div class="composer-actions"><button id="send" title="Send" onclick="window.sent = task.value">Send</button></div>
@@ -444,20 +444,29 @@ import XCTest
         await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
 
         _ = try await web.evaluateJavaScript("""
-            window.pastedFile = new Promise(resolve => document.querySelector('#task').addEventListener('paste', event => {
+            window.pastedFile = new Promise(resolve => document.querySelector('#task').addEventListener('paste', async event => {
                 const file = event.clipboardData?.files[0];
-                resolve(file && [file.name, file.type, file.size]);
+                resolve(file && [file.name, file.type, btoa(String.fromCharCode(...new Uint8Array(await file.arrayBuffer())))]);
             }, {once:true})); void 0
             """)
         let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).pngData { _ in }
-        let provider = NSItemProvider(item: image as NSData, typeIdentifier: "public.png")
-        provider.suggestedName = "sample.png"
+        let other = NSMutableData()
+        let tiff = try XCTUnwrap(CGImageDestinationCreateWithData(other, UTType.tiff.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(tiff, try XCTUnwrap(UIImage(data: image)?.cgImage), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(tiff))
+        let provider = NSItemProvider()
+        for (type, bytes) in [(UTType.tiff, other as Data), (.png, image)] {
+            provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { reply in
+                reply(bytes, nil)
+                return nil
+            }
+        }
+        provider.suggestedName = "sample.tiff"
         editor.paste(itemProviders: [provider])
         let pasted = try await web.callAsyncJavaScript("""
             return await Promise.race([window.pastedFile, new Promise(resolve => setTimeout(() => resolve(null), 4000))])
-            """, arguments: [:], in: nil, contentWorld: .page) as? [Any]
-        XCTAssertEqual(pasted?.first as? String, "sample.png")
-        XCTAssertEqual(pasted?.last as? Int, image.count)
+            """, arguments: [:], in: nil, contentWorld: .page) as? [String]
+        XCTAssertEqual(pasted, ["sample.png", "image/png", image.base64EncodedString()])
         dismiss.sendActions(for: .primaryActionTriggered)
         await waitUntil { !editor.isFirstResponder }
     }

@@ -384,6 +384,7 @@ fn Entry::view(
       [
         @html.button(
           class="icon-button",
+          id="composer-attach",
           type_="button",
           title=ui(locale, AttachHint),
           on_click=pick_attachments(input, image_emit),

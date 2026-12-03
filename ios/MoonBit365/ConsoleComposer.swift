@@ -28,7 +28,6 @@ import WebKit
     private var state: State?
     private var revision = 0
     private var readingAttachments = 0
-    private static let documentTypes = ["pdf", "docx", "xlsx", "pptx"].compactMap { UTType(filenameExtension: $0) }
 
     init() {
         super.init(frame: .zero)
@@ -171,7 +170,8 @@ import WebKit
         }
         updateEnabledActions()
         let acceptsFiles = next.actions.contains { $0.id == "attach" && $0.enabled }
-        let types = [.plainText] + (acceptsFiles ? [.image] + Self.documentTypes : [])
+        let documents = next.attachments?.types.filter { !$0.conforms(to: .image) } ?? []
+        let types = [.plainText] + (acceptsFiles ? [.image] + documents : [])
         let identifiers = types.map(\.identifier)
         if editor.pasteConfiguration?.acceptableTypeIdentifiers != identifiers {
             editor.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: identifiers)
@@ -298,10 +298,13 @@ import WebKit
 
     func textPasteConfigurationSupporting(_ supporting: UITextPasteConfigurationSupporting, transform item: UITextPasteItem) {
         let provider = item.itemProvider
-        guard let token = state?.token, state?.actions.contains(where: { $0.id == "attach" && $0.enabled }) == true,
-              let type = provider.registeredTypeIdentifiers.compactMap({ UTType($0) }).first(where: {
-                  $0.conforms(to: .image) || Self.documentTypes.contains($0)
-              }) else { item.setDefaultResult(); return }
+        guard let state, let policy = state.attachments, state.actions.contains(where: { $0.id == "attach" && $0.enabled })
+        else { item.setDefaultResult(); return }
+        let offered = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+        // Let the shared loader report an unsupported image if no accepted representation exists.
+        guard let type = offered.first(where: policy.types.contains) ?? offered.first(where: { $0.conforms(to: .image) })
+        else { item.setDefaultResult(); return }
+        let token = state.token
         let name = provider.suggestedName ?? "Attachment"
         readingAttachments += 1
         updateEnabledActions()
@@ -310,8 +313,13 @@ import WebKit
                 guard let self, self.state?.token == token else { item.setNoResult(); return }
                 guard let data else { item.setDefaultResult(); self.finishedReading(token); return }
                 item.setNoResult()
-                let ext = type.preferredFilenameExtension ?? ""
-                let filename = !ext.isEmpty && (name as NSString).pathExtension.isEmpty ? name + "." + ext : name
+                let file = name as NSString
+                let filename: String
+                if let ext = type.preferredFilenameExtension, UTType(filenameExtension: file.pathExtension) != type {
+                    filename = file.deletingPathExtension + "." + ext
+                } else {
+                    filename = name
+                }
                 self.call(token, "paste", ["name": filename, "type": type.preferredMIMEType ?? "",
                                            "base64": data.base64EncodedString()]) { self.finishedReading(token) }
             }
