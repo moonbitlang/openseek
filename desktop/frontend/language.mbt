@@ -105,11 +105,9 @@ fn apply_language(
   @cmd.batch([
     @fileeditor.apply_language(locale),
     if is_desktop {
-      browser_op(
-        dispatch,
-        @commands.app_language_apply,
-        { language: Some(locale.tag()), },
-        quiet=false,
+      @browser_chrome.apply_language(
+        on_error=dispatch.map(msg => HostActionFailed(msg)),
+        language=Some(locale.tag()),
       )
     } else {
       @cmd.none

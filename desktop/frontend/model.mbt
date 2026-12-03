@@ -1621,12 +1621,10 @@ priv struct Model {
   // state, keyed by page-global ids that only grow. The pages themselves
   // are native web contents views the desktop host owns.
   preview : @preview.State
-  // What the host has been told about the active page's native view: which
-  // view is visible, at which bounds, and the geometry signature the last
-  // measurement was requested for (see `sync_browser_view`).
-  browser_pane : BrowserPane
-  browser_annotation : BrowserAnnotationSession?
-  browser_annotation_generation : Int32
+  // What the host has been told about the active page's native view (shown
+  // id, bounds, geometry signature) and any active element-annotation capture.
+  // Owned by the `browser_chrome` subpackage.
+  browser_chrome : @browser_chrome.State
   // Transient error toasts, oldest first, and the id the next toast will
   // take. Ids only ever grow, so a toast's auto-dismiss timer can never
   // collide with a later toast.
@@ -1685,35 +1683,6 @@ priv struct RemoteAccess {
 priv enum AccountLogin {
   Waiting
   Cancelling(connect_pending~ : Bool, cancel_pending~ : Bool)
-}
-
-///|
-/// The host-side presentation of the active Browser tab's native view, as
-/// last commanded: `shown`/`rect` echo the `browser.set_visible`/
-/// `browser.set_bounds` already sent, and `geo` is the model-geometry
-/// signature the last pane measurement was requested under — the damping
-/// that keeps the per-dispatch sync pass from measuring forever.
-#derive(Eq)
-priv struct BrowserPane {
-  shown : Int32?
-  rect : @preview.Rect?
-  geo : BrowserGeometry?
-}
-
-///|
-/// Every model-driven input of the browser pane's placement. When any of
-/// these change while a view should be on screen, the pane is re-measured;
-/// sizes that change without the model (window resize, the width drag) are
-/// caught by the pane element's ResizeObserver instead.
-#derive(Eq)
-priv struct BrowserGeometry {
-  // Which view should be visible (`desired_browser_view`), or none.
-  desired : Int32?
-  sidebar_open : Bool
-  narrow : Bool
-  terminal_open : Bool
-  right_panel_expanded : Bool
-  tree_layout : @fileeditor.TreeLayout
 }
 
 ///|
@@ -2207,10 +2176,15 @@ priv enum Msg {
   // The browser subsystem's pure messages: address drafts and the host's
   // `browser.event` view events, routed to the `preview` package.
   Preview(@preview.Msg)
+  // Native browser toolbar, pane placement, and element annotation messages,
+  // routed to the `browser_chrome` subpackage.
+  Browser(@browser_chrome.Msg)
+  // Native desktop window controls (maximize/restore, DevTools, close),
+  // routed to `browser_chrome`'s ordered local command lane.
+  Window(@browser_chrome.WindowMsg)
   // The dock launcher's rows: open a blank Browser tab, or open the shared
   // Explorer picker on Files, Changes, or Search. Every row closes the `+`
   // menu; all inventories share this one shell transition.
-  BrowserAnnotation(@preview.AnnotationMsg)
   BrowserTabRequested
   // The host asks for a Browser tab in one conversation's strip, on behalf
   // of that conversation's agent (`browser.event` kind `open_requested`).
@@ -2237,25 +2211,7 @@ priv enum Msg {
   Github(@github.Msg)
   Jobs(@jobs.Msg)
   Changes(@session_changes.Msg)
-  // The browser toolbar, acting on whatever Browser tab is active — the
-  // messages carry no id so a stale click cannot outlive a tab switch.
-  BrowserAddressEdited(String)
-  BrowserNavigateSubmitted
-  BrowserBack
-  BrowserForward
-  BrowserReload
-  BrowserOpenExternal
-  // A double-click on non-interactive top chrome asks the native window to
-  // maximize, or to restore when it is already maximized.
-  AppToggleMaximizedRequested
-  // The native Developer menu always inspects the SeekMoon frontend page.
-  // Embedded Browser views can receive their own explicit action later.
-  AppDeveloperToolsRequested
-  AppCloseWindowRequested
   CloseActiveDockTab
-  // The browser pane's on-screen rectangle, reported after a render by the
-  // measurer or the pane's ResizeObserver; drives view bounds/visibility.
-  BrowserPaneMeasured(rect~ : @preview.Rect)
   // The file subsystem's own messages (tree, viewer, diagnostics,
   // comments), normally routed to the `fileeditor` package's update. The root
   // intercepts messages that cross package ownership: comments become
@@ -2968,9 +2924,7 @@ fn initial_model(
     file_panel: @fileeditor.State::empty(),
     pending_review_context: None,
     preview: @preview.State::empty(),
-    browser_pane: { shown: None, rect: None, geo: None, },
-    browser_annotation: None,
-    browser_annotation_generation: 0,
+    browser_chrome: @browser_chrome.State(),
     notifications: [],
     notification_seq: 0,
     self_update: @self_update.State(),

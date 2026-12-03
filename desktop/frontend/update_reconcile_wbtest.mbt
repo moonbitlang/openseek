@@ -42,8 +42,8 @@ test "artifact followup modal counts as a covering overlay and hides native brow
     model,
   )
   let rect : @preview.Rect = { x: 480, y: 46, width: 640, height: 700, }
-  let (_, shown) = update(dispatch, BrowserPaneMeasured(rect~), model)
-  assert_eq(shown.browser_pane.shown, Some(1))
+  let (_, shown) = update(dispatch, Browser(PaneMeasured(rect~)), model)
+  assert_eq(shown.browser_chrome.shown(), Some(1))
   let slot = shown.transcript_slot().map(slot => slot.key()).unwrap_or("")
   let (_, covered) = update(
     dispatch,
@@ -58,11 +58,11 @@ test "artifact followup modal counts as a covering overlay and hides native brow
   assert_true(covered.artifact_followup is Some(_))
   assert_true(covering_overlay(covered))
   assert_true(desired_browser_view(covered) is None)
-  assert_true(covered.browser_pane.shown is None)
+  assert_true(covered.browser_chrome.shown() is None)
   let (_, dismissed) = update(dispatch, ArtifactFollowupDismissed, covered)
   assert_true(dismissed.artifact_followup is None)
-  let (_, restored) = update(dispatch, BrowserPaneMeasured(rect~), dismissed)
-  assert_eq(restored.browser_pane.shown, Some(1))
+  let (_, restored) = update(dispatch, Browser(PaneMeasured(rect~)), dismissed)
+  assert_eq(restored.browser_chrome.shown(), Some(1))
 }
 
 ///|

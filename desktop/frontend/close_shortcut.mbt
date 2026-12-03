@@ -20,7 +20,7 @@ fn focused_close_message() -> Msg? {
   } else if element.closest(".editor") is Some(_) {
     Some(CloseActiveDockTab)
   } else {
-    Some(AppCloseWindowRequested)
+    Some(Window(Close))
   }
 }
 

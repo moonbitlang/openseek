@@ -64,67 +64,30 @@ fn desired_browser_view(model : Model) -> Int32? {
 }
 
 ///|
-fn browser_geometry(model : Model) -> BrowserGeometry {
+fn browser_geometry(model : Model, desired : Int32) -> @browser_chrome.Geometry {
   {
-    desired: desired_browser_view(model),
+    desired,
     sidebar_open: model.sidebar_open(),
     narrow: model.narrow,
     terminal_open: model.terminal.is_open(),
     right_panel_expanded: model.right_panel_expanded,
-    tree_layout: model.display.tree_layout,
+    tree_layout: model.display.tree_layout.wire(),
   }
 }
 
 ///|
 /// Reconcile the native view with the pane after every message. Hiding is
 /// immediate; showing waits for a fresh pane measurement (the measured
-/// rectangle comes back as `BrowserPaneMeasured`, which sends the bounds
-/// and then the visibility flip). The geometry signature keeps this pass
-/// from re-measuring when nothing placement-relevant changed — including
-/// after the measurement message itself, which never alters the signature.
+/// rectangle comes back as `Browser(PaneMeasured)`, which sends the bounds
+/// and then the visibility flip).
 fn sync_browser_view(
   dispatch : @cmd.Emit[Msg],
   model : Model,
-) -> (Model, @cmd.Cmd) {
-  let pane = model.browser_pane
-  match desired_browser_view(model) {
-    None =>
-      match pane.shown {
-        Some(old) =>
-          (
-            { ..model, browser_pane: { shown: None, rect: None, geo: None, }, },
-            browser_set_visible(dispatch, old, false),
-          )
-        None =>
-          if pane.geo is Some(_) {
-            // A measurement was requested but the view left the screen
-            // before it landed; forget it so a later show re-measures.
-            (
-              {
-                ..model,
-                browser_pane: { shown: None, rect: None, geo: None, },
-              },
-              @cmd.none,
-            )
-          } else {
-            (model, @cmd.none)
-          }
-      }
-    Some(_) => {
-      let geo = browser_geometry(model)
-      if pane.geo is Some(measured) && measured == geo {
-        (model, @cmd.none)
-      } else {
-        (
-          { ..model, browser_pane: { ..pane, geo: Some(geo), }, },
-          @cmd.batch([
-            watch_browser_pane(dispatch),
-            measure_browser_pane(dispatch),
-          ]),
-        )
-      }
-    }
-  }
+  browser_chrome : @browser_chrome.State,
+  desired : Int32?,
+) -> (@cmd.Cmd, @browser_chrome.State) {
+  let geometry = desired.map(id => browser_geometry(model, id))
+  browser_chrome.sync(dispatch.map(m => Browser(m)), geometry)
 }
 
 ///|
@@ -750,14 +713,34 @@ fn reconcile_browser_and_preview(
       @preview.page(preview, id)
       .bind(page => page.url)
       .map(url => {
-        browser_op(dispatch, @commands.browser_reload, { id, }, quiet=false, on_error=message => {
-          Preview(@preview.ReloadFailed(id~, url~, message~))
-        })
+        @browser_chrome.reload_page(
+          on_error=dispatch.map(message => {
+            Preview(@preview.ReloadFailed(id~, url~, message~))
+          }),
+          id~,
+        )
       })
     }),
   )
-  let (annotation_cmd, model) = reconcile_browser_annotation(dispatch, model)
-  let (model, browser_cmd) = sync_browser_view(dispatch, model)
+  let desired = desired_browser_view(model)
+  let (annotation_cmd, browser_chrome) = if model.browser_chrome.annotation()
+    is Idle {
+    (@cmd.none, model.browser_chrome)
+  } else {
+    model.browser_chrome.reconcile_annotation(
+      owner=model.dock_owner(),
+      codex=model.screen is Codex,
+      desired?,
+    )
+  }
+  let (browser_cmd, browser_chrome) = sync_browser_view(
+    dispatch, model, browser_chrome, desired,
+  )
+  let model = if physical_equal(browser_chrome, model.browser_chrome) {
+    model
+  } else {
+    { ..model, browser_chrome, }
+  }
   (@cmd.batch([browser_cmd, preview_cmd, annotation_cmd]), model)
 }
 

@@ -58,17 +58,20 @@ fn Model::preview_file(
   let dark = self.display.theme.is_dark(self.system_dark)
   let root = ctx.root().map(root => root.path)
   (
-    browser_op(
-      dispatch,
-      @commands.browser_preview,
-      { id, path: file.path, root, dark, session: Some(owner.session), },
-      quiet=false,
-      on_error=text => Preview(@preview.Msg::LoadFailed(id~, url~, text~)),
+    @browser_chrome.preview_view(
+      on_error=dispatch.map(text => {
+        Preview(@preview.Msg::LoadFailed(id~, url~, text~))
+      }),
+      id~,
+      path=file.path,
+      root~,
+      dark~,
+      session=Some(owner.session),
     ),
     {
       ..model,
       preview: @preview.update(LoadingChanged(id~, loading=true), model.preview),
-      browser_pane: { shown: None, rect: None, geo: None, },
+      browser_chrome: model.browser_chrome.reset_pane(),
       right_panel_open: true,
       right_panel_menu_open: false,
     },

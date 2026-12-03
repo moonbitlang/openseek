@@ -367,17 +367,17 @@ fn show_browser_path(
     @dock.open_browser(dock, id)
   }
   (
-    browser_open(
-      dispatch,
-      id,
-      url,
-      model.display.theme.is_dark(model.system_dark),
-      Some(active.owner),
+    @browser_chrome.open_view(
+      on_error=dispatch.map(msg => HostActionFailed(msg)),
+      id~,
+      url~,
+      dark=model.display.theme.is_dark(model.system_dark),
+      owner=Some(active.owner),
     ),
     {
       ..model.with_dock_state_for(@interop.Host(active.owner), dock),
       preview,
-      browser_pane: { shown: None, rect: None, geo: None, },
+      browser_chrome: model.browser_chrome.reset_pane(),
       right_panel_open: true,
       right_panel_menu_open: false,
     },
