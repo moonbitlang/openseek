@@ -53,10 +53,5 @@ fn listing_content_text(content : Json) -> String raise {
       _ => fail("invalid content part")
     }
   }
-  let text = texts.join("")
-  if text.is_blank() && has_image {
-    "[Image]"
-  } else {
-    text
-  }
+  @session_title.preview_text(texts.join(""), has_image~)
 }

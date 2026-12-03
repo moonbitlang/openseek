@@ -31,6 +31,12 @@ async test "Cloud history survives a host restart and follows account retirement
     action: Write(session="chat-a", view=Detail, page~),
   }
   assert_true(store.cloud_history_cache(write) is Done)
+  ignore(
+    store.cloud_history_cache({
+      ..write,
+      action: SaveTitles({ "chat-a": "Renamed chat" }),
+    }),
+  )
   let reopened = AuthStore::load(runtime_dir=root)
   let read = { ..write, action: Read(session="chat-a", view=Detail), }
   assert_true(
@@ -63,15 +69,16 @@ async test "Cloud history survives a host restart and follows account retirement
   }
   // Pre-catalog pages remain selectable by ID without opening their bodies.
   @fsx.write_text(cache_dir.join("legacy.json"), "invalid legacy page")
+  @fsx.write_text(cache_dir.join("legacy.label"), "legacy")
   let entries = reopened.cloud_history_cache({ ..write, action: List, })
   guard entries is Entries(rows) else { fail("missing catalog") }
-  assert_true(rows.any(row => row.session == "legacy" && row.label == "legacy"))
+  assert_true(rows.any(row => row.session == "legacy" && row.title is None))
   ignore(
     reopened.cloud_history_cache({ ..write, action: Remove(session="legacy"), }),
   )
   assert_true(
     reopened.cloud_history_cache({ ..write, action: List, })
-    is Entries([{ session: "chat-a", label: "Cached chat", }]),
+    is Entries([{ session: "chat-a", title: Some("Renamed chat"), }]),
   )
   assert_true(
     reopened.cloud_history_cache({ ..write, action: Remove(session="chat-a"), })

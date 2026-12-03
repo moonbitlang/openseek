@@ -794,6 +794,7 @@ pub impl @json.ToJson for CloudFileDownloadReply
 
 pub(all) enum CloudHistoryCacheAction {
   List
+  SaveTitles(Map[String, String])
   Read(session~ : String, view~ : CloudHistoryView)
   Write(session~ : String, view~ : CloudHistoryView, page~ : CloudHistoryCachePage)
   Remove(session~ : String)
@@ -801,7 +802,7 @@ pub(all) enum CloudHistoryCacheAction {
 
 pub(all) struct CloudHistoryCacheEntry {
   session : String
-  label : String
+  title : String?
 }
 pub fn CloudHistoryCacheEntry::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn CloudHistoryCacheEntry::to_json(Self) -> @json.Json
@@ -816,7 +817,6 @@ pub(all) struct CloudHistoryCachePage {
   etag : String?
 }
 pub fn CloudHistoryCachePage::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CloudHistoryCachePage::label(Self, String) -> String
 pub fn CloudHistoryCachePage::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudHistoryCachePage
 pub impl @json.ToJson for CloudHistoryCachePage
