@@ -1,5 +1,3 @@
-/* SeekMoon light palette. Replace this file with Theme Lab's CSS copy.
- * Semantic mappings stay in tokens.css. */
 :root {
   --light-bg-canvas: #ffffff;
   --light-bg-select-option: var(--light-bg-canvas);
