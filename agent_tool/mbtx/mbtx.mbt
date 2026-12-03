@@ -651,22 +651,33 @@ async fn execute(
         },
       )
   }
-  let injected : Map[String, String] = Map([])
+  // The guest copies the host's environment (`from_host: ["*"]`), and this
+  // process may itself be a child of an older hosted snippet whose handoff it
+  // inherited. Always clear `WORKFLOW_HOST` to `""` (which fails the legacy
+  // reader closed so a snippet never mints child ids from a grandparent's
+  // block), and default absent PTC/MCP handoffs to unavailable so a run never
+  // reaches another session's tools or MCP servers.
+  let unavailable_handoff = ({ "version": 1, "available": false } : Json).stringify()
+  let extra_env : Map[String, String] = {
+    "WORKFLOW_HOST": "",
+    "OPENSEEK_PTC": unavailable_handoff,
+    "OPENSEEK_MCP": unavailable_handoff,
+  }
   if mcp_service is Some(service) {
-    injected.merge_in_place(service.env())
+    extra_env.merge_in_place(service.env())
   }
   if program is Some(program) {
-    injected.merge_in_place(program.env())
+    extra_env.merge_in_place(program.env())
   }
   let extra_roots = match scratch_dir {
     Some(lab) => [@fs.realpath(lab) catch { _ => lab }]
     None => []
   }
-  let policy = wasm_policy_document(
+  let policy = default_wasm_policy.to_document(
     tmp_dir=snippet_tmp,
     extra_roots~,
     workspace?=workspace_grant,
-    inject=injected,
+    extra_env~,
   )
   @fs.write_text(policy_path, policy.stringify(), create_mode=CreateOrTruncate)
   // Wrap each phase's command in sandbox-exec for the roles that need a rule
@@ -1746,7 +1757,7 @@ fn description(
     #|For network lookups you expect to finish quickly, set a timeout to avoid
     #|waiting indefinitely. A good default is 10 seconds.
   sb <+ "\n\n"
-  // Rendered from `spawnable_commands`, the table that also builds the
+  // Rendered from `default_wasm_policy`, the policy that also builds the
   // moonrun policy: the list the model reads and the list moonrun enforces
   // cannot disagree, because there is only one.
   sb <+
@@ -1754,7 +1765,7 @@ fn description(
     $|
     $|These, and nothing else:
     $|
-    $|\{spawn_list_markdown()}
+    $|\{default_wasm_policy.spawn_list_markdown()}
   sb <+ "\n\n"
   // The one sentence here that depends on what this build can actually do.
   //
