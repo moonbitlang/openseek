@@ -83,6 +83,16 @@ pub fn Event::to_json(self : Event) -> Json {
         "tool_name": tool_name,
         "error": error,
       }
+    QuestionSnapshot(snapshot) =>
+      { "event": "question_snapshot", "snapshot": snapshot.to_json() }
+    QuestionResolved(answer, input~) =>
+      {
+        "event": "question_resolved",
+        "answer": answer.to_json(),
+        "input": input.map_or(null, input => Json(input)),
+      }
+    QuestionAnswerRejected(id~, error~) =>
+      { "event": "question_answer_rejected", "id": id, "error": error }
     ApprovalRequested(id~, tool_name~, detail~, body~) =>
       {
         "event": "approval_requested",

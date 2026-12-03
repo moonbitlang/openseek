@@ -77,13 +77,8 @@ pub fn Service::answer(
     request.session == answer.session else {
     raise QuestionError("question request no longer exists")
   }
-  if answer.answers is Some(answers) {
-    guard answers.length() == request.questions.length() &&
-      request.questions.all(question => {
-        answers.get(question.id).map_or(false, text => !text.is_blank())
-      }) else {
-      raise QuestionError("answer every question, or skip the request")
-    }
+  guard request.accepts(answer) else {
+    raise QuestionError("answer every question, or skip the request")
   }
   self.answered[answer.id] = {
     ..answer,
@@ -96,7 +91,7 @@ pub fn Service::answer(
     questions=request.questions,
     answers=answer.answers,
   )
-  self.inputs.push((answer.session, response.encode(), answer.id + "-result"))
+  self.inputs.push((answer.session, response.encode(), answer.submission_id()))
   self.changed.broadcast()
 }
 

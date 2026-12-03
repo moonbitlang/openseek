@@ -40,7 +40,6 @@ async test "Cloud MCP discovers only client tools without loading Local history"
         "tools": [
           { "name": "browser_open", .. },
           { "name": "preview_open", .. },
-          { "name": "ask_user", .. },
         ],
         ..
       },
@@ -100,61 +99,11 @@ async test "Cloud MCP discovers only client tools without loading Local history"
     dispatch("cloud-a", "tools/call", { "name": "browser_navigate" })
     is { "error": { "code": -32602, .. }, .. },
   )
-  let events : @async.Queue[@protocol.Notification] = Queue(kind=Blocking(16))
-  let subscription = state.subscribe(events, map=event => Some(event), on_lag=sub => {
-    sub.close()
-  })
-  defer subscription.close()
-  let result = @async.with_timeout(1000, () => {
-    dispatch("cloud-a", "tools/call", {
-      "name": "ask_user",
-      "arguments": { "questions": [{ "id": "plan", "title": "Which plan?" }] },
-    })
-  })
-  guard result
-    is {
-      "result": {
-        "content": [{ "text": String(text), .. }],
-        "isError": false,
-        ..
-      },
-      ..
-    } else {
-    fail("missing question receipt")
-  }
-  let client = state.cloud_mcp_client("123")
-  let pending = client.questions.snapshot().requests[0]
-  assert_eq(pending.session, "cloud-a")
-  assert_eq(@json.parse(text), {
-    "id": Json(pending.id),
-    "status": "pending",
-    "answers": null,
-  })
-  let answer = @protocol.CloudMcpRequest::Answer(account="123", answer={
-    id: pending.id,
-    session: "cloud-a",
-    answers: Some({ "plan": "A" }),
-  }).to_json()
-  let snapshot : @protocol.UserQuestionSnapshot = @json.from_json(
-    endpoint.invoke(answer),
-  )
-  assert_true(snapshot.requests.is_empty())
-  ignore(endpoint.invoke(answer))
-  let inputs = []
-  while events.try_get() is Some(event) {
-    if event is CloudMcp(Input(account="123", session~, id~, text~)) {
-      inputs.push((session, id, text))
-    }
-  }
-  guard inputs is [(session, id, text)] else {
-    fail("expected one question response")
-  }
-  assert_eq(session, "cloud-a")
-  assert_eq(id, pending.id + "-result")
-  assert_true(text.contains("<answer>A</answer>"))
   assert_true(state.hub.questions.snapshot().requests.is_empty())
   let stale = try {
-    let _ = state.cloud_mcp(Questions(account="other"))
+    let _ = state.cloud_mcp(
+      Dispatch(account="other", session="cloud-a", message={}),
+    )
     false
   } catch {
     _ => true
@@ -163,7 +112,9 @@ async test "Cloud MCP discovers only client tools without loading Local history"
   // Retiring the native account also fences the already-created dispatcher.
   store.expire_account("ts_current")
   let retired = try {
-    let _ = state.cloud_mcp(Questions(account="123"))
+    let _ = state.cloud_mcp(
+      Dispatch(account="123", session="cloud-a", message={}),
+    )
     false
   } catch {
     _ => true

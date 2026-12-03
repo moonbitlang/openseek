@@ -126,8 +126,16 @@ async fn send_command(
   api_key? : String,
 ) -> ControlResult {
   let body : CommandRequest = { command, task_id, api_key, }
+  // Older Cloud hosts ignore the capability query and still accept the prompt.
+  let query = if command is @wire.Prompt(..) {
+    "?session_questions=true"
+  } else {
+    ""
+  }
   let (response, data) = @http.request(
-    cloud_origin + "/v1/sessions/\{@uri.encode_component(session)}/commands",
+    cloud_origin +
+    "/v1/sessions/\{@uri.encode_component(session)}/commands" +
+    query,
     Post,
     { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
     ToJson::to_json(body).stringify(),
@@ -255,34 +263,30 @@ pub async fn import_session(
 }
 
 ///|
-/// Delayed question feedback uses the same Cloud command transport as normal
-/// input. It targets its original conversation, independently of selection.
-async fn deliver_question_input(
+pub async fn answer_question(
   token : String,
-  session : String,
-  text : String,
-  id : String,
-) -> ControlResult {
-  let snapshot = read_control(token, session)
-  let content = @wire.Content([Text(text)])
-  let result = match snapshot.data.active_task_id {
-    Some(task) =>
-      send_command(
-        token,
-        session,
-        @wire.Steer(content~, submission_id=Some(id)),
-        task_id=task,
-      )
-    None =>
-      send_command(
-        token,
-        session,
-        @wire.Prompt(content~, submission_id=Some(id)),
-      )
+  answer : @protocol.UserQuestionAnswer,
+) -> @protocol.UserQuestionSnapshot {
+  let (response, data) = @http.post(
+    cloud_origin +
+    "/v1/sessions/\{@uri.encode_component(answer.session)}/questions/answer",
+    answer.to_json().stringify(),
+    headers={
+      "Authorization": "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+  ) catch {
+    _ => raise @cloud_client.RequestError(Unreachable)
   }
-  // TODO: retain failed delayed answers for manual retry. Never automatically
-  // replay an ambiguous submission after reconnect.
-  result
+  // A closed question returns its current snapshot. Other admission conflicts
+  // carry no snapshot and must leave the draft available for retry.
+  if response.code == 409 {
+    return @json.from_json(data.json()) catch {
+      _ => raise @cloud_client.RequestError(Busy)
+    }
+  }
+  check_status(response.code)
+  @json.from_json(data.json())
 }
 
 ///|

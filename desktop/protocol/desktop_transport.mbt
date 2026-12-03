@@ -6,7 +6,6 @@
 pub fn NotificationKind::wire_name(self : NotificationKind) -> String {
   match self {
     PreviewOpen => "preview.open_requested"
-    CloudMcp => "cloud.mcp.event"
     UserQuestions => "user_questions.changed"
     AgentApprovals => "agent.approvals"
     AgentConnected => "agent.connected"
@@ -47,7 +46,6 @@ pub fn NotificationKind::wire_name(self : NotificationKind) -> String {
 pub fn NotificationKind::all() -> Array[NotificationKind] {
   [
     PreviewOpen,
-    CloudMcp,
     UserQuestions,
     AgentApprovals,
     AgentConnected,
@@ -90,7 +88,6 @@ pub fn NotificationKind::all() -> Array[NotificationKind] {
 #derive(Debug, Eq)
 pub(all) enum Notification {
   PreviewOpen(PreviewOpenRequest)
-  CloudMcp(CloudMcpEvent)
   UserQuestions(UserQuestionSnapshot)
   AgentApprovals(ApprovalSnapshot)
   AgentConnected(ConnectedPayload)
@@ -137,8 +134,6 @@ pub fn Notification::from_wire(name : String, params : Json) -> Notification? {
   match name {
     "preview.open_requested" =>
       Some(PreviewOpen(@json.from_json(params) catch { _ => return None }))
-    "cloud.mcp.event" =>
-      Some(CloudMcp(@json.from_json(params) catch { _ => return None }))
     "user_questions.changed" =>
       Some(UserQuestions(@json.from_json(params) catch { _ => return None }))
     "agent.approvals" =>
@@ -236,7 +231,6 @@ pub fn Notification::from_wire(name : String, params : Json) -> Notification? {
 fn Notification::kind(self : Notification) -> NotificationKind {
   match self {
     PreviewOpen(_) => PreviewOpen
-    CloudMcp(_) => CloudMcp
     UserQuestions(_) => UserQuestions
     AgentApprovals(_) => AgentApprovals
     AgentConnected(_) => AgentConnected
@@ -283,7 +277,6 @@ pub fn Notification::wire_name(self : Notification) -> String {
 pub fn Notification::params(self : Notification) -> Json {
   match self {
     PreviewOpen(payload) => ToJson::to_json(payload)
-    CloudMcp(payload) => ToJson::to_json(payload)
     UserQuestions(payload) => ToJson::to_json(payload)
     AgentApprovals(payload) => ToJson::to_json(payload)
     AgentConnected(payload) => ToJson::to_json(payload)

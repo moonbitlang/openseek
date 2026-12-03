@@ -79,7 +79,7 @@ pub fn Context::encode(self : Context) -> String {
         $|</session_message_result>
       )
     UserQuestionResponse(request_id~, questions~, answers~) =>
-      encode_question_response(request_id, questions, answers)
+      @wire.encode_question_response(request_id, questions, answers)
   }
 }
 

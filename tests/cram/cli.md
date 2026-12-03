@@ -530,6 +530,28 @@ $ printf '{"command":"reboot"}\n{"command":"cancel"}\n' | env DEEPSEEK=test-key 
 "event":"command_error"
 ```
 
+Restarting an engine closes the previous turn's unanswered questions. A late
+skip is rejected, and repeated attempts create no user input.
+
+```mooncram
+$ sh <<'EOF'
+> set -eu
+> tmp=$(mktemp -d)
+> trap 'rm -rf "$tmp"' EXIT
+> mkdir -p "$tmp/sessions/demo"
+> cat > "$tmp/sessions/demo/openseek_session-demo.jsonl" <<'JSONL'
+> {"version":1,"id":"demo","system_prompt":"test"}
+> {"sequence":1,"ts":0,"item":{"kind":"question_requested","payload":{"id":"r","session":"demo","questions":[{"id":"q","title":"Which?"}]}}}
+> JSONL
+> serve() { OPENSEEK_SESSION_QUESTIONS=1 openseek.exe serve --session demo --session-root "$tmp" --dir "$tmp" --api-key test --mcp-config '' 2>/dev/null; }
+> printf '%s\n' '{"command":"question_answer","answer":{"id":"r","session":"demo","answers":null}}' | serve > "$tmp/first"
+> printf '%s\n' '{"command":"question_answer","answer":{"id":"r","session":"demo","answers":null}}' | serve > "$tmp/resumed"
+> for run in first resumed; do grep -o '"event":"question_answer_rejected"' "$tmp/$run"; done
+> EOF
+"event":"question_answer_rejected"
+"event":"question_answer_rejected"
+```
+
 A steer with no turn to land in is rejected rather than converted into a prompt:
 it can only arrive idle by racing a turn's terminal event through the pipes, and
 an engine must never start a turn the controller did not ask for. The rejection

@@ -261,23 +261,18 @@ for `ready` before dispatching JSON-RPC or handing off a new prompt. Switching
 conversations keeps the socket alive; reconnect starts a fresh connection and
 never replays old calls or replies.
 
-The desktop-only `cloud.mcp` command passes the authenticated account and the
-socket's session to a separate `Dispatcher` catalog containing just
-`browser_open`, `preview_open`, and `ask_user`. It reuses the existing native
-browser tool, file viewers, and question service. Explicit browser opens join the owning Cloud conversation's
-dock and use its existing native-view positioning and visibility rules.
-Ordinary Cloud links keep their behavior.
+The desktop `cloud.mcp` dispatcher offers `browser_open` and `preview_open`.
+An explicit browser open joins its Cloud conversation's dock. Web and phone
+clients send ordinary chat messages without connecting to this tool relay.
 
-Cloud questions use the existing question cards, drafts, and XML answer
-envelope. The tool returns a pending receipt immediately. Each answer or skip
-uses the existing Cloud command transport to steer the active task or submit
-a prompt when idle. Every device owns its own questions and answers;
-there is no cross-device question settlement. Question state lasts only for
-the current host process and account login.
-
-Known follow-ups are marked beside their owners: bounded broadcast dispatch,
-acknowledgement across frontend disconnects, and manual retry after a delayed
-answer's delivery fails. Failed or ambiguous inputs are not replayed on reconnect.
+For Cloud sessions with questions enabled, the engine supplies
+`seekmoon.ask_user` to scripts. It records the question in the session before
+returning its pending receipt. Clients display the session's pending questions
+from its control snapshot. The host forwards answers to that session's engine
+and submits the resulting input using ordinary prompt or steer admission.
+The journal keeps the accepted answer across engine retirement and host
+restart. See the [serve protocol](../../../protocol/README.mbt.md#session-questions)
+for the delivery and retry contract.
 
 ## Showing workspace files
 

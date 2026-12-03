@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/encoding/hex",
   "moonbitlang/openseek/agent_session/prediction",
   "moonbitlang/openseek/deepseek/client",
   "moonbitlang/openseek/cli",

@@ -15,10 +15,13 @@ import {
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/transcript",
+  "openseek_desktop/frontend/user_questions",
   "openseek_desktop/protocol",
 }
 
 // Values
+pub async fn answer_question(String, @openseek_protocol.UserQuestionAnswer) -> @openseek_protocol.UserQuestionSnapshot
+
 pub let cloud_origin : String
 
 pub fn discard_legacy_credential() -> Unit
@@ -143,6 +146,7 @@ pub struct ControlState {
   steers : Array[SteerReceipt]
   compact_queued : Bool
   compacting : Bool
+  questions : @openseek_protocol.UserQuestionSnapshot?
   approval : ControlApproval?
 }
 pub fn ControlState::equal(Self, Self) -> Bool
@@ -197,6 +201,7 @@ pub(all) struct Conversation {
   client_tools_ready : Bool
   outgoing : PendingCommand?
   stream : StreamLease?
+  questions : @user_questions.Model
   control : ControlState?
   control_inputs : Array[ControlInput]
   queue_edit : String?
@@ -307,9 +312,6 @@ pub fn MetadataSave::not_equal(Self, Self) -> Bool
 
 pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
-  QuestionInput(account~ : String, session~ : String, text~ : String, id~ : String)
-  QuestionInputDelivered(Int32, String)
-  QuestionInputFailed(Int32, String, Notice)
   AccountChanged(String?)
   Refresh
   Create
@@ -365,8 +367,6 @@ pub(all) enum Notice {
   OperationRejected(String)
   ControlRejected(String)
   AnswerRejected(String)
-  QuestionAnswerFailed(@cloud_client.Failure)
-  QuestionAnswerDetail(String)
   SettingsSaveRaced
   DeleteWhileGenerating
   AdditionalInputNotApplied

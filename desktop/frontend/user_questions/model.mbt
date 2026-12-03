@@ -35,7 +35,7 @@ pub fn Model::reconnecting(self : Model) -> Model {
 }
 
 ///|
-fn Model::snapshot(
+pub fn Model::apply_snapshot(
   self : Model,
   snapshot : @protocol.UserQuestionSnapshot,
 ) -> Model {
@@ -85,7 +85,7 @@ pub fn Model::update(
   submit? : (@protocol.UserQuestionAnswer, @cmd.Emit[Msg]) -> @cmd.Cmd,
 ) -> (@cmd.Cmd, Model) {
   match msg {
-    Snapshot(snapshot) => (@cmd.none, self.snapshot(snapshot))
+    Snapshot(snapshot) => (@cmd.none, self.apply_snapshot(snapshot))
     Interact(request~, Submit(skip~)) => {
       guard self.cards.iter().find_first(card => card.request.id == request)
         is Some(card) &&

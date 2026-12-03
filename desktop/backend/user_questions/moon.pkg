@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/openseek_protocol" @wire,
   "openseek_desktop/backend/mcp",
   "moonbitlang/core/async",
   "moonbitlang/core/async/cond_var",

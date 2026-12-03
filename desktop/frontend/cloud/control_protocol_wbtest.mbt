@@ -381,7 +381,15 @@ async fn check_native_command_requests() -> Unit {
     )
     assert_eq(requests.length(), 2)
     for request in requests {
-      assert_eq(request.0, cloud_origin + "/v1/sessions/session%2F%3F/commands")
+      let query = if command is @wire.Prompt(..) {
+        "?session_questions=true"
+      } else {
+        ""
+      }
+      assert_eq(
+        request.0,
+        cloud_origin + "/v1/sessions/session%2F%3F/commands" + query,
+      )
       assert_eq(request.1, "POST")
       assert_eq(request.2, "Bearer token")
     }

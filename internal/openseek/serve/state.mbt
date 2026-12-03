@@ -17,6 +17,7 @@ priv enum ServeCommand {
   /// tool that is already running and blocked, which is why it is dispatched
   /// from the loop but never queues behind active work.
   Approval(id~ : String, allow~ : Bool)
+  AnswerQuestion(@protocol.UserQuestionAnswer)
 }
 
 ///|
@@ -74,8 +75,15 @@ fn goal_auto_armed(
 /// counts as cleanly finished: a completed turn, or a context yield, whose
 /// work continues in a new turn.
 fn turn_finished(session : @agent_session.Session) -> Bool {
-  session.events().peek() is Some(event) &&
-  event.item() is Terminal(Finished(_) | ContextYield(_))
+  let events = session.events()
+  for i in (events.length() - 1)>=..0 {
+    match events[i].item() {
+      QuestionRequested(_) | QuestionResolved(_) => continue
+      Terminal(Finished(_) | ContextYield(_)) => return true
+      _ => return false
+    }
+  }
+  false
 }
 
 ///|
@@ -136,7 +144,7 @@ priv enum ServeStep {
   Wire(ServeCommand)
   PredictionDone(Int32, @protocol.PredictionOutcome)
   TurnDone(finished~ : Bool)
-  CompactDone(@agent_session.Session)
+  CompactDone
   // A background job finished; wake the loop to drain and surface its notice
   // even when no turn is active.
   BackgroundNotice
@@ -192,6 +200,7 @@ fn decode_serve_command(json : Json) -> Result[ServeCommand, String] {
         Ok(Goal(SetGoal(text, auto~)))
       }
     GoalClear => Ok(Goal(ClearGoal))
+    AnswerQuestion(answer) => Ok(AnswerQuestion(answer))
     ApprovalDecision(id~, allow~) => Ok(Approval(id~, allow~))
   }
 }

@@ -108,6 +108,7 @@ test "all native commands share deferred session creation and observation readin
       steers: [],
       compacting: false,
       compact_queued: false,
+      questions: None,
       approval: None,
     }
     let ready = watch_snapshot(observing, stream, None, 0, control)
@@ -169,6 +170,7 @@ test "first goal creation failures restore the shared editor and retry only on e
     steers: [],
     compacting: false,
     compact_queued: false,
+    questions: None,
     approval: None,
   })
   assert_true(ready.conversations["session"].controls.pending is Some(_))
@@ -217,6 +219,7 @@ test "first compact remains pending through its pre-command snapshot and definit
     steers: [],
     compacting: false,
     compact_queued: false,
+    questions: None,
     approval: None,
   })
   assert_eq(
@@ -280,6 +283,7 @@ test "a first command waits for a new observer after a definitive observation fa
     steers: [],
     compacting: false,
     compact_queued: false,
+    questions: None,
     approval: None,
   })
   assert_true(ready.conversations["session"].outgoing is None)

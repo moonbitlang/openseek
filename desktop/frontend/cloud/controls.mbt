@@ -387,9 +387,26 @@ fn Conversation::control_snapshot(
   task : String?,
   data : ControlState,
 ) -> Conversation {
+  let questions = if data.status == Running &&
+    data.active_task_id is Some(task_id) {
+    let previous = if self.control
+      is Some({ active_task_id: Some(previous_id), .. }) &&
+      previous_id == task_id {
+      self.questions
+    } else {
+      @user_questions.Model()
+    }
+    match data.questions {
+      Some(snapshot) => previous.apply_snapshot(snapshot)
+      None => previous
+    }
+  } else {
+    @user_questions.Model()
+  }
   let mut next = {
     ..self,
     control: Some(data),
+    questions,
     approval_answered: self.approval_answered.filter(id => {
       data.approval is Some(question) && question.id == id
     }),

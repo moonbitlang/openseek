@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 21
+pub const HostProtocolRevision : Int32 = 22
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -364,18 +364,6 @@ pub fn ArchivedSessionPayload::to_json(Self) -> @json.Json
 pub fn ArchivedSessionPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for ArchivedSessionPayload
 pub impl @json.ToJson for ArchivedSessionPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct AskUserPayload {
-  questions : Array[UserQuestion]
-}
-pub fn AskUserPayload::equal(Self, Self) -> Bool
-pub fn AskUserPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn AskUserPayload::not_equal(Self, Self) -> Bool
-pub fn AskUserPayload::to_json(Self) -> @json.Json
-pub fn AskUserPayload::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for AskUserPayload
-pub impl @json.ToJson for AskUserPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) enum AttachmentSource {
@@ -848,23 +836,8 @@ pub(all) enum CloudHistoryView {
 pub fn CloudHistoryView::wire_name(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub(all) enum CloudMcpEvent {
-  Questions(account~ : String, snapshot~ : UserQuestionSnapshot)
-  Input(account~ : String, session~ : String, text~ : String, id~ : String)
-}
-pub fn CloudMcpEvent::equal(Self, Self) -> Bool
-pub fn CloudMcpEvent::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn CloudMcpEvent::not_equal(Self, Self) -> Bool
-pub fn CloudMcpEvent::to_json(Self) -> @json.Json
-pub fn CloudMcpEvent::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for CloudMcpEvent
-pub impl @json.ToJson for CloudMcpEvent
-
-#derive(Eq, @debug.Debug)
 pub(all) enum CloudMcpRequest {
   Dispatch(account~ : String, session~ : String, message~ : @json.Json)
-  Questions(account~ : String)
-  Answer(account~ : String, answer~ : UserQuestionAnswer)
 }
 pub fn CloudMcpRequest::account(Self) -> String
 pub fn CloudMcpRequest::equal(Self, Self) -> Bool
@@ -2107,8 +2080,7 @@ pub impl @json.ToJson for MaterializeSemanticSelectionReply
 #derive(Eq, @debug.Debug)
 pub(all) enum Notification {
   PreviewOpen(PreviewOpenRequest)
-  CloudMcp(CloudMcpEvent)
-  UserQuestions(UserQuestionSnapshot)
+  UserQuestions(@openseek_protocol.UserQuestionSnapshot)
   AgentApprovals(ApprovalSnapshot)
   AgentConnected(ConnectedPayload)
   AgentStarted(StartedPayload)
@@ -2151,7 +2123,6 @@ pub fn Notification::wire_name(Self) -> String
 #derive(Eq, Hash, @debug.Debug)
 pub(all) enum NotificationKind {
   PreviewOpen
-  CloudMcp
   UserQuestions
   AgentApprovals
   AgentConnected
@@ -2339,20 +2310,6 @@ pub fn PendingApprovalPayload::to_json(Self) -> @json.Json
 pub fn PendingApprovalPayload::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for PendingApprovalPayload
 pub impl @json.ToJson for PendingApprovalPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct PendingUserQuestion {
-  id : String
-  session : String
-  questions : Array[UserQuestion]
-}
-pub fn PendingUserQuestion::equal(Self, Self) -> Bool
-pub fn PendingUserQuestion::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn PendingUserQuestion::not_equal(Self, Self) -> Bool
-pub fn PendingUserQuestion::to_json(Self) -> @json.Json
-pub fn PendingUserQuestion::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for PendingUserQuestion
-pub impl @json.ToJson for PendingUserQuestion
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PickAttachmentReply {
@@ -4332,47 +4289,6 @@ pub impl @json.FromJson for UpdateDownloadedPayload
 pub impl @json.ToJson for UpdateDownloadedPayload
 
 #derive(Eq, @debug.Debug)
-pub(all) struct UserQuestion {
-  id : String
-  title : String
-  options : Array[String]?
-}
-pub fn UserQuestion::equal(Self, Self) -> Bool
-pub fn UserQuestion::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UserQuestion::not_equal(Self, Self) -> Bool
-pub fn UserQuestion::to_json(Self) -> @json.Json
-pub fn UserQuestion::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for UserQuestion
-pub impl @json.ToJson for UserQuestion
-
-#derive(Eq, @debug.Debug)
-pub(all) struct UserQuestionAnswer {
-  id : String
-  session : String
-  answers : Map[String, String]?
-}
-pub fn UserQuestionAnswer::equal(Self, Self) -> Bool
-pub fn UserQuestionAnswer::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UserQuestionAnswer::not_equal(Self, Self) -> Bool
-pub fn UserQuestionAnswer::to_json(Self) -> @json.Json
-pub fn UserQuestionAnswer::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for UserQuestionAnswer
-pub impl @json.ToJson for UserQuestionAnswer
-
-#derive(Eq, @debug.Debug)
-pub(all) struct UserQuestionSnapshot {
-  generation : Int32
-  requests : Array[PendingUserQuestion]
-}
-pub fn UserQuestionSnapshot::equal(Self, Self) -> Bool
-pub fn UserQuestionSnapshot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UserQuestionSnapshot::not_equal(Self, Self) -> Bool
-pub fn UserQuestionSnapshot::to_json(Self) -> @json.Json
-pub fn UserQuestionSnapshot::to_repr(Self) -> @debug.Repr
-pub impl @json.FromJson for UserQuestionSnapshot
-pub impl @json.ToJson for UserQuestionSnapshot
-
-#derive(Eq, @debug.Debug)
 pub(all) struct WorkflowEntryPayload {
   workflow : String
   session : String
@@ -4587,6 +4503,8 @@ pub impl @json.FromJson for WorktreesReply
 pub impl @json.ToJson for WorktreesReply
 
 // Type aliases
+pub using @openseek_protocol {type AskUserPayload}
+
 pub using @moonbitlang/openseek_connectors/types {type ConnectorAuthorization}
 
 pub using @moonbitlang/openseek_connectors/types {type ConnectorInfo}
@@ -4689,11 +4607,19 @@ pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphPayload}
 
 pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphReply}
 
+pub using @openseek_protocol {type PendingUserQuestion}
+
 pub using @moonbitlang/moon_workspace/types {type SymbolItem}
 
 pub using @moonbitlang/moon_workspace/types {type SymbolPosition}
 
 pub using @moonbitlang/moon_workspace/types {type SymbolRange}
+
+pub using @openseek_protocol {type UserQuestion}
+
+pub using @openseek_protocol {type UserQuestionAnswer}
+
+pub using @openseek_protocol {type UserQuestionSnapshot}
 
 pub using @moonbitlang/moon_workspace/types {type WatchWorkspacePayload}
 

@@ -56,7 +56,7 @@ pub enum ApprovalPolicy {
 type ApprovalReviewer
 
 type McpRegistry
-pub async fn McpRegistry::serve(Self, @agent_runtime.AgentTaskScope, image_directory? : String) -> @host.Service?
+pub async fn McpRegistry::serve(Self, @agent_runtime.AgentTaskScope, image_directory? : String, ask_user? : async (@openseek_protocol.AskUserPayload) -> String) -> @host.Service?
 pub fn McpRegistry::status(Self) -> @openseek_protocol.McpStatus
 
 // Type aliases

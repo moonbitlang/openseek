@@ -79,7 +79,6 @@ pub(all) struct AppTitlebarStyleReply {
 #derive(Debug, Eq, Hash)
 pub(all) enum NotificationKind {
   PreviewOpen
-  CloudMcp
   UserQuestions
   AgentApprovals
   AgentConnected

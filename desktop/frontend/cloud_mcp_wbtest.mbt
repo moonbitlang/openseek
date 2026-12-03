@@ -41,28 +41,3 @@ test "Cloud client browser opens and displays only in its owning account and ses
   let closed = { ..opened, preview: @preview.close_page(opened.preview, id), }
   assert_eq(desired_browser_view(closed), None)
 }
-
-///|
-test "Cloud question drafts and snapshots are isolated from Local and stale accounts" {
-  let model = integrated_cloud_model()
-  let notification = CloudMcpNotification(
-    @protocol.CloudMcpEvent::Questions(account="fixture-user", snapshot={
-      generation: 1,
-      requests: [
-        {
-          id: "question",
-          session: "cloud-a",
-          questions: [{ id: "plan", title: "Which plan?", options: None, }],
-        },
-      ],
-    }),
-  )
-  let (_, shown) = update(test_dispatch(), notification, model)
-  assert_false(shown.cloud_questions == model.cloud_questions)
-  assert_true(shown.devices == model.devices)
-  let (_, stale) = update(test_dispatch(), notification, {
-    ..model,
-    account: None,
-  })
-  assert_true(stale.cloud_questions == model.cloud_questions)
-}
