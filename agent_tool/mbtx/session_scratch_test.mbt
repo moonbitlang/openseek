@@ -4,7 +4,11 @@ async test "session scratch permits raw file IO and script saving outside the wo
     let workspace = "\{root}/project"
     let scratch = "\{root}/session/scratch"
     @fs.mkdir(workspace)
-    let tool = @mbtx.definition(workspace_root=workspace, scratch_dir=scratch)
+    let tool = @mbtx.definition(
+      workspace_root=workspace,
+      policy=test_main_policy,
+      scratch_dir=scratch,
+    )
     let source =
       #|---
       #|import {
@@ -37,6 +41,7 @@ async test "session scratch permits raw file IO and script saving outside the wo
     assert_true(@fs.read_text("\{scratch}/version.txt").contains("moon"))
     let reopened = @mbtx.definition(
       workspace_root=workspace,
+      policy=test_main_policy,
       scratch_dir=scratch,
     )
     let read = dispatch(reopened, {
@@ -82,7 +87,11 @@ async test "session scratch cannot grant writes through an escaping symlink" {
       @fs.mkdir(dir)
     }
     @fs.symlink(target=outside, "\{scratch}/link")
-    let tool = @mbtx.definition(workspace_root=workspace, scratch_dir=scratch)
+    let tool = @mbtx.definition(
+      workspace_root=workspace,
+      policy=test_main_policy,
+      scratch_dir=scratch,
+    )
     let saved = dispatch(tool, {
       "source": "fn main {}",
       "filename": "\{scratch}/link/escaped.mbtx",
@@ -115,13 +124,14 @@ async test "scratch script saving preserves read-only and worker restrictions" {
       tool in [
         @mbtx.definition(
           workspace_root=workspace,
+          policy=test_readonly_policy,
           scratch_dir=scratch,
-          read_only=true,
         ),
         @mbtx.definition(
           workspace_root=workspace,
-          scratch_dir=scratch,
+          policy=test_readonly_policy,
           write_scope=worker,
+          scratch_dir=scratch,
         ),
       ] {
       let out = dispatch(tool, {

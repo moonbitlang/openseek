@@ -39,7 +39,7 @@ pub async fn run_review(
     task=review_task(base, scratch_dir),
     tools=captured => {
       Tools([
-        @mbtx.definition(workspace_root~, read_only=true, scratch_dir?),
+        @mbtx.definition(workspace_root~, policy=mbtx_policy, scratch_dir?),
         submit_review_tool(captured),
       ])
     },

@@ -121,7 +121,7 @@ fn duration_label(milliseconds : Int32) -> String {
 /// agent's environment and gets neither handoff.
 pub fn definition(
   workspace_root~ : String,
-  read_only~ : Bool = false,
+  policy~ : @wasm_policy.Policy,
   file_state~ : @agent_tool.FileStateMap = FileStateMap(),
   write_scope? : @write_scope.WriteScope,
   bg_runtime? : @bgjobs.BgJobRuntime,
@@ -142,11 +142,9 @@ pub fn definition(
   // Per cache key, the generation a stopped build retired (see
   // `open_generation`). Session memory, deliberately: see there.
   let generations : Map[String, Int32] = Map([])
-  let workspace_writes = if read_only || worker_sandbox is Some(_) {
-    Denied
-  } else {
-    Allowed
-  }
+  let read_only = !policy.workspace_write() &&
+    write_scope is None &&
+    worker_sandbox is None
   // Deliberately NOT `concurrent_safe`: wasm builds for one session share
   // build directories (see `build_cache_root`), and a call copies its program
   // out of the shared directory only after its own build returns. Two calls
@@ -155,6 +153,8 @@ pub fn definition(
   AgentToolDefinition(
     name="mbtx",
     description=description(
+      policy~,
+      read_only~,
       background=bg_runtime is Some(_),
       escalation=approval is Some(_),
       approval_guidance?,
@@ -162,13 +162,13 @@ pub fn definition(
       auto_background_after_ms~,
       foreground_timeout_ms~,
       build_timeout_ms~,
-      workspace_writes~,
       scratch_dir?,
     ),
     schema=JsonSchema(
       schema(
         escalation=approval is Some(_),
         programmatic=program_service is Some(_),
+        read_only~,
       ),
     ),
     execute=Async(arguments => {
@@ -188,6 +188,7 @@ pub fn definition(
         execute(
           workspace_root,
           input,
+          policy~,
           read_only~,
           file_state~,
           write_scope?,
@@ -196,7 +197,6 @@ pub fn definition(
           job_dir?,
           scratch_dir?,
           worker_sandbox?,
-          workspace_writes~,
           auto_background_after_ms~,
           foreground_timeout_ms~,
           build_timeout_ms~,
@@ -342,6 +342,7 @@ fn escalation_refused(outcome : @agent_runtime.ApprovalOutcome) -> String {
 async fn execute(
   workspace_root : String,
   input : @decode.MbtxInput,
+  policy~ : @wasm_policy.Policy,
   read_only~ : Bool,
   file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
@@ -350,7 +351,6 @@ async fn execute(
   job_dir? : String,
   scratch_dir? : String,
   worker_sandbox? : WorkerSandbox,
-  workspace_writes~ : WorkspaceWrites,
   // Independent injectable bounds: a runtime-backed run hands off at the
   // first; a runtime-less run is cancelled at the second; the snippet's
   // synchronous build phase is cancelled at the third.
@@ -639,19 +639,19 @@ async fn execute(
   // not also grant writing there, and reads are open, so a snippet can still
   // work in a directory it may not modify. Resolve `workspace_root` up front so
   // an invalid root fails clearly before moonrun loads the policy.
-  let workspace_grant = match workspace_writes {
-    Denied => None
-    Allowed =>
-      Some(
-        @fs.realpath(workspace_root) catch {
-          error =>
-            return @agent_tool.respond(
-              "mbtx: could not resolve the workspace root \{workspace_root} (\{error}).",
-              is_error=true,
-              brief="mbtx",
-            )
-        },
-      )
+  let workspace_grant = if policy.workspace_write() {
+    Some(
+      @fs.realpath(workspace_root) catch {
+        error =>
+          return @agent_tool.respond(
+            "mbtx: could not resolve the workspace root \{workspace_root} (\{error}).",
+            is_error=true,
+            brief="mbtx",
+          )
+      },
+    )
+  } else {
+    None
   }
   // The guest copies the host's environment (`from_host: ["*"]`), and this
   // process may itself be a child of an older hosted snippet whose handoff it
@@ -675,13 +675,17 @@ async fn execute(
     Some(lab) => [@fs.realpath(lab) catch { _ => lab }]
     None => []
   }
-  let policy = default_wasm_policy.to_document(
+  let policy_doc = policy.to_document(
     tmp_dir=snippet_tmp,
     extra_roots~,
     workspace?=workspace_grant,
     extra_env~,
   )
-  @fs.write_text(policy_path, policy.stringify(), create_mode=CreateOrTruncate)
+  @fs.write_text(
+    policy_path,
+    policy_doc.stringify(),
+    create_mode=CreateOrTruncate,
+  )
   // Wrap each phase's command in sandbox-exec for the roles that need a rule
   // the wasm policy cannot state: "may not write source". The policy's `fs`
   // rules bind the snippet and stop at the process boundary, so a spawned
@@ -907,6 +911,7 @@ async fn execute(
         description?=input.description,
         command="mbtx run (build ok): \{@agent_tool.brief_line(source, limit=64)}",
         sandboxed_command?,
+        read_only_review=read_only,
         output_rewrites=temp_path_rewrites(run_bases, source_name~),
         moonrun_policy_active=policy_active,
         on_terminal=terminal_cleanup,
@@ -964,6 +969,8 @@ async fn execute(
       exit_code~,
       escalation=approval is Some(_),
       policy_active~,
+      read_only~,
+      guest_network=policy.guest_network(),
     )
     exec.discard()
     let notices : Array[String] = []
@@ -1032,6 +1039,8 @@ async fn execute(
     exit_code=result.map(r => r.0),
     escalation=approval is Some(_),
     policy_active~,
+    read_only~,
+    guest_network=policy.guest_network(),
   )
   match result {
     Some((exit_code, raw)) =>
@@ -1069,16 +1078,6 @@ async fn execute(
       )
     }
   }
-}
-
-///|
-/// What a snippet may write in the workspace, decided once per role.
-priv enum WorkspaceWrites {
-  /// Read-only roles, and workers (a whole-tree grant would ignore their write
-  /// scope's allowed paths).
-  Denied
-  /// The main agent: the workspace root is writable.
-  Allowed
 }
 
 ///|
@@ -1400,6 +1399,8 @@ async fn refusal_guidance(
   exit_code~ : Int32?,
   escalation~ : Bool,
   policy_active~ : Bool,
+  read_only~ : Bool,
+  guest_network~ : Bool,
 ) -> String? {
   // A program that exited 0 is not classified, whatever it printed. The scan
   // is a substring match on output, and output is DATA: a program that prints
@@ -1436,11 +1437,11 @@ async fn refusal_guidance(
     // foreground report: its wording assumes nothing ran, which is true here
     // and false of `job_output`, whose job worked before it was refused.
     return Some(
-      if escalation {
-        @sandbox.policy_refusal_with_escalation
-      } else {
-        @sandbox.policy_refusal_feedback
-      },
+      @sandbox.policy_refusal_guidance(
+        has_file_tools=!read_only,
+        guest_network~,
+        escalation~,
+      ),
     )
   }
   guard command_denied && sandboxed_command is Some(command) else {
@@ -1608,7 +1609,17 @@ async fn read_capped(path : String) -> String {
 /// The `mbtx` argument schema. `escalation` adds `escalated` only when an
 /// approval channel is wired; otherwise every use would come back refused, and
 /// the cheapest way not to waste a turn is for the argument not to exist.
-fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
+fn schema(escalation~ : Bool, programmatic~ : Bool, read_only~ : Bool) -> Json {
+  let source_description = if !read_only {
+    "Complete .mbtx program. Alone: run inline. With a workspace filename: save and run, then reuse filename-only calls. Cannot accompany a namespaced filename. Different existing content is never overwritten."
+  } else {
+    "Complete .mbtx program to run inline. Saving scripts with source + filename is disabled in this role."
+  }
+  let filename_description = if !read_only {
+    "Script path. Ordinary paths resolve from the workspace root; @builtin/read.mbtx runs a workflow built into OpenSeek (source readable under <bundled-resources>/workflow/). Alone: read and run. With source: save and run inside the workspace or configured scratch directory, refusing to overwrite different content. Namespaced scripts are read-only; omit source for them. cwd controls execution only."
+  } else {
+    "Existing script path to read and run. Ordinary paths resolve from the workspace root; @builtin/read.mbtx runs a workflow built into OpenSeek (source readable under <bundled-resources>/workflow/). Read-only in this role; omit source. cwd controls execution only."
+  }
   {
     "type": "object",
     "properties": Json(
@@ -1616,17 +1627,14 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
         [
           (
             "source",
-            Json({
-              "type": "string",
-              "description": "Complete .mbtx program. Alone: run inline. With a workspace filename: save and run, then reuse filename-only calls. Cannot accompany a namespaced filename. Different existing content is never overwritten.",
-            }),
+            Json({ "type": "string", "description": source_description }),
           ),
           (
             "filename",
             {
               "type": "string",
               "minLength": 1,
-              "description": "Script path. Ordinary paths resolve from the workspace root; @builtin/read.mbtx runs a workflow built into OpenSeek (source readable under <bundled-resources>/workflow/). Alone: read and run. With source: save and run inside the workspace or configured scratch directory, refusing to overwrite different content. Namespaced scripts are read-only; omit source for them. cwd controls execution only.",
+              "description": Json(filename_description),
             },
           ),
           (
@@ -1723,6 +1731,8 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
 /// wrong — there is a sanctioned way to ask. The paragraph that says so must
 /// appear exactly where the way exists.
 fn description(
+  policy~ : @wasm_policy.Policy,
+  read_only~ : Bool,
   background~ : Bool,
   escalation~ : Bool,
   approval_guidance? : String,
@@ -1730,7 +1740,6 @@ fn description(
   auto_background_after_ms~ : Int32,
   foreground_timeout_ms~ : Int32,
   build_timeout_ms~ : Int32,
-  workspace_writes~ : WorkspaceWrites,
   scratch_dir? : String,
 ) -> String {
   // Paragraphs are written in the order the model reads them; `"\n\n"`
@@ -1740,31 +1749,55 @@ fn description(
     #|Compile and run a self-contained MoonBit program and return its merged
     #|stdout/stderr and exit status.
     #|
-    #|There are three ways to call the tool:
-    #|- source + filename: save the source to that writable filename and run it.
-    #|  Use both together when creating a script you want to inspect or run again.
-    #|- source without filename: run a one-off inline program without saving it.
-    #|- filename without source: run a script that already exists.
-    #|
-    #|For example, create and run a reusable script with
-    #|`{"description":"Save and run a greeting","source":"---\nimport {\n  \"moonbitlang/core/env\",\n}\n---\n\nfn main {\n  println(@env.args()[1:])\n}\n","filename":"scripts/greet.mbtx"}`.
-    #|Run it again with `{"description":"Run the saved greeting","filename":"scripts/greet.mbtx"}`.
-    #|Missing parent directories are created. A saved script is never overwritten
-    #|with different content; change it with the edit tool. Scripts compile to
-    #|wasm and run under moonrun.
-    #|
-    #|For network lookups you expect to finish quickly, set a timeout to avoid
-    #|waiting indefinitely. A good default is 10 seconds.
+  if !read_only {
+    sb <+
+      #|
+      #|There are three ways to call the tool:
+      #|- source + filename: save the source to that writable filename and run it.
+      #|  Use both together when creating a script you want to inspect or run again.
+      #|- source without filename: run a one-off inline program without saving it.
+      #|- filename without source: run a script that already exists.
+      #|
+      #|For example, create and run a reusable script with
+      #|`{"description":"Save and run a greeting","source":"---\nimport {\n  \"moonbitlang/core/env\",\n}\n---\n\nfn main {\n  println(@env.args()[1:])\n}\n","filename":"scripts/greet.mbtx"}`.
+      #|Run it again with `{"description":"Run the saved greeting","filename":"scripts/greet.mbtx"}`.
+      #|Missing parent directories are created. A saved script is never overwritten
+      #|with different content; change it with the edit tool. Scripts compile to
+      #|wasm and run under moonrun.
+  } else {
+    sb <+
+      #|
+      #|There are two ways to call the tool:
+      #|- source without filename: run a one-off inline program without saving it.
+      #|- filename without source: run a script that already exists (such as `@builtin/read.mbtx`).
+      #|
+      #|Saving scripts (`source` + `filename`) is disabled in this role. Scripts
+      #|compile to wasm and run under moonrun.
+  }
+  if policy.guest_network() {
+    sb <+
+      #|
+      #|
+      #|For network lookups you expect to finish quickly, set a timeout to avoid
+      #|waiting indefinitely. A good default is 10 seconds.
+  }
   sb <+ "\n\n"
-  // Rendered from `default_wasm_policy`, the policy that also builds the
-  // moonrun policy: the list the model reads and the list moonrun enforces
-  // cannot disagree, because there is only one.
-  sb <+
-    $|## Which programs a snippet may start
-    $|
-    $|The default mbtx policy allows the following commands:
-    $|
-    $|\{default_wasm_policy.spawn_list_markdown()}
+  // Rendered directly from `policy`: the list the model reads and the list
+  // moonrun enforces cannot disagree, because there is only one.
+  let spawn_list = policy.spawn_list_markdown()
+  if spawn_list.is_empty() {
+    sb <+
+      #|## Which programs a snippet may start
+      #|
+      #|None — subprocess spawning is disabled in this role.
+  } else {
+    sb <+
+      $|## Which programs a snippet may start
+      $|
+      $|The default mbtx policy allows the following commands:
+      $|
+      $|\{spawn_list}
+  }
   sb <+ "\n\n"
   // The one sentence here that depends on what this build can actually do.
   //
@@ -1804,33 +1837,48 @@ fn description(
     #|  To exercise working-tree code, add a `*_test.mbt` to that package and run
     #|  `moon test` as an admitted child process.
   sb <+ "\n"
-  match workspace_writes {
-    Allowed =>
-      sb <+
-        #|- Direct filesystem IO READS anywhere and WRITES inside the workspace, its
-        #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
-        #|  Environment. Use the actual scratch path for cross-call files, binary
-        #|  data, and command output. Temporary files must be consumed before the
-        #|  execution ends. Prefer `edit`/`multi_edit`, `write`, and `remove` for
-        #|  MoonBit source files, manifests, and deletions so changes stay
-        #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
-        #|  and `git checkout` run normally. Writing outside these roots is refused by
-        #|  policy — not a filesystem fault to debug or route around.
-    Denied =>
-      sb <+
-        #|- Direct filesystem IO READS anywhere and WRITES only its own `@fs.tmpdir()`
-        #|  and the configured session scratch directory shown in Environment. Use the
-        #|  actual scratch path for cross-call files, binary data, and command output.
-        #|  Temporary files must be consumed before the execution ends. Changing a
-        #|  workspace file is the file tools' job, or a command's — `moon fmt`, `git
-        #|  checkout` and friends are child processes and run normally. A write refusal
-        #|  is that rule firing, not a filesystem fault to debug or route around.
+  if policy.workspace_write() {
+    sb <+
+      #|- Direct filesystem IO READS anywhere and WRITES inside the workspace, its
+      #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
+      #|  Environment. Use the actual scratch path for cross-call files, binary
+      #|  data, and command output. Temporary files must be consumed before the
+      #|  execution ends. Prefer `edit`/`multi_edit`, `write`, and `remove` for
+      #|  MoonBit source files, manifests, and deletions so changes stay
+      #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
+      #|  and `git checkout` run normally. Writing outside these roots is refused by
+      #|  policy — not a filesystem fault to debug or route around.
+  } else if !read_only {
+    sb <+
+      #|- Direct filesystem IO READS anywhere and WRITES only its own `@fs.tmpdir()`
+      #|  and the configured session scratch directory shown in Environment. Use the
+      #|  actual scratch path for cross-call files, binary data, and command output.
+      #|  Temporary files must be consumed before the execution ends. Changing a
+      #|  workspace file is the file tools' job, or an admitted child command's. A
+      #|  write refusal is that rule firing, not a filesystem fault to debug or route
+      #|  around.
+  } else {
+    sb <+
+      #|- Direct filesystem IO READS anywhere and WRITES only its own `@fs.tmpdir()`
+      #|  and the configured session scratch directory shown in Environment. Use the
+      #|  actual scratch path for cross-call files, binary data, and command output.
+      #|  Temporary files must be consumed before the execution ends. Workspace writes
+      #|  are refused by policy — not a filesystem fault to debug or route around.
   }
   sb <+ "\n"
+  if policy.guest_network() {
+    sb <+
+      #|- DNS and outbound connections are allowed. A snippet may bind/listen only on
+      #|  IPv4 or IPv6 localhost; wildcard and external-interface binds are refused.
+      #|  These network rules do not constrain an allowed child process.
+  } else {
+    sb <+
+      #|- Guest network access (DNS, outbound connections, and listening sockets) is
+      #|  disabled by policy. This rule constrains the Wasm snippet itself, not
+      #|  host-side tool preparation or allowed child processes.
+  }
   sb <+
-    #|- DNS and outbound connections are allowed. A snippet may bind/listen only on
-    #|  IPv4 or IPv6 localhost; wildcard and external-interface binds are refused.
-    #|  These network rules do not constrain an allowed child process.
+    #|
     #|- Compiler warnings for the snippet are suppressed; pass `warning: "on"` to
     #|  see them.
     #|- For independent commands or probes, emit SEVERAL `mbtx` calls in the SAME

@@ -111,135 +111,53 @@ test "finished_body and timeout_head identify run-phase failures" {
 }
 
 ///|
-/// The description is the one place the model reads the list, so the render
-/// has to actually reach it.
-test "the mbtx description carries the rendered spawn list" {
-  let text = description(
-    background=true,
-    escalation=false,
-    delegation=false,
-    auto_background_after_ms=5_000,
-    foreground_timeout_ms=120_000,
-    build_timeout_ms=20_000,
-    workspace_writes=Allowed,
-  )
-  inspect(
-    text,
-    content=(
-      #|Compile and run a self-contained MoonBit program and return its merged
-      #|stdout/stderr and exit status.
-      #|
-      #|There are three ways to call the tool:
-      #|- source + filename: save the source to that writable filename and run it.
-      #|  Use both together when creating a script you want to inspect or run again.
-      #|- source without filename: run a one-off inline program without saving it.
-      #|- filename without source: run a script that already exists.
-      #|
-      #|For example, create and run a reusable script with
-      #|`{"description":"Save and run a greeting","source":"---\nimport {\n  \"moonbitlang/core/env\",\n}\n---\n\nfn main {\n  println(@env.args()[1:])\n}\n","filename":"scripts/greet.mbtx"}`.
-      #|Run it again with `{"description":"Run the saved greeting","filename":"scripts/greet.mbtx"}`.
-      #|Missing parent directories are created. A saved script is never overwritten
-      #|with different content; change it with the edit tool. Scripts compile to
-      #|wasm and run under moonrun.
-      #|
-      #|For network lookups you expect to finish quickly, set a timeout to avoid
-      #|waiting indefinitely. A good default is 10 seconds.
-      #|
-      #|## Which programs a snippet may start
-      #|
-      #|The default mbtx policy allows the following commands:
-      #|
-      #|- `moon` — check, test, build, bench, run, fmt, add, remove, update, install,
-      #|  tree, search, clean, new, ide, doc, explain, coverage, cram, package,
-      #|  version, `--version`, `--help`, plus `publish --dry-run`. (Not plain
-      #|  `publish`, `login` or `register`.)
-      #|- `proton_cli` — `--version`, `--help`, new, dev, build, package, doctor, cef,
-      #|  updater. Set `Cmd.cwd` for the project directory; the global `-C`/`--cwd`
-      #|  options before the subcommand are refused.
-      #|- `git` — `--version`, `--help`, status, log, diff, show, blame, describe,
-      #|  rev-parse, rev-list, show-ref, for-each-ref, cat-file, check-ignore,
-      #|  merge-base, range-diff, ls-files, ls-tree, ls-remote, shortlog, grep,
-      #|  branch, tag, remote, reflog, add, commit, checkout, switch, restore, reset,
-      #|  revert, rm, mv, init, fetch, pull, push, rebase, cherry-pick, merge, plus
-      #|  `submodule update|status`, `worktree list|add|prune`, `stash list|show`. Not
-      #|  `config`. A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`,
-      #|  `--work-tree`) is refused.
-      #|- `gh` — pr, issue, run, api, plus `repo view|list`, `search
-      #|  repos|code|issues|prs|commits`, `release list|view`, `workflow list|view`,
-      #|  `auth status`.
-      #|- `codex` — review. (A read-only review of the current branch/diff; not
-      #|  `exec`, `install`, or a bare `codex`.)
-      #|- `uname` — `-m`.
-      #|- `diff` — any arguments. Structured comparison of two files.
-      #|- `moonx` — any arguments. Runs other MoonBit binaries in wasm/sandbox mode.
-      #|
-      #|Anything else is REFUSED, including the obvious ones; if a refused command is
-      #|genuinely what the task needs, say so rather than working around it.
-      #|
-      #|## Isolation and limits
-      #|
-      #|- A snippet runs with the workspace as its working directory, so RELATIVE paths
-      #|  reach workspace files; pass `cwd` to run elsewhere. Its own build artifacts
-      #|  stay in a temp dir — your `_build` is untouched.
-      #|- A snippet's imports resolve against the REGISTRY, not your uncommitted edits.
-      #|  To exercise working-tree code, add a `*_test.mbt` to that package and run
-      #|  `moon test` as an admitted child process.
-      #|- Direct filesystem IO READS anywhere and WRITES inside the workspace, its
-      #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
-      #|  Environment. Use the actual scratch path for cross-call files, binary
-      #|  data, and command output. Temporary files must be consumed before the
-      #|  execution ends. Prefer `edit`/`multi_edit`, `write`, and `remove` for
-      #|  MoonBit source files, manifests, and deletions so changes stay
-      #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
-      #|  and `git checkout` run normally. Writing outside these roots is refused by
-      #|  policy — not a filesystem fault to debug or route around.
-      #|- DNS and outbound connections are allowed. A snippet may bind/listen only on
-      #|  IPv4 or IPv6 localhost; wildcard and external-interface binds are refused.
-      #|  These network rules do not constrain an allowed child process.
-      #|- Compiler warnings for the snippet are suppressed; pass `warning: "on"` to
-      #|  see them.
-      #|- For independent commands or probes, emit SEVERAL `mbtx` calls in the SAME
-      #|  assistant turn — they run and come back together, saving a model round-trip
-      #|  each.
-      #|
-      #|## Execution time
-      #|
-      #|The snippet is BUILT first, synchronously (up to
-      #|20s): a failed build returns immediately, labeled `BUILD failed`, and the
-      #|program never starts — so a failure labeled `at RUNTIME` really is from the
-      #|run. Build time does not count against the run's own allowance below.
-      #|
-      #|Every call's RUN stays inline for up to 5s. If it is still running, it AUTOMATICALLY
-      #|moves to a background job and returns the job id; no background flag or duration
-      #|guess is needed. A wasm job is always the RUNNING PROGRAM — its build already
-      #|succeeded, so the job's output and exit code are the program's own. A completion
-      #|notice arrives when it finishes, so never wait with sleep loops or repeated
-      #|polling: keep working and act on the notice. Read recent output with job_output
-      #|and cancel it with job_stop. First do useful work on the user's request that
-      #|is independent of the job, in parallel while it runs. Only when further
-      #|progress depends on its results and no useful independent work remains,
-      #|call job_wait with job_ids, alone in its tool batch. It pauses the turn until
-      #|completion or user input, without a timeout. Explicitly finish when your
-      #|work is complete.
-    ),
+fn render_description(
+  policy : @wasm_policy.Policy,
+  read_only~ : Bool = true,
+  background~ : Bool = false,
+  escalation~ : Bool = false,
+  delegation~ : Bool = false,
+  scratch_dir? : String,
+) -> String {
+  description(
+    policy~,
+    read_only~,
+    background~,
+    escalation~,
+    delegation~,
+    auto_background_after_ms=AutoBackgroundAfterMs,
+    foreground_timeout_ms=ForegroundTimeoutMs,
+    build_timeout_ms=BuildTimeoutMs,
+    scratch_dir?,
   )
 }
 
 ///|
-/// The main agent's description: job runtime, approval channel, subagents
-/// and a session scratch directory, so the escalation, delegation and
-/// artifacts sections all appear. Pinned in full so a change to any of them
-/// shows up as a reviewable diff.
-test "the mbtx description for the main agent" {
+/// Writable agent with every optional section wired (background jobs,
+/// escalation, delegation, scratch artifacts). Pinned in full so formatting,
+/// spacing, or wording changes show up as a reviewable diff.
+test "the mbtx description for a writable agent with all features wired" {
+  let policy = @wasm_policy.Policy(
+    workspace_write=true,
+    guest_network=true,
+    commands=[
+      ("git", ["status"]),
+      ("git", ["stash", "list"]),
+      ("git", ["stash", "show"]),
+      ("moonx", []),
+    ],
+    notes={
+      "git": "Not `config`. A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`, `--work-tree`) is refused.",
+      "moonx": "Runs other MoonBit binaries in wasm/sandbox mode.",
+    },
+  )
   inspect(
-    description(
+    render_description(
+      policy,
+      read_only=false,
       background=true,
       escalation=true,
       delegation=true,
-      auto_background_after_ms=AutoBackgroundAfterMs,
-      foreground_timeout_ms=ForegroundTimeoutMs,
-      build_timeout_ms=BuildTimeoutMs,
-      workspace_writes=Allowed,
       scratch_dir="/scratch",
     ),
     content=(
@@ -266,28 +184,8 @@ test "the mbtx description for the main agent" {
       #|
       #|The default mbtx policy allows the following commands:
       #|
-      #|- `moon` — check, test, build, bench, run, fmt, add, remove, update, install,
-      #|  tree, search, clean, new, ide, doc, explain, coverage, cram, package,
-      #|  version, `--version`, `--help`, plus `publish --dry-run`. (Not plain
-      #|  `publish`, `login` or `register`.)
-      #|- `proton_cli` — `--version`, `--help`, new, dev, build, package, doctor, cef,
-      #|  updater. Set `Cmd.cwd` for the project directory; the global `-C`/`--cwd`
-      #|  options before the subcommand are refused.
-      #|- `git` — `--version`, `--help`, status, log, diff, show, blame, describe,
-      #|  rev-parse, rev-list, show-ref, for-each-ref, cat-file, check-ignore,
-      #|  merge-base, range-diff, ls-files, ls-tree, ls-remote, shortlog, grep,
-      #|  branch, tag, remote, reflog, add, commit, checkout, switch, restore, reset,
-      #|  revert, rm, mv, init, fetch, pull, push, rebase, cherry-pick, merge, plus
-      #|  `submodule update|status`, `worktree list|add|prune`, `stash list|show`. Not
-      #|  `config`. A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`,
-      #|  `--work-tree`) is refused.
-      #|- `gh` — pr, issue, run, api, plus `repo view|list`, `search
-      #|  repos|code|issues|prs|commits`, `release list|view`, `workflow list|view`,
-      #|  `auth status`.
-      #|- `codex` — review. (A read-only review of the current branch/diff; not
-      #|  `exec`, `install`, or a bare `codex`.)
-      #|- `uname` — `-m`.
-      #|- `diff` — any arguments. Structured comparison of two files.
+      #|- `git` — status, plus `stash list|show`. Not `config`. A global option BEFORE
+      #|  the subcommand (`-c`, `-C`, `--git-dir`, `--work-tree`) is refused.
       #|- `moonx` — any arguments. Runs other MoonBit binaries in wasm/sandbox mode.
       #|
       #|For other commands, use a MoonBit equivalent when it fulfills the user's request.
@@ -380,21 +278,23 @@ test "the mbtx description for the main agent" {
 }
 
 ///|
-/// A read-only child's description (explore, review): no job runtime, no
-/// approval channel, workspace writes denied. Covers the foreground timeout
-/// paragraph and the denied write rule the main agent never sees.
-test "the mbtx description for a read-only child" {
+/// Confined worker: guest workspace writes are off, while host script saving
+/// and file-tool guidance remain enabled.
+test "the mbtx description for a confined worker" {
+  let policy = @wasm_policy.Policy(
+    workspace_write=false,
+    guest_network=true,
+    commands=[
+      ("git", ["status"]),
+      ("git", ["restore"]),
+      ("git", ["checkout", "--"]),
+    ],
+    notes={
+      "git": "Not `config`. A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`, `--work-tree`) is refused.",
+    },
+  )
   inspect(
-    description(
-      background=false,
-      escalation=false,
-      delegation=false,
-      auto_background_after_ms=AutoBackgroundAfterMs,
-      foreground_timeout_ms=ForegroundTimeoutMs,
-      build_timeout_ms=BuildTimeoutMs,
-      workspace_writes=Denied,
-      scratch_dir="/scratch",
-    ),
+    render_description(policy, read_only=false),
     content=(
       #|Compile and run a self-contained MoonBit program and return its merged
       #|stdout/stderr and exit status.
@@ -419,29 +319,8 @@ test "the mbtx description for a read-only child" {
       #|
       #|The default mbtx policy allows the following commands:
       #|
-      #|- `moon` — check, test, build, bench, run, fmt, add, remove, update, install,
-      #|  tree, search, clean, new, ide, doc, explain, coverage, cram, package,
-      #|  version, `--version`, `--help`, plus `publish --dry-run`. (Not plain
-      #|  `publish`, `login` or `register`.)
-      #|- `proton_cli` — `--version`, `--help`, new, dev, build, package, doctor, cef,
-      #|  updater. Set `Cmd.cwd` for the project directory; the global `-C`/`--cwd`
-      #|  options before the subcommand are refused.
-      #|- `git` — `--version`, `--help`, status, log, diff, show, blame, describe,
-      #|  rev-parse, rev-list, show-ref, for-each-ref, cat-file, check-ignore,
-      #|  merge-base, range-diff, ls-files, ls-tree, ls-remote, shortlog, grep,
-      #|  branch, tag, remote, reflog, add, commit, checkout, switch, restore, reset,
-      #|  revert, rm, mv, init, fetch, pull, push, rebase, cherry-pick, merge, plus
-      #|  `submodule update|status`, `worktree list|add|prune`, `stash list|show`. Not
-      #|  `config`. A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`,
-      #|  `--work-tree`) is refused.
-      #|- `gh` — pr, issue, run, api, plus `repo view|list`, `search
-      #|  repos|code|issues|prs|commits`, `release list|view`, `workflow list|view`,
-      #|  `auth status`.
-      #|- `codex` — review. (A read-only review of the current branch/diff; not
-      #|  `exec`, `install`, or a bare `codex`.)
-      #|- `uname` — `-m`.
-      #|- `diff` — any arguments. Structured comparison of two files.
-      #|- `moonx` — any arguments. Runs other MoonBit binaries in wasm/sandbox mode.
+      #|- `git` — status, restore, plus `checkout --`. Not `config`. A global option
+      #|  BEFORE the subcommand (`-c`, `-C`, `--git-dir`, `--work-tree`) is refused.
       #|
       #|Anything else is REFUSED, including the obvious ones; if a refused command is
       #|genuinely what the task needs, say so rather than working around it.
@@ -458,9 +337,9 @@ test "the mbtx description for a read-only child" {
       #|  and the configured session scratch directory shown in Environment. Use the
       #|  actual scratch path for cross-call files, binary data, and command output.
       #|  Temporary files must be consumed before the execution ends. Changing a
-      #|  workspace file is the file tools' job, or a command's — `moon fmt`, `git
-      #|  checkout` and friends are child processes and run normally. A write refusal
-      #|  is that rule firing, not a filesystem fault to debug or route around.
+      #|  workspace file is the file tools' job, or an admitted child command's. A
+      #|  write refusal is that rule firing, not a filesystem fault to debug or route
+      #|  around.
       #|- DNS and outbound connections are allowed. A snippet may bind/listen only on
       #|  IPv4 or IPv6 localhost; wildcard and external-interface binds are refused.
       #|  These network rules do not constrain an allowed child process.
@@ -479,8 +358,65 @@ test "the mbtx description for a read-only child" {
       #|
       #|This context has no background-job runtime. A run may stay in the foreground
       #|for up to 300s; at that deadline it is cancelled and reported as a timeout.
+    ),
+  )
+}
+
+///|
+/// Fail-closed read-only offline role: no saving, no subprocess spawning, and
+/// no guest networking.
+test "the mbtx description for a read-only offline role" {
+  inspect(
+    render_description(Policy()),
+    content=(
+      #|Compile and run a self-contained MoonBit program and return its merged
+      #|stdout/stderr and exit status.
       #|
-      #|File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
+      #|There are two ways to call the tool:
+      #|- source without filename: run a one-off inline program without saving it.
+      #|- filename without source: run a script that already exists (such as `@builtin/read.mbtx`).
+      #|
+      #|Saving scripts (`source` + `filename`) is disabled in this role. Scripts
+      #|compile to wasm and run under moonrun.
+      #|
+      #|## Which programs a snippet may start
+      #|
+      #|None — subprocess spawning is disabled in this role.
+      #|
+      #|Anything else is REFUSED, including the obvious ones; if a refused command is
+      #|genuinely what the task needs, say so rather than working around it.
+      #|
+      #|## Isolation and limits
+      #|
+      #|- A snippet runs with the workspace as its working directory, so RELATIVE paths
+      #|  reach workspace files; pass `cwd` to run elsewhere. Its own build artifacts
+      #|  stay in a temp dir — your `_build` is untouched.
+      #|- A snippet's imports resolve against the REGISTRY, not your uncommitted edits.
+      #|  To exercise working-tree code, add a `*_test.mbt` to that package and run
+      #|  `moon test` as an admitted child process.
+      #|- Direct filesystem IO READS anywhere and WRITES only its own `@fs.tmpdir()`
+      #|  and the configured session scratch directory shown in Environment. Use the
+      #|  actual scratch path for cross-call files, binary data, and command output.
+      #|  Temporary files must be consumed before the execution ends. Workspace writes
+      #|  are refused by policy — not a filesystem fault to debug or route around.
+      #|- Guest network access (DNS, outbound connections, and listening sockets) is
+      #|  disabled by policy. This rule constrains the Wasm snippet itself, not
+      #|  host-side tool preparation or allowed child processes.
+      #|- Compiler warnings for the snippet are suppressed; pass `warning: "on"` to
+      #|  see them.
+      #|- For independent commands or probes, emit SEVERAL `mbtx` calls in the SAME
+      #|  assistant turn — they run and come back together, saving a model round-trip
+      #|  each.
+      #|
+      #|## Execution time
+      #|
+      #|The snippet is BUILT first, synchronously (up to
+      #|20s): a failed build returns immediately, labeled `BUILD failed`, and the
+      #|program never starts — so a failure labeled `at RUNTIME` really is from the
+      #|run. Build time does not count against the run's own allowance below.
+      #|
+      #|This context has no background-job runtime. A run may stay in the foreground
+      #|for up to 300s; at that deadline it is cancelled and reported as a timeout.
     ),
   )
 }

@@ -11,7 +11,7 @@ async fn save_script(
   write_scope? : @write_scope.WriteScope,
   scratch_dir? : String,
 ) -> String {
-  guard !read_only else {
+  if read_only {
     fail(
       "this read-only tool cannot save scripts. Run an existing filename without source, or use source alone",
     )

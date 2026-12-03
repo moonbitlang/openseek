@@ -12,6 +12,7 @@ async test "component authoring supports Unicode project names and batch edits" 
     @fs.write_text(staging + "/values.json", "[1,2]")
     let tool = @mbtx.definition(
       workspace_root=workspace,
+      policy=Policy(workspace_write=true, guest_network=true),
       scratch_dir=scratch,
       foreground_timeout_ms=120000,
     )
@@ -97,6 +98,7 @@ async test "component authoring refuses linked parents and dangling target links
     @fs.symlink(target=workspace + "/foreign.mbt", project + "/dangling.mbt")
     let tool = @mbtx.definition(
       workspace_root=workspace,
+      policy=Policy(workspace_write=true, guest_network=true),
       scratch_dir=scratch,
       foreground_timeout_ms=120000,
     )

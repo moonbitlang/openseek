@@ -45,6 +45,7 @@ async fn mbtx_fixture(
   let bg_runtime = @bgjobs.BgJobRuntime(AgentTaskScope(group), spill_dir~)
   let mbtx = @mbtx.definition(
     workspace_root=".",
+    policy=default_wasm_policy,
     bg_runtime~,
     job_dir=spill_dir,
     auto_background_after_ms~,

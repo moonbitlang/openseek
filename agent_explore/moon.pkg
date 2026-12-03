@@ -4,6 +4,7 @@ import {
   "moonbitlang/openseek/agent_kind",
   "moonbitlang/openseek/agent_tool",
   "moonbitlang/openseek/agent_tool/mbtx",
+  "moonbitlang/openseek/agent_tool/wasm_policy",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/core/json",
 }

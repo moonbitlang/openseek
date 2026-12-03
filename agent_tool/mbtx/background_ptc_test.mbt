@@ -17,6 +17,7 @@ async test "default PTC survives background handoff and persists job-owned edit 
         let foreground : Array[Json] = []
         let definition = @mbtx.definition(
           workspace_root=ws,
+          policy=test_main_policy,
           file_state=state,
           bg_runtime=jobs,
           job_dir=ws,
@@ -97,6 +98,7 @@ async test "stopping a background PTC job joins its active tool before reporting
         let jobs = @bgjobs.BgJobRuntime(AgentTaskScope(group), spill_dir=ws)
         let definition = @mbtx.definition(
           workspace_root=ws,
+          policy=test_main_policy,
           bg_runtime=jobs,
           job_dir=ws,
           program_service=service,
@@ -135,6 +137,7 @@ async test "explicit PTC opt-out preserves ordinary background execution" {
         let jobs = @bgjobs.BgJobRuntime(AgentTaskScope(group), spill_dir=ws)
         let definition = @mbtx.definition(
           workspace_root=ws,
+          policy=test_main_policy,
           bg_runtime=jobs,
           job_dir=ws,
           program_service=service,
@@ -200,6 +203,7 @@ async test "background edits after foreground edits validate stale input and kee
         let current : Ref[Json?] = Ref(None)
         let background = @mbtx.definition(
           workspace_root=ws,
+          policy=test_main_policy,
           bg_runtime=jobs,
           job_dir=ws,
           program_service=service,
@@ -224,6 +228,7 @@ async test "background edits after foreground edits validate stale input and kee
         defer @async.protect_from_cancel(() => release.put(()))
         let foreground = @mbtx.definition(
           workspace_root=ws,
+          policy=test_main_policy,
           bg_runtime=jobs,
           job_dir=ws,
           program_service=service,
@@ -312,6 +317,7 @@ async test "successful process exit with an unfinished RPC is reported as a fail
         let jobs = @bgjobs.BgJobRuntime(AgentTaskScope(group), spill_dir=ws)
         let definition = @mbtx.definition(
           workspace_root=ws,
+          policy=test_main_policy,
           bg_runtime=jobs,
           job_dir=ws,
           program_service=service,
@@ -386,6 +392,7 @@ async test "handoff failure retains completed mutations and interrupts pending c
         let output = dispatch(
           @mbtx.definition(
             workspace_root=ws,
+            policy=test_main_policy,
             file_state=state,
             bg_runtime=jobs,
             job_dir=ws,

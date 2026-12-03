@@ -220,6 +220,7 @@ async test "mbtx escalation is refused without a grant" {
   let asked = []
   let definition = @mbtx.definition(
     workspace_root=".",
+    policy=Policy(),
     approval=ApprovalChannel(ask => {
       asked.push(ask.detail)
       Rejected
@@ -254,7 +255,8 @@ A quick language probe — no imports, pure core:
 ```mbt check
 ///|
 async test "mbtx runs a pure-core probe" {
-  let action = match @mbtx.definition(workspace_root=".").execute {
+  let action = match
+    @mbtx.definition(workspace_root=".", policy=Policy()).execute {
     Async(execute) =>
       execute({ "source": "fn main { println([1, 2, 3].map(x => x * x)) }" })
     Sync(_) => fail("mbtx is async")
@@ -298,7 +300,8 @@ async test "mbtx reads a workspace file" {
       #|  let lines = [..text.split("\n")].filter(line => !line.is_empty())
       #|  @stdio.stdout.text.write("lines=\{lines.length()}\n")
       #|}
-    let action = match @mbtx.definition(workspace_root=workspace).execute {
+    let action = match
+      @mbtx.definition(workspace_root=workspace, policy=Policy()).execute {
       Async(execute) => execute({ "source": source })
       Sync(_) => fail("mbtx is async")
     }
@@ -325,7 +328,8 @@ The tool always uses the wasm backend:
 ```mbt check
 ///|
 async test "mbtx runs on wasm without a target argument" {
-  let action = match @mbtx.definition(workspace_root=".").execute {
+  let action = match
+    @mbtx.definition(workspace_root=".", policy=Policy()).execute {
     Async(execute) => execute({ "source": "fn main { println(6 * 7) }" })
     Sync(_) => fail("mbtx is async")
   }
@@ -352,7 +356,8 @@ Warnings are quiet by default and can be restored for diagnostic probes:
 ///|
 async test "mbtx can show compiler warnings" {
   @vfs.with_tmpdir(prefix="mbtx-readme-warning-", workspace => {
-    let execute = match @mbtx.definition(workspace_root=workspace).execute {
+    let execute = match
+      @mbtx.definition(workspace_root=workspace, policy=Policy()).execute {
       Async(execute) => execute
       Sync(_) => fail("mbtx is async")
     }

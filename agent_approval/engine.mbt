@@ -79,7 +79,7 @@ pub async fn run_approval_review(
     task=review_task(request),
     tools=captured => {
       Tools([
-        @mbtx.definition(workspace_root~, read_only=true),
+        @mbtx.definition(workspace_root~, policy=mbtx_policy),
         submit_verdict_tool(captured),
       ])
     },

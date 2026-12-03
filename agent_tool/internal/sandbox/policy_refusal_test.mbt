@@ -65,3 +65,15 @@ test "policy guidance names escalation only where it exists" {
   // The refusal itself reads identically either way — only the answer differs.
   assert_true(with_escalation.has_prefix(without))
 }
+
+///|
+test "policy_refusal_guidance adapts to file tools and guest network" {
+  let ro_offline = @sandbox.policy_refusal_guidance(
+    has_file_tools=false,
+    guest_network=false,
+  )
+  assert_true(ro_offline.contains("mbtx sandbox:"))
+  assert_true(ro_offline.contains("guest networking is disabled"))
+  assert_false(ro_offline.contains("file tools"))
+  assert_false(ro_offline.contains("escalated"))
+}
