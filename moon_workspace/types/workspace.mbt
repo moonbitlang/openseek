@@ -221,97 +221,25 @@ pub(all) struct FsEventPayload {
 }
 
 ///|
-pub extend FsEventPayload with Debug::{to_repr}
-
-///|
-pub extend FsEventPayload with FromJson::{from_json}
-
-///|
-pub extend FsEventPayload with Eq::{equal, not_equal}
-
-///|
 pub extend FsEventPayload with ToJson::{to_json}
-
-///|
-pub extend LspHoverPayload with Debug::{to_repr}
-
-///|
-pub extend LspHoverPayload with FromJson::{from_json}
-
-///|
-pub extend LspHoverPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend LspHoverPayload with ToJson::{to_json}
 
 ///|
-pub extend LspOpenPayload with Debug::{to_repr}
-
-///|
-pub extend LspOpenPayload with FromJson::{from_json}
-
-///|
-pub extend LspOpenPayload with Eq::{equal, not_equal}
-
-///|
 pub extend LspOpenPayload with ToJson::{to_json}
-
-///|
-pub extend MoonIdeNavigationPayload with Debug::{to_repr}
-
-///|
-pub extend MoonIdeNavigationPayload with FromJson::{from_json}
-
-///|
-pub extend MoonIdeNavigationPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend MoonIdeNavigationPayload with ToJson::{to_json}
 
 ///|
-pub extend MoonPackageGraphPayload with Debug::{to_repr}
-
-///|
-pub extend MoonPackageGraphPayload with FromJson::{from_json}
-
-///|
-pub extend MoonPackageGraphPayload with Eq::{equal, not_equal}
-
-///|
 pub extend MoonPackageGraphPayload with ToJson::{to_json}
-
-///|
-pub extend MoonIdeCodeLensPayload with Debug::{to_repr}
-
-///|
-pub extend MoonIdeCodeLensPayload with FromJson::{from_json}
-
-///|
-pub extend MoonIdeCodeLensPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend MoonIdeCodeLensPayload with ToJson::{to_json}
 
 ///|
-pub extend WatchWorkspacePayload with Debug::{to_repr}
-
-///|
-pub extend WatchWorkspacePayload with FromJson::{from_json}
-
-///|
-pub extend WatchWorkspacePayload with Eq::{equal, not_equal}
-
-///|
 pub extend WatchWorkspacePayload with ToJson::{to_json}
-
-///|
-pub extend WorkspaceSymbolsPayload with Debug::{to_repr}
-
-///|
-pub extend WorkspaceSymbolsPayload with FromJson::{from_json}
-
-///|
-pub extend WorkspaceSymbolsPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend WorkspaceSymbolsPayload with ToJson::{to_json}
@@ -642,181 +570,46 @@ pub(all) struct WorkspaceSymbolsReply {
 }
 
 ///|
-pub extend LspDiagnostic with Debug::{to_repr}
-
-///|
-pub extend LspDiagnostic with FromJson::{from_json}
-
-///|
-pub extend LspDiagnostic with Eq::{equal, not_equal}
-
-///|
 pub extend LspDiagnostic with ToJson::{to_json}
-
-///|
-pub extend LspDiagnosticsReply with Debug::{to_repr}
-
-///|
-pub extend LspDiagnosticsReply with FromJson::{from_json}
-
-///|
-pub extend LspDiagnosticsReply with Eq::{equal, not_equal}
 
 ///|
 pub extend LspDiagnosticsReply with ToJson::{to_json}
 
 ///|
-pub extend LspHoverReply with Debug::{to_repr}
-
-///|
-pub extend LspHoverReply with FromJson::{from_json}
-
-///|
-pub extend LspHoverReply with Eq::{equal, not_equal}
-
-///|
 pub extend LspHoverReply with ToJson::{to_json}
-
-///|
-pub extend LspPosition with Debug::{to_repr}
-
-///|
-pub extend LspPosition with FromJson::{from_json}
-
-///|
-pub extend LspPosition with Eq::{equal, not_equal}
 
 ///|
 pub extend LspPosition with ToJson::{to_json}
 
 ///|
-pub extend LspRange with Debug::{to_repr}
-
-///|
-pub extend LspRange with FromJson::{from_json}
-
-///|
-pub extend LspRange with Eq::{equal, not_equal}
-
-///|
 pub extend LspRange with ToJson::{to_json}
-
-///|
-pub extend MoonIdeLocation with Debug::{to_repr}
-
-///|
-pub extend MoonIdeLocation with FromJson::{from_json}
-
-///|
-pub extend MoonIdeLocation with Eq::{equal, not_equal}
 
 ///|
 pub extend MoonIdeLocation with ToJson::{to_json}
 
 ///|
-pub extend MoonIdeLocationsReply with Debug::{to_repr}
-
-///|
-pub extend MoonIdeLocationsReply with FromJson::{from_json}
-
-///|
-pub extend MoonIdeLocationsReply with Eq::{equal, not_equal}
-
-///|
 pub extend MoonIdeLocationsReply with ToJson::{to_json}
-
-///|
-pub extend MoonPackageGraphReply with Debug::{to_repr}
-
-///|
-pub extend MoonPackageGraphReply with FromJson::{from_json}
-
-///|
-pub extend MoonPackageGraphReply with Eq::{equal, not_equal}
 
 ///|
 pub extend MoonPackageGraphReply with ToJson::{to_json}
 
 ///|
-pub extend MoonIdeCodeLensAction with Debug::{to_repr}
-
-///|
-pub extend MoonIdeCodeLensAction with FromJson::{from_json}
-
-///|
-pub extend MoonIdeCodeLensAction with Eq::{equal, not_equal}
-
-///|
 pub extend MoonIdeCodeLensAction with ToJson::{to_json}
-
-///|
-pub extend MoonIdeCodeLens with Debug::{to_repr}
-
-///|
-pub extend MoonIdeCodeLens with FromJson::{from_json}
-
-///|
-pub extend MoonIdeCodeLens with Eq::{equal, not_equal}
 
 ///|
 pub extend MoonIdeCodeLens with ToJson::{to_json}
 
 ///|
-pub extend MoonIdeCodeLensReply with Debug::{to_repr}
-
-///|
-pub extend MoonIdeCodeLensReply with FromJson::{from_json}
-
-///|
-pub extend MoonIdeCodeLensReply with Eq::{equal, not_equal}
-
-///|
 pub extend MoonIdeCodeLensReply with ToJson::{to_json}
-
-///|
-pub extend SymbolItem with Debug::{to_repr}
-
-///|
-pub extend SymbolItem with FromJson::{from_json}
-
-///|
-pub extend SymbolItem with Eq::{equal, not_equal}
 
 ///|
 pub extend SymbolItem with ToJson::{to_json}
 
 ///|
-pub extend SymbolPosition with Debug::{to_repr}
-
-///|
-pub extend SymbolPosition with FromJson::{from_json}
-
-///|
-pub extend SymbolPosition with Eq::{equal, not_equal}
-
-///|
 pub extend SymbolPosition with ToJson::{to_json}
 
 ///|
-pub extend SymbolRange with Debug::{to_repr}
-
-///|
-pub extend SymbolRange with FromJson::{from_json}
-
-///|
-pub extend SymbolRange with Eq::{equal, not_equal}
-
-///|
 pub extend SymbolRange with ToJson::{to_json}
-
-///|
-pub extend WorkspaceSymbolsReply with Debug::{to_repr}
-
-///|
-pub extend WorkspaceSymbolsReply with FromJson::{from_json}
-
-///|
-pub extend WorkspaceSymbolsReply with Eq::{equal, not_equal}
 
 ///|
 pub extend WorkspaceSymbolsReply with ToJson::{to_json}
@@ -1019,13 +812,4 @@ pub impl FromJson for MoonIdeNavigationReply with fn from_json(json, path) {
 }
 
 ///|
-pub extend MoonIdeNavigationReply with Debug::{to_repr}
-
-///|
-pub extend MoonIdeNavigationReply with Eq::{equal, not_equal}
-
-///|
 pub extend MoonIdeNavigationReply with ToJson::{to_json}
-
-///|
-pub extend MoonIdeNavigationReply with FromJson::{from_json}
