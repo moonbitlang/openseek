@@ -1,6 +1,6 @@
 .codex-status-facts > span + span::before {
   content: "·" / "";
-  margin-inline: var(--space-2);
+  margin-inline: var(--space-4);
 }
 
 .codex-connection {

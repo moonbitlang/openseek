@@ -42,7 +42,15 @@ fn AccountStatus::account_labels(
       } else {
         [status_text(locale, NoAccountRequired)]
       }
-    CodexSignedIn(kind~, plan~) => [kind, ..plan.map_or([], value => [value])]
+    CodexSignedIn(kind~, plan~) =>
+      [
+        if kind == "chatgpt" {
+          "ChatGPT"
+        } else {
+          kind
+        },
+        ..plan.map_or([], value => [value]),
+      ]
   }
 }
 
