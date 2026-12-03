@@ -15,12 +15,6 @@ pub(all) struct DiffEditorRevealEvent {
 }
 
 ///|
-pub extend DiffEditorRevealEvent with Eq::{equal, not_equal}
-
-///|
-pub extend DiffEditorRevealEvent with Debug::{to_repr}
-
-///|
 /// A first-class diff widget that owns two code-editor kernels and one shared
 /// diff ViewModel. Product-specific algorithm controls and document
 /// presentation routing are intentionally outside this package.

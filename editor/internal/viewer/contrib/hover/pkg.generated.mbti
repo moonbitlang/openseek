@@ -49,9 +49,6 @@ pub struct ComputedHover {
   parts : Array[HoverPart]
   // private fields
 }
-pub fn ComputedHover::equal(Self, Self) -> Bool
-pub fn ComputedHover::not_equal(Self, Self) -> Bool
-pub fn ComputedHover::to_repr(Self) -> @debug.Repr
 
 type ContentHoverComputer
 pub fn ContentHoverComputer::ContentHoverComputer(HoverParticipantServices) -> Self
@@ -65,7 +62,6 @@ pub fn ContentHoverComputer::participants(Self) -> Array[HoverParticipantHandle]
 type EventModifiers
 pub fn EventModifiers::EventModifiers(Bool, Bool, Bool) -> Self
 pub fn EventModifiers::none() -> Self
-pub fn EventModifiers::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum HoverAnchor {
@@ -87,10 +83,8 @@ pub struct HoverController {
 pub fn HoverController::cancel_operation_preserving_view(Self) -> Self
 pub fn HoverController::cleared(Self) -> Self
 pub fn HoverController::empty() -> Self
-pub fn HoverController::equal(Self, Self) -> Bool
 pub fn HoverController::highlight_decorations(Self) -> Array[@model.ModelDeltaDecoration]
 pub fn HoverController::is_complete(Self) -> Bool
-pub fn HoverController::not_equal(Self, Self) -> Bool
 pub fn HoverController::op_async_done_request(Self, HoverRequestStamp, @model.TextModel?, Int32) -> Self
 pub fn HoverController::op_async_item_request(Self, HoverRequestStamp, @model.TextModel?, Int32, Array[HoverPart]) -> Self
 pub fn HoverController::op_trigger_async_request(Self, HoverRequestStamp, @model.TextModel?, Int32) -> (Bool, Self)
@@ -104,8 +98,6 @@ pub fn HoverController::widget_view_with_loading(Self, HoverPart?) -> HoverWidge
 type HoverDebouncer
 pub fn HoverDebouncer::HoverDebouncer(default_delay_ms? : Int32) -> Self
 pub fn HoverDebouncer::cancel(Self) -> Self
-pub fn HoverDebouncer::equal(Self, Self) -> Bool
-pub fn HoverDebouncer::not_equal(Self, Self) -> Bool
 pub fn HoverDebouncer::schedule(Self, HoverOperationOptions, delay_ms? : Int32) -> (Int32, Self)
 pub fn HoverDebouncer::take(Self, Int32) -> (HoverOperationOptions?, Self)
 
@@ -123,19 +115,13 @@ pub struct HoverOperation {
   options : HoverOperationOptions?
   // private fields
 }
-pub fn HoverOperation::equal(Self, Self) -> Bool
-pub fn HoverOperation::not_equal(Self, Self) -> Bool
 pub fn HoverOperation::shows_loading_message(Self) -> Bool
-pub fn HoverOperation::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct HoverOperationOptions {
   source : HoverStartSource
   // private fields
 }
-pub fn HoverOperationOptions::equal(Self, Self) -> Bool
-pub fn HoverOperationOptions::not_equal(Self, Self) -> Bool
-pub fn HoverOperationOptions::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum HoverPart {
@@ -143,9 +129,6 @@ pub(all) enum HoverPart {
   MarkerHover(range~ : @common.Range, marker~ : @markers.Marker)
   LoadingHover(range~ : @common.Range, message~ : String)
 }
-pub fn HoverPart::equal(Self, Self) -> Bool
-pub fn HoverPart::not_equal(Self, Self) -> Bool
-pub fn HoverPart::to_repr(Self) -> @debug.Repr
 
 pub struct HoverParticipantHandle {
   suggest_hover_anchor : ((@view_model.InjectedText?, @common.Range, Double?, Double?) -> HoverAnchor?)?
@@ -155,8 +138,6 @@ pub struct HoverParticipantHandle {
 #derive(Eq, @debug.Debug)
 type HoverParticipantOwner
 pub fn HoverParticipantOwner::HoverParticipantOwner() -> Self
-pub fn HoverParticipantOwner::equal(Self, Self) -> Bool
-pub fn HoverParticipantOwner::not_equal(Self, Self) -> Bool
 
 pub(all) struct HoverParticipantServices {
   languages : @languages.LanguageHandle
@@ -202,16 +183,12 @@ pub fn HoverStartSource::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 type HoverView
-pub fn HoverView::equal(Self, Self) -> Bool
-pub fn HoverView::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct HoverWidgetView {
   anchor_range : @common.Range
   parts : Array[HoverPart]
 }
-pub fn HoverWidgetView::equal(Self, Self) -> Bool
-pub fn HoverWidgetView::not_equal(Self, Self) -> Bool
 
 type MouseCloserState
 pub fn MouseCloserState::MouseCloserState() -> Self

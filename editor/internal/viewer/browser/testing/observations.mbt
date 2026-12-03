@@ -31,15 +31,3 @@ pub(all) struct HoverResolvedObservation {
   ok : Bool
   revision : String
 }
-
-///|
-pub extend HoverResolvedObservation with Debug::{to_repr}
-
-///|
-pub extend HoverResolvedObservation with Eq::{equal, not_equal}
-
-///|
-pub extend ModelRenderedObservation with Debug::{to_repr}
-
-///|
-pub extend ViewModelBuiltObservation with Debug::{to_repr}

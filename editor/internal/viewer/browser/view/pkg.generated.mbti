@@ -59,9 +59,6 @@ pub fn EditorScrollbar::scrollable(Self) -> @scrollbar.ScrollableElementDom
 pub struct HorizontalPosition {
   left : Int32
 }
-pub fn HorizontalPosition::equal(Self, Self) -> Bool
-pub fn HorizontalPosition::not_equal(Self, Self) -> Bool
-pub fn HorizontalPosition::to_repr(Self) -> @debug.Repr
 
 type OverlayWidgets
 pub fn OverlayWidgets::add_widget(Self, @browser.OverlayWidget) -> Unit
@@ -194,9 +191,6 @@ pub fn ViewLines::install_live_configuration_reader(Self, () -> ViewLinesConfigu
 #derive(Eq, @debug.Debug)
 type ViewLinesConfiguration
 pub fn ViewLinesConfiguration::ViewLinesConfiguration(line_height? : Int32, typical_halfwidth_character_width? : Double, is_viewport_wrapping? : Bool, can_use_layer_hinting? : Bool, space_width? : Double, middot_width? : Double, wsmiddot_width? : Double, use_monospace_optimizations? : Bool, can_use_halfwidth_rightwards_arrow? : Bool, stop_rendering_line_after? : Int32, render_whitespace? : @editor_api.RenderWhitespace, render_control_characters? : Bool, font_ligatures? : Bool, vertical_scrollbar_size? : Double) -> Self
-pub fn ViewLinesConfiguration::equal(Self, Self) -> Bool
-pub fn ViewLinesConfiguration::not_equal(Self, Self) -> Bool
-pub fn ViewLinesConfiguration::to_repr(Self) -> @debug.Repr
 
 pub(all) struct ViewRenderInput {
   window : @view_layout.LineWindow

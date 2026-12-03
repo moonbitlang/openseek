@@ -425,9 +425,3 @@ pub fn DiffEditorViewModel::dispose(self : DiffEditorViewModel) -> Unit {
   self.did_change_model.dispose()
   self.did_update.dispose()
 }
-
-///|
-pub extend DiffEditorViewModelState with Eq::{equal, not_equal}
-
-///|
-pub extend DiffEditorViewModelState with Debug::{to_repr}
