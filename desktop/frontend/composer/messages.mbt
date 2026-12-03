@@ -595,41 +595,33 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, ApprovalMode) => "审批模式"
     (TraditionalChinese, ApprovalMode) => "審批模式"
     (Japanese, ApprovalMode) => "承認モード"
-    (English, RequestApprovalDescription) =>
-      "You confirm every permission request"
-    (Spanish, RequestApprovalDescription) =>
-      "Confirmas cada solicitud de permiso"
+    (English, RequestApprovalDescription) => "Confirm every request"
+    (Spanish, RequestApprovalDescription) => "Confirmar cada solicitud"
     (SimplifiedChinese, RequestApprovalDescription) =>
-      "每个权限请求都由你确认"
+      "每次请求均需确认"
     (TraditionalChinese, RequestApprovalDescription) =>
-      "每個權限請求都由你確認"
-    (Japanese, RequestApprovalDescription) =>
-      "権限リクエストを毎回確認します"
-    (English, AutoReviewDescription) =>
-      "Review permission requests automatically. You confirm any unclear cases."
+      "每次請求均需確認"
+    (Japanese, RequestApprovalDescription) => "リクエストを毎回確認"
+    (English, AutoReviewDescription) => "Auto-review; ask when unclear"
     (Spanish, AutoReviewDescription) =>
-      "Las solicitudes de permiso se revisan automáticamente; tú confirmas los casos dudosos"
+      "Revisión automática; confirmar si hay dudas"
     (SimplifiedChinese, AutoReviewDescription) =>
-      "自动审核权限请求，无法判断时由你确认"
+      "自动审核，存疑时确认"
     (TraditionalChinese, AutoReviewDescription) =>
-      "自動審核權限請求，無法判斷時由你確認"
+      "自動審核，存疑時確認"
     (Japanese, AutoReviewDescription) =>
-      "権限リクエストを自動で審査し、判断できない場合は手動で確認します"
+      "自動審査し、不明時のみ確認"
     (English, AlwaysApproveLabel) => "Always approve"
     (Spanish, AlwaysApproveLabel) => "Aprobar siempre"
     (SimplifiedChinese, AlwaysApproveLabel) => "始终批准"
     (TraditionalChinese, AlwaysApproveLabel) => "一律核准"
     (Japanese, AlwaysApproveLabel) => "常に許可"
-    (English, AlwaysApproveDescription) =>
-      "Automatically approve tool permission requests"
+    (English, AlwaysApproveDescription) => "Auto-approve tool requests"
     (Spanish, AlwaysApproveDescription) =>
-      "Aprobar automáticamente las solicitudes de permiso de las herramientas"
-    (SimplifiedChinese, AlwaysApproveDescription) =>
-      "自动批准工具的权限请求"
-    (TraditionalChinese, AlwaysApproveDescription) =>
-      "自動核准工具的權限請求"
-    (Japanese, AlwaysApproveDescription) =>
-      "ツールの権限リクエストを自動で許可します"
+      "Aprobar automáticamente permisos de herramientas"
+    (SimplifiedChinese, AlwaysApproveDescription) => "自动批准工具请求"
+    (TraditionalChinese, AlwaysApproveDescription) => "自動核准工具請求"
+    (Japanese, AlwaysApproveDescription) => "ツール権限を自動許可"
     (English, ApprovalLocked) =>
       "The approval mode cannot change while a turn is running"
     (Spanish, ApprovalLocked) =>
