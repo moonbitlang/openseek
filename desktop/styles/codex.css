@@ -1,17 +1,14 @@
 .codex-status-facts {
-  display: flex;
+  display: inline-flex;
   gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
-.codex-status-facts > li {
+.codex-status-facts > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.codex-status-facts > li + li::before {
+.codex-status-facts > span + span::before {
   content: "·" / "";
   margin-inline-end: var(--space-2);
 }

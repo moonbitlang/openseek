@@ -486,13 +486,16 @@ pub fn State::header(
         } else {
           @html.span(class="run-dot", "")
         },
-        @html.ul(
+        @html.span(
           class="run-text codex-status-facts",
           [
-            @html.li(class="codex-connection", status.connection_label(locale~)),
+            @html.span(
+              class="codex-connection",
+              status.connection_label(locale~),
+            ),
             ..status
             .account_labels(locale~)
-            .map(label => @html.li(class="codex-account-label", label)),
+            .map(label => @html.span(class="codex-account-label", label)),
           ],
         ),
       ],
