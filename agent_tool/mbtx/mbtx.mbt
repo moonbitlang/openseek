@@ -132,6 +132,7 @@ pub fn definition(
   foreground_timeout_ms~ : Int32 = ForegroundTimeoutMs,
   build_timeout_ms~ : Int32 = BuildTimeoutMs,
   approval? : @agent_runtime.ApprovalChannel,
+  approval_guidance? : String,
   subagents~ : Bool = false,
   program_service? : @ptc.Service,
   on_program_trace? : (Json) -> Unit,
@@ -156,6 +157,7 @@ pub fn definition(
     description=description(
       background=bg_runtime is Some(_),
       escalation=approval is Some(_),
+      approval_guidance?,
       delegation=subagents,
       auto_background_after_ms~,
       foreground_timeout_ms~,
@@ -1671,12 +1673,8 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
                 Json({
                   "type": "boolean",
                   "description": (
-                    #|Ask the user to run this snippet with NO sandbox policy — any program may
-                    #|be spawned and the snippet may write anywhere. The call blocks on a
-                    #|person's answer, and a refusal or an unanswered request means nothing ran.
-                    #|Use it only when the allowed programs genuinely cannot do the job, and say
-                    #|in the snippet's own code what it needs the extra reach for: the user is
-                    #|shown this program, and decides on it.
+                    #|Request approval to run this snippet once without the default mbtx policy.
+                    #|Host restrictions still apply.
                   ),
                 }),
               ),
@@ -1716,6 +1714,7 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
 fn description(
   background~ : Bool,
   escalation~ : Bool,
+  approval_guidance? : String,
   delegation~ : Bool,
   auto_background_after_ms~ : Int32,
   foreground_timeout_ms~ : Int32,
@@ -1752,7 +1751,7 @@ fn description(
   sb <+
     $|## Which programs a snippet may start
     $|
-    $|These, and nothing else:
+    $|The default mbtx policy allows the following commands:
     $|
     $|\{spawn_list_markdown()}
   sb <+ "\n\n"
@@ -1771,12 +1770,13 @@ fn description(
   // "find the replacement" and "give up".
   if escalation {
     sb <+
-      #|Anything else is REFUSED, including the obvious ones. When a refused command
-      #|is genuinely what the task needs, two answers are legitimate: reach for the
-      #|MoonBit replacement, or — when no replacement is faithful and the
-      #|refused program IS the task — retry that one snippet with escalated=true and
-      #|let the user decide. Reconstructing the refused command out of allowed parts
-      #|without saying so is the answer that is not.
+      #|For other commands, use a MoonBit equivalent when it fulfills the user's request.
+      #|If the task requires the command itself, set escalated=true for that call.
+      #|Approval covers one snippet and lifts its default mbtx policy. Host restrictions still apply.
+      #|Keep the snippet scoped to the requested operation. If approval is denied, respect the decision.
+    if approval_guidance is Some(guidance) {
+      sb <+ "\n\{guidance}"
+    }
   } else {
     sb <+
       #|Anything else is REFUSED, including the obvious ones; if a refused command is
@@ -1825,22 +1825,6 @@ fn description(
     #|- For independent commands or probes, emit SEVERAL `mbtx` calls in the SAME
     #|  assistant turn — they run and come back together, saving a model round-trip
     #|  each.
-  // The escalation paragraph goes BEFORE the execution-time one so it sits
-  // next to the refusal rules it qualifies.
-  if escalation {
-    sb <+ "\n\n"
-    sb <+
-      #|## When the allowlist genuinely is not enough
-      #|
-      #|Set escalated=true to ask the user to run one snippet with NO policy: any
-      #|program, and writes anywhere. The call then BLOCKS until a person answers, so
-      #|it costs their attention — spend it only when the allowed programs cannot do
-      #|the job, never as a first attempt or to skip reading a refusal. A refusal is
-      #|final for the task; a withdrawn request decided nothing and ran nothing. Either way
-      #|the snippet did not run, and the reply says which happened. The user sees this
-      #|program and decides on it, so write it to be read: no extra reach beyond what
-      #|the task needs, and the reason evident in the code itself.
-  }
   // The staged-execution paragraph is shared by both execution-time variants:
   // the build/run split and its failure labels hold with or without a job
   // runtime; only what happens to a long RUN differs.

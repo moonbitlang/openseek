@@ -70,3 +70,27 @@ pub fn approval_policy(
       )
   }
 }
+
+///|
+/// Describe the current engine's approval behavior in its live tool registry.
+pub fn ApprovalPolicy::mbtx_guidance(self : ApprovalPolicy) -> String? {
+  match self {
+    Never => None
+    Always | Yolo =>
+      Some(
+        "This session automatically approves escalation. When the user's task requires a command outside the default allowlist, you can request escalation on the first call.",
+      )
+    Ask =>
+      Some(
+        "Try the ordinary call first. The user decides each escalation request.",
+      )
+    Review(ask_on_escalate=true) =>
+      Some(
+        "Try the ordinary call first. A reviewer decides each escalation request and may refer it to the user.",
+      )
+    Review(ask_on_escalate=false) =>
+      Some(
+        "Try the ordinary call first. A reviewer decides each escalation request. If the reviewer cannot decide, the request is denied.",
+      )
+  }
+}

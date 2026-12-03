@@ -52,6 +52,7 @@ pub enum ApprovalPolicy {
   Yolo
   Review(ask_on_escalate~ : Bool)
 }
+pub fn ApprovalPolicy::mbtx_guidance(Self) -> String?
 
 type ApprovalReviewer
 
