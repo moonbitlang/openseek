@@ -175,14 +175,9 @@ pub fn approval_channel(
     Always =>
       Some(
         ApprovalChannel(ask => {
-          @emit.emit(
-            ApprovalAutoGranted(
-              id=desk.mint_request_id(),
-              tool_name=ask.tool_name,
-              detail=ask.detail,
-              body=ask.body,
-            ),
-          )
+          let id = desk.mint_request_id()
+          announce_request(id, ask)
+          @emit.emit(ApprovalResolved(id~, outcome="allowed_once"))
           AllowedOnce
         }),
       )

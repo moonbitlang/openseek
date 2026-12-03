@@ -143,7 +143,6 @@ pub(all) enum Event {
   ToolResult(tool_call_id~ : String, tool_name~ : String, is_error~ : Bool, content~ : String, brief~ : String?)
   ToolCallDecodeError(tool_call_id~ : String, tool_name~ : String, error~ : String)
   ApprovalRequested(id~ : String, tool_name~ : String, detail~ : String, body~ : String?)
-  ApprovalAutoGranted(id~ : String, tool_name~ : String, detail~ : String, body~ : String?)
   ApprovalResolved(id~ : String, outcome~ : String)
   QuestionSnapshot(UserQuestionSnapshot)
   QuestionResolved(UserQuestionAnswer, input~ : QuestionInput?)

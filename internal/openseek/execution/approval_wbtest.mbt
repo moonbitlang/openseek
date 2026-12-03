@@ -135,7 +135,7 @@ async test "a question asked after the stream closed does not wait" {
 }
 
 ///|
-async test "always emits one auto-grant without asking the controller or reviewer" {
+async test "always announces and immediately resolves the same request" {
   let desk = ApprovalDesk(now_ms=0)
   let reviewer = ApprovalReviewer(_ => fail("unexpected approval review"))
   @emit.open()
@@ -144,11 +144,24 @@ async test "always emits one auto-grant without asking the controller or reviewe
     fail("missing channel")
   }
   assert_true(channel.ask(deletion_ask) is AllowedOnce)
-  guard @emit.poll_line() is Some(line) else { fail("missing auto-grant") }
-  assert_true(
-    @json.parse(line)
-    is { "event": "approval_auto_granted", "tool_name": "remove", .. },
-  )
+  guard @emit.poll_line() is Some(request) &&
+    @json.parse(request)
+    is {
+      "event": "approval_requested",
+      "id": String(id),
+      "tool_name": "remove",
+      ..
+    } else {
+    fail("missing approval request")
+  }
+  guard @emit.poll_line() is Some(resolution) else {
+    fail("missing resolution")
+  }
+  assert_eq(@json.parse(resolution), {
+    "event": "approval_resolved",
+    "id": id,
+    "outcome": "allowed_once",
+  })
   assert_eq(@emit.poll_line(), None)
   assert_eq(desk.pending.length(), 0)
 }

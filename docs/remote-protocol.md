@@ -359,9 +359,9 @@ silently continuing with the previous reasoning mode.
 `approval` works the same way and becomes the engine's `--approval`: `ask`
 sends each permission question to the client as `approval_requested`, and
 `review` lets a reviewer subagent decide first, so only the questions it
-cannot settle reach the client. `always` grants each request immediately and emits
-one informational `approval_auto_granted` event with `id`, `tool_name`, `detail`,
-and `body`. Legacy `yolo` values are read as `always`. An absent value is
+cannot settle reach the client. `always` emits `approval_requested` and immediately
+emits `approval_resolved` with the same ID and outcome `allowed_once`.
+Legacy `yolo` values are read as `always`. An absent value is
 `ask`, which is what every host did before the field existed; an older host
 ignores it.
 

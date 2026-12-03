@@ -124,12 +124,6 @@ fn all_events() -> Array[@protocol.Event] {
       input=Some({ submission_id: "req-result", text: "skipped", }),
     ),
     QuestionAnswerRejected(id="req", error="conflict"),
-    ApprovalAutoGranted(
-      id="auto-1",
-      tool_name="remove",
-      detail="delete notes",
-      body=None,
-    ),
     ApprovalResolved(id="ap-1", outcome="allowed_once"),
     ApprovalResolved(id="ap-2", outcome="rejected"),
     ApprovalResolved(id="ap-3", outcome="cancelled"),

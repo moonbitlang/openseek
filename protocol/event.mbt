@@ -70,13 +70,6 @@ pub(all) enum Event {
     detail~ : String,
     body~ : String?,
   )
-  /// A one-call grant made by the engine. Informational only.
-  ApprovalAutoGranted(
-    id~ : String,
-    tool_name~ : String,
-    detail~ : String,
-    body~ : String?,
-  )
   /// How a previously requested approval settled — including when it settled
   /// without the controller's answer — the turn was interrupted, or a second
   /// controller answered first. Purely informational: a controller uses it to
