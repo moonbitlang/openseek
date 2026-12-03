@@ -126,9 +126,6 @@ pub struct SuiteManifest {
 }
 
 ///|
-pub extend SuiteManifest with ToJson::{to_json}
-
-///|
 /// Build a durable suite manifest.
 fn SuiteManifest::SuiteManifest(
   name~ : String,

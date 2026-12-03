@@ -34,9 +34,6 @@ pub(all) suberror ImageRequestError {
 }
 
 ///|
-pub extend ImageRequestError with Debug::{to_repr}
-
-///|
 impl Show for ImageRequestError with fn output(_self, logger) {
   logger.write_string("images require a DeepSeek image-capable endpoint")
 }
