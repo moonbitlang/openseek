@@ -65,9 +65,6 @@ pub impl Show for SearchError with fn output(self, logger) {
 }
 
 ///|
-pub extend SearchError with Show::{to_string, output}
-
-///|
 /// The MCP host connection failed, or this run has no MCP host; a call may
 /// already have executed.
 pub suberror TransportError {
@@ -80,6 +77,3 @@ pub impl Show for TransportError with fn output(self, logger) {
   let TransportError(message) = self
   logger.write_string("TransportError: \{message}")
 }
-
-///|
-pub extend TransportError with Show::{to_string, output}
