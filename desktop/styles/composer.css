@@ -106,6 +106,14 @@
     calc(var(--radius-composer) - var(--composer-inset) - var(--composer-border-width))
   );
   --composer-control-size: 2.25rem;
+  background-color: light-dark(
+    var(--color-bg-canvas),
+    color-mix(in srgb, var(--color-bg-canvas) 89.5%, var(--color-text-primary))
+  );
+  border-color: light-dark(
+    var(--color-border),
+    color-mix(in srgb, var(--color-border) 90%, var(--color-text-primary))
+  );
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: end;
   border-radius: var(--radius-composer);
@@ -520,9 +528,6 @@
   letter-spacing: normal;
 }
 
-/* Match the flanking button height via symmetric block padding so both a
-   single line and a multiline draft's last line align with the controls, while
-   the grid column gap owns the horizontal spacing beside the buttons. */
 .composer-input > textarea {
   --composer-input-padding-block: max(
     0px,
@@ -530,6 +535,14 @@
   );
   min-height: var(--composer-control-size);
   padding: var(--composer-input-padding-block) 0;
+  background-color: transparent;
+
+  &::placeholder {
+    color: light-dark(
+      var(--color-text-placeholder),
+      color-mix(in srgb, var(--color-text-secondary) 91%, var(--color-bg-canvas))
+    );
+  }
 }
 
 /* Menus measure against the toolbar's width, not their trigger's width. */
@@ -969,7 +982,7 @@ button.composer-worktree:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--color-text-secondary);
+  color: light-dark(var(--color-text-secondary), var(--color-text-primary));
   cursor: pointer;
 }
 .composer-attach:hover {
