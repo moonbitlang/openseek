@@ -24,9 +24,6 @@ pub(all) enum Failure {
 }
 
 ///|
-pub extend Failure with Eq::{equal, not_equal}
-
-///|
 pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
   match self {
     CloudFileOwnershipLost =>

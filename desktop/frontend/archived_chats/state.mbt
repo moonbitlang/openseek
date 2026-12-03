@@ -23,9 +23,3 @@ fn State::update(_ : State, msg : Msg) -> State {
     QueryChanged(query) => { query, }
   }
 }
-
-///|
-pub extend State with Debug::{to_repr}
-
-///|
-pub extend State with Eq::{equal, not_equal}

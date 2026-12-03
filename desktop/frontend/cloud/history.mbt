@@ -12,9 +12,6 @@ pub struct HistoryWindow {
 }
 
 ///|
-pub extend HistoryWindow with Eq::{equal, not_equal}
-
-///|
 fn HistoryWindow::empty() -> HistoryWindow {
   { lo: 0, pages: [], detached: Map([]), }
 }

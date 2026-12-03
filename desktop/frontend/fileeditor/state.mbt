@@ -1525,69 +1525,6 @@ pub(all) enum Msg {
 }
 
 ///|
-pub extend ChangeKind with Eq::{equal, not_equal}
-
-///|
-pub extend ChangeList with Eq::{equal, not_equal}
-
-///|
-pub extend ChangedFile with Eq::{equal, not_equal}
-
-///|
-pub extend Ctx with Eq::{equal, not_equal}
-
-///|
-pub extend Doc with Eq::{equal, not_equal}
-
-///|
-pub extend ExplorerMode with Eq::{equal, not_equal}
-
-///|
-pub extend FileChange with Eq::{equal, not_equal}
-
-///|
-pub extend FileEntry with Eq::{equal, not_equal}
-
-///|
-pub extend FileIndex with Eq::{equal, not_equal}
-
-///|
-pub extend ReconciledPlacement with Eq::{equal, not_equal}
-
-///|
-pub extend ReviewBaseline with Eq::{equal, not_equal}
-
-///|
-pub extend MbtiViewMode with Eq::{equal, not_equal}
-
-///|
-pub extend MoonModViewMode with Eq::{equal, not_equal}
-
-///|
-pub extend PackageGraphState with Eq::{equal, not_equal}
-
-///|
-pub extend ReviewDiffLayout with Eq::{equal, not_equal}
-
-///|
-pub extend ReviewState with Eq::{equal, not_equal}
-
-///|
-pub extend ReviewViewMode with Eq::{equal, not_equal}
-
-///|
-pub extend State with Eq::{equal, not_equal}
-
-///|
-pub extend TabState with Eq::{equal, not_equal}
-
-///|
-pub extend TreeLayout with Eq::{equal, not_equal}
-
-///|
-pub extend WatchedPaths with Eq::{equal, not_equal}
-
-///|
 /// Workspace membership is derived for each operation; it is not document identity.
 fn Ctx::relative(self : Ctx, file : @common.Uri) -> @pathx.Relative? {
   self.root().bind(root => @resource.relative_to(file, root))
@@ -1606,9 +1543,6 @@ enum RemovedDirectoryRead {
   DiscardReply
   RetryAfterReply
 }
-
-///|
-pub extend RemovedDirectoryRead with Eq::{equal, not_equal}
 
 ///|
 /// The background review requests after the reply for `path` at `generation`

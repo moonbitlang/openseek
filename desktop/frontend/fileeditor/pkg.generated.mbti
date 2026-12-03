@@ -112,8 +112,6 @@ pub(all) enum ChangeKind {
   ChangeSymlink
   ChangeUnknown
 }
-pub fn ChangeKind::equal(Self, Self) -> Bool
-pub fn ChangeKind::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum ChangeList {
@@ -122,16 +120,12 @@ pub(all) enum ChangeList {
   ChangeListFailed(String)
   ChangeListReady(repository~ : Bool, files~ : Array[ChangedFile], refreshing~ : Bool, refresh_again~ : Bool)
 }
-pub fn ChangeList::equal(Self, Self) -> Bool
-pub fn ChangeList::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum ChangeTreeItem {
   ChangeDirectory(@pathx.Relative)
   ChangeFile(ChangedFile)
 }
-pub fn ChangeTreeItem::equal(Self, Self) -> Bool
-pub fn ChangeTreeItem::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct ChangedFile {
@@ -141,23 +135,17 @@ pub(all) struct ChangedFile {
   worktree_status : String
   kind : ChangeKind
 }
-pub fn ChangedFile::equal(Self, Self) -> Bool
-pub fn ChangedFile::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct ChangedFileReview {
   // private fields
 }
-pub fn ChangedFileReview::equal(Self, Self) -> Bool
-pub fn ChangedFileReview::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct CloudFiles {
   epoch : Int32
   token : String
 }
-pub fn CloudFiles::equal(Self, Self) -> Bool
-pub fn CloudFiles::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct Ctx {
@@ -184,8 +172,6 @@ pub(all) struct Ctx {
   github : @github.State
 }
 pub fn Ctx::can_preview_html(Self, desktop~ : Bool) -> Bool
-pub fn Ctx::equal(Self, Self) -> Bool
-pub fn Ctx::not_equal(Self, Self) -> Bool
 pub fn Ctx::root(Self) -> @common.Uri?
 
 #derive(Eq)
@@ -195,8 +181,6 @@ pub(all) struct Doc {
   review : ReviewState?
   stale : Bool
 }
-pub fn Doc::equal(Self, Self) -> Bool
-pub fn Doc::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct ExcelCopyFeedback {
@@ -205,16 +189,12 @@ pub struct ExcelCopyFeedback {
   format : ExcelCopyFormat
   status : ExcelCopyStatus
 }
-pub fn ExcelCopyFeedback::equal(Self, Self) -> Bool
-pub fn ExcelCopyFeedback::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum ExcelCopyFormat {
   Tsv
   Markdown
 }
-pub fn ExcelCopyFormat::equal(Self, Self) -> Bool
-pub fn ExcelCopyFormat::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum ExcelCopyStatus {
@@ -222,8 +202,6 @@ pub enum ExcelCopyStatus {
   Copied
   Failed
 }
-pub fn ExcelCopyStatus::equal(Self, Self) -> Bool
-pub fn ExcelCopyStatus::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct ExcelSelectionTable {
@@ -233,8 +211,6 @@ pub struct ExcelSelectionTable {
   last_column : Int32
   cells : Map[(Int32, Int32), String]
 }
-pub fn ExcelSelectionTable::equal(Self, Self) -> Bool
-pub fn ExcelSelectionTable::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum ExplorerMode {
@@ -242,8 +218,6 @@ pub(all) enum ExplorerMode {
   ExplorerChanges
   ExplorerSearch
 }
-pub fn ExplorerMode::equal(Self, Self) -> Bool
-pub fn ExplorerMode::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum Failure {
@@ -267,8 +241,6 @@ pub(all) enum Failure {
   OfficePreviewFailed
   PdfPreviewFailed
 }
-pub fn Failure::equal(Self, Self) -> Bool
-pub fn Failure::not_equal(Self, Self) -> Bool
 pub fn Failure::text(Self, @i18n.Locale) -> String
 
 #derive(Eq)
@@ -278,9 +250,7 @@ pub(all) enum FileChange {
   Removed(@pathx.Relative)
   Renamed(old~ : @pathx.Relative, new~ : @pathx.Relative)
 }
-pub fn FileChange::equal(Self, Self) -> Bool
 pub fn FileChange::from_event(@types.FsEventPayload) -> Self?
-pub fn FileChange::not_equal(Self, Self) -> Bool
 
 pub(all) enum FileContent {
   Binary
@@ -296,8 +266,6 @@ pub struct FileEntry {
   path : @pathx.Relative
   is_dir : Bool
 }
-pub fn FileEntry::equal(Self, Self) -> Bool
-pub fn FileEntry::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum FileIndex {
@@ -306,8 +274,6 @@ pub enum FileIndex {
   IndexFailed
   IndexReady(files~ : Array[@pathx.Relative], truncated~ : Bool, refreshing~ : Bool, refresh_again~ : Bool)
 }
-pub fn FileIndex::equal(Self, Self) -> Bool
-pub fn FileIndex::not_equal(Self, Self) -> Bool
 
 pub struct FileStat {
   path : @common.Uri
@@ -365,8 +331,6 @@ pub(all) enum MbtiViewMode {
   MbtiDiagram
   MbtiSource
 }
-pub fn MbtiViewMode::equal(Self, Self) -> Bool
-pub fn MbtiViewMode::not_equal(Self, Self) -> Bool
 
 pub struct ModelUri {
   uri : String
@@ -380,8 +344,6 @@ pub enum MoonModViewMode {
   MoonModDependencies
   MoonModSource
 }
-pub fn MoonModViewMode::equal(Self, Self) -> Bool
-pub fn MoonModViewMode::not_equal(Self, Self) -> Bool
 
 pub(all) enum Msg {
   DownloadFile(desktop~ : Bool, path~ : @common.Uri)
@@ -534,33 +496,24 @@ pub struct OfficeCitationNavigation {
   path : @common.Uri
   target : @office_location.Target
 }
-pub fn OfficeCitationNavigation::equal(Self, Self) -> Bool
-pub fn OfficeCitationNavigation::not_equal(Self, Self) -> Bool
-pub fn OfficeCitationNavigation::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) enum OfficePagesTab {
   PagesThumbnails
   PagesOutline
 }
-pub fn OfficePagesTab::equal(Self, Self) -> Bool
-pub fn OfficePagesTab::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct OfficeRegionDraft {
   preview : OfficeRegionPreview
   comment : String
 }
-pub fn OfficeRegionDraft::equal(Self, Self) -> Bool
-pub fn OfficeRegionDraft::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct OfficeRegionPreview {
   request : OfficeRegionRequest
   capture : @office_capture.Capture
 }
-pub fn OfficeRegionPreview::equal(Self, Self) -> Bool
-pub fn OfficeRegionPreview::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct OfficeRegionRequest {
@@ -571,8 +524,6 @@ pub struct OfficeRegionRequest {
   sig : String
   pdf_generation : Int32?
 }
-pub fn OfficeRegionRequest::equal(Self, Self) -> Bool
-pub fn OfficeRegionRequest::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct OfficeSelectionPreview {
@@ -585,9 +536,7 @@ pub(all) struct OfficeSelectionPreview {
   summary : @mention_context.OfficeSelectionSummary
   excel_table : ExcelSelectionTable?
 }
-pub fn OfficeSelectionPreview::equal(Self, Self) -> Bool
 pub fn OfficeSelectionPreview::materialized_selection(Self, String) -> String?
-pub fn OfficeSelectionPreview::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct OfficeZoomPreference {
@@ -595,8 +544,6 @@ pub struct OfficeZoomPreference {
   fit_page : Bool
   zoom : Int32
 }
-pub fn OfficeZoomPreference::equal(Self, Self) -> Bool
-pub fn OfficeZoomPreference::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum PackageGraphState {
@@ -604,16 +551,12 @@ pub enum PackageGraphState {
   PackageGraphReady(Int32, String)
   PackageGraphFailed(Int32, String)
 }
-pub fn PackageGraphState::equal(Self, Self) -> Bool
-pub fn PackageGraphState::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct PdfCaptureDraft {
   preview : PdfCapturePreview
   comment : String
 }
-pub fn PdfCaptureDraft::equal(Self, Self) -> Bool
-pub fn PdfCaptureDraft::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct PdfCapturePreview {
@@ -625,8 +568,6 @@ pub(all) struct PdfCapturePreview {
   generation : Int32
   capture : @pdf_capture.Capture
 }
-pub fn PdfCapturePreview::equal(Self, Self) -> Bool
-pub fn PdfCapturePreview::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct PdfDocument {
@@ -640,8 +581,6 @@ pub(all) struct PdfDocument {
   outline : Array[PdfOutlineItem]
   password : String
 }
-pub fn PdfDocument::equal(Self, Self) -> Bool
-pub fn PdfDocument::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct PdfOutlineItem {
@@ -649,8 +588,6 @@ pub(all) struct PdfOutlineItem {
   page : Int32?
   items : Array[PdfOutlineItem]
 }
-pub fn PdfOutlineItem::equal(Self, Self) -> Bool
-pub fn PdfOutlineItem::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum PdfStatus {
@@ -659,8 +596,6 @@ pub(all) enum PdfStatus {
   PdfPasswordRequired(incorrect~ : Bool)
   PdfFailed(String)
 }
-pub fn PdfStatus::equal(Self, Self) -> Bool
-pub fn PdfStatus::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum ReconciledPlacement {
@@ -668,9 +603,7 @@ pub(all) enum ReconciledPlacement {
   PlacementLive(@interop.CheckoutPlacement)
   PlacementParked(last_known~ : @interop.CheckoutPlacement?)
 }
-pub fn ReconciledPlacement::equal(Self, Self) -> Bool
 pub fn ReconciledPlacement::is_parked(Self) -> Bool
-pub fn ReconciledPlacement::not_equal(Self, Self) -> Bool
 pub fn ReconciledPlacement::reconcile(Self, @interop.CheckoutPlacement?) -> Self
 
 #derive(Eq)
@@ -678,8 +611,6 @@ pub struct RegionFeedbackDraft {
   preview : RegionFeedbackPreview
   comment : String
 }
-pub fn RegionFeedbackDraft::equal(Self, Self) -> Bool
-pub fn RegionFeedbackDraft::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum RegionFeedbackPreview {
@@ -688,24 +619,18 @@ pub enum RegionFeedbackPreview {
 }
 pub fn RegionFeedbackPreview::declined(Self) -> Msg
 pub fn RegionFeedbackPreview::dismissed(Self) -> Msg
-pub fn RegionFeedbackPreview::equal(Self, Self) -> Bool
 pub fn RegionFeedbackPreview::image_name(Self) -> String
 pub fn RegionFeedbackPreview::key(Self) -> String
 pub fn RegionFeedbackPreview::materialized_selection(Self, String) -> String
-pub fn RegionFeedbackPreview::not_equal(Self, Self) -> Bool
 pub fn RegionFeedbackPreview::url(Self) -> String
 
 #derive(Eq)
 type RemovedDirectoryRead
-pub fn RemovedDirectoryRead::equal(Self, Self) -> Bool
-pub fn RemovedDirectoryRead::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct ReviewActiveHunk {
   // private fields
 }
-pub fn ReviewActiveHunk::equal(Self, Self) -> Bool
-pub fn ReviewActiveHunk::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum ReviewBaseline {
@@ -716,16 +641,12 @@ pub(all) enum ReviewBaseline {
   ReviewOversized
   ReviewFailed(String)
 }
-pub fn ReviewBaseline::equal(Self, Self) -> Bool
-pub fn ReviewBaseline::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum ReviewDiffLayout {
   ReviewSideBySide
   ReviewInline
 }
-pub fn ReviewDiffLayout::equal(Self, Self) -> Bool
-pub fn ReviewDiffLayout::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub enum ReviewDiffMode {
@@ -739,34 +660,24 @@ pub enum ReviewFileProgress {
   ReviewFileInProgress(ReviewHunk)
   ReviewFileComplete
 }
-pub fn ReviewFileProgress::equal(Self, Self) -> Bool
-pub fn ReviewFileProgress::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct ReviewHunk {
   // private fields
 }
-pub fn ReviewHunk::equal(Self, Self) -> Bool
-pub fn ReviewHunk::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct ReviewHunkPosition {
   // private fields
 }
-pub fn ReviewHunkPosition::equal(Self, Self) -> Bool
-pub fn ReviewHunkPosition::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 type ReviewNavigationDestination
-pub fn ReviewNavigationDestination::equal(Self, Self) -> Bool
-pub fn ReviewNavigationDestination::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct ReviewNavigationDisplay {
   // private fields
 }
-pub fn ReviewNavigationDisplay::equal(Self, Self) -> Bool
-pub fn ReviewNavigationDisplay::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct ReviewState {
@@ -776,16 +687,12 @@ pub(all) struct ReviewState {
   view_mode : ReviewViewMode
   selected : ChangedFile
 }
-pub fn ReviewState::equal(Self, Self) -> Bool
-pub fn ReviewState::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum ReviewViewMode {
   ReviewSource
   ReviewDiff
 }
-pub fn ReviewViewMode::equal(Self, Self) -> Bool
-pub fn ReviewViewMode::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub struct SemanticReviewInput {
@@ -799,9 +706,6 @@ pub struct SemanticReviewInput {
   feedback_file : @pathx.Relative?
   live_modified : SemanticReviewLiveDocument?
 }
-pub fn SemanticReviewInput::equal(Self, Self) -> Bool
-pub fn SemanticReviewInput::not_equal(Self, Self) -> Bool
-pub fn SemanticReviewInput::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct SemanticReviewLiveDocument {
@@ -915,9 +819,7 @@ pub fn State::accepts_pdf_callback(Self, Ctx, @interop.ConversationIdentity, Int
 pub fn State::accepts_review_context(Self, @mention_context.ReviewChanges) -> Bool
 pub fn State::dismiss_office_selection(Self, Ctx, OfficeSelectionPreview) -> (@cmd.Cmd, Self)
 pub fn State::empty() -> Self
-pub fn State::equal(Self, Self) -> Bool
 pub fn State::has_pinned_office_selection(Self, Ctx) -> Bool
-pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::offer_office_selection(Self, Ctx, String) -> Result[Self, String]
 pub fn State::overview_changes(Self, @i18n.Locale) -> @conversation_overview.Changes?
 pub fn State::pending_office_region(Self, Ctx) -> OfficeRegionDraft?
@@ -943,23 +845,17 @@ pub(all) enum TabState {
   TabUnavailable(String)
   TabDeleted
 }
-pub fn TabState::equal(Self, Self) -> Bool
-pub fn TabState::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum TreeLayout {
   BottomPanel
   RightSidebar
 }
-pub fn TreeLayout::equal(Self, Self) -> Bool
-pub fn TreeLayout::not_equal(Self, Self) -> Bool
 pub fn TreeLayout::parse(String) -> Self
 pub fn TreeLayout::wire(Self) -> String
 
 #derive(Eq)
 type TreeReveal
-pub fn TreeReveal::equal(Self, Self) -> Bool
-pub fn TreeReveal::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct WatchedPaths {
@@ -969,8 +865,6 @@ pub(all) struct WatchedPaths {
   directories : Array[@pathx.Relative]
   recursive : Bool
 }
-pub fn WatchedPaths::equal(Self, Self) -> Bool
-pub fn WatchedPaths::not_equal(Self, Self) -> Bool
 
 // Type aliases
 

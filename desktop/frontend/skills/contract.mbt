@@ -16,9 +16,6 @@ pub(all) enum Library {
 }
 
 ///|
-pub extend Library with Eq::{equal, not_equal}
-
-///|
 /// One library the page can select, including a device that is unavailable.
 #derive(Eq)
 pub(all) struct LibraryChoice {
@@ -28,18 +25,12 @@ pub(all) struct LibraryChoice {
 }
 
 ///|
-pub extend LibraryChoice with Eq::{equal, not_equal}
-
-///|
 /// The page's selected library and its most recent installed contents.
 #derive(Eq)
 pub struct LibrarySelection {
   library : Library
   installed : Array[InstalledItem]
 }
-
-///|
-pub extend LibrarySelection with Eq::{equal, not_equal}
 
 ///|
 /// A stable key for DOM identity and the preview cache. A Cloud library is
@@ -97,9 +88,3 @@ pub enum Outcome {
   LibraryChanged(library~ : Library)
   LibrarySelected(Library)
 }
-
-///|
-pub extend Input with Eq::{equal, not_equal}
-
-///|
-pub extend Outcome with Eq::{equal, not_equal}

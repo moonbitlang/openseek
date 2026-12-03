@@ -93,9 +93,6 @@ struct ReviewNavigationDestination {
 }
 
 ///|
-pub extend ReviewNavigationDestination with Eq::{equal, not_equal}
-
-///|
 /// Arm only after opening the destination, so cached and newly loaded reviews
 /// use the actual generation that owns the incoming content. Explicit row
 /// selection stays in that file even if all its visible changes are reviewed.
@@ -393,6 +390,3 @@ fn State::sync_review_navigation_display(self : State, ctx : Ctx) -> State {
   }
   { ..self, review_navigation_display: display, }
 }
-
-///|
-pub extend ReviewNavigationDisplay with Eq::{equal, not_equal}

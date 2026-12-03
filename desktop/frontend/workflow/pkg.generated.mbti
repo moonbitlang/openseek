@@ -45,9 +45,6 @@ pub(all) struct Entry {
   started_at : Double?
   finished_at : Double?
 }
-pub fn Entry::equal(Self, Self) -> Bool
-pub fn Entry::not_equal(Self, Self) -> Bool
-pub fn Entry::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct Row {
@@ -64,9 +61,6 @@ pub struct Row {
   started_at : Double?
   finished_at : Double?
 }
-pub fn Row::equal(Self, Self) -> Bool
-pub fn Row::not_equal(Self, Self) -> Bool
-pub fn Row::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct Run {
@@ -78,11 +72,8 @@ pub struct Run {
   rows : Array[Row]
 }
 pub fn Run::cost_usd(Self) -> Double?
-pub fn Run::equal(Self, Self) -> Bool
-pub fn Run::not_equal(Self, Self) -> Bool
 pub fn Run::ordered_rows(Self) -> Array[Row]
 pub fn Run::running(Self) -> Int32
-pub fn Run::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

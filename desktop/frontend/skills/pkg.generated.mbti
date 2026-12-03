@@ -41,8 +41,6 @@ pub(all) struct Input {
   locale : @i18n.Locale
 }
 pub fn Input::available(Self) -> Bool
-pub fn Input::equal(Self, Self) -> Bool
-pub fn Input::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct InstalledItem {
@@ -54,17 +52,12 @@ pub(all) struct InstalledItem {
   enabled : Bool
   builtin : Bool
 }
-pub fn InstalledItem::equal(Self, Self) -> Bool
-pub fn InstalledItem::not_equal(Self, Self) -> Bool
-pub fn InstalledItem::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) enum Library {
   Host(@interop.ChannelId)
   Cloud(@cloud_client.Access)
 }
-pub fn Library::equal(Self, Self) -> Bool
-pub fn Library::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct LibraryChoice {
@@ -72,16 +65,12 @@ pub(all) struct LibraryChoice {
   name : String?
   available : Bool
 }
-pub fn LibraryChoice::equal(Self, Self) -> Bool
-pub fn LibraryChoice::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub struct LibrarySelection {
   library : Library
   installed : Array[InstalledItem]
 }
-pub fn LibrarySelection::equal(Self, Self) -> Bool
-pub fn LibrarySelection::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MarketItem {
@@ -92,9 +81,6 @@ pub(all) struct MarketItem {
   author : String
   repository : String
 }
-pub fn MarketItem::equal(Self, Self) -> Bool
-pub fn MarketItem::not_equal(Self, Self) -> Bool
-pub fn MarketItem::to_repr(Self) -> @debug.Repr
 
 pub(all) enum Msg {
   QueryChanged(String)
@@ -123,8 +109,6 @@ pub enum Outcome {
   LibraryChanged(library~ : Library)
   LibrarySelected(Library)
 }
-pub fn Outcome::equal(Self, Self) -> Bool
-pub fn Outcome::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum PendingSkillAction {
@@ -133,26 +117,18 @@ pub(all) enum PendingSkillAction {
   Updating(source~ : String)
   SettingEnabled(source~ : String, id~ : String, enabled~ : Bool)
 }
-pub fn PendingSkillAction::equal(Self, Self) -> Bool
-pub fn PendingSkillAction::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 type Preview
-pub fn Preview::equal(Self, Self) -> Bool
-pub fn Preview::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 type PreviewTarget
-pub fn PreviewTarget::equal(Self, Self) -> Bool
-pub fn PreviewTarget::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 type State
 pub fn State::detail_open(Self, Library) -> Bool
 pub fn State::empty() -> Self
-pub fn State::equal(Self, Self) -> Bool
 pub fn State::handle(Self, @cmd.Emit[Msg], Msg, Input) -> (@cmd.Cmd, Self, Outcome?)
-pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::opening(Self, @cmd.Emit[Msg], Input) -> (@cmd.Cmd, Self)
 pub fn State::selection(Self) -> LibrarySelection?
 pub fn State::sync_library(Self, @cmd.Emit[Msg], Input) -> (@cmd.Cmd, Self)

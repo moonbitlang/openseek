@@ -194,9 +194,6 @@ pub fn update(
 }
 
 ///|
-pub extend State with Eq::{equal, not_equal}
-
-///|
 /// Whether a successful list reply confirms that there are no connectors.
 pub fn State::is_empty(self : State) -> Bool {
   self.loaded &&

@@ -65,8 +65,6 @@ pub(all) struct DockState {
   active : DockTab?
 }
 pub fn DockState::empty() -> Self
-pub fn DockState::equal(Self, Self) -> Bool
-pub fn DockState::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum DockTab {
@@ -78,8 +76,6 @@ pub(all) enum DockTab {
   Github
   Jobs
 }
-pub fn DockTab::equal(Self, Self) -> Bool
-pub fn DockTab::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GitHistoryDiff {
@@ -90,9 +86,6 @@ pub(all) struct GitHistoryDiff {
   status : String
   kind : String
 }
-pub fn GitHistoryDiff::equal(Self, Self) -> Bool
-pub fn GitHistoryDiff::not_equal(Self, Self) -> Bool
-pub fn GitHistoryDiff::to_repr(Self) -> @debug.Repr
 
 pub(all) struct LauncherActions {
   host_tools : Bool

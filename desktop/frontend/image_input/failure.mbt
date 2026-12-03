@@ -11,9 +11,6 @@ pub(all) enum Failure {
 }
 
 ///|
-pub extend Failure with Eq::{equal, not_equal}
-
-///|
 pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
   let max_image_mib = @protocol.MaxImageBytes / 1024 / 1024
   match (locale, self) {

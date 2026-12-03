@@ -1736,9 +1736,3 @@ fn reconcile_semantic_review_editors(
     schedule_semantic_review_scroll_width_update()
   }
 }
-
-///|
-pub extend SemanticReviewInput with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticReviewInput with Debug::{to_repr}

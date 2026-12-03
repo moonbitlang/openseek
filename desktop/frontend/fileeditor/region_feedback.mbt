@@ -114,12 +114,6 @@ fn RegionFeedbackPreview::rects(
 }
 
 ///|
-pub extend RegionFeedbackPreview with Eq::{equal, not_equal}
-
-///|
-pub extend RegionFeedbackDraft with Eq::{equal, not_equal}
-
-///|
 pub fn RegionFeedbackPreview::image_name(
   self : RegionFeedbackPreview,
 ) -> String {

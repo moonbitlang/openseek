@@ -132,12 +132,3 @@ pub fn page_label(page : PageState, locale~ : @i18n.Locale = English) -> String 
       }
   }
 }
-
-///|
-pub extend PageState with Eq::{equal, not_equal}
-
-///|
-pub extend Rect with Eq::{equal, not_equal}
-
-///|
-pub extend State with Eq::{equal, not_equal}

@@ -169,18 +169,3 @@ fn Model::import_source(
     None,
   )
 }
-
-///|
-pub extend Model with Eq::{equal, not_equal}
-
-///|
-pub extend HostTarget with Eq::{equal, not_equal}
-
-///|
-pub extend HostTarget with @debug.Debug::{to_repr}
-
-///|
-pub extend Target with Eq::{equal, not_equal}
-
-///|
-pub extend Target with @debug.Debug::{to_repr}

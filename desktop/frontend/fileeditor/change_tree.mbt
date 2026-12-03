@@ -8,9 +8,6 @@ pub enum ChangeTreeItem {
 }
 
 ///|
-pub extend ChangeTreeItem with Eq::{equal, not_equal}
-
-///|
 priv struct ChangeTreeNode {
   item : ChangeTreeItem
   label : String

@@ -148,15 +148,3 @@ pub fn Model::update(
       )
   }
 }
-
-///|
-pub extend Model with Debug::{to_repr}
-
-///|
-pub extend Model with Eq::{equal, not_equal}
-
-///|
-pub extend Msg with Debug::{to_repr}
-
-///|
-pub extend Msg with Eq::{equal, not_equal}

@@ -23,12 +23,6 @@ pub(all) struct Document {
 }
 
 ///|
-pub extend Document with Eq::{equal, not_equal}
-
-///|
-pub extend Document with Debug::{to_repr}
-
-///|
 fn document_name(name : String) -> Bool {
   let name = name.to_lower()
   name.has_suffix(".pdf") ||

@@ -36,9 +36,6 @@ pub(all) struct History {
 }
 
 ///|
-pub extend History with Eq::{equal, not_equal}
-
-///|
 #derive(Eq)
 pub(all) struct Event {
   session_id : String
@@ -69,9 +66,6 @@ pub(all) enum WatchStatus {
 }
 
 ///|
-pub extend WatchStatus with Eq::{equal, not_equal}
-
-///|
 #derive(Eq)
 pub struct PendingAssistant {
   task : String
@@ -82,9 +76,6 @@ pub struct PendingAssistant {
   history_request : Int32?
   item : @transcript.TranscriptItem
 }
-
-///|
-pub extend PendingAssistant with Eq::{equal, not_equal}
 
 ///|
 #derive(Eq)
@@ -289,21 +280,12 @@ pub struct MetadataSave {
 }
 
 ///|
-pub extend SessionEdit with Eq::{equal, not_equal}
-
-///|
-pub extend MetadataSave with Eq::{equal, not_equal}
-
-///|
 #derive(Eq)
 pub enum SessionListStatus {
   Idle
   Retrying
   Failed
 }
-
-///|
-pub extend SessionListStatus with Eq::{equal, not_equal}
 
 ///|
 #derive(Eq)
@@ -569,27 +551,6 @@ fn decode_event(json : Json) -> Event raise RequestError {
 }
 
 ///|
-pub extend State with Eq::{equal, not_equal}
-
-///|
-pub extend Conversation with Eq::{equal, not_equal}
-
-///|
-pub extend Session with Eq::{equal, not_equal}
-
-///|
-pub extend Record with Eq::{equal, not_equal}
-
-///|
-pub extend Event with Eq::{equal, not_equal}
-
-///|
-pub extend Submission with Eq::{equal, not_equal}
-
-///|
-pub extend Creation with Eq::{equal, not_equal}
-
-///|
 pub fn State::draft_identity(self : State) -> @interop.ConversationIdentity? {
   if self.user_id is Some(account) && self.creation is Some(creation) {
     Some(@interop.Cloud(account~, session=creation.id))
@@ -597,9 +558,3 @@ pub fn State::draft_identity(self : State) -> @interop.ConversationIdentity? {
     None
   }
 }
-
-///|
-pub extend PendingCommand with Eq::{equal, not_equal}
-
-///|
-pub extend CommandInput with Eq::{equal, not_equal}

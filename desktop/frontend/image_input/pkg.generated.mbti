@@ -31,9 +31,6 @@ pub(all) struct Document {
   data_base64 : String
   native_path : String?
 }
-pub fn Document::equal(Self, Self) -> Bool
-pub fn Document::not_equal(Self, Self) -> Bool
-pub fn Document::to_repr(Self) -> @debug.Repr
 
 pub(all) enum Event {
   Reading
@@ -53,8 +50,6 @@ pub(all) enum Failure {
   UnsupportedFormat(String)
   Bridge(@interop.BridgeProblem)
 }
-pub fn Failure::equal(Self, Self) -> Bool
-pub fn Failure::not_equal(Self, Self) -> Bool
 pub fn Failure::text(Self, @i18n.Locale) -> String
 
 // Type aliases

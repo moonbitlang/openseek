@@ -10,12 +10,6 @@ pub(all) enum PullRequestState {
 }
 
 ///|
-pub extend PullRequestState with Eq::{equal, not_equal}
-
-///|
-pub extend PullRequestState with Debug::{to_repr}
-
-///|
 /// The checked-out branch's pull request, as GitHub reported it.
 #derive(Eq, Debug)
 pub(all) struct PullRequest {
@@ -24,12 +18,6 @@ pub(all) struct PullRequest {
   state : PullRequestState
   url : String
 }
-
-///|
-pub extend PullRequest with Eq::{equal, not_equal}
-
-///|
-pub extend PullRequest with Debug::{to_repr}
 
 ///|
 /// The branch's line delta, measured locally. `partial` marks a count that
@@ -43,12 +31,6 @@ pub(all) struct Diff {
 }
 
 ///|
-pub extend Diff with Eq::{equal, not_equal}
-
-///|
-pub extend Diff with Debug::{to_repr}
-
-///|
 /// The checkout the conversation works in, as the root knows it: always its
 /// first row, and never removable — it follows the checkout rather than a
 /// saved list.
@@ -60,12 +42,6 @@ pub(all) struct Checkout {
   pull_request : PullRequest?
   diff : Diff?
 }
-
-///|
-pub extend Checkout with Eq::{equal, not_equal}
-
-///|
-pub extend Checkout with Debug::{to_repr}
 
 ///|
 /// The attached items worth a row: what the host last listed, without the
