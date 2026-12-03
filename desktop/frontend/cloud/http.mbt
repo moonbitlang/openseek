@@ -267,15 +267,26 @@ pub async fn answer_question(
   token : String,
   answer : @protocol.UserQuestionAnswer,
 ) -> @protocol.UserQuestionSnapshot {
-  @json.from_json(
-    request(
-      cloud_origin,
-      "/v1/sessions/\{@uri.encode_component(answer.session)}/questions/answer",
-      Post,
-      token~,
-      body=answer.to_json(),
-    ),
-  )
+  let (response, data) = @http.post(
+    cloud_origin +
+    "/v1/sessions/\{@uri.encode_component(answer.session)}/questions/answer",
+    answer.to_json().stringify(),
+    headers={
+      "Authorization": "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+  ) catch {
+    _ => raise @cloud_client.RequestError(Unreachable)
+  }
+  // A closed question returns its current snapshot. Other admission conflicts
+  // carry no snapshot and must leave the draft available for retry.
+  if response.code == 409 {
+    return @json.from_json(data.json()) catch {
+      _ => raise @cloud_client.RequestError(Busy)
+    }
+  }
+  check_status(response.code)
+  @json.from_json(data.json())
 }
 
 ///|

@@ -748,22 +748,28 @@ async fn run_serve(
           defer records.release()
           let questions = session.questions(question_turn)
           match questions.needs_resolution(answer) {
-            Err(error) => @emit.emit(QuestionAnswerRejected(id~, error~))
+            Err(error) => {
+              if error == "question_closed" {
+                @emit.emit(QuestionSnapshot(questions.snapshot()))
+              }
+              @emit.emit(QuestionAnswerRejected(id~, error~))
+            }
             Ok(fresh) => {
               if fresh {
                 ignore(append_locked(QuestionResolved(answer))) catch {
                   error => {
                     @emit.emit(
-                      QuestionAnswerRejected(id~, error=error.to_string()),
+                      QuestionAnswerRejected(
+                        id~,
+                        error="failed to save answer: \{error}",
+                      ),
                     )
                     continue serve~
                   }
                 }
               }
               let state = session.questions(question_turn)
-              if fresh {
-                @emit.emit(QuestionSnapshot(state.snapshot()))
-              }
+              @emit.emit(QuestionSnapshot(state.snapshot()))
               @emit.emit(QuestionResolved(answer, input=state.input(answer.id)))
             }
           }

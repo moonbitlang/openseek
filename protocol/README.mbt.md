@@ -189,8 +189,12 @@ The controller forwards a user's selection to the owning session with
 `{"command":"question_answer","answer":{"session":"…","id":"…","answers":{"branch":"main"}}}`.
 Use `"answers":null` to skip the whole request. The engine validates all
 answers and records the first accepted one as a `question_resolved` item.
-Identical retries succeed. An invalid or conflicting answer produces
-`question_answer_rejected` with the question `id` and `error`.
+Identical retries succeed. The engine emits its current `question_snapshot`
+before acknowledging an accepted answer or rejecting a closed request. A
+`question_answer_rejected` event carries the question `id` and an `error`:
+`question_closed` for a different accepted answer or an expired request,
+`invalid_answer` for answers that do not cover every question with nonblank
+text. Other errors indicate that the engine could not process the command.
 
 On acceptance the engine emits `question_resolved` with `answer` and
 `input`. When `input` contains `{submission_id,text}`, the controller admits

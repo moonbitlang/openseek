@@ -17,13 +17,13 @@ async test "expire unanswered questions and recover an accepted answer until its
     restored
     .questions(Some(0))
     .needs_resolution({ id: "req", session: "other", answers: None, })
-    is Err(_),
+    is Err("question_closed"),
   )
   assert_true(
     restored
     .questions(Some(0))
     .needs_resolution({ id: "req", session: id.value(), answers: Some({}), })
-    is Err(_),
+    is Err("invalid_answer"),
   )
   let fork = restored.fork(SessionId("child"), system_prompt="test")
   assert_true(fork.questions(Some(0)).snapshot().requests.is_empty())
@@ -38,10 +38,10 @@ async test "expire unanswered questions and recover an accepted answer until its
     restored.questions(Some(0)).snapshot().generation,
   )
   assert_true(expired.snapshot().requests.is_empty())
-  assert_true(expired.needs_resolution(answer) is Err(_))
+  assert_true(expired.needs_resolution(answer) is Err("question_closed"))
   assert_true(
     restored.questions(Some(restored.last_sequence())).needs_resolution(answer)
-    is Err(_),
+    is Err("question_closed"),
   )
   assert_true(restored.questions(Some(0)).needs_resolution(answer) is Ok(true))
   ignore(store.append(restored, QuestionResolved(answer)))
@@ -49,7 +49,10 @@ async test "expire unanswered questions and recover an accepted answer until its
   let state = accepted.questions(None)
   assert_true(state.snapshot().requests.is_empty())
   assert_true(state.needs_resolution(answer) is Ok(false))
-  assert_true(state.needs_resolution({ ..answer, answers: None, }) is Err(_))
+  assert_true(
+    state.needs_resolution({ ..answer, answers: None, })
+    is Err("question_closed"),
+  )
   guard state.undelivered() is [(saved, input)] else {
     fail("expected pending delivery")
   }

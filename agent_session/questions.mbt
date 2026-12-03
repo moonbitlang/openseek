@@ -62,21 +62,13 @@ pub fn SessionQuestions::needs_resolution(
 ) -> Result[Bool, String] {
   guard answer.session == self.session &&
     self.requests.get(answer.id) is Some(request) else {
-    return Err("question request no longer exists in this session")
+    return Err("question_closed")
   }
   if self.answers.get(answer.id) is Some(first) {
-    return if first == answer {
-      Ok(false)
-    } else {
-      Err("question was already answered")
-    }
+    return if first == answer { Ok(false) } else { Err("question_closed") }
   }
-  guard self.pending.contains(answer.id) else {
-    return Err("the asking turn has ended")
-  }
-  guard request.accepts(answer) else {
-    return Err("answer every question, or skip the request")
-  }
+  guard self.pending.contains(answer.id) else { return Err("question_closed") }
+  guard request.accepts(answer) else { return Err("invalid_answer") }
   Ok(true)
 }
 

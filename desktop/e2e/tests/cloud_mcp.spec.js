@@ -157,6 +157,35 @@ test('answering on one device closes the card on another connected page', async 
   }
 });
 
+test('a failed answer keeps the draft until a closed-question response settles the card', async ({ page }) => {
+  const app = new CloudHarness(page);
+  const question = { id: 'shared', session: sessionA, questions: [{ id: 'plan', title: 'Which plan?' }] };
+  const next = { id: 'next', session: sessionA, questions: [{ id: 'name', title: 'Which name?' }] };
+  const pending = { generation: 1, requests: [question, next] };
+  const initial = app.controlState(sessionA);
+  app.controlSnapshots.set(sessionA, { ...initial, data: { ...initial.data, status: 'running', active_task_id: 'asking', questions: pending } });
+  await app.install();
+  const replies = [
+    { status: 503, body: 'question engine disconnected' },
+    { status: 409, body: 'session is archived' },
+    { status: 409, json: { generation: 2, requests: [next] } },
+  ];
+  await page.route('**/questions/answer', route => route.fulfill(replies.shift()));
+  await page.goto(`${authOrigin}/cloud/session/${sessionA}`);
+  const card = page.locator('.user-question-card');
+  const send = card.getByRole('button', { name: 'Send', exact: true });
+  await card.locator('textarea').fill('release');
+  for (let i = 0; i < 2; i++) {
+    await send.click();
+    await expect(send).toBeEnabled();
+    await expect(card.locator('textarea')).toHaveValue('release');
+  }
+  await send.click();
+  await expect(card).toContainText('Which name?');
+  await app.publishControl(sessionA, { questions: pending });
+  await expect(card).toContainText('Which name?');
+});
+
 test('stopping the Cloud turn closes its unanswered question, including after reload', async ({ page }) => {
   const app = new CloudHarness(page);
   const initial = app.controlState(sessionA);
