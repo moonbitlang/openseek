@@ -519,56 +519,6 @@ fn Conversation::sent_prompts(
 }
 
 ///|
-/// What `/ultrareview [focus]` sends. It ends on `Focus:`, which the text typed
-/// after the command completes.
-const UltrareviewPrompt : String =
-  #|Review the changes on this branch with the bundled review swarm.
-  #|
-  #|1. Use git to find the merge base of HEAD with the default branch.
-  #|2. Call the `mbtx` tool with `filename: "@builtin/review.mbtx"` and `args: ["--swarm", "--sha", <merge base>, "--", <criteria>]`. The criteria are the Focus text below or, when it is empty, "The changes since that base are correct, well-structured and tested."
-  #|3. Wait for the job with `job_wait` and read it with `job_output`; a job that failed on a blocker still has its findings there. Report the merged findings: verified ones first, then unverified ones, then the refuted list.
-  #|
-  #|Focus:
-
-///|
-/// What `/simplify [focus]` sends. It ends on `Focus:`, which the text typed
-/// after the command completes.
-const SimplifyPrompt : String =
-  #|Sweep this repository for safe simplifications with the bundled simplify workflow.
-  #|
-  #|1. Call `mbtx` with `filename: "@builtin/simplify.mbtx"` and `ptc: true`. For `/simplify --help`, pass `["--help"]` and show the returned usage. A bare `/simplify` takes no args.
-  #|   Pass a leading width (1–16) first. Preserve workflow options in order: `--scouts N`, `--max-prs N`, `--rounds N`, `--pr`, `--no-pr`, and each `--path DIR`. Keep each value in its own argument, including paths containing spaces. Put focus text after `--` and treat everything after an explicit `--` as focus.
-  #|   For example, `/simplify 4 --path "core libs" --no-pr -- pattern matching` uses `["4", "--path", "core libs", "--no-pr", "--", "pattern matching"]`.
-  #|2. Wait for the job with `job_wait` and read it with `job_output`. Report the base branch and commit the sweep used. If preflight fails, report why and stop. Leave the session checkout as it is.
-  #|3. Report the stop reason, remaining package count, pull requests it opened, rejected changes, skipped packages and their reasons. Include worker and reviewer validation issues for each affected package, even after a successful retry or an accepted review.
-  #|
-  #|Focus:
-
-///|
-/// What `/shrink [focus]` sends. It ends on `Focus:`, which the text typed
-/// after the command completes.
-const ShrinkPrompt : String =
-  #|Shrink this repository's public API to a fixed point with the bundled shrink workflow.
-  #|
-  #|1. Call the `mbtx` tool with `filename: "@builtin/shrink.mbtx"` and `args: ["--", <focus>]`, where the focus is the Focus text below; when it is empty, pass no args. If the repository's AGENTS.md names the targets its checks build (such as native and js), put `--check-target <target>` for each before `--`, and `--check-in <dir>` for each separate workspace it names that imports this one (a directory with its own moon.work).
-  #|2. Wait for the job with `job_wait` and read it with `job_output`. If the run stops before starting (not at the repository root, uncommitted changes, HEAD not on the default branch, gh not signed in), report why and stop: do not commit, stash or push anything to get past it.
-  #|3. Report the stacked pull requests it opened, in order, with what each round removed from the interface and kept in exports.mbt; the changes the reviewers rejected; and the packages it gave up on. If it printed a "continue from" line, show it, and do not run it yourself.
-  #|
-  #|Focus:
-
-///|
-/// What `/dream [focus]` sends. It ends on `Focus:`, which the text typed
-/// after the command completes.
-const DreamPrompt : String =
-  #|Consolidate recent OpenSeek sessions into durable project memory and reusable skills with the bundled dream workflow.
-  #|
-  #|1. Call the `mbtx` tool with `filename: "@builtin/dream.mbtx"` and `args: ["--", <focus>]`, where the focus is the Focus text below; when it is empty, pass no args.
-  #|2. Wait for the job with `job_wait` and read it with `job_output`.
-  #|3. Report what was added, updated, or pruned in `.openseek/memory/` (MEMORY.md, topics/, and skills/), or say plainly if everything was already up to date.
-  #|
-  #|Focus:
-
-///|
 fn Model::openseek_commands(
   self : Model,
   editing_queue~ : Bool,
@@ -590,25 +540,25 @@ fn Model::openseek_commands(
       label: "/ultrareview",
       detail: shell_text(self.locale, UltraReview),
       command: "ultrareview",
-      prompt: Some(UltrareviewPrompt),
+      prompt: Some(@slash_prompt.ultrareview),
     },
     {
       label: "/simplify",
       detail: shell_text(self.locale, SimplifyProject),
       command: "simplify",
-      prompt: Some(SimplifyPrompt),
+      prompt: Some(@slash_prompt.simplify),
     },
     {
       label: "/shrink",
       detail: shell_text(self.locale, ShrinkApi),
       command: "shrink",
-      prompt: Some(ShrinkPrompt),
+      prompt: Some(@slash_prompt.shrink),
     },
     {
       label: "/dream",
       detail: shell_text(self.locale, DreamConsolidate),
       command: "dream",
-      prompt: Some(DreamPrompt),
+      prompt: Some(@slash_prompt.dream),
     },
   ]
   if !editing_queue {

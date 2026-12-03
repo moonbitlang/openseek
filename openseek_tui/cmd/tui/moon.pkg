@@ -9,6 +9,7 @@ import {
   "moonbitlang/openseek_tui/cmd/tui/internal/event",
   "moonbitlang/openseek_tui/cmd/tui/internal/process_tree",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/prompt/slash" @slash_prompt,
   "moonbitlang/openseek/cli",
   "moonbitlang/openseek_tui/tui" @ui,
   "moonbitlang/openseek_tui/tui/doc",

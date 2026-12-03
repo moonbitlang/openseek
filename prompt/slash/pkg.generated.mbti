@@ -1,0 +1,19 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek/prompt/slash"
+
+// Values
+pub let dream : String
+
+pub let shrink : String
+
+pub let simplify : String
+
+pub let ultrareview : String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
