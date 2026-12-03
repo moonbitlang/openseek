@@ -22,9 +22,6 @@ pub(all) enum CursorChangeReason {
   Undo
   Redo
 }
-pub fn CursorChangeReason::equal(Self, Self) -> Bool
-pub fn CursorChangeReason::not_equal(Self, Self) -> Bool
-pub fn CursorChangeReason::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct CursorPositionChangedEvent {
@@ -33,7 +30,6 @@ pub(all) struct CursorPositionChangedEvent {
   reason : CursorChangeReason
   source : String
 }
-pub fn CursorPositionChangedEvent::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct CursorSelectionChangedEvent {
@@ -45,14 +41,12 @@ pub(all) struct CursorSelectionChangedEvent {
   source : String
   reason : CursorChangeReason
 }
-pub fn CursorSelectionChangedEvent::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct ModelChangedEvent {
   old_model_url : @common.Uri?
   new_model_url : @common.Uri?
 }
-pub fn ModelChangedEvent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RenderLineHighlight {
@@ -61,9 +55,6 @@ pub(all) enum RenderLineHighlight {
   Line
   All
 }
-pub fn RenderLineHighlight::equal(Self, Self) -> Bool
-pub fn RenderLineHighlight::not_equal(Self, Self) -> Bool
-pub fn RenderLineHighlight::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RenderValidationDecorations {
@@ -71,9 +62,6 @@ pub(all) enum RenderValidationDecorations {
   On
   Off
 }
-pub fn RenderValidationDecorations::equal(Self, Self) -> Bool
-pub fn RenderValidationDecorations::not_equal(Self, Self) -> Bool
-pub fn RenderValidationDecorations::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RenderWhitespace {
@@ -83,9 +71,6 @@ pub(all) enum RenderWhitespace {
   Trailing
   All
 }
-pub fn RenderWhitespace::equal(Self, Self) -> Bool
-pub fn RenderWhitespace::not_equal(Self, Self) -> Bool
-pub fn RenderWhitespace::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct ScrollEvent {
@@ -98,7 +83,6 @@ pub(all) struct ScrollEvent {
   scroll_width_changed : Bool
   scroll_height_changed : Bool
 }
-pub fn ScrollEvent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ScrolledVisiblePosition {
@@ -106,9 +90,6 @@ pub(all) struct ScrolledVisiblePosition {
   left : Double
   height : Double
 }
-pub fn ScrolledVisiblePosition::equal(Self, Self) -> Bool
-pub fn ScrolledVisiblePosition::not_equal(Self, Self) -> Bool
-pub fn ScrolledVisiblePosition::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ShowFoldingControls {
@@ -116,9 +97,6 @@ pub(all) enum ShowFoldingControls {
   Never
   Mouseover
 }
-pub fn ShowFoldingControls::equal(Self, Self) -> Bool
-pub fn ShowFoldingControls::not_equal(Self, Self) -> Bool
-pub fn ShowFoldingControls::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WrappingIndent {
@@ -127,9 +105,6 @@ pub(all) enum WrappingIndent {
   Indent
   DeepIndent
 }
-pub fn WrappingIndent::equal(Self, Self) -> Bool
-pub fn WrappingIndent::not_equal(Self, Self) -> Bool
-pub fn WrappingIndent::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

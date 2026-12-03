@@ -63,9 +63,6 @@ pub(all) enum CursorMoveDirection {
   ViewPortIfOutside
 }
 pub fn CursorMoveDirection::as_simple(Self) -> SimpleMoveDirection?
-pub fn CursorMoveDirection::equal(Self, Self) -> Bool
-pub fn CursorMoveDirection::not_equal(Self, Self) -> Bool
-pub fn CursorMoveDirection::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CursorMoveUnit {
@@ -76,9 +73,6 @@ pub(all) enum CursorMoveUnit {
   HalfLine
   FoldedLine
 }
-pub fn CursorMoveUnit::equal(Self, Self) -> Bool
-pub fn CursorMoveUnit::not_equal(Self, Self) -> Bool
-pub fn CursorMoveUnit::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct CursorStateChangedEvent {
@@ -92,7 +86,6 @@ pub(all) struct CursorStateChangedEvent {
   reached_max_cursor_count : Bool
 }
 pub fn CursorStateChangedEvent::is_no_op(Self) -> Bool
-pub fn CursorStateChangedEvent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct DecorationToRender {
@@ -101,9 +94,6 @@ pub struct DecorationToRender {
   class_name : String
   z_index : Int32
 }
-pub fn DecorationToRender::equal(Self, Self) -> Bool
-pub fn DecorationToRender::not_equal(Self, Self) -> Bool
-pub fn DecorationToRender::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub struct HiddenAreasChangedOutgoingEvent {
@@ -111,7 +101,6 @@ pub struct HiddenAreasChangedOutgoingEvent {
 }
 pub fn HiddenAreasChangedOutgoingEvent::HiddenAreasChangedOutgoingEvent() -> Self
 pub fn HiddenAreasChangedOutgoingEvent::is_no_op(Self) -> Bool
-pub fn HiddenAreasChangedOutgoingEvent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct InjectedText {
@@ -121,9 +110,6 @@ pub struct InjectedText {
   source_index : Int32
 }
 pub fn InjectedText::InjectedText(@common.Position, String, String, source_index? : Int32) -> Self
-pub fn InjectedText::equal(Self, Self) -> Bool
-pub fn InjectedText::not_equal(Self, Self) -> Bool
-pub fn InjectedText::to_repr(Self) -> @debug.Repr
 
 type LineBreaksComputer
 pub fn LineBreaksComputer::add_request(Self, Int32, String, Array[InjectedText]) -> Unit
@@ -154,10 +140,7 @@ pub struct ModelLineProjectionData {
   segments : Array[ModelLineProjectionSegment]
 }
 pub fn ModelLineProjectionData::ModelLineProjectionData(Int32, Int32, ProjectedTextLine, Array[ModelLineProjectionSegment]) -> Self
-pub fn ModelLineProjectionData::equal(Self, Self) -> Bool
-pub fn ModelLineProjectionData::not_equal(Self, Self) -> Bool
 pub fn ModelLineProjectionData::segment_at_view_line_index(Self, Int32) -> ModelLineProjectionSegment
-pub fn ModelLineProjectionData::to_repr(Self) -> @debug.Repr
 pub fn ModelLineProjectionData::view_line_count(Self) -> Int32
 pub fn ModelLineProjectionData::view_line_index_for_model_column(Self, Int32) -> Int32
 pub fn ModelLineProjectionData::view_line_index_for_projected_column(Self, Int32, affinity? : @model.PositionAffinity) -> Int32
@@ -173,9 +156,6 @@ pub struct ModelLineProjectionSegment {
   continues_with_wrapped_line : Bool
   wrapped_text_indent_length : Int32
 }
-pub fn ModelLineProjectionSegment::equal(Self, Self) -> Bool
-pub fn ModelLineProjectionSegment::not_equal(Self, Self) -> Bool
-pub fn ModelLineProjectionSegment::to_repr(Self) -> @debug.Repr
 
 pub struct ModelTokensChangedOutgoingEvent {
   kind : OutgoingViewModelEventKind
@@ -196,9 +176,6 @@ pub(all) enum OutgoingViewModelEventKind {
   CursorStateChanged
   ModelTokensChanged
 }
-pub fn OutgoingViewModelEventKind::equal(Self, Self) -> Bool
-pub fn OutgoingViewModelEventKind::not_equal(Self, Self) -> Bool
-pub fn OutgoingViewModelEventKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ProjectedLinePart {
@@ -206,18 +183,12 @@ pub struct ProjectedLinePart {
   end : Int32
   kind : ProjectedLinePartKind
 }
-pub fn ProjectedLinePart::equal(Self, Self) -> Bool
-pub fn ProjectedLinePart::not_equal(Self, Self) -> Bool
-pub fn ProjectedLinePart::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum ProjectedLinePartKind {
   SourceSegment(model_start~ : Int32, model_end~ : Int32)
   InjectedSegment(model_column~ : Int32, injected_text_index~ : Int32, class_name~ : String)
 }
-pub fn ProjectedLinePartKind::equal(Self, Self) -> Bool
-pub fn ProjectedLinePartKind::not_equal(Self, Self) -> Bool
-pub fn ProjectedLinePartKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ProjectedTextLine {
@@ -228,15 +199,12 @@ pub struct ProjectedTextLine {
   model_to_projected_columns : Array[Int32]
   parts : Array[ProjectedLinePart]
 }
-pub fn ProjectedTextLine::equal(Self, Self) -> Bool
 pub fn ProjectedTextLine::from_injected_text(String, Array[InjectedText]) -> Self
 pub fn ProjectedTextLine::identity(String) -> Self
 pub fn ProjectedTextLine::injected_text_index_at_projected_column(Self, Int32) -> Int32
 pub fn ProjectedTextLine::model_column_to_projected_column(Self, Int32, affinity? : @model.PositionAffinity) -> Int32
 pub fn ProjectedTextLine::normalize_projected_column_around_injections(Self, Int32, @model.PositionAffinity) -> Int32
-pub fn ProjectedTextLine::not_equal(Self, Self) -> Bool
 pub fn ProjectedTextLine::projected_column_to_model_column(Self, Int32) -> Int32
-pub fn ProjectedTextLine::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct SimpleMoveArguments {
@@ -246,9 +214,6 @@ pub struct SimpleMoveArguments {
   value : Int32
 }
 pub fn SimpleMoveArguments::SimpleMoveArguments(SimpleMoveDirection, CursorMoveUnit, Bool, Int32) -> Self
-pub fn SimpleMoveArguments::equal(Self, Self) -> Bool
-pub fn SimpleMoveArguments::not_equal(Self, Self) -> Bool
-pub fn SimpleMoveArguments::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SimpleMoveDirection {
@@ -264,9 +229,6 @@ pub(all) enum SimpleMoveDirection {
   WrappedLineEnd
   WrappedLineLastNonWhitespaceCharacter
 }
-pub fn SimpleMoveDirection::equal(Self, Self) -> Bool
-pub fn SimpleMoveDirection::not_equal(Self, Self) -> Bool
-pub fn SimpleMoveDirection::to_repr(Self) -> @debug.Repr
 
 pub struct ViewDecorationsCollection {
   decorations : Array[ViewModelDecoration]
@@ -401,21 +363,15 @@ pub struct ViewModelOptions {
   render_validation_decorations : @editor_api.RenderValidationDecorations
 }
 pub fn ViewModelOptions::ViewModelOptions(font_info? : @config.FontInfo, soft_wrap_column? : Int32, tab_size? : Int32, wrapping_indent? : @editor_api.WrappingIndent, editor_id? : Int32, render_validation_decorations? : @editor_api.RenderValidationDecorations) -> Self
-pub fn ViewModelOptions::equal(Self, Self) -> Bool
 pub fn ViewModelOptions::is_soft_wrap_enabled(Self) -> Bool
 pub fn ViewModelOptions::no_wrap() -> Self
-pub fn ViewModelOptions::not_equal(Self, Self) -> Bool
 pub fn ViewModelOptions::soft_wrap(Int32, tab_size? : Int32, wrapping_indent? : @editor_api.WrappingIndent) -> Self
-pub fn ViewModelOptions::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ViewTokensChangedRange {
   from_line_number : Int32
   to_line_number : Int32
 }
-pub fn ViewTokensChangedRange::equal(Self, Self) -> Bool
-pub fn ViewTokensChangedRange::not_equal(Self, Self) -> Bool
-pub fn ViewTokensChangedRange::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub struct ViewZonesChangedEvent {
@@ -423,16 +379,12 @@ pub struct ViewZonesChangedEvent {
 }
 pub fn ViewZonesChangedEvent::ViewZonesChangedEvent() -> Self
 pub fn ViewZonesChangedEvent::is_no_op(Self) -> Bool
-pub fn ViewZonesChangedEvent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WordBreak {
   Normal
   KeepAll
 }
-pub fn WordBreak::equal(Self, Self) -> Bool
-pub fn WordBreak::not_equal(Self, Self) -> Bool
-pub fn WordBreak::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

@@ -322,18 +322,3 @@ pub fn MarkdownViewer::dispose(self : MarkdownViewer) -> Unit {
     services.dispose()
   }
 }
-
-///|
-pub extend MarkdownResourceKind with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownResourceKind with Debug::{to_repr}
-
-///|
-pub extend MarkdownViewerOptions with Debug::{to_repr}
-
-///|
-pub extend MarkdownViewerOptions with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownViewerViewState with Debug::{to_repr}

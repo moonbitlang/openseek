@@ -22,7 +22,6 @@ pub(all) struct AgentFeedback {
   replies : Array[String]
   state : AgentFeedbackState
 }
-pub fn AgentFeedback::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct AgentFeedbackAddedEvent {
@@ -36,7 +35,6 @@ pub(all) struct AgentFeedbackChangeEvent {
   resource : @common.Uri
   feedback_items : Array[AgentFeedback]
 }
-pub fn AgentFeedbackChangeEvent::to_repr(Self) -> @debug.Repr
 
 type AgentFeedbackHandle
 pub fn AgentFeedbackHandle::AgentFeedbackHandle(on_did_change_feedback~ : ((AgentFeedbackChangeEvent) -> Unit) -> @common.Disposable, on_did_change_navigation~ : ((@common.Uri) -> Unit) -> @common.Disposable, is_feedback_enabled~ : (@common.Uri) -> Bool, get_feedback~ : (@common.Uri) -> Array[AgentFeedback], get_navigation_bearing~ : (@common.Uri, Array[String]) -> AgentFeedbackNavigationBearing, add_feedback~ : (@common.Uri, @common.Range, String, AgentFeedbackKind?, AgentFeedbackState?, String?) -> AgentFeedback, mark_feedback_submitted~ : (@common.Uri) -> Unit, remove_feedback~ : (@common.Uri, String) -> Unit, accept_feedback~ : (@common.Uri, String) -> Unit, set_navigation_anchor~ : (@common.Uri, String?) -> Unit, update_feedback~ : (@common.Uri, String, String) -> Unit, add_reply~ : (@common.Uri, String, String) -> Unit) -> Self
@@ -58,18 +56,12 @@ pub(all) enum AgentFeedbackKind {
   UserReview
   AgentReview
 }
-pub fn AgentFeedbackKind::equal(Self, Self) -> Bool
-pub fn AgentFeedbackKind::not_equal(Self, Self) -> Bool
-pub fn AgentFeedbackKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct AgentFeedbackNavigationBearing {
   active_idx : Int32
   total_count : Int32
 }
-pub fn AgentFeedbackNavigationBearing::equal(Self, Self) -> Bool
-pub fn AgentFeedbackNavigationBearing::not_equal(Self, Self) -> Bool
-pub fn AgentFeedbackNavigationBearing::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum AgentFeedbackState {
@@ -78,9 +70,6 @@ pub(all) enum AgentFeedbackState {
   Submitted
   Resolved
 }
-pub fn AgentFeedbackState::equal(Self, Self) -> Bool
-pub fn AgentFeedbackState::not_equal(Self, Self) -> Bool
-pub fn AgentFeedbackState::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct AgentFeedbackSubmittedEvent {
