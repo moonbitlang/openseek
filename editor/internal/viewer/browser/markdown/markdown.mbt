@@ -115,6 +115,7 @@ fn render_markdown_with_mermaid_loader(
     language_id?=options.language_id,
     code_block_renderer?=options.code_block_renderer,
     render_math=(tex, display) => @math.render(tex, display~),
+    render_uml_svg=render_uml_diagram_svg,
   )
   let element = match target {
     Some(target) => target
