@@ -21,34 +21,13 @@ pub(all) enum SessionImportReply {
 }
 
 ///|
-pub extend SessionImportSource with Debug::{to_repr}
-
-///|
-pub extend SessionImportSource with Eq::{equal, not_equal}
-
-///|
 pub extend SessionImportSource with ToJson::{to_json}
-
-///|
-pub extend SessionImportSource with FromJson::{from_json}
-
-///|
-pub extend SessionImportPayload with Debug::{to_repr}
-
-///|
-pub extend SessionImportPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionImportPayload with ToJson::{to_json}
 
 ///|
-pub extend SessionImportPayload with FromJson::{from_json}
-
-///|
 pub extend SessionImportReply with ToJson::{to_json}
-
-///|
-pub extend SessionImportReply with FromJson::{from_json}
 
 ///|
 pub impl FromJson for SessionImportSource with fn from_json(json, path) {

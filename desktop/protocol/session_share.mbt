@@ -31,15 +31,6 @@ pub impl ToJson for SessionShareReply with fn to_json(self) {
 }
 
 ///|
-pub extend SessionShareReply with Eq::{equal, not_equal}
-
-///|
-pub extend SessionShareReply with @debug.Debug::{to_repr}
-
-///|
-pub extend SessionShareReply with FromJson::{from_json}
-
-///|
 pub extend SessionShareReply with ToJson::{to_json}
 
 ///|
@@ -60,28 +51,10 @@ pub(all) struct SessionShareProgress {
 }
 
 ///|
-pub extend ShareProgress with Debug::{to_repr}
-
-///|
-pub extend ShareProgress with Eq::{equal, not_equal}
-
-///|
 pub extend ShareProgress with ToJson::{to_json}
 
 ///|
-pub extend ShareProgress with FromJson::{from_json}
-
-///|
-pub extend SessionShareProgress with Debug::{to_repr}
-
-///|
-pub extend SessionShareProgress with Eq::{equal, not_equal}
-
-///|
 pub extend SessionShareProgress with ToJson::{to_json}
-
-///|
-pub extend SessionShareProgress with FromJson::{from_json}
 
 ///|
 /// Preserve the window-local tagged progress format. Stage payload fields are
@@ -215,25 +188,7 @@ pub impl ToJson for SessionSharePayload with fn to_json(self) {
 }
 
 ///|
-pub extend ShareAuthorization with Eq::{equal, not_equal}
-
-///|
-pub extend ShareAuthorization with Debug::{to_repr}
-
-///|
-pub extend SessionSharePayload with Eq::{equal, not_equal}
-
-///|
-pub extend SessionSharePayload with Debug::{to_repr}
-
-///|
-pub extend ShareAuthorization with FromJson::{from_json}
-
-///|
 pub extend ShareAuthorization with ToJson::{to_json}
-
-///|
-pub extend SessionSharePayload with FromJson::{from_json}
 
 ///|
 pub extend SessionSharePayload with ToJson::{to_json}
@@ -271,15 +226,6 @@ pub impl ToJson for FileSharePayload with fn to_json(self) {
     "authorization": self.authorization.to_json(),
   }
 }
-
-///|
-pub extend FileSharePayload with Eq::{equal, not_equal}
-
-///|
-pub extend FileSharePayload with Debug::{to_repr}
-
-///|
-pub extend FileSharePayload with FromJson::{from_json}
 
 ///|
 pub extend FileSharePayload with ToJson::{to_json}

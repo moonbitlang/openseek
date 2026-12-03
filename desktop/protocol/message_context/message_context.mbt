@@ -21,12 +21,6 @@ pub(all) enum Context {
 }
 
 ///|
-pub extend Context with Eq::{equal, not_equal}
-
-///|
-pub extend Context with @debug.Debug::{to_repr}
-
-///|
 fn attribute(text : String) -> String {
   let output = StringBuilder()
   for char in text {

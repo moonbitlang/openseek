@@ -152,61 +152,16 @@ pub impl ToJson for SessionArtifactsChangedPayload with fn to_json(self) {
 }
 
 ///|
-pub extend SessionArtifactType with Eq::{equal, not_equal}
-
-///|
-pub extend SessionArtifactType with Debug::{to_repr}
-
-///|
 pub extend SessionArtifactType with ToJson::{to_json}
-
-///|
-pub extend SessionArtifactType with FromJson::{from_json}
-
-///|
-pub extend SessionArtifact with Eq::{equal, not_equal}
-
-///|
-pub extend SessionArtifact with Debug::{to_repr}
 
 ///|
 pub extend SessionArtifact with ToJson::{to_json}
 
 ///|
-pub extend SessionArtifact with FromJson::{from_json}
-
-///|
-pub extend SessionArtifacts with Eq::{equal, not_equal}
-
-///|
-pub extend SessionArtifacts with Debug::{to_repr}
-
-///|
 pub extend SessionArtifacts with ToJson::{to_json}
-
-///|
-pub extend SessionArtifacts with FromJson::{from_json}
-
-///|
-pub extend SessionArtifactRemovePayload with Eq::{equal, not_equal}
-
-///|
-pub extend SessionArtifactRemovePayload with Debug::{to_repr}
 
 ///|
 pub extend SessionArtifactRemovePayload with ToJson::{to_json}
 
 ///|
-pub extend SessionArtifactRemovePayload with FromJson::{from_json}
-
-///|
-pub extend SessionArtifactsChangedPayload with Eq::{equal, not_equal}
-
-///|
-pub extend SessionArtifactsChangedPayload with Debug::{to_repr}
-
-///|
 pub extend SessionArtifactsChangedPayload with ToJson::{to_json}
-
-///|
-pub extend SessionArtifactsChangedPayload with FromJson::{from_json}

@@ -10,13 +10,4 @@ pub impl ToJson for AppSystemAppearanceReply with fn to_json(self) {
 }
 
 ///|
-pub extend AppSystemAppearanceReply with Debug::{to_repr}
-
-///|
-pub extend AppSystemAppearanceReply with Eq::{equal, not_equal}
-
-///|
-pub extend AppSystemAppearanceReply with FromJson::{from_json}
-
-///|
 pub extend AppSystemAppearanceReply with ToJson::{to_json}

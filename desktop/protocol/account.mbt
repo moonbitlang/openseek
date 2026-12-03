@@ -100,37 +100,13 @@ pub impl ToJson for RemoteAccessPayload with fn to_json(self) {
 }
 
 ///|
-pub extend AccountUser with Eq::{equal, not_equal}
-
-///|
-pub extend AccountUser with FromJson::{from_json}
-
-///|
 pub extend AccountUser with ToJson::{to_json}
-
-///|
-pub extend AccountSession with Eq::{equal, not_equal}
-
-///|
-pub extend AccountSession with FromJson::{from_json}
 
 ///|
 pub extend AccountSession with ToJson::{to_json}
 
 ///|
-pub extend AccountSessionReply with Eq::{equal, not_equal}
-
-///|
-pub extend AccountSessionReply with FromJson::{from_json}
-
-///|
 pub extend AccountSessionReply with ToJson::{to_json}
-
-///|
-pub extend RemoteAccessPayload with Eq::{equal, not_equal}
-
-///|
-pub extend RemoteAccessPayload with FromJson::{from_json}
 
 ///|
 pub extend RemoteAccessPayload with ToJson::{to_json}
@@ -158,12 +134,6 @@ pub impl ToJson for SessionSnapshot with fn to_json(self) {
 }
 
 ///|
-pub extend SessionSnapshot with Eq::{equal, not_equal}
-
-///|
-pub extend SessionSnapshot with FromJson::{from_json}
-
-///|
 pub extend SessionSnapshot with ToJson::{to_json}
 
 ///|
@@ -187,12 +157,6 @@ pub impl FromJson for SnapshotSavePayload with fn from_json(json, path) {
 pub impl ToJson for SnapshotSavePayload with fn to_json(self) {
   { "session": self.session, "html": self.html }
 }
-
-///|
-pub extend SnapshotSavePayload with Eq::{equal, not_equal}
-
-///|
-pub extend SnapshotSavePayload with FromJson::{from_json}
 
 ///|
 pub extend SnapshotSavePayload with ToJson::{to_json}

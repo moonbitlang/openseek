@@ -23,13 +23,4 @@ pub impl ToJson for UiLanguagePreference with fn to_json(self) {
 }
 
 ///|
-pub extend UiLanguagePreference with FromJson::{from_json}
-
-///|
 pub extend UiLanguagePreference with ToJson::{to_json}
-
-///|
-pub extend UiLanguagePreference with Eq::{equal, not_equal}
-
-///|
-pub extend UiLanguagePreference with Debug::{to_repr}
