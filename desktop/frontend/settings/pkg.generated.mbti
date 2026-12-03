@@ -15,6 +15,7 @@ pub(all) enum Message {
   DevicePageDescription(String, String)
   RegisterServer(String)
   UpdateTo(String)
+  DownloadUpdate(String)
   RestartToInstall(String)
   CannotInstallUpdate(String)
   InstallInterrupted(String)
@@ -130,11 +131,15 @@ pub(all) enum Message {
   QuotaPeriodWeekly
   QuotaPeriodMonthly
   QuotaPeriodTotal
+  QuotaAvailableCredits(String)
+  QuotaAvailableCreditsWithExpiry(String, String)
   OpenRouterBalanceDescription
   OpenRouterUncapped
   LowBalanceNotice(String, String)
   ExhaustedBalanceNotice(String)
   QuotaDisabledNotice
+  LowCreditsNotice(String)
+  ExhaustedCreditsNotice
   LowQuotaNotice(String, String)
   ExhaustedQuotaNotice(String)
   ViewBalance

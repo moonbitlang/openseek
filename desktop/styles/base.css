@@ -189,6 +189,10 @@ samp,
   box-shadow: var(--shadow-surface);
 }
 
+.menu-surface.custom-select-menu {
+  background: var(--color-bg-select-option);
+}
+
 [id="conversation-transfer:actions"] {
   min-width: 140px;
 }
@@ -248,10 +252,14 @@ samp,
 }
 
 .menu-option:hover,
-.menu-option.selected,
+.menu-option.selected:not(.custom-select-option),
 [id="conversation-transfer:actions"] .action-menu-item:hover,
 [id="conversation-transfer:actions"] .action-menu-item:focus-visible {
   background: var(--color-bg-subtle);
+}
+
+.custom-select-option:hover {
+  background: var(--color-bg-select-option-hover);
 }
 
 .custom-select-option-label {

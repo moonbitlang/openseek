@@ -18,7 +18,7 @@ const signedIn = {
 async function installDesktop(page, { managed = false } = {}) {
   const app = new DesktopBrowserHarness(page);
   await app.install();
-  await page.route('https://cloud.moonbitlang.com/v1/me/preferences', route =>
+  await page.route('https://cloud.moonbit365.com/v1/me/preferences', route =>
     route.fulfill({ json: { allow_content_improvement: false } }));
   const environment = { ...signedIn, managed_by_env: true };
   const auth = { status: managed ? environment : signedOut, account: null, finishConnect: null, requests: app.requests, app };
@@ -47,7 +47,7 @@ async function installDesktop(page, { managed = false } = {}) {
   return auth;
 }
 
-test('account sign-in remains independent of the remote access toggle and signs out cleanly', async ({ page }) => {
+test('account sign-in remains independent of remote access and System FPS overlay persists across reload', async ({ page }) => {
   const auth = await installDesktop(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Connections', exact: true }).click();
@@ -83,24 +83,21 @@ test('account sign-in remains independent of the remote access toggle and signs 
   await expect(section.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
   await page.getByRole('tab', { name: 'Connections', exact: true }).click();
   await expect(toggle).toBeDisabled();
-});
 
-test('FPS overlay switch toggles with the keyboard and restores the saved preference', async ({ page }) => {
-  const auth = await installDesktop(page);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  // FPS overlay switch toggles with the keyboard and restores the saved preference.
   await page.getByRole('tab', { name: 'System', exact: true }).click();
-  const toggle = page.getByRole('switch', { name: 'FPS overlay', exact: true });
-  await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  await toggle.focus();
+  const fps = page.getByRole('switch', { name: 'FPS overlay', exact: true });
+  await expect(fps).toHaveAttribute('aria-checked', 'false');
+  await fps.focus();
   await page.keyboard.press('Space');
-  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(fps).toHaveAttribute('aria-checked', 'true');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.fps_overlay'))).toBe('true');
   await page.reload();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'System', exact: true }).click();
-  await expect(toggle).toHaveAttribute('aria-checked', 'true');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(fps).toHaveAttribute('aria-checked', 'true');
+  await fps.click();
+  await expect(fps).toHaveAttribute('aria-checked', 'false');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.fps_overlay'))).toBe('false');
 });
 

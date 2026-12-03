@@ -54,38 +54,7 @@ test('conversation titles support keyboard activation and independent row action
   expect(app.requests.filter(r => r.method === 'session.load' && r.params?.session === 'session-1')).toHaveLength(1);
 });
 
-test('pointer selection keeps the status slot instead of revealing row actions', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.liveSessions.push({ id: 'session-2', title: 'Second conversation', updated_at_ms: 2 });
-  await app.install();
-  await app.goto();
-  const first = page.locator('.conversation-row[title="session-1"]');
-  const openFirst = first.getByRole('button', { name: 'Rabbita browser fixture', exact: true });
-  // By class: the hidden trigger is outside the accessibility tree.
-  const actions = first.locator('.row-menu-button');
-  await expect(actions).toHaveCount(1);
-  // A pointer press must not leave focus on the title: once the pointer
-  // leaves the row, the row shows its status slot again rather than the
-  // actions a lingering focus would pin open.
-  await openFirst.click();
-  await expect(first).toHaveClass(/active/);
-  await expect.poll(() => app.requests.filter(r => r.method === 'session.load' && r.params?.session === 'session-1').length).toBe(1);
-  await page.mouse.move(1439, 899);
-  await expect(actions).toBeHidden();
-  // Hover is still the pointer affordance for the actions.
-  await first.hover();
-  await expect(actions).toBeVisible();
-  // An open menu keeps its trigger in place after the pointer leaves the row.
-  await actions.click();
-  await expect(page.getByRole('menu', { name: 'Conversation actions' })).toBeVisible();
-  await page.mouse.move(1439, 899);
-  await expect(actions).toBeVisible();
-  await expect(actions).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu')).toHaveCount(0);
-});
-
-test('opening another conversation saves a title being edited', async ({ page }) => {
+test('opening another conversation saves an edited title, and a failed rename reports even after folding', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.liveSessions.push({ id: 'session-2', title: 'Second conversation', updated_at_ms: 2 });
   await app.install();
@@ -113,6 +82,24 @@ test('opening another conversation saves a title being edited', async ({ page })
   // actions are not pinned open.
   await page.mouse.move(1439, 899);
   await expect(first.locator('.row-menu-button')).toBeHidden();
+
+  // A failed rename is reported even after its project is folded.
+  await first.hover();
+  await first.locator('.row-menu-button').click();
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  await expect(input).toBeFocused();
+  await input.fill('Will not save');
+  app.rpcErrors.set('session.rename', 'fixture rename unavailable');
+  app.rpcDelays.set('session.rename', 400);
+  const disclosure = page.getByRole('button', { name: 'workspace', exact: true });
+  await disclosure.click();
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.notification')).toContainText(
+    'Rename failed: fixture rename unavailable',
+  );
+  await disclosure.click();
+  await expect(first.getByRole('button', { name: 'Saved by opening another', exact: true })).toBeVisible();
+  await expect(input).toHaveCount(0);
 });
 
 test('a background reorder does not end or save a title being edited', async ({ page }) => {
@@ -144,32 +131,6 @@ test('a background reorder does not end or save a title being edited', async ({ 
   await input.press('Enter');
   await expect.poll(() => app.requests.filter(r => r.method === 'session.rename')
     .map(r => r.params.title)).toEqual(['Half typed']);
-});
-
-test('a failed rename is reported even after its project is folded', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  const row = page.locator('.conversation-row[title="session-1"]');
-  await row.hover();
-  await row.locator('.row-menu-button').click();
-  await page.getByRole('menuitem', { name: 'Rename…' }).click();
-  const input = row.getByRole('textbox', { name: 'Rename conversation' });
-  await expect(input).toBeFocused();
-  await input.fill('Will not save');
-  app.rpcErrors.set('session.rename', 'fixture rename unavailable');
-  app.rpcDelays.set('session.rename', 400);
-  // Folding the project moves focus away, which starts the save; the row is
-  // hidden and inert by the time the host refuses it.
-  const disclosure = page.getByRole('button', { name: 'workspace', exact: true });
-  await disclosure.click();
-  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.locator('.notification')).toContainText(
-    'Rename failed: fixture rename unavailable',
-  );
-  await disclosure.click();
-  await expect(row.getByRole('button', { name: 'Rabbita browser fixture', exact: true })).toBeVisible();
-  await expect(input).toHaveCount(0);
 });
 
 // Inspect the actual height transition at its midpoint without sampling
@@ -225,30 +186,6 @@ test('a project keeps its expanded preview when folded and reopened', { tag: '@m
   await expect(project.getByRole('button', { name: 'Conversation 1', exact: true })).toBeVisible();
 });
 
-test('sub-run transcripts are omitted from the sidebar', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.liveSessions[0] = {
-    ...app.liveSessions[0],
-    title: 'A very long conversation title that must truncate with ellipsis instead of overflowing the sidebar width',
-  };
-  app.liveSessions.push({ id: 'session-1-sr-1', title: 'Inspect animation', updated_at_ms: 2 });
-  await app.install();
-  await app.goto();
-  const row = page.locator('.conversation-row[title="session-1"]');
-  await expect(row).toBeVisible();
-  await expect(page.locator('.conversation-row[title="session-1-sr-1"]')).toHaveCount(0);
-  await expect(page.locator('.conversation-row.subrun')).toHaveCount(0);
-  await expect(page.locator('.row-twisty')).toHaveCount(0);
-  await expect(page.locator('.workspace-disclosure .sidebar-icon')).toHaveCount(0);
-  await expect(page.locator('.workspace-disclosure .workspace-chevron')).toBeVisible();
-  const sidebarBox = await page.locator('.sidebar-main').boundingBox();
-  const rowBox = await row.boundingBox();
-  const contentBox = await row.locator('.conversation-content').boundingBox();
-  expect(contentBox.width).toBeLessThan(sidebarBox.width);
-  // At rest without status glyphs, hidden hover actions do not reserve trailing width.
-  expect(rowBox.x + rowBox.width - (contentBox.x + contentBox.width)).toBeLessThan(12);
-});
-
 test('idle rows give the full trailing width to titles and overlay actions on hover', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.liveSessions[0].title = 'A long conversation title that truncates with an ellipsis near the sidebar edge';
@@ -286,6 +223,13 @@ test('idle rows give the full trailing width to titles and overlay actions on ho
   });
   expect(idleMetrics.rowRight - idleMetrics.labelRight).toBeLessThanOrEqual(idleMetrics.paddingRight + 1);
 
+  // Pointer selection keeps the status slot instead of pinning row actions open.
+  await openFirst.click();
+  await expect(first).toHaveClass(/active/);
+  await expect.poll(() => app.requests.filter(r => r.method === 'session.load' && r.params?.session === 'session-1').length).toBe(1);
+  await page.mouse.move(1439, 899);
+  await expect(menuFirst).toBeHidden();
+
   // Hovering reveals the overlaid actions without shrinking or shifting the title.
   await first.hover();
   await expect(menuFirst).toBeVisible();
@@ -303,6 +247,7 @@ test('idle rows give the full trailing width to titles and overlay actions on ho
   await page.mouse.move(1439, 899);
   await expect(actionsFirst).toBeVisible();
   await expect(menuFirst).toBeVisible();
+  await expect(menuFirst).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
 

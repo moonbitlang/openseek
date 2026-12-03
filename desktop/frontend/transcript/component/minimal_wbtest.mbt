@@ -1,18 +1,32 @@
 ///|
-test "minimal user boundaries group recorded and streaming assistant content" {
-  let input = Input(
+fn minimal_test_input(
+  items : Array[VisibleRow],
+  streaming_response? : String,
+  run? : @transcript.RunHeartbeat,
+) -> Input {
+  Input(
     minimal=true,
     source=OpenSeek,
     focused=@interop.ChannelId::Local,
-    active_session="messages-test",
+    active_session="minimal-test",
     current_project=None,
     projects=[],
     can_choose_project=false,
     project_menu_open=false,
     project_query="",
     root=None,
+    items~,
+    run?,
+    streaming_response~,
+    streaming_identity="live",
+  )
+}
+
+///|
+test "minimal user boundaries group recorded and streaming assistant content" {
+  let input = minimal_test_input(
     // Text-only turns use the same User variant with an empty attachment list.
-    items=VisibleRow::history([
+    VisibleRow::history([
       {
         kind: User(content=Content([Text("First question")])),
         ts: None,
@@ -44,8 +58,7 @@ test "minimal user boundaries group recorded and streaming assistant content" {
         sequence: Some(3),
       },
     ]),
-    streaming_response=Some("Checking another file"),
-    streaming_identity="live",
+    streaming_response="Checking another file",
   )
   let blocks = input.minimal_blocks().to_array()
   assert_eq(blocks.length(), 4)
@@ -54,17 +67,20 @@ test "minimal user boundaries group recorded and streaming assistant content" {
     blocks[1].content
     is Minimal(
       Messages(
-        [{ content: Prose(..), .. }, { content: Activity(_), .. }],
-        active_group=None,
+        [
+          { identity: "prose\u{0}s2", content: Prose(..), },
+          {
+            identity: "activity\u{0}prose\u{0}s2",
+            content: Activity(_, live_run=None),
+          },
+        ],
       ),
     ),
   )
   assert_true(blocks[2].content is Item(item={ kind: User(..), .. }, ..))
   assert_true(
     blocks[3].content
-    is Minimal(
-      Messages([{ content: Prose(live=true, ..), .. }], active_group=None),
-    ),
+    is Minimal(Messages([{ content: Prose(live=true, ..), .. }])),
   )
   // Subsequent deltas replace the text inside the same keyed message group.
   let updated = {
@@ -74,18 +90,33 @@ test "minimal user boundaries group recorded and streaming assistant content" {
     .minimal_blocks()
     .to_array()
   assert_eq(blocks[3].key.wire(), updated[3].key.wire())
-  let active_input = {
-    ..input,
-    items: [input.items[0], input.items[1]],
-    streaming_response: None,
+  let run : @transcript.RunHeartbeat = {
+    stage: Working,
+    step: Some(1),
+    started_ms: None,
+    tokens: 0,
   }
+  let active_input = minimal_test_input([input.items[0], input.items[1]], run~)
+  let active_blocks = active_input.minimal_blocks().to_array()
   assert_true(
-    active_input.minimal_blocks().to_array()[1].content
-    is Minimal(Messages(_, active_group=Some(_))),
+    active_blocks[1].content
+    is Minimal(
+      Messages(
+        [
+          { identity: "prose\u{0}s2", content: Prose(..), },
+          {
+            identity: "activity\u{0}prose\u{0}s2",
+            content: Activity(_, live_run=Some(_)),
+          },
+        ],
+      ),
+    ),
   )
-  // New streamed prose and explicit terminal events both retire the group.
+  assert_true(active_blocks[1].has_live_minimal_process())
+  // Streamed prose and explicit terminal events detach the live heartbeat while
+  // keeping the activity group under the exact same boundary-anchored identity.
   for
-    retired in [
+    next in [
       { ..active_input, streaming_response: Some("Next step"), },
       {
         ..active_input,
@@ -100,9 +131,22 @@ test "minimal user boundaries group recorded and streaming assistant content" {
         ],
       },
     ] {
+    let next_blocks = next.minimal_blocks().to_array()
+    assert_false(next_blocks[1].has_live_minimal_process())
     assert_true(
-      retired.minimal_blocks().to_array()[1].content
-      is Minimal(Messages(_, active_group=None)),
+      next_blocks[1].content
+      is Minimal(
+        Messages(
+          [
+            { identity: "prose\u{0}s2", content: Prose(..), },
+            {
+              identity: "activity\u{0}prose\u{0}s2",
+              content: Activity(_, live_run=None),
+            },
+            ..,
+          ],
+        ),
+      ),
     )
   }
 }
@@ -216,37 +260,31 @@ test "other minimal tools still prefer their result brief" {
   }
   let completed = MinimalCall::from_tool(call)
   assert_eq(completed.caption, "Read moon.mod")
-  assert_eq(
-    MinimalContent::Activity([Call(completed)]).summary(),
-    "Read moon.mod",
-  )
+  assert_eq(activity_summary_caption([Call(completed)]), "Read moon.mod")
 }
 
 ///|
 test "folded minimal summaries preview operations independent of their outcome" {
   let read : MinimalCall = {
-    call_id: "read",
+    key: "read",
     tool_name: "read",
     image_urls: [],
-    category: Some("Read files"),
     caption: "Read project files",
     status: Pending,
   }
   let script : MinimalCall = {
-    call_id: "script",
+    key: "script",
     tool_name: "mbtx",
     image_urls: [],
-    category: Some("Execute mbtx scripts"),
     caption: "Check project details",
     status: Pending,
   }
+  assert_true(latest_activity_call([Call(read), Call(script)]) == Some(script))
   assert_eq(
-    MinimalContent::Activity([Call(read), Call(script)]).summary(),
-    "Read project files · Check project details",
+    activity_summary_caption([Call(read), Call(script)]),
+    "Check project details",
   )
   let settled = { ..script, status: Succeeded, }
-  // A later result brief replaces the script description even without its
-  // own description argument. This is still concrete work, not a category.
   for (name, brief) in [("edit", "Edited main.mbt"), ("plan", "Updated plan")] {
     let next = MinimalCall::from_tool({
       children: [],
@@ -259,54 +297,41 @@ test "folded minimal summaries preview operations independent of their outcome" 
         brief=Some(brief),
       ),
     })
-    assert_eq(
-      MinimalContent::Activity([Call(settled), Call(next)]).summary(),
-      "Check project details · \{brief}",
-    )
+    assert_eq(activity_summary_caption([Call(settled), Call(next)]), brief)
   }
-  assert_eq(
-    MinimalContent::Activity([Call(read), Call(settled)]).summary(),
-    "Read project files · Check project details",
-  )
-  assert_eq(
-    MinimalContent::Activity([
-      Call({ ..read, status: Succeeded, }),
-      Call(settled),
-    ]).summary(),
-    "Read project files · Check project details",
-  )
+  for
+    entries in [
+      [MinimalActivity::Call(read), Call(settled)],
+      [Call({ ..read, status: Succeeded, }), Call(settled)],
+    ] {
+    assert_eq(activity_summary_caption(entries), "Check project details")
+  }
 }
 
 ///|
 test "tool group summaries preview all outcomes and track only pending status" {
   let pending : MinimalCall = {
-    call_id: "pending",
+    key: "pending",
     tool_name: "read",
     image_urls: [],
-    category: Some("Read files"),
     caption: "Read project files",
     status: Pending,
   }
   // A recorded snapshot is neither a pending call nor a successful outcome.
   let snapshot = ToolStatus::from_outcome(Snapshot(content="Recorded output"))
   assert_true(snapshot is Snapshot)
-  let snapshot_counts = MinimalToolStatus::from_activities([
-    Call({ ..pending, status: snapshot, }),
-  ])
-  assert_eq(snapshot_counts.pending, 0)
+  assert_false(has_pending_activity([Call({ ..pending, status: snapshot, })]))
   let failed = { ..pending, status: Failed, }
-  let group = MinimalContent::Activity([Call(failed), Call(pending)])
-  assert_eq(group.summary(), "Read project files · Read project files")
-  let status = MinimalToolStatus::from_activities(group.activities())
-  assert_eq(status.pending, 1)
-  assert_eq(group.summary(), "Read project files · Read project files")
-  // Count operations in order, including repeated captions and failed calls.
+  let items : Array[MinimalActivity] = [Call(failed), Call(pending)]
+  assert_eq(activity_summary_caption(items), "Read project files")
+  assert_true(has_pending_activity(items))
   for count in 0..<=4 {
     let calls : Array[MinimalActivity] = []
     for index in 0..<count {
       calls.push(
         Call({
           ..pending,
+          key: "op-\{index}",
           caption: "Operation \{index + 1}",
           status: if index == 3 {
             Failed
@@ -317,13 +342,11 @@ test "tool group summaries preview all outcomes and track only pending status" {
       )
     }
     assert_eq(
-      MinimalContent::Activity(calls).summary(),
-      match count {
-        0 => "View activity"
-        1 => "Operation 1"
-        2 => "Operation 1 · Operation 2"
-        3 => "Operation 1 · Operation 2 · Operation 3"
-        _ => "Operation 1 · Operation 2 · Operation 3 · …"
+      activity_summary_caption(calls),
+      if count == 0 {
+        "View activity"
+      } else {
+        "Operation \{count}"
       },
     )
   }
@@ -336,52 +359,21 @@ test "background notices do not count as failed tools or replace pending descrip
     text="Background task failed",
     error=true,
   )
-  assert_eq(MinimalContent::Activity([notice]).summary(), "View activity")
-  let status = MinimalToolStatus::from_activities([notice])
-  assert_eq(status.pending, 0)
+  assert_eq(activity_summary_caption([notice]), "View activity")
+  assert_true(latest_activity_call([notice]) is None)
+  assert_false(has_pending_activity([notice]))
   let call : MinimalCall = {
-    call_id: "wait",
+    key: "wait",
     tool_name: "job_wait",
     image_urls: [],
-    category: None,
     caption: "Inspect the background task output",
     status: Pending,
   }
+  assert_true(latest_activity_call([Call(call), notice]) == Some(call))
   assert_eq(
-    MinimalContent::Activity([Call(call), notice]).summary(),
-    "View activity",
+    activity_summary_caption([Call(call), notice]),
+    "Inspect the background task output",
   )
-  assert_eq(
-    MinimalContent::Activity([Call({ ..call, status: Succeeded, }), notice]).summary(),
-    "View activity",
-  )
-}
-
-///|
-test "job coordination does not take up captions in a work summary" {
-  let entries : Array[MinimalActivity] = []
-  for name in ["read", "job_wait", "job_output", "job_stop", "mbtx"] {
-    let call : @transcript.ToolCall = {
-      children: [],
-      call_id: name,
-      name,
-      arguments: None,
-      outcome: Done(
-        content=Content([Text("")]),
-        is_error=false,
-        brief=Some(name),
-      ),
-    }
-    entries.push(Call(MinimalCall::from_tool(call)))
-  }
-  entries.push(
-    Notice(
-      identity="finished-notice",
-      text="background job finished",
-      error=false,
-    ),
-  )
-  assert_eq(MinimalContent::Activity(entries).summary(), "read · mbtx")
 }
 
 ///|
@@ -400,80 +392,6 @@ test "a minimal shell caption never repeats the command line brief" {
     ),
   }
   assert_eq(MinimalCall::from_tool(call).caption, "shell")
-}
-
-///|
-test "OpenSeek and Codex web search names share the search activity" {
-  for name in ["web_search", "webSearch"] {
-    let call : @transcript.ToolCall = {
-      children: [],
-      call_id: "search",
-      name,
-      arguments: None,
-      outcome: Done(
-        content=Content([Text("results")]),
-        is_error=false,
-        brief=Some("Search results"),
-      ),
-    }
-    assert_eq(MinimalCall::from_tool(call).category, Some("Search the web"))
-  }
-}
-
-///|
-test "registered built-ins and normalized operations have deliberate categories" {
-  // The OpenSeek registry, child submit tools, and Codex adapter are the
-  // sources of these names. Foreign names remain foreign even when they end
-  // in a built-in operation's name.
-  let cases = [
-    ("read", Some("Read files")),
-    ("edit", Some("Edit files")),
-    ("multi_edit", Some("Edit files")),
-    ("write", Some("Write files")),
-    ("remove", Some("Remove files")),
-    ("mbtx", Some("Execute mbtx scripts")),
-    ("shell", Some("Execute commands")),
-    ("image", Some("View images")),
-    ("read_image", Some("View images")),
-    ("imageView", Some("View images")),
-    ("imageGeneration", Some("Generate images")),
-    ("enteredReviewMode", Some("Review code")),
-    ("exitedReviewMode", Some("Review code")),
-    ("spawn_agent", Some("Create subagents")),
-    ("review", Some("Create subagents")),
-    ("wait_agent", Some("Wait for subagents")),
-    ("send_input", Some("Send messages to subagents")),
-    ("send_message", Some("Send messages to subagents")),
-    ("resume_agent", Some("Resume subagents")),
-    ("followup_task", Some("Assign subagent tasks")),
-    ("interrupt_agent", Some("Stop subagents")),
-    ("close_agent", Some("Close subagents")),
-    ("list_agents", Some("List subagents")),
-    ("submit_result", Some("Submit results")),
-    ("submit_answer", Some("Submit results")),
-    ("submit_pattern_repair", Some("Submit results")),
-    ("submit_review", Some("Submit reviews")),
-    ("plan", Some("Update plan")),
-    ("goal", Some("Update goal")),
-    ("finish", None),
-    ("job_wait", None),
-    ("job_output", None),
-    ("job_stop", None),
-    ("sleep", None),
-    ("mcp__example__web_search", Some("Other tool calls")),
-    ("dynamic__example__edit", Some("Other tool calls")),
-    ("unknown", Some("Other tool calls")),
-  ]
-  for (name, expected) in cases {
-    let call : @transcript.ToolCall = {
-      children: [],
-      call_id: name,
-      name,
-      arguments: None,
-      outcome: Pending(output=None),
-    }
-    assert_eq(MinimalCall::from_tool(call).category, expected)
-  }
 }
 
 ///|
@@ -511,9 +429,7 @@ test "minimal prose keeps the durable completion stamp only when finished" {
   guard input.minimal_blocks().to_array()
     is [
       {
-        content: Minimal(
-          Messages([{ content: Prose(completed_at~, ..), .. }], ..),
-        ),
+        content: Minimal(Messages([{ content: Prose(completed_at~, ..), .. }])),
         ..
       },
     ] else {
@@ -526,7 +442,7 @@ test "minimal prose keeps the durable completion stamp only when finished" {
     is [
       {
         content: Minimal(
-          Messages([{ content: Prose(completed_at~, live~, ..), .. }], ..),
+          Messages([{ content: Prose(completed_at~, live~, ..), .. }]),
         ),
         ..
       },
@@ -617,10 +533,7 @@ test "a final answer removes the preceding process from minimal mode" {
         { content: Item(item={ kind: User(..), .. }, ..), .. },
         {
           content: Minimal(
-            Messages(
-              [{ content: Prose(text~, finished=true, ..), .. }],
-              active_group=None,
-            ),
+            Messages([{ content: Prose(text~, finished=true, ..), .. }]),
           ),
           ..
         },
@@ -650,13 +563,58 @@ test "a final answer removes the preceding process from minimal mode" {
           Messages(
             [
               { content: Prose(finished=false, ..), .. },
-              { content: Activity(_), .. },
+              { content: Activity(_, live_run=None), .. },
             ],
-            active_group=None,
           ),
         ),
         ..
       },
     ],
+  )
+}
+
+///|
+test "minimal activity group keys anchor to non-activity boundaries" {
+  let user : @transcript.TranscriptItem = {
+    kind: User(content=Content([Text("Run")])),
+    ts: None,
+    sequence: Some(1),
+  }
+  let notice = (seq : Int32) => {
+    (
+      {
+        kind: Notice(
+          label="runtime notice",
+          brief=Some("n\{seq}"),
+          is_error=false,
+          body=None,
+        ),
+        ts: None,
+        sequence: Some(seq),
+      } : @transcript.TranscriptItem)
+  }
+  assert_true(
+    minimal_test_input(
+      VisibleRow::history([
+        user,
+        notice(2),
+        { kind: Summary("cp"), ts: None, sequence: Some(3), },
+        notice(4),
+        { kind: TurnEnd, ts: None, sequence: Some(5), },
+        notice(6),
+      ]),
+    )
+    .minimal_blocks()
+    .to_array()[1].content
+    is Minimal(
+      Messages(
+        [
+          { identity: "activity", content: Activity(_, ..), },
+          { identity: "summary\u{0}s3", content: ContextSummary(_), },
+          { identity: "activity\u{0}summary\u{0}s3", content: Activity(_, ..), },
+          { identity: "activity\u{0}turn\u{0}s5", content: Activity(_, ..), },
+        ],
+      ),
+    ),
   )
 }

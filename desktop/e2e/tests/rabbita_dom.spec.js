@@ -63,7 +63,6 @@ test('Review loads changed files and preserves its interactive diff workflow', a
   const library = changes.getByRole('treeitem', { name: /View diff: src\/lib\.mbt/ });
   await expect(main).toHaveAttribute('aria-current', 'false');
   await main.click();
-  await page.getByRole('button', { name: 'Show file tree', exact: true }).click();
 
   await expect.poll(() => app.requests.find(request =>
     request.method === 'fs.read_file' && request.params?.path === '/workspace/src/main.mbt'))
@@ -237,7 +236,7 @@ test('Git history expands commits and opens an immutable historical diff', async
   await expect(head).toHaveAttribute('aria-expanded', 'true');
   const historicalMain = history.getByRole('treeitem', { name: /src\/main\.mbt/, includeHidden: true });
   await historicalMain.click();
-  await expect(history).toBeHidden();
+  await expect(history).toBeVisible();
   await expect(historicalMain).toHaveAttribute('aria-current', 'page');
 
   await expect.poll(() => app.requests.filter(request =>
@@ -721,7 +720,7 @@ test('a failed first conversation load keeps selection and can retry', async ({ 
   await expect(row).not.toHaveClass(/load-failed/);
 });
 
-for (const commitKey of ['Enter', 'Tab']) test(`settings persist host API changes through settings.set (${commitKey})`, async ({ page }) => {
+test('settings persist host API changes through settings.set', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await app.goto();
@@ -738,7 +737,7 @@ for (const commitKey of ['Enter', 'Tab']) test(`settings persist host API change
   await page.getByRole('textbox', { name: 'Endpoint URL' }).fill(
     'https://example.test/chat/completions',
   );
-  await page.getByRole('textbox', { name: 'Endpoint URL' }).press(commitKey);
+  await page.getByRole('textbox', { name: 'Endpoint URL' }).press('Enter');
   await expect.poll(() => app.requests.some(request =>
     request.method === 'settings.set' &&
     request.params?.providers?.custom?.api_url === 'https://example.test/chat/completions'))

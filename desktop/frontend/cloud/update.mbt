@@ -505,7 +505,7 @@ pub fn update(
           metadata_saves.remove(id)
         }
       }
-      let history : Array[@cmd.Cmd] = []
+      let history : Array[@cmd.Cmd] = [next.cache_titles(token, sessions)]
       for session in sessions {
         if session.archived && !state.is_archived(session.id) {
           let (archived, command) = next.fence_archived_history(
@@ -552,7 +552,7 @@ pub fn update(
         } else {
           Some({
             id: entry.session,
-            title: Some(entry.label),
+            title: entry.title,
             updated_at: None,
             pull_requests: [],
             generating: false,
@@ -775,7 +775,12 @@ pub fn update(
         (next, @cmd.none)
       }
       let (next, command) = next.list(token, emit)
-      (next, @cmd.batch([history, command]), None)
+      let titles = if save.edit is Rename(_) {
+        next.cache_titles(token, sessions)
+      } else {
+        @cmd.none
+      }
+      (next, @cmd.batch([history, titles, command]), None)
     }
     EditFailed(epoch, id, request, error) => {
       guard epoch == state.epoch &&

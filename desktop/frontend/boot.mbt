@@ -521,7 +521,7 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     conversation,
   }
   {
-    update: self.emit(UpdateClicked),
+    update: self.emit(SelfUpdate(ActionClicked)),
     search: @cmd.Emit(msg => self.emit(SessionSearch(msg))),
     open_schedules: self.emit(OpenSchedules),
     open_skills: self.emit(OpenSkills),
@@ -726,7 +726,7 @@ fn main {
           )
         }
         match model.select_menu {
-          Some(ProjectMenu) =>
+          Some(ProjectMenu(..)) =>
             subs.push(
               @dismiss.on_outside_click(
                 "empty-project-menu-dismiss",
@@ -894,7 +894,7 @@ fn main {
           }),
           choose_project: emit.map(project => ProjectMenuProjectChosen(project)),
           new_project: emit(AddProjectRequested),
-          toggle_project_menu: emit(ToggleSelectMenu(ProjectMenu)),
+          toggle_project_menu: emit(ToggleSelectMenu(ProjectMenu(query=""))),
           dismiss_project_menu: emit(CloseSelectMenu),
           project_query_changed: emit.map(query => {
             ProjectMenuQueryChanged(query)
@@ -1237,7 +1237,7 @@ fn main {
     let api = api_settings_value(state, device)
     let management = management_dialogs(state, device, api, emit)
     let api_setup = state
-      .map(model => model.api_setup_open)
+      .map(model => model.api_setup.is_open())
       .switch_by(
         open => {
           if open {

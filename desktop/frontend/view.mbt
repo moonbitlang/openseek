@@ -630,18 +630,6 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
     }
   }
   let work_sections = self.work_sidebar_sections()
-  // The Account menu tracks the automatic download and offers a restart
-  // once the release is staged.
-  let update_label : String? = match self.update_ux {
-    UpdateAvailable(installable=true, ..) =>
-      Some(shell_text(self.locale, UpdateLabel))
-    DownloadingUpdate(progress~, ..) =>
-      Some(progress.sidebar_label(locale=self.locale))
-    UpdateReady(..) | ConfirmingRestart(..) =>
-      Some(shell_text(self.locale, RestartToUpdateLabel))
-    RestartingForUpdate(..) => Some(shell_text(self.locale, RestartingLabel))
-    _ => None
-  }
   @sidebar.Input::{
     search: self.session_search,
     search_state: self.sidebar_search_state(work_sections),
@@ -653,8 +641,8 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
     skills_available: self.has_host() || self.account is Some(_),
     chat_sections: self.chat_sidebar_sections(),
     work_sections,
-    update_label,
-    update_enabled: self.update_ux is (UpdateAvailable(..) | UpdateReady(..)),
+    update_label: self.self_update.sidebar_label(locale=self.locale),
+    update_enabled: self.self_update.sidebar_enabled(),
     settings_active: self.management_dialog is Some(Settings(_)),
     downloads: self.show_app_downloads(),
     account: self.sidebar_account(),
@@ -1118,125 +1106,10 @@ fn remote_access_settings(
   }
 
   @ui.form_section(
-    @icons.icon_vm_connect,
+    icon=@icons.icon_vm_connect,
     @settings.text(locale, RemoteAccess),
     rows,
   )
-}
-
-///|
-/// The Settings check-for-updates row: the last check's outcome — status
-/// text, a download's progress, the restart button once a release is
-/// staged, or the accent Update button a failed download restored — on the
-/// left, the Check button on the right.
-fn update_check_controls(
-  dispatch : @cmd.Emit[Msg],
-  locale : @i18n.Locale,
-  update_ux : UpdateUx,
-) -> Array[@html.Html] {
-  let controls : Array[@html.Html] = []
-  match update_ux {
-    UpdateUnknown => ()
-    CheckingForUpdate =>
-      controls.push(
-        @html.span(
-          class="update-status",
-          @settings.text(locale, CheckingUpdate),
-        ),
-      )
-    UpToDate =>
-      controls.push(
-        @html.span(class="update-status", @settings.text(locale, UpToDate)),
-      )
-    UpdateAvailable(version~, installable~) =>
-      if installable {
-        controls.push(
-          @html.button(
-            class="button primary",
-            on_click=dispatch(UpdateClicked),
-            @settings.text(locale, UpdateTo(version)),
-          ),
-        )
-      } else {
-        controls.push(
-          @html.span(
-            class="update-status",
-            @settings.text(locale, CannotInstallUpdate(version)),
-          ),
-        )
-        controls.push(
-          @html.a(
-            class="button secondary setting-link",
-            href=@downloads.ReleasesUrl,
-            escape=true,
-            target=Blank,
-            rel="noopener",
-            @sidebar_messages.text(locale, DownloadApps),
-          ),
-        )
-      }
-    UpdateReady(version~) =>
-      // The release is staged; this button is the restart the flow waits for.
-      controls.push(
-        @html.button(
-          class="button primary",
-          on_click=dispatch(UpdateClicked),
-          @settings.text(locale, RestartToInstall(version)),
-        ),
-      )
-    ConfirmingRestart(version~) =>
-      // The interrupt modal is up over this row; keep the button visible
-      // behind it so the row does not blink while the user decides.
-      controls.push(
-        @html.button(
-          class="button primary",
-          @settings.text(locale, RestartToInstall(version)),
-        ),
-      )
-    DownloadingUpdate(version~, progress~) => {
-      let (fill_class, fill_style) = match progress.percentage() {
-        Some(percent) =>
-          ("update-progress-fill", ["--progress-width: \{percent}%"])
-        None => ("update-progress-fill indeterminate", [])
-      }
-      controls.push(
-        @html.div(class="update-progress", [
-          @html.span(
-            class="update-status",
-            progress.status_text(version, locale~),
-          ),
-          // The runtime supplies only the measured percentage. CSS owns the
-          // width property and appearance; the adjacent text is the
-          // accessible progress value.
-          @html.div(class="update-progress-track", [
-            @html.div(class=fill_class, style=fill_style, ""),
-          ]),
-        ]),
-      )
-    }
-    RestartingForUpdate(version~) =>
-      controls.push(
-        @html.span(
-          class="update-status",
-          @settings.text(locale, RestartingVersion(version)),
-        ),
-      )
-    UpdateCheckFailed(message~) =>
-      controls.push(@html.span(class="update-status update-error", message))
-  }
-  controls.push(
-    @html.button(
-      class="button secondary",
-      disabled=update_ux
-        is (CheckingForUpdate
-        | DownloadingUpdate(..)
-        | UpdateReady(..)
-        | RestartingForUpdate(..)),
-      on_click=dispatch(CheckForUpdates),
-      @settings.text(locale, CheckUpdates),
-    ),
-  )
-  controls
 }
 
 ///|
@@ -1448,75 +1321,74 @@ fn api_settings_rows(
   // The key lives on the host and is never echoed back — the page only
   // knows one is saved; saving a new one overwrites it.
   {
-    let is_moonbit365 = model.provider is MoonBit365
-    let key_label = match model.provider {
-      Deepseek | MoonBit365 => @settings.text(model.locale, DeepseekApiKey)
-      Glm => @settings.text(model.locale, GlmApiKey)
-      OpenRouter => @settings.text(model.locale, OpenRouterApiKey)
-      Custom => @settings.text(model.locale, CustomApiKey)
+    let key_label : @settings.Message? = match model.provider {
+      Deepseek => Some(DeepseekApiKey)
+      Glm => Some(GlmApiKey)
+      OpenRouter => Some(OpenRouterApiKey)
+      Custom => Some(CustomApiKey)
+      MoonBit365 => None
     }
     rows.push(
-      @ui.form_row(
-        key_label,
-        [
-          @html.input(
-            class="setting-input field-surface",
-            input_type=@html.InputType::Password,
-            value=model.setup_api_key,
-            placeholder=if model.key_saved {
-              @settings.text(model.locale, SavedKey)
-            } else {
-              "sk-..."
-            },
-            on_input=dispatch.map(value => SetupApiKeyChanged(value)),
-            attrs=@html.Attrs::build()
-              .aria_label(@settings.text(model.locale, ApiKey))
-              .data_set("focus-owner", "")
-              .disabled(!settings_loaded),
-          ),
-          api_key_actions(dispatch, model, settings_loaded~),
-        ],
-        desc=@settings.text(model.locale, KeyStorageDescription),
-        stack=true,
-        hidden=is_moonbit365,
-      ),
-    )
-    rows.push(
-      @ui.form_row(
-        @settings.text(model.locale, Account),
-        [
-          @html.span(
-            class="form-row-description",
-            if model.key_saved {
-              @settings.text(model.locale, MoonBit365AccountSignedIn)
-            } else {
-              @settings.text(model.locale, MoonBit365AccountSignIn)
-            },
-          ),
-          @html.div(class="api-key-actions", [
-            connection_probe_status_line(model),
-            @html.div(
-              class="api-key-buttons",
-              if model.key_saved {
-                [connection_test_button(dispatch, model, compact=false)]
+      if key_label is Some(label) {
+        @ui.form_row(
+          @settings.text(model.locale, label),
+          [
+            @html.input(
+              class="setting-input field-surface",
+              input_type=@html.InputType::Password,
+              value=model.setup_api_key,
+              placeholder=if model.key_saved {
+                @settings.text(model.locale, SavedKey)
               } else {
-                [
-                  @html.button(
-                    class="button primary",
-                    type_="button",
-                    disabled=model.remote_connecting,
-                    on_click=dispatch(RemoteConnectClicked),
-                    @settings.text(model.locale, SignIn),
-                  ),
-                ]
+                "sk-..."
+              },
+              on_input=dispatch.map(value => SetupApiKeyChanged(value)),
+              attrs=@html.Attrs::build()
+                .aria_label(@settings.text(model.locale, ApiKey))
+                .data_set("focus-owner", "")
+                .disabled(!settings_loaded),
+            ),
+            api_key_actions(dispatch, model, settings_loaded~),
+          ],
+          desc=@settings.text(model.locale, KeyStorageDescription),
+          stack=true,
+        )
+      } else {
+        @ui.form_row(
+          @settings.text(model.locale, Account),
+          [
+            @html.span(
+              class="form-row-description",
+              if model.key_saved {
+                @settings.text(model.locale, MoonBit365AccountSignedIn)
+              } else {
+                @settings.text(model.locale, MoonBit365AccountSignIn)
               },
             ),
-          ]),
-        ],
-        desc=@settings.text(model.locale, MoonBit365AccountDescription),
-        stack=true,
-        hidden=!is_moonbit365,
-      ),
+            @html.div(class="api-key-actions", [
+              connection_probe_status_line(model),
+              @html.div(
+                class="api-key-buttons",
+                if model.key_saved {
+                  [connection_test_button(dispatch, model, compact=false)]
+                } else {
+                  [
+                    @html.button(
+                      class="button primary",
+                      type_="button",
+                      disabled=model.remote_connecting,
+                      on_click=dispatch(RemoteConnectClicked),
+                      @settings.text(model.locale, SignIn),
+                    ),
+                  ]
+                },
+              ),
+            ]),
+          ],
+          desc=@settings.text(model.locale, MoonBit365AccountDescription),
+          stack=true,
+        )
+      },
     )
     rows.push(api_balance_row(dispatch, model))
   }
@@ -1593,7 +1465,7 @@ fn engine_preferences_section(
     ),
   ]
   @ui.form_section(
-    @icons.icon_chip,
+    icon=@icons.icon_chip,
     @settings.text(locale, Engine),
     engine_rows,
   )
@@ -1844,7 +1716,7 @@ fn settings_general_group(
     ),
   ]
   @ui.form_section(
-    @icons.icon_settings_sliders,
+    icon=@icons.icon_settings_sliders,
     @settings.text(locale, General),
     rows,
   )
@@ -1856,19 +1728,23 @@ fn settings_diagnostics_group(
   locale : @i18n.Locale,
   fps_overlay_enabled : Bool,
 ) -> @html.Html {
-  @ui.form_section(@icons.icon_pulse, @settings.text(locale, Diagnostics), [
-    @ui.form_row(
-      @settings.text(locale, FpsOverlay),
-      [
-        @ui.switch_control(
-          enabled=fps_overlay_enabled,
-          label=@settings.text(locale, FpsOverlay),
-          on_click=dispatch(FpsOverlayChanged(!fps_overlay_enabled)),
-        ),
-      ],
-      desc=@settings.text(locale, FpsDescription),
-    ),
-  ])
+  @ui.form_section(
+    icon=@icons.icon_pulse,
+    @settings.text(locale, Diagnostics),
+    [
+      @ui.form_row(
+        @settings.text(locale, FpsOverlay),
+        [
+          @ui.switch_control(
+            enabled=fps_overlay_enabled,
+            label=@settings.text(locale, FpsOverlay),
+            on_click=dispatch(FpsOverlayChanged(!fps_overlay_enabled)),
+          ),
+        ],
+        desc=@settings.text(locale, FpsDescription),
+      ),
+    ],
+  )
 }
 
 ///|
@@ -1876,12 +1752,12 @@ fn settings_updates_group(
   dispatch : @cmd.Emit[Msg],
   locale : @i18n.Locale,
   app_version : String,
-  update_ux : UpdateUx,
+  self_update : @self_update.State,
 ) -> @html.Html {
-  @ui.form_section(icon_sync, @settings.text(locale, Updates), [
+  @ui.form_section(icon=icon_sync, @settings.text(locale, Updates), [
     @ui.form_row(
       @settings.text(locale, CheckUpdates),
-      update_check_controls(dispatch, locale, update_ux),
+      self_update.settings_controls(dispatch.map(m => SelfUpdate(m)), locale~),
       desc=@settings.text(locale, DesktopAppVersion(app_version)),
     ),
     @ui.form_row(@settings.text(locale, EngineVersion), [
@@ -2720,7 +2596,7 @@ fn view(
   } else {
     shell_text(model.locale, ShowPanel)
   }
-  let sidebar_toggle_label = if model.sidebar_open {
+  let sidebar_toggle_label = if model.sidebar_open() {
     @sidebar_messages.text(model.locale, HideSidebar)
   } else {
     @sidebar_messages.text(model.locale, ShowSidebar)
@@ -2819,7 +2695,10 @@ fn view(
       },
     ),
     artifact_followup_dialog(dispatch, model),
-    update_confirm_modal(locale=model.locale, dispatch, model.update_ux),
+    model.self_update.confirm_restart_modal(
+      dispatch.map(m => SelfUpdate(m)),
+      locale=model.locale,
+    ),
     @composer.worktree_archive_dialog(
       locale=model.locale,
       id="chat-worktree-archive-dialog",
@@ -2847,7 +2726,7 @@ fn view(
   if model.narrow {
     children.push(
       @html.div(
-        class=if model.sidebar_open {
+        class=if model.sidebar.drawer_open {
           "sidebar-backdrop open"
         } else {
           "sidebar-backdrop"
@@ -2896,7 +2775,7 @@ fn view(
       ),
     )
   }
-  @html.div(class=app_shell_class(model.sidebar_open), children)
+  @html.div(class=app_shell_class(model.sidebar_open()), children)
 }
 
 ///|
@@ -2915,50 +2794,6 @@ fn bridge_lost_overlay(
       @html.div(class="bridge-lost-body", message),
     ]),
   ])
-}
-
-///|
-/// The modal shown when restarting into a staged update would cut running
-/// conversations off: restarting tears the engine processes down mid-run.
-/// The backdrop and the Cancel button both keep the current version running,
-/// with the downloaded release parked for later.
-fn update_confirm_modal(
-  locale~ : @i18n.Locale = English,
-  dispatch : @cmd.Emit[Msg],
-  update : UpdateUx,
-) -> @html.Html {
-  @rui.dialog(
-    id="update-restart-dialog",
-    class="dialog-size-small",
-    show_close=false,
-    on_close=_ => dispatch(CancelUpdateRestart),
-    attrs=@html.Attrs::build().aria_labelledby("update-restart-title"),
-    if update is ConfirmingRestart(version~) {
-      [
-        @rui.dialog_header(
-          @rui.dialog_title(
-            id="update-restart-title",
-            dynamic_text(locale, DRestartQuestion(version)),
-          ),
-        ),
-        @html.div(shell_text(locale, InterruptForUpdate)),
-        @rui.dialog_footer([
-          @html.button(
-            class="button secondary",
-            on_click=@dialog.close("update-restart-dialog"),
-            shell_text(locale, KeepWorking),
-          ),
-          @html.button(
-            class="button primary",
-            on_click=dispatch(ConfirmUpdateRestart),
-            shell_text(locale, RestartNow),
-          ),
-        ]),
-      ]
-    } else {
-      []
-    },
-  )
 }
 
 ///|

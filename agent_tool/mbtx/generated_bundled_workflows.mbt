@@ -7050,7 +7050,8 @@ fn bundled_workflow(name : StringView) -> String? {
         (
           #|---
           #|import {
-          #|  "moonbitlang/openseek_tools@0.4.2" @openseek_tools,
+          #|  "moonbitlang/openseek_tools@0.4.2",
+          #|  "moonbitlang/core/argparse",
           #|  "moonbitlang/core/async",
           #|  "moonbitlang/core/async/process",
           #|  "moonbitlang/core/env",
@@ -7066,26 +7067,53 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// package makes the change in its own worktree, a fresh explore child
           #|/// reviews each change, and each accepted one is pushed and opened as its own
           #|/// pull request, never merged (docs/plans/simplify-swarm.md).
-          #|const Usage : String =
-          #|  #|usage: @builtin/simplify.mbtx [width] [--path DIR ...] [--scouts N] [--max-prs N]
-          #|  #|                              [--rounds N] [--pr | --no-pr] [--] [FOCUS...]
-          #|  #|
-          #|  #|Sweeps this repository's MoonBit packages for safe, obvious
-          #|  #|simplifications. Scouts list candidates, one worker per chosen package
-          #|  #|makes the change in its own worktree, a fresh reviewer reads each change,
-          #|  #|and each accepted change is pushed and opened as its own pull request.
-          #|  #|Run at the repository root. Publishing fetches the base from origin and
-          #|  #|requires gh authentication. Workers use isolated worktrees at that commit.
-          #|  #|Needs an OpenSeek session that can start subagents.
-          #|  #|
-          #|  #|--path DIR (repeatable) sweeps only packages under DIR. --scouts N runs N
-          #|  #|scouts (default and maximum 16). --max-prs N changes at most N packages
-          #|  #|per round (default and maximum 16). --rounds N consumes the ranked queue
-          #|  #|for up to N rounds (default and maximum 4), stopping when empty. A leading
-          #|  #|number sets both --scouts and --max-prs. --pr publishes accepted changes
-          #|  #|(the default). --no-pr keeps accepted changes on
-          #|  #|their local branches and reads cached origin refs (HEAD in a local-only
-          #|  #|repository). FOCUS, joined with spaces, is an emphasis for scouts and workers.
+          #|let simplify_command : @argparse.Command = @argparse.Command(
+          #|  "@builtin/simplify.mbtx",
+          #|  about=(
+          #|    #|Sweep MoonBit packages from the repository root with OpenSeek subagents.
+          #|    #|A leading width (1–16) sets both --scouts and --max-prs.
+          #|    #|Each accepted package gets its own pull request. Publishing fetches the base
+          #|    #|from origin and requires gh authentication. With --no-pr the sweep uses
+          #|    #|cached origin refs (HEAD in a local-only repository) and keeps local branches.
+          #|  ),
+          #|  flags=[
+          #|    @argparse.FlagArg(
+          #|      "pr",
+          #|      negatable=true,
+          #|      about="Publish accepted changes (default).",
+          #|    ),
+          #|  ],
+          #|  options=[
+          #|    @argparse.OptionArg(
+          #|      "path",
+          #|      action=Append,
+          #|      about="Sweep packages under this directory (repeatable).",
+          #|    ),
+          #|    @argparse.OptionArg(
+          #|      "scouts",
+          #|      action=Append,
+          #|      about="Number of scouts (1–16, default 16).",
+          #|    ),
+          #|    @argparse.OptionArg(
+          #|      "max-prs",
+          #|      action=Append,
+          #|      about="Packages to attempt per round (1–16, default 16).",
+          #|    ),
+          #|    @argparse.OptionArg(
+          #|      "rounds",
+          #|      action=Append,
+          #|      about="Maximum rounds (1–4, default 4).",
+          #|    ),
+          #|  ],
+          #|  positionals=[
+          #|    @argparse.PositionArg(
+          #|      "focus",
+          #|      num_args=@argparse.ValueRange(lower=0),
+          #|      allow_hyphen_values=true,
+          #|      about="Emphasis for scouts and workers. Use -- before literal numbers or options.",
+          #|    ),
+          #|  ],
+          #|)
           #|
           #|///|
           #|const MaxScouts : Int32 = 16
@@ -7117,6 +7145,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|clear, and never trade an invariant for fewer lines.
           #|  #|
           #|  #|## Worth doing
+          #|  #|- Use `moonbitlang/core/argparse` for a hand-written CLI option loop when
+          #|  #|  the command's help, errors, defaults, repeated options and literal
+          #|  #|  arguments after `--` can keep their existing behavior.
           #|  #|- Patterns that bind what a check guarded: `guard parts is [name, value]`,
           #|  #|  `if xs is [.., last] && last.ok`, `argv is ["env", ..]`,
           #|  #|  `[..s.split("=")] is [key, _, ..]`, string patterns such as
@@ -7181,85 +7212,112 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|confirms a method resolves on the receiver's type before you call it.
           #|
           #|///|
+          #|priv struct SweepOptions {
+          #|  paths : Array[String]
+          #|  scouts : Int32
+          #|  max_prs : Int32
+          #|  rounds : Int32
+          #|  publish : Bool
+          #|  focus : StringView
+          #|}
+          #|
+          #|///|
+          #|fn sweep_options(argv : ArrayView[String]) -> SweepOptions raise {
+          #|  let (width, args) = match argv {
+          #|    [n, .. rest] if n =~ re"^[0-9]+$" =>
+          #|      (Some(count("width", n, MaxScouts)), rest)
+          #|    _ => (None, argv)
+          #|  }
+          #|  let matches = @argparse.parse(simplify_command, argv=args)
+          #|  let values = (name : String) => matches.values.get_or_default(name, [])
+          #|  fn limit(name : String, maximum : Int32, fallback : Int32) -> Int32 raise {
+          #|    values(name).fold(init=fallback, (_, raw) => {
+          #|      count("--\{name}", raw, maximum)
+          #|    })
+          #|  }
+          #|  {
+          #|    paths: values("path").map(directory),
+          #|    scouts: limit("scouts", MaxScouts, width.unwrap_or(MaxScouts)),
+          #|    max_prs: limit("max-prs", MaxPrs, width.unwrap_or(MaxPrs)),
+          #|    rounds: limit("rounds", 4, 4),
+          #|    publish: matches.flags.get_or_default("pr", true),
+          #|    focus: values("focus").join(" ").trim(),
+          #|  }
+          #|}
+          #|
+          #|///|
+          #|test "simplify width, overrides, and literal focus" {
+          #|  let defaults = sweep_options([])
+          #|  assert_eq(defaults.scouts, 16)
+          #|  assert_eq(defaults.max_prs, 16)
+          #|  assert_eq(defaults.rounds, 4)
+          #|  assert_true(defaults.publish)
+          #|  let options = sweep_options([
+          #|    "3", "--scouts", "2", "--path", "./src/", "--path", "other dir", "--rounds",
+          #|    "4", "--rounds", "1", "--pr", "--no-pr", "parser", "--", "--help", "2",
+          #|  ])
+          #|  assert_eq(options.scouts, 2)
+          #|  assert_eq(options.max_prs, 3)
+          #|  assert_eq(options.paths, ["src", "other dir"])
+          #|  assert_eq(options.rounds, 1)
+          #|  assert_false(options.publish)
+          #|  assert_eq(options.focus, "parser --help 2")
+          #|  assert_eq(sweep_options(["--", "3"]).focus, "3")
+          #|}
+          #|
+          #|///|
           #|fn main {
-          #|  let paths : Array[String] = []
-          #|  let mut scouts = MaxScouts
-          #|  let mut max_prs = MaxPrs
-          #|  let mut rounds = 4
-          #|  let mut publish = true
-          #|  let words : Array[String] = []
-          #|  let args = match @env.args()[1:] {
-          #|    [n, .. rest] if !n.is_empty() && n.iter().all(c => c >= '0' && c <= '9') => {
-          #|      scouts = count("width", n, MaxScouts)
-          #|      max_prs = scouts
-          #|      rest
-          #|    }
-          #|    args => args
-          #|  }
-          #|  for args = args {
-          #|    match args {
-          #|      [] => break
-          #|      ["--help" | "-h", ..] => {
-          #|        println(Usage)
-          #|        return
-          #|      }
-          #|      ["--path", dir, .. rest] => {
-          #|        paths.push(directory(dir))
-          #|        continue rest
-          #|      }
-          #|      ["--scouts", value, .. rest] => {
-          #|        scouts = count("--scouts", value, MaxScouts)
-          #|        continue rest
-          #|      }
-          #|      ["--max-prs", value, .. rest] => {
-          #|        max_prs = count("--max-prs", value, MaxPrs)
-          #|        continue rest
-          #|      }
-          #|      ["--rounds", value, .. rest] => {
-          #|        rounds = count("--rounds", value, 4)
-          #|        continue rest
-          #|      }
-          #|      ["--pr" | "--no-pr" as mode, .. rest] => {
-          #|        publish = mode == "--pr"
-          #|        continue rest
-          #|      }
-          #|      ["--path" | "--scouts" | "--max-prs" | "--rounds" as flag] =>
-          #|        fail("\{flag} needs a value\n\{Usage}")
-          #|      ["--", .. rest] => {
-          #|        words.append(rest.to_owned())
-          #|        break
-          #|      }
-          #|      [word, .. rest] => {
-          #|        words.push(word)
-          #|        continue rest
-          #|      }
-          #|    }
-          #|  }
-          #|  let focus = words.join(" ").trim()
-          #|  // Preflight: everything that would stop the run is checked before any
-          #|  // child starts, so a run that cannot finish spends no tokens.
-          #|  let prefix = run("git", ["rev-parse", "--show-prefix"]).trim()
-          #|  guard prefix.is_empty() else {
-          #|    fail(
-          #|      "run this from the repository root, not \{prefix}: workers' worktrees are made from the session's workspace, which must be the root",
-          #|    )
-          #|  }
-          #|  let (base, head, target) = sweep_base(publish)
-          #|  println("base=\{base} commit=\{head}")
-          #|  let packages = inventory(paths, head)
-          #|  guard packages is [_, ..] else {
-          #|    fail("no MoonBit package with source files to sweep")
-          #|  }
-          #|  // Scout.
-          #|  let groups = slices(packages, scouts)
-          #|  let launches : Array[Launch] = []
-          #|  let mut scouts_live : Array[String] = []
+          #|  let options = sweep_options(@env.args()[1:])
+          #|  let (head, target, packages) = prepare_sweep(options)
           #|  let slots : Slots = {
           #|    total: MaxPrs,
           #|    workers: MaxPrs,
           #|    starts: 0,
           #|    refusals: 0,
           #|  }
+          #|  let failures : Array[String] = []
+          #|  let groups = slices(packages, options.scouts)
+          #|  let launches = run_scouts(groups, options.focus, head, slots)
+          #|  let (found, scout_tokens) = collect_scout_reports(groups, launches, failures)
+          #|  let queue = rank_packages(packages, found)
+          #|  let (started, round_tokens) = run_rounds(
+          #|    queue, options, head, target, slots, failures,
+          #|  )
+          #|  report(packages, started, failures, scout_tokens + round_tokens)
+          #|}
+          #|
+          #|///|
+          #|/// Pin the base and select packages before spending tokens on scouts.
+          #|async fn prepare_sweep(
+          #|  options : SweepOptions,
+          #|) -> (String, Target?, Array[Package]) {
+          #|  let prefix = run("git", ["rev-parse", "--show-prefix"]).trim()
+          #|  guard prefix.is_empty() else {
+          #|    fail(
+          #|      "run this from the repository root, not \{prefix}: workers' worktrees are made from the session's workspace, which must be the root",
+          #|    )
+          #|  }
+          #|  let (base, head, target) = sweep_base(options.publish)
+          #|  println("base=\{base} commit=\{head}")
+          #|  let packages = inventory(options.paths, head)
+          #|  guard packages is [_, ..] else {
+          #|    fail("no MoonBit package with source files to sweep")
+          #|  }
+          #|  (head, target, packages)
+          #|}
+          #|
+          #|///|
+          #|/// Start one scout per group while capacity allows, then wait for all live
+          #|/// scouts. Launches stay in group order so each report can be checked against
+          #|/// the packages assigned to its scout.
+          #|async fn run_scouts(
+          #|  groups : Array[Array[Package]],
+          #|  focus : StringView,
+          #|  head : StringView,
+          #|  slots : Slots,
+          #|) -> Array[Launch] {
+          #|  let launches : Array[Launch] = []
+          #|  let mut scouts_live : Array[String] = []
           #|  for index, group in groups {
           #|    if slots.refusals >= 2 {
           #|      break
@@ -7297,7 +7355,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    let ended = wait_any(scouts_live, slots)
           #|    scouts_live = scouts_live.filter(id => !ended.contains(id))
           #|  }
-          #|  let failures : Array[String] = []
+          #|  launches
+          #|}
+          #|
+          #|///|
+          #|/// Keep citations for files in the reporting scout's group. A partial set of
+          #|/// reports can feed the queue. If none arrive, the sweep ends here.
+          #|async fn collect_scout_reports(
+          #|  groups : Array[Array[Package]],
+          #|  launches : Array[Launch],
+          #|  failures : Array[String],
+          #|) -> (Array[Candidate], Int32) {
           #|  let mut tokens = 0
           #|  let found : Array[Candidate] = []
           #|  let mut reported = 0
@@ -7329,26 +7397,36 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  guard reported > 0 else {
           #|    fail("no scout reported: the sweep did not run (\{failures.join("; ")})")
           #|  }
-          #|  let queue = rank_packages(packages, found)
+          #|  (found, tokens)
+          #|}
+          #|
+          #|///|
+          #|/// Consume the ranked queue in rounds, reserving a reviewer start for every
+          #|/// worker. Return the packages whose workers started and the tokens spent.
+          #|async fn run_rounds(
+          #|  queue : Array[Work],
+          #|  options : SweepOptions,
+          #|  head : StringView,
+          #|  target : Target?,
+          #|  slots : Slots,
+          #|  failures : Array[String],
+          #|) -> (Array[Work], Int32) {
+          #|  let mut tokens = 0
           #|  let mut chosen = 0
           #|  let mut completed = 0
-          #|  while completed < rounds && chosen < queue.length() && slots.refusals < 2 {
+          #|  while completed < options.rounds &&
+          #|        chosen < queue.length() &&
+          #|        slots.refusals < 2 {
           #|    let room = (StartQuota - slots.starts) / 2
           #|    if room == 0 {
           #|      break
           #|    }
-          #|    let end = chosen + max_prs.min(room).min(queue.length() - chosen)
+          #|    let end = chosen + options.max_prs.min(room).min(queue.length() - chosen)
           #|    println("round=\{completed + 1} packages=\{end - chosen}")
-          #|    tokens += run_round(
-          #|      queue[chosen:end],
-          #|      chosen,
-          #|      focus,
-          #|      head,
-          #|      target,
-          #|      slots,
-          #|      failures,
-          #|    )
-          #|    for work in queue[chosen:end] {
+          #|    let batch = queue[chosen:end]
+          #|    tokens += run_round(batch, chosen, options.focus, head, slots, failures)
+          #|    publish_accepted(batch, target, failures)
+          #|    for work in batch {
           #|      report_package(work)
           #|    }
           #|    chosen = end
@@ -7373,21 +7451,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  println(
           #|    "rounds=\{completed} remaining=\{remaining} stop=\{stop} unreviewed=\{unreviewed}",
           #|  )
-          #|  // Reviewers may build a change in a worktree inside their scratch lab;
-          #|  // the lab is gone once they end, and this drops the records left behind.
-          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
-          #|    _ => ()
-          #|  }
-          #|  report(packages, started[:], failures, tokens)
+          #|  (started, tokens)
           #|}
           #|
           #|///|
+          #|/// Workers and reviewers share the same live slots. Queue each eligible
+          #|/// review as its worker finishes, and retry missing reports after first reviews.
           #|async fn run_round(
           #|  works : ArrayView[Work],
           #|  offset : Int32,
           #|  focus : StringView,
           #|  head : StringView,
-          #|  target : Target?,
           #|  slots : Slots,
           #|  failures : Array[String],
           #|) -> Int32 {
@@ -7549,7 +7623,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      }
           #|    }
           #|  }
-          #|  // Publish each accepted change, or list its branch.
+          #|  tokens
+          #|}
+          #|
+          #|///|
+          #|/// Publish accepted changes after the round settles. In local mode, record
+          #|/// each accepted branch for the package report.
+          #|async fn publish_accepted(
+          #|  works : ArrayView[Work],
+          #|  target : Target?,
+          #|  failures : Array[String],
+          #|) -> Unit {
           #|  for work in works {
           #|    guard work.change is Some(change) && work.review is Accepted(reasoning) else {
           #|      continue
@@ -7579,7 +7663,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        }
           #|    }
           #|  }
-          #|  tokens
           #|}
           #|
           #|///|
@@ -7797,19 +7880,59 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let total = packages.fold(init=0, (sum, pkg) => sum + pkg.files.length())
           #|  let share = (total + count - 1) / count
           #|  let groups : Array[Array[Package]] = [[]]
-          #|  let mut filled = 0
-          #|  for index, pkg in packages {
+          #|  for index, pkg in packages; filled = 0 {
           #|    let slots_left = count - groups.length()
-          #|    if slots_left > 0 &&
+          #|    let filled = if slots_left > 0 &&
           #|      index > 0 &&
           #|      (filled >= share || packages.length() - index == slots_left) {
           #|      groups.push([])
-          #|      filled = 0
+          #|      0
+          #|    } else {
+          #|      filled
           #|    }
           #|    groups[groups.length() - 1].push(pkg)
-          #|    filled += pkg.files.length()
+          #|    continue filled + pkg.files.length()
           #|  }
           #|  groups
+          #|}
+          #|
+          #|///|
+          #|test "slices" {
+          #|  fn pkg(dir : String, files : Int32) -> Package {
+          #|    { dir, files: [ for _ in 0..<files => dir ], }
+          #|  }
+          #|  fn grouped(packages : Array[Package], count : Int32) -> Array[Array[String]] {
+          #|    slices(packages, count).map(group => {
+          #|      group.map(pkg => "\{pkg.dir}:\{pkg.files.length()}")
+          #|    })
+          #|  }
+          #|  // More scouts than packages: one package each.
+          #|  debug_inspect(
+          #|    grouped([pkg("a", 1), pkg("b", 1)], 5),
+          #|    content=(
+          #|      #|[["a:1"], ["b:1"]]
+          #|    ),
+          #|  )
+          #|  // A full share starts the next group.
+          #|  debug_inspect(
+          #|    grouped([pkg("a", 3), pkg("b", 3), pkg("c", 3), pkg("d", 3)], 2),
+          #|    content=(
+          #|      #|[["a:3", "b:3"], ["c:3", "d:3"]]
+          #|    ),
+          #|  )
+          #|  // A remaining slot claims the next package before the share is full.
+          #|  debug_inspect(
+          #|    grouped([pkg("a", 1), pkg("b", 1), pkg("c", 1), pkg("d", 1)], 3),
+          #|    content=(
+          #|      #|[["a:1", "b:1"], ["c:1"], ["d:1"]]
+          #|    ),
+          #|  )
+          #|  debug_inspect(
+          #|    grouped([pkg("only", 2)], 4),
+          #|    content=(
+          #|      #|[["only:2"]]
+          #|    ),
+          #|  )
           #|}
           #|
           #|///|
@@ -8112,7 +8235,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// the verdict token alone (trailing periods aside). A literal `\n` also ends
           #|/// the line, as live children sometimes write one instead of a newline.
           #|fn verdict(report : Json, answer : String) -> Review {
-          #|  let (head, reasoning) = match answer.trim().split("\n").to_array() {
+          #|  let (head, reasoning) = match [..answer.trim().split("\n")] {
           #|    [] => ("", "")
           #|    [head, .. rest] =>
           #|      (
@@ -8262,13 +8385,18 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// Print the totals across all completed rounds.
-          #|fn report(
+          #|/// Prune expired review worktrees and print totals before surfacing any failures.
+          #|async fn report(
           #|  packages : Array[Package],
           #|  works : ArrayView[Work],
           #|  failures : Array[String],
           #|  tokens : Int32,
-          #|) -> Unit raise {
+          #|) -> Unit {
+          #|  // Reviewers may build a change in a worktree inside their scratch lab;
+          #|  // the lab is gone once they end, and this drops the records left behind.
+          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
+          #|    _ => ()
+          #|  }
           #|  let prs = works.count_if(work => work.pr.has_prefix("https://"))
           #|  let accepted = works.count_if(work => work.review is Accepted(_))
           #|  let rejected = works.count_if(work => work.review is Rejected(_))
@@ -8426,9 +8554,12 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// A count argument from 1 to `maximum`.
           #|fn count(flag : String, value : String, maximum : Int32) -> Int32 raise {
-          #|  let usage = "\{flag} takes a number from 1 to \{maximum}\n\{Usage}"
-          #|  let result = @string.parse_int(value) catch { _ => fail(usage) }
-          #|  guard result >= 1 && result <= maximum else { fail(usage) }
+          #|  let parsed = Some(@string.parse_int(value)) catch { _ => None }
+          #|  guard parsed is Some(result) && result >= 1 && result <= maximum else {
+          #|    fail(
+          #|      "\{flag} takes a number from 1 to \{maximum}\n\{simplify_command.render_help()}",
+          #|    )
+          #|  }
           #|  result
           #|}
           #|

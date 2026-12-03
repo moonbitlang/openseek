@@ -20,7 +20,7 @@ fn back_layers(model : Model, emit : @cmd.Emit[Msg]) -> Array[@sub.Sub] {
   // files panel cover the conversation. Their places follow the stylesheet:
   // the drawer over the files panel over the overview.
   if model.narrow {
-    if model.sidebar_open {
+    if model.sidebar.drawer_open {
       layer_at(Panel(2), "back-sidebar", CloseSidebar)
     }
     if model.overview_shown() {

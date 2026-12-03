@@ -72,18 +72,24 @@ impl Show for RecordError with fn output(self, logger) {
 ///|
 /// The file a session's events are appended to, in the store's layout.
 pub fn record_path(root : @pathx.Absolute, session : String) -> @pathx.Path {
-  root
-  .join("sessions")
-  .join(session)
-  .join("openseek_session-\{session}.jsonl")
-  .to_path()
+  record_path_in_dir(root.join("sessions").join(session), session)
+}
+
+///|
+fn record_path_in_dir(dir : @pathx.Absolute, session : String) -> @pathx.Path {
+  dir.join("openseek_session-\{session}.jsonl").to_path()
 }
 
 ///|
 /// The lock the store serializes a session's writers on. It carries no id
 /// suffix — it already lives inside the per-id directory.
 fn lock_path(root : @pathx.Absolute, session : String) -> @pathx.Path {
-  root.join("sessions").join(session).join("session.lock").to_path()
+  lock_path_in_dir(root.join("sessions").join(session))
+}
+
+///|
+fn lock_path_in_dir(dir : @pathx.Absolute) -> @pathx.Path {
+  dir.join("session.lock").to_path()
 }
 
 ///|
@@ -105,10 +111,9 @@ fn lock_path(root : @pathx.Absolute, session : String) -> @pathx.Path {
 async fn[T] with_shared_record_lock(
   path : @pathx.Path,
   body : async () -> T,
-  required~ : Bool = false,
 ) -> T {
   let lock = @fs.open(path.to_string(), mode=ReadOnly, create_mode=OpenExisting) catch {
-    @os_error.OsError(NotFound, ..) if !required => return body()
+    @os_error.OsError(NotFound, ..) => return body()
     error => raise Unreadable("cannot take the session record's lock: \{error}")
   }
   defer lock.close()
@@ -152,13 +157,11 @@ struct Tail {
 }
 
 ///|
-/// A reader positioned at the head of `session`'s record under `root`. Nothing
-/// is read until the first `poll`.
-pub fn Tail::Tail(root : @pathx.Absolute, session : String) -> Tail {
+fn Tail::in_dir(dir : @pathx.Absolute, session : String) -> Tail {
   {
     session,
-    path: record_path(root, session),
-    lock: lock_path(root, session),
+    path: record_path_in_dir(dir, session),
+    lock: lock_path_in_dir(dir),
     offset: 0,
     anchor: b"",
     carry: [],
@@ -167,6 +170,13 @@ pub fn Tail::Tail(root : @pathx.Absolute, session : String) -> Tail {
     events: [],
     watermark: 0,
   }
+}
+
+///|
+/// A reader positioned at the head of `session`'s record under `root`. Nothing
+/// is read until the first `poll`.
+pub fn Tail::Tail(root : @pathx.Absolute, session : String) -> Tail {
+  Tail::in_dir(root.join("sessions").join(session), session)
 }
 
 ///|
@@ -218,31 +228,21 @@ pub async fn read_document(
   root : @pathx.Absolute,
   session : String,
 ) -> @protocol.SessionDocument {
-  let tail = Tail(root, session)
-  ignore(tail.poll())
-  tail.document()
+  read_document_in_dir(root.join("sessions").join(session), session)
 }
 
 ///|
-/// Keep ordinary record writers excluded while consuming a committed snapshot.
-/// The callback may rename the record directory; its lock remains held until
-/// the callback returns, so validation and the rename share one snapshot.
-/// Unlike a plain read, this requires an existing lock file: a consuming
-/// callback must never perform its side effects without excluding writers.
-pub async fn[T] with_document(
-  root : @pathx.Absolute,
+/// The whole record stored directly in `dir` — for example a record directory
+/// already renamed into `archived/deleting/<id>` before commit. The shared
+/// lock is released before returning so callers on Windows can rename `dir`
+/// again (such as rolling back a move) without an open handle inside it.
+pub async fn read_document_in_dir(
+  dir : @pathx.Absolute,
   session : String,
-  body : async (@protocol.SessionDocument) -> T,
-) -> T {
-  let tail = Tail(root, session)
-  with_shared_record_lock(
-    tail.lock,
-    () => {
-      ignore(tail.read_forward())
-      body(tail.document())
-    },
-    required=true,
-  )
+) -> @protocol.SessionDocument {
+  let tail = Tail::in_dir(dir, session)
+  ignore(tail.poll())
+  tail.document()
 }
 
 ///|

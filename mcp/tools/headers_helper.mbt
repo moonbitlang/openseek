@@ -5,7 +5,7 @@
 /// forwarded while it runs and included in nonzero-exit errors. The helper owns
 /// authorization deadlines, token expiry, refresh and persistence; cancellation
 /// of the caller still terminates the subprocess.
-pub async fn run(
+async fn run_headers_helper(
   helper : @config.HeadersHelperCommand,
   cwd? : String,
 ) -> Map[String, String] {
@@ -20,13 +20,13 @@ pub async fn run(
       stdin=Empty,
       stdout=Collect,
       stderr=Collect,
-      cwd?=cwd.map(value => value),
+      cwd?=cwd.map(dir => dir.clamped_view()),
       no_console_window=true,
     )
     group.spawn_bg(() => {
       while process.stderr.read() is Some(chunk) {
         diagnostics.write_bytesview(chunk)
-        @stdio.stderr.write(chunk)
+        @async_stdio.stderr.write(chunk)
       }
     })
     stdout.write_bytesview(process.stdout.read_all())

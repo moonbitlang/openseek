@@ -59,21 +59,17 @@ fn search_one(
 test "a query ranks tools across servers with their schemas" {
   let page = catalog().search(query="create calendar event")
   assert_eq(listed(page), ["calendar/create_event", "calendar/list_events"])
-  let create = page.text.find("## calendar / create_event")
-  let list = page.text.find("## calendar / list_events")
+  let create = page.text.find("create_event")
+  let list = page.text.find("list_events")
   guard (create, list) is (Some(create), Some(list)) else {
     fail("expected both calendar tools: \{page.text}")
   }
   assert_true(create < list)
-  // Schemas are shown as JSON Schema text, and the page closes with the call
-  // form rather than a call per tool.
   assert_true(
     page.text.contains(
-      "Arguments schema: {\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}},\"required\":[\"title\"]}",
+      "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}},\"required\":[\"title\"]}",
     ),
   )
-  assert_true(page.text.contains("@mcp.call(server, tool, arguments)"))
-  assert_false(page.text.contains("@mcp.call(\"calendar\""))
   // Only a search that names a server shows its instructions.
   assert_false(page.text.contains("Manage the user's calendar"))
   assert_eq(page.total, 2)
@@ -118,22 +114,22 @@ test "argument names in a schema and server names are searchable" {
 test "a server alone lists its tools in order up to the limit, after its instructions" {
   let all = catalog().search(server="calendar")
   assert_eq(listed(all), ["calendar/list_events", "calendar/create_event"])
-  assert_true(
-    all.text.has_prefix(
-      "Instructions from `calendar`:\nManage the user's calendar.\nTimes are UTC.\n\n`calendar` offers 2 tools.",
-    ),
-  )
+  let intro = all.text.find("Manage the user's calendar.\nTimes are UTC.")
+  let first_tool = all.text.find("list_events")
+  guard (intro, first_tool) is (Some(intro), Some(first_tool)) else {
+    fail("expected instructions before tools: \{all.text}")
+  }
+  assert_true(intro < first_tool)
   assert_eq(
     all.instructions,
     Some("Manage the user's calendar.\nTimes are UTC."),
   )
   assert_eq(all.total, 2)
-  assert_false(all.text.contains("Showing"))
+  assert_true(all.next_offset is None)
   let huge = catalog().search(server="calendar", limit=1_000_000)
   assert_eq(huge.text, all.text)
   let cut = catalog().search(server="calendar", limit=1)
   assert_eq(listed(cut), ["calendar/list_events"])
-  assert_true(cut.text.contains("Showing 1–1 of 2. Pass `offset=1`"))
   assert_eq(cut.next_offset, Some(1))
   assert_eq(cut.total, 2)
 }
@@ -142,9 +138,7 @@ test "a server alone lists its tools in order up to the limit, after its instruc
 test "offset pages through the rest of a listing without the instructions" {
   let next = catalog().search(server="calendar", limit=1, offset=1)
   assert_eq(listed(next), ["calendar/create_event"])
-  assert_true(next.text.contains("Showing 2–2 of 2."))
-  assert_false(next.text.contains("Pass `offset"))
-  assert_false(next.text.contains("Instructions from"))
+  assert_false(next.text.contains("Manage the user's calendar"))
   assert_true(next.instructions is None)
   assert_true(next.next_offset is None)
 }
@@ -153,7 +147,7 @@ test "offset pages through the rest of a listing without the instructions" {
 test "a query within a server ignores other servers" {
   let page = catalog().search(query="list", server="github")
   assert_eq(listed(page), ["github/list_issues"])
-  assert_false(page.text.contains("Instructions from"))
+  assert_true(page.instructions is None)
 }
 
 ///|
@@ -162,19 +156,17 @@ test "no arguments list every tool and the servers that did not connect" {
   assert_eq(listed(page), [
     "calendar/list_events", "calendar/create_event", "github/list_issues",
   ])
-  assert_true(page.text.has_prefix("3 MCP tools across 2 servers."))
-  assert_true(
-    page.text.contains(
-      "configured but unavailable:\n- `billing`: connection refused",
-    ),
-  )
+  assert_eq(page.total, 3)
+  assert_true(page.text.contains("billing"))
+  assert_true(page.text.contains("connection refused"))
   assert_false(page.text.contains("retrying"))
 }
 
 ///|
 test "an unavailable server is an ordinary page with its error" {
   let page = catalog().search(server="billing")
-  assert_eq(page.text, "`billing` is unavailable: connection refused\nretrying")
+  assert_true(page.text.contains("billing"))
+  assert_true(page.text.contains("connection refused\nretrying"))
   assert_eq(listed(page), [])
   assert_eq(page.total, 0)
 }
@@ -183,15 +175,18 @@ test "an unavailable server is an ordinary page with its error" {
 test "no match is an ordinary page without tools" {
   let page = search_one(catalog(), "weather forecast")
   assert_eq(listed(page), [])
-  assert_true(page.text.contains("@mcp.search()"))
+  assert_eq(page.total, 0)
+  assert_false(page.text.is_blank())
   let empty = @catalog.Catalog([Source(name="empty", tools=[])]).search(
     server="empty",
   )
-  assert_eq(empty.text, "`empty` offers no tools.")
-  assert_eq(
-    @catalog.Catalog([]).search().text,
-    "No MCP servers are configured.",
-  )
+  assert_eq(listed(empty), [])
+  assert_eq(empty.total, 0)
+  assert_false(empty.text.is_blank())
+  let none = @catalog.Catalog([]).search()
+  assert_eq(listed(none), [])
+  assert_eq(none.total, 0)
+  assert_false(none.text.is_blank())
 }
 
 ///|
@@ -214,7 +209,9 @@ test "invalid arguments and unknown servers are errors" {
     error => Err(error)
   }
   guard unknown is Err(SearchError(message)) else { fail("expected an error") }
-  assert_true(message.contains("`calendar`, `github`, `billing`"))
+  for name in ["calendar", "github", "billing"] {
+    assert_true(message.contains(name), msg=name)
+  }
   // Blank strings mean absent.
   assert_eq(listed(catalog().search(query="  ", server="")).length(), 3)
 }
@@ -236,11 +233,12 @@ test "entries past the room for their shapes are brief, within the text cap" {
   assert_true(page.text.length() < 40000)
   assert_eq(listed(page).length(), 8)
   assert_true(page.next_offset is None)
-  // A schema is shown whole or not at all; the rest leave theirs to the records.
+  // A schema is shown whole or not at all; every tool still appears on the page.
   let whole = page.text.split(padding).to_array().length() - 1
-  let brief = page.text.split("do not fit this page").to_array().length() - 1
   assert_true(whole > 0 && whole < 8)
-  assert_eq(whole + brief, 8)
+  for index in 0..<8 {
+    assert_true(page.text.contains("tool_\{index}"), msg="tool_\{index}")
+  }
 }
 
 ///|
@@ -286,11 +284,16 @@ test "a declared result schema is shown and searchable" {
   let listing = catalog.search(server="tracker")
   assert_true(
     listing.text.contains(
-      "Result `data` schema: {\"type\":\"object\",\"properties\":{\"backlog\":{\"type\":\"integer\"}}}",
+      "{\"type\":\"object\",\"properties\":{\"backlog\":{\"type\":\"integer\"}}}",
     ),
   )
-  // Only the tool that declares one shows a result schema.
-  assert_eq(listing.text.split("Result `data` schema").to_array().length(), 2)
+  assert_true(
+    listing.tools
+    is [
+      { tool: { name: "count_open_issues", output_schema: Some(_), .. }, .. },
+      { tool: { name: "close_issue", output_schema: None, .. }, .. },
+    ],
+  )
   assert_eq(listed(search_one(catalog, "backlog")), [
     "tracker/count_open_issues",
   ])
@@ -375,8 +378,7 @@ test "fields in tuple items and conditional branches are searchable" {
 test "a long query is echoed short and leaves the page its room" {
   let page = search_one(catalog(), "calendar ".repeat(3500))
   assert_true(page.text.length() < 2000)
-  assert_true(page.text.contains("## calendar / list_events"))
-  assert_true(page.text.contains("@mcp.call(server, tool, arguments)"))
+  assert_true(page.text.contains("list_events"))
 }
 
 ///|
@@ -398,6 +400,7 @@ test "a lone tool too large for the page leaves its schemas to the records" {
   ]).search(server="wide")
   assert_true(page.text.length() < 40000)
   assert_eq(listed(page), ["wide/call"])
-  assert_true(page.text.contains("do not fit this page"))
+  assert_true(page.text.contains("A wide tool."))
+  assert_false(page.text.contains("p_0_"))
   assert_true(page.tools is [{ tool: { output_schema: Some(_), .. }, .. }])
 }

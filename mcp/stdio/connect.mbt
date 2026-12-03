@@ -22,6 +22,12 @@ pub fn StdioConnection::client(self : StdioConnection) -> @mcp.McpClient {
 }
 
 ///|
+/// What discovery or legacy initialization reported.
+pub fn StdioConnection::init(self : StdioConnection) -> @mcp.InitializeResult {
+  self.init
+}
+
+///|
 /// Tear the connection down eagerly: cancel the reader/writer tasks, close the
 /// pipes (the child sees stdin EOF), and terminate the process. Idempotent.
 pub fn StdioConnection::shutdown(self : StdioConnection) -> Unit {

@@ -70,6 +70,21 @@ fn State::cache_mutation(
 }
 
 ///|
+fn State::cache_titles(
+  self : State,
+  token : String?,
+  sessions : Array[Session],
+) -> @cmd.Cmd {
+  let titles : Map[String, String] = Map([])
+  for session in sessions {
+    if session.title is Some(title) {
+      titles[session.id] = title
+    }
+  }
+  self.cache_mutation(token, SaveTitles(titles))
+}
+
+///|
 fn State::read_persistent_history(
   self : State,
   session : String,

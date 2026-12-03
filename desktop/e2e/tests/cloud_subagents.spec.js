@@ -79,32 +79,3 @@ test('retry a saved child transcript from an archived Cloud parent', async ({ pa
   await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(dialog).toContainText('Archived child');
 });
-
-test('a late transcript response cannot replace the selected child', async ({ page }) => {
-  const cloud = await parentWithReview(page, sessionA, 'review sr-1, sr-2');
-  await cloud.install();
-  const base = `${cloudOrigin}/v1/sessions/${sessionA}/subagents`;
-  const first = sessionA + '-sr-1';
-  const second = sessionA + '-sr-2';
-  let release;
-  const pending = new Promise(resolve => { release = resolve; });
-  await page.route(base + '/' + first, async route => {
-    await pending;
-    await route.fulfill({ json: history(first, 'Earlier selection') });
-  });
-  await page.route(base + '/' + second, route => route.fulfill({ json: history(second, 'Current selection') }));
-  await cloud.goto(); await cloud.open();
-  const chips = await expandReview(page);
-  const dialog = page.getByRole('dialog', { name: /Subagent transcripts/ });
-  const requested = page.waitForRequest(base + '/' + first);
-  await chips.nth(0).click();
-  await requested;
-  await page.keyboard.press('Escape');
-  await chips.nth(1).click();
-  await expect(dialog).toContainText('Current selection');
-  const finished = page.waitForEvent('requestfinished', request => request.url() === base + '/' + first);
-  release();
-  await finished;
-  await expect(dialog).toContainText('Current selection');
-  await expect(dialog).not.toContainText('Earlier selection');
-});

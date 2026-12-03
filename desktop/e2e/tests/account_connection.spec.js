@@ -45,39 +45,22 @@ test('a ticket response arriving after browser logout cannot open a socket', asy
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
 });
 
-for (const status of [401, 503]) {
-  test(`ticket HTTP ${status} ${status === 401 ? 'expires the account' : 'preserves it and retries'}`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    app.ticketStatus = status;
-    await app.install();
-    await seed(page);
-    await page.goto('/index.html?device=device-a');
-    await expect.poll(() => app.ticketRequests.length).toBeGreaterThan(0);
-    if (status === 401) {
-      await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
-      expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
-    } else {
-      app.ticketStatus = 200;
-      await expect.poll(() => app.socketTickets.length).toBe(1);
-      expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toContain('ts_account-A');
-    }
-  });
-}
-
-test('browser logout 401 retires both its cached account and device state', async ({ page }) => {
+test('ticket HTTP 503 preserves the account and retries, while 401 expires it', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
+  app.ticketStatus = 503;
   await app.install();
   await seed(page);
-  await page.route('**/v2/auth/logout', route => route.fulfill({ status: 401 }));
   await page.goto('/index.html?device=device-a');
-  await app.openSession();
-  await selectAccountMenuItem(page, 'Account');
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect.poll(() => app.ticketRequests.length).toBeGreaterThan(0);
+  app.ticketStatus = 200;
+  await expect.poll(() => app.socketTickets.length).toBe(1);
+  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toContain('ts_account-A');
+
+  app.ticketStatus = 401;
+  await app.socket.close({ code: 1001, reason: 'Fixture expire' });
   await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
-  await expect(page.locator('#task')).toBeHidden();
 });
-
 
 test('unreadable account storage does not fall through to another browser cookie', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);

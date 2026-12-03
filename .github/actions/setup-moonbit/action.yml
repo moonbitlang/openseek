@@ -1,0 +1,71 @@
+name: Set up MoonBit
+description: Install the pinned MoonBit toolchain, optionally cache the package registry, and update dependencies.
+
+inputs:
+  version-file:
+    description: Path to the file containing the pinned MoonBit version (relative to the repository root).
+    required: false
+    default: desktop/.moonbit-version
+  cache:
+    description: Whether to cache ~/.moon/registry/cache across runs.
+    required: false
+    default: "true"
+  update:
+    description: Whether to run `moon update` after installing.
+    required: false
+    default: "true"
+  working-directory:
+    description: Directory in which to run `moon update` (relative to the repository root).
+    required: false
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: Install MoonBit (Unix)
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        VERSION_FILE: ${{ inputs.version-file }}
+      run: |
+        set -euo pipefail
+        version="$(tr -d '[:space:]' < "$GITHUB_WORKSPACE/$VERSION_FILE")"
+        if [[ -z "$version" ]]; then
+          echo "::error::$VERSION_FILE is empty"
+          exit 1
+        fi
+        curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
+        echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+    - name: Install MoonBit (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        VERSION_FILE: ${{ inputs.version-file }}
+      run: |
+        $versionPath = Join-Path $env:GITHUB_WORKSPACE $env:VERSION_FILE
+        $env:MOONBIT_INSTALL_VERSION = (Get-Content -LiteralPath $versionPath -Raw -ErrorAction Stop).Trim()
+        if (-not $env:MOONBIT_INSTALL_VERSION) {
+          throw "$env:VERSION_FILE is empty"
+        }
+        Invoke-RestMethod https://cli.moonbitlang.com/install/powershell.ps1 | Invoke-Expression
+        "$env:USERPROFILE\.moon\bin" >> $env:GITHUB_PATH
+
+    - name: Show MoonBit version
+      shell: bash
+      run: moon version --all
+
+    - name: Cache MoonBit package archives
+      if: inputs.cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.moon/registry/cache
+        key: moon-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(inputs.version-file, '**/moon.work', '**/moon.mod') }}
+        restore-keys: |
+          moon-registry-v1-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Update MoonBit package registry
+      if: inputs.update == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: moon update

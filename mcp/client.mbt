@@ -3,26 +3,6 @@
 // message pump (the connect layer spawns it) before issuing these calls.
 
 ///|
-/// The MCP protocol version this client prefers and advertises in `initialize`
-/// on the legacy handshake path. Modern peers use `discover` instead.
-const LegacyProtocolVersion : String = "2025-11-25"
-
-///|
-/// Whether this client can speak `version`. The server echoes our preferred
-/// version when it supports it, otherwise names another; if that one is not in
-/// this set the connection is incompatible and the handshake must not proceed.
-/// The tool surface (`tools/list`, `tools/call`) is stable across these
-/// revisions.
-fn is_supported_version(version : String) -> Bool {
-  // The preferred version is named, not respelled: this list is the one place
-  // a bump to `LegacyProtocolVersion` would otherwise silently leave behind.
-  version == LegacyProtocolVersion ||
-  version == "2025-06-18" ||
-  version == "2025-03-26" ||
-  version == "2024-11-05"
-}
-
-///|
 /// An MCP client bound to a connected `@jsonrpc.Client`.
 struct McpClient {
   rpc : @jsonrpc.Client
@@ -81,7 +61,7 @@ pub async fn McpClient::initialize(
   self.metadata = None
   self.tools_listed = false
   let params : Json = {
-    "protocolVersion": LegacyProtocolVersion,
+    "protocolVersion": @wire.LegacyProtocolVersion,
     "capabilities": Json::empty_object(),
     "clientInfo": { "name": client_name, "version": client_version },
   }
@@ -89,7 +69,7 @@ pub async fn McpClient::initialize(
   let init = decode_initialize_result(result)
   // The server may negotiate down to a version it supports; if we cannot speak
   // it, do not send `initialized` — the connection is incompatible.
-  guard is_supported_version(init.protocol_version) else {
+  guard @wire.is_supported_legacy_version(init.protocol_version) else {
     raise Protocol(
       "server negotiated unsupported protocol version \{init.protocol_version}",
     )

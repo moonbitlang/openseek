@@ -32,3 +32,16 @@ test "available update replies carry an optional unavailability reason" {
     },
   )
 }
+
+///|
+test "manual update replies round-trip over JSON" {
+  let reply : @protocol.CheckUpdateReply = ManualUpdate(
+    version="0.3.0",
+    download_url="https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
+    message=Some("Download the new installer."),
+  )
+  let decoded : @protocol.CheckUpdateReply = @json.from_json(
+    ToJson::to_json(reply),
+  )
+  assert_true(decoded == reply)
+}

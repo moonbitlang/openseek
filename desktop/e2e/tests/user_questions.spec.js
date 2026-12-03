@@ -26,55 +26,7 @@ function setup(page, questions = [
   return { app, snapshot };
 }
 
-test('choosing an option advances to the next question and retains the answer', async ({ page }) => {
-  const { app } = setup(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const card = page.locator('.user-question-card');
-  await card.getByRole('button', { name: 'Small change', exact: true }).click();
-  await expect(card.locator('.user-question-progress')).toHaveText('2 / 2');
-  expect(app.requests.filter(r => r.method === 'user_questions.answer')).toHaveLength(0);
-  await card.getByRole('button', { name: 'Previous question', exact: true }).click();
-  await expect(card.getByRole('button', { name: 'Small change', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await card.getByRole('button', { name: 'Small change', exact: true }).press('Enter');
-  await expect(card.locator('.user-question-progress')).toHaveText('2 / 2');
-  await card.locator('textarea').fill('Keep keyboard support.');
-  await card.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(card).toContainText('Anything else?');
-  expect(app.requests.filter(r => r.method === 'user_questions.answer').map(r => r.params.answers)).toEqual([
-    { approach: 'Small change', details: 'Keep keyboard support.' },
-  ]);
-});
-
-test('custom answer Enter advances questions and submits the final answer', async ({ page }) => {
-  const { app } = setup(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const card = page.locator('.user-question-card');
-  const input = card.locator('textarea');
-  await input.fill('A custom approach');
-  await expect(card.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
-  await input.press('Enter');
-  await expect(card.locator('.user-question-progress')).toHaveText('2 / 2');
-  await expect(input).toBeFocused();
-  expect(app.requests.filter(r => r.method === 'user_questions.answer')).toHaveLength(0);
-  await input.fill('Keep keyboard support.');
-  await expect(card.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
-  await input.press('Enter');
-  await expect(card).toContainText('Anything else?');
-  await input.fill('One more detail');
-  await expect(card.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
-  await input.press('Enter');
-  await expect(card).toHaveCount(0);
-  expect(app.requests.filter(r => r.method === 'user_questions.answer').map(r => r.params)).toEqual([
-    { id: 'question-1', session: 'session-1', answers: { approach: 'A custom approach', details: 'Keep keyboard support.' } },
-    { id: 'question-2', session: 'session-1', answers: { extra: 'One more detail' } },
-  ]);
-});
-
-test('custom answer Shift+Enter inserts a line and IME Enter keeps the current question', async ({ page }) => {
+test('custom answer Shift+Enter inserts a line, IME Enter stays put, and Enter advances and submits', async ({ page }) => {
   const { app } = setup(page);
   await app.install();
   await app.goto();
@@ -97,13 +49,19 @@ test('custom answer Shift+Enter inserts a line and IME Enter keeps the current q
       await expect(input).toHaveValue('First line\nx');
       await input.press('Enter');
       await expect(card.locator('.user-question-progress')).toHaveText('2 / 2');
-      await input.fill('Final detail');
+      await expect(input).toBeFocused();
+      await input.fill('Keep keyboard support.');
     }
   }
   await input.press('Enter');
   await expect(card).toContainText('Anything else?');
-  expect(app.requests.filter(r => r.method === 'user_questions.answer').map(r => r.params.answers)).toEqual([
-    { approach: 'First line\nx', details: 'Final detail' },
+  await input.fill('One more detail');
+  await expect(card.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  await input.press('Enter');
+  await expect(card).toHaveCount(0);
+  expect(app.requests.filter(r => r.method === 'user_questions.answer').map(r => r.params)).toEqual([
+    { id: 'question-1', session: 'session-1', answers: { approach: 'First line\nx', details: 'Keep keyboard support.' } },
+    { id: 'question-2', session: 'session-1', answers: { extra: 'One more detail' } },
   ]);
 });
 
@@ -166,6 +124,10 @@ test('questions survive reload during a turn, accept choices and text, and queue
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: 'Small change', exact: true }).click();
   await expect(card.locator('textarea')).toHaveValue('');
+  await expect(card.locator('.user-question-progress')).toHaveText('2 / 2');
+  await card.getByRole('button', { name: 'Previous question', exact: true }).click();
+  await expect(card.getByRole('button', { name: 'Small change', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await card.getByRole('button', { name: 'Small change', exact: true }).press('Enter');
   await expect(card.locator('.user-question-progress')).toHaveText('2 / 2');
   await card.locator('textarea').fill('Keep keyboard support.\n<literal>');
   // Replayed snapshots must neither steal focus nor erase the draft.

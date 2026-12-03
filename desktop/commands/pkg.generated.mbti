@@ -243,8 +243,6 @@ pub let lsp_open : Command[@moonbitlang/moon_workspace/types.LspOpenPayload, @mo
 
 pub let lsp_workspace_symbols : Command[@moonbitlang/moon_workspace/types.WorkspaceSymbolsPayload, @moonbitlang/moon_workspace/types.WorkspaceSymbolsReply]
 
-pub let mcp_status : Command[@protocol.McpStatusPayload, @protocol.McpStatusReply]
-
 pub let moon_package_graph : Command[@moonbitlang/moon_workspace/types.MoonPackageGraphPayload, @moonbitlang/moon_workspace/types.MoonPackageGraphReply]
 
 pub let moonide_codelens : Command[@moonbitlang/moon_workspace/types.MoonIdeCodeLensPayload, @moonbitlang/moon_workspace/types.MoonIdeCodeLensReply]

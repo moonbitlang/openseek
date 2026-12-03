@@ -137,7 +137,7 @@ test('fixed sidebar toggle respects native geometry across pages and fullscreen'
   await expect(toggle).toHaveAccessibleName('Show sidebar');
 });
 
-test('Launcher tabs receive focus and Close never closes the window', async ({ page }) => {
+test('Launcher and dock tabs receive focus out of the composer and Close never closes the window', async ({ page }) => {
   const app = await installDesktop(page);
   app.gitChanges = [];
   const tabs = page.locator('.editor-tab');
@@ -155,11 +155,8 @@ test('Launcher tabs receive focus and Close never closes the window', async ({ p
     await expect(tabs).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Show panel', exact: true })).toBeVisible();
   }
-  expect(app.requests.filter(request => request.method === 'app.close_window')).toEqual([]);
-});
 
-test('Selecting a dock tab moves focus out of the composer', async ({ page }) => {
-  const app = await installDesktop(page);
+  // Selecting a dock tab moves focus out of the composer into the dock's Close shortcut scope.
   await page.getByRole('button', { name: 'Show panel', exact: true }).click();
   await page.getByRole('button', { name: /^Review / }).click();
   const review = page.locator('.editor-tab', { hasText: 'Review Changes' });
@@ -168,18 +165,36 @@ test('Selecting a dock tab moves focus out of the composer', async ({ page }) =>
     .getByRole('menuitem', { name: 'Browse', exact: true }).click();
   await page.locator('#task').click();
   await review.click();
-  // Tabs are now keyboard targets for their context menus. Selecting one
-  // keeps focus on that tab, inside the dock's Close shortcut scope.
   await expect(review).toBeFocused();
   await page.locator('#task').click();
   await review.click();
   await expect(review).toBeFocused();
   await closeFocused(page);
   await expect(review).toHaveCount(0);
-  await expect(page.locator('.editor-tab')).toHaveCount(1);
+  await expect(tabs).toHaveCount(1);
   await closeFocused(page);
-  await expect(page.locator('.editor-tab')).toHaveCount(0);
+  await expect(tabs).toHaveCount(0);
   expect(app.requests.filter(request => request.method === 'app.close_window')).toEqual([]);
+});
+
+test('Close does not reach the window while the approval picker is open', async ({ page }) => {
+  const app = await installDesktop(page);
+  const requests = method => app.requests.filter(request => request.method === method);
+  const trigger = page.locator('#openseek-approval-picker');
+  const menu = page.locator('#openseek-approval-picker-menu');
+  await trigger.click();
+  await expect(menu).toBeVisible();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await closeFocused(page);
+  expect(requests('app.close_window')).toHaveLength(0);
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toBeFocused();
+  await closeFocused(page);
+  await expect.poll(() => requests('app.close_window').length).toBe(1);
 });
 
 test('Close follows terminal focus and keeps the remaining terminal usable', async ({ page }) => {
@@ -242,6 +257,20 @@ test('Windows caption row follows the app font and theme and clears in fullscree
     return [style.backgroundColor, style.transitionDuration];
   });
   expect(backdrop).toEqual(['rgba(0, 0, 0, 0.5)', '0s']);
+
+  // Nested SSH editor dims the caption further and restores the outer dialog color on close.
+  const settingsDialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const initialTab = (await settingsDialog.locator('[role="tab"][aria-selected="true"]').textContent()).trim();
+  await settingsDialog.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await expect.poll(() => lastStyle()?.background_color).toBe('#7f7f7f');
+  await page.locator('#ssh-settings-add-host').click();
+  await expect.poll(() => lastStyle()?.background_color).toBe('#3f3f3f');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#ssh-modal')).toBeHidden();
+  await expect(page.locator('#management-dialog:modal')).toBeVisible();
+  await expect.poll(() => lastStyle()?.background_color).toBe('#7f7f7f');
+  await settingsDialog.getByRole('tab', { name: initialTab, exact: true }).click();
+
   await page.getByRole('button', { name: 'Font size', exact: true }).click();
   await page.getByRole('option', { name: '22px', exact: true }).click();
   await expect.poll(async () => (await geometry()).rowHeight).toBeGreaterThan(initial.rowHeight);
@@ -300,21 +329,6 @@ test('Windows caption row follows the app font and theme and clears in fullscree
   });
   await expect(root).toHaveClass(/native-titlebar-custom/);
   expect((await geometry()).rowHeight).toBe(resized.nativeHeight);
-});
-
-test('Windows caption color returns to the outer dialog when the SSH editor closes', async ({ page }) => {
-  const app = await installDesktop(page, false, true);
-  const background = () => app.requests.findLast(r => r.method === 'app.set_titlebar_style')?.params.background_color;
-  await expect(page.locator('html')).toHaveClass(/native-titlebar-custom/);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
-  await expect.poll(background).toBe('#7f7f7f');
-  await page.locator('#ssh-settings-add-host').click();
-  await expect.poll(background).toBe('#3f3f3f');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#ssh-modal')).toBeHidden();
-  await expect(page.locator('#management-dialog:modal')).toBeVisible();
-  await expect.poll(background).toBe('#7f7f7f');
 });
 
 // A native dialog can change CEF's media query without changing OS appearance.

@@ -58,6 +58,8 @@ pub struct StagedUpdate {
 pub struct UpdateInfo {
   version : String
   artifact : PackageInfo?
+  download_url : String?
+  message : String?
 }
 pub fn UpdateInfo::equal(Self, Self) -> Bool
 pub fn UpdateInfo::not_equal(Self, Self) -> Bool

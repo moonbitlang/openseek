@@ -50,7 +50,9 @@ jobs:
           echo "artifact=SeekMoon-browser-$release-build" >> "$GITHUB_OUTPUT"
 
       - name: Checkout main
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -65,17 +67,7 @@ jobs:
         run: node desktop/scripts/release.mjs stamp "$DESKTOP_VERSION"
 
       - name: Set up MoonBit
-        run: |
-          version="$(cat "$GITHUB_WORKSPACE/desktop/.moonbit-version")"
-          test -n "$version"
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-
-      - name: Show MoonBit version
-        run: moon version --all
-
-      - name: Update MoonBit package registry
-        run: moon update
+        uses: ./.github/actions/setup-moonbit
 
       # Keep one compressed Browser archive. A Desktop release stores it as a
       # GitHub release asset; the API receives the same small archive because
@@ -129,7 +121,9 @@ jobs:
       RELEASE: ${{ needs.build.outputs.release }}
     steps:
       - name: Checkout main
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -148,4 +142,10 @@ jobs:
         shell: bash
         env:
           OPENSEEK_DEPLOY_TOKEN: ${{ secrets.OPENSEEK_DEPLOY_TOKEN }}
+        run: node desktop/scripts/release.mjs browser "$RELEASE"
+
+      - name: Publish and verify the same console in Shenzhen
+        env:
+          OPENSEEK_API_ORIGIN: https://moonbit365.cn
+          OPENSEEK_DEPLOY_TOKEN: ${{ secrets.OPENSEEK_CN_DEPLOY_TOKEN }}
         run: node desktop/scripts/release.mjs browser "$RELEASE"

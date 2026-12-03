@@ -65,7 +65,7 @@ pub fn form_row(
 ///|
 /// A titled section whose content shares a card surface.
 pub fn form_section(
-  icon_image : () -> @html.Html,
+  icon? : () -> @html.Html,
   title : String,
   rows : Array[@html.Html],
   actions~ : Array[@html.Html] = [],
@@ -74,15 +74,18 @@ pub fn form_section(
     class="form-section",
     attrs=@html.Attrs::build().aria_label(title),
     [
-      @html.div(class="form-section-header", [
-        @icons.icon(icon_image),
-        @html.h2(title),
-        if actions.is_empty() {
-          @html.nothing
-        } else {
-          @html.div(class="form-section-actions", actions)
-        },
-      ]),
+      @html.div(
+        class="form-section-header",
+        [
+          ..icon.map_or([], image => [@icons.icon(image)]),
+          @html.h2(title),
+          if actions.is_empty() {
+            @html.nothing
+          } else {
+            @html.div(class="form-section-actions", actions)
+          },
+        ],
+      ),
       @html.div(class="form-section-body card-surface", rows),
     ],
   )

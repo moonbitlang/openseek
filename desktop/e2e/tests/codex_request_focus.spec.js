@@ -40,7 +40,7 @@ function card(page, text) {
 }
 
 // Parallel exec_command calls can both wait for approval in the same thread.
-test('removing an earlier approval preserves keyboard focus and response ownership', async ({ page }) => {
+test('removing an earlier approval preserves focus, and reusing a request id with a new token replaces its DOM node', async ({ page }) => {
   const app = await openCodex(page);
   approval(app, 'first-command', 2);
   approval(app, 'second-command', 3);
@@ -58,6 +58,26 @@ test('removing an earlier approval preserves keyboard focus and response ownersh
   expect(app.requests.find(r => r.method === 'codex.server_request.respond').params).toMatchObject({
     request_id: 'second-command', response_token: 'second-command', result: { decision: 'accept' },
   });
+  resolve(app, 'second-command', 5);
+  await expect(card(page, 'second-command')).toHaveCount(0);
+
+  // Reusing a request id with a new response token replaces its DOM node.
+  approval(app, 'old-command', 6, 'reused-id');
+  await card(page, 'old-command').locator(':scope > summary').click();
+  const old = card(page, 'old-command').getByRole('button', { name: 'Approve once', exact: true });
+  await old.focus();
+  const oldNode = await old.elementHandle();
+  approval(app, 'new-command', 7, 'reused-id');
+  await expect(card(page, 'old-command')).toHaveCount(0);
+  await expect(card(page, 'new-command')).not.toHaveAttribute('open', '');
+  await card(page, 'new-command').locator(':scope > summary').click();
+  const replacement = card(page, 'new-command').getByRole('button', { name: 'Approve once', exact: true });
+  await expect(replacement).toBeVisible();
+  expect(await oldNode.evaluate(node => node.isConnected)).toBe(false);
+  await expect(replacement).not.toBeFocused();
+  await replacement.click();
+  await expect.poll(() => app.requests.filter(r => r.method === 'codex.server_request.respond').length).toBe(2);
+  expect(app.requests.filter(r => r.method === 'codex.server_request.respond').at(-1).params.response_token).toBe('new-command');
 });
 
 // Renderer fixtures cover both editable request types; this does not assert
@@ -133,23 +153,3 @@ for (const kind of ['question', 'mcp-form']) {
     }
   });
 }
-
-test('reusing a request id with a new response token replaces its DOM node', async ({ page }) => {
-  const app = await openCodex(page);
-  approval(app, 'old-command', 2, 'reused-id');
-  await card(page, 'old-command').locator(':scope > summary').click();
-  const old = card(page, 'old-command').getByRole('button', { name: 'Approve once', exact: true });
-  await old.focus();
-  const original = await old.elementHandle();
-  approval(app, 'new-command', 3, 'reused-id');
-  await expect(card(page, 'old-command')).toHaveCount(0);
-  await expect(card(page, 'new-command')).not.toHaveAttribute('open', '');
-  await card(page, 'new-command').locator(':scope > summary').click();
-  const replacement = card(page, 'new-command').getByRole('button', { name: 'Approve once', exact: true });
-  await expect(replacement).toBeVisible();
-  expect(await original.evaluate(node => node.isConnected)).toBe(false);
-  await expect(replacement).not.toBeFocused();
-  await replacement.click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'codex.server_request.respond').length).toBe(1);
-  expect(app.requests.find(r => r.method === 'codex.server_request.respond').params.response_token).toBe('new-command');
-});

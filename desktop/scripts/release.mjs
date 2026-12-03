@@ -405,6 +405,91 @@ export class Release {
     await verifyWindowsInstaller((await get(entry.url)).body, entry, target.publicKey);
   }
 
+  // Validate and normalize per-platform upgrade policy (`min_autoupdate_version`,
+  // `message`) before touching any release pointer.
+  parseReleasePolicy(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("release-policy.json must be a JSON object");
+    }
+    for (const key of Object.keys(raw)) {
+      if (key !== "platforms") {
+        throw new Error(`release-policy.json has unknown key: ${key}`);
+      }
+    }
+    if (raw.platforms === undefined) return {};
+    if (!raw.platforms || typeof raw.platforms !== "object" || Array.isArray(raw.platforms)) {
+      throw new Error("release-policy.json platforms must be a JSON object");
+    }
+    const knownPlatforms = new Set(Artifacts.map(artifact => artifact.platform));
+    const allowedPolicyKeys = new Set(["min_autoupdate_version", "message"]);
+    const semverPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+    const platforms = {};
+    for (const [platform, entry] of Object.entries(raw.platforms)) {
+      if (!knownPlatforms.has(platform)) {
+        throw new Error(`release-policy.json references unknown platform: ${platform}`);
+      }
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        throw new Error(`release-policy.json platforms.${platform} must be a JSON object`);
+      }
+      for (const key of Object.keys(entry)) {
+        if (!allowedPolicyKeys.has(key)) {
+          throw new Error(`release-policy.json platforms.${platform} has unknown key: ${key}`);
+        }
+      }
+      const next = {};
+      if (entry.min_autoupdate_version !== undefined && entry.min_autoupdate_version !== null) {
+        if (platform !== "macos-arm64") {
+          throw new Error(
+            `min_autoupdate_version is only supported for macos-arm64 (got ${platform}; installed Windows uses its signed Proton update channel)`,
+          );
+        }
+        if (
+          typeof entry.min_autoupdate_version !== "string" ||
+          !semverPattern.test(entry.min_autoupdate_version) ||
+          entry.min_autoupdate_version.split(".").some(part => Number(part) > 2147483647)
+        ) {
+          throw new Error(`release-policy.json platforms.${platform} has an invalid min_autoupdate_version: ${entry.min_autoupdate_version}`);
+        }
+        next.min_autoupdate_version = entry.min_autoupdate_version;
+      }
+      if (entry.message !== undefined && entry.message !== null) {
+        if (typeof entry.message !== "string") {
+          throw new Error(`release-policy.json platforms.${platform}.message must be a string`);
+        }
+        const trimmed = entry.message.trim();
+        if (trimmed) next.message = trimmed;
+      }
+      platforms[platform] = next;
+    }
+    return platforms;
+  }
+
+  // Optional per-platform upgrade policy checked into `desktop/release-policy.json`
+  // so scheduled daily releases carry breaking-change thresholds forward.
+  async releasePolicy() {
+    const policyPath = join(this.desktop, "release-policy.json");
+    if (!existsSync(policyPath)) return {};
+    return this.parseReleasePolicy(JSON.parse(await readFile(policyPath, "utf8")));
+  }
+
+  // Recover the policy checked in at `version` when rolling back so a rollback
+  // to a breaking release does not strip its `min_autoupdate_version`. Older
+  // releases predating `desktop/release-policy.json` return `{}`.
+  rollbackPolicy(version) {
+    let raw;
+    try {
+      raw = this.gh([
+        "api",
+        "-H", "Accept: application/vnd.github.raw+json",
+        `repos/${this.repository()}/contents/desktop/release-policy.json?ref=${version}`,
+      ]);
+    } catch (error) {
+      if (/\b404\b|Not Found/i.test(error.message)) return {};
+      throw error;
+    }
+    return this.parseReleasePolicy(JSON.parse(raw));
+  }
+
   // Publish and rollback share the same API contract. The runner supplies the
   // filenames, SHA-256 digests and sizes GitHub reports; the API knows only
   // the public release base URL and owns latest.json generation.
@@ -421,11 +506,17 @@ export class Release {
     } else if (release.draft) {
       throw new Error(`GitHub release ${version} is a draft and cannot be rolled back to`);
     }
+    const policy = fromCheckout ? await this.releasePolicy() : this.rollbackPolicy(version);
     const platforms = {};
     for (const artifact of Artifacts) {
       const local = fromCheckout ? await this.localArtifact(artifact) : undefined;
       const served = this.githubAsset(release, artifact, local, { allowLegacy: !fromCheckout });
-      platforms[artifact.platform] = { file: served.file, sha256: served.sha256, size: served.size };
+      platforms[artifact.platform] = {
+        file: served.file,
+        sha256: served.sha256,
+        size: served.size,
+        ...(policy[artifact.platform] ?? {}),
+      };
     }
     if (fromCheckout) {
       for (const metadata of WindowsMetadata) {
@@ -463,13 +554,25 @@ export class Release {
     const published = Object.keys(manifest.platforms ?? {}).sort().join(" ");
     const requested = Object.keys(platforms).sort().join(" ");
     if (published !== requested) throw new Error(`manifest platforms "${published}" are not "${requested}"`);
-    for (const [platform, { file, sha256, size }] of Object.entries(platforms)) {
+    for (const [platform, { file, sha256, size, min_autoupdate_version, message }] of Object.entries(platforms)) {
       const entry = manifest.platforms[platform];
       if (entry.sha256 !== sha256) throw new Error(`manifest digest for ${platform} is not ${sha256}`);
       if (entry.size !== undefined && entry.size !== size) {
         throw new Error(`manifest size for ${platform} is not ${size} bytes`);
       }
       if (!entry.url.endsWith(`/${version}/${file}`)) throw new Error(`manifest URL for ${platform} is not ${file}: ${entry.url}`);
+      const actualMin = entry.min_autoupdate_version ?? undefined;
+      if (actualMin !== min_autoupdate_version) {
+        throw new Error(
+          `manifest min_autoupdate_version for ${platform} is ${actualMin ?? "absent"}, expected ${min_autoupdate_version ?? "absent"}`,
+        );
+      }
+      const actualMessage = entry.message ?? undefined;
+      if (actualMessage !== message) {
+        throw new Error(
+          `manifest message for ${platform} is ${actualMessage ?? "absent"}, expected ${message ?? "absent"}`,
+        );
+      }
     }
   }
 
@@ -479,10 +582,16 @@ export class Release {
   async verify(version) {
     await this.checkoutVersion(version);
     const manifest = await this.fetchJson("/desktop/releases/latest.json", { auth: false });
+    const policy = await this.releasePolicy();
     const platforms = {};
     for (const artifact of Artifacts) {
       const local = await this.localArtifact(artifact);
-      platforms[artifact.platform] = { file: artifact.file, sha256: local.sha256, size: local.size };
+      platforms[artifact.platform] = {
+        file: artifact.file,
+        sha256: local.sha256,
+        size: local.size,
+        ...(policy[artifact.platform] ?? {}),
+      };
     }
     this.verifyManifest(manifest, version, platforms);
 

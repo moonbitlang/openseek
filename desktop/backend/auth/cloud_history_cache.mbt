@@ -64,14 +64,31 @@ pub async fn AuthStore::cloud_history_cache(
           }
         }
       }
-      let entries : Array[@protocol.CloudHistoryCacheEntry] = []
-      for session in sessions {
-        let label = @fsx.try_read_text(dir.join(session + ".label")).unwrap_or(
-          session,
-        )
-        entries.push({ session, label, })
+      let titles : Map[String, String] = match
+        @fsx.try_read_text(dir.join("titles")) {
+        Some(text) => @json.from_json(@json.parse(text)) catch { _ => Map([]) }
+        None => Map([])
       }
-      Entries(entries)
+      Entries(
+        sessions
+        .iter()
+        .map(session => @protocol.CloudHistoryCacheEntry::{
+          session,
+          title: titles.get(session),
+        })
+        .to_array(),
+      )
+    }
+    SaveTitles(titles) => {
+      @fs.mkdir(dir.to_string(), recursive=true, permission=0o700) catch {
+        @os_error.OsError(AlreadyExists, ..) => ()
+        error => raise error
+      }
+      @openseek/atomic_file.write_text_atomic(
+        dir.join("titles").to_string(),
+        Json(titles).stringify(),
+      )
+      Done
     }
     Read(session~, view~) => {
       guard valid_cache_id(session) &&
@@ -90,10 +107,6 @@ pub async fn AuthStore::cloud_history_cache(
         @openseek/atomic_file.write_text_atomic(
           pages(view).join(session + ".json").to_string(),
           page.to_json().stringify(),
-        )
-        @openseek/atomic_file.write_text_atomic(
-          dir.join(session + ".label").to_string(),
-          page.label(session),
         )
       }
       Done

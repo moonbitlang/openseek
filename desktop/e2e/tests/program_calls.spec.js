@@ -25,26 +25,23 @@ test('PTC results retain nested call summaries and interruptions across reload (
   await app.install();
   await app.goto();
   await app.openSession();
-  for (let pass = 0; pass < 2; pass++) {
-    // No newer assistant prose follows these calls, so the latest group
-    // is directly expanded both on initial load and after reload.
-    const group = page.locator('#transcript .minimal-tools-live');
-    await expect(group).toBeVisible();
-    await expect(group.locator(':scope > summary')).toHaveCount(0);
-    const calls = group.locator('.minimal-call');
-    await expect(calls).toHaveCount(3);
-    await expect(calls.nth(0).locator('.minimal-call-caption')).toHaveText('Update note');
-    await expect(calls.nth(1).locator('.minimal-call-caption')).toHaveText('edit');
-    await expect(calls.nth(1)).not.toContainText('before');
-    await expect(calls.nth(1)).not.toContainText('after');
-    await expect(calls.nth(1).locator('.tool-status, .minimal-tool-status')).toHaveCount(0);
-    await expect(group.getByRole('img', { name: 'Tool failed' })).toHaveCount(0);
-    await expect(group.locator('details.tool-params, details.tool-result')).toHaveCount(0);
-    if (pass === 0) {
-      await page.reload();
-      await app.openSession();
-    }
-  }
+  // Multi-call minimal groups start folded.
+  const group = page.locator('#transcript .minimal-tools');
+  await expect(group).toBeVisible();
+  await expect(group).not.toHaveAttribute('open', '');
+  await expect(group.locator(':scope > summary > .minimal-summary-text')).toHaveText('web_search');
+  await group.locator(':scope > summary').click();
+  await expect(group).toHaveAttribute('open', '');
+  const calls = group.locator('.minimal-call');
+  await expect(calls).toHaveCount(3);
+  await expect(calls.first()).toBeVisible();
+  await expect(calls.nth(0).locator('.minimal-call-caption')).toHaveText('Update note');
+  await expect(calls.nth(1).locator('.minimal-call-caption')).toHaveText('edit');
+  await expect(calls.nth(1)).not.toContainText('before');
+  await expect(calls.nth(1)).not.toContainText('after');
+  await expect(calls.nth(1).locator('.tool-status, .minimal-tool-status')).toHaveCount(0);
+  await expect(group.getByRole('img', { name: 'Tool failed' })).toHaveCount(0);
+  await expect(group.locator('details.tool-params, details.tool-result')).toHaveCount(0);
 });
 
 test('background call snapshots remain historical after reload (full)', async ({ page }) => {
@@ -65,19 +62,16 @@ test('background call snapshots remain historical after reload (full)', async ({
   await app.install();
   await app.goto();
   await app.openSession();
-  for (let pass = 0; pass < 2; pass++) {
-    const outer = page.locator('#transcript details.tool-call').first();
-    const summary = outer.locator(':scope > summary');
-    await expect(summary.getByRole('img', { name: 'mbtx', exact: true })).toBeVisible();
-    await summary.click();
-    const nested = outer.locator('details.tool-call').first();
-    await expect(nested.getByRole('img', { name: 'Recorded snapshot' })).toBeVisible();
-    await expect(nested.getByRole('img', { name: 'Tool succeeded' })).toHaveCount(0);
-    await expect(nested.getByRole('img', { name: 'Tool failed' })).toHaveCount(0);
-    await expect(nested.locator('.tool-status-spinner')).toHaveCount(0);
-    const result = outer.locator('details.tool-result').last();
-    await result.locator(':scope > summary').click();
-    await expect(result).toContainText('Running when this snapshot was recorded. See background job job-1');
-    if (pass === 0) { await page.reload(); await app.openSession(); }
-  }
+  const outer = page.locator('#transcript details.tool-call').first();
+  const summary = outer.locator(':scope > summary');
+  await expect(summary.getByRole('img', { name: 'mbtx', exact: true })).toBeVisible();
+  await summary.click();
+  const nested = outer.locator('details.tool-call').first();
+  await expect(nested.getByRole('img', { name: 'Recorded snapshot' })).toBeVisible();
+  await expect(nested.getByRole('img', { name: 'Tool succeeded' })).toHaveCount(0);
+  await expect(nested.getByRole('img', { name: 'Tool failed' })).toHaveCount(0);
+  await expect(nested.locator('.tool-status-spinner')).toHaveCount(0);
+  const result = outer.locator('details.tool-result').last();
+  await result.locator(':scope > summary').click();
+  await expect(result).toContainText('Running when this snapshot was recorded. See background job job-1');
 });

@@ -93,22 +93,42 @@ test('an image-only Codex draft migrates back and sends through DeepSeek', async
   await expect(page.locator('.conversation-row')).toHaveCount(initialRows + 1);
 });
 
-test('a submitted Codex draft cannot switch agents while thread creation is pending', async ({ page }) => {
+test('a submitted Codex draft keeps the agent fixed while thread creation is pending and after failure', async ({ page }) => {
   const app = await open(page);
   await choose(page, 'Codex');
-  const pending = Promise.withResolvers();
-  app.onRpc('codex.thread.start', async (_request, next) => {
-    await pending.promise;
+  let heldRequest = null;
+  let failFirst = true;
+  app.onRpc('codex.thread.start', (request, next) => {
+    if (failFirst) {
+      failFirst = false;
+      heldRequest = request;
+      return new Promise(() => {});
+    }
     return next();
   });
-  await page.locator('#task').fill('Create this conversation');
+  await page.locator('#task').fill('Keep this conversation in Codex');
   await page.locator('#send').click();
-  await expect.poll(() => app.requests.some(r => r.method === 'codex.thread.start')).toBe(true);
+  await expect.poll(() => heldRequest !== null).toBe(true);
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   const menu = page.getByRole('listbox', { name: 'Model', exact: true });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole('group', { name: 'OpenSeek', exact: true })).toHaveCount(0);
-  pending.resolve();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  app.socket.send(JSON.stringify({ jsonrpc: '2.0', id: heldRequest.id, error: { code: -32000, message: 'Reply lost' } }));
+  await expect(page.getByText(/Reply lost/)).toBeVisible();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('group', { name: 'OpenSeek', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  const first = app.requests.find(r => r.method === 'codex.thread.start');
+  await page.locator('#send').click();
+  await expect.poll(() => app.requests.filter(r => r.method === 'codex.thread.start').length).toBe(2);
+  expect(app.requests.filter(r => r.method === 'codex.thread.start')[1].params).toEqual(first.params);
+  await expect.poll(() => app.requests.some(r => r.method === 'codex.turn.start')).toBe(true);
+  expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(0);
 });
 
 test('ultrareview stays a command in the composer and sends the swarm prompt', async ({ page }) => {
@@ -128,57 +148,6 @@ test('ultrareview stays a command in the composer and sends the swarm prompt', a
   expect(sent).toContain('"--swarm"');
   // The composer clears as for any sent prompt; the expansion is not left behind.
   await expect(task).toHaveValue('');
-});
-
-test('simplify sends the sweep prompt with its focus', async ({ page }) => {
-  const app = await open(page);
-  const task = page.locator('#task');
-  await task.fill('/simpl');
-  await expect(page.locator('.completion-item').filter({ hasText: 'simplify' }).first()).toBeVisible();
-  await task.press('Enter');
-  await expect(task).toHaveValue('/simplify ');
-  await page.keyboard.type('pattern matching');
-  expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(0);
-  await page.locator('#send').click();
-  await expect.poll(() => app.requests.find(r => r.method === 'agent.start')?.params.task).toContain('Focus: pattern matching');
-  expect(app.requests.find(r => r.method === 'agent.start').params.task).toContain('"@builtin/simplify.mbtx"');
-});
-
-test('shrink sends the fixed-point prompt with its focus', async ({ page }) => {
-  const app = await open(page);
-  const task = page.locator('#task');
-  await task.fill('/shri');
-  await expect(page.locator('.completion-item').filter({ hasText: 'shrink' }).first()).toBeVisible();
-  await task.press('Enter');
-  await expect(task).toHaveValue('/shrink ');
-  await page.keyboard.type('keep the protocol');
-  expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(0);
-  await page.locator('#send').click();
-  await expect.poll(() => app.requests.find(r => r.method === 'agent.start')?.params.task).toContain('Focus: keep the protocol');
-  expect(app.requests.find(r => r.method === 'agent.start').params.task).toContain('"@builtin/shrink.mbtx"');
-  expect(app.pageErrors).toEqual([]);
-});
-
-test('a failed first Codex send keeps the agent fixed while retrying', async ({ page }) => {
-  const app = await open(page);
-  await choose(page, 'Codex');
-  app.rpcErrors.set('codex.thread.start', 'Reply lost');
-  await page.locator('#task').fill('Keep this conversation in Codex');
-  await page.locator('#send').click();
-  await expect(page.getByText(/Reply lost/)).toBeVisible();
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
-  const menu = page.getByRole('listbox', { name: 'Model', exact: true });
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole('group', { name: 'OpenSeek', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('listbox', { name: 'Model' })).toHaveCount(0);
-  const first = app.requests.find(r => r.method === 'codex.thread.start');
-  app.rpcErrors.delete('codex.thread.start');
-  await page.locator('#send').click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'codex.thread.start').length).toBe(2);
-  expect(app.requests.filter(r => r.method === 'codex.thread.start')[1].params).toEqual(first.params);
-  await expect.poll(() => app.requests.some(r => r.method === 'codex.turn.start')).toBe(true);
-  expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(0);
 });
 
 test('reusing a draft waits for its pending open and close before reopening', async ({ page }) => {

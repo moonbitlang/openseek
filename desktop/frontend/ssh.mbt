@@ -1358,7 +1358,11 @@ fn ssh_settings(
       ),
     )
   }
-  @ui.form_section(@icons.icon_server, @settings.text(locale, SshHosts), rows)
+  @ui.form_section(
+    icon=@icons.icon_server,
+    @settings.text(locale, SshHosts),
+    rows,
+  )
 }
 
 ///|
@@ -1693,18 +1697,6 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
         } else {
           @cmd.none
         }
-      })
-      .on_keydown(event => {
-        if event.key() == "Enter" &&
-          ssh_auth_enter_target() &&
-          ssh_visible_host(ui) is Some(id) &&
-          ui.authentication.contains(id) {
-          event.prevent_default()
-          event.stop_propagation()
-          dispatch(Ssh(SubmitAuth))
-        } else {
-          @cmd.none
-        }
       }),
     [
       @rui.dialog_header([@rui.dialog_title(id="ssh-modal-title", title)]),
@@ -1821,8 +1813,13 @@ fn ssh_auth_region(
     (Passphrase, Some(target)) => ssh_text(locale, PassphraseFor(target))
     _ => request.prompt
   }
-  @html.div(
+  @html.form(
     class="ssh-auth",
+    attrs=@html.Attrs::build().on_submit(event => {
+      event.prevent_default()
+      event.stop_propagation()
+      dispatch(Ssh(SubmitAuth))
+    }),
     [
       @html.p(
         class="ssh-auth-heading",
@@ -1868,6 +1865,7 @@ fn ssh_auth_region(
                 ),
                 @html.button(
                   class="button secondary",
+                  type_="button",
                   disabled=auth.submitting,
                   attrs=@html.Attrs::build()
                     .aria_label(
@@ -1894,14 +1892,15 @@ fn ssh_auth_region(
       @html.div(class="ssh-auth-actions", [
         @html.button(
           class="button secondary",
+          type_="button",
           on_click=dispatch(Ssh(Close)),
           ssh_text(locale, CancelConnection),
         ),
         @html.button(
           class="button primary",
+          type_="submit",
           disabled=auth.submitting,
           attrs=@html.Attrs::build().id("ssh-auth-continue"),
-          on_click=dispatch(Ssh(SubmitAuth)),
           if auth.submitting {
             ssh_text(locale, Authenticating)
           } else if confirm {
@@ -1956,7 +1955,3 @@ fn ssh_restore_focus() -> @cmd.Cmd {
     kind=@cmd.after_render,
   )
 }
-
-///|
-extern "js" fn ssh_auth_enter_target() -> Bool =
-  #|() => ['ssh-auth-input', 'ssh-auth-continue'].includes(document.activeElement?.id)

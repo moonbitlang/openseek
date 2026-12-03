@@ -34,8 +34,7 @@ async test "device flow waits persists scoped credentials expires and disconnect
   credential_env_lock.acquire()
   defer credential_env_lock.release()
   let original = @env.get_env_var("OPENSEEK_OAUTH_DIR")
-  guard @env.rand(16) is Some(random) else { fail("randomness unavailable") }
-  let dir = "/tmp/openseek-oauth-test-" + @crypto.bytes_to_hex_string(random)
+  let dir = @fs.tmpdir(prefix="openseek-oauth-test-")
   @env.set_env_var("OPENSEEK_OAUTH_DIR", dir)
   defer {
     if original is Some(value) {

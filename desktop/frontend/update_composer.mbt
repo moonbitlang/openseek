@@ -1,0 +1,1226 @@
+///|
+fn Conversation::with_draft_mentions(
+  self : Conversation,
+  edit : (@composer.Draft) -> @composer.Draft,
+) -> Conversation {
+  let draft : @composer.Draft = {
+    task: self.task,
+    mentions: self.mentions,
+    images: self.images,
+  }
+  { ..self, mentions: edit(draft).mentions, }
+}
+
+///|
+/// Write a large selection through the Host only after the user submits it.
+/// This still sends every match and its source in one request. Proton 0.2.11
+/// rejects serialized payloads above 1 MiB before the Host can write the file;
+/// the Host's artifact-size limit does not make those requests transferable.
+/// The callback identifies this submission without carrying its draft again.
+fn PendingSemanticSubmission::materialize(
+  self : PendingSemanticSubmission,
+  dispatch : @cmd.Emit[Msg],
+  owner : @interop.ConversationKey,
+) -> @cmd.Cmd {
+  let reference = self.reference
+  let submission_id = self.submission_id
+  let pattern_count = reference.patterns.length()
+  let payload = reference.materialize_payload(root=reference.root)
+  @cmd.custom_cmd(scheduler => {
+    @js.Promise::from_async(() => {
+      let reply : @protocol.MaterializeSemanticSelectionReply = @interop.bridge_request(
+        owner.channel,
+        @commands.fs_materialize_semantic_selection,
+        payload,
+      ) catch {
+        error => {
+          scheduler.add(
+            dispatch(
+              SemanticSelectionMaterializationFailed(
+                owner~,
+                submission_id~,
+                message=@interop.bridge_error_text(error),
+              ),
+            ),
+          )
+          return
+        }
+      }
+      scheduler.add(
+        dispatch(
+          SemanticSelectionMaterialized(owner~, submission_id~, artifact={
+            path: reply.path,
+            pattern_count,
+            match_count: reply.match_count,
+          }),
+        ),
+      )
+    })
+    |> ignore
+  })
+}
+
+///|
+/// Show the Search explorer filtered to the selection a semantic composer chip
+/// stands for. The chip is the live selection itself, so nothing is restored.
+fn open_semantic_selection(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+) -> (@cmd.Cmd, Model) {
+  let (open_cmd, opened) = open_explorer(
+    dispatch,
+    model,
+    @fileeditor.ExplorerSearch,
+  )
+  let (filter_cmd, filtered) = update_file_editor(
+    dispatch,
+    @fileeditor.Search(
+      @grep_search.SetSemanticResultFilter(@grep_search.SelectedSemanticResults),
+    ),
+    opened,
+  )
+  (@cmd.batch([open_cmd, filter_cmd]), filtered)
+}
+
+///|
+/// Run an operation that reads `model.focused` and `model.active_session`
+/// against a specific conversation, then restore the visible selection while
+/// keeping every state mutation made to the targeted conversation.
+fn Model::with_targeted_conversation(
+  self : Model,
+  conv : Conversation,
+  action : (Model) -> (@cmd.Cmd, Model),
+) -> (@cmd.Cmd, Model) {
+  let (command, updated) = action({
+    ..self,
+    focused: conv.device,
+    active_session: conv.session_id,
+  })
+  (
+    command,
+    { ..updated, focused: self.focused, active_session: self.active_session, },
+  )
+}
+
+///|
+/// Open a composer mention chip on a Host/Codex conversation, routing semantic
+/// selections to the Search explorer and file/annotation mentions to the editor.
+fn open_host_mention(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  mention : Mention,
+  return_to? : @interop.ConversationKey,
+) -> (@cmd.Cmd, Model) {
+  if mention.ref_ is @mention_context.SemanticSearch(_) {
+    return open_semantic_selection(dispatch, model)
+  }
+  guard @mention_context.target(mention.ref_) is Some(target) else {
+    return (@cmd.none, model)
+  }
+  let range = if mention.range is Some(_) {
+    mention.range
+  } else {
+    target.range
+  }
+  request_open_path(
+    dispatch,
+    model,
+    target.file,
+    range,
+    annotation?=target.annotation,
+    return_to?,
+  )
+}
+
+///|
+fn toggle_git_details(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+) -> (@cmd.Cmd, Model) {
+  let opening = !model.git_details_open
+  let model = { ..model, git_details_open: opening, }
+  guard opening && model.cloud_identity() is None else {
+    return (@cmd.none, model)
+  }
+  // Opening it is a request for current information, and everything it shows
+  // goes stale on its own: CI finishes minutes after the run that started it,
+  // and the working tree keeps moving. Re-probing branch + PR keeps it fresh.
+  guard model.active_conversation() is Some(conv) else {
+    return (@cmd.none, model)
+  }
+  probe_branch(
+    dispatch,
+    model,
+    conv.device,
+    conv.session_id,
+    model.conversation_root(conv),
+  )
+}
+
+///|
+/// Hand a Codex composer action the shell does not own to the Codex package.
+fn codex_composer_action(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  action : @composer.Action,
+) -> (@cmd.Cmd, Model) {
+  let channel = model.focused
+  let (command, codex) = @codex.update(
+    locale=model.locale,
+    dispatch.map(next => Codex(channel~, next)),
+    @codex.Msg::composer_action(action),
+    model.codex,
+    channel,
+    url => open_external_link(dispatch, url),
+  )
+  (command, model.with_codex(codex))
+}
+
+///|
+fn update_codex_composer_action(
+  dispatch : @cmd.Emit[Msg],
+  action : @composer.Action,
+  model : Model,
+) -> (@cmd.Cmd, Model) {
+  if action is @composer.DraftSubmitted(..) &&
+    model.codex_project_adoption_pending() {
+    // The new project owns this draft as soon as Add is confirmed.
+    // Do not start a thread in its old cwd while the registry settles.
+    return (@cmd.none, model)
+  }
+  let accepted = model.screen is Codex &&
+    model.codex.accepts_composer_identity(action.identity(), model.focused)
+  match action {
+    @composer.ModelMenuToggled(..) =>
+      if accepted {
+        (@cmd.none, model.toggle_select_menu(CodexModelMenu))
+      } else {
+        (@cmd.none, model)
+      }
+    @composer.ReasoningMenuToggled(..) =>
+      if accepted {
+        (@cmd.none, model.toggle_select_menu(CodexReasoningMenu))
+      } else {
+        (@cmd.none, model)
+      }
+    @composer.SelectMenuDismissed(..) | @composer.PermissionMenuDismissed(..) =>
+      if accepted {
+        (@cmd.none, { ..model, select_menu: None, })
+      } else {
+        (@cmd.none, model)
+      }
+    @composer.ModelSelected(value~, draft~, ..) =>
+      if accepted {
+        update_msg(dispatch, ModelPicked(value, draft~), model)
+      } else {
+        (@cmd.none, model)
+      }
+    @composer.ReasoningSelected(value~, ..) => {
+      guard accepted else { return (@cmd.none, model) }
+      let model = { ..model, select_menu: None, }
+      let (effort_cmd, codex) = @codex.update(
+        locale=model.locale,
+        dispatch.map(msg => Codex(channel=model.focused, msg)),
+        @codex.Msg::effort_changed(value),
+        model.codex,
+        model.focused,
+        url => open_external_link(dispatch, url),
+      )
+      (
+        @cmd.batch([effort_cmd, save_codex_reasoning_effort(value)]),
+        { ..model, codex, },
+      )
+    }
+    @composer.PermissionMenuToggled(..) =>
+      if accepted && model.codex.can_open_permission_menu() {
+        (@cmd.none, model.toggle_select_menu(CodexPermissionMenu))
+      } else {
+        (@cmd.none, model)
+      }
+    @composer.PermissionSelected(..) => {
+      guard accepted else { return (@cmd.none, model) }
+      // The menu closes with the choice; Codex applies it, or asks to
+      // confirm Full access first.
+      codex_composer_action(dispatch, { ..model, select_menu: None, }, action)
+    }
+    @composer.ReviewChangesOpened(selection~, ..) =>
+      if accepted {
+        open_review_context(dispatch, model, selection)
+      } else {
+        (@cmd.none, model)
+      }
+    @composer.MentionOpened(mention~, ..) =>
+      if accepted {
+        open_host_mention(dispatch, model, mention)
+      } else {
+        (@cmd.none, model)
+      }
+    @composer.FileIndexEnsured(..) =>
+      if accepted {
+        update_file_editor(dispatch, @fileeditor.EnsureFileIndex, model)
+      } else {
+        (@cmd.none, model)
+      }
+    _ => codex_composer_action(dispatch, model, action)
+  }
+}
+
+///|
+fn update_composer_action(
+  dispatch : @cmd.Emit[Msg],
+  action : @composer.Action,
+  model : Model,
+) -> (@cmd.Cmd, Model) {
+  match action {
+    @composer.FeedbackSignIn(identity~, draft~, held~) =>
+      handle_composer_feedback_sign_in(dispatch, model, identity, draft, held)
+    @composer.FeedbackSubmitted(identity~, request~, message~) =>
+      model.submit_feedback(dispatch, identity, request, message)
+    @composer.CommandResultRecovered(identity~) =>
+      recover_command_result(model, identity)
+    @composer.CommandResultSubmitted(identity~, id~, text~, choice~) =>
+      submit_command_result(dispatch, model, identity, id, text, choice)
+    _ if action.identity().owner is @interop.Cloud(..) =>
+      update_cloud_composer_action(dispatch, action, model)
+    _ => update_host_composer_action(dispatch, action, model)
+  }
+}
+
+///|
+fn handle_composer_feedback_sign_in(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  identity : ComposerActionIdentity,
+  draft : String,
+  held : String?,
+) -> (@cmd.Cmd, Model) {
+  guard model.accepts_composer_action(identity) &&
+    !model.account_controls.connecting else {
+    return (@cmd.none, model)
+  }
+  if !model.is_desktop {
+    let saved : Json = {
+      "owner": identity.owner.key(),
+      "draft": draft,
+      "held": match held {
+        Some(command) => Json::string(command)
+        None => Json::null()
+      },
+    }
+    guard remember_feedback_login(saved.stringify()) else {
+      return model.notify_error(
+        dispatch, "Could not save the feedback draft for sign-in.",
+      )
+    }
+  }
+  begin_account_login(
+    dispatch,
+    model,
+    rejected_token?=if model.is_desktop && identity.owner is @interop.Host(_) {
+      // The local publisher already expired the rejected host credential.
+      None
+    } else {
+      model.account.map(account => account.token)
+    },
+  )
+}
+
+///|
+fn update_cloud_composer_action(
+  dispatch : @cmd.Emit[Msg],
+  action : @composer.Action,
+  model : Model,
+) -> (@cmd.Cmd, Model) {
+  guard model.accepts_composer_action(action.identity()) else {
+    return (@cmd.none, model)
+  }
+  let selected = model.cloud_identity() == Some(action.identity().owner) ||
+    model.cloud_draft_identity() == Some(action.identity().owner)
+  match action {
+    @composer.GitDetailsToggled(..) if selected =>
+      toggle_git_details(dispatch, model)
+    @composer.ContextContinueRequested(identity~) => {
+      guard selected &&
+        model.cloud_display_status() is Some(Finished(ContextYield)) &&
+        model.cloud_conversation() is Some({ queue_edit: None, .. }) else {
+        return (@cmd.none, model)
+      }
+      update_cloud(
+        dispatch,
+        @cloud.Submit(identity.owner, {
+          task: shell_text(model.locale, ContinuePrompt),
+          mentions: [],
+          images: [],
+        }),
+        model,
+      )
+    }
+    @composer.ShellCommandSubmitted(identity~, command~) =>
+      submit_cloud_shell(dispatch, model, identity.owner, command)
+    @composer.ShellTerminalRequested(identity~, index~) => {
+      guard model.cloud.conversations.get(identity.owner.session())
+        is Some(conv) &&
+        conv.shell_commands.get(index) is Some(pending) else {
+        return (@cmd.none, model)
+      }
+      update_msg(
+        dispatch,
+        Terminal(@terminal.RevealCommand(shell=pending.id)),
+        model,
+      )
+    }
+    @composer.StopRequested(identity~)
+    | @composer.ApprovalAnswered(identity~, ..)
+    | @composer.FollowupSubmitted(identity~, ..)
+    | @composer.QueuedInputEditRequested(identity~, ..)
+    | @composer.QueuedInputSteerRequested(identity~, ..)
+    | @composer.QueuedInputDeleteRequested(identity~, ..)
+    | @composer.SlashCommand(identity~, ..)
+    | @composer.GoalEditStarted(identity~)
+    | @composer.GoalCancelled(identity~)
+    | @composer.GoalCleared(identity~)
+    | @composer.GoalSubmitted(identity~, ..) =>
+      update_cloud(
+        dispatch,
+        @cloud.ControlAction(identity.owner, action),
+        model,
+      )
+    @composer.DraftSubmitted(identity~, draft~) =>
+      update_cloud(dispatch, @cloud.Submit(identity.owner, draft), model)
+    @composer.DraftAttachmentsSubmitted(identity~, draft~, attachments~) =>
+      update_cloud(
+        dispatch,
+        @cloud.SubmitAttachments(identity.owner, draft, attachments),
+        model,
+      )
+    @composer.MentionOpened(identity~, mention~) => {
+      if mention.ref_ is @mention_context.SemanticSearch(_) &&
+        model.cloud_identity() == Some(identity.owner) {
+        return open_semantic_selection(dispatch, model)
+      }
+      guard mention.ref_ is (File(..) | Annotation(side=WorkingRevision, ..)) &&
+        @mention_context.target(mention.ref_) is Some(target) else {
+        return (@cmd.none, model)
+      }
+      open_cloud_file(
+        dispatch,
+        model,
+        identity.owner,
+        target.file,
+        match mention.range {
+          Some(_) => mention.range
+          None => target.range
+        },
+        annotation?=target.annotation,
+      )
+    }
+    @composer.ReviewContextChanged(identity~, selections~) => {
+      guard model.cloud_identity() == Some(identity.owner) &&
+        model.file_panel.owner == Some(identity.owner) else {
+        return (@cmd.none, model)
+      }
+      (
+        @cmd.none,
+        {
+          ..model,
+          file_panel: { ..model.file_panel, review_context: selections, },
+        },
+      )
+    }
+    @composer.ReviewChangesOpened(identity~, selection~) => {
+      guard model.cloud_identity() == Some(identity.owner) else {
+        return (@cmd.none, model)
+      }
+      open_review_context(dispatch, model, selection)
+    }
+    @composer.FileIndexEnsured(identity~) => {
+      guard model.cloud_identity() == Some(identity.owner) else {
+        return (@cmd.none, model)
+      }
+      update_file_editor(dispatch, @fileeditor.EnsureFileIndex, model)
+    }
+    // All three options share the draft and server-save lifecycle.
+    @composer.ApprovalMenuToggled(identity~)
+    | @composer.ModelMenuToggled(identity~)
+    | @composer.ReasoningMenuToggled(identity~) => {
+      guard model.screen is Chat &&
+        selected &&
+        model.cloud.can_choose_settings(identity.owner.session()) else {
+        return (@cmd.none, model)
+      }
+      (
+        @cmd.none,
+        model.toggle_select_menu(
+          match action {
+            @composer.ModelMenuToggled(..) => OpenSeekModelMenu
+            @composer.ReasoningMenuToggled(..) => OpenSeekReasoningMenu
+            _ => OpenSeekApprovalMenu
+          },
+        ),
+      )
+    }
+    @composer.SelectMenuDismissed(..) => {
+      guard selected else { return (@cmd.none, model) }
+      (@cmd.none, { ..model, select_menu: None, })
+    }
+    @composer.ApprovalSelected(identity~, ..)
+    | @composer.ModelSelected(identity~, ..)
+    | @composer.ReasoningSelected(identity~, ..) => {
+      guard selected && identity.owner is @interop.Cloud(account~, session~) else {
+        return (@cmd.none, model)
+      }
+      let edit = match action {
+        @composer.ApprovalSelected(mode~, ..) => @cloud.SetApproval(mode.wire())
+        @composer.ModelSelected(value~, ..) => {
+          guard ModelChoice::parse(value)
+            is Some(OpenSeekModel(Deepseek(engine_model))) else {
+            return (@cmd.none, model)
+          }
+          @cloud.SetModel(engine_model)
+        }
+        @composer.ReasoningSelected(value~, ..) => {
+          guard @protocol.Thinking::parse(value) is Some(thinking) else {
+            return (@cmd.none, model)
+          }
+          @cloud.SetThinking(thinking)
+        }
+        _ => return (@cmd.none, model)
+      }
+      update_cloud(dispatch, @cloud.Edit(account~, session~, edit~), {
+        ..model,
+        select_menu: None,
+      })
+    }
+    _ => (@cmd.none, model)
+  }
+}
+
+///|
+fn update_host_composer_action(
+  dispatch : @cmd.Emit[Msg],
+  action : @composer.Action,
+  model : Model,
+) -> (@cmd.Cmd, Model) {
+  guard model.conversation_for_composer_action(action.identity()) is Some(conv) else {
+    return (@cmd.none, model)
+  }
+  let is_active = model.screen is Chat &&
+    !model.cloud_selected() &&
+    conv.device == model.focused &&
+    conv.session_id == model.active_session
+  match action {
+    // Continuing after a context yield is an ordinary submission of a prompt
+    // the composer wrote, taking the same path as the Send button.
+    @composer.ContextContinueRequested(identity~) if is_active =>
+      update_host_composer_action(
+        dispatch,
+        @composer.DraftSubmitted(identity~, draft={
+          task: shell_text(model.locale, ContinuePrompt),
+          mentions: [],
+          images: [],
+        }),
+        model,
+      )
+    @composer.ModelMenuToggled(..) if is_active =>
+      (@cmd.none, model.toggle_select_menu(OpenSeekModelMenu))
+    @composer.ReasoningMenuToggled(..) if is_active =>
+      (@cmd.none, model.toggle_select_menu(OpenSeekReasoningMenu))
+    @composer.SelectMenuDismissed(..) if is_active =>
+      (@cmd.none, { ..model, select_menu: None, })
+    @composer.ModelSelected(value~, draft~, ..) if is_active =>
+      update_msg(dispatch, ModelPicked(value, draft~), model)
+    @composer.ReasoningSelected(value~, ..) if is_active => {
+      guard @protocol.Thinking::parse(value) is Some(reasoning) else {
+        return (@cmd.none, model)
+      }
+      // Like the model pick: a new chat's choice is the page preference new
+      // chats start from; a started conversation keeps it to itself.
+      if !model.conversation_is_new_chat(conv) {
+        (
+          @cmd.none,
+          {
+            ..model.replace_conversation({ ..conv, reasoning: Some(reasoning), }),
+            select_menu: None,
+          },
+        )
+      } else if conv.engine_model is Glm(_) {
+        (
+          reasoning.save_for_glm(),
+          { ..model, glm_reasoning: reasoning, select_menu: None, },
+        )
+      } else {
+        (
+          reasoning.save(),
+          { ..model, openseek_reasoning: reasoning, select_menu: None, },
+        )
+      }
+    }
+    @composer.ApprovalAnswered(allow~, ..) if is_active => {
+      guard conv.pending_approval is Some(pending) && !pending.answered else {
+        return (@cmd.none, model)
+      }
+      (
+        approve_openseek(
+          locale=model.locale,
+          dispatch,
+          conv.device,
+          conv.session_id,
+          pending.id,
+          pending.run_id,
+          allow~,
+        ),
+        model.replace_conversation({
+          ..conv,
+          pending_approval: Some({ ..pending, answered: true, }),
+        }),
+      )
+    }
+    @composer.GitDetailsToggled(..) if is_active =>
+      toggle_git_details(dispatch, model)
+    @composer.WorktreeModeToggled(..) if is_active =>
+      // One predicate with the chip that offers this (`can_choose_launch_mode`).
+      // Decides only THIS conversation; workspace default lives in settings.
+      if model.can_choose_launch_mode(conv) && conv.workspace is Project(..) {
+        (
+          @cmd.none,
+          model.replace_conversation({
+            ..conv,
+            worktree_mode: !conv.worktree_mode,
+          }),
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    @composer.WorktreePlacementRetried(..) if is_active => {
+      guard model.conversation_placement(conv) is None &&
+        model.device_state(conv.device) is Some(dev) else {
+        return (@cmd.none, model)
+      }
+      let request_generation = dev.worktrees_request_generation + 1
+      (
+        fetch_worktrees(
+          dispatch,
+          conv.device,
+          conv.project(),
+          dev.connection_generation,
+          request_generation,
+        ),
+        model.replace_device({
+          ..dev,
+          worktrees_request_generation: request_generation,
+        }),
+      )
+    }
+    @composer.MissingWorktreeRebuildRequested(..) if is_active => {
+      guard model.conversation_placement(conv)
+        is Some(@interop.MissingWorktree(..)) &&
+        conv.workspace is Worktree(project=workspace, ..) else {
+        return (@cmd.none, model)
+      }
+      (
+        repair_worktree_cmd(
+          locale=model.locale,
+          dispatch,
+          conv.device,
+          workspace.path,
+          conv.session_id,
+        ),
+        model,
+      )
+    }
+    @composer.MissingWorktreeArchiveRequested(..) if is_active =>
+      update_msg(dispatch, ArchiveSession(conv.device, conv.session_id), model)
+    @composer.ApiSetupRequested(..) if is_active =>
+      if conv.prompt_ready() {
+        (@cmd.none, { ..model, api_setup: Open, })
+      } else {
+        update_msg(dispatch, OpenSettingsAt(Engine), model)
+      }
+    @composer.MoonBit365PrivacySettingsRequested(..) if is_active =>
+      update_msg(dispatch, OpenSettingsAt(Engine), model)
+    @composer.MoonBit365PrivacyDismissed(..) if is_active =>
+      (
+        save_moonbit365_privacy_notice_dismissed(),
+        { ..model, moonbit365_privacy_notice: Dismissed, },
+      )
+    // A running turn keeps the policy its engine started with; the menu is
+    // locked meanwhile, so a late click changes nothing.
+    @composer.ApprovalMenuToggled(..) if is_active =>
+      if conv.is_running() {
+        (@cmd.none, model)
+      } else {
+        (@cmd.none, model.toggle_select_menu(OpenSeekApprovalMenu))
+      }
+    @composer.ApprovalSelected(mode=approval, ..) if is_active => {
+      let closed = { ..model, select_menu: None, }
+      guard !conv.is_running() else { return (@cmd.none, closed) }
+      // The next start, compaction, or goal carries the choice, and the host
+      // gives the conversation a new engine when it differs.
+      (
+        save_conversation_approval(
+          conversation_storage_key(conv.device, conv.session_id),
+          approval,
+        ),
+        closed.with_approval(conv.device, conv.session_id, approval),
+      )
+    }
+    @composer.QueuedInputEditRequested(id~, ..) if is_active => {
+      // The composer is frozen while a large semantic selection is written;
+      // loading a queued message over that draft would retarget the send.
+      guard conv.run is Open(stage~, ..) &&
+        !(stage is Cancelling) &&
+        conv.pending_semantic_submission is None &&
+        !conv.saving_queue_edit() &&
+        conv.queued_inputs.search_by(item => item.id == id) is Some(index) else {
+        return (@cmd.none, model)
+      }
+      let item = conv.queued_inputs[index]
+      (
+        @cmd.none,
+        model.replace_conversation({
+          ..conv,
+          task: editable_text(item.content),
+          images: item.images,
+          mentions: [],
+          composer_draft_present: true,
+          queue_edit: Some(Editing(id~)),
+        }),
+      )
+    }
+    @composer.QueuedInputSteerRequested(id~, ..) if is_active => {
+      guard conv.run is Open(run_id~, stage~) &&
+        !(stage is Cancelling) &&
+        !conv.saving_queue_edit() &&
+        conv.queued_inputs.search_by(item => item.id == id) is Some(index) &&
+        !conv.pending_steers.any(input => input.submission_id == id) else {
+        return (@cmd.none, model)
+      }
+      let item = conv.queued_inputs[index]
+      let conv = conv.enqueue_steer(
+        id,
+        Some(run_id),
+        item.content,
+        editable_text(item.content),
+        [],
+        FollowupSteer,
+        images=item.images,
+      )
+      (
+        queue_openseek(
+          locale=model.locale,
+          dispatch,
+          conv.device,
+          conv.session_id,
+          @protocol.QueueSteer(id~),
+          run_id,
+        ),
+        model.replace_conversation(conv),
+      )
+    }
+    @composer.QueuedInputDeleteRequested(id~, ..) if is_active => {
+      guard conv.run is Open(run_id~, stage~) &&
+        !(stage is Cancelling) &&
+        !conv.saving_queue_edit() else {
+        return (@cmd.none, model)
+      }
+      let editing = conv.queue_edit is Some(edit) && edit.id() == id
+      if editing && conv.pending_semantic_submission is Some(_) {
+        return (@cmd.none, model)
+      }
+      (
+        queue_openseek(
+          locale=model.locale,
+          dispatch,
+          conv.device,
+          conv.session_id,
+          @protocol.QueueWithdraw(id~),
+          run_id,
+        ),
+        if editing {
+          model.replace_conversation({
+            ..conv,
+            task: "",
+            images: [],
+            mentions: [],
+            composer_draft_present: false,
+            queue_edit: None,
+          })
+        } else {
+          model
+        },
+      )
+    }
+    @composer.DraftSubmitted(draft~, ..)
+    | @composer.FollowupSubmitted(draft~, ..) => {
+      // Ignore duplicate submits while a large semantic snapshot or queue edit
+      // is already in flight.
+      if conv.pending_semantic_submission is Some(_) || conv.saving_queue_edit() {
+        return (@cmd.none, model)
+      }
+      let (followup, scroll) = match action {
+        @composer.FollowupSubmitted(choice~, ..) => (Some(choice), true)
+        _ =>
+          (
+            None,
+            model.focused == conv.device &&
+            model.active_session == conv.session_id,
+          )
+      }
+      let staged = model.replace_conversation({
+        ..conv,
+        task: draft.task,
+        images: draft.images,
+        mentions: draft.mentions,
+        composer_draft_present: true,
+      })
+      staged.with_targeted_conversation(conv, target => {
+        send_active_conversation(dispatch, target, followup?, scroll~)
+      })
+    }
+    @composer.DraftPresenceChanged(present~, cleared_source~, ..) =>
+      (
+        @cmd.none,
+        model.replace_conversation({
+          ..conv,
+          task: if !present &&
+            cleared_source is Some(source) &&
+            conv.task == source.task {
+            ""
+          } else {
+            conv.task
+          },
+          mentions: if !present &&
+            cleared_source is Some(source) &&
+            conv.mentions == source.mentions {
+            []
+          } else {
+            conv.mentions
+          },
+          images: if !present &&
+            cleared_source is Some(source) &&
+            conv.images == source.images {
+            []
+          } else {
+            conv.images
+          },
+          composer_draft_present: present,
+        }),
+      )
+    @composer.ReviewChangesRemoved(selections~, ..) =>
+      (
+        @cmd.none,
+        model.replace_conversation(
+          conv.with_draft_mentions(draft => {
+            let mut next = draft
+            for selection in selections {
+              next = next.with_review_changes(selection, adding=false)
+            }
+            next
+          }),
+        ),
+      )
+    @composer.ReviewChangesOpened(selection~, ..) =>
+      open_review_context(dispatch, model, selection)
+    @composer.RootMentionRemoved(mention~, ..) =>
+      (
+        @cmd.none,
+        model.replace_conversation({
+          ..conv,
+          mentions: conv.mentions.filter(existing => {
+            existing.ref_ != mention.ref_
+          }),
+        }),
+      )
+    @composer.ShellCommandSubmitted(command~, ..) =>
+      submit_shell_command(dispatch, model, conv, command)
+    @composer.ShellTerminalRequested(index~, ..) => {
+      guard conv.shell_commands.get(index) is Some(pending) else {
+        return (@cmd.none, model)
+      }
+      update_msg(
+        dispatch,
+        Terminal(@terminal.RevealCommand(shell=pending.id)),
+        model,
+      )
+    }
+    @composer.SlashCommand(command~, ..) =>
+      model.with_targeted_conversation(conv, target => {
+        run_slash_command(dispatch, target, command)
+      })
+    @composer.MentionOpened(mention~, ..) => {
+      let return_to = model.active_checkout().map(active => active.owner)
+      model.with_targeted_conversation(conv, target => {
+        open_host_mention(dispatch, target, mention, return_to?)
+      })
+    }
+    @composer.GoalCancelled(..) =>
+      apply_engine_action(dispatch, model, conv, @engine_session.CloseGoal)
+    @composer.GoalEditStarted(..) =>
+      if conv.is_archived_read_only() {
+        (@cmd.none, model)
+      } else {
+        apply_engine_action(dispatch, model, conv, @engine_session.EditGoal)
+      }
+    @composer.GoalCleared(..) =>
+      if conv.is_archived_read_only() {
+        (@cmd.none, model)
+      } else {
+        apply_engine_action(dispatch, model, conv, @engine_session.ClearGoal)
+      }
+    @composer.GoalSubmitted(draft~, prompt_present~, ..) => {
+      if conv.is_archived_read_only() || model.scheduled_session_read_only(conv) {
+        return (@cmd.none, model)
+      }
+      guard conv.controls.edit is Some(_) else { return (@cmd.none, model) }
+      let updated = {
+        ..conv,
+        controls: { ..conv.controls, edit: Some({ draft, }), },
+        composer_draft_present: prompt_present,
+      }
+      apply_engine_action(
+        dispatch,
+        model.replace_conversation(updated),
+        updated,
+        @engine_session.SetGoal(draft),
+      )
+    }
+    @composer.FileIndexEnsured(..) =>
+      model.with_targeted_conversation(conv, target => {
+        update_file_editor(dispatch, @fileeditor.EnsureFileIndex, target)
+      })
+    @composer.StopRequested(..) =>
+      if conv.run is Open(run_id~, ..) {
+        (
+          cancel_openseek(locale=model.locale, dispatch, conv.device, run_id),
+          model.replace_conversation({
+            ..conv,
+            run: Open(run_id~, stage=Cancelling),
+          }),
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    _ => (@cmd.none, model)
+  }
+}
+
+///|
+fn send_active_conversation(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  followup? : @composer.FollowupChoice,
+  scroll~ : Bool = true,
+  restore_draft~ : Bool = true,
+) -> (@cmd.Cmd, Model) {
+  let scroll_cmd = if scroll {
+    @transcript_component.scroll_to_latest()
+  } else {
+    @cmd.none
+  }
+  let followup_behavior = match followup {
+    Some(@composer.SteerNow) => FollowupSteer
+    Some(@composer.QueueNext) => FollowupQueue
+    None => model.followup_behavior()
+  }
+  guard model.active_conversation() is Some(conv) else {
+    return (@cmd.none, model)
+  }
+  if conv.is_archived_read_only() ||
+    model.scheduled_session_read_only(conv) ||
+    conv.pending_semantic_submission is Some(_) ||
+    conv.saving_queue_edit() {
+    return (@cmd.none, model)
+  }
+  let checkout = model.conversation_placement(conv)
+  // The outgoing prompt is the typed text with the chips folded in as the
+  // `<user_mentions>` envelope, so an attached chip can be sent without text.
+  let task = @composer.Draft::{
+      images: conv.images,
+      task: conv.task,
+      mentions: conv.mentions,
+    }
+    .prompt()
+    .trim()
+    .to_owned()
+  // Only composer submissions have a draft to restore after a refusal;
+  // artifact follow-ups can be retried from their button.
+  let (draft, draft_mentions) = if restore_draft {
+    (conv.task, conv.mentions)
+  } else {
+    ("", [])
+  }
+  let sendable = conv.prompt_ready() &&
+    conv.draft_sendable() &&
+    model.bridge_state() is Connected &&
+    model.api_ready() &&
+    checkout is Some(placement) &&
+    !(placement is @interop.MissingWorktree(..))
+  guard sendable else { return (@cmd.none, model) }
+  let large_reference = conv.mentions
+    .iter()
+    .filter_map(mention => {
+      if mention.ref_ is @mention_context.SemanticSearch(reference) &&
+        !reference.is_inlineable() {
+        Some(reference)
+      } else {
+        None
+      }
+    })
+    .nth(0)
+  if large_reference is Some(reference) {
+    return start_semantic_materialization(
+      dispatch, model, conv, reference, followup,
+    )
+  }
+  if conv.is_running() {
+    return send_running_followup(
+      dispatch, model, conv, task, draft, draft_mentions, followup_behavior, scroll_cmd,
+    )
+  }
+  if !(conv.controls.compaction is NotCompacting) {
+    // A prompt submitted mid-compaction would sit in the serve engine's queue
+    // where Stop (which cancels only compaction) cannot reach it.
+    return (@cmd.none, model)
+  }
+  start_new_turn(dispatch, model, conv, task, draft, draft_mentions, scroll_cmd)
+}
+
+///|
+fn start_semantic_materialization(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  conv : Conversation,
+  reference : @mention_context.SemanticSearchReference,
+  followup : @composer.FollowupChoice?,
+) -> (@cmd.Cmd, Model) {
+  let (model, submission_id) = model.allocate_submission_id()
+  let pending_semantic_submission : PendingSemanticSubmission = {
+    submission_id,
+    reference,
+    task: conv.task,
+    mentions: conv.mentions.copy(),
+    followup,
+  }
+  (
+    pending_semantic_submission.materialize(dispatch, {
+      channel: conv.device,
+      session: conv.session_id,
+    }),
+    model.replace_conversation({
+      ..conv,
+      pending_semantic_submission: Some(pending_semantic_submission),
+    }),
+  )
+}
+
+///|
+/// Submitting while a turn runs steers or queues it at the next step boundary.
+/// A cancelling turn refuses follow-ups so they cannot contaminate a later run.
+fn send_running_followup(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  conv : Conversation,
+  task : String,
+  draft : String,
+  draft_mentions : Array[Mention],
+  followup_behavior : FollowupBehavior,
+  scroll : @cmd.Cmd,
+) -> (@cmd.Cmd, Model) {
+  guard conv.run is Open(run_id~, stage~) && !(stage is Cancelling) else {
+    return (@cmd.none, model)
+  }
+  if conv.queue_edit is Some(Editing(id~)) {
+    return (
+      queue_openseek(
+        locale=model.locale,
+        dispatch,
+        model.focused,
+        conv.session_id,
+        @protocol.QueueEdit(
+          id~,
+          text=task,
+          images=conv.images.map(image => image.url),
+        ),
+        run_id,
+      ),
+      model.replace_conversation({
+        ..conv,
+        queue_edit: Some(Saving(id~, run_id~, mentions=conv.mentions.copy())),
+      }),
+    )
+  }
+  let (model, submission_id) = model.allocate_submission_id()
+  let conv = conv.enqueue_steer(
+    submission_id,
+    Some(run_id),
+    task,
+    draft,
+    draft_mentions,
+    followup_behavior,
+    images=conv.images,
+  )
+  let command = if followup_behavior is FollowupQueue {
+    queue_openseek(
+      locale=model.locale,
+      dispatch,
+      model.focused,
+      conv.session_id,
+      @protocol.QueueAdd(
+        id=submission_id,
+        text=task,
+        images=conv.images.map(image => image.url),
+      ),
+      run_id,
+    )
+  } else {
+    steer_openseek(
+      dispatch,
+      model.focused,
+      conv.session_id,
+      submission_id,
+      task,
+      run_id,
+      images=conv.images.map(image => image.url),
+    )
+  }
+  (
+    @cmd.batch([command, scroll]),
+    model.replace_conversation({
+      ..conv,
+      task: "",
+      images: [],
+      mentions: [],
+      composer_draft_present: false,
+    }),
+  )
+}
+
+///|
+fn start_new_turn(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  conv : Conversation,
+  task : String,
+  draft : String,
+  draft_mentions : Array[Mention],
+  scroll : @cmd.Cmd,
+) -> (@cmd.Cmd, Model) {
+  let (model, submission_id) = model.allocate_submission_id()
+  let fresh_worktree = conv.wants_fresh_worktree()
+  let next = {
+    ..conv,
+    pending_prompt: Some({
+      submission_id,
+      draft,
+      mentions: draft_mentions.copy(),
+      images: conv.images,
+    }),
+    task: "",
+    images: [],
+    mentions: [],
+    composer_draft_present: false,
+    run: Starting(submission_id~),
+    turn: RunState::for_run(conv.durable_frontier()),
+    run_started_ms: Some(@interop.now_ms()),
+    reasoning: Some(model.conversation_reasoning(conv)),
+  }
+  let payload = start_payload(
+    task,
+    conv.engine_model,
+    model.conversation_reasoning(conv),
+    model.max_steps,
+    conv.session_id,
+    submission_id,
+    workspace=conv.project(),
+    approval=model.approval_for(conv.device, conv.session_id),
+    system_prompt?=conv.system_prompt,
+    images=conv.images.map(image => image.url),
+  )
+  let start_cmd = if fresh_worktree && conv.workspace is Project(root=workspace) {
+    start_in_new_worktree(
+      locale=model.locale,
+      dispatch,
+      model.focused,
+      payload,
+      workspace,
+    )
+  } else {
+    start_openseek(dispatch, model.focused, payload, workspace=conv.project())
+  }
+  (@cmd.batch([start_cmd, scroll]), model.replace_conversation(next))
+}
+
+///|
+fn finish_semantic_materialization(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  owner : @interop.ConversationKey,
+  submission_id : String,
+  artifact : @mention_context.SemanticSearchArtifact,
+) -> (@cmd.Cmd, Model) {
+  guard model.find_conversation(owner.channel, owner.session) is Some(conv) &&
+    conv.pending_semantic_submission is Some(pending) &&
+    pending.submission_id == submission_id else {
+    return (@cmd.none, model)
+  }
+  let next_mentions = conv.mentions.filter(mention => {
+    !pending.mentions.any(existing => existing.ref_ == mention.ref_)
+  })
+  let mentions = pending.mentions.map(mention => {
+    if mention.ref_ is @mention_context.SemanticSearch(current) &&
+      current == pending.reference {
+      { ..mention, ref_: @mention_context.SemanticSearchArtifact(artifact), }
+    } else {
+      mention
+    }
+  })
+  let staged = model.replace_conversation({
+    ..conv,
+    task: pending.task,
+    mentions,
+    composer_draft_present: true,
+    pending_semantic_submission: None,
+  })
+  staged.with_targeted_conversation(conv, target => {
+    let (command, submitted) = send_active_conversation(
+      dispatch,
+      target,
+      followup?=pending.followup,
+    )
+    let submitted = if !next_mentions.is_empty() &&
+      submitted.find_conversation(owner.channel, owner.session)
+      is Some(sent_conv) {
+      submitted.replace_conversation({
+        ..sent_conv,
+        mentions: next_mentions,
+        composer_draft_present: true,
+      })
+    } else {
+      submitted
+    }
+    (command, submitted)
+  })
+}
+
+///|
+fn fail_semantic_materialization(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  owner : @interop.ConversationKey,
+  submission_id : String,
+  message : String,
+) -> (@cmd.Cmd, Model) {
+  guard model.find_conversation(owner.channel, owner.session) is Some(conv) &&
+    conv.pending_semantic_submission is Some(pending) &&
+    pending.submission_id == submission_id else {
+    return (@cmd.none, model)
+  }
+  let (toast, model) = model.notify_error(
+    dispatch,
+    "Could not prepare semantic-search selection: \{message}",
+  )
+  (
+    toast,
+    model.replace_conversation({ ..conv, pending_semantic_submission: None, }),
+  )
+}

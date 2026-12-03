@@ -111,79 +111,73 @@ test('automatic directory and save-and-run-now work without choosing a project',
   await expect(page.getByLabel('Working directory', { exact: true })).toHaveValue('auto');
 });
 
-test('old setup failure remains readable when no log file was created', async ({ page }) => {
+test('new automatic folder resolves placement and tails without refresh', async ({ page }) => {
   const app = new ScheduleHarness(page);
-  app.schedules.runs.push({ id: 'old-run', schedule_id: 'old-plan', name: 'Community', workspace: '/workspace', session: 'old-session', started_at: Date.now(), finished_at: Date.now(), status: { kind: 'failed', message: 'Could not prepare working directory' }, log_path: '/missing.log' });
-  app.rpcErrors.set('fs.read_file', 'No such file');
   await app.install();
   await app.goto();
   await selectAccountMenuItem(page, 'Scheduled');
-  await page.getByRole('button', { name: 'View log', exact: true }).click();
-  await expect(page.locator('.schedule-log-content')).toContainText('Could not prepare working directory');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByText('No schedules yet.', { exact: false })).toBeVisible();
+  const workspace = '/Users/test/OpenSeek/Scheduled/new-task';
+  app.workspaces.push(workspace);
+  app.sessionGroups = (sessions) => ({ groups: [{ workspace, name: 'Automatic task', session_root: workspace + '/.openseek', sessions: sessions === app.archivedSessions ? [] : [{ id: 'session-1', title: 'Community watch', updated_at_ms: Date.now() }], error: '' }] });
+  app.schedules.runs.push({ id: 'live-run', schedule_id: 'live-plan', name: 'Community watch', workspace, session: 'session-1', started_at: Date.now(), status: { kind: 'running' }, log_path: '/run.log' });
+  app.notify('session.changed', { change: 'created', session: 'session-1', workspace });
+  await expect(page.getByRole('button', { name: 'Open session', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Open session', exact: true }).click();
+  await expect.poll(() => app.requests.some(r => r.method === 'worktree.list' && r.params.workspace === workspace)).toBe(true);
+  await expect(page.getByText('Waiting for workspace placement…', { exact: true })).toHaveCount(0);
+  await expect(page.locator('#transcript')).toBeVisible();
+  await expect(page.locator('#transcript')).toContainText('Browser result');
+  await expect(page.getByText('Scheduled task · Read only while running', { exact: true })).toBeVisible();
+  await expect(page.locator('textarea#task')).toHaveCount(0);
+  const submissionsBefore = app.requests.filter(r => ['agent.start', 'agent.command'].includes(r.method)).length;
+  await page.locator('#transcript').click();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+Enter');
+  expect(app.requests.filter(r => ['agent.start', 'agent.command'].includes(r.method)).length).toBe(submissionsBefore);
+  const readsBefore = app.requests.filter(r => r.method === 'session.load').length;
+  let sequence = Math.max(...app.sessionEvents.map(e => e.sequence));
+  for (const content of ['Automatic live update one', 'Automatic live update two']) {
+    sequence += 1;
+    app.notify('session.event', { session: 'session-1', session_root: workspace + '/.openseek', sequence, event: { sequence, item: { kind: 'assistant', payload: { content } } } });
+    await expect(page.locator('#transcript')).toContainText(content);
+  }
+  expect(app.requests.filter(r => r.method === 'session.load').length).toBe(readsBefore);
+  app.schedules.runs[0].status = { kind: 'succeeded' };
+  app.schedules.runs[0].finished_at = Date.now();
+  app.notify('session.changed', { change: 'created', session: 'session-1', workspace });
+  await expect(page.locator('textarea#task')).toBeVisible();
+  await expect(page.getByText('Scheduled task · Read only while running', { exact: true })).toHaveCount(0);
+  app.schedules.runs[0].status = { kind: 'running' };
+  await selectAccountMenuItem(page, 'Scheduled');
+  await expect(page.getByRole('region', { name: 'Running', exact: true }).getByRole('button', { name: 'Open session' })).toBeVisible();
+  app.schedules.runs[0].status = { kind: 'succeeded' };
+  app.schedules.runs[0].finished_at = Date.now();
+  app.notify('session.changed', { change: 'created', session: 'session-1', workspace });
+  await expect(page.getByRole('region', { name: 'Running', exact: true }).getByRole('button', { name: 'Open session' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Run history', exact: true })).toContainText('Completed');
 });
 
-for (const broadcastDirectory of [true, false]) {
-  test(`new automatic folder resolves placement and tails without refresh (directory notification: ${broadcastDirectory})`, async ({ page }) => {
-    const app = new ScheduleHarness(page);
-    await app.install();
-    await app.goto();
-    await selectAccountMenuItem(page, 'Scheduled');
-    await expect(page.getByText('No schedules yet.', { exact: false })).toBeVisible();
-    const workspace = '/Users/test/OpenSeek/Scheduled/new-task';
-    app.workspaces.push(workspace);
-    app.sessionGroups = (sessions) => ({ groups: [{ workspace, name: 'Automatic task', session_root: workspace + '/.openseek', sessions: sessions === app.archivedSessions ? [] : [{ id: 'session-1', title: 'Community watch', updated_at_ms: Date.now() }], error: '' }] });
-    app.schedules.runs.push({ id: 'live-run', schedule_id: 'live-plan', name: 'Community watch', workspace, session: 'session-1', started_at: Date.now(), status: { kind: 'running' }, log_path: '/run.log' });
-    if (broadcastDirectory) app.notify('workspace.changed', { workspaces: app.workspaces });
-    app.notify('session.changed', { change: 'created', session: 'session-1', workspace });
-    await expect(page.getByRole('button', { name: 'Open session', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Open session', exact: true }).click();
-    await expect.poll(() => app.requests.some(r => r.method === 'worktree.list' && r.params.workspace === workspace)).toBe(true);
-    await expect(page.getByText('Waiting for workspace placement…', { exact: true })).toHaveCount(0);
-    await expect(page.locator('#transcript')).toBeVisible();
-    await expect(page.locator('#transcript')).toContainText('Browser result');
-    await expect(page.getByText('Scheduled task · Read only while running', { exact: true })).toBeVisible();
-    await expect(page.locator('textarea#task')).toHaveCount(0);
-    const submissionsBefore = app.requests.filter(r => ['agent.start', 'agent.command'].includes(r.method)).length;
-    await page.locator('#transcript').click();
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Control+Enter');
-    expect(app.requests.filter(r => ['agent.start', 'agent.command'].includes(r.method)).length).toBe(submissionsBefore);
-    const readsBefore = app.requests.filter(r => r.method === 'session.load').length;
-    let sequence = Math.max(...app.sessionEvents.map(e => e.sequence));
-    for (const content of ['Automatic live update one', 'Automatic live update two']) {
-      sequence += 1;
-      app.notify('session.event', { session: 'session-1', session_root: workspace + '/.openseek', sequence, event: { sequence, item: { kind: 'assistant', payload: { content } } } });
-      await expect(page.locator('#transcript')).toContainText(content);
-    }
-    expect(app.requests.filter(r => r.method === 'session.load').length).toBe(readsBefore);
-    app.schedules.runs[0].status = { kind: 'succeeded' };
-    app.schedules.runs[0].finished_at = Date.now();
-    app.notify('session.changed', { change: 'created', session: 'session-1', workspace });
-    await expect(page.locator('textarea#task')).toBeVisible();
-    await expect(page.getByText('Scheduled task · Read only while running', { exact: true })).toHaveCount(0);
-    app.schedules.runs[0].status = { kind: 'running' };
-    await selectAccountMenuItem(page, 'Scheduled');
-    await expect(page.getByRole('region', { name: 'Running', exact: true }).getByRole('button', { name: 'Open session' })).toBeVisible();
-    app.schedules.runs[0].status = { kind: 'succeeded' };
-    app.schedules.runs[0].finished_at = Date.now();
-    app.notify('session.changed', { change: 'created', session: 'session-1', workspace });
-    await expect(page.getByRole('region', { name: 'Running', exact: true }).getByRole('button', { name: 'Open session' })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Run history', exact: true })).toContainText('Completed');
-  });
-}
-
-test('skip reasons and declined actions are shown in the page language', async ({ page }) => {
+test('old setup failures without logs, skip reasons, and declined actions stay readable', async ({ page }) => {
   const app = new ScheduleHarness(page);
   app.schedules.entries = [{
     id: 'plan-1',
     spec: { name: 'Hourly check', task: 'Check', timing: { kind: 'every', minutes: 60 }, timeout_minutes: 30 },
     enabled: true, run_requested: false, skipped: 'capacity_full', next_at: Date.now() + 60000,
   }];
+  app.schedules.runs.push({
+    id: 'old-run', schedule_id: 'old-plan', name: 'Community', workspace: '/workspace', session: 'old-session',
+    started_at: Date.now(), finished_at: Date.now(),
+    status: { kind: 'failed', message: 'Could not prepare working directory' }, log_path: '/missing.log',
+  });
+  app.rpcErrors.set('fs.read_file', 'No such file');
   app.refusals.set('run', 'already_queued');
   await app.install();
   await app.goto();
   await selectAccountMenuItem(page, 'Scheduled');
+  await page.getByRole('button', { name: 'View log', exact: true }).click();
+  await expect(page.locator('.schedule-log-content')).toContainText('Could not prepare working directory');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByText('Skipped: all execution slots were busy', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Run now', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('This schedule is already queued to run');

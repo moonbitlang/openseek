@@ -8,7 +8,6 @@ import {
   "moonbitlang/core/json",
   "openseek_desktop/backend/entropy",
   "moonbitlang/core/async/http",
-  "moonbitlang/core/async/io",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
@@ -31,13 +30,10 @@ options(
     "server.mbt": [ "native" ],
     "server_test.mbt": [ "native" ],
     "stateless_test.mbt": [ "native" ],
-    "stdio.mbt": [ "native" ],
-    "stdio_test.mbt": [ "native" ],
   },
   "allow-experimental-packages": [
     "moonbitlang/core/async",
     "moonbitlang/core/async/http",
-    "moonbitlang/core/async/io",
     "moonbitlang/core/async/socket",
   ],
 )

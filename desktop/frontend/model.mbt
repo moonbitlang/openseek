@@ -1198,7 +1198,52 @@ priv enum SelectMenu {
   NotificationCornerMenu
   TreeLayoutMenu
   WorkSidebarLayoutMenu
-  ProjectMenu
+  ProjectMenu(query~ : String)
+}
+
+///|
+fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
+  match (self, other) {
+    (ProjectMenu(..), ProjectMenu(..)) => true
+    _ => self == other
+  }
+}
+
+///|
+/// Lifecycle of the bring-your-own-key setup modal:
+/// - `Armed`: eligible to open when a settled host snapshot lacks a usable endpoint.
+/// - `Open`: modal is visible over the page.
+/// - `Dismissed`: the user answered "Not now" for this session; stays quiet
+///   across reconnects and focus switches until a usable endpoint re-arms it
+///   or the user explicitly opens setup.
+#derive(Eq)
+priv enum ApiSetupState {
+  Armed
+  Open
+  Dismissed
+}
+
+///|
+fn ApiSetupState::is_open(self : ApiSetupState) -> Bool {
+  self is Open
+}
+
+///|
+fn ApiSetupState::close(self : ApiSetupState) -> ApiSetupState {
+  match self {
+    Open => Armed
+    Armed | Dismissed => self
+  }
+}
+
+///|
+/// Wide-column visibility and narrow-drawer visibility are stored separately so
+/// drawer interactions never disturb the desktop sidebar preference and viewport
+/// flips across `NarrowBreakpoint` need no save/restore snapshot.
+#derive(Eq)
+priv struct SidebarState {
+  desktop_open : Bool
+  drawer_open : Bool
 }
 
 ///|
@@ -1354,10 +1399,10 @@ priv struct Model {
   // The custom-model editor, open while `Some`. Its draft lives here rather
   // than in the settings page so navigating cannot lose typed fields.
   custom_model : CustomModelDraft?
-  // Whether the API-setup modal is up. Every settled settings snapshot
-  // decides it through `settle_api_setup` — the one place that opens it —
-  // and it closes the moment a usable endpoint arrives.
-  api_setup_open : Bool
+  // Lifecycle of the API-setup modal (`Armed`, `Open`, or `Dismissed`). Every
+  // settled settings snapshot decides it through `settle_api_setup`, and
+  // `sync_native_dialogs` keeps the `<dialog>` element synchronized with it.
+  api_setup : ApiSetupState
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
   session_import_dialog : @session_import.Model
@@ -1367,12 +1412,6 @@ priv struct Model {
   file_share_dialog : @export_dialog.Model
   downloads : @downloads.Model
   workspace_settings_dialog : WorkspaceSettingsDialog?
-  // The user answered "Not now" to the setup modal. Held until a usable
-  // endpoint re-arms the announcement, and deliberately not part of the
-  // host-settings mirror: a reconnect or focus switch clears the mirror but
-  // must not turn a dismissal back into a fresh popup. Session-local — the
-  // next cold start without a key prompts again.
-  api_setup_dismissed : Bool
   // Whether this page is the desktop window (the proton webview) rather than
   // a browser reached through a relay. Probed once at startup. Gates the
   // self-update flow: applying an update swaps the
@@ -1416,13 +1455,8 @@ priv struct Model {
   // query, so layout-dependent behavior (the sidebar drawer, the file
   // panel's drill-down) flips exactly where the CSS does.
   narrow : Bool
-  // Whether the left sidebar (chat list + navigation) is shown. Collapsing it
-  // hands the full width to the conversation; the topbar toggle brings it back.
-  // On the narrow layout the sidebar is a full-screen drawer instead of a
-  // column, and starts closed.
-  sidebar_open : Bool
-  // Snapshot on entry to the narrow layout; drawer actions must not change it.
-  sidebar_open_before_drawer : Bool
+  // Wide-column and narrow-drawer visibility for the left sidebar.
+  sidebar : SidebarState
   // Which list the sidebar shows. The switch in its header sets this, and it
   // follows the conversation on screen: `sidebar_revealed` is the activation
   // the mode last followed, so only a different one moves it again and a
@@ -1544,13 +1578,10 @@ priv struct Model {
   // each conversation's unsent draft; textarea edits never touch this field or
   // any other part of the root Model.
   composer_context_generation : Int32
-  // Transient presentation for the visible select or project menu. It closes
-  // on context changes, selection, and click-away dismissal.
+  // Transient presentation for the visible select or project menu (including
+  // the project menu's live search query). Closes on context changes,
+  // selection, and click-away dismissal.
   select_menu : SelectMenu?
-  // Search text inside the default page's registered-project menu. This stays
-  // beside `select_menu` so the shell can hide native Browser views beneath
-  // the complete top-layer surface.
-  project_menu_query : String
   // The composer consumes ownership moves and retirements in order, including
   // for hidden entries. Archived sessions cannot regain an old local draft
   // when later unarchived.
@@ -1602,11 +1633,9 @@ priv struct Model {
   notifications : Array[Notification]
   notification_seq : Int32
   // Where the self-update flow stands, from "never checked" through the
-  // download to the restart. One enum, so "checking", "downloading" and
-  // "confirming" cannot overlap. The channel is always production: the
-  // update manifest lives on the SeekMoon origin and no longer derives
-  // from the chat provider.
-  update_ux : UpdateUx
+  // download to the restart. Owned by the `self_update` subpackage so
+  // "checking", "downloading" and "confirming" cannot overlap.
+  self_update : @self_update.State
   // The host's relay sign-in mirror (`auth.status` reply / `auth.changed`
   // broadcast), None until the first reply. Desktop-window-only UI.
   account : @protocol.AccountSession?
@@ -1812,10 +1841,6 @@ priv enum Msg {
   // action route distinct so an identical thread/session-shaped id can never
   // be mistaken for an OpenSeek conversation owned by the root store.
   CodexComposerAction(@composer.Action)
-  // Jump the editor side-panel to a mention chip's resolved location, by
-  // index. A no-op for a chip with no `path` (a skill, or an unresolved
-  // symbol).
-  JumpToMention(Int32)
   // Jump the editor side-panel to a transcript chip's resolved location — a
   // sent message's mention, parsed back out of its `<user_mentions>` envelope,
   // so it carries the location itself rather than a draft index. The path is
@@ -1846,13 +1871,6 @@ priv enum Msg {
   // chat to the other agent instead. Either way the pick becomes the default
   // agent and model for new conversations.
   ModelPicked(String, draft~ : @composer.Draft)
-  // The Codex-only reasoning chip applies to the next ordinary turn. It is a
-  // separate setting because the catalog exposes model and effort as two
-  // independent fields.
-  CodexEffortPicked(String)
-  // OpenSeek's fixed `no`/`high`/`max` choice. It shares the composer control
-  // with Codex but remains a separate typed value at the request boundary.
-  OpenSeekEffortPicked(String)
   Prompt(@prompt.Msg)
   RetryHostSettings
   // Re-read the focused host's provider balance or MoonBit 365 quota.
@@ -1871,8 +1889,9 @@ priv enum Msg {
   NotificationExpired(Int32)
   // A toast was clicked: dismiss it now.
   DismissNotification(Int32)
-  // The Settings "Check for updates" button.
-  CheckForUpdates
+  // Self-update subsystem messages (startup/Settings check, download progress,
+  // restart confirmation, and host apply reply).
+  SelfUpdate(@self_update.Msg)
   // An `auth.status` reply or `auth.changed` broadcast: the host's relay
   // sign-in state moved.
   AccountLoaded(
@@ -1911,29 +1930,6 @@ priv enum Msg {
   RemoteAccessSetFailed(String)
   // Proton package metadata returned by the native host.
   AppInfoLoaded(version~ : String, console_url~ : String?)
-  // A `check_update` reply (or its failure, folded into `Unreachable`).
-  // `explicit` says a user asked, which is what decides how loudly each
-  // outcome shows; an installable release starts downloading from here.
-  UpdateCheckFinished(result~ : UpdateCheck, explicit~ : Bool)
-  // The accent update button (sidebar or Settings row): from a restored
-  // offer it retries the download; from a staged release it restarts,
-  // confirming first while a conversation runs.
-  UpdateClicked
-  // The interrupt-confirmation modal's two exits.
-  ConfirmUpdateRestart
-  CancelUpdateRestart
-  // The actor-owned download reports throttled byte progress independently
-  // of the short request that accepted it.
-  UpdateDownloadProgress(downloaded_bytes~ : Int64, total_bytes~ : Int64?)
-  // The host's `update.downloaded` event says the bundle is staged and
-  // verified. It names the version actually staged — the host re-checks
-  // the manifest before downloading, so this can be newer than the one the
-  // frontend's check announced.
-  UpdateDownloaded(version~ : String)
-  // The download or the swap failed; back to Available with a toast.
-  UpdateFailed(message~ : String)
-  // The host swapped the bundle; close the window so `main` can relaunch.
-  UpdateRestartReply(@protocol.ApplyUpdateReply)
   OpenSetup
   OpenSettingsAt(SettingsSection)
   CloseManagementDialog
@@ -1941,8 +1937,6 @@ priv enum Msg {
   Navigation(NavigationMsg)
   // The API-setup modal's "Not now" button and its backdrop click.
   DismissApiSetup
-  // The composer's BYOK notice reopens the modal a dismissal closed.
-  OpenApiSetup
   // Open the app-server-backed Codex page and refresh its authoritative
   // account, model, and thread catalogs.
   OpenCodex
@@ -1998,22 +1992,11 @@ priv enum Msg {
   CloudConnectors(Int32, @connectors.Msg)
   Skills(@skills.Msg)
   Send
-  SendFollowup(@composer.FollowupChoice)
-  SendArtifactFollowup
-  // `Send` for a conversation that is not the one on screen (a `!` command
-  // finishing in the background): the same submission, without scrolling the
-  // transcript the user is reading.
-  SendInBackground
-  Stop
   UserQuestions(
     channel~ : @interop.ChannelId,
     connection_generation~ : Int32,
     @user_questions.Msg,
   )
-  // The user answered the active conversation's permission question. `allow`
-  // grants the one action it asked about; the card stays until the engine's
-  // settlement retires it.
-  ApprovalAnswered(allow~ : Bool)
   // A decision that never reached the engine: the bridge call failed, or the
   // host had no live engine to hand it to. Restores the card's buttons, since
   // nothing else will — a settlement only follows a decision that arrived, and
@@ -2139,18 +2122,6 @@ priv enum Msg {
   // Start a fresh conversation in a device's project, selecting its explicit
   // channel first if needed. `None` leaves the device's own selection alone.
   NewChatIn(@interop.ChannelId, @common.Uri?)
-  // Flip the composer's launch mode for a conversation that has not begun:
-  // workspace root, or a fresh host-named worktree (its execution
-  // environment, bound 1:1 at creation).
-  ToggleWorktreeMode
-  // Retry the active workspace's placement list after its first request
-  // failed or remained unanswered. The conversation stays blocked until a
-  // real list reply or worktree commit broadcast identifies its placement.
-  RetryWorktreePlacement
-  // Rebuild the active conversation's missing worktree checkout on its
-  // saved commits. The other safe exit is the ordinary ArchiveSession:
-  // a bound conversation never migrates into the workspace root.
-  RepairWorktree
   // The archive-discard dialog's two exits: retry the archive with force
   // (discarding the worktree's uncommitted changes), or stand down.
   ConfirmArchiveDiscard
@@ -2197,9 +2168,7 @@ priv enum Msg {
   RevealFile(String)
   // The host chooses the viewer; the frontend retains the navigation context.
   OpenPathResolved(FileOpenContext, @protocol.OpenPathReply)
-  // Open or close the composer git chip's details popover.
   CloudGitLoaded(Int32, @composer.GitPresentation?)
-  ToggleGitDetails
   // Show or hide the conversation overview, and the stored choice read back
   // at startup.
   ToggleOverview
@@ -2231,17 +2200,6 @@ priv enum Msg {
   DockTabMenuChanged(Bool)
   // Close a selection through ordinary teardown; All keeps the launcher open.
   CloseDockTabs(@dock.CloseSelection)
-  // The composer's goal-editing mode over the active conversation: open
-  // (prefilled with the mirrored standing goal), edit its draft, send a
-  // set/clear to the engine, or dismiss. Each acts on the conversation on
-  // screen, which is the one that owns the edit. Set and Clear both leave
-  // goal mode optimistically; the row only shows a new goal once the durable
-  // `[goal]` marker commits.
-  OpenGoalEditor
-  GoalDraftEdited(String)
-  SubmitGoal
-  ClearGoal
-  CloseGoalEditor
   // The right panel's strip messages (panel toggle, tab activate/close),
   // routed to the `dock` package's pure strip machine; this update then
   // drives the content subsystems from the transition (see the `Dock` arm).
@@ -2946,8 +2904,7 @@ fn initial_model(
     fps_overlay_enabled: false,
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
-    sidebar_open: !native_sidebar && !narrow,
-    sidebar_open_before_drawer: !native_sidebar,
+    sidebar: { desktop_open: !native_sidebar, drawer_open: false, },
     sidebar_mode: if !desktop && page_device is None {
       ChatMode
     } else {
@@ -3001,7 +2958,6 @@ fn initial_model(
     cloud_skills: [],
     composer_context_generation: 0,
     select_menu: None,
-    project_menu_query: "",
     composer_entry_changes: [],
     quick_open: @quick_open.State::empty(),
     cloud_git: None,
@@ -3017,8 +2973,8 @@ fn initial_model(
     browser_annotation_generation: 0,
     notifications: [],
     notification_seq: 0,
-    update_ux: UpdateUnknown,
-    api_setup_open: false,
+    self_update: @self_update.State(),
+    api_setup: Armed,
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
     session_import_dialog: @session_import.Model(),
@@ -3028,13 +2984,67 @@ fn initial_model(
     file_share_dialog: @export_dialog.Model(id_prefix="file-share"),
     downloads: @downloads.Model(),
     workspace_settings_dialog: None,
-    api_setup_dismissed: false,
     account: None,
     account_epoch: 0,
     account_controls: AccountControls::initial(),
     remote_access: None,
     account_checked: false,
     remote_access_error: None,
+  }
+}
+
+///|
+fn Model::sidebar_open(self : Model) -> Bool {
+  if self.narrow {
+    self.sidebar.drawer_open
+  } else {
+    self.sidebar.desktop_open
+  }
+}
+
+///|
+fn Model::with_sidebar_open(self : Model, open : Bool) -> Model {
+  let sidebar = if self.narrow {
+    { ..self.sidebar, drawer_open: open, }
+  } else {
+    { ..self.sidebar, desktop_open: open, }
+  }
+  { ..self, sidebar, }
+}
+
+///|
+fn Model::with_drawer_closed(self : Model) -> Model {
+  if self.sidebar.drawer_open {
+    { ..self, sidebar: { ..self.sidebar, drawer_open: false, }, }
+  } else {
+    self
+  }
+}
+
+///|
+fn Model::project_menu_query(self : Model) -> String {
+  match self.select_menu {
+    Some(ProjectMenu(query~)) => query
+    _ => ""
+  }
+}
+
+///|
+fn Model::toggle_select_menu(self : Model, menu : SelectMenu) -> Model {
+  if menu is ProjectMenu(..) && !self.can_choose_new_chat_project() {
+    return self
+  }
+  let select_menu = if self.select_menu is Some(open_menu) &&
+    open_menu.same_menu(menu) {
+    None
+  } else {
+    Some(menu)
+  }
+  {
+    ..self,
+    select_menu,
+    git_details_open: false,
+    codex: self.codex.with_git_details_closed(),
   }
 }
 
@@ -3263,7 +3273,7 @@ fn Model::map_host_settings(
 fn Model::reset_api_setup(self : Model) -> Model {
   {
     ..self,
-    api_setup_open: false,
+    api_setup: self.api_setup.close(),
     setup_api_key: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
@@ -3288,23 +3298,6 @@ fn Model::receive_default_prompt(self : Model) -> Model {
 /// Why the focused host's last settings read failed, until a status lands.
 fn Model::host_settings_error(self : Model) -> String? {
   self.focused_device().bind(dev => dev.host_settings.error)
-}
-
-///|
-/// Apply the focused host's setup decision after a settings change.
-fn Model::api_setup_dialog(
-  self : Model,
-  channel : @interop.ChannelId,
-  was_open~ : Bool,
-) -> @cmd.Cmd {
-  guard channel == self.focused && self.api_setup_open != was_open else {
-    return @cmd.none
-  }
-  if self.api_setup_open {
-    @dialog.show("api-setup-dialog")
-  } else {
-    @dialog.close("api-setup-dialog")
-  }
 }
 
 ///|
@@ -3531,15 +3524,19 @@ fn Model::settle_api_setup(self : Model) -> Model {
   // A menu rendered inside the modal cannot outlive that modal. Preserve a
   // Settings-page menu when no modal is being retired; both surfaces reuse
   // the same select component and global menu identity.
-  let select_menu = if self.api_setup_open { None } else { self.select_menu }
+  let select_menu = if self.api_setup.is_open() {
+    None
+  } else {
+    self.select_menu
+  }
   if self.api_ready() {
-    { ..self, api_setup_open: false, api_setup_dismissed: false, select_menu, }
-  } else if self.api_setup_dismissed ||
+    { ..self, api_setup: Armed, select_menu, }
+  } else if self.api_setup is Dismissed ||
     self.management_dialog is Some(Settings(_)) ||
     self.cloud_selected() {
-    { ..self, api_setup_open: false, select_menu, }
+    { ..self, api_setup: self.api_setup.close(), select_menu, }
   } else {
-    { ..self, api_setup_open: true, }
+    { ..self, api_setup: Open, }
   }
 }
 

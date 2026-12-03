@@ -6,7 +6,7 @@ import {
   "moonbitlang/openseek_protocol@0.5.0",
   "moonbit-community/cmark@0.4.18",
   "moonbit-community/fuzzy_match@0.2.6",
-  "moonbit-community/rabbita@0.17.2",
+  "moonbit-community/rabbita@0.18.0",
   "moonbit-community/rui@0.5.3",
   "moonbit-community/office-viewer@0.3.1",
   "moonbitlang/editor@0.4.6",

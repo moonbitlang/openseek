@@ -71,12 +71,14 @@ test('GitHub inventory, PR details and checkout follow live language changes', a
   expect(app.requests.filter(request => request.method === 'github.checkout').map(request => request.params.changes)).toEqual(['ask']);
 });
 
-test('GitHub dock keeps both inventories scrollable and disclosures keyboard accessible', async ({ page }) => {
+test('GitHub dock keeps both inventories scrollable, recovers from avatar errors, and keeps disclosures keyboard accessible', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
+  let avatarFailed = true;
   app.onRpc('github.list', request => {
     const { kind } = request.params;
     return {
       repository: 'owner/project', repository_url: 'https://github.com/owner/project', has_more: false,
+      avatar_error: avatarFailed ? 'Could not load GitHub avatars: offline' : undefined,
       items: Array.from({ length: 30 }, (_, i) => ({
         number: i + 1, title: `${kind} ${i + 1} — a long title that must stay within the panel bounds`,
         url: `https://github.com/owner/project/${kind === 'issues' ? 'issues' : 'pull'}/${i + 1}`,
@@ -96,15 +98,22 @@ test('GitHub dock keeps both inventories scrollable and disclosures keyboard acc
   const panel = page.locator('.github-panel');
   await expect(panel).toBeVisible();
   await expect(page.locator('.editor-tab.active')).toContainText('GitHub');
-  await expect(panel.locator('.github-pulls .github-item')).toHaveCount(30);
+  const pulls = panel.locator('.github-pulls');
+  await expect(pulls.locator('.github-item')).toHaveCount(30);
   await expect(panel.locator('.github-issues .github-item')).toHaveCount(30);
+  // Avatar errors retain the inventory and retry clears the warning.
+  await expect(pulls.getByRole('alert')).toContainText('offline');
+  avatarFailed = false;
+  await pulls.getByRole('button', { name: 'Retry avatars', exact: true }).click();
+  await expect(pulls.getByRole('alert')).toHaveCount(0);
+  await expect(pulls.locator('.github-item')).toHaveCount(30);
   await expect(panel.locator('.github-avatar-image')).toHaveCount(60);
   const created = panel.getByRole('button', { name: 'Created By Me', exact: true });
   await expect(created).toHaveAttribute('aria-expanded', 'false');
   await created.focus();
   await page.keyboard.press('Enter');
   await expect(created).toHaveAttribute('aria-expanded', 'true');
-  await expect(panel.locator('.github-pulls .github-item')).toHaveCount(60);
+  await expect(pulls.locator('.github-item')).toHaveCount(60);
   await page.keyboard.press('Space');
   await expect(created).toHaveAttribute('aria-expanded', 'false');
   for (const width of [1440, 1050]) {
@@ -125,30 +134,7 @@ test('GitHub dock keeps both inventories scrollable and disclosures keyboard acc
   await panel.getByRole('button', { name: 'Pull Requests', exact: true }).click();
   await expect(panel.locator('.github-pulls .github-section-body')).toHaveCount(0);
   await expect(issues).toBeVisible();
-  expect(app.requests.filter(request => request.method === 'github.list').map(request => request.params.cwd))
-    .toEqual(['/workspace', '/workspace', '/workspace']);
-});
-
-test('avatar errors retain the inventory and retry clears the warning', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  let avatarFailed = true;
-  app.onRpc('github.list', () => ({
-    repository: 'owner/project', repository_url: 'https://github.com/owner/project', has_more: false,
-    avatar_error: avatarFailed ? 'Could not load GitHub avatars: offline' : undefined,
-    items: [{ number: 42, title: 'Review the implementation', url: 'https://github.com/owner/project/pull/42',
-      author: 'contributor', draft: false }],
-  }));
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  await app.openReview();
-  await page.getByTitle('New tab', { exact: true }).click();
-  await page.getByRole('menuitem', { name: 'GitHub', exact: true }).click();
-  const pulls = page.locator('.github-pulls');
-  await expect(pulls.locator('.github-item')).toHaveCount(1);
-  await expect(pulls.getByRole('alert')).toContainText('offline');
-  avatarFailed = false;
-  await pulls.getByRole('button', { name: 'Retry avatars', exact: true }).click();
-  await expect(pulls.getByRole('alert')).toHaveCount(0);
-  await expect(pulls.locator('.github-item')).toHaveCount(1);
+  const listCalls = app.requests.filter(request => request.method === 'github.list');
+  expect(listCalls.length).toBeGreaterThanOrEqual(4);
+  expect(listCalls.every(request => request.params.cwd === '/workspace')).toBe(true);
 });

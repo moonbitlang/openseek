@@ -91,26 +91,19 @@ class SkillsHarness extends DesktopBrowserHarness {
   }
 }
 
-test('install and uninstall from the same catalog detail page', async ({ page }) => {
+test('install, failed uninstall retry, and uninstall work from the same catalog detail page', async ({ page }) => {
   const app = new SkillsHarness(page);
   await app.openDetails();
   await details(page).getByRole('button', { name: 'Install', exact: true }).click();
   await expect(details(page).getByRole('button', { name: 'Manage skill', exact: true })).toBeVisible();
-  await app.performAction('Uninstall');
-  await expect(details(page).getByRole('button', { name: 'Install', exact: true })).toBeVisible();
-  expect(app.requests.filter(r => r.method === 'skills.uninstall').map(r => r.params.id)).toEqual([installed.id]);
-});
-
-test('uninstall failure is visible in the detail page and can be retried', async ({ page }) => {
-  const app = new SkillsHarness(page, true);
   app.rpcErrors.set('skills.uninstall', 'Cannot remove skill: permission denied');
-  await app.openDetails();
   await app.performAction('Uninstall');
   await expect(page.locator('.skill-detail-page')).toContainText('Cannot remove skill: permission denied');
   await expect(details(page).getByRole('button', { name: 'Manage skill', exact: true })).toBeEnabled();
   app.rpcErrors.delete('skills.uninstall');
   await app.performAction('Uninstall');
   await expect(details(page).getByRole('button', { name: 'Install', exact: true })).toBeVisible();
+  expect(app.requests.filter(r => r.method === 'skills.uninstall').map(r => r.params.id)).toEqual([installed.id, installed.id]);
 });
 
 test('late uninstall errors stay with their skill across navigation and retry', async ({ page }) => {
@@ -150,7 +143,7 @@ test('late uninstall errors stay with their skill across navigation and retry', 
   await expect(page.locator('.skills-notice')).toContainText('Widget install failed');
 });
 
-test('skill enablement comes from the host and survives list/detail navigation and reload', async ({ page }) => {
+test('skill enablement survives list/detail navigation, reload, and handwritten move retry', async ({ page }) => {
   const app = new SkillsHarness(page, true);
   await app.openDetails();
   const toggle = details(page).getByRole('switch');
@@ -164,8 +157,9 @@ test('skill enablement comes from the host and survives list/detail navigation a
   await details(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
   const installedTab = library(page).getByRole('tab', { name: /^Installed/ });
   await installedTab.click();
-  const listToggle = library(page).getByRole('switch');
+  const listToggle = library(page).getByRole('switch').first();
   await expect(listToggle).toHaveAttribute('aria-checked', 'false');
+  app.installedSkills.push({ ...installed, id: 'My notes', name: 'My notes', source: '', registry: undefined, enabled: true });
   const beforeReload = app.requests.length;
   await page.reload();
   await app.openSkills(beforeReload);
@@ -175,14 +169,10 @@ test('skill enablement comes from the host and survives list/detail navigation a
   await expect(listToggle).toHaveAttribute('aria-checked', 'true');
   expect(app.requests.filter(r => r.method === 'skills.set_enabled').map(r => r.params))
     .toEqual([{ id: installed.id, enabled: false }, { id: installed.id, enabled: true }]);
-});
 
-test('a failed handwritten skill move preserves its state and can be retried', async ({ page }) => {
-  const app = new SkillsHarness(page, true);
-  app.installedSkills[0] = { ...installed, id: 'My notes', source: '', registry: undefined };
+  // A failed handwritten skill move preserves its state and can be retried.
+  await library(page).locator('.skill-summary').filter({ hasText: 'My notes' }).first().click();
   app.rpcErrors.set('skills.set_enabled', 'Cannot move skill: permission denied');
-  await app.openDetails('Installed');
-  const toggle = details(page).getByRole('switch');
   await toggle.click();
   await expect(page.locator('.skill-detail-page .skills-notice')).toHaveText('Cannot move skill: permission denied');
   await expect(toggle).toHaveAttribute('aria-checked', 'true');

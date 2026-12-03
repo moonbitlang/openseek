@@ -2,81 +2,6 @@
 const TranscriptReloadMaxAttempts : Int32 = 3
 
 ///|
-/// Write a large selection through the Host only after the user submits it.
-/// This still sends every match and its source in one request. Proton 0.2.11
-/// rejects serialized payloads above 1 MiB before the Host can write the file;
-/// the Host's artifact-size limit does not make those requests transferable.
-/// The callback identifies this submission without carrying its draft again.
-fn PendingSemanticSubmission::materialize(
-  self : PendingSemanticSubmission,
-  dispatch : @cmd.Emit[Msg],
-  owner : @interop.ConversationKey,
-) -> @cmd.Cmd {
-  let reference = self.reference
-  let submission_id = self.submission_id
-  let pattern_count = reference.patterns.length()
-  let payload = reference.materialize_payload(root=reference.root)
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let reply : @protocol.MaterializeSemanticSelectionReply = @interop.bridge_request(
-        owner.channel,
-        @commands.fs_materialize_semantic_selection,
-        payload,
-      ) catch {
-        error => {
-          scheduler.add(
-            dispatch(
-              SemanticSelectionMaterializationFailed(
-                owner~,
-                submission_id~,
-                message=@interop.bridge_error_text(error),
-              ),
-            ),
-          )
-          return
-        }
-      }
-      scheduler.add(
-        dispatch(
-          SemanticSelectionMaterialized(owner~, submission_id~, artifact={
-            path: reply.path,
-            pattern_count,
-            match_count: reply.match_count,
-          }),
-        ),
-      )
-    })
-    |> ignore
-  })
-}
-
-///|
-/// Show the Search explorer filtered to the selection a semantic composer chip
-/// stands for. The chip is the live selection itself, so nothing is restored.
-fn open_semantic_selection(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> (@cmd.Cmd, Model) {
-  let (open_cmd, opened) = open_explorer(
-    dispatch,
-    model,
-    @fileeditor.ExplorerSearch,
-  )
-  let (filter_cmd, filtered) = update_msg(
-    dispatch,
-    FileEditor(
-      @fileeditor.Search(
-        @grep_search.SetSemanticResultFilter(
-          @grep_search.SelectedSemanticResults,
-        ),
-      ),
-    ),
-    opened,
-  )
-  (@cmd.batch([open_cmd, filter_cmd]), filtered)
-}
-
-///|
 /// Build the request for one transcript generation. Foreground loads may
 /// activate a selected stored session; background refreshes only reconcile
 /// the conversation already in the model.
@@ -207,7 +132,6 @@ fn focus_channel(
   )
   (
     @cmd.batch([
-      @dialog.close("api-setup-dialog"),
       @dialog.close("codex-permission-dialog"),
       @dialog.close("worktree-archive-dialog"),
       focus_cmd,
@@ -981,6 +905,7 @@ fn open_explorer(
     screen,
     right_panel_open: true,
     right_panel_menu_open: false,
+    file_panel: { ..model.file_panel, tree_open: true, },
   }
   let next = next.with_dock_state(@dock.open_picker(next.dock_state()))
   let (cmd, file_panel) = @fileeditor.update(
@@ -996,8 +921,8 @@ fn open_explorer(
 
 ///|
 /// Reveal a transcript-linked directory in the file picker. Retain existing
-/// document tabs without turning the picker's temporary tree into a preference.
-/// Expand and load the target and each ancestor, without collapsing open rows.
+/// document tabs, keep the explorer open, and expand/load the target and each
+/// ancestor without collapsing open rows.
 fn reveal_local_directory(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -1543,9 +1468,18 @@ fn sync_file_panel(
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (Model, @cmd.Cmd) {
+  // The FilePicker tab hides the breadcrumb and its tree toggle, so whenever
+  // it is the visible tab the explorer tree must be open.
+  let file_panel = if model.file_panel_visible() &&
+    model.dock_state().active is Some(FilePicker) &&
+    !model.file_panel.tree_open {
+    { ..model.file_panel, tree_open: true, }
+  } else {
+    model.file_panel
+  }
   let (panel, cmd) = @fileeditor.sync(
     dispatch.map(msg => FileEditor(msg)),
-    model.file_panel,
+    file_panel,
     file_ctx(model),
     review_context=if model.cloud_identity() is Some(owner) {
       if model.file_panel.owner == Some(owner) {
@@ -1564,134 +1498,6 @@ fn sync_file_panel(
     },
   )
   ({ ..model, file_panel: panel, }, cmd)
-}
-
-///|
-/// Whether a full-screen surface is drawn over the window. Every overlay
-/// `view.mbt` appends after the shell (see its trailing `children.push`
-/// block) belongs here: native views z-order above all HTML, so an overlay
-/// this predicate forgets renders with the browser pane punched through it,
-/// swallowing the clicks that land there.
-fn covering_overlay(model : Model) -> Bool {
-  (model.narrow && model.sidebar_open) ||
-  model.management_dialog is Some(_) ||
-  model.project_picker is Some(_) ||
-  model.ssh_ui.editor_open ||
-  model.ssh_ui.details is Some(_) ||
-  model.cloud_subagents is Some(_) ||
-  model.export_dialog.is_open() ||
-  model.file_share_dialog.is_open() ||
-  model.session_import_dialog.is_open() ||
-  model.workspace_settings_dialog is Some(_) ||
-  model.archive_confirm is Some(_) ||
-  model.delete_confirm is Open(_) ||
-  model.quick_open.is_open() ||
-  model.api_setup_open ||
-  model.update_ux is ConfirmingRestart(_) ||
-  // Best effort: with the bridge gone the hide op may not deliver.
-  model.bridge_state() is BridgeLost(_)
-}
-
-///|
-/// Which browser page's native view belongs on screen: the active Browser
-/// tab's, once it has a URL (a blank tab has no view yet) — and only while
-/// the pane is actually visible and uncovered. Native views z-order above
-/// all HTML, so anything the frontend draws over the pane area — the `+`
-/// launcher popup, a dock tab menu, the narrow layout's sidebar drawer, a
-/// custom select, the composer's Git popover, and every `covering_overlay` —
-/// must hide the view rather than fight it.
-fn desired_browser_view(model : Model) -> Int32? {
-  let conversation_screen = model.screen is Chat || model.screen is Codex
-  let git_details_open = match model.screen {
-    Chat => model.git_details_open
-    Codex => model.codex.git_details_open()
-  }
-  guard model.is_desktop &&
-    conversation_screen &&
-    model.right_panel_open &&
-    !model.right_panel_menu_open &&
-    !model.dock_tab_menu_open &&
-    model.select_menu is None &&
-    !git_details_open &&
-    !covering_overlay(model) else {
-    return None
-  }
-  guard @dock.active_browser(model.dock_state()) is Some(id) &&
-    @preview.page(model.preview, id) is Some(page) &&
-    page.url is Some(_) else {
-    return None
-  }
-  // Explicit Cloud browser tabs, previews, and client-tool opens share placement.
-  // Ordinary links keep their existing behavior.
-  guard !model.cloud_selected() ||
-    (page.cloud_preview && model.file_panel_visible()) else {
-    return None
-  }
-  Some(id)
-}
-
-///|
-fn browser_geometry(model : Model) -> BrowserGeometry {
-  {
-    desired: desired_browser_view(model),
-    sidebar_open: model.sidebar_open,
-    narrow: model.narrow,
-    terminal_open: model.terminal.is_open(),
-    right_panel_expanded: model.right_panel_expanded,
-    tree_layout: model.display.tree_layout,
-  }
-}
-
-///|
-/// Reconcile the native view with the pane after every message. Hiding is
-/// immediate; showing waits for a fresh pane measurement (the measured
-/// rectangle comes back as `BrowserPaneMeasured`, which sends the bounds
-/// and then the visibility flip). The geometry signature keeps this pass
-/// from re-measuring when nothing placement-relevant changed — including
-/// after the measurement message itself, which never alters the signature.
-fn sync_browser_view(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> (Model, @cmd.Cmd) {
-  let pane = model.browser_pane
-  match desired_browser_view(model) {
-    None =>
-      match pane.shown {
-        Some(old) =>
-          (
-            { ..model, browser_pane: { shown: None, rect: None, geo: None, }, },
-            browser_set_visible(dispatch, old, false),
-          )
-        None =>
-          if pane.geo is Some(_) {
-            // A measurement was requested but the view left the screen
-            // before it landed; forget it so a later show re-measures.
-            (
-              {
-                ..model,
-                browser_pane: { shown: None, rect: None, geo: None, },
-              },
-              @cmd.none,
-            )
-          } else {
-            (model, @cmd.none)
-          }
-      }
-    Some(_) => {
-      let geo = browser_geometry(model)
-      if pane.geo is Some(measured) && measured == geo {
-        (model, @cmd.none)
-      } else {
-        (
-          { ..model, browser_pane: { ..pane, geo: Some(geo), }, },
-          @cmd.batch([
-            watch_browser_pane(dispatch),
-            measure_browser_pane(dispatch),
-          ]),
-        )
-      }
-    }
-  }
 }
 
 ///|
@@ -1770,22 +1576,7 @@ fn update(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   let previous = model
-  let navigates = match msg {
-    OpenCloudConversation(..)
-    | OpenSession(_, _)
-    | OpenArchivedSession(_, ..)
-    | OpenSessionHere(_)
-    | NewChat
-    | NewChatIn(_, _)
-    | CloudAction(@cloud.Create)
-    | CodexOpenThread(_)
-    | OpenCodex
-    | NewChatRequested
-    | ExplorerRequested(_)
-    | NotificationLinkOpened(_) => true
-    SidebarModeSelected(mode) => model.mode_switch_moves_column(mode)
-    _ => false
-  }
+  let navigates = msg.navigates_conversation(model)
   let model = if navigates {
     {
       ..model,
@@ -1795,540 +1586,14 @@ fn update(
     model
   }
   let (cmd, model) = update_msg(dispatch, msg, model)
-  let (cmd, model) = if model.cloud_subagents is Some(page) &&
-    (
-      model.screen != Chat ||
-      model.cloud_identity() != Some(page.owner) ||
-      previous.account.map(a => a.token) != model.account.map(a => a.token) ||
-      model.cloud.epoch != page.epoch
-    ) {
-    (
-      @cmd.batch([cmd, @dialog.close(CloudSubagentsDialog)]),
-      { ..model, cloud_subagents: None, },
-    )
-  } else {
-    (cmd, model)
-  }
-  let view : @protocol.CloudHistoryView = if model.minimal_transcript_effective() {
-    Minimal
-  } else {
-    Detail
-  }
-  let (cmd, model) = if model.cloud.history_view != view {
-    let (cloud, refresh) = model.cloud.switch_history_view(
-      view,
-      model.cloud_identity().map(owner => owner.session()),
-      model.chat_navigation_generation,
-      model.account.map(account => account.token),
-      dispatch.map(message => CloudAction(message)),
-    )
-    (@cmd.batch([cmd, refresh]), { ..model, cloud, })
-  } else {
-    (cmd, model)
-  }
-  let model = match model.management_dialog {
-    Some(Settings(section)) if !section.available(
-        desktop=model.is_desktop,
-        host=model.has_host(),
-        account=model.account is Some(_),
-      ) =>
-      {
-        ..model,
-        management_dialog: Some(Settings(General)),
-        select_menu: None,
-      }
-    _ => model
-  }
-  let model = if previous.account.map(a => a.token) !=
-    model.account.map(a => a.token) ||
-    (
-      model.console.device_removal is Confirming(_) &&
-      model.management_dialog is None
-    ) {
-    { ..model, console: { ..model.console, device_removal: Idle, }, }
-  } else {
-    model
-  }
-  let model = model.restore_message_approvals()
-  let (cmd, model) = if model.artifact_followup is Some(followup) &&
-    model.transcript_slot().map(slot => slot.key()) != Some(followup.slot) {
-    (
-      @cmd.batch([cmd, @dialog.close("artifact-followup-dialog")]),
-      { ..model, artifact_followup: None, },
-    )
-  } else {
-    (cmd, model)
-  }
-  let model = if navigates {
-    { ..model, management_dialog: None, }
-  } else {
-    model
-  }
-  let (navigation_cmd, model) = reconcile_navigation(
-    dispatch, msg, previous, model,
-  )
-  // Device availability and account/roster changes can alter the Skills
-  // input without a picker action. Refresh that page when its target becomes
-  // usable, or when its old target is no longer one of the account's libraries.
-  let (skills_cmd, model) = if previous.management_dialog is Some(Skills) &&
-    model.management_dialog is Some(Skills) &&
-    !(msg is Skills(@skills.SelectLibrary(_))) {
-    let before = previous.skills_input()
-    let after = model.skills_input()
-    if before.library != after.library {
-      open_skills_library(dispatch, model)
-    } else if !before.available() && after.available() {
-      let (command, skills) = model.skills.opening(
-        dispatch.map(msg => Skills(msg)),
-        after,
-      )
-      (command, { ..model, skills, })
-    } else {
-      (@cmd.none, model)
-    }
-  } else {
-    (@cmd.none, model)
-  }
-  let detail_was_open = previous.skills_detail_dialog_open()
-  let detail_open = model.skills_detail_dialog_open()
-  let dialog_cmd = if (previous.management_dialog is Some(_)) ==
-    (model.management_dialog is Some(_)) {
-    @cmd.none
-  } else if model.management_dialog is Some(_) {
-    @dialog.show("management-dialog")
-  } else {
-    @dialog.close("management-dialog")
-  }
-  let cmd = @cmd.batch([
-    cmd,
-    skills_cmd,
-    if detail_was_open && !detail_open {
-      @dialog.close("skill-detail-dialog")
-    } else {
-      @cmd.none
-    },
-    dialog_cmd,
-    if previous.console.device_removal is Confirming(_) &&
-      !(model.console.device_removal is Confirming(_)) {
-      @dialog.close("remove-device-dialog")
-    } else {
-      @cmd.none
-    },
-    if previous.delete_confirm is Open(_) && !(model.delete_confirm is Open(_)) {
-      @dialog.close("delete-chat-dialog")
-    } else {
-      @cmd.none
-    },
-    if !detail_was_open && detail_open {
-      @dialog.show("skill-detail-dialog")
-    } else {
-      @cmd.none
-    },
-  ])
-  let (preferences_cmd, model) = sync_account_preferences(
-    dispatch, previous, model,
-  )
-  // The empty composer has no durable conversation. Its temporary tabs do
-  // not reappear after leaving it, matching the old strip-switch behavior.
-  let previous_owner = previous.dock_owner()
-  let model = if previous_owner.session().is_empty() &&
-    previous_owner != model.dock_owner() {
-    let docks = model.docks.copy()
-    docks.remove(previous_owner)
-    { ..model, docks, }
-  } else {
-    model
-  }
-  // The native dialog must not cover the desktop's connection-lost screen.
-  // Detaching a workspace or losing its device also dismisses it.
-  let model = {
-    ..model,
-    workspace_settings_dialog: model.workspace_settings_dialog.filter(dialog => {
-      !(model.is_desktop && model.bridge_state() is BridgeLost(_)) &&
-      model
-      .device_state(dialog.target.channel)
-      .map_or(false, dev => dev.projects.contains(dialog.target.workspace))
-    }),
-  }
-  // A retained selection is not a read receipt when a panel covers it.
-  // Reconcile after every transition, including panel restore and resize.
-  let model = model.mark_visible_conversation_read()
-  let notification_badge_cmd = notification_badge_command(
-    previous,
-    model,
-    msg is Init,
-  )
-  let composer_context_changed = model.selected_conversation !=
-    previous.selected_conversation ||
-    model.active_session != previous.active_session ||
-    model.focused != previous.focused ||
-    model.screen != previous.screen
-  let model = if composer_context_changed {
-    {
-      ..model,
-      composer_context_generation: previous.composer_context_generation + 1,
-      select_menu: None,
-    }
-  } else {
-    model
-  }
-  // Manual popovers sit above ordinary fixed backdrops in the browser's top
-  // layer, so a newly covering surface must retire the root-owned select.
-  let model = if !covering_overlay(previous) && covering_overlay(model) {
-    { ..model, select_menu: None, }
-  } else {
-    model
-  }
-  // A registry refresh can retire the title control without changing the
-  // active session. Do not leave its root menu flag hiding a native Browser
-  // view after the control itself has disappeared.
-  let model = if model.select_menu is Some(ProjectMenu) &&
-    !model.can_choose_new_chat_project() {
-    { ..model, select_menu: None, project_menu_query: "", }
-  } else {
-    model
-  }
-  // The query has meaning only while its exact menu is open. Context changes,
-  // covering overlays, and selections close menus in several handlers; keep
-  // all of those paths from reviving an old filter on the next fresh draft.
-  let model = if model.select_menu is Some(ProjectMenu) ||
-    model.project_menu_query.is_empty() {
-    model
-  } else {
-    { ..model, project_menu_query: "", }
-  }
-  // On the narrow layout the sidebar is a full-screen drawer, so any
-  // navigation that lands somewhere else — switching or creating a
-  // conversation, opening Skills or Settings — closes it; centralizing the
-  // rule here keeps every navigation handler drawer-agnostic. The Chat/Work
-  // switch is the exception so the newly picked list stays visible.
-  let model = if model.narrow &&
-    model.sidebar_open &&
-    !(msg is SidebarModeSelected(_)) &&
-    (
-      model.active_session != previous.active_session ||
-      model.focused != previous.focused ||
-      model.screen != previous.screen ||
-      model.management_dialog != previous.management_dialog
-    ) {
-    { ..model, sidebar_open: false, }
-  } else {
-    model
-  }
-  // The sidebar lists one kind of conversation at a time, so a conversation
-  // arriving on screen by any route — a click, Cmd+N, a toast, a restored
-  // session — brings its own list with it. The stamp makes this an edge: the
-  // header switch can browse the other list while the conversation stays up.
-  let model = match model.sidebar_activation() {
-    Some((sidebar_mode, _)) as revealed if revealed != model.sidebar_revealed =>
-      { ..model, sidebar_mode, sidebar_revealed: revealed, }
-    _ => model
-  }
-  let sidebar_mode_changed = model.sidebar_mode != previous.sidebar_mode
-  let model = if sidebar_mode_changed {
-    { ..model, session_search: @session_search.Model(), }
-  } else {
-    model
-  }
-  let session_search_hosts = model.session_search_hosts.reconcile(
-    model.sidebar_mode,
-    model.session_search.query(),
-    model.devices,
-  )
-  let model = { ..model, session_search_hosts, }
-  let sidebar_mode_cmd = if sidebar_mode_changed {
-    @cmd.batch([
-      save_sidebar_mode(model.sidebar_mode),
-      @session_search.clear_input(focus=false),
-    ])
-  } else {
-    @cmd.none
-  }
-  // The quick pick belongs to the focused conversation captured when it
-  // opened, and to that conversation's concrete root. Both can change through
-  // many messages — device/session switches, background pushes, connection
-  // metadata, restored session data, a worktree registry broadcast — so the
-  // package fences the palette once here rather than in every branch.
-  let (quick_open_cmd, quick_open) = match model.quick_open_input() {
-    Some(input) =>
-      model.quick_open.reconcile(dispatch.map(msg => QuickOpen(msg)), input)
-    // No checkout on screen is no owner to fence against — the palette has
-    // nothing left to search, so it closes here for the same reason it does
-    // when its conversation is replaced.
-    None => model.quick_open.close()
-  }
-  let model = { ..model, quick_open, }
-  // The composer's git popover belongs to the checkout that was on screen,
-  // and is fenced the same way and for the same reason. It cannot rely on its
-  // click-away listener here: a switch by keyboard — Cmd+N, Quick Open — makes
-  // no click at all, and neither does a checkout losing its repository under
-  // it. Left standing the flag would spring the popover open on the
-  // conversation arriving, once its branch probe answered, and meanwhile keep
-  // `desired_browser_view` hiding the native browser with no chip on screen to
-  // click — a blank pane with nothing to explain it.
-  //
-  // The second clause is the invariant rather than a list of paths: no chip,
-  // no popover, however the branch came to be gone.
-  let model = if model.git_details_open &&
-    (
-      model.active_session != previous.active_session ||
-      model.focused != previous.focused ||
-      previous.cloud_identity() != model.cloud_identity() ||
-      !(if model.cloud_identity() is Some(_) {
-        model.cloud_git is Some(_)
-      } else {
-        model.active_conversation() is Some(conv) && conv.shows_git_chip()
-      })
-    ) {
-    { ..model, git_details_open: false, }
-  } else {
-    model
-  }
-  let preview_generation = model.file_panel.file_link_generation
-  let (preview_open_cmd, model) = model.open_pending_preview(dispatch)
-  let preview_file_opened = model.file_panel.file_link_generation !=
-    preview_generation
-  let cmd = @cmd.batch([cmd, preview_open_cmd])
-  // Panel visibility is root-owned because it controls both HTML layout and
-  // host-backed editor/browser lifecycles. Reconcile every transition once
-  // here, no matter which semantic action opened or closed the panel.
-  let panel_visibility_changed = model.right_panel_open !=
-    previous.right_panel_open
-  // Resolved replies call `show_editor_at` before this reconciliation. A valid
-  // open already mounts the Viewer and either shows the cached document or
-  // starts its generation-tagged read, including when the same TabLoading
-  // document existed before the message. Activating it again here would start
-  // a second untagged read. Failed/out-of-workspace opens retain an error and
-  // still take the generic path so an older active document is restored.
-  let file_opened_with_panel = !previous.right_panel_open &&
-    model.right_panel_open &&
-    (preview_file_opened || msg.opens_file_before_panel_reconciliation(model)) &&
-    model.file_panel.error is None &&
-    @dock.active_file(model.dock_state()) is Some(_)
-  let (panel_visibility_cmd, model) = if panel_visibility_changed &&
-    !file_opened_with_panel {
-    let (command, file_panel) = @fileeditor.panel_toggle_cmds(
-      dispatch.map(msg => FileEditor(msg)),
-      model.file_panel,
-      file_ctx(model),
-      opening=model.right_panel_open,
-    )
-    (command, { ..model, file_panel, })
-  } else {
-    (@cmd.none, model)
-  }
-  // Codex owns its Git popover flag, while the shell owns screen selection.
-  // Leaving Codex closes the surface here so returning later cannot reopen a
-  // popover for a task that is no longer the visible conversation.
-  let model = if !(model.screen is Codex) && model.codex.git_details_open() {
-    { ..model, codex: model.codex.with_git_details_closed(), }
-  } else {
-    model
-  }
-  let model = if model.cloud.epoch != previous.cloud.epoch {
-    { ..model, cloud_connectors: @connectors.State::empty(), }
-  } else {
-    model
-  }
-  let ctx = file_ctx(model)
-  let owns_panel = model.file_panel.owner == Some(ctx.owner)
-  let source : (@github.GithubHost, String)? = match ctx.owner {
-    Host(owner) =>
-      ctx.placement
-      .bind(placement => placement.checkout_root())
-      .map(root => (@github.Desktop(owner.channel), root.path))
-    Cloud(account~, session~) =>
-      ctx.cloud_files.map(files => {
-        (@github.Cloud(account~, session~, token=files.token), "/")
-      })
-  }
-  let checkout = source.map(source => {
-    let (host, cwd) = source
-    let previous = model.github.scope.filter(scope => {
-      scope.host == host && scope.cwd == cwd
-    })
-    @github.CheckoutScope::{
-      host,
-      cwd,
-      head: if owns_panel {
-        model.file_panel.git_actual_head
-      } else {
-        previous.bind(scope => scope.head)
-      },
-      branch: match (owns_panel, model.file_panel.git_graph) {
-        (true, GitGraphReady(snapshot~, ..)) => snapshot.branch
-        _ => previous.bind(scope => scope.branch)
-      },
-    }
-  })
-  let github_visible = model.file_panel_visible() &&
-    (match ctx.owner {
-      Cloud(..) => ctx.cloud_files is Some(_)
-      Host(owner) =>
-        model.devices.any(dev => {
-          dev.channel == owner.channel &&
-          dev.bridge is Connected &&
-          dev.reconnect_failures == 0
-        })
-    })
-  let (github_cmd, github) = @github.reconcile(
-    dispatch.map(msg => Github(msg)),
-    model.github,
-    checkout,
-    github_visible && model.dock_state().active is Some(Github),
-    review_active=github_visible &&
-      ctx.panel_open &&
-      ctx.active_history_diff is None &&
-      ctx.active_file
-      .bind(path => model.file_panel.docs.get(path))
-      .bind(doc => doc.review)
-      is Some(_),
-    review_busy=model.file_panel.github_review.busy &&
-      model.file_panel.github_review.checkout == checkout,
-  )
-  let (cloud_git_cmd, model) = refresh_cloud_git(
+  let (reconcile_cmd, model) = reconcile_update(
     dispatch,
-    { ..model, github, },
+    msg,
     previous,
-    checkout,
-  )
-  let (model, panel_cmd) = sync_file_panel(dispatch, model)
-  let model = {
-    ..model,
-    pending_review_context: model.pending_review_context.filter(pending => {
-      pending.is_current(model)
-    }),
-  }
-  // The launcher menu belongs to one dock owner. Conversation changes are
-  // already explicit root transitions, so close it here instead of observing a
-  // rendered owner marker through the DOM.
-  let model = if model.right_panel_menu_open &&
-    model.dock_owner() != previous.dock_owner() {
-    { ..model, right_panel_menu_open: false, }
-  } else {
-    model
-  }
-  // The changes card reads attachments when the overview comes on screen
-  // or switches to another conversation.
-  let (overview_cmd, model) = match model.overview_conversation() {
-    Some(conversation) if previous.overview_conversation() != Some(conversation) => {
-      let (changes_cmd, changes) = @session_changes.update(
-        dispatch.map(msg => Changes(msg)),
-        Opened(conversation),
-        model.changes,
-        account?=model.account,
-      )
-      (changes_cmd, { ..model, changes, })
-    }
-    _ => (@cmd.none, model)
-  }
-  // Terminal input changes are reconciled as part of the root transition.
-  // Host transport installation is declared separately by the root
-  // subscriptions, so terminal reconciliation owns only terminal state.
-  let terminal_emit = dispatch.map(msg => Terminal(msg))
-  let terminal_input = model.terminal_input()
-  let (terminal, terminal_cmd) = model.terminal.reconcile(
-    terminal_emit, terminal_input,
-  )
-  let model = { ..model, terminal, }
-  let owner = model.jobs_owner()
-  let connected = match owner {
-    Some(Cloud(_, connection)) => connection is Some(_)
-    Some(Host(channel, _)) =>
-      model.devices.any(dev => {
-        dev.channel == channel &&
-        dev.bridge is Connected &&
-        dev.reconnect_failures == 0
-      })
-    None => false
-  }
-  // The Jobs panel reads the listing and the selected job's output; the
-  // overview's background tasks card reads only the listing. Both describe
-  // the conversation on screen, which is the jobs owner's.
-  let watch : @jobs.Watch = if !connected {
-    Unwatched
-  } else if model.file_panel_visible() &&
-    model.dock_state().active is Some(Jobs) {
-    Panel
-  } else if model.overview_conversation() is Some(_) {
-    Summary
-  } else {
-    Unwatched
-  }
-  let (jobs_cmd, jobs) = @jobs.reconcile(
-    dispatch.map(msg => Jobs(msg)),
-    model.jobs,
-    owner,
-    watch,
-  )
-  let model = { ..model, jobs, }
-  let (preview, reloads) = model.preview.take_file_reloads()
-  let model = { ..model, preview, }
-  let preview_cmd = @cmd.batch(
-    reloads.filter_map(id => {
-      @preview.page(preview, id)
-      .bind(page => page.url)
-      .map(url => {
-        browser_op(dispatch, @commands.browser_reload, { id, }, quiet=false, on_error=message => {
-          Preview(@preview.ReloadFailed(id~, url~, message~))
-        })
-      })
-    }),
-  )
-  let (annotation_cmd, model) = reconcile_browser_annotation(dispatch, model)
-  let (model, browser_cmd) = sync_browser_view(dispatch, model)
-  (
-    @cmd.batch([
-      cmd,
-      navigation_cmd,
-      preferences_cmd,
-      notification_badge_cmd,
-      sidebar_mode_cmd,
-      quick_open_cmd,
-      panel_visibility_cmd,
-      panel_cmd,
-      if previous.editor_feedback_enabled() != model.editor_feedback_enabled() {
-        @fileeditor.sync_feedback_permission(file_ctx(model))
-      } else {
-        @cmd.none
-      },
-      terminal_cmd,
-      jobs_cmd,
-      overview_cmd,
-      cloud_git_cmd,
-      github_cmd,
-      browser_cmd,
-      preview_cmd,
-      annotation_cmd,
-      if msg is Dock(TabClosed(_)) {
-        focus_dock_after_render()
-      } else {
-        @cmd.none
-      },
-      sync_dock_visibility(
-        model.dock_state().active != previous.dock_state().active ||
-        model.dock_state().tabs != previous.dock_state().tabs ||
-        model.dock_owner() != previous.dock_owner() ||
-        panel_visibility_changed ||
-        preview_file_opened ||
-        msg.opens_file_before_panel_reconciliation(model) ||
-        msg is Dock(TabActivated(_)),
-      ),
-    ]),
     model,
+    navigates~,
   )
-}
-
-///|
-/// Host file selections first ask the host to classify the path, so only the
-/// resolved editor reply opens a document during this transition. A Cloud
-/// Quick Open pick names an indexed file and opens it synchronously.
-fn Msg::opens_file_before_panel_reconciliation(
-  self : Msg,
-  model : Model,
-) -> Bool {
-  self is OpenPathResolved(_, Editor(_)) ||
-  (model.cloud_selected() && self is QuickOpen(@quick_open.Pick(_)))
+  (@cmd.batch([cmd, reconcile_cmd]), model)
 }
 
 ///|
@@ -2371,25 +1636,6 @@ fn close_dock_tabs(
       right_panel_expanded: model.right_panel_expanded,
     },
   )
-}
-
-///|
-/// Hand a Codex composer action the shell does not own to the Codex package.
-fn codex_composer_action(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-  action : @composer.Action,
-) -> (@cmd.Cmd, Model) {
-  let channel = model.focused
-  let (command, codex) = @codex.update(
-    locale=model.locale,
-    dispatch.map(next => Codex(channel~, next)),
-    @codex.Msg::composer_action(action),
-    model.codex,
-    channel,
-    url => open_external_link(dispatch, url),
-  )
-  (command, model.with_codex(codex))
 }
 
 ///|
@@ -2472,7 +1718,7 @@ fn update_msg(
         return (@cmd.none, model)
       }
       (
-        @dialog.show("delete-chat-dialog"),
+        @cmd.none,
         {
           ..model,
           delete_confirm: Open(
@@ -2493,25 +1739,17 @@ fn update_msg(
         return (@cmd.none, model)
       }
       let (command, next) = update_cloud(dispatch, @cloud.Open(session), {
-        ..model,
+        ..model.with_drawer_closed(),
         screen: Chat,
         selected_conversation: Some(CloudSelection(account~, session~)),
-        api_setup_open: false,
+        api_setup: model.api_setup.close(),
         loading_conversation: None,
         pending_project_adoption: None,
         project_picker: None,
         sidebar_mode: @sidebar.ChatMode,
         select_menu: None,
-        sidebar_open: model.sidebar_open && !model.narrow,
       })
-      (
-        @cmd.batch([
-          @dialog.close("project-picker-dialog"),
-          @dialog.close("api-setup-dialog"),
-          command,
-        ]),
-        next,
-      )
+      (@cmd.batch([@dialog.close("project-picker-dialog"), command]), next)
     }
     Console(SignOutClicked) => sign_out_account(dispatch, model)
     Console(SignOutDone(token~)) => {
@@ -2681,888 +1919,8 @@ fn update_msg(
     // while this page has optimistic writes, keep only the newest status and
     // apply it once the last write settles.
     CodexComposerAction(action) =>
-      match action {
-        @composer.DraftSubmitted(..) if model.codex_project_adoption_pending() =>
-          // The new project owns this draft as soon as Add is confirmed.
-          // Do not start a thread in its old cwd while the registry settles.
-          (@cmd.none, model)
-        @composer.ModelMenuToggled(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, ToggleSelectMenu(CodexModelMenu), model)
-        }
-        @composer.ReasoningMenuToggled(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, ToggleSelectMenu(CodexReasoningMenu), model)
-        }
-        @composer.SelectMenuDismissed(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, CloseSelectMenu, model)
-        }
-        @composer.ModelSelected(identity~, value~, draft~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, ModelPicked(value, draft~), model)
-        }
-        @composer.ReasoningSelected(identity~, value~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, CodexEffortPicked(value), model)
-        }
-        @composer.PermissionMenuToggled(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) &&
-            model.codex.can_open_permission_menu() else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, ToggleSelectMenu(CodexPermissionMenu), model)
-        }
-        @composer.PermissionMenuDismissed(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, CloseSelectMenu, model)
-        }
-        @composer.PermissionSelected(identity~, ..) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          // The menu closes with the choice; Codex applies it, or asks to
-          // confirm Full access first.
-          let (_, closed) = update_msg(dispatch, CloseSelectMenu, model)
-          codex_composer_action(dispatch, closed, action)
-        }
-        @composer.ReviewChangesOpened(identity~, selection~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          open_review_context(dispatch, model, selection)
-        }
-        @composer.MentionOpened(identity~, mention~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          if mention.ref_ is @mention_context.SemanticSearch(_) {
-            return open_semantic_selection(dispatch, model)
-          }
-          guard @mention_context.target(mention.ref_) is Some(target) else {
-            return (@cmd.none, model)
-          }
-          let range = if mention.range is Some(_) {
-            mention.range
-          } else {
-            target.range
-          }
-          request_open_path(
-            dispatch,
-            model,
-            target.file,
-            range,
-            annotation?=target.annotation,
-          )
-        }
-        @composer.FileIndexEnsured(identity~) => {
-          guard model.screen is Codex &&
-            model.codex.accepts_composer_identity(identity, model.focused) else {
-            return (@cmd.none, model)
-          }
-          update_msg(dispatch, FileEditor(@fileeditor.EnsureFileIndex), model)
-        }
-        _ => codex_composer_action(dispatch, model, action)
-      }
-    ComposerAction(@composer.FeedbackSignIn(identity~, draft~, held~)) => {
-      guard model.accepts_composer_action(identity) &&
-        !model.account_controls.connecting else {
-        return (@cmd.none, model)
-      }
-      if !model.is_desktop {
-        let saved : Json = {
-          "owner": identity.owner.key(),
-          "draft": draft,
-          "held": match held {
-            Some(command) => Json::string(command)
-            None => Json::null()
-          },
-        }
-        guard remember_feedback_login(saved.stringify()) else {
-          return model.notify_error(
-            dispatch, "Could not save the feedback draft for sign-in.",
-          )
-        }
-      }
-      begin_account_login(
-        dispatch,
-        model,
-        rejected_token?=if model.is_desktop &&
-          identity.owner is @interop.Host(_) {
-          // The local publisher already expired the rejected host credential.
-          None
-        } else {
-          model.account.map(account => account.token)
-        },
-      )
-    }
-    ComposerAction(@composer.FeedbackSubmitted(identity~, request~, message~)) =>
-      model.submit_feedback(dispatch, identity, request, message)
-    ComposerAction(action) => {
-      if action is @composer.CommandResultRecovered(identity~) {
-        return recover_command_result(model, identity)
-      }
-      if action
-        is @composer.CommandResultSubmitted(identity~, id~, text~, choice~) {
-        return submit_command_result(
-          dispatch, model, identity, id, text, choice,
-        )
-      }
-      if action.identity().owner is @interop.Cloud(..) {
-        guard model.accepts_composer_action(action.identity()) else {
-          return (@cmd.none, model)
-        }
-        let selected = model.cloud_identity() == Some(action.identity().owner) ||
-          model.cloud_draft_identity() == Some(action.identity().owner)
-        match action {
-          @composer.GitDetailsToggled(..) if selected =>
-            return update_msg(dispatch, ToggleGitDetails, model)
-          @composer.ContextContinueRequested(identity~) => {
-            guard selected &&
-              model.cloud_display_status() is Some(Finished(ContextYield)) &&
-              model.cloud_conversation() is Some({ queue_edit: None, .. }) else {
-              return (@cmd.none, model)
-            }
-            return update_cloud(
-              dispatch,
-              @cloud.Submit(identity.owner, {
-                task: shell_text(model.locale, ContinuePrompt),
-                mentions: [],
-                images: [],
-              }),
-              model,
-            )
-          }
-          @composer.ShellCommandSubmitted(identity~, command~) =>
-            return submit_cloud_shell(dispatch, model, identity.owner, command)
-          @composer.ShellTerminalRequested(identity~, index~) => {
-            guard model.cloud.conversations.get(identity.owner.session())
-              is Some(conv) &&
-              conv.shell_commands.get(index) is Some(pending) else {
-              return (@cmd.none, model)
-            }
-            return update_msg(
-              dispatch,
-              Terminal(@terminal.RevealCommand(shell=pending.id)),
-              model,
-            )
-          }
-          @composer.StopRequested(identity~)
-          | @composer.ApprovalAnswered(identity~, ..)
-          | @composer.FollowupSubmitted(identity~, ..)
-          | @composer.QueuedInputEditRequested(identity~, ..)
-          | @composer.QueuedInputSteerRequested(identity~, ..)
-          | @composer.QueuedInputDeleteRequested(identity~, ..)
-          | @composer.SlashCommand(identity~, ..)
-          | @composer.GoalEditStarted(identity~)
-          | @composer.GoalCancelled(identity~)
-          | @composer.GoalCleared(identity~)
-          | @composer.GoalSubmitted(identity~, ..) =>
-            return update_cloud(
-              dispatch,
-              @cloud.ControlAction(identity.owner, action),
-              model,
-            )
-          @composer.DraftSubmitted(identity~, draft~) =>
-            return update_cloud(
-              dispatch,
-              @cloud.Submit(identity.owner, draft),
-              model,
-            )
-          @composer.DraftAttachmentsSubmitted(identity~, draft~, attachments~) =>
-            return update_cloud(
-              dispatch,
-              @cloud.SubmitAttachments(identity.owner, draft, attachments),
-              model,
-            )
-          @composer.MentionOpened(identity~, mention~) => {
-            if mention.ref_ is @mention_context.SemanticSearch(_) &&
-              model.cloud_identity() == Some(identity.owner) {
-              return open_semantic_selection(dispatch, model)
-            }
-            guard mention.ref_
-              is (File(..) | Annotation(side=WorkingRevision, ..)) &&
-              @mention_context.target(mention.ref_) is Some(target) else {
-              return (@cmd.none, model)
-            }
-            return open_cloud_file(
-              dispatch,
-              model,
-              identity.owner,
-              target.file,
-              match mention.range {
-                Some(_) => mention.range
-                None => target.range
-              },
-              annotation?=target.annotation,
-            )
-          }
-          @composer.ReviewContextChanged(identity~, selections~) => {
-            guard model.cloud_identity() == Some(identity.owner) &&
-              model.file_panel.owner == Some(identity.owner) else {
-              return (@cmd.none, model)
-            }
-            return (
-              @cmd.none,
-              {
-                ..model,
-                file_panel: { ..model.file_panel, review_context: selections, },
-              },
-            )
-          }
-          @composer.ReviewChangesOpened(identity~, selection~) => {
-            guard model.cloud_identity() == Some(identity.owner) else {
-              return (@cmd.none, model)
-            }
-            return open_review_context(dispatch, model, selection)
-          }
-          @composer.FileIndexEnsured(identity~) => {
-            guard model.cloud_identity() == Some(identity.owner) else {
-              return (@cmd.none, model)
-            }
-            return update_msg(
-              dispatch,
-              FileEditor(@fileeditor.EnsureFileIndex),
-              model,
-            )
-          }
-          // All three options share the draft and server-save lifecycle.
-          @composer.ApprovalMenuToggled(identity~)
-          | @composer.ModelMenuToggled(identity~)
-          | @composer.ReasoningMenuToggled(identity~) => {
-            guard model.screen is Chat &&
-              selected &&
-              model.cloud.can_choose_settings(identity.owner.session()) else {
-              return (@cmd.none, model)
-            }
-            return update_msg(
-              dispatch,
-              ToggleSelectMenu(
-                match action {
-                  @composer.ModelMenuToggled(..) => OpenSeekModelMenu
-                  @composer.ReasoningMenuToggled(..) => OpenSeekReasoningMenu
-                  _ => OpenSeekApprovalMenu
-                },
-              ),
-              model,
-            )
-          }
-          @composer.SelectMenuDismissed(..) => {
-            guard selected else { return (@cmd.none, model) }
-            return update_msg(dispatch, CloseSelectMenu, model)
-          }
-          @composer.ApprovalSelected(identity~, ..)
-          | @composer.ModelSelected(identity~, ..)
-          | @composer.ReasoningSelected(identity~, ..) => {
-            guard selected &&
-              identity.owner is @interop.Cloud(account~, session~) else {
-              return (@cmd.none, model)
-            }
-            let edit = match action {
-              @composer.ApprovalSelected(mode~, ..) =>
-                @cloud.SetApproval(mode.wire())
-              @composer.ModelSelected(value~, ..) => {
-                guard ModelChoice::parse(value)
-                  is Some(OpenSeekModel(Deepseek(engine_model))) else {
-                  return (@cmd.none, model)
-                }
-                @cloud.SetModel(engine_model)
-              }
-              @composer.ReasoningSelected(value~, ..) => {
-                guard @protocol.Thinking::parse(value) is Some(thinking) else {
-                  return (@cmd.none, model)
-                }
-                @cloud.SetThinking(thinking)
-              }
-              _ => return (@cmd.none, model)
-            }
-            let (close, closed) = update_msg(dispatch, CloseSelectMenu, model)
-            let (save, next) = update_cloud(
-              dispatch,
-              @cloud.Edit(account~, session~, edit~),
-              closed,
-            )
-            return (@cmd.batch([close, save]), next)
-          }
-          _ => return (@cmd.none, model)
-        }
-      }
-      match action {
-        @composer.FeedbackSignIn(..)
-        | @composer.FeedbackSubmitted(..)
-        | @composer.DraftAttachmentsSubmitted(..)
-        | @composer.CommandResultSubmitted(..)
-        | @composer.CommandResultRecovered(..)
-        | @composer.ReviewContextChanged(..) => (@cmd.none, model)
-        @composer.ModelMenuToggled(..)
-        | @composer.ReasoningMenuToggled(..)
-        | @composer.SelectMenuDismissed(..)
-        | @composer.ModelSelected(..)
-        | @composer.ReasoningSelected(..)
-        | @composer.ApprovalAnswered(..)
-        | @composer.CodexRequestToggled(..)
-        | @composer.CodexRequestAnswerChanged(..)
-        | @composer.CodexQuestionChanged(..)
-        | @composer.CodexRequestResponded(..)
-        | @composer.PermissionMenuToggled(..)
-        | @composer.PermissionMenuDismissed(..)
-        | @composer.PermissionSelected(..)
-        | @composer.GitDetailsToggled(..)
-        | @composer.WorktreeModeToggled(..)
-        | @composer.ApprovalMenuToggled(..)
-        | @composer.ApprovalSelected(..)
-        | @composer.ApiSetupRequested(..)
-        | @composer.MoonBit365PrivacySettingsRequested(..)
-        | @composer.MoonBit365PrivacyDismissed(..)
-        | @composer.QueuedInputEditRequested(..)
-        | @composer.QueuedInputSteerRequested(..)
-        | @composer.QueuedInputDeleteRequested(..)
-        | @composer.WorktreePlacementRetried(..)
-        | @composer.MissingWorktreeRebuildRequested(..)
-        | @composer.MissingWorktreeArchiveRequested(..)
-        | @composer.ContextContinueRequested(..) => {
-          let identity = action.identity()
-          guard model.screen is Chat &&
-            model.conversation_for_composer_action(identity) is Some(conv) &&
-            conv.device == model.focused &&
-            conv.session_id == model.active_session else {
-            return (@cmd.none, model)
-          }
-          match action {
-            // Continuing after a context yield is an ordinary submission of a
-            // prompt the composer wrote, so it takes the same path the Send
-            // button does rather than a second way to start a turn.
-            @composer.ContextContinueRequested(identity~) =>
-              update_msg(
-                dispatch,
-                ComposerAction(
-                  @composer.DraftSubmitted(identity~, draft={
-                    task: shell_text(model.locale, ContinuePrompt),
-                    mentions: [],
-                    images: [],
-                  }),
-                ),
-                model,
-              )
-            @composer.ModelMenuToggled(..) =>
-              update_msg(dispatch, ToggleSelectMenu(OpenSeekModelMenu), model)
-            @composer.ReasoningMenuToggled(..) =>
-              update_msg(
-                dispatch,
-                ToggleSelectMenu(OpenSeekReasoningMenu),
-                model,
-              )
-            @composer.SelectMenuDismissed(..) =>
-              update_msg(dispatch, CloseSelectMenu, model)
-            @composer.ModelSelected(value~, draft~, ..) =>
-              update_msg(dispatch, ModelPicked(value, draft~), model)
-            @composer.ReasoningSelected(value~, ..) =>
-              update_msg(dispatch, OpenSeekEffortPicked(value), model)
-            @composer.ApprovalAnswered(allow~, ..) =>
-              update_msg(dispatch, ApprovalAnswered(allow~), model)
-            @composer.GitDetailsToggled(..) =>
-              update_msg(dispatch, ToggleGitDetails, model)
-            @composer.WorktreeModeToggled(..) =>
-              update_msg(dispatch, ToggleWorktreeMode, model)
-            @composer.ApiSetupRequested(..) =>
-              update_msg(
-                dispatch,
-                if conv.prompt_ready() {
-                  OpenApiSetup
-                } else {
-                  OpenSettingsAt(Engine)
-                },
-                model,
-              )
-            @composer.MoonBit365PrivacySettingsRequested(..) =>
-              update_msg(dispatch, OpenSettingsAt(Engine), model)
-            @composer.MoonBit365PrivacyDismissed(..) =>
-              (
-                save_moonbit365_privacy_notice_dismissed(),
-                { ..model, moonbit365_privacy_notice: Dismissed, },
-              )
-            @composer.QueuedInputEditRequested(id~, ..) => {
-              // The composer is frozen while a large semantic selection is
-              // written for a submitted draft; loading a queued message over
-              // that draft would lose it and retarget the send.
-              guard conv.run is Open(stage~, ..) &&
-                !(stage is Cancelling) &&
-                conv.pending_semantic_submission is None &&
-                !conv.saving_queue_edit() &&
-                conv.queued_inputs.search_by(item => item.id == id)
-                is Some(index) else {
-                return (@cmd.none, model)
-              }
-              let item = conv.queued_inputs[index]
-              (
-                @cmd.none,
-                model.replace_conversation({
-                  ..conv,
-                  task: editable_text(item.content),
-                  images: item.images,
-                  mentions: [],
-                  composer_draft_present: true,
-                  queue_edit: Some(Editing(id~)),
-                }),
-              )
-            }
-            @composer.QueuedInputSteerRequested(id~, ..) => {
-              guard conv.run is Open(run_id~, stage~) &&
-                !(stage is Cancelling) &&
-                !conv.saving_queue_edit() else {
-                return (@cmd.none, model)
-              }
-              guard conv.queued_inputs.search_by(item => item.id == id)
-                is Some(index) &&
-                !conv.pending_steers.any(input => input.submission_id == id) else {
-                return (@cmd.none, model)
-              }
-              let item = conv.queued_inputs[index]
-              let conv = conv.enqueue_steer(
-                id,
-                Some(run_id),
-                item.content,
-                editable_text(item.content),
-                [],
-                FollowupSteer,
-                images=item.images,
-              )
-              (
-                queue_openseek(
-                  locale=model.locale,
-                  dispatch,
-                  conv.device,
-                  conv.session_id,
-                  @protocol.QueueSteer(id~),
-                  run_id,
-                ),
-                model.replace_conversation(conv),
-              )
-            }
-            @composer.QueuedInputDeleteRequested(id~, ..) => {
-              guard conv.run is Open(run_id~, stage~) &&
-                !(stage is Cancelling) &&
-                !conv.saving_queue_edit() else {
-                return (@cmd.none, model)
-              }
-              let editing = conv.queue_edit is Some(edit) && edit.id() == id
-              // The edit being prepared for sending still targets this row.
-              if editing && conv.pending_semantic_submission is Some(_) {
-                return (@cmd.none, model)
-              }
-              (
-                queue_openseek(
-                  locale=model.locale,
-                  dispatch,
-                  conv.device,
-                  conv.session_id,
-                  @protocol.QueueWithdraw(id~),
-                  run_id,
-                ),
-                if editing {
-                  model.replace_conversation({
-                    ..conv,
-                    task: "",
-                    images: [],
-                    mentions: [],
-                    composer_draft_present: false,
-                    queue_edit: None,
-                  })
-                } else {
-                  model
-                },
-              )
-            }
-            @composer.WorktreePlacementRetried(..) =>
-              update_msg(dispatch, RetryWorktreePlacement, model)
-            @composer.MissingWorktreeRebuildRequested(..) =>
-              update_msg(dispatch, RepairWorktree, model)
-            @composer.MissingWorktreeArchiveRequested(..) =>
-              update_msg(
-                dispatch,
-                ArchiveSession(conv.device, conv.session_id),
-                model,
-              )
-            // A running turn keeps the policy its engine started with; the
-            // menu is locked meanwhile, so a late click changes nothing.
-            @composer.ApprovalMenuToggled(..) =>
-              if conv.is_running() {
-                (@cmd.none, model)
-              } else {
-                update_msg(
-                  dispatch,
-                  ToggleSelectMenu(OpenSeekApprovalMenu),
-                  model,
-                )
-              }
-            @composer.ApprovalSelected(mode=approval, ..) => {
-              let (_, closed) = update_msg(dispatch, CloseSelectMenu, model)
-              guard !conv.is_running() else { return (@cmd.none, closed) }
-              // The next start, compaction, or goal carries the choice, and
-              // the host gives the conversation a new engine when it differs.
-              (
-                save_conversation_approval(
-                  conversation_storage_key(conv.device, conv.session_id),
-                  approval,
-                ),
-                closed.with_approval(conv.device, conv.session_id, approval),
-              )
-            }
-            @composer.PermissionMenuToggled(..)
-            | @composer.PermissionMenuDismissed(..)
-            | @composer.PermissionSelected(..)
-            | @composer.CodexRequestToggled(..)
-            | @composer.CodexRequestAnswerChanged(..)
-            | @composer.CodexQuestionChanged(..)
-            | @composer.CodexRequestResponded(..) => (@cmd.none, model)
-            _ => (@cmd.none, model)
-          }
-        }
-        @composer.DraftSubmitted(identity~, draft~)
-        | @composer.FollowupSubmitted(identity~, draft~, ..) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          // The root model may already be preparing a large semantic snapshot
-          // while the component still holds its previous local draft. Ignore
-          // duplicate submit events until that preparation settles.
-          if conv.pending_semantic_submission is Some(_) ||
-            conv.saving_queue_edit() {
-            return (@cmd.none, model)
-          }
-          let original_focus = model.focused
-          let original_session = model.active_session
-          // `Send` reads the selected conversation synchronously. Select the
-          // action owner only for that update, then restore visible navigation
-          // while retaining the targeted conversation's submission state.
-          let target = {
-            ..model.replace_conversation({
-              ..conv,
-              task: draft.task,
-              images: draft.images,
-              mentions: draft.mentions,
-              composer_draft_present: true,
-            }),
-            focused: conv.device,
-            active_session: conv.session_id,
-          }
-          let submit = match action {
-            @composer.FollowupSubmitted(choice~, ..) => SendFollowup(choice)
-            _ =>
-              if original_focus == conv.device &&
-                original_session == conv.session_id {
-                Send
-              } else {
-                SendInBackground
-              }
-          }
-          let (command, submitted) = update_msg(dispatch, submit, target)
-          (
-            command,
-            {
-              ..submitted,
-              focused: original_focus,
-              active_session: original_session,
-            },
-          )
-        }
-        @composer.DraftPresenceChanged(identity~, present~, cleared_source~) =>
-          if model.conversation_for_composer_action(identity) is Some(conv) {
-            let task = if !present &&
-              cleared_source is Some(source) &&
-              conv.task == source.task {
-              ""
-            } else {
-              conv.task
-            }
-            let mentions = if !present &&
-              cleared_source is Some(source) &&
-              conv.mentions == source.mentions {
-              []
-            } else {
-              conv.mentions
-            }
-            (
-              @cmd.none,
-              model.replace_conversation({
-                ..conv,
-                task,
-                mentions,
-                images: if !present &&
-                  cleared_source is Some(source) &&
-                  conv.images == source.images {
-                  []
-                } else {
-                  conv.images
-                },
-                composer_draft_present: present,
-              }),
-            )
-          } else {
-            (@cmd.none, model)
-          }
-        @composer.ReviewChangesRemoved(identity~, selections~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let mut draft : @composer.Draft = {
-            task: conv.task,
-            mentions: conv.mentions,
-            images: conv.images,
-          }
-          for selection in selections {
-            draft = draft.with_review_changes(selection, adding=false)
-          }
-          (
-            @cmd.none,
-            model.replace_conversation({ ..conv, mentions: draft.mentions, }),
-          )
-        }
-        @composer.ReviewChangesOpened(identity~, selection~) => {
-          guard model.conversation_for_composer_action(identity) is Some(_) else {
-            return (@cmd.none, model)
-          }
-          open_review_context(dispatch, model, selection)
-        }
-        @composer.RootMentionRemoved(identity~, mention~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          (
-            @cmd.none,
-            model.replace_conversation({
-              ..conv,
-              mentions: conv.mentions.filter(existing => {
-                existing.ref_ != mention.ref_
-              }),
-            }),
-          )
-        }
-        @composer.ShellCommandSubmitted(identity~, command~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          submit_shell_command(dispatch, model, conv, command)
-        }
-        @composer.ShellTerminalRequested(identity~, index~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) &&
-            conv.shell_commands.get(index) is Some(pending) else {
-            return (@cmd.none, model)
-          }
-          update_msg(
-            dispatch,
-            Terminal(@terminal.RevealCommand(shell=pending.id)),
-            model,
-          )
-        }
-        @composer.SlashCommand(identity~, command~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let (command, changed) = run_slash_command(
-            dispatch,
-            { ..model, focused: conv.device, active_session: conv.session_id, },
-            command,
-          )
-          (
-            command,
-            {
-              ..changed,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.MentionOpened(identity~, mention~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let selected = {
-            ..model,
-            focused: conv.device,
-            active_session: conv.session_id,
-          }
-          let (command, opened) = if mention.ref_
-            is @mention_context.SemanticSearch(_) {
-            open_semantic_selection(dispatch, selected)
-          } else {
-            guard @mention_context.target(mention.ref_) is Some(target) else {
-              return (@cmd.none, model)
-            }
-            let range = if mention.range is Some(_) {
-              mention.range
-            } else {
-              target.range
-            }
-            request_open_path(
-              dispatch,
-              selected,
-              target.file,
-              range,
-              annotation?=target.annotation,
-              return_to?=model.active_checkout().map(active => active.owner),
-            )
-          }
-          (
-            command,
-            {
-              ..opened,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.GoalCancelled(identity~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          apply_engine_action(dispatch, model, conv, @engine_session.CloseGoal)
-        }
-        @composer.GoalEditStarted(identity~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let (command, changed) = update_msg(dispatch, OpenGoalEditor, {
-            ..model,
-            focused: conv.device,
-            active_session: conv.session_id,
-          })
-          (
-            command,
-            {
-              ..changed,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.GoalCleared(identity~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let (command, changed) = update_msg(dispatch, ClearGoal, {
-            ..model,
-            focused: conv.device,
-            active_session: conv.session_id,
-          })
-          (
-            command,
-            {
-              ..changed,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.GoalSubmitted(identity~, draft~, prompt_present~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          guard conv.controls.edit is Some(_) else { return (@cmd.none, model) }
-          let target = {
-            ..model.replace_conversation({
-              ..conv,
-              controls: { ..conv.controls, edit: Some({ draft, }), },
-              composer_draft_present: prompt_present,
-            }),
-            focused: conv.device,
-            active_session: conv.session_id,
-          }
-          let (command, submitted) = update_msg(dispatch, SubmitGoal, target)
-          (
-            command,
-            {
-              ..submitted,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.FileIndexEnsured(identity~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let (command, indexed) = update_msg(
-            dispatch,
-            FileEditor(@fileeditor.EnsureFileIndex),
-            { ..model, focused: conv.device, active_session: conv.session_id, },
-          )
-          (
-            command,
-            {
-              ..indexed,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-        @composer.StopRequested(identity~) => {
-          guard model.conversation_for_composer_action(identity) is Some(conv) else {
-            return (@cmd.none, model)
-          }
-          let (command, stopped) = update_msg(dispatch, Stop, {
-            ..model,
-            focused: conv.device,
-            active_session: conv.session_id,
-          })
-          (
-            command,
-            {
-              ..stopped,
-              focused: model.focused,
-              active_session: model.active_session,
-            },
-          )
-        }
-      }
-    }
-    JumpToMention(index) => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      guard conv.mentions.get(index) is Some(mention) else {
-        return (@cmd.none, model)
-      }
-      guard @mention_context.target(mention.ref_) is Some(target) else {
-        return (@cmd.none, model)
-      }
-      // A draft chip still holds the full resolved range (columns included);
-      // the envelope-shaped target range is the fallback.
-      let range = if mention.range is Some(_) {
-        mention.range
-      } else {
-        target.range
-      }
-      request_open_path(
-        dispatch,
-        model,
-        target.file,
-        range,
-        annotation?=target.annotation,
-      )
-    }
+      update_codex_composer_action(dispatch, action, model)
+    ComposerAction(action) => update_composer_action(dispatch, action, model)
     JumpToLocation(path~, range~, annotation~) =>
       request_open_path(dispatch, model, path, range, annotation?)
     TranscriptReviewChangesOpened(slot~, selection~) => {
@@ -3571,87 +1929,13 @@ fn update_msg(
       }
       open_review_context(dispatch, model, selection)
     }
-    // Intercepted here rather than delegated to the fileeditor package: the
-    // comment becomes an annotation chip on the composer draft, which only
-    // this model knows about. `quote`/`range` come from the panel's viewer.
-    FileEditor(@fileeditor.ReviewContextRevealFinished(source~, found=false)) => {
-      guard model.file_panel.review_context_reveal is Some(selection) &&
-        selection.source == source else {
-        return (@cmd.none, model)
-      }
-      let (command, panel) = @fileeditor.update(
-        dispatch.map(msg => FileEditor(msg)),
-        @fileeditor.ReviewContextRevealFinished(source~, found=false),
-        model.file_panel,
-        file_ctx(model),
-      )
-      let (notice, next) = { ..model, file_panel: panel, }.notify_notice(
-        dispatch,
-        ReviewSelectionMismatch,
-      )
-      (@cmd.batch([command, notice]), next)
-    }
-    FileEditor(@fileeditor.ReviewContextChanged(owner~, selection~, adding~)) => {
-      guard file_ctx(model).owner == owner &&
-        model.file_panel.accepts_review_context(selection) else {
-        return (@cmd.none, model)
-      }
-      if model.screen is Codex {
-        return (
-          @cmd.none,
-          {
-            ..model,
-            codex: model.codex.with_review_changes(selection, adding~),
-          },
-        )
-      }
-      if owner is @interop.Cloud(..) {
-        guard model.composer_input().quote_target() is Some(identity) &&
-          identity.owner == owner else {
-          return (@cmd.none, model)
-        }
-        return (
-          dispatch(
-            ComposerReply({
-              identity,
-              content: @composer.ReviewChanges(selection, adding~),
-              images: [],
-              send: false,
-              accepted: @cmd.none,
-              declined: @cmd.none,
-            }),
-          ),
-          model,
-        )
-      }
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      let draft : @composer.Draft = {
-        task: conv.task,
-        mentions: conv.mentions,
-        images: conv.images,
-      }
-      (
-        @cmd.none,
-        model.replace_conversation({
-          ..conv,
-          mentions: draft.with_review_changes(selection, adding~).mentions,
-        }),
-      )
-    }
-    FileEditor(
-      EditorCommentAdded(..)
-      | ApplyAllFeedback
-      | ApplyEditorFeedback(_) as feedback,
-    ) => update_editor_feedback(dispatch, feedback, model)
     ArtifactFollowupRequested(slot~, prompt~, title~, snapshot~) => {
       guard model.artifact_followup is None &&
         model.artifact_followup_target(slot) is Some(identity) else {
         return (@cmd.none, model)
       }
       (
-        @dialog.show("artifact-followup-dialog"),
+        @cmd.none,
         {
           ..model,
           artifact_followup: Some({ slot, identity, prompt, title, snapshot, }),
@@ -3665,625 +1949,29 @@ fn update_msg(
     ComposerReply(_)
     | ComposerCommandResult(_)
     | TranscriptArtifactContextRequested(_, ..) => (@cmd.none, model)
-    // Full-diff comments carry both line domains because a deletion has no
-    // working-document position. Prefer the modified line for additions and
-    // context; retain the original line for an original-only deletion. Only a
-    // modified-side comment receives a concrete editor range, so reopening a
-    // deleted-line chip cannot claim stale source columns.
-    FileEditor(
-      DiffCommentAdded(
-        file~,
-        original_line_number~,
-        modified_line_number~,
-        quote~,
-        comment~,
-        resource~,
-        feedback_id~,
-      ),
-    ) => {
-      let clear_feedback = match (resource, feedback_id) {
-        (Some(resource), Some(feedback_id)) =>
-          @fileeditor.remove_editor_feedback(resource, feedback_id)
-        _ => @cmd.none
-      }
-      let (line_number, range, side) = match modified_line_number {
-        Some(line_number) if line_number >= 1 => {
-          let end_column = if quote.is_empty() { 1 } else { quote.length() + 1 }
-          (
-            line_number,
-            Some(@common.Range(line_number, 1, line_number, end_column)),
-            @mention_context.WorkingRevision,
-          )
-        }
-        _ =>
-          match original_line_number {
-            Some(line_number) if line_number >= 1 =>
-              (line_number, None, @mention_context.OriginalRevision)
-            _ => return (clear_feedback, model)
-          }
-      }
-      let end_column = if quote.is_empty() { 1 } else { quote.length() + 1 }
-      let comment_range = range.unwrap_or(
-        @common.Range(line_number, 1, line_number, end_column),
+    SemanticSelectionMaterialized(owner~, submission_id~, artifact~) =>
+      finish_semantic_materialization(
+        dispatch, model, owner, submission_id, artifact,
       )
-      if resource.map_or(false, value => {
-          value.resource().scheme == "openseek-cloud"
-        }) {
-        let command = resource
-          .bind(resource => {
-            model.cloud_feedback_reply(
-              resource,
-              @composer.Annotation(
-                @composer.Mention::editor_annotation(
-                  file.0,
-                  comment_range,
-                  quote,
-                  comment,
-                  side~,
-                ),
-              ),
-              send=false,
-              accepted=clear_feedback,
-            )
-          })
-          .map_or(@cmd.none, reply => dispatch(ComposerReply(reply)))
-        return (command, model)
-      }
-      if model.screen is Codex {
-        return (
-          clear_feedback,
-          {
-            ..model,
-            codex: model.codex.with_editor_comment(
-              file.0,
-              comment_range,
-              comment,
-              quote,
-              side~,
-            ),
-          },
-        )
-      }
-      guard model.active_conversation() is Some(conv) else {
-        return (clear_feedback, model)
-      }
-      let mentions = @composer.Draft::{
-          images: conv.images,
-          task: conv.task,
-          mentions: conv.mentions,
-        }.with_mention(
-          @composer.Mention::editor_annotation(
-            file.0,
-            comment_range,
-            quote,
-            comment,
-            side~,
-          ),
-        ).mentions
-      (clear_feedback, model.replace_conversation({ ..conv, mentions, }))
-    }
-    // Search rows use the same ordinary positioned-open path as definition,
-    // mention, and Quick Open navigation. An active picker is fulfilled in
-    // place; an already-open file is activated.
-    FileEditor(@fileeditor.SearchMatchSelected(path~, range~)) =>
-      match model.cloud_identity() {
-        Some(owner) =>
-          open_cloud_file(dispatch, model, owner, path, Some(range))
-        None => request_open_path(dispatch, model, path, Some(range))
-      }
-    SemanticSelectionMaterialized(owner~, submission_id~, artifact~) => {
-      guard model.find_conversation(owner.channel, owner.session) is Some(conv) &&
-        conv.pending_semantic_submission is Some(pending) &&
-        pending.submission_id == submission_id else {
-        return (@cmd.none, model)
-      }
-      // The composer was frozen while the file was written, so the only
-      // thing that can differ from the captured snapshot is the Search
-      // explorer selection. Whatever changed becomes the next draft, beside
-      // the newly submitted turn.
-      let next_mentions = conv.mentions.filter(mention => {
-        !pending.mentions.any(existing => existing.ref_ == mention.ref_)
-      })
-      // The captured draft is the value the user submitted. Replace only the
-      // matching semantic mention in that snapshot; other mentions are kept
-      // in their original order and later UI edits cannot change this send.
-      let mentions = pending.mentions.map(mention => {
-        if mention.ref_ is @mention_context.SemanticSearch(current) &&
-          current == pending.reference {
-          {
-            ..mention,
-            ref_: @mention_context.SemanticSearchArtifact(artifact),
-          }
-        } else {
-          mention
-        }
-      })
-      let target = model.replace_conversation({
-        ..conv,
-        task: pending.task,
-        mentions,
-        composer_draft_present: true,
-        pending_semantic_submission: None,
-      })
-      let original_focus = model.focused
-      let original_session = model.active_session
-      let target = {
-        ..target,
-        focused: owner.channel,
-        active_session: owner.session,
-      }
-      let submit = pending.followup
-        .map(choice => SendFollowup(choice))
-        .unwrap_or(Send)
-      let (command, submitted) = update_msg(dispatch, submit, target)
-      let submitted = if !next_mentions.is_empty() &&
-        submitted.find_conversation(owner.channel, owner.session)
-        is Some(sent_conv) {
-        submitted.replace_conversation({
-          ..sent_conv,
-          mentions: next_mentions,
-          composer_draft_present: true,
-        })
-      } else {
-        submitted
-      }
-      (
-        command,
-        {
-          ..submitted,
-          focused: original_focus,
-          active_session: original_session,
-        },
+    SemanticSelectionMaterializationFailed(owner~, submission_id~, message~) =>
+      fail_semantic_materialization(
+        dispatch, model, owner, submission_id, message,
       )
-    }
-    SemanticSelectionMaterializationFailed(owner~, submission_id~, message~) => {
-      guard model.find_conversation(owner.channel, owner.session) is Some(conv) &&
-        conv.pending_semantic_submission is Some(pending) &&
-        pending.submission_id == submission_id else {
-        return (@cmd.none, model)
-      }
-      // Failure ends this send attempt. The composer already shows the
-      // user's latest selection; only the frozen snapshot is dropped.
-      let (toast, model) = model.notify_error(
-        dispatch,
-        "Could not prepare semantic-search selection: \{message}",
-      )
-      (
-        toast,
-        model.replace_conversation({
-          ..conv,
-          pending_semantic_submission: None,
-        }),
-      )
-    }
-    FileEditor(@fileeditor.SemanticSelectionChanged(owner~, reference~)) => {
-      // Codex owns a separate composer state from OpenSeek. The file editor
-      // still emits one shared selection event, so route it to the selected
-      // Codex task before looking for an OpenSeek conversation. The exact
-      // owner fence prevents a delayed selection from retargeting a newly
-      // selected task or a different device.
-      if model.screen is Codex {
-        guard owner.channel == model.focused &&
-          model.codex.active_id() is Some(session) &&
-          session == owner.session else {
-          return (@cmd.none, model)
-        }
-        return (
-          @cmd.none,
-          { ..model, codex: model.codex.with_semantic_selection(reference), },
-        )
-      }
-      guard model.active_conversation() is Some(conv) &&
-        conv.device == owner.channel &&
-        conv.session_id == owner.session else {
-        return (@cmd.none, model)
-      }
-      let draft : @composer.Draft = {
-        task: conv.task,
-        mentions: conv.mentions,
-        images: [],
-      }
-      (
-        @cmd.none,
-        model.replace_conversation({
-          ..conv,
-          mentions: draft.with_semantic_selection(reference).mentions,
-        }),
-      )
-    }
-    FileEditor(
-      @fileeditor.OfficeSelectionChanged(
-        owner~,
-        epoch~,
-        path~,
-        sig~,
-        selection~,
-      ),
-    ) => {
-      guard model.file_panel.accepts_office_callback(
-        file_ctx(model),
-        owner,
-        epoch,
-        path,
-        sig,
-      ) else {
-        return (@cmd.none, model)
-      }
-      offer_office_selection(dispatch, model, owner, selection)
-    }
-    FileEditor(@fileeditor.OfficeFeedbackSubmitted(preview, text, apply~)) => {
-      guard model.file_panel.pending_office_selection(file_ctx(model)) ==
-        Some(preview) &&
-        owns_office_selection(model, preview.owner) &&
-        !text.trim().is_empty() else {
-        return (@cmd.none, model)
-      }
-      let (command, model) = confirm_office_selection(
-        model,
-        preview,
-        comment=text,
-      )
-      if apply {
-        let (send, model) = update_msg(
-          dispatch,
-          FileEditor(@fileeditor.ApplyAllFeedback),
-          model,
-        )
-        (@cmd.batch([command, send]), model)
-      } else {
-        (command, model)
-      }
-    }
-    FileEditor(@fileeditor.OfficeRegionRequested) => {
-      let ctx = file_ctx(model)
-      guard model.file_panel.office_region_request is None &&
-        !model.file_panel.has_pinned_office_selection(ctx) &&
-        model.file_panel.pending_region_feedback(ctx) is None else {
-        return (@cmd.none, model)
-      }
-      guard model.can_attach_pdf_capture() else {
-        return model.notify_file_error(dispatch, @fileeditor.CaptureUnavailable)
-      }
-      let (command, panel) = model.file_panel.start_office_region(
-        ctx,
-        dispatch.map(msg => FileEditor(msg)),
-      )
-      (command, { ..model, file_panel: panel, })
-    }
-    FileEditor(@fileeditor.OfficeRegionFinished(request, result)) => {
-      let ctx = file_ctx(model)
-      guard model.file_panel.office_region_request == Some(request) &&
-        owns_office_selection(model, request.owner) &&
-        model.file_panel.accepts_office_region(ctx, request) else {
-        return (@cmd.none, model)
-      }
-      let model = {
-        ..model,
-        file_panel: { ..model.file_panel, office_region_request: None, },
-      }
-      guard result is Some(result) else { return (@cmd.none, model) }
-      guard model.can_attach_pdf_capture() else {
-        return model.notify_file_error(dispatch, @fileeditor.CaptureUnavailable)
-      }
-      match result {
-        Err(message) => model.notify_error(dispatch, message)
-        Ok(capture) =>
-          (
-            @cmd.none,
-            {
-              ..model,
-              file_panel: {
-                ..model.file_panel,
-                office_region: Some({
-                  preview: { request, capture, },
-                  comment: "",
-                }),
-              },
-            },
-          )
-      }
-    }
-    FileEditor(@fileeditor.OfficeRegionSubmissionDeclined(preview)) => {
-      guard model.file_panel
-        .pending_office_region(file_ctx(model))
-        .map(draft => draft.preview) ==
-        Some(preview) else {
-        return (@cmd.none, model)
-      }
-      model.notify_file_error(dispatch, @fileeditor.CaptureSubmissionDeclined)
-    }
-    FileEditor(@fileeditor.PdfCaptureRequested) => {
-      // Text drafts and captured images own their source until submitted or
-      // cancelled. Do not discard either while starting a replacement.
-      guard !model.file_panel.has_pinned_office_selection(file_ctx(model)) &&
-        model.file_panel.pending_region_feedback(file_ctx(model)) is None &&
-        model.file_panel.office_region_request is None else {
-        return (@cmd.none, model)
-      }
-      guard model.can_attach_pdf_capture() else {
-        return model.notify_file_error(dispatch, @fileeditor.CaptureUnavailable)
-      }
-      (
-        @fileeditor.capture_pdf_region(
-          dispatch.map(msg => FileEditor(msg)),
-          model.file_panel,
-          file_ctx(model),
-        ),
-        { ..model, file_panel: { ..model.file_panel, pdf_capture: None, }, },
-      )
-    }
-    FileEditor(
-      @fileeditor.PdfCaptureFinished(
-        owner~,
-        epoch~,
-        path~,
-        sig~,
-        generation~,
-        result~,
-      ),
-    ) => {
-      let ctx = file_ctx(model)
-      guard ctx.panel_open &&
-        owns_office_selection(model, owner) &&
-        model.file_panel.accepts_pdf_callback(
-          ctx, owner, epoch, path, sig, generation,
-        ) else {
-        return (@cmd.none, model)
-      }
-      guard model.can_attach_pdf_capture() else {
-        return model.notify_file_error(dispatch, @fileeditor.CaptureUnavailable)
-      }
-      let capture = match result {
-        Ok(capture) => capture
-        Err(message) => return model.notify_error(dispatch, message)
-      }
-      let preview : @fileeditor.PdfCapturePreview = {
-        id: model.file_panel.pdf_capture_id + 1L,
-        owner,
-        epoch,
-        path,
-        sig,
-        generation,
-        capture,
-      }
-      (
-        @cmd.none,
-        {
-          ..model,
-          file_panel: {
-            ..model.file_panel,
-            pdf_capture: Some({ preview, comment: "", }),
-            pdf_capture_id: preview.id,
-          },
-        },
-      )
-    }
-    FileEditor(@fileeditor.PdfCaptureSubmissionDeclined(preview)) => {
-      guard model.file_panel
-        .pending_pdf_capture(file_ctx(model))
-        .map(draft => draft.preview) ==
-        Some(preview) else {
-        return (@cmd.none, model)
-      }
-      model.notify_file_error(dispatch, @fileeditor.CaptureSubmissionDeclined)
-    }
-    FileEditor(@fileeditor.OfficeSelectionConfirmed(preview)) =>
-      confirm_office_selection(
-        model,
-        preview,
-        comment?=model.file_panel.office_selection_comment,
-      )
-    FileEditor(
-      @fileeditor.PdfSelectionChanged(
-        owner~,
-        epoch~,
-        path~,
-        sig~,
-        generation~,
-        selection~,
-      ),
-    ) => {
-      guard model.file_panel.accepts_pdf_callback(
-        file_ctx(model),
-        owner,
-        epoch,
-        path,
-        sig,
-        generation,
-      ) else {
-        return (@cmd.none, model)
-      }
-      offer_office_selection(dispatch, model, owner, selection)
-    }
-    // The host classifies tree selections before the dock opens their viewer.
-    FileEditor(FileSelected(path~, ..)) =>
-      if model.cloud_selected() {
-        guard file_ctx(model).root() is Some(root) else {
-          return (@cmd.none, model)
-        }
-        open_cloud_relative(dispatch, model, root, path, None)
-      } else {
-        request_open_path(dispatch, model, path.0, None)
-      }
-    // A Changes row is the review action: open/activate the same ordinary file
-    // tab, then let the file subsystem pair its working-tree document with the
-    // row's HEAD path. Deleted rows have no working file but still use the
-    // current path as their tab identity.
-    FileEditor(ChangedFileSelected(change))
-    | FileEditor(ChangedFileNavigated(change, _)) => {
-      let ctx = file_ctx(model)
-      guard ctx.root() is Some(_) &&
-        (
-          ctx.owner is @interop.Cloud(..) ||
-          (ctx.placement is Some(value) && value.is_ready())
-        ) else {
-        return (@cmd.none, model)
-      }
-      guard ctx.root().map(root => @resource.join_relative(root, change.path))
-        is Some(resource) else {
-        return (@cmd.none, model)
-      }
-      let model = model.begin_editor_navigation()
-      let had_active = @dock.active_file(model.dock_state()) is Some(_)
-      let dock = if model.dock_state().active is Some(FilePicker) {
-        @dock.resolve_pick(model.dock_state(), File(path=resource))
-      } else {
-        @dock.open_file(model.dock_state(), resource)
-      }
-      let model = model.with_dock_state(dock)
-      let (cmd, panel) = @fileeditor.open_changed_document(
-        dispatch.map(msg => FileEditor(msg)),
-        model.file_panel,
-        file_ctx(model),
-        change,
-        had_active~,
-      )
-      let panel = match msg {
-        FileEditor(ChangedFileNavigated(_, last)) =>
-          panel.with_review_navigation_destination(
-            file_ctx(model),
-            change,
-            last,
-          )
-        _ =>
-          panel.with_review_navigation_destination(
-            file_ctx(model),
-            change,
-            false,
-            cross_file=false,
-          )
-      }
-      (cmd, { ..model, file_panel: panel, })
-    }
-    // Historical rows open immutable commit/path identities rather than
-    // joining the ordinary filesystem tab projection.
-    FileEditor(HistoricalFileSelected(diff)) => {
-      let ctx = file_ctx(model)
-      guard ctx.root() is Some(_) &&
-        (
-          ctx.owner is @interop.Cloud(..) ||
-          (ctx.placement is Some(value) && value.is_ready())
-        ) else {
-        return (@cmd.none, model)
-      }
-      let model = model.begin_editor_navigation()
-      let dock = @dock.open_history_diff(model.dock_state(), diff)
-      let model = model.with_dock_state(dock)
-      let (cmd, panel) = @fileeditor.open_history_diff(
-        dispatch.map(msg => FileEditor(msg)),
-        model.file_panel,
-        file_ctx(model),
-        diff,
-      )
-      (cmd, { ..model, file_panel: panel, })
-    }
-    // Definition/reference jumps share file routing. Their original owner
-    // stamp rejects a language reply that outlived a conversation switch.
-    FileEditor(OpenNavigationLocation(owner~, path~, range~, cloud_epoch~)) => {
-      let ctx = file_ctx(model)
-      guard model.file_panel.owner == Some(owner) &&
-        ctx.owner == owner &&
-        ctx.cloud_files.map(files => files.epoch) == cloud_epoch else {
-        return (@cmd.none, model)
-      }
-      match owner {
-        Host(_) => request_open_path(dispatch, model, path.path, Some(range))
-        Cloud(..) => {
-          let model = model.begin_editor_navigation()
-          show_editor_resource(
-            dispatch,
-            model,
-            path,
-            Some(range),
-            file_link_generation=model.file_panel.file_link_generation,
-          )
-        }
-      }
-    }
-    // Definition/References providers live inside the imperative Viewer, but
-    // their host failures belong on the app's ordinary toast rail. Fence the
-    // callback by its original conversation and coalesce identical live
-    // toasts: one user gesture can cause Viewer to ask more than once.
-    FileEditor(
-      @fileeditor.LanguageRequestFailed(owner~, message~, cloud_epoch~),
-    ) => {
-      let ctx = file_ctx(model)
-      guard model.file_panel.owner == Some(owner) &&
-        ctx.owner == owner &&
-        ctx.cloud_files.map(files => files.epoch) == cloud_epoch else {
-        return (@cmd.none, model)
-      }
-      if model.notifications.any(toast => toast.message == FileFailure(message)) {
-        (@cmd.none, model)
-      } else {
-        model.notify_file_error(dispatch, message)
-      }
-    }
-    // Keep watcher lifecycle state in the file-editor package, but present an
-    // accepted current-generation failure on the app-owned toast rail. The
-    // before/after check uses that package's owner/root/generation fencing and
-    // also prevents a repeated host notification from stacking duplicates.
-    FileEditor(
-      @fileeditor.FileWatchFailed(channel~, root~, generation~, message~),
-    ) => {
-      let file_message = @fileeditor.FileWatchFailed(
-        channel~,
-        root~,
-        generation~,
-        message~,
-      )
-      let (cmd, panel) = @fileeditor.update(
-        dispatch.map(next => FileEditor(next)),
-        file_message,
-        model.file_panel,
-        file_ctx(model),
-      )
-      let next = { ..model, file_panel: panel, }
-      if panel.watch_error is Some(err) &&
-        err == message &&
-        model.file_panel.watch_error != Some(message) &&
-        !model.notifications.any(toast => toast.message == FileFailure(message)) {
-        let (toast, next) = next.notify_file_error(dispatch, message)
-        (@cmd.batch([cmd, toast]), next)
-      } else {
-        (cmd, next)
-      }
-    }
+    FileEditor(msg) => update_file_editor(dispatch, msg, model)
     QuickOpenOpen(provider) => open_quick_open(dispatch, model, provider)
     QuickOpen(msg) => update_quick_open(dispatch, model, msg)
-    ToggleSelectMenu(menu) => {
-      if menu is ProjectMenu && !model.can_choose_new_chat_project() {
-        return (@cmd.none, model)
-      }
-      let select_menu = if model.select_menu is Some(open_menu) &&
-        open_menu == menu {
-        None
-      } else {
-        Some(menu)
-      }
-      (
-        @cmd.none,
-        {
-          ..model,
-          select_menu,
-          project_menu_query: "",
-          git_details_open: false,
-          codex: model.codex.with_git_details_closed(),
-        },
-      )
-    }
-    CloseSelectMenu =>
-      (@cmd.none, { ..model, select_menu: None, project_menu_query: "", })
+    ToggleSelectMenu(menu) => (@cmd.none, model.toggle_select_menu(menu))
+    CloseSelectMenu => (@cmd.none, { ..model, select_menu: None, })
     ProjectMenuQueryChanged(query) =>
-      if model.select_menu is Some(ProjectMenu) &&
+      if model.select_menu is Some(ProjectMenu(..)) &&
         model.can_choose_new_chat_project() {
-        (@cmd.none, { ..model, project_menu_query: query, })
+        (@cmd.none, { ..model, select_menu: Some(ProjectMenu(query~)), })
       } else {
         (@cmd.none, model)
       }
     ProjectMenuProjectChosen(workspace) => {
-      let menu_open = model.select_menu is Some(ProjectMenu)
-      let closed = { ..model, select_menu: None, project_menu_query: "", }
+      let menu_open = model.select_menu is Some(ProjectMenu(..))
+      let closed = { ..model, select_menu: None, }
       guard menu_open &&
         model.can_choose_new_chat_project() &&
         @resource.belongs_to(workspace, model.focused) &&
@@ -4479,7 +2167,7 @@ fn update_msg(
                     }),
                   ),
                 ],
-                sidebar_open: model.sidebar_open && !model.narrow,
+                sidebar: { ..model.sidebar, drawer_open: false, },
               },
             )
           }
@@ -4489,50 +2177,6 @@ fn update_msg(
           // Sign-in and connection state live in the Settings page's Codex
           // group.
           update_msg(dispatch, OpenSettingsAt(Engine), model)
-      }
-    }
-    CodexEffortPicked(value) => {
-      let model = { ..model, select_menu: None, }
-      let (effort_cmd, codex) = @codex.update(
-        locale=model.locale,
-        dispatch.map(msg => Codex(channel=model.focused, msg)),
-        @codex.Msg::effort_changed(value),
-        model.codex,
-        model.focused,
-        url => open_external_link(dispatch, url),
-      )
-      (
-        @cmd.batch([effort_cmd, save_codex_reasoning_effort(value)]),
-        { ..model, codex, },
-      )
-    }
-    OpenSeekEffortPicked(value) => {
-      guard @protocol.Thinking::parse(value) is Some(reasoning) else {
-        return (@cmd.none, model)
-      }
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      // Like the model pick: a new chat's choice is the page preference new
-      // chats start from; a started conversation keeps it to itself.
-      if !model.conversation_is_new_chat(conv) {
-        (
-          @cmd.none,
-          {
-            ..model.replace_conversation({ ..conv, reasoning: Some(reasoning), }),
-            select_menu: None,
-          },
-        )
-      } else if conv.engine_model is Glm(_) {
-        (
-          reasoning.save_for_glm(),
-          { ..model, glm_reasoning: reasoning, select_menu: None, },
-        )
-      } else {
-        (
-          reasoning.save(),
-          { ..model, openseek_reasoning: reasoning, select_menu: None, },
-        )
       }
     }
     RefreshApiBalance => model.refresh_api_balance(dispatch, force=true)
@@ -4617,14 +2261,7 @@ fn update_msg(
       // setup modal the form simply re-renders for the new provider; a
       // switch that breaks a usable endpoint away from the Settings page
       // opens the modal — it is the announcement now, not a toast.
-      let next = next.settle_api_setup()
-      (
-        @cmd.batch([
-          push,
-          next.api_setup_dialog(model.focused, was_open=model.api_setup_open),
-        ]),
-        next,
-      )
+      (push, next.settle_api_setup())
     }
     FollowupBehaviorChanged(value) => {
       let behavior = FollowupBehavior::parse(value)
@@ -4874,264 +2511,28 @@ fn update_msg(
       (@cmd.none, { ..model, remote_access_error: Some(message), })
     AppInfoLoaded(version~, console_url~) =>
       (@cmd.none, { ..model, app_version: version, console_url, })
-    CheckForUpdates =>
-      // A user-initiated check; never stacks on an in-flight one, never
-      // interrupts a download already underway, and never clobbers a staged
-      // download waiting for its restart.
-      if model.update_ux
-        is (CheckingForUpdate
-        | ConfirmingRestart(..)
-        | DownloadingUpdate(..)
-        | UpdateReady(..)
-        | RestartingForUpdate(..)) {
-        (@cmd.none, model)
-      } else {
-        (
-          check_for_updates(dispatch, explicit=true),
-          { ..model, update_ux: CheckingForUpdate, },
-        )
-      }
-    UpdateCheckFinished(result~, explicit~) => {
-      // A stale reply must not clobber a flow the user has since started
-      // (confirming, downloading); only the waiting states accept results.
-      guard model.update_ux
-        is (UpdateUnknown
-        | CheckingForUpdate
-        | UpToDate
-        | UpdateCheckFailed(..)) else {
-        return (@cmd.none, model)
-      }
-      match result {
-        CheckFound(version~, installable=true, ..) =>
-          // An installable release downloads itself — restarting into it
-          // stays the user's call.
-          (
-            download_update(dispatch),
-            {
-              ..model,
-              update_ux: DownloadingUpdate(version~, progress={
-                downloaded_bytes: 0,
-                total_bytes: None,
-              }),
-            },
-          )
-        CheckFound(version~, installable=false, unavailable_reason~) => {
-          let (cmd, next) = if unavailable_reason is Some(reason) {
-            model.notify_error(dispatch, reason)
-          } else {
-            (@cmd.none, model)
-          }
-          (
-            cmd,
-            { ..next, update_ux: UpdateAvailable(version~, installable=false), },
-          )
-        }
-        CheckUpToDate =>
-          (
-            @cmd.none,
-            {
-              ..model
-              // Only worth stating when the user asked; a quiet startup
-              // check leaves nothing behind.
-              ,
-              update_ux: if explicit {
-                UpToDate
-              } else {
-                UpdateUnknown
-              },
-            },
-          )
-        CheckUnreachable(reason~) =>
-          // Offline is routine for the app, an answer for the user.
-          if explicit {
-            (
-              @cmd.none,
-              {
-                ..model,
-                update_ux: UpdateCheckFailed(
-                  message=notice_text(
-                    model.locale,
-                    UpdateServer(reason.to_string()),
-                  ),
-                ),
-              },
-            )
-          } else {
-            (@cmd.none, { ..model, update_ux: UpdateUnknown, })
-          }
-        CheckMalformed(reason~) =>
-          // A garbage manifest also happens under captive portals, so the
-          // app asking stays quiet (the host logged it); the user asking
-          // gets the truth.
-          if explicit {
-            (
-              @cmd.none,
-              {
-                ..model,
-                update_ux: UpdateCheckFailed(
-                  message=notice_text(
-                    model.locale,
-                    UpdateReply(reason.to_string()),
-                  ),
-                ),
-              },
-            )
-          } else {
-            (@cmd.none, { ..model, update_ux: UpdateUnknown, })
-          }
-        CheckInstallInterrupted(version~) => {
-          let (cmd, next) = model.notify_error(
-            dispatch,
-            @settings.text(model.locale, InstallInterrupted(version)),
-          )
-          (
-            cmd,
-            { ..next, update_ux: UpdateAvailable(version~, installable=true), },
-          )
-        }
-        CheckBroken(version~, reason~) => {
-          // A broken package entry can only be the publisher's fault:
-          // loud both ways.
-          let message = "MoonBit 365 \{version} is published but its package is unusable: \{reason}"
-          let (cmd, next) = if explicit {
-            (@cmd.none, model)
-          } else {
-            model.notify_error(dispatch, message)
-          }
-          (cmd, { ..next, update_ux: UpdateCheckFailed(message~), })
-        }
-      }
-    }
-    UpdateClicked =>
-      // The one accent button walks the whole flow: from an offer it retries
-      // the download (harmless while conversations run), from a staged
-      // download it restarts — asking first when that would cut a
-      // conversation off. The button does not render in other states, but a
-      // stale click must not restart a download or replay an apply.
-      match model.update_ux {
-        UpdateAvailable(version~, installable=true) =>
-          (
-            download_update(dispatch),
-            {
-              ..model,
-              update_ux: DownloadingUpdate(version~, progress={
-                downloaded_bytes: 0,
-                total_bytes: None,
-              }),
-            },
-          )
-        UpdateReady(version~) =>
-          if model.any_conversation_busy() {
-            (
-              @dialog.show("update-restart-dialog"),
-              { ..model, update_ux: ConfirmingRestart(version~), },
-            )
-          } else {
-            (
-              apply_update(dispatch),
-              { ..model, update_ux: RestartingForUpdate(version~), },
-            )
-          }
-        _ => (@cmd.none, model)
-      }
-    ConfirmUpdateRestart =>
-      if model.update_ux is ConfirmingRestart(version~) {
-        (
-          @cmd.batch([
-            @dialog.close("update-restart-dialog"),
-            apply_update(dispatch),
-          ]),
-          { ..model, update_ux: RestartingForUpdate(version~), },
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    CancelUpdateRestart =>
-      if model.update_ux is ConfirmingRestart(version~) {
-        // The download already happened; declining the restart just parks
-        // the staged release until the user is ready.
-        (@cmd.none, { ..model, update_ux: UpdateReady(version~), })
-      } else {
-        (@cmd.none, model)
-      }
-    UpdateDownloadProgress(downloaded_bytes~, total_bytes~) =>
-      if model.update_ux is DownloadingUpdate(version~, ..) {
-        (
-          @cmd.none,
-          {
-            ..model,
-            update_ux: DownloadingUpdate(version~, progress={
-              downloaded_bytes,
-              total_bytes,
-            }),
-          },
-        )
-      } else {
-        // A late event must not revive a completed, failed, or never-started
-        // download after the UI has moved to another state.
-        (@cmd.none, model)
-      }
-    UpdateDownloaded(version~) =>
-      if model.update_ux is DownloadingUpdate(..) {
-        // Staged, not applied: swapping the bundle under the running app
-        // waits for the user's restart, so nothing is pulled out from
-        // beneath the process (or the person) mid-flight. The version shown
-        // from here on is the one the host actually staged — its deliberate
-        // re-check may have picked up a release newer than the one this
-        // flow started from.
-        (@cmd.none, { ..model, update_ux: UpdateReady(version~), })
-      } else {
-        (@cmd.none, model)
-      }
-    UpdateFailed(message~) => {
-      // A failed download can be retried. A failed swap means the preflight
-      // no longer considers this location replaceable, so withdraw the
-      // button until a fresh check says otherwise. Both failures say why.
-      let (cmd, next) = model.notify_error(dispatch, message)
-      let update_ux = match next.update_ux {
-        DownloadingUpdate(version~, ..) =>
-          UpdateAvailable(version~, installable=true)
-        RestartingForUpdate(version~) =>
-          UpdateAvailable(version~, installable=false)
-        other => other
-      }
-      (cmd, { ..next, update_ux, })
-    }
-    UpdateRestartReply(reply) =>
-      if model.update_ux is RestartingForUpdate(version~) {
-        match reply {
-          CloseWindow => (close_window(), model)
-          RestartRequested =>
-            (@cmd.none, { ..model, update_ux: UpdateReady(version~), })
-          RetryRestart(reason~) =>
-            { ..model, update_ux: UpdateReady(version~), }.notify_error(
-              dispatch, reason,
-            )
-        }
-      } else {
-        (@cmd.none, model)
-      }
+    SelfUpdate(msg) => apply_self_update(dispatch, model, msg)
     OpenLocalApiSettings => {
       let (cmd, focused) = focus_channel(dispatch, model, Local)
       (
-        @cmd.batch([cmd, @dialog.close("api-setup-dialog")]),
+        cmd,
         {
           ..focused,
           management_dialog: Some(Settings(Engine)),
           setup_api_key: "",
-          api_setup_open: false,
+          api_setup: focused.api_setup.close(),
           select_menu: None,
         },
       )
     }
     OpenSetup =>
       (
-        @dialog.close("api-setup-dialog"),
+        @cmd.none,
         {
           ..model,
           management_dialog: Some(Settings(General)),
           setup_api_key: "",
-          api_setup_open: false,
+          api_setup: model.api_setup.close(),
           select_menu: None,
         },
       )
@@ -5175,31 +2576,18 @@ fn update_msg(
     }
     OpenSettingsAt(section) =>
       (
-        @dialog.close("api-setup-dialog"),
+        @cmd.none,
         {
           ..model,
           management_dialog: Some(Settings(section)),
-          api_setup_open: false,
+          api_setup: model.api_setup.close(),
           select_menu: None,
         },
       )
     CloseManagementDialog => (@cmd.none, { ..model, management_dialog: None, })
     Navigation(message) => update_navigation(dispatch, message, model)
-    DismissApiSetup if !model.api_setup_open => (@cmd.none, model)
-    DismissApiSetup =>
-      (
-        @cmd.none,
-        { ..model, api_setup_open: false, api_setup_dismissed: true, },
-      )
-    OpenApiSetup =>
-      if model.cloud_selected() {
-        (@cmd.none, model)
-      } else {
-        (
-          @dialog.show("api-setup-dialog"),
-          { ..model, api_setup_open: true, api_setup_dismissed: false, },
-        )
-      }
+    DismissApiSetup if !model.api_setup.is_open() => (@cmd.none, model)
+    DismissApiSetup => (@cmd.none, { ..model, api_setup: Dismissed, })
     OpenCodexConfig =>
       (open_codex_config(locale=model.locale, dispatch, model.focused), model)
     CodexConfigOpenFailed(message) => model.notify_error(dispatch, message)
@@ -5212,15 +2600,7 @@ fn update_msg(
         model.focused,
         url => open_external_link(dispatch, url),
       )
-      (
-        cmd,
-        {
-          ..model,
-          screen: Codex,
-          sidebar_open: model.sidebar_open && !model.narrow,
-          codex,
-        },
-      )
+      (cmd, { ..model.with_drawer_closed(), screen: Codex, codex, })
     }
     CodexDraftRotated(cwd~, id~) => {
       let (cmd, codex) = @codex.update(
@@ -5231,15 +2611,7 @@ fn update_msg(
         model.focused,
         url => open_external_link(dispatch, url),
       )
-      (
-        cmd,
-        {
-          ..model,
-          screen: Codex,
-          sidebar_open: model.sidebar_open && !model.narrow,
-          codex,
-        },
-      )
+      (cmd, { ..model.with_drawer_closed(), screen: Codex, codex, })
     }
     CodexOpenThread(thread_id) => {
       let (cmd, codex) = @codex.update(
@@ -5250,15 +2622,7 @@ fn update_msg(
         model.focused,
         url => open_external_link(dispatch, url),
       )
-      (
-        cmd,
-        {
-          ..model,
-          screen: Codex,
-          sidebar_open: model.sidebar_open && !model.narrow,
-          codex,
-        },
-      )
+      (cmd, { ..model.with_drawer_closed(), screen: Codex, codex, })
     }
     CodexArchiveThread(thread_id) => {
       let (cmd, codex) = @codex.update(
@@ -5311,9 +2675,8 @@ fn update_msg(
         _ => (cmd, model)
       }
     }
-    ToggleSidebar =>
-      (@cmd.none, { ..model, sidebar_open: !model.sidebar_open, })
-    CloseSidebar => (@cmd.none, { ..model, sidebar_open: false, })
+    ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
+    CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
     SidebarModeSelected(sidebar_mode) => {
       guard model.work_available() else {
         return (@cmd.none, { ..model, sidebar_mode: ChatMode, })
@@ -5340,7 +2703,7 @@ fn update_msg(
             ..next,
             sidebar_mode,
             sidebar_revealed: None,
-            sidebar_open: model.sidebar_open,
+            sidebar: model.sidebar,
           },
         )
       } else {
@@ -5422,20 +2785,14 @@ fn update_msg(
       let cmd = @cmd.batch(cmds)
       if narrow == model.narrow {
         (cmd, model)
-      } else if narrow {
+      } else {
         (
           cmd,
           {
             ..model,
             narrow,
-            sidebar_open_before_drawer: model.sidebar_open,
-            sidebar_open: false,
+            sidebar: { ..model.sidebar, drawer_open: false, },
           },
-        )
-      } else {
-        (
-          cmd,
-          { ..model, narrow, sidebar_open: model.sidebar_open_before_drawer, },
         )
       }
     }
@@ -5485,18 +2842,12 @@ fn update_msg(
             }
             let next = next.settle_api_setup()
             (
-              @cmd.batch([
-                push_host_settings(
-                  dispatch,
-                  model.focused,
-                  api_key_settings_patch(provider, api_key),
-                  model.focused_connection_generation(),
-                ),
-                next.api_setup_dialog(
-                  model.focused,
-                  was_open=model.api_setup_open,
-                ),
-              ]),
+              push_host_settings(
+                dispatch,
+                model.focused,
+                api_key_settings_patch(provider, api_key),
+                model.focused_connection_generation(),
+              ),
               next,
             )
           }
@@ -5553,273 +2904,7 @@ fn update_msg(
         None => (page_cmd, model)
       }
     }
-    Send | SendFollowup(_) | SendInBackground | SendArtifactFollowup => {
-      // Re-pinning is for the reader of this conversation's transcript.
-      let scroll = if msg is SendInBackground {
-        @cmd.none
-      } else {
-        @transcript_component.scroll_to_latest()
-      }
-      let followup = match msg {
-        SendFollowup(choice) => Some(choice)
-        _ => None
-      }
-      let followup_behavior = match msg {
-        SendFollowup(@composer.SteerNow) => FollowupSteer
-        SendFollowup(@composer.QueueNext) => FollowupQueue
-        _ => model.followup_behavior()
-      }
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() || model.scheduled_session_read_only(conv) {
-        return (@cmd.none, model)
-      }
-      // A large selection is not allowed to degrade to a prompt marker while
-      // its immutable JSONL snapshot is still being written.
-      if conv.pending_semantic_submission is Some(_) || conv.saving_queue_edit() {
-        return (@cmd.none, model)
-      }
-      let checkout = model.conversation_placement(conv)
-      // The outgoing prompt is the typed text with the chips folded in as the
-      // `<user_mentions>` envelope. The envelope is itself valid prompt
-      // content, so an explicitly attached chip can be sent without text.
-      let task = @composer.Draft::{
-          images: conv.images,
-          task: conv.task,
-          mentions: conv.mentions,
-        }
-        .prompt()
-        .trim()
-        .to_owned()
-      // A failed artifact follow-up can be retried from its button. Only
-      // composer submissions have a draft to restore after a refusal.
-      let (draft, draft_mentions) = if msg is SendArtifactFollowup {
-        ("", [])
-      } else {
-        (conv.task, conv.mentions)
-      }
-      let sendable = conv.prompt_ready() &&
-        conv.draft_sendable() &&
-        model.bridge_state() is Connected &&
-        model.api_ready() &&
-        checkout is Some(placement) &&
-        !(placement is @interop.MissingWorktree(..))
-      let large_reference = conv.mentions
-        .iter()
-        .filter_map(mention => {
-          if mention.ref_ is @mention_context.SemanticSearch(reference) &&
-            !reference.is_inlineable() {
-            Some(reference)
-          } else {
-            None
-          }
-        })
-        .nth(0)
-      if sendable && large_reference is Some(reference) {
-        let (model, submission_id) = model.allocate_submission_id()
-        // The composer freezes on `pending_semantic_submission` so repeated
-        // clicks are ignored while the Host writes the immutable snapshot.
-        let pending_semantic_submission : PendingSemanticSubmission = {
-          submission_id,
-          reference,
-          task: conv.task,
-          mentions: conv.mentions.copy(),
-          followup,
-        }
-        return (
-          pending_semantic_submission.materialize(dispatch, {
-            channel: conv.device,
-            session: conv.session_id,
-          }),
-          model.replace_conversation({
-            ..conv,
-            pending_semantic_submission: Some(pending_semantic_submission),
-          }),
-        )
-      }
-      if !sendable {
-        (@cmd.none, model)
-      } else if conv.is_running() {
-        // Submitting while this conversation's turn runs steers it: the text
-        // is folded into the running turn at its next step boundary and
-        // echoed back as a `steer_applied` event. A turn being cancelled
-        // cannot be steered — the steer could outlive the dying turn in the
-        // engine's queue and contaminate a later prompt — so the text stays
-        // in the composer.
-        if conv.run is Open(run_id~, stage~) && !(stage is Cancelling) {
-          if conv.queue_edit is Some(Editing(id~)) {
-            return (
-              queue_openseek(
-                locale=model.locale,
-                dispatch,
-                model.focused,
-                conv.session_id,
-                @protocol.QueueEdit(
-                  id~,
-                  text=task,
-                  images=conv.images.map(image => image.url),
-                ),
-                run_id,
-              ),
-              // Freeze this edit until the RPC settles. Both UI and update
-              // guards reject repeated saves without replacing its draft.
-              model.replace_conversation({
-                ..conv,
-                queue_edit: Some(
-                  Saving(id~, run_id~, mentions=conv.mentions.copy()),
-                ),
-              }),
-            )
-          }
-          let (model, submission_id) = model.allocate_submission_id()
-          let conv = conv.enqueue_steer(
-            submission_id,
-            Some(run_id),
-            task,
-            draft,
-            draft_mentions,
-            followup_behavior,
-            images=conv.images,
-          )
-          let command = if followup_behavior is FollowupQueue {
-            queue_openseek(
-              locale=model.locale,
-              dispatch,
-              model.focused,
-              conv.session_id,
-              @protocol.QueueAdd(
-                id=submission_id,
-                text=task,
-                images=conv.images.map(image => image.url),
-              ),
-              run_id,
-            )
-          } else {
-            steer_openseek(
-              dispatch,
-              model.focused,
-              conv.session_id,
-              submission_id,
-              task,
-              run_id,
-              images=conv.images.map(image => image.url),
-            )
-          }
-          (
-            @cmd.batch([command, scroll]),
-            {
-              ..model.replace_conversation({
-                ..conv,
-                task: "",
-                images: [],
-                mentions: [],
-                composer_draft_present: false,
-              }),
-            },
-          )
-        } else {
-          (@cmd.none, model)
-        }
-      } else if !(conv.controls.compaction is NotCompacting) {
-        // A prompt submitted mid-compaction would sit in the serve engine's
-        // queue behind it, where Stop (which cancels only the compaction)
-        // cannot reach it — the user's cancel would not stop the submitted
-        // work. A queued or just-requested compaction is the same gap one
-        // step earlier: the command is on its way and compaction_started has
-        // not yet arrived. The draft stays in the composer until the
-        // compaction settles.
-        (@cmd.none, model)
-      } else {
-        let (model, submission_id) = model.allocate_submission_id()
-        // The worktree launch mode acts until a create has bound the
-        // conversation; the eligibility must survive a rejected setup
-        // attempt (see `wants_fresh_worktree`). Read before the pending
-        // prompt below mutates the conversation.
-        let fresh_worktree = conv.wants_fresh_worktree()
-        let conv = {
-          ..conv,
-          pending_prompt: Some({
-            submission_id,
-            draft,
-            mentions: draft_mentions.copy(),
-            images: conv.images,
-          }),
-        }
-        let next = {
-          ..conv,
-          task: "",
-          images: [],
-          mentions: [],
-          composer_draft_present: false,
-          run: Starting(submission_id~),
-          // A turn starts from nothing observed. That includes the terminal
-          // floor: the store may have advanced through an external CLI while
-          // this page was idle, so only the real Started seam's causal
-          // snapshot may establish this run's predecessor terminal.
-          turn: RunState::for_run(conv.durable_frontier()),
-          // The submit is the moment this run began as far as the user is
-          // concerned: the wait they are watching starts here, not at the
-          // host's `started`.
-          run_started_ms: Some(@interop.now_ms()),
-          // The session records what this turn runs on; a later pick in a
-          // new chat must not move it.
-          reasoning: Some(model.conversation_reasoning(conv)),
-        }
-        // The worktree launch mode's first submit creates the environment
-        // (the host names it, binds this conversation) and starts inside
-        // it, as one command; every other submit is a plain start — a
-        // bound session's cwd comes from the host's registry.
-        let payload = start_payload(
-          task,
-          conv.engine_model,
-          model.conversation_reasoning(conv),
-          model.max_steps,
-          conv.session_id,
-          submission_id,
-          workspace=conv.project(),
-          approval=model.approval_for(conv.device, conv.session_id),
-          system_prompt?=conv.system_prompt,
-          images=conv.images.map(image => image.url),
-        )
-        let start_cmd = if fresh_worktree &&
-          conv.workspace is Project(root=workspace) {
-          start_in_new_worktree(
-            locale=model.locale,
-            dispatch,
-            model.focused,
-            payload,
-            workspace,
-          )
-        } else {
-          start_openseek(
-            dispatch,
-            model.focused,
-            payload,
-            workspace=conv.project(),
-          )
-        }
-        // Re-pin now, before the durable User item arrives, so the early
-        // streamed work is visible even if the reader had scrolled up.
-        (@cmd.batch([start_cmd, scroll]), model.replace_conversation(next))
-      }
-    }
-    Stop => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.run is Open(run_id~, ..) {
-        (
-          cancel_openseek(locale=model.locale, dispatch, model.focused, run_id),
-          model.replace_conversation({
-            ..conv,
-            run: Open(run_id~, stage=Cancelling),
-          }),
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    }
+    Send => send_active_conversation(dispatch, model)
     CloudQuestions(account~, session~, task~, msg) => {
       guard model.account is Some(credentials) &&
         credentials.user.user_id == account &&
@@ -5875,28 +2960,6 @@ fn update_msg(
     // send two decisions for one question. The card is marked rather than
     // removed: it comes off screen when the engine says the question settled,
     // which is the only evidence the answer arrived.
-    ApprovalAnswered(allow~) => {
-      guard model.active_conversation() is Some(conv) &&
-        conv.pending_approval is Some(pending) &&
-        !pending.answered else {
-        return (@cmd.none, model)
-      }
-      (
-        approve_openseek(
-          locale=model.locale,
-          dispatch,
-          model.focused,
-          conv.session_id,
-          pending.id,
-          pending.run_id,
-          allow~,
-        ),
-        model.replace_conversation({
-          ..conv,
-          pending_approval: Some({ ..pending, answered: true, }),
-        }),
-      )
-    }
     ApprovalAnswerFailed(channel~, session~, id~) => {
       guard model.find_conversation(channel, session) is Some(conv) &&
         conv.pending_approval is Some(pending) &&
@@ -6053,72 +3116,6 @@ fn update_msg(
       }
       (@cmd.batch([focus_cmd, start_cmd]), model)
     }
-    ToggleWorktreeMode => {
-      // One predicate with the chip that offers this — see
-      // `can_choose_launch_mode`. Two spellings of "may still choose" is how
-      // the toggle stayed live through a placement chain the chip had
-      // already committed to.
-      //
-      // The chip decides only THIS conversation. The workspace's default for
-      // future chats is its own durable setting, edited on the workspace
-      // settings page — a per-chat exception must not silently rewrite it.
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if model.can_choose_launch_mode(conv) && conv.workspace is Project(..) {
-        (
-          @cmd.none,
-          model.replace_conversation({
-            ..conv,
-            worktree_mode: !conv.worktree_mode,
-          }),
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    }
-    RetryWorktreePlacement => {
-      guard model.active_conversation() is Some(conv) &&
-        model.conversation_placement(conv) is None &&
-        model.device_state(conv.device) is Some(dev) else {
-        return (@cmd.none, model)
-      }
-      let workspace = conv.project()
-      let request_generation = dev.worktrees_request_generation + 1
-      (
-        fetch_worktrees(
-          dispatch,
-          conv.device,
-          workspace,
-          dev.connection_generation,
-          request_generation,
-        ),
-        model.replace_device({
-          ..dev,
-          worktrees_request_generation: request_generation,
-        }),
-      )
-    }
-    RepairWorktree => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      guard model.conversation_placement(conv)
-        is Some(@interop.MissingWorktree(..)) &&
-        conv.workspace is Worktree(project=workspace, ..) else {
-        return (@cmd.none, model)
-      }
-      (
-        repair_worktree_cmd(
-          locale=model.locale,
-          dispatch,
-          conv.device,
-          workspace.path,
-          conv.session_id,
-        ),
-        model,
-      )
-    }
     ConfirmArchiveDiscard =>
       match model.archive_confirm {
         Some(confirm) => {
@@ -6126,26 +3123,20 @@ fn update_msg(
           // the worktree's uncommitted changes. Same generation dance as
           // the plain archive click.
           guard model.device_state(confirm.channel) is Some(dev) else {
-            return (
-              @dialog.close("chat-worktree-archive-dialog"),
-              { ..model, archive_confirm: None, },
-            )
+            return (@cmd.none, { ..model, archive_confirm: None, })
           }
           let sessions_request_generation = dev.sessions_request_generation + 1
           let archived_request_generation = dev.archived_request_generation + 1
           (
-            @cmd.batch([
-              @dialog.close("chat-worktree-archive-dialog"),
-              archive_session(
-                dispatch,
-                confirm.channel,
-                confirm.session,
-                dev.connection_generation,
-                sessions_request_generation,
-                archived_request_generation,
-                force=true,
-              ),
-            ]),
+            archive_session(
+              dispatch,
+              confirm.channel,
+              confirm.session,
+              dev.connection_generation,
+              sessions_request_generation,
+              archived_request_generation,
+              force=true,
+            ),
             {
               ..model.replace_device({
                 ..dev,
@@ -6595,7 +3586,7 @@ fn update_msg(
         }
       }
       (
-        @dialog.show("delete-chat-dialog"),
+        @cmd.none,
         {
           ..model,
           delete_confirm: Open(
@@ -6923,32 +3914,6 @@ fn update_msg(
       } else {
         (@cmd.none, model)
       }
-    ToggleGitDetails => {
-      let opening = !model.git_details_open
-      let model = { ..model, git_details_open: opening, }
-      guard opening && model.cloud_identity() is None else {
-        return (@cmd.none, model)
-      }
-      // Opening it is a request for current information, and everything it
-      // shows goes stale on its own: CI finishes minutes after the run that
-      // started it, and the working tree keeps moving. Nothing else looks
-      // again until the next run, so without this the chip's tint can sit on
-      // "running" long after the checks settled.
-      //
-      // The branch probe is the refresh — it re-counts the lines and, through
-      // its reply, re-runs the pull-request lookup, which is the same path
-      // every run boundary takes, in-flight fencing and all.
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      probe_branch(
-        dispatch,
-        model,
-        conv.device,
-        conv.session_id,
-        model.conversation_root(conv),
-      )
-    }
     CloseGitDetails => (@cmd.none, { ..model, git_details_open: false, })
     ToggleOverview => {
       let overview_open = !model.overview_open
@@ -7028,12 +3993,13 @@ fn update_msg(
       )
     ToggleRightPanelExpanded => {
       guard model.right_panel_open else { return (@cmd.none, model) }
+      let expanded = !model.right_panel_expanded
       let model = {
         ..model,
         right_panel_menu_open: false,
-        right_panel_expanded: !model.right_panel_expanded,
-        sidebar_open: model.right_panel_expanded && model.sidebar_open,
+        right_panel_expanded: expanded,
       }
+      let model = if expanded { model.with_sidebar_open(false) } else { model }
       let cmd = if @dock.active_file(model.dock_state()) is Some(_) {
         @fileeditor.request_viewer_remeasure()
       } else {
@@ -7057,193 +4023,6 @@ fn update_msg(
         },
       )
     CloseDockTabs(selection) => close_dock_tabs(dispatch, model, selection)
-    OpenGoalEditor => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() {
-        return (@cmd.none, model)
-      }
-      apply_engine_action(dispatch, model, conv, @engine_session.EditGoal)
-    }
-    GoalDraftEdited(draft) => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() {
-        return (@cmd.none, model)
-      }
-      if conv.controls.edit is Some(_) {
-        (
-          @cmd.none,
-          model.replace_conversation({
-            ..conv,
-            controls: { ..conv.controls, edit: Some({ draft, }), },
-          }),
-        )
-      } else {
-        (@cmd.none, model)
-      }
-    }
-    SubmitGoal => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() || model.scheduled_session_read_only(conv) {
-        return (@cmd.none, model)
-      }
-      guard conv.controls.edit is Some(edit) else { return (@cmd.none, model) }
-      apply_engine_action(
-        dispatch,
-        model,
-        conv,
-        @engine_session.SetGoal(edit.draft),
-      )
-    }
-    ClearGoal => {
-      // Always send it, mirrored or not: the row lags the engine by one
-      // durable commit, so a clear racing an in-flight set must not be
-      // dropped on the mirror's say-so. A tombstone on a goalless session is
-      // a harmless no-op the engine still confirms.
-      //
-      // The ✕ belongs to the conversation on screen, and so does the edit it
-      // closes — neither can reach a neighbour's.
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      if conv.is_archived_read_only() {
-        return (@cmd.none, model)
-      }
-      apply_engine_action(dispatch, model, conv, @engine_session.ClearGoal)
-    }
-    CloseGoalEditor => {
-      guard model.active_conversation() is Some(conv) else {
-        return (@cmd.none, model)
-      }
-      apply_engine_action(dispatch, model, conv, @engine_session.CloseGoal)
-    }
-    FileEditor(@fileeditor.GithubReview(CheckAvailability)) =>
-      update_msg(dispatch, Github(@github.RefreshCurrent), model)
-    FileEditor(@fileeditor.GithubReview(Refresh)) if !model.github.has_open_pr() =>
-      update_msg(dispatch, Github(@github.RefreshCurrent), model)
-    FileEditor(@fileeditor.UpdatePullRequest) => {
-      guard model.file_panel.github_review.review is Some(review) &&
-        model.file_panel.github_review.checkout is Some(checkout) &&
-        model.github.scope == Some(checkout) &&
-        !model.file_panel.github_review.busy else {
-        return (@cmd.none, model)
-      }
-      update_msg(dispatch, Github(@github.UpdatePullRequest(review.url)), model)
-    }
-    FileEditor(msg) => {
-      // Download handoffs and errors belong to the account, even after
-      // navigation leaves the initiating file panel.
-      if msg
-        is (@fileeditor.FileDownloadReady(owner~, auth_epoch~, ..)
-        | @fileeditor.FileDownloaded(owner~, auth_epoch~, ..)) {
-        guard owner is @interop.Cloud(account~, ..) &&
-          model.cloud.epoch == auth_epoch &&
-          model.account is Some(credentials) &&
-          credentials.user.user_id == account else {
-          return (@cmd.none, model)
-        }
-      }
-      if msg
-        is @fileeditor.FileDownloadReady(
-          owner~,
-          auth_epoch~,
-          generation~,
-          path~,
-          bytes~,
-        ) {
-        return (
-          @fileeditor.browser_download(
-            dispatch.map(next => FileEditor(next)),
-            owner,
-            auth_epoch,
-            generation,
-            path,
-            bytes,
-          ),
-          model,
-        )
-      }
-      let preview = if msg
-        is @fileeditor.StatsLoaded(owner~, epoch~, stats~, ..) &&
-        model.file_panel.owner == Some(owner) &&
-        model.file_panel.request_epoch == epoch {
-        let mut preview = model.preview
-        for stat in stats {
-          preview = preview.observe_file(stat.path, stat.signature)
-        }
-        preview
-      } else {
-        model.preview
-      }
-      let model = { ..model, preview, }
-      let (cmd, panel) = @fileeditor.update(
-        dispatch.map(msg => FileEditor(msg)),
-        msg,
-        model.file_panel,
-        file_ctx(model),
-      )
-      if msg is @fileeditor.FileDownloaded(result=Err(message), ..) {
-        let (notice, next) = { ..model, file_panel: panel, }.notify_file_error(
-          dispatch, message,
-        )
-        return (@cmd.batch([cmd, notice]), next)
-      }
-      // The host can discover a closed/replaced PR while loading comments.
-      // Feed that observation back through the one discovery owner. A retired
-      // comment request must never invalidate a newer checkout's status.
-      let github = if msg
-        is @fileeditor.GithubReview(Loaded(epoch, Ok(ReviewLoaded(review)), _)) &&
-        epoch == model.file_panel.github_review.epoch &&
-        review.map(pr => pr.url) != model.github.current_url() {
-        model.github.invalidate_current()
-      } else {
-        model.github
-      }
-      let next = { ..model, file_panel: panel, github, }
-      let (reveal_cmd, next) = finish_review_context_load(
-        dispatch,
-        msg,
-        model.file_panel,
-        next,
-      )
-      if model.github.review_pending &&
-        msg is @fileeditor.ChangesLoaded(owner~, generation~, files~, ..) &&
-        model.file_panel.owner == Some(owner) &&
-        model.file_panel.changes_generation == generation &&
-        panel.changes_generation == generation &&
-        panel.changes is ChangeListReady(refreshing=false, ..) {
-        let next = {
-          ..next,
-          github: { ..next.github, review_pending: false, },
-        }
-        // Only the Review navigation initiated by checkout may open a file.
-        // A newer user selection wins while the snapshot is being fetched.
-        if next.dock_state().active is Some(FilePicker) &&
-          next.file_panel.explorer_mode is ExplorerChanges &&
-          files
-          .iter()
-          .filter(file => {
-            !(file.kind is (ChangeUntracked | ChangeSubmodule | ChangeSymlink))
-          })
-          .next()
-          is Some(change) {
-          let (open_cmd, next) = update_msg(
-            dispatch,
-            FileEditor(ChangedFileSelected(change)),
-            next,
-          )
-          return (@cmd.batch([cmd, reveal_cmd, open_cmd]), next)
-        }
-        (@cmd.batch([cmd, reveal_cmd]), next)
-      } else {
-        (@cmd.batch([cmd, reveal_cmd]), next)
-      }
-    }
     Dock(msg) => {
       // The strip machine is pure; the cross-package effects of the
       // transition — showing or dropping documents, mounting hosts — are
@@ -7977,14 +4756,9 @@ fn update_msg(
         model.cloud_identity() == Some(page.owner) else {
         return (@cmd.none, model)
       }
-      let (open, model) = update_msg(dispatch, OpenFile(path), {
-        ..model,
-        cloud_subagents: None,
-      })
-      (@cmd.batch([@dialog.close(CloudSubagentsDialog), open]), model)
+      update_msg(dispatch, OpenFile(path), { ..model, cloud_subagents: None, })
     }
-    CloseCloudSubagents =>
-      (@dialog.close(CloudSubagentsDialog), { ..model, cloud_subagents: None, })
+    CloseCloudSubagents => (@cmd.none, { ..model, cloud_subagents: None, })
     OpenCloudExport => {
       guard model.cloud_identity() is Some(identity) else {
         return (@cmd.none, model)
@@ -8482,7 +5256,12 @@ fn update_device_msg(
         if model.is_desktop {
           commands.push(fetch_system_appearance(dispatch))
           commands.push(model.fetch_app_info(dispatch))
-          commands.push(check_for_updates(dispatch, explicit=false))
+          commands.push(
+            @self_update.check_for_updates(
+              dispatch.map(m => SelfUpdate(m)),
+              explicit=false,
+            ),
+          )
           commands.push(fetch_remote_status(dispatch))
         }
       }
@@ -8541,9 +5320,6 @@ fn update_device_msg(
         host_settings: HostSettingsMirror::loading(),
       })
       let model = if channel == model.focused {
-        if model.api_setup_open {
-          commands.push(@dialog.close("api-setup-dialog"))
-        }
         { ..model.reset_api_setup(), conversations, }
       } else {
         { ..model, conversations, }
@@ -8757,7 +5533,7 @@ fn update_device_msg(
         } else {
           next
         }
-        next.settled(dispatch, channel, was_open=model.api_setup_open)
+        next.settled(dispatch, channel)
       }
     }
     HostSettingsApplied(settings, connection_generation~) => {
@@ -8769,11 +5545,9 @@ fn update_device_msg(
       let mirror = dev.host_settings.write_settled().hold(settings)
       let next = model.map_host_settings(channel, _ => mirror)
       if mirror.saves > 0 {
-        (next.api_setup_dialog(channel, was_open=model.api_setup_open), next)
+        (@cmd.none, next)
       } else {
-        next
-        .flush_host_settings(channel)
-        .settled(dispatch, channel, was_open=model.api_setup_open)
+        next.flush_host_settings(channel).settled(dispatch, channel)
       }
     }
     ApiBalanceLoaded(reply, request~) =>
@@ -8790,10 +5564,7 @@ fn update_device_msg(
         dispatch,
         SaveSettings(message.to_string()),
       )
-      let commands = [
-        notice,
-        next.api_setup_dialog(channel, was_open=model.api_setup_open),
-      ]
+      let commands = [notice]
       if settled {
         // No successful reply may follow to correct the optimistic form.
         // An authoritative get (same-revision statuses are accepted) restores
@@ -9520,20 +6291,12 @@ fn update_device_msg(
           !rows.any(row => row.sessions.contains(confirm.session)) => None
         other => other
       }
-      let close = if next.archive_confirm is Some(_) && archive_confirm is None {
-        @dialog.close("chat-worktree-archive-dialog")
-      } else {
-        @cmd.none
-      }
       let next = { ..next, conversations, archive_confirm, }
       // `worktree.create` commits and broadcasts the owner row before the
       // initiating frontend receives its turn reply. Apply the same accepted
       // snapshot transition as reconnect, so every frontend displaying this
       // Codex task moves its native roots together.
-      let (command, next) = next.apply_codex_worktree_snapshot(
-        dispatch, channel, workspace, rows,
-      )
-      (@cmd.batch([close, command]), next)
+      next.apply_codex_worktree_snapshot(dispatch, channel, workspace, rows)
     }
     WorktreeCreated(workspace~, name~, session~) => {
       // The chain's checkout exists: bind the composing conversation, so
@@ -9557,7 +6320,7 @@ fn update_device_msg(
       // changes; stage the discard-confirmation dialog, whose confirm
       // retries with force.
       (
-        @dialog.show("chat-worktree-archive-dialog"),
+        @cmd.none,
         { ..model, archive_confirm: Some({ channel, session, refusal, }), },
       )
     DeleteStopped(key~, checkout~) =>
@@ -9577,7 +6340,7 @@ fn update_device_msg(
         return (@cmd.none, model)
       }
       (
-        @dialog.show("delete-chat-dialog"),
+        @cmd.none,
         {
           ..model,
           delete_confirm: Open(
@@ -11705,19 +8468,19 @@ test "sub-run completion reports only abnormal terminal status" {
 test "viewport resize restores the wide sidebar independently of the narrow drawer" {
   let dispatch = test_dispatch()
   for open in [true, false] {
-    let wide = { ..test_model(), narrow: false, sidebar_open: open, }
+    let wide = { ..test_model(), narrow: false, }.with_sidebar_open(open)
     let (_, minimized) = update(dispatch, ViewportResized(width=0), wide)
     assert_false(minimized.narrow)
-    assert_eq(minimized.sidebar_open, open)
+    assert_eq(minimized.sidebar_open(), open)
     let (_, narrow) = update(dispatch, ViewportResized(width=760), minimized)
     assert_true(narrow.narrow)
-    assert_false(narrow.sidebar_open)
+    assert_false(narrow.sidebar_open())
     let (_, drawer) = update(dispatch, ToggleSidebar, narrow)
     let (_, resized) = update(dispatch, ViewportResized(width=390), drawer)
-    assert_true(resized.sidebar_open)
+    assert_true(resized.sidebar_open())
     let (_, restored) = update(dispatch, ViewportResized(width=761), resized)
     assert_false(restored.narrow)
-    assert_eq(restored.sidebar_open, open)
+    assert_eq(restored.sidebar_open(), open)
   }
 }
 
@@ -11794,14 +8557,14 @@ test "the narrow drawer closes when navigation lands elsewhere" {
   let dispatch = test_dispatch()
   let (_, narrow) = update(dispatch, ViewportResized(width=390), test_model())
   let (_, opened) = update(dispatch, ToggleSidebar, narrow)
-  assert_true(opened.sidebar_open)
+  assert_true(opened.sidebar_open())
   // Navigating to the Skills page from the drawer closes it; on the wide
   // layout the same navigation leaves the sidebar column alone.
   let (_, settled) = update(dispatch, OpenSkills, opened)
-  assert_false(settled.sidebar_open)
+  assert_false(settled.sidebar_open())
   let (_, wide) = update(dispatch, ViewportResized(width=1280), settled)
   let (_, back) = update(dispatch, OpenSetup, wide)
-  assert_true(back.sidebar_open)
+  assert_true(back.sidebar_open())
 }
 
 ///|
@@ -17311,7 +14074,16 @@ test "picks in a started conversation leave new chats' defaults alone" {
     }),
     stored,
   )
-  let (_, off) = update(dispatch, OpenSeekEffortPicked("no"), flash)
+  let (_, off) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=flash.composer_input().identity,
+        value="no",
+      ),
+    ),
+    flash,
+  )
   assert_true(off.active().engine_model is Deepseek(V4Flash))
   assert_true(off.conversation_reasoning(off.active()) is ThinkingOff)
   assert_true(off.default_model is Deepseek(V4Flash))
@@ -17331,7 +14103,16 @@ test "picks in a started conversation leave new chats' defaults alone" {
     }),
     fresh,
   )
-  let (_, max) = update(dispatch, OpenSeekEffortPicked("max"), pro)
+  let (_, max) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=pro.composer_input().identity,
+        value="max",
+      ),
+    ),
+    pro,
+  )
   assert_true(max.default_model is Deepseek(V4Pro))
   assert_true(max.openseek_reasoning is ThinkingMax)
 }
@@ -17495,16 +14276,23 @@ test "a goal editor cannot lose its draft through an agent switch" {
 ///|
 test "an agent switch cannot discard a pending goal write" {
   let dispatch = test_dispatch()
+  let editing = test_model().replace_conversation({
+    ..test_conversation(),
+    controls: {
+      ..test_conversation().controls,
+      edit: Some({ draft: "Keep this goal", }),
+    },
+  })
   let (_, pending) = update(
     dispatch,
-    SubmitGoal,
-    test_model().replace_conversation({
-      ..test_conversation(),
-      controls: {
-        ..test_conversation().controls,
-        edit: Some({ draft: "Keep this goal", }),
-      },
-    }),
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=editing.composer_input().identity,
+        draft="Keep this goal",
+        prompt_present=false,
+      ),
+    ),
+    editing,
   )
   assert_true(pending.active().controls.edit is None)
   assert_true(pending.openseek_model_chip(pending.active()).disabled)
@@ -17806,7 +14594,7 @@ test "an unusable first settings snapshot opens the setup modal" {
     test_model(),
   )
   assert_true(zero_config.screen is Chat)
-  assert_true(zero_config.api_setup_open)
+  assert_true(zero_config.api_setup.is_open())
   assert_true(zero_config.api_provider() is Deepseek)
   assert_true(zero_config.display_status() is ApiKeyRequired)
   let (_, keyless) = update_dev(
@@ -17818,7 +14606,7 @@ test "an unusable first settings snapshot opens the setup modal" {
     test_model(),
   )
   assert_true(keyless.screen is Chat)
-  assert_true(keyless.api_setup_open)
+  assert_true(keyless.api_setup.is_open())
   assert_true(keyless.display_status() is ApiKeyRequired)
   let (_, restored) = update_dev(
     dispatch,
@@ -17829,7 +14617,7 @@ test "an unusable first settings snapshot opens the setup modal" {
     test_model(),
   )
   assert_true(restored.screen is Chat)
-  assert_true(!restored.api_setup_open)
+  assert_false(restored.api_setup.is_open())
   assert_true(restored.test_endpoint().config(Deepseek).has_api_key)
 }
 
@@ -17844,7 +14632,7 @@ test "the setup modal tracks endpoint usability without toasts" {
     ),
     test_model(),
   )
-  assert_true(keyless.api_setup_open)
+  assert_true(keyless.api_setup.is_open())
   // The modal is the announcement; a toast under it would double-signal.
   assert_eq(keyless.notifications.length(), 0)
   // A snapshot that is usable closes the modal.
@@ -17854,9 +14642,9 @@ test "the setup modal tracks endpoint usability without toasts" {
       host_settings(provider="deepseek", has_deepseek_key=true),
       connection_generation=None,
     ),
-    { ..test_model(), api_setup_open: true, },
+    { ..test_model(), api_setup: Open, },
   )
-  assert_true(!ready.api_setup_open)
+  assert_false(ready.api_setup.is_open())
   assert_eq(ready.notifications.length(), 0)
   // A later change that breaks a usable endpoint reopens the modal.
   let (_, broken) = update_dev(
@@ -17870,14 +14658,14 @@ test "the setup modal tracks endpoint usability without toasts" {
       custom_api_url="https://ok.example/chat",
     ),
   )
-  assert_true(broken.api_setup_open)
+  assert_true(broken.api_setup.is_open())
   // "Not now" dismisses; an unrelated payload that leaves the endpoint
   // unusable does not re-announce it.
   let (_, dismissed) = update(dispatch, DismissApiSetup, {
     ..broken,
-    api_setup_open: true,
+    api_setup: Open,
   })
-  assert_true(!dismissed.api_setup_open)
+  assert_false(dismissed.api_setup.is_open())
   let (_, still) = update_dev(
     dispatch,
     HostSettingsLoaded(
@@ -17886,14 +14674,14 @@ test "the setup modal tracks endpoint usability without toasts" {
     ),
     dismissed,
   )
-  assert_true(!still.api_setup_open)
+  assert_false(still.api_setup.is_open())
   // Opening Settings from the gear closes the modal.
   let (_, on_settings) = update(dispatch, OpenSetup, {
     ..broken,
-    api_setup_open: true,
+    api_setup: Open,
   })
   assert_true(on_settings.management_dialog is Some(Settings(General)))
-  assert_true(!on_settings.api_setup_open)
+  assert_false(on_settings.api_setup.is_open())
   // Breaking while the Settings page is open does not pop the modal over
   // the form; the guide there already explains it.
   let (_, mid_edit) = update_dev(
@@ -17910,7 +14698,7 @@ test "the setup modal tracks endpoint usability without toasts" {
       management_dialog: Some(Settings(Engine)),
     },
   )
-  assert_true(!mid_edit.api_setup_open)
+  assert_false(mid_edit.api_setup.is_open())
 }
 
 ///|
@@ -17921,7 +14709,7 @@ test "switching to a provider missing its key or URL opens the setup modal" {
   // the setup modal is the announcement — no toast underneath it.
   let (_, switched) = update(dispatch, ProviderChanged("custom"), test_model())
   assert_true(switched.api_provider() is Custom)
-  assert_true(switched.api_setup_open)
+  assert_true(switched.api_setup.is_open())
   assert_eq(switched.notifications.length(), 0)
   // A switch that stays usable stays quiet.
   let (_, kept) = update(
@@ -17932,12 +14720,12 @@ test "switching to a provider missing its key or URL opens the setup modal" {
       custom_api_url="https://ok.example/chat",
     ),
   )
-  assert_true(!kept.api_setup_open)
+  assert_false(kept.api_setup.is_open())
   // Switching back to a provider the stored key makes usable retires the
   // modal that the break opened.
   let (_, back) = update(dispatch, ProviderChanged("deepseek"), switched)
   assert_true(back.api_provider() is Deepseek)
-  assert_true(!back.api_setup_open)
+  assert_false(back.api_setup.is_open())
 }
 
 ///|
@@ -18262,7 +15050,7 @@ test "a dismissal survives the mirror reset a reconnect performs" {
   // not re-pop the modal on every WS flap — dismissal is the user's answer
   // for the session.
   let (_, cleared) = update_dev(dispatch, BridgeReady, dismissed)
-  assert_true(!cleared.api_setup_open)
+  assert_false(cleared.api_setup.is_open())
   let (_, reconnected) = update_dev(
     dispatch,
     HostSettingsLoaded(
@@ -18271,7 +15059,7 @@ test "a dismissal survives the mirror reset a reconnect performs" {
     ),
     cleared,
   )
-  assert_true(!reconnected.api_setup_open)
+  assert_false(reconnected.api_setup.is_open())
   // A usable endpoint re-arms the announcement: the next break prompts
   // again even after an earlier "Not now".
   let (_, ready) = update_dev(
@@ -18282,7 +15070,7 @@ test "a dismissal survives the mirror reset a reconnect performs" {
     ),
     reconnected,
   )
-  assert_true(!ready.api_setup_open)
+  assert_false(ready.api_setup.is_open())
   let (_, broken) = update_dev(
     dispatch,
     HostSettingsLoaded(
@@ -18291,7 +15079,7 @@ test "a dismissal survives the mirror reset a reconnect performs" {
     ),
     ready,
   )
-  assert_true(broken.api_setup_open)
+  assert_true(broken.api_setup.is_open())
 }
 
 ///|
@@ -18316,8 +15104,14 @@ test "the composer's BYOK notice outlives a dismissal and reopens the modal" {
   assert_true(!test_model().api_setup_banner_visible())
   // Its "Set up" reopens the modal, and reopening cancels the dismissal so
   // the next settled snapshot leaves the modal the user asked for alone.
-  let (_, reopened) = update(dispatch, OpenApiSetup, dismissed)
-  assert_true(reopened.api_setup_open)
+  let (_, reopened) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ApiSetupRequested(identity=dismissed.composer_input().identity),
+    ),
+    dismissed,
+  )
+  assert_true(reopened.api_setup.is_open())
   let (_, still_open) = update_dev(
     dispatch,
     HostSettingsLoaded(
@@ -18326,7 +15120,7 @@ test "the composer's BYOK notice outlives a dismissal and reopens the modal" {
     ),
     reopened,
   )
-  assert_true(still_open.api_setup_open)
+  assert_true(still_open.api_setup.is_open())
 }
 
 ///|
@@ -18364,10 +15158,10 @@ test "clearing the mirror never leaves an orphaned setup modal" {
   let dispatch = test_dispatch()
   let open = {
     ..test_model().with_host_endpoint(deepseek_key_saved=false),
-    api_setup_open: true,
+    api_setup: Open,
   }
   let (_, reconnected) = update_dev(dispatch, BridgeReady, open)
-  assert_true(!reconnected.api_setup_open)
+  assert_false(reconnected.api_setup.is_open())
 }
 
 ///|
@@ -18378,17 +15172,17 @@ test "saving from the setup modal stays on the page it opened over" {
   let over_skills = {
     ..test_model().with_host_endpoint(deepseek_key_saved=false),
     management_dialog: Some(Skills),
-    api_setup_open: true,
+    api_setup: Open,
   }
   let (_, typed) = update(dispatch, SetupApiKeyChanged("sk-test"), over_skills)
   let (_, saved) = update(dispatch, SaveApiKey, typed)
   assert_true(saved.management_dialog is Some(Skills))
-  assert_true(!saved.api_setup_open)
+  assert_false(saved.api_setup.is_open())
   // A save that leaves the setup incomplete (Custom, no URL yet) keeps the
   // modal up mid-setup instead of dumping the user on Settings.
   let custom_half = {
     ..test_model().with_host_endpoint(provider=Custom, custom_api_url=""),
-    api_setup_open: true,
+    api_setup: Open,
   }
   let (_, keyed) = update(
     dispatch,
@@ -18397,7 +15191,7 @@ test "saving from the setup modal stays on the page it opened over" {
   )
   let (_, still_open) = update(dispatch, SaveApiKey, keyed)
   assert_true(still_open.screen is Chat)
-  assert_true(still_open.api_setup_open)
+  assert_true(still_open.api_setup.is_open())
 }
 
 ///|
@@ -18405,13 +15199,13 @@ test "saving the key from the setup modal retires it" {
   let dispatch = test_dispatch()
   let open = {
     ..test_model().with_host_endpoint(deepseek_key_saved=false),
-    api_setup_open: true,
+    api_setup: Open,
   }
   let (_, typed) = update(dispatch, SetupApiKeyChanged("sk-test"), open)
   let (_, saved) = update(dispatch, SaveApiKey, typed)
   assert_true(saved.test_endpoint().config(Deepseek).has_api_key)
   assert_true(saved.screen is Chat)
-  assert_true(!saved.api_setup_open)
+  assert_false(saved.api_setup.is_open())
   assert_eq(saved.setup_api_key, "")
 }
 
@@ -18426,18 +15220,18 @@ test "a settled host save that completes the setup closes the modal" {
       custom_api_url="https://ok.example/chat",
     )
     .with_host_settings(mirror => { ..mirror, saves: 1, }),
-    api_setup_open: true,
+    api_setup: Open,
     select_menu: Some(ApiProviderMenu),
   }
   let closed = typing.flush_host_settings(Local)
-  assert_true(!closed.api_setup_open)
+  assert_false(closed.api_setup.is_open())
   assert_true(closed.select_menu is None)
   // The same host reconciliation must not close the API selector when it is
   // owned by the Settings page rather than an open setup modal.
   let page = {
     ..typing,
     management_dialog: Some(Settings(Engine)),
-    api_setup_open: false,
+    api_setup: Armed,
     select_menu: Some(ApiProviderMenu),
   }.flush_host_settings(Local)
   assert_true(page.select_menu == Some(ApiProviderMenu))
@@ -18447,9 +15241,9 @@ test "a settled host save that completes the setup closes the modal" {
       ..HostSettingsMirror::loading(),
       deferred: Some(host_settings(provider="deepseek")),
     }),
-    api_setup_open: true,
+    api_setup: Open,
   }
-  assert_true(still.flush_host_settings(Local).api_setup_open)
+  assert_true(still.flush_host_settings(Local).api_setup.is_open())
 }
 
 ///|
@@ -18478,7 +15272,7 @@ test "a background device's settings broadcast lands on its own mirror" {
   // The form (and the setup modal) keep the focused host's state.
   assert_true(settled.host_settings_mirror() == model.host_settings_mirror())
   assert_true(settled.api_ready())
-  assert_true(!settled.api_setup_open)
+  assert_false(settled.api_setup.is_open())
   guard settled.device_state(background) is Some(dev) &&
     dev.host_settings.current is Some(current) else {
     fail("the background device keeps its own snapshot")
@@ -19273,7 +16067,12 @@ test "custom select menus switch and dismiss deterministically" {
   )
   let (_, effort_picked) = update(
     dispatch,
-    OpenSeekEffortPicked("high"),
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=reasoning_open.composer_input().identity,
+        value="high",
+      ),
+    ),
     reasoning_open,
   )
   assert_true(effort_picked.select_menu is None)
@@ -19326,14 +16125,32 @@ test "GLM and DeepSeek remember independent reasoning choices" {
   assert_eq(control.options[0].label, "Low")
   assert_eq(control.title, "Reasoning effort: Low")
   // Max is not DeepSeek's default, so the two sides stay distinguishable.
-  let (_, glm_max) = update(dispatch, OpenSeekEffortPicked("max"), glm)
+  let (_, glm_max) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=glm.composer_input().identity,
+        value="max",
+      ),
+    ),
+    glm,
+  )
   assert_true(glm_max.glm_reasoning is ThinkingMax)
   assert_true(glm_max.openseek_reasoning is ThinkingHigh)
   let deepseek = glm_max.replace_conversation({
     ..glm_max.active(),
     engine_model: Deepseek(V4Pro),
   })
-  let (_, deepseek_off) = update(dispatch, OpenSeekEffortPicked("no"), deepseek)
+  let (_, deepseek_off) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=deepseek.composer_input().identity,
+        value="no",
+      ),
+    ),
+    deepseek,
+  )
   assert_true(deepseek_off.openseek_reasoning is ThinkingOff)
   assert_true(deepseek_off.glm_reasoning is ThinkingMax)
 }
@@ -19349,13 +16166,25 @@ test "the composer's git details popover toggles shut again" {
     test_model(),
   )
   assert_false(on_branch.git_details_open)
-  let (_, opened) = update(dispatch, ToggleGitDetails, on_branch)
+  let (_, opened) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GitDetailsToggled(identity=on_branch.composer_input().identity),
+    ),
+    on_branch,
+  )
   assert_true(opened.git_details_open)
   // Opening re-probes (the command is not inspectable here), which must not
   // disturb what is already on screen: the answer stays until its reply lands.
   assert_eq(opened.active().pull_request, on_branch.active().pull_request)
   assert_eq(opened.active().diffstat, on_branch.active().diffstat)
-  let (_, closed) = update(dispatch, ToggleGitDetails, opened)
+  let (_, closed) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GitDetailsToggled(identity=opened.composer_input().identity),
+    ),
+    opened,
+  )
   assert_false(closed.git_details_open)
   // Switching conversations closes it, and so does the branch going away under
   // the conversation on screen. Neither produces a click for the dismissal
@@ -19615,7 +16444,17 @@ test "archived transcripts reject record-changing actions in update" {
   let (_, sent) = update(dispatch, Send, model)
   assert_true(sent.active().run is NoRun(ended=None))
   inspect(sent.active().task, content="must stay unsent")
-  let (_, goal) = update(dispatch, SubmitGoal, model)
+  let (_, goal) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GoalSubmitted(
+        identity=model.composer_input().identity,
+        draft="must stay unset",
+        prompt_present=true,
+      ),
+    ),
+    model,
+  )
   assert_true(goal.active().controls.pending is None)
   assert_true(goal.active().controls.edit is Some(_))
   let (_, compacted) = run_slash_command(dispatch, model, "compact")
@@ -21060,10 +17899,10 @@ test "Codex sidebar selection uses the main conversation screen" {
       "turns": [],
     },
   })
-  let wide = { ..test_model(), codex, sidebar_open: true, }
+  let wide = { ..test_model(), codex, }.with_sidebar_open(true)
   let (_, opened) = update(dispatch, CodexOpenThread("codex-thread-1"), wide)
   assert_true(opened.screen is Codex)
-  assert_true(opened.sidebar_open)
+  assert_true(opened.sidebar_open())
   assert_true(opened.codex.active_id() is Some("codex-thread-1"))
   assert_true(
     opened.file_panel.owner
@@ -21104,7 +17943,7 @@ test "Codex sidebar selection uses the main conversation screen" {
     wide,
   )
   assert_true(opened_again.screen is Codex)
-  assert_true(opened_again.sidebar_open)
+  assert_true(opened_again.sidebar_open())
   assert_true(opened_again.codex.active_id() is Some("codex-thread-1"))
   assert_true(
     opened_again.file_panel.owner
@@ -21149,15 +17988,12 @@ test "cwd-less Codex tasks keep Files unavailable and use scratch Terminal" {
 ///|
 test "Codex sidebar actions close only the narrow drawer" {
   let dispatch = test_dispatch()
-  let narrow = {
-    ..test_model(),
-    narrow: true,
-    sidebar_open: true,
-    screen: Chat,
-  }
+  let narrow = { ..test_model(), narrow: true, screen: Chat, }.with_sidebar_open(
+    true,
+  )
   let (_, opened) = update(dispatch, OpenCodex, narrow)
   assert_true(opened.screen is Codex)
-  assert_false(opened.sidebar_open)
+  assert_false(opened.sidebar_open())
 
   // Opening a dialog does not turn the underlying blank chat into a
   // different destination. New chat dismisses it without replacing the draft.
@@ -21176,7 +18012,7 @@ test "Codex sidebar actions close only the narrow drawer" {
   let (_, creating) = update(dispatch, NewChat, ready)
   assert_true(creating.screen is Chat)
   assert_true(creating.management_dialog is None)
-  assert_false(creating.sidebar_open)
+  assert_false(creating.sidebar_open())
 
   // Archiving from the shared sidebar acts on that row without changing the
   // OpenSeek conversation currently occupying the main pane.
@@ -21349,7 +18185,6 @@ test "only synchronous file-open messages suppress panel reactivation" {
     owner: @interop.Host(owner),
     archive_generation: 0,
   }
-  assert_false(JumpToMention(0).opens_file_before_panel_reconciliation(host))
   assert_false(
     ComposerAction(
       @composer.MentionOpened(identity~, mention={
@@ -21387,7 +18222,7 @@ test "only synchronous file-open messages suppress panel reactivation" {
 }
 
 ///|
-test "JumpToMention opens the editor panel and selects the mention's file" {
+test "MentionOpened opens the editor panel and selects the mention's file" {
   let dispatch = test_dispatch()
   let mention : Mention = {
     ref_: Symbol(name="parse_hover", file="src/main.mbt", line=5),
@@ -21397,7 +18232,15 @@ test "JumpToMention opens the editor panel and selects the mention's file" {
     ..test_conversation(),
     mentions: [mention],
   })
-  let (_, next) = update(dispatch, JumpToMention(0), model)
+  let identity : ComposerActionIdentity = {
+    owner: @interop.Host({ channel: Local, session: "desktop-test", }),
+    archive_generation: 0,
+  }
+  let (_, next) = update(
+    dispatch,
+    ComposerAction(@composer.MentionOpened(identity~, mention~)),
+    model,
+  )
   assert_false(next.right_panel_open)
   assert_true(next.dock_state().tabs.is_empty())
   let next = next.test_resolve_editor("src/main.mbt")
@@ -21440,7 +18283,7 @@ test "JumpToMention opens the editor panel and selects the mention's file" {
 }
 
 ///|
-test "directory reveal opens a picker without changing the manual tree preference" {
+test "directory reveal opens the explorer and keeps it open when prior files settle" {
   let dispatch = test_dispatch()
   for filename in ["report.pdf", "extensionless"] {
     let (_, pending) = update(dispatch, OpenFile(filename), test_model())
@@ -21489,11 +18332,11 @@ test "directory reveal opens a picker without changing the manual tree preferenc
     assert_true(revealed.file_panel.explorer_mode is ExplorerFiles)
     assert_true(revealed.file_panel.expanded.contains(Relative("src")))
     assert_true(revealed.file_panel.expanded.contains(Relative("src/nested")))
-    assert_false(revealed.file_panel.tree_open)
+    assert_true(revealed.file_panel.tree_open)
     assert_true(revealed.dock_state().active is Some(FilePicker))
     let (_, settled) = update(dispatch, file_loaded, revealed)
     assert_true(settled.file_panel.docs[file].state is @fileeditor.TabPdf(..))
-    assert_false(settled.file_panel.tree_open)
+    assert_true(settled.file_panel.tree_open)
   }
 }
 
@@ -21516,6 +18359,8 @@ test "resolved transcript files and directories stay in the right panel" {
   )
   assert_true(file.right_panel_open)
   assert_true(file.active_workspace_file() is Some(Relative("src/main.mbt")))
+  // Direct transcript file links keep the file tree closed until requested.
+  assert_false(file.file_panel.tree_open)
 
   let (_, directory_pending) = update(dispatch, OpenFile("src"), model)
   let directory_msg = OpenPathResolved(
@@ -21531,8 +18376,8 @@ test "resolved transcript files and directories stay in the right panel" {
     ),
   )
   assert_true(directory.file_panel.expanded.contains(Relative("src")))
-  // The picker temporarily shows the tree; selecting a file hides it.
-  assert_false(directory.file_panel.tree_open)
+  // Opening the explorer sets tree_open; selecting a file on wide screens keeps it open.
+  assert_true(directory.file_panel.tree_open)
   let (_, child_pending) = update(
     dispatch,
     FileEditor(FileSelected(path=Relative("src/main.mbt"), name="main.mbt")),
@@ -21540,7 +18385,7 @@ test "resolved transcript files and directories stay in the right panel" {
   )
   let child = child_pending.test_resolve_editor("src/main.mbt")
   assert_true(child.active_workspace_file() is Some(Relative("src/main.mbt")))
-  assert_false(child.file_panel.tree_open)
+  assert_true(child.file_panel.tree_open)
   // Repeating the same link is a reveal, not the row's collapse toggle.
   let (_, repeated) = update(dispatch, directory_msg, directory)
   assert_true(repeated.file_panel.expanded.contains(Relative("src")))
@@ -22009,14 +18854,22 @@ test "update is pure: a resolved transcript position opens its owning file" {
 }
 
 ///|
-test "JumpToMention is a no-op for a chip without a resolved location" {
+test "MentionOpened is a no-op for a chip without a resolved location" {
   let dispatch = test_dispatch()
   let mention : Mention = { ref_: Skill(name="review-pr"), range: None, }
   let model = test_model().replace_conversation({
     ..test_conversation(),
     mentions: [mention],
   })
-  let (_, next) = update(dispatch, JumpToMention(0), model)
+  let identity : ComposerActionIdentity = {
+    owner: @interop.Host({ channel: Local, session: "desktop-test", }),
+    archive_generation: 0,
+  }
+  let (_, next) = update(
+    dispatch,
+    ComposerAction(@composer.MentionOpened(identity~, mention~)),
+    model,
+  )
   assert_false(next.right_panel_open)
   assert_true(next.dock_state().active is None)
 }
@@ -22241,7 +19094,15 @@ test "original-revision diff comment chip does not navigate into the working fil
     ..test_conversation(),
     mentions: [original_comment],
   })
-  let (_, next) = update(dispatch, JumpToMention(0), model)
+  let identity : ComposerActionIdentity = {
+    owner: @interop.Host({ channel: Local, session: "desktop-test", }),
+    archive_generation: 0,
+  }
+  let (_, next) = update(
+    dispatch,
+    ComposerAction(@composer.MentionOpened(identity~, mention=original_comment)),
+    model,
+  )
   assert_false(next.right_panel_open)
   assert_true(next.dock_state().active is None)
 }
@@ -22916,318 +19777,67 @@ test "AppInfoLoaded replaces the displayed package version idempotently" {
 }
 
 ///|
-test "a check finding an installable release downloads it by itself" {
+test "self_update shell wiring surfaces notifications and checks busy conversations" {
   let dispatch = test_dispatch()
-  let found = CheckFound(
-    version="0.2.0",
-    installable=true,
-    unavailable_reason=None,
-  )
-  // The quiet startup check and the user asking from Settings download the
-  // same way; only the restart waits for a click.
-  for explicit in [false, true] {
-    let (_, next) = update(
-      dispatch,
-      UpdateCheckFinished(result=found, explicit~),
-      test_model(),
-    )
-    assert_true(next.update_ux is DownloadingUpdate(version="0.2.0", ..))
-    assert_eq(next.notifications.length(), 0)
-  }
-}
-
-///|
-test "an unavailable startup update reports why without offering Update" {
-  let dispatch = test_dispatch()
-  let model = test_model()
-  let msg = UpdateCheckFinished(
-    result=CheckFound(
-      version="0.2.0",
-      installable=false,
-      unavailable_reason=Some("Move MoonBit365.app to Applications."),
-    ),
-    explicit=false,
-  )
-  let (_, first) = update(dispatch, msg, model)
-  let (_, replayed) = update(dispatch, msg, model)
-  for result in [first, replayed] {
-    assert_true(
-      result.update_ux is UpdateAvailable(version="0.2.0", installable=false),
-    )
-    assert_eq(result.notifications.length(), 1)
-    inspect(
-      result.notifications[0].message.text(English),
-      content="Move MoonBit365.app to Applications.",
-    )
-    assert_eq(result.notification_seq, 1)
-  }
-}
-
-///|
-test "a package-less release stays informational" {
-  let dispatch = test_dispatch()
-  let (_, model) = update(
+  let (_, unavailable) = update(
     dispatch,
-    UpdateCheckFinished(
-      result=CheckFound(
-        version="0.2.0",
-        installable=false,
-        unavailable_reason=None,
+    SelfUpdate(
+      CheckFinished(
+        result=Available(
+          version="0.2.0",
+          installable=false,
+          unavailable_reason=Some("Move MoonBit365.app to Applications."),
+        ),
+        explicit=false,
       ),
-      explicit=false,
     ),
     test_model(),
   )
-  assert_true(
-    model.update_ux is UpdateAvailable(version="0.2.0", installable=false),
+  assert_eq(unavailable.notifications.length(), 1)
+  inspect(
+    unavailable.notifications[0].message.text(English),
+    content="Move MoonBit365.app to Applications.",
   )
-  assert_eq(model.notifications.length(), 0)
-}
-
-///|
-test "quiet startup outcomes leave no trace; explicit ones answer" {
-  let dispatch = test_dispatch()
-  for
-    result in [
-      CheckUpToDate,
-      CheckUnreachable(reason="offline"),
-      CheckMalformed(reason="not json"),
-    ] {
-    let (_, silent) = update(
-      dispatch,
-      UpdateCheckFinished(result~, explicit=false),
-      test_model(),
-    )
-    assert_true(silent.update_ux is UpdateUnknown)
-    assert_eq(silent.notifications.length(), 0)
-  }
-  let (_, ok) = update(
+  assert_eq(unavailable.notification_seq, 1)
+  // Running conversations gate restart behind the confirmation modal.
+  let (_, downloading) = update(
     dispatch,
-    UpdateCheckFinished(result=CheckUpToDate, explicit=true),
-    test_model(),
-  )
-  assert_true(ok.update_ux is UpToDate)
-  let (_, offline) = update(
-    dispatch,
-    UpdateCheckFinished(
-      result=CheckUnreachable(reason="offline"),
-      explicit=true,
+    SelfUpdate(
+      CheckFinished(
+        result=Available(
+          version="0.2.0",
+          installable=true,
+          unavailable_reason=None,
+        ),
+        explicit=false,
+      ),
     ),
-    test_model(),
-  )
-  assert_true(
-    offline.update_ux is UpdateCheckFailed(..) &&
-    offline.update_ux is UpdateCheckFailed(message~) &&
-    message.contains("offline"),
-  )
-}
-
-///|
-test "a broken package entry is loud even when the app asked" {
-  let dispatch = test_dispatch()
-  let (_, model) = update(
-    dispatch,
-    UpdateCheckFinished(
-      result=CheckBroken(version="0.2.0", reason="url is not https"),
-      explicit=false,
-    ),
-    test_model(),
-  )
-  assert_eq(model.notifications.length(), 1)
-  assert_true(
-    model.notifications[0].message.text(English).contains("url is not https"),
-  )
-  assert_true(model.update_ux is UpdateCheckFailed(..))
-}
-
-///|
-test "a finished download stages the release; restarting stays a click away" {
-  let dispatch = test_dispatch()
-  let downloading = {
-    ..test_model(),
-    update_ux: DownloadingUpdate(version="0.2.0", progress={
-      downloaded_bytes: 0,
-      total_bytes: None,
-    }),
-  }
-  let progress = UpdateDownloadProgress(
-    downloaded_bytes=42,
-    total_bytes=Some(100),
-  )
-  let (_, progressed) = update(dispatch, progress, downloading)
-  let (_, replayed) = update(dispatch, progress, downloading)
-  assert_true(progressed.update_ux == replayed.update_ux)
-  assert_true(
-    progressed.update_ux
-    is DownloadingUpdate(
-      version="0.2.0",
-      progress={ downloaded_bytes: 42, total_bytes: Some(100), },
-    ),
-  )
-  // Downloaded stages the release instead of swapping it: restarting is the
-  // user's call.
-  let (_, staged) = update(
-    dispatch,
-    UpdateDownloaded(version="0.2.0"),
-    progressed,
-  )
-  assert_true(staged.update_ux is UpdateReady(version="0.2.0"))
-  // With nothing running, the restart click applies immediately.
-  let (_, clicked) = update(dispatch, UpdateClicked, staged)
-  assert_true(clicked.update_ux is RestartingForUpdate(version="0.2.0"))
-}
-
-///|
-test "the staged version comes from the host, not the stale check" {
-  let dispatch = test_dispatch()
-  let downloading = {
-    ..test_model(),
-    update_ux: DownloadingUpdate(version="0.2.0", progress={
-      downloaded_bytes: 0,
-      total_bytes: None,
-    }),
-  }
-  // The host's download-time re-check staged a release newer than the one
-  // this flow started from; the notification's version wins.
-  let (_, staged) = update(
-    dispatch,
-    UpdateDownloaded(version="0.2.1"),
-    downloading,
-  )
-  assert_true(staged.update_ux is UpdateReady(version="0.2.1"))
-}
-
-///|
-test "clicking the restored offer retries the download" {
-  let dispatch = test_dispatch()
-  let available = {
-    ..test_model(),
-    update_ux: UpdateAvailable(version="0.2.0", installable=true),
-  }
-  // A retry starts the download again; it is harmless while conversations
-  // run, so it does not ask first.
-  let (_, clicked) = update(dispatch, UpdateClicked, available)
-  assert_true(clicked.update_ux is DownloadingUpdate(version="0.2.0", ..))
-}
-
-///|
-test "a staged release survives stale check replies and re-check clicks" {
-  let dispatch = test_dispatch()
-  let staged = { ..test_model(), update_ux: UpdateReady(version="0.2.0"), }
-  let (_, after_reply) = update(
-    dispatch,
-    UpdateCheckFinished(result=CheckUpToDate, explicit=false),
-    staged,
-  )
-  assert_true(after_reply.update_ux is UpdateReady(version="0.2.0"))
-  let (_, after_click) = update(dispatch, CheckForUpdates, staged)
-  assert_true(after_click.update_ux is UpdateReady(version="0.2.0"))
-}
-
-///|
-test "restarting asks first while a conversation runs" {
-  let dispatch = test_dispatch()
-  let busy = {
-    ..test_model().replace_conversation({
+    test_model().replace_conversation({
       ..test_conversation(),
       run: Starting(submission_id="pending-update"),
     }),
-    update_ux: UpdateReady(version="0.2.0"),
-  }
-  let (_, asked) = update(dispatch, UpdateClicked, busy)
-  assert_true(asked.update_ux is ConfirmingRestart(version="0.2.0"))
-  // Cancel parks the staged release; confirm applies it.
-  let (_, kept) = update(dispatch, CancelUpdateRestart, asked)
-  assert_true(kept.update_ux is UpdateReady(version="0.2.0"))
-  let (_, confirmed) = update(dispatch, ConfirmUpdateRestart, asked)
-  assert_true(confirmed.update_ux is RestartingForUpdate(version="0.2.0"))
-}
-
-///|
-test "a failed download says why and restores the offer" {
-  let dispatch = test_dispatch()
-  let downloading = {
-    ..test_model(),
-    update_ux: DownloadingUpdate(version="0.2.0", progress={
-      downloaded_bytes: 42,
-      total_bytes: Some(100),
-    }),
-  }
-  let (_, failed) = update(
+  )
+  let (_, staged) = update(
     dispatch,
-    UpdateFailed(message="digest mismatch"),
+    SelfUpdate(Downloaded(version="0.2.0")),
     downloading,
   )
-  assert_eq(failed.notifications.length(), 1)
-  assert_true(
-    failed.notifications[0].message.text(English).contains("digest mismatch"),
-  )
-  assert_true(
-    failed.update_ux is UpdateAvailable(version="0.2.0", installable=true),
-  )
-}
-
-///|
-test "a failed apply says why and withdraws the offer" {
-  let dispatch = test_dispatch()
-  let restarting = {
-    ..test_model(),
-    update_ux: RestartingForUpdate(version="0.2.0"),
-  }
-  let msg = UpdateFailed(message="the app location became read-only")
-  let (_, first) = update(dispatch, msg, restarting)
-  let (_, replayed) = update(dispatch, msg, restarting)
-  for failed in [first, replayed] {
-    assert_eq(failed.notifications.length(), 1)
-    assert_true(
-      failed.notifications[0].message.text(English).contains("read-only"),
-    )
-    assert_eq(failed.notification_seq, 1)
-    assert_true(
-      failed.update_ux is UpdateAvailable(version="0.2.0", installable=false),
-    )
-  }
-}
-
-///|
-test "a stale check reply cannot clobber a download in flight" {
-  let dispatch = test_dispatch()
-  let downloading = {
-    ..test_model(),
-    update_ux: DownloadingUpdate(version="0.2.0", progress={
-      downloaded_bytes: 42,
-      total_bytes: Some(100),
-    }),
-  }
-  let (_, next) = update(
-    dispatch,
-    UpdateCheckFinished(result=CheckUpToDate, explicit=false),
-    downloading,
-  )
-  assert_true(next.update_ux is DownloadingUpdate(version="0.2.0", ..))
-}
-
-///|
-test "late update progress cannot revive an available release" {
-  let dispatch = test_dispatch()
-  let available = {
-    ..test_model(),
-    update_ux: UpdateAvailable(version="0.2.0", installable=true),
-  }
-  let msg = UpdateDownloadProgress(downloaded_bytes=42, total_bytes=Some(100))
-  let (_, first) = update(dispatch, msg, available)
-  let (_, replayed) = update(dispatch, msg, available)
-  assert_true(first.update_ux == available.update_ux)
-  assert_true(replayed.update_ux == available.update_ux)
+  let (_, asked) = update(dispatch, SelfUpdate(ActionClicked), staged)
+  assert_true(asked.self_update.confirming_restart())
+  let (_, kept) = update(dispatch, SelfUpdate(CancelRestart), asked)
+  assert_false(kept.self_update.confirming_restart())
 }
 
 ///|
 test "switching the chat provider leaves the update answer alone" {
   let dispatch = test_dispatch()
-  let available = {
-    ..test_model(),
-    update_ux: UpdateAvailable(version="0.2.0", installable=true),
-  }
+  let (_, available) = update(
+    dispatch,
+    SelfUpdate(
+      CheckFinished(result=InstallInterrupted(version="0.2.0"), explicit=false),
+    ),
+    test_model(),
+  )
   // A retired hosted-provider value lands on the BYOK default and the
   // update channel no longer derives from the chat provider.
   let (_, switched) = update(
@@ -23236,10 +19846,10 @@ test "switching the chat provider leaves the update answer alone" {
     available,
   )
   assert_true(switched.api_provider() is Deepseek)
-  assert_true(switched.update_ux is UpdateAvailable(..))
+  assert_eq(switched.self_update, available.self_update)
   let (_, kept) = update(dispatch, ProviderChanged("custom"), available)
   assert_true(kept.api_provider() is Custom)
-  assert_true(kept.update_ux is UpdateAvailable(..))
+  assert_eq(kept.self_update, available.self_update)
 }
 
 ///|
@@ -24282,7 +20892,7 @@ test "launcher rows open Browser and all Explorer destinations" {
   assert_true(model.file_panel.explorer_mode is ExplorerFiles)
   let (_, model) = update(dispatch, ExplorerRequested(ExplorerSearch), model)
   assert_true(model.file_panel.explorer_mode is ExplorerSearch)
-  assert_false(model.file_panel.tree_open)
+  assert_true(model.file_panel.tree_open)
 }
 
 ///|
@@ -25004,7 +21614,7 @@ test "Search reuses the picker and keeps a request when its Explorer tab leaves"
   assert_true(opened.dock_state().active is Some(@dock.DockTab::FilePicker))
   assert_true(opened.dock_state().tabs == [@dock.DockTab::FilePicker])
   assert_true(opened.file_panel.explorer_mode is ExplorerSearch)
-  assert_false(opened.file_panel.tree_open)
+  assert_true(opened.file_panel.tree_open)
   let (_, reopened_picker) = update(
     dispatch,
     ExplorerRequested(ExplorerSearch),
@@ -25032,7 +21642,7 @@ test "Search reuses the picker and keeps a request when its Explorer tab leaves"
 }
 
 ///|
-test "a Search result fulfills the picker without pinning Search beside the file" {
+test "a Search result fulfills the picker and keeps Search open beside the file" {
   let dispatch = test_dispatch()
   let (_, opened) = update(
     dispatch,
@@ -25056,13 +21666,14 @@ test "a Search result fulfills the picker without pinning Search beside the file
   assert_true(selected.dock_state().tabs == [@dock.DockTab::File(path=file)])
   assert_true(@dock.active_file(selected.dock_state()) == Some(file))
   assert_true(selected.file_panel.explorer_mode is ExplorerSearch)
-  assert_false(selected.file_panel.tree_open)
+  assert_true(selected.file_panel.tree_open)
   assert_true(
     selected.file_panel.docs.get(file)
     is Some({ review: None, state: TabLoading, .. }),
   )
 
-  // Opening Search again appends the one shared picker. Picking the already
+  // Opening Search again appends the one shared picker. Returning to an
+  // existing picker tab after hiding the tree reopens it; picking the already
   // open file removes that picker and activates the existing file tab.
   let (_, picker) = update(
     dispatch,
@@ -25073,6 +21684,23 @@ test "a Search result fulfills the picker without pinning Search beside the file
     picker.dock_state().tabs ==
     [@dock.DockTab::File(path=file), @dock.DockTab::FilePicker],
   )
+  let (_, back_to_file) = update(
+    dispatch,
+    Dock(TabActivated(@dock.DockTab::File(path=file))),
+    picker,
+  )
+  let (_, tree_closed) = update(
+    dispatch,
+    FileEditor(@fileeditor.ToggleTree),
+    back_to_file,
+  )
+  assert_false(tree_closed.file_panel.tree_open)
+  let (_, picker) = update(
+    dispatch,
+    Dock(TabActivated(@dock.DockTab::FilePicker)),
+    tree_closed,
+  )
+  assert_true(picker.file_panel.tree_open)
   let (_, reused) = update(
     dispatch,
     FileEditor(SearchMatchSelected(path=path.0, range~)),
@@ -25082,6 +21710,7 @@ test "a Search result fulfills the picker without pinning Search beside the file
   assert_true(reused.dock_state().tabs == [@dock.DockTab::File(path=file)])
   assert_true(@dock.active_file(reused.dock_state()) == Some(file))
   assert_true(reused.file_panel.explorer_mode is ExplorerSearch)
+  assert_true(reused.file_panel.tree_open)
 }
 
 ///|
@@ -25268,11 +21897,17 @@ test "full-screen modals hide the native view and closing restores it" {
   // Setup API owns the whole screen too. The browser is a native view above
   // the HTML shell, so opening the modal must hide it; dismissing the modal
   // then re-measures and restores the active Browser tab.
-  let (_, setup) = update(dispatch, OpenApiSetup, restored)
-  assert_true(setup.api_setup_open)
+  let (_, setup) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ApiSetupRequested(identity=restored.composer_input().identity),
+    ),
+    restored,
+  )
+  assert_true(setup.api_setup.is_open())
   assert_true(setup.browser_pane.shown is None)
   let (_, setup_closed) = update(dispatch, DismissApiSetup, setup)
-  assert_false(setup_closed.api_setup_open)
+  assert_false(setup_closed.api_setup.is_open())
   let (_, setup_restored) = update(
     dispatch,
     BrowserPaneMeasured(rect~),
@@ -25284,7 +21919,13 @@ test "full-screen modals hide the native view and closing restores it" {
   // popover needs a branch to have a trigger at all, so give the
   // conversation one before opening it.
   let (_, on_branch) = update_dev(dispatch, branch_reply("feature/x"), restored)
-  let (_, detailing) = update(dispatch, ToggleGitDetails, on_branch)
+  let (_, detailing) = update(
+    dispatch,
+    ComposerAction(
+      @composer.GitDetailsToggled(identity=on_branch.composer_input().identity),
+    ),
+    on_branch,
+  )
   assert_true(detailing.browser_pane.shown is None)
   // So do the other two surfaces `view.mbt` appends beside the picker: the
   // archive-discard confirmation and Quick Open.
@@ -25670,127 +22311,6 @@ test "file context inherits the conversation model and its reasoning family" {
 }
 
 ///|
-#derive(Eq)
-priv struct PendingReviewContext {
-  owner : @interop.ConversationIdentity
-  navigation : Int32
-  selection : @mention_context.ReviewChanges
-}
-
-///|
-fn PendingReviewContext::is_current(
-  self : PendingReviewContext,
-  model : Model,
-) -> Bool {
-  let ctx = file_ctx(model)
-  self.owner == ctx.owner &&
-  self.navigation == model.file_panel.file_link_generation &&
-  ctx
-  .root()
-  .map(root => if ctx.owner is @interop.Cloud(..) { "." } else { root.path }) ==
-  Some(self.selection.source.workspace)
-}
-
-///|
-fn open_review_context(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-  selection : @mention_context.ReviewChanges,
-) -> (@cmd.Cmd, Model) {
-  let ctx = file_ctx(model)
-  let owner = ctx.owner
-  guard ctx
-    .root()
-    .map(root => if ctx.owner is @interop.Cloud(..) { "." } else { root.path }) ==
-    Some(selection.source.workspace) else {
-    return model.notify_notice(dispatch, ReviewSelectionUnavailable)
-  }
-  if model.file_panel.changes
-    is @fileeditor.ChangeListReady(refreshing=false, ..) {
-    return open_loaded_review_context(dispatch, model, selection)
-  }
-  // Opening Changes starts (or joins) its normal owner/generation-fenced
-  // inventory load. Keep the target separately until the authoritative reply
-  // arrives; the viewer's reveal state requires an already-open document.
-  let (command, opened) = open_explorer(dispatch, model, ExplorerChanges)
-  (
-    command,
-    {
-      ..opened,
-      pending_review_context: Some({
-        owner,
-        navigation: opened.file_panel.file_link_generation,
-        selection,
-      }),
-    },
-  )
-}
-
-///|
-fn finish_review_context_load(
-  dispatch : @cmd.Emit[Msg],
-  msg : @fileeditor.Msg,
-  before : @fileeditor.State,
-  model : Model,
-) -> (@cmd.Cmd, Model) {
-  guard model.pending_review_context is Some(pending) &&
-    pending.is_current(model) else {
-    return (@cmd.none, model)
-  }
-  let (owner, generation, error) = match msg {
-    ChangesLoaded(owner~, generation~, ..) => (owner, generation, None)
-    ChangesFailed(owner~, generation~, message~) =>
-      (owner, generation, Some(message))
-    _ => return (@cmd.none, model)
-  }
-  // A coalesced refresh is still loading. Stale/duplicate replies cannot
-  // complete a newer jump, and an intermediate empty list is not deletion.
-  guard before.owner == Some(owner) &&
-    pending.owner == owner &&
-    before.changes_generation == generation &&
-    model.file_panel.changes_generation == generation &&
-    before.changes
-    is (ChangeListLoading(_) | ChangeListReady(refreshing=true, ..)) else {
-    return (@cmd.none, model)
-  }
-  let model = { ..model, pending_review_context: None, }
-  if error is Some(message) {
-    return model.notify_notice(dispatch, ReviewLoadFailed(message))
-  }
-  open_loaded_review_context(dispatch, model, pending.selection)
-}
-
-///|
-fn open_loaded_review_context(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-  selection : @mention_context.ReviewChanges,
-) -> (@cmd.Cmd, Model) {
-  guard model.file_panel.changes
-    is @fileeditor.ChangeListReady(files~, refreshing=false, ..) &&
-    files.search_by(change => {
-      change.path.0 == selection.source.file &&
-      change.original_path.map(path => path.0) == selection.source.original_file
-    })
-    is Some(index) else {
-    return model.notify_notice(dispatch, ReviewSelectionUnavailable)
-  }
-  let (command, opened) = update_msg(
-    dispatch,
-    FileEditor(@fileeditor.ChangedFileSelected(files[index])),
-    model,
-  )
-  (
-    command,
-    {
-      ..opened,
-      right_panel_open: true,
-      file_panel: opened.file_panel.with_review_context_reveal(selection),
-    },
-  )
-}
-
-///|
 fn Model::test_resolve_editor(self : Model, path : String) -> Model {
   let owner = file_ctx(self).owner
   let (_, model) = update(
@@ -25950,43 +22470,4 @@ fn open_host_import(
       navigation: { ..model.navigation, phase: Waiting, sessions: None, },
     },
   )
-}
-
-///|
-test "Windows keeps a prepared restart retryable when Proton owns the quit" {
-  let dispatch = test_dispatch()
-  let starting = {
-    ..test_model(),
-    update_ux: RestartingForUpdate(version="0.2.0"),
-  }
-  for
-    reply in [
-      @protocol.ApplyUpdateReply::RestartRequested,
-      RetryRestart(reason="busy"),
-    ] {
-    let (_, after) = update(dispatch, UpdateRestartReply(reply), starting)
-    assert_true(after.update_ux is UpdateReady(version="0.2.0"))
-    assert_eq(
-      after.notifications.length(),
-      if reply is RetryRestart(..) {
-        1
-      } else {
-        0
-      },
-    )
-    let (_, stale) = update(dispatch, UpdateRestartReply(reply), after)
-    assert_eq(stale.notifications.length(), after.notifications.length())
-  }
-  let (_, reopened) = update(
-    dispatch,
-    UpdateCheckFinished(
-      result=CheckInstallInterrupted(version="0.2.0"),
-      explicit=false,
-    ),
-    test_model(),
-  )
-  assert_true(
-    reopened.update_ux is UpdateAvailable(version="0.2.0", installable=true),
-  )
-  assert_eq(reopened.notifications.length(), 1)
 }

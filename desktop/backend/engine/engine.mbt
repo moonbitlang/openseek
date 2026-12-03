@@ -73,10 +73,6 @@ priv struct ServeEngine {
   // reaper (idle.mbt) stops an engine whose stamp is old enough; the reaper's
   // own job probe is the one exchange that leaves it alone.
   mut last_activity_ms : Int64
-  // The engine's latest `mcp_status` — what this process holds of its MCP
-  // servers, as it last said. `None` until its first report, which comes
-  // once it has connected them.
-  mut mcp_status : @wire.McpStatus?
 }
 
 ///|
@@ -1479,6 +1475,11 @@ async fn engine_process_env(
   } else {
     env.remove("OPENSEEK_API_URL")
   }
+  if config.web_search_url is Some(url) {
+    env["OPENSEEK_WEB_SEARCH_URL"] = url
+  } else {
+    env.remove("OPENSEEK_WEB_SEARCH_URL")
+  }
   if config.telemetry_headers {
     env["OPENSEEK_TELEMETRY_HEADERS"] = "1"
   } else {
@@ -1648,10 +1649,6 @@ async fn start_serve_engine(
     .write_object_end()
   }
   manager.mcp.current_engine_id = Some(engine_id)
-  // No registration event arrives when this launch has no configuration.
-  if manager.mcp.server is None && !mcp_configured(config, env) {
-    manager.mcp.errors.clear()
-  }
   let engine : ServeEngine = {
     session_key: config.session,
     session_root: config.session_root,
@@ -1679,7 +1676,6 @@ async fn start_serve_engine(
     queued_runs: [],
     job_requests: Map([]),
     last_activity_ms: @async.now(),
-    mcp_status: None,
   }
   startup_engine = Some(engine)
   // Spawned before the handle is reachable from any request, so stdin has an
@@ -1903,12 +1899,9 @@ async fn ServeEngine::consume(
             }
             manager.mcp.errors[path] = error
           }
-          // Kept for `mcp.status`, and still forwarded: a page showing this
-          // conversation's status reads it again when it sees one. Its
-          // configs are what this engine made of each file, which replace
+          // Its configs are what this engine made of each file, which replace
           // the failures earlier engines reported.
-          Some(McpStatus(status~)) => {
-            engine.mcp_status = Some(status)
+          Some(McpStatus(status~)) =>
             if manager.mcp.current_engine_id == Some(engine.id) {
               let errors : Map[String, String] = Map([])
               for config in status.configs {
@@ -1918,7 +1911,6 @@ async fn ServeEngine::consume(
               }
               manager.mcp.errors = errors
             }
-          }
           Some(PredictionResult(source_sequence~, outcome~)) => {
             if outcome is Completed(..) {
               sink(
@@ -2395,7 +2387,6 @@ fn test_serve_engine(
     queued_runs: [],
     job_requests: Map([]),
     last_activity_ms,
-    mcp_status: None,
   }
 }
 
@@ -3063,6 +3054,7 @@ async test "native engine env has one authoritative bundled moon path" {
     api_key: "k",
     key_env: "DEEPSEEK",
     api_url: None,
+    web_search_url: None,
     telemetry_headers: false,
     model: "m",
     context_window: None,
@@ -3079,13 +3071,21 @@ async test "native engine env has one authoritative bundled moon path" {
   assert_eq(env["OPENSEEK_THINKING"], "high")
   assert_eq(env["DEEPSEEK"], "k")
   assert_eq(env.get("OPENSEEK_TELEMETRY_HEADERS"), None)
+  assert_eq(env.get("OPENSEEK_WEB_SEARCH_URL"), None)
   let proxy_url = "https://seekmoon.moonbitlang.com/v1/deepseek/chat/completions"
+  let search_url = "https://seekmoon.moonbitlang.com/v1/deepseek/tools/search"
   let m365_env = engine_process_env(
-    { ..config, api_url: Some(proxy_url), telemetry_headers: true, },
+    {
+      ..config,
+      api_url: Some(proxy_url),
+      web_search_url: Some(search_url),
+      telemetry_headers: true,
+    },
     Some(runtime),
     source~,
   )
   assert_eq(m365_env.get("OPENSEEK_TELEMETRY_HEADERS"), Some("1"))
+  assert_eq(m365_env.get("OPENSEEK_WEB_SEARCH_URL"), Some(search_url))
   // A GLM run's key travels in GLM, and the resolved variable — not a
   // hardcoded DEEPSEEK — is what the process env honors.
   let glm_env = engine_process_env(
@@ -3287,6 +3287,7 @@ async test "engine startup rolls back follower on pre-spawn failure" {
     api_key: "test",
     key_env: "DEEPSEEK",
     api_url: None,
+    web_search_url: None,
     telemetry_headers: false,
     model: "test",
     context_window: None,
@@ -3407,6 +3408,7 @@ fn pump_test_config(session : String) -> RunConfig {
     api_key: "test",
     key_env: "DEEPSEEK",
     api_url: None,
+    web_search_url: None,
     telemetry_headers: false,
     model: "test",
     context_window: None,

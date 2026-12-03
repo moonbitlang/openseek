@@ -112,7 +112,7 @@ fn settings_section_component(
           state.map(Model::codex_project_adoption_pending),
           (status, locale, channel, adopting) => {
             @ui.form_section(
-              icon_extensions,
+              icon=@icons.icon_terminal_circle,
               "Codex",
               codex_account_rows(dispatch, status, locale, channel, adopting),
             )
@@ -135,7 +135,7 @@ fn settings_section_component(
         (
           @html.div(class="page-subtitle", @settings.text(api.locale, subtitle)),
           @ui.form_section(
-            icon_key,
+            icon=icon_key,
             "API",
             api_settings_rows(dispatch, api, id_prefix="settings-api"),
           ),
@@ -155,7 +155,7 @@ fn settings_section_component(
         locale,
         (account, user, desktop, busy, locale) => {
           @ui.form_section(
-            @icons.icon_account,
+            icon=@icons.icon_account,
             section.label(locale),
             settings_account_rows(
               dispatch, account, user, desktop, busy, locale,
@@ -203,10 +203,10 @@ fn settings_section_component(
       locale.view4(
         state.map(m => m.app_version),
         state.map(m => m.fps_overlay_enabled),
-        state.map(m => m.update_ux),
-        (locale, app_version, fps_overlay_enabled, update_ux) => {
+        state.map(m => m.self_update),
+        (locale, app_version, fps_overlay_enabled, self_update) => {
           @html.fragment([
-            settings_updates_group(dispatch, locale, app_version, update_ux),
+            settings_updates_group(dispatch, locale, app_version, self_update),
             settings_diagnostics_group(dispatch, locale, fps_overlay_enabled),
           ])
         },

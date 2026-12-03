@@ -159,6 +159,24 @@ fn format_cny(amount : Double) -> String {
 }
 
 ///|
+/// Convert a CNY decimal amount into `openseek-api`'s fixed-point units
+/// (`100_000_000` units per CNY) so headroom comparisons avoid IEEE-754 drift.
+fn cny_to_units(amount : Double) -> Int64 {
+  (amount * 100_000_000.0).round().to_int64()
+}
+
+///|
+/// Format available CNY credits or remaining cap headroom while keeping
+/// positive sub-cent amounts visibly distinct from zero.
+fn format_credit_cny(amount : Double) -> String {
+  if amount > 0.0 && (amount * 100.0).round().to_int64() == 0L {
+    "<¥0.01"
+  } else {
+    format_cny(amount)
+  }
+}
+
+///|
 /// An amount as money: two decimals, with the symbol for CNY/USD and the ISO
 /// code for anything else.
 fn format_balance_amount(amount : @protocol.ApiBalanceAmount) -> String {
@@ -190,6 +208,25 @@ fn quota_period_label(
 }
 
 ///|
+extern "js" fn format_expiry_timestamp_in_zone(
+  value : String,
+  locale : String,
+  time_zone : String,
+) -> String =
+  #| (value, locale, timeZone) => {
+  #|   const date = new Date(value);
+  #|   if (!Number.isFinite(date.getTime())) return value;
+  #|   const options = { dateStyle: "medium", timeStyle: "short" };
+  #|   if (timeZone) options.timeZone = timeZone;
+  #|   return new Intl.DateTimeFormat(locale, options).format(date);
+  #| }
+
+///|
+fn format_expiry_timestamp(value : String, locale : String) -> String {
+  format_expiry_timestamp_in_zone(value, locale, "")
+}
+
+///|
 fn quota_window_exhausted(window : @protocol.ApiQuotaWindow) -> Bool {
   window.limit is Some(limit) && window.used >= limit
 }
@@ -203,24 +240,43 @@ fn format_quota(
     return (@settings.text(locale, QuotaDisabled), true)
   }
   let parts : Array[String] = []
-  let mut exhausted = false
+  let mut credits_exhausted = false
+  let mut cap_exhausted = false
+  if quota.credits is Some(credits) {
+    let amount = format_credit_cny(credits.available_cny)
+    if credits.available_cny <= 0.0 {
+      credits_exhausted = true
+      parts.push(@settings.text(locale, QuotaAvailableCredits(amount)))
+    } else if credits.next_expires_at is Some(timestamp) {
+      let expiry = format_expiry_timestamp(timestamp, locale.tag())
+      parts.push(
+        @settings.text(locale, QuotaAvailableCreditsWithExpiry(amount, expiry)),
+      )
+    } else {
+      parts.push(@settings.text(locale, QuotaAvailableCredits(amount)))
+    }
+  }
   for window in quota.windows {
     let label = quota_period_label(locale, window.period)
     match window.limit {
       Some(limit) => {
         if window.used >= limit {
-          exhausted = true
+          cap_exhausted = true
         }
         parts.push("\{label} \{format_cny(window.used)} / \{format_cny(limit)}")
       }
       None =>
-        parts.push(
-          "\{label} \{format_cny(window.used)} (\{@settings.text(locale, QuotaUnlimited)})",
-        )
+        if quota.credits is None {
+          parts.push(
+            "\{label} \{format_cny(window.used)} (\{@settings.text(locale, QuotaUnlimited)})",
+          )
+        }
     }
   }
   let summary = parts.join(" · ")
-  if exhausted {
+  if credits_exhausted {
+    ("\{summary} — \{@settings.text(locale, BalanceExhausted)}", true)
+  } else if cap_exhausted {
     ("\{summary} — \{@settings.text(locale, QuotaLimitReached)}", true)
   } else {
     (summary, false)
@@ -252,15 +308,26 @@ fn balance_warning(
 }
 
 ///|
+priv struct LowHeadroom {
+  units : Int64
+  amount : Double
+  period : @protocol.ApiQuotaPeriod?
+}
+
+///|
 /// The composer's warning for a MoonBit 365 proxy quota, if one is due.
-/// Checks longest-lived windows first (Total -> Monthly -> Weekly -> FiveHour),
-/// matching `openseek-api`'s admission order.
+/// Checks access, available credits, and longest-lived spending caps first
+/// (Credits -> Total -> Monthly -> Weekly -> FiveHour), matching
+/// `openseek-api`'s admission order.
 fn quota_warning(
   locale : @i18n.Locale,
   quota : @protocol.ApiQuota,
 ) -> @settings.Message? {
   if !quota.enabled {
     return Some(QuotaDisabledNotice)
+  }
+  if quota.credits is Some(credits) && credits.available_cny <= 0.0 {
+    return Some(ExhaustedCreditsNotice)
   }
   for
     period in (
@@ -271,21 +338,48 @@ fn quota_warning(
       return Some(ExhaustedQuotaNotice(quota_period_label(locale, period)))
     }
   }
-  let mut tightest : (@protocol.ApiQuotaPeriod, Double)? = None
+  let low_threshold_units = cny_to_units(LowBalanceCny)
+  let mut tightest : LowHeadroom? = match quota.credits {
+    Some(credits) => {
+      let units = cny_to_units(credits.available_cny)
+      if units < low_threshold_units {
+        Some({ units, amount: credits.available_cny, period: None, })
+      } else {
+        None
+      }
+    }
+    None => None
+  }
   for window in quota.windows {
     if window.limit is Some(limit) {
-      let remaining = limit - window.used
-      if remaining < LowBalanceCny {
-        match tightest {
-          Some((_, best)) if remaining >= best => ()
-          _ => tightest = Some((window.period, remaining))
+      let units = cny_to_units(limit) - cny_to_units(window.used)
+      if units < low_threshold_units {
+        let is_tighter = match tightest {
+          Some(best) => units < best.units
+          None => true
+        }
+        if is_tighter {
+          tightest = Some({
+            units,
+            amount: limit - window.used,
+            period: Some(window.period),
+          })
         }
       }
     }
   }
-  tightest.map(entry => {
-    LowQuotaNotice(quota_period_label(locale, entry.0), format_cny(entry.1))
-  })
+  match tightest {
+    None => None
+    Some({ period: None, amount, .. }) =>
+      Some(LowCreditsNotice(format_credit_cny(amount)))
+    Some({ period: Some(period), amount, .. }) =>
+      Some(
+        LowQuotaNotice(
+          quota_period_label(locale, period),
+          format_credit_cny(amount),
+        ),
+      )
+  }
 }
 
 ///|

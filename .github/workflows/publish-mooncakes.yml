@@ -1,0 +1,113 @@
+name: Publish Mooncakes
+
+run-name: Publish ${{ inputs.module }} to mooncakes by @${{ github.actor }}
+
+# Bump the target module's moon.mod version first, then dispatch this workflow.
+# When a module depends on another workspace member (for example root ->
+# protocol/editor, or inspect/openseek_tui -> root), publish the dependency first.
+on:
+  workflow_dispatch:
+    inputs:
+      module:
+        description: Module to publish to mooncakes
+        required: true
+        type: choice
+        options:
+          - root
+          - protocol
+          - editor
+          - connectors
+          - github_workspace
+          - moon_workspace
+          - tools_sdk
+          - inspect
+          - openseek_tui
+
+concurrency:
+  group: publish-mooncakes-${{ inputs.module }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish ${{ inputs.module }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        if: inputs.module != 'editor'
+        with:
+          node-version: 22
+
+      - name: Set up MoonBit
+        uses: ./.github/actions/setup-moonbit
+        with:
+          working-directory: ${{ inputs.module == 'editor' && 'editor' || '.' }}
+          update: ${{ (inputs.module == 'editor' || inputs.module == 'inspect' || inputs.module == 'openseek_tui') && 'true' || 'false' }}
+
+      # The editor uses its scoped editor/moon.work to keep Proton setup out of
+      # this job, mirroring the editor CI gate.
+      - name: Prepublish check (editor)
+        if: inputs.module == 'editor'
+        working-directory: editor
+        run: |
+          moon check --target all --warn-list +73 --deny-warn
+          moon test --target all
+
+      # Build exactly what would be published, on its own against the registry,
+      # before anything is uploaded.
+      - name: Prepublish check (inspect)
+        if: inputs.module == 'inspect'
+        run: |
+          set -euo pipefail
+          staged="$RUNNER_TEMP/inspect"
+          node scripts/publish.mjs inspect --stage-only "$staged"
+          cd "$staged"
+          export MOON_WORK=off
+          moon update
+          moon check --target wasm --deny-warn
+          moon test --target wasm
+          moon build --target wasm --release
+
+      - name: Prepublish check (openseek_tui)
+        if: inputs.module == 'openseek_tui'
+        run: |
+          set -euo pipefail
+          staged="$RUNNER_TEMP/openseek_tui"
+          node scripts/publish.mjs openseek_tui --stage-only "$staged"
+          cd "$staged"
+          export MOON_WORK=off
+          moon update
+          moon check --target native --deny-warn
+          moon test --target native
+          moon check --target wasm --deny-warn
+          moon test --target wasm
+          moon build --target wasm --release .
+          moon run --target wasm --release . -- --help
+          moon cram test tests/cram
+
+      - name: Publish
+        env:
+          SECRET: ${{ secrets.MOONCAKES_MOONBITLANG_TOKEN }}
+          TARGET_MODULE: ${{ inputs.module }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SECRET" ]]; then
+            echo "::error::MOONCAKES_MOONBITLANG_TOKEN secret is not set."
+            exit 1
+          fi
+          trap 'rm -f ~/.moon/credentials.json' EXIT
+          umask 077
+          printf '%s\n' "$SECRET" > ~/.moon/credentials.json
+          if [[ "$TARGET_MODULE" == "editor" ]]; then
+            (cd editor && moon publish)
+          else
+            node scripts/publish.mjs "$TARGET_MODULE"
+          fi

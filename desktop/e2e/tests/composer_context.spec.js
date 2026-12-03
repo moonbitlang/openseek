@@ -101,35 +101,36 @@ test('replayed write approvals decode content and preserve unrecognized bodies',
   }
 });
 
-for (const [name, content, allow] of [
-  ['many short lines', 'x\n'.repeat(10_000) + '<script>你好</script>\n', false],
-  ['one long line', 'x '.repeat(20_000) + '<script>你好</script>', true],
-]) {
-  test(`large write approval preserves ${name} without token nodes`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    await app.install();
-    await app.goto();
-    await app.openSession();
-    await page.locator('#task').fill('Start a turn');
-    await page.locator('#send').click();
-    app.notify('agent.approvals', { generation: 1, approvals: [{
-      session: 'session-1', run_id: 'run-e2e', answered: false, id: 'approval-large', tool_name: 'write',
+test('large write approval preserves many short lines and one long line without token nodes', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  await app.goto();
+  await app.openSession();
+  await page.locator('#task').fill('Start a turn');
+  await page.locator('#send').click();
+  let generation = 0;
+  for (const [id, content, allow] of [
+    ['approval-large-lines', 'x\n'.repeat(10_000) + '<script>你好</script>\n', false],
+    ['approval-large-long', 'x '.repeat(20_000) + '<script>你好</script>', true],
+  ]) {
+    app.notify('agent.approvals', { generation: ++generation, approvals: [{
+      session: 'session-1', run_id: 'run-e2e', answered: false, id, tool_name: 'write',
       detail: '/workspace/generated.mbt (overwrite existing source file)',
       body: JSON.stringify({ path: '/workspace/generated.mbt', content }),
     }] });
     const approval = page.locator('.composer-approval');
     const source = approval.locator('.composer-approval-body');
     await expect(source).toBeVisible();
-    expect(await source.textContent()).toBe(content);
+    await expect.poll(() => source.textContent()).toBe(content);
     expect(await source.locator('code').evaluate(el => ({
       elements: el.childElementCount, nodes: el.childNodes.length,
     }))).toEqual({ elements: 0, nodes: 1 });
     await page.locator('#task').fill('Draft while inspecting large content');
     expect(await source.textContent()).toBe(content);
     await approval.getByRole('button', { name: allow ? 'Allow once' : 'Deny', exact: true }).click();
-    await expect.poll(() => app.requests.find(r => r.method === 'agent.approval')?.params.allow).toBe(allow);
-  });
-}
+    await expect.poll(() => app.requests.find(r => r.method === 'agent.approval' && r.params.id === id)?.params.allow).toBe(allow);
+  }
+});
 
 test('Codex shares the question card while approvals retain their disclosure', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
@@ -174,49 +175,53 @@ test('Codex shares the question card while approvals retain their disclosure', a
   await expect.poll(() => app.requests.filter(r => r.method === 'codex.server_request.respond').length).toBe(2);
 });
 
-for (const expanded of [false, true]) {
-  test(`Codex request retains its ${expanded ? 'expanded' : 'collapsed'} state when an earlier request resolves`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    app.codexModels = [{ id: 'gpt-5.4-codex', displayName: 'GPT-5.4 Codex', isDefault: true,
-      defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: 'Balanced' }] }];
-    await app.install();
-    await app.goto();
-    await page.getByRole('button', { name: 'Model', exact: true }).click();
-    await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
-    await expect(page.locator('#task')).toHaveAttribute('placeholder', /Ask Codex/);
-    await expect(page.locator('#task')).toBeEnabled();
-    await page.locator('#task').fill('Review this project');
-    await page.getByTitle('Send', { exact: true }).click();
-    await expect.poll(() => app.requests.some(r => r.method === 'codex.turn.start')).toBe(true);
-    for (const [index, command] of ['first-command', 'second-command'].entries()) {
-      app.notify('codex.server_request', {
-        response_token: command, request_id: command, generation: index + 2,
-        method: 'item/commandExecution/requestApproval',
-        params: { threadId: 'codex-thread-e2e', command, cwd: '/workspace' },
-      });
-    }
-    const first = page.locator('.codex-request').filter({ hasText: 'first-command' });
-    const second = page.locator('.codex-request').filter({ hasText: 'second-command' });
-    await expect(first).toBeVisible();
-    await expect(second).toBeVisible();
-    const opened = expanded ? second : first;
-    await opened.locator('summary').first().focus();
-    await page.keyboard.press('Enter');
-    await expect(opened).toHaveAttribute('open', '');
-    app.notify('codex.notification', {
-      generation: 4, method: 'serverRequest/resolved',
-      params: { requestId: 'first-command' },
+test('Codex requests retain their expanded and collapsed state when an earlier request resolves', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.codexModels = [{ id: 'gpt-5.4-codex', displayName: 'GPT-5.4 Codex', isDefault: true,
+    defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: 'Balanced' }] }];
+  await app.install();
+  await app.goto();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
+  await expect(page.locator('#task')).toHaveAttribute('placeholder', /Ask Codex/);
+  await expect(page.locator('#task')).toBeEnabled();
+  await page.locator('#task').fill('Review this project');
+  await page.getByTitle('Send', { exact: true }).click();
+  await expect.poll(() => app.requests.some(r => r.method === 'codex.turn.start')).toBe(true);
+  for (const [index, command] of ['first-command', 'second-command', 'third-command'].entries()) {
+    app.notify('codex.server_request', {
+      response_token: command, request_id: command, generation: index + 2,
+      method: 'item/commandExecution/requestApproval',
+      params: { threadId: 'codex-thread-e2e', command, cwd: '/workspace' },
     });
-    await expect(first).toHaveCount(0);
-    await expect(second).toHaveCount(1);
-    if (expanded) await expect(second).toHaveAttribute('open', '');
-    else await expect(second).not.toHaveAttribute('open');
-    await second.locator('summary').first().focus();
-    await page.keyboard.press('Space');
-    if (expanded) await expect(second).not.toHaveAttribute('open');
-    else await expect(second).toHaveAttribute('open', '');
+  }
+  const first = page.locator('.codex-request').filter({ hasText: 'first-command' });
+  const second = page.locator('.codex-request').filter({ hasText: 'second-command' });
+  const third = page.locator('.codex-request').filter({ hasText: 'third-command' });
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await expect(third).toBeVisible();
+  await first.locator('summary').first().focus();
+  await page.keyboard.press('Enter');
+  await expect(first).toHaveAttribute('open', '');
+  await second.locator('summary').first().focus();
+  await page.keyboard.press('Enter');
+  await expect(second).toHaveAttribute('open', '');
+  await expect(third).not.toHaveAttribute('open');
+  app.notify('codex.notification', {
+    generation: 5, method: 'serverRequest/resolved',
+    params: { requestId: 'first-command' },
   });
-}
+  await expect(first).toHaveCount(0);
+  await expect(second).toHaveAttribute('open', '');
+  await expect(third).not.toHaveAttribute('open');
+  await second.locator('summary').first().focus();
+  await page.keyboard.press('Space');
+  await expect(second).not.toHaveAttribute('open');
+  await third.locator('summary').first().focus();
+  await page.keyboard.press('Space');
+  await expect(third).toHaveAttribute('open', '');
+});
 
 test('a running composer keeps the follow-up draft usable beside an editor and a terminal', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 700 });

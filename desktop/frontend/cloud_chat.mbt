@@ -353,7 +353,11 @@ fn update_cloud(
         cloud.retired.contains(session) => model.delete_confirm.close()
       other => other
     },
-    api_setup_open: model.api_setup_open && !(message is @cloud.Create),
+    api_setup: if message is @cloud.Create {
+      model.api_setup.close()
+    } else {
+      model.api_setup
+    },
     conversation_rename: match model.conversation_rename {
       Some(rename) if rename.id.source() is @conversation.CloudLive &&
         (

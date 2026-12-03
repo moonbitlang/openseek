@@ -187,43 +187,38 @@ async fn Service::answer(self : Service, input : Json) -> Json {
       ..
     } => {
       let turn = self.question_inputs
-      let action = if server == "seekmoon" &&
+      let output = if server == "seekmoon" &&
         tool == "ask_user" &&
         self.ask_user is Some(ask) {
         try {
           let payload : @protocol.AskUserPayload = @json.from_json(arguments)
-          @agent_tool.respond(
+          @mcptools.CallOutput(
             @protocol.question_receipt(ask(payload)).stringify(),
           )
         } catch {
-          error => @agent_tool.respond(error.to_string(), is_error=true)
+          error => CallOutput(error.to_string(), is_error=true)
         }
       } else {
-        match
-          self.servers.search_by(configured => {
+        guard self.servers.search_by(configured => {
             configured.config().name() == server
-          }) {
-          Some(index) => self.servers[index].call(tool, arguments)
-          None =>
-            @agent_tool.respond(
-              "no MCP server `\{@agent_tool.brief_line(server, limit=128)}`; list them with `@mcp.search()`",
-              is_error=true,
-            )
+          })
+          is Some(index) else {
+          return deliverable(
+            error_result(
+              "no MCP server `\{brief_name(server, limit=128)}`; list them with `@mcp.search()`",
+            ),
+          )
         }
+        self.servers[index].call(tool, arguments)
       }
-      match action {
-        Respond(output) => {
-          if server == "seekmoon" &&
-            tool == "ask_user" &&
-            !output.is_error &&
-            (@json.parse(output.content) catch { _ => null })
-            is { "status": "pending", "id": String(id), .. } {
-            turn.insert(id + "-result")
-          }
-          deliverable(call_reply(output, image_directory?=self.image_directory))
-        }
-        Control(_) => error_result("MCP tool returned unsupported loop control")
+      if server == "seekmoon" &&
+        tool == "ask_user" &&
+        !output.is_error &&
+        (@json.parse(output.content) catch { _ => null })
+        is { "status": "pending", "id": String(id), .. } {
+        turn.insert(id + "-result")
       }
+      deliverable(call_reply(output, image_directory?=self.image_directory))
     }
     _ =>
       error_result(
@@ -377,7 +372,7 @@ fn list_reply(snapshot : Snapshot, cursor : Int32) -> Json raise InvalidList {
 /// text and listed in `images`, and the script shows it to the model with
 /// `image`. Images are saved under `image_directory`.
 async fn call_reply(
-  output : @agent_tool.ToolOutput,
+  output : @mcptools.CallOutput,
   image_directory? : String,
 ) -> Json {
   let notes : Array[String] = []
@@ -458,6 +453,24 @@ fn deliverable(reply : Json) -> Json {
     )
   } else {
     reply
+  }
+}
+
+///|
+fn brief_name(text : String, limit~ : Int32) -> String {
+  let sanitized = StringBuilder()
+  for ch in text {
+    match ch {
+      '\n' | '\r' | '\t' => sanitized.write_char(' ')
+      '\u{00}'..<='\u{1F}' | '\u{7F}' => ()
+      _ => sanitized.write_char(ch)
+    }
+  }
+  let one = sanitized.to_string().trim()
+  if one.length() <= limit {
+    "\{one}"
+  } else {
+    "\{String::from_iter(one.iter().take(limit))}…"
   }
 }
 

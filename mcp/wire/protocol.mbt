@@ -3,6 +3,21 @@
 pub const ModernVersion = "2026-07-28"
 
 ///|
+/// Preferred legacy MCP revision used when falling back from stateless
+/// discovery or answering an unrecognized legacy client revision.
+pub const LegacyProtocolVersion = "2025-11-25"
+
+///|
+/// Whether `version` is one of the supported legacy MCP revisions. The tool
+/// surface (`tools/list`, `tools/call`) is stable across these revisions.
+pub fn is_supported_legacy_version(version : String) -> Bool {
+  version == LegacyProtocolVersion ||
+  version == "2025-06-18" ||
+  version == "2025-03-26" ||
+  version == "2024-11-05"
+}
+
+///|
 /// Protocol-defined stateless errors identify a stateless peer, even on HTTP 400.
 pub fn modern_error(code : Int32) -> Bool {
   code is (-32020 | -32021 | -32022)

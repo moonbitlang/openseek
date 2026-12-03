@@ -3,36 +3,7 @@ import { CloudHarness } from './support/cloud_harness.js';
 
 const commands = app => app.requests.filter(request => request.method === 'POST' && request.path.endsWith('/commands')).map(request => JSON.parse(request.body));
 
-async function open(page) {
-  const app = new CloudHarness(page);
-  await app.install();
-  await app.goto();
-  await app.open();
-  return app;
-}
-
-test('Cloud /simplify expands its workflow prompt in the existing session', async ({ page }) => {
-  const app = await open(page);
-  const task = page.locator('#task');
-  await task.fill('/simplify');
-  await expect(page.locator('.completion-item').filter({ hasText: '/simplify' })).toBeVisible();
-  await task.press('Enter');
-  await expect(task).toHaveValue('/simplify ');
-  await page.keyboard.type('the parser');
-  expect(commands(app)).toEqual([]);
-  await page.locator('#send').click();
-  await expect.poll(() => commands(app).length).toBe(1);
-  const command = commands(app)[0].command;
-  expect(command.command).toBe('prompt');
-  const content = typeof command.content === 'string' ? command.content : command.content.filter(part => part.type === 'text').map(part => part.text).join('');
-  expect(content).toContain('"@builtin/simplify.mbtx"');
-  expect(content).toContain('Focus: the parser');
-  await expect(task).toHaveValue('');
-  expect(app.requests.filter(request => request.method === 'POST' && request.path === '/v1/sessions')).toHaveLength(0);
-});
-
-
-test('Cloud can continue a checkpoint without overwriting a draft or starting another session', async ({ page }) => {
+test('Cloud continues a checkpoint and expands /simplify in existing sessions', async ({ page }) => {
   const app = new CloudHarness(page);
   app.histories.set(app.sessionIds[0], { generating: false, messages: [
     { task_id: 'first', kind: 'user', data: { content: 'Finish this task' }, created_at: 1 },
@@ -52,4 +23,21 @@ test('Cloud can continue a checkpoint without overwriting a draft or starting an
   expect(commands(app)[0].command).toMatchObject({ command: 'prompt', content: 'Continue the task from the checkpoint summary. Do not redo finished work; take the next step.' });
   await expect(resume).toHaveCount(0);
   expect(app.requests.filter(r => r.method === 'POST' && r.path === '/v1/sessions')).toHaveLength(0);
+
+  await app.open(app.sessionIds[1]);
+  await task.fill('/simplify');
+  await expect(page.locator('.completion-item').filter({ hasText: '/simplify' })).toBeVisible();
+  await task.press('Enter');
+  await expect(task).toHaveValue('/simplify ');
+  await page.keyboard.type('the parser');
+  expect(commands(app)).toHaveLength(1);
+  await page.locator('#send').click();
+  await expect.poll(() => commands(app).length).toBe(2);
+  const command = commands(app)[1].command;
+  expect(command.command).toBe('prompt');
+  const content = typeof command.content === 'string' ? command.content : command.content.filter(part => part.type === 'text').map(part => part.text).join('');
+  expect(content).toContain('"@builtin/simplify.mbtx"');
+  expect(content).toContain('Focus: the parser');
+  await expect(task).toHaveValue('');
+  expect(app.requests.filter(request => request.method === 'POST' && request.path === '/v1/sessions')).toHaveLength(0);
 });

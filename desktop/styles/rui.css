@@ -58,7 +58,7 @@
 /* Opt-in to the shared menu styles without changing RUI's popup or navigation. */
 .menu-surface[data-slot="select-content"] {
   --rui-border: var(--color-border);
-  --rui-popover: var(--color-bg-surface);
+  --rui-popover: var(--color-bg-select-option);
   box-shadow: var(--shadow-surface) !important;
 }
 
@@ -75,8 +75,12 @@
   overflow-wrap: anywhere;
 }
 
-.menu-option[data-slot="select-item"][aria-selected="true"]:not(:disabled) {
-  --rui-menu-item-bg: var(--color-bg-subtle);
+.menu-option[data-slot="select-item"][aria-selected="true"] {
+  --rui-menu-item-bg: transparent;
+}
+
+.menu-option[data-slot="select-item"]:not(:disabled):not([aria-disabled="true"]):hover {
+  --rui-menu-item-bg: var(--color-bg-select-option-hover);
 }
 
 .menu-option[data-slot="select-item"] > [data-slot="select-item-indicator"] {

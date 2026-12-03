@@ -8,7 +8,7 @@ import {
   "moonbitlang/x@0.5.9",
   "moonbitlang/jsonl@0.2.1",
   "moonbitlang/openseek_protocol@0.5.0",
-  "moonbit-community/rabbita@0.17.2",
+  "moonbit-community/rabbita@0.18.0",
   "moonbit-community/office-viewer@0.3.1",
   "moonbitlang/editor@0.4.6",
   "moonbitlang/workflow@0.11.1",

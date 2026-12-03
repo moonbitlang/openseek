@@ -843,16 +843,25 @@ test "the launch mode toggles only before the conversation begins" {
     ..test_conversation(),
     workspace: Project(root=workspace),
   })
-  let (_, on) = update(dispatch, ToggleWorktreeMode, model)
+  let toggle = fn(m : Model) {
+    update(
+      dispatch,
+      ComposerAction(
+        @composer.WorktreeModeToggled(identity=m.composer_input().identity),
+      ),
+      m,
+    )
+  }
+  let (_, on) = toggle(model)
   assert_true(on.active().worktree_mode)
   // The chip decides only this conversation. The workspace's own default
   // for future chats is a durable setting edited on its settings page, and
   // the chip must not silently rewrite it.
   assert_true(on.dev().workspace_settings.is_empty())
   // Replaying the same event from the same model is pure.
-  let (_, replayed) = update(dispatch, ToggleWorktreeMode, model)
+  let (_, replayed) = toggle(model)
   assert_true(replayed.active().worktree_mode)
-  let (_, off) = update(dispatch, ToggleWorktreeMode, on)
+  let (_, off) = toggle(on)
   assert_false(off.active().worktree_mode)
   // A begun conversation keeps its environment; the toggle is inert.
   let begun = test_model().replace_conversation({
@@ -862,14 +871,14 @@ test "the launch mode toggles only before the conversation begins" {
       { kind: User(content=Content([Text("hi")])), ts: None, sequence: None, },
     ],
   })
-  let (_, still) = update(dispatch, ToggleWorktreeMode, begun)
+  let (_, still) = toggle(begun)
   assert_false(still.active().worktree_mode)
   // A conversation already bound to a worktree has nothing left to choose.
   let bound = test_model().replace_conversation({
     ..test_conversation(),
     workspace: Worktree(project=workspace, name="wt"),
   })
-  let (_, still_bound) = update(dispatch, ToggleWorktreeMode, bound)
+  let (_, still_bound) = toggle(bound)
   assert_false(still_bound.active().worktree_mode)
 }
 
@@ -962,10 +971,15 @@ test "the launch mode stops being a choice once a placement is in flight" {
       },
       { ..composing, run: Starting(submission_id="s-1"), },
     ] {
+    let pinned_model = test_model().replace_conversation(pinned)
     let (_, kept) = update(
       dispatch,
-      ToggleWorktreeMode,
-      test_model().replace_conversation(pinned),
+      ComposerAction(
+        @composer.WorktreeModeToggled(
+          identity=pinned_model.composer_input().identity,
+        ),
+      ),
+      pinned_model,
     )
     assert_true(kept.active().worktree_mode)
     // And the typed component state says which mode is being established
@@ -977,10 +991,15 @@ test "the launch mode stops being a choice once a placement is in flight" {
     assert_false(control.enabled)
   }
   // Still a choice while nothing is out.
+  let composing_model = test_model().replace_conversation(composing)
   let (_, free) = update(
     dispatch,
-    ToggleWorktreeMode,
-    test_model().replace_conversation(composing),
+    ComposerAction(
+      @composer.WorktreeModeToggled(
+        identity=composing_model.composer_input().identity,
+      ),
+    ),
+    composing_model,
   )
   assert_false(free.active().worktree_mode)
   guard test_model().worktree_control(composing) is Some(offered) else {
@@ -1025,7 +1044,13 @@ test "a worktree the registry says is bound closes the choice" {
     ],
   }
   assert_false(bound.can_choose_launch_mode(composing))
-  let (_, kept) = update(dispatch, ToggleWorktreeMode, bound)
+  let (_, kept) = update(
+    dispatch,
+    ComposerAction(
+      @composer.WorktreeModeToggled(identity=bound.composer_input().identity),
+    ),
+    bound,
+  )
   assert_true(kept.active().worktree_mode)
   // An unloaded registry is not evidence of binding: the mode is a local
   // preference the create path re-reads when it sends.
@@ -1234,7 +1259,15 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
   assert_true(gone.active().worktree_name() is Some("wt"))
   // Repair does not mutate optimistically: the registry broadcast is the
   // authority for the restored checkout.
-  let (_, repairing) = update(dispatch, RepairWorktree, gone)
+  let (_, repairing) = update(
+    dispatch,
+    ComposerAction(
+      @composer.MissingWorktreeRebuildRequested(
+        identity=gone.composer_input().identity,
+      ),
+    ),
+    gone,
+  )
   assert_true(
     repairing.conversation_placement(repairing.active())
     is Some(@interop.MissingWorktree(name="wt", ..)),
@@ -1267,7 +1300,15 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
   )
   // Repair is inert for a healthy conversation, so a stale click cannot
   // rebuild a worktree that is fine.
-  let (_, noop) = update(dispatch, RepairWorktree, bound)
+  let (_, noop) = update(
+    dispatch,
+    ComposerAction(
+      @composer.MissingWorktreeRebuildRequested(
+        identity=bound.composer_input().identity,
+      ),
+    ),
+    bound,
+  )
   assert_true(noop.active().worktree_name() is Some("wt"))
   assert_true(
     noop.conversation_placement(noop.active())
@@ -1292,7 +1333,15 @@ test "a restored workspace conversation waits for placement before using root" {
   // open review state survive while every host-backed action remains parked.
   assert_eq(file_ctx(unresolved).owner.session(), "desktop-test")
   let generation = unresolved.dev().worktrees_request_generation
-  let (_, retrying) = update(dispatch, RetryWorktreePlacement, unresolved)
+  let (_, retrying) = update(
+    dispatch,
+    ComposerAction(
+      @composer.WorktreePlacementRetried(
+        identity=unresolved.composer_input().identity,
+      ),
+    ),
+    unresolved,
+  )
   assert_eq(retrying.dev().worktrees_request_generation, generation + 1)
   assert_true(retrying.conversation_placement(retrying.active()) is None)
   let (_, loaded) = update_dev(
@@ -1594,7 +1643,13 @@ test "a failed worktree setup is an actionable toast and keeps retry eligible" {
   )
   // And the escape hatch stays open: the toggle still switches the chat back
   // to Local without touching the workspace's own default.
-  let (_, switched) = update(dispatch, ToggleWorktreeMode, rejected)
+  let (_, switched) = update(
+    dispatch,
+    ComposerAction(
+      @composer.WorktreeModeToggled(identity=rejected.composer_input().identity),
+    ),
+    rejected,
+  )
   assert_false(switched.active().worktree_mode)
   assert_true(switched.default_worktree_mode(Local, workspace))
 }
