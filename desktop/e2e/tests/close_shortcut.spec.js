@@ -177,6 +177,26 @@ test('Launcher and dock tabs receive focus out of the composer and Close never c
   expect(app.requests.filter(request => request.method === 'app.close_window')).toEqual([]);
 });
 
+test('Close does not reach the window while the approval picker is open', async ({ page }) => {
+  const app = await installDesktop(page);
+  const requests = method => app.requests.filter(request => request.method === method);
+  const trigger = page.locator('#openseek-approval-picker');
+  const menu = page.locator('#openseek-approval-picker-menu');
+  await trigger.click();
+  await expect(menu).toBeVisible();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await closeFocused(page);
+  expect(requests('app.close_window')).toHaveLength(0);
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toBeFocused();
+  await closeFocused(page);
+  await expect.poll(() => requests('app.close_window').length).toBe(1);
+});
+
 test('Close follows terminal focus and keeps the remaining terminal usable', async ({ page }) => {
   const app = await installDesktop(page);
   const requests = method => app.requests.filter(request => request.method === method);
