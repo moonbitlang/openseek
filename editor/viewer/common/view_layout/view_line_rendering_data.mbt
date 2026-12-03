@@ -15,9 +15,3 @@ pub(all) struct ViewLineRenderingData {
   text_direction : TextDirection
   has_variable_fonts : Bool
 }
-
-///|
-pub extend ViewLineRenderingData with Debug::{to_repr}
-
-///|
-pub extend ViewLineRenderingData with Eq::{equal, not_equal}

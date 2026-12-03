@@ -74,9 +74,7 @@ pub fn LineTokens::with_inserted(Self, Array[InsertedToken]) -> Self
 
 #derive(Eq)
 pub(all) struct TokenMetadata(UInt32)
-pub fn TokenMetadata::equal(Self, Self) -> Bool
 pub fn TokenMetadata::get_class_name(Self) -> String
-pub fn TokenMetadata::not_equal(Self, Self) -> Bool
 pub fn TokenMetadata::to_uint(Self) -> UInt32
 
 type ViewLineTokens

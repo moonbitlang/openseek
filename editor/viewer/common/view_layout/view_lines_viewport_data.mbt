@@ -44,9 +44,3 @@ pub fn ViewportData::decorations_in_viewport(
 ) -> Array[LineDecoration] {
   self.line_decorations.flatten()
 }
-
-///|
-pub extend ViewportData with Debug::{to_repr}
-
-///|
-pub extend ViewportData with Eq::{equal, not_equal}

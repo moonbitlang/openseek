@@ -401,24 +401,6 @@ pub fn DiffEditor::dispose(self : DiffEditor) -> Unit {
 }
 
 ///|
-pub extend DiffEditorLayout with Eq::{equal, not_equal}
-
-///|
-pub extend DiffEditorLayout with Debug::{to_repr}
-
-///|
-pub extend DiffEditorRevealEvent with Eq::{equal, not_equal}
-
-///|
-pub extend DiffEditorRevealEvent with Debug::{to_repr}
-
-///|
-pub extend DiffWordWrap with Eq::{equal, not_equal}
-
-///|
-pub extend DiffWordWrap with Debug::{to_repr}
-
-///|
 /// Attach host-owned controls to each hunk. Replaces previous controls; passing
 /// None removes them. The callback receives the current zero-based hunk index.
 pub fn DiffEditor::set_hunk_action_renderer(

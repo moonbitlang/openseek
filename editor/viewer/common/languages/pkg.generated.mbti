@@ -31,18 +31,12 @@ pub(all) struct CharacterPair {
   open : String
   close : String
 }
-pub fn CharacterPair::equal(Self, Self) -> Bool
-pub fn CharacterPair::not_equal(Self, Self) -> Bool
-pub fn CharacterPair::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CommentRule {
   line_comment : LineCommentRule?
   block_comment : CharacterPair?
 }
-pub fn CommentRule::equal(Self, Self) -> Bool
-pub fn CommentRule::not_equal(Self, Self) -> Bool
-pub fn CommentRule::to_repr(Self) -> @debug.Repr
 
 pub(all) struct FoldingMarkers {
   start : (String) -> Bool
@@ -89,9 +83,6 @@ pub struct LineCommentRule {
   // private fields
 }
 pub fn LineCommentRule::LineCommentRule(String, no_indent? : Bool) -> Self
-pub fn LineCommentRule::equal(Self, Self) -> Bool
-pub fn LineCommentRule::not_equal(Self, Self) -> Bool
-pub fn LineCommentRule::to_repr(Self) -> @debug.Repr
 
 pub struct MarkdownCommentProviderResult {
   blocks : Array[@language.MarkdownCommentBlock]

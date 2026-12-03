@@ -62,27 +62,3 @@ pub(open) trait DocumentDiffProvider {
   /// disposable and never invoke the listener.
   fn on_did_change(Self, () -> Unit) -> @base_common.Disposable
 }
-
-///|
-pub extend DocumentDiff with Debug::{to_repr}
-
-///|
-pub extend DocumentDiff with Eq::{equal, not_equal}
-
-///|
-pub extend DocumentDiffOptions with Debug::{to_repr}
-
-///|
-pub extend DocumentDiffOptions with Eq::{equal, not_equal}
-
-///|
-pub extend DocumentDiffChangeKind with Debug::{to_repr}
-
-///|
-pub extend DocumentDiffChangeKind with Eq::{equal, not_equal}
-
-///|
-pub extend DocumentDiffChange with Debug::{to_repr}
-
-///|
-pub extend DocumentDiffChange with Eq::{equal, not_equal}

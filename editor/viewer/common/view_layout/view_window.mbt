@@ -6,9 +6,3 @@ pub(all) struct LineWindow {
   start : Int32
   end : Int32
 }
-
-///|
-pub extend LineWindow with Debug::{to_repr}
-
-///|
-pub extend LineWindow with Eq::{equal, not_equal}

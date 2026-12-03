@@ -20,9 +20,6 @@ pub(all) enum Language {
   Japanese
   Spanish
 }
-pub fn Language::equal(Self, Self) -> Bool
-pub fn Language::not_equal(Self, Self) -> Bool
-pub fn Language::to_repr(Self) -> @debug.Repr
 
 type Localization
 pub fn Localization::Localization(language? : Language) -> Self
