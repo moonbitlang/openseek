@@ -22,7 +22,6 @@ pub fn Doc::layout(Self, width~ : Int32) -> Array[@surface.Line]
 type Span
 pub fn Span::Span(@displaytext.DisplayText, style? : @style.Style) -> Self
 pub fn Span::plain(String) -> Self
-pub fn Span::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 type Text
@@ -31,7 +30,6 @@ pub fn Text::first_line(Self, width~ : Int32) -> @surface.Line
 pub fn Text::plain(String) -> Self
 pub fn Text::prepend_span(Self, Span) -> Self
 pub fn Text::split_lines(Self) -> Array[Self]
-pub fn Text::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 
