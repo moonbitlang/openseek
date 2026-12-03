@@ -26,7 +26,6 @@ pub(all) enum DocumentChange {
   DocumentDeleted(@common.Uri)
   DocumentChangeFailed(uri~ : @common.Uri, error~ : DocumentError)
 }
-pub fn DocumentChange::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 type DocumentContent
@@ -52,7 +51,6 @@ pub(all) enum DocumentReadResult {
   DocumentReadFailed(DocumentError)
 }
 pub fn DocumentReadResult::to_json(Self) -> @json.Json
-pub fn DocumentReadResult::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for DocumentReadResult
 
 #derive(@debug.Debug)
@@ -76,7 +74,6 @@ pub fn DocumentSnapshot::offset_at_position(Self, @common.Position) -> Int32
 pub fn DocumentSnapshot::position_at_offset(Self, Int32) -> @common.Position
 pub fn DocumentSnapshot::slice(Self, @common.OffsetRange) -> String
 pub fn DocumentSnapshot::to_json(Self) -> @json.Json
-pub fn DocumentSnapshot::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for DocumentSnapshot
 
 #derive(@debug.Debug)
@@ -179,10 +176,7 @@ pub(all) enum WorkspaceEntryKind {
   File
   Directory
 }
-pub fn WorkspaceEntryKind::equal(Self, Self) -> Bool
 pub fn WorkspaceEntryKind::from_string(String) -> Self?
-pub fn WorkspaceEntryKind::not_equal(Self, Self) -> Bool
-pub fn WorkspaceEntryKind::to_repr(Self) -> @debug.Repr
 pub fn WorkspaceEntryKind::to_string(Self) -> String
 
 #derive(@debug.Debug)
@@ -190,7 +184,6 @@ pub(all) enum WorkspaceResolveResult {
   WorkspaceResolved(WorkspaceStat)
   WorkspaceResolveError(FileSystemProviderError)
 }
-pub fn WorkspaceResolveResult::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct WorkspaceStat {
@@ -199,7 +192,6 @@ pub(all) struct WorkspaceStat {
   kind : WorkspaceEntryKind
   children : Array[WorkspaceStat]?
 }
-pub fn WorkspaceStat::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 
