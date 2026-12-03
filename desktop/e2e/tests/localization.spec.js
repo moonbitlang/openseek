@@ -114,7 +114,7 @@ test('system language switching preserves palette IME, focus and editor contents
   await input.press('Enter');
   await expect(input).toBeHidden();
   await expect.poll(() => app.requests.some(request => request.method === 'fs.read_file' && request.params?.path === '/workspace/src/main.mbt')).toBe(true);
-  const viewer = page.locator('.moonbit-code-editor[aria-label]').first();
+  const viewer = page.locator('section[aria-label]:has(.view-lines)').first();
   await expect(viewer).toBeVisible();
   const zhLabel = await viewer.getAttribute('aria-label');
   const source = await page.locator('.view-lines').first().innerText();

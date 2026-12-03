@@ -6,7 +6,11 @@ test('a host built for another protocol revision is reported once and not retrie
   app.hostProtocol = 0;
   await app.install();
   await app.goto();
-  await expect(page.locator('.run-status:has(.run-dot.danger)').first()).toBeVisible();
+  await expect.poll(() => app.ticketRequests.length).toBeGreaterThan(0);
+  await expect(page.locator('section.portal')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('.portal-card h2')).toBeVisible();
+  await expect(page.locator('.portal-card p').first()).toBeVisible();
+  await expect(page.locator('.portal-card .button.primary')).toHaveCount(0);
   const tickets = app.ticketRequests.length;
   // A dropped connection would request a new ticket within its backoff.
   await page.waitForTimeout(2000);

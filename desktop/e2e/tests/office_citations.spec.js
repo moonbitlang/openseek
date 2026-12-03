@@ -58,7 +58,8 @@ test('PDF citations open the exact physical page from inline badges, cards and s
   await citation(3).click();
   await expect(second).toHaveClass(/office-citation-target/);
   await citation(4).click();
-  await expect(page.locator('.file-panel-error')).toBeVisible();
+  await expect(page.locator('.file-panel-error')).not.toHaveClass(/\bempty\b/);
+  await expect(page.locator('.file-panel-error')).not.toBeEmpty();
   await expect(page.locator('#openseek-office-surface')).toBeVisible();
   expect(app.requests.filter(r => r.method === 'host.open_path').every(r => !r.params.path.includes('#'))).toBe(true);
 });
@@ -82,7 +83,8 @@ test('Word citations highlight a proven source paragraph and a unique heading wi
   await expect(page.locator('.mention-chip')).toHaveCount(0);
   await capture(page, 'office-citation-word.png');
   await page.locator('.citation[data-citation="3"] button').click();
-  await expect(page.locator('.file-panel-error')).toBeVisible();
+  await expect(page.locator('.file-panel-error')).not.toHaveClass(/\bempty\b/);
+  await expect(page.locator('.file-panel-error')).not.toBeEmpty();
   await expect(page.locator('.office-citation-target')).toHaveCount(0);
 });
 
@@ -110,7 +112,8 @@ test('Excel citation cards switch worksheets and highlight only the exact cited 
   await expect(page.locator('.office-selection-preview')).toBeHidden();
   await expect(page.locator('.mention-chip')).toHaveCount(0);
   await page.locator('.citation[data-citation="3"] button').click();
-  await expect(page.locator('.file-panel-error')).toBeVisible();
+  await expect(page.locator('.file-panel-error')).not.toHaveClass(/\bempty\b/);
+  await expect(page.locator('.file-panel-error')).not.toBeEmpty();
   await expect(page.locator('.office-citation-target')).toHaveCount(0);
   await page.locator('.citation[data-citation="4"] button').click();
   await expect(detail.locator('td.office-citation-target')).toHaveCount(1);

@@ -3,7 +3,7 @@ import { expect, test } from '../support/test.js';
 test('host language updates a mounted editor and its context menu', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.editor-shell')).toHaveAttribute('data-status', 'ready');
-  const editor = page.locator('.moonbit-code-editor[aria-label]').first();
+  const editor = page.locator('section[aria-label]:has(.view-lines)').first();
   await expect(editor).toBeVisible();
   const initialLabel = await editor.getAttribute('aria-label');
   const source = await page.locator('.view-lines').first().innerText();
