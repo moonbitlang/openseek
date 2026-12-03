@@ -1,3 +1,21 @@
+.codex-status-facts {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codex-status-facts > li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.codex-status-facts > li + li::before {
+  content: "·" / "";
+  margin-inline-end: var(--space-2);
+}
+
 .codex-connection {
   color: var(--color-text-secondary);
 }

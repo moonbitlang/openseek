@@ -26,19 +26,23 @@ pub fn AccountStatus::account_label(
   self : AccountStatus,
   locale~ : @i18n.Locale = English,
 ) -> String {
+  self.account_labels(locale~).join(" · ")
+}
+
+///|
+fn AccountStatus::account_labels(
+  self : AccountStatus,
+  locale~ : @i18n.Locale,
+) -> Array[String] {
   match self.account {
-    CodexAccountUnknown => status_text(locale, CheckingAccount)
+    CodexAccountUnknown => [status_text(locale, CheckingAccount)]
     CodexSignedOut(requires_auth) =>
       if requires_auth {
-        status_text(locale, SignInRequired)
+        [status_text(locale, SignInRequired)]
       } else {
-        status_text(locale, NoAccountRequired)
+        [status_text(locale, NoAccountRequired)]
       }
-    CodexSignedIn(kind~, plan~) =>
-      match plan {
-        Some(plan) => "\{kind} · \{plan}"
-        None => kind
-      }
+    CodexSignedIn(kind~, plan~) => [kind, ..plan.map_or([], value => [value])]
   }
 }
 
@@ -482,13 +486,15 @@ pub fn State::header(
         } else {
           @html.span(class="run-dot", "")
         },
-        @html.span(class="run-text", [
-          @html.span(class="codex-connection", status.connection_label(locale~)),
-          @html.span(
-            class="codex-account-label",
-            " · " + status.account_label(),
-          ),
-        ]),
+        @html.ul(
+          class="run-text codex-status-facts",
+          [
+            @html.li(class="codex-connection", status.connection_label(locale~)),
+            ..status
+            .account_labels(locale~)
+            .map(label => @html.li(class="codex-account-label", label)),
+          ],
+        ),
       ],
     ),
   )
