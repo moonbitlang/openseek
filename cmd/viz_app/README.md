@@ -33,13 +33,59 @@ the command above.
 
 ## Structure
 
-Two source files:
+For the full end-to-end Trajectory View design (including Desktop loopback
+serving and `trajectory` internals), see
+[docs/trajectory-view.md](../../docs/trajectory-view.md).
 
-- `main.mbt` — mounts the app and issues the initial commands: fetch the
-  session listing, install the keyboard shortcuts, the hash-navigation
-  listener, and the scroll-position tracker.
-- `app.mbt` — the TEA loop (`Model` / `Msg` / `update` / `view`) plus the
-  `extern "js"` DOM glue.
+The app's files:
+
+- `main.mbt` — mounts the app, hydrates embedded `#t=` traces, fetches session
+  listings/trajectories, and installs keyboard, hash, and scroll listeners.
+- `app.mbt` — the TEA loop (`Model` / `Msg` / `update` / `view`), filter/zoom
+  state, and `extern "js"` DOM glue.
+- `trajectory_view.mbt` — the run waterfall UI: stat cards, two-column
+  `ACTIVITY` strip, filter/zoom toolbar, two-column `BUSY` waterfall rows,
+  structured hover cards, and layout cache.
+- `trajectory_decode_js.mbt` — direct JS-to-MoonBit decoder for trajectory and
+  lazy-turn payloads.
+- `job_log.mbt` — inline paged reader for `/api/sessions/<key>/jobs/<job>` in
+  CLI `inspect` mode.
+
+## Trajectory View: Functional Design
+
+- **Header & `ACTIVITY` strip**: Top stat cards summarize wall duration, agents
+  & median turn time, `% of busy` for model/tools, waiting time, tokens, and
+  errors. Directly below, a two-column `ACTIVITY` band places metadata and the
+  `LLM call` / `Tool call` / `Error` legend on the left and a stacked histogram
+  on the right, with error diamonds sitting directly above each failing bar's
+  peak and rounded pills marking legible folded idle stretches.
+- **Filtering & zooming**: Supports `Turns folded` / `Turns unfolded` (latest
+  turn open by default), `Key steps` / `All steps`, `Idle folded` / `Idle at
+  scale`, `Failures`, clickable kind legend filters, and trailing window zooms
+  (`Fit | 3h | 1h | 15m`).
+- **Two-column `BUSY` waterfall**: Row durations align right under `BUSY` on the
+  left column while the timeline fills the right column. Root turns keep full
+  `Turn N` labels; child-session turns use a compact `S1` badge inline so row
+  width goes to the task summary, and show full `Sub-turn 1`, `role`, and `task`
+  on hover. Background job rows offer `▸ .out` under CLI `inspect` or `Jobs ↗`
+  under OpenSeek Desktop. Opening directly on `#t=` hides the session sidebar by
+  default (`Show sessions` reveals it).
+
+## Trajectory View: Performance Optimizations
+
+- **On-demand historical turns**: In live mode on large runs, initial fetch uses
+  `?lazy=1` (skeleton + latest turn + precomputed `lazy_summary`) and expands
+  older turns lazily via `?turn=<id>`.
+- **Direct JS decoding**: `trajectory_decode_js.mbt` reads `JSON.parse` output
+  directly into MoonBit structs without allocating an intermediate `Json` AST.
+- **Synchronous standalone hydration**: `main.mbt` hydrates embedded
+  `window.__OPENSEEK_DATA__` before the first frame so background tabs never
+  stall on a loading paint.
+- **Layout memoization & virtualization**: `TrajectoryLayoutCache` caches
+  filtered rows, axes, ticks, activity buckets, and turn summaries across scroll
+  and hover events; runs exceeding `WaterfallVirtualThreshold` (120 rows)
+  virtualize the row list and deduplicate collapsed envelope ticks/diamonds at
+  `0.1%` resolution.
 
 Everything is private. The parse + render logic (session text → typed events →
 `@html.Html`) lives in the `viz` package. Its parsing and projection rules are
@@ -55,12 +101,19 @@ The repository root exposes the same command as `just viz-test-browser`.
 The same `Model` is fed from three places:
 
 1. **Live server** — the read-only JSON API (`/api/sessions` listing,
-   `/api/sessions/<key>` envelope). Fetch results carry the session id they
-   were issued for, so a slow response for a session the user already left is
-   discarded instead of clobbering the pane.
-2. **Standalone export** — `inspect --export` bakes API responses into
-   `window.__OPENSEEK_DATA__`; `fetch_text` consults that embedded map first,
-   so an exported page answers its own requests with no server behind it.
+   `/api/sessions/<key>` envelope, `/api/trajectory/<root>` waterfall—with
+   optional `?lazy=1&expand=...` initial skeleton pruning and `?turn=<id>`
+   on-demand turn expansion—and `/api/sessions/<key>/jobs/<job>` for one job's
+   output), served by both CLI `inspect` and the desktop app's loopback
+   trajectory bridge (`session.trajectory`). Fetch results carry the session id
+   they were issued for, so a slow response for a session the user already left
+   is discarded instead of clobbering the pane.
+2. **Standalone export** — Desktop **Export conversation → Download** and CLI
+   `inspect --export` bake API responses into `window.__OPENSEEK_DATA__`;
+   `fetch_text` consults that embedded map first, so an exported page answers its
+   own requests with no server behind it. An export carries session logs and run
+   waterfalls, not job outputs, so the waterfall of an archive offers no `.out`
+   button rather than one that would fail on click.
 3. **Drag and drop** — a session `.jsonl` dropped anywhere in the window is
    read and rendered entirely client-side; nothing is uploaded.
 
@@ -70,6 +123,9 @@ The same `Model` is fed from three places:
   a `hashchange` listener turns them into selections. App-initiated hash
   writes use `replaceState`, which never fires `hashchange`, so navigation
   cannot loop.
+- `t=` — the run whose waterfall is open (a session id, usually the run's
+  root). The page replaces the session pane rather than nesting in it, so it
+  survives a selection change; selecting a session in the sidebar leaves it.
 - `v=` — the view mode (`raw` | `model`). An explicit value wins over the
   defaults: a standalone export opens on the raw log, the live viewer on the
   model view.

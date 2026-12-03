@@ -6,18 +6,63 @@ fn main {
   let app = @rabbita.new(() => {
     let (state, emit) = @rabbita.create_state_with_init(
       init=emit => {
+        let model = init_model()
+        // `#t=<root>` opens the waterfall directly. When the trajectory JSON
+        // is already embedded in `window.__OPENSEEK_DATA__`, hydrate it before
+        // the first frame so hidden/background browser views never stall on an
+        // initial "Loading trajectory…" rAF paint.
+        let (model, trajectory_start) = match model.trajectory_root {
+          Some(root) => {
+            let url = trajectory_url(
+              root,
+              resolve_root=model.trajectory_resolve_root,
+            )
+            if embedded_has(url) {
+              let (cmd, loaded) = update(
+                emit,
+                TrajectoryFetched(
+                  root,
+                  model.trajectory_ticket,
+                  Ok(embedded_get(url)),
+                ),
+                model,
+              )
+              (loaded, [cmd])
+            } else {
+              (
+                model,
+                [
+                  trajectory_fetch(
+                    emit,
+                    root,
+                    model.trajectory_ticket,
+                    resolve_root=model.trajectory_resolve_root,
+                    lazy_mode=model.wants_lazy_trajectory(),
+                    expand=model.trajectory_expanded_turns,
+                  ),
+                ],
+              )
+            }
+          }
+          None => (model, [])
+        }
         (
-          init_model(),
+          model,
           // Route the initial listing through fetch_text so a standalone export
           // answers it from the embedded data map instead of the absent server.
-          @cmd.batch([
-            fetch_text(emit, "/api/sessions", result => SessionsFetched(result)),
-            install_shortcuts(emit),
-            // Keep `seq=` in the URL hash while scrolling and make scrubber
-            // segments jump, so a refresh restores the position.
-            @cmd.effect(() => install_position_tracker()),
-            @cmd.effect(() => install_artifact_frame_host()),
-          ]),
+          @cmd.batch(
+            [
+              fetch_text(emit, "/api/sessions", result => {
+                SessionsFetched(result)
+              }),
+              install_shortcuts(emit),
+              // Keep `seq=` in the URL hash while scrolling and make scrubber
+              // segments jump, so a refresh restores the position.
+              @cmd.effect(() => install_position_tracker()),
+              @cmd.effect(() => install_artifact_frame_host()),
+              ..trajectory_start,
+            ],
+          ),
         )
       },
       update=(state, msg, emit) => {
