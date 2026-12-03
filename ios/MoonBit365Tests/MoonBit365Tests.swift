@@ -18,6 +18,28 @@ import XCTest
         ConsoleController(websiteDataStore: store, pageDefaults: pageDefaults)
     }
 
+    @discardableResult
+    private func waitForWelcome(
+        _ controller: ConsoleController, file: StaticString = #filePath, line: UInt = #line
+    ) async throws -> URL {
+        let account = controller.accountWeb
+        let chat = controller.conversationView
+        let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" },
+                                  file: file, line: line)
+        func hasWelcomeScreen() -> Bool {
+            controller.children.contains { $0 is UIHostingController<WelcomeScreen> }
+        }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            hasWelcomeScreen() && chat.accessibilityElementsHidden && cover.isHidden && account.url != nil && !account.isLoading
+        }, object: nil)
+        // A fresh WebKit process can take longer to launch than a normal UI interaction.
+        let result = await XCTWaiter.fulfillment(of: [ready], timeout: 30)
+        return try XCTUnwrap(result == .completed ? account.url : nil,
+            "Timed out waiting for the welcome screen (attached: \(hasWelcomeScreen()), account URL present: \(account.url != nil), " +
+            "account loading: \(account.isLoading), conversation hidden: \(chat.accessibilityElementsHidden), cover hidden: \(cover.isHidden))",
+            file: file, line: line)
+    }
+
     func testSignedOutStartupUsesLocalWelcomeAndCoversAnEmptyConsoleUntilItRenders() async throws {
         let controller = testConsole()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -43,16 +65,12 @@ import XCTest
                 XCTAssertEqual(hop.duration, 1.9)
             }
         }
-        let welcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            controller.conversationView.accessibilityElementsHidden && cover.isHidden
-        }, object: nil)
-        await fulfillment(of: [welcome], timeout: 10)
+        let url = try await waitForWelcome(controller)
         XCTAssertNil(rabbit.layer.animation(forKey: "launch.hop"))
         let local = try await controller.accountWeb.evaluateJavaScript("document.documentElement.hasAttribute('data-seekmoon-account') && performance.getEntriesByType('resource').length === 0")
         XCTAssertEqual(local as? Bool, true)
         try await ConsoleController.installAccount("fixture", in: controller.accountWeb)
 
-        let url = try XCTUnwrap(controller.accountWeb.url)
         controller.loadLocalHTML("<html style='background:#191919'><body><div id='app'></div></body></html>", at: url)
         XCTAssertNotNil(cover.subviews.first { $0.accessibilityIdentifier == "console.previousScreen" })
         let waiting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -101,10 +119,7 @@ import XCTest
         let web = try XCTUnwrap(conversation.subviews.compactMap { $0 as? WKWebView }.first)
         let button = try XCTUnwrap(conversation.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
         let edge = try XCTUnwrap(controller.view.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first)
-        let welcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in conversation.accessibilityElementsHidden }, object: nil)
-        await fulfillment(of: [welcome], timeout: 10)
-
-        let url = try XCTUnwrap(controller.accountWeb.url)
+        let url = try await waitForWelcome(controller)
         controller.loadLocalHTML("""
             <html data-theme="dark"><head><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>[data-theme=dark]{color-scheme:dark} [data-theme=light]{color-scheme:light}
@@ -203,7 +218,7 @@ import XCTest
             let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
             await fulfillment(of: [check], timeout: 8)
         }
-        await waitUntil { shell.accessibilityElementsHidden }
+        try await waitForWelcome(controller)
         controller.loadLocalHTML("""
             <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>:root{color-scheme:dark;--color-bg-canvas:#191919}</style>
@@ -352,6 +367,7 @@ import XCTest
 
     func testPackagedComposerEditsMarkedTextAndOpensTheAttachmentPicker() async throws {
         let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let previous = scene.keyWindow
@@ -359,13 +375,9 @@ import XCTest
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKey() }
         let composer = controller.composer
-        let web = try XCTUnwrap(composer.web)
-        web.configuration.userContentController.addUserScript(SettingsCloudFixture.script)
         func waitUntil(_ condition: @escaping () -> Bool) async {
             await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
         }
-        await waitUntil { controller.conversationView.accessibilityElementsHidden && controller.accountWeb.url != nil }
-        try await controller.acceptSignIn(SettingsCloudFixture.session)
         try await waitForFrontend(web, at: Console.home)
         _ = try await web.callAsyncJavaScript("return window.consoleNavigationAction('newCloud', '')",
             arguments: [:], in: nil, contentWorld: .defaultClient)
@@ -473,6 +485,7 @@ import XCTest
 
     func testNativeMCPAndArchivedChatsUseThePackagedConsole() async throws {
         let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let previous = scene.keyWindow
@@ -480,16 +493,12 @@ import XCTest
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKey() }
         let chat = controller.conversationView
-        let web = try XCTUnwrap(chat.subviews.compactMap { $0 as? WKWebView }.first)
-        web.configuration.userContentController.addUserScript(SettingsCloudFixture.script)
         func waitUntil(_ condition: @escaping () -> Bool) async {
             await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
         }
         func settings() -> ConsoleSettingsScreen? {
             controller.children.compactMap { ($0 as? UIHostingController<ConsoleSettingsScreen>)?.rootView }.first
         }
-        await waitUntil { chat.accessibilityElementsHidden && controller.accountWeb.url != nil }
-        try await controller.acceptSignIn(SettingsCloudFixture.session)
         try await waitForFrontend(web, at: Console.home)
         let menu = try XCTUnwrap(chat.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
         await waitUntil { !menu.isHidden }
@@ -570,7 +579,7 @@ import XCTest
         func waitUntil(_ condition: @escaping () -> Bool) async {
             await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 6)
         }
-        await waitUntil { chat.accessibilityElementsHidden }
+        try await waitForWelcome(controller)
         controller.loadLocalHTML("""
             <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
             <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
@@ -617,12 +626,8 @@ import XCTest
         window.isHidden = false
         defer { window.isHidden = true }
         let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
-        let welcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            controller.conversationView.accessibilityElementsHidden
-        }, object: nil)
-        await fulfillment(of: [welcome], timeout: 10)
+        let url = try await waitForWelcome(controller)
         let session = #"{"token":"ts_test","user":{"user_id":"test","login":"test","avatar_url":""}}"#
-        let url = try XCTUnwrap(controller.accountWeb.url)
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
             const insert = new MutationObserver(() => {
                 if (document.querySelector('script[src$="/assets/frontend.js"]')) {
@@ -649,10 +654,7 @@ import XCTest
         XCTAssertEqual(durable as? Bool, true)
         let reopened = testConsole(store)
         reopened.loadViewIfNeeded()
-        let stillSignedOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            reopened.conversationView.accessibilityElementsHidden
-        }, object: nil)
-        await fulfillment(of: [stillSignedOut], timeout: 10)
+        try await waitForWelcome(reopened)
     }
 
     func testPackagedConsoleRestoresAndReloadsDeviceRoutes() async throws {
@@ -718,10 +720,7 @@ import XCTest
         defer { window.isHidden = true }
         let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
         let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
-        let welcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            controller.conversationView.accessibilityElementsHidden && cover.isHidden
-        }, object: nil)
-        await fulfillment(of: [welcome], timeout: 10)
+        try await waitForWelcome(controller)
         let notice = """
             <div class="app"><div class="content"><main><header class="topbar">Chat</header>
             <section class="navigation-notice" aria-busy="false"><p>Unavailable</p></section></main></div></div>
@@ -778,10 +777,7 @@ import XCTest
         defer { window.isHidden = true }
         let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
         let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
-        let welcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            controller.conversationView.accessibilityElementsHidden && cover.isHidden
-        }, object: nil)
-        await fulfillment(of: [welcome], timeout: 10)
+        try await waitForWelcome(controller)
         controller.loadLocalHTML("""
             <meta name="viewport" content="width=device-width,initial-scale=1">
             <div class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
