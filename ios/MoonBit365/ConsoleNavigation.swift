@@ -6,12 +6,10 @@ import WebKit
     private weak var web: WKWebView?
     private var menuButton: UIButton?
     private var menuBounds: CGRect?
-    private var composerGlass: UIVisualEffectView?
     private var hostedGlass: ConsoleHostedGlass?
     private var pageCanvas: UIColor?
     private var underPage: UIColor?
-    private var composerLayout: (leading: NSLayoutConstraint, bottom: NSLayoutConstraint,
-                                 width: NSLayoutConstraint, height: NSLayoutConstraint)?
+    private var menuCovered = false
     private var settings: UIHostingController<ConsoleSettingsScreen>?
     private let settingsViewport = UIView()
     private var skillsBar: UIHostingController<ConsoleSkillsBar>?
@@ -32,22 +30,7 @@ import WebKit
             menuButton = button
         }
         if #available(iOS 26.0, *), let container = web.superview {
-            let glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
-            glass.cornerConfiguration = .uniformCorners(radius: 22)
-            glass.isUserInteractionEnabled = false
-            glass.accessibilityIdentifier = "composer.glass"
-            glass.isHidden = true
-            glass.translatesAutoresizingMaskIntoConstraints = false
-            container.insertSubview(glass, belowSubview: web)
-            composerGlass = glass
             hostedGlass = ConsoleHostedGlass(web: web, container: container)
-            let safe = parent.inputViewport
-            let layout = (leading: glass.leftAnchor.constraint(equalTo: safe.leftAnchor),
-                          bottom: glass.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
-                          width: glass.widthAnchor.constraint(equalToConstant: 0),
-                          height: glass.heightAnchor.constraint(equalToConstant: 0))
-            composerLayout = layout
-            NSLayoutConstraint.activate([layout.leading, layout.bottom, layout.width, layout.height])
         }
         edge.edges = .left
         edge.delegate = self
@@ -62,9 +45,11 @@ import WebKit
               let css = try? String(contentsOf: cssURL, encoding: .utf8),
               let surfacesURL = Bundle.main.url(forResource: "ConsoleSurfaces", withExtension: "js"),
               let surfaces = try? String(contentsOf: surfacesURL, encoding: .utf8),
+              let composerURL = Bundle.main.url(forResource: "ConsoleComposer", withExtension: "js"),
+              let composer = try? String(contentsOf: composerURL, encoding: .utf8),
               let options = try? JSONSerialization.data(withJSONObject: ["style": css, "nativeMenu": menuButton != nil,
-                  "glassMenu": composerGlass != nil, "hostedGlass": hostedGlass != nil]) else { return }
-        let script = "((mobile) => {\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
+                  "nativeComposer": parent.composer.web === web, "hostedGlass": hostedGlass != nil]) else { return }
+        let script = "((mobile) => {\n" + composer + "\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
         let scripts = web.configuration.userContentController
         scripts.add(self, contentWorld: .defaultClient, name: "consoleNavigation")
         scripts.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
@@ -91,7 +76,12 @@ import WebKit
             return
         }
         if event == "composer" {
-            updateComposer(body["data"] as? [String: Any])
+            let data = (body["data"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+            parent?.setComposer(data.flatMap { try? JSONDecoder().decode(ConsoleComposer.State.self, from: $0) })
+            return
+        }
+        if event == "composerFocus", let token = body["token"] as? String {
+            parent?.composer.revealEnd(token: token)
             return
         }
         if event == "transferBackdrop" {
@@ -129,6 +119,9 @@ import WebKit
             if let rgb = body["canvas"] as? [CGFloat], rgb.count == 3 {
                 pageCanvas = UIColor(red: rgb[0]/255, green: rgb[1]/255, blue: rgb[2]/255, alpha: 1)
             } else { pageCanvas = nil }
+            parent?.composer.setAppearance(web?.overrideUserInterfaceStyle ?? .unspecified)
+            parent?.setPageCanvas(pageCanvas, dialogDim: body["dialogDim"] as? CGFloat)
+            menuCovered = (body["menu"] as? [String: Any])?["covered"] as? Bool == true
             updateWebBacking()
         }
         guard let data = body["data"] as? [String: Any],
@@ -203,30 +196,10 @@ import WebKit
         }
     }
 
-    private func updateComposer(_ data: [String: Any]?) {
-        guard let glass = composerGlass, let layout = composerLayout else { return }
-        if let data, let x = data["x"] as? CGFloat, let bottom = data["bottom"] as? CGFloat,
-           let width = data["width"] as? CGFloat, let height = data["height"] as? CGFloat,
-           let rgb = data["color"] as? [CGFloat], rgb.count == 3 {
-            layout.leading.constant = x
-            layout.bottom.constant = -bottom
-            layout.width.constant = width
-            layout.height.constant = height
-            let color = UIColor(red: rgb[0]/255, green: rgb[1]/255, blue: rgb[2]/255, alpha: 1)
-            parent?.setComposerCanvas(color, dialogDim: data["dialogDim"] as? CGFloat)
-            glass.overrideUserInterfaceStyle = data["theme"] as? String == "dark" ? .dark : .light
-            glass.isHidden = false
-        } else if !glass.isHidden {
-            glass.isHidden = true
-            parent?.setComposerCanvas(nil)
-        }
-        updateWebBacking()
-    }
-
     private func updateWebBacking() {
         guard #available(iOS 26.0, *), let web else { return }
         parent?.hostedGlassCanvas = hostedGlass?.canvasColor
-        let transparent = composerGlass?.isHidden == false || hostedGlass?.needsTransparentWeb == true
+        let transparent = menuCovered || hostedGlass?.needsTransparentWeb == true
         let fill: UIColor? = transparent ? .clear : pageCanvas
         guard underPage != fill else { return }
         underPage = fill
@@ -311,7 +284,11 @@ import WebKit
 
     func reset() {
         hostedGlass?.update(nil)
-        updateComposer(nil)
+        parent?.setComposer(nil)
+        parent?.setPageCanvas(nil)
+        pageCanvas = nil
+        menuCovered = false
+        updateWebBacking()
         showSkillsBar(nil)
         showSettings(nil)
         resetCatalog()

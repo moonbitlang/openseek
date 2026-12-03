@@ -293,7 +293,7 @@ html[data-ios-transfer-glass="shown"] dialog:modal::backdrop { mask-position: 0 
 main:has(> :is(#transcript, .transcript, .composer)) { --color-bg-canvas: var(--ios-chat-canvas); }
 html:has([data-ios-chat-header]), html:has([data-ios-chat-header]) body { background-color: var(--ios-chat-canvas); }
 html[data-ios-chat-dialog] dialog:modal::backdrop { background: rgb(0 0 0 / var(--ios-dialog-dim, 50%)); }
-html[data-ios-chat-dialog]:not([data-ios-glass-composer]) {
+html[data-ios-chat-dialog]:not([data-ios-covered-menu]) {
     background-color: color-mix(in srgb, black var(--ios-dialog-dim), var(--ios-chat-canvas));
 }
 
@@ -302,22 +302,26 @@ html[data-ios-chat-dialog]:not([data-ios-glass-composer]) {
 .content[data-ios-chat-header] > main > .topbar,
 .content[data-ios-chat-header] > .right-panel-toggle { visibility: hidden; }
 
-/* The chat panes own scrolling, including when WebKit reveals the caret. */
-html[data-ios-glass-composer], html[data-ios-glass-composer] body { height: 100% !important; overflow: clip !important; }
-html[data-ios-glass-composer]:not([data-ios-chat-dialog]) #app { position: absolute; inset: 0 0 auto; height: var(--ios-chat-height, 100%) !important; }
-
-/* WebKit paints the editor contents over a UIKit glass view. Preserve every
-   interactive child, including the editable text, file picker and popovers. */
-main > .composer .composer-inner::before { color: var(--color-bg-canvas); }
-html[data-ios-glass-composer],
-html[data-ios-glass-composer] :is(body, #app, .app, .content, main, main > .composer, main > .composer .composer-inner) {
+/* The modal scrim also covers the native menu and continues into the safe areas. */
+.content[data-ios-chat-header]::before { color: var(--ios-chat-canvas); }
+html[data-ios-covered-menu],
+html[data-ios-covered-menu] :is(body, #app, .app, .content, main, main > .composer) {
     background-color: transparent !important;
 }
-html[data-ios-glass-composer] main > .composer .composer-inner {
-    border-color: transparent;
-    box-shadow: none;
+
+/* UIKit lays out the editing row below this viewport. The remaining chips,
+   completion list, follow-up picker and model controls stay in the web flow. */
+main > .composer:has([data-ios-native-draft]) { padding-bottom: 0; }
+main > .composer .composer-inner[data-ios-native-draft] {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 4px; padding: 0; border: 0; background: none; box-shadow: none;
 }
-html[data-ios-glass-composer] main > .composer .composer-inner::before { content: none; }
+.composer-inner[data-ios-native-draft]::before,
+.composer-inner[data-ios-native-draft] > .composer-add,
+.composer-inner[data-ios-native-draft] .composer-input > #task,
+.composer-inner[data-ios-native-draft] .composer-actions > :is(#send, #stop, #goal-set),
+.composer-inner[data-ios-native-draft][data-ios-sending] .composer-input::after { display: none !important; }
+.composer-inner[data-ios-native-draft] > .composer-input { flex: 1; padding: 0; }
 main > .composer .composer-input > textarea#task {
     background: transparent; box-shadow: none; border-color: transparent;
     /* WebKit zooms focused fields below 16px, moving the entire chat viewport. */
