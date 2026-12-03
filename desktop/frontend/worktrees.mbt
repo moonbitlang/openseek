@@ -147,15 +147,15 @@ fn start_in_new_worktree(
                     submission_id~,
                     message=match locale {
                       SimplifiedChinese =>
-                        "桌面主机未响应，无法创建工作树。请重试，或将此对话切换为本地模式。"
+                        "主机无响应，无法创建工作树。请重试或切回本地。"
                       TraditionalChinese =>
-                        "桌面主機未響應，無法建立工作樹。請重試，或將此對話切換為本地模式。"
+                        "主機無回應，無法建立工作樹。請重試或切回本地。"
                       Japanese =>
-                        "デスクトップホストが応答しないため、ワークツリーを作成できません。再試行するか、このチャットをローカルに切り替えてください。"
+                        "ホスト無応答のためワークツリーを作成できません。再試行するかローカルへ切替えてください。"
                       English =>
-                        "Couldn’t create the worktree because the desktop host did not respond. Retry, or switch this chat to Local."
+                        "Host unresponsive; worktree not created. Retry or switch to Local."
                       Spanish =>
-                        "No se pudo crear el worktree porque el host de escritorio no respondió. Reintenta o cambia esta conversación al modo Local."
+                        "El host no respondió; no se creó el worktree. Reintenta o cambia a Local."
                     },
                   ),
                 ),
@@ -172,10 +172,10 @@ fn start_in_new_worktree(
                     session~,
                     submission_id~,
                     message=(match locale {
-                        SimplifiedChinese => "无法创建工作树。"
-                        TraditionalChinese => "無法建立工作樹。"
+                        SimplifiedChinese => "无法创建工作树："
+                        TraditionalChinese => "無法建立工作樹："
                         Japanese =>
-                          "ワークツリーを作成できません。"
+                          "ワークツリーを作成できません："
                         English => "Couldn’t create the worktree. "
                         Spanish => "No se pudo crear el worktree. "
                       }) +
@@ -196,15 +196,15 @@ fn start_in_new_worktree(
                   submission_id~,
                   message=match locale {
                     SimplifiedChinese =>
-                      "主机返回了不完整的响应，无法创建工作树。请重试，或将此对话切换为本地模式。"
+                      "主机响应不完整，无法创建工作树。请重试或切回本地。"
                     TraditionalChinese =>
-                      "主機返回了不完整的響應，無法建立工作樹。請重試，或將此對話切換為本地模式。"
+                      "主機回覆不完整，無法建立工作樹。請重試或切回本地。"
                     Japanese =>
-                      "ホストからの応答が不完全なため、ワークツリーを作成できません。再試行するか、このチャットをローカルに切り替えてください。"
+                      "ホスト応答が不完全なためワークツリーを作成できません。再試行するかローカルへ切替えてください。"
                     English =>
-                      "Couldn’t create the worktree because the host returned an incomplete reply. Retry, or switch this chat to Local."
+                      "Incomplete host reply; worktree not created. Retry or switch to Local."
                     Spanish =>
-                      "No se pudo crear el worktree porque el host devolvió una respuesta incompleta. Reintenta o cambia esta conversación al modo Local."
+                      "Respuesta incompleta del host; no se creó el worktree. Reintenta o cambia a Local."
                   },
                 ),
               ),
@@ -314,15 +314,15 @@ fn send_command_in_new_worktree(
                     message=Some(
                       match locale {
                         SimplifiedChinese =>
-                          "桌面主机未响应，无法确认工作树是否已创建。此对话可能已绑定到新工作树；目标尚未发送。"
+                          "主机无响应，工作树创建未确认（可能已绑定）；目标未发送。"
                         TraditionalChinese =>
-                          "桌面主機未響應，無法確認工作樹是否已建立。此對話可能已繫結到新工作樹；目標尚未傳送。"
+                          "主機無回應，工作樹建立未確認（可能已繫結）；目標未傳送。"
                         Japanese =>
-                          "デスクトップホストが応答しないため、ワークツリーの作成を確認できません。このチャットはすでに新しいワークツリーに関連付けられている可能性があります。目標は送信されていません。"
+                          "ホスト無応答のためワークツリー作成を確認できません（関連付け済みの可能性あり）。目標は未送信です。"
                         English =>
-                          "Couldn’t confirm worktree creation because the desktop host did not respond. This chat may already be bound to the new worktree; the goal was not sent."
+                          "Host unresponsive; worktree unconfirmed (may already be bound). Goal not sent."
                         Spanish =>
-                          "No se pudo confirmar la creación del worktree porque el host de escritorio no respondió. Es posible que esta conversación ya esté asociada al nuevo worktree; el objetivo no se envió."
+                          "El host no respondió; worktree sin confirmar (pudo asociarse). Objetivo no enviado."
                       },
                     ),
                   ),
@@ -343,10 +343,10 @@ fn send_command_in_new_worktree(
                     delivery=@engine_session.Rejected,
                     message=Some(
                       (match locale {
-                        SimplifiedChinese => "无法创建工作树。"
-                        TraditionalChinese => "無法建立工作樹。"
+                        SimplifiedChinese => "无法创建工作树："
+                        TraditionalChinese => "無法建立工作樹："
                         Japanese =>
-                          "ワークツリーを作成できません。"
+                          "ワークツリーを作成できません："
                         English => "Couldn’t create the worktree. "
                         Spanish => "No se pudo crear el worktree. "
                       }) +
@@ -369,15 +369,15 @@ fn send_command_in_new_worktree(
                   message=Some(
                     match locale {
                       SimplifiedChinese =>
-                        "主机返回了不完整的响应，无法创建工作树。目标尚未发送。"
+                        "主机响应不完整，无法创建工作树；目标未发送。"
                       TraditionalChinese =>
-                        "主機返回了不完整的響應，無法建立工作樹。目標尚未傳送。"
+                        "主機回覆不完整，無法建立工作樹；目標未傳送。"
                       Japanese =>
-                        "ホストからの応答が不完全なため、ワークツリーを作成できません。目標は送信されていません。"
+                        "ホスト応答が不完全なためワークツリーを作成できません。目標は未送信です。"
                       English =>
-                        "Couldn’t create the worktree because the host returned an incomplete reply. The goal was not sent."
+                        "Incomplete host reply; worktree not created. Goal not sent."
                       Spanish =>
-                        "No se pudo crear el worktree porque el host devolvió una respuesta incompleta. El objetivo no se envió."
+                        "Respuesta incompleta del host; no se creó el worktree. Objetivo no enviado."
                     },
                   ),
                 ),
@@ -505,15 +505,15 @@ fn repair_worktree_cmd(
               WorktreeFailed(
                 match locale {
                   SimplifiedChinese =>
-                    "桌面主机未响应，无法修复工作树。请重试，或归档此对话。"
+                    "主机无响应，无法修复工作树。请重试或归档对话。"
                   TraditionalChinese =>
-                    "桌面主機未響應，無法修復工作樹。請重試，或歸檔此對話。"
+                    "主機無回應，無法修復工作樹。請重試或歸檔對話。"
                   Japanese =>
-                    "デスクトップホストが応答しないため、ワークツリーを修復できません。再試行するか、このチャットをアーカイブしてください。"
+                    "ホスト無応答のためワークツリーを修復できません。再試行するかチャットをアーカイブしてください。"
                   English =>
-                    "Couldn’t repair the worktree because the desktop host did not respond. Retry, or archive this chat."
+                    "Host unresponsive; worktree not repaired. Retry or archive chat."
                   Spanish =>
-                    "No se pudo reparar el worktree porque el host de escritorio no respondió. Reintenta o archiva esta conversación."
+                    "El host no respondió; no se reparó el worktree. Reintenta o archiva el chat."
                 },
               ),
             ),
@@ -526,9 +526,9 @@ fn repair_worktree_cmd(
           dispatch(
             WorktreeFailed(
               (match locale {
-                SimplifiedChinese => "无法修复工作树。"
-                TraditionalChinese => "無法修復工作樹。"
-                Japanese => "ワークツリーを修復できません。"
+                SimplifiedChinese => "无法修复工作树："
+                TraditionalChinese => "無法修復工作樹："
+                Japanese => "ワークツリーを修復できません："
                 English => "Couldn’t repair the worktree. "
                 Spanish => "No se pudo reparar el worktree. "
               }) +

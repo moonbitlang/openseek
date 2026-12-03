@@ -9,14 +9,14 @@ priv enum UiMessage {
 fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
   match (locale, message) {
     (English, EmptyWorkflows) =>
-      "No workflows in this conversation yet. A snippet that sets `subrun: true` and runs a workflow will appear here, with a row per subagent."
+      "No workflows yet. Workflows run with `subrun: true` appear here by subagent."
     (Spanish, EmptyWorkflows) =>
-      "Aún no hay flujos de trabajo en esta conversación. Un fragmento que establezca `subrun: true` y ejecute un flujo aparecerá aquí, con una fila por subagente."
+      "Sin flujos aún. Los flujos con `subrun: true` aparecerán aquí por subagente."
     (SimplifiedChinese, EmptyWorkflows) =>
-      "此对话尚无工作流。设置了 `subrun: true` 并运行工作流的代码片段会显示在这里，每个子智能体占一行。"
+      "暂无工作流。启用 `subrun: true` 运行的工作流将按子智能体显示于此。"
     (TraditionalChinese, EmptyWorkflows) =>
-      "此對話尚無工作流。設定了 `subrun: true` 並執行工作流的程式碼片段會顯示在這裡，每個子代理程式佔一行。"
+      "暫無工作流。啟用 `subrun: true` 執行的工作流將按子代理程式顯示於此。"
     (Japanese, EmptyWorkflows) =>
-      "このチャットにはまだワークフローがありません。`subrun: true` を設定してワークフローを実行すると、サブエージェントごとに一行で表示されます。"
+      "ワークフローはまだありません。`subrun: true` で実行されたワークフローがサブエージェントごとに表示されます。"
   }
 }

@@ -42,15 +42,15 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, DownloadVersion(version)) => "下載 v\{version}"
     (Japanese, DownloadVersion(version)) => "v\{version} をダウンロード"
     (English, RenameReinstallNotice) =>
-      "SeekMoon has been renamed to MoonBit 365. Existing SeekMoon users need to download and install MoonBit 365 instead of updating in place."
+      "SeekMoon is now MoonBit 365. Existing users must install it separately instead of updating in place."
     (Spanish, RenameReinstallNotice) =>
-      "SeekMoon ahora se llama MoonBit 365. Quienes usaban SeekMoon deben descargar e instalar MoonBit 365 en lugar de actualizar desde la versión anterior."
+      "SeekMoon ahora es MoonBit 365. Los usuarios anteriores deben instalarlo de nuevo en vez de actualizar."
     (SimplifiedChinese, RenameReinstallNotice) =>
-      "SeekMoon 已更名为 MoonBit 365。既有 SeekMoon 用户请重新下载安装 MoonBit 365，旧版应用无法直接原地更新。"
+      "SeekMoon 已更名为 MoonBit 365，旧版无法原地更新，请重新下载安装。"
     (TraditionalChinese, RenameReinstallNotice) =>
-      "SeekMoon 已更名為 MoonBit 365。既有 SeekMoon 使用者請重新下載安裝 MoonBit 365，舊版應用無法直接原地更新。"
+      "SeekMoon 已更名為 MoonBit 365，舊版無法原地更新，請重新下載安裝。"
     (Japanese, RenameReinstallNotice) =>
-      "SeekMoon は MoonBit 365 に名称変更されました。旧 SeekMoon をお使いの方は、アプリ内更新ではなく MoonBit 365 を新しくダウンロードしてインストールしてください。"
+      "SeekMoon は MoonBit 365 になりました。旧版からはアプリ内更新できないため、新規インストールしてください。"
     (English, GitHubReleases) => "All releases on GitHub"
     (Spanish, GitHubReleases) => "Todas las versiones en GitHub"
     (SimplifiedChinese, GitHubReleases) => "在 GitHub 查看全部版本"
@@ -89,12 +89,12 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (English, ListedWhileRunning) =>
       "The computer then appears online under Settings → Device whenever MoonBit 365 is running on it."
     (Spanish, ListedWhileRunning) =>
-      "Después, el equipo aparecerá en línea en Ajustes → Dispositivo mientras MoonBit 365 esté abierto en él."
+      "Después, el equipo aparecerá en línea en Configuración → Dispositivo mientras MoonBit 365 esté abierto en él."
     (SimplifiedChinese, ListedWhileRunning) =>
-      "之后，只要这台电脑上的 MoonBit 365 正在运行，它就会在设置 → 设备中显示为在线。"
+      "之后，只要这台电脑上的 MoonBit 365 正在运行，它就会在“设置 → 设备”中显示为在线。"
     (TraditionalChinese, ListedWhileRunning) =>
-      "之後，只要這台電腦上的 MoonBit 365 正在執行，它就會在設定 → 裝置中顯示為在線。"
+      "之後，只要這台電腦上的 MoonBit 365 正在執行，它就會在「設定 → 裝置」中顯示為線上。"
     (Japanese, ListedWhileRunning) =>
-      "以降、そのコンピューターで MoonBit 365 が起動している間は設定 → デバイスにオンラインとして表示されます。"
+      "以降、そのコンピューターで MoonBit 365 が起動している間は「設定 → デバイス」にオンラインとして表示されます。"
   }
 }

@@ -212,7 +212,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (English, NoDevicesOnline) => "No devices online"
     (Spanish, NoDevicesOnline) => "No hay dispositivos en línea"
     (SimplifiedChinese, NoDevicesOnline) => "没有在线设备"
-    (TraditionalChinese, NoDevicesOnline) => "沒有在線裝置"
+    (TraditionalChinese, NoDevicesOnline) => "沒有線上裝置"
     (Japanese, NoDevicesOnline) =>
       "オンラインのデバイスはありません"
     (English, RefreshDevices) => "Refresh the device list"

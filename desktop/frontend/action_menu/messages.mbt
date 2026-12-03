@@ -80,15 +80,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, OpenDefaultBrowser) => "在默认浏览器中打开"
     (TraditionalChinese, OpenDefaultBrowser) => "在預設瀏覽器中開啟"
     (Japanese, OpenDefaultBrowser) => "既定のブラウザーで開く"
-    (English, OpenSystemBrowser) => "Open in the system default browser"
-    (Spanish, OpenSystemBrowser) =>
-      "Abrir en el navegador predeterminado del sistema"
-    (SimplifiedChinese, OpenSystemBrowser) =>
-      "在系统默认浏览器中打开"
-    (TraditionalChinese, OpenSystemBrowser) =>
-      "在系統預設瀏覽器中開啟"
-    (Japanese, OpenSystemBrowser) =>
-      "システムの既定ブラウザーで開く"
+    (English, OpenSystemBrowser) => "Open in system browser"
+    (Spanish, OpenSystemBrowser) => "Abrir en el navegador del sistema"
+    (SimplifiedChinese, OpenSystemBrowser) => "在系统浏览器中打开"
+    (TraditionalChinese, OpenSystemBrowser) => "在系統瀏覽器中開啟"
+    (Japanese, OpenSystemBrowser) => "システムブラウザーで開く"
     (English, CopyLink) => "Copy Link"
     (Spanish, CopyLink) => "Copiar enlace"
     (SimplifiedChinese, CopyLink) => "复制链接"
@@ -97,7 +93,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, CopyLinkAddress) => "Copy link address"
     (Spanish, CopyLinkAddress) => "Copiar dirección del enlace"
     (SimplifiedChinese, CopyLinkAddress) => "复制链接地址"
-    (TraditionalChinese, CopyLinkAddress) => "複製連結地址"
+    (TraditionalChinese, CopyLinkAddress) => "複製連結位址"
     (Japanese, CopyLinkAddress) => "リンク先のアドレスをコピー"
     (English, OpenEmail) => "Open email link"
     (Spanish, OpenEmail) => "Abrir enlace de correo"
@@ -137,7 +133,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, ReplyHint) => "Quote the selected text and reply to it"
     (Spanish, ReplyHint) => "Citar el texto seleccionado y responder"
     (SimplifiedChinese, ReplyHint) => "引用选中文本并回复"
-    (TraditionalChinese, ReplyHint) => "引用選中文字並回覆"
+    (TraditionalChinese, ReplyHint) => "引用選取文字並回覆"
     (Japanese, ReplyHint) => "選択したテキストを引用して返信"
     (English, ReplyDialog) => "Reply to selection"
     (Spanish, ReplyDialog) => "Responder a la selección"
@@ -149,16 +145,12 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, BatchLabel) => "批量"
     (TraditionalChinese, BatchLabel) => "批次"
     (Japanese, BatchLabel) => "まとめる"
-    (English, BatchHint) =>
-      "Add replies to the message being written instead of sending each one"
+    (English, BatchHint) => "Add replies to draft instead of sending each"
     (Spanish, BatchHint) =>
-      "Añadir las respuestas al mensaje en curso en vez de enviar cada una"
-    (SimplifiedChinese, BatchHint) =>
-      "将回复加入正在撰写的消息，而不是逐条发送"
-    (TraditionalChinese, BatchHint) =>
-      "將回覆加入正在撰寫的訊息，而不是逐則傳送"
-    (Japanese, BatchHint) =>
-      "返信を1件ずつ送らず、作成中のメッセージに追加"
+      "Añadir respuestas al borrador sin enviarlas una a una"
+    (SimplifiedChinese, BatchHint) => "将回复加入草稿，而非逐条发送"
+    (TraditionalChinese, BatchHint) => "將回覆加入草稿，而非逐則傳送"
+    (Japanese, BatchHint) => "返信を個別に送らず下書きに追加"
     (English, SendReply) => "Send reply"
     (Spanish, SendReply) => "Enviar respuesta"
     (SimplifiedChinese, SendReply) => "发送回复"

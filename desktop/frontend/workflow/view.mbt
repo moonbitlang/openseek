@@ -103,7 +103,7 @@ fn run_view(
         Japanese =>
           "サブエージェント \{rows.length()}/\{run.child_count}"
         English =>
-          "\{rows.length()} of \{run.child_count} subagent\{plural(rows.length())}"
+          "\{rows.length()} of \{run.child_count} subagent\{plural(run.child_count)}"
         Spanish =>
           if run.child_count == 1 {
             "\{rows.length()} de \{run.child_count} subagente"

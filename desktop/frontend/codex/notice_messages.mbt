@@ -34,7 +34,7 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (SimplifiedChinese, ArchiveMalformed) =>
       "Codex 归档失败：工作树更改检查返回了无效响应"
     (TraditionalChinese, ArchiveMalformed) =>
-      "Codex 歸檔失敗：工作樹更改檢查返回了無效響應"
+      "Codex 歸檔失敗：工作樹變更檢查回傳了無效回應"
     (Japanese, ArchiveMalformed) =>
       "Codex のアーカイブに失敗しました：ワークツリーの変更確認で無効な応答が返されました"
     (English, ArchiveRetained) =>
@@ -146,7 +146,7 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (English, ApprovalNotice) => "Codex response"
     (Spanish, ApprovalNotice) => "Respuesta de Codex"
     (SimplifiedChinese, ApprovalNotice) => "Codex 响应"
-    (TraditionalChinese, ApprovalNotice) => "Codex 響應"
+    (TraditionalChinese, ApprovalNotice) => "Codex 回應"
     (Japanese, ApprovalNotice) => "Codex 応答"
   }
 }

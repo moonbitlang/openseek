@@ -100,7 +100,7 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
   match (locale, message) {
     (English, SubagentTranscripts) => "Subagent transcripts"
     (SimplifiedChinese, SubagentTranscripts) => "子智能体对话记录"
-    (TraditionalChinese, SubagentTranscripts) => "子代理對話記錄"
+    (TraditionalChinese, SubagentTranscripts) => "子代理程式對話記錄"
     (Japanese, SubagentTranscripts) => "サブエージェントの会話履歴"
     (Spanish, SubagentTranscripts) => "Conversaciones de subagentes"
     (English, EmptySubagentTranscript) => "No messages yet."
@@ -125,15 +125,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Japanese, NavigationMissing) =>
       "移動先が存在しないか、ワークスペースが解除されています。"
     (English, HostIncompatibleNotice) =>
-      "This computer runs a MoonBit 365 version this page can't control. Update MoonBit 365 on that computer, then reload this page."
+      "Incompatible MoonBit 365 version on this host. Update it there and reload."
     (Spanish, HostIncompatibleNotice) =>
-      "Este equipo ejecuta una versión de MoonBit 365 que esta página no puede controlar. Actualiza MoonBit 365 en ese equipo y vuelve a cargar esta página."
+      "Versión incompatible de MoonBit 365 en ese equipo. Actualízalo allí y recarga."
     (SimplifiedChinese, HostIncompatibleNotice) =>
-      "这台电脑上的 MoonBit 365 版本无法由此页面控制。请在那台电脑上更新 MoonBit 365，然后重新加载此页面。"
+      "主机上的 MoonBit 365 版本不兼容，请在该电脑更新后刷新页面。"
     (TraditionalChinese, HostIncompatibleNotice) =>
-      "這台電腦上的 MoonBit 365 版本無法由此頁面控制。請在那台電腦上更新 MoonBit 365，然後重新載入此頁面。"
+      "主機上的 MoonBit 365 版本不相容，請在該電腦更新後重新整理。"
     (Japanese, HostIncompatibleNotice) =>
-      "このコンピュータの MoonBit 365 のバージョンは、このページから操作できません。そのコンピュータで MoonBit 365 を更新してから、このページを再読み込みしてください。"
+      "この PC の MoonBit 365 は非対応バージョンです。更新してから再読み込みしてください。"
     (English, NavigationInvalid) => "This page address is invalid."
     (Spanish, NavigationInvalid) =>
       "La dirección de esta página no es válida."
@@ -356,7 +356,7 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, DeviceLinkDescription) =>
       "请从 MoonBit 365 的“远程访问”中打开此页面，以便通过链接识别设备。"
     (TraditionalChinese, DeviceLinkDescription) =>
-      "請從 MoonBit 365 的“遠端存取”中開啟此頁面，以便透過連結識別裝置。"
+      "請從 MoonBit 365 的「遠端存取」中開啟此頁面，以便透過連結識別裝置。"
     (Japanese, DeviceLinkDescription) =>
       "MoonBit 365 の「リモートアクセス」からこのページを開いてください。リンクによってデバイスを識別します。"
     (English, SigningOut) => "Signing out…"
@@ -375,10 +375,10 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, StatusWaitingBridge) => "正在等待連線橋"
     (Japanese, StatusWaitingBridge) => "ブリッジ接続を待機中"
     (English, StatusReconnecting) => "Reconnecting…"
-    (Spanish, StatusReconnecting) => "Reconectando"
-    (SimplifiedChinese, StatusReconnecting) => "正在重连"
-    (TraditionalChinese, StatusReconnecting) => "正在重新連線"
-    (Japanese, StatusReconnecting) => "再接続中"
+    (Spanish, StatusReconnecting) => "Reconectando…"
+    (SimplifiedChinese, StatusReconnecting) => "正在重连…"
+    (TraditionalChinese, StatusReconnecting) => "正在重新連線…"
+    (Japanese, StatusReconnecting) => "再接続中…"
     (English, StatusReady) => "Ready"
     (Spanish, StatusReady) => "Listo"
     (SimplifiedChinese, StatusReady) => "就绪"
@@ -617,15 +617,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Japanese, CompactContext) =>
       "このチャットのコンテキストを要約・圧縮"
     (English, ShellTerminalUnavailable) =>
-      "Couldn’t open a terminal for this command: the workspace isn’t ready yet. The command did not run."
+      "Workspace isn't ready; terminal couldn't open and command didn't run."
     (Spanish, ShellTerminalUnavailable) =>
-      "No se pudo abrir un terminal para este comando: el espacio de trabajo aún no está listo. El comando no se ejecutó."
+      "El espacio de trabajo no está listo; no se abrió el terminal ni se ejecutó el comando."
     (SimplifiedChinese, ShellTerminalUnavailable) =>
-      "无法为此命令打开终端：工作区尚未就绪。命令尚未运行。"
+      "工作区未就绪，无法打开终端，命令未运行。"
     (TraditionalChinese, ShellTerminalUnavailable) =>
-      "無法為此命令開啟終端機：工作區尚未就緒。命令尚未執行。"
+      "工作區未就緒，無法開啟終端機，命令未執行。"
     (Japanese, ShellTerminalUnavailable) =>
-      "このコマンド用のターミナルを開けません：ワークスペースの準備ができていません。コマンドは実行されていません。"
+      "ワークスペース未準備のためターミナルを開けず、コマンドは実行されませんでした。"
     (English, ShellWorktreeFailed) =>
       "Couldn’t create the worktree, so the command did not run: "
     (Spanish, ShellWorktreeFailed) =>

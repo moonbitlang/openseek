@@ -76,14 +76,18 @@ pub fn ReferencesPeekWidget::ReferencesPeekWidget(
   close.set_attribute("type", "button")
   close.set_attribute(
     "aria-label",
-    (match localization.language() {
-      SimplifiedChinese => "关闭"
-      TraditionalChinese => "關閉"
-      Japanese => "閉じる"
-      English => "Close "
-      Spanish => "Cerrar "
-    }) +
-    references_peek_dialog_label(localization~, mode),
+    match (localization.language(), mode) {
+      (SimplifiedChinese, Definitions) => "关闭定义速览"
+      (SimplifiedChinese, References) => "关闭引用速览"
+      (TraditionalChinese, Definitions) => "關閉定義速覽"
+      (TraditionalChinese, References) => "關閉引用速覽"
+      (Japanese, Definitions) => "定義のピークを閉じる"
+      (Japanese, References) => "参照のピークを閉じる"
+      (English, Definitions) => "Close Peek Definition"
+      (English, References) => "Close Peek References"
+      (Spanish, Definitions) => "Cerrar vista rápida de la definición"
+      (Spanish, References) => "Cerrar vista rápida de las referencias"
+    },
   )
   close.append_child(document.create_text_node("\u{00d7}").as_node())
   header.append_child(close.as_node())

@@ -13,9 +13,9 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (Spanish, DSignInFailure(p0)) =>
       "\{p0} Puedes volver a intentar iniciar sesión o descargar esta conversación."
     (SimplifiedChinese, DSignInFailure(p0)) =>
-      "\{p0} 你可以重新尝试登录，或下载此对话。"
+      "\{p0} 你可以重试登录，或下载此对话。"
     (TraditionalChinese, DSignInFailure(p0)) =>
-      "\{p0} 你可以重新嘗試登入，或下載此對話。"
+      "\{p0} 你可以重試登入，或下載此對話。"
     (Japanese, DSignInFailure(p0)) =>
       "\{p0} ログインを再試行するか、このチャットをダウンロードできます。"
     (English, DSaved(p0)) => "Saved to \{p0}."

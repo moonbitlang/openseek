@@ -38,24 +38,19 @@ fn pending_job_wait_label(
   Some(
     if targets.length() == 1 {
       match locale {
-        SimplifiedChinese => "等待任务 \{targets[0]} 完成"
-        TraditionalChinese => "等待任務 \{targets[0]} 完成"
-        Japanese => "ジョブ \{targets[0]} の完了を待機"
-        English => "Wait for job \{targets[0]} to complete"
-        Spanish => "Esperar a que termine el trabajo \{targets[0]}"
+        SimplifiedChinese => "等待任务 \{targets[0]}"
+        TraditionalChinese => "等待任務 \{targets[0]}"
+        Japanese => "ジョブ \{targets[0]} を待機"
+        English => "Wait for \{targets[0]}"
+        Spanish => "Esperar a \{targets[0]}"
       }
     } else {
       match locale {
-        SimplifiedChinese =>
-          "等待以下任一任务完成：\{targets.join("、")}"
-        TraditionalChinese =>
-          "等待以下任一任務完成：\{targets.join("、")}"
-        Japanese =>
-          "次のいずれかのジョブの完了を待機：\{targets.join("、")}"
-        English =>
-          "Wait for any of these jobs to complete: \{targets.join(", ")}"
-        Spanish =>
-          "Esperar a que termine cualquiera de estos trabajos: \{targets.join(", ")}"
+        SimplifiedChinese => "等待任一任务：\{targets.join("、")}"
+        TraditionalChinese => "等待任一任務：\{targets.join("、")}"
+        Japanese => "いずれかを待機：\{targets.join("、")}"
+        English => "Wait for any: \{targets.join(", ")}"
+        Spanish => "Esperar a alguno: \{targets.join(", ")}"
       }
     },
   )

@@ -65,15 +65,15 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (Japanese, DWorktree(p0)) =>
       "このチャットはワークツリー \{p0} で実行されます"
     (English, DMissingWorktree(p0)) =>
-      "Worktree \{p0} has no checkout. Restore the commit last saved by OpenSeek to continue."
+      "Worktree \{p0} missing. Restore last saved commit to continue."
     (Spanish, DMissingWorktree(p0)) =>
-      "El worktree \{p0} no tiene una copia de trabajo. Restaura el último commit guardado por OpenSeek para continuar."
+      "Falta la copia de \{p0}. Restaura el último commit guardado para continuar."
     (SimplifiedChinese, DMissingWorktree(p0)) =>
-      "工作树 \{p0} 缺少检出目录。恢复到 OpenSeek 上次保存的提交后即可继续。"
+      "工作树 \{p0} 缺少检出目录，恢复上次保存的提交后可继续。"
     (TraditionalChinese, DMissingWorktree(p0)) =>
-      "工作樹 \{p0} 缺少檢出目錄。恢復到 OpenSeek 上次儲存的提交後即可繼續。"
+      "工作樹 \{p0} 缺少檢出目錄，恢復上次儲存的提交後可繼續。"
     (Japanese, DMissingWorktree(p0)) =>
-      "ワークツリー \{p0} のチェックアウトがありません。OpenSeek が最後に保存したコミットを復元すると続行できます。"
+      "ワークツリー \{p0} がありません。最後に保存したコミットを復元すると続行できます。"
     (English, DRebuildWorktree(p0)) =>
       "Restore the last saved commit at .worktrees/\{p0}"
     (Spanish, DRebuildWorktree(p0)) =>
@@ -115,7 +115,7 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (SimplifiedChinese, DArchiveWarning(p0, p1)) =>
       "工作树 \{p0} 中有未提交的更改。\{p1} 归档会删除此检出目录，永久丢弃未提交、未跟踪和已忽略的文件。已提交的内容将被保存以供恢复。"
     (TraditionalChinese, DArchiveWarning(p0, p1)) =>
-      "工作樹 \{p0} 中有未提交的更改。\{p1} 歸檔會刪除此檢出目錄，永久丟棄未提交、未跟蹤和已忽略的檔案。已提交的內容將被儲存以供恢復。"
+      "工作樹 \{p0} 中有未提交的更改。\{p1} 歸檔會刪除此檢出目錄，永久丟棄未提交、未追蹤和已忽略的檔案。已提交的內容將被儲存以供恢復。"
     (Japanese, DArchiveWarning(p0, p1)) =>
       "ワークツリー \{p0} に未コミットの変更があります。\{p1} アーカイブするとこのチェックアウトが削除され、未コミット・未追跡・無視されたファイルは完全に失われます。コミット済みの内容は復元用に保存されます。"
     (English, DArchiveQuestion(p0)) => "Archive this \{p0}?"
@@ -147,7 +147,7 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
         "\{p0} superadas"
       }
     (SimplifiedChinese, DPassedChecks(p0)) => "\{p0} 项通过"
-    (TraditionalChinese, DPassedChecks(p0)) => "\{p0} 項透過"
+    (TraditionalChinese, DPassedChecks(p0)) => "\{p0} 項通過"
     (Japanese, DPassedChecks(p0)) => "\{p0} 件成功"
     (English, DFileCount(p0)) => "\{p0} files"
     (Spanish, DFileCount(p0)) => "\{p0} archivos"
@@ -163,7 +163,7 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (Spanish, DFromBranch(p0)) => "de \{p0}"
     (SimplifiedChinese, DFromBranch(p0)) => "来自 \{p0}"
     (TraditionalChinese, DFromBranch(p0)) => "來自 \{p0}"
-    (Japanese, DFromBranch(p0)) => "送信元：\{p0}"
+    (Japanese, DFromBranch(p0)) => "分岐元：\{p0}"
     (English, DRule(p0)) => "Allow by rule: \{p0}"
     (Spanish, DRule(p0)) => "Permitir mediante regla: \{p0}"
     (SimplifiedChinese, DRule(p0)) => "按规则允许：\{p0}"

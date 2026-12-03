@@ -67,12 +67,12 @@ pub(all) enum Message {
 ///|
 pub fn text(locale : Language, message : Message) -> String {
   match (locale, message) {
-    (English, ReadonlyCode) => "Readonly code viewer"
+    (English, ReadonlyCode) => "Read-only code viewer"
     (Spanish, ReadonlyCode) => "Visor de código de solo lectura"
     (SimplifiedChinese, ReadonlyCode) => "只读代码查看器"
     (TraditionalChinese, ReadonlyCode) => "唯讀程式碼檢視器"
     (Japanese, ReadonlyCode) => "読み取り専用コードビューアー"
-    (English, ReadonlyMarkdown) => "Readonly Markdown viewer"
+    (English, ReadonlyMarkdown) => "Read-only Markdown viewer"
     (Spanish, ReadonlyMarkdown) => "Visor de Markdown de solo lectura"
     (SimplifiedChinese, ReadonlyMarkdown) => "只读 Markdown 查看器"
     (TraditionalChinese, ReadonlyMarkdown) => "唯讀 Markdown 檢視器"
@@ -124,15 +124,11 @@ pub fn text(locale : Language, message : Message) -> String {
     (SimplifiedChinese, CannotComputeDiff) => "无法计算此差异。"
     (TraditionalChinese, CannotComputeDiff) => "無法計算此差異。"
     (Japanese, CannotComputeDiff) => "この差分を計算できません。"
-    (English, InvalidDiff) => "The diff provider returned an invalid result."
-    (Spanish, InvalidDiff) =>
-      "El proveedor de diferencias devolvió un resultado no válido."
-    (SimplifiedChinese, InvalidDiff) =>
-      "差异提供程序返回了无效结果。"
-    (TraditionalChinese, InvalidDiff) =>
-      "差異提供程式返回了無效結果。"
-    (Japanese, InvalidDiff) =>
-      "差分プロバイダーが無効な結果を返しました。"
+    (English, InvalidDiff) => "Invalid diff result."
+    (Spanish, InvalidDiff) => "Resultado de diferencias no válido."
+    (SimplifiedChinese, InvalidDiff) => "差异结果无效。"
+    (TraditionalChinese, InvalidDiff) => "差異結果無效。"
+    (Japanese, InvalidDiff) => "無効な差分結果です。"
     (English, EditorContextMenu) => "Editor Context Menu"
     (Spanish, EditorContextMenu) => "Menú contextual del editor"
     (SimplifiedChinese, EditorContextMenu) => "编辑器上下文菜单"
@@ -202,13 +198,13 @@ pub fn text(locale : Language, message : Message) -> String {
     (Japanese, NoPreview) => "プレビューはありません"
     (English, OriginalSource) => "Original source"
     (Spanish, OriginalSource) => "Código fuente original"
-    (SimplifiedChinese, OriginalSource) => "原始源码"
-    (TraditionalChinese, OriginalSource) => "原始原始碼"
+    (SimplifiedChinese, OriginalSource) => "源代码"
+    (TraditionalChinese, OriginalSource) => "原始碼"
     (Japanese, OriginalSource) => "元のソース"
     (English, ShowSource) => "Show original source"
     (Spanish, ShowSource) => "Mostrar código fuente original"
-    (SimplifiedChinese, ShowSource) => "显示原始源码"
-    (TraditionalChinese, ShowSource) => "顯示原始原始碼"
+    (SimplifiedChinese, ShowSource) => "显示源代码"
+    (TraditionalChinese, ShowSource) => "顯示原始碼"
     (Japanese, ShowSource) => "元のソースを表示"
     (English, ShowDocumentation) => "Show rendered documentation"
     (Spanish, ShowDocumentation) => "Mostrar documentación renderizada"
@@ -313,12 +309,9 @@ pub fn text(locale : Language, message : Message) -> String {
       "Collect feedback to apply together instead of submitting each note"
     (Spanish, BatchFeedbackHint) =>
       "Agrupar comentarios para aplicarlos juntos en vez de enviar cada uno"
-    (SimplifiedChinese, BatchFeedbackHint) =>
-      "收集反馈后一起提交，而不是逐条提交"
-    (TraditionalChinese, BatchFeedbackHint) =>
-      "收集回饋後一起提交，而不是逐則提交"
-    (Japanese, BatchFeedbackHint) =>
-      "フィードバックを1件ずつ送信せず、まとめて適用"
+    (SimplifiedChinese, BatchFeedbackHint) => "汇总反馈后一并应用"
+    (TraditionalChinese, BatchFeedbackHint) => "彙整回饋後一併套用"
+    (Japanese, BatchFeedbackHint) => "フィードバックをまとめて適用"
     (English, ApplyFeedbackShortcut) => "Apply all feedback (Alt+Enter)"
     (Spanish, ApplyFeedbackShortcut) =>
       "Aplicar todos los comentarios (Alt+Enter)"

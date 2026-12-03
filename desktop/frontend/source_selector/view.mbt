@@ -37,7 +37,7 @@ pub fn local_label(locale : @i18n.Locale) -> String {
   match locale {
     English => "This computer"
     Spanish => "Este equipo"
-    SimplifiedChinese => "此计算机"
+    SimplifiedChinese => "此电脑"
     TraditionalChinese => "此電腦"
     Japanese => "このコンピュータ"
   }

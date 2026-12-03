@@ -489,10 +489,9 @@ fn checks_summary(
   (
     phrases.join(
       match locale {
-        English => " and "
+        English | Spanish => ", "
         SimplifiedChinese | TraditionalChinese => "，"
         Japanese => "、"
-        Spanish => " y "
       },
     ),
     style,

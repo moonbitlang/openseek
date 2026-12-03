@@ -62,12 +62,11 @@ fn FinishedSystemNotification::title(
     "max_steps_exhausted" =>
       Some(
         match locale {
-          SimplifiedChinese => "任务达到步数上限，已停止"
-          TraditionalChinese => "任務達到步數上限，已停止"
-          Japanese =>
-            "ステップ数の上限に達したためタスクを停止しました"
-          English => "Task stopped at the step limit"
-          Spanish => "La tarea se detuvo al alcanzar el límite de pasos"
+          SimplifiedChinese => "任务已达步数上限"
+          TraditionalChinese => "任務已達步數上限"
+          Japanese => "ステップ上限でタスクを停止"
+          English => "Step limit reached"
+          Spanish => "Límite de pasos alcanzado"
         },
       )
     _ =>
@@ -91,12 +90,11 @@ fn FinishedSystemNotification::body(
 ) -> String {
   guard self.answer is Some(answer) && !answer.is_blank() else {
     return match locale {
-      SimplifiedChinese => "对话已就绪，请查看。"
-      TraditionalChinese => "對話已就緒，請檢視。"
-      Japanese =>
-        "チャットの準備ができました。ご確認ください。"
-      English => "The conversation is ready for you."
-      Spanish => "La conversación está lista para ti."
+      SimplifiedChinese => "对话已就绪。"
+      TraditionalChinese => "對話已就緒。"
+      Japanese => "チャットの準備ができました。"
+      English => "Conversation ready."
+      Spanish => "Conversación lista."
     }
   }
   truncate_notification_body(answer)

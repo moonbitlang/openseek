@@ -1468,16 +1468,11 @@ fn approve_openseek(
           dispatch(
             HostActionFailed(
               match locale {
-                SimplifiedChinese =>
-                  "该审批请求所属的任务轮次已结束，无需继续审批。"
-                TraditionalChinese =>
-                  "該審批請求所屬的任務輪次已結束，無需繼續審批。"
-                Japanese =>
-                  "この承認要求のターンは終了しているため、承認は不要です。"
-                English =>
-                  "That approval request is no longer waiting — the turn it belonged to has ended."
-                Spanish =>
-                  "Esta solicitud de aprobación ya no está pendiente: el turno al que pertenecía ha terminado."
+                SimplifiedChinese => "任务轮次已结束，无需审批。"
+                TraditionalChinese => "任務輪次已結束，無需審批。"
+                Japanese => "ターン終了のため承認不要です。"
+                English => "Turn ended; approval no longer needed."
+                Spanish => "El turno terminó; no requiere aprobación."
               },
             ),
           ),

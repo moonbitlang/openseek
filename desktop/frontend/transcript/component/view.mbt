@@ -348,7 +348,7 @@ fn tool_request_view(
   let label = if background_job_id is Some(_) {
     match locale {
       SimplifiedChinese => "mbtx 后台"
-      TraditionalChinese => "mbtx 後臺"
+      TraditionalChinese => "mbtx 背景"
       Japanese => "mbtx バックグラウンド"
       English => "mbtx background"
       Spanish => "mbtx segundo plano"

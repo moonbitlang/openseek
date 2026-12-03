@@ -179,16 +179,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "正在編輯此對話的長期目標。"
     (Japanese, EditingGoal) =>
       "このチャットの継続的な目標を編集中です。"
-    (English, CancelGoalEditing) =>
-      "Stop editing the standing goal — the goal itself is left alone (Esc)"
-    (Spanish, CancelGoalEditing) =>
-      "Dejar de editar el objetivo permanente sin modificarlo (Esc)"
-    (SimplifiedChinese, CancelGoalEditing) =>
-      "取消编辑长期目标，保留原目标（Esc）"
-    (TraditionalChinese, CancelGoalEditing) =>
-      "取消編輯長期目標，保留原目標（Esc）"
-    (Japanese, CancelGoalEditing) =>
-      "目標の編集をキャンセルして元の目標を保持（Esc）"
+    (English, CancelGoalEditing) => "Cancel goal editing (Esc)"
+    (Spanish, CancelGoalEditing) => "Cancelar edición (Esc)"
+    (SimplifiedChinese, CancelGoalEditing) => "取消编辑目标（Esc）"
+    (TraditionalChinese, CancelGoalEditing) => "取消編輯目標（Esc）"
+    (Japanese, CancelGoalEditing) => "目標の編集をキャンセル（Esc）"
     (English, ClearingGoal) => "Clearing goal…"
     (Spanish, ClearingGoal) => "Borrando objetivo…"
     (SimplifiedChinese, ClearingGoal) => "正在清除目标…"
@@ -376,26 +371,24 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, WorktreeLabel) => "工作树"
     (TraditionalChinese, WorktreeLabel) => "工作樹"
     (Japanese, WorktreeLabel) => "ワークツリー"
-    (English, LocalHint) =>
-      "Runs in the workspace itself — click to run in a fresh git worktree"
+    (English, LocalHint) => "Runs in workspace — click to use a new worktree"
     (Spanish, LocalHint) =>
-      "Se ejecuta en el propio espacio de trabajo; haz clic para usar un nuevo worktree de Git"
+      "En el espacio de trabajo; clic para usar nuevo worktree"
     (SimplifiedChinese, LocalHint) =>
-      "在当前工作区运行，点击切换到新的 Git 工作树"
+      "在当前工作区运行（点击切至新工作树）"
     (TraditionalChinese, LocalHint) =>
-      "在當前工作區執行，點選切換到新的 Git 工作樹"
+      "在當前工作區執行（點選切至新工作樹）"
     (Japanese, LocalHint) =>
-      "現在のワークスペースで実行。クリックで新しい Git ワークツリーに切り替え"
+      "ワークスペースで実行（クリックで新ワークツリーへ）"
     (English, WorktreeHint) =>
-      "First prompt creates a git worktree and runs there — click for local"
-    (Spanish, WorktreeHint) =>
-      "El primer mensaje crea un worktree de Git y se ejecuta allí; haz clic para usar el modo local"
+      "Creates and runs in a git worktree — click for local"
+    (Spanish, WorktreeHint) => "Crea y usa un worktree de Git; clic para local"
     (SimplifiedChinese, WorktreeHint) =>
-      "首次发送时创建 Git 工作树并在其中运行，点击切换到本地"
+      "新建 Git 工作树并运行（点击切回本地）"
     (TraditionalChinese, WorktreeHint) =>
-      "首次傳送時建立 Git 工作樹並在其中執行，點選切換到本地"
+      "新建 Git 工作樹並執行（點選切回本地）"
     (Japanese, WorktreeHint) =>
-      "最初の送信時に Git ワークツリーを作成して実行。クリックでローカルに切り替え"
+      "Git ワークツリーを作成して実行（クリックでローカルへ）"
     (English, RebuildLabel) => "Rebuild it"
     (Spanish, RebuildLabel) => "Reconstruir"
     (SimplifiedChinese, RebuildLabel) => "重建"
@@ -406,31 +399,21 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, SendingLabel) => "正在发送…"
     (TraditionalChinese, SendingLabel) => "正在傳送…"
     (Japanese, SendingLabel) => "送信中…"
-    (English, RefuseHint) =>
-      "Refuse this request; the tool reports the refusal and keeps working inside the sandbox"
-    (Spanish, RefuseHint) =>
-      "Rechazar esta solicitud; la herramienta notificará el rechazo y seguirá trabajando dentro del entorno aislado"
-    (SimplifiedChinese, RefuseHint) =>
-      "拒绝此请求，工具会报告拒绝结果并继续在沙盒中工作"
-    (TraditionalChinese, RefuseHint) =>
-      "拒絕此請求，工具會報告拒絕結果並繼續在沙盒中工作"
-    (Japanese, RefuseHint) =>
-      "要求を拒否します。ツールは拒否を報告し、サンドボックス内で作業を続行します"
+    (English, RefuseHint) => "Deny request and continue inside sandbox"
+    (Spanish, RefuseHint) => "Denegar y seguir en el entorno aislado"
+    (SimplifiedChinese, RefuseHint) => "拒绝请求并在沙盒中继续"
+    (TraditionalChinese, RefuseHint) => "拒絕請求並在沙盒中繼續"
+    (Japanese, RefuseHint) => "要求を拒否し、サンドボックス内で続行"
     (English, DenyLabel) => "Deny"
     (Spanish, DenyLabel) => "Denegar"
     (SimplifiedChinese, DenyLabel) => "拒绝"
     (TraditionalChinese, DenyLabel) => "拒絕"
     (Japanese, DenyLabel) => "拒否"
-    (English, AllowOnceHint) =>
-      "Allow this one run; nothing beyond it is granted"
-    (Spanish, AllowOnceHint) =>
-      "Permitir solo esta ejecución, sin conceder permisos adicionales"
-    (SimplifiedChinese, AllowOnceHint) =>
-      "仅允许本次运行，不授予后续权限"
-    (TraditionalChinese, AllowOnceHint) =>
-      "僅允許本次執行，不授予後續許可權"
-    (Japanese, AllowOnceHint) =>
-      "今回の実行のみ許可し、以降の権限は付与しません"
+    (English, AllowOnceHint) => "Allow this run only"
+    (Spanish, AllowOnceHint) => "Permitir solo esta vez"
+    (SimplifiedChinese, AllowOnceHint) => "仅允许本次运行"
+    (TraditionalChinese, AllowOnceHint) => "僅允許本次執行"
+    (Japanese, AllowOnceHint) => "今回の実行のみ許可"
     (English, AllowOnce) => "Allow once"
     (Spanish, AllowOnce) => "Permitir una vez"
     (SimplifiedChinese, AllowOnce) => "允许一次"
@@ -487,15 +470,13 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, CompactingContext) => "正在壓縮上下文…"
     (Japanese, CompactingContext) => "コンテキストを圧縮中…"
     (English, ContextYieldHint) =>
-      "Context limit reached — the next turn continues from the checkpoint summary"
+      "Context full — next turn resumes from summary"
     (Spanish, ContextYieldHint) =>
-      "Límite de contexto alcanzado: el siguiente turno continúa desde el resumen del punto de control"
-    (SimplifiedChinese, ContextYieldHint) =>
-      "已达上下文上限，下一轮将从检查点摘要继续"
-    (TraditionalChinese, ContextYieldHint) =>
-      "已達上下文上限，下一輪將從檢查點摘要繼續"
+      "Contexto lleno: el siguiente turno sigue desde el resumen"
+    (SimplifiedChinese, ContextYieldHint) => "上下文已满，下轮将从摘要继续"
+    (TraditionalChinese, ContextYieldHint) => "上下文已滿，下輪將從摘要繼續"
     (Japanese, ContextYieldHint) =>
-      "コンテキスト上限に達しました。次のターンはチェックポイントの要約から続行します"
+      "コンテキスト上限です。次のターンは要約から続行します"
     (English, ContextYieldContinueHint) =>
       "Send the continuation prompt as a new turn"
     (Spanish, ContextYieldContinueHint) =>
@@ -518,16 +499,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, WaitingPlacement) => "正在等待工作區就緒…"
     (Japanese, WaitingPlacement) =>
       "ワークスペースの準備を待機中…"
-    (English, RetryWorktreeList) =>
-      "Request this workspace's worktree list again"
-    (Spanish, RetryWorktreeList) =>
-      "Volver a solicitar la lista de worktrees de este espacio de trabajo"
-    (SimplifiedChinese, RetryWorktreeList) =>
-      "重新获取此工作区的工作树列表"
-    (TraditionalChinese, RetryWorktreeList) =>
-      "重新獲取此工作區的工作樹列表"
-    (Japanese, RetryWorktreeList) =>
-      "このワークスペースのワークツリー一覧を再取得"
+    (English, RetryWorktreeList) => "Reload worktree list"
+    (Spanish, RetryWorktreeList) => "Recargar lista de worktrees"
+    (SimplifiedChinese, RetryWorktreeList) => "重新加载工作树列表"
+    (TraditionalChinese, RetryWorktreeList) => "重新載入工作樹列表"
+    (Japanese, RetryWorktreeList) => "ワークツリー一覧を再読み込み"
     (English, RetryLabel) => "Retry"
     (Spanish, RetryLabel) => "Reintentar"
     (SimplifiedChinese, RetryLabel) => "重试"
@@ -850,15 +826,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, HistoryLabel) => "歷史"
     (Japanese, HistoryLabel) => "履歴"
     (English, ShellModeHint) =>
-      "Shell mode: Enter runs this command in the terminal and sends its output. Delete the ! to leave."
+      "Shell mode: Enter runs in terminal and sends output. Delete ! to exit."
     (Spanish, ShellModeHint) =>
-      "Modo shell: Intro ejecuta este comando en el terminal y envía su salida. Borra el ! para salir."
+      "Modo shell: Intro ejecuta en terminal y envía salida. Borra ! para salir."
     (SimplifiedChinese, ShellModeHint) =>
-      "Shell 模式：按 Enter 在终端中运行此命令并发送输出。删除 ! 即可退出。"
+      "Shell 模式：Enter 在终端运行并发送输出，删 ! 退出。"
     (TraditionalChinese, ShellModeHint) =>
-      "Shell 模式：按 Enter 在終端機中執行此命令並傳送輸出。刪除 ! 即可離開。"
+      "Shell 模式：Enter 在終端機執行並傳送輸出，刪 ! 退出。"
     (Japanese, ShellModeHint) =>
-      "シェルモード：Enter でこのコマンドをターミナルで実行し、出力を送信します。! を消すと終了します。"
+      "シェル：Enter で実行し出力を送信（! を消して終了）"
     (English, ShellRunning) => "Running…"
     (Spanish, ShellRunning) => "Ejecutando…"
     (SimplifiedChinese, ShellRunning) => "运行中…"
@@ -895,15 +871,13 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, SwitchProviderLabel) => "切換服務商"
     (Japanese, SwitchProviderLabel) => "プロバイダーを変更"
     (English, SwitchProviderHint) =>
-      "Open API settings to switch to your own API key provider"
+      "Switch to your own API key in settings"
     (Spanish, SwitchProviderHint) =>
-      "Abrir configuración de API para cambiar a tu propio proveedor con clave de API"
-    (SimplifiedChinese, SwitchProviderHint) =>
-      "打开 API 设置以切换为自带 API 密钥的服务商"
-    (TraditionalChinese, SwitchProviderHint) =>
-      "開啟 API 設定以切換為自帶 API 金鑰的服務商"
+      "Cambiar a tu propia clave de API en ajustes"
+    (SimplifiedChinese, SwitchProviderHint) => "前往 API 设置切换自有密钥"
+    (TraditionalChinese, SwitchProviderHint) => "前往 API 設定切換自有金鑰"
     (Japanese, SwitchProviderHint) =>
-      "API 設定を開いてご自身の API キーを使うプロバイダーに切り替えます"
+      "API 設定で独自の API キーに切り替え"
     (English, GotItLabel) => "Got it"
     (Spanish, GotItLabel) => "Entendido"
     (SimplifiedChinese, GotItLabel) => "知道了"

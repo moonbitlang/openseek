@@ -63,7 +63,7 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, UpdateReply(reason)) =>
       "更新服务器返回了无效响应：\{reason}"
     (TraditionalChinese, UpdateReply(reason)) =>
-      "更新伺服器返回了無效響應：\{reason}"
+      "更新伺服器回傳了無效回應：\{reason}"
     (Japanese, UpdateReply(reason)) =>
       "更新サーバーが無効な応答を返しました：\{reason}"
     (English, RestartQuestion(version)) => "Restart into \{version}?"
@@ -73,15 +73,15 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, RestartQuestion(version)) =>
       "再起動して \{version} に更新しますか？"
     (English, InterruptForUpdate) =>
-      "A conversation is still running. Restarting the app interrupts it; the transcript so far is saved."
+      "A chat is running. Restarting interrupts it (transcript is saved)."
     (Spanish, InterruptForUpdate) =>
-      "Hay una conversación en curso. Reiniciar la aplicación la interrumpirá; la transcripción hasta este momento está guardada."
+      "Hay un chat en curso. Reiniciar lo interrumpirá (el historial se guarda)."
     (SimplifiedChinese, InterruptForUpdate) =>
-      "仍有对话正在运行。重启应用会中断运行，已有的对话记录将会保留。"
+      "仍有对话在运行，重启将中断（已保存记录）。"
     (TraditionalChinese, InterruptForUpdate) =>
-      "仍有對話正在執行。重啟應用會中斷執行，已有的對話記錄將會保留。"
+      "仍有對話在執行，重啟將中斷（已儲存記錄）。"
     (Japanese, InterruptForUpdate) =>
-      "実行中のチャットがあります。アプリを再起動すると実行が中断されますが、既存のチャット履歴は保持されます。"
+      "実行中のチャットがあります。再起動すると中断されます（履歴は保持）。"
     (English, KeepWorking) => "Keep working"
     (Spanish, KeepWorking) => "Seguir trabajando"
     (SimplifiedChinese, KeepWorking) => "继续工作"

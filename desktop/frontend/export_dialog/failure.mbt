@@ -23,26 +23,22 @@ fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
     (_, Cloud(failure)) => failure.text(locale)
     (_, Bridge(problem)) => problem.text(locale)
     (_, Diagnostic(detail)) => detail
-    (English, SignInChanged) =>
-      "Sign-in changed before sharing. Try sharing again."
-    (Spanish, SignInChanged) =>
-      "La sesión cambió antes de compartir. Inténtalo de nuevo."
-    (SimplifiedChinese, SignInChanged) =>
-      "分享前登录状态已更改。请重新分享。"
-    (TraditionalChinese, SignInChanged) =>
-      "分享前登入狀態已變更。請重新分享。"
+    (English, SignInChanged) => "Sign-in changed. Share again."
+    (Spanish, SignInChanged) => "La sesión cambió. Comparte de nuevo."
+    (SimplifiedChinese, SignInChanged) => "登录状态已变更，请重新分享。"
+    (TraditionalChinese, SignInChanged) => "登入狀態已變更，請重新分享。"
     (Japanese, SignInChanged) =>
-      "共有前にログイン状態が変わりました。もう一度共有してください。"
+      "ログイン状態が変わりました。再共有してください。"
     (English, ShareAuthorizationHttp(status)) =>
-      "Could not prepare sharing (HTTP \{status}). Try sharing again."
+      "Share setup failed (HTTP \{status}). Try again."
     (Spanish, ShareAuthorizationHttp(status)) =>
-      "No se pudo preparar el enlace compartido (HTTP \{status}). Inténtalo de nuevo."
+      "Error al preparar el enlace (HTTP \{status}). Inténtalo de nuevo."
     (SimplifiedChinese, ShareAuthorizationHttp(status)) =>
-      "无法准备分享（HTTP \{status}）。请重新分享。"
+      "准备分享失败（HTTP \{status}），请重试。"
     (TraditionalChinese, ShareAuthorizationHttp(status)) =>
-      "無法準備分享（HTTP \{status}）。請重新分享。"
+      "準備分享失敗（HTTP \{status}），請重試。"
     (Japanese, ShareAuthorizationHttp(status)) =>
-      "共有を準備できませんでした（HTTP \{status}）。もう一度共有してください。"
+      "共有の準備に失敗（HTTP \{status}）。再試行してください。"
     (English, InvalidUploadPermission) => "Invalid share upload permission."
     (Spanish, InvalidUploadPermission) =>
       "El permiso de subida para compartir no es válido."
@@ -75,24 +71,24 @@ fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
     (Japanese, AccountSignInExpired) =>
       "アカウントのログインが期限切れです。"
     (English, LocalConversationSharingUnavailable) =>
-      "Sharing is unavailable in the local debug console. Use MoonBit365Dev.app or the hosted browser console. You can still download this conversation."
+      "Sharing unavailable in local debug console. Use MoonBit365Dev.app or the hosted console, or download."
     (Spanish, LocalConversationSharingUnavailable) =>
-      "No se puede compartir desde la consola local de depuración. Usa MoonBit365Dev.app o la consola web alojada. Aún puedes descargar esta conversación."
+      "No se puede compartir en la consola local. Usa MoonBit365Dev.app o la consola web, o descarga la conversación."
     (SimplifiedChinese, LocalConversationSharingUnavailable) =>
-      "本机调试控制台不支持分享。请使用 MoonBit365Dev.app 或托管的浏览器控制台。你仍可下载此对话。"
+      "本机调试控制台不支持分享，请改用 MoonBit365Dev.app 或托管浏览器控制台，或直接下载。"
     (TraditionalChinese, LocalConversationSharingUnavailable) =>
-      "本機偵錯主控台不支援分享。請使用 MoonBit365Dev.app 或託管的瀏覽器主控台。你仍可下載此對話。"
+      "本機偵錯主控台不支援分享，請改用 MoonBit365Dev.app 或託管瀏覽器主控台，或直接下載。"
     (Japanese, LocalConversationSharingUnavailable) =>
-      "ローカルのデバッグコンソールでは共有できません。MoonBit365Dev.app またはホストされたブラウザーコンソールを使用してください。この会話はダウンロードできます。"
+      "ローカルデバッグコンソールでは共有不可。MoonBit365Dev.app やホスト版コンソールを使うか、ダウンロードしてください。"
     (English, LocalFileSharingUnavailable) =>
-      "Sharing is unavailable in the local debug console. Use MoonBit365Dev.app or the hosted browser console."
+      "Sharing unavailable in local debug console. Use MoonBit365Dev.app or the hosted console."
     (Spanish, LocalFileSharingUnavailable) =>
-      "No se puede compartir desde la consola local de depuración. Usa MoonBit365Dev.app o la consola web alojada."
+      "No se puede compartir en la consola local. Usa MoonBit365Dev.app o la consola web."
     (SimplifiedChinese, LocalFileSharingUnavailable) =>
-      "本机调试控制台不支持分享。请使用 MoonBit365Dev.app 或托管的浏览器控制台。"
+      "本机调试控制台不支持分享，请改用 MoonBit365Dev.app 或托管浏览器控制台。"
     (TraditionalChinese, LocalFileSharingUnavailable) =>
-      "本機偵錯主控台不支援分享。請使用 MoonBit365Dev.app 或託管的瀏覽器主控台。"
+      "本機偵錯主控台不支援分享，請改用 MoonBit365Dev.app 或託管瀏覽器主控台。"
     (Japanese, LocalFileSharingUnavailable) =>
-      "ローカルのデバッグコンソールでは共有できません。MoonBit365Dev.app またはホストされたブラウザーコンソールを使用してください。"
+      "ローカルデバッグコンソールでは共有不可。MoonBit365Dev.app やホスト版コンソールを使用してください。"
   }
 }

@@ -86,9 +86,9 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (Spanish, DWorkerDirectory(p0)) =>
       "Trabaja en el sitio en \{p0}; su cambio queda allí sin confirmar"
     (SimplifiedChinese, DWorkerDirectory(p0)) =>
-      "在 \{p0} 中原地工作；改动未提交地留在那里"
+      "直接在 \{p0} 中工作；改动将保留且不提交"
     (TraditionalChinese, DWorkerDirectory(p0)) =>
-      "在 \{p0} 中原地工作；變更未提交地留在那裡"
+      "直接在 \{p0} 中執行；變更將保留且不提交"
     (Japanese, DWorkerDirectory(p0)) =>
       "\{p0} でその場で作業し、変更は未コミットのまま残ります"
     (English, DWorktree(p0, p1)) => "Worktree \{p0} · branch \{p1}"

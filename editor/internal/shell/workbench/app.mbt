@@ -1184,11 +1184,11 @@ fn view_sidebar(
           @html.button(
             type_="button",
             class="sidebar-action",
-            title="Editor UI language / 编辑器语言",
+            title="UI language / 界面语言",
             on_click=emit(ToggleUiLanguage),
             attrs=@html.Attrs::build().data_set("action", "toggle-ui-language"),
             match model.ui_language {
-              English => "中"
+              English => "简"
               SimplifiedChinese => "繁"
               TraditionalChinese => "日"
               Japanese => "ES"
