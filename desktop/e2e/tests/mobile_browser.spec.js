@@ -19,8 +19,8 @@ test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true
 
 async function installIPhoneConsole(page) {
   const shell = new URL('../../../ios/MoonBit365/', import.meta.url);
-  const [surfaces, navigation, style] = await Promise.all(
-    ['ConsoleSurfaces.js', 'ConsoleNavigation.js', 'ConsoleMobile.css'].map(name => readFile(new URL(name, shell), 'utf8')),
+  const [composer, surfaces, navigation, style] = await Promise.all(
+    ['ConsoleComposer.js', 'ConsoleSurfaces.js', 'ConsoleNavigation.js', 'ConsoleMobile.css'].map(name => readFile(new URL(name, shell), 'utf8')),
   );
   const cloud = new CloudHarness(page);
   await cloud.install();
@@ -34,7 +34,8 @@ async function installIPhoneConsole(page) {
         queueMicrotask(() => window.consoleGlassPrepared(message.data.transfer.token, true));
     } } } };
     document.addEventListener('DOMContentLoaded', () => {
-      const mobile = {style: ${JSON.stringify(style)}, nativeMenu: true, glassMenu: true, hostedGlass: true};
+      const mobile = {style: ${JSON.stringify(style)}, nativeMenu: true, nativeComposer: true, hostedGlass: true};
+      ${composer}
       ${surfaces}
       ${navigation}
     }, { once: true });
@@ -55,14 +56,9 @@ test('bundled iPhone drawer and composer follow the shared console in both orien
         {id: 'settings', title: expect.any(String), enabled: true}]),
     });
     expect(await act('newCloud')).toBe(true);
-    const editor = page.locator('#task');
-    const emptyHeight = await editor.evaluate(e => e.offsetHeight);
-    expect(await editor.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
-    await editor.evaluate(e => e.placeholder = 'A long suggested follow-up question. '.repeat(10));
-    await expect.poll(() => editor.evaluate(e => e.offsetHeight)).toBe(emptyHeight);
-    await editor.fill('First line\nSecond line\nThird line');
-    expect(await editor.evaluate(e => e.offsetHeight)).toBeGreaterThan(emptyHeight);
-    await editor.fill('');
+    await expect.poll(() => page.evaluate(() => window.iphone.composer?.data?.disabled)).toBe(false);
+    await expect(page.locator('#task')).toBeHidden();
+    await assertFits(page);
   }
   expect(await act('tool', 'skills')).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-ios-skills-bar', 'list');
@@ -77,6 +73,49 @@ test('bundled iPhone drawer and composer follow the shared console in both orien
     mode: 'settings',
     data: {overview: true, hosted: false, section: 'settings-panel-account', identity: {name: 'octocat'}},
   });
+});
+
+test('iPhone native edits and actions reach only the mounted Cloud draft', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  cloud.manualTasks = true;
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const state = () => page.evaluate(() => window.iphone.composer?.data);
+  const act = (token, action, payload) => page.evaluate(([t, a, p]) => window.consoleComposerAction(t, a, p), [token, action, payload]);
+  await expect.poll(state).toMatchObject({disabled: false, text: ''});
+  const {token} = await state();
+  const text = '第一行 🌙\nSecond line';
+  const edit = {revision: 1, text, start: text.length, end: text.length, composing: false};
+  expect(await act(token, 'edit', edit)).toBe(true);
+  await expect.poll(state).toMatchObject({text, actions: expect.arrayContaining([{id: 'send', label: 'Send', enabled: true}])});
+  expect(await act(token, 'send', {label: 'Send', text})).toBe(true);
+  await expect.poll(() => cloud.postCount).toBe(1);
+  await expect.poll(state).toMatchObject({text: '', actions: expect.arrayContaining([{id: 'stop', label: 'Stop', enabled: true}])});
+  expect(await act(token, 'stop', {label: 'Stop', text: ''})).toBe(true);
+  await expect.poll(() => cloud.controlState(sessionA).data.status).toBe('stopping');
+  expect(await page.evaluate(() => window.consoleNavigationAction('newCloud', ''))).toBe(true);
+  await expect.poll(state).toMatchObject({token: expect.not.stringMatching(token), text: ''});
+  expect(await act(token, 'edit', {...edit, revision: 2})).toBe(false);
+  expect(await act(token, 'send', {label: 'Send', text})).toBe(false);
+  await expect(page.locator('#task')).toHaveValue('');
+  expect(cloud.postCount).toBe(1);
+});
+
+test('iPhone passes pasted images and Return to the active workspace composer', {tag: '@webkit-layout'}, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  const current = () => page.evaluate(() => window.iphone.composer?.data);
+  await expect.poll(current).toMatchObject({disabled: false, actions: expect.arrayContaining([expect.objectContaining({id: 'attach'})])});
+  const {token} = await current();
+  const image = {name: 'sample.png', type: 'image/png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfoAAAAASUVORK5CYII='};
+  expect(await page.evaluate(([t, file]) => window.consoleComposerAction(t, 'paste', file), [token, image])).toBe(true);
+  await expect(page.locator('.composer-image img')).toBeVisible();
+  const text = '检查这张图';
+  const caret = {text, start: text.length, end: text.length};
+  expect(await page.evaluate(([t, edit]) => window.consoleComposerAction(t, 'edit', edit), [token, {...caret, revision: 1}])).toBe(true);
+  expect(await page.evaluate(([t, key]) => window.consoleComposerAction(t, 'key', key), [token, {...caret, key: 'Enter'}])).toBe(true);
+  await expect.poll(() => cloud.device.requests.filter(r => r.method === 'agent.start').map(r => r.params)).toEqual([
+    expect.objectContaining({task: text, images: ['data:image/png;base64,' + image.base64]}),
+  ]);
 });
 
 test('iPhone remote projects keep device identities, project history and actions together', async ({ page }) => {

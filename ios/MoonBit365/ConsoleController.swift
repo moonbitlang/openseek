@@ -7,18 +7,16 @@ import WebKit
     private let web: WKWebView
     let conversationView = UIView()
     private var canvasObservation: NSKeyValueObservation?
-    private var scrollObservation: NSKeyValueObservation?
-    private var composerCanvas: UIColor?
+    let composer = ConsoleComposer()
+    private var pageCanvas: UIColor?
     var hostedGlassCanvas: UIColor? {
         didSet { if hostedGlassCanvas != oldValue { paintCanvas() } }
     }
     private var dialogDim: CGFloat?
-    private var lastInputHeight: CGFloat?
     let inputViewport = UIView()
-    private var keyboardFrames: CADisplayLink?
     private lazy var keyboardLimit = inputViewport.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
     private lazy var resizeWebForKeyboard = web.bottomAnchor.constraint(equalTo: inputViewport.bottomAnchor)
-    private lazy var fixedWebBottom = web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+    private lazy var webAboveComposer = web.bottomAnchor.constraint(equalTo: composer.topAnchor)
     private let launchRabbit = LaunchRabbitView()
     private var isLaunching = true
     private let indicator = UIActivityIndicatorView(style: .medium)
@@ -83,9 +81,12 @@ import WebKit
         inputViewport.translatesAutoresizingMaskIntoConstraints = false
         inputViewport.isUserInteractionEnabled = false
         conversationView.insertSubview(inputViewport, belowSubview: web)
+        conversationView.addSubview(composer)
+        composer.web = web
+        composer.viewport = inputViewport
         navigation.attach(to: self, web: web)
-        // The page canvas continues behind the keyboard's transparent margins.
-        // The input viewport ends at the top of its accessory bar.
+        // The input viewport follows the keyboard while the page canvas
+        // continues behind its transparent margins.
         view.keyboardLayoutGuide.usesBottomSafeArea = false
         let restingBottom = inputViewport.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         restingBottom.priority = .defaultHigh
@@ -100,6 +101,9 @@ import WebKit
             inputViewport.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
             inputViewport.leadingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.leadingAnchor),
             inputViewport.trailingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.trailingAnchor),
+            composer.leadingAnchor.constraint(equalTo: inputViewport.leadingAnchor),
+            composer.trailingAnchor.constraint(equalTo: inputViewport.trailingAnchor),
+            composer.bottomAnchor.constraint(equalTo: inputViewport.bottomAnchor),
             restingBottom
         ])
         resizeWebForKeyboard.isActive = true
@@ -113,17 +117,6 @@ import WebKit
             MainActor.assumeIsolated { self?.paintCanvas() }
         }
 
-        // The chat already moves its editor above the keyboard. WebKit also
-        // tries to scroll the whole document to reveal the focused textarea.
-        scrollObservation = web.scrollView.observe(\.contentOffset) { [weak self] _, _ in
-            MainActor.assumeIsolated {
-                guard let self, self.fixedWebBottom.isActive, self.keyboardLimit.isActive else { return }
-                let scroll = self.web.scrollView
-                if scroll.zoomScale == 1, !scroll.isZooming, scroll.contentOffset.y != 0 {
-                    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: 0), animated: false)
-                }
-            }
-        }
         statusCover.backgroundColor = .systemBackground
         statusCover.accessibilityIdentifier = "console.loading"
         statusCover.accessibilityViewIsModal = true
@@ -170,39 +163,26 @@ import WebKit
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if keyboardFrames == nil { syncInputHeight() }
+        composer.updateTextLayout()
         navigation.layoutControls()
     }
 
-    // Sample the keyboard animation UIKit is actually displaying. Changing
-    // WKWebView's frame here would also animate its document scroll offset.
-    @objc private func syncInputHeight() {
-        guard fixedWebBottom.isActive else { return }
-        let displayed = keyboardFrames == nil ? nil : inputViewport.layer.presentation()?.bounds.height
-        let height = (displayed ?? inputViewport.bounds.height).rounded()
-        guard height > 0, height != lastInputHeight else { return }
-        lastInputHeight = height
-        web.callAsyncJavaScript("document.documentElement.style.setProperty('--ios-chat-height', height + 'px')",
-            arguments: ["height": height], in: nil, in: .defaultClient, completionHandler: nil)
+    func setComposer(_ state: ConsoleComposer.State?) {
+        composer.apply(state)
+        let visible = !composer.isHidden
+        guard webAboveComposer.isActive != visible else { return }
+        if visible {
+            resizeWebForKeyboard.isActive = false
+            webAboveComposer.isActive = true
+        } else {
+            webAboveComposer.isActive = false
+            resizeWebForKeyboard.isActive = true
+        }
     }
 
-    func setComposerCanvas(_ color: UIColor?, dialogDim: CGFloat? = nil) {
-        composerCanvas = color
+    func setPageCanvas(_ color: UIColor?, dialogDim: CGFloat? = nil) {
+        pageCanvas = color
         self.dialogDim = dialogDim
-        // While a dialog owns the keyboard, resize its WebKit viewport normally.
-        let tracksComposer = color != nil && dialogDim == nil
-        if tracksComposer != fixedWebBottom.isActive {
-            lastInputHeight = nil
-            if tracksComposer {
-                resizeWebForKeyboard.isActive = false
-                fixedWebBottom.isActive = true
-            } else {
-                finishKeyboardAnimation()
-                fixedWebBottom.isActive = false
-                resizeWebForKeyboard.isActive = true
-            }
-            view.setNeedsLayout()
-        }
         paintCanvas()
     }
 
@@ -212,39 +192,21 @@ import WebKit
         navigation.updateTransferKeyboard(moving: true, visible: keyboardLimit.isActive)
         // WebKit's accessory can leave the guide above the home indicator
         // after hiding. Only a visible keyboard limits the resting viewport.
-        if fixedWebBottom.isActive, keyboardFrames == nil {
-            let link = CADisplayLink(target: self, selector: #selector(syncInputHeight))
-            keyboardFrames = link
-            link.add(to: .main, forMode: .common)
-        }
         let end = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
         let onScreen = end.map { window.windowScene?.screen.coordinateSpace.bounds.intersects($0) == true } ?? false
         keyboardLimit.isActive = notification.name != UIResponder.keyboardWillHideNotification && onScreen
         view.layoutIfNeeded()
-        syncInputHeight()
     }
 
     @objc private func keyboardDidSettle(_ notification: Notification) {
         guard let window = view.window, window.isKeyWindow else { return }
         if let screen = notification.object as? UIScreen, screen !== window.windowScene?.screen { return }
-        finishKeyboardAnimation()
         navigation.updateTransferKeyboard(moving: false, visible: keyboardLimit.isActive)
-    }
-
-    @objc private func finishKeyboardAnimation() {
-        keyboardFrames?.invalidate()
-        keyboardFrames = nil
-        syncInputHeight()
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        finishKeyboardAnimation()
     }
 
     private func paintCanvas() {
         // A read-only chat still needs the page theme behind its toolbar and in the safe areas.
-        let color = composerCanvas ?? hostedGlassCanvas ?? web.underPageBackgroundColor ?? .systemBackground
+        let color = hostedGlassCanvas ?? pageCanvas ?? web.underPageBackgroundColor ?? .systemBackground
         let fill = color.cgColor.alpha > 0 ? color : .systemBackground
         // The WK dialog dims everything inside the web viewport. Continue the
         // same scrim into the safe areas, keeping the base under the glass opaque.

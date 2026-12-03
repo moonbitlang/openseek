@@ -983,7 +983,8 @@ priv struct View {
   before_inner : Map[String, @html.Html]
   mentions : Array[@html.Html]
   value : String
-  empty_message_owner : String?
+  owner : String
+  goal_mode : Bool
   // The draft is a `!` shell command: the input wears the shell-mode chip
   // and monospace text.
   shell : Bool
@@ -1001,6 +1002,10 @@ priv struct View {
   followup_menu : @html.Html?
   overlay : @html.Html?
 }
+
+///|
+extern "js" fn has_native_composer() -> Bool =
+  #|() => globalThis.document?.documentElement.hasAttribute("data-ios-composer-host") === true
 
 ///|
 fn View::render(locale~ : @i18n.Locale = English, self : View) -> @html.Html {
@@ -1025,8 +1030,24 @@ fn View::render(locale~ : @i18n.Locale = English, self : View) -> @html.Html {
   }
   // The surrounding card owns the visible focus frame.
   let input_attrs = self.keyboard.attrs().data_set("focus-target", "")
-  let input_attrs = if self.empty_message_owner is Some(owner) {
-    input_attrs.data_set("empty-message-owner", owner)
+  let input_attrs = if !self.goal_mode && self.value.is_empty() {
+    input_attrs.data_set("empty-message-owner", self.owner)
+  } else {
+    input_attrs
+  }
+  // The mounted textarea can be reused for another conversation or its goal.
+  // Publish its owner and rendered value together. A DOM value property write
+  // alone (e.g. accepting a completion) does not notify a MutationObserver.
+  let input_attrs = if has_native_composer() {
+    let kind = if self.goal_mode { "goal:" } else { "message:" }
+    input_attrs
+    .data_set("draft-owner", kind + self.owner)
+    .data_set("draft-value", self.value)
+    .data_set("draft-history", (self.keyboard.history is Some(_)).to_string())
+    .data_set(
+      "draft-prediction",
+      (self.keyboard.prediction is Some(_)).to_string(),
+    )
   } else {
     input_attrs
   }

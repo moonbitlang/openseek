@@ -1,5 +1,4 @@
-// Loaded in the isolated console world. UIKit provides the glass behind the
-// editor, while WebKit retains the caret, selection, IME and attachment actions.
+// Loaded in the isolated console world alongside the native composer bridge.
 function consoleViewportFits() {
     // WebKit can still report scale > 1 after dismissing skill search even
     // when the full layout fits. Match native controls to the visible width.
@@ -148,43 +147,8 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
     installOutgoingPreview();
     const media = matchMedia('(prefers-color-scheme: dark)');
     media.addEventListener('change', scheduleUpdate);
-    let composer, lastComposer, lastPanel, panelMode, panelFrame, panelMessage;
-    const resize = new ResizeObserver(scheduleUpdate);
-    function updateComposer() {
-        if (!mobile.glassMenu) return;
-        const card = document.querySelector('#app main > .composer .composer-inner:has(textarea#task)');
-        if (composer !== card) {
-            if (composer) resize.unobserve(composer);
-            composer = card;
-            if (card) resize.observe(card);
-        }
-        const r = card?.getBoundingClientRect();
-        const covered = root.hasAttribute('data-ios-chat-dialog');
-        const active = r?.width > 0 && r.height > 0 && (covered || !document.querySelector('dialog[open]')) &&
-            consoleViewportFits();
-        // Use the hosted canvas color in the safe areas and under the material.
-        // This probe still resolves the theme after the web canvas is transparent.
-        let data = null;
-        if (active) {
-            const color = consoleColorChannels(getComputedStyle(card, '::before').color);
-            if (color) {
-                const theme = ['light', 'dark'].includes(root.dataset.theme) ? root.dataset.theme :
-                    media.matches ? 'dark' : 'light';
-                // The keyboard changes the viewport height. Its bottom gap stays
-                // the same even while UIKit and WebKit are on different frames.
-                const gap = card.closest('#app').getBoundingClientRect().bottom - r.bottom;
-                data = {x: r.x, bottom: gap,
-                    width: r.width, height: r.height, color, theme,
-                    dialogDim: covered ? parseFloat(getComputedStyle(root).getPropertyValue('--ios-dialog-dim')) / 100 : null};
-            }
-        }
-        root.toggleAttribute('data-ios-glass-composer', !!data);
-        const key = JSON.stringify(data);
-        if (lastComposer !== key) {
-            lastComposer = key;
-            bridge.postMessage({event: 'composer', data});
-        }
-    }
+    let lastPanel, panelMode, panelFrame, panelMessage;
+    const updateComposer = mobile.nativeComposer ? installConsoleComposer(bridge, scheduleUpdate) : null;
 
     // Only represent recognized settings forms. Retain the live elements for
     // actions so an item which disappears or becomes disabled cannot be invoked.
@@ -374,7 +338,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         return true;
     };
     return () => {
-        updateComposer();
+        updateComposer?.();
         hostedGlass?.();
         actions.clear();
         const dialog = skillsDialog();

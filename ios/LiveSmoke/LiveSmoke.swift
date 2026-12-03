@@ -5,17 +5,14 @@ final class LiveSmoke: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.moonbit.moonbit365")
         app.launch()
-        let editor = app.webViews.textViews.firstMatch
+        let editor = app.textViews["composer.editor"]
         let login = app.buttons["welcome.github"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in editor.exists || login.exists }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 100), .completed)
         if login.exists { throw XCTSkip("The keyboard scenario needs a signed-in chat.") }
         let header = app.buttons["navigation.open"]
         XCTAssertTrue(header.waitForExistence(timeout: 5))
-        let headerY = header.frame.midY
-        let restingY = editor.frame.midY
         func draftText() throws -> String {
-            // An empty WebKit editor reports its current suggestion as its accessibility value.
             let field = try editor.snapshot()
             let value = field.value as? String ?? ""
             return value == field.placeholderValue ? "" : value
@@ -26,19 +23,14 @@ final class LiveSmoke: XCTestCase {
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
             let tutorial = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Speed up your typing")).firstMatch
             if tutorial.exists { app.buttons["Continue"].tap() }
-            XCTAssertEqual(header.frame.midY, headerY, accuracy: 2)
-            XCTAssertLessThan(editor.frame.midY, restingY - 100)
-            let done = app.buttons.matching(NSPredicate(format: "label IN %@ OR identifier == %@",
-                ["Done", "完成", "Dismiss keyboard", "Hide keyboard", "收起键盘"], "Done")).firstMatch
-            XCTAssertTrue(done.exists, app.toolbars.debugDescription)
-            XCTAssertLessThan(done.frame.midY - editor.frame.midY, 140)
-            XCTAssertLessThan(editor.frame.midY, done.frame.midY)
+            XCTAssertTrue(header.isHittable)
+            let done = app.buttons["composer.dismissKeyboard"]
+            XCTAssertTrue(done.isHittable)
             keepScreenshot(app, name: "Keyboard open")
             done.tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-            XCTAssertEqual(app.webViews.textViews.count, 1)
-            XCTAssertEqual(header.frame.midY, headerY, accuracy: 2)
-            XCTAssertEqual(editor.frame.midY, restingY, accuracy: 2)
+            XCTAssertTrue(header.isHittable)
+            XCTAssertTrue(editor.isHittable)
             XCTAssertEqual(try draftText(), draft)
         }
         keepScreenshot(app, name: "Keyboard dismissed")
@@ -164,10 +156,9 @@ final class LiveSmoke: XCTestCase {
         let close = app.buttons["navigation.close"]
         let newChat = app.buttons["navigation.newCloud"]
         keepScreenshot(app, name: "Chat menu")
-        let editor = app.webViews.textViews.firstMatch
+        let editor = app.textViews["composer.editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
-        let attach = app.webViews.buttons.matching(NSPredicate(format: "label IN %@",
-            ["Attach files", "添加附件", "Attach images", "添加图片"])).firstMatch
+        let attach = app.buttons["composer.attach"]
         if attach.exists {
             attach.tap()
             let choice = app.buttons.matching(NSPredicate(format: "label IN %@",
