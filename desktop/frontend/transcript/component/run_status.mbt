@@ -185,7 +185,7 @@ fn run_stage_label(
     (TraditionalChinese, Retrying(attempt~, max_attempts~, reason~)) =>
       "正在重試 · 第 \{attempt}/\{max_attempts} 次 · \{reason}"
     (Japanese, Retrying(attempt~, max_attempts~, reason~)) =>
-      "再試行中 · \{attempt}/\{max_attempts} 回 · \{reason}"
+      "再試行中 · \{attempt}/\{max_attempts} 回目 · \{reason}"
     (_, Working) => working_label(locale, None)
     (English, Stopping) => "Stopping…"
     (Spanish, Stopping) => "Deteniendo…"

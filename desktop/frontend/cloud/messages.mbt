@@ -50,15 +50,15 @@ pub fn Notice::text(self : Notice, locale : @i18n.Locale) -> String {
     (Spanish, AnswerRejected(reason)) =>
       "Cloud no aceptó la respuesta: \{reason}."
     (English, SettingsSaveRaced) =>
-      "The session became busy before the settings were saved. Choose them again when it is idle."
+      "Session became busy before saving. Try again when idle."
     (SimplifiedChinese, SettingsSaveRaced) =>
-      "会话设置保存前已有任务开始。请在会话空闲后重新选择。"
+      "保存前会话已忙，请空闲后重选。"
     (TraditionalChinese, SettingsSaveRaced) =>
-      "對話設定儲存前已有工作開始。請在對話閒置後重新選擇。"
+      "儲存前對話已忙，請閒置後重選。"
     (Japanese, SettingsSaveRaced) =>
-      "設定を保存する前にセッションで処理が開始されました。処理が終わってからもう一度選択してください。"
+      "保存前にセッションがビジーになりました。待機中になってからやり直してください。"
     (Spanish, SettingsSaveRaced) =>
-      "La sesión pasó a estar ocupada antes de guardar la configuración. Vuelve a elegirla cuando esté inactiva."
+      "La sesión se ocupó antes de guardar. Inténtalo cuando esté inactiva."
     (English, DeleteWhileGenerating) =>
       "This conversation is generating. Try deleting it after it finishes."
     (SimplifiedChinese, DeleteWhileGenerating) =>

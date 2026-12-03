@@ -1187,18 +1187,18 @@ fn show_mbti_diagram(resource : @common.Uri, source : String) -> Unit {
       )
     None => {
       let message =
-        #|<div class="mbti-diagram-error" role="status">This interface could not be rendered as a UML diagram. View the source for details.</div>
+        #|<div class="mbti-diagram-error" role="status">Cannot render UML diagram. View source for details.</div>
       host.set_inner_html(
         match viewer_locale() {
           SimplifiedChinese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">无法将此接口渲染为 UML 图，请查看源码了解详情。</div>"
+            "<div class=\"mbti-diagram-error\" role=\"status\">无法渲染 UML 图，请查看源码。</div>"
           TraditionalChinese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">無法將此介面渲染為 UML 圖，請檢視原始碼瞭解詳情。</div>"
+            "<div class=\"mbti-diagram-error\" role=\"status\">無法渲染 UML 圖，請檢視原始碼。</div>"
           Japanese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">このインターフェースを UML 図として表示できません。詳細はソースを確認してください。</div>"
+            "<div class=\"mbti-diagram-error\" role=\"status\">UML 図を表示できません。ソースを確認してください。</div>"
           English => message
           Spanish =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">No se pudo representar esta interfaz como un diagrama UML. Consulta el código fuente para más detalles.</div>"
+            "<div class=\"mbti-diagram-error\" role=\"status\">No se pudo renderizar el diagrama UML. Consulta el código fuente.</div>"
         },
       )
     }
@@ -1278,15 +1278,14 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
               host,
               match viewer_locale() {
                 SimplifiedChinese =>
-                  "无法渲染此依赖图，请查看源码了解详情。"
+                  "无法渲染依赖图，请查看源码。"
                 TraditionalChinese =>
-                  "無法渲染此依賴圖，請檢視原始碼瞭解詳情。"
+                  "無法渲染依賴圖，請檢視原始碼。"
                 Japanese =>
-                  "この依存関係グラフを表示できません。詳細はソースを確認してください。"
-                English =>
-                  "This dependency graph could not be rendered. View the source for details."
+                  "依存関係グラフを表示できません。ソースを確認してください。"
+                English => "Cannot render dependency graph. View source."
                 Spanish =>
-                  "No se pudo representar este grafo de dependencias. Consulta el código fuente para más detalles."
+                  "No se pudo renderizar el grafo de dependencias. Consulta el código fuente."
               },
             )
         }

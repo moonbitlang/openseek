@@ -46,9 +46,9 @@ fn diagram_text(
         FitDiagram => "使图表适应视口"
         DragToResize => "拖动以调整大小"
         ResizeDiagram => "调整图表大小"
-        InteractiveDiago => "可交互的 Diago 图表"
-        InteractiveUml => "可交互的 UML 图表"
-        InteractiveMermaid => "可交互的 Mermaid 图表"
+        InteractiveDiago => "交互式 Diago 图表"
+        InteractiveUml => "交互式 UML 图表"
+        InteractiveMermaid => "交互式 Mermaid 图表"
       }
     TraditionalChinese =>
       match message {
@@ -61,9 +61,9 @@ fn diagram_text(
         FitDiagram => "讓圖表符合檢視區域"
         DragToResize => "拖曳以調整大小"
         ResizeDiagram => "調整圖表大小"
-        InteractiveDiago => "可互動的 Diago 圖表"
-        InteractiveUml => "可互動的 UML 圖表"
-        InteractiveMermaid => "可互動的 Mermaid 圖表"
+        InteractiveDiago => "互動式 Diago 圖表"
+        InteractiveUml => "互動式 UML 圖表"
+        InteractiveMermaid => "互動式 Mermaid 圖表"
       }
     Japanese =>
       match message {
@@ -89,7 +89,7 @@ fn diagram_text(
         ZoomOut => "Alejar"
         ZoomIn => "Acercar"
         FitDiagram => "Ajustar diagrama"
-        DragToResize => "Arrastra para cambiar el tamaño"
+        DragToResize => "Arrastrar para cambiar el tamaño"
         ResizeDiagram => "Cambiar el tamaño del diagrama"
         InteractiveDiago => "Diagrama Diago interactivo"
         InteractiveUml => "Diagrama UML interactivo"

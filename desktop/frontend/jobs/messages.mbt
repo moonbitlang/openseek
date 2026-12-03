@@ -119,7 +119,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, BackgroundJobs) => "Background jobs"
     (Spanish, BackgroundJobs) => "Trabajos en segundo plano"
     (SimplifiedChinese, BackgroundJobs) => "后台任务"
-    (TraditionalChinese, BackgroundJobs) => "後臺任務"
+    (TraditionalChinese, BackgroundJobs) => "背景任務"
     (Japanese, BackgroundJobs) => "バックグラウンドジョブ"
     (English, RefreshLabel) => "Refresh"
     (Spanish, RefreshLabel) => "Actualizar"
@@ -139,13 +139,13 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, LoadingJobs) => "Loading jobs…"
     (Spanish, LoadingJobs) => "Cargando trabajos…"
     (SimplifiedChinese, LoadingJobs) => "正在加载后台任务…"
-    (TraditionalChinese, LoadingJobs) => "正在載入後臺任務…"
+    (TraditionalChinese, LoadingJobs) => "正在載入背景任務…"
     (Japanese, LoadingJobs) =>
       "バックグラウンドジョブを読み込み中…"
     (English, NoJobs) => "No background jobs yet"
     (Spanish, NoJobs) => "Aún no hay trabajos en segundo plano"
     (SimplifiedChinese, NoJobs) => "尚无后台任务"
-    (TraditionalChinese, NoJobs) => "尚無後臺任務"
+    (TraditionalChinese, NoJobs) => "尚無背景任務"
     (Japanese, NoJobs) => "バックグラウンドジョブはありません"
     (English, JobsDescription) =>
       "Commands appear here when they move to the background. Their output files stay with this conversation."
@@ -154,7 +154,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, JobsDescription) =>
       "转入后台的命令会显示在此处。输出文件随此对话保留。"
     (TraditionalChinese, JobsDescription) =>
-      "轉入後臺的命令會顯示在此處。輸出檔案隨此對話保留。"
+      "轉入背景執行的命令會顯示在此處。輸出檔案隨此對話保留。"
     (Japanese, JobsDescription) =>
       "バックグラウンドに移行したコマンドがここに表示されます。出力ファイルはこのチャットとともに保持されます。"
     (English, HistoryLabel) => "History"
@@ -190,7 +190,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, CopyTail) => "Copy tail command"
     (Spanish, CopyTail) => "Copiar comando tail"
     (SimplifiedChinese, CopyTail) => "复制日志跟踪命令"
-    (TraditionalChinese, CopyTail) => "複製日誌跟蹤命令"
+    (TraditionalChinese, CopyTail) => "複製日誌追蹤命令"
     (Japanese, CopyTail) => "ログ追跡コマンドをコピー"
     (English, ReloadTail) => "Reload tail"
     (Spanish, ReloadTail) => "Recargar últimas líneas"
@@ -205,7 +205,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, FollowOutput) => "Follow output"
     (Spanish, FollowOutput) => "Seguir salida"
     (SimplifiedChinese, FollowOutput) => "跟踪输出"
-    (TraditionalChinese, FollowOutput) => "跟蹤輸出"
+    (TraditionalChinese, FollowOutput) => "追蹤輸出"
     (Japanese, FollowOutput) => "出力を追跡"
     (English, StopJob) => "Stop job"
     (Spanish, StopJob) => "Detener trabajo"
@@ -266,7 +266,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, FollowingOutput) => "Following output"
     (Spanish, FollowingOutput) => "Siguiendo salida"
     (SimplifiedChinese, FollowingOutput) => "正在跟踪输出"
-    (TraditionalChinese, FollowingOutput) => "正在跟蹤輸出"
+    (TraditionalChinese, FollowingOutput) => "正在追蹤輸出"
     (Japanese, FollowingOutput) => "出力を追跡中"
     (English, PausedOutput) => "Paused · output continues to the file"
     (Spanish, PausedOutput) =>
@@ -301,9 +301,9 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, StopDescription) =>
       "Detener controla el proceso directo. Los registros se conservan con la sesión."
     (SimplifiedChinese, StopDescription) =>
-      "停止操作作用于直接进程。日志随会话保留。"
+      "停止操作将终止该任务的直接进程。日志随会话保留。"
     (TraditionalChinese, StopDescription) =>
-      "停止操作作用於直接程序。日誌隨會話保留。"
+      "停止操作將終止該任務的直接處理程序。日誌隨會話保留。"
     (Japanese, StopDescription) =>
       "停止操作は直接のプロセスに適用されます。ログはセッションとともに保持されます。"
     (English, ReportedLabel) => "Reported"
@@ -337,15 +337,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, OpenTranscript) => "開啟記錄"
     (Japanese, OpenTranscript) => "記録を開く"
     (English, WorktreeUnrecorded) =>
-      "Worktree: no result recorded (its engine stopped); handed over when a worker next starts"
+      "Worktree: no result (engine stopped); resumes on next worker start"
     (Spanish, WorktreeUnrecorded) =>
-      "Worktree: sin resultado registrado (su motor se detuvo); se entrega cuando arranque otro worker"
+      "Worktree: sin resultado (motor detenido); se entrega al iniciar otro worker"
     (SimplifiedChinese, WorktreeUnrecorded) =>
-      "工作树：未记录结果（其引擎已停止）；下次启动 worker 时交接"
+      "工作树：无结果（引擎已停），下次启动 worker 时交接"
     (TraditionalChinese, WorktreeUnrecorded) =>
-      "工作樹：未記錄結果（其引擎已停止）；下次啟動 worker 時交接"
+      "工作樹：無結果（引擎已停），下次啟動 worker 時交接"
     (Japanese, WorktreeUnrecorded) =>
-      "ワークツリー：結果未記録（エンジン停止）。次に worker を起動したときに引き渡し"
+      "ワークツリー：結果なし（エンジン停止）、次回起動時に引き渡し"
     (English, WorktreeWorking) => "Worktree: in progress"
     (Spanish, WorktreeWorking) => "Worktree: en curso"
     (SimplifiedChinese, WorktreeWorking) => "工作树：进行中"

@@ -15,9 +15,9 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
     (English, Busy) =>
       "This conversation is already generating. Loading its history…"
     (SimplifiedChinese, Busy) =>
-      "此对话正在生成回复。正在加载对话历史…"
+      "此对话正在生成回复，历史记录加载中…"
     (TraditionalChinese, Busy) =>
-      "此對話正在產生回覆。正在載入對話歷史…"
+      "此對話正在產生回覆，歷史記錄載入中…"
     (Japanese, Busy) =>
       "この会話はすでに生成中です。履歴を読み込み中…"
     (Spanish, Busy) =>

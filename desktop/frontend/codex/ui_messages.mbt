@@ -99,13 +99,12 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, EnableFullCodex) => "Enable full Codex access"
     (Spanish, EnableFullCodex) => "Habilitar acceso completo para Codex"
     (SimplifiedChinese, EnableFullCodex) => "启用 Codex 完全访问权限"
-    (TraditionalChinese, EnableFullCodex) =>
-      "啟用 Codex 完全訪問許可權"
+    (TraditionalChinese, EnableFullCodex) => "啟用 Codex 完全存取權限"
     (Japanese, EnableFullCodex) => "Codex のフルアクセスを有効化"
     (English, EnableFullQuestion) => "Enable full access?"
     (Spanish, EnableFullQuestion) => "¿Habilitar acceso completo?"
     (SimplifiedChinese, EnableFullQuestion) => "启用完全访问权限？"
-    (TraditionalChinese, EnableFullQuestion) => "啟用完全訪問許可權？"
+    (TraditionalChinese, EnableFullQuestion) => "啟用完全存取權限？"
     (Japanese, EnableFullQuestion) =>
       "フルアクセスを有効にしますか？"
     (English, FullAccessWarning) =>
@@ -115,7 +114,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, FullAccessWarning) =>
       "Codex 将能够无需询问就访问互联网、读取或修改此电脑上的任何文件。“代我审批”会保留工作区沙盒，因此更加安全。"
     (TraditionalChinese, FullAccessWarning) =>
-      "Codex 將能夠無需詢問就訪問網際網路、讀取或修改此電腦上的任何檔案。“代我審批”會保留工作區沙盒，因此更加安全。"
+      "Codex 將能夠無需詢問就存取網際網路、讀取或修改此電腦上的任何檔案。「代我核准」會保留工作區沙盒，因此更加安全。"
     (Japanese, FullAccessWarning) =>
       "Codex は確認なしにインターネットにアクセスし、このコンピューター上のすべてのファイルを読み取り・変更できるようになります。「代理で承認」はワークスペースのサンドボックスを維持するため、より安全です。"
     (English, CancelLabel) => "Cancel"
@@ -126,7 +125,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, EnableFullAccess) => "Enable full access"
     (Spanish, EnableFullAccess) => "Habilitar acceso completo"
     (SimplifiedChinese, EnableFullAccess) => "启用完全访问权限"
-    (TraditionalChinese, EnableFullAccess) => "啟用完全訪問許可權"
+    (TraditionalChinese, EnableFullAccess) => "啟用完全存取權限"
     (Japanese, EnableFullAccess) => "フルアクセスを有効化"
     (English, CompactContext) =>
       "Summarize and shrink this conversation's context"
@@ -144,7 +143,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, ReviewChanges) =>
       "审阅已暂存、未暂存和未跟踪的更改"
     (TraditionalChinese, ReviewChanges) =>
-      "審閱已暫存、未暫存和未跟蹤的更改"
+      "審閱已暫存、未暫存和未追蹤的更改"
     (Japanese, ReviewChanges) =>
       "ステージ済み・未ステージ・未追跡の変更をレビュー"
     (English, SteerPlaceholder) =>

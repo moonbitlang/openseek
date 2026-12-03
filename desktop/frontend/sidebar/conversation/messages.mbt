@@ -124,7 +124,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, EndedUnread) => "終了済み — 未読"
     (English, PullRequestOpen) => "Open pull request"
     (Spanish, PullRequestOpen) => "Pull request abierto"
-    (SimplifiedChinese, PullRequestOpen) => "打开的 PR"
+    (SimplifiedChinese, PullRequestOpen) => "待处理的 PR"
     (TraditionalChinese, PullRequestOpen) => "開啟中的 PR"
     (Japanese, PullRequestOpen) => "オープン中の PR"
     (English, PullRequestDraft) => "Draft pull request"

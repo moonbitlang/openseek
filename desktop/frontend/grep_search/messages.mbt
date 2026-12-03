@@ -128,9 +128,9 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, PatternRepairTimedOutLabel) =>
       "El agente de reparación de patrones agotó el tiempo de espera de 120 segundos. Inténtalo de nuevo."
     (SimplifiedChinese, PatternRepairTimedOutLabel) =>
-      "模式修复代理在 120 秒后超时。请重试。"
+      "模式修复已超时（120 秒），请重试。"
     (TraditionalChinese, PatternRepairTimedOutLabel) =>
-      "模式修復代理在 120 秒後逾時。請重試。"
+      "模式修復已逾時（120 秒），請重試。"
     (Japanese, PatternRepairTimedOutLabel) =>
       "パターン修正エージェントが 120 秒でタイムアウトしました。もう一度お試しください。"
     (English, PatternRepairValidationFailedLabel) =>

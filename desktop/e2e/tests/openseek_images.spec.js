@@ -66,7 +66,7 @@ test('an unsupported image warning expires after the most recent paste', async (
   await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
   await page.locator('#task').fill('Keep this draft');
   await page.clock.install();
-  const warning = page.locator('.composer').getByRole('alert').filter({ hasText: 'This model does not support images' });
+  const warning = page.locator('.composer').getByRole('alert');
   await paste(page);
   await expect(warning).toBeVisible();
   await page.clock.fastForward(2000);

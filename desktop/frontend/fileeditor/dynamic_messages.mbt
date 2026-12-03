@@ -122,7 +122,7 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (SimplifiedChinese, DBinaryBaseline(p0)) =>
       "\{p0} 的审阅基准为二进制文件，无法预览。"
     (TraditionalChinese, DBinaryBaseline(p0)) =>
-      "\{p0} 的審閱基準為二進位制檔案，無法預覽。"
+      "\{p0} 的審閱基準為二進位檔案，無法預覽。"
     (Japanese, DBinaryBaseline(p0)) =>
       "\{p0} のレビュー基準はバイナリファイルのためプレビューできません。"
     (English, DLargeBaseline(p0)) =>
@@ -262,14 +262,14 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (TraditionalChinese, DCollapse(p0)) => "摺疊 \{p0}"
     (Japanese, DCollapse(p0)) => "\{p0} を折りたたむ"
     (English, DIgnoredChanges(p0)) =>
-      "No changes besides ignored \{p0} were found. Turn off the relevant Ignore filter to view them."
+      "Only ignored \{p0} changed. Turn off the Ignore filter to view."
     (Spanish, DIgnoredChanges(p0)) =>
-      "Solo se encontraron cambios en \{p0} que se han ignorado. Desactiva el filtro correspondiente para verlos."
+      "Solo hay cambios ignorados en \{p0}. Desactiva el filtro para verlos."
     (SimplifiedChinese, DIgnoredChanges(p0)) =>
-      "除已忽略的\{p0}外，未发现其他更改。关闭相应的忽略筛选条件即可查看。"
+      "仅存在已忽略的\{p0}更改，关闭对应忽略筛选即可查看。"
     (TraditionalChinese, DIgnoredChanges(p0)) =>
-      "除已忽略的\{p0}外，未發現其他更改。關閉相應的忽略篩選條件即可檢視。"
+      "僅存在已忽略的\{p0}更改，關閉對應忽略篩選即可檢視。"
     (Japanese, DIgnoredChanges(p0)) =>
-      "無視された\{p0}以外に変更はありません。表示するには該当する無視フィルターを無効にしてください。"
+      "無視された\{p0}以外の変更はありません。無視フィルターをオフにすると表示されます。"
   }
 }

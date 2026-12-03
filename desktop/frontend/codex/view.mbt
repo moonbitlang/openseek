@@ -82,7 +82,18 @@ pub fn State::reasoning_effort_chip(
 ///|
 fn reasoning_label(locale : @i18n.Locale, value : String) -> String {
   match locale {
-    English => value
+    English =>
+      match value {
+        "none" => "None"
+        "minimal" => "Minimal"
+        "low" => "Low"
+        "medium" => "Medium"
+        "high" => "High"
+        "xhigh" => "Very high"
+        "max" => "Max"
+        "ultra" => "Ultra"
+        _ => value
+      }
     Spanish =>
       match value {
         "none" => "Ninguno"

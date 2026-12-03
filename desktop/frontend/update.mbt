@@ -5154,15 +5154,15 @@ fn update_device_msg(
         BridgeLost(
           match model.locale {
             SimplifiedChinese =>
-              "无法连接 MoonBit 365。请确认 MoonBit 365 正在运行，然后重新打开此页面。"
+              "无法连接 MoonBit 365，请确认其正在运行后重开此页。"
             TraditionalChinese =>
-              "無法連線 MoonBit 365。請確認 MoonBit 365 正在執行，然後重新開啟此頁面。"
+              "無法連線 MoonBit 365，請確認其正在執行後重開此頁。"
             Japanese =>
-              "MoonBit 365 に接続できません。MoonBit 365 が起動していることを確認して、このページを開き直してください。"
+              "MoonBit 365 に接続できません。起動を確認してページを開き直してください。"
             English =>
-              "Can't reach MoonBit 365. Make sure MoonBit 365 is running, then reopen this page."
+              "Can't reach MoonBit 365. Ensure it's running and reopen this page."
             Spanish =>
-              "No se puede conectar con MoonBit 365. Comprueba que esté en ejecución y vuelve a abrir esta página."
+              "Sin conexión con MoonBit 365. Comprueba que esté activo y reabre la página."
           },
         )
       } else {
@@ -5466,15 +5466,14 @@ fn update_device_msg(
             dispatch,
             match model.locale {
               SimplifiedChinese =>
-                "消息未加入队列（发送时任务已结束），已放回输入框。"
+                "任务已结束，消息未入队，已放回输入框。"
               TraditionalChinese =>
-                "訊息未加入佇列（傳送時任務已結束），已放回輸入框。"
+                "任務已結束，訊息未入佇列，已放回輸入框。"
               Japanese =>
-                "送信時にタスクが終了したため、メッセージをキューに追加せず入力欄に戻しました。"
+                "タスク終了のためキューに入れず、入力欄に戻しました。"
               English =>
-                "Message was not queued (the task ended as you sent it) — it is back in the composer."
-              Spanish =>
-                "El mensaje no se añadió a la cola (la tarea terminó mientras lo enviabas); está de nuevo en el cuadro de redacción."
+                "Task ended; message not queued and restored to composer."
+              Spanish => "La tarea terminó; el mensaje volvió al editor."
             },
           )
         } else {
@@ -7641,9 +7640,29 @@ fn update_device_msg(
       let message = if delivery is @engine_session.Unknown &&
         command is (@wire.GoalSet(..) | @wire.GoalClear) {
         let detail = if conv.controls.pending is Some({ request: Clearing, .. }) {
-          " — check the goal row before clearing it again"
+          match model.locale {
+            SimplifiedChinese => "——再次清除前请先查看目标栏"
+            TraditionalChinese => "——再次清除前請先檢視目標列"
+            Japanese =>
+              "——再度クリアする前に目標欄を確認してください"
+            Spanish =>
+              " — revisa la fila de objetivo antes de volver a borrarla"
+            English => " — check the goal row before clearing it again"
+          }
         } else {
-          " — check the goal row before setting it again"
+          match model.locale {
+            SimplifiedChinese => "——再次设定前请先查看目标栏"
+            TraditionalChinese => "——再次設定前請先檢視目標列"
+            Japanese =>
+              "——再度設定する前に目標欄を確認してください"
+            Spanish =>
+              " — revisa la fila de objetivo antes de volver a establecerla"
+            English => " — check the goal row before setting it again"
+          }
+        }
+        let close = match model.locale {
+          SimplifiedChinese | TraditionalChinese | Japanese => "）"
+          English | Spanish => ")"
         }
         (match model.locale {
           SimplifiedChinese => "无法确认目标是否已送达（"
@@ -7653,7 +7672,7 @@ fn update_device_msg(
           Spanish => "No se pudo confirmar la entrega del objetivo ("
         }) +
         message +
-        ")" +
+        close +
         detail
       } else {
         message
@@ -16535,7 +16554,7 @@ test "the delete confirmation states what the host reported" {
   }
   let plain = body(LiveChat(checkout=None))
   assert_true(plain.contains("Fix the parser"))
-  assert_true(plain.contains("Project files and Git branches will remain."))
+  assert_true(plain.contains("Project files and Git branches remain."))
   assert_false(plain.contains("worktree"))
   assert_true(body(ArchivedChat(sessions=["desktop-parent"])) == plain)
   let clean = body(
@@ -16543,9 +16562,9 @@ test "the delete confirmation states what the host reported" {
       checkout=Some({ worktree: "wt-1", dirty_paths: [], dirty_path_count: 0, }),
     ),
   )
-  assert_true(clean.contains("its worktree checkout wt-1 is removed"))
+  assert_true(clean.contains("worktree wt-1"))
   assert_true(clean.contains("ignored files"))
-  assert_false(clean.contains("uncommitted changes"))
+  assert_false(clean.contains("Uncommitted changes"))
   let dirty = body(
     LiveChat(
       checkout=Some({
@@ -16555,7 +16574,7 @@ test "the delete confirmation states what the host reported" {
       }),
     ),
   )
-  assert_true(dirty.contains("That checkout has uncommitted changes."))
+  assert_true(dirty.contains("Uncommitted changes will be lost."))
   assert_true(dirty.contains("Changed paths: notes.txt, todo.md, and 3 more."))
 }
 

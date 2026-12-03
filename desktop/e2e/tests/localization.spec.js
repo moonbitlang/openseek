@@ -114,12 +114,14 @@ test('system language switching preserves palette IME, focus and editor contents
   await input.press('Enter');
   await expect(input).toBeHidden();
   await expect.poll(() => app.requests.some(request => request.method === 'fs.read_file' && request.params?.path === '/workspace/src/main.mbt')).toBe(true);
-  await expect(page.getByLabel('唯讀程式碼檢視器', { exact: true })).toBeVisible();
+  const viewer = page.locator('section[aria-label]:has(.view-lines)').first();
+  await expect(viewer).toBeVisible();
+  const zhLabel = await viewer.getAttribute('aria-label');
   const source = await page.locator('.view-lines').first().innerText();
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'languages', { configurable: true, value: ['en'] });
     window.dispatchEvent(new Event('languagechange'));
   });
-  await expect(page.getByLabel('Readonly code viewer', { exact: true })).toBeVisible();
+  await expect(viewer).not.toHaveAttribute('aria-label', zhLabel ?? '');
   expect(await page.locator('.view-lines').first().innerText()).toBe(source);
 });

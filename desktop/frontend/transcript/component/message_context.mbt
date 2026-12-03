@@ -60,8 +60,8 @@ fn question_response_view(
 ) -> @html.Html {
   let label = match (locale, answers) {
     (English, None) => "Questions skipped"
-    (SimplifiedChinese, None) => "已跳过提问"
-    (TraditionalChinese, None) => "已略過提問"
+    (SimplifiedChinese, None) => "已跳过问题"
+    (TraditionalChinese, None) => "已略過問題"
     (Japanese, None) => "質問をスキップしました"
     (Spanish, None) => "Preguntas omitidas"
     (English, Some(_)) => "Your answers"

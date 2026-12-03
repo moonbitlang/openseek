@@ -103,15 +103,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, CloseDialog) => "關閉匯出對話方塊"
     (Japanese, CloseDialog) => "エクスポートダイアログを閉じる"
     (English, ExportDescription) =>
-      "Download saves an HTML file. Share uploads HTML and JSON, including tool inputs and outputs. Anyone with the link can view it for 7 days, preview HTML, and download both files. Check for private information before sharing."
+      "Download saves HTML. Share uploads HTML and JSON (including tool data); anyone with the link can view and download for 7 days. Check for sensitive info first."
     (Spanish, ExportDescription) =>
-      "Descargar guarda un archivo HTML. Compartir sube archivos HTML y JSON, incluidas las entradas y salidas de las herramientas. Cualquier persona con el enlace puede verlo durante 7 días, previsualizar el HTML y descargar ambos archivos. Comprueba que no haya información privada antes de compartir."
+      "Descargar guarda HTML. Compartir sube HTML y JSON (con datos de herramientas) con acceso por enlace durante 7 días. Revisa si hay datos privados antes."
     (SimplifiedChinese, ExportDescription) =>
-      "下载会保存 HTML 文件。分享会上传 HTML 和 JSON，包括工具的输入和输出。任何获得链接的人都可以在 7 天内查看、预览 HTML 并下载这两个文件。分享前请检查是否包含隐私信息。"
+      "下载保存 HTML；分享上传 HTML 和 JSON（含工具数据），持链接者 7 天内可查看与下载。分享前请检查隐私信息。"
     (TraditionalChinese, ExportDescription) =>
-      "下載會儲存 HTML 檔案。分享會上傳 HTML 和 JSON，包括工具的輸入和輸出。任何獲得連結的人都可以在 7 天內檢視、預覽 HTML 並下載這兩個檔案。分享前請檢查是否包含隱私資訊。"
+      "下載儲存 HTML；分享上傳 HTML 和 JSON（含工具資料），持連結者 7 天內可檢視與下載。分享前請檢查隱私資訊。"
     (Japanese, ExportDescription) =>
-      "ダウンロードすると HTML ファイルが保存されます。共有するとツールの入出力を含む HTML と JSON がアップロードされます。リンクを知っている人は 7 日間、内容の閲覧、HTML のプレビュー、両ファイルのダウンロードが可能です。共有前に個人情報が含まれていないか確認してください。"
+      "ダウンロードは HTML を保存、共有は HTML と JSON（ツール入出力を含む）を 7 日間リンク共有します。共有前に機密情報をご確認ください。"
     (English, SavingLabel) => "Saving…"
     (Spanish, SavingLabel) => "Guardando…"
     (SimplifiedChinese, SavingLabel) => "正在保存…"
@@ -172,8 +172,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, SignInLabel) => "ログイン"
     (English, RetrySignIn) => "Try signing in again"
     (Spanish, RetrySignIn) => "Volver a intentar iniciar sesión"
-    (SimplifiedChinese, RetrySignIn) => "重新尝试登录"
-    (TraditionalChinese, RetrySignIn) => "重新嘗試登入"
+    (SimplifiedChinese, RetrySignIn) => "重试登录"
+    (TraditionalChinese, RetrySignIn) => "重試登入"
     (Japanese, RetrySignIn) => "ログインを再試行"
     (English, ShareLink) => "Share link"
     (Spanish, ShareLink) => "Enlace para compartir"
@@ -202,7 +202,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, CannotCopy) =>
       "无法复制，请选中链接后手动复制。"
     (TraditionalChinese, CannotCopy) =>
-      "無法複製，請選中連結後手動複製。"
+      "無法複製，請選取連結後手動複製。"
     (Japanese, CannotCopy) =>
       "コピーできません。リンクを選択して手動でコピーしてください。"
   }

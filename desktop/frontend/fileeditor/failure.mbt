@@ -50,39 +50,30 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
       }
     HostFileOwnerChanged =>
       match locale {
-        English => "file root moved to another host before file read"
-        SimplifiedChinese =>
-          "读取文件前，文件根目录已移至另一台主机"
-        TraditionalChinese =>
-          "讀取檔案前，檔案根目錄已移至另一台主機"
+        English => "File root moved before read."
+        SimplifiedChinese => "读取前根目录已切换主机。"
+        TraditionalChinese => "讀取前根目錄已移至另一主機。"
         Japanese =>
-          "ファイルの読み取り前に、ファイルのルートが別のホストに移動しました"
-        Spanish =>
-          "la raíz de archivos se trasladó a otro host antes de leer el archivo"
+          "読み取り前にルートが別ホストへ移動しました。"
+        Spanish => "La raíz cambió de host antes de leer."
       }
     HostDirectoryOwnerChanged =>
       match locale {
-        English => "file root moved to another host before directory read"
-        SimplifiedChinese =>
-          "读取目录前，文件根目录已移至另一台主机"
-        TraditionalChinese =>
-          "讀取目錄前，檔案根目錄已移至另一台主機"
+        English => "File root moved before directory read."
+        SimplifiedChinese => "读取目录前根目录已切换主机。"
+        TraditionalChinese => "讀取目錄前根目錄已移至另一主機。"
         Japanese =>
-          "ディレクトリの読み取り前に、ファイルのルートが別のホストに移動しました"
-        Spanish =>
-          "la raíz de archivos se trasladó a otro host antes de leer el directorio"
+          "ディレクトリ読み取り前にルートが別ホストへ移動しました。"
+        Spanish => "La raíz cambió de host antes de leer el directorio."
       }
     SavedButNotRevealed(path) =>
       match locale {
-        English => "Saved to \{path}, but could not show the downloaded file."
-        SimplifiedChinese =>
-          "已保存到 \{path}，但无法显示下载的文件。"
-        TraditionalChinese =>
-          "已儲存至 \{path}，但無法顯示下載的檔案。"
+        English => "Saved to \{path}, but couldn't reveal file."
+        SimplifiedChinese => "已保存到 \{path}，但无法显示文件。"
+        TraditionalChinese => "已儲存至 \{path}，但無法顯示檔案。"
         Japanese =>
-          "\{path} に保存しましたが、ダウンロードしたファイルを表示できませんでした。"
-        Spanish =>
-          "Se guardó en \{path}, pero no se pudo mostrar el archivo descargado."
+          "\{path} に保存しましたが、ファイルを表示できませんでした。"
+        Spanish => "Guardado en \{path}, pero no se pudo mostrar el archivo."
       }
     BrowserDownloadFailed =>
       match locale {

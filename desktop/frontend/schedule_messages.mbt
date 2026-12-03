@@ -101,25 +101,25 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, ScheduleRequired) =>
       "名前とタスクを入力してください"
     (English, SessionUnavailable) =>
-      "The session record is not available yet, or it has been archived. Check the run status and log."
+      "Session unavailable or archived. Check run status and log."
     (Spanish, SessionUnavailable) =>
-      "El registro de la sesión aún no está disponible o se ha archivado. Consulta el estado de la ejecución y el registro."
+      "Sesión no disponible o archivada. Consulta el estado y registro."
     (SimplifiedChinese, SessionUnavailable) =>
-      "会话记录尚不可用，或已被归档。请检查运行状态和日志。"
+      "会话未就绪或已归档，请查看状态和日志。"
     (TraditionalChinese, SessionUnavailable) =>
-      "會話記錄尚不可用，或已被歸檔。請檢查執行狀態和日誌。"
+      "會話未就緒或已歸檔，請檢視狀態和日誌。"
     (Japanese, SessionUnavailable) =>
-      "セッションの記録はまだ利用できないか、アーカイブ済みです。実行状態とログを確認してください。"
+      "セッションが未作成かアーカイブ済みです。状態とログを確認してください。"
     (English, LogTooLarge) =>
-      "This log is too large to display. Open its saved path with an external viewer."
+      "Log too large to display. Open saved file externally."
     (Spanish, LogTooLarge) =>
-      "Este registro es demasiado grande para mostrarlo. Abre la ruta guardada con un visor externo."
+      "Registro demasiado grande. Ábrelo con un visor externo."
     (SimplifiedChinese, LogTooLarge) =>
-      "日志过大，无法显示。请使用外部查看器打开已保存的日志文件。"
+      "日志过大无法显示，请用外部查看器打开。"
     (TraditionalChinese, LogTooLarge) =>
-      "日誌過大，無法顯示。請使用外部檢視器開啟已儲存的日誌檔案。"
+      "日誌過大無法顯示，請用外部檢視器開啟。"
     (Japanese, LogTooLarge) =>
-      "ログが大きすぎて表示できません。保存されたログファイルを外部ビューアーで開いてください。"
+      "ログが大きすぎて表示できません。外部ビューアーで開いてください。"
     (English, LogNotText) => "This log is not a text file"
     (Spanish, LogNotText) => "Este registro no es un archivo de texto"
     (SimplifiedChinese, LogNotText) => "此日志不是文本文件"
@@ -411,19 +411,19 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, SkippedAutomaticFolderUnavailable) =>
       "Omitido: el host no pudo preparar el directorio de trabajo creado automáticamente para esta tarea"
     (SimplifiedChinese, SkippedAutomaticFolderUnavailable) =>
-      "已跳过：主机无法准备此任务自动创建的工作目录"
+      "已跳过：主机无法为此任务准备自动工作目录"
     (TraditionalChinese, SkippedAutomaticFolderUnavailable) =>
-      "已略過：主機無法準備此任務自動建立的工作目錄"
+      "已略過：主機無法為此任務準備自動工作目錄"
     (Japanese, SkippedAutomaticFolderUnavailable) =>
-      "スキップ：ホストがこのタスクの自動作成された作業ディレクトリを準備できませんでした"
+      "スキップ：ホストがこのタスク用の自動作業ディレクトリを準備できませんでした"
     (English, RefusedForeignOwner) =>
       "Schedules are run by another MoonBit 365 open on this computer; change them there"
     (Spanish, RefusedForeignOwner) =>
       "Otra instancia de MoonBit 365 abierta en este equipo ejecuta las programaciones; cámbialas allí"
     (SimplifiedChinese, RefusedForeignOwner) =>
-      "计划由这台电脑上另一个打开的 MoonBit 365 运行，请在那里修改"
+      "计划由这台电脑上另一个打开的 MoonBit 365 窗口运行，请在那里修改"
     (TraditionalChinese, RefusedForeignOwner) =>
-      "計劃由這台電腦上另一個開啟的 MoonBit 365 執行，請在那裡修改"
+      "計劃由這台電腦上另一個開啟的 MoonBit 365 視窗執行，請在那裡修改"
     (Japanese, RefusedForeignOwner) =>
       "スケジュールはこのコンピューターで開いている別の MoonBit 365 が実行しています。そちらで変更してください"
     (English, RefusedMissing) => "This schedule no longer exists"

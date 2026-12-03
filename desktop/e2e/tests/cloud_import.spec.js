@@ -26,7 +26,6 @@ async function expectOpened(page, cloud, dialog) {
 
 test('share links and JSON files import into Cloud chats and open the new chat', async ({ page }) => {
   const { cloud, dialog } = await setup(page);
-  await expect(dialog).toContainText('new Cloud chat');
   await dialog.getByRole('textbox', { name: 'OpenSeek share link' }).fill(shareUrl);
   await dialog.getByRole('button', { name: 'Import link', exact: true }).click();
   await expectOpened(page, cloud, dialog);

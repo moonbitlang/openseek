@@ -2837,7 +2837,7 @@ fn review_diff_mode_button(
     title=match locale {
       SimplifiedChinese => "使用\{mode.label(locale~)}差异"
       TraditionalChinese => "使用\{mode.label(locale~)}差異"
-      Japanese => "使用\{mode.label(locale~)}差分"
+      Japanese => "\{mode.label(locale~)}差分を使用"
       English => "Use \{mode.label(locale~)} diff"
       Spanish => "Usar diferencias de \{mode.label(locale~)}"
     },
@@ -2846,14 +2846,13 @@ fn review_diff_mode_button(
     attrs=@html.Attrs::build()
       .data_set("diff-mode", mode.attribute())
       .aria_label(
-        mode.label(locale~) +
-        (match locale {
-          SimplifiedChinese => "差异"
-          TraditionalChinese => "差異"
-          Japanese => "差分"
-          English => " diff"
-          Spanish => " diferencias"
-        }),
+        match locale {
+          SimplifiedChinese => "\{mode.label(locale~)}差异"
+          TraditionalChinese => "\{mode.label(locale~)}差異"
+          Japanese => "\{mode.label(locale~)}差分"
+          English => "\{mode.label(locale~)} diff"
+          Spanish => "Diferencias de \{mode.label(locale~)}"
+        },
       )
       .aria_pressed(active.to_string()),
     mode.label(locale~),

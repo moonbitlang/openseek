@@ -70,7 +70,7 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (SimplifiedChinese, ReviewSelectionUnavailable) =>
       "此选择所属的审阅已不可用。已保存的上下文保持不变。"
     (TraditionalChinese, ReviewSelectionUnavailable) =>
-      "此選取範圍所屬的審閱已無法使用。已儲存的內容脈絡保持不變。"
+      "此選取範圍所屬的審閱已無法使用。已儲存的上下文保持不變。"
     (Japanese, ReviewSelectionUnavailable) =>
       "この選択範囲のレビューは利用できなくなりました。保存済みのコンテキストは変更されていません。"
     (English, ReviewSelectionMismatch) =>
@@ -80,7 +80,7 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (SimplifiedChinese, ReviewSelectionMismatch) =>
       "这些已保存的更改已不匹配当前审阅，或被其筛选条件隐藏。已保存的上下文保持不变。"
     (TraditionalChinese, ReviewSelectionMismatch) =>
-      "這些已儲存的變更已不符合目前的審閱，或已被篩選條件隱藏。已儲存的內容脈絡保持不變。"
+      "這些已儲存的變更已不符合目前的審閱，或已被篩選條件隱藏。已儲存的上下文保持不變。"
     (Japanese, ReviewSelectionMismatch) =>
       "保存済みの変更は現在のレビューと一致しないか、フィルターで非表示になっています。保存済みのコンテキストは変更されていません。"
     (English, ReviewLoadFailed(detail)) =>

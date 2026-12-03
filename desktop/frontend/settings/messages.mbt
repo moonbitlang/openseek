@@ -259,15 +259,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, HelpImproveSeekMoon) => "協助改進 MoonBit 365"
     (Japanese, HelpImproveSeekMoon) => "MoonBit 365 の改善に協力する"
     (English, ContentImprovementDescription) =>
-      "Allow us to use your Cloud chat content (including existing history) to evaluate and improve tools, including training and optimizing models. Turning this off will not affect chat features or history. Applies to Cloud chats only; data sent with the MoonBit 365 API provider is still uploaded and used to improve MoonBit 365."
+      "Use Cloud chat content and history to improve tools and models (turning off keeps chats intact). Cloud chats only; MoonBit 365 API provider requests are still uploaded."
     (Spanish, ContentImprovementDescription) =>
-      "Permítenos usar el contenido de tus chats en la nube (incluido el historial existente) para evaluar y mejorar las herramientas, incluido el entrenamiento y la optimización de modelos. Desactivar esta opción no afectará al chat ni al historial. Solo se aplica a los chats en la nube; los datos enviados con el proveedor de API de MoonBit 365 siguen subiéndose y usándose para mejorar MoonBit 365."
+      "Permite usar chats en la nube e historial para mejorar herramientas y modelos (desactivarlo no afecta al historial). Solo chats en la nube; el proveedor MoonBit 365 sigue subiendo datos."
     (SimplifiedChinese, ContentImprovementDescription) =>
-      "允许我们使用你的云端聊天内容（包括已有历史）评估和改进工具，包括训练与优化模型。关闭不会影响聊天功能或历史记录。此开关仅适用于云端聊天；使用本地 MoonBit 365 API 服务商的数据仍会上传并用于改进 MoonBit 365。"
+      "允许使用云端聊天及历史改进工具与模型（关闭不影响功能与记录）。仅限云端聊天；MoonBit 365 API 服务商数据仍会上传。"
     (TraditionalChinese, ContentImprovementDescription) =>
-      "允許我們使用你的雲端聊天內容（包括既有歷史）評估和改進工具，包括訓練與最佳化模型。關閉不會影響聊天功能或歷史記錄。此開關僅適用於雲端聊天；使用本機 MoonBit 365 API 服務商的資料仍會上傳並用於改進 MoonBit 365。"
+      "允許使用雲端聊天及歷史改進工具與模型（關閉不影響功能與記錄）。僅限雲端聊天；MoonBit 365 API 服務商資料仍會上傳。"
     (Japanese, ContentImprovementDescription) =>
-      "既存の履歴を含むクラウドチャットの内容を、モデルの訓練や最適化を含むツールの評価と改善に使用することを許可します。オフにしてもチャット機能や履歴には影響しません。この設定はクラウドチャットのみに適用され、MoonBit 365 API プロバイダー経由のデータは引き続きアップロードされ、MoonBit 365 の改善に使用されます。"
+      "クラウドチャットと履歴をツール・モデルの改善に使用します（オフでも機能・履歴に影響なし）。クラウド専用（MoonBit 365 API 利用時は引き続きアップロードされます）。"
     (English, PushNotifications) => "Notifications"
     (Spanish, PushNotifications) => "Notificaciones"
     (SimplifiedChinese, PushNotifications) => "通知"
@@ -393,7 +393,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, CannotInstallUpdate(version)) =>
       "发现新版本 \{version}，但当前构建无法安装更新。"
     (TraditionalChinese, CannotInstallUpdate(version)) =>
-      "發現新版本 \{version}，但當前構建無法安裝更新。"
+      "發現新版本 \{version}，但目前組建無法安裝更新。"
     (Japanese, CannotInstallUpdate(version)) =>
       "新しいバージョン \{version} がありますが、このビルドでは更新をインストールできません。"
     (English, RestartingVersion(version)) => "Restarting into \{version}…"
@@ -558,15 +558,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, OpenConfig) => "開啟 config.toml"
     (Japanese, OpenConfig) => "config.toml を開く"
     (English, ConfigDescription) =>
-      "config.toml in this desktop's Codex home, created empty if missing. The app-server reads it at startup, so edits apply after the desktop restarts."
+      "Codex config.toml (created if missing). Restart app to apply edits."
     (Spanish, ConfigDescription) =>
-      "config.toml en el directorio de Codex de este equipo; se crea vacío si no existe. app-server lo lee al iniciarse, por lo que los cambios se aplican al reiniciar la aplicación."
+      "config.toml de Codex (se crea si falta). Reinicia la app para aplicar cambios."
     (SimplifiedChinese, ConfigDescription) =>
-      "打开此桌面应用 Codex 目录中的 config.toml；文件不存在时会创建空文件。应用服务在启动时读取配置，修改将在重启桌面应用后生效。"
+      "Codex 目录中的 config.toml（不存在则新建）。修改需重启生效。"
     (TraditionalChinese, ConfigDescription) =>
-      "開啟此桌面應用 Codex 目錄中的 config.toml；檔案不存在時會建立空檔案。應用服務在啟動時讀取配置，修改將在重啟桌面應用後生效。"
+      "Codex 目錄中的 config.toml（不存在則新建）。修改需重啟生效。"
     (Japanese, ConfigDescription) =>
-      "このデスクトップの Codex ディレクトリにある config.toml を開きます。存在しない場合は空のファイルを作成します。アプリサーバーは起動時に設定を読み込むため、変更は再起動後に適用されます。"
+      "Codex の config.toml（なければ空で作成）。変更はアプリ再起動後に反映されます。"
     (English, RemoteCodex) => "Remote Codex"
     (Spanish, RemoteCodex) => "Codex remoto"
     (SimplifiedChinese, RemoteCodex) => "远程 Codex"
@@ -590,7 +590,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (English, LocalApiFallback) => "API key fallback from this computer"
     (Spanish, LocalApiFallback) => "Clave API de respaldo de este equipo"
     (SimplifiedChinese, LocalApiFallback) =>
-      "使用此计算机的备用 API 密钥"
+      "使用此电脑的备用 API 密钥"
     (TraditionalChinese, LocalApiFallback) =>
       "使用此電腦的備用 API 金鑰"
     (Japanese, LocalApiFallback) =>
@@ -601,15 +601,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, OpenLocalApiSettings) => "開啟本機 API 設定"
     (Japanese, OpenLocalApiSettings) => "ローカル API 設定を開く"
     (English, LocalApiFallbackDescription) =>
-      "Remote API settings take priority. This computer supplies a fallback API key; the remote provider, endpoint and model stay unchanged. Reconnect after changing the local key."
+      "Remote API settings take priority; this machine supplies only a fallback key. Reconnect after editing."
     (Spanish, LocalApiFallbackDescription) =>
-      "La configuración de API remota tiene prioridad. Este equipo proporciona una clave API de respaldo; el proveedor, el endpoint y el modelo remotos no cambian. Vuelve a conectar después de cambiar la clave local."
+      "Prioridad a la configuración remota; este equipo solo aporta una clave de respaldo. Reconecta tras cambiarla."
     (SimplifiedChinese, LocalApiFallbackDescription) =>
-      "优先使用远程 API 设置。此计算机提供备用 API 密钥；远程提供商、端点和模型保持不变。修改本机密钥后请重新连接。"
+      "优先使用远程设置，本机仅提供备用密钥。修改后请重连。"
     (TraditionalChinese, LocalApiFallbackDescription) =>
-      "優先使用遠端 API 設定。此電腦提供備用 API 金鑰；遠端供應商、端點和模型保持不變。修改本機金鑰後請重新連線。"
+      "優先使用遠端設定，本機僅提供備用金鑰。修改後請重連。"
     (Japanese, LocalApiFallbackDescription) =>
-      "リモートの API 設定が優先されます。このコンピュータは予備の API キーを提供し、リモートのプロバイダー、エンドポイント、モデルは変更されません。ローカルのキーを変更した後は再接続してください。"
+      "リモート設定を優先し、この PC は予備キーのみ提供します。変更後は再接続してください。"
     (English, LocalConsole) => "Local console"
     (Spanish, LocalConsole) => "Consola local"
     (SimplifiedChinese, LocalConsole) => "本机控制台"
@@ -620,7 +620,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Spanish, LocalConsoleDescription) =>
       "Versión de desarrollo: abre la consola de este host en un navegador de este equipo."
     (SimplifiedChinese, LocalConsoleDescription) =>
-      "开发版本：在此计算机的浏览器中打开本机提供的控制台。"
+      "开发版本：在此电脑的浏览器中打开本机提供的控制台。"
     (TraditionalChinese, LocalConsoleDescription) =>
       "開發版本：在此電腦的瀏覽器中開啟本機提供的主控台。"
     (Japanese, LocalConsoleDescription) =>
@@ -707,7 +707,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Spanish, Problem) => "Problema"
     (SimplifiedChinese, Problem) => "问题"
     (TraditionalChinese, Problem) => "問題"
-    (Japanese, Problem) => "質問"
+    (Japanese, Problem) => "問題"
     (English, CheckingUpdate) => "Checking…"
     (Spanish, CheckingUpdate) => "Comprobando…"
     (SimplifiedChinese, CheckingUpdate) => "正在检查…"
@@ -733,9 +733,9 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Spanish, MoonBit365Hint) =>
       "Las solicitudes de DeepSeek pasan por MoonBit 365 usando tu cuenta iniciada (requiere autorización de administrador). Los datos se suben y se usan para mejorar MoonBit 365; cambia a un proveedor con tu propia clave de API para evitarlo."
     (SimplifiedChinese, MoonBit365Hint) =>
-      "DeepSeek 请求将使用已登录的 MoonBit 365 账号通过代理发送（需管理员授权）。使用该服务商的数据会上传并用于改进 MoonBit 365；如需不上传，请切换为自带 API 密钥的服务商。"
+      "DeepSeek 请求将使用已登录的 MoonBit 365 账号通过代理发送（需管理员授权）。使用该服务商的数据会上传并用于改进 MoonBit 365；如不希望上传，请切换为自带 API 密钥的服务商。"
     (TraditionalChinese, MoonBit365Hint) =>
-      "DeepSeek 請求將使用已登入的 MoonBit 365 帳號透過代理傳送（需管理員授權）。使用該服務商的資料會上傳並用於改進 MoonBit 365；如需不上傳，請切換為自帶 API 金鑰的服務商。"
+      "DeepSeek 請求將使用已登入的 MoonBit 365 帳號透過代理傳送（需管理員授權）。使用該服務商的資料會上傳並用於改進 MoonBit 365；如不希望上傳，請切換為自帶 API 金鑰的服務商。"
     (Japanese, MoonBit365Hint) =>
       "DeepSeek へのリクエストは、ログイン済みの MoonBit 365 アカウントでプロキシ経由で送信されます（管理者の許可が必要です）。データはアップロードされ、MoonBit 365 の改善に使用されます。アップロードを避けるには、ご自身の API キーを使うプロバイダーに切り替えてください。"
     (English, GlmHint) => "Requests go straight to api.z.ai with your key."
@@ -875,25 +875,25 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, OptionalEndpointKey) =>
       "エンドポイントにキーが必要な場合は入力してください。"
     (English, OwnProviderDescription) =>
-      "Requests go straight from this machine to your chosen model provider, billed to your account. Your API key is stored only on this machine — MoonBit 365 never reads it."
+      "Requests go directly to your provider (billed to you). Key stays local; MoonBit 365 never reads it."
     (Spanish, OwnProviderDescription) =>
-      "Las solicitudes se envían directamente desde este equipo al proveedor de modelos que elijas y se facturan a tu cuenta. Tu clave de API solo se almacena en este equipo; MoonBit 365 nunca la lee."
+      "Las solicitudes van directo a tu proveedor (a tu cargo). La clave es local; MoonBit 365 nunca la lee."
     (SimplifiedChinese, OwnProviderDescription) =>
-      "请求从此设备直接发送至你选择的模型服务商，费用由你的账户承担。API 密钥仅保存在此设备上，MoonBit 365 不会读取它。"
+      "请求直接发往你的服务商（由你的账户计费），密钥仅存本地，MoonBit 365 不会读取。"
     (TraditionalChinese, OwnProviderDescription) =>
-      "請求從此裝置直接傳送至你選擇的模型服務商，費用由你的帳戶承擔。API 金鑰僅儲存在此裝置上，MoonBit 365 不會讀取它。"
+      "請求直接傳送至你的服務商（由你的帳戶計費），金鑰僅存本機，MoonBit 365 不會讀取。"
     (Japanese, OwnProviderDescription) =>
-      "リクエストはこのデバイスから選択したモデルプロバイダーに直接送信され、料金はあなたのアカウントに請求されます。API キーはこのデバイスにのみ保存され、MoonBit 365 が読み取ることはありません。"
+      "リクエストはプロバイダーへ直接送信されます（ご自身のアカウントに課金）。キーはローカル保存のみで MoonBit 365 は読み取りません。"
     (English, MoonBit365ProviderDescription) =>
-      "Requests using the MoonBit 365 provider are uploaded and used to improve MoonBit 365. Switch to a bring-your-own-key provider if you do not want your data uploaded."
+      "Requests are uploaded to improve MoonBit 365. Use your own API key provider to opt out."
     (Spanish, MoonBit365ProviderDescription) =>
-      "Los datos enviados con el proveedor de MoonBit 365 se suben y se usan para mejorar MoonBit 365. Si no quieres subir tus datos, cambia a un proveedor con tu propia clave de API."
+      "Las solicitudes se suben para mejorar MoonBit 365. Usa tu propia clave de API para evitarlo."
     (SimplifiedChinese, MoonBit365ProviderDescription) =>
-      "使用 MoonBit 365 服务商的请求数据会上传并用于改进 MoonBit 365。如不希望上传，请切换为自带 API 密钥的服务商。"
+      "请求数据将上传用于改进 MoonBit 365；不想上传请换用自有密钥服务商。"
     (TraditionalChinese, MoonBit365ProviderDescription) =>
-      "使用 MoonBit 365 服務商的請求資料會上傳並用於改進 MoonBit 365。如不希望上傳，請切換為自帶 API 金鑰的服務商。"
+      "請求資料將上傳用於改進 MoonBit 365；不想上傳請改用自有金鑰服務商。"
     (Japanese, MoonBit365ProviderDescription) =>
-      "MoonBit 365 プロバイダーを使うリクエストデータはアップロードされ、MoonBit 365 の改善に使用されます。アップロードを避けるには、ご自身の API キーを使うプロバイダーに切り替えてください。"
+      "リクエストデータは MoonBit 365 の改善のためアップロードされます（回避には独自キーを使用）。"
     (English, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (Spanish, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (SimplifiedChinese, DeepseekKeysLink) =>
@@ -954,7 +954,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (English, CustomUrl) => "Custom URL"
     (Spanish, CustomUrl) => "URL personalizada"
     (SimplifiedChinese, CustomUrl) => "自定义 URL"
-    (TraditionalChinese, CustomUrl) => "自定義 URL"
+    (TraditionalChinese, CustomUrl) => "自訂 URL"
     (Japanese, CustomUrl) => "カスタム URL"
     (English, EndpointUrlDescription) =>
       "Use a base URL (https://host/v1) or a full Chat Completions URL. Saved when you leave the field or press Enter."
@@ -989,7 +989,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (English, CustomApiKey) => "Custom API key"
     (Spanish, CustomApiKey) => "Clave de API personalizada"
     (SimplifiedChinese, CustomApiKey) => "自定义 API 密钥"
-    (TraditionalChinese, CustomApiKey) => "自定義 API 金鑰"
+    (TraditionalChinese, CustomApiKey) => "自訂 API 金鑰"
     (Japanese, CustomApiKey) => "カスタム API キー"
     (English, SavedKey) => "saved — enter to replace"
     (Spanish, SavedKey) => "guardada — introduce otra para reemplazarla"
@@ -1406,11 +1406,11 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Spanish, ModelNameHint) =>
       "El nombre que se muestra en la lista de modelos; si no se define, se muestra el ID del modelo."
     (SimplifiedChinese, ModelNameHint) =>
-      "在模型列表中展示的名称，未设置时默认显示 Model ID。"
+      "在模型列表中展示的名称，未设置时默认显示模型 ID。"
     (TraditionalChinese, ModelNameHint) =>
-      "在模型列表中顯示的名稱，未設定時預設顯示 Model ID。"
+      "在模型列表中顯示的名稱，未設定時預設顯示模型 ID。"
     (Japanese, ModelNameHint) =>
-      "モデル一覧に表示される名前です。未設定の場合は Model ID を表示します。"
+      "モデル一覧に表示される名前です。未設定の場合はモデル ID を表示します。"
     (English, ModelContextWindow) => "Context window"
     (Spanish, ModelContextWindow) => "Ventana de contexto"
     (SimplifiedChinese, ModelContextWindow) => "上下文窗口"
@@ -1421,9 +1421,9 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Spanish, ModelContextWindowHint) =>
       "Tokens que el modelo acepta en una solicitud. Déjalo vacío para el valor predeterminado de 1.000.000; redúcelo si el endpoint admite menos."
     (SimplifiedChinese, ModelContextWindowHint) =>
-      "模型单次请求可接受的 token 数。留空则用默认 1,000,000；端点更小就调低。"
+      "模型单次请求可接受的 token 数。留空则用默认 1,000,000；若端点支持的上限更小，请调低此值。"
     (TraditionalChinese, ModelContextWindowHint) =>
-      "模型單次請求可接受的 token 數。留空則用預設 1,000,000；端點更小就調低。"
+      "模型單次請求可接受的 token 數。留空則用預設 1,000,000；若端點支援的上限更小，請調低此值。"
     (Japanese, ModelContextWindowHint) =>
       "モデルが1回のリクエストで受け付けるトークン数。空欄なら既定の 1,000,000。エンドポイントが小さい場合は下げてください。"
     (English, ModelContextWindowInvalid) =>
@@ -1660,8 +1660,8 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "MoonBit 365 の\{period}利用枠に達しました。新しいリクエストは失敗します。"
     (English, ViewBalance) => "Details"
     (Spanish, ViewBalance) => "Detalles"
-    (SimplifiedChinese, ViewBalance) => "查看"
-    (TraditionalChinese, ViewBalance) => "查看"
+    (SimplifiedChinese, ViewBalance) => "详情"
+    (TraditionalChinese, ViewBalance) => "詳情"
     (Japanese, ViewBalance) => "詳細"
   }
 }

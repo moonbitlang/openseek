@@ -77,7 +77,7 @@ fn text(locale : @i18n.Locale, message : UiMessage) -> String {
       "マージ済みの PR をこの会話から削除"
     (English, StateOpen) => "Open"
     (Spanish, StateOpen) => "Abierta"
-    (SimplifiedChinese, StateOpen) => "已打开"
+    (SimplifiedChinese, StateOpen) => "待处理"
     (TraditionalChinese, StateOpen) => "已開啟"
     (Japanese, StateOpen) => "オープン"
     (English, StateDraft) => "Draft"

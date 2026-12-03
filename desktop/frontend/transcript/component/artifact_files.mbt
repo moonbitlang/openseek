@@ -99,7 +99,7 @@ fn artifact_file_view(
         style=["display:none"],
         disabled=owner.archived,
         match locale {
-          SimplifiedChinese => "携带当前状态提问"
+          SimplifiedChinese => "使用当前设置提问"
           TraditionalChinese => "帶著目前設定提問"
           Japanese => "現在の設定で質問する"
           Spanish => "Preguntar con estos ajustes"

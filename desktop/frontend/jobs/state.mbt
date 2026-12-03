@@ -528,30 +528,26 @@ pub fn update(
           Some(
             match locale {
               SimplifiedChinese =>
-                "此任务已不属于当前引擎，请刷新其历史记录。"
+                "任务不在当前引擎中，请刷新历史。"
               TraditionalChinese =>
-                "此任務已不屬於當前引擎，請重新整理其歷史記錄。"
+                "任務不在目前引擎中，請重新整理歷史。"
               Japanese =>
-                "このジョブは現在のエンジンに属していません。履歴を更新してください。"
-              English =>
-                "This job no longer belongs to the live engine. Refresh its history."
+                "現在のエンジンにジョブがありません。履歴を更新してください。"
+              English => "Job not on active engine; refresh history."
               Spanish =>
-                "Este trabajo ya no pertenece al motor activo. Actualiza su historial."
+                "Trabajo fuera del motor activo; actualiza el historial."
             },
           )
         Ok({ outcome: WrongRuntime, }) =>
           Some(
             match locale {
-              SimplifiedChinese =>
-                "引擎已重启，无法从新的运行环境停止此旧任务。"
-              TraditionalChinese =>
-                "引擎已重啟，無法從新的執行環境停止此舊任務。"
+              SimplifiedChinese => "引擎已重启，无法停止旧任务。"
+              TraditionalChinese => "引擎已重啟，無法停止舊任務。"
               Japanese =>
-                "エンジンが再起動したため、新しい実行環境から古いジョブを停止できません。"
-              English =>
-                "The engine restarted; this old job cannot be stopped from the new runtime."
+                "エンジン再起動のため古いジョブを停止できません。"
+              English => "Engine restarted; cannot stop old job."
               Spanish =>
-                "El motor se reinició; no se puede detener este trabajo anterior desde la nueva instancia."
+                "Motor reiniciado; no se puede detener el trabajo anterior."
             },
           )
       }

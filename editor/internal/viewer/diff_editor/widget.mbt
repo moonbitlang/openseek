@@ -1728,9 +1728,9 @@ fn navigation_range_announcement(
       }
       return if range.is_empty() {
         let kind = if empty_kind == "insertion" { "挿入" } else { "削除" }
-        "\{side}の\{kind}位置：\{range.start_line_number} 行"
+        "\{side}の\{kind}位置：\{range.start_line_number} 行目"
       } else {
-        "\{side}：\{range.start_line_number}〜\{range.end_line_number_exclusive - 1} 行"
+        "\{side}：\{range.start_line_number}〜\{range.end_line_number_exclusive - 1} 行目"
       }
     }
     Spanish => {
@@ -1741,9 +1741,9 @@ fn navigation_range_announcement(
         } else {
           "eliminación"
         }
-        "Punto de \{kind} en la línea \{range.start_line_number} del archivo \{side}"
+        "punto de \{kind} en la línea \{range.start_line_number} del archivo \{side}"
       } else {
-        "Archivo \{side}, líneas \{range.start_line_number} a \{range.end_line_number_exclusive - 1}"
+        "archivo \{side}, líneas \{range.start_line_number} a \{range.end_line_number_exclusive - 1}"
       }
     }
     English => ()
@@ -1777,7 +1777,10 @@ fn diff_navigation_announcement(
     "insertion",
     change.original,
   ) +
-  "; " +
+  (match language {
+    SimplifiedChinese | TraditionalChinese | Japanese => "；"
+    English | Spanish => "; "
+  }) +
   navigation_range_announcement(
     language~,
     "modified",

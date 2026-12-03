@@ -530,15 +530,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, PdfCaptureUnavailable) =>
       "Para adjuntar una captura, abre una conversación con un modelo que admita imágenes."
     (English, PdfCaptureSubmissionFailed) =>
-      "Could not add the screenshot. Use an image-capable model and a regular message prompt, then try again."
+      "Couldn't attach screenshot. Use an image-capable model in a regular message."
     (SimplifiedChinese, PdfCaptureSubmissionFailed) =>
-      "无法添加截图。请切换到支持图片的模型，在普通消息输入框中重试。"
+      "无法添加截图，请使用支持图片的模型和普通消息框重试。"
     (TraditionalChinese, PdfCaptureSubmissionFailed) =>
-      "無法加入截圖。請切換至支援圖片的模型，在一般訊息輸入框中重試。"
+      "無法加入截圖，請使用支援圖片的模型和一般訊息框重試。"
     (Japanese, PdfCaptureSubmissionFailed) =>
-      "スクリーンショットを追加できませんでした。画像対応モデルに切り替え、通常のメッセージ入力で再試行してください。"
+      "スクリーンショットを追加できません。画像対応モデルと通常のメッセージ入力でお試しください。"
     (Spanish, PdfCaptureSubmissionFailed) =>
-      "No se pudo añadir la captura. Usa un modelo que admita imágenes y una entrada de mensaje normal, e inténtalo de nuevo."
+      "No se pudo adjuntar la captura. Usa un modelo compatible con imágenes en un mensaje normal."
     (English, PdfFitWidth) => "Fit page width"
     (SimplifiedChinese, PdfFitWidth) => "适应页宽"
     (TraditionalChinese, PdfFitWidth) => "符合頁面寬度"
@@ -646,15 +646,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, PdfPreviewCancelled) =>
       "Vista del PDF cancelada. Vuelve a abrir el archivo para intentarlo de nuevo."
     (English, OfficeCitationUnavailable) =>
-      "The cited location is unavailable or ambiguous in this preview. The file is open; check its page, heading, or cell range."
+      "Cited location not found in preview. Check page, heading, or cells in the open file."
     (SimplifiedChinese, OfficeCitationUnavailable) =>
-      "当前预览无法定位此引用，或位置不唯一。文件已打开，请核对页码、标题或单元格范围。"
+      "无法定位引用；文件已打开，请核对页码、标题或单元格。"
     (TraditionalChinese, OfficeCitationUnavailable) =>
-      "目前預覽無法定位此引用，或位置不唯一。檔案已開啟，請核對頁碼、標題或儲存格範圍。"
+      "無法定位引用；檔案已開啟，請核對頁碼、標題或儲存格。"
     (Japanese, OfficeCitationUnavailable) =>
-      "このプレビューでは引用位置を特定できません。開いたファイルのページ、見出し、セル範囲を確認してください。"
+      "引用位置を特定できません。開いたファイルのページ・見出し・セル範囲をご確認ください。"
     (Spanish, OfficeCitationUnavailable) =>
-      "La ubicación citada no está disponible o es ambigua en esta vista previa. Comprueba la página, el título o el rango en el archivo abierto."
+      "Ubicación citada no encontrada. Revisa la página, título o rango en el archivo."
     (English, OfficeSelectionFailed) =>
       "Could not add this selection. Select the content again."
     (SimplifiedChinese, OfficeSelectionFailed) =>
@@ -1396,7 +1396,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, BinaryBaseline) => "The review baseline is binary"
     (Spanish, BinaryBaseline) => "La base de revisión es binaria"
     (SimplifiedChinese, BinaryBaseline) => "审阅基准为二进制文件"
-    (TraditionalChinese, BinaryBaseline) => "審閱基準為二進位制檔案"
+    (TraditionalChinese, BinaryBaseline) => "審閱基準為二進位檔案"
     (Japanese, BinaryBaseline) =>
       "レビュー基準はバイナリファイルです"
     (English, LargeBaseline) => "The review baseline is too large"
@@ -1450,12 +1450,12 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, FileTypes) => "File types"
     (Spanish, FileTypes) => "Tipos de archivo"
     (SimplifiedChinese, FileTypes) => "文件类型"
-    (TraditionalChinese, FileTypes) => "檔案型別"
+    (TraditionalChinese, FileTypes) => "檔案類型"
     (Japanese, FileTypes) => "ファイルの種類"
     (English, NoFileTypes) => "File types: none"
     (Spanish, NoFileTypes) => "Tipos de archivo: ninguno"
     (SimplifiedChinese, NoFileTypes) => "文件类型：无"
-    (TraditionalChinese, NoFileTypes) => "檔案型別：無"
+    (TraditionalChinese, NoFileTypes) => "檔案類型：無"
     (Japanese, NoFileTypes) => "ファイルの種類：なし"
     (English, FilterExtensionPrefix) => "Filter by file extension, "
     (Spanish, FilterExtensionPrefix) => "Filtrar por extensión de archivo, "
@@ -1465,12 +1465,12 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, AllFileTypes) => "all file types"
     (Spanish, AllFileTypes) => "todos los tipos de archivo"
     (SimplifiedChinese, AllFileTypes) => "所有文件类型"
-    (TraditionalChinese, AllFileTypes) => "所有檔案型別"
+    (TraditionalChinese, AllFileTypes) => "所有檔案類型"
     (Japanese, AllFileTypes) => "すべてのファイルの種類"
     (English, NoChangedTypes) => "No changed file types"
     (Spanish, NoChangedTypes) => "No hay tipos de archivos modificados"
     (SimplifiedChinese, NoChangedTypes) => "没有更改的文件类型"
-    (TraditionalChinese, NoChangedTypes) => "沒有更改的檔案型別"
+    (TraditionalChinese, NoChangedTypes) => "沒有更改的檔案類型"
     (Japanese, NoChangedTypes) =>
       "変更されたファイルの種類はありません"
     (English, WholeFile) => "Whole file"
@@ -1537,9 +1537,9 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, NoDeclarationChanges) =>
       "宣言内のトークンに変更はありません。ファイル全体を確認するには行差分に切り替えてください。"
     (English, ReorderedDeclarations) =>
-      "Top-level declarations are reordered; each declaration keeps its own DiffEditor."
+      "Top-level declarations are reordered; each declaration keeps its own diff view."
     (Spanish, ReorderedDeclarations) =>
-      "Se ha cambiado el orden de las declaraciones de nivel superior; cada declaración conserva su propio DiffEditor."
+      "Se ha cambiado el orden de las declaraciones de nivel superior; cada declaración conserva su propia vista de diferencias."
     (SimplifiedChinese, ReorderedDeclarations) =>
       "顶层声明顺序已调整，每个声明仍使用独立的差异视图。"
     (TraditionalChinese, ReorderedDeclarations) =>

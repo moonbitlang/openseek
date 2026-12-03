@@ -34,7 +34,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, Description) =>
       "已歸檔的對話不會出現在側邊欄中。還原後可以繼續對話，也可以永久刪除。"
     (Japanese, Description) =>
-      "アーカイブ済みの会話はサイドバーに表示されません。復元すると続きができ、完全に削除することもできます。"
+      "アーカイブ済みのチャットはサイドバーに表示されません。復元すると続きができ、完全に削除することもできます。"
     (English, ArchivedCount(count)) =>
       if count == 1 {
         "1 archived conversation"
@@ -50,7 +50,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, ArchivedCount(count)) => "\{count} 个已归档对话"
     (TraditionalChinese, ArchivedCount(count)) => "\{count} 個已歸檔對話"
     (Japanese, ArchivedCount(count)) =>
-      "アーカイブ済みの会話 \{count} 件"
+      "アーカイブ済みのチャット \{count} 件"
     (English, Filter) => "Filter archived chats"
     (Spanish, Filter) => "Filtrar conversaciones archivadas"
     (SimplifiedChinese, Filter) => "筛选已归档对话"

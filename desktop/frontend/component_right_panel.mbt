@@ -27,7 +27,7 @@ fn Model::right_panel_input(self : Model) -> @right_panel.Input {
         Some(
           match self.locale {
             SimplifiedChinese => "在文件资源管理器中打开"
-            TraditionalChinese => "在檔案資源管理器中開啟"
+            TraditionalChinese => "在檔案總管中開啟"
             Japanese => "エクスプローラーで開く"
             English => "Open in File Explorer"
             Spanish => "Abrir en el Explorador de archivos"
