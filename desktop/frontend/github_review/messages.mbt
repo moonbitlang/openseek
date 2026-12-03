@@ -288,12 +288,6 @@ pub(all) enum Failure {
 }
 
 ///|
-pub extend Failure with Eq::{equal, not_equal}
-
-///|
-pub extend Failure with Debug::{to_repr}
-
-///|
 fn failure_text(locale : @i18n.Locale, failure : Failure) -> String {
   match failure {
     Remote(error) => error

@@ -277,9 +277,6 @@ pub struct OfficeZoomPreference {
 }
 
 ///|
-pub extend OfficeZoomPreference with Eq::{equal, not_equal}
-
-///|
 fn office_zoom_preference(
   state : State,
   path : @common.Uri,

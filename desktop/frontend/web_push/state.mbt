@@ -111,9 +111,3 @@ pub fn State::update(
     _ => (self, @cmd.none)
   }
 }
-
-///|
-pub extend State with Debug::{to_repr}
-
-///|
-pub extend State with Eq::{equal, not_equal}

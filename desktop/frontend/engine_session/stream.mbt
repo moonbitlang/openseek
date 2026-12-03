@@ -88,15 +88,6 @@ pub fn Stream::visible_reasoning(
 }
 
 ///|
-pub extend Reasoning with Eq::{equal, not_equal}
-
-///|
-pub extend Stream with Eq::{equal, not_equal}
-
-///|
 pub fn Stream::empty() -> Stream {
   { response: None, reasoning: None, }
 }
-
-///|
-pub extend Reasoning with Debug::{to_repr}

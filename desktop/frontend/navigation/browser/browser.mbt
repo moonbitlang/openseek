@@ -116,6 +116,3 @@ fn install(
   report()
   handle
 }
-
-///|
-pub extend Snapshot with Eq::{equal, not_equal}

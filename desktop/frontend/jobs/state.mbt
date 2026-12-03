@@ -20,9 +20,6 @@ pub(all) enum Watch {
 }
 
 ///|
-pub extend Watch with Eq::{equal, not_equal}
-
-///|
 #derive(Eq)
 pub(all) struct State {
   owner : Owner?
@@ -568,12 +565,6 @@ fn scroll_end() -> Unit {
 fn scroll_to_end() -> @cmd.Cmd {
   @cmd.custom_cmd(_ => scroll_end(), kind=@cmd.after_render)
 }
-
-///|
-pub extend Owner with Eq::{equal, not_equal}
-
-///|
-pub extend State with Eq::{equal, not_equal}
 
 ///|
 fn same_job(a : @protocol.JobView, b : @protocol.JobView) -> Bool {

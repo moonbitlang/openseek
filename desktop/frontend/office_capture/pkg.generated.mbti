@@ -26,8 +26,6 @@ pub(all) struct Capture {
   sheet : String?
   range : String?
 }
-pub fn Capture::equal(Self, Self) -> Bool
-pub fn Capture::not_equal(Self, Self) -> Bool
 pub fn Capture::selection_rects(Self, @dom.Element) -> Array[@dom.DOMRect]
 
 #derive(Eq)
@@ -37,9 +35,7 @@ pub(all) enum Format {
   Excel
   Pdf
 }
-pub fn Format::equal(Self, Self) -> Bool
 pub fn Format::name(Self) -> String
-pub fn Format::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct Region {
@@ -50,8 +46,6 @@ pub(all) struct Region {
   width : Double
   height : Double
 }
-pub fn Region::equal(Self, Self) -> Bool
-pub fn Region::not_equal(Self, Self) -> Bool
 
 // Type aliases
 

@@ -35,11 +35,8 @@ pub(all) struct BackgroundTasks {
   more_finished : Bool
   in_jobs : Bool
 }
-pub fn BackgroundTasks::equal(Self, Self) -> Bool
 pub fn BackgroundTasks::from_listing(jobs~ : Array[@protocol.JobView], more_jobs~ : Bool, workflows~ : Array[@workflow.Run]) -> Self?
-pub fn BackgroundTasks::not_equal(Self, Self) -> Bool
 pub fn BackgroundTasks::running(Self) -> Int32
-pub fn BackgroundTasks::to_repr(Self) -> @debug.Repr
 
 pub(all) struct Changes {
   summary : String
@@ -60,28 +57,20 @@ pub(all) struct RunningJob {
   command : String
   started_at_ms : Int64
 }
-pub fn RunningJob::equal(Self, Self) -> Bool
-pub fn RunningJob::not_equal(Self, Self) -> Bool
-pub fn RunningJob::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Section {
   Changes
   BackgroundTasks
 }
-pub fn Section::equal(Self, Self) -> Bool
-pub fn Section::not_equal(Self, Self) -> Bool
-pub fn Section::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub struct State {
   changes_open : Bool
   tasks_open : Bool
 }
-pub fn State::equal(Self, Self) -> Bool
 pub fn State::initial() -> Self
 pub fn State::is_open(Self, Section) -> Bool
-pub fn State::not_equal(Self, Self) -> Bool
 
 // Type aliases
 

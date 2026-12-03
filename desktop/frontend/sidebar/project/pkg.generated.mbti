@@ -44,9 +44,6 @@ pub(all) struct Host {
   online : Bool
   details : Bool
 }
-pub fn Host::equal(Self, Self) -> Bool
-pub fn Host::not_equal(Self, Self) -> Bool
-pub fn Host::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, Hash, @debug.Debug)
 pub(all) struct Id {
@@ -56,14 +53,9 @@ pub(all) struct Id {
 }
 pub fn Id::Id(source~ : String, channel~ : String, root~ : String) -> Self
 pub fn Id::channel(Self) -> String
-pub fn Id::equal(Self, Self) -> Bool
-pub fn Id::hash(Self) -> Int32
-pub fn Id::hash_combine(Self, Hasher) -> Unit
 pub fn Id::key(Self) -> String
-pub fn Id::not_equal(Self, Self) -> Bool
 pub fn Id::root(Self) -> String
 pub fn Id::source(Self) -> String
-pub fn Id::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
@@ -76,11 +68,8 @@ pub(all) struct Input {
   managed : Bool
   conversations : Array[@conversation.Input]
 }
-pub fn Input::equal(Self, Self) -> Bool
 pub fn Input::id(Self) -> Id
 pub fn Input::menu_entries(Self, Actions, locale? : @i18n.Locale) -> Array[@action_menu.Entry]
-pub fn Input::not_equal(Self, Self) -> Bool
-pub fn Input::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

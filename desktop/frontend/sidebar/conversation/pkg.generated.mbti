@@ -39,11 +39,6 @@ pub(all) enum ConversationSource {
   CodexArchived
   CodexDraft
 }
-pub fn ConversationSource::equal(Self, Self) -> Bool
-pub fn ConversationSource::hash(Self) -> Int32
-pub fn ConversationSource::hash_combine(Self, Hasher) -> Unit
-pub fn ConversationSource::not_equal(Self, Self) -> Bool
-pub fn ConversationSource::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ExcerptRole {
@@ -61,14 +56,9 @@ pub(all) struct Id {
 pub fn Id::Id(source~ : ConversationSource, channel~ : String, conversation~ : String, root? : String) -> Self
 pub fn Id::channel(Self) -> String
 pub fn Id::conversation(Self) -> String
-pub fn Id::equal(Self, Self) -> Bool
-pub fn Id::hash(Self) -> Int32
-pub fn Id::hash_combine(Self, Hasher) -> Unit
 pub fn Id::key(Self) -> String
-pub fn Id::not_equal(Self, Self) -> Bool
 pub fn Id::root(Self) -> String?
 pub fn Id::source(Self) -> ConversationSource
-pub fn Id::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
@@ -86,11 +76,8 @@ pub(all) struct Input {
   pull_request : PullRequestBadge?
   trailing : Array[TrailingAction]
 }
-pub fn Input::equal(Self, Self) -> Bool
 pub fn Input::id(Self) -> Id
 pub fn Input::menu_entries(locale? : @i18n.Locale, Self, Actions, scope? : String) -> Array[@action_menu.Entry]?
-pub fn Input::not_equal(Self, Self) -> Bool
-pub fn Input::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PullRequestBadge {
@@ -98,9 +85,6 @@ pub(all) struct PullRequestBadge {
   count : Int32
   title : String
 }
-pub fn PullRequestBadge::equal(Self, Self) -> Bool
-pub fn PullRequestBadge::not_equal(Self, Self) -> Bool
-pub fn PullRequestBadge::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PullRequestTone {
@@ -110,9 +94,6 @@ pub(all) enum PullRequestTone {
   Closed
   Unknown
 }
-pub fn PullRequestTone::equal(Self, Self) -> Bool
-pub fn PullRequestTone::not_equal(Self, Self) -> Bool
-pub fn PullRequestTone::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Rename {
@@ -120,9 +101,6 @@ pub(all) struct Rename {
   saving : Bool
   scope : String?
 }
-pub fn Rename::equal(Self, Self) -> Bool
-pub fn Rename::not_equal(Self, Self) -> Bool
-pub fn Rename::to_repr(Self) -> @debug.Repr
 
 pub(all) enum RenameEdit {
   Typed(String)
@@ -141,10 +119,7 @@ pub(all) enum RunMark {
   StoppedMark
   EndedMark
 }
-pub fn RunMark::equal(Self, Self) -> Bool
 pub fn RunMark::for_task(running~ : Bool, needs_input~ : Bool, unseen_outcome~ : RunOutcome?) -> Self
-pub fn RunMark::not_equal(Self, Self) -> Bool
-pub fn RunMark::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) enum RunOutcome {
@@ -153,8 +128,6 @@ pub(all) enum RunOutcome {
   Stopped
   Ended
 }
-pub fn RunOutcome::equal(Self, Self) -> Bool
-pub fn RunOutcome::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct Search {
@@ -162,8 +135,6 @@ pub(all) struct Search {
   selected : Id?
   excerpts : Map[Id, SearchExcerpt]
 }
-pub fn Search::equal(Self, Self) -> Bool
-pub fn Search::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SearchExcerpt {
@@ -179,9 +150,6 @@ pub(all) enum TrailingAction {
   Restore(title~ : String)
   Delete(title~ : String)
 }
-pub fn TrailingAction::equal(Self, Self) -> Bool
-pub fn TrailingAction::not_equal(Self, Self) -> Bool
-pub fn TrailingAction::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

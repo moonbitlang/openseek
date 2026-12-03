@@ -546,9 +546,3 @@ pub fn context_component(
     },
   )
 }
-
-///|
-pub extend ClientPlatform with Eq::{equal, not_equal}
-
-///|
-pub extend ContextInput with Eq::{equal, not_equal}

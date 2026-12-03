@@ -81,9 +81,3 @@ fn lane_view(lane : Lane) -> @html.Html {
 pub fn owned_by(lanes : Array[Lane], run_id : String) -> Array[Lane] {
   lanes.filter(lane => lane.run is Some(owner) && owner == run_id)
 }
-
-///|
-pub extend Lane with Debug::{to_repr}
-
-///|
-pub extend Lane with Eq::{equal, not_equal}

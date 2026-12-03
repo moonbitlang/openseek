@@ -23,9 +23,6 @@ pub(all) struct Lane {
   activity : String
   run : String?
 }
-pub fn Lane::equal(Self, Self) -> Bool
-pub fn Lane::not_equal(Self, Self) -> Bool
-pub fn Lane::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

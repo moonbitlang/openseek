@@ -14,12 +14,6 @@ pub(all) struct RunningJob {
 }
 
 ///|
-pub extend RunningJob with Eq::{equal, not_equal}
-
-///|
-pub extend RunningJob with @debug.Debug::{to_repr}
-
-///|
 /// What the conversation runs in the background, while anything does.
 #derive(Eq, Debug)
 pub(all) struct BackgroundTasks {
@@ -35,12 +29,6 @@ pub(all) struct BackgroundTasks {
   /// only the Workflows panel does.
   in_jobs : Bool
 }
-
-///|
-pub extend BackgroundTasks with Eq::{equal, not_equal}
-
-///|
-pub extend BackgroundTasks with @debug.Debug::{to_repr}
 
 ///|
 /// The card's content, or `None` when nothing runs: the overview shows the

@@ -127,6 +127,3 @@ pub fn component(
     panel_view(locale~, input, actions, semantic_review~, tab_menu~)
   })
 }
-
-///|
-pub extend Input with Eq::{equal, not_equal}

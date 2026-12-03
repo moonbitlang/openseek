@@ -80,9 +80,6 @@ pub enum Phase {
 }
 
 ///|
-pub extend Phase with Eq::{equal, not_equal}
-
-///|
 #derive(Eq)
 pub struct State {
   /// The conversation the phase describes; `None` before the overview first
@@ -108,9 +105,6 @@ pub struct State {
 }
 
 ///|
-pub extend State with Eq::{equal, not_equal}
-
-///|
 /// One address's lookups. An address is looked up at most once per
 /// generation, and a lookup is answered only while it is still its address's
 /// latest.
@@ -122,9 +116,6 @@ pub struct Lookup {
   /// request, cleared when one finds none, and kept when one fails.
   summary : PullRequest?
 }
-
-///|
-pub extend Lookup with Eq::{equal, not_equal}
 
 ///|
 /// What GitHub last said about the pull request at `url`.

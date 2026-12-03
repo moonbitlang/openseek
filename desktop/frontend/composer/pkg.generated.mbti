@@ -117,8 +117,6 @@ pub(all) enum AttachmentFailure {
   WorkspaceRequired
   ImagesUnsupported
 }
-pub fn AttachmentFailure::equal(Self, Self) -> Bool
-pub fn AttachmentFailure::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct CodexRequestInput {
@@ -165,13 +163,10 @@ pub(all) struct Draft {
   mentions : Array[Mention]
   images : Array[Image]
 }
-pub fn Draft::equal(Self, Self) -> Bool
 pub fn Draft::from_content(@deepseek.Content) -> Self?
 pub fn Draft::is_blank(Self) -> Bool
 pub fn Draft::is_empty(Self) -> Bool
-pub fn Draft::not_equal(Self, Self) -> Bool
 pub fn Draft::prompt(Self) -> String
-pub fn Draft::to_repr(Self) -> @debug.Repr
 pub fn Draft::user_item(Self) -> @transcript.ItemKind
 pub fn Draft::with_artifact_snapshot(Self, @mention_context.ArtifactSnapshot) -> Self
 pub fn Draft::with_mention(Self, Mention) -> Self
@@ -185,8 +180,6 @@ pub(all) enum EntryChange {
   Retire(@interop.ConversationIdentity)
   Move(from~ : @interop.ConversationIdentity, to~ : @interop.ConversationIdentity)
 }
-pub fn EntryChange::equal(Self, Self) -> Bool
-pub fn EntryChange::not_equal(Self, Self) -> Bool
 pub fn EntryChange::retires(Self, @interop.ConversationIdentity) -> Bool
 
 #derive(Eq)
@@ -202,30 +195,20 @@ pub(all) enum FileIndex {
   FileIndexReady(epoch~ : Int32, truncated~ : Bool)
   FileIndexFailed(epoch~ : Int32)
 }
-pub fn FileIndex::equal(Self, Self) -> Bool
-pub fn FileIndex::not_equal(Self, Self) -> Bool
-pub fn FileIndex::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FollowupChoice {
   SteerNow
   QueueNext
 }
-pub fn FollowupChoice::equal(Self, Self) -> Bool
-pub fn FollowupChoice::not_equal(Self, Self) -> Bool
-pub fn FollowupChoice::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 type GitChanges
 pub fn GitChanges::GitChanges(added~ : Int32, removed~ : Int32, files~ : Int32, partial~ : Bool, base? : String) -> Self
-pub fn GitChanges::equal(Self, Self) -> Bool
-pub fn GitChanges::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 type GitChecks
 pub fn GitChecks::GitChecks(passed~ : Int32, failed~ : Int32, pending~ : Int32) -> Self
-pub fn GitChecks::equal(Self, Self) -> Bool
-pub fn GitChecks::not_equal(Self, Self) -> Bool
 pub fn GitChecks::summary(locale? : @i18n.Locale, Self) -> String
 pub fn GitChecks::tone(Self) -> String
 
@@ -238,16 +221,12 @@ pub(all) struct GitControl {
 #derive(Eq)
 type GitPresentation
 pub fn GitPresentation::GitPresentation(branch~ : String, changes? : GitChanges, pull_request? : GitPullRequest, compare_url? : String, missing_pull_request? : String) -> Self
-pub fn GitPresentation::equal(Self, Self) -> Bool
-pub fn GitPresentation::not_equal(Self, Self) -> Bool
 pub fn GitPresentation::tone(Self) -> String
 
 #derive(Eq)
 type GitPullRequest
 pub fn GitPullRequest::GitPullRequest(number~ : Int32, title~ : String, state~ : String, draft~ : Bool, url~ : String, checks? : GitChecks) -> Self
-pub fn GitPullRequest::equal(Self, Self) -> Bool
 pub fn GitPullRequest::label(Self) -> String
-pub fn GitPullRequest::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct GoalInput {
@@ -255,35 +234,24 @@ pub(all) struct GoalInput {
   standing : @transcript.GoalStanding?
   pending : GoalPending?
 }
-pub fn GoalInput::equal(Self, Self) -> Bool
-pub fn GoalInput::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GoalPending {
   GoalSetting(String)
   GoalClearing
 }
-pub fn GoalPending::equal(Self, Self) -> Bool
-pub fn GoalPending::not_equal(Self, Self) -> Bool
-pub fn GoalPending::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Identity {
   owner : @interop.ConversationIdentity
   archive_generation : Int32
 }
-pub fn Identity::equal(Self, Self) -> Bool
-pub fn Identity::not_equal(Self, Self) -> Bool
-pub fn Identity::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Image {
   name : String
   url : String
 }
-pub fn Image::equal(Self, Self) -> Bool
-pub fn Image::not_equal(Self, Self) -> Bool
-pub fn Image::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) struct Input {
@@ -309,8 +277,6 @@ pub(all) struct Input {
   file_index : FileIndex
   presentation : Presentation
 }
-pub fn Input::equal(Self, Self) -> Bool
-pub fn Input::not_equal(Self, Self) -> Bool
 pub fn Input::quote_target(Self) -> Identity?
 
 #derive(Eq, @debug.Debug)
@@ -319,9 +285,6 @@ pub(all) struct Mention {
   range : @common.Range?
 }
 pub fn Mention::editor_annotation(String, @common.Range, String, String, side? : @mention_context.AnnotationSide) -> Self
-pub fn Mention::equal(Self, Self) -> Bool
-pub fn Mention::not_equal(Self, Self) -> Bool
-pub fn Mention::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) struct MissingWorktreeNotice {
@@ -356,8 +319,6 @@ pub(all) struct PendingSteerInput {
   id : String
   content : String
 }
-pub fn PendingSteerInput::equal(Self, Self) -> Bool
-pub fn PendingSteerInput::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct PermissionControl {
@@ -375,8 +336,6 @@ pub(all) struct Presentation {
   primary_action : PrimaryAction
   images_enabled : Bool
 }
-pub fn Presentation::equal(Self, Self) -> Bool
-pub fn Presentation::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PrimaryAction {
@@ -384,9 +343,6 @@ pub(all) enum PrimaryAction {
   SaveQueuedInput(available~ : Bool)
   Running(steer_available~ : Bool, can_stop~ : Bool, submit~ : RunningSubmit, queue_available~ : Bool)
 }
-pub fn PrimaryAction::equal(Self, Self) -> Bool
-pub fn PrimaryAction::not_equal(Self, Self) -> Bool
-pub fn PrimaryAction::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) struct QueuedInput {
@@ -394,16 +350,12 @@ pub(all) struct QueuedInput {
   content : String
   state : QueuedInputState
 }
-pub fn QueuedInput::equal(Self, Self) -> Bool
-pub fn QueuedInput::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum QueuedInputState {
   Queueing
   Queued(editing~ : Bool, interactive~ : Bool, steer_available~ : Bool)
 }
-pub fn QueuedInputState::equal(Self, Self) -> Bool
-pub fn QueuedInputState::not_equal(Self, Self) -> Bool
 
 pub(all) struct QuoteReply {
   identity : Identity
@@ -437,17 +389,12 @@ pub(all) enum RunningSubmit {
   Queue
   SaveQueue
 }
-pub fn RunningSubmit::equal(Self, Self) -> Bool
-pub fn RunningSubmit::not_equal(Self, Self) -> Bool
-pub fn RunningSubmit::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) struct ShellCommand {
   id : String
   command : String
 }
-pub fn ShellCommand::equal(Self, Self) -> Bool
-pub fn ShellCommand::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SlashCommand {
@@ -456,9 +403,6 @@ pub(all) struct SlashCommand {
   command : String
   prompt : String?
 }
-pub fn SlashCommand::equal(Self, Self) -> Bool
-pub fn SlashCommand::not_equal(Self, Self) -> Bool
-pub fn SlashCommand::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) enum StatusComponent {
@@ -484,9 +428,6 @@ pub(all) enum WorktreeChoice {
   FreshWorktree
   BoundWorktree(String)
 }
-pub fn WorktreeChoice::equal(Self, Self) -> Bool
-pub fn WorktreeChoice::not_equal(Self, Self) -> Bool
-pub fn WorktreeChoice::to_repr(Self) -> @debug.Repr
 pub fn WorktreeChoice::toggled(Self) -> Self
 pub fn WorktreeChoice::wants_fresh(Self) -> Bool
 

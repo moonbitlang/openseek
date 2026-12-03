@@ -29,9 +29,6 @@ pub struct BitmapPlacement {
   linear : LinearTransform
   origin : Point
 }
-pub fn BitmapPlacement::equal(Self, Self) -> Bool
-pub fn BitmapPlacement::not_equal(Self, Self) -> Bool
-pub fn BitmapPlacement::to_repr(Self) -> @debug.Repr
 
 pub(all) struct LayerTransform {
   linear : LinearTransform
@@ -45,9 +42,6 @@ pub(all) struct LinearTransform {
   c : Double
   d : Double
 }
-pub fn LinearTransform::equal(Self, Self) -> Bool
-pub fn LinearTransform::not_equal(Self, Self) -> Bool
-pub fn LinearTransform::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct Output {
@@ -55,18 +49,12 @@ pub struct Output {
   width : Double
   height : Double
 }
-pub fn Output::equal(Self, Self) -> Bool
-pub fn Output::not_equal(Self, Self) -> Bool
-pub fn Output::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Point {
   x : Double
   y : Double
 }
-pub fn Point::equal(Self, Self) -> Bool
-pub fn Point::not_equal(Self, Self) -> Bool
-pub fn Point::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Rect {
@@ -77,11 +65,8 @@ pub(all) struct Rect {
 }
 pub fn Rect::clamp_point(Self, Point) -> Point
 pub fn Rect::contains(Self, Point, inclusive~ : Bool) -> Bool
-pub fn Rect::equal(Self, Self) -> Bool
 pub fn Rect::intersection(Self, Self) -> Self?
 pub fn Rect::mapped(Self, from~ : Self, to~ : Self) -> Self
-pub fn Rect::not_equal(Self, Self) -> Bool
-pub fn Rect::to_repr(Self) -> @debug.Repr
 pub fn Rect::translated(Self, Point) -> Self
 
 #derive(Eq, @debug.Debug)
@@ -90,18 +75,12 @@ pub(all) struct Structure {
   content_id : String?
   children : Array[Structure]
 }
-pub fn Structure::equal(Self, Self) -> Bool
-pub fn Structure::not_equal(Self, Self) -> Bool
-pub fn Structure::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Target {
   bounds : Rect
   text : String
 }
-pub fn Target::equal(Self, Self) -> Bool
-pub fn Target::not_equal(Self, Self) -> Bool
-pub fn Target::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct TextRun {
@@ -113,9 +92,6 @@ pub(all) struct TextRun {
   has_eol : Bool
   vertical : Bool
 }
-pub fn TextRun::equal(Self, Self) -> Bool
-pub fn TextRun::not_equal(Self, Self) -> Bool
-pub fn TextRun::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

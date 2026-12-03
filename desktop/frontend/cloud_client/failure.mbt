@@ -14,9 +14,6 @@ pub(all) enum Failure {
 }
 
 ///|
-pub extend Failure with Eq::{equal, not_equal}
-
-///|
 pub(all) suberror RequestError {
   RequestError(Failure)
 }

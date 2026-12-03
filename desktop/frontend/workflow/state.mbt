@@ -40,12 +40,6 @@ pub(all) struct Entry {
 }
 
 ///|
-pub extend Entry with Eq::{equal, not_equal}
-
-///|
-pub extend Entry with @debug.Debug::{to_repr}
-
-///|
 /// One subagent of a run. `status` is `None` while the child is running.
 #derive(Eq, @debug.Debug)
 pub struct Row {
@@ -69,12 +63,6 @@ pub struct Row {
 }
 
 ///|
-pub extend Row with Eq::{equal, not_equal}
-
-///|
-pub extend Row with @debug.Debug::{to_repr}
-
-///|
 /// One run. `closed` flips at `workflow_finished`; rows are kept, because a
 /// finished run is exactly what a reader wants to look back over.
 #derive(Eq, @debug.Debug)
@@ -86,12 +74,6 @@ pub struct Run {
   closed : Bool
   rows : Array[Row]
 }
-
-///|
-pub extend Run with Eq::{equal, not_equal}
-
-///|
-pub extend Run with @debug.Debug::{to_repr}
 
 ///|
 /// The ordinal in a sub-run id (`sr-7` → 7), or `None` for any other shape.

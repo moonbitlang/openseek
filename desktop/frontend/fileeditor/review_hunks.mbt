@@ -473,18 +473,3 @@ fn State::invalidate_review_hunk_surface(self : State) -> State {
     review_hunk_ready: None,
   }
 }
-
-///|
-pub extend ReviewHunk with Eq::{equal, not_equal}
-
-///|
-pub extend ReviewFileProgress with Eq::{equal, not_equal}
-
-///|
-pub extend ChangedFileReview with Eq::{equal, not_equal}
-
-///|
-pub extend ReviewActiveHunk with Eq::{equal, not_equal}
-
-///|
-pub extend ReviewHunkPosition with Eq::{equal, not_equal}

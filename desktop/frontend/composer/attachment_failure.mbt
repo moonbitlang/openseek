@@ -9,9 +9,6 @@ pub(all) enum AttachmentFailure {
 }
 
 ///|
-pub extend AttachmentFailure with Eq::{equal, not_equal}
-
-///|
 fn AttachmentFailure::text(
   self : AttachmentFailure,
   locale : @i18n.Locale,

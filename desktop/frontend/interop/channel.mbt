@@ -175,27 +175,3 @@ pub fn ChannelId::from_uri_authority(authority : String) -> ChannelId? {
     None
   }
 }
-
-///|
-pub extend ChannelId with Debug::{to_repr}
-
-///|
-pub extend ChannelId with Eq::{equal, not_equal}
-
-///|
-pub extend ChannelId with Hash::{hash, hash_combine}
-
-///|
-pub extend CheckoutPlacement with Debug::{to_repr}
-
-///|
-pub extend CheckoutPlacement with Eq::{equal, not_equal}
-
-///|
-pub extend ConversationKey with Debug::{to_repr}
-
-///|
-pub extend ConversationKey with Eq::{equal, not_equal}
-
-///|
-pub extend ConversationKey with Hash::{hash, hash_combine}

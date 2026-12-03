@@ -57,9 +57,6 @@ pub enum State {
   Blocked
 }
 pub fn State::State() -> Self
-pub fn State::equal(Self, Self) -> Bool
-pub fn State::not_equal(Self, Self) -> Bool
-pub fn State::to_repr(Self) -> @debug.Repr
 pub fn State::update(Self, Msg, Ctx, @cmd.Emit[Msg]) -> (Self, @cmd.Cmd)
 
 // Type aliases

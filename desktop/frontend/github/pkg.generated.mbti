@@ -36,8 +36,6 @@ pub(all) struct Checkout {
   phase : CheckoutPhase
   show_details : Bool
 }
-pub fn Checkout::equal(Self, Self) -> Bool
-pub fn Checkout::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum CheckoutPhase {
@@ -45,8 +43,6 @@ pub(all) enum CheckoutPhase {
   Confirming
   Failed(String, String?)
 }
-pub fn CheckoutPhase::equal(Self, Self) -> Bool
-pub fn CheckoutPhase::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct CheckoutScope {
@@ -55,8 +51,6 @@ pub(all) struct CheckoutScope {
   branch : String?
   head : String?
 }
-pub fn CheckoutScope::equal(Self, Self) -> Bool
-pub fn CheckoutScope::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct Detail {
@@ -66,16 +60,12 @@ pub(all) struct Detail {
   loading : Bool
   error : String?
 }
-pub fn Detail::equal(Self, Self) -> Bool
-pub fn Detail::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum GithubHost {
   Desktop(@interop.ChannelId)
   Cloud(account~ : String, session~ : String, token~ : String)
 }
-pub fn GithubHost::equal(Self, Self) -> Bool
-pub fn GithubHost::not_equal(Self, Self) -> Bool
 pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] GithubHost::request(Self, @commands.Command[Payload, Reply], Payload) -> Reply
 
 #derive(Eq)
@@ -85,8 +75,6 @@ pub(all) struct Group {
   loading : Bool
   error : String?
 }
-pub fn Group::equal(Self, Self) -> Bool
-pub fn Group::not_equal(Self, Self) -> Bool
 
 pub(all) enum Msg {
   TogglePulls
@@ -133,11 +121,9 @@ pub fn State::checking_out(Self) -> Bool
 pub fn State::checkout_busy(Self) -> Bool
 pub fn State::current_url(Self) -> String?
 pub fn State::empty() -> Self
-pub fn State::equal(Self, Self) -> Bool
 pub fn State::has_open_pr(Self) -> Bool
 pub fn State::invalidate_current(Self) -> Self
 pub fn State::is_current(Self, @types.GithubItem) -> Bool
-pub fn State::not_equal(Self, Self) -> Bool
 
 // Type aliases
 

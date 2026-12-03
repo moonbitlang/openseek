@@ -136,18 +136,6 @@ fn Model::edit(
 }
 
 ///|
-pub extend Model with Debug::{to_repr}
-
-///|
-pub extend Model with Eq::{equal, not_equal}
-
-///|
-pub extend Action with Debug::{to_repr}
-
-///|
-pub extend Action with Eq::{equal, not_equal}
-
-///|
 pub fn Model::is_sending(self : Model) -> Bool {
   self.submission is Sending
 }
@@ -178,15 +166,3 @@ pub fn Model::reconnecting(self : Model) -> Model {
     ),
   }
 }
-
-///|
-pub extend Choice with Debug::{to_repr}
-
-///|
-pub extend Choice with Eq::{equal, not_equal}
-
-///|
-pub extend Question with Debug::{to_repr}
-
-///|
-pub extend Question with Eq::{equal, not_equal}

@@ -286,18 +286,6 @@ fn State::progress(self : State, event : @transcript.EngineEvent) -> State {
 }
 
 ///|
-pub extend CompactionPhase with Eq::{equal, not_equal}
-
-///|
-pub extend GoalCommand with Eq::{equal, not_equal}
-
-///|
-pub extend GoalRequest with Eq::{equal, not_equal}
-
-///|
-pub extend State with Eq::{equal, not_equal}
-
-///|
 /// Commands can emit these events without opening a chatting turn.
 pub fn is_idle_event(event : @wire.Event) -> Bool {
   event
@@ -431,9 +419,3 @@ pub fn State::observe_compaction(
     automatic_compacting: queued && compacting,
   }
 }
-
-///|
-pub extend GoalEdit with Eq::{equal, not_equal}
-
-///|
-pub extend Delivery with Eq::{equal, not_equal}

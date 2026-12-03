@@ -13,9 +13,6 @@ pub(all) enum BridgeProblem {
 }
 
 ///|
-pub extend BridgeProblem with Eq::{equal, not_equal}
-
-///|
 pub fn BridgeProblem::text(
   self : BridgeProblem,
   locale : @i18n.Locale,

@@ -5,6 +5,3 @@ pub(all) struct Access {
   token : String
   epoch : Int32
 }
-
-///|
-pub extend Access with Eq::{equal, not_equal}

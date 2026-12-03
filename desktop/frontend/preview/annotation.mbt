@@ -116,6 +116,3 @@ pub fn annotation_view(
     children,
   )
 }
-
-///|
-pub extend Annotation with Eq::{equal, not_equal}

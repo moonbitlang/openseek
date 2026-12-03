@@ -12,9 +12,6 @@ pub impl Eq for RowContext with fn equal(a, b) {
 }
 
 ///|
-pub extend RowContext with Eq::{equal, not_equal}
-
-///|
 /// The visible content is the native trigger. A changed content revision
 /// replaces the menu instance; unrelated trailing status and child rows do not.
 pub fn row_context(

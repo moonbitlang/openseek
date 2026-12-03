@@ -27,8 +27,6 @@ pub(all) enum Failure {
   Bridge(@interop.BridgeProblem)
   Diagnostic(String)
 }
-pub fn Failure::equal(Self, Self) -> Bool
-pub fn Failure::not_equal(Self, Self) -> Bool
 pub fn Failure::text(Self, @i18n.Locale) -> String
 
 // Type aliases

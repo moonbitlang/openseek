@@ -99,9 +99,6 @@ pub(all) enum PendingSkillAction {
 }
 
 ///|
-pub extend PendingSkillAction with Eq::{equal, not_equal}
-
-///|
 fn PendingSkillAction::source(self : PendingSkillAction) -> String {
   match self {
     Installing(source~)
@@ -710,12 +707,3 @@ fn preview_target_for_market(
   }
   Market(item)
 }
-
-///|
-pub extend State with Eq::{equal, not_equal}
-
-///|
-pub extend Preview with Eq::{equal, not_equal}
-
-///|
-pub extend PreviewTarget with Eq::{equal, not_equal}

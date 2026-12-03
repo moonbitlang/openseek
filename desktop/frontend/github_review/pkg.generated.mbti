@@ -37,9 +37,6 @@ pub(all) enum Failure {
   RestoreDraftsFailed(String)
   SaveDraftsFailed(String)
 }
-pub fn Failure::equal(Self, Self) -> Bool
-pub fn Failure::not_equal(Self, Self) -> Bool
-pub fn Failure::to_repr(Self) -> @debug.Repr
 
 pub(all) enum Msg {
   CheckAvailability
@@ -86,8 +83,6 @@ pub(all) struct State {
 pub fn State::comment_count(Self, String) -> Int32
 pub fn State::draft_body(Self, @protocol.GithubDraftTarget) -> String
 pub fn State::empty() -> Self
-pub fn State::equal(Self, Self) -> Bool
-pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::reset_checkout(Self) -> Self
 
 // Type aliases

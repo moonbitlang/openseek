@@ -91,8 +91,6 @@ pub(all) enum BridgeProblem {
   RequestFailed
   External(String)
 }
-pub fn BridgeProblem::equal(Self, Self) -> Bool
-pub fn BridgeProblem::not_equal(Self, Self) -> Bool
 pub fn BridgeProblem::text(Self, @i18n.Locale) -> String
 
 #derive(Eq, Hash, @debug.Debug)
@@ -101,13 +99,8 @@ pub(all) enum ChannelId {
   Remote(String)
 }
 pub fn ChannelId::device_id(Self) -> String
-pub fn ChannelId::equal(Self, Self) -> Bool
 pub fn ChannelId::from_uri_authority(String) -> Self?
-pub fn ChannelId::hash(Self) -> Int32
-pub fn ChannelId::hash_combine(Self, Hasher) -> Unit
-pub fn ChannelId::not_equal(Self, Self) -> Bool
 pub fn ChannelId::of_device(String) -> Self
-pub fn ChannelId::to_repr(Self) -> @debug.Repr
 pub fn ChannelId::uri_authority(Self) -> String
 
 #derive(Eq, @debug.Debug)
@@ -118,12 +111,9 @@ pub(all) enum CheckoutPlacement {
   MissingWorktree(project~ : @common.Uri, name~ : String)
 }
 pub fn CheckoutPlacement::checkout_root(Self) -> @common.Uri?
-pub fn CheckoutPlacement::equal(Self, Self) -> Bool
 pub fn CheckoutPlacement::is_ready(Self) -> Bool
-pub fn CheckoutPlacement::not_equal(Self, Self) -> Bool
 pub fn CheckoutPlacement::project_root(Self) -> @common.Uri?
 pub fn CheckoutPlacement::same_identity(Self, Self) -> Bool
-pub fn CheckoutPlacement::to_repr(Self) -> @debug.Repr
 pub fn CheckoutPlacement::worktree_name(Self) -> String?
 
 #derive(Eq, Hash, @debug.Debug)
@@ -131,25 +121,15 @@ pub(all) enum ConversationIdentity {
   Host(ConversationKey)
   Cloud(account~ : String, session~ : String)
 }
-pub fn ConversationIdentity::equal(Self, Self) -> Bool
-pub fn ConversationIdentity::hash(Self) -> Int32
-pub fn ConversationIdentity::hash_combine(Self, Hasher) -> Unit
 pub fn ConversationIdentity::host(Self) -> ConversationKey?
 pub fn ConversationIdentity::key(Self) -> String
-pub fn ConversationIdentity::not_equal(Self, Self) -> Bool
 pub fn ConversationIdentity::session(Self) -> String
-pub fn ConversationIdentity::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, Hash, @debug.Debug)
 pub(all) struct ConversationKey {
   channel : ChannelId
   session : String
 }
-pub fn ConversationKey::equal(Self, Self) -> Bool
-pub fn ConversationKey::hash(Self) -> Int32
-pub fn ConversationKey::hash_combine(Self, Hasher) -> Unit
-pub fn ConversationKey::not_equal(Self, Self) -> Bool
-pub fn ConversationKey::to_repr(Self) -> @debug.Repr
 
 pub struct RpcSession {
   socket : @js.Value
