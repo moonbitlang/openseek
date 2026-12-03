@@ -30,15 +30,13 @@ pub fn AccountStatus::account_label(
 }
 
 ///|
-/// Corresponds to `KnownPlan::display_name` in openai/codex's protocol crate.
+/// Uses Codex's `KnownPlan::display_name` labels, grouping Pro usage tiers.
 fn plan_display_name(plan : String) -> String {
   match plan {
     "free" => "Free"
     "go" => "Go"
     "plus" => "Plus"
-    "prolite" => "Pro"
-    "pro" => "Pro (More)"
-    "promax" => "Pro (Max)"
+    "prolite" | "pro" | "promax" => "Pro"
     "team" => "Team"
     "self_serve_business_prolite" => "Self Serve Business ProLite"
     "self_serve_business_usage_based" => "Self Serve Business Usage Based"
