@@ -30,7 +30,7 @@ pub fn AccountStatus::account_label(
 }
 
 ///|
-/// Uses Codex's `KnownPlan::display_name` labels, grouping Pro usage tiers.
+/// Shows the plan family rather than usage or billing variants.
 fn plan_display_name(plan : String) -> String {
   match plan {
     "free" => "Free"
@@ -38,12 +38,13 @@ fn plan_display_name(plan : String) -> String {
     "plus" => "Plus"
     "prolite" | "pro" | "promax" => "Pro"
     "team" => "Team"
-    "self_serve_business_prolite" => "Self Serve Business ProLite"
-    "self_serve_business_usage_based" => "Self Serve Business Usage Based"
-    "business" => "Business"
-    "ent26" | "enterprise" => "Enterprise"
-    "enterprise_cbp_automation" => "Enterprise (Automation)"
-    "enterprise_cbp_usage_based" => "Enterprise CBP Usage Based"
+    "business"
+    | "self_serve_business_prolite"
+    | "self_serve_business_usage_based" => "Business"
+    "enterprise"
+    | "ent26"
+    | "enterprise_cbp_automation"
+    | "enterprise_cbp_usage_based" => "Enterprise"
     "edu" => "Edu"
     "edu_plus" => "Edu Plus"
     "edu_pro" => "Edu Pro"
