@@ -21,6 +21,9 @@ struct ValidationProbeSpec {
 }
 
 ///|
+pub extend ValidationProbeSpec with ToJson::{to_json}
+
+///|
 /// Build a validation probe spec. Empty strings disable optional checks.
 fn ValidationProbeSpec::ValidationProbeSpec(
   name~ : String,
@@ -91,6 +94,9 @@ pub struct RunManifest {
   priv validation_probes : Array[ValidationProbeSpec]
   priv trials : Array[TrialArtifact]
 }
+
+///|
+pub extend RunManifest with ToJson::{to_json}
 
 ///|
 /// Build a manifest for a completed prompt-task experiment run.

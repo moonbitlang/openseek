@@ -17,6 +17,7 @@ pub(all) struct ConnectorAuthorization {
   url : String
   code : String?
 }
+pub fn ConnectorAuthorization::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ConnectorAuthorization
 pub impl @json.ToJson for ConnectorAuthorization
 
@@ -30,6 +31,7 @@ pub(all) struct ConnectorInfo {
   connected : Bool
   error : String?
 }
+pub fn ConnectorInfo::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ConnectorInfo
 pub impl @json.ToJson for ConnectorInfo
 

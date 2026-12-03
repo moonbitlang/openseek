@@ -79,6 +79,9 @@ pub impl FromJson for ConnectorAuthorization with fn from_json(json, path) {
 }
 
 ///|
+pub extend ConnectorAuthorization with ToJson::{to_json}
+
+///|
 #derive(Debug, Eq)
 pub(all) struct ConnectorInfo {
   id : String
@@ -145,6 +148,9 @@ pub impl FromJson for ConnectorInfo with fn from_json(json, path) {
     },
   }
 }
+
+///|
+pub extend ConnectorInfo with ToJson::{to_json}
 
 ///|
 #derive(Debug, Eq)
