@@ -40,10 +40,13 @@
     opacity: var(--button-disabled-opacity);
   }
 
+  &:where(.secondary, .primary, .danger) {
+    --button-hover-background: var(--hover-layer) var(--button-background);
+  }
+
   &:where(.secondary) {
     --button-border-color: var(--color-border);
     --button-background: var(--color-bg-surface);
-    --button-hover-background: var(--color-bg-subtle);
   }
 
   &:where(.primary) {
@@ -52,7 +55,6 @@
     --button-background: var(--color-accent);
     --button-hover-color: var(--color-on-accent);
     --button-hover-border-color: var(--color-accent);
-    --button-hover-background: var(--color-accent);
     --button-disabled-opacity: 0.7;
   }
 
@@ -60,10 +62,5 @@
     --button-color: var(--color-danger);
     --button-border-color: var(--color-danger-border);
     --button-background: var(--color-danger-soft);
-    --button-hover-background: color-mix(
-      in srgb,
-      var(--color-danger-soft) 75%,
-      var(--color-bg-surface)
-    );
   }
 }

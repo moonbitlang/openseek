@@ -321,10 +321,13 @@ button.archived-chat-open:hover .archived-chat-title {
   text-align: left;
 }
 
-.setting-select-button:hover:not(:disabled),
 .setting-select-button:is(.open, [data-state="open"]) {
   --rui-control-bg: var(--color-control-surface);
   background: var(--color-control-surface);
+}
+
+.setting-select-button:not(:disabled):hover {
+  background-image: var(--hover-layer);
 }
 
 .setting-select-label {
@@ -522,11 +525,6 @@ button.archived-chat-open:hover .archived-chat-title {
   height: 32px;
   padding: 0;
   flex-shrink: 0;
-}
-
-.skill-menu-trigger:not(:disabled):hover,
-.skill-menu-trigger[aria-expanded="true"] {
-  background: var(--color-hover-subtle);
 }
 
 .skill-menu-trigger:focus-visible {
@@ -791,7 +789,7 @@ button.archived-chat-open:hover .archived-chat-title {
 }
 
 .skills-refresh {
-  --button-hover-background: var(--color-bg-subtle);
+  --button-hover-background: var(--hover-layer) var(--button-background);
   margin-left: auto;
   white-space: nowrap;
 }

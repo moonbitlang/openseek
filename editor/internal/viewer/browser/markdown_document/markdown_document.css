@@ -348,7 +348,7 @@
 .moonbit-viewer-markdown-toc-row:hover,
 .moonbit-viewer-markdown-toc-toggle:hover {
   opacity: 1;
-  background: rgba(128, 128, 128, 0.12);
+  background: var(--color-hover-subtle, rgba(128, 128, 128, 0.12));
 }
 
 .moonbit-viewer-markdown-toc-row:focus-visible,

@@ -153,7 +153,7 @@ main:has(> .conv-overview) {
   cursor: pointer;
 }
 .conv-overview-mini:hover:not(:disabled) {
-  background: var(--color-hover-subtle);
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .conv-overview-mini.active {

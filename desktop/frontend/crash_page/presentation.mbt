@@ -60,8 +60,7 @@ let crash_style : String =
   #|      cursor: pointer;
   #|    }
   #|    #frontend-crash button:hover {
-  #|      border-color: var(--color-accent, #315fd5);
-  #|      background: var(--color-accent, #315fd5);
+  #|      background-image: var(--hover-layer, linear-gradient(#16171a1a, #16171a1a));
   #|    }
   #|    #frontend-crash button:focus-visible,
   #|    #frontend-crash summary:focus-visible {

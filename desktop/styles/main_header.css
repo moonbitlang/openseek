@@ -98,7 +98,7 @@ main {
   -webkit-app-region: no-drag;
 }
 .sidebar-toggle:hover {
-  background: var(--color-bg-subtle);
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 

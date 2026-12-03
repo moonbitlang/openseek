@@ -21,15 +21,12 @@
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.composer-goal-action:hover {
-  background: var(--color-bg-surface);
+.composer-goal-action:hover:where(:not(:disabled)) {
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .composer-goal.editing .composer-goal-action {
   color: var(--color-accent);
-}
-.composer-goal.editing .composer-goal-action:hover {
-  background: var(--color-bg-surface);
 }
 
 .composer-context {
@@ -169,7 +166,7 @@
 
 .composer-context :is(.composer-notice-btn, .composer-approval-action,
   .composer-goal-action, .codex-request-action):hover:not(:disabled) {
-  background: var(--color-hover-subtle);
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 
@@ -177,7 +174,7 @@
   --button-color: var(--color-text-primary);
   --button-border-color: var(--color-border);
   --button-background: var(--color-bg-surface);
-  --button-hover-background: var(--color-hover-subtle);
+  --button-hover-background: var(--hover-layer) var(--button-background);
   box-shadow: 0 1px 2px #0000000a;
   font-weight: 600;
   white-space: nowrap;
@@ -426,11 +423,11 @@
 }
 
 .user-question-option:hover:not(:disabled) {
-  background: var(--color-hover-subtle);
+  background-image: var(--hover-layer);
 }
 
 .user-question-option.selected {
-  background: var(--color-accent-soft);
+  background-color: var(--color-accent-soft);
 }
 
 .user-question-option.selected .user-question-number {

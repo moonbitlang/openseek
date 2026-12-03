@@ -31,7 +31,7 @@
 }
 
 .codex-request-action:not(:disabled):hover {
-  background: var(--color-bg-subtle);
+  background-image: var(--hover-layer);
 }
 
 .codex-request-action-primary {
@@ -42,7 +42,6 @@
 
 .codex-request-action-primary:not(:disabled):hover {
   border-color: var(--color-accent);
-  background: var(--color-accent);
   color: var(--color-on-accent);
 }
 
@@ -50,14 +49,6 @@
   border-color: var(--color-danger-border);
   background: var(--color-danger-soft);
   color: var(--color-danger);
-}
-
-.codex-request-action-danger:not(:disabled):hover {
-  background: color-mix(
-    in srgb,
-    var(--color-danger-soft) 78%,
-    var(--color-bg-surface)
-  );
 }
 
 .codex-topbar > button:not(.panel-toggle) {

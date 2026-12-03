@@ -29,9 +29,9 @@
   --rui-input-background: var(--color-bg-canvas) !important;
   --rui-outline-background: var(--color-bg-canvas) !important;
   --rui-outline-border: var(--color-border) !important;
-  --rui-outline-hover-bg: var(--color-bg-subtle) !important;
-  --rui-ghost-hover-bg: var(--color-bg-subtle) !important;
-  --rui-select-hover-bg: var(--color-bg-subtle) !important;
+  --rui-outline-hover-bg: var(--hover-layer) var(--rui-outline-background) !important;
+  --rui-ghost-hover-bg: var(--color-hover-subtle) !important;
+  --rui-select-hover-bg: var(--hover-layer) var(--rui-input-background) !important;
   --rui-ring: var(--color-focus-ring) !important;
   --rui-switch-unchecked: var(--color-control-surface) !important;
   --rui-switch-thumb-checked: var(--color-on-accent) !important;
@@ -75,14 +75,6 @@
   overflow-wrap: anywhere;
 }
 
-.menu-option[data-slot="select-item"][aria-selected="true"] {
-  --rui-menu-item-bg: transparent;
-}
-
-.menu-option[data-slot="select-item"]:not(:disabled):not([aria-disabled="true"]):hover {
-  --rui-menu-item-bg: var(--color-bg-select-option-hover);
-}
-
 .menu-option[data-slot="select-item"] > [data-slot="select-item-indicator"] {
   position: static !important;
   color: var(--color-accent);
@@ -116,9 +108,7 @@
   --rui-button-fg: var(--color-text-primary);
 }
 
-/* RUI's inline background reads different tokens for hover and expanded states. */
 [data-slot="dropdown-menu-trigger"][data-variant="ghost"] {
-  --rui-ghost-hover-bg: var(--color-hover-subtle);
   --rui-muted: var(--color-hover-subtle);
 }
 
@@ -130,21 +120,20 @@
 }
 
 [data-slot="button-group"] > [data-slot="button"][aria-pressed="true"] {
-  --rui-button-bg: var(--color-bg-subtle);
+  --rui-button-base-bg: var(--color-bg-subtle) !important;
+  --rui-ghost-hover-bg: var(--hover-layer) var(--rui-button-base-bg);
   --rui-button-fg: var(--color-text-primary);
   --rui-button-border: transparent;
 }
 
 [data-slot="tabs-trigger"] {
   --rui-tabs-bg: transparent;
-  --rui-tabs-fg: var(--color-text-secondary);
   --rui-tabs-border: transparent;
   --rui-tabs-shadow: none;
   border-radius: var(--radius-control) !important;
 }
 
-[data-slot="tabs-trigger"][data-state="active"],
-[data-slot="tabs-trigger"]:not(:disabled):not([aria-disabled="true"]):hover {
+[data-slot="tabs-trigger"][data-state="active"] {
   --rui-tabs-bg: var(--color-bg-subtle);
   --rui-tabs-fg: var(--color-text-primary);
 }

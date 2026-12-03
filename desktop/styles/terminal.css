@@ -129,7 +129,7 @@
   cursor: pointer;
 }
 .terminal-new:hover {
-  background: var(--color-bg-subtle);
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .terminal-host-label {
