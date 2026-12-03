@@ -602,9 +602,9 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, RequestApprovalDescription) =>
       "每次請求均需確認"
     (Japanese, RequestApprovalDescription) => "リクエストを毎回確認"
-    (English, AutoReviewDescription) => "Auto-review; ask when unclear"
+    (English, AutoReviewDescription) => "Auto-review and ask when unclear"
     (Spanish, AutoReviewDescription) =>
-      "Revisión automática; confirmar si hay dudas"
+      "Revisar automáticamente y confirmar si hay dudas"
     (SimplifiedChinese, AutoReviewDescription) =>
       "自动审核，存疑时确认"
     (TraditionalChinese, AutoReviewDescription) =>
