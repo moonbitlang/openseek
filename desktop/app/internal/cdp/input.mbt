@@ -160,9 +160,3 @@ pub async fn Connection::dispatch_key_event(
 pub async fn Connection::insert_text(self : Connection, text : String) -> Unit {
   empty_result(self.request("Input.insertText", { "text": Json(text) }))
 }
-
-///|
-pub extend Point with Debug::{to_repr}
-
-///|
-pub extend Point with Eq::{equal, not_equal}
