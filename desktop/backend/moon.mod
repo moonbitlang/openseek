@@ -8,7 +8,7 @@ import {
   "moonbitlang/openseek_connectors@0.1.0",
   "tonyfettes/url@0.3.5",
   "moonbitlang/jsonl@0.2.1",
-  "moonbitlang/openseek_protocol@0.5.0",
+  "moonbitlang/openseek_protocol@0.5.1",
   "moonbit-community/pty@0.4.4",
   "moonbitlang/x@0.5.9",
   "moonbitlang/async@0.22.11",

@@ -6,7 +6,7 @@ import {
   "moonbitlang/moon_workspace@0.1.0",
   "moonbitlang/github_workspace@0.1.2",
   "moonbitlang/openseek_connectors@0.1.0",
-  "moonbitlang/openseek_protocol@0.5.0",
+  "moonbitlang/openseek_protocol@0.5.1",
   "moonbit-community/fuzzy_match@0.2.6",
   "moonbit-community/proton_contract@0.11.0",
 }
