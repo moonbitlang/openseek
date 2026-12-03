@@ -105,6 +105,10 @@
   );
   --color-border: light-dark(var(--light-border), var(--dark-border));
   --color-divider: light-dark(var(--light-border), var(--dark-border));
+  --color-composer-bg: light-dark(var(--light-bg-canvas), var(--dark-composer-bg));
+  --color-composer-attach-hover: light-dark(var(--light-bg-subtle), var(--dark-composer-attach-hover));
+  --color-composer-border: light-dark(var(--light-border), var(--dark-composer-border));
+  --color-composer-placeholder: light-dark(var(--color-text-placeholder), var(--dark-composer-placeholder));
 
   --color-seam: light-dark(var(--light-seam), var(--dark-seam));
   --color-control-surface: color-mix(

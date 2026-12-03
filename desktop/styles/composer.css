@@ -106,14 +106,8 @@
     calc(var(--radius-composer) - var(--composer-inset) - var(--composer-border-width))
   );
   --composer-control-size: 2.25rem;
-  background-color: light-dark(
-    var(--color-bg-canvas),
-    color-mix(in srgb, var(--color-bg-canvas) 89.5%, var(--color-text-primary))
-  );
-  border-color: light-dark(
-    var(--color-border),
-    color-mix(in srgb, var(--color-border) 90%, var(--color-text-primary))
-  );
+  background-color: var(--color-composer-bg);
+  border-color: var(--color-composer-border);
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: end;
   border-radius: var(--radius-composer);
@@ -538,10 +532,7 @@
   background-color: transparent;
 
   &::placeholder {
-    color: light-dark(
-      var(--color-text-placeholder),
-      color-mix(in srgb, var(--color-text-secondary) 91%, var(--color-bg-canvas))
-    );
+    color: var(--color-composer-placeholder);
   }
 }
 
@@ -986,7 +977,7 @@ button.composer-worktree:hover {
   cursor: pointer;
 }
 .composer-attach:hover {
-  background: var(--color-bg-subtle);
+  background: var(--color-composer-attach-hover);
   color: var(--color-text-primary);
 }
 .composer-attach:focus-within {
