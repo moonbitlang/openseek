@@ -36,16 +36,7 @@ pub impl FromJson for ConnectorRequest with fn from_json(json, path) {
 }
 
 ///|
-pub extend ConnectorRequest with Eq::{equal, not_equal}
-
-///|
-pub extend ConnectorRequest with Debug::{to_repr}
-
-///|
 pub extend ConnectorRequest with ToJson::{to_json}
-
-///|
-pub extend ConnectorRequest with FromJson::{from_json}
 
 ///|
 #derive(Debug, Eq)
@@ -86,18 +77,6 @@ pub impl FromJson for ConnectorAuthorization with fn from_json(json, path) {
     },
   }
 }
-
-///|
-pub extend ConnectorAuthorization with Eq::{equal, not_equal}
-
-///|
-pub extend ConnectorAuthorization with Debug::{to_repr}
-
-///|
-pub extend ConnectorAuthorization with ToJson::{to_json}
-
-///|
-pub extend ConnectorAuthorization with FromJson::{from_json}
 
 ///|
 #derive(Debug, Eq)
@@ -168,18 +147,6 @@ pub impl FromJson for ConnectorInfo with fn from_json(json, path) {
 }
 
 ///|
-pub extend ConnectorInfo with Eq::{equal, not_equal}
-
-///|
-pub extend ConnectorInfo with Debug::{to_repr}
-
-///|
-pub extend ConnectorInfo with ToJson::{to_json}
-
-///|
-pub extend ConnectorInfo with FromJson::{from_json}
-
-///|
 #derive(Debug, Eq)
 pub(all) struct ConnectorReply {
   connectors : Array[ConnectorInfo]
@@ -236,13 +203,4 @@ pub impl FromJson for ConnectorReply with fn from_json(json, path) {
 }
 
 ///|
-pub extend ConnectorReply with Eq::{equal, not_equal}
-
-///|
-pub extend ConnectorReply with Debug::{to_repr}
-
-///|
 pub extend ConnectorReply with ToJson::{to_json}
-
-///|
-pub extend ConnectorReply with FromJson::{from_json}
