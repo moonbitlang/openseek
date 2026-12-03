@@ -316,6 +316,92 @@ import XCTest
         await waitUntil { settings() == nil && !menu.isHidden }
     }
 
+    func testNativeMCPAndArchivedChatsUseThePackagedConsole() async throws {
+        let controller = testConsole()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let previous = scene.keyWindow
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKey() }
+        let chat = controller.conversationView
+        let web = try XCTUnwrap(chat.subviews.compactMap { $0 as? WKWebView }.first)
+        web.configuration.userContentController.addUserScript(SettingsCloudFixture.script)
+        func waitUntil(_ condition: @escaping () -> Bool) async {
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
+        }
+        func settings() -> ConsoleSettingsScreen? {
+            controller.children.compactMap { ($0 as? UIHostingController<ConsoleSettingsScreen>)?.rootView }.first
+        }
+        await waitUntil { chat.accessibilityElementsHidden && controller.accountWeb.url != nil }
+        try await controller.acceptSignIn(SettingsCloudFixture.session)
+        try await waitForFrontend(web, at: Console.home)
+        let menu = try XCTUnwrap(chat.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        await waitUntil { !menu.isHidden }
+        menu.sendActions(for: .primaryActionTriggered)
+        let sidebar = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first?.children
+            .compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
+        sidebar.rootView.perform("tool", "settings")
+        await waitUntil { settings()?.page.overview == true }
+        let home = try XCTUnwrap(settings())
+        home.perform(try XCTUnwrap(home.page.sections.first { $0.sourceID == "settings-tab-connectors" }).id)
+        await waitUntil { settings()?.page.rows.first?.title == "项目笔记" }
+        let mcp = try XCTUnwrap(settings())
+        XCTAssertFalse(mcp.page.showsWebContent)
+        mcp.perform(try XCTUnwrap(mcp.page.rows.first?.controls.first).id)
+        await waitUntil { settings()?.page.rows.contains { $0.statuses.contains { $0.kind == .code } } == true }
+        let waiting = try XCTUnwrap(settings()?.page.rows.first { $0.statuses.first?.kind == .code })
+        XCTAssertEqual(waiting.statuses.first?.text, "SAMPLE-42")
+        XCTAssertEqual(waiting.controls.map(\.kind), ["link", "button"])
+        XCTAssertTrue(chat.accessibilityElementsHidden)
+        // Intercept the same link activation the controller normally sends to the browser.
+        let link = expectation(description: "MCP provider authorization URL")
+        let delegate = MCPLinkProbe(link)
+        web.navigationDelegate = delegate
+        mcp.perform(try XCTUnwrap(waiting.controls.first).id)
+        await fulfillment(of: [link], timeout: 5)
+        web.navigationDelegate = controller
+        XCTAssertEqual(delegate.activation, .linkActivated)
+        XCTAssertEqual(delegate.url?.absoluteString, "https://provider.invalid/activate")
+        mcp.perform(try XCTUnwrap(waiting.controls.last).id)
+        await waitUntil { settings()?.page.actions.first?.disabled == false }
+
+        home.overview()
+        await waitUntil { settings()?.page.overview == true }
+        settings()?.perform(try XCTUnwrap(settings()?.page.sections.first { $0.sourceID == "settings-tab-archived-chats" }).id)
+        func rows() -> [ConsoleSettings.Archive.Group.Chat] { settings()?.page.archive?.groups.flatMap(\.rows) ?? [] }
+        await waitUntil { rows().count == 3 }
+        let archive = try XCTUnwrap(settings())
+        let filter = try XCTUnwrap(archive.page.archive?.filter)
+        let visible = try XCTUnwrap(rows().first { $0.title == "SwiftUI 设置页" })
+        let oldRestore = try XCTUnwrap(visible.actions.first { !$0.danger })
+        archive.filterArchive(filter.id, "周会")
+        await waitUntil { rows().count == 2 }
+        let stale = try await web.callAsyncJavaScript("return window.consoleSettingsAction(id)",
+            arguments: ["id": oldRestore.id], in: nil, contentWorld: .defaultClient)
+        XCTAssertEqual(stale as? Bool, false)
+        XCTAssertEqual(Set(rows().map(\.id)).count, 2)
+        let first = try XCTUnwrap(rows().first)
+        archive.perform(try XCTUnwrap(first.actions.first { !$0.danger }).id)
+        await waitUntil { rows().count == 1 }
+        XCTAssertNotEqual(rows().first?.id, first.id)
+        archive.perform(try XCTUnwrap(rows().first?.actions.first { $0.danger }).id)
+        await waitUntil { settings()?.page.archive?.confirmation != nil }
+        let dialog = try XCTUnwrap(settings()?.page.archive?.confirmation)
+        XCTAssertTrue(dialog.message.contains("周会记录") && chat.accessibilityElementsHidden)
+        archive.perform(dialog.cancel.id)
+        await waitUntil { settings()?.page.archive?.confirmation == nil }
+        XCTAssertEqual(rows().count, 1)
+        archive.perform(try XCTUnwrap(rows().first?.actions.first { $0.danger }).id)
+        await waitUntil { settings()?.page.archive?.confirmation != nil }
+        archive.perform(try XCTUnwrap(settings()?.page.archive?.confirmation?.confirm).id)
+        await waitUntil { rows().isEmpty && settings()?.page.archive?.empty != nil }
+        archive.filterArchive(filter.id, "")
+        await waitUntil { rows().first?.title == visible.title }
+        archive.perform(try XCTUnwrap(rows().first?.open).id)
+        await waitUntil { settings() == nil && !chat.accessibilityElementsHidden }
+    }
+
     func testSkillsToolbarHandsOffBetweenTheListDetailAndChat() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -825,7 +911,7 @@ import XCTest
         await fulfillment(of: [refreshed], timeout: 5)
     }
 
-    func testSidebarTracksTheDragUsesFiftyFivePercentAfterRotationAndKeepsTheDraft() async throws {
+    func testSidebarTracksTheDragCapsItsWidthAfterRotationAndKeepsTheDraft() async throws {
         let web = WKWebView()
         let loaded = DocumentLoaded()
         web.navigationDelegate = loaded
@@ -841,28 +927,31 @@ import XCTest
         drawer.view.frame = CGRect(x: 0, y: 0, width: 400, height: 874)
         drawer.view.layoutIfNeeded()
         let surface = try XCTUnwrap(drawer.view.subviews.first { $0.accessibilityIdentifier == "navigation.surface" })
+        let closeButton = try XCTUnwrap(drawer.view.subviews.first { $0.accessibilityIdentifier == "navigation.close" })
         drawer.track(openingDistance: 60)
         XCTAssertEqual(surface.frame.maxX, 60, accuracy: 0.01)
         if #available(iOS 26.0, *) {
             XCTAssertTrue((surface as? UIVisualEffectView)?.effect is UIGlassEffect)
-            XCTAssertEqual(web.transform, .identity)
-        } else {
-            XCTAssertEqual(web.transform.tx, 60, accuracy: 0.01)
         }
+        XCTAssertEqual(web.transform.tx, 60, accuracy: 0.01)
         drawer.settle(open: true, animated: false)
-        XCTAssertEqual(surface.frame.maxX, 220, accuracy: 0.01)
+        XCTAssertEqual(surface.frame.maxX, 308, accuracy: 0.01)
+        XCTAssertEqual(closeButton.frame.minX, surface.frame.maxX, accuracy: 0.01)
+        XCTAssertEqual(closeButton.frame.maxX, drawer.view.bounds.maxX, accuracy: 0.01)
         drawer.showWorkspaces()
         let browser = try XCTUnwrap(drawer.children.last as? UIHostingController<RemoteWorkspaces>)
         XCTAssertEqual(browser.view.frame, drawer.view.bounds)
         XCTAssertTrue(surface.isHidden)
+        XCTAssertTrue(closeButton.isHidden)
         drawer.view.frame.size = CGSize(width: 874, height: 400)
         drawer.view.setNeedsLayout()
         drawer.view.layoutIfNeeded()
-        XCTAssertEqual(surface.frame.maxX, 480.7, accuracy: 0.01)
+        XCTAssertEqual(surface.frame.maxX, 360, accuracy: 0.01)
         XCTAssertEqual(browser.view.frame, drawer.view.bounds)
         browser.rootView.showSidebar()
         XCTAssertNil(browser.parent)
         XCTAssertFalse(surface.isHidden)
+        XCTAssertFalse(closeButton.isHidden)
         drawer.settle(open: false, animated: false)
         await fulfillment(of: [closed], timeout: 2)
         XCTAssertEqual(web.transform, .identity)

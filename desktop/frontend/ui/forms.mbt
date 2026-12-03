@@ -64,10 +64,10 @@ pub fn form_row(
 
 ///|
 /// A titled section whose content shares a card surface.
-pub fn form_section(
+pub fn[C : @html.IsChildren] form_section(
   icon? : () -> @html.Html,
   title : String,
-  rows : Array[@html.Html],
+  rows : C,
   actions~ : Array[@html.Html] = [],
 ) -> @html.Html {
   @html.section(

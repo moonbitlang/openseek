@@ -202,10 +202,10 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
     const buttonData = b => ({
         id: controlID(b), sourceID: b.id, label: b.title && b.matches('[role=option]') ? b.title :
             label(b) || b.getAttribute('aria-label') || b.title || '',
-        kind: b.matches('[role=switch]') ? 'toggle' : b.matches('[aria-haspopup=listbox]') ? 'picker' :
+        kind: b.matches('a[href]') ? 'link' : b.matches('[role=switch]') ? 'toggle' : b.matches('[aria-haspopup=listbox]') ? 'picker' :
             b.hasAttribute('aria-pressed') ? 'segment' : 'button',
         selected: ['aria-selected','aria-checked','aria-pressed'].some(attr => b.getAttribute(attr) === 'true'),
-        disabled: b.disabled, danger: b.classList.contains('danger')
+        disabled: b.disabled === true, danger: b.matches('.danger,[data-variant="destructive"]')
     });
     let overview = false;
     let selectAccount = false;
@@ -222,9 +222,44 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         }
     }, true);
 
+    function archiveSettings(content, confirmation) {
+        const input = content.querySelector('#archived-chats-filter');
+        const empty = content.querySelector('.archived-chats-empty');
+        return {
+            summary: Array.from(content.querySelectorAll('.page-header .page-subtitle'), label),
+            filter: input && {id: controlID(input), label: input.getAttribute('aria-label') || input.placeholder, value: input.value},
+            empty: empty && label(empty),
+            groups: Array.from(content.querySelectorAll('.form-section'), section => ({
+                id: controlID(section), title: label(section.querySelector('.form-section-header h2')),
+                rows: Array.from(section.querySelectorAll('.archived-chat-row'), row => {
+                    const open = row.querySelector('button.archived-chat-open');
+                    const badge = row.querySelector('[data-slot=badge]');
+                    return {id: controlID(row), title: label(row.querySelector('.archived-chat-title')),
+                        badge: badge && label(badge), open: open && buttonData(open),
+                        actions: Array.from(row.querySelectorAll('.archived-chat-actions button'), buttonData)};
+                })
+            })),
+            confirmation
+        };
+    }
+
+    const authorizationLink = '#settings-panel-connectors .form-row-controls a.button[href][target="_blank"]';
     function settings() {
         const dialog = document.querySelector('#management-dialog[open]');
-        if (!dialog || document.querySelector('dialog[open]:not(#management-dialog)')) return null;
+        if (!dialog) return null;
+        const modal = document.querySelector('dialog[open]:not(#management-dialog)');
+        let confirmation = null;
+        if (modal) {
+            if (modal.id !== 'delete-chat-dialog' || !modal.matches(':modal') ||
+                !dialog.querySelector('#settings-tab-archived-chats[aria-selected=true]') ||
+                document.querySelector('dialog[open]:not(#delete-chat-dialog,#management-dialog)')) return null;
+            const title = modal.querySelector('[data-slot=dialog-title]');
+            const message = modal.querySelector('[data-slot=dialog-header] + div');
+            const cancel = modal.querySelector('[data-slot=dialog-footer] button.secondary');
+            const confirm = modal.querySelector('[data-slot=dialog-footer] button.danger');
+            if (!title || !message || !cancel || !confirm) return null;
+            confirmation = {title: label(title), message: label(message), cancel: buttonData(cancel), confirm: buttonData(confirm)};
+        }
         if (selectAccount) {
             selectAccount = false;
             // The account panel owns the live preference values, including pending changes.
@@ -241,15 +276,23 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
             overview, identity: accountIdentity(), title: label(tab), section: panel.id, close: controlID(close), theme: root.dataset.theme || 'system',
             sections: Array.from(dialog.querySelectorAll('.settings-tab'), buttonData)
         };
-        if (!['settings-panel-general','settings-panel-account','settings-panel-devices'].includes(panel.id) ||
-            !section || panel.querySelectorAll('.form-section').length !== 1 || panel.querySelector('input,textarea,select,a[href]')) {
+        const archive = panel.id === 'settings-panel-archived-chats' && panel.querySelector('.archived-chats-page');
+        if (archive) {
+            return {...page, hosted: false, actions: [], rows: [], alerts: [], picker: null,
+                archive: archiveSettings(archive, confirmation)};
+        }
+        const connectors = panel.id === 'settings-panel-connectors';
+        if ((!connectors && !['settings-panel-general','settings-panel-account','settings-panel-devices'].includes(panel.id)) ||
+            !section || panel.querySelectorAll('.form-section').length !== 1 || panel.querySelector('input,textarea,select') ||
+            Array.from(panel.querySelectorAll('a[href]')).some(a => !a.matches(authorizationLink))) {
             return {...page, hosted: true, canvas: consoleColorChannels(getComputedStyle(dialog).backgroundColor),
                 actions: [], rows: [], alerts: [], picker: null};
         }
         const rows = Array.from(section.querySelectorAll('.form-row:not([hidden])'), row => {
             const controls = row.querySelector('.form-row-controls');
             const texts = Array.from(controls?.children || [])
-                .filter(el => !el.matches('button,img') && !el.querySelector('button'))
+                .filter(el => !el.matches('button,img,a') && !el.querySelector('button') &&
+                    !(connectors && el.matches('.form-row-status')))
                 .map(label).filter(Boolean);
             const img = controls?.querySelector('img.console-avatar');
             const src = img && URL.canParse(img.src) ? new URL(img.src) : null;
@@ -257,13 +300,17 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
                 id: controlID(row), title: label(row.querySelector('.form-row-label')),
                 detail: label(row.querySelector('.form-row-description:not(.form-row-controls *)')),
                 values: texts, avatar: src?.protocol === 'https:' && !src.username && !src.password ? src.href : null,
-                controls: Array.from(controls?.querySelectorAll('button:not([role=option])') || [], buttonData)
+                statuses: connectors ? Array.from(controls?.querySelectorAll('.form-row-status') || [], el => ({
+                    text: label(el), kind: el.matches('code') ? 'code' : el.matches('.danger') ? 'error' :
+                        el.matches('.success') ? 'success' : 'status'
+                })) : [],
+                controls: Array.from(controls?.querySelectorAll('button:not([role=option]),a.button[href]') || [], buttonData)
             };
         });
         const trigger = panel.querySelector('button[aria-haspopup=listbox][aria-expanded=true]');
         const list = trigger && document.getElementById(trigger.getAttribute('aria-controls'));
         return {
-            ...page, hosted: false,
+            ...page, hosted: false, heading: connectors ? label(section.querySelector('.form-section-header h2')) : null,
             actions: Array.from(section.querySelectorAll('.form-section-actions button'), buttonData),
             rows, alerts: Array.from(section.querySelectorAll('[role=alert]')).filter(el => !el.closest('.form-row')).map(label),
             picker: list ? {title: trigger.getAttribute('aria-label') || label(trigger), close: controlID(trigger),
@@ -272,11 +319,25 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
     }
     window.consoleSettingsAction = id => {
         const node = actions.get(id);
-        if (!(node instanceof HTMLButtonElement) || !node.isConnected || node.disabled ||
-            (!node.getClientRects().length && !node.matches('.settings-tab,[data-slot="dialog-close"]')) ||
-            !node.closest('#management-dialog[open]') || document.querySelector('dialog[open]:not(#management-dialog)')) return false;
+        if (!node?.isConnected || node.disabled ||
+            !(node instanceof HTMLButtonElement || (node.matches(authorizationLink) && ['https:', 'http:'].includes(node.protocol))) ||
+            (!node.getClientRects().length && !node.matches('.settings-tab,[data-slot="dialog-close"]'))) return false;
+        const modal = document.querySelector('dialog[open]:not(#management-dialog)');
+        if (modal ? modal.id !== 'delete-chat-dialog' || !modal.contains(node) || !modal.matches(':modal') :
+            !node.closest('#management-dialog[open]')) return false;
         if (node.matches('.settings-tab')) overview = false;
         node.click();
+        scheduleUpdate();
+        return true;
+    };
+
+    window.consoleArchiveFilter = (id, value) => {
+        const input = actions.get(id);
+        if (typeof value !== 'string' || !input?.matches('#settings-panel-archived-chats input#archived-chats-filter') ||
+            !input.closest('#management-dialog[open]') || !input.getClientRects().length ||
+            document.querySelector('dialog[open]:not(#management-dialog)')) return false;
+        input.value = value;
+        input.dispatchEvent(new Event('input', {bubbles: true}));
         scheduleUpdate();
         return true;
     };

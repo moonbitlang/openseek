@@ -283,8 +283,11 @@ import WebKit
         let screen = ConsoleSettingsScreen(page: page, overview: { [weak self] in
             self?.web?.callAsyncJavaScript("window.consoleSettingsOverview?.()", arguments: [:],
                 in: nil, in: .defaultClient, completionHandler: nil)
-        }) { [weak self] id in
+        }, perform: { [weak self] id in
             self?.web?.callAsyncJavaScript("return window.consoleSettingsAction?.(id)", arguments: ["id": id],
+                in: nil, in: .defaultClient, completionHandler: nil)
+        }) { [weak self] id, value in
+            self?.web?.callAsyncJavaScript("return window.consoleArchiveFilter?.(id, value)", arguments: ["id": id, "value": value],
                 in: nil, in: .defaultClient, completionHandler: nil)
         }
         if let settings {
