@@ -166,15 +166,12 @@
   --vscode-inputValidation-infoBorder: var(--color-accent);
   --vscode-button-background: var(--color-accent);
   --vscode-button-foreground: var(--color-on-accent);
-  --vscode-button-hoverBackground: var(--color-accent);
+  --vscode-button-hoverBackground: var(--hover-layer) var(--vscode-button-background);
   --vscode-button-border: transparent;
   --vscode-button-secondaryBackground: var(--color-bg-subtle);
   --vscode-button-secondaryForeground: var(--color-text-primary);
-  --vscode-button-secondaryHoverBackground: color-mix(
-    in srgb,
-    var(--color-text-primary) 12%,
-    transparent
-  );
+  --vscode-button-secondaryHoverBackground: var(--hover-layer) var(--vscode-button-secondaryBackground);
+  --feedback-accept-hover-background: var(--hover-layer) var(--vscode-charts-purple, #b180d7);
 
   /* Gutter decorations: comment ranges/glyphs (agent feedback) and the
      quick-diff change bars. */
@@ -200,17 +197,13 @@
   --vscode-list-activeSelectionBackground: var(--color-accent-soft);
   --vscode-list-activeSelectionForeground: var(--color-accent);
 
-  /* Scrollbars derive from the muted text tone at increasing strengths. */
+  /* Keep the translucent thumb over the track when the hover layer is painted. */
   --vscode-scrollbarSlider-background: color-mix(
     in srgb,
     var(--color-text-muted) 45%,
     transparent
   );
-  --vscode-scrollbarSlider-hoverBackground: color-mix(
-    in srgb,
-    var(--color-text-muted) 65%,
-    transparent
-  );
+  --vscode-scrollbarSlider-hoverBackground: var(--hover-layer) var(--vscode-scrollbarSlider-background);
   --vscode-scrollbarSlider-activeBackground: color-mix(
     in srgb,
     var(--color-text-muted) 80%,
@@ -256,6 +249,13 @@
   --ui-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Ubuntu",
     "Droid Sans", sans-serif;
   --ui-font-size: 13px;
+}
+
+/* These viewer states own their base fill even while the pointer is over them. */
+.moonbit-viewer-reference-results-row[aria-selected="true"]:hover,
+.agent-feedback-widget-item.focused:hover,
+.moonbit-viewer-markdown-diagram-controls button.active:hover {
+  background-image: var(--hover-layer);
 }
 
 /* Unused code remains distinct through a neutral color instead of fading

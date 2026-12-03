@@ -50,8 +50,8 @@
   font-size: var(--font-size-sm);
 }
 
-.archived-read-only-restore:hover {
-  background: var(--color-bg-subtle);
+.archived-read-only-restore:hover:not(:disabled) {
+  background-image: var(--hover-layer);
 }
 
 /* At the terminal's maximum height, `main` is only 180px tall. Bound the
@@ -298,8 +298,8 @@
   line-height: var(--line-height-tight);
   cursor: pointer;
 }
-.mention-remove:hover {
-  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+.mention-remove:hover:not(:disabled) {
+  background-image: var(--hover-layer);
 }
 /* Sent mentions have no remove button, so their padding is symmetric. */
 .user-bubble .mention-tray {
@@ -371,7 +371,7 @@
   white-space: nowrap;
 }
 .composer-notice-btn:not(:disabled):hover {
-  background: var(--color-bg-subtle);
+  background-image: var(--hover-layer);
 }
 
 .composer-approval-tool {
@@ -413,7 +413,7 @@
   white-space: nowrap;
 }
 .composer-approval-action:not(:disabled):hover {
-  background: var(--color-bg-subtle);
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 /* Refusing permission is not a destructive action; distinguish allow by weight
@@ -494,12 +494,12 @@
     color: var(--color-danger);
   }
 }
-.queued-input-action:hover,
-.queued-input-action.active {
-  background: var(--color-hover-subtle);
+.queued-input-action:hover:where(:not(:disabled)) {
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .queued-input-action.active {
+  background-color: var(--color-hover-subtle);
   color: var(--color-accent);
 }
 .queued-input-action:focus-visible {
@@ -595,12 +595,12 @@
 button.composer-worktree {
   cursor: pointer;
 }
-button.composer-worktree:hover {
-  background: var(--color-bg-subtle);
+button.composer-worktree:hover:where(:not(:disabled)) {
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .composer-worktree.on {
-  background: var(--color-accent-soft);
+  background-color: var(--color-accent-soft);
   color: var(--color-accent);
 }
 
@@ -610,7 +610,7 @@ button.composer-worktree:hover {
   .composer-worktree
 ) {
   height: 2.25em;
-  background: transparent;
+  background-color: transparent;
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
@@ -618,7 +618,7 @@ button.composer-worktree:hover {
 .composer-toolbar .composer-worktree.on {
   border-color: var(--color-accent-border);
   border-radius: var(--radius-control);
-  background: var(--color-accent-soft);
+  background-color: var(--color-accent-soft);
   color: var(--color-accent);
 }
 
@@ -689,9 +689,12 @@ button.composer-worktree:hover {
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
-.composer-git-button:hover,
 .composer-git-button.open {
-  background: var(--color-bg-subtle);
+  background-color: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+.composer-git-button:hover:not(:disabled) {
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .composer-git-label {
@@ -754,7 +757,7 @@ button.composer-worktree:hover {
   text-decoration: none;
 }
 .composer-git-link:hover {
-  background: var(--color-bg-subtle);
+  background-image: var(--hover-layer);
 }
 .composer-git-key {
   flex: none;
@@ -838,9 +841,12 @@ button.composer-worktree:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.composer-model:hover:not(:disabled),
 .composer-model.open {
-  background: var(--color-bg-subtle);
+  background-color: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+.composer-model:hover:not(:disabled) {
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .composer-model-glyph,
@@ -913,7 +919,7 @@ button.composer-worktree:hover {
   cursor: pointer;
 }
 .icon-button:not(:disabled):hover {
-  background: var(--color-bg-subtle);
+  background-image: var(--hover-layer);
 }
 
 .icon-button.icon-button-compact {
@@ -976,11 +982,8 @@ button.composer-worktree:hover {
   color: light-dark(var(--color-text-secondary), var(--color-text-primary));
   cursor: pointer;
 }
-.composer-actions .icon-button:not(:disabled):hover,
-.composer-attach:hover {
-  background: light-dark(var(--color-bg-subtle), var(--color-hover-subtle));
-}
-.composer-attach:hover {
+.composer-attach:hover:not(:disabled) {
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .composer-attach:focus-within {

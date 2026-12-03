@@ -115,6 +115,13 @@
   );
 }
 
+.moonbit-context-menu .action-item.focused .action-menu-item[data-pointer-focus="true"] {
+  background: var(
+    --color-hover-subtle,
+    var(--vscode-menu-selectionBackground, var(--moonbit-menu-selection-background))
+  );
+}
+
 .moonbit-context-menu
   .action-item.focused
   .action-menu-item[data-pointer-focus="false"] {

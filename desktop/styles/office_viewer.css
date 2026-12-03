@@ -152,9 +152,15 @@
 
 /* Host-owned page navigation has its own scrollport. The live Word/PDF
    surface remains a stable sibling, including while the rail is collapsed. */
+.office-page-rail,
+.office-slide-rail {
+  --office-pages-hover: var(--color-hover-subtle);
+}
+:is(.office-page-rail, .office-slide-rail) .office-page-item[aria-current="page"]:hover {
+  background-image: var(--hover-layer);
+}
 .office-page-rail {
   --office-pages-text: var(--color-text-secondary);
-  --office-pages-hover: var(--color-bg-subtle);
   --office-pages-accent: var(--color-accent);
   --office-pages-selected: var(--color-accent-soft);
   --office-pages-font-size: var(--font-size-sm);
@@ -273,7 +279,7 @@
   cursor: pointer;
 }
 .office-outline-item:hover:not(:disabled) {
-  background: var(--color-bg-subtle);
+  background-image: var(--hover-layer);
 }
 .office-outline-item.active {
   background: var(--color-accent-soft);
@@ -643,7 +649,7 @@
   font-size: var(--font-size-xs);
   line-height: 1.5;
 }
-.office-viewer-surface .office-context-select:hover { background: var(--color-bg-subtle); }
+.office-viewer-surface .office-context-select:enabled:hover { background-image: var(--hover-layer); }
 .office-viewer-surface .office-context-select:disabled { opacity: .45; cursor: default; }
 .office-viewer-surface .office-context-quote-action { color: var(--color-accent); background: var(--color-accent-soft); border-color: var(--color-accent-soft); }
 .office-viewer-surface .office-comment-marker {
@@ -815,9 +821,9 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.office-viewer-surface .excel-sheet-tab:hover { background: var(--color-bg-subtle); color: var(--color-text-primary); }
+.office-viewer-surface .excel-sheet-tab:hover { background-image: var(--hover-layer); color: var(--color-text-primary); }
 .office-viewer-surface .excel-sheet-tab.is-active {
-  background: var(--color-accent-soft);
+  background-color: var(--color-accent-soft);
   color: var(--color-accent);
   font-weight: 600;
 }
@@ -1022,7 +1028,7 @@
   cursor: pointer;
 }
 .office-notes-toggle:hover {
-  background: var(--color-bg-subtle);
+  background: var(--color-hover-subtle);
   color: var(--color-text-primary);
 }
 .office-notes-toggle:focus-visible {

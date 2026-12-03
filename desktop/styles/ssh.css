@@ -35,7 +35,7 @@
   font-size: var(--font-size-sm);
 }
 .ssh-add-host:hover {
-  background: var(--color-hover-subtle);
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 /* OpenSSH output includes fingerprints and fixed-column warning banners.

@@ -239,7 +239,7 @@
   cursor: pointer;
 }
 .jump-latest:hover {
-  background: var(--color-accent-soft);
+  background-image: var(--hover-layer);
   color: var(--color-accent);
 }
 
@@ -555,9 +555,11 @@
   text-align: left;
   cursor: pointer;
 }
-.empty-project-option:hover,
+.empty-project-option:hover {
+  background-image: var(--hover-layer);
+}
 .empty-project-option.selected {
-  background: var(--color-bg-subtle);
+  background-color: var(--color-bg-subtle);
 }
 .empty-project-option:focus-visible,
 .empty-project-new:focus-visible {
@@ -604,7 +606,7 @@
   cursor: pointer;
 }
 .empty-project-new:hover {
-  background: var(--color-bg-subtle);
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .msg {
@@ -705,8 +707,8 @@
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
 }
-.message-copy:hover {
-  background: var(--color-hover-subtle);
+.message-copy:hover:not(:disabled) {
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .message-copy:focus-visible {
@@ -912,7 +914,7 @@
   --vscode-editorHoverWidget-background: var(--color-bg-subtle);
   --vscode-focusBorder: var(--color-focus-ring);
   --vscode-icon-foreground: var(--color-text-secondary);
-  --vscode-toolbar-hoverBackground: var(--color-accent-soft);
+  --vscode-toolbar-hoverBackground: var(--color-hover-subtle);
   --vscode-toolbar-activeBackground: var(--color-accent-soft);
   --vscode-widget-border: var(--color-border);
 
@@ -1044,7 +1046,7 @@
   display: none;
 }
 .msg-content.markdown .citation-sources-heading:hover {
-  background: var(--color-bg-subtle);
+  background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 .msg-content.markdown .citation-sources[open] > .citation-sources-heading {
@@ -1222,9 +1224,11 @@
   color: var(--color-accent);
   text-decoration: none;
 }
-.file-link:hover .inline-code,
+.file-link:hover .inline-code {
+  background-image: var(--hover-layer);
+}
 .file-link:focus-visible .inline-code {
-  background: var(--color-accent);
+  background-color: var(--color-accent);
   color: var(--color-on-accent);
 }
 
@@ -1264,9 +1268,12 @@
   font: inherit;
   cursor: pointer;
 }
-.msg-content.markdown button.workspace-file-card:hover,
+.msg-content.markdown button.workspace-file-card:hover {
+  background-image: var(--hover-layer);
+  outline: none;
+}
 .msg-content.markdown button.workspace-file-card:focus-visible {
-  background: var(--color-bg-subtle);
+  background-color: var(--color-bg-subtle);
   outline: none;
 }
 .workspace-file-glyph {
@@ -1631,8 +1638,7 @@
   cursor: pointer;
 }
 .subrun-chip:hover {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background-image: var(--hover-layer);
 }
 
 .tool-call pre,

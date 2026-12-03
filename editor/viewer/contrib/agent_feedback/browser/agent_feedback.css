@@ -516,7 +516,8 @@
 }
 
 .agent-feedback-widget-button-accept:hover {
-  background: color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 85%, var(--vscode-foreground));
+  background: var(--feedback-accept-hover-background,
+    color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 85%, var(--vscode-foreground)));
 }
 
 .agent-feedback-widget-button-delete {

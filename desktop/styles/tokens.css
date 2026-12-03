@@ -81,10 +81,6 @@
     var(--light-bg-select-option),
     var(--dark-bg-select-option)
   );
-  --color-bg-select-option-hover: light-dark(
-    var(--light-bg-select-option-hover),
-    var(--dark-bg-select-option-hover)
-  );
   --color-bg-surface: light-dark(var(--light-bg-surface), var(--dark-bg-surface));
   --color-bg-content: light-dark(var(--light-bg-content), var(--dark-bg-content));
   --color-bg-subtle: light-dark(var(--light-bg-subtle), var(--dark-bg-subtle));
@@ -152,11 +148,13 @@
     var(--color-text-primary) 62%,
     transparent
   );
+  --hover-weight: 10%;
   --color-hover-subtle: color-mix(
     in srgb,
-    var(--color-text-primary) 10%,
+    var(--color-text-primary) var(--hover-weight),
     transparent
   );
+  --hover-layer: linear-gradient(var(--color-hover-subtle), var(--color-hover-subtle));
   --color-backdrop: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.5));
 
   /* dom_helpers.mbt sets the occupied scrollbar width. Zero covers overlay

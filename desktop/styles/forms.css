@@ -178,7 +178,7 @@
 }
 
 .form-section-actions > .button {
-  --button-hover-background: var(--color-bg-subtle);
+  --button-hover-background: var(--hover-layer) var(--button-background);
   white-space: nowrap;
 }
 
