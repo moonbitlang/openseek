@@ -55,44 +55,121 @@ fn SessionExport::includes(self : SessionExport, candidate : String) -> Bool {
 }
 
 ///|
+/// Whether `candidate` is the selected session or a sub-run below it, at any
+/// depth. The session *list* stops at direct children, because each level
+/// belongs to its own export; the run's timeline does not.
+fn SessionExport::in_run(self : SessionExport, candidate : String) -> Bool {
+  @trajectory.belongs_to_run(self.session, candidate)
+}
+
+///|
+/// What one conversation export captured: the visualizer entries, and the same
+/// files as the run fold needs them.
+priv struct SessionExportData {
+  sessions : Array[@viz_export.Session]
+  sources : Array[@viz_export.RunSource]
+}
+
+///|
 /// Freeze this conversation and its direct subruns into the visualizer's
 /// standalone data entries. Record movement is blocked only while the files
 /// are read; the native save dialog opens after this method returns.
-async fn SessionExport::sessions(
-  self : SessionExport,
-) -> Array[@viz_export.Session] {
+///
+/// The session list is scoped to this conversation and its direct subruns; the
+/// run sources span every descendant, so the timeline an export carries covers
+/// the whole run rather than one level of it.
+async fn SessionExport::data(self : SessionExport) -> SessionExportData {
   let record_guard = self.manager.begin_record_read(self.session)
   defer self.manager.end_record_read(self.session, record_guard)
   let family = @session_store.family_in(self.root, self.session) catch {
     error => raise EngineError("session export failed: \{error}")
   }
   let sessions : Array[@viz_export.Session] = []
+  let sources : Array[@viz_export.RunSource] = []
+  let visited : Map[String, Bool] = Map([])
+  let queue : Array[String] = []
   for entry_id in family {
-    if !self.includes(entry_id) {
-      continue
+    if self.includes(entry_id) || self.in_run(entry_id) {
+      if visited.get(entry_id) is None {
+        visited[entry_id] = true
+        queue.push(entry_id)
+      }
     }
+  }
+  let mut head = 0
+  while head < queue.length() {
+    let entry_id = queue[head]
+    head += 1
     let events = @session_record.read_text(self.root, entry_id) catch {
-      error => raise EngineError("session export failed: \{error}")
+      error =>
+        if entry_id == self.session || self.includes(entry_id) {
+          raise EngineError("session export failed: \{error}")
+        } else {
+          continue
+        }
     }
-    let key = "session-\{sessions.length()}"
-    sessions.push(
-      Session(
-        key~,
+    let listed = self.includes(entry_id)
+    let first_prompt = if entry_id == self.session { self.title } else { "" }
+    let parsed_prompt = @trajectory_service.first_prompt_of(
+      @session_log.parse_events(events).events,
+    )
+    let run_first_prompt = if !parsed_prompt.is_empty() {
+      parsed_prompt
+    } else {
+      first_prompt
+    }
+    if listed {
+      let key = "session-\{sessions.length()}"
+      let artifacts = self.artifacts(entry_id, events)
+      sessions.push(
+        Session(
+          key~,
+          id=entry_id,
+          root=self.root.to_string(),
+          root_label=self.workspace.to_path().basename().to_owned(),
+          is_marker=true,
+          // The standalone export does not sort a catalog of unrelated
+          // sessions; omit the live server's cosmetic last-active timestamp
+          // and avoid an unrelated filesystem stat in the export path.
+          last_active=None,
+          first_prompt~,
+          events~,
+          artifacts~,
+          run_root=self.session,
+        ),
+      )
+    }
+    let jobs = session_export_jobs(self.root, entry_id)
+    sources.push(
+      RunSource(
         id=entry_id,
-        root=self.root.to_string(),
-        root_label=self.workspace.to_path().basename().to_owned(),
-        is_marker=true,
-        // The standalone export does not sort a catalog of unrelated sessions;
-        // omit the live server's cosmetic last-active timestamp and avoid an
-        // unrelated filesystem stat in the export path.
-        last_active=None,
-        first_prompt=if entry_id == self.session { self.title } else { "" },
-        events~,
-        artifacts=self.artifacts(entry_id, events),
+        store=self.root.to_string(),
+        first_prompt=run_first_prompt,
+        text=events,
+        jobs~,
       ),
     )
+    for child_id in @viz_export.child_session_ids(events) {
+      if visited.get(child_id) is None {
+        visited[child_id] = true
+        queue.push(child_id)
+      }
+    }
   }
-  sessions
+  { sessions, sources, }
+}
+
+///|
+async fn session_export_jobs(
+  root : @pathx.Absolute,
+  session_id : String,
+) -> Array[@viz_export.JobRecord] {
+  let directory = root
+    .join("sessions")
+    .join(session_id)
+    .join("jobs")
+    .to_string()
+  @trajectory_service.read_session_job_metadata(directory, session_id)
 }
 
 ///|
@@ -155,7 +232,13 @@ pub async fn ConversationExport::capture(
   bundle_js : String,
 ) -> ConversationExport {
   let request = SessionExport::SessionExport(manager, payload)
-  let sessions = request.sessions()
+  let data = request.data()
   let exporter = @viz_export.StandaloneExport(shell_html, bundle_js)
-  ConversationExport(exporter, sessions)
+  // The export names its own run: the conversation the reader chose, which is
+  // itself a subrun when they exported one.
+  let runs : Array[@viz_export.TrajectoryDocument] = []
+  if @viz_export.bake_run(data.sources, request.session) is Some(document) {
+    runs.push(document)
+  }
+  ConversationExport(exporter, data.sessions, runs~)
 }
