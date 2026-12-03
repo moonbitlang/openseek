@@ -495,7 +495,7 @@ async fn read_job_page(
   limit : Int32,
 ) -> @protocol.JobReadReply {
   guard limit >= 4 &&
-    limit <= 65536 &&
+    limit <= @trajectory_service.MaxJobOutputBytes &&
     (offset is None || (offset is Some(n) && n >= 0L)) else {
     raise EngineError("invalid log cursor or page limit")
   }

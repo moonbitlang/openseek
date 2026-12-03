@@ -24,6 +24,8 @@ pub async fn open_external(@protocol.ExternalLinkPayload, allow_file? : Bool) ->
 
 pub fn openseek_capability(@api.ApiState, DesktopBridgeActor, BrowserViews, downloads~ : () -> String raise) -> @moonbit-community/proton/extension.RendererCapability
 
+pub async fn start_trajectory_server(@async.TaskGroup, @api.ApiState, BrowserViews) -> Unit
+
 pub fn view_event_payload(Int32, @proton.WebContentsEvent) -> @protocol.BrowserEventPayload?
 
 // Errors

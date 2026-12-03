@@ -246,6 +246,15 @@ pub async fn read_document_in_dir(
 }
 
 ///|
+/// Byte slice returned by an incremental session-record read: `Reset` means
+/// the caller must re-parse from offset `0`; `Append` means the bytes continue
+/// cleanly from the requested committed offset.
+pub(all) enum IncrementalBytes {
+  Reset(Bytes)
+  Append(Bytes)
+}
+
+///|
 /// The complete committed JSONL record, including its header line.
 ///
 /// Standalone visualizer exports need the original text because their bundled
@@ -260,6 +269,62 @@ pub async fn read_text(root : @pathx.Absolute, session : String) -> String {
       @os_error.OsError(NotFound, ..) =>
         raise Absent("no durable record at \{path}")
       error => raise Unreadable("cannot read the session record: \{error}")
+    }
+  })
+}
+
+///|
+/// Read either only the newly appended bytes from `offset` onward (when
+/// `offset > 0`, `size >= offset`, and both `head_anchor` and `tail_anchor`
+/// still match the file) or the whole file from `0` under the shared lock.
+pub async fn read_incremental(
+  root : @pathx.Absolute,
+  session : String,
+  offset~ : Int64,
+  head_anchor~ : Bytes,
+  tail_anchor~ : Bytes,
+) -> IncrementalBytes {
+  let path = record_path(root, session)
+  let lock = lock_path(root, session)
+  with_shared_record_lock(lock, () => {
+    let file = @fs.open(path.to_string(), mode=ReadOnly) catch {
+      @os_error.OsError(NotFound, ..) =>
+        raise Absent("no durable record at \{path}")
+      error => raise Unreadable("cannot open the session record: \{error}")
+    }
+    defer file.close()
+    let size = file.size() catch {
+      error => raise Unreadable("cannot measure the session record: \{error}")
+    }
+    let can_append = offset > 0L &&
+      size >= offset &&
+      anchored_at(file, head_anchor.length().to_int64(), head_anchor) &&
+      anchored_at(file, offset, tail_anchor)
+    if can_append {
+      let delta = size - offset
+      if delta == 0L {
+        Append(b"")
+      } else {
+        let bytes = file.at(offset).read_exactly(delta.to_int()) catch {
+            error =>
+              raise Unreadable(
+                "cannot read the session record tail: \{@debug.Repr(error)}",
+              )
+          }
+        Append(bytes)
+      }
+    } else {
+      let bytes = if size <= 0L {
+        b""
+      } else {
+        file.at(0L).read_exactly(size.to_int()) catch {
+          error =>
+            raise Unreadable(
+              "cannot read the session record: \{@debug.Repr(error)}",
+            )
+        }
+      }
+      Reset(bytes)
     }
   })
 }

@@ -489,6 +489,7 @@ pub(all) enum BrowserEventPayload {
   TitleUpdated(id~ : Int32, title~ : String)
   LoadFailed(id~ : Int32, url~ : String, code~ : Int32, text~ : String)
   RendererProcessTerminated(id~ : Int32, url~ : String, code~ : Int32, text~ : String)
+  JobRequested(session~ : String, job~ : String, generation~ : String)
 }
 pub fn BrowserEventPayload::equal(Self, Self) -> Bool
 pub fn BrowserEventPayload::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -3630,6 +3631,19 @@ pub fn SessionToolResult::to_json(Self) -> @json.Json
 pub fn SessionToolResult::to_repr(Self) -> @debug.Repr
 pub impl @json.FromJson for SessionToolResult
 pub impl @json.ToJson for SessionToolResult
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionTrajectoryPayload {
+  session : String
+  workspace : String
+  title : String
+  archived : Bool
+  job_id : String?
+  job_started_at_ms : Int64?
+}
+pub fn SessionTrajectoryPayload::browser_hash(Self) -> String
+pub impl @json.FromJson for SessionTrajectoryPayload
+pub impl @json.ToJson for SessionTrajectoryPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SessionUserMessage {

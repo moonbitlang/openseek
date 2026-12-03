@@ -22,6 +22,7 @@ pub(all) enum HostEvent {
     session~ : String,
     url~ : String,
   )
+  JobRequested(session~ : String, job~ : String, generation~ : String)
 }
 
 ///|
@@ -322,6 +323,8 @@ pub fn classify_event(payload : @protocol.BrowserEventPayload) -> HostEvent? {
       Some(CloudOpenRequested(account~, request~, session~, url~))
     OpenRequested(request~, session~, url~) =>
       Some(OpenRequested(request~, session~, url~))
+    JobRequested(session~, job~, generation~) =>
+      Some(JobRequested(session~, job~, generation~))
     Navigated(id~, url~) => Some(Preview(@preview.Msg::Navigated(id~, url~)))
     LoadingChanged(id~, loading~) =>
       Some(Preview(@preview.Msg::LoadingChanged(id~, loading~)))

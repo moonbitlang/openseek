@@ -690,13 +690,59 @@ fn reconcile_overview_terminal_jobs(
   } else {
     Unwatched
   }
+  let initial_focus = match model.pending_job_focus {
+    Some((target_session, gen, job_id)) if owner is Some(Host(_, scope)) &&
+      scope.session == target_session &&
+      !gen.is_empty() => Some((gen, job_id))
+    _ => None
+  }
+  let reconcile_starts_list = model.jobs.owner != owner ||
+    model.jobs.watch != watch
   let (jobs_cmd, jobs) = @jobs.reconcile(
     dispatch.map(msg => Jobs(msg)),
     model.jobs,
     owner,
     watch,
+    focus?=initial_focus,
   )
-  (@cmd.batch([overview_cmd, terminal_cmd, jobs_cmd]), { ..model, jobs, })
+  let (focus_cmd, jobs, pending_job_focus) = match model.pending_job_focus {
+    Some((target_session, gen, job_id)) if owner is Some(Host(_, scope)) &&
+      scope.session == target_session =>
+      if !gen.is_empty() {
+        if reconcile_starts_list && initial_focus == Some((gen, job_id)) {
+          // `request_list` already carries `selected: Some((gen, job_id))` so
+          // jobs beyond the newest 100 return via `reply.selected` and `Listed`
+          // starts `request_read` once the row lands.
+          (@cmd.none, jobs, None)
+        } else {
+          let (cmd, focused) = @jobs.update(
+            locale=model.locale,
+            dispatch.map(msg => Jobs(msg)),
+            Select(gen, job_id),
+            { ..jobs, history_expanded: true, },
+          )
+          (cmd, focused, None)
+        }
+      } else {
+        match jobs.jobs.iter().find_first(view => view.job.id == job_id) {
+          Some(view) => {
+            let (cmd, focused) = @jobs.update(
+              locale=model.locale,
+              dispatch.map(msg => Jobs(msg)),
+              Select(view.job.generation, view.job.id),
+              { ..jobs, history_expanded: true, },
+            )
+            (cmd, focused, None)
+          }
+          None => (@cmd.none, jobs, Some((target_session, gen, job_id)))
+        }
+      }
+    other => (@cmd.none, jobs, other)
+  }
+  (
+    @cmd.batch([overview_cmd, terminal_cmd, jobs_cmd, focus_cmd]),
+    { ..model, jobs, pending_job_focus, },
+  )
 }
 
 ///|

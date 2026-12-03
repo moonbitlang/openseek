@@ -15,6 +15,8 @@ pub async fn read_document(@pathx.Absolute, String) -> @protocol.SessionDocument
 
 pub async fn read_document_in_dir(@pathx.Absolute, String) -> @protocol.SessionDocument
 
+pub async fn read_incremental(@pathx.Absolute, String, offset~ : Int64, head_anchor~ : Bytes, tail_anchor~ : Bytes) -> IncrementalBytes
+
 pub async fn read_text(@pathx.Absolute, String) -> String
 
 pub fn record_path(@pathx.Absolute, String) -> @pathx.Path
@@ -28,6 +30,11 @@ pub(all) suberror RecordError {
 pub fn RecordError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
+pub(all) enum IncrementalBytes {
+  Reset(Bytes)
+  Append(Bytes)
+}
+
 type Tail
 pub fn Tail::Tail(@pathx.Absolute, String) -> Self
 pub fn Tail::document(Self) -> @protocol.SessionDocument

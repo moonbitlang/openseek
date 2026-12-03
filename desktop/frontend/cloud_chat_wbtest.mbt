@@ -355,7 +355,10 @@ test "Cloud uses the existing composer and transcript without a host workspace" 
     "compact", "goal", "ultrareview", "simplify", "shrink", "dream", "feedback",
   ])
   assert_true(
-    input.slash_commands == test_model().composer_input().slash_commands,
+    input.slash_commands ==
+    test_model().composer_input().slash_commands.filter(command => {
+      command.command != "trace"
+    }),
   )
   assert_true(input.installed_skills.is_empty())
   assert_true(model.transcript_slot() is Some(CloudTranscriptSlot(_)))

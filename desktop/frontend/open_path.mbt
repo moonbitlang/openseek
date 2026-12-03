@@ -336,22 +336,19 @@ fn show_editor_resource(
 }
 
 ///|
-fn show_browser_path(
+fn show_browser_url_in_dock(
   dispatch : @cmd.Emit[Msg],
   model : Model,
-  path : String,
+  target_owner : @interop.ConversationIdentity,
+  url : String,
+  matches_reuse : (String) -> Bool,
 ) -> (@cmd.Cmd, Model) {
-  guard model.is_desktop &&
-    model.active_checkout() is Some(active) &&
-    active.owner.channel is Local else {
-    return (@cmd.none, model)
-  }
-  let dock = model.dock_state_for(@interop.Host(active.owner))
-  let url = @uri.file_url(path)
+  let dock = model.dock_state_for(target_owner)
   let reuse = for tab in dock.tabs {
     if tab is Browser(id~) &&
       @preview.page(model.preview, id) is Some(page) &&
-      page.url == Some(url) {
+      page.url is Some(existing) &&
+      matches_reuse(existing) {
       break Some(id)
     }
   } nobreak {
@@ -372,14 +369,59 @@ fn show_browser_path(
       id~,
       url~,
       dark=model.display.theme.is_dark(model.system_dark),
-      owner=Some(active.owner),
+      owner=target_owner.host(),
     ),
     {
-      ..model.with_dock_state_for(@interop.Host(active.owner), dock),
+      ..model.with_dock_state_for(target_owner, dock),
       preview,
       browser_chrome: model.browser_chrome.reset_pane(),
       right_panel_open: true,
       right_panel_menu_open: false,
     },
   )
+}
+
+///|
+fn open_trajectory_in_browser(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  payload : @protocol.SessionTrajectoryPayload,
+  path : String,
+) -> (@cmd.Cmd, Model) {
+  guard model.is_desktop else { return (@cmd.none, model) }
+  let base_url = if path.has_prefix("http://") || path.has_prefix("https://") {
+    path
+  } else {
+    @uri.file_url(path)
+  }
+  let url = if base_url.contains("#t=") {
+    base_url
+  } else {
+    "\{base_url}\{payload.browser_hash()}"
+  }
+  let session_prefix = "#t=\{payload.session}"
+  show_browser_url_in_dock(dispatch, model, model.dock_owner(), url, existing => {
+    (existing.has_prefix("http://") || existing.has_prefix("https://")) &&
+    (
+      existing.contains("\{session_prefix}&") ||
+      existing.has_suffix(session_prefix)
+    )
+  })
+}
+
+///|
+fn show_browser_path(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  path : String,
+) -> (@cmd.Cmd, Model) {
+  guard model.is_desktop &&
+    model.active_checkout() is Some(active) &&
+    active.owner.channel is Local else {
+    return (@cmd.none, model)
+  }
+  let url = @uri.file_url(path)
+  show_browser_url_in_dock(dispatch, model, @interop.Host(active.owner), url, existing => {
+    existing == url
+  })
 }

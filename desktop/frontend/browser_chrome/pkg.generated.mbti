@@ -60,6 +60,7 @@ pub(all) enum HostEvent {
   Preview(@preview.Msg)
   OpenRequested(request~ : String, session~ : String, url~ : String)
   CloudOpenRequested(account~ : String, request~ : String, session~ : String, url~ : String)
+  JobRequested(session~ : String, job~ : String, generation~ : String)
 }
 
 pub(all) enum Msg {
