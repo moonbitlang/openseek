@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub const IncrementalAnchorBytes : Int32 = 48
+
 pub fn classify_header(@json.Json) -> HeaderParse
 
 pub fn parse_events(String) -> ParsedLog
@@ -23,6 +25,23 @@ pub enum HeaderParse {
   UnsupportedVersion(Int32)
   NotHeader
 }
+
+pub struct IncrementalLog {
+  committed_bytes : Int64
+  committed_lines : Int32
+  committed_has_content : Bool
+  header : SessionFileHeader?
+  events : Array[@agent_session.SessionEvent]
+  errors : Array[LineError]
+  head_anchor : Bytes
+  tail_anchor : Bytes
+}
+pub fn IncrementalLog::advance(Self, Bytes) -> (Self, ParsedLog, Array[@agent_session.SessionEvent])
+pub fn IncrementalLog::advance_owned(Self, Bytes) -> (Self, ParsedLog, Array[@agent_session.SessionEvent])
+pub fn IncrementalLog::committed_bytes(Self) -> Int64
+pub fn IncrementalLog::head_anchor(Self) -> Bytes
+pub fn IncrementalLog::new() -> Self
+pub fn IncrementalLog::tail_anchor(Self) -> Bytes
 
 #derive(Eq, @debug.Debug)
 pub struct LineError {

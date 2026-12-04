@@ -564,6 +564,7 @@ async fn start_backend(
       let result : Result[Unit, Error] = try {
         state.start_services(services)
         views.start_previews(services)
+        @extension.start_trajectory_server(services, state, views)
         Ok(())
       } catch {
         error => Err(error)

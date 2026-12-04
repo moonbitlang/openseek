@@ -1,0 +1,154 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek/trajectory_service"
+
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/openseek/agent_session",
+  "moonbitlang/openseek/agent_session/log",
+  "moonbitlang/openseek/trajectory",
+}
+
+// Values
+pub const MaxJobOutputBytes : Int32 = 65536
+
+pub async fn build_job_hit_reply_json(JobHit, cursor? : Int64?, max_bytes? : Int32) -> @json.Json
+
+pub async fn collect_run_inputs(String, Array[String], async (String) -> LoadedSession?) -> (Array[@trajectory.ParsedSessionLog], Array[@trajectory.JobMetadata])
+
+pub fn files_token(Array[(String, Int64, Int32, Int64)]) -> String
+
+pub async fn find_job_hits(String, String, start? : Int64?) -> Array[JobHit]
+
+pub fn first_prompt_of(Array[@agent_session.SessionEvent]) -> String
+
+pub fn job_cursor_param(String) -> Int64?
+
+pub async fn job_reply_json(String, String, start? : Int64?, cursor? : Int64?, max_bytes? : Int32) -> @json.Json
+
+pub fn job_span_status(@json.Json) -> @trajectory.SpanStatus
+
+pub fn job_summary(JobHit) -> @json.Json
+
+pub fn parse_api_route(String) -> TrajectoryRoute
+
+pub fn parse_expand_param(String) -> Array[String]
+
+pub fn parse_non_negative_int64(String, String) -> Int64?
+
+pub fn parse_open_job_query(String) -> (String, String, Int64?)
+
+pub fn parse_positive_int32(String, String) -> Int32?
+
+pub async fn path_stamp(String) -> (Int64?, Int32, Int64)
+
+pub fn query_param(String, String) -> String?
+
+pub async fn read_job_record_file(String) -> @json.Json?
+
+pub async fn read_output_window(String, cursor? : Int64?, max_bytes? : Int32) -> OutputWindow?
+
+pub async fn read_session_job_metadata(String, String) -> Array[@trajectory.JobMetadata]
+
+pub async fn resolve_root_session_id(ParsedSessionCache, Map[String, String], String) -> String
+
+pub async fn serve_trajectory(String, String, incomplete? : Bool, TrajectoryCache, String, cursor? : String, lazy_mode? : Bool, expand? : Array[String], turn_id? : String, now_ms~ : () -> Int64, async () -> (Array[@trajectory.ParsedSessionLog], Array[@trajectory.JobMetadata], Bool)?) -> ServeTrajectoryResult
+
+pub async fn session_envelope_json(String, known_bytes? : Int64?) -> @json.Json
+
+pub async fn session_job_stamps(String, String) -> Array[(String, (String, Int64, Int32, Int64))]
+
+pub fn sort_stamp_token(Array[(String, (String, Int64, Int32, Int64))]) -> String
+
+pub fn split_http_path_query(String) -> (String, String)
+
+pub fn utf8_window(Bytes, Bool) -> (Int32, Int32)
+
+// Errors
+
+// Types and methods
+pub(all) struct CachedSession {
+  mtime_s : Int64
+  mtime_ns : Int32
+  size : Int64
+  mut last_used : Int64
+  incremental : @log.IncrementalLog
+  parsed : @log.ParsedLog
+  child_ids : Array[String]
+}
+
+pub(all) struct JobHit {
+  generation : String
+  record : @json.Json
+  output_path : String?
+}
+
+pub(all) struct LoadedSession {
+  parsed : @log.ParsedLog
+  child_ids : Array[String]
+  job_records : Array[@trajectory.JobMetadata]
+  fallback_title : String?
+}
+
+pub(all) enum LogReadChunk {
+  Append(Bytes)
+  Reset(Bytes)
+}
+
+pub(all) struct OutputWindow {
+  text : String
+  start_offset : Int64
+  next_offset : Int64
+  size : Int64
+  head_omitted : Bool
+  stale : Bool
+}
+pub fn OutputWindow::to_json(Self) -> @json.Json
+
+pub(all) struct ParsedSessionCache {
+  entries : Map[String, CachedSession]
+  mut clock : Int64
+  max_entries : Int32
+}
+pub async fn ParsedSessionCache::load_file(Self, String) -> (CachedSession?, Int64, Int32, Int64, Bool)
+pub async fn ParsedSessionCache::load_with_reader(Self, String, Int64, Int32, Int64, async (Int64, Bytes, Bytes) -> LogReadChunk) -> CachedSession
+pub fn ParsedSessionCache::new(max_entries? : Int32) -> Self
+
+pub(all) enum ServeTrajectoryResult {
+  Served(String)
+  NotFound(String)
+}
+
+pub(all) struct TrajectoryCache {
+  entries : Map[String, TrajectoryEntry]
+  mut clock : Int64
+  max_entries : Int32
+}
+pub fn TrajectoryCache::get(Self, String, String) -> TrajectoryEntry?
+pub fn TrajectoryCache::new(max_entries? : Int32) -> Self
+pub fn TrajectoryCache::put(Self, String, String, @trajectory.Trajectory) -> TrajectoryEntry
+
+pub struct TrajectoryEntry {
+  token : String
+  trace : @trajectory.Trajectory
+  mut full_body : String?
+  mut lazy_key : String
+  mut lazy_body : String?
+  mut last_used : Int64
+}
+pub fn TrajectoryEntry::ephemeral(String, @trajectory.Trajectory) -> Self
+pub fn TrajectoryEntry::trace(Self) -> @trajectory.Trajectory
+pub fn TrajectoryEntry::turn_json(Self, String, cursor~ : String) -> String?
+pub fn TrajectoryEntry::viewer_json(Self, cursor~ : String, lazy_mode? : Bool, expand? : Array[String], now_ms~ : Int64) -> String
+
+pub(all) enum TrajectoryRoute {
+  Sessions
+  Trajectory(id~ : String, cursor~ : String?, resolve_root~ : Bool, lazy_mode~ : Bool, expand~ : Array[String], turn_id~ : String?)
+  SessionJob(key~ : String, job_id~ : String, start_hint~ : Int64?, cursor~ : Int64?, max_bytes~ : Int32)
+  SessionFile(key~ : String, name~ : String)
+  SessionEnvelope(key~ : String, known_bytes~ : Int64?)
+  Unknown(path~ : String)
+}
+
+// Type aliases
+
+// Traits

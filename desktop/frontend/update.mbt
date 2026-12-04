@@ -982,6 +982,29 @@ fn Model::active_relative_path(self : Model, path : String) -> @pathx.Relative? 
 }
 
 ///|
+/// Build the trajectory bridge request payload for `/trace` when the active
+/// conversation is hosted locally (`None` on cloud or missing conversations).
+fn trace_trajectory_payload(
+  model : Model,
+) -> @protocol.SessionTrajectoryPayload? {
+  guard model.active_conversation() is Some(conv) else { return None }
+  guard conv.device is Local else { return None }
+  let exp = conv.export_source(model.selected_conversation_title())
+  Some({
+    session: exp.session,
+    workspace: exp.workspace,
+    title: if exp.title.is_empty() {
+      exp.session
+    } else {
+      exp.title
+    },
+    archived: exp.archived,
+    job_id: None,
+    job_started_at_ms: None,
+  })
+}
+
+///|
 /// Run an accepted slash command against the active conversation and close the
 /// completion menu. The command text is cleared from the composer; an unknown
 /// id just dismisses the menu.
@@ -990,10 +1013,19 @@ fn run_slash_command(
   model : Model,
   command : String,
 ) -> (@cmd.Cmd, Model) {
-  guard model.active_conversation() is Some(conv) &&
-    !conv.is_archived_read_only() else {
+  guard model.active_conversation() is Some(conv) else {
     return (@cmd.none, model)
   }
+  if command == "trace" {
+    guard trace_trajectory_payload(model) is Some(payload) else {
+      return (@cmd.none, model)
+    }
+    return (
+      open_trajectory_request(dispatch, Local, payload),
+      model.replace_conversation({ ..conv, task: "", }),
+    )
+  }
+  guard !conv.is_archived_read_only() else { return (@cmd.none, model) }
   guard @engine_session.slash_action(command) is Some(action) else {
     return (@cmd.none, model)
   }
@@ -1651,6 +1683,76 @@ fn Model::with_codex(self : Model, codex : @codex.State) -> Model {
     self.select_menu
   }
   { ..self, codex, select_menu, }
+}
+
+///|
+fn resolve_browser_job_scope(
+  model : Model,
+  session : String,
+) -> (@interop.ChannelId, @protocol.JobsScope) {
+  fn lookup_session(target : String) -> (@interop.ChannelId, String, Bool)? {
+    match model.conversations.iter().find_first(c => c.session_id == target) {
+      Some(conv) =>
+        Some((conv.device, conv.project().path, conv.is_archived_read_only()))
+      None => {
+        for dev in model.devices {
+          if dev.sessions.iter().find_first(item => item.id == target)
+            is Some(item) {
+            return Some((dev.channel, item.workspace.path, false))
+          }
+          if dev.archived.iter().find_first(item => item.id == target)
+            is Some(item) {
+            return Some((dev.channel, item.workspace.path, true))
+          }
+        }
+        None
+      }
+    }
+  }
+
+  let resolved = match lookup_session(session) {
+    Some(found) => Some(found)
+    None =>
+      match @transcript.subrun_parent(session) {
+        Some(parent) => lookup_session(parent)
+        None => {
+          let mut tab_root : (@interop.ChannelId, String, Bool)? = None
+          for tab in model.dock_state().tabs {
+            if tab is Browser(id~) &&
+              @preview.page(model.preview, id) is Some(page) &&
+              page.url is Some(url) &&
+              url.split_once("#t=") is Some((_, frag)) {
+              let raw_root = match frag.split_once("&") {
+                Some((root, _)) => root.to_owned()
+                None => frag.to_owned()
+              }
+              if lookup_session(raw_root) is Some(found) {
+                tab_root = Some(found)
+                break
+              }
+            }
+          }
+          tab_root
+        }
+      }
+  }
+  match resolved {
+    Some((channel, workspace, archived)) =>
+      (channel, { session, workspace: Some(workspace), archived, })
+    None =>
+      match model.active_conversation() {
+        Some(conv) if session == model.active_session =>
+          (
+            conv.device,
+            {
+              session,
+              workspace: Some(conv.project().path),
+              archived: conv.is_archived_read_only(),
+            },
+          )
+        _ => (Local, { session, workspace: None, archived: false, })
+      }
+  }
 }
 
 ///|
@@ -4274,6 +4376,27 @@ fn update_msg(
       let owner : @interop.ConversationKey = { channel: Local, session, }
       open_browser_tab(dispatch, model, Some(owner), url~, request~)
     }
+    BrowserJobRequested(session~, job~, generation~) => {
+      let jobs_scope_override : (
+        String,
+        @interop.ChannelId,
+        @protocol.JobsScope,
+      )? = if session == model.active_session &&
+        model.active_conversation().map_or(false, conv => conv.has_begun()) {
+        None
+      } else {
+        let (channel, scope) = resolve_browser_job_scope(model, session)
+        Some((model.active_session, channel, scope))
+      }
+      let opened : Model = {
+        ..model,
+        right_panel_open: true,
+        right_panel_menu_open: false,
+        pending_job_focus: Some((session, generation, job)),
+        jobs_scope_override,
+      }.with_dock_state(@dock.open_jobs(model.dock_state()))
+      (@cmd.none, opened)
+    }
     BrowserTabRequested => {
       let model = model.begin_editor_navigation()
       let (cmd, model) = open_browser_tab(
@@ -4305,6 +4428,87 @@ fn update_msg(
           )
         _ => update(dispatch, OpenSessionHere(session_id), model)
       }
+    Jobs(OpenTrajectory(job_id, job_started_at_ms)) => {
+      let cleared = {
+        ..model,
+        jobs: { ..model.jobs, trajectory_error: None, },
+        jobs_scope_override: None,
+      }
+      if job_id is None {
+        let dock = cleared.dock_state()
+        let existing_tab = for tab in dock.tabs {
+          if tab is Browser(id~) &&
+            @preview.page(cleared.preview, id) is Some(page) &&
+            page.url is Some(url) &&
+            url.contains("#t=") {
+            break Some(id)
+          }
+        } nobreak {
+          None
+        }
+        if existing_tab is Some(id) {
+          let returned = {
+            ..cleared,
+            right_panel_open: true,
+            right_panel_menu_open: false,
+            browser_chrome: cleared.browser_chrome.reset_pane(),
+          }.with_dock_state(@dock.open_browser(dock, id))
+          return (@cmd.none, returned)
+        }
+      }
+      match cleared.jobs.owner {
+        Some(Host(Local, scope)) => {
+          let workspace = match scope.workspace {
+            Some(ws) => Some(ws)
+            None => cleared.host_selection().map(s => s.workspace.path)
+          }
+          match workspace {
+            Some(workspace) => {
+              let raw_title = cleared.selected_conversation_title()
+              let title = if raw_title.is_empty() {
+                scope.session
+              } else {
+                raw_title
+              }
+              let cmd = open_trajectory_request(dispatch, Local, {
+                session: scope.session,
+                workspace,
+                title,
+                archived: scope.archived,
+                job_id,
+                job_started_at_ms,
+              })
+              (cmd, cleared)
+            }
+            None => (@cmd.none, cleared)
+          }
+        }
+        _ => (@cmd.none, cleared)
+      }
+    }
+    OpenSessionTrajectory(channel, payload) => {
+      guard channel is Local else { return (@cmd.none, model) }
+      let cleared = {
+        ..model,
+        jobs: { ..model.jobs, trajectory_error: None, },
+      }
+      let title = if payload.title.is_empty() {
+        let selected_title = cleared.selected_conversation_title()
+        if selected_title.is_empty() {
+          payload.session
+        } else {
+          selected_title
+        }
+      } else {
+        payload.title
+      }
+      (
+        open_trajectory_request(dispatch, channel, { ..payload, title, }),
+        cleared,
+      )
+    }
+    OpenTrajectoryBrowser(payload, path) =>
+      open_trajectory_in_browser(dispatch, model, payload, path)
     Jobs(msg) => {
       let (cmd, jobs) = @jobs.update(
         locale=model.locale,
@@ -4312,7 +4516,13 @@ fn update_msg(
         msg,
         model.jobs,
       )
-      (cmd, { ..model, jobs, })
+      let model = { ..model, jobs, }
+      if msg is TrajectoryFailed(error) {
+        let (notify_cmd, notified) = model.notify_error(dispatch, error)
+        (@cmd.batch([cmd, notify_cmd]), notified)
+      } else {
+        (cmd, model)
+      }
     }
     Changes(msg) => {
       let (cmd, changes) = @session_changes.update(
@@ -22152,6 +22362,48 @@ fn open_host_import(
     {
       ..model,
       navigation: { ..model.navigation, phase: Waiting, sessions: None, },
+    },
+  )
+}
+
+///|
+fn open_trajectory_request(
+  dispatch : @cmd.Emit[Msg],
+  channel : @interop.ChannelId,
+  payload : @protocol.SessionTrajectoryPayload,
+) -> @cmd.Cmd {
+  @cmd.attempt(
+    (result : Result[@protocol.SessionExportReply, Error]) => {
+      match result {
+        Ok(reply) =>
+          match reply {
+            { path: Some(_), opened: true, } => @cmd.none
+            { path: Some(path), opened: false, } =>
+              dispatch(OpenTrajectoryBrowser(payload, path))
+            { path: None, .. } =>
+              dispatch(
+                Jobs(
+                  TrajectoryFailed(
+                    "Could not open the trajectory snapshot in the browser.",
+                  ),
+                ),
+              )
+          }
+        Err(error) =>
+          dispatch(
+            Jobs(
+              TrajectoryFailed(
+                "Could not open trajectory: \{@interop.bridge_error_text(error)}",
+              ),
+            ),
+          )
+      }
+    },
+    () => {
+      let reply : @protocol.SessionExportReply = @interop.bridge_request(
+        channel, @commands.session_trajectory, payload,
+      )
+      reply
     },
   )
 }

@@ -22,6 +22,7 @@ pub(all) enum BrowserEventPayload {
     code~ : Int32,
     text~ : String,
   )
+  JobRequested(session~ : String, job~ : String, generation~ : String)
 }
 
 ///|
@@ -66,6 +67,12 @@ pub impl @json.FromJson for BrowserEventPayload with fn from_json(json, path) {
         url=object.required_string("url"),
         code=object.required_int("code"),
         text=object.required_string("text"),
+      )
+    "job_requested" =>
+      JobRequested(
+        session=object.required_string("session"),
+        job=object.required_string("job"),
+        generation=object.required_string("generation"),
       )
     _ =>
       raise JsonDecodeError(
@@ -113,6 +120,13 @@ pub impl ToJson for BrowserEventPayload with fn to_json(self) {
         "url": Json(url),
         "code": Json(code),
         "text": Json(text),
+      }
+    JobRequested(session~, job~, generation~) =>
+      {
+        "kind": "job_requested",
+        "session": Json(session),
+        "job": Json(job),
+        "generation": Json(generation),
       }
   }
 }

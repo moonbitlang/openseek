@@ -96,6 +96,16 @@ pub fn BrowserViews::page_attached(
 }
 
 ///|
+async fn BrowserViews::emit_event(
+  self : BrowserViews,
+  payload : @protocol.BrowserEventPayload,
+) -> Unit {
+  if self.notify is Some(notify) {
+    notify(payload)
+  }
+}
+
+///|
 pub fn BrowserViews::window_closed(self : BrowserViews) -> Unit {
   self.previews.clear()
   self.cancel_pick()

@@ -1476,6 +1476,8 @@ priv struct Model {
   // view and root layout. The root owns the opaque state once so neither side
   // reports a second visibility copy back to the other.
   jobs : @jobs.State
+  pending_job_focus : (String, String, String)?
+  jobs_scope_override : (String, @interop.ChannelId, @protocol.JobsScope)?
   // The overview's changes card data: the pull requests and branches the
   // agent attached to a conversation.
   changes : @session_changes.State
@@ -2049,6 +2051,8 @@ priv enum Msg {
   CloudSubagentMarkdown(Int32)
   CloudSubagentLink(String)
   CloseCloudSubagents
+  OpenSessionTrajectory(@interop.ChannelId, @protocol.SessionTrajectoryPayload)
+  OpenTrajectoryBrowser(@protocol.SessionTrajectoryPayload, String)
   OpenCloudExport
   OpenSessionImport(@interop.ChannelId, @common.Uri)
   OpenCloudImport
@@ -2204,6 +2208,7 @@ priv enum Msg {
     url~ : String,
   )
   BrowserOpenRequested(request~ : String, session~ : String, url~ : String)
+  BrowserJobRequested(session~ : String, job~ : String, generation~ : String)
   ExplorerRequested(@fileeditor.ExplorerMode)
   // Open the Workflows tab in the right panel.
   WorkflowsRequested
@@ -2873,6 +2878,8 @@ fn initial_model(
     dock_tab_menu_open: false,
     right_panel_expanded: false,
     jobs: @jobs.State::empty(),
+    pending_job_focus: None,
+    jobs_scope_override: None,
     changes: @session_changes.State::initial(),
     overview_open: false,
     moonbit365_privacy_notice: Pending,

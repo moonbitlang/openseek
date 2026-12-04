@@ -76,6 +76,8 @@ fn browser_event_msg(payload : @protocol.BrowserEventPayload) -> Msg? {
       Some(BrowserOpenRequested(request~, session~, url~))
     Some(CloudOpenRequested(account~, request~, session~, url~)) =>
       Some(CloudBrowserOpenRequested(account~, request~, session~, url~))
+    Some(JobRequested(session~, job~, generation~)) =>
+      Some(BrowserJobRequested(session~, job~, generation~))
   }
 }
 

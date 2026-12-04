@@ -52,6 +52,15 @@ test "native browser events preserve their wire payloads" {
         "text": "Renderer process terminated (status 1): fixture exit",
       },
     ),
+    (
+      JobRequested(session="s-1", job="bg-1", generation="gen-1"),
+      {
+        "kind": "job_requested",
+        "session": "s-1",
+        "job": "bg-1",
+        "generation": "gen-1",
+      },
+    ),
   ]
   for (event, wire) in cases {
     assert_eq(event.to_json(), wire)
@@ -95,4 +104,25 @@ test "browser event decoding rejects unsupported events and nonobjects" {
   for wire in invalid {
     assert_true(browser_event_is_rejected(wire))
   }
+}
+
+///|
+test "SessionTrajectoryPayload::browser_hash formats all focus variants" {
+  let base : @protocol.SessionTrajectoryPayload = {
+    session: "run-1",
+    workspace: "/work",
+    title: "Run",
+    archived: false,
+    job_id: None,
+    job_started_at_ms: None,
+  }
+  assert_eq(base.browser_hash(), "#t=run-1")
+  assert_eq(
+    { ..base, job_id: Some("bg-1"), }.browser_hash(),
+    "#t=run-1&job=bg-1",
+  )
+  assert_eq(
+    { ..base, job_id: Some("bg-1"), job_started_at_ms: Some(1500L), }.browser_hash(),
+    "#t=run-1&job=bg-1&start=1500",
+  )
 }

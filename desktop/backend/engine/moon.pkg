@@ -12,6 +12,8 @@ import {
   "moonbitlang/openseek/agent_session/log" @session_log,
   "moonbitlang/openseek/workspace_file_ref",
   "moonbitlang/openseek/agent_session/store",
+  "moonbitlang/openseek/trajectory",
+  "moonbitlang/openseek/trajectory_service",
   "moonbitlang/openseek/viz_export",
   "moonbitlang/openseek_protocol" @wire,
   "moonbitlang/jsonl",

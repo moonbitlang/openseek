@@ -29,6 +29,17 @@ priv struct AgentLoop {
   /// first non-replay `Assistant` item — so every `usage` event lands in the
   /// log exactly once, whichever path records the response.
   mut unrecorded_usage : @deepseek.Usage?
+  /// When the step's request was issued, until `record_assistant` stamps it on
+  /// the answer. A reader of the log can then draw the wait for the model
+  /// instead of inferring it from the previous event.
+  mut request_started_ms : Int64?
+  /// When the first non-empty content or reasoning delta arrived from the
+  /// stream for the current step, stamped once on the first durable message.
+  mut request_first_token_ms : Int64?
+  /// Number of pre-delta stream retries and the last retry reason for the
+  /// current step, stamped once on the first durable `AssistantMessage`.
+  mut request_stream_retries : Int32
+  mut request_retry_reason : String?
 }
 
 ///|
@@ -65,6 +76,10 @@ fn AgentLoop::AgentLoop(
     ),
     last_session: session,
     unrecorded_usage: None,
+    request_started_ms: None,
+    request_first_token_ms: None,
+    request_stream_retries: 0,
+    request_retry_reason: None,
   }
 }
 
@@ -387,10 +402,19 @@ async fn AgentLoop::record_assistant(
   tool_calls? : Array[@deepseek.ToolCall],
 ) -> @agent_session.Session {
   let reasoning_content = response.optional_reasoning_content()
+  let (started_at_ms, first_token_at_ms, stream_retries, stream_retry_reason) = self.take_request_telemetry()
   let session = self.append(
     session,
     Assistant(
-      AssistantMessage(response.content, tool_calls?, reasoning_content?),
+      AssistantMessage(
+        response.content,
+        tool_calls?,
+        reasoning_content?,
+        started_at_ms?,
+        first_token_at_ms?,
+        stream_retries?,
+        stream_retry_reason?,
+      ),
     ),
   )
   self.messages.push(
@@ -402,6 +426,24 @@ async fn AgentLoop::record_assistant(
     ),
   )
   session
+}
+
+///|
+/// Request timing and stream retry telemetry for the first durable record of a
+/// response. A replay or a second copy of an already recorded answer gets none.
+fn AgentLoop::take_request_telemetry(
+  self : Self,
+) -> (Int64?, Int64?, Int32?, String?) {
+  let started = self.request_started_ms
+  let first_token = self.request_first_token_ms
+  let count = self.request_stream_retries
+  let reason = self.request_retry_reason
+  self.request_started_ms = None
+  self.request_first_token_ms = None
+  self.request_stream_retries = 0
+  self.request_retry_reason = None
+  let retries = if count > 0 { (Some(count), reason) } else { (None, None) }
+  (started, first_token, retries.0, retries.1)
 }
 
 ///|
@@ -525,17 +567,27 @@ async fn AgentLoop::prepare_step(
 ///|
 async fn AgentLoop::chat(self : Self, step : Int32) -> @deepseek.ChatResponse {
   @emit.emit(AgentStep(step=step + 1))
+  let request_started_ms = @env.now().reinterpret_as_int64()
+  let mut first_token_at_ms : Int64? = None
+  let mut stream_retries : Int32 = 0
+  let mut retry_reason : String? = None
   let response = self.client.chat(
     self.messages,
     tools=self.tools.function_tools(),
     stream=StreamHandler(
       on_content_delta=delta => {
         if delta != "" {
+          if first_token_at_ms is None {
+            first_token_at_ms = Some(@env.now().reinterpret_as_int64())
+          }
           @emit.emit(AssistantDelta(content=delta))
         }
       },
       on_reasoning_delta=delta => {
         if delta != "" {
+          if first_token_at_ms is None {
+            first_token_at_ms = Some(@env.now().reinterpret_as_int64())
+          }
           @emit.emit(ReasoningDelta(content=delta))
         }
       },
@@ -543,11 +595,18 @@ async fn AgentLoop::chat(self : Self, step : Int32) -> @deepseek.ChatResponse {
       // the failed attempt's live preview and show the retry; nothing is
       // appended to the session and no tool reruns.
       on_retry=(attempt, max_attempts, reason) => {
+        stream_retries += 1
+        retry_reason = Some(reason)
+        first_token_at_ms = None
         @emit.emit(StreamRetry(attempt~, max_attempts~, reason~))
       },
     ),
   )
   self.unrecorded_usage = Some(response.usage)
+  self.request_started_ms = Some(request_started_ms)
+  self.request_first_token_ms = first_token_at_ms
+  self.request_stream_retries = stream_retries
+  self.request_retry_reason = retry_reason
   response.log_and_reasoning_content()
 }
 
@@ -1306,9 +1365,20 @@ async fn AgentLoop::continue_into_goal_check(
     let session = if keep_only_when_compacted {
       session
     } else {
+      let (started_at_ms, first_token_at_ms, stream_retries, stream_retry_reason
+      ) = self.take_request_telemetry()
       self.append(
         session,
-        Assistant(AssistantMessage(kept_answer, reasoning_content?)),
+        Assistant(
+          AssistantMessage(
+            kept_answer,
+            reasoning_content?,
+            started_at_ms?,
+            first_token_at_ms?,
+            stream_retries?,
+            stream_retry_reason?,
+          ),
+        ),
       )
     }
     // Same lossless-steering rule as the yield path: input queued during
@@ -1329,6 +1399,11 @@ async fn AgentLoop::continue_into_goal_check(
   // result, so it is re-kept only when a checkpoint just covered it; the
   // no-tool arm's answer exists nowhere else and is always kept.
   let session = if !keep_only_when_compacted || at_ceiling {
+    let (started_at_ms, first_token_at_ms, stream_retries, stream_retry_reason) = if keep_only_when_compacted {
+      (None, None, None, None)
+    } else {
+      self.take_request_telemetry()
+    }
     let session = self.append(
       session,
       Assistant(
@@ -1336,6 +1411,10 @@ async fn AgentLoop::continue_into_goal_check(
           kept_answer,
           reasoning_content?,
           is_replay=keep_only_when_compacted,
+          started_at_ms?,
+          first_token_at_ms?,
+          stream_retries?,
+          stream_retry_reason?,
         ),
       ),
     )
@@ -1448,6 +1527,12 @@ async fn AgentLoop::finish_turn(
       // Keep the response's reasoning on the converted message: Kimi
       // requires preserved reasoning_content on historical assistant
       // messages, and this answer is history now.
+      let (started_at_ms, first_token_at_ms, stream_retries, stream_retry_reason
+      ) = if answer_already_durable {
+        (None, None, None, None)
+      } else {
+        self.take_request_telemetry()
+      }
       let session = self.append(
         session,
         Assistant(
@@ -1455,6 +1540,10 @@ async fn AgentLoop::finish_turn(
             answer,
             reasoning_content?,
             is_replay=answer_already_durable,
+            started_at_ms?,
+            first_token_at_ms?,
+            stream_retries?,
+            stream_retry_reason?,
           ),
         ),
       )
@@ -1485,9 +1574,19 @@ async fn AgentLoop::finish_turn(
   // Assistant before the terminal; a completion tool already has the response's
   // Assistant/tool-call event, so its answer needs only the terminal seal.
   let session = if !answer_already_durable {
+    let (started_at_ms, first_token_at_ms, stream_retries, stream_retry_reason) = self.take_request_telemetry()
     self.append(
       session,
-      Assistant(AssistantMessage(answer, reasoning_content?)),
+      Assistant(
+        AssistantMessage(
+          answer,
+          reasoning_content?,
+          started_at_ms?,
+          first_token_at_ms?,
+          stream_retries?,
+          stream_retry_reason?,
+        ),
+      ),
     )
   } else {
     session

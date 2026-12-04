@@ -69,3 +69,34 @@ async fn save_export(
   let open_code = @platform.open_path(path) catch { _ => -1 }
   { path: Some(path), opened: open_code == 0, }
 }
+
+///|
+/// Register one run on the desktop's loopback trajectory HTTP server and return
+/// its URL so OpenSeek's built-in browser tab opens live updates and `.out`
+/// job navigation.
+async fn open_session_trajectory(
+  state : @api.ApiState,
+  payload : @protocol.SessionTrajectoryPayload,
+) -> @protocol.SessionExportReply {
+  let target = state.manager().resolve_trajectory_target(payload) catch {
+      error => {
+        if @xlog.error() is Some(event) {
+          event
+          ..write_object_begin()
+          ..write_object_field("event", "session_trajectory_capture_failed")
+          ..write_object_field("session", payload.session)
+          ..write_object_field("workspace", payload.workspace)
+          ..write_object_field("error", "\{error}")
+          .write_object_end()
+        }
+        raise @host.HostError("could not resolve trajectory target: \{error}")
+      }
+    }
+  guard active_trajectory_server.val is Some(server) && server.alive else {
+    raise @host.HostError(
+      "could not open trajectory: local trajectory server is unavailable",
+    )
+  }
+  server.register(target)
+  { path: Some("\{server.origin()}/\{payload.browser_hash()}"), opened: false, }
+}

@@ -46,6 +46,7 @@ pub(all) struct State {
   follow : Bool
   clipped : Bool
   control_error : String?
+  trajectory_error : String?
   stopping : Bool
 }
 
@@ -76,6 +77,7 @@ pub fn State::empty() -> State {
     follow: true,
     clipped: false,
     control_error: None,
+    trajectory_error: None,
     stopping: false,
   }
 }
@@ -95,6 +97,11 @@ pub(all) enum Msg {
   Stopped(Int32, (String, String), Result[@protocol.JobStopReply, String])
   /// Open a subagent job's own session; the shell handles it.
   OpenSession(String)
+  /// Open the run's trajectory waterfall in the browser, optionally focused on
+  /// one job id and start timestamp; the shell handles it.
+  OpenTrajectory(String?, Int64?)
+  /// Record a failure opening the trajectory snapshot so the user sees it.
+  TrajectoryFailed(String)
 }
 
 ///|
@@ -208,9 +215,17 @@ pub fn reconcile(
   state : State,
   owner : Owner?,
   watch : Watch,
+  focus? : (String, String),
 ) -> (@cmd.Cmd, State) {
   if state.owner != owner {
-    let state = { ..State::empty(), owner, watch, epoch: state.epoch + 1, }
+    let state = {
+      ..State::empty(),
+      owner,
+      watch,
+      epoch: state.epoch + 1,
+      selected: focus,
+      history_expanded: focus is Some(_),
+    }
     return request_list(emit, state, 0)
   }
   if state.watch != watch {
@@ -218,6 +233,11 @@ pub fn reconcile(
       ..state,
       watch,
       epoch: state.epoch + 1,
+      selected: match focus {
+        Some(_) => focus
+        None => state.selected
+      },
+      history_expanded: state.history_expanded || focus is Some(_),
       listing: false,
       reading: false,
       reading_state: None,
@@ -256,10 +276,13 @@ pub fn update(
   state : State,
 ) -> (@cmd.Cmd, State) {
   match msg {
-    // The shell opens the session; nothing changes here.
-    OpenSession(_) => (@cmd.none, state)
+    // The shell opens the session or trajectory; clear any prior launch error.
+    OpenSession(_) | OpenTrajectory(_, _) =>
+      (@cmd.none, { ..state, trajectory_error: None, })
+    TrajectoryFailed(error) =>
+      (@cmd.none, { ..state, trajectory_error: Some(error), })
     Poll => {
-      let state = { ..state, read_budget: 4, }
+      let state = { ..state, read_budget: 4, trajectory_error: None, }
       let (list, state) = request_list(emit, state, 0)
       let (read, state) = if (state.follow || selected_terminal(state)) &&
         state.read_error is None {
@@ -314,8 +337,9 @@ pub fn update(
           if reply.selected is Some(view) {
             upsert_job(jobs, view)
           }
-          let selected = match state.selected {
-            Some(_) => state.selected
+          let prev_selected = state.selected
+          let selected = match prev_selected {
+            Some(_) => prev_selected
             None =>
               jobs
               .iter()
@@ -329,7 +353,6 @@ pub fn update(
           } else {
             reply.next_offset
           }
-          let changed = selected != state.selected
           let state = {
             ..state,
             jobs,
@@ -339,7 +362,15 @@ pub fn update(
             warnings: reply.errors,
             next_offset,
           }
-          if changed {
+          let needs_initial_read = selected != prev_selected ||
+            (
+              selected is Some(_) &&
+              state.cursor is None &&
+              !state.reading &&
+              state.read_error is None &&
+              selected_job(state) is Some(_)
+            )
+          if needs_initial_read {
             request_read(emit, state)
           } else {
             (@cmd.none, state)
@@ -367,7 +398,17 @@ pub fn update(
         control_error: None,
         stopping: false,
       }
-      request_read(emit, state)
+      if selected_job(state) is Some(_) {
+        request_read(emit, state)
+      } else if state.listing {
+        request_list(
+          emit,
+          { ..state, epoch: state.epoch + 1, listing: false, },
+          0,
+        )
+      } else {
+        request_list(emit, state, 0)
+      }
     }
     Read(epoch, serial, result) => {
       guard epoch == state.epoch && serial == state.read_serial else {

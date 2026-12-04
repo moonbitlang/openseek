@@ -68,6 +68,16 @@ that arrives after the account changed opens nothing.
 source fields for remote/browser downloads. `session.snapshot_save` saves a
 client-rendered Cloud download through the window.
 
+`session.trajectory` registers the selected run on the desktop's loopback
+trajectory HTTP bridge (`http://127.0.0.1:<port>/`) and returns
+`{path, opened: false}` so OpenSeek's built-in browser dock opens and reuses
+`#t=<session>` with live `watch` polling, direct `Jobs ↗` navigation into
+Desktop's Background Jobs dock (`JobRequested`), and `↗` session log navigation
+without loading `.out` files into browser memory or writing multi-MiB temporary
+HTML files. Offline self-contained snapshots remain available via **Export
+conversation → Download** (`session.export` / `session.snapshot`) and CLI
+`inspect --export`.
+
 `session.share` is available to both transports and requires
 `{generation,source,idempotency_key,authorization}`. Only the native window
 may choose local account authority; device channels require an upload grant.
