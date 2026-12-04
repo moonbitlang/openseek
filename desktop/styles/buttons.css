@@ -24,11 +24,6 @@
     padding: 0.25em 0.75em;
   }
 
-  &:focus-visible {
-    outline: 2px solid var(--color-focus-ring);
-    outline-offset: 2px;
-  }
-
   &:not(:disabled):hover {
     border-color: var(--button-hover-border-color);
     background: var(--button-hover-background);

@@ -1,6 +1,6 @@
 
 * {
-  outline: none;
+  outline: none !important;
   box-sizing: border-box;
 }
 

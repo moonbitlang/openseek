@@ -188,7 +188,6 @@
   gap: var(--space-4);
 }
 .downloads-row:hover { background-image: var(--hover-layer); }
-.downloads-row:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 .downloads-action {
   display: inline-flex;
   align-items: center;

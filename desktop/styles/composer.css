@@ -162,11 +162,6 @@
   }
 }
 
-.composer :is(button, a, summary):focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
 .composer-input {
   position: relative;
   display: flex;
@@ -501,10 +496,6 @@
 .queued-input-action.active {
   background-color: var(--color-hover-subtle);
   color: var(--color-accent);
-}
-.queued-input-action:focus-visible {
-  outline: 1px solid var(--color-focus-ring);
-  outline-offset: 1px;
 }
 
 .composer textarea,

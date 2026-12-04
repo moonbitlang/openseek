@@ -373,7 +373,6 @@ button.archived-chat-open:hover .archived-chat-title {
   bottom: 0;
 }
 
-.skills-tab:focus-visible { outline: 2px solid var(--color-focus-ring); }
 .skills-tab-count { color: var(--color-text-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
 .skills-toolbar .search-field { flex: 1 1 12rem; }
 .skills-toolbar > .setting-select { width: min(100%, 11em); }
@@ -503,8 +502,6 @@ button.archived-chat-open:hover .archived-chat-title {
   border-radius: var(--radius-surface);
 }
 
-.skill-row:has(.skill-summary:focus-visible) { outline: 2px solid var(--color-focus-ring); }
-
 .skill-actions {
   display: flex;
   align-items: center;
@@ -525,11 +522,6 @@ button.archived-chat-open:hover .archived-chat-title {
   height: 32px;
   padding: 0;
   flex-shrink: 0;
-}
-
-.skill-menu-trigger:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
 }
 
 .skill-menu-trigger > .icon {

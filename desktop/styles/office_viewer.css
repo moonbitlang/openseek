@@ -1101,7 +1101,7 @@
   .office-presentation-layout { grid-template-columns: 92px minmax(0, 1fr); }
 }
 /* Citation targets are independent of text/cell selection and Agent feedback.
-   `!important` keeps the citation outline above element-level cell focus/selection rules. */
+   `!important` overrides the global `* { outline: none !important; }` reset in base.css. */
 #openseek-office-surface .office-citation-target:is(td, .page, .pptx-slide) {
   outline: 3px solid #e8a020 !important;
   outline-offset: -3px;

@@ -473,10 +473,6 @@
 .empty-project-trigger.open {
   color: var(--color-accent);
 }
-.empty-project-trigger:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
 /* Reuse the select-menu frame without its floating shadow in the transcript. */
 .empty-project-menu {
   --empty-project-menu-gap: var(--space-5);
@@ -560,11 +556,6 @@
 }
 .empty-project-option.selected {
   background-color: var(--color-bg-subtle);
-}
-.empty-project-option:focus-visible,
-.empty-project-new:focus-visible {
-  outline: 1px solid var(--color-focus-ring);
-  outline-offset: -1px;
 }
 .empty-project-option-icon {
   display: grid;
@@ -710,10 +701,6 @@
 .message-copy:hover:not(:disabled) {
   background-image: var(--hover-layer);
   color: var(--color-text-primary);
-}
-.message-copy:focus-visible {
-  outline: 1px solid var(--color-focus-ring);
-  outline-offset: 1px;
 }
 .codicon-markdown::before {
   content: "\eb1d";
@@ -1018,10 +1005,6 @@
 .msg-content.markdown :is(a, button).citation-link:hover {
   color: var(--color-accent);
 }
-.msg-content.markdown .citation-link:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
 .msg-content.markdown .citation-sources {
   margin-top: 1.2em;
   font-size: var(--font-size-sm);
@@ -1051,10 +1034,6 @@
 }
 .msg-content.markdown .citation-sources[open] > .citation-sources-heading {
   margin-bottom: var(--space-5);
-}
-.msg-content.markdown .citation-sources-heading:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
 }
 .msg-content.markdown .citation-sources-count {
   min-width: 18px;
@@ -1163,10 +1142,6 @@
   border-radius: var(--radius-pill);
   content: "";
 }
-.msg-content.markdown .citation-source:has(:focus-visible) {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
 .msg-content.markdown .citation-source-copy > p:first-child > :is(a, button.file-link):first-child:hover {
   color: var(--color-accent);
   text-decoration: underline;
@@ -1243,11 +1218,6 @@
   color: var(--color-text-primary);
   font: inherit;
   cursor: pointer;
-}
-.msg-content.markdown .chat-artifact-context:hover,
-.msg-content.markdown .chat-artifact-context:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
 }
 .workspace-file-card {
   display: flex;
@@ -2057,11 +2027,6 @@
 }
 .minimal-activity-summary:hover {
   color: var(--color-text-primary);
-}
-.minimal-activity-summary:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 4px;
-  border-radius: var(--radius-control);
 }
 .minimal-call-list,
 .minimal-process-body {

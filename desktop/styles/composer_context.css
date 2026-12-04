@@ -469,11 +469,6 @@
   flex-shrink: 0;
 }
 
-.user-question-card :is(.icon-button, .user-question-option):focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
 .user-question-error {
   margin-top: var(--space-4);
   color: var(--color-danger);

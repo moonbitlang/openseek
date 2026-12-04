@@ -77,10 +77,6 @@
   color: var(--color-text-primary);
   box-shadow: 0 0 0 1px var(--color-seam);
 }
-.sidebar-mode-option:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
 
 .sidebar-main {
   display: grid;
@@ -206,11 +202,6 @@
   text-align: start;
   cursor: pointer;
 }
-.conversation-open:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-  border-radius: var(--radius-control);
-}
 /* The title edited in place: the field takes the title's own box and type,
    so the text does not move when editing starts. */
 .conversation-row.renaming {
@@ -224,8 +215,6 @@
   border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: inherit;
-  outline: 1px solid var(--color-accent-border);
-  outline-offset: 2px;
 }
 .conversation-row:hover {
   /* The action fade needs the same opaque endpoint as the row underneath. */
@@ -521,12 +510,6 @@
   .workspace-chevron {
     transition: none;
   }
-}
-.workspace-disclosure:focus-visible,
-.project-show-more:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: -2px;
-  border-radius: var(--radius-control);
 }
 .workspace-row.active {
   color: var(--color-text-secondary);
@@ -1124,10 +1107,6 @@
 .sidebar-tool-button:disabled {
   cursor: default;
   opacity: 0.5;
-}
-.sidebar-tool-button:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
 }
 .sidebar-search input {
   min-width: 0;
