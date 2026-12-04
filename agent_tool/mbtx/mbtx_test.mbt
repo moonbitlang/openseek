@@ -852,16 +852,11 @@ async test "a scratch lab is writable while workspace source stays denied" {
 }
 
 ///|
-/// A worker's SNIPPET is bound like every other: it writes nothing in the tree,
-/// its own worktree included. A worker does write source — through `edit` and
-/// `write`, and through the moon commands it spawns, which are children and so
-/// outside this policy. `moon fmt` on its own files keeps working.
-///
-/// The sibling denial is the half that is load-bearing here, and it now holds
-/// on every platform rather than only where `sandbox-exec` does. The kernel
-/// profile still governs what those CHILD processes may touch; that is pinned
-/// in `internal/sandbox/worker_profile_test.mbt`.
-async test "a worker's snippet writes neither its own tree nor a sibling's" {
+/// A worker's snippet may write and delete inside its own worktree (`worker_root`),
+/// while sibling worktrees remain denied by moonrun's policy on every platform.
+/// The kernel profile still governs what spawned child processes may touch; that
+/// is pinned in `internal/sandbox/worker_profile_test.mbt`.
+async test "a worker's snippet writes its own tree but not a sibling's" {
   @vfs.with_tmpdir(prefix="mbtx-worker-repo-", repo => {
     let common_git = "\{repo}/.git"
     let worker = "\{repo}/wt-1"
@@ -872,6 +867,11 @@ async test "a worker's snippet writes neither its own tree nor a sibling's" {
     @fs.write_text(
       "\{worker}/mine.mbt",
       "fn mine() -> Int { 1 }\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      "\{worker}/obsolete.txt",
+      "bye\n",
       create_mode=CreateOrTruncate,
     )
     @fs.write_text(
@@ -901,25 +901,30 @@ async test "a worker's snippet writes neither its own tree nor a sibling's" {
       #|    @fs.write_text("mine.mbt", "fn mine() -> Int { 11 }\n", create_mode=CreateOrTruncate)
       #|    true
       #|  } catch { _ => false }
+      #|  let removed = try {
+      #|    @fs.remove("obsolete.txt")
+      #|    true
+      #|  } catch { _ => false }
       #|  let theirs = try {
       #|    @fs.write_text("SIBLING/theirs.mbt", "// CLOBBERED\n", create_mode=CreateOrTruncate)
       #|    true
       #|  } catch { _ => false }
-      #|  @stdio.stdout.text.write("mine=\{mine} theirs=\{theirs}\n")
+      #|  @stdio.stdout.text.write("mine=\{mine} removed=\{removed} theirs=\{theirs}\n")
       #|}
     ).replace_all(old="SIBLING", new=sibling)
     let output = dispatch(definition, { "source": source })
-    assert_true(output.content.contains("mine=false"))
-    assert_true(output.content.contains("theirs=false"))
-    // Untouched on disk, not merely reported as denied — both trees.
+    assert_true(output.content.contains("mine=true"), msg=output.content)
+    assert_true(output.content.contains("removed=true"), msg=output.content)
+    assert_true(output.content.contains("theirs=false"), msg=output.content)
+    assert_true(@fs.read_text("\{worker}/mine.mbt").contains("-> Int { 11 }"))
+    assert_false(@fs.exists("\{worker}/obsolete.txt"))
     assert_true(@fs.read_text("\{sibling}/theirs.mbt").contains("fn theirs"))
-    assert_true(@fs.read_text("\{worker}/mine.mbt").contains("-> Int { 1 }"))
   })
 }
 
 ///|
-/// Only the main agent gets the workspace grant, so even a data file is refused.
-async test "read-only and worker snippets write no workspace file at all" {
+/// Read-only roles get no workspace grant, so even a data file is refused.
+async test "read-only snippets write no workspace file at all" {
   @vfs.with_tmpdir(prefix="mbtx-roles-", repo => {
     let ws = "\{repo}/wt-1"
     @fs.mkdir(ws)
@@ -935,21 +940,10 @@ async test "read-only and worker snippets write no workspace file at all" {
       #|  } catch { _ => false }
       #|  println("data=\{wrote}")
       #|}
-    let real = @fs.realpath(ws)
-    for
-      definition in [
-        @mbtx.definition(workspace_root=ws, read_only=true),
-        @mbtx.definition(workspace_root=ws, worker_sandbox={
-          deny_roots: [@fs.realpath(repo)],
-          worker_root: real,
-          worker_admin_dir: None,
-          git_index: None,
-        }),
-      ] {
-      let output = dispatch(definition, { "source": source })
-      assert_true(output.content.contains("data=false"), msg=output.content)
-      assert_false(@fs.exists("\{ws}/data.json"))
-    }
+    let definition = @mbtx.definition(workspace_root=ws, read_only=true)
+    let output = dispatch(definition, { "source": source })
+    assert_true(output.content.contains("data=false"), msg=output.content)
+    assert_false(@fs.exists("\{ws}/data.json"))
   })
 }
 
