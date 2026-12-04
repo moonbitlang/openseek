@@ -6,6 +6,7 @@ pub(all) enum AttachmentFailure {
   Image(@image_input.Failure)
   WorkspaceRequired
   ImagesUnsupported
+  Refused(String)
 }
 
 ///|
@@ -18,6 +19,14 @@ fn AttachmentFailure::text(
     Bridge(problem) => problem.text(locale)
     Image(failure) => failure.text(locale)
     ImagesUnsupported => @image_input.Failure::ImagesUnsupported.text(locale)
+    Refused(detail) =>
+      match locale {
+        English => "Could not attach file: \{detail}"
+        SimplifiedChinese => "无法添加附件：\{detail}"
+        TraditionalChinese => "無法新增附件：\{detail}"
+        Japanese => "ファイルを添付できません：\{detail}"
+        Spanish => "No se pudo adjuntar el archivo: \{detail}"
+      }
     WorkspaceRequired =>
       match locale {
         English => "Choose a workspace before attaching documents"

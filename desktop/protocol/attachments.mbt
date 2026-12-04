@@ -23,6 +23,7 @@ pub(all) enum PrepareAttachmentReply {
   WorkspaceAttachment(path~ : String)
   AttachmentUploadRequired(name~ : String)
   AttachmentImage(name~ : String, url~ : String)
+  AttachmentRefused(message~ : String)
 }
 
 ///|
@@ -122,6 +123,7 @@ pub impl FromJson for PrepareAttachmentReply with fn from_json(json, path) {
         name=object.required_string("name"),
         url=object.required_string("url"),
       )
+    "refused" => AttachmentRefused(message=object.required_string("message"))
     _ =>
       raise JsonDecodeError(
         (path.add_key("kind"), "unknown attachment preparation reply"),
@@ -137,6 +139,7 @@ pub impl ToJson for PrepareAttachmentReply with fn to_json(self) {
       { "kind": "upload_required", "name": name }
     AttachmentImage(name~, url~) =>
       { "kind": "image", "name": name, "url": url }
+    AttachmentRefused(message~) => { "kind": "refused", "message": message }
   }
 }
 

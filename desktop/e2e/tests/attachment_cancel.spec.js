@@ -59,6 +59,33 @@ test('native picker cancellation, failure, and delayed attachment preparation pr
   await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
 });
 
+test('markdown native selection becomes a workspace attachment', async ({ page }) => {
+  const app = await openNative(page, () => ({ path: '/workspace/notes.md' }),
+    () => ({ kind: 'reference', path: 'notes.md' }));
+  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await expect(page.locator('.mention-chip').filter({ hasText: 'notes.md' })).toBeVisible();
+  await expect(page.locator('#send')).toBeEnabled();
+  expect(app.requests.some(r => r.method === 'fs.prepare_attachment')).toBe(true);
+});
+
+test('backend attachment refusals show their reason without blocking the draft', async ({ page }) => {
+  const app = await openNative(page, () => ({ path: '/workspace/archive.zip' }),
+    () => ({ kind: 'refused', message: 'choose a supported document' }));
+  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not attach file: choose a supported document' })).toBeVisible();
+  await expect(page.locator('#send')).toBeEnabled();
+  expect(app.requests.some(r => r.method === 'fs.prepare_attachment')).toBe(true);
+});
+
+test('native picker failure shows an error without blocking the draft', async ({ page }) => {
+  const app = await openNative(page, () => { throw new Error('picker failed'); });
+  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'picker failed' })).toBeVisible();
+  await expect(page.locator('#send')).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
+  await expect(page.getByText('Reading attachments…', { exact: true })).toBeHidden();
+  expect(app.requests.some(r => r.method === 'fs.prepare_attachment')).toBe(false);
+});
 test('a rejected native image selection leaves the draft usable after the warning expires', async ({ page }) => {
   await openNative(page, () => ({ path: '/workspace/shot.png' }),
     () => ({ kind: 'image', name: 'shot.png', url: 'data:image/png;base64,YQ==' }));

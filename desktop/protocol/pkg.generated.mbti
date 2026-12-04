@@ -1740,6 +1740,7 @@ pub(all) enum PrepareAttachmentReply {
   WorkspaceAttachment(path~ : String)
   AttachmentUploadRequired(name~ : String)
   AttachmentImage(name~ : String, url~ : String)
+  AttachmentRefused(message~ : String)
 }
 pub fn PrepareAttachmentReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for PrepareAttachmentReply

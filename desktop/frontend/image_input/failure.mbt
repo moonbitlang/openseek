@@ -36,15 +36,15 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
     (Spanish, InvalidDocumentSize(name)) =>
       "El documento debe medir entre 1 B y 20 MiB: \{name}"
     (English, ImagesUnsupported) =>
-      "Images unsupported. Use PDF, DOCX, XLSX, or PPTX."
+      "This model does not support images. Choose PDF, DOCX, XLSX, PPTX or Markdown documents."
     (SimplifiedChinese, ImagesUnsupported) =>
-      "当前模型不支持图片，请用 PDF、DOCX、XLSX 或 PPTX。"
+      "当前模型不支持图片，请选择 PDF、DOCX、XLSX、PPTX 或 Markdown 文档。"
     (TraditionalChinese, ImagesUnsupported) =>
-      "目前模型不支援圖片，請用 PDF、DOCX、XLSX 或 PPTX。"
+      "目前模型不支援圖片，請選擇 PDF、DOCX、XLSX、PPTX 或 Markdown 文件。"
     (Japanese, ImagesUnsupported) =>
-      "画像非対応です。PDF、DOCX、XLSX、PPTX を選択してください。"
+      "このモデルは画像をサポートしていません。PDF、DOCX、XLSX、PPTX、Markdown の文書を選択してください。"
     (Spanish, ImagesUnsupported) =>
-      "Imágenes no admitidas. Usa PDF, DOCX, XLSX o PPTX."
+      "Este modelo no admite imágenes. Elige documentos PDF, DOCX, XLSX, PPTX o Markdown."
     (English, ImageTooLarge(name)) =>
       "Image exceeds \{max_image_mib} MiB: \{name}"
     (SimplifiedChinese, ImageTooLarge(name)) =>
@@ -61,14 +61,14 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
     (Japanese, EmptyImage(name)) => "画像が空です：\{name}"
     (Spanish, EmptyImage(name)) => "La imagen está vacía: \{name}"
     (English, UnsupportedFormat(name)) =>
-      "Unsupported format (use PNG, JPEG, WebP, GIF, PDF, DOCX, XLSX, PPTX): \{name}"
+      "Choose PNG, JPEG, WebP or GIF images, or PDF, DOCX, XLSX, PPTX or Markdown documents: \{name}"
     (SimplifiedChinese, UnsupportedFormat(name)) =>
-      "仅支持 PNG、JPEG、WebP、GIF、PDF、DOCX、XLSX、PPTX：\{name}"
+      "请选择 PNG、JPEG、WebP、GIF 图片或 PDF、DOCX、XLSX、PPTX、Markdown 文档：\{name}"
     (TraditionalChinese, UnsupportedFormat(name)) =>
-      "僅支援 PNG、JPEG、WebP、GIF、PDF、DOCX、XLSX、PPTX：\{name}"
+      "請選擇 PNG、JPEG、WebP、GIF 圖片或 PDF、DOCX、XLSX、PPTX、Markdown 文件：\{name}"
     (Japanese, UnsupportedFormat(name)) =>
-      "対応形式は PNG、JPEG、WebP、GIF、PDF、DOCX、XLSX、PPTX です：\{name}"
+      "PNG、JPEG、WebP、GIF の画像、または PDF、DOCX、XLSX、PPTX、Markdown の文書を選択してください：\{name}"
     (Spanish, UnsupportedFormat(name)) =>
-      "Formato no admitido (usa PNG, JPEG, WebP, GIF, PDF, DOCX, XLSX o PPTX): \{name}"
+      "Elige imágenes PNG, JPEG, WebP o GIF, o documentos PDF, DOCX, XLSX, PPTX o Markdown: \{name}"
   }
 }
