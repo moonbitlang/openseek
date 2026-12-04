@@ -6,7 +6,10 @@ fn main {
     @path.Path(executable).dirname().join(Path("openseek" + suffix)).to_string(),
   )
   let runtime_dir = @host.prepared_runtime_dir(executable)
+  let resources = @host.HostResources::from_path(
+    builtin_skills?=@host.bundled_builtin_skills(executable),
+  )
   let host_mcp = @mcp.Server([], version="ssh-1")
-  let state = @api.ApiState(engine~, runtime_dir?, host_mcp~)
+  let state = @api.ApiState(engine~, runtime_dir?, resources~, host_mcp~)
   @remote.serve_app_server(state, @stdio.stdin, @stdio.stdout)
 }

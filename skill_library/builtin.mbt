@@ -165,8 +165,14 @@ async fn load_bundled_manifest(
       } else {
       raise SkillsError("bundled skills manifest contains a malformed entry")
     }
+    let valid_version = try {
+      ignore(@registry.parse_version(version))
+      true
+    } catch {
+      _ => false
+    }
     guard valid_slug(slugify(module_name)) &&
-      !version.is_empty() &&
+      valid_version &&
       digest.has_prefix("sha256:") else {
       raise SkillsError(
         "bundled skills manifest contains an invalid entry for \{module_name}",
@@ -229,6 +235,64 @@ pub async fn BuiltinSkills::install(
 }
 
 ///|
+async fn BuiltinSkills::sync_entry(
+  self : BuiltinSkills,
+  identity : RegistrySkillIdentity,
+  manifest : Map[String, BundledSkillEntry],
+  before : Array[InstalledSkill],
+  bundled_dir : String,
+  library_dir : String,
+  on_changed : (() -> Unit)?,
+) -> Unit {
+  let mut target_version : String? = None
+  try {
+    guard manifest.get(identity.module_name) is Some(entry) else {
+      raise SkillsError("built-in skill is missing from the bundled manifest")
+    }
+    target_version = Some(entry.version)
+    if !should_install_bundled(
+        installed_version(before, identity),
+        entry.version,
+      ) {
+      self.clear_error(module_name=identity.module_name)
+      return
+    }
+    let archive = read_bundled_archive(bundled_dir, entry)
+    ignore(
+      install_archive(
+        module_name=identity.module_name,
+        version=entry.version,
+        archive~,
+        digest=entry.digest,
+        library_dir~,
+        mode=IfBundledNewer,
+        on_committed=() => {
+          self.clear_error(module_name=identity.module_name)
+          if on_changed is Some(callback) {
+            callback()
+          }
+        },
+      ),
+    )
+  } catch {
+    error => {
+      let already_satisfied = match target_version {
+        Some(version) => {
+          let current = installed_skills(library_dir~) catch { _ => [] }
+          !should_install_bundled(installed_version(current, identity), version)
+        }
+        None => false
+      }
+      if already_satisfied {
+        self.clear_error(module_name=identity.module_name)
+      } else {
+        self.record_error(identity, error, on_changed)
+      }
+    }
+  }
+}
+
+///|
 /// Synchronize built-in skills offline from a bundled `builtin-skills`
 /// directory into the local library. Existing disabled states are preserved,
 /// and newer versions installed manually from the registry are never
@@ -253,36 +317,8 @@ pub async fn BuiltinSkills::sync(
     }
   }
   for identity in self.entries {
-    try {
-      guard manifest.get(identity.module_name) is Some(entry) else {
-        raise SkillsError("built-in skill is missing from the bundled manifest")
-      }
-      if !should_install_bundled(
-          installed_version(before, identity),
-          entry.version,
-        ) {
-        self.clear_error(module_name=identity.module_name)
-        continue
-      }
-      let archive = read_bundled_archive(bundled_dir, entry)
-      ignore(
-        install_archive(
-          module_name=identity.module_name,
-          version=entry.version,
-          archive~,
-          digest=entry.digest,
-          library_dir~,
-          mode=IfBundledNewer,
-          on_committed=() => {
-            self.clear_error(module_name=identity.module_name)
-            if on_changed is Some(callback) {
-              callback()
-            }
-          },
-        ),
-      )
-    } catch {
-      error => self.record_error(identity, error, on_changed)
-    }
+    self.sync_entry(
+      identity, manifest, before, bundled_dir, library_dir, on_changed,
+    )
   }
 }

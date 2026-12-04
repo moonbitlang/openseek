@@ -459,3 +459,46 @@ async test "setup installs bundled built-in skills offline, preserves disablemen
   }
   assert_eq(proton.source, Some("moonbit-community/proton@0.2.0"))
 }
+
+///|
+async test "setup installs bundled built-in skills into a configured global library" {
+  if @async.platform is Windows {
+    return
+  }
+  let home = @fs.tmpdir(prefix="openseek-setup-custom-skills-")
+  defer @fs.remove(home, recursive=true)
+  let source_cli = fixture_distribution(home)
+  let custom_library = home + "/custom-skills"
+  write_fixture_builtin_skills(home + "/download/builtin-skills", [
+    {
+      module_name: "moonbitlang/typst",
+      slug: "moonbitlang-typst",
+      version: "1.0.0",
+      skill_md: b"---\nname: typst\ndescription: Typeset PDFs.\n---\nTypst v1",
+    },
+    {
+      module_name: "moonbitlang/office-cli",
+      slug: "moonbitlang-office-cli",
+      version: "1.0.0",
+      skill_md: b"---\nname: office-cli\ndescription: Office CLI.\n---\nOffice v1",
+    },
+    {
+      module_name: "moonbit-community/proton",
+      slug: "moonbit-community-proton",
+      version: "0.2.0",
+      skill_md: b"---\nname: proton\ndescription: Desktop UI.\n---\nProton v0.2",
+    },
+  ])
+  install(
+    home,
+    source_cli,
+    skills_dir=custom_library,
+    available=isolated_available,
+    toolchain=fixture_toolchain,
+  )
+  assert_false(@fs.exists(home + "/.openseek/skills"))
+  assert_eq(
+    @skill_library.installed_skills(library_dir=custom_library).length(),
+    3,
+  )
+}

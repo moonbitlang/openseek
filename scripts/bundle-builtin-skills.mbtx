@@ -1,8 +1,8 @@
 ---
 import {
   "moonbit-community/skills@0.2.0/skills",
-  "moonbitlang/core/async/fs",
-  "moonbitlang/core/async/os_error",
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
 }
@@ -24,13 +24,13 @@ fn main {
     ClientError(message) => fail("skill registry error: \{message}")
   }
   let catalog_json = @json.parse(
-    @fs.read_text("skill_library/builtin_catalog.json"),
+    @fs.read_file("skill_library/builtin_catalog.json").text(),
   )
   guard catalog_json is Array(items) && !items.is_empty() else {
     fail("skill_library/builtin_catalog.json must be a non-empty JSON array")
   }
   let stage = @fs.tmpdir(prefix="openseek-builtin-skills-bundle-")
-  defer (@fs.remove(stage, recursive=true) catch { _ => () })
+  defer (@fs.rmdir(stage, recursive=true) catch { _ => () })
   let manifest_entries : Array[Json] = []
   for item in items {
     guard item is String(module_name) && !module_name.is_empty() else {
@@ -52,22 +52,13 @@ fn main {
     println("Bundled skill: \{module_name}@\{download.skill.version} \{digest}")
   }
   let manifest : Json = { "skills": Json::array(manifest_entries) }
-  @fs.write_text(
-    "\{stage}/manifest.json",
-    "\{manifest.stringify()}\n",
-    create_mode=CreateOrTruncate,
-  )
-  @fs.remove(output_dir, recursive=true) catch {
-    @os_error.OsError(NotFound, ..) => ()
-    error => raise error
+  @fs.write_file("\{stage}/manifest.json", "\{manifest.stringify()}\n")
+  if @fs.exists(output_dir) {
+    @fs.rmdir(output_dir, recursive=true)
   }
-  @fs.mkdir(output_dir, recursive=true, allow_existing=true)
+  @fs.mkdir(output_dir, recursive=true, allow_exist=true)
   for name in @fs.readdir(stage) {
-    @fs.write_binary(
-      "\{output_dir}/\{name}",
-      @fs.read_binary("\{stage}/\{name}"),
-      create_mode=CreateOrTruncate,
-    )
+    @fs.write_file("\{output_dir}/\{name}", @fs.read_file("\{stage}/\{name}"))
   }
 }
 

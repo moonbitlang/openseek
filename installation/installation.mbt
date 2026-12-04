@@ -138,6 +138,7 @@ async fn copy_tree(source : String, destination : String) -> Unit {
 async fn install(
   home : String,
   source_cli : String,
+  skills_dir? : String,
   available~ : async (String, Array[String]) -> Bool,
   toolchain~ : async (String) -> Unit,
 ) -> Unit {
@@ -178,7 +179,7 @@ async fn install(
     let builtins = @skill_library.BuiltinSkills()
     builtins.sync(
       bundled_dir=source_builtin_skills,
-      library_dir=root + "/skills",
+      library_dir=skills_dir.unwrap_or(root + "/skills"),
     )
     for err in builtins.errors() {
       @stdio.stderr.text.write(
@@ -272,7 +273,17 @@ pub async fn setup() -> Unit {
   guard home is Some(home) && @path.Path(home).is_absolute() else {
     fail("HOME (USERPROFILE on Windows) must name an absolute directory")
   }
-  install(home, @exe.current_exe(), available=usable, toolchain=install_moonbit)
+  let skills_dir = match @env.get_env_var("OPENSEEK_GLOBAL_SKILLS_DIR") {
+    Some(dir) if !dir.trim().is_empty() => Some(dir.trim().to_owned())
+    _ => None
+  }
+  install(
+    home,
+    @exe.current_exe(),
+    skills_dir?,
+    available=usable,
+    toolchain=install_moonbit,
+  )
   @stdio.stdout.text.write(
     "Installation complete. Add \{home}/.moon/bin and \{home}/.openseek/bin to PATH.\n",
   )

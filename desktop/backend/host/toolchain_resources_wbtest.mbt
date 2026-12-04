@@ -21,3 +21,20 @@ async test "desktop resource selection preserves missing tools and lazy export v
     _ => fail("missing export assets were accepted")
   }
 }
+
+///|
+async test "bundled_builtin_skills finds sibling distribution directory and ignores unbundled binaries" {
+  let root = @pathx.Path(@fs.tmpdir(prefix="host-bundled-skills-"))
+  defer @fs.remove(root.to_string(), recursive=true)
+  let bin = root.join("bin")
+  let exe = bin.join("openseek-app-server")
+  @fs.mkdir(bin.to_string(), recursive=true)
+  @fs.write_text(exe.to_string(), "")
+  assert_eq(bundled_builtin_skills(exe.to_string()), None)
+  let skills = root.join("builtin-skills")
+  @fs.mkdir(skills.to_string(), recursive=true)
+  assert_eq(
+    bundled_builtin_skills(exe.to_string()),
+    Some(@pathx.Path(@fs.realpath(skills.to_string())).normalize()),
+  )
+}

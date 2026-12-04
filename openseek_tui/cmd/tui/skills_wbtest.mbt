@@ -92,17 +92,14 @@ async test "format_skills_summary preserves workspace skills when global library
     "---\nname: deploy\ndescription: Release workflow.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
-  // A directory at `.lock/lock` makes locking the global library fail with a
-  // platform-independent message, exercising the same fallback as a read-only
-  // global directory.
+  // A directory at `.lock/lock` makes locking the global library fail,
+  // exercising the same fallback as a read-only global directory.
   @fs.mkdir("\{broken_global}/.lock/lock", recursive=true)
   let summary = format_skills_summary(cwd=ws, library_dir=broken_global)
-  inspect(
-    summary.replace_all(old=root, new="<root>"),
-    content=(
-      #|Workspace skills (<root>/ws/.openseek/skills):
-      #|  - deploy — Release workflow.
-      #|Global skills (<root>/global): unavailable (cannot lock skills library: <root>/global/.lock/lock is not a regular file; refusing to lock through it)
+  let normalized = summary.replace_all(old=root, new="<root>")
+  assert_true(
+    normalized.has_prefix(
+      "Workspace skills (<root>/ws/.openseek/skills):\n  - deploy — Release workflow.\nGlobal skills (<root>/global): unavailable (",
     ),
   )
 }

@@ -447,3 +447,76 @@ async test "manual installation clears its startup failure before on_committed r
     }
   }
 }
+
+///|
+async test "offline sync rejects non-SemVer bundled versions before writing sidecars" {
+  let root = @fs.tmpdir(prefix="builtin-bad-version-")
+  defer @fs.remove(root, recursive=true)
+  let lib = "\{root}/lib"
+  let bundle = "\{root}/bundle"
+  write_bundled_skills(bundle, [
+    {
+      module_name: "acme/widget",
+      version: "1.0",
+      archive: zip_of([("SKILL.md", skill_body)]),
+    },
+  ])
+  let builtins = test_builtins([widget_identity()])
+  builtins.sync(bundled_dir=bundle, library_dir=lib)
+  guard builtins.errors() is [error] else {
+    fail("expected manifest validation error for non-SemVer version")
+  }
+  assert_true(error.message.contains("invalid entry for acme/widget"))
+  assert_eq(installed_skills(library_dir=lib).length(), 0)
+}
+
+///|
+async test "offline sync rechecks concurrent installs before publishing errors" {
+  let root = @fs.tmpdir(prefix="builtin-concurrent-recheck-")
+  defer @fs.remove(root, recursive=true)
+  let lib = "\{root}/lib"
+  let bundle = "\{root}/bundle"
+  write_bundled_skills(bundle, [
+    {
+      module_name: "acme/widget",
+      version: "1.0.0",
+      archive: zip_of([("SKILL.md", skill_body)]),
+    },
+  ])
+  let manifest = load_bundled_manifest(bundle)
+  // Break the bundled archive so sync_entry fails when trying to install.
+  @fs.remove("\{bundle}/acme-widget.zip")
+  let identity = widget_identity()
+
+  // Simulate a concurrent manual install of a newer version after `before = []`.
+  ignore(
+    install_archive(
+      module_name="acme/widget",
+      version="2.0.0",
+      archive=@zip.read_all(zip_of([("SKILL.md", skill_body)])),
+      digest="sha256:0000",
+      library_dir=lib,
+      mode=Replace,
+      on_committed=() => (),
+    ),
+  )
+  let builtins = test_builtins([identity])
+  builtins.sync_entry(identity, manifest, [], bundle, lib, None)
+  assert_eq(builtins.errors(), [])
+
+  // If the concurrent install is still older than the bundled version, keep
+  // reporting the sync error.
+  ignore(
+    install_archive(
+      module_name="acme/widget",
+      version="0.9.0",
+      archive=@zip.read_all(zip_of([("SKILL.md", skill_body)])),
+      digest="sha256:0000",
+      library_dir=lib,
+      mode=Replace,
+      on_committed=() => (),
+    ),
+  )
+  builtins.sync_entry(identity, manifest, [], bundle, lib, None)
+  assert_eq(builtins.errors().length(), 1)
+}
