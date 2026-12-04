@@ -142,11 +142,7 @@ pub fn definition(
   // Per cache key, the generation a stopped build retired (see
   // `open_generation`). Session memory, deliberately: see there.
   let generations : Map[String, Int32] = Map([])
-  let workspace_writes = if read_only || worker_sandbox is Some(_) {
-    Denied
-  } else {
-    Allowed
-  }
+  let workspace_writes = if read_only { Denied } else { Allowed }
   // Deliberately NOT `concurrent_safe`: wasm builds for one session share
   // build directories (see `build_cache_root`), and a call copies its program
   // out of the shared directory only after its own build returns. Two calls
@@ -1074,10 +1070,10 @@ async fn execute(
 ///|
 /// What a snippet may write in the workspace, decided once per role.
 priv enum WorkspaceWrites {
-  /// Read-only roles, and workers (a whole-tree grant would ignore their write
-  /// scope's allowed paths).
+  /// Read-only roles: snippets cannot write workspace files.
   Denied
-  /// The main agent: the workspace root is writable.
+  /// Writable roles (the main agent and workers): the workspace root is
+  /// writable.
   Allowed
 }
 
