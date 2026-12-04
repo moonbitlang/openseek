@@ -288,11 +288,7 @@ pub fn permission_dialog(
       @html.form(
         method_="dialog",
         @rui.dialog_footer([
-          @ui.button(
-            variant=Secondary,
-            type_="submit",
-            ui(locale, CancelLabel),
-          ),
+          @ui.button(variant=Secondary, type_="submit", ui(locale, CancelLabel)),
           @ui.button(
             variant=Danger,
             on_click=dispatch(ConfirmFullAccess),

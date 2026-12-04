@@ -1491,14 +1491,8 @@ fn settings_followup_row(
         menu,
         id="followup-behavior-select",
         options=[
-          @select.ViewOption(
-            value="steer",
-            label=@settings.text(locale, Steer),
-          ),
-          @select.ViewOption(
-            value="queue",
-            label=@settings.text(locale, Queue),
-          ),
+          @select.ViewOption(value="steer", label=@settings.text(locale, Steer)),
+          @select.ViewOption(value="queue", label=@settings.text(locale, Queue)),
         ],
         selected=behavior.wire(),
         aria_label=@settings.text(locale, Followup),
@@ -1569,7 +1563,9 @@ fn settings_general_group(
           ],
           selected=if model.minimal_transcript { "minimal" } else { "detail" },
           aria_label=@settings.text(locale, TranscriptView),
-          change=dispatch.map(value => MinimalTranscriptChanged(value == "minimal")),
+          change=dispatch.map(value => {
+            MinimalTranscriptChanged(value == "minimal")
+          }),
         ),
       ],
       desc=@settings.text(locale, TranscriptViewDescription),
@@ -1622,10 +1618,7 @@ fn settings_general_group(
               value="light",
               label=@settings.text(locale, Light),
             ),
-            @select.ViewOption(
-              value="dark",
-              label=@settings.text(locale, Dark),
-            ),
+            @select.ViewOption(value="dark", label=@settings.text(locale, Dark)),
           ],
           selected=model.theme.wire(),
           aria_label=@settings.text(locale, Theme),
@@ -1643,10 +1636,7 @@ fn settings_general_group(
           id="font-size-select",
           options=[
             for size in AppFontSizeMinPixels..<=AppFontSizeMaxPixels => {
-              @select.ViewOption(
-                value=size.to_string(),
-                label="\{size}px",
-              )
+              @select.ViewOption(value=size.to_string(), label="\{size}px")
             }
           ],
           selected=model.app_font_size

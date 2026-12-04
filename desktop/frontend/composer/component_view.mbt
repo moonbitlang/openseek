@@ -614,14 +614,8 @@ fn Entry::followup_menu(
         {
           label: ui(locale, ThisMessage),
           options: [
-            @select.ViewOption(
-              value="steer",
-              label=ui(locale, SteerNowLabel),
-            ),
-            @select.ViewOption(
-              value="queue",
-              label=ui(locale, QueueNextLabel),
-            ),
+            @select.ViewOption(value="steer", label=ui(locale, SteerNowLabel)),
+            @select.ViewOption(value="queue", label=ui(locale, QueueNextLabel)),
           ],
         },
       ],

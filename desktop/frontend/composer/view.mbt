@@ -181,10 +181,8 @@ fn WorktreeControl::render(
 ) -> @html.Html {
   ignore(locale)
   let (active, label, title) = match self.choice {
-    LocalCheckout =>
-      (false, ui(locale, LocalLabel), ui(locale, LocalHint))
-    FreshWorktree =>
-      (true, ui(locale, WorktreeLabel), ui(locale, WorktreeHint))
+    LocalCheckout => (false, ui(locale, LocalLabel), ui(locale, LocalHint))
+    FreshWorktree => (true, ui(locale, WorktreeLabel), ui(locale, WorktreeHint))
     BoundWorktree(name) =>
       (true, name, dynamic_text(locale, DWorktree(name.to_string())))
   }

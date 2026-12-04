@@ -175,10 +175,7 @@ fn dialog_contents(
           emit,
           id="workspace-default-mode-select",
           options=[
-            @select.ViewOption(
-              value="local",
-              label=ui(locale, LocalLabel),
-            ),
+            @select.ViewOption(value="local", label=ui(locale, LocalLabel)),
             @select.ViewOption(
               value="worktree",
               label=ui(locale, WorktreeLabel),
@@ -233,14 +230,8 @@ fn dialog_contents(
           options=[
             @select.ViewOption(value="5", label=ui(locale, FiveSeconds)),
             @select.ViewOption(value="10", label=ui(locale, TenSeconds)),
-            @select.ViewOption(
-              value="30",
-              label=ui(locale, ThirtySeconds),
-            ),
-            @select.ViewOption(
-              value="60",
-              label=ui(locale, SixtySeconds),
-            ),
+            @select.ViewOption(value="30", label=ui(locale, ThirtySeconds)),
+            @select.ViewOption(value="60", label=ui(locale, SixtySeconds)),
           ],
           selected=submodule_checkout_timeout_seconds.to_string(),
           aria_label=ui(locale, SubmoduleTimeout),

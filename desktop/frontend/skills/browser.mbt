@@ -322,10 +322,7 @@ fn list_page(
           },
           if !state.query.is_blank() ||
             (!discover && !(state.filter is AllSkills)) {
-            @ui.button(
-              on_click=emit(ClearFilters),
-              ui(locale, Clear),
-            )
+            @ui.button(on_click=emit(ClearFilters), ui(locale, Clear))
           } else {
             @html.nothing
           },
