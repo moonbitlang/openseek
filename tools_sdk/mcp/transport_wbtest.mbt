@@ -15,6 +15,13 @@ test "missing malformed and incompatible capabilities fail before I/O" {
     }
     assert_true(rejected)
   }
+  let unavailable = try {
+    ignore(decode_handoff(Some("{\"version\":1,\"available\":false}")))
+    ""
+  } catch {
+    TransportError(message) => message
+  }
+  assert_eq(unavailable, NO_HOST)
 }
 
 ///|

@@ -1,0 +1,38 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek_tools/internal/transport"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const DefaultTimeoutMs : Int32 = 125000
+
+pub fn decode_envelope(@json.Json, label~ : String) -> Envelope raise TransportError
+
+pub fn decode_handoff(String?, invalid~ : String) -> Handoff? raise TransportError
+
+pub async fn post(String, String, @json.Json, label~ : String, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json raise TransportError
+
+// Errors
+pub suberror TransportError {
+  TransportError(String)
+}
+
+// Types and methods
+pub struct Envelope {
+  content : String
+  is_error : Bool
+  data : @json.Json?
+  raw : @json.Json
+}
+
+pub struct Handoff {
+  url : String
+  token : String
+  raw : @json.Json
+}
+
+// Type aliases
+
+// Traits

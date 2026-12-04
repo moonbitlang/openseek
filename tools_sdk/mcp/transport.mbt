@@ -42,14 +42,14 @@ async fn send(request : Request) -> Reply raise TransportError {
 
 ///|
 fn decode_handoff(raw : String?) -> Capability raise TransportError {
-  guard raw is Some(raw) else { raise TransportError(NO_HOST) }
-  let json = @json.parse(raw) catch {
-    _ => raise TransportError("Invalid MCP host handoff")
+  let handoff = @transport.decode_handoff(
+    raw,
+    invalid="Invalid MCP host handoff",
+  ) catch {
+    @transport.TransportError(message) => raise TransportError(message)
   }
-  guard json is { "version": 1, "url": String(url), "token": String(token), .. } else {
-    raise TransportError("Invalid MCP host handoff")
-  }
-  { url, token, }
+  guard handoff is Some(handoff) else { raise TransportError(NO_HOST) }
+  { url: handoff.url, token: handoff.token, }
 }
 
 ///|
@@ -83,58 +83,26 @@ async fn post(
   url : String,
   token : String,
   request : Json,
-  timeout_ms~ : Int32 = 125000,
+  timeout_ms~ : Int32 = @transport.DefaultTimeoutMs,
 ) -> Reply raise TransportError {
-  // No retries: a lost response does not prove a call failed to execute.
-  async fn send() -> Json {
-    let client = @http.post_stream(url, headers={
-      "Authorization": "Bearer \{token}",
-      "Content-Type": "application/json",
-    })
-    defer client.close()
-    client.text.write_json(request)
-    let response = client.end_request()
-    guard response.code == 200 else {
-      raise TransportError(
-        "MCP host transport failed (HTTP \{response.code}); execution outcome may be unknown",
-      )
-    }
-    @json.parse(client.text.read_all())
-  }
-  // Caller cancellation always propagates.
-  let result = @async.with_timeout(timeout_ms, send) catch {
-    TransportError(_) as error => raise error
-    _ =>
-      raise TransportError(
-        "MCP host connection failed, timed out, or returned invalid JSON; execution outcome may be unknown",
-      )
+  let result = @transport.post(
+    url,
+    token,
+    request,
+    label="MCP host",
+    timeout_ms~,
+  ) catch {
+    @transport.TransportError(message) => raise TransportError(message)
   }
   decode_reply(result)
 }
 
 ///|
 fn decode_reply(result : Json) -> Reply raise TransportError {
-  guard result
-    is {
-      "version": 1,
-      "content": String(content),
-      "is_error": is_error_json,
-      ..
-    } else {
-    raise TransportError(
-      "Invalid MCP host response; execution outcome may be unknown",
-    )
+  let envelope = @transport.decode_envelope(result, label="MCP host") catch {
+    @transport.TransportError(message) => raise TransportError(message)
   }
-  let is_error = match is_error_json {
-    True => true
-    False => false
-    _ => raise TransportError("Invalid MCP host error flag")
-  }
-  let data = match result {
-    { "data": data, .. } => Some(data)
-    _ => None
-  }
-  let images = match result {
+  let images = match envelope.raw {
     { "images": Array(paths), .. } => {
       let images = []
       for path in paths {
@@ -148,5 +116,10 @@ fn decode_reply(result : Json) -> Reply raise TransportError {
     { "images": _, .. } => raise TransportError("Invalid MCP host image list")
     _ => []
   }
-  { content, is_error, data, images, }
+  {
+    content: envelope.content,
+    is_error: envelope.is_error,
+    data: envelope.data,
+    images,
+  }
 }
