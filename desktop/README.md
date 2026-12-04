@@ -1,4 +1,4 @@
-# SeekMoon
+# MoonBit 365
 
 A [Proton](https://github.com/moonbit-community/proton) + [Rabbita](https://mooncakes.io/docs/moonbit-community/rabbita) desktop client for the OpenSeek agent, written in MoonBit.
 
@@ -31,29 +31,6 @@ Inside them:
 The native `backend` and JS `frontend` modules both depend on the root
 `desktop` module. They do not depend on each other; backend packaging builds
 the frontend workspace member separately and consumes its generated bundle.
-
-## Rabbita UI
-
-- Prefer reusing existing `rui` components when building Rabbita UI. When a
-  matching component covers the required interaction, use it and its public
-  customization APIs for product-specific presentation.
-- Keep each `rui` component's internal interaction state owned by the component.
-  External application state updates must not overwrite or reset that internal
-  state. Pass application data and handle events through the component's public
-  API.
-- For shared app-owned UI primitives that `rui` does not cover (or where
-  OpenSeek carries a custom presentation contract), use `frontend/ui`
-  (`@ui.button`, `@ui.button_link`, `@ui.ghost_control`, `@ui.icon_button`,
-  `@ui.close_button`, `@ui.switch_control`, `@ui.switch_track`,
-  `@ui.menu_surface`, `@ui.segmented_control`, `@ui.segmented_option`,
-  `@ui.form_row`, `@ui.form_section`, `@ui.dialog_page`) and
-  `frontend/ui/select` (`@select.Control`). Do not hand-write raw
-  `class="button"`, `class="icon-button"`, duplicate switch tracks, or
-  one-off popover/segmented base styles in feature packages.
-- Shared primitive stylesheets live in `desktop/styles/` (`rui.css`,
-  `buttons.css`, `menu.css`, `select.css`, `forms.css`, `dialog.css`) and load
-  before feature stylesheets in `desktop/app.css`. Feature stylesheets should
-  only add layout or feature-specific overrides on top of those primitives.
 
 ## Importing conversations
 
@@ -183,11 +160,6 @@ conversation's background jobs and subagents.
 Showing it is a window preference kept across conversations and launches.
 When neither card has content, the overview takes no space. Cards appear
 automatically as content becomes available while the overview is enabled.
-Where the main pane has room for a 600px conversation beside it, the
-overview is a rail to the right of the transcript and the composer; where it
-does not — a narrow window, a wide sidebar, an open file panel — the same
-overview is a panel over the transcript's right edge that stops above the
-composer. The stylesheet decides between the two from the main pane's width.
 
 ## Local HTML previews
 
@@ -505,8 +477,6 @@ distributions plus a standalone esbuild executable and verifies their
 checked-in SHA-256 digests; every desktop and browser package copies the local
 outputs beside the frontend bundle, so end users never fetch Mermaid from a
 CDN.
-`viewer_theme.css` supplies the desktop-owned theme variables; the editor's
-reference-shell theme remains development-only.
 
 The file panel imports the pinned `Lampese/office-viewer` Mooncakes package.
 Existing `.docx`, `.xlsx`, and `.pdf` paths open in the file panel and are read
@@ -647,8 +617,6 @@ root: it loads the frontend straight from `_build`, the application's source
 CSS, and the generated xterm files under `desktop/target/web/`. Mermaid loads
 from the verified distribution staged under that same directory. Production
 copies those outputs into the fixed package resource tree.
-
-Desktop's shared design tokens are defined in [`styles/tokens.css`](styles/tokens.css).
 
 The launcher declares `desktop/` as Proton's development resource directory.
 The host derives the checkout HTML and the fixed native/debug engine from that
