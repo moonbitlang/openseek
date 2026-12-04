@@ -1174,8 +1174,8 @@ fn review_input(work : Work, change : Change) -> Json {
     $|Look for a reason to reject first; settle language questions with an experiment in your scratch lab. The first line of your answer must be exactly one of
     $|VERDICT: ACCEPT
     $|VERDICT: REJECT
-    $|followed by your reasoning. Cite each problem with its file, line and a short note.
-    $|End your answer with the validation summary described below. Include limitations even when accepting the change.
+    $|Then one short paragraph for the pull request: the decision, each problem with its file and line, and a limitation only when it bears on the decision. Do not retell the diff or the checks.
+    $|End your answer with the validation summary described below.
     $|\{ValidationSummaryInstructions}
   { "query": query, "hints": Guidance + "\n\n" + VerifyChange }
 }
