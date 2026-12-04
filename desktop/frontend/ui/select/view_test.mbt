@@ -1,14 +1,14 @@
 ///|
 test "selected option does not request a change command" {
   let requested_changes : Array[String] = []
-  let control = @select_control.Control(
+  let control = @select.Control(
     id="provider-select",
     groups=[
       {
         label: "Provider",
         options: [
-          @select_control.ViewOption(value="deepseek", label="DeepSeek"),
-          @select_control.ViewOption(value="custom", label="Custom URL"),
+          @select.ViewOption(value="deepseek", label="DeepSeek"),
+          @select.ViewOption(value="custom", label="Custom URL"),
         ],
       },
     ],
@@ -26,7 +26,7 @@ test "selected option does not request a change command" {
     }),
     title="Provider",
     aria_label="Provider",
-    presentation=@select_control.Setting,
+    presentation=@select.Setting,
   )
   ignore(control.render())
   @debug.assert_eq(requested_changes, ["custom"])

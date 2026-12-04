@@ -41,6 +41,19 @@ the frontend workspace member separately and consumes its generated bundle.
   External application state updates must not overwrite or reset that internal
   state. Pass application data and handle events through the component's public
   API.
+- For shared app-owned UI primitives that `rui` does not cover (or where
+  OpenSeek carries a custom presentation contract), use `frontend/ui`
+  (`@ui.button`, `@ui.button_link`, `@ui.ghost_control`, `@ui.icon_button`,
+  `@ui.close_button`, `@ui.switch_control`, `@ui.switch_track`,
+  `@ui.menu_surface`, `@ui.segmented_control`, `@ui.segmented_option`,
+  `@ui.form_row`, `@ui.form_section`, `@ui.dialog_page`) and
+  `frontend/ui/select` (`@select.Control`). Do not hand-write raw
+  `class="button"`, `class="icon-button"`, duplicate switch tracks, or
+  one-off popover/segmented base styles in feature packages.
+- Shared primitive stylesheets live in `desktop/styles/` (`rui.css`,
+  `buttons.css`, `menu.css`, `select.css`, `forms.css`, `dialog.css`) and load
+  before feature stylesheets in `desktop/app.css`. Feature stylesheets should
+  only add layout or feature-specific overrides on top of those primitives.
 
 ## Importing conversations
 

@@ -114,9 +114,10 @@ fn pdf_viewer_toolbar(
     ),
   ]
   controls.push(
-    @html.button(
-      type_="button",
-      class="icon-button pdf-capture-button",
+    @ui.icon_button(
+      ui(locale, PdfCapture),
+      @icons.icon(@icons.icon_device_camera),
+      class="pdf-capture-button",
       disabled=!ready || annotation_pending,
       title=ui(
         locale,
@@ -126,9 +127,7 @@ fn pdf_viewer_toolbar(
           PdfCapture
         },
       ),
-      attrs=@html.Attrs::build().aria_label(ui(locale, PdfCapture)),
       on_click=dispatch(PdfCaptureRequested),
-      @icons.icon(@icons.icon_device_camera),
     ),
   )
   if !state.office_query.is_empty() {
@@ -231,15 +230,14 @@ fn pdf_password_form(
         ),
       ]),
       @rui.dialog_footer([
-        @html.button(
-          type_="button",
-          class="button secondary",
+        @ui.button(
+          variant=Secondary,
           on_click=dispatch(PdfPasswordCancelled),
           ui(locale, CancelSelection),
         ),
-        @html.button(
+        @ui.button(
+          variant=Primary,
           type_="submit",
-          class="button primary",
           disabled=document.password.is_empty(),
           ui(locale, PdfUnlock),
         ),

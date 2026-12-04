@@ -659,11 +659,6 @@
   bottom: calc(100% + 6px);
   left: 0;
   width: min(420px, 100%);
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface);
-  background: var(--color-bg-surface);
-  box-shadow: var(--shadow-overlay);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   z-index: var(--z-menu);
@@ -800,31 +795,6 @@
 
 .composer-picker .custom-select-option {
   font-size: var(--font-size-sm);
-}
-
-.icon-button {
-  --icon-button-size: calc(var(--font-size-base) * 30 / 14);
-  display: grid;
-  place-items: center;
-  width: var(--icon-button-size);
-  min-width: var(--icon-button-size);
-  height: var(--icon-button-size);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-secondary);
-  padding: 0;
-  font-size: var(--font-size-lg);
-  line-height: var(--line-height-tight);
-  cursor: pointer;
-}
-.icon-button:not(:disabled):hover {
-  background-image: var(--hover-layer);
-}
-
-.icon-button.icon-button-compact {
-  --icon-button-size: calc(var(--font-size-base) * 24 / 14);
-  border-radius: var(--radius-control);
 }
 
 .composer-image {

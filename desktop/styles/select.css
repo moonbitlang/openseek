@@ -1,0 +1,159 @@
+/* Every app-owned select uses the same popup surface and option semantics.
+   Reusing one scoped anchor name gives each select a private positioning seam;
+   its top-layer menu escapes pane clipping without exposing unique CSS names
+   to callers. */
+.custom-select {
+  anchor-scope: --custom-select-trigger;
+  position: relative;
+  min-width: 0;
+}
+
+.custom-select-button {
+  anchor-name: --custom-select-trigger;
+  margin: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.custom-select-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.custom-select-menu {
+  position: fixed;
+  position-anchor: --custom-select-trigger;
+  position-visibility: anchors-visible;
+  position-area: block-end span-inline-end;
+  position-try-order: most-block-size;
+  position-try-fallbacks: flip-block;
+  inset: auto;
+  z-index: var(--z-menu);
+  /* 100% is the chosen position-area block, keeping overflow on one side of
+     the trigger instead of shifting the anchored box across it. */
+  max-height: min(360px, calc(100dvh - 24px), calc(100% - 12px));
+  margin: 6px 0 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain none;
+}
+
+.menu-surface.custom-select-menu {
+  background: var(--color-bg-select-option);
+}
+
+.custom-select-menu:popover-open,
+.custom-select-group,
+.menu-surface[data-slot="select-content"] > [data-slot="select-viewport"] {
+  display: grid;
+  gap: 2px;
+}
+
+.custom-select-group + .custom-select-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.custom-select-group-label,
+.custom-select-heading {
+  padding: 5px 9px 6px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.25;
+}
+
+.custom-select-option {
+  gap: 14px;
+  padding: 6px 9px;
+  line-height: 1.25;
+}
+
+.custom-select-option:has(> .custom-select-option-text) {
+  align-items: start;
+}
+
+.custom-select-option-label {
+  min-width: 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.custom-select-option-check {
+  display: grid;
+  place-items: center;
+  color: var(--color-accent);
+  line-height: inherit;
+  text-align: center;
+}
+
+.custom-select-option-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.custom-select-option-description {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.setting-select {
+  width: 100%;
+}
+
+/* Setting triggers use the same geometry even when RUI supplies inline defaults. */
+.setting-select-button {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: var(--space-4) !important;
+  width: 100%;
+  min-width: 0;
+  height: auto !important;
+  border-color: transparent !important;
+  border-radius: var(--radius-control-lg) !important;
+  --rui-control-base-bg: var(--color-bg-subtle) !important;
+  --rui-select-hover-bg: var(--hover-layer) var(--color-bg-subtle);
+  background-color: var(--color-bg-subtle);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5) !important;
+  font: inherit !important;
+  font-size: var(--font-size-md) !important;
+  line-height: 1.35 !important;
+  letter-spacing: -0.01em;
+  text-align: left;
+}
+
+.setting-select-button:is(.open, [data-state="open"]) {
+  --rui-control-bg: var(--hover-layer) var(--color-bg-subtle);
+  background-image: var(--hover-layer);
+}
+
+.setting-select-button:not(:disabled):hover {
+  background-image: var(--hover-layer);
+}
+
+.setting-select-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setting-select-chevron,
+.setting-select-button[data-slot="select-trigger"] > [aria-hidden="true"] {
+  display: inline-flex;
+  justify-self: end;
+  color: var(--color-text-secondary) !important;
+  pointer-events: none;
+}
+
+/* Settings menus retain the trigger's exact width while the top-layer menu
+   remains free of the page or setup modal's clipping. */
+.setting-select-menu {
+  width: anchor-size(width);
+  min-width: min(220px, anchor-size(width));
+}

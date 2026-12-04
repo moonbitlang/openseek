@@ -147,24 +147,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tab-close {
-  --icon-size: var(--icon-sm);
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-.tab-close:enabled:hover {
-  background: var(--color-hover-subtle);
-  color: var(--color-text-primary);
-}
 .editor-tab.active .tab-close {
   color: var(--color-text-muted);
 }
@@ -425,7 +407,7 @@
 .tab-add {
   anchor-name: --dock-menu-trigger;
 }
-/* Match select_control's surface and escape clipping by the sidebar.
+/* Match ui/select's surface and escape clipping by the sidebar.
    Grow left from +, flipping sides when the viewport has more room there. */
 .dock-menu {
   position: fixed;
@@ -657,33 +639,14 @@
 }
 .search-mode {
   flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  overflow: hidden;
+  --segmented-padding: 2px;
+  --segmented-gap: 2px;
+  --segmented-item-radius: calc(var(--radius-control) - 2px);
 }
 .search-mode-button {
-  min-height: 2.25em;
+  min-height: 2em;
   padding: 0 0.75em;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-xs);
   font-weight: 600;
-  cursor: pointer;
-}
-.search-mode-button + .search-mode-button {
-  border-left: 1px solid var(--color-divider);
-}
-.search-mode-button:where(:enabled):hover {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
-}
-.search-mode-button.pressed {
-  background-color: var(--color-accent-soft);
-  color: var(--color-accent);
 }
 .search-mode-options {
   flex: 0 0 auto;
@@ -1978,7 +1941,7 @@ button.git-history-file.selected {
   padding: 0;
   margin: 0 var(--space-1) 0 0;
   border: 1px solid color-mix(in srgb, var(--color-text-primary) 30%, transparent);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-inline);
   color: var(--color-accent);
   background: transparent;
   cursor: pointer;
@@ -2450,13 +2413,10 @@ button.git-history-file.selected {
 
 .review-mode-toolbar,
 .review-layout-control {
-  display: inline-flex;
   flex: 0 0 auto;
-  align-items: center;
-  padding: var(--space-1);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-control-surface);
+  --segmented-padding: var(--space-1);
+  --segmented-gap: 0;
+  --segmented-item-radius: calc(var(--radius-control) - var(--space-1));
 }
 
 .review-mode-toolbar.hidden,
@@ -2469,30 +2429,9 @@ button.git-history-file.selected {
 
 .review-mode-button,
 .review-layout-button {
-  appearance: none;
   min-height: 2em;
   padding: 0.25em 0.5em;
-  border: 0;
-  border-radius: var(--radius-control);
-  color: var(--color-text-secondary);
-  background: transparent;
-  font: inherit;
-  font-size: var(--font-size-xs);
   line-height: calc(16 / 12);
-  cursor: pointer;
-}
-
-.review-mode-button:where(:enabled):hover,
-.review-layout-button:where(:enabled):hover {
-  color: var(--color-text-primary);
-  background-image: var(--hover-layer);
-}
-
-.review-mode-button.active,
-.review-layout-button.active {
-  color: var(--color-accent);
-  background-color: color-mix(in srgb, var(--color-accent) 20%, transparent);
-  font-weight: 600;
 }
 
 .review-mode-divider,
@@ -3310,12 +3249,7 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
   max-width: calc(100vw - 16px);
   max-height: min(320px, 60vh);
   overflow: auto;
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
   color: var(--color-text-primary);
-  background: var(--color-bg-surface);
-  box-shadow: var(--shadow-overlay);
   font-size: var(--font-size-sm);
 }
 
@@ -3329,6 +3263,7 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 
@@ -3484,11 +3419,6 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
   min-width: min(14.75rem, var(--diff-hunk-width));
   max-width: var(--diff-hunk-width);
   transform: translateX(min(0px, calc(var(--diff-hunk-width) - var(--diff-hunk-hover-left) - 2px - 100%)));
-  padding: var(--space-2);
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--shadow-surface);
 }
 
 .review-hunk-context-menu[hidden] {
@@ -3536,10 +3466,6 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
 .github-review-controls { display: flex; align-items: center; gap: var(--space-2); flex: 0 0 auto; }
 .github-review-toggle { display: flex; align-items: center; gap: var(--space-4); height: 2rem; padding: 0 var(--space-4); border: 1px solid var(--color-seam); border-radius: var(--radius-control); font-size: var(--font-size-xs); color: var(--color-text-primary); background: var(--color-bg-surface); cursor: pointer; }
 .github-review-toggle svg { width: 1rem; height: 1rem; }
-.github-review-switch { display: inline-block; width: 2.25em; height: 1.25em; border-radius: var(--radius-pill); background: var(--color-text-muted); padding: 0.125em; box-sizing: border-box; }
-.github-review-switch::after { content: ''; display: block; width: 1em; height: 1em; border-radius: 50%; background: var(--color-on-accent); }
-.github-review-switch.on { background: var(--color-switch-on); }
-.github-review-switch.on::after { margin-left: 1em; }
 .github-review-refresh { font-size: var(--font-size-title); padding: 0 var(--space-2); cursor: pointer; }
 .github-review-status { font-size: var(--font-size-xs); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--color-seam); color: var(--color-text-muted); white-space: normal; }
 .github-review-status.hidden { display: none; }

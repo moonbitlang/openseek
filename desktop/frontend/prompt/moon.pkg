@@ -5,7 +5,7 @@ import {
   "moonbit-community/rabbita/html",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/ui",
-  "openseek_desktop/frontend/select_control",
+  "openseek_desktop/frontend/ui/select",
 }
 
 supported_targets = "js"

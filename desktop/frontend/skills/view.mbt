@@ -169,8 +169,9 @@ fn detail_shell(
       @html.span(class="skill-file-name", "SKILL.md"),
       match state.preview {
         Ready(content~, ..) =>
-          @html.button(
-            class="button secondary skill-copy-button",
+          @ui.button(
+            variant=Secondary,
+            class="skill-copy-button",
             attrs=@html.Attrs::build().aria_label(ui(locale, CopyDocument)),
             on_click=copy_content(content),
             ui(locale, Copy),
@@ -225,8 +226,9 @@ fn detail_action(
   match target {
     Market(item) => {
       let pending = state.pending_action(input.library, item.identity())
-      @html.button(
-        class="button primary skill-action",
+      @ui.button(
+        variant=Primary,
+        class="skill-action",
         disabled=pending is Some(_),
         on_click=emit(Install(item)),
         if pending is Some(action) {

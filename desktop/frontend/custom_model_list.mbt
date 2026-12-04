@@ -29,9 +29,9 @@ fn custom_model_rows(
   } else {
     rows.push(
       @ui.form_row("", [
-        @html.button(
-          class="button secondary compact",
-          type_="button",
+        @ui.button(
+          variant=Secondary,
+          compact=true,
           on_click=dispatch(CustomModel(Add)),
           @settings.text(locale, AddModel),
         ),
@@ -53,15 +53,15 @@ fn custom_model_entry_row(
     [
       connection_probe_status_line(model, model_id=Some(entry.id)),
       connection_test_button(dispatch, model, model_id=Some(entry.id)),
-      @html.button(
-        class="button secondary compact",
-        type_="button",
+      @ui.button(
+        variant=Secondary,
+        compact=true,
         on_click=dispatch(CustomModel(Edit(entry.id))),
         @settings.text(locale, EditModel),
       ),
-      @html.button(
-        class="button danger compact",
-        type_="button",
+      @ui.button(
+        variant=@ui.Danger,
+        compact=true,
         on_click=dispatch(CustomModel(Delete(entry.id))),
         @settings.text(locale, DeleteModel),
       ),
@@ -148,16 +148,16 @@ fn custom_model_editor_rows(
       desc_invalid=!draft.window_ok(),
     ),
     @html.div(class="form-row custom-model-save-row", [
-      @html.button(
-        class="button primary compact",
-        type_="button",
+      @ui.button(
+        variant=Primary,
+        compact=true,
         disabled=!draft.can_submit(existing),
         on_click=dispatch(CustomModel(Submit)),
         @settings.text(locale, SaveModel),
       ),
-      @html.button(
-        class="button secondary compact",
-        type_="button",
+      @ui.button(
+        variant=Secondary,
+        compact=true,
         on_click=dispatch(CustomModel(Cancel)),
         @settings.text(locale, Cancel),
       ),

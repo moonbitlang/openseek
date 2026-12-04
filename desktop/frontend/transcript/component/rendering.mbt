@@ -207,8 +207,8 @@ fn EmptyProjectControl::render(
       )
     }
     children.push(
-      @html.div(
-        class="menu-surface empty-project-menu",
+      @ui.menu_surface(
+        class="empty-project-menu",
         attrs=@html.Attrs::build()
           .id(EmptyProjectMenuId)
           .role("dialog")

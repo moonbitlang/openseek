@@ -266,7 +266,7 @@ fn append_review_context_action(
   control.append_child(button.as_node())
   let items : Array[@dom.Element] = []
   let menu = @dom.document().create_element("div")
-  menu.set_attribute("class", "review-hunk-context-menu")
+  menu.set_attribute("class", "menu-surface review-hunk-context-menu")
   menu.set_attribute("role", "menu")
   menu.set_attribute("hidden", "")
   button.add_event_listener("click", event => {

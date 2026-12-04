@@ -55,7 +55,12 @@
 
 Apply the [root scope and expansion rules](../AGENTS.md#validation-by-change-scope).
 
-Use semantic theme tokens, not hard-coded colors, for themeable UI.
+Use semantic theme tokens, not hard-coded colors, for themeable UI. Reuse
+`@rui` or `desktop/frontend/ui` (`@ui.*` and `desktop/frontend/ui/select`) for
+shared controls (buttons, ghost toolbar triggers, icon/close buttons, switches,
+selects, menu surfaces, segmented controls, and form/dialog layouts) instead of
+adding raw `class="button"`/`class="icon-button"` markup or duplicating
+primitive base CSS in feature packages.
 
 | Change | Targeted checks |
 | --- | --- |

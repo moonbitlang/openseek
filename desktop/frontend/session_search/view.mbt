@@ -65,13 +65,12 @@ pub fn Model::view(
   if !self.query.is_empty() {
     let label = clear_label(locale)
     children.push(
-      @html.button(
-        class="icon-button icon-button-compact sidebar-search-clear",
-        type_="button",
-        title=label,
-        attrs=@html.Attrs::build().aria_label(label),
-        on_click=emit(Clear),
+      @ui.icon_button(
+        label,
         @icons.icon(@icons.icon_close),
+        compact=true,
+        class="sidebar-search-clear",
+        on_click=emit(Clear),
       ),
     )
   }

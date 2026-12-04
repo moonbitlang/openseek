@@ -300,58 +300,6 @@ button.archived-chat-open:hover .archived-chat-title {
   font-size: var(--font-size-md);
 }
 
-.setting-select {
-  width: 100%;
-}
-
-/* Setting triggers use the same geometry even when RUI supplies inline defaults. */
-.setting-select-button {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) 18px;
-  align-items: center;
-  gap: var(--space-4) !important;
-  width: 100%;
-  min-width: 0;
-  height: auto !important;
-  border-radius: var(--radius-control);
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5) !important;
-  font: inherit !important;
-  font-size: var(--font-size-md) !important;
-  letter-spacing: -0.01em;
-  text-align: left;
-}
-
-.setting-select-button:is(.open, [data-state="open"]) {
-  --rui-control-bg: var(--color-control-surface);
-  background: var(--color-control-surface);
-}
-
-.setting-select-button:not(:disabled):hover {
-  background-image: var(--hover-layer);
-}
-
-.setting-select-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.setting-select-chevron,
-.setting-select-button[data-slot="select-trigger"] > [aria-hidden="true"] {
-  display: inline-flex;
-  justify-self: end;
-  color: var(--color-text-primary) !important;
-  pointer-events: none;
-}
-
-/* Settings menus retain the trigger's exact width while the top-layer menu
-   remains free of the page or setup modal's clipping. */
-.setting-select-menu {
-  width: anchor-size(width);
-  min-width: min(220px, anchor-size(width));
-}
-
 /* ---------- skills page ---------- */
 .skills-page {
   height: 100%;
@@ -826,13 +774,6 @@ button.archived-chat-open:hover .archived-chat-title {
 .schedule-log-content { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-sm) var(--font-family-mono); }
 .schedule-confirm { margin-top: var(--space-5); }
 .schedule-confirm > p { margin: 0; }
-
-.transcript-view-control {
-  padding: var(--space-1);
-}
-.transcript-view-control > [data-slot="button"] {
-  min-width: 5.5rem;
-}
 
 .session-import-destination {
   color: var(--color-text-muted);

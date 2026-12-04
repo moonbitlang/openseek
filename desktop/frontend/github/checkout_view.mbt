@@ -97,18 +97,19 @@ pub fn checkout_dialog(
           ),
         ),
         @rui.dialog_footer(class="github-checkout-choices", [
-          @html.button(
-            class="button primary",
+          @ui.button(
+            variant=Primary,
             on_click=emit(ConfirmCheckout(Stash)),
             ui(locale, StashChanges),
           ),
-          @html.button(
-            class="button secondary github-checkout-discard",
+          @ui.button(
+            variant=Secondary,
+            class="github-checkout-discard",
             on_click=emit(ConfirmCheckout(Discard)),
             ui(locale, DiscardChanges),
           ),
-          @html.button(
-            class="button secondary",
+          @ui.button(
+            variant=Secondary,
             on_click=emit(ConfirmCheckout(Carry)),
             if updating {
               ui(locale, UpdateAnyway)
@@ -116,8 +117,8 @@ pub fn checkout_dialog(
               ui(locale, CheckoutAnyway)
             },
           ),
-          @html.button(
-            class="button secondary",
+          @ui.button(
+            variant=Secondary,
             on_click=@dialog.close("github-checkout-dialog"),
             ui(locale, CancelLabel),
           ),

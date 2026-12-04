@@ -221,9 +221,11 @@ test('Cloud uses the displayed history view across resize, pagination and reload
   await expect.poll(async () => (await historyCacheRows(page, 'pages'))[0]?.page.etag).toBe('"detail-1"');
   expect((await historyCacheRows(page))[0].page.etag).toBe('"minimal-1"');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Minimal', exact: true }).click();
+  await page.locator('#transcript-view-select').click();
+  await page.getByRole('option', { name: 'Minimal', exact: true }).click();
   await expect.poll(() => requests.at(-1)).toEqual(['minimal', null, '"minimal-1"']);
-  await page.getByRole('button', { name: 'Detail', exact: true }).click();
+  await page.locator('#transcript-view-select').click();
+  await page.getByRole('option', { name: 'Detail', exact: true }).click();
   await expect.poll(() => requests.at(-1)).toEqual(['detail', null, '"detail-1"']);
   const beforeReload = requests.length;
   await page.reload();

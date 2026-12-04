@@ -225,7 +225,7 @@ fn Entry::action_buttons(
     return [
       {
         id: "goal-set",
-        class_name: "icon-button send-button",
+        class_name: "send-button",
         title: ui(locale, SetGoal),
         disabled: self.goal_draft.unwrap_or("").is_blank(),
         command: emit(SubmitRequested),
@@ -237,7 +237,7 @@ fn Entry::action_buttons(
     .feedback_submission(input)
     .map(submission => {
       id: "send",
-      class_name: "icon-button send-button",
+      class_name: "send-button",
       title: ui(locale, SendLabel),
       disabled: submission is Disabled,
       command: emit(SubmitRequested),
@@ -260,7 +260,7 @@ fn Entry::action_buttons(
       [
         {
           id: "send",
-          class_name: "icon-button send-button",
+          class_name: "send-button",
           title: ui(locale, label),
           disabled: !available ||
           self.image_reads > 0 ||
@@ -282,7 +282,7 @@ fn Entry::action_buttons(
       let actions : Array[ActionButton] = [
         {
           id: "stop",
-          class_name: "icon-button stop-button",
+          class_name: "stop-button",
           title: ui(locale, StopLabel),
           disabled: !can_stop,
           command: action_emit(StopRequested(identity=self.identity())),
@@ -309,7 +309,7 @@ fn Entry::action_buttons(
         }
         actions.push({
           id: "send",
-          class_name: "icon-button send-button",
+          class_name: "send-button",
           title: ui(locale, label),
           disabled: !self.can_send(input),
           command: emit(SubmitRequested),
@@ -382,14 +382,12 @@ fn Entry::view(
     class="composer-add",
     if can_attach {
       [
-        @html.button(
-          class="icon-button",
+        @ui.icon_button(
+          ui(locale, AttachImages),
+          @icons.icon(@icons.icon_add),
           id="composer-attach",
-          type_="button",
           title=ui(locale, AttachHint),
           on_click=pick_attachments(input, image_emit),
-          attrs=@html.Attrs::build().aria_label(ui(locale, AttachImages)),
-          @icons.icon(@icons.icon_add),
         ),
       ]
     } else {
@@ -439,9 +437,8 @@ fn Entry::view(
     match status {
       Failed(SignInRequired, held~) =>
         content.push(
-          @html.button(
-            type_="button",
-            class="button composer-context-action",
+          @ui.button(
+            class="composer-context-action",
             on_click=action_emit(
               FeedbackSignIn(
                 identity=self.identity(),
@@ -454,9 +451,8 @@ fn Entry::view(
         )
       Failed(Diagnostic(_), held=Some(retry)) | RetryReady(retry) =>
         content.push(
-          @html.button(
-            type_="button",
-            class="button composer-context-action",
+          @ui.button(
+            class="composer-context-action",
             disabled=input.presentation.disabled ||
               input.feedback_message({ ..self.draft, task: retry, }) is None,
             on_click=emit(RetryFeedback),
@@ -612,17 +608,17 @@ fn Entry::followup_menu(
     return None
   }
   Some(
-    @select_control.Control(
+    @select.Control(
       id="composer-followup-select",
       groups=[
         {
           label: ui(locale, ThisMessage),
           options: [
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="steer",
               label=ui(locale, SteerNowLabel),
             ),
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="queue",
               label=ui(locale, QueueNextLabel),
             ),

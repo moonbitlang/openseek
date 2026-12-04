@@ -1,4 +1,11 @@
 ///|
+/// Visual track and thumb for any `role="switch"` button whose outer element
+/// carries `aria-checked` (e.g. a labeled toolbar toggle or `switch_control`).
+pub fn switch_track() -> @html.Html {
+  @html.span(class="switch-control-track", "")
+}
+
+///|
 /// A controlled switch; the caller supplies its state and handles activation.
 pub fn switch_control(
   enabled~ : Bool,
@@ -17,7 +24,7 @@ pub fn switch_control(
       .role("switch")
       .aria_label(label)
       .aria_checked(enabled.to_string()),
-    @html.span(class="switch-control-track", ""),
+    switch_track(),
   )
 }
 

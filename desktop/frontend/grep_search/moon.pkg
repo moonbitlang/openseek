@@ -16,6 +16,7 @@ import {
   "openseek_desktop/uri",
   "moonbitlang/core/json",
   "openseek_desktop/frontend/icons",
+  "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/resource",
   "openseek_desktop/frontend/mention_context",
 }

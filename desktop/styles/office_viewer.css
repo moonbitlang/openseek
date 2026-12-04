@@ -205,41 +205,22 @@
 .office-pages-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
+  --segmented-gap: 4px;
+  --segmented-item-radius: calc(var(--radius-control) - 2px);
   margin: 0 10px 8px;
-  padding: 2px;
-  border-radius: var(--radius-control);
-  background: var(--color-bg-subtle);
   flex: 0 0 auto;
 }
 .office-pages-tab {
   min-width: 0;
   height: 26px;
   padding: 0 8px;
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-xs);
   font-weight: 500;
-  cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.office-pages-tab:hover {
-  color: var(--color-text-primary);
-}
 .office-pages-tab.active {
-  background: var(--color-bg-surface);
-  color: var(--color-text-primary);
   font-weight: 600;
-  box-shadow: 0 0 0 1px var(--color-seam);
-}
-.office-pages-tab:focus-visible {
-  outline: 2px solid var(--color-accent) !important;
-  outline-offset: -2px;
 }
 .office-pages-pane {
   display: flex;

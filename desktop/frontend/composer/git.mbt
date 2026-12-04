@@ -128,16 +128,15 @@ fn GitPresentation::render(
   toggle~ : @cmd.Cmd,
 ) -> @html.Html {
   ignore(locale)
-  let opened = if open { " open" } else { "" }
   let glyph = if self.pull_request is Some(_) {
     @icons.icon_pull_request
   } else {
     @icons.icon_git_branch
   }
   let children : Array[@html.Html] = [
-    @html.button(
-      class="ghost-control composer-git-button \{self.tone()}\{opened}",
-      type_="button",
+    @ui.ghost_control(
+      open~,
+      class="composer-git-button \{self.tone()}",
       title=self.summary(locale~),
       on_click=toggle,
       [
@@ -214,7 +213,7 @@ fn GitPresentation::render_details(
       }.render(locale~),
     )
   }
-  @html.div(class="composer-git-menu", rows)
+  @ui.menu_surface(class="composer-git-menu", rows)
 }
 
 ///|

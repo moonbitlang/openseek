@@ -12,6 +12,7 @@ import {
   "moonbit-community/rabbita/sub",
   "openseek_desktop/frontend/dismiss",
   "openseek_desktop/frontend/icons",
+  "openseek_desktop/frontend/ui",
 }
 
 supported_targets = "js"

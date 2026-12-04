@@ -1197,6 +1197,7 @@ priv enum SelectMenu {
   LanguageMenu
   NotificationCornerMenu
   TreeLayoutMenu
+  TranscriptViewMenu
   WorkSidebarLayoutMenu
   ProjectMenu(query~ : String)
 }

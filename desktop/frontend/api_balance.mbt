@@ -460,9 +460,8 @@ fn api_balance_row(
         attrs=@html.Attrs::build().role("status"),
         text,
       ),
-      @html.button(
-        class="button secondary",
-        type_="button",
+      @ui.button(
+        variant=Secondary,
         disabled=state.loading(),
         on_click=dispatch(RefreshApiBalance),
         if state.loading() {
