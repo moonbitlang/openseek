@@ -190,6 +190,8 @@ samp,
 }
 
 .menu-surface.custom-select-menu {
+  --menu-surface-padding: 6px;
+  border-radius: var(--radius-modal);
   background: var(--color-bg-select-option);
 }
 
@@ -201,7 +203,7 @@ samp,
 .custom-select-group,
 .menu-surface[data-slot="select-content"] > [data-slot="select-viewport"] {
   display: grid;
-  gap: var(--space-2);
+  gap: 2px;
 }
 
 .custom-select-group + .custom-select-group {
@@ -212,10 +214,11 @@ samp,
 
 .custom-select-group-label,
 .custom-select-heading {
-  padding: 5px 9px 4px;
+  padding: 5px 10px 6px;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-regular);
+  line-height: 1.25;
 }
 
 .menu-option,
@@ -244,7 +247,14 @@ samp,
 }
 
 .custom-select-option {
-  padding-block: 0.45em;
+  gap: 14px;
+  padding: 6px 10px;
+  border-radius: calc(var(--radius-modal) - var(--menu-surface-padding));
+  line-height: 1.25;
+}
+
+.custom-select-option:has(> .custom-select-option-text) {
+  align-items: start;
 }
 
 [id="conversation-transfer:actions"] .action-menu-item {
@@ -263,25 +273,28 @@ samp,
 
 .custom-select-option-label {
   min-width: 0;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
 .custom-select-option-check {
+  display: grid;
+  place-items: center;
   color: var(--color-accent);
-  font-size: var(--font-size-md);
-  line-height: 1;
+  line-height: inherit;
   text-align: center;
 }
 
 .custom-select-option-text {
   display: grid;
-  gap: var(--space-2);
+  gap: 1px;
   min-width: 0;
 }
 
 .custom-select-option-description {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 

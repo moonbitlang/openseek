@@ -600,7 +600,8 @@ button.composer-worktree:hover:where(:not(:disabled)) {
   .composer-git-button,
   .composer-worktree
 ) {
-  height: 2.25em;
+  height: 1.8em;
+  padding: 0 var(--space-4);
   background-color: transparent;
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
@@ -615,10 +616,6 @@ button.composer-worktree:hover:where(:not(:disabled)) {
 
 .composer-toolbar :is(.composer-model-glyph, .composer-model-chevron) {
   display: none;
-}
-
-.composer-toolbar .composer-model {
-  padding: 0 var(--space-3);
 }
 
 .composer-actions {
