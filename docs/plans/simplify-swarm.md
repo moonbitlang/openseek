@@ -55,7 +55,7 @@ reviewing it. The host already provides everything the script needs:
 - `--scouts N`: how many scouts run in parallel (default and maximum 16).
 - `--max-prs N`: at most this many packages are attempted per round, one PR each (default
   and maximum 16).
-- A leading width (1–16) sets both limits. An explicit `--scouts` or
+- A leading width (1-16) sets both limits. An explicit `--scouts` or
   `--max-prs` overrides its own limit.
 - `--rounds N`: consume the ranked queue for up to N rounds (default and maximum 4).
 - `--pr`: publish accepted changes (default).

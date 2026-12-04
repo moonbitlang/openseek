@@ -7092,17 +7092,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    @argparse.OptionArg(
           #|      "scouts",
           #|      action=Append,
-          #|      about="Number of scouts (1–16, default 16).",
+          #|      about="Number of scouts (1-16, default 16).",
           #|    ),
           #|    @argparse.OptionArg(
           #|      "max-prs",
           #|      action=Append,
-          #|      about="Packages to attempt per round (1–16, default 16).",
+          #|      about="Packages to attempt per round (1-16, default 16).",
           #|    ),
           #|    @argparse.OptionArg(
           #|      "rounds",
           #|      action=Append,
-          #|      about="Maximum rounds (1–4, default 4).",
+          #|      about="Maximum rounds (1-4, default 4).",
           #|    ),
           #|  ],
           #|  positionals=[
@@ -7279,6 +7279,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|}
           #|    ),
           #|  )
+          #|  assert_eq(sweep_options(["--", "3"]).focus, "3")
           #|}
           #|
           #|///|
@@ -7365,9 +7366,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      match launch {
           #|        Busy(_) if !scouts_live.is_empty() => slots.total = 0
           #|        _ => {
-          #|          if launch is Running(id) {
+          #|          if launch is Running(job_id~) {
           #|            slots.starts += 1
-          #|            scouts_live.push(id)
+          #|            scouts_live.push(job_id)
           #|            slots.total -= 1
           #|            slots.refusals = 0
           #|          } else {
@@ -7414,9 +7415,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    let group = groups[index]
           #|    let name = "scout \{index + 1}"
           #|    let id = match launch {
-          #|      Running(id) => id
-          #|      Refused(why) | Busy(why) => {
-          #|        println("\{name}: not started: \{why}")
+          #|      Running(job_id~) => job_id
+          #|      Refused(reason~) | Busy(reason~) => {
+          #|        println("\{name}: not started: \{reason}")
           #|        failures.push("\{name} was not started")
           #|        continue
           #|      }
@@ -7523,16 +7524,16 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  // if its change passes the gate, as a reviewer.
           #|  let live : Map[String, Role] = Map([])
           #|  let pending : Array[Role] = [
-          #|    for index in works.length()>..0 => Worker(index)
+          #|    for index in works.length()>..0 => Worker(index~)
           #|  ]
           #|  let retries : Array[Role] = []
           #|  for ;; {
           #|    while slots.refusals < 2 && pending.last() is Some(role) {
           #|      if slots.starts >= StartQuota {
           #|        for role in pending {
-          #|          if role is Reviewer(i) {
+          #|          if role is Reviewer(index~) {
           #|            failures.push(
-          #|              "review of \{shown(works[i].pkg.dir)} not started: subagent limit",
+          #|              "review of \{shown(works[index].pkg.dir)} not started: subagent limit",
           #|            )
           #|          }
           #|        }
@@ -7544,7 +7545,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        break
           #|      }
           #|      let index = match role {
-          #|        Worker(i) | Reviewer(i) => i
+          #|        Worker(index~) | Reviewer(index~) => index
           #|      }
           #|      let work = works[index]
           #|      let launch = match role {
@@ -7558,10 +7559,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|          )
           #|      }
           #|      match launch {
-          #|        Running(id) => {
+          #|        Running(job_id~) => {
           #|          slots.starts += 1
           #|          slots.refusals = 0
-          #|          live[id] = role
+          #|          live[job_id] = role
           #|          slots.total -= 1
           #|          if role is Worker(_) {
           #|            slots.workers -= 1
@@ -7570,17 +7571,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        Busy(_) if !live.is_empty() =>
           #|          // Capacity changed between the last wait and this start.
           #|          break
-          #|        Refused(why) | Busy(why) => {
+          #|        Refused(reason~) | Busy(reason~) => {
           #|          slots.refusals += 1
           #|          match role {
           #|            Worker(_) => {
-          #|              work.worker = "not started: \{why}"
+          #|              work.worker = "not started: \{reason}"
           #|              failures.push(
           #|                "the worker for \{shown(work.pkg.dir)} was not started",
           #|              )
           #|            }
           #|            Reviewer(_) => {
-          #|              work.review = Unreviewed("not started: \{why}")
+          #|              work.review = Unreviewed("not started: \{reason}")
           #|              failures.push(
           #|                "the review of \{shown(work.pkg.dir)} was not started",
           #|              )
@@ -7605,7 +7606,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      live.remove(id)
           #|      tokens += end.tokens
           #|      match role {
-          #|        Worker(index) => {
+          #|        Worker(index~) => {
           #|          let work = works[index]
           #|          if end.report is Some(report) {
           #|            if report is { "post_edit_check_timeouts": Number(count, ..), .. } &&
@@ -7627,11 +7628,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|            Ok(change) => {
           #|              work.worker = "committed \{change.commit[:10]}"
           #|              work.change = Some(change)
-          #|              pending.push(Reviewer(index))
+          #|              pending.push(Reviewer(index~))
           #|            }
           #|          }
           #|        }
-          #|        Reviewer(index) => {
+          #|        Reviewer(index~) => {
           #|          let work = works[index]
           #|          work.review = match end.report {
           #|            Some(report) => {
@@ -7663,7 +7664,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|                work.validation.push(
           #|                  "first reviewer did not report: \{end.outcome}",
           #|                )
-          #|                retries.push(Reviewer(index))
+          #|                retries.push(Reviewer(index~))
           #|                continue
           #|              }
           #|              failures.push(
@@ -8552,16 +8553,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// One child's launch: running as a job, or refused with the reason.
           #|priv enum Launch {
-          #|  Running(String)
-          #|  Busy(String)
-          #|  Refused(String)
+          #|  Running(job_id~ : String)
+          #|  Busy(reason~ : String)
+          #|  Refused(reason~ : String)
           #|}
           #|
           #|///|
           #|/// What a running child is to the work loop.
+          #|/// `index` is its position in this round's `works`.
           #|priv enum Role {
-          #|  Worker(Int32)
-          #|  Reviewer(Int32)
+          #|  Worker(index~ : Int32)
+          #|  Reviewer(index~ : Int32)
           #|}
           #|
           #|///|
@@ -8586,9 +8588,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// A host reply as a launch: a job id, a capacity refusal, or any other refusal.
           #|fn launched(started : @openseek_tools.CallResult) -> Launch {
           #|  match started.data {
-          #|    Some({ "job_id": String(id), .. }) => Running(id)
-          #|    Some({ "reason": "capacity", .. }) => Busy(started.content)
-          #|    _ => Refused(started.content)
+          #|    Some({ "job_id": String(job_id), .. }) => Running(job_id~)
+          #|    Some({ "reason": "capacity", .. }) => Busy(reason=started.content)
+          #|    _ => Refused(reason=started.content)
           #|  }
           #|}
           #|
@@ -8661,7 +8663,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    guard !read.is_error && read.data is Some(data) else { fail(read.content) }
           #|    let subagent = match data {
           #|      { "subagent": subagent, .. } => subagent
-          #|      _ => Json::null()
+          #|      _ => null
           #|    }
           #|    let tokens = match subagent {
           #|      {

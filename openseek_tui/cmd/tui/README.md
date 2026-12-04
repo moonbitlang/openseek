@@ -102,7 +102,7 @@ Desktop. Use `/simplify --help` to see all options. For example,
 to look under `core libs`, attempts up to four packages per round and keeps
 accepted changes on local branches. Repeat `--path DIR` to include another
 directory. Use `--scouts N` or `--max-prs N` to override either limit, and
-`--rounds N` to set the round limit (1–4). By default the sweep opens one
+`--rounds N` to set the round limit (1-4). By default the sweep opens one
 pull request per accepted package. Workers start in isolated
 worktrees at the fetched origin base, including when the session checkout
 has local edits or commits. The workflow reports the selected branch and commit.
