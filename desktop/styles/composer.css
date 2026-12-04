@@ -565,55 +565,6 @@
   margin-left: auto;
 }
 
-.composer-worktree {
-  --icon-size: var(--icon-sm);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  box-sizing: border-box;
-  height: 2.25rem;
-  margin: 0;
-  padding: 0 var(--space-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: var(--color-control-surface);
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
-  white-space: nowrap;
-}
-button.composer-worktree {
-  cursor: pointer;
-}
-button.composer-worktree:hover:where(:not(:disabled)) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
-}
-.composer-worktree.on {
-  background-color: var(--color-accent-soft);
-  color: var(--color-accent);
-}
-
-.composer-toolbar :is(
-  .composer-model,
-  .composer-git-button,
-  .composer-worktree
-) {
-  height: 1.8em;
-  padding: 0 var(--space-4);
-  background-color: transparent;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.composer-toolbar .composer-worktree.on {
-  border-color: var(--color-accent-border);
-  border-radius: var(--radius-control);
-  background-color: var(--color-accent-soft);
-  color: var(--color-accent);
-}
-
 .composer-toolbar :is(.composer-model-glyph, .composer-model-chevron) {
   display: none;
 }
@@ -650,7 +601,8 @@ button.composer-worktree:hover:where(:not(:disabled)) {
 }
 
 .composer-followup .composer-model {
-  background: transparent;
+  --ghost-control-height: var(--composer-control-size);
+  color: var(--color-text-secondary);
 }
 
 /* Do not establish a containing block here: .composer-git-menu must measure
@@ -660,35 +612,13 @@ button.composer-worktree:hover:where(:not(:disabled)) {
   flex: 0 1 auto;
 }
 .composer-git-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5em;
-  box-sizing: border-box;
   /* `.composer-git` is the shrinking flex item; follow its assigned width so
      the button label cannot overflow while its popover stays unclipped. */
   width: 100%;
-  height: 2.5em;
   max-width: 220px;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: var(--color-control-surface);
-  padding: 0 0.75em;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-.composer-git-button.open {
-  background-color: var(--color-bg-subtle);
-  color: var(--color-text-primary);
-}
-.composer-git-button:hover:not(:disabled) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 .composer-git-label {
   min-width: 0;
@@ -814,33 +744,10 @@ button.composer-worktree:hover:where(:not(:disabled)) {
   flex: 0 1 auto;
 }
 .composer-model {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5em;
-  box-sizing: border-box;
-  height: 2.5em;
   max-width: 220px;
   min-width: 0;
   overflow: hidden;
-  border: 0;
-  border-radius: var(--radius-control);
-  margin: 0;
-  padding: 0 0.75em;
-  background: var(--color-control-surface);
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.composer-model.open {
-  background-color: var(--color-bg-subtle);
-  color: var(--color-text-primary);
-}
-.composer-model:hover:not(:disabled) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 .composer-model-glyph,
 .composer-model-chevron {

@@ -183,16 +183,20 @@ fn WorktreeControl::render(
   ignore(locale)
   let (class_name, label, title) = match self.choice {
     LocalCheckout =>
-      ("composer-worktree", ui(locale, LocalLabel), ui(locale, LocalHint))
+      (
+        "ghost-control composer-worktree",
+        ui(locale, LocalLabel),
+        ui(locale, LocalHint),
+      )
     FreshWorktree =>
       (
-        "composer-worktree on",
+        "ghost-control composer-worktree on",
         ui(locale, WorktreeLabel),
         ui(locale, WorktreeHint),
       )
     BoundWorktree(name) =>
       (
-        "composer-worktree on",
+        "ghost-control composer-worktree on",
         name,
         dynamic_text(locale, DWorktree(name.to_string())),
       )

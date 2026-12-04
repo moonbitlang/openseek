@@ -104,7 +104,8 @@ fn Presentation::root_class(self : Presentation) -> String {
 fn Presentation::button_class(self : Presentation, open : Bool) -> String {
   let state = if open { " open" } else { "" }
   match self {
-    Composer(_, _) => "custom-select-button composer-model" + state
+    Composer(_, _) =>
+      "custom-select-button ghost-control composer-model" + state
     Setting =>
       "custom-select-button setting-select-button field-surface" + state
   }

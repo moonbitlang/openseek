@@ -59,3 +59,50 @@
     --button-background: var(--color-danger-soft);
   }
 }
+
+/* Compact inline ghost control shared by toolbar triggers and status chips.
+   Interactive elements (`button`, `a`) get pointer and hover feedback while
+   non-interactive chips (such as a locked worktree label) share the geometry. */
+.ghost-control {
+  --icon-size: var(--icon-sm);
+  --ghost-control-height: 1.8em;
+  --ghost-control-padding-inline: var(--space-4);
+  --ghost-control-gap: var(--space-3);
+
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ghost-control-gap);
+  box-sizing: border-box;
+  height: var(--ghost-control-height);
+  margin: 0;
+  padding: 0 var(--ghost-control-padding-inline);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  white-space: nowrap;
+
+  &:where(button, a) {
+    cursor: pointer;
+
+    &:not(:disabled):hover {
+      background-image: var(--hover-layer);
+      color: var(--ghost-control-hover-color, var(--color-text-primary));
+    }
+  }
+
+  &:where(.open) {
+    background-color: var(--color-bg-subtle);
+    color: var(--color-text-primary);
+  }
+
+  &:where(.on, [aria-pressed="true"]) {
+    --ghost-control-hover-color: var(--color-accent);
+    border-color: var(--color-accent-border);
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+}

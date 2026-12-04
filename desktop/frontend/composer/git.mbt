@@ -136,7 +136,7 @@ fn GitPresentation::render(
   }
   let children : Array[@html.Html] = [
     @html.button(
-      class="composer-git-button \{self.tone()}\{opened}",
+      class="ghost-control composer-git-button \{self.tone()}\{opened}",
       type_="button",
       title=self.summary(locale~),
       on_click=toggle,
