@@ -1043,7 +1043,7 @@ button.composer-worktree:hover:where(:not(:disabled)) {
   border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
-  box-shadow: var(--shadow-surface), 0 8px 30px #0002;
+  box-shadow: var(--shadow-overlay);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-md);
   line-height: var(--line-height-normal);

@@ -188,7 +188,7 @@ h2 {
 }
 
 .archived-chat-row + .archived-chat-row {
-  border-top: 1px solid var(--color-border-subtle);
+  border-top: 1px solid var(--color-divider);
 }
 
 .archived-chat-open {
@@ -831,7 +831,7 @@ button.archived-chat-open:hover .archived-chat-title {
 @media (max-width: 640px) { .schedule-form-grid { grid-template-columns: 1fr; gap: 0; } }
 
 .schedule-log { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--color-border); }
-.schedule-log-content { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-sm) var(--font-mono); }
+.schedule-log-content { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-sm) var(--font-family-mono); }
 .schedule-confirm { margin-top: var(--space-5); }
 .schedule-confirm > p { margin: 0; }
 

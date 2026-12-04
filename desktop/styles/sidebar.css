@@ -1194,7 +1194,7 @@
   color: var(--color-text-muted);
 }
 .sidebar-search-status.error .sidebar-notice {
-  color: var(--color-danger-text, var(--color-danger, var(--color-text-primary)));
+  color: var(--color-danger);
 }
 
 .workspace-trailing {

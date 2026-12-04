@@ -11,8 +11,8 @@
 .ssh-empty { padding: var(--space-4) 0; color: var(--color-text-secondary); }
 .ssh-status { display: inline-flex; gap: var(--space-3); align-items: center; color: var(--color-text-secondary); font-size: var(--font-size-caption); flex-shrink: 0; }
 .ssh-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.ssh-status.online .ssh-dot { background: #43876a; }
-.ssh-dot.pending { background: #bd8b36; animation: ssh-pulse 1.4s ease-in-out infinite; }
+.ssh-status.online .ssh-dot { background: var(--color-success); }
+.ssh-dot.pending { background: var(--color-warning); animation: ssh-pulse 1.4s ease-in-out infinite; }
 @keyframes ssh-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ssh-dot.pending { animation: none; } }
 .ssh-locations {
@@ -59,7 +59,7 @@
   background: var(--color-bg-subtle);
   user-select: text;
 }
-.ssh-error { color: var(--color-danger, #c74949); }
+.ssh-error { color: var(--color-danger); }
 .ssh-subtitle { margin: var(--space-4) 0 var(--space-7); font-size: var(--font-size-sm); }
 .ssh-field { display: flex; flex-direction: column; gap: var(--space-4); margin: var(--space-6) 0; font-size: var(--font-size-xs); font-weight: 500; }
 .ssh-field input { width: 100%; box-sizing: border-box; font-weight: 400; }

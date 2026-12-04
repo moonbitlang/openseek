@@ -45,11 +45,6 @@
   color: var(--color-on-accent);
 }
 
-.codex-request-action-primary:not(:disabled):hover {
-  border-color: var(--color-accent);
-  color: var(--color-on-accent);
-}
-
 .codex-request-action-danger {
   border-color: var(--color-danger-border);
   background: var(--color-danger-soft);

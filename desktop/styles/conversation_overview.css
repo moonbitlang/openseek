@@ -337,5 +337,5 @@ a.conv-changes-link:hover {
 .conv-changes-fold > .icon {
   --icon-size: var(--icon-sm);
   flex: none;
-  color: var(--color-text-faint);
+  color: var(--color-text-muted);
 }

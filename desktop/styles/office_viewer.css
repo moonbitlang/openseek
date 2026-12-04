@@ -176,7 +176,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
-  box-shadow: 0 3px 12px rgb(15 23 42 / 7%);
+  box-shadow: var(--shadow-surface);
 }
 .office-page-rail.hidden { display: none; }
 .office-page-rail.is-outline {
@@ -187,7 +187,7 @@
   position: absolute;
   inset: 8px auto 8px 8px;
   margin: 0;
-  box-shadow: 0 12px 32px rgb(15 23 42 / 17%);
+  box-shadow: var(--shadow-overlay);
 }
 .office-page-heading {
   display: flex;
@@ -235,7 +235,7 @@
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 10%);
+  box-shadow: 0 0 0 1px var(--color-seam);
 }
 .office-pages-tab:focus-visible {
   outline: 2px solid var(--color-accent) !important;
@@ -424,11 +424,11 @@
   min-height: 100%;
   place-items: center;
   padding: 24px;
-  color: #6b7280;
+  color: var(--color-text-muted);
   text-align: center;
 }
 .office-viewer-surface .brand-mark {
-  color: #2563eb;
+  color: var(--color-accent);
   font-size: 20px;
   font-weight: 750;
 }
@@ -572,7 +572,7 @@
   border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
-  box-shadow: 0 2px 8px rgb(15 23 42 / 6%);
+  box-shadow: var(--shadow-surface);
   text-align: left;
   line-height: 1.5;
 }
@@ -969,7 +969,7 @@
   border-radius: var(--radius-pill);
   display: grid;
   place-items: center;
-  color: white;
+  color: var(--color-on-accent);
   background: var(--color-region-selection);
   font-size: var(--font-size-xs);
   font-weight: 600;
@@ -1089,8 +1089,8 @@
 }
 .office-slide-rail {
   overflow: auto;
-  border-right: 1px solid var(--border-color, #8884);
-  background: var(--bg-secondary, #8881);
+  border-right: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
   padding: 8px;
 }
 .office-page-item:focus-visible {
@@ -1101,7 +1101,7 @@
   .office-presentation-layout { grid-template-columns: 92px minmax(0, 1fr); }
 }
 /* Citation targets are independent of text/cell selection and Agent feedback.
-   `!important` overrides the global `* { outline: none !important; }` reset in base.css. */
+   `!important` keeps the citation outline above element-level cell focus/selection rules. */
 #openseek-office-surface .office-citation-target:is(td, .page, .pptx-slide) {
   outline: 3px solid #e8a020 !important;
   outline-offset: -3px;

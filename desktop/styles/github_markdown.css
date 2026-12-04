@@ -74,18 +74,18 @@
 .github-html-body .markdown-alert {
   margin: 1em 0;
   padding: .5em 1em;
-  border-left: 4px solid var(--github-alert-color, var(--color-focus-ring));
+  border-left: 4px solid var(--github-alert-color, var(--color-accent));
 }
 .github-html-body .markdown-alert > .markdown-alert-title {
   display: flex;
   align-items: center;
   gap: .5em;
   margin-top: 0;
-  color: var(--github-alert-color, var(--color-focus-ring));
+  color: var(--github-alert-color, var(--color-accent));
   font-weight: 600;
 }
 .github-html-body .markdown-alert-tip { --github-alert-color: var(--color-success); }
-.github-html-body .markdown-alert-important { --github-alert-color: light-dark(#8250df, #a371f7); }
+.github-html-body .markdown-alert-important { --github-alert-color: var(--color-pr-merged); }
 .github-html-body .markdown-alert-warning { --github-alert-color: var(--color-warning); }
 .github-html-body .markdown-alert-caution { --github-alert-color: var(--color-danger); }
 
