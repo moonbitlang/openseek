@@ -9,14 +9,8 @@ fn handle_skills_command(arguments : String, cmds : Array[Cmd]) -> Unit {
 }
 
 ///|
-/// Render a concise summary of global and workspace skills plus any built-in
-/// sync status.
-async fn format_skills_summary(
-  cwd~ : String,
-  library_dir~ : String?,
-  syncing~ : Bool,
-  builtin_errors~ : Array[@skill_library.BuiltinSkillError],
-) -> String {
+/// Render a concise summary of global and workspace skills.
+async fn format_skills_summary(cwd~ : String, library_dir? : String) -> String {
   let workspace_dir = if cwd.has_suffix("/") || cwd.has_suffix("\\") {
     "\{cwd}.openseek/skills"
   } else {
@@ -81,15 +75,6 @@ async fn format_skills_summary(
   }
   if lines.is_empty() {
     lines.push("No skills installed.")
-  }
-  if syncing {
-    lines.push("Built-in skills sync in progress…")
-  }
-  if !builtin_errors.is_empty() {
-    lines.push("Built-in skill sync errors:")
-    for err in builtin_errors {
-      lines.push("  - \{err.registry.module_name}: \{err.message}")
-    }
   }
   lines.join("\n")
 }

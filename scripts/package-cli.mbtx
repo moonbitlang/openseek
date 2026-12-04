@@ -49,6 +49,12 @@ fn main {
     "\{root}/share/licenses/OpenSeek-LICENSE",
     @fs.read_file("LICENSE"),
   )
+  @shell.Cmd("moon", [
+    "run",
+    "scripts/bundle-builtin-skills.mbtx",
+    "--",
+    "\{root}/builtin-skills",
+  ]).run()
   @fs.mkdir(output, recursive=true, allow_exist=true)
   let output = @fs.realpath(output)
   let archive = "\{output}/\{name}.tar.gz"

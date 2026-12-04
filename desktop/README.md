@@ -226,28 +226,28 @@ skill discovery and the composer's skill completion. Updates replace the
 entry in its current location, preserving its enabled state. Existing chats
 keep their saved system prompt; toggling does not refresh that prompt.
 
-The desktop backend automatically installs and updates its built-in skills:
-`moonbitlang/typst`, `moonbitlang/office-cli`, and `moonbit-community/proton`.
-At each local or remote host startup, a background task reads the registry
-catalog and installs missing or changed versions in each skill's standard
-directory, derived from its registry name. Sync leaves entries in other
-directories untouched, even if their installation record has the same registry
-identity. Matching versions keep their existing files. Built-in entries carry
-a badge, support manual updates and enablement, and stay installed while listed
-in [`skill_library/builtin.mbt`](../skill_library/builtin.mbt).
-Disabled entries continue receiving updates and remain disabled. A skill removed
-from that list becomes an ordinary installed skill with its files and enabled
-state preserved.
+The desktop and CLI installers bundle the built-in skills
+(`moonbitlang/typst`, `moonbitlang/office-cli`, and `moonbit-community/proton`)
+as SHA-256-verified archives under `builtin-skills/`. At packaged host startup
+(and during `openseek setup`), a background task synchronizes missing or newer
+versions offline from the bundled directory into each skill's standard directory
+under `~/.openseek/skills`, derived from its registry name. Sync leaves entries
+in other directories untouched, even if their installation record has the same
+registry identity. Matching versions and newer versions installed manually from
+the market are preserved without downgrading. Built-in entries carry a badge,
+support manual updates and enablement, and stay installed while listed in
+[`skill_library/builtin.mbt`](../skill_library/builtin.mbt).
+Disabled entries continue receiving upgrades and remain disabled. A skill
+removed from that list becomes an ordinary installed skill with its files and
+enabled state preserved.
 
-Startup sync failures appear on the Skills page and preserve any installed
-version. After connectivity returns, refresh the market and install or update
-manually, or let the next startup retry. Automatic and manual installs have the
-same built-in status. First-time availability depends on downloading the docs;
-sessions created earlier keep their original skill listing. Updates replace
-managed files in place, so existing sessions can read newer contents later.
-Use workspace skills for customizations that should survive automatic updates.
-Standalone CLI/TUI processes consume the shared library; the desktop backend
-owns automatic synchronization.
+Startup sync failures (such as a hand-written skill colliding with a built-in
+directory or a corrupt bundle) appear on the Skills page and preserve any
+installed version. Automatic and manual installs have the same built-in status.
+Updates replace managed files in place, so existing sessions can read newer
+contents later. Use workspace skills for customizations that should survive
+automatic updates. Standalone CLI/TUI processes consume the shared library; TUI
+does not run network sync for built-in skills.
 
 The panel also lists what is already in the library. Hand-written skills are
 shown and can be enabled or disabled, including flat `.md` files. Installs

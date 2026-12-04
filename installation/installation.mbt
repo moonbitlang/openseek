@@ -169,6 +169,23 @@ async fn install(
     error => raise error
   }
   copy_tree(stage + "/share", root + "/share")
+  let source_builtin_skills = source + "/builtin-skills"
+  let has_builtin_skills = (@fs.kind(source_builtin_skills) is Directory) catch {
+    @os_error.OsError(NotFound | NotDirectory, ..) => false
+    error => raise error
+  }
+  if has_builtin_skills {
+    let builtins = @skill_library.BuiltinSkills()
+    builtins.sync(
+      bundled_dir=source_builtin_skills,
+      library_dir=root + "/skills",
+    )
+    for err in builtins.errors() {
+      @stdio.stderr.text.write(
+        "Warning: built-in skill \{err.registry.module_name}: \{err.message}\n",
+      )
+    }
+  }
   if needs_cli {
     copy_file(source_cli, bin + "/" + cli_name, executable=true)
   }

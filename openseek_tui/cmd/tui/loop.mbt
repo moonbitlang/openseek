@@ -850,20 +850,6 @@ fn update(state : State, message : Msg) -> Array[Cmd] {
       )
     BrowserOpened(outcome) =>
       cmds.push(AppendItem(Input(Notice(browser_notice(outcome)))))
-    SkillsSynced(installed~, errors~) => {
-      state.skills_syncing = false
-      state.builtin_skill_errors = errors
-      if installed > 0 {
-        let suffix = if state.session_created {
-          " (applies to new sessions)"
-        } else {
-          ""
-        }
-        cmds.push(
-          AppendItem(Input(Notice("Built-in skills installed\{suffix}."))),
-        )
-      }
-    }
     SkillsListed(Ok(summary)) =>
       cmds.push(
         AppendItem(
@@ -952,12 +938,7 @@ async fn run_message_loop(
     for cmd in cmds {
       match cmd {
         AppendItem(item) => ui.append_item(item)
-        StartAgent(run_id~, task) => {
-          engine.prompt(group, run_id, task)
-          if engine.is_live() {
-            state.session_created = true
-          }
-        }
+        StartAgent(run_id~, task) => engine.prompt(group, run_id, task)
         RunCommand(id~, command) =>
           command_tasks[id] = group.spawn(no_wait=true) <| () => {
             run_shell_command(command, messages, id~, cwd=state.config.cwd)
@@ -971,12 +952,7 @@ async fn run_message_loop(
         SteerAgent(text) => engine.steer(text)
         SteerOutput(submission_id~, envelope) =>
           engine.steer(envelope, submission_id~)
-        UpdateGoal(goal) => {
-          engine.goal(group, goal)
-          if engine.is_live() {
-            state.session_created = true
-          }
-        }
+        UpdateGoal(goal) => engine.goal(group, goal)
         OpenViewer => {
           let session_root = state.config.session_root
           let session = state.config.session_id.value()
@@ -996,17 +972,8 @@ async fn run_message_loop(
         }
         ListSkills => {
           let cwd = state.config.cwd
-          let syncing = state.skills_syncing
-          let builtin_errors = state.builtin_skill_errors.copy()
           group.spawn_bg(no_wait=true) <| () => {
-            let result = try
-              format_skills_summary(
-                cwd~,
-                library_dir~,
-                syncing~,
-                builtin_errors~,
-              )
-            catch {
+            let result = try format_skills_summary(cwd~, library_dir?) catch {
               error => Err("\{error}")
             } noraise {
               summary => Ok(summary)
@@ -1014,12 +981,7 @@ async fn run_message_loop(
             messages.put(SkillsListed(result))
           }
         }
-        CompactSession(run_id~) => {
-          engine.compact(group, run_id)
-          if engine.is_live() {
-            state.session_created = true
-          }
-        }
+        CompactSession(run_id~) => engine.compact(group, run_id)
         CancelAgent => engine.cancel_turn()
         KillEngine => engine.kill()
         Quit => {

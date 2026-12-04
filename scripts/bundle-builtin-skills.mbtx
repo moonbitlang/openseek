@@ -1,0 +1,93 @@
+---
+import {
+  "moonbit-community/skills@0.2.0/skills",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+---
+
+///|
+/// Download, verify, and stage all built-in skill archives plus `manifest.json`
+/// into `<output-dir>` for packaging into Desktop and CLI installers.
+/// Run from the repository root.
+fn main {
+  guard @env.args() is [_, output_dir] else {
+    fail("Usage: moon run scripts/bundle-builtin-skills.mbtx -- <output-dir>")
+  }
+  let registry = match @env.get_env_var("OPENSEEK_SKILLS_REGISTRY") {
+    Some(value) if !value.trim().is_empty() => Some(value.trim().to_owned())
+    _ => None
+  }
+  let client = @skills.Client(registry?) catch {
+    ClientError(message) => fail("skill registry error: \{message}")
+  }
+  let catalog_json = @json.parse(
+    @fs.read_text("skill_library/builtin_catalog.json"),
+  )
+  guard catalog_json is Array(items) && !items.is_empty() else {
+    fail("skill_library/builtin_catalog.json must be a non-empty JSON array")
+  }
+  let stage = @fs.tmpdir(prefix="openseek-builtin-skills-bundle-")
+  defer (@fs.remove(stage, recursive=true) catch { _ => () })
+  let manifest_entries : Array[Json] = []
+  for item in items {
+    guard item is String(module_name) && !module_name.is_empty() else {
+      fail("invalid built-in skill entry: \{item.stringify()}")
+    }
+    let slug = slugify_skill(module_name)
+    guard !slug.is_empty() else {
+      fail("built-in skill \{module_name} has no installable name")
+    }
+    let archive_name = "\{slug}.zip"
+    let archive_path = "\{stage}/\{archive_name}"
+    let download = client.download(module_name, output=archive_path)
+    let digest = "sha256:\{download.skill.archive_digest}"
+    manifest_entries.push({
+      "module": module_name,
+      "version": download.skill.version,
+      "digest": digest,
+    })
+    println("Bundled skill: \{module_name}@\{download.skill.version} \{digest}")
+  }
+  let manifest : Json = { "skills": Json::array(manifest_entries) }
+  @fs.write_text(
+    "\{stage}/manifest.json",
+    "\{manifest.stringify()}\n",
+    create_mode=CreateOrTruncate,
+  )
+  @fs.remove(output_dir, recursive=true) catch {
+    @os_error.OsError(NotFound, ..) => ()
+    error => raise error
+  }
+  @fs.mkdir(output_dir, recursive=true, allow_existing=true)
+  for name in @fs.readdir(stage) {
+    @fs.write_binary(
+      "\{output_dir}/\{name}",
+      @fs.read_binary("\{stage}/\{name}"),
+      create_mode=CreateOrTruncate,
+    )
+  }
+}
+
+///|
+fn slugify_skill(name : String) -> String {
+  let builder = StringBuilder()
+  let mut wrote_alnum = false
+  let mut pending_dash = false
+  for ch in name {
+    let lowered = if ch is ('A'..<='Z') { ch.to_ascii_lowercase() } else { ch }
+    if lowered is ('a'..<='z' | '0'..<='9') {
+      if pending_dash && wrote_alnum {
+        builder.write_char('-')
+      }
+      builder.write_char(lowered)
+      wrote_alnum = true
+      pending_dash = false
+    } else {
+      pending_dash = true
+    }
+  }
+  builder.to_string()[:64].to_owned()
+}

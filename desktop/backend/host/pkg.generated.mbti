@@ -54,6 +54,7 @@ pub struct HostResources {
   moonbit : @moonbit.ToolchainSource
   viz : VizAssets?
   skills : @pathx.Path?
+  builtin_skills : @pathx.Path?
 }
 pub fn HostResources::from_path() -> Self
 

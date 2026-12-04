@@ -476,7 +476,13 @@ class Build {
       join(seed, ".openseek-moonbit-seed-version"),
       `${version}\n`,
     );
-    return { seed };
+    const builtinSkills = join(this.desktop, "target/vendor-skills/staged");
+    await this.commandRun(
+      "moon",
+      ["run", "scripts/bundle-builtin-skills.mbtx", "--", builtinSkills],
+      { cwd: this.repo },
+    );
+    return { seed, builtinSkills };
   }
 
   async stage(profile, engine, vendors) {
@@ -485,6 +491,7 @@ class Build {
     await mkdir(join(root, "web/viz"), { recursive: true });
     await mkdir(join(root, "bin"), { recursive: true });
     await cp(join(this.desktop, "skills"), join(root, "skills"), { recursive: true });
+    await cp(vendors.builtinSkills, join(root, "builtin-skills"), { recursive: true });
     await this.stageFrontend(join(root, "web"), profile);
     await cp(join(this.repo, "web/index.html"), join(root, "web/viz/index.html"));
     await cp(join(this.repo, `_build/js/${profile}/build/moonbitlang/openseek-viz-app/openseek-viz-app.js`), join(root, "web/viz/viz_app.js"));

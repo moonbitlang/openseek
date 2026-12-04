@@ -83,6 +83,11 @@ pub fn desktop_resources(resources : @resources.Resources) -> HostResources {
       .join(if resources.packaged { "seekmoon/skills" } else { "skills" })
       .normalize(),
     ),
+    builtin_skills: if resources.packaged {
+      Some(resources.dir.join("seekmoon/builtin-skills").normalize())
+    } else {
+      None
+    },
   }
 }
 

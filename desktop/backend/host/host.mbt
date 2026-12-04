@@ -116,13 +116,16 @@ pub fn new_host_state(
 }
 
 ///|
-/// Install or update the built-in skills once for this host, reporting each
-/// library change through `on_changed`.
+/// Install or update the built-in skills offline from this host's bundled
+/// distribution, reporting each library change through `on_changed`. Unbundled
+/// hosts without a bundled built-in directory perform no sync.
 pub async fn HostState::sync_builtin_skills(
   self : HostState,
   on_changed : () -> Unit,
 ) -> Unit {
-  ignore(self.skills.sync(on_changed~))
+  if self.resources.builtin_skills is Some(dir) {
+    self.skills.sync(bundled_dir=dir.to_string(), on_changed~)
+  }
 }
 
 ///|

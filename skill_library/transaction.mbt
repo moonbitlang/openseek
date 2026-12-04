@@ -60,7 +60,9 @@ async fn open_lock_file(sidecar : String) -> @fs.File {
     return file
   }
   guard @fs.kind(sidecar, follow_symlink=false) is Regular else {
-    fail("\{sidecar} is not a regular file; refusing to lock through it")
+    raise SkillsError(
+      "\{sidecar} is not a regular file; refusing to lock through it",
+    )
   }
   @fs.open(sidecar, mode=ReadWrite, create_mode=OpenExisting)
 }
