@@ -262,25 +262,43 @@ async test "advisory library lock anchors inside the library and preserves creat
     "---\nname: notes\ndescription: Local note.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
-  // Hold the advisory lock from a second descriptor before starting a library
-  // read via an aliased path, and verify the read waits until release.
+  // Reading an existing library must not create `.lock/`.
+  assert_eq(installed_skills(library_dir="\{lib}/.").length(), 1)
+  assert_eq(
+    read_skill_content("notes", library_dir="\{lib}/."),
+    "---\nname: notes\ndescription: Local note.\n---\nbody",
+  )
+  assert_false(@fs.exists(library_lock_dir(lib)))
+  // Hold the advisory lock from a second descriptor: lock-free reads still
+  // complete immediately, while a writer via an aliased path waits until
+  // release.
   @fs.mkdir(library_lock_dir(lib), recursive=true, allow_existing=true)
   let lock_file = open_lock_file(library_lock_path(lib))
   lock_file.lock(Exclusive)
-  let read_done : @async.Queue[Int32] = Queue(kind=Blocking(1))
+  assert_eq(installed_skills(library_dir="\{lib}/.").length(), 1)
+  assert_eq(
+    read_skill_content("notes", library_dir="\{lib}/."),
+    "---\nname: notes\ndescription: Local note.\n---\nbody",
+  )
+  let write_done : @async.Queue[Unit] = Queue(kind=Blocking(1))
   @async.with_task_group(group => {
     group.spawn_bg(() => {
-      let skills = installed_skills(library_dir="\{lib}/.")
-      read_done.put(skills.length())
+      set_skill_enabled("notes", enabled=false, library_dir="\{lib}/.")
+      write_done.put(())
     })
     @async.sleep(40)
-    assert_true(read_done.try_get() is None)
+    assert_true(write_done.try_get() is None)
     lock_file.unlock()
     lock_file.close()
-    assert_eq(read_done.get(), 1)
+    write_done.get()
   })
+  guard installed_skills(library_dir=lib) is [disabled] else {
+    fail("expected disabled note after writer completed")
+  }
+  assert_false(disabled.enabled)
   // Discovery skips `.lock` cleanly because it contains no SKILL.md.
   assert_true(@fs.exists(library_lock_path(lib)))
+  set_skill_enabled("notes", enabled=true, library_dir=lib)
   let discovered = @agent_skill.discover_skills(lib)
   assert_eq(discovered.map(skill => skill.name()), ["notes"])
 }
