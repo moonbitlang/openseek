@@ -164,6 +164,7 @@ fn session_body_search_loader(
             include_archived: false,
             generation: Some(generation),
             limit: Some(SessionSearchMaxHits),
+            include_titles: Some(false),
           }),
         ) catch {
           error => Err(@interop.bridge_problem(error))

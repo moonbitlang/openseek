@@ -2569,6 +2569,7 @@ pub(all) struct SessionSearchPayload {
   include_archived : Bool
   generation : Int32?
   limit : Int32?
+  include_titles : Bool?
 }
 pub fn SessionSearchPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SessionSearchPayload
