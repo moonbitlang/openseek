@@ -167,42 +167,6 @@ async fn try_read_text(path : String) -> String? {
 }
 
 ///|
-async fn read_dir_text(dir : @fs.Directory, filename : String) -> String? {
-  let file = dir.open(filename, mode=ReadOnly) catch { _ => return None }
-  defer file.close()
-  Some(file.text.read_all()) catch {
-    _ => None
-  }
-}
-
-///|
-/// Read a directory-layout skill (`SKILL.md` and optional `.mooncakes.json`)
-/// relative to one opened directory handle so concurrent renames cannot mix
-/// files across versions.
-async fn read_directory_skill(
-  path : @path.Path,
-  id : String,
-  enabled~ : Bool,
-) -> InstalledSkill? {
-  let dir = @fs.opendir(path.to_string()) catch { _ => return None }
-  defer dir.close()
-  guard read_dir_text(dir, SkillFile) is Some(text) else { return None }
-  let (name, description) = @agent_skill.parse_frontmatter(text, id)
-  let installed_source = match read_dir_text(dir, SidecarFile) {
-    Some(sidecar) => decode_sidecar(sidecar)
-    None => None
-  }
-  Some({
-    id,
-    name,
-    description,
-    source: installed_source.map(source => source.label),
-    registry: installed_source.map(source => source.registry),
-    enabled,
-  })
-}
-
-///|
 async fn read_installed_source(target : String) -> InstalledSource? {
   let sidecar = @path.Path(target).join(Path(SidecarFile)).to_string()
   guard try_read_text(sidecar) is Some(text) else { return None }
@@ -328,26 +292,29 @@ async fn SkillLibrary::list_entries(
         registry: None,
         enabled,
       })
-    } else if read_directory_skill(path, entry, enabled~) is Some(skill) {
-      skills.push(skill)
+    } else {
+      guard try_read_text(path.join(Path(SkillFile)).to_string()) is Some(text) else {
+        continue
+      }
+      let (name, description) = @agent_skill.parse_frontmatter(text, entry)
+      let installed_source = {
+        guard try_read_text(path.join(Path(SidecarFile)).to_string())
+          is Some(sidecar) else {
+          None
+        }
+        decode_sidecar(sidecar)
+      }
+      skills.push({
+        id: entry,
+        name,
+        description,
+        source: installed_source.map(source => source.label),
+        registry: installed_source.map(source => source.registry),
+        enabled,
+      })
     }
   }
   skills
-}
-
-///|
-async fn SkillLibrary::read_entry_text(
-  self : SkillLibrary,
-  id : String,
-) -> String? {
-  let directory_file = self.root
-    .join(Path(id))
-    .join(Path(SkillFile))
-    .to_string()
-  if try_read_text(directory_file) is Some(text) {
-    return Some(text)
-  }
-  try_read_text(self.flat(id))
 }
 
 ///|
@@ -360,11 +327,17 @@ pub async fn read_skill_content(id : String, library_dir? : String) -> String {
     raise SkillsError("skill \{id} has no readable SKILL.md")
   }
   let library : SkillLibrary = { root: Path(library_dir), }
-  let content = match library.disabled().read_entry_text(id) {
-    Some(text) => Some(text)
-    None => library.read_entry_text(id)
+  let location = library.locate(id)
+  let directory_file = location.library.root
+    .join(Path(id))
+    .join(Path(SkillFile))
+    .to_string()
+  let flat_file = location.library.flat(id)
+  let path = {
+    guard @fs.exists(directory_file) else { flat_file }
+    directory_file
   }
-  guard content is Some(content) else {
+  guard try_read_text(path) is Some(content) else {
     raise SkillsError("skill \{id} has no readable SKILL.md")
   }
   guard @utf8.encode(content).length() <= MaxPreviewBytes else {
