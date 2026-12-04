@@ -189,6 +189,10 @@ const MoonBit365PrivacyNoticeDismissedStorageKey : String = "openseek.moonbit365
 const AppFontSizeStorageKey : String = "openseek.font_size"
 
 ///|
+/// The page-local code font family. Empty keeps the built-in fallback stack.
+const CodeFontStorageKey : String = "openseek.code_font"
+
+///|
 /// The tier new conversations are born with — the last one picked while
 /// composing a new chat, and the fallback for a stored session that recorded
 /// no model.
@@ -311,6 +315,25 @@ fn AppFontSize::wire(self : AppFontSize) -> String {
 fn AppFontSize::base_pixels(self : AppFontSize) -> Int32 {
   let AppFontSize(pixels) = self
   pixels
+}
+
+///|
+/// Accept one family name rather than a CSS font stack. The renderer quotes the
+/// saved name and appends the built-in fallback, so unavailable fonts remain a
+/// harmless preference instead of invalidating the setting.
+fn parse_code_font(value : String) -> String? {
+  let value = value.trim().to_owned()
+  if value.contains(",") ||
+    value.contains(";") ||
+    value.contains("{") ||
+    value.contains("}") ||
+    value.contains("\n") ||
+    value.contains("\r") ||
+    value.contains("\t") {
+    None
+  } else {
+    Some(value)
+  }
 }
 
 ///|
@@ -1335,6 +1358,7 @@ priv struct DisplayPreferences {
   theme : Theme
   language : @i18n.Preference
   app_font_size : AppFontSize?
+  code_font : String
   minimal_transcript : Bool
   notification_corner : NotificationCorner
   tree_layout : @fileeditor.TreeLayout
@@ -1775,6 +1799,7 @@ priv enum Msg {
     tree_layout~ : String?,
     theme~ : String?,
     font_size~ : String?,
+    code_font~ : String?,
     fps_overlay_enabled~ : Bool,
     minimal_transcript~ : Bool,
     model~ : String?,
@@ -1941,6 +1966,8 @@ priv enum Msg {
   // A Settings selection changes the shared app/editor/terminal type scale.
   FontSizeChanged(String)
   FontSizeAdjusted(Int32)
+  // A Settings entry changes only code surfaces, not the shared UI mono token.
+  CodeFontChanged(String)
   // The window was resized; `width` decides the narrow (phone) layout.
   ViewportResized(width~ : Int32)
   // The native window gained or lost OS focus. This is deliberately distinct
@@ -2851,6 +2878,7 @@ fn initial_model(
       theme: System,
       language: System,
       app_font_size: None,
+      code_font: "",
       minimal_transcript: true,
       notification_corner: BottomRight,
       tree_layout: RightSidebar,

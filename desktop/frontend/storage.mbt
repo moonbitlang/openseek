@@ -24,6 +24,7 @@ fn load_saved_settings(
           tree_layout=load_setting(TreeLayoutStorageKey),
           theme=load_setting(ThemeStorageKey),
           font_size=load_setting(AppFontSizeStorageKey),
+          code_font=load_setting(CodeFontStorageKey),
           minimal_transcript=load_setting(MinimalTranscriptStorageKey) !=
             Some("false"),
           fps_overlay_enabled=load_setting(FpsOverlayStorageKey) == Some("true"),
@@ -219,6 +220,12 @@ fn Theme::save(self : Theme) -> @cmd.Cmd {
 /// Persist the type scale used by every app-owned text surface.
 fn AppFontSize::save(self : AppFontSize) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => save_setting(AppFontSizeStorageKey, self.wire()))
+}
+
+///|
+/// Persist the code family independently from the shared monospace token.
+fn save_code_font(font : String) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => save_setting(CodeFontStorageKey, font))
 }
 
 ///|

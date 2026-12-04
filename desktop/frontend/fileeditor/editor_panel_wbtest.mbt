@@ -17,6 +17,15 @@ test "in-place model replacement preserves view state" {
 }
 
 ///|
+test "code font stacks quote one family and retain the default fallback" {
+  assert_eq(editor_font_stack(""), DefaultEditorFontFamily)
+  assert_eq(
+    editor_font_stack("Fira Code"),
+    "\"Fira Code\", \{DefaultEditorFontFamily}",
+  )
+}
+
+///|
 test "symbol navigation highlights the exact target without a selection" {
   let range = @common.Range(7, 3, 7, 12)
   let target = navigation_target_presentation(range)

@@ -788,7 +788,7 @@
   --markdown-code-border: 1px solid var(--color-border);
   --markdown-code-radius: 6px;
   --markdown-code-background: var(--color-bg-surface);
-  --markdown-code-font: var(--font-family-mono);
+  --markdown-code-font: var(--font-family-code);
   --markdown-code-size: var(--font-size-sm);
   --markdown-code-line-height: var(--line-height-relaxed);
   --markdown-inline-code-size: 0.92em;
@@ -1193,6 +1193,7 @@
 
 
 .inline-code {
+  font-family: var(--font-family-code);
   border-radius: var(--radius-inline);
   background: var(--color-bg-content);
   color: var(--color-text-inline-code);
@@ -1213,7 +1214,7 @@
   border: none;
   background: none;
   font: inherit;
-  font-family: var(--font-family-mono);
+  font-family: var(--font-family-code);
   font-size: 0.92em;
   text-align: left;
   cursor: pointer;
@@ -2238,7 +2239,7 @@
 
 .shell-command-text,
 .user-shell-line {
-  font-family: var(--font-family-mono);
+  font-family: var(--font-family-code);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2259,7 +2260,7 @@
   padding: 8px 10px;
   border-radius: var(--radius-surface);
   background: color-mix(in srgb, var(--color-bg-canvas) 70%, transparent);
-  font: var(--font-size-sm) / 1.5 var(--font-family-mono);
+  font: var(--font-size-sm) / 1.5 var(--font-family-code);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
