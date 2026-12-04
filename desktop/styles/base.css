@@ -134,7 +134,7 @@ pre,
 kbd,
 samp,
 .tool-diff {
-  font-family: var(--font-family-mono);
+  font-family: var(--font-family-code);
   font-weight: 400;
 }
 

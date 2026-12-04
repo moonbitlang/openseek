@@ -166,6 +166,8 @@ pub(all) enum Message {
   ThemeDescription
   FontSize
   FontSizeDescription
+  CodeFont
+  CodeFontDescription
   NotificationCorner
   BottomRight
   BottomLeft
@@ -1196,6 +1198,21 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "調整介面文字大小；程式碼使用視覺大小相近的等寬字型。"
     (Japanese, FontSizeDescription) =>
       "UI の文字サイズを調整します。コードには見た目のサイズを合わせた等幅フォントを使用します。"
+    (English, CodeFont) => "Code font"
+    (Spanish, CodeFont) => "Fuente del código"
+    (SimplifiedChinese, CodeFont) => "代码字体"
+    (TraditionalChinese, CodeFont) => "程式碼字型"
+    (Japanese, CodeFont) => "コードフォント"
+    (English, CodeFontDescription) =>
+      "Enter one installed font family name. Leave empty to use the default."
+    (Spanish, CodeFontDescription) =>
+      "Introduce el nombre de una familia de fuentes instalada. Déjalo vacío para usar la predeterminada."
+    (SimplifiedChinese, CodeFontDescription) =>
+      "输入一个已安装的字体家族名称；留空则恢复默认字体。"
+    (TraditionalChinese, CodeFontDescription) =>
+      "輸入一個已安裝的字型家族名稱；留空則恢復預設字型。"
+    (Japanese, CodeFontDescription) =>
+      "インストール済みフォントのファミリー名を 1 つ入力してください。空欄では既定のフォントを使用します。"
     (English, NotificationCorner) => "Notification corner"
     (Spanish, NotificationCorner) => "Esquina de notificaciones"
     (SimplifiedChinese, NotificationCorner) => "通知位置"

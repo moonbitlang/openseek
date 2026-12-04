@@ -1200,7 +1200,7 @@ button.composer-worktree:hover:where(:not(:disabled)) {
 }
 
 .changes-preview {
-  --editor-font-family: var(--font-family-mono);
+  --editor-font-family: var(--font-family-code);
   --editor-font-size: var(--font-size-xs);
   --editor-line-height: calc(22 / 12);
   overflow: hidden;
@@ -1256,7 +1256,7 @@ button.composer-worktree:hover:where(:not(:disabled)) {
 /* A textarea cannot style individual characters. Clip two background layers
    to its glyphs to color the leading !; local attachment follows text scrolling. */
 .composer-input.shell-mode > textarea {
-  font-family: var(--font-family-mono);
+  font-family: var(--font-family-code);
   color: transparent;
   caret-color: var(--color-text-primary);
   background-image:

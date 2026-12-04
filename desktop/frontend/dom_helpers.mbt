@@ -102,6 +102,27 @@ fn apply_app_font_size(font_size : AppFontSize?) -> @cmd.Cmd {
 }
 
 ///|
+/// Apply the code family to CSS-rendered code and the measured editor/diff
+/// renderers together. Empty input removes the override and restores defaults.
+fn apply_code_font(code_font : String) -> @cmd.Cmd {
+  @cmd.custom_cmd(scheduler => {
+    if @dom.document().get_document_element() is Some(root) &&
+      root.to_html_element() is Some(html) {
+      let style = html.get_style()
+      if code_font.is_empty() {
+        ignore(style.remove_property("--font-family-code"))
+      } else {
+        style.set_property(
+          "--font-family-code",
+          "\{@json.Json(code_font).stringify()}, var(--font-family-mono)",
+        )
+      }
+    }
+    scheduler.add(@fileeditor.apply_font_family(code_font))
+  })
+}
+
+///|
 let color_scheme_watched : Ref[Bool] = Ref(false)
 
 ///|

@@ -31,6 +31,8 @@ pub fn activate(@cmd.Emit[Msg], State, Ctx, @common.Uri) -> (@cmd.Cmd, State)
 
 pub fn activate_history_diff(@cmd.Emit[Msg], State, Ctx, @dock.GitHistoryDiff) -> (@cmd.Cmd, State)
 
+pub fn apply_font_family(String) -> @cmd.Cmd
+
 pub fn apply_font_size(Double) -> @cmd.Cmd
 
 pub fn apply_language(@i18n.Locale) -> @cmd.Cmd

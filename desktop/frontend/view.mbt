@@ -1659,6 +1659,31 @@ fn settings_general_group(
       desc=@settings.text(locale, FontSizeDescription),
     ),
     @ui.form_row(
+      @settings.text(locale, CodeFont),
+      [
+        @html.input(
+          class="setting-input field-surface",
+          input_type=@html.InputType::Text,
+          value=model.code_font,
+          placeholder="JetBrains Mono",
+          on_change=dispatch.map(value => CodeFontChanged(value)),
+          attrs=@html.Attrs::build()
+            .aria_label(@settings.text(locale, CodeFont))
+            .on_keydown(event => {
+              if event.key() == "Enter" && !event.is_composing() {
+                event.prevent_default()
+                if event.target().to_html_input_element() is Some(input) {
+                  input.blur()
+                }
+              }
+              @cmd.none
+            })
+            .data_set("focus-owner", ""),
+        ),
+      ],
+      desc=@settings.text(locale, CodeFontDescription),
+    ),
+    @ui.form_row(
       @settings.text(locale, NotificationCorner),
       [
         NotificationCornerMenu.setting_control(

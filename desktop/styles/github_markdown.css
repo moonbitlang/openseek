@@ -21,7 +21,7 @@
 :is(.github-detail .markdown, .github-review-markdown) details[open] > summary { margin-bottom: .5em; }
 :is(.github-detail .markdown, .github-review-markdown) dt { font-weight: 600; }
 :is(.github-detail .markdown, .github-review-markdown) dd { margin: .25em 0 .75em 2em; }
-:is(.github-detail .markdown, .github-review-markdown) :is(tt, kbd, samp) { font-family: var(--font-family-mono); }
+:is(.github-detail .markdown, .github-review-markdown) :is(tt, kbd, samp) { font-family: var(--font-family-code); }
 :is(.github-detail .markdown, .github-review-markdown) kbd {
   padding: 2px 5px;
   border: 1px solid var(--color-border);
