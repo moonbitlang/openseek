@@ -161,11 +161,7 @@ pub(all) enum Event {
   McpConfigIgnored(reason~ : String)
   McpConfigUnreadable(path~ : String, error~ : String)
   McpConfigInvalid(path~ : String, error~ : String)
-  McpToolsRegistered(servers~ : Int32, tools~ : Int32, names~ : Array[String])
   McpToolDuplicate(server~ : String, tool~ : String)
-  McpToolRenamed(from~ : String, to~ : String)
-  McpToolsCapped(server~ : String, kept~ : Int32)
-  McpServerSkippedOverCap(server~ : String)
   McpConnectFailed(server~ : String, error~ : String)
   McpListToolsFailed(server~ : String, error~ : String)
   McpListToolsTimeout(server~ : String)
@@ -271,7 +267,6 @@ pub(all) enum McpServerState {
   Lost(Array[McpTool])
   NoTools
   Failed(String)
-  Skipped
 }
 
 #derive(Eq, @debug.Debug)

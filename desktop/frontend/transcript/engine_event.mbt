@@ -98,15 +98,11 @@ pub(all) enum EngineEvent {
   // wait on a commit that is never coming, with no word of why.
   SessionAppendFailed(String)
   // The engine could not load the user's MCP configuration, or one server
-  // in it contributed no tools. Reported while the engine starts, before any
-  // turn, and never recorded: without a word here the configured tools are
-  // simply missing from the conversation and nothing says why.
+  // in it contributed no tools. Never recorded: without a word here the
+  // configured tools are simply missing from the conversation and nothing says
+  // why.
   McpConfigFailed(path~ : String, error~ : String)
   McpServerFailed(server~ : String, error~ : String)
-  // A server connected, but the registry's budget for MCP tools ran out
-  // partway through its list: the tools past `limit` were dropped, so the
-  // conversation has only some of what the server offers.
-  McpToolsDropped(server~ : String, limit~ : Int32)
 }
 
 ///|
@@ -160,20 +156,13 @@ pub fn decode_engine_event(event : @protocol.Event) -> EngineEvent? {
     // has no use for it and drops it, so unless the view reads it off the raw
     // stream nobody hears about it at all.
     SessionError(error~) => Some(SessionAppendFailed(error))
-    // The ways a configured MCP server ends up with none, or only some, of
-    // its tools in this engine.
+    // The ways a configured MCP server ends up unavailable in this engine.
     McpConfigUnreadable(path~, error~) | McpConfigInvalid(path~, error~) =>
       Some(McpConfigFailed(path~, error~))
     McpConnectFailed(server~, error~) | McpListToolsFailed(server~, error~) =>
       Some(McpServerFailed(server~, error~))
     McpListToolsTimeout(server~) =>
       Some(McpServerFailed(server~, error="timed out listing its tools"))
-    McpServerSkippedOverCap(server~) =>
-      Some(
-        McpServerFailed(server~, error="the MCP tool limit was already reached"),
-      )
-    // The engine reports the registry-wide budget as `kept`.
-    McpToolsCapped(server~, kept~) => Some(McpToolsDropped(server~, limit=kept))
     ApprovalRequested(id~, tool_name~, detail~, body~) =>
       Some(ApprovalRequested(id~, tool_name~, detail~, body~))
     // The outcome word is dropped: this view shows one prompt at a time and
@@ -238,9 +227,7 @@ pub fn decode_engine_event(event : @protocol.Event) -> EngineEvent? {
     | SessionStarted(..)
     | WorkspaceCreated(..)
     | McpConfigIgnored(..)
-    | McpToolsRegistered(..)
     | McpToolDuplicate(..)
-    | McpToolRenamed(..)
     | McpNoTools(..) => None
   }
 }
@@ -282,7 +269,6 @@ pub fn EngineEvent::ends_retry(self : EngineEvent) -> Bool {
     | ApprovalResolved(..)
     | SessionAppendFailed(_)
     | McpConfigFailed(..)
-    | McpServerFailed(..)
-    | McpToolsDropped(..) => false
+    | McpServerFailed(..) => false
   }
 }
