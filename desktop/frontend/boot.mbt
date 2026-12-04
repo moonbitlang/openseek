@@ -929,12 +929,17 @@ fn main {
           }
         },
       )
+    let desktop_pickers = !mobile && !native_sidebar
     let composer_input = state.map(model => {
       let input = model.composer_input()
-      if mobile {
-        { ..input, prediction: None, }
-      } else {
-        input
+      {
+        ..input,
+        toolbar_commands: input.toolbar_commands && desktop_pickers,
+        prediction: if mobile {
+          None
+        } else {
+          input.prediction
+        },
       }
     })
     let (composer_html, composer_quote, command_result) = @composer.component(
@@ -944,7 +949,10 @@ fn main {
     )
     composer_reply.val = composer_quote
     composer_result.val = command_result
-    let codex_composer_input = state.map(model => model.codex_composer_input())
+    let codex_composer_input = state.map(model => {
+      let input = model.codex_composer_input()
+      { ..input, toolbar_commands: input.toolbar_commands && desktop_pickers, }
+    })
     let (codex_composer_html, codex_composer_quote, _) = @composer.component(
       state.map(model => model.locale),
       codex_composer_input,

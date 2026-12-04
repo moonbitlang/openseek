@@ -272,6 +272,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     // rendered by the composer above the draft rather than persisted into the
     // transcript.
     goal: conv.controls.input(),
+    toolbar_commands: true,
     slash_commands: self.openseek_commands(
       editing_queue=conv.queue_edit is Some(_),
     ),
@@ -455,6 +456,7 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     },
     draft: { images: [], task: "", mentions: [], },
     goal: { draft: None, standing: None, pending: None, },
+    toolbar_commands: false,
     slash_commands: [],
     shell_available: false,
     history: [],

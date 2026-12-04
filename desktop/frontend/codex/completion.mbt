@@ -387,6 +387,7 @@ pub fn State::composer_input(
     identity: self.composer_identity(context.channel),
     draft: { task: self.draft, mentions: self.mentions, images: self.images, },
     goal: { draft: None, standing: None, pending: None, },
+    toolbar_commands: true,
     slash_commands: [
       {
         label: "/compact",
