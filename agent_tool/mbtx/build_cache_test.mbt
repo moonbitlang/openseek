@@ -13,7 +13,11 @@ async test "cache: consecutive inline snippets each run their own program" {
   @vfs.with_tmpdir(prefix="mbtx-cache-snippets-", ws => {
     let spill = "\{ws}/spill"
     @fs.mkdir(spill)
-    let definition = @mbtx.definition(workspace_root=ws, job_dir=spill)
+    let definition = @mbtx.definition(
+      workspace_root=ws,
+      policy=test_main_policy,
+      job_dir=spill,
+    )
     let alice = dispatch(definition, {
       "source": "fn main { println(\"I AM ALICE\") }",
     })
@@ -50,7 +54,11 @@ async test "cache: a named script builds in one keyed dir and follows edits" {
     let spill = "\{ws}/spill"
     @fs.mkdir(spill)
     @fs.mkdir("\{ws}/scripts")
-    let definition = @mbtx.definition(workspace_root=ws, job_dir=spill)
+    let definition = @mbtx.definition(
+      workspace_root=ws,
+      policy=test_main_policy,
+      job_dir=spill,
+    )
     let v1 = "fn main { println(\"hello v1\") }"
     @fs.write_text("\{ws}/scripts/hello.mbtx", v1, create_mode=CreateOrTruncate)
     let first = dispatch(definition, { "filename": "scripts/hello.mbtx" })
@@ -105,7 +113,11 @@ async test "cache: same basename at different paths keys separately" {
       "fn main { println(\"from b\") }",
       create_mode=CreateOrTruncate,
     )
-    let definition = @mbtx.definition(workspace_root=ws, job_dir=spill)
+    let definition = @mbtx.definition(
+      workspace_root=ws,
+      policy=test_main_policy,
+      job_dir=spill,
+    )
     let a = dispatch(definition, { "filename": "a/run.mbtx" })
     let b = dispatch(definition, { "filename": "b/run.mbtx" })
     let a_again = dispatch(definition, { "filename": "a/run.mbtx" })
@@ -128,7 +140,11 @@ async test "cache: build errors are reported against the source, not the cache" 
   @vfs.with_tmpdir(prefix="mbtx-cache-diag-", ws => {
     let spill = "\{ws}/spill"
     @fs.mkdir(spill)
-    let definition = @mbtx.definition(workspace_root=ws, job_dir=spill)
+    let definition = @mbtx.definition(
+      workspace_root=ws,
+      policy=test_main_policy,
+      job_dir=spill,
+    )
     let out = dispatch(definition, {
       "source": "fn main { let x : Int = \"not an int\" }",
     })
@@ -151,7 +167,11 @@ async test "cache: a build stopped mid-way retires its generation" {
   @vfs.with_tmpdir(prefix="mbtx-cache-abort-", ws => {
     let spill = "\{ws}/spill"
     @fs.mkdir(spill)
-    let definition = @mbtx.definition(workspace_root=ws, job_dir=spill)
+    let definition = @mbtx.definition(
+      workspace_root=ws,
+      policy=test_main_policy,
+      job_dir=spill,
+    )
     // The stop must land while the BUILD is running for there to be anything
     // to retire. A fixed delay cannot promise that: on a slow runner the
     // setup before the build outlasted it, and the stop retired nothing. So
@@ -219,6 +239,7 @@ async test "cache: a build stopped mid-way retires its generation" {
     // A bounded build is stopped the same way and reports it as the build's.
     let bounded = @mbtx.definition(
       workspace_root=ws,
+      policy=test_main_policy,
       job_dir=spill,
       build_timeout_ms=1,
     )
@@ -236,7 +257,11 @@ async test "cache: requested warnings survive an unchanged script" {
   @vfs.with_tmpdir(prefix="mbtx-cache-warn-", ws => {
     let spill = "\{ws}/spill"
     @fs.mkdir(spill)
-    let definition = @mbtx.definition(workspace_root=ws, job_dir=spill)
+    let definition = @mbtx.definition(
+      workspace_root=ws,
+      policy=test_main_policy,
+      job_dir=spill,
+    )
     let source = "fn main { let unused = 1; println(\"ran\") }"
     let first = dispatch(definition, { "source": source, "warning": "on" })
     assert_false(first.is_error, msg=first.content)
@@ -260,6 +285,7 @@ async test "cache: a detached job's cleanup keeps the cache and its own run" {
       let bg = @bgjobs.BgJobRuntime(AgentTaskScope(group), spill_dir=spill)
       let definition = @mbtx.definition(
         workspace_root=ws,
+        policy=test_main_policy,
         bg_runtime=bg,
         job_dir=spill,
         auto_background_after_ms=1,

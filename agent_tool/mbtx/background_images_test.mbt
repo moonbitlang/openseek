@@ -19,6 +19,7 @@ async test "background PTC images survive source removal job completion repeat r
         )
         let definition = @mbtx.definition(
           workspace_root=ws,
+          policy=test_main_policy,
           bg_runtime=jobs,
           job_dir=ws,
           program_service=service,
@@ -103,6 +104,7 @@ async test "foreground PTC retires image files and trace paths on success failur
           let retained = Ref([])
           let definition = @mbtx.definition(
             workspace_root=ws,
+            policy=test_main_policy,
             bg_runtime=jobs,
             job_dir=ws,
             program_service=service,

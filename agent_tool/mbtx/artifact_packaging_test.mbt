@@ -25,6 +25,7 @@ async test "generic file packaging retains editable sources without a UI library
     @fs.write_text(project + "/.settings.json", "{}")
     let tool = @mbtx.definition(
       workspace_root=workspace,
+      policy=test_main_policy,
       scratch_dir=scratch,
       foreground_timeout_ms=120000,
     )
@@ -76,7 +77,11 @@ async test "packaging refuses a symlink as its explicit output directory" {
     @fs.mkdir(real_output, recursive=true)
     @fs.symlink(target=real_output, linked_output)
     let result = dispatch(
-      @mbtx.definition(workspace_root=workspace, scratch_dir=scratch),
+      @mbtx.definition(
+        workspace_root=workspace,
+        policy=test_main_policy,
+        scratch_dir=scratch,
+      ),
       {
         "filename": @fs.realpath("share/artifact/build.mbtx"),
         "args": [workspace, linked_output, "answer.html"],
@@ -108,6 +113,7 @@ async test "component source links are rejected before publishing a revision" {
     @fs.symlink(target=root + "/external.bin", project + "/data.bin")
     let tool = @mbtx.definition(
       workspace_root=workspace,
+      policy=test_main_policy,
       scratch_dir=scratch,
       foreground_timeout_ms=120000,
     )

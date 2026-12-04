@@ -17,6 +17,7 @@ async test "PTC real script edits and receives reply without deadlock" {
       let service = @ptc.Service::start(group, Tools(definitions))
       let tool = @mbtx.definition(
         workspace_root=ws,
+        policy=test_main_policy,
         file_state=state,
         program_service=service,
         foreground_timeout_ms=5000,
@@ -93,7 +94,11 @@ async test "PTC real script preserves imports and structured results" {
         }),
       )
       let service = @ptc.Service::start(group, Tools([probe]))
-      let tool = @mbtx.definition(workspace_root=ws, program_service=service)
+      let tool = @mbtx.definition(
+        workspace_root=ws,
+        policy=test_main_policy,
+        program_service=service,
+      )
       let output = dispatch(tool, {
         "ptc": true,
         "source": (
@@ -122,6 +127,7 @@ async test "PTC without a job runtime stays foreground and saves reusable origin
       let service = @ptc.Service::start(group, Tools([]))
       let definition = @mbtx.definition(
         workspace_root=ws,
+        policy=test_main_policy,
         job_dir=ws,
         auto_background_after_ms=1,
         foreground_timeout_ms=10000,
@@ -183,6 +189,7 @@ async test "PTC foreground timeout stops the active host call before returning" 
         dispatch(
           @mbtx.definition(
             workspace_root=ws,
+            policy=test_main_policy,
             program_service=service,
             foreground_timeout_ms=1000,
           ),
@@ -212,7 +219,11 @@ async test "PTC leaves the script namespace and source unchanged" {
         #|fn main { println(tools) }
       let service = @ptc.Service::start(group, Tools([]))
       let output = dispatch(
-        @mbtx.definition(workspace_root=ws, program_service=service),
+        @mbtx.definition(
+          workspace_root=ws,
+          policy=test_main_policy,
+          program_service=service,
+        ),
         { "ptc": true, "source": source, "filename": "unchanged.mbtx" },
       )
       assert_false(output.is_error, msg=output.content)
@@ -229,10 +240,10 @@ async test "PTC leaves the script namespace and source unchanged" {
 /// request for it is refused rather than silently run without tools.
 async test "explicit PTC without a session service is an error" {
   @vfs.with_tmpdir(ws => {
-    let output = dispatch(@mbtx.definition(workspace_root=ws), {
-      "ptc": true,
-      "source": "fn main { println(1) }",
-    })
+    let output = dispatch(
+      @mbtx.definition(workspace_root=ws, policy=test_main_policy),
+      { "ptc": true, "source": "fn main { println(1) }" },
+    )
     assert_true(output.is_error)
     assert_true(output.content.contains("unavailable"))
     // Omitted, null, or explicitly false: the plain path, no registration.
@@ -242,7 +253,10 @@ async test "explicit PTC without a session service is an error" {
         { "ptc": null, "source": "fn main { println(1) }" },
         { "ptc": false, "source": "fn main { println(1) }" },
       ] {
-      let output = dispatch(@mbtx.definition(workspace_root=ws), args)
+      let output = dispatch(
+        @mbtx.definition(workspace_root=ws, policy=test_main_policy),
+        args,
+      )
       assert_false(output.is_error, msg=output.content)
       assert_true(output.data is None)
     }
@@ -286,6 +300,7 @@ async test "PTC write and remove preserve existing permissions and deletion appr
         let service = @ptc.Service::start(group, tools, call_timeout_ms=1000)
         let tool = @mbtx.definition(
           workspace_root=ws,
+          policy=test_main_policy,
           file_state=state,
           program_service=service,
         )
@@ -367,6 +382,7 @@ async test "PTC write and remove approve individual scope escapes without liftin
         let service = @ptc.Service::start(group, tools, call_timeout_ms=20)
         let tool = @mbtx.definition(
           workspace_root=ws,
+          policy=test_main_policy,
           file_state=state,
           program_service=service,
         )

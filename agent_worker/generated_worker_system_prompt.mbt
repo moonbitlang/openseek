@@ -138,16 +138,9 @@ fn worker_system_prompt() -> String {
     #|| rm/mv/cp    | the `remove` and `write` tools; `remove` requests approval when automatic deletion is not allowed; do not bypass a refusal |
     #|| sh -c, xargs, make | write the logic as MoonBit statements |
     #|
-    #|Two narrowings are yours, per the confinement above:
-    #|
-    #|- Of the git commands that description lists, use only the reading ones and the
-    #|  WORKING-TREE-ONLY ones (`restore <path>`, `checkout -- <path>`). `add`,
-    #|  `commit`, `push` and friends would start, but your rule forbids them and the
-    #|  git state is denied to you anyway — your work is committed for you.
-    #|- `gh` is refused in practice: you never touch a remote.
-    #|
     #|A snippet runs with your worktree or directory as its working directory, and
-    #|the sandbox denies writes outside it.
+    #|the sandbox denies writes outside it. History/remote commands (`git add`,
+    #|`git commit`, `git push`, `gh`, etc.) are not admitted in worker mode.
     #|
     #|## Reading files
     #|

@@ -275,6 +275,7 @@ pub async fn build_tools(
       // script starts subagents through the program tools, never by spawning.
       @mbtx.definition(
         workspace_root~,
+        policy=default_wasm_policy,
         file_state~,
         bg_runtime~,
         job_dir=scratch,

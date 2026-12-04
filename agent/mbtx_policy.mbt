@@ -1,5 +1,5 @@
 ///|
-/// Default `mbtx` sandbox policy before per-role specialization.
+/// The main agent's `mbtx` sandbox policy.
 let default_wasm_policy : @wasm_policy.Policy = Policy(
   workspace_write=true,
   guest_network=true,

@@ -193,9 +193,10 @@ pub async fn run_child(
       Tools([
         @mbtx.definition(
           workspace_root=input.worker_root,
+          policy=mbtx_policy,
+          write_scope~,
           worker_sandbox~,
           file_state~,
-          write_scope~,
         ),
         @edit.definition(
           workspace_root=input.worker_root,

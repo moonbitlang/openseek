@@ -50,6 +50,7 @@ async test "fix-deprecations fixes deprecation sites through guarded edits" {
       let service = @ptc.Service::start(group, Tools(definitions))
       let tool = @mbtx.definition(
         workspace_root=ws,
+        policy=test_main_policy,
         file_state=state,
         program_service=service,
         foreground_timeout_ms=180000,
@@ -203,6 +204,7 @@ async test "fix-deprecations handles qualified calls and methods across packages
       let service = @ptc.Service::start(group, Tools(definitions))
       let tool = @mbtx.definition(
         workspace_root=ws,
+        policy=test_main_policy,
         file_state=state,
         program_service=service,
         foreground_timeout_ms=240000,

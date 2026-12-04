@@ -600,7 +600,7 @@ pub async fn BgJobRuntime::terminal_denial_feedback(
   let output = job.exec.read_all()
   let feedback = if job.moonrun_policy_active &&
     @sandbox.output_reports_policy_refusal(output) {
-    Some(@sandbox.policy_refusal_feedback)
+    Some(@sandbox.policy_refusal_guidance(has_file_tools=!job.read_only_review))
   } else if job.sandboxed_command is Some(command) &&
     command.output_reports_denial(output) {
     Some(command.denial_feedback())

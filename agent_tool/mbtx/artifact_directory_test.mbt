@@ -20,11 +20,19 @@ async test "explicit artifact paths use existing scratch permissions without gra
       #|  println("scratch/artifact/chart.html")
       #|}
     let one = dispatch(
-      @mbtx.definition(workspace_root=workspace, scratch_dir=first_scratch),
+      @mbtx.definition(
+        workspace_root=workspace,
+        policy=test_main_policy,
+        scratch_dir=first_scratch,
+      ),
       { "source": source, "args": [first, "first"], "ptc": false },
     )
     let two = dispatch(
-      @mbtx.definition(workspace_root=workspace, scratch_dir=second_scratch),
+      @mbtx.definition(
+        workspace_root=workspace,
+        policy=test_main_policy,
+        scratch_dir=second_scratch,
+      ),
       { "source": source, "args": [second, "second"], "ptc": false },
     )
     assert_false(one.is_error, msg=one.content)
@@ -32,7 +40,11 @@ async test "explicit artifact paths use existing scratch permissions without gra
     assert_eq(@fs.read_text(first + "/chart.html"), "first")
     assert_eq(@fs.read_text(second + "/chart.html"), "second")
     let escaped = dispatch(
-      @mbtx.definition(workspace_root=workspace, scratch_dir=first_scratch),
+      @mbtx.definition(
+        workspace_root=workspace,
+        policy=test_main_policy,
+        scratch_dir=first_scratch,
+      ),
       {
         "source": (
           #|---
@@ -54,7 +66,11 @@ async test "explicit artifact paths use existing scratch permissions without gra
     assert_false(@fs.exists(root + "/output.html"))
     assert_eq(@fs.read_text(second + "/chart.html"), "second")
     let resumed = dispatch(
-      @mbtx.definition(workspace_root=workspace, scratch_dir=first_scratch),
+      @mbtx.definition(
+        workspace_root=workspace,
+        policy=test_main_policy,
+        scratch_dir=first_scratch,
+      ),
       {
         "source": (
           #|---

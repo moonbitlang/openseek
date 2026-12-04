@@ -30,6 +30,36 @@ pub fn output_reports_policy_refusal(output : String) -> Bool {
 }
 
 ///|
+/// Guidance appended when a run's output shows a moonrun policy refusal.
+///
+/// Tailors the advice to what this role actually has: mentions network blocks
+/// when guest networking is off, recommends file tools only when the role holds
+/// them, and appends the one-shot `escalated: true` retry hint only when
+/// `escalation` is true (foreground runs with an approval channel).
+pub fn policy_refusal_guidance(
+  has_file_tools~ : Bool = true,
+  guest_network~ : Bool = true,
+  escalation~ : Bool = false,
+) -> String {
+  let cause = if guest_network {
+    "either the program is not on the spawn allowlist, the snippet tried to write outside its own write roots, or it attempted a disallowed network bind"
+  } else {
+    "either the program is not on the spawn allowlist, the snippet tried to write outside its own write roots, or guest networking is disabled in this role"
+  }
+  let remedy = if has_file_tools {
+    "Reach for the MoonBit replacement of the utility you wanted rather than another program, and for the file tools to change a file."
+  } else {
+    "Reach for the MoonBit replacement of the utility you wanted rather than another program, and stay within this role's read-only and scratch boundaries."
+  }
+  let base = "mbtx sandbox: that failure is this tool's policy refusing something, not a\nfilesystem problem to debug — \{cause}. \{remedy}"
+  if escalation {
+    "\{base}\n\n\{policy_refusal_escalation}"
+  } else {
+    base
+  }
+}
+
+///|
 /// The always-true half of the guidance appended when a run's output shows a
 /// policy refusal.
 ///
@@ -41,12 +71,7 @@ pub fn output_reports_policy_refusal(output : String) -> Bool {
 /// around the boundary; naming evasion techniques teaches them without stopping
 /// anyone. The one door it may name is the sanctioned one, and only where that
 /// door exists — see `policy_refusal_with_escalation`.
-pub let policy_refusal_feedback : String =
-  #|mbtx sandbox: that failure is this tool's policy refusing something, not a
-  #|filesystem problem to debug — either the program is not on the spawn allowlist, or
-  #|the snippet tried to write outside its own write roots. Reach for the
-  #|MoonBit replacement of the utility you wanted rather than another program, and
-  #|for the file tools to change a file.
+pub let policy_refusal_feedback : String = policy_refusal_guidance()
 
 ///|
 /// The sanctioned way past the line, named AT the line.
@@ -78,4 +103,6 @@ let policy_refusal_escalation : String =
 /// did not happen. `job_output` reads the plain text above: it reports a job
 /// that already ran, which this text's "retry this exact snippet" does not
 /// describe.
-pub let policy_refusal_with_escalation : String = "\{policy_refusal_feedback}\n\n\{policy_refusal_escalation}"
+pub let policy_refusal_with_escalation : String = policy_refusal_guidance(
+  escalation=true,
+)

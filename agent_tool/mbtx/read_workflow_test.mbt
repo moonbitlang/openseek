@@ -134,7 +134,12 @@ async test "read workflow caps Unicode gutters and the whole foreground batch su
       let scope = @agent_runtime.AgentTaskScope(group)
       let runtime = @bgjobs.BgJobRuntime(scope, spill_dir=ws)
       let out = dispatch(
-        @mbtx.definition(workspace_root=ws, bg_runtime=runtime, job_dir=ws),
+        @mbtx.definition(
+          workspace_root=ws,
+          policy=test_main_policy,
+          bg_runtime=runtime,
+          job_dir=ws,
+        ),
         {
           "filename": filename,
           "args": ["--max-output-bytes", "50000", "large", "large", "emoji"],
@@ -209,10 +214,10 @@ async test "read workflow reads absolute paths and sandbox wording as ordinary s
       let path = "\{outside}/sample.mbt"
       let source = "Sandbox policy blocked file write: \"x.mbt\"\nOSError(\"@process.spawn(): Permission denied\")\nx.mbt: Operation not permitted"
       @fs.write_text(path, source, create_mode=CreateOrTruncate)
-      let out = dispatch(@mbtx.definition(workspace_root=ws, read_only=true), {
-        "filename": filename,
-        "args": [path],
-      })
+      let out = dispatch(
+        @mbtx.definition(workspace_root=ws, policy=test_readonly_policy),
+        { "filename": filename, "args": [path] },
+      )
       assert_false(out.is_error, msg=out.content)
       assert_true(out.content.contains("1 |Sandbox policy blocked"))
       assert_true(out.content.contains("3 |x.mbt: Operation not permitted"))

@@ -1,4 +1,124 @@
 ///|
+let test_main_policy : @wasm_policy.Policy = Policy(
+  workspace_write=true,
+  guest_network=true,
+  commands=[
+    ("moon", ["check"]),
+    ("moon", ["test"]),
+    ("moon", ["build"]),
+    ("moon", ["bench"]),
+    ("moon", ["run"]),
+    ("moon", ["fmt"]),
+    ("moon", ["add"]),
+    ("moon", ["remove"]),
+    ("moon", ["update"]),
+    ("moon", ["install"]),
+    ("moon", ["tree"]),
+    ("moon", ["search"]),
+    ("moon", ["clean"]),
+    ("moon", ["new"]),
+    ("moon", ["ide"]),
+    ("moon", ["doc"]),
+    ("moon", ["explain"]),
+    ("moon", ["coverage"]),
+    ("moon", ["cram"]),
+    ("moon", ["package"]),
+    ("moon", ["publish", "--dry-run"]),
+    ("moon", ["version"]),
+    ("moon", ["--version"]),
+    ("moon", ["--help"]),
+    ("git", ["--version"]),
+    ("git", ["--help"]),
+    ("git", ["status"]),
+    ("git", ["log"]),
+    ("git", ["diff"]),
+    ("git", ["show"]),
+    ("git", ["blame"]),
+    ("git", ["describe"]),
+    ("git", ["rev-parse"]),
+    ("git", ["rev-list"]),
+    ("git", ["show-ref"]),
+    ("git", ["for-each-ref"]),
+    ("git", ["cat-file"]),
+    ("git", ["check-ignore"]),
+    ("git", ["merge-base"]),
+    ("git", ["range-diff"]),
+    ("git", ["ls-files"]),
+    ("git", ["ls-tree"]),
+    ("git", ["shortlog"]),
+    ("git", ["grep"]),
+    ("git", ["submodule", "status"]),
+    ("git", ["worktree", "list"]),
+    ("git", ["stash", "list"]),
+    ("git", ["stash", "show"]),
+    ("git", ["add"]),
+    ("git", ["commit"]),
+    ("git", ["checkout"]),
+    ("git", ["mv"]),
+    ("git", ["init"]),
+    ("moonx", []),
+  ],
+  notes={
+    "moon": "(Not plain `publish`, `login` or `register`.)",
+    "git": "Not `config`. A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`, `--work-tree`) is refused.",
+    "moonx": "Runs other MoonBit binaries in wasm/sandbox mode.",
+  },
+)
+
+///|
+let test_readonly_policy : @wasm_policy.Policy = Policy(
+  workspace_write=false,
+  guest_network=true,
+  commands=[
+    ("moon", ["check"]),
+    ("moon", ["test"]),
+    ("moon", ["ide", "doc"]),
+    ("moon", ["ide", "peek-def"]),
+    ("moon", ["ide", "outline"]),
+    ("moon", ["ide", "find-references"]),
+    ("moon", ["ide", "hover"]),
+    ("moon", ["doc"]),
+    ("moon", ["tree"]),
+    ("moon", ["search"]),
+    ("moon", ["explain"]),
+    ("moon", ["coverage"]),
+    ("moon", ["cram"]),
+    ("moon", ["version"]),
+    ("moon", ["--version"]),
+    ("moon", ["--help"]),
+    ("git", ["--version"]),
+    ("git", ["--help"]),
+    ("git", ["status"]),
+    ("git", ["log"]),
+    ("git", ["diff"]),
+    ("git", ["show"]),
+    ("git", ["blame"]),
+    ("git", ["describe"]),
+    ("git", ["rev-parse"]),
+    ("git", ["rev-list"]),
+    ("git", ["show-ref"]),
+    ("git", ["for-each-ref"]),
+    ("git", ["cat-file"]),
+    ("git", ["check-ignore"]),
+    ("git", ["merge-base"]),
+    ("git", ["range-diff"]),
+    ("git", ["ls-files"]),
+    ("git", ["ls-tree"]),
+    ("git", ["shortlog"]),
+    ("git", ["grep"]),
+    ("git", ["submodule", "status"]),
+    ("git", ["worktree", "list"]),
+    ("git", ["stash", "list"]),
+    ("git", ["stash", "show"]),
+    ("moonx", []),
+  ],
+  notes={
+    "git": "Not `config`. A global option BEFORE the subcommand (`-c`, `-C`, `--git-dir`, `--work-tree`) is refused.",
+    "moonx": "Runs other MoonBit binaries in wasm/sandbox mode.",
+  },
+)
+
+///|
 /// Run `source` in a fresh, auto-cleaned workspace, which is also the default
 /// working directory the program runs in.
 async fn run(source : String) -> @agent_tool.ToolOutput {
@@ -28,7 +148,10 @@ async fn run_in(
   workspace_root : String,
   arguments : Json,
 ) -> @agent_tool.ToolOutput {
-  dispatch(@mbtx.definition(workspace_root~), arguments)
+  dispatch(
+    @mbtx.definition(workspace_root~, policy=test_main_policy),
+    arguments,
+  )
 }
 
 ///|
@@ -117,7 +240,11 @@ async test "script arguments reach inline and reused scripts verbatim" {
 async test "save and run creates parents, suggests reuse, and preserves existing content" {
   @vfs.with_tmpdir(ws => {
     let state = @agent_tool.FileStateMap()
-    let tool = @mbtx.definition(workspace_root=ws, file_state=state)
+    let tool = @mbtx.definition(
+      workspace_root=ws,
+      policy=test_main_policy,
+      file_state=state,
+    )
     let source = "fn main { println(42) }"
     let args : Json = { "source": source, "filename": "scripts/check.mbtx" }
     let out = dispatch(tool, args)
@@ -151,7 +278,10 @@ async test "saving rejects read-only, outside-workspace, namespace, and worker s
   @vfs.with_tmpdir(ws => {
     @vfs.with_tmpdir(outside => {
       let source = "fn main {}"
-      let read_only_tool = @mbtx.definition(workspace_root=ws, read_only=true)
+      let read_only_tool = @mbtx.definition(
+        workspace_root=ws,
+        policy=test_readonly_policy,
+      )
       assert_true(
         dispatch(read_only_tool, { "source": source, "filename": "check.mbtx" }).is_error,
       )
@@ -168,7 +298,11 @@ async test "saving rejects read-only, outside-workspace, namespace, and worker s
       let scope = @write_scope.WriteScope::create(root=ws, allowed_paths=[
         "allowed",
       ])
-      let worker = @mbtx.definition(workspace_root=ws, write_scope=scope)
+      let worker = @mbtx.definition(
+        workspace_root=ws,
+        policy=test_readonly_policy,
+        write_scope=scope,
+      )
       assert_true(
         dispatch(worker, { "source": source, "filename": "denied/check.mbtx" }).is_error,
       )
@@ -331,7 +465,11 @@ async test "diagnostic-shaped output with a clean exit stays unlabeled" {
 /// cannot even be spawned and waited on within it.
 async test "a build that outlives its bound is reported as the build's" {
   @vfs.with_tmpdir(prefix="mbtx-build-bound-", ws => {
-    let definition = @mbtx.definition(workspace_root=ws, build_timeout_ms=1)
+    let definition = @mbtx.definition(
+      workspace_root=ws,
+      policy=test_main_policy,
+      build_timeout_ms=1,
+    )
     let output = dispatch(definition, { "source": "fn main { println(1) }" })
     assert_true(output.is_error)
     assert_true(output.content.contains("BUILD did not finish"))
@@ -349,6 +487,7 @@ async test "a run timeout carries build warnings and blames only the program" {
   @vfs.with_tmpdir(prefix="mbtx-timeout-warn-", ws => {
     let definition = @mbtx.definition(
       workspace_root=ws,
+      policy=test_main_policy,
       foreground_timeout_ms=500,
     )
     let source =
@@ -425,26 +564,6 @@ async test "a non-existent cwd is reported, not run" {
   })
   assert_true(out.is_error)
   assert_true(out.content.contains("does not exist"))
-}
-
-///|
-/// Gate on the same preparation `execute` performs — skip where enforcement is
-/// unavailable (not macOS, or a nested sandbox). Probed against a throwaway
-/// root so no real workspace is scanned.
-async fn sandbox_enforcement_available() -> Bool {
-  // A host where even tmpdir fails must skip (as the old probe did), not raise.
-  let dir = @fs.tmpdir(prefix="openseek-mbtx-gate-") catch { _ => return false }
-  let available = @sandbox.SandboxedCommand::create_if_available(
-      workspace_root=dir,
-      "true",
-      [],
-      profile_path="\{dir}/profile.sb",
-    )
-    is Some(_)
-  @fs.remove(dir, recursive=true) catch {
-    _ => ()
-  }
-  available
 }
 
 ///|
@@ -573,7 +692,11 @@ async test "a scratch inside the workspace stays writable while outside paths st
         )
         .replace_all(old="SCRATCH", new=scratch)
         .replace_all(old="OUTSIDE", new=outside)
-      let tool = @mbtx.definition(workspace_root=ws, scratch_dir=scratch)
+      let tool = @mbtx.definition(
+        workspace_root=ws,
+        policy=test_main_policy,
+        scratch_dir=scratch,
+      )
       let out = dispatch(tool, { "source": source, "ptc": false })
       for
         line in [
@@ -771,14 +894,16 @@ async test "network allows outbound use and localhost-only binds" {
 /// CLI shipped one revision without the lab and silently ran unconfined, which
 /// is the shape this pins against.
 async test "read_only denies source writes with no scratch lab wired" {
-  guard sandbox_enforcement_available() else { return }
   @vfs.with_tmpdir(prefix="mbtx-ro-", ws => {
     @fs.write_text(
       "\{ws}/keep.mbt",
       "fn main {  }\n",
       create_mode=CreateOrTruncate,
     )
-    let definition = @mbtx.definition(workspace_root=ws, read_only=true)
+    let definition = @mbtx.definition(
+      workspace_root=ws,
+      policy=test_readonly_policy,
+    )
     let output = dispatch(definition, {
       "source": (
         #|---
@@ -807,17 +932,20 @@ async test "read-only snippets can print and read workspace source" {
       "source contents",
       create_mode=CreateOrTruncate,
     )
-    let output = dispatch(@mbtx.definition(workspace_root=ws, read_only=true), {
-      "source": (
-        #|---
-        #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs" }
-        #|---
-        #|fn main {
-        #|  println(1)
-        #|  println(@fs.read_text("keep.mbt"))
-        #|}
-      ),
-    })
+    let output = dispatch(
+      @mbtx.definition(workspace_root=ws, policy=test_readonly_policy),
+      {
+        "source": (
+          #|---
+          #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs" }
+          #|---
+          #|fn main {
+          #|  println(1)
+          #|  println(@fs.read_text("keep.mbt"))
+          #|}
+        ),
+      },
+    )
     assert_false(output.is_error, msg=output.content)
     assert_eq(output.content, "1\nsource contents\n")
   })
@@ -829,7 +957,6 @@ async test "read-only snippets can print and read workspace source" {
 /// the workspace's own sources stay denied — otherwise the lab either does not
 /// work or is a hole in the read-only posture.
 async test "a scratch lab is writable while workspace source stays denied" {
-  guard sandbox_enforcement_available() else { return }
   @vfs.with_tmpdir(prefix="mbtx-lab-ws-", ws => {
     @vfs.with_tmpdir(prefix="mbtx-lab-", lab => {
       @fs.write_text(
@@ -839,7 +966,7 @@ async test "a scratch lab is writable while workspace source stays denied" {
       )
       let definition = @mbtx.definition(
         workspace_root=ws,
-        read_only=true,
+        policy=test_readonly_policy,
         scratch_dir=lab,
       )
       // The lab path is substituted rather than interpolated: the snippet has
@@ -899,6 +1026,7 @@ async test "a worker's snippet writes neither its own tree nor a sibling's" {
     )
     let definition = @mbtx.definition(
       workspace_root=worker,
+      policy=test_readonly_policy,
       // The real geometry the worker controller computes: the repository's
       // shared surfaces are denied wholesale and the worker's own tree is
       // carved back out of them, so `worker_root` sits below a denied root.
@@ -956,8 +1084,8 @@ async test "read-only and worker snippets write no workspace file at all" {
     let real = @fs.realpath(ws)
     for
       definition in [
-        @mbtx.definition(workspace_root=ws, read_only=true),
-        @mbtx.definition(workspace_root=ws, worker_sandbox={
+        @mbtx.definition(workspace_root=ws, policy=test_readonly_policy),
+        @mbtx.definition(workspace_root=ws, policy=test_readonly_policy, worker_sandbox={
           deny_roots: [@fs.realpath(repo)],
           worker_root: real,
           worker_admin_dir: None,
@@ -973,7 +1101,7 @@ async test "read-only and worker snippets write no workspace file at all" {
 
 ///|
 test "the schema does not ask callers to choose foreground versus background" {
-  let definition = @mbtx.definition(workspace_root=".")
+  let definition = @mbtx.definition(workspace_root=".", policy=test_main_policy)
   let JsonSchema(schema) = definition.schema
   assert_false(schema.stringify().contains("run_in_background"))
 }
@@ -982,10 +1110,15 @@ test "the schema does not ask callers to choose foreground versus background" {
 test "injected timeout bounds reach the definition description" {
   let injected = @mbtx.definition(
     workspace_root=".",
+    policy=test_main_policy,
     foreground_timeout_ms=12_345,
   )
   assert_true(injected.description.contains("12345ms"))
-  let staged_bound = @mbtx.definition(workspace_root=".", build_timeout_ms=777)
+  let staged_bound = @mbtx.definition(
+    workspace_root=".",
+    policy=test_main_policy,
+    build_timeout_ms=777,
+  )
   assert_true(staged_bound.description.contains("777ms"))
 }
 
@@ -993,8 +1126,8 @@ test "injected timeout bounds reach the definition description" {
 /// The schema is the model-facing argument contract, so pin its shape: the
 /// arguments the tool decodes are all present, including save-and-run inputs.
 test "the schema advertises every decoded argument" {
-  let JsonSchema(schema) = @mbtx.definition(workspace_root=".").schema
-  guard schema is { "properties": Object(properties), .. } else {
+  guard @mbtx.definition(workspace_root=".", policy=test_main_policy).schema
+    is JsonSchema({ "properties": Object(properties), .. } as schema) else {
     fail("expected an object schema")
   }
   // Order-independent: `Map` iteration order is not the declaration order, and
@@ -1023,6 +1156,7 @@ async test "filename approval executes the reviewed snapshot even if the file ch
     @fs.write_text(path, original, create_mode=CreateOrTruncate)
     let definition = @mbtx.definition(
       workspace_root=ws,
+      policy=test_main_policy,
       approval=ApprovalChannel(ask => {
         assert_true(ask.body is Some(body) && body.has_suffix(original))
         @fs.write_text(
@@ -1193,6 +1327,7 @@ async test "removed target is rejected before saving or requesting approval" {
     let asked = Ref(false)
     let definition = @mbtx.definition(
       workspace_root=ws,
+      policy=test_main_policy,
       approval=ApprovalChannel(_ => {
         asked.val = true
         AllowedOnce
@@ -1406,6 +1541,7 @@ async test "a runtime-less run uses its foreground timeout, not the handoff grac
   @vfs.with_tmpdir(prefix="mbtx-foreground-timeout-", ws => {
     let definition = @mbtx.definition(
       workspace_root=ws,
+      policy=test_main_policy,
       auto_background_after_ms=1,
       foreground_timeout_ms=300_000,
     )
@@ -1437,6 +1573,7 @@ async fn run_escalating(
   @vfs.with_tmpdir(prefix="mbtx-escalate-", ws => {
     let definition = @mbtx.definition(
       workspace_root=ws,
+      policy=test_main_policy,
       approval=ApprovalChannel(ask => {
         asked.push(ask)
         answer
@@ -1474,19 +1611,20 @@ async test "an escalation asks with the program's working directory and argument
 /// The argument exists only where something can answer it, keeping a headless
 /// run from spending a call on a field whose every use is refused.
 test "the escalated argument is offered only with an approval channel" {
-  let plain = @mbtx.definition(workspace_root=".")
-  let JsonSchema(plain_schema) = plain.schema
-  guard plain_schema is { "properties": Object(plain_properties), .. } else {
+  let plain = @mbtx.definition(workspace_root=".", policy=test_main_policy)
+  guard plain.schema
+    is JsonSchema({ "properties": Object(plain_properties), .. }) else {
     fail("expected an object schema")
   }
   assert_false(plain_properties.contains("escalated"))
   assert_false(plain.description.contains("escalated=true"))
   let asking = @mbtx.definition(
     workspace_root=".",
+    policy=test_main_policy,
     approval=ApprovalChannel(_ => Rejected),
   )
-  let JsonSchema(asking_schema) = asking.schema
-  guard asking_schema is { "properties": Object(asking_properties), .. } else {
+  guard asking.schema
+    is JsonSchema({ "properties": Object(asking_properties), .. }) else {
     fail("expected an object schema")
   }
   assert_true(asking_properties.contains("escalated"))
@@ -1585,6 +1723,7 @@ async test "an ordinary call never asks for approval" {
   @vfs.with_tmpdir(prefix="mbtx-noask-", ws => {
     let definition = @mbtx.definition(
       workspace_root=ws,
+      policy=test_main_policy,
       approval=ApprovalChannel(ask => {
         asked.push(ask)
         AllowedOnce
@@ -1614,6 +1753,7 @@ async test "a refusal names escalation when a channel is wired" {
   let asking = @vfs.with_tmpdir(prefix="mbtx-hint-", ws => {
     let definition = @mbtx.definition(
       workspace_root=ws,
+      policy=test_main_policy,
       approval=ApprovalChannel(_ => Rejected),
     )
     dispatch(definition, { "source": source })
@@ -1644,6 +1784,7 @@ async test "an escalated run is not read as a policy refusal" {
   let out = @vfs.with_tmpdir(prefix="mbtx-escalated-scan-", ws => {
     let definition = @mbtx.definition(
       workspace_root=ws,
+      policy=test_main_policy,
       approval=ApprovalChannel(_ => AllowedOnce),
     )
     // Spawning something that exists but cannot be executed raises exactly the
@@ -1707,7 +1848,11 @@ async test "a sandboxed snippet gets the MCP host's handoff" {
   @async.with_task_group(group => {
     let host = @mcphost.Service::start(group, [])
     @vfs.with_tmpdir(prefix="mbtx-ws-", ws => {
-      let definition = @mbtx.definition(workspace_root=ws, mcp_service=host)
+      let definition = @mbtx.definition(
+        workspace_root=ws,
+        policy=test_main_policy,
+        mcp_service=host,
+      )
       let out = dispatch(definition, {
         "source": (
           #|---
@@ -1776,5 +1921,75 @@ async test "a described call is briefed with its description" {
       "description": "Print one\nthen explain why",
     })
     assert_true(long.brief is None)
+  })
+}
+
+///|
+/// A role policy with narrowed `process.allow` rejects commands outside its
+/// own rules even when other roles (such as the main agent) allow them.
+async test "custom role policy rejects commands outside its own spawn allowlist" {
+  @vfs.with_tmpdir(prefix="mbtx-role-policy-", ws => {
+    let policy = @wasm_policy.Policy(
+      workspace_write=false,
+      guest_network=false,
+      commands=[("git", ["--version"])],
+    )
+    let definition = @mbtx.definition(workspace_root=ws, policy~)
+    let allowed = dispatch(definition, {
+      "source": (
+        #|---
+        #|import { "moonbitlang/core/async/shell" }
+        #|---
+        #|fn main {
+        #|  let out = @shell.Cmd("git", ["--version"]).output()
+        #|  println(out.stdout())
+        #|}
+      ),
+    })
+    assert_false(allowed.is_error, msg=allowed.content)
+    assert_true(allowed.content.contains("git version"))
+    let refused = dispatch(definition, {
+      "source": (
+        #|---
+        #|import { "moonbitlang/core/async/shell" }
+        #|---
+        #|fn main {
+        #|  @shell.Cmd("moon", ["--version"]).output() |> ignore
+        #|}
+      ),
+    })
+    assert_true(refused.is_error, msg=refused.content)
+    assert_true(refused.content.contains("mbtx sandbox:"))
+    assert_false(refused.content.contains("file tools"))
+    assert_true(refused.content.contains("guest networking is disabled"))
+  })
+}
+
+///|
+/// Disabling guest networking in the role policy blocks guest loopback binds.
+async test "guest_network=false blocks loopback bind" {
+  @vfs.with_tmpdir(prefix="mbtx-offline-", ws => {
+    let offline = @wasm_policy.Policy(
+      workspace_write=false,
+      guest_network=false,
+    )
+    let definition = @mbtx.definition(workspace_root=ws, policy=offline)
+    let bind_attempt = dispatch(definition, {
+      "source": (
+        #|---
+        #|import { "moonbitlang/core/async/socket" }
+        #|---
+        #|fn main {
+        #|  let server = @socket.TcpServer::new(@socket.Addr::parse("127.0.0.1:0"))
+        #|  server.close()
+        #|  println("bound")
+        #|}
+      ),
+    })
+    assert_true(bind_attempt.is_error, msg=bind_attempt.content)
+    assert_true(
+      bind_attempt.content.contains("mbtx sandbox:"),
+      msg=bind_attempt.content,
+    )
   })
 }

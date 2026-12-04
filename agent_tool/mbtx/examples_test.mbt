@@ -40,6 +40,7 @@ async test "ptc_guarded_edit example applies a clean fix and reports a reverted 
       )
       let tool = @mbtx.definition(
         workspace_root=ws,
+        policy=test_main_policy,
         file_state=state,
         program_service=service,
         foreground_timeout_ms=120000,

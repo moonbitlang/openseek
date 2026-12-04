@@ -34,7 +34,7 @@ fn tool_definitions(
     @write.definition(),
     @edit.definition(),
     @multi_edit.definition(),
-    @mbtx.definition(workspace_root=runtime.workspace_root()),
+    @mbtx.definition(workspace_root=runtime.workspace_root(), policy=Policy()),
     @plan.definition(),
     @finish.definition(),
   ])
