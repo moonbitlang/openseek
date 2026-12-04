@@ -666,9 +666,6 @@ fn reconcile_overview_terminal_jobs(
     terminal_emit, terminal_input,
   )
   let model = { ..model, terminal, }
-  let (workflow_cmd, model) = reconcile_workflow_history(
-    dispatch, previous, model,
-  )
   let owner = model.jobs_owner()
   let connected = match owner {
     Some(Cloud(_, connection)) => connection is Some(_)
@@ -689,7 +686,7 @@ fn reconcile_overview_terminal_jobs(
     model.dock_state().active is Some(Jobs) {
     Panel
   } else if model.overview_conversation() is Some(_) ||
-    model.workflow_owner() is Some(_) {
+    model.workflows_visible() {
     Summary
   } else {
     Unwatched
@@ -700,10 +697,7 @@ fn reconcile_overview_terminal_jobs(
     owner,
     watch,
   )
-  (
-    @cmd.batch([overview_cmd, terminal_cmd, jobs_cmd, workflow_cmd]),
-    { ..model, jobs, },
-  )
+  (@cmd.batch([overview_cmd, terminal_cmd, jobs_cmd]), { ..model, jobs, })
 }
 
 ///|

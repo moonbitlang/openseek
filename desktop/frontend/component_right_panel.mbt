@@ -45,12 +45,26 @@ fn Model::right_panel_input(self : Model) -> @right_panel.Input {
         )
       _ => None
     },
-    workflows=self.visible_workflows(),
-    workflow_notice=match self.workflow_history {
-      Some(Err(message)) => Some(message)
-      None if self.workflow_owner() is Some(_) =>
-        Some(shell_text(self.locale, LoadingConversation))
-      _ => None
+    workflows=if self.workflows_visible() {
+      let items = match self.cloud_conversation() {
+        Some(conv) => conv.items(self.locale)
+        None => self.active_conversation().map_or([], conv => conv.messages)
+      }
+      [
+        ..self.active_conversation().map_or([], conv => conv.workflows),
+        ..@workflow.script_runs(
+          self.dock_owner().session(),
+          items,
+          self.jobs.jobs,
+        ),
+      ]
+    } else {
+      []
     },
   )
+}
+
+///|
+fn Model::workflows_visible(self : Model) -> Bool {
+  self.dock_state().active is Some(Workflows) && self.file_panel_visible()
 }

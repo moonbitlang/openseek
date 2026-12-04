@@ -4404,10 +4404,6 @@ fn update_msg(
           @dock.open_jobs(model.dock_state()),
         ),
       )
-    WorkflowHistoryLoaded(request, history) => {
-      guard request == model.workflow_request else { return (@cmd.none, model) }
-      (@cmd.none, { ..model, workflow_history: Some(history), })
-    }
     WorkflowsRequested =>
       (
         @cmd.none,

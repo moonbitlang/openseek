@@ -5,16 +5,6 @@ test "inline and background traces keep distinct runs and merge with live childr
     "arguments": { "kind": "explore", "label": child },
     "result": { "data": { "session": child } },
   }
-  let result = (name : String, id : String, trace : Json) => {
-    @protocol.ToolResult({
-      tool_name: name,
-      tool_call_id: id,
-      content: @wire.Content([]),
-      is_error: false,
-      brief: None,
-      data: Some(trace),
-    })
-  }
   let child = "chat-sr-1"
   let info : @wire.SubagentInfo = {
     kind: "explore",
@@ -36,10 +26,18 @@ test "inline and background traces keep distinct runs and merge with live childr
     workspace: InPlace,
   }
   let trace : Json = { "ptc_job_id": "bg", "ptc_calls": [start(child)] }
-  let items = [
-    result("mbtx", "call-a", trace),
-    result("mbtx", "call-b", { "ptc_calls": [start("chat-sr-2")] }),
-    result("job_output", "read", {
+  let call = (name : String, id : String, trace : Json) => @transcript.ToolCall::{
+    call_id: id,
+    name,
+    arguments: None,
+    children: [],
+    trace: Some(trace),
+    outcome: Done(content=Content([]), brief=None, is_error=false),
+  }
+  let calls = [
+    call("mbtx", "call-a", trace),
+    call("mbtx", "call-b", { "ptc_calls": [start("chat-sr-2")] }),
+    call("job_output", "read", {
       "ptc_job_id": "bg",
       "ptc_calls": [
         start(child),
@@ -50,11 +48,20 @@ test "inline and background traces keep distinct runs and merge with live childr
       ],
     }),
   ]
-  let history = from_history(
-    "chat",
-    items.mapi((i, item) => { sequence: i + 1, item, ts: None, }),
-  )
-  assert_eq(history.length(), 2)
+  let items : Array[@transcript.TranscriptItem] = [
+    {
+      ts: None,
+      sequence: None,
+      kind: Assistant(
+        reasoning=None,
+        prose=None,
+        calls~,
+        replay=false,
+        finished=true,
+        end_sequence=None,
+      ),
+    },
+  ]
   let job = (id : String, subagent : @wire.SubagentInfo?, data : Json?) => @protocol.JobView::{
     job: {
       generation: "one",
@@ -94,7 +101,7 @@ test "inline and background traces keep distinct runs and merge with live childr
     job("first", Some(info), None),
     job("bg", None, Some(trace)),
   ]
-  let runs = with_jobs("chat", history, jobs)
+  let runs = script_runs("chat", items, jobs)
   assert_eq(runs.length(), 2)
   let background = runs.iter().find_first(run => run.id == "bg").unwrap()
   assert_false(background.closed)

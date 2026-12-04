@@ -204,14 +204,9 @@ fn panel_view(
         ],
       ),
       @jobs.panel(locale~, input.jobs, actions.job_events),
-      @workflow.panel(
-        locale~,
-        input.workflows,
-        {
-          open_child: child => (actions.open_child)(input.file_ctx.owner, child),
-        },
-        notice?=input.workflow_notice,
-      ),
+      @workflow.panel(locale~, input.workflows, {
+        open_child: child => (actions.open_child)(input.file_ctx.owner, child),
+      }),
       @dock.launcher_pane(locale~, launcher),
       @github.panel(
         locale~,

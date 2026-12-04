@@ -29,77 +29,57 @@ fn Run::put_child(
     parent == self.session else {
     return self
   }
-  let rows = self.rows.copy()
-  let index = rows.search_by(row => row.child == child)
-  let row : Row = index.map_or_else(
-    () => {
-      child,
-      ordinal,
-      kind,
-      label,
-      phase: None,
-      status: Some("unresolved"),
-      steps: 0,
-      tokens: 0,
-      cost_usd: None,
-      unaccounted: None,
-      started_at: None,
-      finished_at: None,
-    },
-    i => rows[i],
-  )
-  let row = match info {
-    Some(info) => {
-      let status = match info.outcome {
-        Some(outcome) =>
-          match outcome.to_json() {
-            { "kind": String(kind), .. } => Some(kind)
-            _ => row.status
-          }
-        None if job is Some(job) && job.state.is_terminal() =>
-          Some("interrupted")
-        None if job is Some(_) && row.status == Some("unresolved") => None
-        None => row.status
+  self.update_row(child, ordinal, row => {
+    let row = match info {
+      Some(info) => {
+        let status = match info.outcome {
+          Some(outcome) =>
+            match outcome.to_json() {
+              { "kind": String(kind), .. } => Some(kind)
+              _ => row.status
+            }
+          None if job is Some(job) && job.state.is_terminal() =>
+            Some("interrupted")
+          None if job is Some(_) && row.status == Some("unresolved") => None
+          None => row.status
+        }
+        let row = { ..row, status, kind: info.kind, label: info.label, }
+        match info.usage {
+          Some(
+            Known(
+              steps~,
+              prompt_tokens~,
+              completion_tokens~,
+              cost_usd~,
+              unaccounted~,
+              ..
+            ),
+          ) =>
+            {
+              ..row,
+              steps: steps.unwrap_or(0),
+              tokens: prompt_tokens + completion_tokens,
+              cost_usd,
+              unaccounted,
+            }
+          Some(Unavailable(reason)) => { ..row, unaccounted: Some(reason), }
+          None => row
+        }
       }
-      let row = { ..row, status, kind: info.kind, label: info.label, }
-      match info.usage {
-        Some(
-          Known(
-            steps~,
-            prompt_tokens~,
-            completion_tokens~,
-            cost_usd~,
-            unaccounted~,
-            ..
-          ),
-        ) =>
-          {
-            ..row,
-            steps: steps.unwrap_or(0),
-            tokens: prompt_tokens + completion_tokens,
-            cost_usd,
-            unaccounted,
-          }
-        Some(Unavailable(reason)) => { ..row, unaccounted: Some(reason), }
-        None => row
-      }
+      None if row.kind.is_empty() =>
+        { ..row, kind, label, status: Some("unresolved"), }
+      None => row
     }
-    None => row
-  }
-  let row = match job {
-    Some(job) =>
-      {
-        ..row,
-        started_at: Some(job.started_at_ms.to_double()),
-        finished_at: job.finished_at_ms.map(ms => ms.to_double()),
-      }
-    None => row
-  }
-  match index {
-    Some(i) => rows[i] = row
-    None => rows.push(row)
-  }
-  { ..self, rows, }
+    match job {
+      Some(job) =>
+        {
+          ..row,
+          started_at: Some(job.started_at_ms.to_double()),
+          finished_at: job.finished_at_ms.map(ms => ms.to_double()),
+        }
+      None => row
+    }
+  })
 }
 
 ///|
@@ -140,76 +120,70 @@ fn Run::with_trace(self : Run, calls : Array[Json]) -> Run {
 }
 
 ///|
-/// Rebuild script runs from the complete parent transcript. An inline mbtx
+/// Rebuild script runs from the loaded parent transcript. An inline mbtx
 /// result ends its program. A background handoff and a partial output read
 /// do not: its completion notice (or live job state) settles it.
-pub fn from_history(
+fn from_chat(
   session : String,
-  events : Array[@protocol.SessionEvent],
-) -> Array[Run] {
-  let names : Map[String, String] = Map([])
+  items : Array[@transcript.TranscriptItem],
+) -> Map[String, Run] {
   let runs : Map[String, Run] = Map([])
   let ended : Set[String] = Set([])
-  for event in events {
-    match event.item {
-      Assistant(message) =>
-        for call in message.tool_calls.unwrap_or([]) {
-          guard call.name == "mbtx" else { continue }
-          let args = @json.parse(call.arguments) catch { _ => continue }
-          match args {
-            { "filename": String(name), .. } => names[call.id] = name
-            { "description": String(name), .. } => names[call.id] = name
-            _ => ()
+  for item in items {
+    match item.kind {
+      Assistant(calls~, ..) =>
+        for call in calls {
+          guard (call.name == "mbtx" || call.name == "job_output") &&
+            call.trace is Some({ "ptc_calls": Array(trace), .. } as data) else {
+            continue
           }
+          let (key, inline) = match data {
+            { "ptc_job_id": String(job), .. } => (job, false)
+            _ => (call.call_id, true)
+          }
+          let run = runs
+            .get(key)
+            .unwrap_or_else(() => {
+              let title = match
+                call.arguments.bind(args => {
+                  Some(@json.parse(args)) catch {
+                    _ => None
+                  }
+                }) {
+                Some({ "filename": String(title), .. })
+                | Some({ "description": String(title), .. }) => title
+                _ => key
+              }
+              script_run(session, key, title)
+            })
+          runs[key] = { ..run.with_trace(trace), closed: run.closed || inline, }
         }
-      ToolResult(result) if result.tool_name == "mbtx" ||
-        result.tool_name == "job_output" => {
-        guard result.data is Some({ "ptc_calls": Array(calls), .. } as trace) else {
-          continue
-        }
-        let (key, inline) = match trace {
-          { "ptc_job_id": String(job), .. } => (job, false)
-          _ => (result.tool_call_id, true)
-        }
-        let run = runs
-          .get(key)
-          .unwrap_or_else(() => {
-            script_run(
-              session,
-              key,
-              names.get(result.tool_call_id).unwrap_or(key),
-            )
-          })
-        runs[key] = { ..run.with_trace(calls), closed: inline, }
-      }
-      RuntimeNotice(notice) =>
-        if notice.content.strip_prefix("background job ") is Some(rest) &&
-          rest.split_once(" finished (") is Some((job, _)) {
-          ended.insert(job.to_owned())
+      Notice(label="runtime notice", body=Some(text), ..) =>
+        if text.strip_prefix("background job ") is Some(rest) &&
+          rest.split_once(" finished (") is Some((key, _)) {
+          ended.insert(key.to_owned())
         }
       _ => ()
     }
   }
-  [
-    for key, run in runs if !run.rows.is_empty() => {
-      { ..run, closed: run.closed || ended.contains(key), }
+  for key in ended {
+    if runs.get(key) is Some(run) {
+      runs[key] = { ..run, closed: true, }
     }
-  ]
+  }
+  runs
 }
 
 ///|
 /// Snapshot traces link the script job to its children. A child can appear
 /// before the script is handed off, when only its generation and program ID
 /// identify the running group.
-pub fn with_jobs(
+pub fn script_runs(
   session : String,
-  history : Array[Run],
+  items : Array[@transcript.TranscriptItem],
   jobs : Array[@protocol.JobView],
 ) -> Array[Run] {
-  let runs : Map[String, Run] = Map([])
-  for run in history {
-    runs[run.id] = run
-  }
+  let runs = from_chat(session, items)
   for view in jobs {
     let job = view.job
     guard job.subagent is None else { continue }

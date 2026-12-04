@@ -17,7 +17,6 @@ struct Input {
   jobs : @jobs.State
   // Recorded workflow runs with current job progress.
   workflows : Array[@workflow.Run]
-  workflow_notice : String?
 }
 
 ///|
@@ -34,7 +33,6 @@ pub fn Input::Input(
   github~ : @github.State,
   jobs~ : @jobs.State,
   workflows~ : Array[@workflow.Run],
-  workflow_notice~ : String?,
 ) -> Input {
   {
     dock,
@@ -47,7 +45,6 @@ pub fn Input::Input(
     expanded,
     reveal_label,
     workflows,
-    workflow_notice,
     jobs,
     github,
   }

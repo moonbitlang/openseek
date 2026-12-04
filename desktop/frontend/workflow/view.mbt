@@ -14,14 +14,10 @@ pub fn panel(
   locale~ : @i18n.Locale = English,
   runs : Array[Run],
   actions : Actions,
-  notice? : String,
 ) -> @html.Html {
   if runs.is_empty() {
     return @html.div(class="workflow-panel workflow-panel-empty", [
-      @html.p(
-        class="workflow-empty",
-        notice.unwrap_or(ui(locale, EmptyWorkflows)),
-      ),
+      @html.p(class="workflow-empty", ui(locale, EmptyWorkflows)),
     ])
   }
   // Newest run first: the one a reader is most likely watching.
@@ -30,14 +26,7 @@ pub fn panel(
   @html.div(
     class="workflow-panel",
     attrs=@action_menu.content_attrs("workflow"),
-    [
-      ..if notice is Some(text) {
-        [@html.p(text)]
-      } else {
-        []
-      },
-      ..ordered.map(run => run_view(locale~, run, actions)),
-    ],
+    ordered.map(run => run_view(locale~, run, actions)),
   )
 }
 

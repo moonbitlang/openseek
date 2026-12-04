@@ -39,6 +39,7 @@ test "minimal user boundaries group recorded and streaming assistant content" {
           calls=[
             {
               call_id: "read",
+              trace: None,
               children: [],
               name: "read",
               arguments: None,
@@ -154,6 +155,7 @@ test "minimal user boundaries group recorded and streaming assistant content" {
 ///|
 test "minimal mbtx retains its description across completion and failure" {
   let call : @transcript.ToolCall = {
+    trace: None,
     children: [],
     call_id: "script",
     name: "mbtx",
@@ -183,6 +185,7 @@ test "minimal mbtx falls back safely without a usable description" {
   for
     arguments in [None, Some("{"), Some("{}"), Some("{\"description\":\" \"}")] {
     let call : @transcript.ToolCall = {
+      trace: None,
       children: [],
       call_id: "script",
       name: "mbtx",
@@ -211,6 +214,7 @@ test "minimal descriptions share the card payload boundary" {
     assert_eq(arguments.length(), MAX_CARD_PAYLOAD_CHARS + extra)
     for name in ["mbtx", "read"] {
       let call : @transcript.ToolCall = {
+        trace: None,
         children: [],
         call_id: name,
         name,
@@ -248,6 +252,7 @@ test "minimal descriptions share the card payload boundary" {
 ///|
 test "other minimal tools still prefer their result brief" {
   let call : @transcript.ToolCall = {
+    trace: None,
     children: [],
     call_id: "read",
     name: "read",
@@ -287,6 +292,7 @@ test "folded minimal summaries preview operations independent of their outcome" 
   let settled = { ..script, status: Succeeded, }
   for (name, brief) in [("edit", "Edited main.mbt"), ("plan", "Updated plan")] {
     let next = MinimalCall::from_tool({
+      trace: None,
       children: [],
       call_id: name,
       name,
@@ -381,6 +387,7 @@ test "a minimal shell caption never repeats the command line brief" {
   // Codex briefs a command execution with the command itself; that is an
   // argument, so the caption falls back to the tool name instead.
   let call : @transcript.ToolCall = {
+    trace: None,
     children: [],
     call_id: "cmd",
     name: "shell",
@@ -472,6 +479,7 @@ test "a final answer removes the preceding process from minimal mode" {
         calls=[
           {
             call_id: "probe",
+            trace: None,
             children: [],
             name: "mbtx",
             arguments: Some("{\"description\":\"Probe timing APIs\"}"),

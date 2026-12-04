@@ -74,6 +74,7 @@ pub fn program_calls(
       name,
       arguments: Some(arguments.stringify()),
       outcome,
+      trace: None,
       children: [],
     })
   }

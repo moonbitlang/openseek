@@ -6,6 +6,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/transcript",
   "openseek_desktop/protocol",
 }
 
@@ -18,13 +19,11 @@ pub fn closed(Array[Run], id~ : String) -> Array[Run]
 
 pub fn entry(Array[Run], Entry) -> Array[Run]
 
-pub fn from_history(String, Array[@protocol.SessionEvent]) -> Array[Run]
-
 pub fn opened(Array[Run], id~ : String, session~ : String, first_child~ : Int32, child_count~ : Int32) -> Array[Run]
 
-pub fn panel(locale? : @i18n.Locale, Array[Run], Actions, notice? : String) -> @html.Html
+pub fn panel(locale? : @i18n.Locale, Array[Run], Actions) -> @html.Html
 
-pub fn with_jobs(String, Array[Run], Array[@protocol.JobView]) -> Array[Run]
+pub fn script_runs(String, Array[@transcript.TranscriptItem], Array[@protocol.JobView]) -> Array[Run]
 
 // Errors
 

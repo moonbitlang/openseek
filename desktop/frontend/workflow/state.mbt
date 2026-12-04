@@ -159,6 +159,38 @@ pub fn closed(runs : Array[Run], id~ : String) -> Array[Run] {
 }
 
 ///|
+/// Starts, results, and live jobs can describe the same child in any order.
+fn Run::update_row(
+  self : Run,
+  child : String,
+  ordinal : Int32,
+  update : (Row) -> Row,
+) -> Run {
+  let rows = self.rows.copy()
+  match rows.search_by(row => row.child == child) {
+    Some(i) => rows[i] = update(rows[i])
+    None =>
+      rows.push(
+        update({
+          child,
+          ordinal,
+          kind: "",
+          label: "",
+          phase: None,
+          status: None,
+          steps: 0,
+          tokens: 0,
+          cost_usd: None,
+          unaccounted: None,
+          started_at: None,
+          finished_at: None,
+        }),
+      )
+  }
+  { ..self, rows, }
+}
+
+///|
 /// A sub-run started. When its ordinal belongs to a run this client knows,
 /// it is that run's child and gets a row; otherwise it is an ordinary
 /// `explore`/`review` sub-run and none of this package's business.
@@ -172,39 +204,7 @@ pub fn child_opened(
   runs.map(run => {
     guard run.owns(ordinal) else { return run }
     let child = "\{run.session}-\{id}"
-    match run.rows.search_by(row => row.child == child) {
-      // Seen already (an entry outran the bracket, or a replay): keep what
-      // is known. The bracket is authoritative for the child's kind and
-      // label; its status is not touched — an entry that arrived first
-      // means the child has already resolved, and a replayed open must not
-      // make it look live again.
-      Some(index) => {
-        let rows = run.rows.copy()
-        rows[index] = { ..rows[index], kind, label, }
-        { ..run, rows, }
-      }
-      None =>
-        {
-          ..run,
-          rows: [
-            ..run.rows,
-            {
-              child,
-              ordinal,
-              kind,
-              label,
-              phase: None,
-              status: None,
-              steps: 0,
-              tokens: 0,
-              cost_usd: None,
-              unaccounted: None,
-              started_at: None,
-              finished_at: None,
-            },
-          ],
-        }
-    }
+    run.update_row(child, ordinal, row => { ..row, kind, label, })
   })
 }
 
@@ -223,42 +223,13 @@ pub fn child_closed(
   runs.map(run => {
     guard run.owns(ordinal) else { return run }
     let child = "\{run.session}-\{id}"
-    match run.rows.search_by(row => row.child == child) {
-      Some(index) => {
-        let rows = run.rows.copy()
-        rows[index] = {
-          ..rows[index],
-          status: Some(status),
-          steps,
-          tokens,
-          unaccounted,
-        }
-        { ..run, rows, }
-      }
-      // A finish for a child whose start this client never saw: still a
-      // fact about the run. Recorded with what the bracket says.
-      None =>
-        {
-          ..run,
-          rows: [
-            ..run.rows,
-            {
-              child,
-              ordinal,
-              kind: "",
-              label: "",
-              phase: None,
-              status: Some(status),
-              steps,
-              tokens,
-              cost_usd: None,
-              unaccounted,
-              started_at: None,
-              finished_at: None,
-            },
-          ],
-        }
-    }
+    run.update_row(child, ordinal, row => {
+      ..row,
+      status: Some(status),
+      steps,
+      tokens,
+      unaccounted,
+    })
   })
 }
 
@@ -272,7 +243,12 @@ pub fn entry(runs : Array[Run], entry : Entry) -> Array[Run] {
     guard run.id == entry.workflow && run.session == entry.session else {
       return run
     }
-    let refined : (Row) -> Row = row => {
+    let ordinal = match entry.child.rev_find("-sr-") {
+      Some(at) =>
+        ordinal_of(entry.child.exact_view(start=at + 1).to_owned()).unwrap_or(0)
+      None => 0
+    }
+    run.update_row(entry.child, ordinal, row => {
       ..row,
       kind: if row.kind.is_empty() {
         entry.kind
@@ -292,43 +268,7 @@ pub fn entry(runs : Array[Run], entry : Entry) -> Array[Run] {
       unaccounted: entry.unaccounted,
       started_at: entry.started_at,
       finished_at: entry.finished_at,
-    }
-    match run.rows.search_by(row => row.child == entry.child) {
-      Some(index) => {
-        let rows = run.rows.copy()
-        rows[index] = refined(rows[index])
-        { ..run, rows, }
-      }
-      None => {
-        let ordinal = match entry.child.rev_find("-sr-") {
-          Some(at) =>
-            ordinal_of(entry.child.exact_view(start=at + 1).to_owned()).unwrap_or(
-              0,
-            )
-          None => 0
-        }
-        {
-          ..run,
-          rows: [
-            ..run.rows,
-            refined({
-              child: entry.child,
-              ordinal,
-              kind: "",
-              label: "",
-              phase: None,
-              status: None,
-              steps: 0,
-              tokens: 0,
-              cost_usd: None,
-              unaccounted: None,
-              started_at: None,
-              finished_at: None,
-            }),
-          ],
-        }
-      }
-    }
+    })
   })
 }
 

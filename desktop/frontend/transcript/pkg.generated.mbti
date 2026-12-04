@@ -153,6 +153,7 @@ pub(all) struct ToolCall {
   name : String
   arguments : String?
   outcome : ToolOutcome
+  trace : @json.Json?
   children : Array[ToolCall]
 }
 
