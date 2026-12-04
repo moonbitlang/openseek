@@ -6,13 +6,15 @@ fn Completion::view(
 ) -> @html.Html {
   ignore(locale)
   let hint = match self.kind {
-    SlashCommands => ui(locale, CommandsLabel)
+    SlashCommands(_) => ui(locale, CommandsLabel)
     SkillMentions => ui(locale, SkillsLabel)
     Symbols => ui(locale, SymbolsLabel)
     Files => ui(locale, FilesLabel)
   }
   let rows : Array[CompletionRow] = [
-    for _, item in self.menu => { label: item.label, detail: item.detail, }
+    for _, item in self.menu => {
+      { label: item.label, detail: item.choice.detail(locale), }
+    }
   ]
   CompletionView::{
     rows,
@@ -322,6 +324,21 @@ fn Entry::action_buttons(
 }
 
 ///|
+fn Entry::effective_status(
+  self : Entry,
+  component : StatusComponent,
+) -> StatusComponent {
+  // A transfer snapshots completed content. Let attachment reads/uploads
+  // finish before the user can move their owner to another agent.
+  match component {
+    ModelStatus(control) if self.image_reads > 0 ||
+      !self.attachment_requests.is_empty() =>
+      ModelStatus({ ..control, disabled: true, })
+    other => other
+  }
+}
+
+///|
 fn Entry::view(
   locale~ : @i18n.Locale = English,
   self : Entry,
@@ -331,6 +348,13 @@ fn Entry::view(
 ) -> @html.Html {
   ignore(locale)
   let goal_mode = input.goal.draft is Some(_)
+  // An unmatched slash query can gain options as controls become available.
+  // It owns neither the overlay nor Enter until it actually has a row.
+  let completion = match self.completion {
+    Some(_) if goal_mode => None
+    Some({ kind: SlashCommands(_), menu, }) if menu.items.is_empty() => None
+    other => other
+  }
   let shell_command = input.shell_command(self.draft)
   let actions = self.action_buttons(locale~, emit, action_emit, input)
   // Notices can appear ahead of open disclosures. Key their parent panels as
@@ -398,14 +422,7 @@ fn Entry::view(
   let leading : Array[@html.Html] = []
   let trailing : Array[@html.Html] = []
   for component in input.presentation.status {
-    // A transfer snapshots completed content. Let attachment reads/uploads
-    // finish before the user can move their owner to another agent.
-    let component = match component {
-      ModelStatus(control) if self.image_reads > 0 ||
-        !self.attachment_requests.is_empty() =>
-        ModelStatus({ ..control, disabled: true, })
-      other => other
-    }
+    let component = self.effective_status(component)
     let rendered = component.render(
       locale~,
       self.identity(),
@@ -531,7 +548,7 @@ fn Entry::view(
       self.history_label(locale, input)
     },
     keyboard: {
-      menu_open: !goal_mode && self.completion is Some(_),
+      menu_open: completion is Some(_),
       prediction: self.prediction_text(input).map(_ => emit(PredictionAccepted)),
       history: if !goal_mode && self.can_recall_history(input) {
         Some(delta => emit(HistoryMoved(delta)))
@@ -539,6 +556,13 @@ fn Entry::view(
         None
       },
       navigate: delta => emit(CompletionMove(delta)),
+      complete: if completion is Some({ kind: SlashCommands(_), menu, }) &&
+        menu.current() is Some(item) &&
+        !(item.choice is PrepareCommand(_)) {
+        emit(TextChanged(item.label))
+      } else {
+        emit(CompletionAccept)
+      },
       accept: emit(CompletionAccept),
       dismiss: emit(CompletionDismiss),
       submit: emit(SubmitRequested),
@@ -559,11 +583,7 @@ fn Entry::view(
     } else {
       self.followup_menu(locale~, input, emit)
     },
-    overlay: if goal_mode {
-      None
-    } else {
-      self.completion.map(completion => completion.view(locale~, emit))
-    },
+    overlay: completion.map(completion => completion.view(locale~, emit)),
   }.render(locale~)
 }
 

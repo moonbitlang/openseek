@@ -256,11 +256,7 @@ fn Control::trigger_attrs(
         } else {
           selected_index
         }
-        if self.open {
-          self.focus(Some(index), false)
-        } else {
-          @cmd.batch([self.toggle_menu(), self.focus(Some(index), true)])
-        }
+        self.open_at(index)
       }
       _ => @cmd.none
     }
@@ -397,7 +393,7 @@ fn Control::iphone_picker(
 }
 
 ///|
-pub fn Control::render(self : Control) -> @html.Html {
+fn Control::selection(self : Control) -> (String, Int32, Int32) {
   let mut selected_label = self.selected
   let mut selected_index = 0
   let mut option_count = 0
@@ -410,6 +406,32 @@ pub fn Control::render(self : Control) -> @html.Html {
       option_count += 1
     }
   }
+  (selected_label, selected_index, option_count)
+}
+
+///|
+pub fn Control::open_picker(self : Control) -> @cmd.Cmd {
+  guard !self.disabled &&
+    !(self.presentation is Composer(_, _) && in_iphone_shell()) else {
+    return @cmd.none
+  }
+  let (_, index, count) = self.selection()
+  guard count > 0 else { return @cmd.none }
+  self.open_at(index)
+}
+
+///|
+fn Control::open_at(self : Control, index : Int32) -> @cmd.Cmd {
+  if self.open {
+    self.focus(Some(index), false)
+  } else {
+    @cmd.batch([self.toggle_menu(), self.focus(Some(index), true)])
+  }
+}
+
+///|
+pub fn Control::render(self : Control) -> @html.Html {
+  let (selected_label, selected_index, option_count) = self.selection()
   if self.presentation is Composer(_, _) && in_iphone_shell() {
     return self.iphone_picker(selected_label)
   }

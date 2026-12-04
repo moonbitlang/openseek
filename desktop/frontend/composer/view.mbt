@@ -70,14 +70,13 @@ pub(all) struct ModelSelect {
 }
 
 ///|
-fn ModelSelect::render(
-  locale~ : @i18n.Locale = English,
+fn ModelSelect::picker(
+  locale~ : @i18n.Locale,
   self : ModelSelect,
   identity : Identity,
   draft : Draft,
   action_emit : @cmd.Emit[Action],
-) -> @html.Html {
-  ignore(locale)
+) -> @select.Control {
   @select.Control(
     id=self.id,
     groups=self.groups.map(group => group.select_group()),
@@ -90,7 +89,7 @@ fn ModelSelect::render(
     title=self.title,
     aria_label=ui(locale, ModelLabel),
     presentation=Composer(@icons.icon(@icons.icon_sparkle), false),
-  ).render()
+  )
 }
 
 ///|
@@ -108,13 +107,12 @@ pub(all) struct ReasoningSelect {
 }
 
 ///|
-fn ReasoningSelect::render(
-  locale~ : @i18n.Locale = English,
+fn ReasoningSelect::picker(
+  locale~ : @i18n.Locale,
   self : ReasoningSelect,
   identity : Identity,
   action_emit : @cmd.Emit[Action],
-) -> @html.Html {
-  ignore(locale)
+) -> @select.Control {
   @select.Control(
     id=self.id,
     groups=[
@@ -134,7 +132,7 @@ fn ReasoningSelect::render(
     title=self.title,
     aria_label=ui(locale, ReasoningEffort),
     presentation=Composer(@icons.icon(@icons.icon_lightbulb), true),
-  ).render()
+  )
 }
 
 ///|
@@ -212,12 +210,12 @@ fn WorktreeControl::render(
 
 ///|
 /// The approval mode applies to the conversation's next engine start.
-fn ApprovalSelect::render(
-  locale~ : @i18n.Locale = English,
+fn ApprovalSelect::picker(
+  locale~ : @i18n.Locale,
   self : ApprovalSelect,
   identity : Identity,
   action_emit : @cmd.Emit[Action],
-) -> @html.Html {
+) -> @select.Control {
   let modes : Array[(@protocol.OpenSeekApproval, UiMessage, UiMessage)] = [
     (ApprovalAsk, RequestApproval, RequestApprovalDescription),
     (ApprovalReview, AutoReviewLabel, AutoReviewDescription),
@@ -262,7 +260,7 @@ fn ApprovalSelect::render(
     aria_label=ui(locale, ApprovalMode),
     heading=ui(locale, ApprovalMode),
     presentation=Composer(@html.text(""), false),
-  ).render()
+  )
 }
 
 ///|
@@ -746,12 +744,12 @@ fn @protocol.CodexPermissionMode::description(
 /// Codex's approval mode menu, the same headed select as OpenSeek's. Full
 /// access is the last row and keeps its danger tone; choosing it still goes
 /// through the owner's confirmation before it takes effect.
-fn PermissionControl::render(
-  locale~ : @i18n.Locale = English,
+fn PermissionControl::picker(
+  locale~ : @i18n.Locale,
   self : PermissionControl,
   identity : Identity,
   action_emit : @cmd.Emit[Action],
-) -> @html.Html {
+) -> @select.Control {
   let modes : Array[@protocol.CodexPermissionMode] = [
     @protocol.RequestApproval,
     @protocol.AutoReview,
@@ -764,7 +762,7 @@ fn PermissionControl::render(
       @protocol.FullAccess => "fullAccess"
     }
   }
-  let control = @select.Control(
+  @select.Control(
     id="codex-permission-picker",
     groups=[
       {
@@ -801,13 +799,22 @@ fn PermissionControl::render(
     heading=ui(locale, PermissionQuestion),
     presentation=Composer(@html.text(""), false),
   )
+}
+
+///|
+fn PermissionControl::render(
+  locale~ : @i18n.Locale,
+  self : PermissionControl,
+  identity : Identity,
+  action_emit : @cmd.Emit[Action],
+) -> @html.Html {
   @html.div(
     class=if self.mode is @protocol.FullAccess {
       "codex-permission-control danger"
     } else {
       "codex-permission-control"
     },
-    [control.render()],
+    [self.picker(locale~, identity, action_emit).render()],
   )
 }
 
@@ -822,8 +829,9 @@ fn StatusComponent::render(
   ignore(locale)
   match self {
     ModelStatus(control) =>
-      control.render(locale~, identity, draft, action_emit)
-    ReasoningStatus(control) => control.render(locale~, identity, action_emit)
+      control.picker(locale~, identity, draft, action_emit).render()
+    ReasoningStatus(control) =>
+      control.picker(locale~, identity, action_emit).render()
     PermissionStatus(control) => control.render(locale~, identity, action_emit)
     GitStatus(control) =>
       control.presentation.render(
@@ -832,7 +840,8 @@ fn StatusComponent::render(
         toggle=action_emit(GitDetailsToggled(identity~)),
       )
     WorktreeStatus(control) => control.render(locale~, identity, action_emit)
-    ApprovalStatus(toggle) => toggle.render(locale~, identity, action_emit)
+    ApprovalStatus(control) =>
+      control.picker(locale~, identity, action_emit).render()
   }
 }
 
@@ -1215,6 +1224,7 @@ priv struct KeyboardActions {
   navigate : (Int32) -> @cmd.Cmd
   // Present while the arrow keys may recall an earlier prompt.
   history : ((Int32) -> @cmd.Cmd)?
+  complete : @cmd.Cmd
   accept : @cmd.Cmd
   dismiss : @cmd.Cmd
   submit : @cmd.Cmd
@@ -1236,7 +1246,7 @@ fn KeyboardActions::attrs(self : KeyboardActions) -> @html.Attrs {
         }
         "Tab" => {
           event.prevent_default()
-          self.accept
+          self.complete
         }
         "Enter" =>
           if is_submit_shortcut(event) {
