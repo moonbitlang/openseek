@@ -272,11 +272,9 @@ async test "library aliases share a lock and missing-library reads create no sto
   // bounded wait, while a writer waits until release.
   library_lock.acquire()
   let mut locked = true
-  defer {
-    if locked {
-      library_lock.release()
-    }
-  }
+  defer (if locked {
+    library_lock.release()
+  })
   let (listed_count, preview) = @async.with_timeout(2000, () => {
     (
       installed_skills(library_dir="\{lib}/.").length(),
@@ -350,5 +348,42 @@ async test "manual installation clears its startup failure before on_committed r
       }
       assert_eq(retained.enabled, enabled)
     }
+  }
+}
+
+///|
+async test "startup sync recovers parked backups before checking for upgrades" {
+  let lib = @fs.tmpdir(prefix="builtin-sync-recover-")
+  defer @fs.remove(lib, recursive=true)
+  @async.with_task_group() <| group => {
+    guard fake_registry(group, catalog_version="2.0.0") is Some(base) else {
+      return
+    }
+    // Simulate an interrupted upgrade that left v1.0.0 only in `.backup/`.
+    @fs.mkdir("\{lib}/.backup/acme-widget", recursive=true)
+    @fs.write_binary(
+      "\{lib}/.backup/acme-widget/SKILL.md",
+      skill_body,
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      "\{lib}/.backup/acme-widget/.mooncakes.json",
+      (
+        {
+          "kind": "standalone",
+          "module": "acme/widget",
+          "version": "1.0.0",
+          "digest": "sha256:v1",
+        } : Json).stringify(),
+      create_mode=CreateOrTruncate,
+    )
+    let builtins = test_builtins([widget_identity()])
+    assert_eq(builtins.sync(registry=base, library_dir=lib), 1)
+    assert_true(builtins.errors().is_empty())
+    guard installed_skills(library_dir=lib) is [updated] else {
+      fail("expected recovered and upgraded built-in skill")
+    }
+    assert_eq(updated.source, Some("acme/widget@2.0.0"))
+    assert_false(@fs.exists("\{lib}/.backup/acme-widget"))
   }
 }

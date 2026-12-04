@@ -201,6 +201,26 @@ async fn SkillLibrary::recover_all(self : SkillLibrary) -> Unit {
 }
 
 ///|
+async fn SkillLibrary::has_pending_recovery(self : SkillLibrary) -> Bool {
+  !collect_slug_dirs(self.child(BackupDirectory)).is_empty() ||
+  !collect_slug_dirs(self.child(StagingDirectory)).is_empty() ||
+  !collect_slug_dirs(self.child(TrashDirectory)).is_empty()
+}
+
+///|
+/// Recover interrupted write leftovers under the library lock only when
+/// leftovers are present, avoiding lock acquisition on a clean library.
+async fn recover_pending_changes(library_dir : String) -> Unit {
+  guard library_dir_exists(library_dir) else { return }
+  let library : SkillLibrary = { root: Path(library_dir), }
+  guard library.has_pending_recovery() ||
+    library.disabled().has_pending_recovery() else {
+    return
+  }
+  ignore(with_existing_library_lock(library_dir, () => library.recover_all()))
+}
+
+///|
 fn SkillLibrary::target(self : SkillLibrary, id : String) -> String {
   self.child(id)
 }
