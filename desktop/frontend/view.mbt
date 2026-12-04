@@ -1522,26 +1522,30 @@ fn settings_general_group(
   let rows : Array[@html.Html] = [
     ..if show_sidebar_layout {
       [
-        @ui.form_row(@settings.text(locale, SidebarLayout), [
-          WorkSidebarLayoutMenu.setting_control(
-            dispatch,
-            menu,
-            id="sidebar-layout-select",
-            options=[
-              @select.ViewOption(
-                value=WorkSidebarLayout::BrowseByProject.wire(),
-                label=@settings.text(locale, ProjectOverview),
-              ),
-              @select.ViewOption(
-                value=WorkSidebarLayout::RecentConversations.wire(),
-                label=@settings.text(locale, ProjectFocus),
-              ),
-            ],
-            selected=model.work_sidebar_layout.wire(),
-            aria_label=@settings.text(locale, SidebarLayout),
-            change=dispatch.map(value => WorkSidebarLayoutChanged(value)),
-          ),
-        ]),
+        @ui.form_row(
+          @settings.text(locale, SidebarLayout),
+          [
+            WorkSidebarLayoutMenu.setting_control(
+              dispatch,
+              menu,
+              id="sidebar-layout-select",
+              options=[
+                @select.ViewOption(
+                  value=WorkSidebarLayout::BrowseByProject.wire(),
+                  label=@settings.text(locale, ProjectOverview),
+                ),
+                @select.ViewOption(
+                  value=WorkSidebarLayout::RecentConversations.wire(),
+                  label=@settings.text(locale, ProjectFocus),
+                ),
+              ],
+              selected=model.work_sidebar_layout.wire(),
+              aria_label=@settings.text(locale, SidebarLayout),
+              change=dispatch.map(value => WorkSidebarLayoutChanged(value)),
+            ),
+          ],
+          desc=@settings.text(locale, SidebarLayoutDescription),
+        ),
       ]
     } else {
       []

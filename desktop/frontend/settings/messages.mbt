@@ -148,6 +148,7 @@ pub(all) enum Message {
   TranscriptView
   TranscriptViewDescription
   SidebarLayout
+  SidebarLayoutDescription
   ProjectOverview
   ProjectFocus
   RecentConversations
@@ -1082,16 +1083,26 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, SidebarLayout) => "侧栏布局"
     (TraditionalChinese, SidebarLayout) => "側欄版面"
     (Japanese, SidebarLayout) => "サイドバーのレイアウト"
-    (English, ProjectOverview) => "Project overview"
-    (Spanish, ProjectOverview) => "Vista general de proyectos"
-    (SimplifiedChinese, ProjectOverview) => "项目总览"
-    (TraditionalChinese, ProjectOverview) => "專案總覽"
-    (Japanese, ProjectOverview) => "プロジェクト一覧"
-    (English, ProjectFocus) => "Project focus"
-    (Spanish, ProjectFocus) => "Enfoque en el proyecto actual"
-    (SimplifiedChinese, ProjectFocus) => "项目聚焦"
-    (TraditionalChinese, ProjectFocus) => "專案聚焦"
-    (Japanese, ProjectFocus) => "現在のプロジェクトに集中"
+    (English, SidebarLayoutDescription) =>
+      "Browse all projects or focus on the current project."
+    (Spanish, SidebarLayoutDescription) =>
+      "Explora todos los proyectos o céntrate en el proyecto actual."
+    (SimplifiedChinese, SidebarLayoutDescription) =>
+      "浏览所有项目，或聚焦当前项目。"
+    (TraditionalChinese, SidebarLayoutDescription) =>
+      "瀏覽所有專案，或聚焦目前專案。"
+    (Japanese, SidebarLayoutDescription) =>
+      "すべてのプロジェクトを閲覧するか、現在のプロジェクトに集中します。"
+    (English, ProjectOverview) => "Overview"
+    (Spanish, ProjectOverview) => "Vista general"
+    (SimplifiedChinese, ProjectOverview) => "总览"
+    (TraditionalChinese, ProjectOverview) => "總覽"
+    (Japanese, ProjectOverview) => "一覧"
+    (English, ProjectFocus) => "Focus"
+    (Spanish, ProjectFocus) => "Enfoque"
+    (SimplifiedChinese, ProjectFocus) => "聚焦"
+    (TraditionalChinese, ProjectFocus) => "聚焦"
+    (Japanese, ProjectFocus) => "集中"
     (English, RecentConversations) => "Recent conversations"
     (Spanish, RecentConversations) => "Conversaciones recientes"
     (SimplifiedChinese, RecentConversations) => "最近对话"
