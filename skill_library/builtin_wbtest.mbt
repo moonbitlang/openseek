@@ -261,9 +261,49 @@ async test "library aliases share a lock and missing-library reads create no sto
     "---\nname: notes\ndescription: Local note.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
+  // Reading an existing library must not create `.lock/`.
   assert_eq(installed_skills(library_dir="\{lib}/.").length(), 1)
+  assert_eq(
+    read_skill_content("notes", library_dir="\{lib}/."),
+    "---\nname: notes\ndescription: Local note.\n---\nbody",
+  )
+  assert_false(@fs.exists(library_lock_dir(lib)))
+  // Hold the library mutex: lock-free reads still complete immediately within a
+  // bounded wait, while a writer waits until release.
+  library_lock.acquire()
+  let mut locked = true
+  defer {
+    if locked {
+      library_lock.release()
+    }
+  }
+  let (listed_count, preview) = @async.with_timeout(2000, () => {
+    (
+      installed_skills(library_dir="\{lib}/.").length(),
+      read_skill_content("notes", library_dir="\{lib}/."),
+    )
+  })
+  assert_eq(listed_count, 1)
+  assert_eq(preview, "---\nname: notes\ndescription: Local note.\n---\nbody")
+  let write_done : @async.Queue[Unit] = Queue(kind=Blocking(1))
+  @async.with_task_group(group => {
+    group.spawn_bg(() => {
+      set_skill_enabled("notes", enabled=false, library_dir="\{lib}/.")
+      write_done.put(())
+    })
+    @async.sleep(40)
+    assert_true(write_done.try_get() is None)
+    library_lock.release()
+    locked = false
+    write_done.get()
+  })
+  guard installed_skills(library_dir=lib) is [disabled] else {
+    fail("expected disabled note after writer completed")
+  }
+  assert_false(disabled.enabled)
   // Discovery skips `.lock` cleanly because it contains no SKILL.md.
   assert_true(@fs.exists(library_lock_path(lib)))
+  set_skill_enabled("notes", enabled=true, library_dir=lib)
   let discovered = @agent_skill.discover_skills(lib)
   assert_eq(discovered.map(skill => skill.name()), ["notes"])
 }

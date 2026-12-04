@@ -111,21 +111,15 @@ async test "format_skills_summary preserves workspace skills and sync errors whe
   let root = @fs.tmpdir(prefix="tui-skills-readonly-")
   defer @fs.remove(root, recursive=true)
   let ws = "\{root}/ws"
-  let broken_global = "\{root}/global"
   @fs.mkdir("\{ws}/.openseek/skills", recursive=true)
   @fs.write_text(
     "\{ws}/.openseek/skills/deploy.md",
     "---\nname: deploy\ndescription: Release workflow.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
-  // A regular file at `.lock` makes locking the global library fail, just like
-  // a read-only global directory would.
-  @fs.mkdir(broken_global, recursive=true)
-  @fs.write_text(
-    "\{broken_global}/.lock",
-    "not a directory",
-    create_mode=CreateOrTruncate,
-  )
+  // An overlong path component makes accessing the global library fail
+  // cross-platform without relying on filesystem permissions or lock writes.
+  let broken_global = "\{root}/" + "a".repeat(5000)
   let summary = format_skills_summary(
     cwd=ws,
     library_dir=Some(broken_global),

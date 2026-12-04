@@ -111,12 +111,7 @@ fn valid_slug(name : String) -> Bool {
 fn valid_skill_id(id : String) -> Bool {
   !id.is_empty() &&
   !(id is ("." | "..")) &&
-  !(id
-  is (StagingDirectory
-  | BackupDirectory
-  | TrashDirectory
-  | DisabledDirectory
-  | LockDirectory)) &&
+  !is_control_dir(id) &&
   !id.contains("/") &&
   !id.contains("\\")
 }
@@ -169,6 +164,42 @@ async fn try_read_text(path : String) -> String? {
   Some(@fs.read_text(path)) catch {
     _ => None
   }
+}
+
+///|
+async fn read_dir_text(dir : @fs.Directory, filename : String) -> String? {
+  let file = dir.open(filename, mode=ReadOnly) catch { _ => return None }
+  defer file.close()
+  Some(file.text.read_all()) catch {
+    _ => None
+  }
+}
+
+///|
+/// Read a directory-layout skill (`SKILL.md` and optional `.mooncakes.json`)
+/// relative to one opened directory handle so concurrent renames cannot mix
+/// files across versions.
+async fn read_directory_skill(
+  path : @path.Path,
+  id : String,
+  enabled~ : Bool,
+) -> InstalledSkill? {
+  let dir = @fs.opendir(path.to_string()) catch { _ => return None }
+  defer dir.close()
+  guard read_dir_text(dir, SkillFile) is Some(text) else { return None }
+  let (name, description) = @agent_skill.parse_frontmatter(text, id)
+  let installed_source = match read_dir_text(dir, SidecarFile) {
+    Some(sidecar) => decode_sidecar(sidecar)
+    None => None
+  }
+  Some({
+    id,
+    name,
+    description,
+    source: installed_source.map(source => source.label),
+    registry: installed_source.map(source => source.registry),
+    enabled,
+  })
 }
 
 ///|
@@ -258,17 +289,19 @@ async fn install_skill_impl(
 /// `<name>.md`, plus every `<name>/SKILL.md`. A missing or unreadable
 /// library is an empty one. Enabled and disabled entries are both included.
 /// Entries with a standalone installation record include their registry source.
+///
+/// Reads are lock-free and never modify the library directory; interrupted
+/// write leftovers under `.backup`, `.staging`, or `.trash` are ignored until
+/// the next write recovers them.
 pub async fn installed_skills(library_dir? : String) -> Array[InstalledSkill] {
   let library_dir = resolve_library_dir(library_dir)
-  with_existing_library_lock(library_dir, () => {
-    let library : SkillLibrary = { root: Path(library_dir), }
-    library.recover_all()
-    let skills = library.list_entries(enabled=true)
-    skills.append(library.disabled().list_entries(enabled=false))
-    // Keep one stable order across enabled and disabled entries.
-    skills.sort_by((a, b) => a.name.compare(b.name))
-    skills
-  }).unwrap_or([])
+  guard library_dir_exists(library_dir) else { return [] }
+  let library : SkillLibrary = { root: Path(library_dir), }
+  let skills = library.list_entries(enabled=true)
+  skills.append(library.disabled().list_entries(enabled=false))
+  // Keep one stable order across enabled and disabled entries.
+  skills.sort_by((a, b) => a.name.compare(b.name))
+  skills
 }
 
 ///|
@@ -279,6 +312,9 @@ async fn SkillLibrary::list_entries(
   let entries = @fs.readdir(self.root.to_string()) catch { _ => return [] }
   let skills : Array[InstalledSkill] = []
   for entry in entries {
+    if is_control_dir(entry) {
+      continue
+    }
     let path = self.root.join(Path(entry))
     if entry is [.. id, .. ".md"] {
       guard try_read_text(path.to_string()) is Some(text) else { continue }
@@ -292,59 +328,47 @@ async fn SkillLibrary::list_entries(
         registry: None,
         enabled,
       })
-    } else {
-      guard try_read_text(path.join(Path(SkillFile)).to_string()) is Some(text) else {
-        continue
-      }
-      let (name, description) = @agent_skill.parse_frontmatter(text, entry)
-      let installed_source = {
-        guard try_read_text(path.join(Path(SidecarFile)).to_string())
-          is Some(sidecar) else {
-          None
-        }
-        decode_sidecar(sidecar)
-      }
-      skills.push({
-        id: entry,
-        name,
-        description,
-        source: installed_source.map(source => source.label),
-        registry: installed_source.map(source => source.registry),
-        enabled,
-      })
+    } else if read_directory_skill(path, entry, enabled~) is Some(skill) {
+      skills.push(skill)
     }
   }
   skills
 }
 
 ///|
+async fn SkillLibrary::read_entry_text(
+  self : SkillLibrary,
+  id : String,
+) -> String? {
+  let directory_file = self.root
+    .join(Path(id))
+    .join(Path(SkillFile))
+    .to_string()
+  if try_read_text(directory_file) is Some(text) {
+    return Some(text)
+  }
+  try_read_text(self.flat(id))
+}
+
+///|
 /// Read an installed skill without exposing the library root to callers.
+/// Lock-free and read-only, matching `installed_skills`.
 pub async fn read_skill_content(id : String, library_dir? : String) -> String {
   guard valid_skill_id(id) else { raise SkillsError("invalid skill id: \{id}") }
   let library_dir = resolve_library_dir(library_dir)
-  guard with_existing_library_lock(library_dir, () => {
-      let library : SkillLibrary = { root: Path(library_dir), }
-      library.recover_all()
-      let location = library.locate(id)
-      let directory_file = location.library.root
-        .join(Path(id))
-        .join(Path(SkillFile))
-        .to_string()
-      let flat_file = location.library.flat(id)
-      let path = {
-        guard @fs.exists(directory_file) else { flat_file }
-        directory_file
-      }
-      guard try_read_text(path) is Some(content) else {
-        raise SkillsError("skill \{id} has no readable SKILL.md")
-      }
-      guard @utf8.encode(content).length() <= MaxPreviewBytes else {
-        raise SkillsError("SKILL.md is too large to preview")
-      }
-      content
-    })
-    is Some(content) else {
+  guard library_dir_exists(library_dir) else {
     raise SkillsError("skill \{id} has no readable SKILL.md")
+  }
+  let library : SkillLibrary = { root: Path(library_dir), }
+  let content = match library.disabled().read_entry_text(id) {
+    Some(text) => Some(text)
+    None => library.read_entry_text(id)
+  }
+  guard content is Some(content) else {
+    raise SkillsError("skill \{id} has no readable SKILL.md")
+  }
+  guard @utf8.encode(content).length() <= MaxPreviewBytes else {
+    raise SkillsError("SKILL.md is too large to preview")
   }
   content
 }
