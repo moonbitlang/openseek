@@ -111,12 +111,7 @@ fn valid_slug(name : String) -> Bool {
 fn valid_skill_id(id : String) -> Bool {
   !id.is_empty() &&
   !(id is ("." | "..")) &&
-  !(id
-  is (StagingDirectory
-  | BackupDirectory
-  | TrashDirectory
-  | DisabledDirectory
-  | LockDirectory)) &&
+  !is_control_dir(id) &&
   !id.contains("/") &&
   !id.contains("\\")
 }
@@ -258,17 +253,19 @@ async fn install_skill_impl(
 /// `<name>.md`, plus every `<name>/SKILL.md`. A missing or unreadable
 /// library is an empty one. Enabled and disabled entries are both included.
 /// Entries with a standalone installation record include their registry source.
+///
+/// Reads are lock-free and never modify the library directory; interrupted
+/// write leftovers under `.backup`, `.staging`, or `.trash` are ignored until
+/// the next write recovers them.
 pub async fn installed_skills(library_dir? : String) -> Array[InstalledSkill] {
   let library_dir = resolve_library_dir(library_dir)
-  with_existing_library_lock(library_dir, () => {
-    let library : SkillLibrary = { root: Path(library_dir), }
-    library.recover_all()
-    let skills = library.list_entries(enabled=true)
-    skills.append(library.disabled().list_entries(enabled=false))
-    // Keep one stable order across enabled and disabled entries.
-    skills.sort_by((a, b) => a.name.compare(b.name))
-    skills
-  }).unwrap_or([])
+  guard library_dir_exists(library_dir) else { return [] }
+  let library : SkillLibrary = { root: Path(library_dir), }
+  let skills = library.list_entries(enabled=true)
+  skills.append(library.disabled().list_entries(enabled=false))
+  // Keep one stable order across enabled and disabled entries.
+  skills.sort_by((a, b) => a.name.compare(b.name))
+  skills
 }
 
 ///|
@@ -279,6 +276,9 @@ async fn SkillLibrary::list_entries(
   let entries = @fs.readdir(self.root.to_string()) catch { _ => return [] }
   let skills : Array[InstalledSkill] = []
   for entry in entries {
+    if is_control_dir(entry) {
+      continue
+    }
     let path = self.root.join(Path(entry))
     if entry is [.. id, .. ".md"] {
       guard try_read_text(path.to_string()) is Some(text) else { continue }
@@ -319,32 +319,29 @@ async fn SkillLibrary::list_entries(
 
 ///|
 /// Read an installed skill without exposing the library root to callers.
+/// Lock-free and read-only, matching `installed_skills`.
 pub async fn read_skill_content(id : String, library_dir? : String) -> String {
   guard valid_skill_id(id) else { raise SkillsError("invalid skill id: \{id}") }
   let library_dir = resolve_library_dir(library_dir)
-  guard with_existing_library_lock(library_dir, () => {
-      let library : SkillLibrary = { root: Path(library_dir), }
-      library.recover_all()
-      let location = library.locate(id)
-      let directory_file = location.library.root
-        .join(Path(id))
-        .join(Path(SkillFile))
-        .to_string()
-      let flat_file = location.library.flat(id)
-      let path = {
-        guard @fs.exists(directory_file) else { flat_file }
-        directory_file
-      }
-      guard try_read_text(path) is Some(content) else {
-        raise SkillsError("skill \{id} has no readable SKILL.md")
-      }
-      guard @utf8.encode(content).length() <= MaxPreviewBytes else {
-        raise SkillsError("SKILL.md is too large to preview")
-      }
-      content
-    })
-    is Some(content) else {
+  guard library_dir_exists(library_dir) else {
     raise SkillsError("skill \{id} has no readable SKILL.md")
+  }
+  let library : SkillLibrary = { root: Path(library_dir), }
+  let location = library.locate(id)
+  let directory_file = location.library.root
+    .join(Path(id))
+    .join(Path(SkillFile))
+    .to_string()
+  let flat_file = location.library.flat(id)
+  let path = {
+    guard @fs.exists(directory_file) else { flat_file }
+    directory_file
+  }
+  guard try_read_text(path) is Some(content) else {
+    raise SkillsError("skill \{id} has no readable SKILL.md")
+  }
+  guard @utf8.encode(content).length() <= MaxPreviewBytes else {
+    raise SkillsError("SKILL.md is too large to preview")
   }
   content
 }
