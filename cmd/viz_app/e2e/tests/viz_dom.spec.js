@@ -649,6 +649,57 @@ test('scrubber navigation preserves hash state and clamps its transient tooltip'
   expect(viewer.pageErrors).toEqual([]);
 });
 
+test('scroll tracking reuses its anchor and scrubber indexes', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 500 });
+  const viewer = new VizBrowserHarness(page);
+  viewer.events = viewer.eventLog(Array.from({ length: 200 }, (_, index) => ({
+    sequence: index * 2 + 2,
+    item: { kind: 'assistant', payload: { content: `Step ${index + 1}`, tool_calls: [] } },
+  })));
+  await viewer.install();
+  await viewer.goto();
+  await viewer.openSession();
+  await page.getByRole('button', { name: 'Raw log' }).click();
+  await expect(page.locator('#seq-400')).toBeAttached();
+
+  // Let the mutation observer build the index before measuring scroll work.
+  await page.evaluate(async () => {
+    const main = document.querySelector('.main');
+    main.dispatchEvent(new Event('scroll', { bubbles: true }));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  });
+
+  const counts = await page.evaluate(async () => {
+    const query = document.querySelectorAll.bind(document);
+    const rects = Element.prototype.getClientRects;
+    let indexScans = 0;
+    let visibilityChecks = 0;
+    document.querySelectorAll = (...args) => {
+      if (args[0] === "[id^='seq-']" || args[0] === '.step-seg') indexScans += 1;
+      return query(...args);
+    };
+    Element.prototype.getClientRects = function (...args) {
+      visibilityChecks += 1;
+      return rects.apply(this, args);
+    };
+    try {
+      const main = document.querySelector('.main');
+      for (let index = 0; index < 20; index += 1) {
+        main.scrollTop = (main.scrollHeight - main.clientHeight) * index / 19;
+        main.dispatchEvent(new Event('scroll', { bubbles: true }));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+    } finally {
+      document.querySelectorAll = query;
+      Element.prototype.getClientRects = rects;
+    }
+    return { indexScans, visibilityChecks };
+  });
+
+  expect(counts).toEqual({ indexScans: 0, visibilityChecks: 0 });
+  expect(viewer.pageErrors).toEqual([]);
+});
+
 test('--watch refreshes the open session as its log grows', async ({ page }) => {
   const viewer = new VizBrowserHarness(page);
   await viewer.install({ watchMs: 200 });
