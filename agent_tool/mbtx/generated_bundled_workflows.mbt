@@ -7212,6 +7212,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|confirms a method resolves on the receiver's type before you call it.
           #|
           #|///|
+          #|#derive(Debug)
           #|priv struct SweepOptions {
           #|  paths : Array[String]
           #|  scouts : Int32
@@ -7248,49 +7249,77 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|test "simplify width, overrides, and literal focus" {
           #|  let defaults = sweep_options([])
-          #|  assert_eq(defaults.scouts, 16)
-          #|  assert_eq(defaults.max_prs, 16)
-          #|  assert_eq(defaults.rounds, 4)
-          #|  assert_true(defaults.publish)
+          #|  debug_inspect(
+          #|    defaults,
+          #|    content=(
+          #|      #|{
+          #|      #|  paths: [],
+          #|      #|  scouts: 16,
+          #|      #|  max_prs: 16,
+          #|      #|  rounds: 4,
+          #|      #|  publish: true,
+          #|      #|  focus: <StringView: "">,
+          #|      #|}
+          #|    ),
+          #|  )
           #|  let options = sweep_options([
           #|    "3", "--scouts", "2", "--path", "./src/", "--path", "other dir", "--rounds",
           #|    "4", "--rounds", "1", "--pr", "--no-pr", "parser", "--", "--help", "2",
           #|  ])
-          #|  assert_eq(options.scouts, 2)
-          #|  assert_eq(options.max_prs, 3)
-          #|  assert_eq(options.paths, ["src", "other dir"])
-          #|  assert_eq(options.rounds, 1)
-          #|  assert_false(options.publish)
-          #|  assert_eq(options.focus, "parser --help 2")
-          #|  assert_eq(sweep_options(["--", "3"]).focus, "3")
+          #|  debug_inspect(
+          #|    options,
+          #|    content=(
+          #|      #|{
+          #|      #|  paths: ["src", "other dir"],
+          #|      #|  scouts: 2,
+          #|      #|  max_prs: 3,
+          #|      #|  rounds: 1,
+          #|      #|  publish: false,
+          #|      #|  focus: <StringView: "parser --help 2">,
+          #|      #|}
+          #|    ),
+          #|  )
           #|}
           #|
           #|///|
           #|fn main {
           #|  let options = sweep_options(@env.args()[1:])
-          #|  let (head, target, packages) = prepare_sweep(options)
+          #|  let { head, target, packages, } = prepare_sweep(options)
           #|  let slots : Slots = {
           #|    total: MaxPrs,
           #|    workers: MaxPrs,
           #|    starts: 0,
           #|    refusals: 0,
           #|  }
-          #|  let failures : Array[String] = []
           #|  let groups = slices(packages, options.scouts)
           #|  let launches = run_scouts(groups, options.focus, head, slots)
-          #|  let (found, scout_tokens) = collect_scout_reports(groups, launches, failures)
-          #|  let queue = rank_packages(packages, found)
-          #|  let (started, round_tokens) = run_rounds(
-          #|    queue, options, head, target, slots, failures,
+          #|  let reports = collect_scout_reports(groups, launches)
+          #|  let queue = rank_packages(packages, reports.found)
+          #|  let rounds = run_rounds(queue, options, head, target, slots)
+          #|  report(
+          #|    packages,
+          #|    rounds.started,
+          #|    [..reports.failures, ..rounds.failures],
+          #|    reports.tokens + rounds.tokens,
           #|  )
-          #|  report(packages, started, failures, scout_tokens + round_tokens)
+          #|}
+          #|
+          #|///|
+          #|/// The pinned sweep, ready for scouts.
+          #|priv struct PreparedSweep {
+          #|  /// Commit every worktree is based on.
+          #|  head : String
+          #|  /// Where an accepted change is pushed. `None` keeps the branch local,
+          #|  /// including a repository with no origin.
+          #|  target : Target?
+          #|  /// Tracked packages under the requested paths that have their own source
+          #|  /// files. Empty is a failed preflight, so this array is never empty.
+          #|  packages : Array[Package]
           #|}
           #|
           #|///|
           #|/// Pin the base and select packages before spending tokens on scouts.
-          #|async fn prepare_sweep(
-          #|  options : SweepOptions,
-          #|) -> (String, Target?, Array[Package]) {
+          #|async fn prepare_sweep(options : SweepOptions) -> PreparedSweep {
           #|  let prefix = run("git", ["rev-parse", "--show-prefix"]).trim()
           #|  guard prefix.is_empty() else {
           #|    fail(
@@ -7303,7 +7332,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  guard packages is [_, ..] else {
           #|    fail("no MoonBit package with source files to sweep")
           #|  }
-          #|  (head, target, packages)
+          #|  { head, target, packages, }
           #|}
           #|
           #|///|
@@ -7311,7 +7340,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// scouts. Launches stay in group order so each report can be checked against
           #|/// the packages assigned to its scout.
           #|async fn run_scouts(
-          #|  groups : Array[Array[Package]],
+          #|  groups : ArrayView[Array[Package]],
           #|  focus : StringView,
           #|  head : StringView,
           #|  slots : Slots,
@@ -7359,15 +7388,28 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
+          #|/// Citations from the scouts that reported, what those jobs cost, and the
+          #|/// scouts that never started or never reported.
+          #|priv struct ScoutReports {
+          #|  /// Citations whose file belongs to the reporting scout's packages.
+          #|  found : Array[Candidate]
+          #|  /// Tokens spent finishing scout jobs, including scouts with no report.
+          #|  tokens : Int32
+          #|  /// Scouts that were not started or ended without a report. At least one
+          #|  /// scout must report; otherwise the sweep stops before returning.
+          #|  failures : Array[String]
+          #|}
+          #|
+          #|///|
           #|/// Keep citations for files in the reporting scout's group. A partial set of
           #|/// reports can feed the queue. If none arrive, the sweep ends here.
           #|async fn collect_scout_reports(
           #|  groups : Array[Array[Package]],
           #|  launches : Array[Launch],
-          #|  failures : Array[String],
-          #|) -> (Array[Candidate], Int32) {
+          #|) -> ScoutReports {
           #|  let mut tokens = 0
           #|  let found : Array[Candidate] = []
+          #|  let failures : Array[String] = []
           #|  let mut reported = 0
           #|  for index, launch in launches {
           #|    let group = groups[index]
@@ -7397,21 +7439,33 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  guard reported > 0 else {
           #|    fail("no scout reported: the sweep did not run (\{failures.join("; ")})")
           #|  }
-          #|  (found, tokens)
+          #|  { found, tokens, failures, }
+          #|}
+          #|
+          #|///|
+          #|/// Packages whose workers started, what those rounds cost, and what did not finish.
+          #|priv struct RoundResult {
+          #|  /// Packages whose worker is no longer "not started".
+          #|  started : Array[Work]
+          #|  /// Tokens spent on workers and reviewers.
+          #|  tokens : Int32
+          #|  /// Workers, reviews, or publishes that did not finish.
+          #|  failures : Array[String]
           #|}
           #|
           #|///|
           #|/// Consume the ranked queue in rounds, reserving a reviewer start for every
-          #|/// worker. Return the packages whose workers started and the tokens spent.
+          #|/// worker. Return the packages whose workers started, the tokens spent, and
+          #|/// the workers, reviews, or publishes that did not finish.
           #|async fn run_rounds(
           #|  queue : Array[Work],
           #|  options : SweepOptions,
           #|  head : StringView,
           #|  target : Target?,
           #|  slots : Slots,
-          #|  failures : Array[String],
-          #|) -> (Array[Work], Int32) {
+          #|) -> RoundResult {
           #|  let mut tokens = 0
+          #|  let failures : Array[String] = []
           #|  let mut chosen = 0
           #|  let mut completed = 0
           #|  while completed < options.rounds &&
@@ -7451,7 +7505,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  println(
           #|    "rounds=\{completed} remaining=\{remaining} stop=\{stop} unreviewed=\{unreviewed}",
           #|  )
-          #|  (started, tokens)
+          #|  { started, tokens, failures, }
           #|}
           #|
           #|///|
@@ -7690,10 +7744,13 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// Where pull requests go: the base branch's name (not its remote-tracking
-          #|/// ref) and the repository every `gh` call names.
+          #|/// Where an accepted change is pushed and opened.
           #|priv struct Target {
+          #|  /// Branch name passed to `gh pr create --base`, such as `main`. This is
+          #|  /// the branch itself, not its remote-tracking ref.
           #|  base : String
+          #|  /// `owner/name` from `gh repo view` of origin, passed as `--repo`, so the
+          #|  /// pull request opens where the branch was pushed.
           #|  repo : String
           #|}
           #|
@@ -7793,9 +7850,15 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// One MoonBit package: its directory ("" for the root) and its own tracked
           #|/// source files. Counting files for scout assignment requires only Git trees.
+          #|#derive(Debug)
           #|priv struct Package {
           #|  dir : String
           #|  files : Array[String]
+          #|}
+          #|
+          #|///|
+          #|fn Package::Package(dir~ : String, files~ : Array[String]) -> Package {
+          #|  { dir, files, }
           #|}
           #|
           #|///|
@@ -7899,38 +7962,46 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|test "slices" {
           #|  fn pkg(dir : String, files : Int32) -> Package {
-          #|    { dir, files: [ for _ in 0..<files => dir ], }
-          #|  }
-          #|  fn grouped(packages : Array[Package], count : Int32) -> Array[Array[String]] {
-          #|    slices(packages, count).map(group => {
-          #|      group.map(pkg => "\{pkg.dir}:\{pkg.files.length()}")
-          #|    })
+          #|    Package(dir~, files=[ for _ in 0..<files => dir ])
           #|  }
           #|  // More scouts than packages: one package each.
           #|  debug_inspect(
-          #|    grouped([pkg("a", 1), pkg("b", 1)], 5),
+          #|    slices([pkg("a", 1), pkg("b", 1)], 5),
           #|    content=(
-          #|      #|[["a:1"], ["b:1"]]
+          #|      #|[[{ dir: "a", files: ["a"] }], [{ dir: "b", files: ["b"] }]]
           #|    ),
           #|  )
           #|  // A full share starts the next group.
           #|  debug_inspect(
-          #|    grouped([pkg("a", 3), pkg("b", 3), pkg("c", 3), pkg("d", 3)], 2),
+          #|    slices([pkg("a", 3), pkg("b", 3), pkg("c", 3), pkg("d", 3)], 2),
           #|    content=(
-          #|      #|[["a:3", "b:3"], ["c:3", "d:3"]]
+          #|      #|[
+          #|      #|  [
+          #|      #|    { dir: "a", files: ["a", "a", "a"] },
+          #|      #|    { dir: "b", files: ["b", "b", "b"] },
+          #|      #|  ],
+          #|      #|  [
+          #|      #|    { dir: "c", files: ["c", "c", "c"] },
+          #|      #|    { dir: "d", files: ["d", "d", "d"] },
+          #|      #|  ],
+          #|      #|]
           #|    ),
           #|  )
           #|  // A remaining slot claims the next package before the share is full.
           #|  debug_inspect(
-          #|    grouped([pkg("a", 1), pkg("b", 1), pkg("c", 1), pkg("d", 1)], 3),
+          #|    slices([pkg("a", 1), pkg("b", 1), pkg("c", 1), pkg("d", 1)], 3),
           #|    content=(
-          #|      #|[["a:1", "b:1"], ["c:1"], ["d:1"]]
+          #|      #|[
+          #|      #|  [{ dir: "a", files: ["a"] }, { dir: "b", files: ["b"] }],
+          #|      #|  [{ dir: "c", files: ["c"] }],
+          #|      #|  [{ dir: "d", files: ["d"] }],
+          #|      #|]
           #|    ),
           #|  )
           #|  debug_inspect(
-          #|    grouped([pkg("only", 2)], 4),
+          #|    slices([pkg("only", 2)], 4),
           #|    content=(
-          #|      #|[["only:2"]]
+          #|      #|[[{ dir: "only", files: ["only", "only"] }]]
           #|    ),
           #|  )
           #|}
@@ -7966,6 +8037,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// One place a scout found worth simplifying.
+          #|#derive(Debug)
           #|priv struct Candidate {
           #|  file : String
           #|  line : Int32?
@@ -8003,6 +8075,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// What a worker made, once it passed the gate.
+          #|#derive(Debug)
           #|priv struct Change {
           #|  base : String
           #|  commit : String
@@ -8013,6 +8086,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// How a change fared in review.
+          #|#derive(Debug)
           #|priv enum Review {
           #|  Pending
           #|  Accepted(String)
@@ -8022,6 +8096,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// One chosen package and what became of it.
+          #|#derive(Debug)
           #|priv struct Work {
           #|  pkg : Package
           #|  candidates : Array[Candidate]
@@ -8066,6 +8141,74 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      }
           #|    }
           #|  ]
+          #|}
+          #|
+          #|///|
+          #|test "rank_packages" {
+          #|  fn pkg(dir : String, files : Array[String]) -> Package {
+          #|    Package(dir~, files~)
+          #|  }
+          #|  fn cite(file : String, note : String) -> Candidate {
+          #|    { file, line: None, note, }
+          #|  }
+          #|  // beta is listed before alpha, so a tie must come from the directory sort.
+          #|  // quiet has no citation, and nowhere is not a file of any package.
+          #|  let ranked = rank_packages(
+          #|    [
+          #|      pkg("beta", ["beta/b.mbt"]),
+          #|      pkg("alpha", ["alpha/a.mbt"]),
+          #|      pkg("quiet", ["quiet/q.mbt"]),
+          #|      pkg("gamma", ["gamma/g.mbt", "gamma/h.mbt"]),
+          #|    ],
+          #|    [
+          #|      cite("beta/b.mbt", "one"),
+          #|      cite("nowhere/x.mbt", "dropped"),
+          #|      cite("alpha/a.mbt", "tie"),
+          #|      cite("gamma/h.mbt", "second"),
+          #|      cite("gamma/g.mbt", "first"),
+          #|    ],
+          #|  )
+          #|
+          #|  debug_inspect(
+          #|    ranked,
+          #|    content=(
+          #|      #|[
+          #|      #|  {
+          #|      #|    pkg: { dir: "gamma", files: ["gamma/g.mbt", "gamma/h.mbt"] },
+          #|      #|    candidates: [
+          #|      #|      { file: "gamma/h.mbt", line: None, note: "second" },
+          #|      #|      { file: "gamma/g.mbt", line: None, note: "first" },
+          #|      #|    ],
+          #|      #|    name: "simp-d029140a-gamma",
+          #|      #|    validation: [],
+          #|      #|    worker: "not started",
+          #|      #|    change: None,
+          #|      #|    review: Pending,
+          #|      #|    pr: "-",
+          #|      #|  },
+          #|      #|  {
+          #|      #|    pkg: { dir: "alpha", files: ["alpha/a.mbt"] },
+          #|      #|    candidates: [{ file: "alpha/a.mbt", line: None, note: "tie" }],
+          #|      #|    name: "simp-5d8b6dab-alpha",
+          #|      #|    validation: [],
+          #|      #|    worker: "not started",
+          #|      #|    change: None,
+          #|      #|    review: Pending,
+          #|      #|    pr: "-",
+          #|      #|  },
+          #|      #|  {
+          #|      #|    pkg: { dir: "beta", files: ["beta/b.mbt"] },
+          #|      #|    candidates: [{ file: "beta/b.mbt", line: None, note: "one" }],
+          #|      #|    name: "simp-af81e4c7-beta",
+          #|      #|    validation: [],
+          #|      #|    worker: "not started",
+          #|      #|    change: None,
+          #|      #|    review: Pending,
+          #|      #|    pr: "-",
+          #|      #|  },
+          #|      #|]
+          #|    ),
+          #|  )
           #|}
           #|
           #|///|
