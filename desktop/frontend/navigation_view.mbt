@@ -27,8 +27,7 @@ fn navigation_notice(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html? {
       [
         @html.p(message),
         if !cloud && model.navigation.phase is (Failed(_) | Missing) {
-          @html.button(
-            class="button",
+          @ui.button(
             on_click=dispatch(Navigation(Retry)),
             shell_text(model.locale, NavigationRetry),
           )

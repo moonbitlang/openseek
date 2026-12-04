@@ -89,9 +89,9 @@ pub fn Model::view(
     },
   )
   let actions = @html.div(class="user-question-actions", [
-    @html.button(
-      type_="button",
-      class="button compact composer-context-action user-question-submit",
+    @ui.button(
+      compact=true,
+      class="composer-context-action user-question-submit",
       disabled=action_disabled,
       on_click=action,
       label(locale, if sending { Sending } else if last { Send } else { Next }),
@@ -190,45 +190,38 @@ pub fn Model::view(
           class="user-question-pagination",
           if questions.length() > 1 {
             [
-              @html.button(
-                type_="button",
-                class="icon-button icon-button-compact user-question-previous",
-                title=label(locale, PreviousQuestion),
-                attrs=@html.Attrs::build().aria_label(
-                  label(locale, PreviousQuestion),
-                ),
+              @ui.icon_button(
+                label(locale, PreviousQuestion),
+                @icons.icon(@icons.icon_chevron_down),
+                compact=true,
+                class="user-question-previous",
                 disabled=disabled || self.current == 0,
                 on_click=emit(Navigate(index=self.current - 1)),
-                @icons.icon(@icons.icon_chevron_down),
               ),
               @html.span(
                 class="user-question-progress",
                 "\{self.current + 1} / \{questions.length()}",
               ),
-              @html.button(
-                type_="button",
-                class="icon-button icon-button-compact user-question-next",
-                title=label(locale, NextQuestion),
-                attrs=@html.Attrs::build().aria_label(
-                  label(locale, NextQuestion),
-                ),
+              @ui.icon_button(
+                label(locale, NextQuestion),
+                @icons.icon(@icons.icon_chevron_down),
+                compact=true,
+                class="user-question-next",
                 disabled=disabled || last,
                 on_click=emit(Navigate(index=self.current + 1)),
-                @icons.icon(@icons.icon_chevron_down),
               ),
             ]
           } else {
             []
           },
         ),
-        @html.button(
-          type_="button",
-          class="icon-button icon-button-compact user-question-close",
-          title=label(locale, Skip),
-          attrs=@html.Attrs::build().aria_label(label(locale, Skip)),
+        @ui.icon_button(
+          label(locale, Skip),
+          @icons.icon(@icons.icon_close),
+          compact=true,
+          class="user-question-close",
           disabled~,
           on_click=emit(Submit(skip=true)),
-          @icons.icon(@icons.icon_close),
         ),
       ]),
     ]),

@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "openseek_desktop/frontend/select_control"
+package "openseek_desktop/frontend/ui/select"
 
 import {
   "moonbit-community/rabbita/cmd",

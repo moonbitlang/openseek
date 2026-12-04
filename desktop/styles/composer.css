@@ -162,11 +162,6 @@
   }
 }
 
-.composer :is(button, a, summary):focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
 .composer-input {
   position: relative;
   display: flex;
@@ -502,10 +497,6 @@
   background-color: var(--color-hover-subtle);
   color: var(--color-accent);
 }
-.queued-input-action:focus-visible {
-  outline: 1px solid var(--color-focus-ring);
-  outline-offset: 1px;
-}
 
 .composer textarea,
 .composer-textarea {
@@ -574,60 +565,8 @@
   margin-left: auto;
 }
 
-.composer-worktree {
-  --icon-size: var(--icon-sm);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  box-sizing: border-box;
-  height: 2.25rem;
-  margin: 0;
-  padding: 0 var(--space-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: var(--color-control-surface);
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
-  white-space: nowrap;
-}
-button.composer-worktree {
-  cursor: pointer;
-}
-button.composer-worktree:hover:where(:not(:disabled)) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
-}
-.composer-worktree.on {
-  background-color: var(--color-accent-soft);
-  color: var(--color-accent);
-}
-
-.composer-toolbar :is(
-  .composer-model,
-  .composer-git-button,
-  .composer-worktree
-) {
-  height: 2.25em;
-  background-color: transparent;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.composer-toolbar .composer-worktree.on {
-  border-color: var(--color-accent-border);
-  border-radius: var(--radius-control);
-  background-color: var(--color-accent-soft);
-  color: var(--color-accent);
-}
-
 .composer-toolbar :is(.composer-model-glyph, .composer-model-chevron) {
   display: none;
-}
-
-.composer-toolbar .composer-model {
-  padding: 0 var(--space-3);
 }
 
 .composer-actions {
@@ -662,7 +601,8 @@ button.composer-worktree:hover:where(:not(:disabled)) {
 }
 
 .composer-followup .composer-model {
-  background: transparent;
+  --ghost-control-height: var(--composer-control-size);
+  color: var(--color-text-secondary);
 }
 
 /* Do not establish a containing block here: .composer-git-menu must measure
@@ -672,35 +612,13 @@ button.composer-worktree:hover:where(:not(:disabled)) {
   flex: 0 1 auto;
 }
 .composer-git-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5em;
-  box-sizing: border-box;
   /* `.composer-git` is the shrinking flex item; follow its assigned width so
      the button label cannot overflow while its popover stays unclipped. */
   width: 100%;
-  height: 2.5em;
   max-width: 220px;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: var(--color-control-surface);
-  padding: 0 0.75em;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-.composer-git-button.open {
-  background-color: var(--color-bg-subtle);
-  color: var(--color-text-primary);
-}
-.composer-git-button:hover:not(:disabled) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 .composer-git-label {
   min-width: 0;
@@ -741,11 +659,6 @@ button.composer-worktree:hover:where(:not(:disabled)) {
   bottom: calc(100% + 6px);
   left: 0;
   width: min(420px, 100%);
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface);
-  background: var(--color-bg-surface);
-  box-shadow: var(--shadow-overlay);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   z-index: var(--z-menu);
@@ -826,33 +739,10 @@ button.composer-worktree:hover:where(:not(:disabled)) {
   flex: 0 1 auto;
 }
 .composer-model {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5em;
-  box-sizing: border-box;
-  height: 2.5em;
   max-width: 220px;
   min-width: 0;
   overflow: hidden;
-  border: 0;
-  border-radius: var(--radius-control);
-  margin: 0;
-  padding: 0 0.75em;
-  background: var(--color-control-surface);
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.composer-model.open {
-  background-color: var(--color-bg-subtle);
-  color: var(--color-text-primary);
-}
-.composer-model:hover:not(:disabled) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 .composer-model-glyph,
 .composer-model-chevron {
@@ -905,31 +795,6 @@ button.composer-worktree:hover:where(:not(:disabled)) {
 
 .composer-picker .custom-select-option {
   font-size: var(--font-size-sm);
-}
-
-.icon-button {
-  --icon-button-size: calc(var(--font-size-base) * 30 / 14);
-  display: grid;
-  place-items: center;
-  width: var(--icon-button-size);
-  min-width: var(--icon-button-size);
-  height: var(--icon-button-size);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-secondary);
-  padding: 0;
-  font-size: var(--font-size-lg);
-  line-height: var(--line-height-tight);
-  cursor: pointer;
-}
-.icon-button:not(:disabled):hover {
-  background-image: var(--hover-layer);
-}
-
-.icon-button.icon-button-compact {
-  --icon-button-size: calc(var(--font-size-base) * 24 / 14);
-  border-radius: var(--radius-control);
 }
 
 .composer-image {
@@ -1043,7 +908,7 @@ button.composer-worktree:hover:where(:not(:disabled)) {
   border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
-  box-shadow: var(--shadow-surface), 0 8px 30px #0002;
+  box-shadow: var(--shadow-overlay);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-md);
   line-height: var(--line-height-normal);

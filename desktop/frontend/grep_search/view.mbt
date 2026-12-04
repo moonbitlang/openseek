@@ -176,25 +176,19 @@ fn mode_control(
   mode : Mode,
   emit : @cmd.Emit[Msg],
 ) -> @html.Html {
-  @html.div(class="search-mode", [
-    @html.button(
-      class=if mode is Text {
-        "search-mode-button pressed"
-      } else {
-        "search-mode-button"
-      },
+  @ui.segmented_control(variant=Tinted, class="search-mode", [
+    @ui.segmented_option(
+      active=mode is Text,
+      class="search-mode-button",
       attrs=@html.Attrs::build()
         .aria_label(ui(locale, TextSearch))
         .aria_pressed((mode is Text).to_string())
         .on_click(_ => emit(ModeChanged(Text))),
       ui(locale, TextLabel),
     ),
-    @html.button(
-      class=if mode is Semantic {
-        "search-mode-button pressed"
-      } else {
-        "search-mode-button"
-      },
+    @ui.segmented_option(
+      active=mode is Semantic,
+      class="search-mode-button",
       attrs=@html.Attrs::build()
         .aria_label(ui(locale, CodeSearch))
         .aria_pressed((mode is Semantic).to_string())

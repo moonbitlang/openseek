@@ -17,13 +17,13 @@ fn SelectMenu::setting_control(
   dispatch : @cmd.Emit[Msg],
   menu : SelectMenu?,
   id~ : String,
-  options~ : Array[@select_control.ViewOption],
+  options~ : Array[@select.ViewOption],
   selected~ : String,
   aria_label~ : String,
   change~ : @cmd.Emit[String],
   disabled~ : Bool = false,
 ) -> @html.Html {
-  @select_control.Control(
+  @select.Control(
     id~,
     groups=[{ label: aria_label, options, }],
     selected~,
@@ -739,8 +739,8 @@ fn codex_account_rows(
       @ui.form_row(
         @settings.text(locale, Account),
         [
-          @html.button(
-            class="button secondary",
+          @ui.button(
+            variant=Secondary,
             disabled=busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::logout())),
             @settings.text(locale, SignOut),
@@ -754,8 +754,8 @@ fn codex_account_rows(
       @ui.form_row(
         @settings.text(locale, SignIn),
         [
-          @html.button(
-            class="button primary",
+          @ui.button(
+            variant=Primary,
             disabled=busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::login())),
             @settings.text(locale, SignInChatGPT),
@@ -772,15 +772,16 @@ fn codex_account_rows(
         [
           // The shared external-link listener keeps the desktop webview in
           // place and hands this URL to the system browser.
-          @html.a(
-            class="button secondary setting-link",
+          @ui.button_link(
+            variant=Secondary,
+            class="setting-link",
             href=url,
             target=Blank,
             rel="noopener noreferrer",
             [icon(icon_link_external), @html.span(@settings.text(locale, Open))],
           ),
-          @html.button(
-            class="button secondary",
+          @ui.button(
+            variant=Secondary,
             disabled=busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::cancel_login())),
             @settings.text(locale, CancelSignIn),
@@ -795,8 +796,8 @@ fn codex_account_rows(
       @ui.form_row(
         @settings.text(locale, RemoteCodex),
         [
-          @html.button(
-            class="button secondary",
+          @ui.button(
+            variant=Secondary,
             on_click=dispatch(Codex(channel~, @codex.Msg::refresh())),
             @settings.text(locale, RefreshAccount),
           ),
@@ -810,8 +811,8 @@ fn codex_account_rows(
     @ui.form_row(
       @settings.text(locale, Configuration),
       [
-        @html.button(
-          class="button secondary",
+        @ui.button(
+          variant=Secondary,
           on_click=dispatch(OpenCodexConfig),
           @settings.text(locale, OpenConfig),
         ),
@@ -840,9 +841,9 @@ fn settings_account_rows(
         @html.img(src=account.avatar_url, alt="", class="console-avatar")
       },
       @html.span(account.login),
-      @html.button(
-        class="button secondary",
-        attrs=@html.Attrs::build().disabled(model.connecting || busy),
+      @ui.button(
+        variant=Secondary,
+        disabled=model.connecting || busy,
         on_click=dispatch(RemoteDisconnectClicked),
         @settings.text(locale, SignOut),
       ),
@@ -866,8 +867,8 @@ fn settings_account_rows(
     ]
   } else {
     [
-      @html.button(
-        class="button primary",
+      @ui.button(
+        variant=Primary,
         on_click=dispatch(RemoteConnectClicked),
         @settings.text(locale, SignIn),
       ),
@@ -875,8 +876,8 @@ fn settings_account_rows(
   }
   if desktop && model.login is Some(_) {
     controls.push(
-      @html.button(
-        class="button secondary",
+      @ui.button(
+        variant=Secondary,
         disabled=model.login is Some(Cancelling(..)),
         on_click=dispatch(RemoteCancelClicked),
         @settings.text(locale, Cancel),
@@ -957,9 +958,8 @@ fn settings_notifications_row(
     )
   }
   let test_button = (disabled : Bool) => {
-    @html.button(
-      class="button secondary",
-      type_="button",
+    @ui.button(
+      variant=Secondary,
       disabled~,
       on_click=dispatch(WebPush(SendTest)),
       @settings.text(locale, SendTestNotification),
@@ -1026,8 +1026,9 @@ fn remote_access_settings(
       @ui.form_row(
         @settings.text(locale, LocalConsole),
         [
-          @html.a(
-            class="button secondary setting-link",
+          @ui.button_link(
+            variant=Secondary,
+            class="setting-link",
             href=url,
             target=Blank,
             rel="noopener noreferrer",
@@ -1051,8 +1052,8 @@ fn remote_access_settings(
         @ui.form_row(
           @settings.text(locale, Account),
           [
-            @html.button(
-              class="button secondary",
+            @ui.button(
+              variant=Secondary,
               on_click=open_account,
               @settings.text(locale, SignIn),
             ),
@@ -1090,11 +1091,12 @@ fn remote_access_settings(
     if remote_access is Some({ device_url: Some(url), .. }) {
       rows.push(
         @ui.form_row(@settings.text(locale, DevicePage), [
-          @html.a(
+          @ui.button_link(
+            variant=Secondary,
+            class="setting-link",
             href=url,
             target=Blank,
             rel="noopener noreferrer",
-            class="button secondary setting-link",
             @settings.text(locale, Open),
           ),
         ]),
@@ -1137,8 +1139,9 @@ fn byok_setup_guide(
   // Account setup belongs in the user's system browser, even while this
   // guide is displayed over Chat. Bypass Rabbita's dock URL routing.
   let provider_link = (url, label) => {
-    @html.a(
-      class="button secondary setting-link",
+    @ui.button_link(
+      variant=Secondary,
+      class="setting-link",
       href=url,
       target=Blank,
       rel="noopener noreferrer",
@@ -1241,8 +1244,8 @@ fn api_settings_rows(
       @ui.form_row(
         @settings.text(model.locale, LocalApiFallback),
         [
-          @html.button(
-            class="button secondary",
+          @ui.button(
+            variant=Secondary,
             on_click=dispatch(OpenLocalApiSettings),
             @settings.text(model.locale, OpenLocalApiSettings),
           ),
@@ -1264,17 +1267,17 @@ fn api_settings_rows(
           model.select_menu,
           id=id_prefix + "-provider-select",
           options=[
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="deepseek",
               label=@settings.text(model.locale, DeepseekOfficial),
             ),
-            @select_control.ViewOption(value="moonbit365", label="MoonBit 365"),
-            @select_control.ViewOption(
+            @select.ViewOption(value="moonbit365", label="MoonBit 365"),
+            @select.ViewOption(
               value="glm",
               label=@settings.text(model.locale, GlmOfficial),
             ),
-            @select_control.ViewOption(value="openrouter", label="OpenRouter"),
-            @select_control.ViewOption(
+            @select.ViewOption(value="openrouter", label="OpenRouter"),
+            @select.ViewOption(
               value="custom",
               label=@settings.text(model.locale, CustomUrl),
             ),
@@ -1373,9 +1376,8 @@ fn api_settings_rows(
                   [connection_test_button(dispatch, model, compact=false)]
                 } else {
                   [
-                    @html.button(
-                      class="button primary",
-                      type_="button",
+                    @ui.button(
+                      variant=Primary,
                       disabled=model.remote_connecting,
                       on_click=dispatch(RemoteConnectClicked),
                       @settings.text(model.locale, SignIn),
@@ -1489,14 +1491,8 @@ fn settings_followup_row(
         menu,
         id="followup-behavior-select",
         options=[
-          @select_control.ViewOption(
-            value="steer",
-            label=@settings.text(locale, Steer),
-          ),
-          @select_control.ViewOption(
-            value="queue",
-            label=@settings.text(locale, Queue),
-          ),
+          @select.ViewOption(value="steer", label=@settings.text(locale, Steer)),
+          @select.ViewOption(value="queue", label=@settings.text(locale, Queue)),
         ],
         selected=behavior.wire(),
         aria_label=@settings.text(locale, Followup),
@@ -1520,26 +1516,30 @@ fn settings_general_group(
   let rows : Array[@html.Html] = [
     ..if show_sidebar_layout {
       [
-        @ui.form_row(@settings.text(locale, SidebarLayout), [
-          WorkSidebarLayoutMenu.setting_control(
-            dispatch,
-            menu,
-            id="sidebar-layout-select",
-            options=[
-              @select_control.ViewOption(
-                value=WorkSidebarLayout::BrowseByProject.wire(),
-                label=@settings.text(locale, ProjectOverview),
-              ),
-              @select_control.ViewOption(
-                value=WorkSidebarLayout::RecentConversations.wire(),
-                label=@settings.text(locale, ProjectFocus),
-              ),
-            ],
-            selected=model.work_sidebar_layout.wire(),
-            aria_label=@settings.text(locale, SidebarLayout),
-            change=dispatch.map(value => WorkSidebarLayoutChanged(value)),
-          ),
-        ]),
+        @ui.form_row(
+          @settings.text(locale, SidebarLayout),
+          [
+            WorkSidebarLayoutMenu.setting_control(
+              dispatch,
+              menu,
+              id="sidebar-layout-select",
+              options=[
+                @select.ViewOption(
+                  value=WorkSidebarLayout::BrowseByProject.wire(),
+                  label=@settings.text(locale, ProjectOverview),
+                ),
+                @select.ViewOption(
+                  value=WorkSidebarLayout::RecentConversations.wire(),
+                  label=@settings.text(locale, ProjectFocus),
+                ),
+              ],
+              selected=model.work_sidebar_layout.wire(),
+              aria_label=@settings.text(locale, SidebarLayout),
+              change=dispatch.map(value => WorkSidebarLayoutChanged(value)),
+            ),
+          ],
+          desc=@settings.text(locale, SidebarLayoutDescription),
+        ),
       ]
     } else {
       []
@@ -1547,29 +1547,25 @@ fn settings_general_group(
     @ui.form_row(
       @settings.text(locale, TranscriptView),
       [
-        @rui.button_group(
-          class="transcript-view-control",
-          aria_label=@settings.text(locale, TranscriptView),
-          [
-            @rui.button(
-              variant=Ghost,
-              size=Default,
-              on_click=dispatch(MinimalTranscriptChanged(true)),
-              attrs=@html.Attrs::build().aria_pressed(
-                model.minimal_transcript.to_string(),
-              ),
-              @settings.text(locale, MinimalView),
+        TranscriptViewMenu.setting_control(
+          dispatch,
+          menu,
+          id="transcript-view-select",
+          options=[
+            @select.ViewOption(
+              value="minimal",
+              label=@settings.text(locale, MinimalView),
             ),
-            @rui.button(
-              variant=Ghost,
-              size=Default,
-              on_click=dispatch(MinimalTranscriptChanged(false)),
-              attrs=@html.Attrs::build().aria_pressed(
-                (!model.minimal_transcript).to_string(),
-              ),
-              @settings.text(locale, DetailView),
+            @select.ViewOption(
+              value="detail",
+              label=@settings.text(locale, DetailView),
             ),
           ],
+          selected=if model.minimal_transcript { "minimal" } else { "detail" },
+          aria_label=@settings.text(locale, TranscriptView),
+          change=dispatch.map(value => {
+            MinimalTranscriptChanged(value == "minimal")
+          }),
         ),
       ],
       desc=@settings.text(locale, TranscriptViewDescription),
@@ -1582,15 +1578,15 @@ fn settings_general_group(
           menu,
           id="language-select",
           options=[
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="system",
               label=@settings.text(locale, System),
             ),
-            @select_control.ViewOption(value="en", label="English"),
-            @select_control.ViewOption(value="zh-Hans", label="简体中文"),
-            @select_control.ViewOption(value="zh-Hant", label="繁體中文"),
-            @select_control.ViewOption(value="ja", label="日本語"),
-            @select_control.ViewOption(value="es", label="Español"),
+            @select.ViewOption(value="en", label="English"),
+            @select.ViewOption(value="zh-Hans", label="简体中文"),
+            @select.ViewOption(value="zh-Hant", label="繁體中文"),
+            @select.ViewOption(value="ja", label="日本語"),
+            @select.ViewOption(value="es", label="Español"),
           ],
           selected=model.language.wire(),
           aria_label=@settings.text(locale, Language),
@@ -1614,18 +1610,15 @@ fn settings_general_group(
           menu,
           id="theme-select",
           options=[
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="system",
               label=@settings.text(locale, System),
             ),
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="light",
               label=@settings.text(locale, Light),
             ),
-            @select_control.ViewOption(
-              value="dark",
-              label=@settings.text(locale, Dark),
-            ),
+            @select.ViewOption(value="dark", label=@settings.text(locale, Dark)),
           ],
           selected=model.theme.wire(),
           aria_label=@settings.text(locale, Theme),
@@ -1643,10 +1636,7 @@ fn settings_general_group(
           id="font-size-select",
           options=[
             for size in AppFontSizeMinPixels..<=AppFontSizeMaxPixels => {
-              @select_control.ViewOption(
-                value=size.to_string(),
-                label="\{size}px",
-              )
+              @select.ViewOption(value=size.to_string(), label="\{size}px")
             }
           ],
           selected=model.app_font_size
@@ -1666,19 +1656,19 @@ fn settings_general_group(
           menu,
           id="notification-corner-select",
           options=[
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="bottom-right",
               label=@settings.text(locale, BottomRight),
             ),
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="bottom-left",
               label=@settings.text(locale, BottomLeft),
             ),
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="top-right",
               label=@settings.text(locale, TopRight),
             ),
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="top-left",
               label=@settings.text(locale, TopLeft),
             ),
@@ -1698,11 +1688,11 @@ fn settings_general_group(
           menu,
           id="tree-layout-select",
           options=[
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="right-sidebar",
               label=@settings.text(locale, RightSidebar),
             ),
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="bottom-panel",
               label=@settings.text(locale, BottomPanel),
             ),
@@ -1962,9 +1952,8 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     (Connected, Some(dev)) if dev.projects.is_empty() => {
       card.push(@html.p(shell_text(model.locale, ProjectOnboarding)))
       card.push(
-        @html.button(
-          class="button primary",
-          type_="button",
+        @ui.button(
+          variant=Primary,
           on_click=dispatch(PickProject(dev.channel)),
           shell_text(model.locale, AddProject),
         ),
@@ -2031,8 +2020,8 @@ fn console_gate_view(
         card.push(@html.p(error.unwrap_or(shell_text(locale, CheckingSignIn))))
         if error is Some(_) {
           card.push(
-            @html.button(
-              class="button primary",
+            @ui.button(
+              variant=Primary,
               on_click=dispatch(Console(RefreshClicked)),
               shell_text(locale, TryAgain),
             ),
@@ -2062,8 +2051,8 @@ fn console_gate_view(
             card.push(@html.h2(shell_text(locale, CannotLoadDevice)))
             card.push(@html.p(message.text(locale)))
             card.push(
-              @html.button(
-                class="button primary",
+              @ui.button(
+                variant=Primary,
                 on_click=dispatch(Console(RefreshClicked)),
                 shell_text(locale, TryAgain),
               ),
@@ -2091,8 +2080,8 @@ fn console_gate_view(
               card.push(@html.p(shell_text(locale, DeviceNotInAccount)))
             }
             card.push(
-              @html.button(
-                class="button primary",
+              @ui.button(
+                variant=Primary,
                 on_click=dispatch(Console(RefreshClicked)),
                 shell_text(locale, RefreshLabel),
               ),
@@ -2108,8 +2097,8 @@ fn console_gate_view(
   // account escape hatch here once, independent of why device access is gated.
   if console.auth is AuthSignedIn(..) {
     card.push(
-      @html.button(
-        class="button secondary",
+      @ui.button(
+        variant=Secondary,
         disabled=console.busy,
         on_click=dispatch(Console(SignOutClicked)),
         if console.busy {
@@ -2206,9 +2195,8 @@ fn conversation_load_failed_view(
       @html.span(class="conversation-load-state-message", message),
       ..if retry {
         [
-          @html.button(
-            class="button secondary",
-            type_="button",
+          @ui.button(
+            variant=Secondary,
             on_click=dispatch(RetrySelectedConversation),
             shell_text(locale, RetryLabel),
           ),
@@ -2828,8 +2816,8 @@ fn api_setup_modal(
         @rui.dialog_header(@rui.dialog_title(id="api-setup-title", title)),
         @html.div(api_settings_rows(dispatch, model, id_prefix="setup-api")),
         @rui.dialog_footer([
-          @html.button(
-            class="button secondary",
+          @ui.button(
+            variant=Secondary,
             on_click=@dialog.close("api-setup-dialog"),
             shell_text(model.locale, NotNow),
           ),
@@ -3100,9 +3088,8 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
   if model.account_controls.error is Some(failure) {
     children.push(@html.p(class="empty-detail", failure.text(locale)))
     children.push(
-      @html.button(
-        class="button primary",
-        type_="button",
+      @ui.button(
+        variant=Primary,
         on_click=dispatch(AccountRetryClicked),
         shell_text(locale, TryAgain),
       ),
@@ -3113,9 +3100,8 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     )
   } else {
     children.push(
-      @html.button(
-        class="button primary",
-        type_="button",
+      @ui.button(
+        variant=Primary,
         on_click=dispatch(RemoteConnectClicked),
         shell_text(locale, SignInLabel),
       ),

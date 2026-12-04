@@ -113,18 +113,18 @@ fn setting_select(
   state : Model,
   emit : @cmd.Emit[Msg],
   id~ : String,
-  options~ : Array[@select_control.ViewOption],
+  options~ : Array[@select.ViewOption],
   selected~ : String,
   aria_label~ : String,
   change~ : (@interop.ChannelId, @common.Uri, String) -> @cmd.Cmd,
-) -> @select_control.Control {
+) -> @select.Control {
   let change = (value : String) => {
     @cmd.batch([
       emit(CloseMenu),
       change(target.channel, target.workspace, value),
     ])
   }
-  @select_control.Control(
+  @select.Control(
     id~,
     groups=[{ label: aria_label, options, }],
     selected~,
@@ -175,11 +175,8 @@ fn dialog_contents(
           emit,
           id="workspace-default-mode-select",
           options=[
-            @select_control.ViewOption(
-              value="local",
-              label=ui(locale, LocalLabel),
-            ),
-            @select_control.ViewOption(
+            @select.ViewOption(value="local", label=ui(locale, LocalLabel)),
+            @select.ViewOption(
               value="worktree",
               label=ui(locale, WorktreeLabel),
             ),
@@ -204,11 +201,11 @@ fn dialog_contents(
           emit,
           id="workspace-submodules-select",
           options=[
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="checkout",
               label=ui(locale, InitializeLabel),
             ),
-            @select_control.ViewOption(
+            @select.ViewOption(
               value="skip",
               label=ui(locale, LeaveUninitialized),
             ),
@@ -231,16 +228,10 @@ fn dialog_contents(
           emit,
           id="workspace-submodule-timeout-select",
           options=[
-            @select_control.ViewOption(value="5", label=ui(locale, FiveSeconds)),
-            @select_control.ViewOption(value="10", label=ui(locale, TenSeconds)),
-            @select_control.ViewOption(
-              value="30",
-              label=ui(locale, ThirtySeconds),
-            ),
-            @select_control.ViewOption(
-              value="60",
-              label=ui(locale, SixtySeconds),
-            ),
+            @select.ViewOption(value="5", label=ui(locale, FiveSeconds)),
+            @select.ViewOption(value="10", label=ui(locale, TenSeconds)),
+            @select.ViewOption(value="30", label=ui(locale, ThirtySeconds)),
+            @select.ViewOption(value="60", label=ui(locale, SixtySeconds)),
           ],
           selected=submodule_checkout_timeout_seconds.to_string(),
           aria_label=ui(locale, SubmoduleTimeout),

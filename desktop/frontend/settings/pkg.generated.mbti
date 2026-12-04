@@ -157,6 +157,7 @@ pub(all) enum Message {
   TranscriptView
   TranscriptViewDescription
   SidebarLayout
+  SidebarLayoutDescription
   ProjectOverview
   ProjectFocus
   RecentConversations

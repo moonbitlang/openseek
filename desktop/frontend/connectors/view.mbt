@@ -111,8 +111,7 @@ pub fn view(
         )
       }
       controls.push(
-        @html.button(
-          class="button",
+        @ui.button(
           disabled=busy,
           on_click=emit(Connect(row.id)),
           if row.connected || row.error is Some(_) {
@@ -138,8 +137,8 @@ pub fn view(
       )
       if row.connected || row.error is Some(_) {
         controls.push(
-          @html.button(
-            class="button secondary",
+          @ui.button(
+            variant=Secondary,
             disabled=busy,
             on_click=emit(Disconnect(row.id)),
             text(
@@ -233,8 +232,7 @@ pub fn view(
             } else {
               @html.nothing
             },
-            @html.a(
-              class="button",
+            @ui.button_link(
               href=authorization.url,
               target=Blank,
               rel="noopener noreferrer",
@@ -247,8 +245,8 @@ pub fn view(
                 ja="認証ページを開く",
               ),
             ),
-            @html.button(
-              class="button secondary",
+            @ui.button(
+              variant=Secondary,
               on_click=emit(Cancel),
               text(
                 locale,
@@ -293,8 +291,7 @@ pub fn view(
     },
     rows,
     actions=[
-      @html.button(
-        class="button",
+      @ui.button(
         disabled=busy,
         on_click=emit(Refresh),
         text(

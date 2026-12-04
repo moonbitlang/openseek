@@ -156,9 +156,9 @@ fn connection_test_button(
   model_id~ : String? = None,
   compact~ : Bool = true,
 ) -> @html.Html {
-  @html.button(
-    class=if compact { "button secondary compact" } else { "button secondary" },
-    type_="button",
+  @ui.button(
+    variant=Secondary,
+    compact~,
     disabled=!model.can_probe || model.probe is Some({ reply: None, .. }),
     on_click=dispatch(TestApiConnection(model_id)),
     @settings.text(model.locale, TestConnection),
@@ -177,9 +177,8 @@ fn api_key_actions(
     buttons.push(connection_test_button(dispatch, model, compact=false))
   }
   buttons.push(
-    @html.button(
-      class="button primary",
-      type_="button",
+    @ui.button(
+      variant=Primary,
       disabled=!settings_loaded || model.setup_api_key.is_blank(),
       on_click=dispatch(SaveApiKey),
       @settings.text(locale, SaveApiKey),

@@ -27,8 +27,8 @@ pub fn State::settings_controls(
     Available(version~, installable~) =>
       if installable {
         controls.push(
-          @html.button(
-            class="button primary",
+          @ui.button(
+            variant=Primary,
             on_click=dispatch(ActionClicked),
             @settings.text(locale, UpdateTo(version)),
           ),
@@ -41,8 +41,9 @@ pub fn State::settings_controls(
           ),
         )
         controls.push(
-          @html.a(
-            class="button secondary setting-link",
+          @ui.button_link(
+            variant=Secondary,
+            class="setting-link",
             href=@downloads.ReleasesUrl,
             escape=true,
             target=Blank,
@@ -56,8 +57,8 @@ pub fn State::settings_controls(
         controls.push(@html.span(class="update-status", notice))
       }
       controls.push(
-        @html.button(
-          class="button primary",
+        @ui.button(
+          variant=Primary,
           on_click=dispatch(ActionClicked),
           @settings.text(locale, DownloadUpdate(version)),
         ),
@@ -66,8 +67,8 @@ pub fn State::settings_controls(
     Ready(version~) =>
       // The release is staged; this button is the restart the flow waits for.
       controls.push(
-        @html.button(
-          class="button primary",
+        @ui.button(
+          variant=Primary,
           on_click=dispatch(ActionClicked),
           @settings.text(locale, RestartToInstall(version)),
         ),
@@ -76,8 +77,8 @@ pub fn State::settings_controls(
       // The interrupt modal is up over this row; keep the button visible
       // behind it so the row does not blink while the user decides.
       controls.push(
-        @html.button(
-          class="button primary",
+        @ui.button(
+          variant=Primary,
           @settings.text(locale, RestartToInstall(version)),
         ),
       )
@@ -113,8 +114,8 @@ pub fn State::settings_controls(
       controls.push(@html.span(class="update-status update-error", message))
   }
   controls.push(
-    @html.button(
-      class="button secondary",
+    @ui.button(
+      variant=Secondary,
       disabled=self is (Checking | Downloading(..) | Ready(..) | Restarting(..)),
       on_click=dispatch(CheckRequested),
       @settings.text(locale, CheckUpdates),
@@ -149,13 +150,13 @@ pub fn State::confirm_restart_modal(
         ),
         @html.div(text(locale, InterruptForUpdate)),
         @rui.dialog_footer([
-          @html.button(
-            class="button secondary",
+          @ui.button(
+            variant=Secondary,
             on_click=@dialog.close(RestartDialogId),
             text(locale, KeepWorking),
           ),
-          @html.button(
-            class="button primary",
+          @ui.button(
+            variant=Primary,
             on_click=dispatch(ConfirmRestart),
             text(locale, RestartNow),
           ),

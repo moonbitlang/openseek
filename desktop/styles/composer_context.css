@@ -161,7 +161,7 @@
   background: var(--color-bg-surface);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-  box-shadow: 0 1px 2px #0000000a;
+  box-shadow: var(--shadow-surface);
 }
 
 .composer-context :is(.composer-notice-btn, .composer-approval-action,
@@ -175,7 +175,7 @@
   --button-border-color: var(--color-border);
   --button-background: var(--color-bg-surface);
   --button-hover-background: var(--hover-layer) var(--button-background);
-  box-shadow: 0 1px 2px #0000000a;
+  box-shadow: var(--shadow-surface);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -467,11 +467,6 @@
 .user-question-actions {
   gap: var(--space-4);
   flex-shrink: 0;
-}
-
-.user-question-card :is(.icon-button, .user-question-option):focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
 }
 
 .user-question-error {

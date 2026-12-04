@@ -576,9 +576,8 @@ fn viewer_notice(
   let preview = state.large_preview_file(ctx)
   if preview is Some((path, _)) {
     content.push(
-      @html.button(
-        type_="button",
-        class="button secondary small",
+      @ui.button(
+        variant=Secondary,
         on_click=dispatch(
           PreviewLargeFile(owner=ctx.owner, epoch=state.request_epoch, path~),
         ),
@@ -2563,13 +2562,9 @@ fn mbti_view_button(
   label : String,
 ) -> @html.Html {
   let active = selected == mode
-  @html.button(
-    type_="button",
-    class=if active {
-      "review-mode-button active"
-    } else {
-      "review-mode-button"
-    },
+  @ui.segmented_option(
+    active~,
+    class="review-mode-button",
     on_click=if active {
       @cmd.none
     } else {
@@ -2589,7 +2584,8 @@ fn mbti_view_toolbar(
 ) -> @html.Html {
   guard ctx.active_file is Some(path) else { return @html.nothing }
   let selected = state.mbti_view_mode(path)
-  @html.div(
+  @ui.segmented_control(
+    variant=Tinted,
     class="review-mode-toolbar mbti-view-toolbar",
     attrs=@html.Attrs::build()
       .role("group")
@@ -2645,13 +2641,9 @@ fn moon_mod_view_button(
   label : String,
 ) -> @html.Html {
   let active = selected == mode
-  @html.button(
-    type_="button",
-    class=if active {
-      "review-mode-button active"
-    } else {
-      "review-mode-button"
-    },
+  @ui.segmented_option(
+    active~,
+    class="review-mode-button",
     // An already-selected failed dependency view treats another click as an
     // explicit retry; the update loop leaves every other same-mode click inert.
     on_click=dispatch(MoonModViewModeSelected(mode)),
@@ -2669,7 +2661,8 @@ fn moon_mod_view_toolbar(
 ) -> @html.Html {
   guard ctx.active_file is Some(path) else { return @html.nothing }
   let selected = state.moon_mod_view_mode(path)
-  @html.div(
+  @ui.segmented_control(
+    variant=Tinted,
     class="review-mode-toolbar moon-mod-view-toolbar",
     attrs=@html.Attrs::build()
       .role("group")
@@ -2827,13 +2820,9 @@ fn review_diff_mode_button(
   on_click : @cmd.Cmd,
   enabled~ : Bool,
 ) -> @html.Html {
-  @html.button(
-    type_="button",
-    class=if active {
-      "review-mode-button active"
-    } else {
-      "review-mode-button"
-    },
+  @ui.segmented_option(
+    active~,
+    class="review-mode-button",
     title=match locale {
       SimplifiedChinese => "使用\{mode.label(locale~)}差异"
       TraditionalChinese => "使用\{mode.label(locale~)}差異"
@@ -2875,13 +2864,9 @@ fn review_mode_toolbar(
   let enabled = doc.diff_content() is Some(_)
   let moon = supports_moon_diff(path.path)
   let children : Array[@html.Html] = [
-    @html.button(
-      type_="button",
-      class=if diff {
-        "review-mode-button"
-      } else {
-        "review-mode-button active"
-      },
+    @ui.segmented_option(
+      active=!diff,
+      class="review-mode-button",
       title=ui(locale, ShowFile),
       disabled=!enabled,
       on_click=if diff { dispatch(ToggleReviewDiff) } else { @cmd.none },
@@ -2930,7 +2915,8 @@ fn review_mode_toolbar(
       ),
     )
   }
-  @html.div(
+  @ui.segmented_control(
+    variant=Tinted,
     class=if review_controls_pending(state, ctx) {
       "review-mode-toolbar pending"
     } else {
@@ -2955,7 +2941,8 @@ fn review_diff_mode_toolbar(
   guard moon_diff_controls_visible(state, ctx) else {
     return @html.span(class="review-mode-toolbar hidden", "")
   }
-  @html.div(
+  @ui.segmented_control(
+    variant=Tinted,
     class="review-mode-toolbar review-history-mode-toolbar",
     attrs=@html.Attrs::build()
       .role("toolbar")
@@ -3275,7 +3262,8 @@ fn review_diff_layout_toggle(
   let pending = review_controls_pending(state, ctx)
   let shown_ready = ready || pending
   let inline = state.review_diff_layout == ReviewInline
-  @html.div(
+  @ui.segmented_control(
+    variant=Tinted,
     class=if pending {
       "review-layout-control pending"
     } else if ready {
@@ -3285,13 +3273,9 @@ fn review_diff_layout_toggle(
     },
     attrs=@html.Attrs::build().role("group").aria_label(ui(locale, DiffLayout)),
     [
-      @html.button(
-        type_="button",
-        class=if shown_ready && !inline {
-          "review-layout-button active"
-        } else {
-          "review-layout-button"
-        },
+      @ui.segmented_option(
+        active=shown_ready && !inline,
+        class="review-layout-button",
         title=ui(locale, SideBySideHint),
         disabled=!ready,
         on_click=if ready && inline {
@@ -3305,13 +3289,9 @@ fn review_diff_layout_toggle(
           .aria_pressed((shown_ready && !inline).to_string()),
         ui(locale, SplitLabel),
       ),
-      @html.button(
-        type_="button",
-        class=if shown_ready && inline {
-          "review-layout-button active"
-        } else {
-          "review-layout-button"
-        },
+      @ui.segmented_option(
+        active=shown_ready && inline,
+        class="review-layout-button",
         title=ui(locale, UnifiedDiffHint),
         disabled=!ready,
         on_click=if ready && !inline {
@@ -3841,8 +3821,8 @@ fn review_filter_controls(
           }),
       ),
       change_extension_filter(locale~, dispatch, state),
-      @html.button(
-        class="button secondary small",
+      @ui.button(
+        variant=Secondary,
         disabled=state.change_path_filter.is_empty() &&
           state.change_extensions is None,
         on_click=@cmd.batch([
@@ -3904,8 +3884,9 @@ fn change_extension_filter(
       selected.map(value => extension_label(locale~, value)).join(", ")
   }
   @html.div(class="review-type-filter", [
-    @html.button(
-      class="button secondary small review-type-trigger",
+    @ui.button(
+      variant=Secondary,
+      class="review-type-trigger",
       disabled=review_filter_inventory(state) is None,
       title=label,
       attrs=@html.Attrs::build()
@@ -3927,7 +3908,7 @@ fn change_extension_filter(
         @icons.icon(@icons.icon_chevron_down),
       ],
     ),
-    @html.div(
+    @ui.menu_surface(
       class="review-type-options",
       attrs=@html.Attrs::build()
         .id("review-file-types")

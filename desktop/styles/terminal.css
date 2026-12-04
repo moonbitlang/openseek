@@ -147,6 +147,8 @@
 }
 .terminal-status.terminal-error {
   color: var(--color-danger);
+  -webkit-user-select: text;
+  user-select: text;
 }
 .terminal-maximize,
 .terminal-close {

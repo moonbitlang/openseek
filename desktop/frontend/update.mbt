@@ -3811,7 +3811,11 @@ fn update_msg(
     MinimalTranscriptChanged(enabled) =>
       (
         save_minimal_transcript(enabled),
-        { ..model, display: { ..model.display, minimal_transcript: enabled, }, },
+        {
+          ..model,
+          select_menu: None,
+          display: { ..model.display, minimal_transcript: enabled, },
+        },
       )
     FpsOverlayChanged(enabled) =>
       (save_fps_overlay(enabled), { ..model, fps_overlay_enabled: enabled, })

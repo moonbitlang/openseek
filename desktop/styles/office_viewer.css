@@ -176,7 +176,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
-  box-shadow: 0 3px 12px rgb(15 23 42 / 7%);
+  box-shadow: var(--shadow-surface);
 }
 .office-page-rail.hidden { display: none; }
 .office-page-rail.is-outline {
@@ -187,7 +187,7 @@
   position: absolute;
   inset: 8px auto 8px 8px;
   margin: 0;
-  box-shadow: 0 12px 32px rgb(15 23 42 / 17%);
+  box-shadow: var(--shadow-overlay);
 }
 .office-page-heading {
   display: flex;
@@ -205,41 +205,22 @@
 .office-pages-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
+  --segmented-gap: 4px;
+  --segmented-item-radius: calc(var(--radius-control) - 2px);
   margin: 0 10px 8px;
-  padding: 2px;
-  border-radius: var(--radius-control);
-  background: var(--color-bg-subtle);
   flex: 0 0 auto;
 }
 .office-pages-tab {
   min-width: 0;
   height: 26px;
   padding: 0 8px;
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-xs);
   font-weight: 500;
-  cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.office-pages-tab:hover {
-  color: var(--color-text-primary);
-}
 .office-pages-tab.active {
-  background: var(--color-bg-surface);
-  color: var(--color-text-primary);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 10%);
-}
-.office-pages-tab:focus-visible {
-  outline: 2px solid var(--color-accent) !important;
-  outline-offset: -2px;
 }
 .office-pages-pane {
   display: flex;
@@ -424,11 +405,11 @@
   min-height: 100%;
   place-items: center;
   padding: 24px;
-  color: #6b7280;
+  color: var(--color-text-muted);
   text-align: center;
 }
 .office-viewer-surface .brand-mark {
-  color: #2563eb;
+  color: var(--color-accent);
   font-size: 20px;
   font-weight: 750;
 }
@@ -446,6 +427,7 @@
   background: #fff;
   box-shadow: 0 3px 14px rgba(15, 23, 42, .13);
   transform-origin: top center;
+  -webkit-user-select: text;
   user-select: text;
 }
 .word-page svg { display: block; }
@@ -501,6 +483,7 @@
   width: 304px;
   min-height: 44px;
   color: var(--color-text-primary);
+  -webkit-user-select: none;
   user-select: none;
 }
 .office-viewer-surface .office-context-rail:not([open]) {
@@ -572,7 +555,7 @@
   border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
-  box-shadow: 0 2px 8px rgb(15 23 42 / 6%);
+  box-shadow: var(--shadow-surface);
   text-align: left;
   line-height: 1.5;
 }
@@ -855,6 +838,7 @@
   padding: 8px;
   background: #fff;
   box-shadow: 0 3px 14px rgba(15, 23, 42, .12);
+  -webkit-user-select: none;
   user-select: none;
   font-family: "Carlito", "Liberation Sans", "Noto Sans SC Variable", sans-serif;
 }
@@ -927,6 +911,7 @@
   position: fixed;
   z-index: 10000;
   cursor: crosshair;
+  -webkit-user-select: none;
   user-select: none;
   overflow: hidden;
   outline: 2px solid var(--color-region-selection) !important;
@@ -950,7 +935,7 @@
 
 /* Region annotation uses a document-owned session; this layer never captures
    pixels, so its outline and hint cannot leak into the exported document. */
-.office-region-selecting, .office-region-selecting * { cursor: crosshair !important; user-select: none !important; }
+.office-region-selecting, .office-region-selecting * { cursor: crosshair !important; -webkit-user-select: none !important; user-select: none !important; }
 .office-region-capture { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
 .office-region-capture-box { position: fixed; box-sizing: border-box; border: 2px solid var(--color-region-selection); background: color-mix(in srgb, var(--color-region-selection) 8%, transparent); }
 .office-region-capture-box[hidden] { display: none; }
@@ -969,7 +954,7 @@
   border-radius: var(--radius-pill);
   display: grid;
   place-items: center;
-  color: white;
+  color: var(--color-on-accent);
   background: var(--color-region-selection);
   font-size: var(--font-size-xs);
   font-weight: 600;
@@ -1071,6 +1056,7 @@
   overflow-y: auto;
   padding: 4px 16px 12px 34px;
   border-top: 1px solid var(--color-divider);
+  -webkit-user-select: text;
   user-select: text;
 }
 .office-notes-text {
@@ -1089,8 +1075,8 @@
 }
 .office-slide-rail {
   overflow: auto;
-  border-right: 1px solid var(--border-color, #8884);
-  background: var(--bg-secondary, #8881);
+  border-right: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
   padding: 8px;
 }
 .office-page-item:focus-visible {

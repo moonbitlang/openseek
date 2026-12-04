@@ -19,14 +19,7 @@ pub fn toolbar(
       [
         @icons.icon_github(),
         @html.span(ui(locale, CommentsLabel)),
-        @html.span(
-          class=if state.enabled {
-            "github-review-switch on"
-          } else {
-            "github-review-switch"
-          },
-          "",
-        ),
+        @ui.switch_track(),
       ],
     ),
     if state.enabled {

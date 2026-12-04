@@ -272,8 +272,8 @@ pub fn tabs_bar(
     // No backdrop element: the frontend package installs a click-away
     // dismissal that does not consume the click that closes it.
     children.push(
-      @html.div(
-        class="menu-surface dock-menu",
+      @ui.menu_surface(
+        class="dock-menu",
         attrs=@html.Attrs::build()
           .id("dock-new-tab-menu")
           .role("menu")

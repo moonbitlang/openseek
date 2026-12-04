@@ -45,6 +45,31 @@ body {
   letter-spacing: -0.01em;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:where(
+  button,
+  summary,
+  select,
+  [role="button"],
+  .button,
+  .ghost-control,
+  .menu-surface,
+  .menu-option
+) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable=""],
+[contenteditable="true" i],
+[contenteditable="plaintext-only" i] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 button,
@@ -136,153 +161,6 @@ samp,
 .tool-diff {
   font-family: var(--font-family-mono);
   font-weight: 400;
-}
-
-/* Every app-owned select uses the same popup surface and option semantics.
-   Reusing one scoped anchor name gives each select a private positioning seam;
-   its top-layer menu escapes pane clipping without exposing unique CSS names
-   to callers. */
-.custom-select {
-  anchor-scope: --custom-select-trigger;
-  position: relative;
-  min-width: 0;
-}
-
-.custom-select-button {
-  anchor-name: --custom-select-trigger;
-  margin: 0;
-  font: inherit;
-  cursor: pointer;
-}
-
-.custom-select-button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.custom-select-menu {
-  position: fixed;
-  position-anchor: --custom-select-trigger;
-  position-visibility: anchors-visible;
-  position-area: block-end span-inline-end;
-  position-try-order: most-block-size;
-  position-try-fallbacks: flip-block;
-  inset: auto;
-  z-index: var(--z-menu);
-  /* 100% is the chosen position-area block, keeping overflow on one side of
-     the trigger instead of shifting the anchored box across it. */
-  max-height: min(360px, calc(100dvh - 24px), calc(100% - 12px));
-  margin: 6px 0 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain none;
-}
-
-/* Action menus and selects share visual treatment, not value-selection state. */
-.menu-surface,
-[id="conversation-transfer:actions"] {
-  --menu-surface-padding: 5px;
-  padding: var(--menu-surface-padding);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface);
-  background: var(--color-bg-surface);
-  box-shadow: var(--shadow-surface);
-}
-
-.menu-surface.custom-select-menu {
-  background: var(--color-bg-select-option);
-}
-
-[id="conversation-transfer:actions"] {
-  min-width: 140px;
-}
-
-.custom-select-menu:popover-open,
-.custom-select-group,
-.menu-surface[data-slot="select-content"] > [data-slot="select-viewport"] {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.custom-select-group + .custom-select-group {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--color-divider);
-}
-
-.custom-select-group-label,
-.custom-select-heading {
-  padding: 5px 9px 4px;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-}
-
-.menu-option,
-[id="conversation-transfer:actions"] .action-menu-item {
-  display: grid;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  margin: 0;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-normal);
-  text-align: left;
-  cursor: pointer;
-}
-
-.menu-option {
-  --menu-option-padding: 0.7em 9px;
-  grid-template-columns: minmax(0, 1fr) 16px;
-  padding: var(--menu-option-padding);
-}
-
-.custom-select-option {
-  padding-block: 0.45em;
-}
-
-[id="conversation-transfer:actions"] .action-menu-item {
-  grid-template-columns: 16px minmax(0, 1fr);
-}
-
-.menu-option.selected:not(.custom-select-option),
-[id="conversation-transfer:actions"] .action-menu-item:focus-visible {
-  background: var(--color-bg-subtle);
-}
-
-.menu-option:not(:disabled, [aria-disabled="true"]):hover,
-[id="conversation-transfer:actions"] .action-menu-item:not(:disabled, [aria-disabled="true"]):hover {
-  background-image: var(--hover-layer);
-}
-
-.custom-select-option-label {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.custom-select-option-check {
-  color: var(--color-accent);
-  font-size: var(--font-size-md);
-  line-height: 1;
-  text-align: center;
-}
-
-.custom-select-option-text {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.custom-select-option-description {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  overflow-wrap: anywhere;
 }
 
 ::selection {
@@ -406,8 +284,9 @@ html {
     var(--resize-handle-line-size, 2px 100%) no-repeat;
 }
 
-/* Resize handlers prevent selection at mousedown. Global user-select changes
-   make long transcripts expensive to resize even with offscreen rows skipped. */
+/* Resize handlers prevent selection at mousedown. Toggling global user-select
+   during drags makes long transcripts expensive to resize even with offscreen
+   rows skipped. */
 html[data-resizing="col"] {
   cursor: col-resize;
 }

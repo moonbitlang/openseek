@@ -354,15 +354,13 @@ fn picker_footer(
   @rui.dialog_footer(class="picker-footer", [
     current_location(locale~, picker),
     @html.div(class="picker-actions", [
-      @html.button(
-        class="button secondary",
-        type_="button",
+      @ui.button(
+        variant=Secondary,
         on_click=@dialog.close("project-picker-dialog"),
         ui(locale, CancelLabel),
       ),
-      @html.button(
-        class="button primary",
-        type_="button",
+      @ui.button(
+        variant=Primary,
         disabled=!can_confirm,
         on_click=emit(Confirm),
         ui(locale, AddProjectLabel),

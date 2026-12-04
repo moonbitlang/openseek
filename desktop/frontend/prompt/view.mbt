@@ -15,17 +15,17 @@ pub fn Model::view(
     @ui.form_row(
       text(locale, AdditionalPrompt),
       [
-        @select_control.Control(
+        @select.Control(
           id="prompt-choice",
           groups=[
             {
               label: text(locale, AdditionalPrompt),
               options: [
-                @select_control.ViewOption(
+                @select.ViewOption(
                   value="builtin_moonbit_guide",
                   label=text(locale, MoonBitGuide),
                 ),
-                @select_control.ViewOption(
+                @select.ViewOption(
                   value="custom",
                   label=text(locale, CustomPrompt),
                 ),
@@ -76,9 +76,8 @@ pub fn Model::view(
                   ""
                 },
               ),
-              @html.button(
-                class="button primary",
-                type_="button",
+              @ui.button(
+                variant=Primary,
                 disabled=!ready || saving || self.draft is None,
                 on_click=dispatch(Save),
                 text(locale, if saving { Saving } else { SavePrompt }),

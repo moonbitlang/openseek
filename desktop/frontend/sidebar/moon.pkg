@@ -11,6 +11,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/immut/vector",
   "openseek_desktop/frontend/icons",
+  "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/sidebar/conversation",
   "openseek_desktop/frontend/sidebar/section",
 }

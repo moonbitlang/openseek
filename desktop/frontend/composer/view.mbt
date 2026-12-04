@@ -17,14 +17,13 @@ fn ActionButton::render(
   self : ActionButton,
 ) -> @html.Html {
   ignore(locale)
-  @html.button(
+  @ui.icon_button(
+    self.title,
+    self.content,
     id=self.id,
     class=self.class_name,
-    type_="button",
-    title=self.title,
     disabled=self.disabled,
     on_click=self.command,
-    self.content,
   )
 }
 
@@ -49,11 +48,11 @@ pub(all) struct ModelGroup {
 ///|
 /// Convert at the package boundary; callers never depend on select-control
 /// representation and the composer contract remains plain comparable data.
-fn ModelGroup::select_group(self : ModelGroup) -> @select_control.Group {
+fn ModelGroup::select_group(self : ModelGroup) -> @select.Group {
   {
     label: self.label,
     options: self.options.map(option => {
-      @select_control.ViewOption(value=option.value, label=option.label)
+      @select.ViewOption(value=option.value, label=option.label)
     }),
   }
 }
@@ -79,7 +78,7 @@ fn ModelSelect::render(
   action_emit : @cmd.Emit[Action],
 ) -> @html.Html {
   ignore(locale)
-  @select_control.Control(
+  @select.Control(
     id=self.id,
     groups=self.groups.map(group => group.select_group()),
     selected=self.selected,
@@ -116,13 +115,13 @@ fn ReasoningSelect::render(
   action_emit : @cmd.Emit[Action],
 ) -> @html.Html {
   ignore(locale)
-  @select_control.Control(
+  @select.Control(
     id=self.id,
     groups=[
       {
         label: ui(locale, ReasoningEffort),
         options: self.options.map(option => {
-          @select_control.ViewOption(value=option.value, label=option.label)
+          @select.ViewOption(value=option.value, label=option.label)
         }),
       },
     ],
@@ -181,21 +180,11 @@ fn WorktreeControl::render(
   action_emit : @cmd.Emit[Action],
 ) -> @html.Html {
   ignore(locale)
-  let (class_name, label, title) = match self.choice {
-    LocalCheckout =>
-      ("composer-worktree", ui(locale, LocalLabel), ui(locale, LocalHint))
-    FreshWorktree =>
-      (
-        "composer-worktree on",
-        ui(locale, WorktreeLabel),
-        ui(locale, WorktreeHint),
-      )
+  let (active, label, title) = match self.choice {
+    LocalCheckout => (false, ui(locale, LocalLabel), ui(locale, LocalHint))
+    FreshWorktree => (true, ui(locale, WorktreeLabel), ui(locale, WorktreeHint))
     BoundWorktree(name) =>
-      (
-        "composer-worktree on",
-        name,
-        dynamic_text(locale, DWorktree(name.to_string())),
-      )
+      (true, name, dynamic_text(locale, DWorktree(name.to_string())))
   }
   let glyph = if self.choice is LocalCheckout {
     @icons.icon(@icons.icon_repo)
@@ -204,14 +193,19 @@ fn WorktreeControl::render(
   }
   let body = [glyph, @html.span(label)]
   if self.enabled && !(self.choice is BoundWorktree(_)) {
-    @html.button(
-      class=class_name,
-      type_="button",
+    @ui.ghost_control(
+      active~,
+      class="composer-worktree",
       title~,
       on_click=action_emit(WorktreeModeToggled(identity~)),
       body,
     )
   } else {
+    let class_name = if active {
+      "ghost-control composer-worktree on"
+    } else {
+      "ghost-control composer-worktree"
+    }
     @html.span(class=class_name, title~, body)
   }
 }
@@ -239,13 +233,13 @@ fn ApprovalSelect::render(
       }
     }
   }
-  @select_control.Control(
+  @select.Control(
     id="openseek-approval-picker",
     groups=[
       {
         label: ui(locale, ApprovalMode),
         options: modes.map(mode => {
-          @select_control.ViewOption(
+          @select.ViewOption(
             value=mode.0.wire(),
             label=ui(locale, mode.1),
             description=ui(locale, mode.2),
@@ -770,13 +764,13 @@ fn PermissionControl::render(
       @protocol.FullAccess => "fullAccess"
     }
   }
-  let control = @select_control.Control(
+  let control = @select.Control(
     id="codex-permission-picker",
     groups=[
       {
         label: ui(locale, PermissionQuestion),
         options: modes.map(mode => {
-          @select_control.ViewOption(
+          @select.ViewOption(
             value=wire(mode),
             label=mode.title(locale~),
             description=mode.description(locale~),
@@ -894,14 +888,13 @@ pub fn worktree_archive_dialog(
         @html.form(
           method_="dialog",
           @rui.dialog_footer([
-            @html.button(
-              class="button secondary",
+            @ui.button(
+              variant=Secondary,
               type_="submit",
               ui(locale, KeepWorking),
             ),
-            @html.button(
-              class="button primary",
-              type_="button",
+            @ui.button(
+              variant=Primary,
               on_click=self.confirm,
               ui(locale, DiscardAndArchive),
             ),

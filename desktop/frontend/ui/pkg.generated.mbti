@@ -7,6 +7,10 @@ import {
 }
 
 // Values
+pub fn[C : @html.IsChildren] button(variant? : ButtonVariant, compact? : Bool, class? : String, id? : String, title? : String, type_? : String, disabled? : Bool, on_click? : @cmd.Cmd, attrs? : @html.Attrs, C) -> @html.Html
+
+pub fn[C : @html.IsChildren] button_link(variant? : ButtonVariant, compact? : Bool, class? : String, id? : String, title? : String, href~ : String, target? : @html.Target, rel? : String, escape? : Bool, attrs? : @html.Attrs, C) -> @html.Html
+
 pub fn close_button(String, on_click~ : @cmd.Cmd, disabled? : Bool) -> @html.Html
 
 pub fn dialog_page(Array[@html.Html], class~ : String, attrs? : @html.Attrs) -> @html.Html
@@ -15,11 +19,34 @@ pub fn form_row(String, Array[@html.Html], desc? : String, stack? : Bool, hidden
 
 pub fn[C : @html.IsChildren] form_section(icon? : () -> @html.Html, String, C, actions? : Array[@html.Html]) -> @html.Html
 
+pub fn[C : @html.IsChildren] ghost_control(active? : Bool, open? : Bool, class? : String, id? : String, title? : String, disabled? : Bool, on_click? : @cmd.Cmd, attrs? : @html.Attrs, C) -> @html.Html
+
+pub fn[C : @html.IsChildren] icon_button(String, C, on_click~ : @cmd.Cmd, compact? : Bool, class? : String, id? : String, title? : String, disabled? : Bool) -> @html.Html
+
+pub fn[C : @html.IsChildren] menu_surface(class? : String, id? : String, attrs? : @html.Attrs, C) -> @html.Html
+
+pub fn[C : @html.IsChildren] segmented_control(variant? : SegmentedVariant, class? : String, id? : String, attrs? : @html.Attrs, C) -> @html.Html
+
+pub fn[C : @html.IsChildren] segmented_option(active? : Bool, class? : String, id? : String, title? : String, disabled? : Bool, on_click? : @cmd.Cmd, attrs? : @html.Attrs, C) -> @html.Html
+
 pub fn switch_control(enabled~ : Bool, label~ : String, on_click~ : @cmd.Cmd, disabled? : Bool, title? : String) -> @html.Html
+
+pub fn switch_track() -> @html.Html
 
 // Errors
 
 // Types and methods
+pub(all) enum ButtonVariant {
+  Plain
+  Secondary
+  Primary
+  Danger
+}
+
+pub(all) enum SegmentedVariant {
+  Surface
+  Tinted
+}
 
 // Type aliases
 

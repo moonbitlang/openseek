@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/immut/sorted_map",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/icons",
+  "openseek_desktop/frontend/ui",
 }
 
 supported_targets = "js"
