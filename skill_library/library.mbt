@@ -41,6 +41,7 @@ pub struct InstalledSkill {
 ///|
 priv struct InstalledSource {
   label : String
+  version : String
   registry : RegistrySkillIdentity
 }
 
@@ -160,6 +161,7 @@ fn decode_sidecar(text : String) -> InstalledSource? {
   }
   Some({
     label: skill_reference(module_name, version),
+    version,
     registry: { module_name, },
   })
 }
@@ -181,25 +183,52 @@ async fn read_installed_source(target : String) -> InstalledSource? {
 ///|
 priv enum InstallMode {
   Replace
-  IfUnchanged(String?)
+  IfBundledNewer
 }
 
 ///|
 /// Download one skill archive and install it as `<library>/<slug>/` — its
 /// SKILL.md plus any supporting files. The per-skill API locates the archive
 /// and its digest; the download is verified against that digest before any
-/// entry is unpacked. The slug is derived from the skill's `owner/name`
-/// identity, so registry data can never path-escape the library. A same-named
-/// entry the user wrote by hand (no sidecar) is never overwritten; one we
-/// installed is — that is a reinstall or an upgrade. `on_committed` runs after
-/// the complete staged directory becomes live, while the library lock and
-/// cancellation shield are still held.
+/// entry is unpacked.
 async fn install_skill_impl(
   module_name~ : String,
   version~ : String,
   registry~ : String,
   library_dir~ : String,
-  mode~ : InstallMode = Replace,
+  on_committed~ : () -> Unit,
+) -> InstalledSkill {
+  let entry = skill_reference(module_name, version)
+  guard valid_slug(slugify(module_name)) else {
+    raise SkillsError("registry entry \{entry} has no installable name")
+  }
+  let (archive, digest) = fetch_archive(registry, entry)
+  install_archive(
+    module_name~,
+    version~,
+    archive~,
+    digest~,
+    library_dir~,
+    mode=Replace,
+    on_committed~,
+  ).unwrap()
+}
+
+///|
+/// Validate and install a decoded skill archive as `<library>/<slug>/`. The
+/// slug is derived from the skill's `owner/name` identity, so metadata can
+/// never path-escape the library. A same-named entry the user wrote by hand
+/// (no sidecar) is never overwritten; one we installed is — unless
+/// `IfBundledNewer` finds an equal or newer version already present.
+/// `on_committed` runs after the complete staged directory becomes live, while
+/// the library lock and cancellation shield are still held.
+async fn install_archive(
+  module_name~ : String,
+  version~ : String,
+  archive~ : @zip.Archive,
+  digest~ : String,
+  library_dir~ : String,
+  mode~ : InstallMode,
   on_committed~ : () -> Unit,
 ) -> InstalledSkill? {
   let entry = skill_reference(module_name, version)
@@ -207,7 +236,6 @@ async fn install_skill_impl(
   guard valid_slug(slug) else {
     raise SkillsError("registry entry \{entry} has no installable name")
   }
-  let (archive, digest) = fetch_archive(registry, entry)
   let skill = skill_files(archive, entry)
   let text = @utf8.decode(skill.skill_md) catch {
     _ =>
@@ -220,6 +248,7 @@ async fn install_skill_impl(
     "version": version,
     "digest": digest,
   }
+  let identity : RegistrySkillIdentity = { module_name, }
   with_library_lock(library_dir, () => {
     let root : SkillLibrary = { root: Path(library_dir), }
     root.recover_all()
@@ -228,14 +257,22 @@ async fn install_skill_impl(
     let target = library.target(slug)
     let flat_target = library.flat(slug)
     let sidecar = @path.Path(target).join(Path(SidecarFile)).to_string()
-    if mode is IfUnchanged(expected) {
-      let current = read_installed_source(target).map(source => source.label)
-      guard current == expected else { return None }
+    let owned = match mode {
+      Replace => @fs.exists(sidecar)
+      IfBundledNewer =>
+        match read_installed_source(target) {
+          Some(source) if source.registry == identity => {
+            guard should_install_bundled(Some(source.version), version) else {
+              return None
+            }
+            true
+          }
+          _ => false
+        }
     }
     // Check ownership after acquiring the library lock:
-    // another request may have installed this slug while the network fetch ran.
-    guard !@fs.exists(flat_target) &&
-      (!@fs.exists(target) || @fs.exists(sidecar)) else {
+    // another request may have installed this slug while the archive was read.
+    guard !@fs.exists(flat_target) && (!@fs.exists(target) || owned) else {
       raise SkillsError(
         "a skill named \{slug} already exists in your library; not overwriting it",
       )
@@ -247,7 +284,7 @@ async fn install_skill_impl(
       name,
       description,
       source: Some(entry),
-      registry: Some({ module_name, }),
+      registry: Some(identity),
       enabled: location.enabled,
     })
   })

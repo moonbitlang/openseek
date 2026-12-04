@@ -35,7 +35,7 @@ type BuiltinSkills
 pub fn BuiltinSkills::BuiltinSkills() -> Self
 pub fn BuiltinSkills::errors(Self) -> Array[BuiltinSkillError]
 pub async fn BuiltinSkills::install(Self, module_name~ : String, version~ : String, registry? : String, library_dir? : String, on_committed? : () -> Unit) -> InstalledSkill
-pub async fn BuiltinSkills::sync(Self, registry? : String, library_dir? : String, on_changed? : () -> Unit) -> Int32
+pub async fn BuiltinSkills::sync(Self, bundled_dir~ : String, library_dir? : String, on_changed? : () -> Unit) -> Unit
 
 pub struct InstalledSkill {
   id : String

@@ -1,6 +1,7 @@
 import {
   "moonbitlang/openseek/atomic_file",
   "moonbitlang/openseek/env" @exe,
+  "moonbitlang/openseek/skill_library",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",
@@ -10,10 +11,16 @@ import {
   "moonbitlang/x/path",
 }
 
+import {
+  "moonbitlang/core/archive/zip",
+  "moonbitlang/x/crypto",
+} for "wbtest"
+
 supported_targets = "+native+wasm"
 
 options(
   "allow-experimental-packages": [
+    "moonbitlang/core/archive/zip",
     "moonbitlang/core/async",
     "moonbitlang/core/async/fs",
     "moonbitlang/core/async/os_error",

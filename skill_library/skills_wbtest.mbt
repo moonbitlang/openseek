@@ -129,12 +129,9 @@ async fn fake_registry(
   group : @async.TaskGroup,
   probe? : RegistryProbe,
   archive_gate? : ArchiveGate,
-  gate_entry~ : String = "acme/widget@2.0.0",
-  catalog_version~ : String = "1.0.0",
   requests? : Array[String],
   catalog_response? : Json,
   preview? : String,
-  include_builtins~ : Bool = false,
 ) -> String? {
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0")) catch {
     error if "\{error}".contains("Operation not permitted") => {
@@ -188,7 +185,7 @@ async fn fake_registry(
     },
   }
   let catalog : Array[Json] = [
-    skill_record(base, "acme/widget@\{catalog_version}", digest_of(widget_v1)),
+    skill_record(base, "acme/widget@1.0.0", digest_of(widget_v1)),
   ]
   for
     (entry, name) in [
@@ -206,9 +203,6 @@ async fn fake_registry(
     ])
     let digest = digest_of(bytes)
     skills[entry] = { archive: Some(bytes), digest, }
-    if include_builtins {
-      catalog.push(skill_record(base, entry, digest))
-    }
   }
   group.spawn_bg(no_wait=true) <| () => {
     let json_headers : @http.Headers = { "Content-Type": "application/json" }
@@ -274,7 +268,7 @@ async fn fake_registry(
           blob.strip_suffix(ZipSuffix) is Some(entry) &&
           skills.get(entry.to_owned()) is Some(skill) &&
           skill.archive is Some(archive) {
-          if entry == gate_entry && archive_gate is Some(gate) {
+          if entry == "acme/widget@2.0.0" && archive_gate is Some(gate) {
             gate.arrived.put(())
             gate.release.get()
           }
@@ -305,7 +299,7 @@ async fn install_skill(
     registry~,
     library_dir~,
     on_committed~,
-  ).unwrap()
+  )
 }
 
 ///|
