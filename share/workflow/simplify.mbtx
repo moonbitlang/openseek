@@ -21,7 +21,7 @@ let simplify_command : @argparse.Command = @argparse.Command(
   "@builtin/simplify.mbtx",
   about=(
     #|Sweep MoonBit packages from the repository root with OpenSeek subagents.
-    #|A leading width (1–16) sets both --scouts and --max-prs.
+    #|A leading width (1-16) sets both --scouts and --max-prs.
     #|Each accepted package gets its own pull request. Publishing fetches the base
     #|from origin and requires gh authentication. With --no-pr the sweep uses
     #|cached origin refs (HEAD in a local-only repository) and keeps local branches.
@@ -276,8 +276,7 @@ async fn prepare_sweep(options : SweepOptions) -> PreparedSweep {
       "run this from the repository root, not \{prefix}: workers' worktrees are made from the session's workspace, which must be the root",
     )
   }
-  let (base, head, target) = sweep_base(options.publish)
-  println("base=\{base} commit=\{head}")
+  let (head, target) = sweep_base(options.publish)
   let packages = inventory(options.paths, head)
   guard packages is [_, ..] else {
     fail("no MoonBit package with source files to sweep")
@@ -705,17 +704,20 @@ priv struct Target {
 }
 
 ///|
-async fn sweep_base(publish : Bool) -> (String, String, Target?) {
+/// Resolve origin's default branch, print `base=… commit=…`, and return the
+/// pinned commit plus the pull-request target. `None` keeps accepted branches
+/// local. The ref queried here is origin's `HEAD`, not that commit.
+async fn sweep_base(publish : Bool) -> (String, Target?) {
   if !publish &&
     !run("git", ["remote"]).split("\n").any(name => name == "origin") {
-    return (
-      "HEAD",
-      run("git", ["rev-parse", "--verify", "HEAD^{commit}"]).trim().to_owned(),
-      None,
-    )
+    let head = run("git", ["rev-parse", "--verify", "HEAD^{commit}"])
+      .trim()
+      .to_owned()
+    println("base=HEAD commit=\{head}")
+    return (head, None)
   }
   // Query the remote for publication, or the local tracking refs for an offline run.
-  let (prefix, head, refs) = if publish {
+  let (prefix, symref, refs) = if publish {
     (
       "refs/heads/",
       "HEAD",
@@ -738,7 +740,7 @@ async fn sweep_base(publish : Bool) -> (String, String, Target?) {
   let branches : Array[String] = []
   for line in refs.split("\n") {
     guard line.split_once("\t") is Some((value, name)) else { continue }
-    if name == head {
+    if name == symref {
       if value.strip_prefix("ref: \{prefix}") is Some(branch) {
         default_branch = Some(branch.to_owned())
       }
@@ -769,17 +771,12 @@ async fn sweep_base(publish : Bool) -> (String, String, Target?) {
       ]),
     )
   }
-  (
-    "origin/\{branch}",
-    run("git", ["rev-parse", "--verify", "\{tracking}^{commit}"])
+  let head = run("git", ["rev-parse", "--verify", "\{tracking}^{commit}"])
     .trim()
-    .to_owned(),
-    if publish {
-      Some(pr_target(branch))
-    } else {
-      None
-    },
-  )
+    .to_owned()
+  let target = if publish { Some(pr_target(branch)) } else { None }
+  println("base=origin/\{branch} commit=\{head}")
+  (head, target)
 }
 
 ///|
