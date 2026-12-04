@@ -57,6 +57,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-surface);
   background: var(--color-bg-subtle);
+  -webkit-user-select: text;
   user-select: text;
 }
 .ssh-error { color: var(--color-danger); }
@@ -74,7 +75,7 @@
 .ssh-detail-identity { display: flex; gap: var(--space-4); align-items: center; margin: var(--space-6) 0 var(--space-5); overflow-wrap: anywhere; }
 .ssh-command-details { margin-top: var(--space-7); padding-top: var(--space-6); border-top: 1px solid var(--color-divider); }
 .ssh-command-details summary { cursor: pointer; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
-.ssh-command-details pre { font-size: var(--font-size-xs); padding: var(--space-5); background: var(--color-bg-subtle); border-radius: var(--radius-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ssh-command-details pre { font-size: var(--font-size-xs); padding: var(--space-5); background: var(--color-bg-subtle); border-radius: var(--radius-surface); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .ssh-context { display: inline-flex; align-items: center; gap: var(--space-4); padding-right: var(--space-5); border-right: 1px solid var(--color-divider); min-width: 0; max-width: 100%; flex: 0 0 auto; }
 .ssh-context-host { max-width: 100px; display: flex; align-items: center; gap: var(--space-3); min-width: 0; color: var(--color-text-secondary); font-size: var(--font-size-xs); padding: 0; }
 .ssh-context-host > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

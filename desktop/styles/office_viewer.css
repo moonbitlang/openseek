@@ -427,6 +427,7 @@
   background: #fff;
   box-shadow: 0 3px 14px rgba(15, 23, 42, .13);
   transform-origin: top center;
+  -webkit-user-select: text;
   user-select: text;
 }
 .word-page svg { display: block; }
@@ -482,6 +483,7 @@
   width: 304px;
   min-height: 44px;
   color: var(--color-text-primary);
+  -webkit-user-select: none;
   user-select: none;
 }
 .office-viewer-surface .office-context-rail:not([open]) {
@@ -836,6 +838,7 @@
   padding: 8px;
   background: #fff;
   box-shadow: 0 3px 14px rgba(15, 23, 42, .12);
+  -webkit-user-select: none;
   user-select: none;
   font-family: "Carlito", "Liberation Sans", "Noto Sans SC Variable", sans-serif;
 }
@@ -908,6 +911,7 @@
   position: fixed;
   z-index: 10000;
   cursor: crosshair;
+  -webkit-user-select: none;
   user-select: none;
   overflow: hidden;
   outline: 2px solid var(--color-region-selection) !important;
@@ -931,7 +935,7 @@
 
 /* Region annotation uses a document-owned session; this layer never captures
    pixels, so its outline and hint cannot leak into the exported document. */
-.office-region-selecting, .office-region-selecting * { cursor: crosshair !important; user-select: none !important; }
+.office-region-selecting, .office-region-selecting * { cursor: crosshair !important; -webkit-user-select: none !important; user-select: none !important; }
 .office-region-capture { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
 .office-region-capture-box { position: fixed; box-sizing: border-box; border: 2px solid var(--color-region-selection); background: color-mix(in srgb, var(--color-region-selection) 8%, transparent); }
 .office-region-capture-box[hidden] { display: none; }
@@ -1052,6 +1056,7 @@
   overflow-y: auto;
   padding: 4px 16px 12px 34px;
   border-top: 1px solid var(--color-divider);
+  -webkit-user-select: text;
   user-select: text;
 }
 .office-notes-text {

@@ -741,6 +741,8 @@ button.archived-chat-open:hover .archived-chat-title {
 
   &:where(.danger) {
     color: var(--color-danger);
+    -webkit-user-select: text;
+    user-select: text;
   }
 }
 
@@ -771,7 +773,7 @@ button.archived-chat-open:hover .archived-chat-title {
 @media (max-width: 640px) { .schedule-form-grid { grid-template-columns: 1fr; gap: 0; } }
 
 .schedule-log { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--color-border); }
-.schedule-log-content { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-sm) var(--font-family-mono); }
+.schedule-log-content { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-sm) var(--font-family-mono); -webkit-user-select: text; user-select: text; }
 .schedule-confirm { margin-top: var(--space-5); }
 .schedule-confirm > p { margin: 0; }
 

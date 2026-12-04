@@ -173,6 +173,9 @@
 .conversation-row > .sidebar-notice {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.sidebar-search-status.error > .sidebar-notice {
+  -webkit-user-select: text;
   user-select: text;
 }
 .conversation-open {

@@ -68,6 +68,8 @@
 /* A description that states why the field's value was refused, not a hint. */
 .form-row-description.danger {
   color: var(--color-danger);
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* The field itself carries the rejection too, so a glance finds it without
@@ -188,6 +190,8 @@
 
 .form-row-status.danger {
   color: var(--color-danger);
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .form-row[hidden],

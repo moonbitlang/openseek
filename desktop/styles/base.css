@@ -45,6 +45,31 @@ body {
   letter-spacing: -0.01em;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:where(
+  button,
+  summary,
+  select,
+  [role="button"],
+  .button,
+  .ghost-control,
+  .menu-surface,
+  .menu-option
+) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable=""],
+[contenteditable="true" i],
+[contenteditable="plaintext-only" i] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 button,
@@ -259,8 +284,9 @@ html {
     var(--resize-handle-line-size, 2px 100%) no-repeat;
 }
 
-/* Resize handlers prevent selection at mousedown. Global user-select changes
-   make long transcripts expensive to resize even with offscreen rows skipped. */
+/* Resize handlers prevent selection at mousedown. Toggling global user-select
+   during drags makes long transcripts expensive to resize even with offscreen
+   rows skipped. */
 html[data-resizing="col"] {
   cursor: col-resize;
 }

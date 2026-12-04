@@ -709,6 +709,36 @@
   content: "\eae9";
 }
 
+/* Select information bodies without enabling selection on their surrounding
+   transcript controls. File links are inline content despite being buttons. */
+.msg-content,
+.msg-content button.file-link,
+.tool-call pre,
+.tool-result pre,
+.tool-call-arguments-friendly,
+.tool-card-chip,
+.tool-call-section:not(:has(*)),
+.tool-call-section > code,
+.tool-diff,
+.user-shell-line,
+.user-shell-output,
+.plan-step .step-title,
+.minimal-note:not(.minimal-runtime-note),
+.minimal-note-text {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.msg-content :is(
+  .chat-code-toolbar,
+  .moonbit-viewer-markdown-diagram-controls,
+  .chat-artifact-context,
+  .workspace-file-card
+) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .msg-content {
   /* Let the content box shrink so a wide child (a <pre>) scrolls
      internally rather than widening the message. */
@@ -1790,6 +1820,7 @@
   color: var(--color-text-muted);
   text-align: right;
   white-space: pre;
+  -webkit-user-select: none;
   user-select: none;
 }
 .read-moonbit-code,

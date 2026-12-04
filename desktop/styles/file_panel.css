@@ -1,4 +1,25 @@
 
+#markdown-viewer-host .moonbit-viewer-markdown-document-article,
+.file-panel-error,
+.mbti-diagram-error,
+.git-graph-message > span,
+.git-graph-load-error,
+.git-commit-files-message.error .git-commit-files-message-content > span,
+.breadcrumb-picker-failed,
+.search-empty.error,
+.search-pattern-repair-status.error,
+.github-checkout-message > span,
+.github-checkout-details,
+.jobs-full-command,
+.jobs-worker-directory,
+.jobs-worktree-reason,
+.jobs-path,
+.jobs-error,
+.jobs-output pre {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .file-image-preview {
   display: grid;
   place-items: center;
