@@ -1,0 +1,3 @@
+warnings = "+unnecessary_annotation"
+
+supported_targets = "+wasm+native"
