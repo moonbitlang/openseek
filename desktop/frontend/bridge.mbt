@@ -1143,6 +1143,26 @@ fn refresh_session(
 }
 
 ///|
+async fn read_host_session(
+  channel : @interop.ChannelId,
+  session_id : String,
+  workspace~ : String?,
+  archived~ : Bool,
+) -> @protocol.LoadSessionReply {
+  if archived {
+    @interop.bridge_request(channel, @commands.session_load_archived, {
+      session: session_id,
+      workspace,
+    })
+  } else {
+    @interop.bridge_request(channel, @commands.session_load, {
+      session: session_id,
+      workspace,
+    })
+  }
+}
+
+///|
 fn load_session_cmd(
   channel : @interop.ChannelId,
   session_id : String,
@@ -1158,19 +1178,12 @@ fn load_session_cmd(
   }
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let reply = try {
-        if archived {
-          @interop.bridge_request(channel, @commands.session_load_archived, {
-            session: session_id,
-            workspace: workspace.map(path => path.path),
-          })
-        } else {
-          @interop.bridge_request(channel, @commands.session_load, {
-            session: session_id,
-            workspace: workspace.map(path => path.path),
-          })
-        }
-      } catch {
+      let reply = read_host_session(
+        channel,
+        session_id,
+        workspace=workspace.map(path => path.path),
+        archived~,
+      ) catch {
         error => {
           scheduler.add(on_failed(@interop.bridge_error_text(error)))
           return

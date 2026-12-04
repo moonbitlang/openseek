@@ -45,9 +45,12 @@ fn Model::right_panel_input(self : Model) -> @right_panel.Input {
         )
       _ => None
     },
-    workflows=self
-      .active_conversation()
-      .map(conv => conv.workflows)
-      .unwrap_or([]),
+    workflows=self.visible_workflows(),
+    workflow_notice=match self.workflow_history {
+      Some(Err(message)) => Some(message)
+      None if self.workflow_owner() is Some(_) =>
+        Some(shell_text(self.locale, LoadingConversation))
+      _ => None
+    },
   )
 }

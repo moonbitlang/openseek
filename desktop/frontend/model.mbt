@@ -1474,6 +1474,8 @@ priv struct Model {
   // Terminal tabs and their connection snapshots affect both the component
   // view and root layout. The root owns the opaque state once so neither side
   // reports a second visibility copy back to the other.
+  workflow_history : Result[Array[@workflow.Run], String]?
+  workflow_request : Int32
   jobs : @jobs.State
   // The overview's changes card data: the pull requests and branches the
   // agent attached to a conversation.
@@ -2206,6 +2208,7 @@ priv enum Msg {
   ExplorerRequested(@fileeditor.ExplorerMode)
   // Open the Workflows tab in the right panel.
   WorkflowsRequested
+  WorkflowHistoryLoaded(Int32, Result[Array[@workflow.Run], String])
   JobsRequested
   GithubRequested
   Github(@github.Msg)
@@ -2871,6 +2874,8 @@ fn initial_model(
     right_panel_menu_open: false,
     dock_tab_menu_open: false,
     right_panel_expanded: false,
+    workflow_history: None,
+    workflow_request: 0,
     jobs: @jobs.State::empty(),
     changes: @session_changes.State::initial(),
     overview_open: false,

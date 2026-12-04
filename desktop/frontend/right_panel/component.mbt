@@ -15,9 +15,9 @@ struct Input {
   github : @github.State
   // Session-scoped jobs, including retained history and the selected log.
   jobs : @jobs.State
-  // The workflows the active conversation's snippets announced, for the
-  // Workflows tab. Live-only state projected from the root's conversation.
+  // Recorded workflow runs with current job progress.
   workflows : Array[@workflow.Run]
+  workflow_notice : String?
 }
 
 ///|
@@ -34,6 +34,7 @@ pub fn Input::Input(
   github~ : @github.State,
   jobs~ : @jobs.State,
   workflows~ : Array[@workflow.Run],
+  workflow_notice~ : String?,
 ) -> Input {
   {
     dock,
@@ -46,6 +47,7 @@ pub fn Input::Input(
     expanded,
     reveal_label,
     workflows,
+    workflow_notice,
     jobs,
     github,
   }
@@ -69,7 +71,7 @@ pub(all) struct Actions {
   workflows : @cmd.Cmd
   // Open one subagent's transcript: the child's session id, as its row
   // carries it.
-  open_child : (String) -> @cmd.Cmd
+  open_child : (@interop.ConversationIdentity, String) -> @cmd.Cmd
   browser_annotation : @cmd.Emit[@preview.AnnotationMsg]
   browser_input : @cmd.Emit[String]
   browser_submit : @cmd.Cmd

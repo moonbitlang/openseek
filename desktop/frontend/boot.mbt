@@ -836,7 +836,12 @@ fn main {
         github_events: emit.map(msg => Github(msg)),
         open_link: url => emit(ExternalLinkClicked(url)),
         job_events: emit.map(msg => Jobs(msg)),
-        open_child: child => emit(OpenSessionHere(child)),
+        open_child: (owner, child) => {
+          match owner {
+            Cloud(..) => emit(OpenCloudTranscriptChild(owner, child))
+            Host(_) => emit(OpenSessionHere(child))
+          }
+        },
         browser_annotation: emit.map(msg => Browser(Annotation(msg))),
         browser_input: emit.map(value => Browser(AddressEdited(value))),
         browser_submit: emit(Browser(NavigateSubmitted)),

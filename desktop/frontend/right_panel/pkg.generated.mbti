@@ -9,6 +9,7 @@ import {
   "openseek_desktop/frontend/fileeditor",
   "openseek_desktop/frontend/github",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/jobs",
   "openseek_desktop/frontend/preview",
   "openseek_desktop/frontend/workflow",
@@ -33,7 +34,7 @@ pub(all) struct Actions {
   jobs : @cmd.Cmd
   job_events : @cmd.Emit[@jobs.Msg]
   workflows : @cmd.Cmd
-  open_child : (String) -> @cmd.Cmd
+  open_child : (@interop.ConversationIdentity, String) -> @cmd.Cmd
   browser_annotation : @cmd.Emit[@preview.AnnotationMsg]
   browser_input : @cmd.Emit[String]
   browser_submit : @cmd.Cmd
@@ -53,7 +54,7 @@ pub(all) struct Actions {
 
 #derive(Eq)
 type Input
-pub fn Input::Input(dock~ : @dock.DockState, file_panel~ : @fileeditor.State, preview~ : @preview.State, annotation~ : @preview.Annotation, file_ctx~ : @fileeditor.Ctx, is_desktop~ : Bool, menu_open~ : Bool, expanded~ : Bool, reveal_label~ : String?, github~ : @github.State, jobs~ : @jobs.State, workflows~ : Array[@workflow.Run]) -> Self
+pub fn Input::Input(dock~ : @dock.DockState, file_panel~ : @fileeditor.State, preview~ : @preview.State, annotation~ : @preview.Annotation, file_ctx~ : @fileeditor.Ctx, is_desktop~ : Bool, menu_open~ : Bool, expanded~ : Bool, reveal_label~ : String?, github~ : @github.State, jobs~ : @jobs.State, workflows~ : Array[@workflow.Run], workflow_notice~ : String?) -> Self
 
 // Type aliases
 

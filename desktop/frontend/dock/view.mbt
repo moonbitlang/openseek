@@ -53,13 +53,12 @@ pub(all) struct TabChip {
 /// browser action hides that row (a remote console has no native views to
 /// host pages with).
 pub(all) struct LauncherActions {
-  host_tools : Bool
   browser : @cmd.Cmd?
   search : @cmd.Cmd
   files : @cmd.Cmd
   review : @cmd.Cmd
   github : @cmd.Cmd?
-  workflows : @cmd.Cmd
+  workflows : @cmd.Cmd?
   jobs : @cmd.Cmd?
 }
 
@@ -109,13 +108,13 @@ fn LauncherActions::rows(
   if self.github is Some(action) {
     entries.push(("GitHub", ui(locale, GithubHint), @icons.icon_github, action))
   }
-  if self.host_tools {
+  if self.workflows is Some(workflows) {
     entries.push(
       (
         ui(locale, WorkflowsLabel),
         ui(locale, WorkflowsHint),
         @icons.icon_organization,
-        self.workflows,
+        workflows,
       ),
     )
   }

@@ -65,7 +65,6 @@ fn panel_view(
   })
   let host_tools = input.file_ctx.owner.host() is Some(_)
   let launcher : @dock.LauncherActions = {
-    host_tools,
     // Browser tabs need this window's native views; a remote console has none.
     browser: if input.is_desktop {
       Some(@cmd.batch([actions.browser_tab, actions.close_menu]))
@@ -85,7 +84,11 @@ fn panel_view(
     } else {
       None
     },
-    workflows: @cmd.batch([actions.workflows, actions.close_menu]),
+    workflows: if host_tools || input.file_ctx.cloud_files is Some(_) {
+      Some(@cmd.batch([actions.workflows, actions.close_menu]))
+    } else {
+      None
+    },
   }
   // Every body remains mounted and CSS selects the active kind. This preserves
   // the imperative Viewer and native browser attachment points.
@@ -201,9 +204,14 @@ fn panel_view(
         ],
       ),
       @jobs.panel(locale~, input.jobs, actions.job_events),
-      @workflow.panel(locale~, input.workflows, {
-        open_child: actions.open_child,
-      }),
+      @workflow.panel(
+        locale~,
+        input.workflows,
+        {
+          open_child: child => (actions.open_child)(input.file_ctx.owner, child),
+        },
+        notice?=input.workflow_notice,
+      ),
       @dock.launcher_pane(locale~, launcher),
       @github.panel(
         locale~,

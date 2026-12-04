@@ -88,13 +88,12 @@ pub(all) struct GitHistoryDiff {
 }
 
 pub(all) struct LauncherActions {
-  host_tools : Bool
   browser : @cmd.Cmd?
   search : @cmd.Cmd
   files : @cmd.Cmd
   review : @cmd.Cmd
   github : @cmd.Cmd?
-  workflows : @cmd.Cmd
+  workflows : @cmd.Cmd?
   jobs : @cmd.Cmd?
 }
 

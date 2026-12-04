@@ -52,3 +52,41 @@ test('Cloud Jobs lists the current instance and stops only the selected job', as
   await expect(panel.locator('.jobs-detail-title')).toContainText('Stopped');
   expect(app.requests.filter(request => request.method === 'POST' && request.path === '/v1/sessions')).toHaveLength(0);
 });
+
+test('Cloud Workflows follows the parent job after its child reports', async ({ page }) => {
+  const app = new CloudHarness(page);
+  await app.install();
+  const base = cloudOrigin + '/v1/sessions/' + sessionA;
+  const child = sessionA + '-sr-1';
+  const job = {
+    schema_version: 1, generation: 'runtime', revision: 1, command: 'repo-map',
+    state: { kind: 'running' }, started_at_ms: 1, backgrounded_at_ms: 1,
+    output_persistent: false, output_bytes: 0, output_chars: 0,
+    output_truncated: false, invalid_utf8: false,
+  };
+  const parent = { ...job, id: 'script', description: 'Map repository', data: {
+    ptc_job_id: 'script', ptc_calls: [{ name: 'subagent', arguments: { kind: 'explore', label: 'Architecture' },
+      result: { data: { session: child, job_id: 'child' } } }],
+  } };
+  const scout = { ...job, id: 'child', subagent: { session: child, kind: 'explore', label: 'Architecture',
+    launch: { kind: 'script', program: 'program-1', call: 0 }, workspace: { kind: 'in_place' } } };
+  await page.route(base + '/commands', async route => {
+    const command = route.request().postDataJSON()?.command;
+    if (command?.command !== 'jobs_snapshot') return route.fallback();
+    await app.emitSessionEvent(sessionA, 'jobs_snapshot', { request_id: command.request_id, jobs: [parent, scout] });
+    return route.fulfill({ status: 202, json: { accepted: true } });
+  });
+  await app.goto();
+  await app.open();
+  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
+  await page.getByRole('button', { name: /^Workflows / }).click();
+  const panel = page.locator('.workflow-panel');
+  const row = panel.getByRole('button', { name: /Architecture/ });
+  await expect(row).toContainText('running');
+  scout.state = { kind: 'exited', code: 0 };
+  scout.subagent.outcome = { kind: 'captured' };
+  await expect(row).toContainText('done', { timeout: 10_000 });
+  await expect(panel).toContainText('running');
+  parent.state = { kind: 'exited', code: 0 };
+  await expect(panel).toContainText('finished', { timeout: 10_000 });
+});

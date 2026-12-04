@@ -68,6 +68,8 @@ pub struct Row {
 #derive(Eq, @debug.Debug)
 pub struct Run {
   id : String
+  title : String?
+  parent_running : Bool
   session : String
   first_child : Int32
   child_count : Int32
@@ -135,7 +137,16 @@ pub fn opened(
     None =>
       [
         ..runs,
-        { id, session, first_child, child_count, closed: false, rows: [], },
+        {
+          id,
+          title: None,
+          parent_running: false,
+          session,
+          first_child,
+          child_count,
+          closed: false,
+          rows: [],
+        },
       ]
   }
 }
@@ -355,8 +366,8 @@ fn row_status(
   closed~ : Bool,
 ) -> (String, String) {
   match row.status {
-    None =>
-      if closed {
+    None | Some("unresolved") =>
+      if closed || row.status is Some("unresolved") {
         (
           match locale {
             SimplifiedChinese => "状态未确定"
