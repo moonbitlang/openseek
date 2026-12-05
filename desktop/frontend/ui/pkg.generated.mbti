@@ -17,7 +17,7 @@ pub fn dialog_page(Array[@html.Html], class~ : String, attrs? : @html.Attrs) -> 
 
 pub fn form_row(String, Array[@html.Html], desc? : String, stack? : Bool, hidden? : Bool, desc_invalid? : Bool) -> @html.Html
 
-pub fn[C : @html.IsChildren] form_section(icon? : () -> @html.Html, String, C, actions? : Array[@html.Html]) -> @html.Html
+pub fn[C : @html.IsChildren] form_section(icon? : () -> @html.Html, String, C, actions? : Array[@html.Html], card? : Bool) -> @html.Html
 
 pub fn[C : @html.IsChildren] ghost_control(active? : Bool, open? : Bool, class? : String, id? : String, title? : String, disabled? : Bool, on_click? : @cmd.Cmd, attrs? : @html.Attrs, C) -> @html.Html
 

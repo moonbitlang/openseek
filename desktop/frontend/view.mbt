@@ -1705,11 +1705,7 @@ fn settings_general_group(
       desc=@settings.text(locale, FileTreeDescription),
     ),
   ]
-  @ui.form_section(
-    icon=@icons.icon_settings_sliders,
-    @settings.text(locale, General),
-    rows,
-  )
+  @html.div(class="form-section-body", rows)
 }
 
 ///|

@@ -109,6 +109,12 @@
   --rui-button-fg: var(--color-text-primary);
 }
 
+@media (hover: hover) {
+  :where([data-slot="dialog-close"], [data-slot="sheet-close"]):not(:disabled):not([aria-disabled="true"]):hover {
+    --rui-close-bg: var(--rui-ghost-hover-bg);
+  }
+}
+
 [data-slot="dropdown-menu-trigger"][data-variant="ghost"] {
   --rui-muted: var(--color-hover-subtle);
 }

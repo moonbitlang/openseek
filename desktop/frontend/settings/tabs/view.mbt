@@ -85,17 +85,7 @@ fn settings_page(
         [
           @html.div(
             class="form-layout",
-            [
-              ..if section == Engine ||
-                section == Connections ||
-                section == ArchivedChats ||
-                section == SystemSettings {
-                [@html.h2(label)]
-              } else {
-                []
-              },
-              contents.get(section).unwrap_or(@html.nothing),
-            ],
+            contents.get(section).unwrap_or(@html.nothing),
           ),
         ],
       ),

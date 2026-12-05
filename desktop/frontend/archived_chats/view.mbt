@@ -139,7 +139,6 @@ fn row_view(
 }
 
 ///|
-/// The filter and grouped conversation cards within Settings' archived tab.
 fn view(
   locale : @i18n.Locale,
   groups : Array[Group],

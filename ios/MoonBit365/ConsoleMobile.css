@@ -129,7 +129,7 @@ main > .composer .composer-inner::before {
     background: var(--ios-glass) !important; box-shadow: inset 0 0 0 1px var(--ios-edge), var(--ios-shadow);
 }
 #management-dialog .settings-tab-panel { padding: 10px 14px 18px; }
-#management-dialog .form-section-body, #management-dialog .skill-row { border-radius: 16px; }
+#management-dialog .form-section-card, #management-dialog .skill-row { border-radius: 16px; }
 #management-dialog #settings-panel-account .form-row-controls:has(.console-avatar) {
     align-items: center; flex-wrap: wrap; gap: 12px;
 }

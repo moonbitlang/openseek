@@ -154,9 +154,8 @@ fn settings_section_component(
         state.map(m => m.console.busy),
         locale,
         (account, user, desktop, busy, locale) => {
-          @ui.form_section(
-            icon=@icons.icon_account,
-            section.label(locale),
+          @html.div(
+            class="form-section-body",
             settings_account_rows(
               dispatch, account, user, desktop, busy, locale,
             ),
