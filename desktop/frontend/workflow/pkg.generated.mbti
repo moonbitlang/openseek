@@ -6,6 +6,8 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/transcript",
+  "openseek_desktop/protocol",
 }
 
 // Values
@@ -20,6 +22,8 @@ pub fn entry(Array[Run], Entry) -> Array[Run]
 pub fn opened(Array[Run], id~ : String, session~ : String, first_child~ : Int32, child_count~ : Int32) -> Array[Run]
 
 pub fn panel(locale? : @i18n.Locale, Array[Run], Actions) -> @html.Html
+
+pub fn script_runs(String, Array[@transcript.TranscriptItem], Array[@protocol.JobView]) -> Array[Run]
 
 // Errors
 
@@ -65,6 +69,8 @@ pub struct Row {
 #derive(Eq, @debug.Debug)
 pub struct Run {
   id : String
+  title : String?
+  parent_running : Bool
   session : String
   first_child : Int32
   child_count : Int32

@@ -11,6 +11,7 @@ fn plan_call(
 ) -> @transcript.ToolCall {
   {
     call_id: id,
+    trace: None,
     children: [],
     name: "plan",
     arguments: Some(arguments),
@@ -28,6 +29,7 @@ fn plan_call(
 fn unpaired_result() -> @transcript.ToolCall {
   {
     call_id: "c9",
+    trace: None,
     children: [],
     name: "plan",
     arguments: None,
@@ -131,6 +133,7 @@ test "classify names every state a plan call can be observed in" {
   assert_true(
     @plan.classify({
       call_id: "c1",
+      trace: None,
       children: [],
       name: "shell",
       arguments: Some("{}"),

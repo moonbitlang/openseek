@@ -2793,6 +2793,7 @@ fn CodexItem::transcript_item(
       response(None, None, [
         {
           call_id: self.id,
+          trace: None,
           children: [],
           name: self.tool_name(),
           arguments: self.tool_arguments(),
