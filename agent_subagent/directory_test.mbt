@@ -6,6 +6,7 @@
 ///|
 /// A fresh store root holding `work/a` and `work/b`, each a repository with
 /// `lib/a.txt` committed; `work` itself is a plain directory.
+#cfg(not(platform="windows"))
 async fn repositories(group : @async.TaskGroup) -> (String, String) {
   let root = @fs.tmpdir(prefix="openseek-directory-")
   group.add_defer(() => @fs.remove(root, recursive=true))
@@ -31,6 +32,7 @@ async fn repositories(group : @async.TaskGroup) -> (String, String) {
 }
 
 ///|
+#cfg(not(platform="windows"))
 async fn Harness::start_in(
   self : Harness,
   directory : String,

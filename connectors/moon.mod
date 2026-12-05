@@ -4,7 +4,6 @@ version = "0.1.0"
 
 import {
   "moonbitlang/openseek@0.8.4",
-  "moonbitlang/x@0.5.10",
 }
 
 license = "Apache-2.0"

@@ -83,11 +83,11 @@ async fn forward(
       headers[name] = value
     }
   }
-  let (response, answer) = @http.request(
-    relay + target(req),
+  let (response, answer) = @http.request_binary(
     req.meth,
-    headers,
+    relay + target(req),
     body,
+    headers~,
   ) catch {
     error => {
       if @xlog.warn(category="console_proxy") is Some(event) {
@@ -157,11 +157,11 @@ async fn bridge_socket(
   @async.with_task_group(group => {
     group.spawn_bg(() => {
       relay_messages(from=page, to=upstream)
-      group.return_immediately(())
+      group.return_immediately()
     })
     group.spawn_bg(() => {
       relay_messages(from=upstream, to=page)
-      group.return_immediately(())
+      group.return_immediately()
     })
   })
 }
@@ -189,10 +189,9 @@ async fn relay_messages(
       }
     }
     try {
-      let data = message.read_all()
       match message.kind {
-        Text => to.send_text(data.text())
-        Binary => to.send_binary(data.binary())
+        Text => to.send_text(message.text.read_all())
+        Binary => to.send_binary(message.read_all())
       }
     } catch {
       _ => return

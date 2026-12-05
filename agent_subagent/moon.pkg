@@ -15,16 +15,8 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/x/crypto",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
 }
-
-import {
-  "moonbitlang/openseek/agent_tool/bgjobs",
-  "moonbitlang/openseek_protocol" @protocol,
-  "moonbitlang/core/async",
-  "moonbitlang/core/async/fs",
-  "moonbitlang/core/json",
-} for "test"
 
 supported_targets = "+wasm+native"
 

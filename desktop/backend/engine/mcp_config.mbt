@@ -30,7 +30,7 @@ priv struct McpState {
 /// Where the desktop looks for the user's MCP server configuration, or
 /// `None` when the host has no home directory to look in. The user writes
 /// the file by hand; the host only reads it.
-fn mcp_config_path() -> @pathx.Absolute? {
+fn mcp_config_path() -> @pathx.Absolute? raise @workspaces.WorkspaceError {
   guard @workspaces.global_store_root() is Some(root) else { return None }
   Some(root.join("mcp.json"))
 }
@@ -325,7 +325,7 @@ fn engine_mcp_args(
   skills_dir? : @pathx.Path,
   env~ : Map[String, String],
   host_mcp~ : Bool,
-) -> Array[String] {
+) -> Array[String] raise @pathx.ResolveError {
   let args : Array[String] = []
   if host_mcp {
     if skills_dir is Some(skills) {

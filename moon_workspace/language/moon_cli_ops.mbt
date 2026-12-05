@@ -8,10 +8,10 @@
 // fans `moon ide workspace-symbols --json` across the workspace's module roots.
 // Hover and open retain the editor's project root. Workspace paths choose
 // their script/module scope; standard-library targets use that project context.
-// Symbols retain their conversation-scoped workspace request. Everything is
-// best-effort: no applicable check scope, a failed spawn, or a file moon does
-// not know all just yield nothing. moon serializes concurrent runs on a module with its own build
-// lock, so requests spawn directly with no pooling.
+// Symbols retain their conversation-scoped workspace request. No applicable
+// check scope, a failed spawn, or a file moon does not know can yield no data;
+// request and path-resolution errors propagate. moon serializes concurrent
+// runs on a module with its own build lock, so requests spawn directly.
 
 ///|
 /// The most milliseconds one `moon` run may take before it is killed and the
@@ -78,7 +78,7 @@ struct MoonCliState {
   // The next run pushes an empty array for any file that dropped out, the
   // wire's "squiggles fixed" signal. Scripts have independent scopes even
   // when they share a directory or sit inside a module.
-  published : Map[MoonCliScope, Array[@pathx.Absolute]]
+  published : Map[MoonCliScope, Array[DiagnosticPath]]
   diagnostics : @async.Queue[DiagnosticsPush]
 }
 
@@ -115,6 +115,7 @@ async fn MoonCliState::resolve_command(self : MoonCliState) -> ToolSpawnConfig? 
     ToolUnresolved => ()
   }
   let config = (self.toolchain)() catch {
+    @pathx.ResolveError::CurrentDirectoryUnavailable as error => raise error
     error => {
       if @xlog.warn() is Some(event) {
         event
@@ -171,7 +172,9 @@ priv enum MoonCliScope {
 }
 
 ///|
-fn MoonCliScope::cwd(self : MoonCliScope) -> @pathx.Absolute {
+fn MoonCliScope::cwd(
+  self : MoonCliScope,
+) -> @pathx.Absolute raise @pathx.ResolveError {
   match self {
     Module(root) => root
     Script(file) => file.to_path().dirname().resolve()
@@ -295,8 +298,7 @@ pub async fn lsp_hover(
   )
   let request_root = location.root.lexical
   let file = location.source_file()
-  let scope = if location.file.relative_to(root=location.root.physical)
-    is Some(_) {
+  let scope = if location.workspace_relative is Some(_) {
     moon_cli_scope(request_root, file)
   } else {
     Some(Module(request_root))
@@ -340,8 +342,7 @@ pub async fn lsp_open(
   )
   let request_root = location.root.lexical
   let file = location.source_file()
-  let scope = if location.file.relative_to(root=location.root.physical)
-    is Some(_) {
+  let scope = if location.workspace_relative is Some(_) {
     moon_cli_scope(request_root, file)
   } else {
     Some(Module(request_root))
@@ -371,7 +372,7 @@ pub async fn lsp_open(
     }
   }
   state.published.set(scope, current.keys().to_array())
-  { diagnostics: Some(current.get(file).unwrap_or([])), }
+  { diagnostics: Some(current.get(DiagnosticPath(file)).unwrap_or([])), }
 }
 
 ///|
@@ -380,28 +381,58 @@ pub async fn lsp_open(
 /// has none now.
 fn diagnostics_pushes(
   request_root : @pathx.Absolute,
-  previous : Array[@pathx.Absolute],
-  current : Map[@pathx.Absolute, Array[@protocol.LspDiagnostic]],
+  previous : Array[DiagnosticPath],
+  current : Map[DiagnosticPath, Array[@protocol.LspDiagnostic]],
 ) -> Array[DiagnosticsPush] raise {
   let pushes : Array[DiagnosticsPush] = []
   let root = request_root.resource_path()
   for path, items in current {
     // `moon check` reports module files. Express only files addressable by the
     // request root in the root-relative notification contract.
-    guard path.relative_to(root=request_root) is Some(relative) else {
+    guard path.absolute.relative_to(root=request_root) is Some(relative) else {
       continue
     }
     pushes.push({ root, path: relative.0, diagnostics: items, })
   }
   for path in previous {
     if !current.contains(path) {
-      guard path.relative_to(root=request_root) is Some(relative) else {
+      guard path.absolute.relative_to(root=request_root) is Some(relative) else {
         continue
       }
       pushes.push({ root, path: relative.0, diagnostics: [], })
     }
   }
   pushes
+}
+
+///|
+/// Normalize for lookup without folding component case: pushes address the
+/// frontend's case-sensitive relative paths. Resource URIs lowercase Windows
+/// drive letters even when `moon check` reports them in uppercase.
+priv struct DiagnosticPath {
+  absolute : @pathx.Absolute
+  key : String
+}
+
+///|
+fn DiagnosticPath::DiagnosticPath(absolute : @pathx.Absolute) -> DiagnosticPath {
+  let normalized = absolute.normalize().to_string()
+  let key = if @async.platform is Windows && normalized is [drive, ':', .. rest] {
+    "\{drive.to_ascii_lowercase()}:\{rest}"
+  } else {
+    normalized
+  }
+  { absolute, key, }
+}
+
+///|
+impl Eq for DiagnosticPath with fn equal(self, other) {
+  self.key == other.key
+}
+
+///|
+impl Hash for DiagnosticPath with fn hash_combine(self, hasher) {
+  Hash::hash_combine(self.key, hasher)
 }
 
 ///|
@@ -414,8 +445,8 @@ fn diagnostics_pushes(
 fn parse_check_output(
   output : String,
   root : @pathx.Absolute,
-) -> Map[@pathx.Absolute, Array[@protocol.LspDiagnostic]] {
-  let by_file : Map[@pathx.Absolute, Array[@protocol.LspDiagnostic]] = Map([])
+) -> Map[DiagnosticPath, Array[@protocol.LspDiagnostic]] {
+  let by_file : Map[DiagnosticPath, Array[@protocol.LspDiagnostic]] = Map([])
   for line in output.split("\n") {
     let line = line.trim()
     guard !line.is_empty() else { continue }
@@ -441,7 +472,7 @@ fn parse_check_output(
     let (start_line, start_col, end_line, end_col) = span.unwrap_or(
       (0, 0, 0, 0),
     )
-    guard absolute_diagnostic_path(path, root) is Some(path) else { continue }
+    let path = DiagnosticPath::from_output(path, root)
     by_file
     .get_or_init(path, () => [])
     .push({
@@ -458,21 +489,16 @@ fn parse_check_output(
 }
 
 ///|
-/// A diagnostic's path in the absolute form the wire speaks. Older moons
-/// report paths relative to the checked module; resolve those against the
-/// module root.
-fn absolute_diagnostic_path(
+/// Parse the compiler's path spelling once at the output boundary.
+fn DiagnosticPath::from_output(
   path : String,
   root : @pathx.Absolute,
-) -> @pathx.Absolute? {
-  let path = @pathx.Path(path)
-  if path.to_absolute() is Some(absolute) {
-    Some(absolute.normalize())
-  } else if path.to_relative() is Some(relative) {
-    root.to_path().join(relative).normalize().to_absolute()
-  } else {
-    None
+) -> DiagnosticPath {
+  let absolute = match @pathx.Path(path).to_absolute() {
+    Some(absolute) => absolute
+    None => root.join(@pathx.Relative(path))
   }
+  DiagnosticPath(absolute)
 }
 
 ///|
@@ -614,34 +640,26 @@ test "parse_ide_hover collapses malformed or empty output" {
 
 ///|
 test "parse_check_output groups diagnostics per file in LSP shape" {
-  guard @pathx.Path("/w").to_absolute() is Some(root) else {
-    fail("expected an absolute fixture root")
-  }
+  let root = @pathx.Path(".").resolve()
+  let lib_path = root.join("src/lib.mbt")
+  let other_path = root.join("src/other.mbt")
+  let package_path = root.join("moon.pkg")
   let warning =
-    #|{"$message_type":"diagnostic","level":"warning","error_code":2,"path":"/w/src/lib.mbt","loc":"9:7-9:19","message":"Warning (unused_value): Unused variable 'x'","context":"..."}
+    $|{"$message_type":"diagnostic","level":"warning","path":\{Json(lib_path.to_string()).stringify()},"loc":"9:7-9:19","message":"Warning (unused_value): Unused variable 'x'"}
+  // The same file may also be reported relative to the checked module.
   let error_ =
-    #|{"$message_type":"diagnostic","level":"error","error_code":4014,"path":"/w/src/lib.mbt","loc":"15:3-15:15","message":"Expr Type Mismatch","context":"..."}
+    #|{"$message_type":"diagnostic","level":"error","path":"src/./lib.mbt","loc":"15:3-15:15","message":"Expr Type Mismatch"}
   let other =
-    #|{"$message_type":"diagnostic","level":"warning","error_code":1,"path":"/w/src/other.mbt","loc":"1:1-1:2","message":"Warning (deprecated): gone","context":"..."}
-  // Older moons report the path relative to the checked module.
-  let relative =
-    #|{"$message_type":"diagnostic","level":"warning","error_code":2,"path":"src/rel.mbt","loc":"2:1-2:2","message":"Warning (unused_value): Unused variable 'y'","context":"..."}
-  // A file-level diagnostic carries no `loc`: anchored at the file start.
+    $|{"$message_type":"diagnostic","level":"warning","path":\{Json(other_path.to_string()).stringify()},"loc":"1:1-1:2","message":"Warning (deprecated): gone"}
   let file_level =
-    #|{"$message_type":"diagnostic","level":"error","path":"/w/moon.pkg","message":"module-level boom"}
-  let noise = "Finished. moon: ran 2 tasks"
+    #|{"$message_type":"diagnostic","level":"error","path":"moon.pkg","message":"module-level boom"}
   let grouped = parse_check_output(
-    [warning, error_, other, relative, file_level, noise, ""].join("\n"),
+    [warning, error_, other, file_level, "Finished. moon: ran 2 tasks"].join(
+      "\n",
+    ),
     root,
   )
-  guard @pathx.Path("/w/src/rel.mbt").to_absolute() is Some(relative_path) &&
-    @pathx.Path("/w/moon.pkg").to_absolute() is Some(package_path) &&
-    @pathx.Path("/w/src/lib.mbt").to_absolute() is Some(lib_path) &&
-    @pathx.Path("/w/src/other.mbt").to_absolute() is Some(other_path) else {
-    fail("expected absolute diagnostic fixture paths")
-  }
-  assert_true(grouped.get(relative_path) is Some([_]))
-  guard grouped.get(package_path) is Some([anchored]) else {
+  guard grouped.get(DiagnosticPath(package_path)) is Some([anchored]) else {
     fail("expected the loc-less diagnostic to survive")
   }
   assert_eq(anchored, {
@@ -653,7 +671,7 @@ test "parse_check_output groups diagnostics per file in LSP shape" {
     message: "module-level boom",
     tags: None,
   })
-  guard grouped.get(lib_path) is Some([first, second]) else {
+  guard grouped.get(DiagnosticPath(lib_path)) is Some([first, second]) else {
     fail("expected two diagnostics for lib.mbt")
   }
   assert_eq(first, {
@@ -674,7 +692,7 @@ test "parse_check_output groups diagnostics per file in LSP shape" {
     message: "Expr Type Mismatch",
     tags: None,
   })
-  guard grouped.get(other_path) is Some([deprecated]) else {
+  guard grouped.get(DiagnosticPath(other_path)) is Some([deprecated]) else {
     fail("expected one diagnostic for other.mbt")
   }
   assert_eq(deprecated, {
@@ -690,13 +708,10 @@ test "parse_check_output groups diagnostics per file in LSP shape" {
 
 ///|
 test "diagnostics_pushes uses root-relative paths and clears dropped files" {
-  guard @pathx.Path("/w").to_absolute() is Some(root) else {
-    fail("expected an absolute request root")
-  }
-  guard @pathx.Path("/w/a.mbt").to_absolute() is Some(a) &&
-    @pathx.Path("/w/b.mbt").to_absolute() is Some(b) else {
-    fail("expected absolute diagnostic fixture paths")
-  }
+  let root = @pathx.Path(".").resolve()
+  let a = DiagnosticPath(root.join("a.mbt"))
+  let b = DiagnosticPath(root.join("b.mbt"))
+  let root_resource = root.resource_path()
   let boom : @protocol.LspDiagnostic = {
     range: {
       start: { line: 0, character: 0, },
@@ -706,15 +721,13 @@ test "diagnostics_pushes uses root-relative paths and clears dropped files" {
     message: "boom",
     tags: None,
   }
-  let current : Map[@pathx.Absolute, Array[@protocol.LspDiagnostic]] = Map([
-    (a, [boom]),
-  ])
+  let current = Map([(a, [boom])])
   let pushes = diagnostics_pushes(root, [a, b], current)
   assert_eq(pushes.length(), 2)
-  assert_eq(pushes[0].root, "/w")
+  assert_eq(pushes[0].root, root_resource)
   assert_eq(pushes[0].path, "a.mbt")
   assert_eq(pushes[0].diagnostics, [boom])
-  assert_eq(pushes[1].root, "/w")
+  assert_eq(pushes[1].root, root_resource)
   assert_eq(pushes[1].path, "b.mbt")
   assert_eq(pushes[1].diagnostics, [])
 }
@@ -890,15 +903,16 @@ fn lsp_symbol_kind(kind : String) -> Int32? {
 
 ///|
 async test "parse_symbol_rows strips declaration heads and relativizes paths" {
-  guard @pathx.Path("/w").to_absolute() is Some(workspace) else {
-    fail("expected an absolute fixture workspace")
-  }
+  let base = @pathx.Path(".").resolve()
+  let workspace = base.join("workspace")
+  let kinds = Json(workspace.join("src/kinds.mbt").to_string()).stringify()
+  let outside = base.join("elsewhere/x.mbt").to_string()
   let output =
-    #|[{"name":"pub fn Point::flip","kind":"Function","location":{"path":"/w/src/kinds.mbt","range":"19:1-21:2"}},
-    #| {"name":"pub struct Point","kind":"Object","location":{"path":"/w/src/kinds.mbt","range":"2:1-5:2"}},
-    #| {"name":"const MaxSize","kind":"Variable","location":{"path":"/elsewhere/x.mbt"}},
-    #| {"name":"","kind":"Function","location":{"path":"/w/a.mbt","range":"1:1-1:2"}},
-    #| {"name":"pub fn orphan","kind":"Mystery","location":{"path":"/w/a.mbt","range":"bad"}}]
+    $|[{"name":"pub fn Point::flip","kind":"Function","location":{"path":\{kinds},"range":"19:1-21:2"}},
+    $| {"name":"pub struct Point","kind":"Object","location":{"path":"src/kinds.mbt","range":"2:1-5:2"}},
+    $| {"name":"const MaxSize","kind":"Variable","location":{"path":\{Json(outside).stringify()}}},
+    $| {"name":"","kind":"Function","location":{"path":"a.mbt","range":"1:1-1:2"}},
+    $| {"name":"pub fn orphan","kind":"Mystery","location":{"path":"a.mbt","range":"bad"}}]
   let rows = parse_symbol_rows(output, workspace)
   guard rows is [flip, point, max_size, orphan] else {
     fail("expected four rows, got \{rows.length()}")
@@ -915,7 +929,7 @@ async test "parse_symbol_rows strips declaration heads and relativizes paths" {
   // A row outside the workspace keeps its absolute path; a missing range
   // reads as the all-zeros stand-in.
   assert_eq(max_size.name, "MaxSize")
-  assert_eq(max_size.path, "/elsewhere/x.mbt")
+  assert_eq(max_size.path, outside)
   assert_eq(ToJson::to_json(max_size.range), {
     "start": { "line": 0, "col": 0 },
     "end": { "line": 0, "col": 0 },
@@ -931,9 +945,7 @@ async test "parse_symbol_rows strips declaration heads and relativizes paths" {
 
 ///|
 async test "parse_symbol_rows tolerates unparseable output" {
-  guard @pathx.Path("/w").to_absolute() is Some(workspace) else {
-    fail("expected an absolute fixture workspace")
-  }
+  let workspace = @pathx.Path(".").resolve()
   assert_eq(parse_symbol_rows("", workspace).length(), 0)
   assert_eq(parse_symbol_rows("No symbols found", workspace).length(), 0)
   assert_eq(parse_symbol_rows("{\"not\":\"an array\"}", workspace).length(), 0)

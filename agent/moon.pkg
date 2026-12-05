@@ -35,7 +35,6 @@ import {
   "moonbitlang/openseek/agent_tool",
   "moonbitlang/openseek/agent_tool/bgjobs",
   "moonbitlang/openseek/agent_tool/job_wait",
-  "moonbitlang/openseek/agent_tool/job_output",
   "moonbitlang/openseek/agent_tool/finish",
   "moonbitlang/core/async/process",
   "moonbitlang/openseek/agent_runtime",

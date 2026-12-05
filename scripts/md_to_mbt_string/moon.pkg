@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/argparse",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
   "moonbitlang/openseek-scripts/internal/markdown_comments",
 }
 

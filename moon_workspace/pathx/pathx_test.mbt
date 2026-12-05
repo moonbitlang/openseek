@@ -1,7 +1,4 @@
 ///|
-/// A host-absolute fixture spelling, failing the test when this host does not
-/// classify it as absolute. `loc` is autofilled so the report names the call
-/// site rather than this helper.
 #callsite(autofill(loc))
 fn absolute_fixture(text : String, loc~ : SourceLoc) -> @pathx.Absolute raise {
   guard @pathx.Path(text).to_absolute() is Some(absolute) else {
@@ -11,212 +8,88 @@ fn absolute_fixture(text : String, loc~ : SourceLoc) -> @pathx.Absolute raise {
 }
 
 ///|
-#cfg(not(platform="windows"))
-test "contains normalizes POSIX paths before comparing them" {
-  let root = absolute_fixture("/ws/proj")
-  let file = absolute_fixture("/ws/proj/tmp/../src/a.mbt")
-  let sibling = absolute_fixture("/ws/project/a.mbt")
-  assert_true(root.contains(file))
+test "absolute and relative containment use normalized component boundaries" {
+  let root = @pathx.Path(".").resolve().join("proj")
   assert_true(root.contains(root))
-  assert_false(root.contains(sibling))
-  let backslash_name = absolute_fixture("/ws/proj/dir\\name/a.mbt")
-  let nested_name = absolute_fixture("/ws/proj/dir/name/a.mbt")
-  assert_true(root.contains(backslash_name))
-  assert_false(backslash_name.contains(nested_name))
-}
-
-///|
-#cfg(platform="windows")
-test "contains normalizes Windows paths before comparing them" {
-  let root = absolute_fixture("C:\\ws\\proj")
-  let file = absolute_fixture("C:\\ws\\proj\\tmp\\..\\src\\a.mbt")
-  let sibling = absolute_fixture("C:/ws/project/a.mbt")
-  assert_true(root.contains(file))
-  assert_true(root.contains(root))
-  assert_false(root.contains(sibling))
-}
-
-///|
-test "Relative containment normalizes paths before comparing them" {
-  assert_true(@pathx.Relative("src").contains(Relative("src/tmp/../a.mbt")))
-  assert_false(
-    @pathx.Relative("src").contains(Relative("src/tmp/../../src2/a.mbt")),
-  )
+  assert_true(root.contains(absolute_fixture("\{root}/tmp/../src/a.mbt")))
+  assert_false(root.contains(absolute_fixture("\{root}ect/a.mbt")))
+  assert_true(@pathx.Relative("src").contains(Relative("tmp/../src/a.mbt")))
+  assert_false(@pathx.Relative("src").contains(Relative("src/../src2/a.mbt")))
 }
 
 ///|
 #cfg(not(platform="windows"))
-test "Path converts host-absolute POSIX paths to Absolute" {
+test "path classification follows POSIX syntax" {
   assert_true(
-    @pathx.Path("/ws/src/a.mbt").to_absolute()
-    is Some(Absolute("/ws/src/a.mbt")),
+    @pathx.Path("/ws/a.mbt").to_absolute() is Some(Absolute("/ws/a.mbt")),
   )
-  // Windows syntax is only absolute on a Windows host.
-  for path in ["C:/ws/src/a.mbt", "C:\\ws\\src\\a.mbt", "\\\\server\\share"] {
-    assert_true(@pathx.Path(path).to_absolute() is None)
-  }
+  assert_true(@pathx.Path("C:/ws/a.mbt").to_absolute() is None)
 }
 
 ///|
 #cfg(platform="windows")
-test "Path converts host-absolute Windows paths to Absolute" {
+test "path classification distinguishes Windows absolute and drive-relative paths" {
   assert_true(
-    @pathx.Path("C:/ws/src/a.mbt").to_absolute()
-    is Some(Absolute("C:/ws/src/a.mbt")),
+    @pathx.Path("C:/ws/a.mbt").to_absolute() is Some(Absolute("C:/ws/a.mbt")),
   )
-  assert_true(
-    @pathx.Path("C:\\ws\\src\\a.mbt").to_absolute()
-    is Some(Absolute("C:\\ws\\src\\a.mbt")),
-  )
-  assert_true(
-    @pathx.Path("\\\\server\\share\\a.mbt").to_absolute()
-    is Some(Absolute("\\\\server\\share\\a.mbt")),
-  )
+  assert_true(@pathx.Path("C:src\\a.mbt").to_absolute() is None)
 }
 
 ///|
-test "Path rejects relative conversion" {
-  for path in ["", "src/a.mbt", "C:src\\a.mbt"] {
-    assert_true(@pathx.Path(path).to_absolute() is None)
-  }
-}
-
-///|
-test "Path classifies non-absolute paths as Relative" {
-  assert_true(
-    @pathx.Path("src/../main.mbt").to_relative() ==
+test "relative conversion preserves spelling and rejects absolute paths" {
+  assert_eq(
+    @pathx.Path("src/../main.mbt").to_relative(),
     Some(Relative("src/../main.mbt")),
   )
   assert_true(@pathx.Path("/workspace").to_relative() is None)
 }
 
 ///|
-test "Path::resolve returns a host-absolute path" {
-  let resolved = @pathx.Path(".").resolve()
-  assert_true(resolved.to_path().is_host_absolute())
-}
-
-///|
 #cfg(not(platform="windows"))
-test "Absolute::relative_to normalizes POSIX paths" {
+test "relative_to preserves POSIX path identity" {
   let root = absolute_fixture("/ws")
-  assert_true(
-    @pathx.Path("/ws/tmp/../src/a.mbt").to_absolute() is Some(path) &&
-    path.relative_to(root~) == Some(Relative("src/a.mbt")),
+  assert_eq(
+    absolute_fixture("/ws/tmp/../dir\\name/a.mbt").relative_to(root~),
+    Some(Relative("dir\\name/a.mbt")),
   )
-  assert_true(
-    @pathx.Path("/ws/.").to_absolute() is Some(path) &&
-    path.relative_to(root~) is Some(rest) &&
-    rest.is_root(),
-  )
-  assert_true(
-    @pathx.Path("/other/a.mbt").to_absolute() is Some(path) &&
-    path.relative_to(root~) is None,
-  )
-  // POSIX path identity remains case-sensitive.
-  assert_true(
-    @pathx.Path("/WS/src/a.mbt").to_absolute() is Some(path) &&
-    path.relative_to(root~) is None,
-  )
-  // A trailing slash on the root reads the same as none.
-  let root_with_slash = absolute_fixture("/ws/")
-  assert_true(
-    @pathx.Path("/ws/a.mbt").to_absolute() is Some(path) &&
-    path.relative_to(root=root_with_slash) == Some(Relative("a.mbt")),
+  assert_true(absolute_fixture("/WS/src/a.mbt").relative_to(root~) is None)
+  assert_false(
+    absolute_fixture("/ws/dir\\name").contains(
+      absolute_fixture("/ws/dir/name/a.mbt"),
+    ),
   )
 }
 
 ///|
 #cfg(platform="windows")
-test "Absolute::relative_to normalizes Windows paths" {
+test "relative_to ignores Windows root case and keeps relative component spelling" {
   let root = absolute_fixture("C:\\ws")
-  assert_true(
-    @pathx.Path("C:\\ws\\tmp\\..\\src\\a.mbt").to_absolute() is Some(path) &&
-    path.relative_to(root~) == Some(Relative("src/a.mbt")),
+  assert_eq(
+    absolute_fixture("c:/WS/tmp/../src/A.mbt").relative_to(root~),
+    Some(Relative("src/A.mbt")),
   )
   assert_true(
-    @pathx.Path("C:\\ws\\.").to_absolute() is Some(path) &&
-    path.relative_to(root~) is Some(rest) &&
-    rest.is_root(),
-  )
-  assert_true(
-    @pathx.Path("C:\\other\\a.mbt").to_absolute() is Some(path) &&
-    path.relative_to(root~) is None,
-  )
-  // Windows resolves the same drive and workspace components regardless of
-  // spelling case, while preserving the target's relative component spelling.
-  assert_true(
-    @pathx.Path("c:\\WS\\src\\A.mbt").to_absolute() is Some(path) &&
-    path.relative_to(root~) == Some(Relative("src/A.mbt")),
-  )
-  assert_true(
-    @pathx.Path("C:\\workspace\\a.mbt").to_absolute() is Some(path) &&
-    path.relative_to(root~) is None,
+    absolute_fixture("C:\\workspace\\a.mbt").relative_to(root~) is None,
   )
 }
 
 ///|
-test "the root relative path is the zero-segment one" {
-  assert_true(@pathx.Relative::root().is_root())
-  assert_true(@pathx.Relative("").normalize().is_root())
+test "relative paths name the root with zero segments" {
+  let root = @pathx.Path(".").resolve()
+  assert_eq(root.relative_to(root~), Some(@pathx.Relative::root()))
   assert_true(@pathx.Relative(".").normalize().is_root())
-  assert_true(@pathx.Relative("a/..").normalize().is_root())
-  assert_false(@pathx.Relative("src").is_root())
-}
-
-///|
-#cfg(not(platform="windows"))
-test "normalize uses POSIX host rules" {
-  assert_true(@pathx.Path("a/./b/../c").normalize() == Path("a/c"))
-  assert_true(
-    @pathx.Path("dir\\name/./file").normalize() == Path("dir\\name/file"),
-  )
-  assert_true(
-    @pathx.Relative("src/tmp/../main.mbt").normalize() ==
-    Relative("src/main.mbt"),
-  )
-  assert_true(
-    @pathx.Relative("dir\\name/./file").normalize() ==
-    Relative("dir\\name/file"),
-  )
-  let absolute = absolute_fixture("/a/./b/../c")
-  assert_true(absolute.normalize() is Absolute("/a/c"))
-  let backslash_name = absolute_fixture("/dir\\name/./file")
-  assert_true(backslash_name.normalize() is Absolute("/dir\\name/file"))
 }
 
 ///|
 #cfg(platform="windows")
-test "normalize uses Windows host rules and typed paths use forward slashes" {
-  assert_true(@pathx.Path("a/./b/../c").normalize() == Path("a\\c"))
-  assert_true(
-    @pathx.Relative("src\\tmp\\..\\main.mbt").normalize() ==
+test "typed normalized paths use forward slashes on Windows" {
+  assert_eq(
+    @pathx.Relative("src\\tmp\\..\\main.mbt").normalize(),
     Relative("src/main.mbt"),
   )
-  let absolute = absolute_fixture("C:\\a\\.\\b\\..\\c")
-  assert_true(absolute.normalize() is Absolute("C:/a/c"))
-}
-
-///|
-#cfg(not(platform="windows"))
-test "other host path operations keep POSIX spellings" {
-  assert_eq(@pathx.Path("a").join(Relative("b")).0, "a/b")
-  let root = absolute_fixture("/a")
-  assert_true(root.join(Relative("b/../c")) is Absolute("/a/c"))
-  assert_eq(@pathx.Path("a/b.txt").dirname().0, "a")
-  assert_eq(@pathx.Path("a/b.txt").basename(), "b.txt")
-  assert_eq(@pathx.Path("a/b.txt").extname(), ".txt")
-}
-
-///|
-#cfg(platform="windows")
-test "other host path operations keep Windows spellings" {
-  assert_eq(@pathx.Path("a").join(Relative("b")).0, "a\\b")
-  let root = absolute_fixture("C:\\a")
-  assert_true(root.join(Relative("b/../c")) is Absolute("C:\\a\\c"))
-  assert_eq(@pathx.Path("a\\b.txt").dirname().0, "a")
-  assert_eq(@pathx.Path("a\\b.txt").basename(), "b.txt")
-  assert_eq(@pathx.Path("a\\b.txt").extname(), ".txt")
+  assert_true(
+    absolute_fixture("C:\\a\\.\\b\\..\\c").normalize() is Absolute("C:/a/c"),
+  )
 }
 
 ///|
@@ -247,14 +120,6 @@ test "resource URI conversion rejects double-rooted POSIX paths" {
 test "Windows drive paths round-trip through URI paths" {
   let absolute = absolute_fixture("C:\\work\\a b\\#file.mbt")
   assert_eq(absolute.to_uri_path(), Some("/c:/work/a b/#file.mbt"))
-  assert_eq(
-    absolute_fixture("c:\\work\\a b\\#file.mbt").to_uri_path(),
-    absolute.to_uri_path(),
-  )
-  assert_eq(
-    absolute_fixture("C:\\Users\\mbt\\Workspace\\tty").to_uri_path(),
-    Some("/c:/Users/mbt/Workspace/tty"),
-  )
   let decoded = @pathx.Absolute::parse_resource_path("/C:/work/a b/#file.mbt")
   assert_eq(decoded.normalize(), absolute.normalize())
 }

@@ -27,8 +27,12 @@ async fn chat_workspace_root_in(
 ) -> @protocol.ChatWorkspaceRoot {
   try {
     let resolved = @fs.realpath(root.to_string()) catch {
-      @os_error.OsError(NotFound, ..) => return Ready(root.resource_path())
-      error => raise error
+      error =>
+        if host_storage_missing(root.to_path(), error) {
+          return Ready(root.resource_path())
+        } else {
+          raise error
+        }
     }
     guard @fs.kind(resolved) is Directory else {
       return Failed("workspace storage path is not a directory")

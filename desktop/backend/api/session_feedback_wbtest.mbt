@@ -1,13 +1,13 @@
 ///|
-#cfg(not(platform="windows"))
 async test "feedback uploads metadata and both complete files from one conversation snapshot" {
   let root = @pathx.Path(@fs.realpath(@fs.tmpdir(prefix="seekmoon-feedback-"))).resolve()
   defer @fs.remove(root.to_string(), recursive=true)
-  let previous = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.to_string())
+  let variable = if @async.platform is Windows { "USERPROFILE" } else { "HOME" }
+  let previous = @sys.get_env_var(variable)
+  @sys.set_env_var(variable, root.to_string())
   defer (match previous {
-    Some(value) => @sys.set_env_var("HOME", value)
-    None => @sys.unset_env_var("HOME")
+    Some(value) => @sys.set_env_var(variable, value)
+    None => @sys.unset_env_var(variable)
   })
   let workspace = root.join("project")
   @fs.mkdir(workspace.to_string())

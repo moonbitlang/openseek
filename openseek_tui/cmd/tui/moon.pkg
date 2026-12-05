@@ -25,7 +25,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/encoding/percent",
   "moonbitlang/core/env",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
 }
 
 import {

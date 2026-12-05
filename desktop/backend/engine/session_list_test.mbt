@@ -1,13 +1,17 @@
 ///|
-#cfg(not(platform="windows"))
 async test "live and archived listings read stores without an engine executable" {
   let dir = @fs.tmpdir(prefix="openseek-direct-list-")
   defer @fs.remove(dir, recursive=true)
-  let previous = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", dir)
+  let home_variable = if @async.platform is Windows {
+    "USERPROFILE"
+  } else {
+    "HOME"
+  }
+  let previous = @sys.get_env_var(home_variable)
+  @sys.set_env_var(home_variable, dir)
   defer (match previous {
-    Some(value) => @sys.set_env_var("HOME", value)
-    None => @sys.unset_env_var("HOME")
+    Some(value) => @sys.set_env_var(home_variable, value)
+    None => @sys.unset_env_var(home_variable)
   })
   let workspace = dir + "/project"
   let broken = dir + "/broken"
@@ -48,8 +52,10 @@ async test "live and archived listings read stores without an engine executable"
     ),
   )
   @fs.mkdir(workspace + "/.openseek/sessions/husk", recursive=true)
-  // Keep the store listing policy: skip invalid ids without losing good rows.
-  @fs.mkdir(workspace + "/.openseek/sessions/bad\\name", recursive=true)
+  // Only POSIX permits a backslash within a directory name.
+  if !(@async.platform is Windows) {
+    @fs.mkdir(workspace + "/.openseek/sessions/bad\\name", recursive=true)
+  }
   let archive = @store.SessionStore(workspace + "/.openseek/archived")
   archive.create(Session(SessionId("archived"), system_prompt=""))
   archive.set_title(SessionId("archived"), "Archived title")
@@ -282,15 +288,19 @@ async test "live and archived listings read stores without an engine executable"
 }
 
 ///|
-#cfg(not(platform="windows"))
 async fn verify_engine_body_search() -> Unit {
   let dir = @fs.tmpdir(prefix="openseek-engine-body-search-")
   defer @fs.remove(dir, recursive=true)
-  let previous = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", dir)
+  let home_variable = if @async.platform is Windows {
+    "USERPROFILE"
+  } else {
+    "HOME"
+  }
+  let previous = @sys.get_env_var(home_variable)
+  @sys.set_env_var(home_variable, dir)
   defer (match previous {
-    Some(value) => @sys.set_env_var("HOME", value)
-    None => @sys.unset_env_var("HOME")
+    Some(value) => @sys.set_env_var(home_variable, value)
+    None => @sys.unset_env_var(home_variable)
   })
   let workspace = dir + "/project"
   let retired_root = dir + "/retired_chats"

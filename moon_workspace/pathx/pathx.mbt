@@ -27,10 +27,13 @@ pub fn Path::join(self : Path, child : Relative) -> Path {
 }
 
 ///|
+/// Failure to obtain the current directory when a path depends on it.
+pub using @path {type ResolveError}
+
+///|
 /// Resolve this spelling against the current working directory using the
-/// current host's path rules. The path library guarantees that the result is
-/// absolute, so this conversion does not need an optional result.
-pub fn Path::resolve(self : Path) -> Absolute {
+/// current host's path rules. Raises if that directory is needed but unavailable.
+pub fn Path::resolve(self : Path) -> Absolute raise ResolveError {
   Absolute(@path.Path(self.0).resolve().to_string())
 }
 
@@ -60,8 +63,9 @@ pub fn Path::is_host_absolute(self : Path) -> Bool {
 }
 
 ///|
-/// The current-host relative path from `base` to this path.
-pub fn Path::relative(self : Path, base~ : Path) -> Path {
+/// The current-host relative path from `base` to this path. Raises if either
+/// spelling needs the current directory and it is unavailable.
+pub fn Path::relative(self : Path, base~ : Path) -> Path raise ResolveError {
   Path(@path.Path(self.0).relative(base=Path(base.0)).to_string())
 }
 
@@ -305,10 +309,13 @@ pub fn Absolute::contains(self : Absolute, path : Absolute) -> Bool {
 /// when they are the same directory, `Some(Relative("a/b"))` for a
 /// descendant, `None` for anything outside. Dot segments and redundant
 /// separators are resolved using the host's path rules, including Windows'
-/// case-insensitive drive and component comparison. The `None` forces callers
-/// to decide what a path outside the workspace means instead of letting an
-/// absolute string flow on as if it were relative.
-pub fn Absolute::relative_to(self : Absolute, root~ : Absolute) -> Relative? {
+/// case-insensitive drive and component comparison. A Windows drive-less
+/// rooted spelling may still need the current directory; failure to get it
+/// raises `ResolveError` rather than returning `None`.
+pub fn Absolute::relative_to(
+  self : Absolute,
+  root~ : Absolute,
+) -> Relative? raise ResolveError {
   // `@path.Path::relative` owns the platform comparison rules. In particular,
   // its Windows implementation folds path-component case before finding the
   // common prefix; comparing our slash-normalized strings here would reject a
@@ -318,11 +325,15 @@ pub fn Absolute::relative_to(self : Absolute, root~ : Absolute) -> Relative? {
     // Windows returns the absolute target when roots/drives differ.
     return None
   }
-  let relative = relative.normalize()
-  if relative.0 == ".." || relative.0.has_prefix("../") {
+  let relative = if @path.sep == '\\' {
+    relative.0.replace_all(old="\\", new="/")
+  } else {
+    relative.0
+  }
+  if relative == ".." || relative.has_prefix("../") {
     None
   } else {
-    Some(relative)
+    Some(Relative(relative))
   }
 }
 

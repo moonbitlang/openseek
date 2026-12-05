@@ -47,6 +47,7 @@ pub async fn serve(
   on_ready? : (String) -> Unit,
 ) -> Unit {
   let server = @moonback.listen(dual_stack=false, port=port.to_uint16())
+  let bound_port = server.local_addr().port
   let proxy = {
     upstream,
     bundle,
@@ -55,11 +56,11 @@ pub async fn serve(
         Relay(relay) => relay
         Demo => DefaultRelay
       },
-      port=server.addr.port(),
+      port=bound_port.to_int(),
     ),
   }
   if on_ready is Some(on_ready) {
-    on_ready("http://127.0.0.1:\{server.addr.port()}")
+    on_ready("http://127.0.0.1:\{bound_port}")
   }
   let app = @moonback.App(Module(ctx => proxy.install(ctx)))
   defer app.close()
@@ -101,7 +102,7 @@ fn Proxy::install(self : Proxy, ctx : @moonback.ModuleContext) -> Unit raise {
 /// The entry document at an application path. It names its resources with
 /// root-absolute `/assets/` paths, so it is served unchanged at any route.
 async fn Proxy::send_document(self : Proxy, res : @moonback.Responder) -> Unit {
-  let html = @fs.read_file("\{self.bundle}/index.html").text() catch {
+  let html = @fs.read_text("\{self.bundle}/index.html") catch {
     error => {
       if @xlog.error(category="console_proxy") is Some(event) {
         event

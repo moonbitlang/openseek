@@ -30,7 +30,7 @@ pub fn Relative::is_root(self : Relative) -> Bool {
 /// Normalize dot segments and redundant separators with URI/POSIX rules.
 /// A backslash remains an ordinary path character.
 pub fn Relative::normalize(self : Relative) -> Relative {
-  let normalized = @posix.Path(self.0).normalize().0
+  let normalized = @common.Posix::normalize(self.0)
   if normalized == "." {
     Relative::root()
   } else {

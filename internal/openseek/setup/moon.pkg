@@ -10,7 +10,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
   "moonbitlang/core/async/process",
   "moonbitlang/openseek/prompt",
   "moonbitlang/openseek/agent_session/store",

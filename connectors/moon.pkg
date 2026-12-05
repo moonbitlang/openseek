@@ -3,7 +3,7 @@ import {
   "moonbitlang/openseek/agent_skill",
   "moonbitlang/openseek/mcp/config",
   "moonbitlang/openseek/mcp/oauth",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",

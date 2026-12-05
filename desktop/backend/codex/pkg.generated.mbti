@@ -4,6 +4,7 @@ package "openseek_desktop/backend/codex"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
+  "moonbitlang/core/path/error",
   "moonbitlang/moon_workspace/pathx",
   "moonbitlang/openseek/jsonrpc",
 }
@@ -46,7 +47,7 @@ pub fn CodexSettings::default() -> Self
 type ProjectCatalog
 pub fn ProjectCatalog::ProjectCatalog() -> Self
 pub async fn ProjectCatalog::annotate(Self, @json.Json) -> @json.Json
-pub fn ProjectCatalog::main_project(Self, String) -> String?
+pub fn ProjectCatalog::main_project(Self, String) -> String? raise @error.ResolveError
 
 type StdioTransport
 pub fn StdioTransport::close(Self) -> Unit

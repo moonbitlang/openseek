@@ -18,7 +18,7 @@ They never fall back to the working directory or command-line arguments.
 Supported targets:
 
 - **Native:** uses the toolchain's `moonbit_rt_get_current_exe` hook and derives
-  its directory with `moonbitlang/x/path`. Failures preserve `errno` or the
+  its directory with `moonbitlang/core/path`. Failures preserve `errno` or the
   Windows last-error code.
 - **Linear Wasm:** requires moonrun's `moonbitlang/core` imports
   `env/current_exe` and `env/current_exe_dir`. These identify the loaded Wasm

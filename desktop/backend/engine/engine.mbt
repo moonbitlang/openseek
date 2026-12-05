@@ -3401,7 +3401,7 @@ async test "record move waits for readers across pump replacement" {
 }
 
 ///|
-fn pump_test_config(session : String) -> RunConfig {
+fn pump_test_config(session : String) -> RunConfig raise @pathx.ResolveError {
   {
     system_prompt: None,
     content: Content([Text("test")]),

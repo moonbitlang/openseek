@@ -87,7 +87,7 @@ async fn ProjectCatalog::resolve(
 pub fn ProjectCatalog::main_project(
   self : ProjectCatalog,
   cwd : String,
-) -> String? {
+) -> String? raise @pathx.ResolveError {
   let requested = @pathx.Absolute::parse_resource_path(cwd.trim().to_owned()) catch {
     InvalidResourcePath => return None
   }
