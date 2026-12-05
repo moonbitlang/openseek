@@ -46,7 +46,7 @@ pub fn copy_button(
           return @cmd.none
         }
         @clipboard.copy(
-          @clipboard.Text(source),
+          Text(source),
           copied=@cmd.custom_cmd(_ => {
             copy_button_feedback(
               button,

@@ -74,7 +74,7 @@ pub fn DiagramRenderers::refresh(
       let renderer = match language {
         "mermaid" =>
           MarkdownDiagramRenderer::Mermaid(
-            @editor_viewer.MermaidDiagram(
+            MermaidDiagram(
               element,
               source,
               dark_mode~,
