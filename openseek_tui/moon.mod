@@ -7,10 +7,10 @@ import {
   "moonbitlang/openseek@0.8.4",
   "moonbitlang/openseek_protocol@0.5.0",
   "moonbit-community/displaytext@0.1.7",
-  "moonbit-community/tty@0.6.2",
+  "moonbit-community/tty@0.8.0",
   "moonbitlang/async@0.22.11",
   "bobzhang/open_in_browser@0.1.3",
-  "moonbitlang/x@0.5.9",
+  "moonbitlang/x@0.5.10",
 }
 
 readme = "README.md"

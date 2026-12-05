@@ -3,8 +3,8 @@ name = "moonbitlang/openseek_connectors"
 version = "0.1.0"
 
 import {
-  "moonbitlang/openseek@0.8.2",
-  "moonbitlang/x@0.5.9",
+  "moonbitlang/openseek@0.8.4",
+  "moonbitlang/x@0.5.10",
 }
 
 license = "Apache-2.0"
