@@ -56,6 +56,7 @@ fn render_markdown(
     let doc = @cmark.Doc::from_string(
       source,
       strict=false,
+      cjk_friendly=true,
       math_delimiters=Both,
     )
     let render = MarkdownRender::{

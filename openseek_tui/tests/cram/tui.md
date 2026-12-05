@@ -9,10 +9,10 @@ free-form positional). The engine it spawns is, by default, the pinned
 stub for it and never launch a real engine.
 
 These commands are offline: they exercise the argument parser, engine-usability
-preflight, and terminal-open failures before the terminal UI starts. A sidecar
-stub makes the terminal failure deterministic even when the test runner has a
-controlling terminal, so the suite needs no API key, no TTY, and makes no
-network calls.
+preflight, and terminal-open failures before the terminal UI starts. The
+terminal-open examples use Linux's `setsid --wait` to run without a controlling
+terminal, even when the test runner has one. The suite needs no API key or TTY
+and makes no network calls.
 
 ## Help Banner
 
@@ -121,12 +121,8 @@ $ sh <<'EOF'
 > if [ "\$1" = "--version" ]; then echo "openseek 0.9.0"; fi
 > exit 0
 > ENGINE
-> cat > "$bin/tty-sidecar" <<'SIDECAR'
-> #!/bin/sh
-> printf '\203\027\000\000\000no controlling terminal'
-> SIDECAR
-> chmod +x "$bin/fake-engine" "$bin/tty-sidecar"
-> if env DEEPSEEK=test-key TTY_SIDECAR="$bin/tty-sidecar" openseek_tui.exe --engine "$bin/fake-engine" > "$bin/stdout" 2> "$bin/stderr"; then echo exit-zero; else echo exit-non-zero; fi
+> chmod +x "$bin/fake-engine"
+> if env DEEPSEEK=test-key setsid --wait openseek_tui.exe --engine "$bin/fake-engine" > "$bin/stdout" 2> "$bin/stderr"; then echo exit-zero; else echo exit-non-zero; fi
 > cat "$bin/args"
 > rm -rf "$bin"
 > EOF
@@ -141,28 +137,23 @@ With no `--engine`, `openseek_tui` runs `moonx moonbitlang/openseek@<version>`,
 the release this module is compiled against, so the engine always speaks the
 protocol the UI expects. A stub `moonx` on `PATH` records its arguments: the
 preflight passes the pinned coordinate plus `--help`, then the launch tries to
-open the controlling terminal, proving the handoff. A stub tty sidecar reports
-an open failure so this example never takes over the test runner's terminal.
-Its reply is a sidecar error frame: tag `0x83`, a 23-byte payload length, and
-the message `no controlling terminal`.
+open the controlling terminal. Running in a new session makes that open fail,
+so this example never takes over the test runner's terminal. The native tty
+backend reports the operating system error on stderr.
 
 ```mooncram
 $ sh <<'EOF'
 > bin=$(mktemp -d)
 > printf '#!/bin/sh\necho "$@" >> "%s/args"\nexit 0\n' "$bin" > "$bin/moonx"
-> cat > "$bin/tty-sidecar" <<'SIDECAR'
-> #!/bin/sh
-> printf '\203\027\000\000\000no controlling terminal'
-> SIDECAR
-> chmod +x "$bin/moonx" "$bin/tty-sidecar"
-> if PATH="$bin:$PATH" env DEEPSEEK=test-key TTY_SIDECAR="$bin/tty-sidecar" openseek_tui.exe > "$bin/stdout" 2> "$bin/stderr"; then echo exit-zero; else echo exit-non-zero; fi
+> chmod +x "$bin/moonx"
+> if PATH="$bin:$PATH" env LC_ALL=C DEEPSEEK=test-key setsid --wait openseek_tui.exe > "$bin/stdout" 2> "$bin/stderr"; then echo exit-zero; else echo exit-non-zero; fi
 > cat "$bin/stderr"
 > if test -s "$bin/stdout"; then echo stdout-not-empty; else echo stdout-empty; fi
 > cat "$bin/args"
 > rm -rf "$bin"
 > EOF
 exit-non-zero
-error: moonbit-community/tty/internal/sidecar.SidecarError.SidecarError
+error: @tty.open(): "/dev/tty": No such device or address
 stdout-empty
 moonbitlang/openseek@0.8.4 --help
 ```

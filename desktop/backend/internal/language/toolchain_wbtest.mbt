@@ -1,86 +1,81 @@
 ///|
-#cfg(not(platform="windows"))
+async fn check_fixture_command(
+  command : String,
+  args : Array[String],
+  env? : Map[String, String],
+) -> Unit {
+  let result = @processx.collect_output_no_stdin(
+    command,
+    args,
+    inherit_env=false,
+    extra_env?=env,
+  )
+  assert_eq(result.exit_code, 0, msg=result.stderr_text())
+  assert_eq(result.stdout_text().trim().to_owned(), "selected-toolchain")
+}
+
+///|
 async test "language and semantic tools execute the explicit host toolchain" {
   let root = @pathx.Path(@fs.tmpdir(prefix="host-toolchain-")).resolve()
   defer @fs.remove(root.to_string(), recursive=true)
+  let windows = @async.platform is Windows
+  let platform = if windows { "windows-x64" } else { "linux-x64" }
+  let suffix = if windows { ".exe" } else { "" }
   let seed = root.join("explicit seed")
   let runtime = root.join("runtime")
-  let payload = runtime.join("toolchains/moonbit/linux-x64")
-  @fs.mkdir(seed.to_string(), recursive=true)
-  @fs.write_text(
-    seed.join(".openseek-moonbit-seed-version").to_string(),
-    "fixture",
-    create_mode=CreateOrTruncate,
-  )
+  let payload = runtime.join("toolchains/moonbit").join(platform)
+  let marker = seed.join(".openseek-moonbit-seed-version").to_string()
+  @fs.mkdir(seed.to_string())
+  @fs.write_text(marker, "fixture")
   for
     name in [
-      "bin/moon", "bin/moonc", "lib/core/_build/native/release/bundle/prelude/prelude.mi",
+      "bin/moonc" + suffix,
+      "lib/core/_build/native/release/bundle/prelude/prelude.mi",
       "lib/core/_build/wasm-gc/release/bundle/prelude/prelude.mi",
     ] {
-    let file = payload.join(name)
-    @fsx.ensure_dir(file.to_path().dirname())
+    let file = payload.join(name).to_path()
+    @fs.mkdir(file.dirname().to_string(), recursive=true)
+    @fs.write_text(file.to_string(), "")
+  }
+  let moon = payload.join("bin/moon" + suffix).to_string()
+  let args = if windows {
+    // Native Windows process creation requires a real executable, not a script named .exe.
+    guard @env.get_env_var("SystemRoot") is Some(system_root) else {
+      fail("SystemRoot is required to find the fixture executable")
+    }
+    let cmd = @pathx.Path(system_root).join("System32/cmd.exe").to_string()
+    @fs.write_binary(moon, @fs.read_binary(cmd))
+    ["/d", "/c", "echo", "selected-toolchain"]
+  } else {
     @fs.write_text(
-      file.to_string(),
+      moon,
       "#!/bin/sh\nprintf 'selected-toolchain'\n",
-      create_mode=CreateOrTruncate,
       permission=0o755,
     )
+    []
   }
   @fs.write_text(
     payload.join(".openseek-moonbit-bundle-version").to_string(),
     "version=fixture",
-    create_mode=CreateOrTruncate,
   )
-  guard @moonbit.bundled_source(
-      platform="linux-x64",
-      host_platform="Linux-x86_64",
-      seed_dir=seed.to_string(),
-    )
-    is Some(source) else {
-    fail("test fixture seed marker is missing")
-  }
+  let source : @moonbit.ToolchainSource = Bundled(platform~, seed_dir=seed)
   let cli = toolchain_config(
     "unbundled-engine",
     Some(runtime.to_path()),
     source,
   )
-  let expected = payload.join("bin/moon").to_string()
-  assert_eq(cli.command, expected)
-  let result = @processx.collect_output_no_stdin(
-    cli.command,
-    [],
-    inherit_env=false,
-    extra_env?=cli.env,
-  )
-  let code = result.exit_code
-  assert_eq(code, 0)
-  assert_eq(result.stdout_text(), "selected-toolchain")
+  assert_eq(cli.command, moon)
+  check_fixture_command(cli.command, args, env?=cli.env)
   let provider = @moonbit.MoonxProvider(
     engine="unbundled-engine",
     runtime_dir=Some(runtime.to_path()),
     source~,
   )
-  let env : Map[String, String] = {
-    "MOON_HOME": "registry-home",
-    "PATH": "/unrelated",
-  }
-  let selected = provider.resolve(env~)
-  assert_eq(selected.command, payload.join("bin/moonx").to_string())
-  assert_eq(selected.environment["MOON_HOME"], "registry-home")
-  let result = @processx.collect_output_no_stdin(
-    selected.command,
-    @search.moongrep_args([]),
-    inherit_env=false,
-    extra_env=selected.environment,
-  )
-  let code = result.exit_code
-  assert_eq(code, 0)
-  assert_eq(result.stdout_text(), "selected-toolchain")
-  // Reuse the prepared payload and the moonx alias without replacing either.
-  let again = provider.resolve(env~)
-  assert_eq(again.command, selected.command)
-  // A selected seed that disappears must not fall back to this machine's moon.
-  @fs.remove(seed.join(".openseek-moonbit-seed-version").to_string())
+  let selected = provider.resolve(env={ "MOON_HOME": "registry-home" })
+  assert_eq(selected.command, payload.join("bin/moonx" + suffix).to_string())
+  assert_eq(selected.environment.get("MOON_HOME"), Some("registry-home"))
+  check_fixture_command(selected.command, args, env=selected.environment)
+  @fs.remove(marker)
   try
     toolchain_config("unbundled-engine", Some(runtime.to_path()), source)
   catch {

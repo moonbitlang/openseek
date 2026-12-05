@@ -73,6 +73,7 @@ pub fn parent_dir(path : String) -> String? {
   // so the parent is the root itself rather than "".
   match normalized.rev_split_once("/") {
     Some(([], _)) => Some("/")
+    Some((dir, _)) if dir.length() == 2 && dir[1] == ':' => Some("\{dir}/")
     Some((dir, _)) => Some(dir.to_owned())
     None => Some(".")
   }

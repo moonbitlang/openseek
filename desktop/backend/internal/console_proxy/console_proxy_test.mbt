@@ -5,13 +5,13 @@
 /// until `bye`, which it answers with application close code 4001.
 async fn fake_relay(
   server : @http.Server,
-  seen : Array[@http.Request],
+  seen : Array[@http.RequestHeader],
   verifiers : Array[String],
 ) -> Unit {
-  let origin = "http://127.0.0.1:\{server.addr.port()}"
+  let origin = "http://127.0.0.1:\{server.local_addr().port}"
   @async.with_task_group(group => {
     for ;; {
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       group.spawn_bg(allow_failure=true, () => {
         defer conn.close()
         let request = conn.read_request()
@@ -27,12 +27,12 @@ async fn fake_relay(
             },
             cookies=[Cookie("relay_session", "secret")],
           )
-          conn.write(body)
+          conn.text.write(body)
           conn.end_response()
         }
         match request.path {
           "/v2/devices" => respond(200, "{\"devices\":[]}")
-          "/v2/echo?x=1" => respond(201, conn.read_all().text())
+          "/v2/echo?x=1" => respond(201, conn.text.read_all())
           "/v2/redirect" => {
             conn.send_response(302, "Found", extra_headers={
               "Location": "\{origin}/v2/devices",
@@ -42,7 +42,7 @@ async fn fake_relay(
             conn.end_response()
           }
           "/v2/auth/account/exchange" => {
-            guard conn.read_all().json()
+            guard @json.parse(conn.text.read_all())
               is { "code": String("c1"), "code_verifier": String(verifier), .. } else {
               respond(400, "{}")
               return
@@ -56,7 +56,7 @@ async fn fake_relay(
             let ws = @websocket.from_http_server(request, conn)
             defer ws.close()
             for ;; {
-              let text = ws.recv().read_all().text()
+              let text = ws.recv().text.read_all()
               if text == "bye" {
                 ws.send_close(code=Other(4001), reason="done")
                 return
@@ -74,20 +74,20 @@ async fn fake_relay(
 ///|
 async fn with_bundle(body : async (String) -> Unit) -> Unit {
   let root = @fs.tmpdir(prefix="openseek-console-proxy-")
-  defer @fs.rmdir(root, recursive=true)
-  @fs.write_file(
+  defer @fs.remove(root, recursive=true)
+  @fs.write_text(
     "\{root}/index.html",
     "<!doctype html><html><head><title>t</title></head></html>",
   )
   @fs.mkdir("\{root}/assets")
-  @fs.write_file("\{root}/assets/frontend.js", "void 0")
-  @fs.write_file("\{root}/sw.js", "void 0")
+  @fs.write_text("\{root}/assets/frontend.js", "void 0")
+  @fs.write_text("\{root}/sw.js", "void 0")
   body(root)
 }
 
 ///|
 async fn start_proxy(
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
   upstream : @console_proxy.Upstream,
   bundle : String,
 ) -> String {
@@ -104,8 +104,8 @@ async fn start_proxy(
 async test "the proxy serves the bundle and forwards relay traffic as a bearer client" {
   with_bundle(bundle => {
     let relay_server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let relay = "http://127.0.0.1:\{relay_server.addr.port()}"
-    let seen : Array[@http.Request] = []
+    let relay = "http://127.0.0.1:\{relay_server.local_addr().port}"
+    let seen : Array[@http.RequestHeader] = []
     let verifiers : Array[String] = []
     @async.with_task_group(group => {
       group.spawn_bg(no_wait=true, () => {
@@ -131,7 +131,7 @@ async test "the proxy serves the bundle and forwards relay traffic as a bearer c
       let (missing, _) = @http.get(origin + "/missing.js")
       assert_eq(missing.code, 404)
       // Bodies, methods, queries and statuses pass through unchanged.
-      let (echo, echoed) = @http.post(origin + "/v2/echo?x=1", "{\"a\":1}")
+      let (echo, echoed) = @http.post_text(origin + "/v2/echo?x=1", "{\"a\":1}")
       assert_eq(echo.code, 201)
       assert_eq(echoed.text(), "{\"a\":1}")
       // API requests keep the page's bearer and lose its cookies and origin.
@@ -157,7 +157,7 @@ async test "the proxy serves the bundle and forwards relay traffic as a bearer c
       )
       defer ws.close()
       ws.send_text("hi")
-      assert_eq(ws.recv().read_all().text(), "relay:hi")
+      assert_eq(ws.recv().text.read_all(), "relay:hi")
       ws.send_text("bye")
       let closed = try ws.recv() catch {
         @websocket.ConnectionClosed(code, _) => Some(code)
@@ -174,8 +174,8 @@ async test "the proxy serves the bundle and forwards relay traffic as a bearer c
 async test "sign-in runs the relay's loopback exchange once and hands the page its account" {
   with_bundle(bundle => {
     let relay_server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let relay = "http://127.0.0.1:\{relay_server.addr.port()}"
-    let seen : Array[@http.Request] = []
+    let relay = "http://127.0.0.1:\{relay_server.local_addr().port}"
+    let seen : Array[@http.RequestHeader] = []
     let verifiers : Array[String] = []
     @async.with_task_group(group => {
       group.spawn_bg(no_wait=true, () => {
@@ -241,7 +241,7 @@ async test "demo mode answers the roster for a signed-in page and nothing else" 
       guard body.json() is { "devices": [_, _], .. } else {
         fail("expected two demo devices")
       }
-      let (ticket, _) = @http.post(
+      let (ticket, _) = @http.post_text(
         origin + "/v2/devices/demo-mac/connect-ticket",
         "",
       )

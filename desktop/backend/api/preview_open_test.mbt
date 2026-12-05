@@ -1,5 +1,4 @@
 ///|
-#cfg(not(platform="windows"))
 async test "Local preview tool uses its caller's workspace and only acknowledges opening" {
   home_env_test_lock.acquire()
   defer home_env_test_lock.release()
@@ -7,15 +6,9 @@ async test "Local preview tool uses its caller's workspace and only acknowledges
     @fs.realpath(@fs.tmpdir(prefix="seekmoon-preview-tools-")),
   ).resolve()
   defer @fs.remove(root.to_string(), recursive=true)
-  let previous = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.to_string())
-  defer (match previous {
-    Some(value) => @sys.set_env_var("HOME", value)
-    None => @sys.unset_env_var("HOME")
-  })
-  let workspace = root.join("project")
-  @fs.mkdir(workspace.to_string())
-  ignore(@workspaces.add(workspace.to_string(), _ => ()))
+  let restore_env = override_host_tools_env(root)
+  defer restore_env()
+  let workspace = host_tools_test_workspace(root)
   let dir = workspace.join(".openseek/sessions/caller")
   @fs.mkdir(dir.to_string(), recursive=true)
   @fs.write_text(
@@ -23,7 +16,7 @@ async test "Local preview tool uses its caller's workspace and only acknowledges
     "{\"version\":1,\"id\":\"caller\",\"system_prompt\":\"\"}\n",
   )
   let server = @mcp.Server([], version="test")
-  let state = @api.ApiState(engine="unused", host_mcp=server)
+  let state = host_tools_test_state(server)
   let requests : @async.Queue[@protocol.PreviewOpenRequest] = Queue(
     kind=Blocking(16),
   )

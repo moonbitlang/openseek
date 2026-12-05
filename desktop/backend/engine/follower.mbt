@@ -1242,7 +1242,9 @@ async test "one Load control message answers a bounded request batch" {
 }
 
 ///|
-fn follower_state_fixture(session : String) -> SessionFollower {
+fn follower_state_fixture(
+  session : String,
+) -> SessionFollower raise @pathx.ResolveError {
   let root : @pathx.Absolute = @pathx.Path("/tmp/follower-state-fixture").resolve()
   {
     session,

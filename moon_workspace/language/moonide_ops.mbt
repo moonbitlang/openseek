@@ -53,23 +53,15 @@ fn MoonIdeQuery::args(
 }
 
 ///|
-/// Resolve an already-absolute physical path below `workspace` to the CLI's
-/// normalized relative form. Normalizing before the containment check closes
-/// lexical `..` escapes; the async owner additionally canonicalizes both paths
-/// with `realpath` before calling this helper.
+/// A Moon IDE result must name a descendant, not the root directory itself.
 fn moonide_relative_path(
-  workspace : @pathx.Absolute,
-  absolute : String,
-) -> String? {
-  let candidate = @pathx.Path(absolute)
-  guard candidate.is_host_absolute() else { return None }
-  let root = workspace.normalize()
-  let candidate = candidate.normalize()
-  guard candidate.to_absolute() is Some(candidate) else { return None }
+  root : @pathx.Absolute,
+  candidate : @pathx.Absolute,
+) -> @pathx.Relative? raise @pathx.ResolveError {
   guard candidate.relative_to(root~) is Some(relative) && !relative.is_root() else {
     return None
   }
-  Some(relative.0)
+  Some(relative)
 }
 
 ///|
@@ -314,17 +306,17 @@ fn moonide_client_path(
   physical_result : String,
   stdlib_root? : @pathx.Absolute,
 ) -> String? raise {
-  guard moonide_relative_path(physical_workspace, physical_result)
-    is Some(relative) else {
+  guard @pathx.Path(physical_result).to_absolute() is Some(candidate) else {
+    return None
+  }
+  guard moonide_relative_path(physical_workspace, candidate) is Some(relative) else {
     guard stdlib_root is Some(root) &&
-      moonide_relative_path(root, physical_result) is Some(_) else {
+      moonide_relative_path(root, candidate) is Some(_) else {
       return None
     }
-    return @pathx.Path(physical_result)
-      .to_absolute()
-      .map(path => path.resource_path())
+    return Some(candidate.resource_path())
   }
-  Some(lexical_workspace.join(Relative(relative)).normalize().resource_path())
+  Some(lexical_workspace.join(relative).resource_path())
 }
 
 ///|
@@ -514,123 +506,103 @@ test "Moon IDE commands use relative one-based locations without a shell" {
 }
 
 ///|
-test "Moon IDE relative paths normalize in-root paths and reject escapes" {
-  let workspace = @pathx.Path("/workspace").resolve()
-  assert_eq(
-    moonide_relative_path(workspace, "/workspace/src/../main.mbt"),
-    Some("main.mbt"),
-  )
-  assert_true(moonide_relative_path(workspace, "/outside/main.mbt") is None)
-  assert_true(
-    moonide_relative_path(workspace, "/workspace/../../outside.mbt") is None,
-  )
-  assert_true(moonide_relative_path(workspace, "relative.mbt") is None)
-  assert_true(moonide_relative_path(workspace, "/workspace") is None)
-}
-
-///|
-test "Moon IDE parser expands ranges before physical security filtering" {
-  let workspace = @pathx.Path("/workspace").resolve()
+test "Moon IDE parser expands valid ranges and skips malformed rows" {
+  let workspace = @pathx.Path(".").resolve().join("workspace")
+  let a = workspace.join("src/a.mbt")
+  let b = workspace.join("src/b.mbt")
   let reply = parse_moonide_output(
     (
-      #|[
-      #|  {"path":"/workspace/src/a.mbt","range":"2:3-4:5","is_test":true},
-      #|  {"path":"src/b.mbt","range":"7:8-7:12","is_test":false},
-      #|  {"path":"/other/c.mbt","range":"1:1-1:2"},
-      #|  {"path":"../escape.mbt","range":"1:1-1:2"},
-      #|  {"path":"/workspace/bad.mbt","range":"0:1-1:2"},
-      #|  {"path":"/workspace/reversed.mbt","range":"3:4-2:1"},
-      #|  {"path":"/workspace/invalid-test.mbt","range":"1:1-1:2","is_test":"true"},
-      #|  {"path":"/workspace/missing-range.mbt"}
-      #|]
+      $|[
+      $|  {"path":\{Json(a.to_string()).stringify()},"range":"2:3-4:5","is_test":true},
+      $|  {"path":"src/b.mbt","range":"7:8-7:12","is_test":false},
+      $|  {"path":"bad.mbt","range":"0:1-1:2"},
+      $|  {"path":"reversed.mbt","range":"3:4-2:1"},
+      $|  {"path":"invalid-test.mbt","range":"1:1-1:2","is_test":"true"},
+      $|  {"path":"missing-range.mbt"}
+      $|]
     ),
     workspace,
   )
-  assert_eq(ToJson::to_json(reply), {
-    "locations": [
-      {
-        "path": "/workspace/src/a.mbt",
-        "is_test": true,
-        "start_line": 2,
-        "start_column": 3,
-        "end_line": 4,
-        "end_column": 5,
-      },
-      {
-        "path": "/workspace/src/b.mbt",
-        "is_test": false,
-        "start_line": 7,
-        "start_column": 8,
-        "end_line": 7,
-        "end_column": 12,
-      },
-      {
-        "path": "/other/c.mbt",
-        "start_line": 1,
-        "start_column": 1,
-        "end_line": 1,
-        "end_column": 2,
-      },
-      {
-        "path": "/escape.mbt",
-        "start_line": 1,
-        "start_column": 1,
-        "end_line": 1,
-        "end_column": 2,
-      },
-    ],
+  let locations = reply.locations.map(location => {
+    guard moonide_client_path(workspace, workspace, location.path) is Some(path) else {
+      fail("expected a path beneath the workspace: \{location.path}")
+    }
+    { ..location, path, }
   })
+  assert_eq(ToJson::to_json(locations), [
+    {
+      "path": a.resource_path(),
+      "is_test": true,
+      "start_line": 2,
+      "start_column": 3,
+      "end_line": 4,
+      "end_column": 5,
+    },
+    {
+      "path": b.resource_path(),
+      "is_test": false,
+      "start_line": 7,
+      "start_column": 8,
+      "end_line": 7,
+      "end_column": 12,
+    },
+  ])
   assert_true(parse_moonide_output("null", workspace).locations.is_empty())
 }
 
 ///|
 test "physical Moon IDE results keep the supplied lexical root identity" {
-  let lexical = @pathx.Path("/attached/project-link").resolve()
-  let physical = @pathx.Path("/private/projects/project").resolve()
+  let base = @pathx.Path(".").resolve()
+  let lexical = base.join("attached/project-link")
+  let physical = base.join("private/projects/project")
   assert_eq(
-    moonide_client_path(
-      lexical, physical, "/private/projects/project/src/main.mbt",
-    ),
-    Some("/attached/project-link/src/main.mbt"),
+    moonide_client_path(lexical, physical, "\{physical}/src/../main.mbt"),
+    Some(lexical.join("main.mbt").resource_path()),
   )
-  assert_true(
-    moonide_client_path(lexical, physical, "/private/projects/other/main.mbt")
-    is None,
-  )
-  assert_true(
-    moonide_client_path(lexical, physical, "/private/projects/project") is None,
-  )
+  for
+    path in [
+      "\{physical}/../other/main.mbt",
+      physical.to_string(),
+      "relative.mbt",
+    ] {
+    assert_true(moonide_client_path(lexical, physical, path) is None)
+  }
 }
 
 ///|
 test "Moon IDE CodeLens parser keeps reference actions and converts compact ranges" {
+  let base = @pathx.Path(".").resolve()
+  let main_path = base.join("workspace/src/main.mbt").normalize().to_string()
+  let literal = base.join("workspace/src/a%20 b.mbt").normalize().to_string()
+  let main_json = Json(main_path).stringify()
+  let forged = Json(base.join("forged/source.mbt").to_string()).stringify()
   let reply = parse_moonide_codelens_output(
     (
-      #|[
-      #|  {
-      #|    "range":"2:3-2:8",
-      #|    "command":{"title":"Local: 2 references","command":"moonbit.action.goToLocations","arguments":["/workspace/src/main.mbt","2:5-2:5",[
-      #|      {"path":"/workspace/src/main.mbt","range":"3:4-3:9","is_test":true},
-      #|      {"path":"/workspace/src/a%20 b.mbt","range":"1:1-1:2"},
-      #|      {"path":"https://example.invalid/leak.mbt","range":"1:1-1:2"},
-      #|      {"path":"file:///workspace/old.mbt","range":"1:1-1:2"},
-      #|      {"path":"relative.mbt","range":"1:1-1:2"},
-      #|      {"path":"","range":"1:1-1:2"}
-      #|    ]]}
-      #|  },
-      #|  {
-      #|    "range":"5:1-5:4",
-      #|    "command":{"title":"Outside","command":"moonbit.executeReferenceProvider","arguments":["/forged/source.mbt","5:2-5:2"]}
-      #|  },
-      #|  {
-      #|    "range":"1:1-1:2",
-      #|    "command":{"title":"Run","command":"moonbit.run","arguments":[]}
-      #|  },
-      #|  {
-      #|    "range":"0:1-1:2",
-      #|    "command":{"title":"Bad","command":"moonbit.executeReferenceProvider","arguments":["/workspace/src/main.mbt","1:1-1:1"]}
-      #|  }
-      #|]
+      $|[
+      $|  {
+      $|    "range":"2:3-2:8",
+      $|    "command":{"title":"Local: 2 references","command":"moonbit.action.goToLocations","arguments":[\{main_json},"2:5-2:5",[
+      $|      {"path":\{main_json},"range":"3:4-3:9","is_test":true},
+      $|      {"path":\{Json(literal).stringify()},"range":"1:1-1:2"},
+      $|      {"path":"https://example.invalid/leak.mbt","range":"1:1-1:2"},
+      $|      {"path":"file:///workspace/old.mbt","range":"1:1-1:2"},
+      $|      {"path":"relative.mbt","range":"1:1-1:2"},
+      $|      {"path":"","range":"1:1-1:2"}
+      $|    ]]}
+      $|  },
+      $|  {
+      $|    "range":"5:1-5:4",
+      $|    "command":{"title":"Outside","command":"moonbit.executeReferenceProvider","arguments":[\{forged},"5:2-5:2"]}
+      $|  },
+      $|  {
+      $|    "range":"1:1-1:2",
+      $|    "command":{"title":"Run","command":"moonbit.run","arguments":[]}
+      $|  },
+      $|  {
+      $|    "range":"0:1-1:2",
+      $|    "command":{"title":"Bad","command":"moonbit.executeReferenceProvider","arguments":[\{main_json},"1:1-1:1"]}
+      $|  }
+      $|]
     ),
   )
   assert_eq(ToJson::to_json(reply), {
@@ -646,7 +618,7 @@ test "Moon IDE CodeLens parser keeps reference actions and converts compact rang
           "position": { "line": 1, "character": 4 },
           "locations": [
             {
-              "path": "/workspace/src/main.mbt",
+              "path": main_path,
               "is_test": true,
               "start_line": 3,
               "start_column": 4,
@@ -654,7 +626,7 @@ test "Moon IDE CodeLens parser keeps reference actions and converts compact rang
               "end_column": 9,
             },
             {
-              "path": "/workspace/src/a%20 b.mbt",
+              "path": literal,
               "start_line": 1,
               "start_column": 1,
               "end_line": 1,
@@ -680,6 +652,7 @@ test "Moon IDE CodeLens parser keeps reference actions and converts compact rang
 
 ///|
 test "Moon IDE CodeLens compact ranges reject invalid coordinates and non-point anchors" {
+  let path = @pathx.Path(".").resolve().join("main.mbt").to_string()
   for
     raw in [
       "", "1:2", "0:1-1:2", "1:0-1:2", "2:1-1:2", "1:3-1:2", "1:1-2147483648:1",
@@ -688,10 +661,7 @@ test "Moon IDE CodeLens compact ranges reject invalid coordinates and non-point 
     assert_true(parse_moonide_codelens_range(Json(raw)) is None)
     assert_true(parse_moonide_codelens_position(Json(raw)) is None)
     assert_true(
-      parse_moonide_codelens_location({
-        "path": "/workspace/main.mbt",
-        "range": Json(raw),
-      })
+      parse_moonide_codelens_location({ "path": path, "range": Json(raw) })
       is None,
     )
   }
@@ -726,7 +696,6 @@ test "Moon IDE CodeLens parser rejects malformed documents" {
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "Moon IDE CodeLens canonicalization drops symlink targets outside the workspace" {
   let root = @fs.tmpdir(prefix="openseek-codelens-root-")
   let outside = @fs.tmpdir(prefix="openseek-codelens-outside-")
@@ -743,7 +712,7 @@ async test "Moon IDE CodeLens canonicalization drops symlink targets outside the
     "fn secret {}",
     create_mode=CreateOrTruncate,
   )
-  @fs.symlink(target="\{outside}/secret.mbt", "\{root}/src/link.mbt")
+  @fs.symlink(target=outside, "\{root}/src/link")
   let physical_root = @fs.realpath(root)
   guard @pathx.Path(root).to_absolute() is Some(lexical_workspace) &&
     @pathx.Path(physical_root).to_absolute() is Some(physical_workspace) else {
@@ -768,7 +737,7 @@ async test "Moon IDE CodeLens canonicalization drops symlink targets outside the
           },
           {
             is_test: None,
-            path: "\{root}/src/link.mbt",
+            path: "\{root}/src/link/secret.mbt",
             start_line: 1,
             start_column: 1,
             end_line: 1,

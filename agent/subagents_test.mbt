@@ -1,5 +1,6 @@
 ///|
 /// A scripted child that reports `{"answer": "the answer"}` for its request.
+#cfg(not(platform="windows"))
 let reporting_child : String =
   #|read line
   #|while [ $# -gt 0 ]; do

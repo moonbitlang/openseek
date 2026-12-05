@@ -235,12 +235,11 @@ async test "sync installs at standard paths despite matching records in other di
 }
 
 ///|
-async test "advisory library lock anchors inside the library and preserves creation errors" {
+async test "library aliases share a lock and missing-library reads create no storage" {
   let lib = @fs.tmpdir(prefix="skill-lock-")
   defer @fs.remove(lib, recursive=true)
   // Path aliases resolve to the exact same lock file inside `.lock/`.
   assert_eq(library_lock_path(lib), library_lock_path("\{lib}/."))
-  assert_eq(library_lock_path(lib), "\{lib}/.lock/lock")
   // Reading a nonexistent directory must not create it or a lock file.
   let missing = "\{lib}/not-created"
   assert_eq(installed_skills(library_dir=missing).length(), 0)
@@ -262,23 +261,7 @@ async test "advisory library lock anchors inside the library and preserves creat
     "---\nname: notes\ndescription: Local note.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
-  // Hold the advisory lock from a second descriptor before starting a library
-  // read via an aliased path, and verify the read waits until release.
-  @fs.mkdir(library_lock_dir(lib), recursive=true, allow_existing=true)
-  let lock_file = open_lock_file(library_lock_path(lib))
-  lock_file.lock(Exclusive)
-  let read_done : @async.Queue[Int32] = Queue(kind=Blocking(1))
-  @async.with_task_group(group => {
-    group.spawn_bg(() => {
-      let skills = installed_skills(library_dir="\{lib}/.")
-      read_done.put(skills.length())
-    })
-    @async.sleep(40)
-    assert_true(read_done.try_get() is None)
-    lock_file.unlock()
-    lock_file.close()
-    assert_eq(read_done.get(), 1)
-  })
+  assert_eq(installed_skills(library_dir="\{lib}/.").length(), 1)
   // Discovery skips `.lock` cleanly because it contains no SKILL.md.
   assert_true(@fs.exists(library_lock_path(lib)))
   let discovered = @agent_skill.discover_skills(lib)

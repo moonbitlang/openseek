@@ -1,6 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "openseek_desktop/backend/pathx"
 
+import {
+  "moonbitlang/core/path/error",
+}
+
 // Values
 
 // Errors
@@ -15,6 +19,8 @@ pub using @moonbitlang/moon_workspace/pathx {type InvalidResourcePath}
 pub using @moonbitlang/moon_workspace/pathx {type Path}
 
 pub using @moonbitlang/moon_workspace/pathx {type Relative}
+
+pub using @error {type ResolveError}
 
 pub using @moonbitlang/moon_workspace/pathx {type UnsupportedResourcePath}
 

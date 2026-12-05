@@ -31,7 +31,6 @@ priv enum WaitWake {
 ///|
 /// A real process held by stdin EOF, with a scripted model. Release is driven
 /// after the wait call is durably recorded, not by a wall-clock sleep.
-#cfg(not(platform="windows"))
 async fn exercise_job_wait(wake : WaitWake) -> Unit {
   @async.with_timeout(10000, () => {
     @async.with_task_group(group => {
@@ -44,8 +43,8 @@ async fn exercise_job_wait(wake : WaitWake) -> Unit {
       defer input.close()
       defer release.close()
       let id = jobs.start(
-        program="/bin/cat",
-        args=[],
+        program="node",
+        args=["-e", "process.stdin.pipe(process.stdout)"],
         command="gated result",
         stdin=Shared(input),
       )
@@ -55,7 +54,7 @@ async fn exercise_job_wait(wake : WaitWake) -> Unit {
         wait_call_payload("finish", { "answer": "processed" }),
       ]
       guard goal_check_test_server(group, bodies, responses) is Some(url) else {
-        return
+        fail("could not bind the job_wait test server")
       }
       let ready : @async.Queue[Unit] = Queue(kind=Unbounded)
       let mut saved = @agent_session.Session(
@@ -144,20 +143,7 @@ async fn exercise_job_wait(wake : WaitWake) -> Unit {
             assert_true(bodies[1].contains("JOB-COMPLETE"))
             assert_true(bodies[1].contains("job_completed"))
             assert_true(bodies[1].contains("exit=0"))
-            let output_tools = @agent_tool.Tools([@job_output.definition(jobs)])
-            let output = @agent_tool.execute_tool_call(
-              AgentToolCall(
-                ToolCall(
-                  id="read-result",
-                  name="job_output",
-                  arguments="{\"job_id\":\"\{id}\"}",
-                ),
-              ),
-              output_tools,
-            )
-            assert_true(
-              output is Respond(out) && out.content.contains("RESULT"),
-            )
+            assert_eq(jobs.read_output(id), Some("RESULT\n"))
           }
           UserInput => {
             assert_true(bodies[1].contains("NEW-DIRECTION"))
@@ -169,7 +155,10 @@ async fn exercise_job_wait(wake : WaitWake) -> Unit {
             assert_true(bodies[1].contains("user_input"))
             assert_true(jobs.snapshot(id) is Some(job) && job.status is Running)
           }
-          Stop => assert_true(bodies[1].contains("stopped"))
+          Stop => {
+            assert_true(bodies[1].contains("stopped"))
+            assert_false(bodies[1].contains("JOB-COMPLETE"))
+          }
           Cancel => ()
         }
         assert_eq(
@@ -187,31 +176,26 @@ async fn exercise_job_wait(wake : WaitWake) -> Unit {
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "job_wait completion resumes the same turn with its notice" {
   exercise_job_wait(Complete)
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "job_wait user input resumes without stopping its job" {
   exercise_job_wait(UserInput)
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "job_wait requested stop wakes without a completion notice" {
   exercise_job_wait(Stop)
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "job_wait cancellation seals the turn without another model request" {
   exercise_job_wait(Cancel)
 }
 
 ///|
-#cfg(not(platform="windows"))
 async fn exercise_plain_finish(existing : Bool) -> Unit {
   @async.with_task_group(group => {
     let runtime = @agent_runtime.AgentRuntime()
@@ -222,8 +206,8 @@ async fn exercise_plain_finish(existing : Bool) -> Unit {
     defer release.close()
     async fn start_job() -> Unit {
       let _ = jobs.start(
-        program="/bin/cat",
-        args=[],
+        program="node",
+        args=["-e", "process.stdin.resume()"],
         command="long lived server",
         stdin=Shared(input),
       )
@@ -242,7 +226,7 @@ async fn exercise_plain_finish(existing : Bool) -> Unit {
         on_request=() => if !existing && bodies.length() == 1 { start_job() },
       )
       is Some(url) else {
-      return
+      fail("could not bind the live-job test server")
     }
     let result = @agent.run_turn_in_scope(
       runtime~,
@@ -282,19 +266,16 @@ async fn exercise_plain_finish(existing : Bool) -> Unit {
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "plain text with a new job asks for a decision and explicit finish is respected" {
   exercise_plain_finish(false)
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "a preexisting server does not add a finish reminder to a later turn" {
   exercise_plain_finish(true)
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "a user goal notice wakes job_wait without becoming a user message" {
   exercise_job_wait(GoalChange)
 }
@@ -311,7 +292,7 @@ async test "job_wait unknown ids return a tool error and let the model recover" 
         final_answer_payload("recovered"),
       ])
       is Some(url) else {
-      return
+      fail("could not bind the job_wait test server")
     }
     let result = @agent.run_turn_in_scope(
       runtime~,
@@ -341,7 +322,7 @@ async test "job_wait in the last model step records an error rather than waiting
         wait_call_payload("job_wait", { "job_ids": ["bg-1"] }),
       ])
       is Some(url) else {
-      return
+      fail("could not bind the job_wait test server")
     }
     let result = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
@@ -404,7 +385,7 @@ async test "mixed job_wait batch returns an error and executes the following too
     }
     guard goal_check_test_server(group, bodies, [payload.stringify()])
       is Some(url) else {
-      return
+      fail("could not bind the job_wait test server")
     }
     let result = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),

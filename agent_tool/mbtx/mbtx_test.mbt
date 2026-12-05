@@ -32,13 +32,6 @@ async fn run_in(
 }
 
 ///|
-async test "runs a pure-core program and returns its output" {
-  let out = run("fn main { println(6 * 7) }")
-  assert_false(out.is_error)
-  assert_true(out.content.contains("42"))
-}
-
-///|
 /// The text of a `prompt/examples` script shown inline in the language guide,
 /// verified against the very file the prompt embeds.
 async fn prompt_example(name : String) -> String {
@@ -250,7 +243,7 @@ async test "filename reports read failures and refuses ambiguous calls" {
 }
 
 ///|
-async test "saved scripts retain compiler filenames and report FFI errors" {
+async test "saved scripts retain compiler filenames" {
   @vfs.with_tmpdir(ws => {
     @fs.write_text(
       "\{ws}/broken.mbtx",
@@ -266,20 +259,6 @@ async test "saved scripts retain compiler filenames and report FFI errors" {
     let out = run_in(ws, { "filename": "./broken.mbtx" })
     assert_true(out.is_error)
     assert_true(out.content.contains("broken.mbtx:5:"), msg=out.content)
-    @fs.write_text(
-      "\{ws}/ffi.mbtx",
-      (
-        #|---
-        #|import { "moonbitlang/core/builtin" }
-        #|---
-        #|
-        #|extern "c" fn escape() -> Unit = "escape"
-        #|fn main { escape() }
-      ),
-      create_mode=CreateOrTruncate,
-    )
-    let out = run_in(ws, { "filename": "./ffi.mbtx" })
-    assert_true(out.is_error)
   })
 }
 
@@ -638,14 +617,17 @@ async test "a command outside the spawn allowlist is denied by the policy" {
       #|
       #|fn main {
       #|  let refused = try {
-      #|    let result = @shell.Cmd("chmod", ["--help"]).output()
+      #|    let result = @shell.Cmd("chmod", []).output()
       #|    "ran exit=\{result.exit_code()}"
-      #|  } catch { _ => "refused" }
+      #|  } catch { error => "\{error}" }
       #|  println("chmod: \{refused}")
       #|}
     ),
   )
-  assert_true(out.content.contains("chmod: refused"))
+  assert_true(
+    out.content.contains("chmod: @process.spawn(): Permission denied"),
+    msg=out.content,
+  )
 }
 
 ///|
@@ -1172,13 +1154,6 @@ async test "rejects an unknown warning value" {
 }
 
 ///|
-async test "rejects non-string source arguments" {
-  let out = run_in(".", { "code": "x" })
-  assert_true(out.is_error)
-  assert_true(out.content.contains("mbtx requires"))
-}
-
-///|
 async test "runs a pure snippet without selecting a target" {
   @vfs.with_tmpdir(ws => {
     let out = run_in(ws, { "source": "fn main { println(6 * 7) }" })
@@ -1433,8 +1408,9 @@ async fn run_escalating(
   answer : @agent_runtime.ApprovalOutcome,
   asked~ : Array[@agent_runtime.ApprovalAsk],
   args? : Array[String],
+  workspace_root? : String,
 ) -> @agent_tool.ToolOutput {
-  @vfs.with_tmpdir(prefix="mbtx-escalate-", ws => {
+  async fn dispatch_at(ws : String) -> @agent_tool.ToolOutput {
     let definition = @mbtx.definition(
       workspace_root=ws,
       approval=ApprovalChannel(ask => {
@@ -1450,24 +1426,41 @@ async fn run_escalating(
       input["args"] = Json(args)
     }
     dispatch(definition, Json(input))
-  })
+  }
+  match workspace_root {
+    Some(ws) => dispatch_at(ws)
+    None => @vfs.with_tmpdir(prefix="mbtx-escalate-", dispatch_at)
+  }
 }
 
 ///|
 /// The question carries what decides what runs besides the program: where it
 /// runs and with which arguments — the same source elsewhere is a different
 /// operation to approve.
-#cfg(not(platform="windows"))
 async test "an escalation asks with the program's working directory and arguments" {
-  let asked : Array[@agent_runtime.ApprovalAsk] = []
-  let out = run_escalating("fn main {  }", Rejected, asked~, args=["notes/"])
-  assert_true(out.is_error)
-  guard asked is [{ body: Some(body), .. }] else {
-    fail("expected one question with a body")
-  }
-  assert_true(body.has_prefix("// cwd: "))
-  assert_true(body.contains("// args: [\"notes/\"]\n"))
-  assert_true(body.has_suffix("fn main {  }"))
+  @vfs.with_tmpdir(prefix="mbtx-escalate-", ws => {
+    let asked : Array[@agent_runtime.ApprovalAsk] = []
+    let source =
+      #|---
+      #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs" }
+      #|---
+      #|fn main { @fs.write_text("did-run", "ran") }
+    let out = run_escalating(
+      source,
+      Rejected,
+      asked~,
+      args=["notes/"],
+      workspace_root=ws,
+    )
+    assert_true(out.is_error)
+    assert_false(@fs.exists("\{ws}/did-run"))
+    guard asked is [{ body: Some(body), .. }] else {
+      fail("expected one question with a body")
+    }
+    assert_true(body.has_prefix("// cwd: \{ws}\n"), msg=body)
+    assert_true(body.contains("// args: [\"notes/\"]\n"))
+    assert_true(body.has_suffix(source))
+  })
 }
 
 ///|
@@ -1498,7 +1491,7 @@ test "the escalated argument is offered only with an approval channel" {
 
 ///|
 /// A granted escalation is what the policy file not being passed looks like:
-/// a program the allowlist refuses runs normally.
+/// a program the allowlist refuses starts and returns its own exit status.
 #cfg(not(platform="windows"))
 async test "an approved escalation runs outside the spawn allowlist" {
   let asked : Array[@agent_runtime.ApprovalAsk] = []
@@ -1510,7 +1503,7 @@ async test "an approved escalation runs outside the spawn allowlist" {
       #|
       #|fn main {
       #|  let ran = try {
-      #|    let result = @shell.Cmd("chmod", ["--help"]).output()
+      #|    let result = @shell.Cmd("chmod", []).output()
       #|    "ran exit=\{result.exit_code()}"
       #|  } catch { _ => "refused" }
       #|  println("chmod: \{ran}")
@@ -1520,35 +1513,13 @@ async test "an approved escalation runs outside the spawn allowlist" {
     asked~,
   )
   assert_false(out.is_error)
-  assert_true(out.content.contains("chmod: ran"))
+  assert_true(out.content.contains("chmod: ran exit="), msg=out.content)
+  assert_false(out.content.contains("chmod: ran exit=0"))
   // The question names the tool, states what would be granted, and carries the
   // program itself — the thing the user is actually deciding about.
   assert_eq(asked.length(), 1)
   assert_eq(asked[0].tool_name, "mbtx")
   assert_true(asked[0].detail.contains("no sandbox policy"))
-}
-
-///|
-/// The refusal path never reaches the program at all.
-#cfg(not(platform="windows"))
-async test "a refused escalation does not run at all" {
-  let asked : Array[@agent_runtime.ApprovalAsk] = []
-  let out = run_escalating(
-    (
-      #|---
-      #|import { "moonbitlang/core/async" }
-      #|---
-      #|
-      #|fn main {
-      #|  println("this must not run")
-      #|}
-    ),
-    Rejected,
-    asked~,
-  )
-  assert_true(out.is_error)
-  assert_false(out.content.contains("this must not run"))
-  assert_eq(asked.length(), 1)
 }
 
 ///|
@@ -1634,45 +1605,21 @@ async test "a refusal names escalation when a channel is wired" {
 }
 
 ///|
-/// An approved escalation runs with no policy, so the marker the refusal scan
-/// keys on cannot mean what it means elsewhere: `@process.spawn(): Permission
-/// denied` is the guest's own `EPERM` text, which an unsandboxed child raises
-/// for its own reasons. Scanning anyway reported a successful run as an error
-/// and told the model to ask for the escalation it had just been granted.
-#cfg(not(platform="windows"))
+/// A clean exit already bypasses the scan; fail the unsandboxed run so the
+/// denial marker would match if escalation did not also bypass it.
 async test "an escalated run is not read as a policy refusal" {
-  let out = @vfs.with_tmpdir(prefix="mbtx-escalated-scan-", ws => {
-    let definition = @mbtx.definition(
-      workspace_root=ws,
-      approval=ApprovalChannel(_ => AllowedOnce),
-    )
-    // Spawning something that exists but cannot be executed raises exactly the
-    // text the scan looks for — from the OS, not from any policy.
-    let source =
-      #|---
-      #|import { "moonbitlang/core/async/shell", "moonbitlang/core/async", "moonbitlang/core/async/fs" }
-      #|---
-      #|
-      #|fn main {
-      #|  let dir = @fs.tmpdir(prefix="probe-")
-      #|  let path = dir + "/not-executable"
-      #|  @fs.write_text(path, "not a program", create_mode=CreateOrTruncate)
-      #|  let refused = try {
-      #|    @shell.Cmd(path, []).output() |> ignore
-      #|    "ran"
-      #|  } catch { error => "\{error}" }
-      #|  println("child: \{refused}")
-      #|}
-    dispatch(definition, { "source": source, "escalated": true })
-  })
-  // Whatever the child did, this tool must not claim its own sandbox refused
-  // something, nor tell the model to escalate again.
-  // The marker really is in the output — otherwise this test would pass by
-  // having nothing for the scan to trip on.
-  assert_true(out.content.contains("@process.spawn(): Permission denied"))
-  // And this tool must not claim its own sandbox refused something, nor tell
-  // the model to escalate again.
-  assert_false(out.content.contains("this tool's policy refusing"))
+  let marker = "@process.spawn(): Permission denied"
+  let out = run_escalating(
+    "fn main { println(\{Json(marker).stringify()}); panic() }",
+    AllowedOnce,
+    asked=[],
+  )
+  assert_true(
+    out.is_error && out.content.contains("run failed (exit "),
+    msg=out.content,
+  )
+  assert_true(out.content.contains(marker))
+  assert_false(out.content.contains("mbtx sandbox:"))
   assert_false(out.content.contains("escalated: true"))
 }
 

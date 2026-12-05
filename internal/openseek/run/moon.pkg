@@ -24,7 +24,7 @@ import {
   "moonbitlang/core/async/stdio",
   "moonbitlang/openseek/agent_session/store",
   "moonbitlang/core/json",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
   "moonbitlang/core/async/process",
   "bobzhang/open_in_browser",
   "moonbitlang/core/encoding/percent",

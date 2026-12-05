@@ -33,44 +33,6 @@ async fn poll_bg_terminal(bg : @bgjobs.BgJobRuntime, id : String) -> Unit {
 }
 
 ///|
-/// Poll until the job's captured output contains `needle`, with a budget of
-/// 400 x 25ms. Replaces fixed sleeps: moonx startup is ~100ms warm
-/// and unbounded cold, so a flat delay would flake.
-async fn poll_bg_output(
-  bg : @bgjobs.BgJobRuntime,
-  id : String,
-  needle : String,
-) -> Unit {
-  for _ in 0..<400 {
-    if bg.read_output(id) is Some(o) && o.contains(needle) {
-      break
-    }
-    @async.sleep(25)
-  }
-}
-
-///|
-#skip("flaky: moonbitlang/async 0.22.x raises EAGAIN on a spurious process-read wake-up; unskip after bumping to a release with moonbitlang/async#634")
-async test "job_output returns a running job's output and status" {
-  @async.with_task_group(group => {
-    let bg = @bgjobs.BgJobRuntime(AgentTaskScope(group))
-    let id = bg.start(
-      program="moonx",
-      args=[CLI_SH, "-c", "printf hi; sleep 30"],
-      command="job",
-      description="Collect progress",
-    )
-    poll_bg_output(bg, id, "hi")
-    let output = run_job_output(bg, { "job_id": id })
-    assert_false(output.is_error)
-    assert_true(output.content.contains("hi"))
-    assert_true(output.content.contains("running"))
-    assert_eq(output.brief, Some("job \{id} (running): Collect progress"))
-    let _ = bg.stop(id)
-  })
-}
-
-///|
 async test "job_output reports a finished job's exit code" {
   @async.with_task_group(group => {
     let bg = @bgjobs.BgJobRuntime(AgentTaskScope(group))
@@ -111,30 +73,6 @@ async test "job_output preserves a present but empty image result after completi
     assert_true(output.content.has_prefix("hello\n<system>"))
     assert_true(output.content.has_suffix("</system>"))
     assert_true(output.images.is_empty())
-  })
-}
-
-///|
-async test "job_output windows a large job's output and notes truncation" {
-  @async.with_task_group(group => {
-    let dir = @fs.tmpdir(prefix="openseek-test-")
-    let bg = @bgjobs.BgJobRuntime(AgentTaskScope(group), spill_dir=dir)
-    let id = bg.start(
-      program="moonx",
-      args=[CLI_SEQ, "1", "20000"],
-      command="seq",
-      max_output_chars=100,
-    )
-    poll_bg_terminal(bg, id)
-    let output = run_job_output(bg, { "job_id": id })
-    // Bounded to the window, with truncation metadata, but still showing the
-    // recent (tail) output — here the end of the sequence.
-    assert_true(output.content.contains("truncated=true"))
-    assert_true(output.content.contains("20000"))
-    assert_true(output.content.char_length() < 80000)
-    @fs.remove(dir, recursive=true) catch {
-      _ => ()
-    }
   })
 }
 
@@ -199,32 +137,6 @@ async test "job_output reads the result after explicit completion waiting" {
     assert_false(output.is_error)
     assert_true(output.content.contains("WAITED-OK"))
     assert_true(output.content.contains("exit=0"))
-  })
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "job_output returns before a gated job can complete" {
-  @async.with_timeout(5000, () => {
-    @async.with_task_group(group => {
-      let bg = @bgjobs.BgJobRuntime(AgentTaskScope(group))
-      let (input, release) = @process.write_to_process()
-      defer input.close()
-      defer release.close()
-      let id = bg.start(
-        program="/bin/cat",
-        args=[],
-        command="gate",
-        stdin=Shared(input),
-      )
-      // Completion is impossible until after the read returns. No elapsed-time
-      // assertion or sleep-based race is needed to prove it does not wait.
-      let output = run_job_output(bg, { "job_id": id })
-      assert_false(output.is_error)
-      assert_true(output.content.contains("running"))
-      release.close()
-      bg.wait_any([id])
-    })
   })
 }
 
@@ -310,8 +222,7 @@ async test "rewritten display and footer agree while offsets still address raw o
 }
 
 ///|
-#cfg(not(platform="windows"))
-async test "a running handoff completes a partial rewrite after an intervening poll" {
+async test "job_output reads a partial rewrite without waiting for the handed-off job" {
   @async.with_timeout(10000, () => {
     @async.with_task_group(group => {
       let dir = @fs.tmpdir(prefix="openseek-rewrite-handoff-")
@@ -321,8 +232,10 @@ async test "a running handoff completes a partial rewrite after an intervening p
       defer input.close()
       defer release.close()
       let exec = bg.spawn_foreground_retained(
-        "/bin/sh",
-        ["-c", "printf /tmp/sn; cat >/dev/null; printf ippet"],
+        "node",
+        [
+          "-e", "process.stdout.write('/tmp/sn'); process.stdin.on('end', () => process.stdout.write('ippet')).resume();",
+        ],
         None,
         200,
         stdin=Shared(input),
@@ -330,13 +243,19 @@ async test "a running handoff completes a partial rewrite after an intervening p
       while exec.head() != "/tmp/sn" {
         @async.sleep(10)
       }
-      let id = bg.adopt(exec, command="gate", output_rewrites=[
-        ("/tmp/snippet", "source"),
-      ])
+      // Enable classification so the poll exercises both the raw tail read
+      // and the rewritten display while completion is still blocked on EOF.
+      let id = bg.adopt(
+        exec,
+        command="gate",
+        description="Collect progress",
+        output_rewrites=[("/tmp/snippet", "source")],
+        moonrun_policy_active=true,
+      )
       let running = run_job_output(bg, { "job_id": id })
       assert_false(running.is_error)
       assert_true(running.content.has_prefix("/tmp/sn\n<system>"))
-      assert_true(running.content.contains("running"))
+      assert_eq(running.brief, Some("job \{id} (running): Collect progress"))
       release.close()
       bg.wait_any([id])
       let done = run_job_output(bg, { "job_id": id })
@@ -353,13 +272,18 @@ async test "a job with policy disabled does not invent a policy refusal" {
     let bg = @bgjobs.BgJobRuntime::BgJobRuntime(AgentTaskScope(group))
     let id = bg.start(
       program="moonx",
-      args=[CLI_PRINTF, "Sandbox policy blocked file write: example\\n"],
+      args=[
+        CLI_SH,
+        "-c",
+        "printf 'Sandbox policy blocked file write: example\\n'; exit 3",
+      ],
       command="unconfined",
       moonrun_policy_active=false,
     )
     poll_bg_terminal(bg, id)
     let output = run_job_output(bg, { "job_id": id })
-    assert_false(output.is_error)
+    assert_true(output.is_error)
+    assert_true(output.content.contains("exit=3"))
     assert_true(output.content.contains("Sandbox policy blocked"))
     assert_false(output.content.contains("mbtx sandbox:"))
   })
@@ -415,6 +339,7 @@ async test "a terminal job finds a policy refusal before the displayed tail" {
 async test "offset pages through retained output from the start" {
   @async.with_task_group(group => {
     let dir = @fs.tmpdir(prefix="openseek-test-")
+    defer @fs.remove(dir, recursive=true)
     let bg = @bgjobs.BgJobRuntime(AgentTaskScope(group), spill_dir=dir)
     let id = bg.start(
       program="moonx",
@@ -444,7 +369,13 @@ async test "offset pages through retained output from the start" {
     assert_true(bad.is_error)
     // Without offset the tail is still what a poll gets.
     let tail = run_job_output(bg, { "job_id": id })
-    assert_true(tail.content.contains("\n20000\n"))
+    let end = full.char_length()
+    let expected_tail = full.exact_view(
+      start=end - @bgjobs.JobOutputWindow,
+      end~,
+    )
+    assert_true(tail.content.has_prefix(expected_tail.to_owned() + "<system>"))
+    assert_true(tail.content.contains("truncated=true"))
     assert_false(tail.content.contains("window_offset"))
   })
 }

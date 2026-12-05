@@ -12,8 +12,8 @@ stats, or resolves anything on disk.
 
 ## The contract
 
-These properties hold for all seven functions, and the tests below are the
-specification:
+The lexical helpers follow these rules; `resolve` and `resolve_cwd` use the
+host filesystem's path rules when joining a workspace root:
 
 - **No filesystem.** No `stat`, no `realpath`, no symlink resolution. A path
   that does not exist behaves exactly like one that does.
@@ -75,7 +75,7 @@ test "parent_dir stops at the roots" {
   // A relative name's parent is the current directory.
   debug_inspect(@workspace_path.parent_dir("moon.mod"), content="Some(\".\")")
   // Windows drives terminate too, with or without the separator.
-  debug_inspect(@workspace_path.parent_dir("C:/work"), content="Some(\"C:\")")
+  debug_inspect(@workspace_path.parent_dir("C:/work"), content="Some(\"C:/\")")
   debug_inspect(@workspace_path.parent_dir("C:/"), content="None")
   debug_inspect(@workspace_path.parent_dir("C:"), content="None")
 }
@@ -163,7 +163,10 @@ behavior and output text from before workspaces existed.
 ///|
 test "resolve joins relative paths and passes the rest through" {
   inspect(
-    @workspace_path.resolve("/tmp/work", "src/main.mbt"),
+    @workspace_path.resolve("/tmp/work", "src/main.mbt").replace_all(
+      old="\\",
+      new="/",
+    ),
     content="/tmp/work/src/main.mbt",
   )
   // Absolute input is already explicit.
@@ -176,7 +179,10 @@ test "resolve joins relative paths and passes the rest through" {
   inspect(@workspace_path.resolve("", "src/main.mbt"), content="src/main.mbt")
   // Unlike the helpers above, resolve does normalize `.` and `..`.
   inspect(
-    @workspace_path.resolve("/tmp/work", "src/../README.md"),
+    @workspace_path.resolve("/tmp/work", "src/../README.md").replace_all(
+      old="\\",
+      new="/",
+    ),
     content="/tmp/work/README.md",
   )
 }
@@ -192,7 +198,9 @@ test "resolve_cwd maps a missing cwd onto the root" {
   // current-directory behavior and the caller spawns without a cwd.
   debug_inspect(@workspace_path.resolve_cwd(".", None), content="None")
   debug_inspect(
-    @workspace_path.resolve_cwd("/tmp/work", Some("subdir")),
+    @workspace_path.resolve_cwd("/tmp/work", Some("subdir")).map(path => {
+      path.replace_all(old="\\", new="/")
+    }),
     content="Some(\"/tmp/work/subdir\")",
   )
   // An empty cwd is treated as absent, not as a relative path.
@@ -221,7 +229,10 @@ test "a `..` component escapes the root while still looking contained" {
   )
   // `resolve` does normalize, and will happily produce a path outside the root.
   inspect(
-    @workspace_path.resolve("/work", "../etc/passwd"),
+    @workspace_path.resolve("/work", "../etc/passwd").replace_all(
+      old="\\",
+      new="/",
+    ),
     content="/etc/passwd",
   )
   // Normalizing first makes containment answer the real question.

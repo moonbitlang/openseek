@@ -154,9 +154,6 @@ priv struct BgJob {
   // The opaque prepared command is carried from launch so a reader can apply
   // the same source-write-denial detection the foreground path does.
   sandboxed_command : @sandbox.SandboxedCommand?
-  // Preserve the shell policy context that decides whether a standalone
-  // trusted writer is a valid recovery from a sandbox denial.
-  read_only_review : Bool
   // Display-only rewrites carried by the launching tool (for example, mapping
   // a throwaway compiler path back to the submitted source name).
   output_rewrites : Array[(String, String)]
@@ -186,9 +183,8 @@ priv struct BgJob {
 }
 
 ///|
-/// An immutable view of a job's current state. `output` is the inline preview
-/// (the first inline-budget characters); the *full* output — when `over_inline_cap`
-/// — is read with `BgJobRuntime::read_output`.
+/// An immutable view of a job's current state. Use `BgJobRuntime::read_output`
+/// to read the retained output.
 pub struct BgJobSnapshot {
   image_output : ImageOutput?
   data : Json?
@@ -198,19 +194,15 @@ pub struct BgJobSnapshot {
   command : String
   description : String?
   status : BgJobStatus
-  priv output : String
   output_file : String?
   output_persistent : Bool
   output_error : String?
   output_truncated : Bool
-  priv over_inline_cap : Bool
   size : Int32
-  priv exit_code : Int32?
   // Preserved so a reader can match the foreground path's error semantics: mark
   // binary output as an error, and detect a sandboxed source-write denial.
   had_invalid_utf8 : Bool
   sandboxed_command : @sandbox.SandboxedCommand?
-  priv read_only_review : Bool
   output_rewrites : Array[(String, String)]
   moonrun_policy_active : Bool
   // The job was killed by the output-limit watchdog (flooded past the hard cap),
@@ -348,7 +340,6 @@ pub async fn BgJobRuntime::start(
   cwd? : String,
   max_output_chars~ : Int32 = default_max_output_chars,
   sandboxed_command? : @sandbox.SandboxedCommand,
-  read_only_review~ : Bool = false,
   output_rewrites~ : Array[(String, String)] = [],
   moonrun_policy_active~ : Bool = false,
   stdin? : @process.ProcessInput,
@@ -382,7 +373,6 @@ pub async fn BgJobRuntime::start(
     command~,
     description?,
     sandboxed_command?,
-    read_only_review~,
     output_rewrites~,
     moonrun_policy_active~,
     on_terminal=on_end,
@@ -406,7 +396,6 @@ pub async fn BgJobRuntime::adopt(
   command~ : String,
   description? : String,
   sandboxed_command? : @sandbox.SandboxedCommand,
-  read_only_review~ : Bool = false,
   output_rewrites~ : Array[(String, String)] = [],
   moonrun_policy_active~ : Bool = false,
   on_terminal? : async () -> Unit,
@@ -425,7 +414,6 @@ pub async fn BgJobRuntime::adopt(
     command~,
     description?,
     sandboxed_command?,
-    read_only_review~,
     output_rewrites~,
     moonrun_policy_active~,
     on_terminal=on_terminal.map(cleanup => _ => cleanup()),
@@ -448,7 +436,6 @@ async fn BgJobRuntime::register(
   command~ : String,
   description? : String,
   sandboxed_command? : @sandbox.SandboxedCommand,
-  read_only_review~ : Bool,
   output_rewrites~ : Array[(String, String)],
   moonrun_policy_active~ : Bool,
   on_terminal~ : (async (JobEnd) -> Unit)?,
@@ -477,7 +464,6 @@ async fn BgJobRuntime::register(
     description,
     exec,
     sandboxed_command,
-    read_only_review,
     output_rewrites,
     display_tail,
     moonrun_policy_active,
@@ -549,17 +535,13 @@ fn BgJob::to_snapshot(self : BgJob, persistent_logs : Bool) -> BgJobSnapshot {
       { content: output.content, images: output.images.copy(), }
     }),
     cleanup_error: self.cleanup_error,
-    output: self.exec.head(),
     output_file: self.exec.spill_path(),
     output_persistent: persistent_logs,
     output_error: self.exec.output_error(),
     output_truncated: self.exec.output_truncated(),
-    over_inline_cap: self.exec.over_inline_cap(),
     size: self.exec.size(),
-    exit_code: self.exec.exit_code(),
     had_invalid_utf8: self.exec.had_invalid_utf8(),
     sandboxed_command: self.sandboxed_command,
-    read_only_review: self.read_only_review,
     output_rewrites: self.output_rewrites.copy(),
     moonrun_policy_active: self.moonrun_policy_active,
     killed_by_output_limit: self.exec.killed_by_output_limit(),
@@ -613,7 +595,7 @@ pub async fn BgJobRuntime::terminal_denial_feedback(
 }
 
 ///|
-/// The current state of one job (inline preview), or `None` for an unknown id.
+/// The current state of one job, or `None` for an unknown id.
 pub fn BgJobRuntime::snapshot(
   self : BgJobRuntime,
   id : String,
@@ -718,12 +700,8 @@ pub async fn BgJobRuntime::stop(self : BgJobRuntime, id : String) -> Bool {
 /// hung child can never hang the test. Async tests run in parallel, so each test
 /// isolates its own runtime and jobs.
 #cfg(not(platform="windows"))
-async fn poll_until_terminal(
-  rt : BgJobRuntime,
-  id : String,
-  ticks~ : Int32 = 200,
-) -> BgJobSnapshot {
-  for _ in 0..<ticks {
+async fn poll_until_terminal(rt : BgJobRuntime, id : String) -> BgJobSnapshot {
+  for _ in 0..<200 {
     if rt.snapshot(id) is Some(snap) && !(snap.status is Running) {
       return snap
     }
@@ -747,37 +725,6 @@ async fn wait_for_first(notices : Array[BgJobSnapshot]) -> Unit {
 
 ///|
 #cfg(not(platform="windows"))
-async test "bg job runs to completion and captures output" {
-  @async.with_task_group(group => {
-    let rt = BgJobRuntime::BgJobRuntime(AgentTaskScope(group))
-    let id = rt.start(
-      program="sh",
-      args=["-c", "printf hello"],
-      command="printf hello",
-      read_only_review=true,
-    )
-    let snap = poll_until_terminal(rt, id)
-    assert_true(snap.status is Exited(0))
-    assert_true(snap.output.contains("hello"))
-    assert_true(snap.exit_code is Some(0))
-    assert_true(snap.read_only_review)
-  })
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "bg job records a non-zero exit code" {
-  @async.with_task_group(group => {
-    let rt = BgJobRuntime::BgJobRuntime(AgentTaskScope(group))
-    let id = rt.start(program="sh", args=["-c", "exit 3"], command="exit 3")
-    let snap = poll_until_terminal(rt, id)
-    assert_true(snap.status is Exited(3))
-    assert_true(snap.exit_code is Some(3))
-  })
-}
-
-///|
-#cfg(not(platform="windows"))
 async test "stop terminates a running job" {
   @async.with_task_group(group => {
     let rt = BgJobRuntime::BgJobRuntime(AgentTaskScope(group))
@@ -791,7 +738,7 @@ async test "stop terminates a running job" {
 
 ///|
 #cfg(not(platform="windows"))
-async test "a large-output job spills; snapshot previews, read_output is full" {
+async test "a large-output job retains its full output in the spill file" {
   let directory = @fs.tmpdir(prefix="bg-job-test-")
   defer @fs.remove(directory, recursive=true)
   @async.with_task_group(group => {
@@ -807,13 +754,9 @@ async test "a large-output job spills; snapshot previews, read_output is full" {
     )
     let snap = poll_until_terminal(rt, id)
     assert_true(snap.status is Exited(0))
-    assert_true(snap.over_inline_cap)
-    // The snapshot output is a bounded preview...
-    assert_true(snap.output.char_length() <= 100)
-    // ...while read_output returns the full output from the spill file.
-    let full = rt.read_output(id).unwrap()
-    assert_true(full.has_prefix("1\n"))
-    assert_true(full.contains("5000"))
+    let full = [ for number in 1..<=5000 => "\{number}\n" ].join("")
+    assert_eq(rt.read_output(id), Some(full))
+    assert_eq(@fs.read_text(snap.output_file.unwrap()), full)
   })
 }
 
@@ -826,10 +769,8 @@ async test "adopt registers an already-running execution as a job" {
     let exec = @shell_exec.ShellExecution::start(scope, program="sleep", args=[
       "30",
     ])
-    let id = rt.adopt(exec, command="sleep 30", read_only_review=true)
-    @async.sleep(50)
+    let id = rt.adopt(exec, command="sleep 30")
     assert_true(rt.snapshot(id).unwrap().status is Running)
-    assert_true(rt.snapshot(id).unwrap().read_only_review)
     assert_true(rt.stop(id))
     assert_true(rt.snapshot(id).unwrap().status is Stopped)
   })
@@ -942,7 +883,6 @@ async test "on_job_exit fires once on a natural exit, never on stop" {
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "snapshot, read_output, and stop handle unknown ids" {
   @async.with_task_group(group => {
     let rt = BgJobRuntime::BgJobRuntime(AgentTaskScope(group))
@@ -954,42 +894,16 @@ async test "snapshot, read_output, and stop handle unknown ids" {
 
 ///|
 #cfg(not(platform="windows"))
-#skip("flaky: moonbitlang/async 0.22.x raises EAGAIN on a spurious process-read wake-up; unskip after bumping to a release with moonbitlang/async#634")
-async test "start allocates one id per job (id matches its spill file)" {
-  let directory = @fs.tmpdir(prefix="bg-job-test-")
-  defer @fs.remove(directory, recursive=true)
-  @async.with_task_group(group => {
-    let rt = BgJobRuntime::BgJobRuntime(
-      AgentTaskScope(group),
-      spill_dir=directory,
-    )
-    let a = rt.start(program="sh", args=["-c", "printf a"], command="a")
-    assert_eq(a.length(), 22)
-    assert_eq(
-      poll_until_terminal(rt, a).output_file,
-      Some("\{directory}/\{@protocol.job_storage_name(a)}.out"),
-    )
-    let b = rt.start(program="sh", args=["-c", "printf b"], command="b")
-    assert_true(a != b)
-    assert_eq(
-      poll_until_terminal(rt, b).output_file,
-      Some("\{directory}/\{@protocol.job_storage_name(b)}.out"),
-    )
-  })
-}
-
-///|
-#cfg(not(platform="windows"))
 async test "two jobs run independently with distinct ids" {
   @async.with_task_group(group => {
     let rt = BgJobRuntime::BgJobRuntime(AgentTaskScope(group))
     let a = rt.start(program="sh", args=["-c", "printf aaa"], command="a")
     let b = rt.start(program="sh", args=["-c", "printf bbb"], command="b")
     assert_true(a != b)
-    let sa = poll_until_terminal(rt, a)
-    let sb = poll_until_terminal(rt, b)
-    assert_true(sa.output.contains("aaa"))
-    assert_true(sb.output.contains("bbb"))
+    assert_true(poll_until_terminal(rt, a).status is Exited(0))
+    assert_true(poll_until_terminal(rt, b).status is Exited(0))
+    assert_eq(rt.read_output(a), Some("aaa"))
+    assert_eq(rt.read_output(b), Some("bbb"))
     assert_true(rt.list().length() == 2)
   })
 }
@@ -1040,28 +954,6 @@ async test "the reaper kills a background job that outlives the time cap" {
     wait_for_first(notices)
     assert_true(notices.length() == 1)
     assert_true(notices[0].killed_by_time_limit)
-  })
-}
-
-///|
-#cfg(not(platform="windows"))
-#skip("flaky: moonbitlang/async 0.22.x raises EAGAIN on a spurious process-read wake-up; unskip after bumping to a release with moonbitlang/async#634")
-async test "an adopted job keeps its original wall-clock deadline" {
-  @async.with_task_group(group => {
-    let rt = BgJobRuntime::BgJobRuntime(
-      AgentTaskScope(group),
-      hard_timeout_ms=150,
-    )
-    // The execution starts OUTSIDE the registry (a foreground command) and
-    // burns most of its lifetime before being adopted on detach.
-    let exec = rt.spawn_foreground_retained("sh", ["-c", "sleep 5"], None, 200)
-    @async.sleep(120)
-    let _ = exec.background()
-    let id = rt.adopt(exec, command="sleep 5")
-    // Deadline measured from process start: ~30ms remain, not a fresh 150ms —
-    // the poll budget below is far under 150ms of slack either way.
-    let snapshot = poll_until_terminal(rt, id, ticks=40)
-    assert_true(snapshot.killed_by_time_limit)
   })
 }
 

@@ -1,7 +1,7 @@
 import {
   "openseek_desktop/backend/internal/processx",
   "moonbitlang/core/async/process",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
   "moonbitlang/core/async",
 }
 

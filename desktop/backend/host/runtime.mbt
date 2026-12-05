@@ -17,7 +17,9 @@
 /// `SEEKMOON_STATE_DIR` overrides the whole decision with an absolute
 /// directory. An unbundled Moon host instead keeps state under the detected
 /// checkout's `desktop/target/dev-state`.
-fn app_runtime_dir(executable : String) -> @pathx.Path? {
+fn app_runtime_dir(
+  executable : String,
+) -> @pathx.Path? raise @pathx.ResolveError {
   if @development.Layout::detect(executable) is Some(layout) {
     let state : @pathx.Path = layout.state_dir()
     return Some(state)

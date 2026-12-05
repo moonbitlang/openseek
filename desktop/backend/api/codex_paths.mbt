@@ -10,7 +10,10 @@ fn codex_resource_path(path : String) -> String raise @host.HostError {
 }
 
 ///|
-fn codex_same_workspace(left : String, right : String) -> Bool {
+fn codex_same_workspace(
+  left : String,
+  right : String,
+) -> Bool raise @pathx.ResolveError {
   let path = @pathx.Absolute::parse_resource_path(left) catch {
     InvalidResourcePath => return false
   }

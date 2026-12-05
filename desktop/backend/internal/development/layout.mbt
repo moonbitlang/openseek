@@ -13,7 +13,7 @@ struct Layout {
 /// `desktop/app/moon.work`, so its `_build` sits beside that workspace file
 /// rather than at the checkout root. Installed executables deliberately do
 /// not match this layout.
-pub fn Layout::detect(executable : String) -> Layout? {
+pub fn Layout::detect(executable : String) -> Layout? raise @path.ResolveError {
   let command_dir = @path.Path(executable).dirname().resolve()
   guard command_dir.basename() == "app" else { return None }
   let module_dir = command_dir.dirname()
