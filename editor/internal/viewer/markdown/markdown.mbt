@@ -75,6 +75,7 @@ pub fn render_markdown(
   let doc = @cmark.Doc::from_string(
     parser_input,
     strict=false,
+    cjk_friendly=true,
     math_delimiters=Both,
     layout=true,
     locs=true,
