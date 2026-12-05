@@ -4,6 +4,7 @@
   --light-bg-surface: #fafafa;
   --light-bg-content: #f2f2f2;
   --light-bg-subtle: color-mix(in srgb, var(--light-bg-surface) 94.8%, black);
+  --light-bg-select: color-mix(in srgb, var(--light-bg-surface) 96.8%, black);
   --light-conversation-selected: color-mix(in srgb, var(--light-bg-subtle) 94.5%, black);
   --light-text-primary: #191919;
   --light-text-secondary: #3f444d;

@@ -77,6 +77,7 @@
 
   /* Surfaces and text */
   --color-bg-canvas: light-dark(var(--light-bg-canvas), var(--dark-bg-canvas));
+  --color-bg-select: light-dark(var(--light-bg-select), var(--dark-bg-select));
   --color-bg-select-option: light-dark(
     var(--light-bg-select-option),
     var(--dark-bg-select-option)
@@ -155,6 +156,13 @@
     transparent
   );
   --hover-layer: linear-gradient(var(--color-hover-subtle), var(--color-hover-subtle));
+  --select-hover-weight: 8%;
+  --color-select-hover-subtle: color-mix(
+    in srgb,
+    var(--color-text-primary) var(--select-hover-weight),
+    transparent
+  );
+  --select-hover-layer: linear-gradient(var(--color-select-hover-subtle), var(--color-select-hover-subtle));
   --color-backdrop: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.5));
 
   /* dom_helpers.mbt sets the occupied scrollbar width. Zero covers overlay
