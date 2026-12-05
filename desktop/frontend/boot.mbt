@@ -526,7 +526,7 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     open_schedules: self.emit(OpenSchedules),
     open_skills: self.emit(OpenSkills),
     open_settings: self.emit(OpenSetup),
-    open_account: self.emit(OpenSettingsAt(Account)),
+    open_account: self.emit(OpenSettingsAt(General)),
     sign_in: self.emit(RemoteConnectClicked),
     cancel_sign_in: self.emit(RemoteCancelClicked),
     open_downloads: self.emit(OpenDownloads),

@@ -88,23 +88,20 @@ fn settings_devices(
       ),
     )
   }
-  @html.fragment([
-    @html.div(class="form-section-actions", [
-      if relay {
-        @ui.button(
-          on_click=dispatch(OpenAddDevice),
-          @sidebar_messages.text(locale, AddDevice),
-        )
-      } else {
-        @html.nothing
-      },
+  @ui.form_section(@settings.text(locale, Devices), rows, actions=[
+    if relay {
       @ui.button(
-        disabled=console.busy || console.roster_sync.loading(),
-        on_click=dispatch(Console(RefreshClicked)),
-        @sidebar_messages.text(locale, Refresh),
-      ),
-    ]),
-    @html.div(class="form-section-body", rows),
+        on_click=dispatch(OpenAddDevice),
+        @sidebar_messages.text(locale, AddDevice),
+      )
+    } else {
+      @html.nothing
+    },
+    @ui.button(
+      disabled=console.busy || console.roster_sync.loading(),
+      on_click=dispatch(Console(RefreshClicked)),
+      @sidebar_messages.text(locale, Refresh),
+    ),
   ])
 }
 

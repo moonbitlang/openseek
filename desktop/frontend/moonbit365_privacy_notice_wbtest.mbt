@@ -131,15 +131,12 @@ test "MoonBit 365 privacy copy is populated across all built-in locales" {
     Japanese,
   ]
   for locale in locales {
-    assert_false(
-      @settings.text(locale, MoonBit365ProviderDescription).is_blank(),
-    )
     assert_false(@settings.text(locale, MoonBit365Hint).is_blank())
     assert_false(
       @settings.text(locale, ContentImprovementDescription).is_blank(),
     )
     assert_true(
-      @settings.text(locale, MoonBit365ProviderDescription) !=
+      @settings.text(locale, MoonBit365Hint) !=
       @settings.text(locale, OwnProviderDescription),
     )
   }

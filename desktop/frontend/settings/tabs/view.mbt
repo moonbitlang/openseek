@@ -2,13 +2,11 @@
 pub fn Section::id(self : Section) -> String {
   match self {
     General => "general"
-    Account => "account"
-    Devices => "devices"
+    Appearance => "appearance"
     Engine => "engine"
     Connectors => "connectors"
-    Connections => "connections"
-    ArchivedChats => "archived-chats"
-    SystemSettings => "system"
+    Remote => "remote"
+    Data => "data"
   }
 }
 
@@ -16,13 +14,11 @@ pub fn Section::id(self : Section) -> String {
 pub fn Section::label(self : Section, locale : @i18n.Locale) -> String {
   match self {
     General => @settings.text(locale, General)
-    Account => @settings.text(locale, Account)
-    Devices => @settings.text(locale, Devices)
+    Appearance => @settings.text(locale, Appearance)
     Engine => @settings.text(locale, Engine)
     Connectors => "MCP"
-    Connections => @settings.text(locale, Connections)
-    ArchivedChats => @archived_chats.text(locale, Title)
-    SystemSettings => @settings.text(locale, SystemSettings)
+    Remote => @settings.text(locale, Remote)
+    Data => @settings.text(locale, Data)
   }
 }
 
@@ -34,11 +30,9 @@ pub fn Section::available(
   account~ : Bool,
 ) -> Bool {
   match self {
-    General | Account | ArchivedChats => true
-    Devices => !desktop && account
+    General | Appearance | Data => true
     Engine => host
-    Connectors => desktop || account
-    Connections | SystemSettings => desktop
+    Connectors | Remote => desktop || account
   }
 }
 
@@ -54,11 +48,40 @@ fn settings_page(
   let orientation = if narrow { @rui.TabsHorizontal } else { @rui.TabsVertical }
   let triggers : Array[@html.Html] = []
   let panels : Array[@html.Html] = []
+  let mut previous_group = None
   for section in available {
+    let group = match section {
+      General | Appearance => 0
+      Engine | Connectors | Remote => 1
+      Data => 2
+    }
+    if previous_group is Some(previous) && previous != group {
+      triggers.push(
+        @rui.separator(
+          orientation=if narrow { @rui.Vertical } else { @rui.Horizontal },
+          style=[
+            if narrow {
+              "height:auto;margin:0 var(--space-1)"
+            } else {
+              "margin:var(--space-1) 0"
+            },
+          ],
+        ),
+      )
+    }
+    previous_group = Some(group)
     let value = section.id()
     let trigger_id = "settings-tab-" + value
     let panel_id = "settings-panel-" + value
     let label = section.label(locale)
+    let icon = match section {
+      General => @icons.icon_settings_gear
+      Appearance => @icons.icon_palette
+      Engine => @icons.icon_chip
+      Connectors => @icons.icon_plug
+      Remote => @icons.icon_server
+      Data => @icons.icon_archive
+    }
     triggers.push(
       @rui.tabs_trigger(
         value~,
@@ -70,7 +93,7 @@ fn settings_page(
         style=[
           "flex:none;justify-content:flex-start;text-align:start;min-height:2.5em;padding:0.5em 0.75em;font-size:var(--font-size-md);white-space:var(--settings-tab-white-space,normal);overflow-wrap:anywhere",
         ],
-        label,
+        [@icons.icon(icon), @html.span(label)],
       ),
     )
     panels.push(

@@ -43,14 +43,14 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, CustomPrompt) => "カスタムプロンプト"
     (Spanish, CustomPrompt) => "Instrucciones personalizadas"
     (English, AdditionalPromptDescription) =>
-      "Saved on this host and shared by its clients. Applies to new chats."
+      "Appended to the system prompt for new conversations on this host."
     (SimplifiedChinese, AdditionalPromptDescription) =>
-      "保存在当前主机，供连接到此主机的客户端共享，仅影响新对话。"
+      "附加到新对话的系统提示词末尾（按当前主机保存并共享）。"
     (TraditionalChinese, AdditionalPromptDescription) =>
-      "儲存在目前主機，供連接此主機的用戶端共用，僅套用至新對話。"
+      "附加到新對話的系統提示詞末尾（依目前主機儲存並共用）。"
     (Japanese, AdditionalPromptDescription) =>
-      "このホストに保存し、接続するクライアント間で共有します。新しいチャットに適用します。"
+      "このホストの新しい会話のシステムプロンプトの末尾に追加されます。"
     (Spanish, AdditionalPromptDescription) =>
-      "Se guarda en este host y se comparte entre sus clientes. Se aplica a los chats nuevos."
+      "Se añade al final de las instrucciones del sistema para las nuevas conversaciones en este host."
   }
 }

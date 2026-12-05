@@ -644,15 +644,11 @@ test "opening a settings entry preserves work navigation" {
 }
 
 ///|
-test "device-less archived chats is a management dialog" {
+test "device-less data settings is a management dialog" {
   let model = test_model()
   let model = { ..model, console: { ..model.console, page_device: None, }, }
-  let (_, opened) = update(
-    test_dispatch(),
-    OpenSettingsAt(ArchivedChats),
-    model,
-  )
-  assert_true(opened.management_dialog is Some(Settings(ArchivedChats)))
+  let (_, opened) = update(test_dispatch(), OpenSettingsAt(Data), model)
+  assert_true(opened.management_dialog is Some(Settings(Data)))
   assert_true(opened.navigation_location() == model.navigation_location())
   let (_, closed) = update(test_dispatch(), CloseManagementDialog, opened)
   assert_true(closed.management_dialog is None)

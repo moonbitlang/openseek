@@ -39,7 +39,7 @@ struct ConsoleSettings: Decodable {
     var showsWebContent: Bool { hosted && !overview }
 
     var accountPreferences: [Row] {
-        guard section == "settings-panel-account", let account = sections.first(where: { $0.sourceID == "settings-tab-account" }),
+        guard !hosted, section == "settings-panel-general", let account = sections.first(where: { $0.sourceID == "settings-tab-general" }),
               rows.first?.title == account.label else { return [] }
         return rows.dropFirst().filter { row in
             row.controls.contains { $0.kind == "toggle" } ||
@@ -106,11 +106,11 @@ struct ConsoleSettingsScreen: View {
     private var settingsHome: some View {
         ScrollView {
             VStack(spacing: 24) {
-                if let account = page.sections.first(where: { $0.sourceID == "settings-tab-account" }) {
+                if let account = page.sections.first(where: { $0.sourceID == "settings-tab-general" }) {
                     sectionButton(account, account: true)
                         .consoleGlass(in: RoundedRectangle(cornerRadius: 23))
                 }
-                let others = page.sections.filter { $0.sourceID != "settings-tab-account" }
+                let others = page.sections.filter { $0.sourceID != "settings-tab-general" }
                 if !others.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(others) { section in
@@ -169,12 +169,12 @@ struct ConsoleSettingsScreen: View {
 
     private func symbol(for id: String) -> String {
         switch id {
-        case "settings-tab-account": "person.crop.circle"
-        case "settings-tab-general": "slider.horizontal.3"
-        case "settings-tab-devices": "desktopcomputer"
-        case "settings-tab-connectors": "powerplug"
-        case "settings-tab-archived-chats": "archivebox"
+        case "settings-tab-general": "gearshape"
+        case "settings-tab-appearance": "paintpalette"
         case "settings-tab-engine": "cpu"
+        case "settings-tab-connectors": "powerplug"
+        case "settings-tab-remote": "server.rack"
+        case "settings-tab-data": "archivebox"
         default: "gearshape"
         }
     }

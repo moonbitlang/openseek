@@ -2,13 +2,11 @@
 #derive(Eq, Hash)
 pub(all) enum Section {
   General
+  Appearance
   Engine
-  Account
-  Devices
-  Connections
   Connectors
-  ArchivedChats
-  SystemSettings
+  Remote
+  Data
 }
 
 ///|
@@ -30,14 +28,13 @@ pub fn component(
   popup_open : @rabbita.Val[Bool],
   dismiss_popup : @cmd.Cmd,
   enter : (Section) -> @cmd.Cmd,
-  panel : (Section, @cmd.Emit[Section]) -> @rabbita.Val[@html.Html],
+  panel : (Section) -> @rabbita.Val[@html.Html],
 ) -> @rabbita.Val[@html.Html] {
   let (visit, select) = @rabbita.create_state_with_input(
     input=popup_open,
     init=(_, _) => (Visit::{ selected: entry, visited: [entry], }, enter(entry)),
     update=(visit, popup, section, _) => {
-      let visited = if section is ArchivedChats ||
-        visit.visited.contains(section) {
+      let visited = if section is Data || visit.visited.contains(section) {
         visit.visited
       } else {
         [..visit.visited, section]
@@ -64,12 +61,12 @@ pub fn component(
     @vector.from_array(
       sections.filter(section => {
         section == selected ||
-        (section != ArchivedChats && visit.visited.contains(section))
+        (section != Data && visit.visited.contains(section))
       }),
     )
   })
   let panels = mounted.assoc_by(
-    (section, _) => panel(section, select).map(html => (section, html)),
+    (section, _) => panel(section).map(html => (section, html)),
     by=section => section,
   )
   panels.view5(locale, selected, narrow, available, (

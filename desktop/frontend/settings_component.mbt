@@ -23,13 +23,11 @@ fn settings_component(
     ) => {
       let sections : Array[SettingsSection] = [
         General,
+        Appearance,
         Engine,
-        Account,
-        Devices,
-        Connections,
         Connectors,
-        ArchivedChats,
-        SystemSettings,
+        Remote,
+        Data,
       ]
       sections.filter(section => section.available(desktop~, host~, account~))
     })
@@ -46,9 +44,9 @@ fn settings_component(
     state.map(m => m.select_menu is Some(_)),
     dispatch(CloseSelectMenu),
     enter,
-    (section, select) => {
+    section => {
       settings_section_component(
-        state, device, api, bridges, locale, section, select, dispatch,
+        state, device, api, bridges, locale, section, dispatch,
       )
     },
   )
@@ -62,35 +60,88 @@ fn settings_section_component(
   bridges : @rabbita.Val[Map[@interop.ChannelId, BridgeState]],
   locale : @rabbita.Val[@i18n.Locale],
   section : SettingsSection,
-  select : @cmd.Emit[SettingsSection],
   dispatch : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
   match section {
-    General =>
+    General => {
+      let account = state
+        .map(m => m.account_controls)
+        .view5(
+          state.map(m => m.account).map(session => session.map(a => a.user)),
+          state.map(m => m.is_desktop),
+          state.map(m => m.console.busy),
+          locale,
+          (controls, user, desktop, busy, locale) => {
+            settings_account_banner(
+              dispatch, controls, user, desktop, busy, locale,
+            )
+          },
+        )
+      let language = state
+        .map(m => m.display.language)
+        .view4(
+          locale,
+          state.map(m => m.select_menu),
+          state.map(m => {
+            if m.has_host() {
+              None
+            } else {
+              Some(m.cloud_followup_behavior)
+            }
+          }),
+          (language, locale, menu, followup) => {
+            settings_language_group(dispatch, language, locale, menu, followup)
+          },
+        )
+      let notifications = state
+        .map(m => m.display.notification_corner)
+        .view4(
+          locale,
+          state.map(m => m.select_menu),
+          state.map(m => {
+            if !m.is_desktop && m.account is Some(_) {
+              Some(m.account_controls.web_push)
+            } else {
+              None
+            }
+          }),
+          (corner, locale, menu, push) => {
+            settings_notifications_group(dispatch, corner, locale, menu, push)
+          },
+        )
+      let updates = state
+        .map(m => (m.is_desktop, m.app_version))
+        .view4(
+          locale,
+          state.map(m => m.fps_overlay_enabled),
+          state.map(m => m.self_update),
+          (app, locale, fps, update) => {
+            if app.0 {
+              settings_updates_group(dispatch, locale, app.1, update, fps)
+            } else {
+              @html.nothing
+            }
+          },
+        )
+      account.view4(language, notifications, updates, (
+        account,
+        language,
+        notifications,
+        updates,
+      ) => @html.fragment([account, language, notifications, updates]))
+    }
+    Appearance =>
       state
-      .map(model => (model.display, !model.native_sidebar))
-      .view4(
-        locale,
-        state.map(model => model.select_menu),
-        state.map(model => {
-          if model.has_host() {
-            None
-          } else {
-            Some(model.cloud_followup_behavior)
-          }
-        }),
-        (display, locale, menu, followup) => {
-          let (prefs, show_sidebar_layout) = display
-          settings_general_group(
-            dispatch,
-            prefs,
-            locale,
-            menu,
-            followup,
-            show_sidebar_layout~,
-          )
-        },
-      )
+      .map(m => (m.display, !m.native_sidebar))
+      .view3(locale, state.map(m => m.select_menu), (display, locale, menu) => {
+        settings_appearance_groups(
+          dispatch,
+          display.0,
+          locale,
+          menu,
+          show_sidebar_layout=display.1,
+        )
+      })
     Engine => {
       let preferences = locale.view5(
         device.map(d => d.map(d => d.host_settings)),
@@ -119,50 +170,40 @@ fn settings_section_component(
           },
         )
       let endpoint = api.map(api => {
-        let subtitle = if !api.loaded {
-          @settings.LoadingSettings
+        let subtitle : @settings.Message? = if !api.loaded {
+          Some(@settings.LoadingSettings)
         } else if api.ready {
-          @settings.RuntimeSettings
+          None
         } else {
-          match api.provider {
-            Deepseek => @settings.DeepseekKey
-            MoonBit365 => @settings.MoonBit365AccountSignIn
-            Glm => @settings.GlmKey
-            OpenRouter => @settings.OpenRouterKey
-            Custom => @settings.CustomEndpoint
-          }
+          Some(
+            match api.provider {
+              Deepseek => @settings.DeepseekKey
+              MoonBit365 => @settings.MoonBit365AccountSignIn
+              Glm => @settings.GlmKey
+              OpenRouter => @settings.OpenRouterKey
+              Custom => @settings.CustomEndpoint
+            },
+          )
         }
-        (
-          @html.div(class="page-subtitle", @settings.text(api.locale, subtitle)),
+        @html.fragment([
+          subtitle.map_or(@html.nothing, message => {
+            @html.div(
+              class="page-subtitle",
+              @settings.text(api.locale, message),
+            )
+          }),
           @ui.form_section(
             icon=icon_key,
-            "API",
+            @settings.text(api.locale, ApiModels),
             api_settings_rows(dispatch, api, id_prefix="settings-api"),
           ),
-        )
+        ])
       })
       endpoint.view3(preferences, codex, (endpoint, preferences, codex) => {
-        @html.fragment([endpoint.0, preferences, endpoint.1, codex])
+        @html.fragment([endpoint, preferences, codex])
       })
     }
-    Account =>
-      state
-      .map(m => m.account_controls)
-      .view5(
-        state.map(m => m.account).map(session => session.map(a => a.user)),
-        state.map(m => m.is_desktop),
-        state.map(m => m.console.busy),
-        locale,
-        (account, user, desktop, busy, locale) => {
-          @html.div(
-            class="form-section-body",
-            settings_account_rows(
-              dispatch, account, user, desktop, busy, locale,
-            ),
-          )
-        },
-      )
-    Connections => {
+    Remote => {
       let ssh = locale.view3(state.map(m => m.ssh_ui), bridges, (
         locale,
         ssh,
@@ -173,24 +214,14 @@ fn settings_section_component(
         state.map(m => m.remote_access),
         state.map(m => m.remote_access_error),
         state.map(m => m.account is Some(_)),
-        state.map(m => m.account_controls.connecting),
-        (locale, url, access, error, signed_in, connecting) => {
+        state.map(m => m.account_controls),
+        (locale, url, access, error, signed_in, account) => {
           remote_access_settings(
-            dispatch,
-            locale,
-            url,
-            access,
-            error,
-            signed_in,
-            connecting,
-            select(Account),
+            dispatch, locale, url, access, error, signed_in, account,
           )
         },
       )
-      ssh.view2(remote, (ssh, remote) => @html.fragment([ssh, remote]))
-    }
-    Devices =>
-      locale.view4(
+      let devices = locale.view4(
         state.map(m => m.console),
         state.map(Model::is_relay_console),
         bridges,
@@ -198,18 +229,16 @@ fn settings_section_component(
           settings_devices(dispatch, locale, console, relay, bridges)
         },
       )
-    SystemSettings =>
-      locale.view4(
-        state.map(m => m.app_version),
-        state.map(m => m.fps_overlay_enabled),
-        state.map(m => m.self_update),
-        (locale, app_version, fps_overlay_enabled, self_update) => {
-          @html.fragment([
-            settings_updates_group(dispatch, locale, app_version, self_update),
-            settings_diagnostics_group(dispatch, locale, fps_overlay_enabled),
-          ])
-        },
-      )
+      state
+      .map(m => m.is_desktop)
+      .view4(ssh, remote, devices, (desktop, ssh, remote, devices) => {
+        if desktop {
+          @html.fragment([ssh, remote])
+        } else {
+          devices
+        }
+      })
+    }
     Connectors =>
       locale.view5(
         state.map(m => m.is_desktop),
@@ -246,11 +275,38 @@ fn settings_section_component(
           ])
         },
       )
-    ArchivedChats =>
-      @archived_chats.component(
+    Data => {
+      let privacy = state
+        .map(m => m.account is Some(_))
+        .view4(
+          state.map(m => m.account_controls),
+          state.map(m => m.console.busy),
+          locale,
+          (signed_in, account, busy, locale) => {
+            if signed_in {
+              @ui.form_section(@settings.text(locale, Privacy), [
+                settings_privacy_row(dispatch, account, busy, locale),
+              ])
+            } else {
+              @html.nothing
+            }
+          },
+        )
+      let archives = @archived_chats.component(
         locale,
         archive_groups_value(state, locale),
         archived_chats_actions(dispatch),
       )
+      privacy.view3(archives, locale, (privacy, archives, locale) => {
+        @html.fragment([
+          privacy,
+          @ui.form_section(
+            icon=@icons.icon_archive,
+            @archived_chats.text(locale, Title),
+            [archives],
+          ),
+        ])
+      })
+    }
   }
 }

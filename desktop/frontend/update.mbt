@@ -8245,7 +8245,7 @@ test "Cloud preferences are local while device settings retain their owner" {
     devices: [],
     console: { ..host.console, page_device: None, },
     cloud_followup_behavior: FollowupSteer,
-    select_menu: Some(FollowupBehaviorMenu),
+    select_menu: Some(LanguageMenu),
   }
   for
     msg in [
@@ -15830,10 +15830,10 @@ test "custom select menus switch and dismiss deterministically" {
   assert_true(effort_picked.select_menu is None)
   let (_, settings_open) = update(
     dispatch,
-    ToggleSelectMenu(ThemeMenu),
+    ToggleSelectMenu(LanguageMenu),
     effort_picked,
   )
-  assert_true(settings_open.select_menu == Some(ThemeMenu))
+  assert_true(settings_open.select_menu == Some(LanguageMenu))
   let (_, theme_picked) = update(dispatch, ThemeChanged("dark"), settings_open)
   assert_true(theme_picked.display.theme is Dark)
   assert_true(theme_picked.select_menu is None)

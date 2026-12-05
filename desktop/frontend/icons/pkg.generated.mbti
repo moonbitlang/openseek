@@ -140,6 +140,8 @@ pub fn icon_organization() -> @html.Html
 
 pub fn icon_package() -> @html.Html
 
+pub fn icon_palette() -> @html.Html
+
 pub fn icon_pin() -> @html.Html
 
 pub fn icon_play() -> @html.Html

@@ -100,6 +100,45 @@ h2 {
   container: settings-content / inline-size;
 }
 
+.settings-profile {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.settings-profile-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.settings-profile-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.settings-profile-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.settings-segmented {
+  width: 100%;
+}
+
+.settings-segmented .segmented-option {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 @container settings-content (max-width: 38rem) {
   .settings-tab-panel .form-row {
     flex-direction: column;
@@ -109,6 +148,18 @@ h2 {
   .settings-tab-panel .form-row-controls {
     width: 100%;
     justify-content: flex-start;
+  }
+
+  .settings-profile-actions {
+    width: 100%;
+  }
+
+  .settings-tab-panel .form-section-header {
+    flex-wrap: wrap;
+  }
+
+  .settings-tab-panel .form-section-header h2 {
+    white-space: normal;
   }
 }
 
