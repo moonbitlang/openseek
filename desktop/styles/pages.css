@@ -247,8 +247,8 @@ h2 {
 
 .settings-segmented .segmented-option {
   flex: 0 0 auto;
-  min-width: 60px;
-  height: 28px;
+  min-width: 4.25rem;
+  min-height: 1.9rem;
   padding: 0 var(--space-4);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
@@ -265,8 +265,8 @@ h2 {
 
 /* Soft borderless tinted controls matching the flat settings canvas. */
 .settings-tab-panel .form-row:not(.stack) .setting-select-button {
-  width: 196px;
-  min-height: 32px !important;
+  width: 13.5rem;
+  min-height: 2.25rem !important;
   padding: 0 var(--space-4) !important;
   border: 1px solid transparent !important;
   border-radius: var(--radius-control) !important;
@@ -276,13 +276,9 @@ h2 {
   font-size: var(--font-size-sm) !important;
 }
 
-.settings-tab-panel #font-size-select {
-  width: 112px;
-}
-
 .settings-tab-panel .form-row:not(.stack) input.setting-input {
-  width: 196px;
-  height: 32px;
+  width: 13.5rem;
+  height: 2.25rem;
   padding: 0 var(--space-4);
   border-color: transparent;
   background: var(--color-bg-subtle);
@@ -295,7 +291,7 @@ h2 {
 }
 
 .settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
-  width: 112px;
+  width: 8rem;
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
@@ -317,7 +313,7 @@ h2 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 32px;
+  min-height: 2.25rem;
   padding: 0 var(--space-4);
   font-weight: var(--font-weight-control);
 }
@@ -345,7 +341,6 @@ h2 {
   }
 
   .settings-tab-panel .form-row:not(.stack) .setting-select-button,
-  .settings-tab-panel #font-size-select,
   .settings-tab-panel .form-row:not(.stack) input.setting-input,
   .settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
     width: 100%;
@@ -367,7 +362,6 @@ h2 {
 
 @media (max-width: 760px) {
   .settings-tab-panel .form-row:not(.stack) .setting-select-button,
-  .settings-tab-panel #font-size-select,
   .settings-tab-panel .form-row:not(.stack) input.setting-input,
   .settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
     width: 100%;
