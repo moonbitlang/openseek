@@ -914,9 +914,15 @@ fn settings_account_banner(
     [
       @html.div(class="settings-profile-main", [
         if account is Some(user) && !user.avatar_url.is_empty() {
-          @html.img(src=user.avatar_url, alt="", class="console-avatar")
+          @html.img(
+            src=user.avatar_url,
+            alt="",
+            class="console-avatar settings-profile-avatar",
+          )
         } else {
-          @html.nothing
+          @html.div(class="settings-profile-placeholder", [
+            @icons.icon(@icons.icon_account),
+          ])
         },
         @html.div(class="settings-profile-copy", [
           @html.h2(title),
@@ -1151,11 +1157,7 @@ fn remote_access_settings(
     rows.push(@ui.form_row(@settings.text(locale, Problem), [], desc=message))
   }
 
-  @ui.form_section(
-    icon=@icons.icon_vm_connect,
-    @settings.text(locale, RemoteAccess),
-    rows,
-  )
+  @ui.form_section(@settings.text(locale, RemoteAccess), rows)
 }
 
 ///|
@@ -1503,11 +1505,7 @@ fn engine_preferences_section(
       disabled=!settings_loaded,
     ),
   ]
-  @ui.form_section(
-    icon=@icons.icon_chip,
-    @settings.text(locale, AgentBehavior),
-    engine_rows,
-  )
+  @ui.form_section(@settings.text(locale, AgentBehavior), engine_rows)
 }
 
 ///|
@@ -1564,7 +1562,7 @@ fn settings_segmented(
 }
 
 ///|
-fn settings_language_group(
+fn settings_language_rows(
   dispatch : @cmd.Emit[Msg],
   language : @i18n.Preference,
   locale : @i18n.Locale,
@@ -1605,17 +1603,7 @@ fn settings_language_group(
       [settings_followup_row(dispatch, locale, behavior)]
     }),
   ]
-  @ui.form_section(
-    @settings.text(
-      locale,
-      if cloud_followup is Some(_) {
-        LanguageBehavior
-      } else {
-        Language
-      },
-    ),
-    rows,
-  )
+  @html.fragment(rows)
 }
 
 ///|
@@ -1731,7 +1719,7 @@ fn settings_appearance_groups(
 }
 
 ///|
-fn settings_notifications_group(
+fn settings_notifications_rows(
   dispatch : @cmd.Emit[Msg],
   corner : NotificationCorner,
   locale : @i18n.Locale,
@@ -1776,7 +1764,7 @@ fn settings_notifications_group(
     settings_notifications_row(dispatch, locale, push) is Some(row) {
     rows.push(row)
   }
-  @ui.form_section(@settings.text(locale, Notifications), rows)
+  @html.fragment(rows)
 }
 
 ///|
@@ -1787,15 +1775,15 @@ fn settings_updates_group(
   self_update : @self_update.State,
   fps_overlay_enabled : Bool,
 ) -> @html.Html {
-  @ui.form_section(icon=icon_sync, @settings.text(locale, UpdatesDiagnostics), [
+  @ui.form_section(@settings.text(locale, UpdatesDiagnostics), [
     @ui.form_row(
       @settings.text(locale, AppUpdates),
       self_update.settings_controls(dispatch.map(m => SelfUpdate(m)), locale~),
-      desc=@settings.text(locale, DesktopAppVersion(app_version)),
+      desc=@settings.text(
+        locale,
+        AppEngineVersions(app_version, @version.VERSION),
+      ),
     ),
-    @ui.form_row(@settings.text(locale, EngineVersion), [
-      @html.span(@version.VERSION),
-    ]),
     @ui.form_row(
       @settings.text(locale, FpsOverlay),
       [

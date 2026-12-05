@@ -144,8 +144,6 @@ pub(all) enum Message {
   AccountTitle
   AccountDescription
   SignedIn
-  LanguageBehavior
-  Notifications
   UpdatesDiagnostics
   ThemeTypography
   WorkspaceLayout
@@ -199,8 +197,7 @@ pub(all) enum Message {
   GlmKey
   OpenRouterKey
   CustomEndpoint
-  DesktopAppVersion(String)
-  EngineVersion
+  AppEngineVersions(String, String)
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId
@@ -267,37 +264,27 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, SignedIn) => "已登录"
     (TraditionalChinese, SignedIn) => "已登入"
     (Japanese, SignedIn) => "ログイン済み"
-    (English, LanguageBehavior) => "Language & Behavior"
-    (Spanish, LanguageBehavior) => "Idioma y comportamiento"
-    (SimplifiedChinese, LanguageBehavior) => "语言与交互"
-    (TraditionalChinese, LanguageBehavior) => "語言與互動"
-    (Japanese, LanguageBehavior) => "言語と操作"
-    (English, Notifications) => "Notifications"
-    (Spanish, Notifications) => "Notificaciones"
-    (SimplifiedChinese, Notifications) => "通知"
-    (TraditionalChinese, Notifications) => "通知"
-    (Japanese, Notifications) => "通知"
-    (English, UpdatesDiagnostics) => "Updates & Diagnostics"
+    (English, UpdatesDiagnostics) => "Updates & diagnostics"
     (Spanish, UpdatesDiagnostics) => "Actualizaciones y diagnóstico"
     (SimplifiedChinese, UpdatesDiagnostics) => "更新与诊断"
     (TraditionalChinese, UpdatesDiagnostics) => "更新與診斷"
     (Japanese, UpdatesDiagnostics) => "更新と診断"
-    (English, ThemeTypography) => "Theme & Typography"
+    (English, ThemeTypography) => "Theme & typography"
     (Spanish, ThemeTypography) => "Tema y tipografía"
     (SimplifiedChinese, ThemeTypography) => "主题与字体"
     (TraditionalChinese, ThemeTypography) => "主題與字型"
     (Japanese, ThemeTypography) => "テーマとフォント"
-    (English, WorkspaceLayout) => "Workspace Layout"
+    (English, WorkspaceLayout) => "Workspace layout"
     (Spanish, WorkspaceLayout) => "Diseño del espacio de trabajo"
     (SimplifiedChinese, WorkspaceLayout) => "工作区布局"
     (TraditionalChinese, WorkspaceLayout) => "工作區版面"
     (Japanese, WorkspaceLayout) => "ワークスペースのレイアウト"
-    (English, ApiModels) => "API & Models"
+    (English, ApiModels) => "API & models"
     (Spanish, ApiModels) => "API y modelos"
     (SimplifiedChinese, ApiModels) => "API 与模型"
     (TraditionalChinese, ApiModels) => "API 與模型"
     (Japanese, ApiModels) => "API とモデル"
-    (English, AgentBehavior) => "Agent Behavior"
+    (English, AgentBehavior) => "Agent behavior"
     (Spanish, AgentBehavior) => "Comportamiento del agente"
     (SimplifiedChinese, AgentBehavior) => "引擎行为"
     (TraditionalChinese, AgentBehavior) => "引擎行為"
@@ -967,8 +954,8 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, ApiEndpoint) => "模型服务商"
     (TraditionalChinese, ApiEndpoint) => "模型服務商"
     (Japanese, ApiEndpoint) => "プロバイダー"
-    (English, DeepseekOfficial) => "DeepSeek official (your API key)"
-    (Spanish, DeepseekOfficial) => "DeepSeek oficial (tu clave de API)"
+    (English, DeepseekOfficial) => "DeepSeek"
+    (Spanish, DeepseekOfficial) => "DeepSeek"
     (SimplifiedChinese, DeepseekOfficial) => "DeepSeek 官方"
     (TraditionalChinese, DeepseekOfficial) => "DeepSeek 官方"
     (Japanese, DeepseekOfficial) => "DeepSeek 公式"
@@ -1002,8 +989,8 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "本機無需儲存 API 金鑰。存取權限與人民幣額度上限由 MoonBit 365 管理員設定。"
     (Japanese, MoonBit365AccountDescription) =>
       "このデバイスに API キーは保存されません。利用許可と CNY 上限は MoonBit 365 管理者が管理します。"
-    (English, GlmOfficial) => "Z.AI GLM (your API key)"
-    (Spanish, GlmOfficial) => "Z.AI GLM (tu clave de API)"
+    (English, GlmOfficial) => "Z.AI GLM"
+    (Spanish, GlmOfficial) => "Z.AI GLM"
     (SimplifiedChinese, GlmOfficial) => "Z.AI GLM"
     (TraditionalChinese, GlmOfficial) => "Z.AI GLM"
     (Japanese, GlmOfficial) => "Z.AI GLM"
@@ -1400,18 +1387,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "輸入 chat-completions 端點 URL 以開始使用。"
     (Japanese, CustomEndpoint) =>
       "利用を開始するには chat-completions エンドポイント URL を入力してください。"
-    (English, DesktopAppVersion(version)) => "Current version \{version}"
-    (Spanish, DesktopAppVersion(version)) => "Versión actual \{version}"
-    (SimplifiedChinese, DesktopAppVersion(version)) => "当前版本 \{version}"
-    (TraditionalChinese, DesktopAppVersion(version)) =>
-      "目前版本 \{version}"
-    (Japanese, DesktopAppVersion(version)) =>
-      "現在のバージョン \{version}"
-    (English, EngineVersion) => "Engine version"
-    (Spanish, EngineVersion) => "Versión del motor"
-    (SimplifiedChinese, EngineVersion) => "引擎版本"
-    (TraditionalChinese, EngineVersion) => "引擎版本"
-    (Japanese, EngineVersion) => "エンジンのバージョン"
+    (English, AppEngineVersions(app, engine)) =>
+      "App \{app} · Engine \{engine}"
+    (Spanish, AppEngineVersions(app, engine)) => "App \{app} · Motor \{engine}"
+    (SimplifiedChinese, AppEngineVersions(app, engine)) =>
+      "应用 \{app} · 引擎 \{engine}"
+    (TraditionalChinese, AppEngineVersions(app, engine)) =>
+      "應用 \{app} · 引擎 \{engine}"
+    (Japanese, AppEngineVersions(app, engine)) =>
+      "アプリ \{app} · エンジン \{engine}"
     (English, LanguageStorageFailed(detail)) =>
       "Could not access the language preference: \{detail}"
     (Spanish, LanguageStorageFailed(detail)) =>

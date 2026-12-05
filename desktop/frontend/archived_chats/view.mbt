@@ -147,16 +147,24 @@ fn view(
   actions : Actions,
 ) -> @html.Html {
   let content : Array[@html.Html] = [
-    @html.div(class="page-header", [
-      @html.div(
-        class="page-subtitle",
-        text(locale, ArchivedCount(count(groups))),
-      ),
-      @html.div(class="page-subtitle", text(locale, Description)),
+    @html.div(class="archived-chats-header", [
+      @html.div(class="form-section-header", [
+        @html.h2(text(locale, Title)),
+        @html.span(
+          class="archived-chats-count",
+          text(locale, ArchivedCount(count(groups))),
+        ),
+      ]),
+      @html.div(class="form-row-description", text(locale, Description)),
     ]),
   ]
   if groups.is_empty() {
-    content.push(@html.div(class="archived-chats-empty", text(locale, Empty)))
+    content.push(
+      @html.div(
+        class="form-section-body archived-chats-empty-card",
+        text(locale, Empty),
+      ),
+    )
     return @ui.dialog_page(class="archived-chats-page", content)
   }
   content.push(
@@ -180,17 +188,15 @@ fn view(
   let shown = filtered(locale, groups, state.query)
   if shown.is_empty() {
     content.push(
-      @html.div(class="archived-chats-empty", text(locale, NoMatches)),
+      @html.div(
+        class="form-section-body archived-chats-empty-card",
+        text(locale, NoMatches),
+      ),
     )
   }
   for group in shown {
-    let icon = match group.kind {
-      Project(_) => @icons.icon_folder
-      Chats | Other => @icons.icon_archive
-    }
     content.push(
       @ui.form_section(
-        icon~,
         group_label(locale, group.kind),
         Map::from_array(
           group.rows.map(row => (row.id.key(), row_view(locale, row, actions))),

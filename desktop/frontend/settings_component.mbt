@@ -90,7 +90,7 @@ fn settings_section_component(
             }
           }),
           (language, locale, menu, followup) => {
-            settings_language_group(dispatch, language, locale, menu, followup)
+            settings_language_rows(dispatch, language, locale, menu, followup)
           },
         )
       let notifications = state
@@ -106,7 +106,7 @@ fn settings_section_component(
             }
           }),
           (corner, locale, menu, push) => {
-            settings_notifications_group(dispatch, corner, locale, menu, push)
+            settings_notifications_rows(dispatch, corner, locale, menu, push)
           },
         )
       let updates = state
@@ -123,12 +123,18 @@ fn settings_section_component(
             }
           },
         )
-      account.view4(language, notifications, updates, (
-        account,
+      let preferences = language.view3(notifications, locale, (
         language,
         notifications,
-        updates,
-      ) => @html.fragment([account, language, notifications, updates]))
+        locale,
+      ) => {
+        @ui.form_section(@settings.text(locale, Preferences), [
+          language, notifications,
+        ])
+      })
+      account.view3(preferences, updates, (account, preferences, updates) => {
+        @html.fragment([account, preferences, updates])
+      })
     }
     Appearance =>
       state
@@ -163,7 +169,6 @@ fn settings_section_component(
           state.map(Model::codex_project_adoption_pending),
           (status, locale, channel, adopting) => {
             @ui.form_section(
-              icon=@icons.icon_terminal_circle,
               "Codex",
               codex_account_rows(dispatch, status, locale, channel, adopting),
             )
@@ -193,7 +198,6 @@ fn settings_section_component(
             )
           }),
           @ui.form_section(
-            icon=icon_key,
             @settings.text(api.locale, ApiModels),
             api_settings_rows(dispatch, api, id_prefix="settings-api"),
           ),
@@ -297,15 +301,8 @@ fn settings_section_component(
         archive_groups_value(state, locale),
         archived_chats_actions(dispatch),
       )
-      privacy.view3(archives, locale, (privacy, archives, locale) => {
-        @html.fragment([
-          privacy,
-          @ui.form_section(
-            icon=@icons.icon_archive,
-            @archived_chats.text(locale, Title),
-            [archives],
-          ),
-        ])
+      privacy.view2(archives, (privacy, archives) => {
+        @html.fragment([privacy, archives])
       })
     }
   }

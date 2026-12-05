@@ -112,6 +112,7 @@ pub fn view(
       }
       controls.push(
         @ui.button(
+          variant=Secondary,
           disabled=busy,
           on_click=emit(Connect(row.id)),
           if row.connected || row.error is Some(_) {
@@ -282,27 +283,19 @@ pub fn view(
       _ => ()
     }
   }
-  @ui.form_section(
-    icon=@icons.icon_plug,
-    if cloud {
-      "Cloud MCP"
-    } else {
-      "MCP"
-    },
-    rows,
-    actions=[
-      @ui.button(
-        disabled=busy,
-        on_click=emit(Refresh),
-        text(
-          locale,
-          en="Refresh",
-          es="Actualizar",
-          zh="刷新",
-          tw="重新整理",
-          ja="更新",
-        ),
+  @ui.form_section(if cloud { "Cloud MCP" } else { "MCP" }, rows, actions=[
+    @ui.button(
+      variant=Secondary,
+      disabled=busy,
+      on_click=emit(Refresh),
+      text(
+        locale,
+        en="Refresh",
+        es="Actualizar",
+        zh="刷新",
+        tw="重新整理",
+        ja="更新",
       ),
-    ],
-  )
+    ),
+  ])
 }

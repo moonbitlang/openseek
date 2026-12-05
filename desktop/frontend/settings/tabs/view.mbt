@@ -57,15 +57,10 @@ fn settings_page(
     }
     if previous_group is Some(previous) && previous != group {
       triggers.push(
-        @rui.separator(
-          orientation=if narrow { @rui.Vertical } else { @rui.Horizontal },
-          style=[
-            if narrow {
-              "height:auto;margin:0 var(--space-1)"
-            } else {
-              "margin:var(--space-1) 0"
-            },
-          ],
+        @html.div(
+          class="settings-tab-separator",
+          attrs=@html.Attrs::build().aria_hidden("true"),
+          "",
         ),
       )
     }
@@ -91,7 +86,7 @@ fn settings_page(
         on_value_change=@cmd.Emit(_ => select(section)),
         class="settings-tab",
         style=[
-          "flex:none;justify-content:flex-start;text-align:start;min-height:2.5em;padding:0.5em 0.75em;font-size:var(--font-size-md);white-space:var(--settings-tab-white-space,normal);overflow-wrap:anywhere",
+          "flex:none;justify-content:flex-start;text-align:start;white-space:var(--settings-tab-white-space,normal);overflow-wrap:anywhere",
         ],
         [@icons.icon(icon), @html.span(label)],
       ),

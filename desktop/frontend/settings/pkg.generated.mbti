@@ -153,8 +153,6 @@ pub(all) enum Message {
   AccountTitle
   AccountDescription
   SignedIn
-  LanguageBehavior
-  Notifications
   UpdatesDiagnostics
   ThemeTypography
   WorkspaceLayout
@@ -208,8 +206,7 @@ pub(all) enum Message {
   GlmKey
   OpenRouterKey
   CustomEndpoint
-  DesktopAppVersion(String)
-  EngineVersion
+  AppEngineVersions(String, String)
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId
