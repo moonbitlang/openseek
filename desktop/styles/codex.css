@@ -168,7 +168,7 @@
 }
 
 .codex-request-title {
-  font-weight: 600;
+  font-weight: var(--font-weight-heading);
 }
 
 .codex-request-reason {

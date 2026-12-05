@@ -106,7 +106,7 @@ main:has(> .conv-overview) {
   background: transparent;
   color: var(--color-text-primary);
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--font-weight-control);
   cursor: pointer;
 }
 /* The disclosure chevrons of the cards and of the changes card's folds. */

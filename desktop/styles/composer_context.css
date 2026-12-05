@@ -134,7 +134,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: var(--font-weight-emphasis);
 }
 
 .subrun-step {
@@ -176,13 +176,13 @@
   --button-background: var(--color-bg-surface);
   --button-hover-background: var(--hover-layer) var(--button-background);
   box-shadow: var(--shadow-surface);
-  font-weight: 600;
+  font-weight: var(--font-weight-control);
   white-space: nowrap;
 }
 
 .composer-context :is(.composer-approval-allow, .codex-request-action-primary) {
   color: var(--color-text-primary);
-  font-weight: 600;
+  font-weight: var(--font-weight-control);
 }
 
 .composer-context .composer-approval-question {
@@ -265,7 +265,7 @@
 .composer-context .codex-request-title {
   flex: 1;
   min-width: 0;
-  font-weight: 500;
+  font-weight: var(--font-weight-emphasis);
 }
 
 .composer-context .composer-attachment-confirm {
@@ -275,7 +275,7 @@
 
 .composer-context .composer-attachment-name {
   min-width: 0;
-  font-weight: 500;
+  font-weight: var(--font-weight-emphasis);
 }
 
 .composer-context .composer-attachment-question {
@@ -371,7 +371,7 @@
 
 .user-question-title {
   padding: 0;
-  font-weight: 600;
+  font-weight: var(--font-weight-heading);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin-bottom: var(--space-4);
@@ -401,7 +401,7 @@
 .user-question-option-text {
   min-width: 0;
   padding-top: var(--space-1);
-  font-weight: 500;
+  font-weight: var(--font-weight-emphasis);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -57,7 +57,7 @@ a:where(.setting-link) {
 .page-eyebrow {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: 500;
+  font-weight: var(--font-weight-heading);
   letter-spacing: 0.13em;
   text-transform: uppercase;
 }
@@ -72,12 +72,12 @@ h1,
 h2 {
   margin: 0;
   font-size: var(--font-size-lg);
-  font-weight: 500;
+  font-weight: var(--font-weight-heading);
   line-height: 1.3;
 }
 
 #management-dialog-title {
-  font-weight: 500 !important;
+  font-weight: var(--font-weight-heading) !important;
 }
 
 .page-subtitle {
@@ -109,7 +109,7 @@ h2 {
   min-height: 2.125rem !important;
   padding: 0 var(--space-4) !important;
   font-size: var(--font-size-sm) !important;
-  font-weight: 400 !important;
+  font-weight: var(--font-weight-regular) !important;
   --rui-tabs-fg: var(--color-text-secondary);
 }
 
@@ -121,7 +121,7 @@ h2 {
 .settings-tab[aria-selected="true"] {
   --rui-tabs-bg: var(--color-bg-subtle);
   --rui-tabs-fg: var(--color-text-primary);
-  font-weight: 500 !important;
+  font-weight: var(--font-weight-control) !important;
 }
 
 .settings-tab > .icon {
@@ -212,7 +212,7 @@ h2 {
 
 .settings-profile-copy h2 {
   font-size: var(--font-size-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-heading);
   line-height: 1.35;
   margin: 0;
 }
@@ -251,14 +251,14 @@ h2 {
   height: 28px;
   padding: 0 var(--space-4);
   font-size: var(--font-size-sm);
-  font-weight: 400;
+  font-weight: var(--font-weight-regular);
   white-space: nowrap;
 }
 
 .settings-segmented .segmented-option:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
   background: var(--color-bg-select-option);
   color: var(--color-text-primary);
-  font-weight: 500;
+  font-weight: var(--font-weight-control);
   box-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.35)),
     0 0 0 1px color-mix(in srgb, var(--color-border) 55%, transparent);
 }
@@ -319,7 +319,7 @@ h2 {
   justify-content: center;
   min-height: 32px;
   padding: 0 var(--space-4);
-  font-weight: 500;
+  font-weight: var(--font-weight-control);
 }
 
 .settings-tab-panel .button.secondary {
@@ -454,7 +454,7 @@ h2 {
 .archived-chats-count {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: 500;
+  font-weight: var(--font-weight-emphasis);
 }
 
 .archived-chats-empty-card {
@@ -559,7 +559,7 @@ button.archived-chat-open:hover .archived-chat-title {
   background: var(--color-accent-soft);
   color: var(--color-accent);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-emphasis);
 }
 
 .setup-guide .setting-link {
@@ -685,7 +685,7 @@ button.archived-chat-open:hover .archived-chat-title {
   min-width: 0;
   color: var(--color-text-primary);
   font-size: var(--font-size-emphasis);
-  font-weight: 500;
+  font-weight: var(--font-weight-heading);
   overflow-wrap: anywhere;
 }
 
@@ -851,7 +851,7 @@ button.archived-chat-open:hover .archived-chat-title {
   padding: var(--space-5) 1rem var(--space-5);
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-heading);
 }
 
 .skill-metadata-scroll {

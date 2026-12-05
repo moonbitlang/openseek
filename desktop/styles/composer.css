@@ -267,7 +267,7 @@
 .mention-glyph {
   flex: none;
   font-family: var(--font-family-sans);
-  font-weight: 600;
+  font-weight: var(--font-weight-emphasis);
   opacity: 0.75;
 }
 .mention-label {
@@ -316,7 +316,7 @@
   padding: var(--space-2) var(--space-4) var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-heading);
 }
 .completion-list {
   max-height: 240px;
@@ -371,7 +371,7 @@
 
 .composer-approval-tool {
   color: var(--color-text-primary);
-  font-weight: 600;
+  font-weight: var(--font-weight-emphasis);
 }
 .composer-approval-full {
   display: block;
@@ -415,7 +415,7 @@
    rather than giving refusal a danger color. */
 .composer-approval-allow {
   color: var(--color-text-primary);
-  font-weight: 600;
+  font-weight: var(--font-weight-control);
 }
 .composer-approval-state {
   flex: none;
@@ -855,7 +855,7 @@
   font-size: var(--font-size-sm);
 }
 .composer-attachment-name {
-  font-weight: 600;
+  font-weight: var(--font-weight-emphasis);
   overflow-wrap: anywhere;
 }
 .composer-attachment-question {
@@ -1043,7 +1043,7 @@
 
 .changes-range {
   flex: 1;
-  font-weight: 600;
+  font-weight: var(--font-weight-emphasis);
 }
 
 .changes-open, .changes-remove, .changes-close, .changes-popup-footer button {
@@ -1145,7 +1145,7 @@
   background: var(--color-accent-soft);
   color: var(--color-accent);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-control);
   line-height: 1.6;
   user-select: none;
 }

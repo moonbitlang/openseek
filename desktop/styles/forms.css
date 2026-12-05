@@ -23,7 +23,7 @@
 
 .form-section-header h2 {
   font-size: var(--font-size-md);
-  font-weight: 500;
+  font-weight: var(--font-weight-heading);
   color: var(--color-text-primary);
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -60,7 +60,7 @@
 
 .form-row-label {
   font-size: var(--font-size-sm);
-  font-weight: 400;
+  font-weight: var(--font-weight-regular);
   line-height: 1.4;
 }
 
