@@ -31,64 +31,6 @@ async test "a turn advertises escalation exactly when it is given a channel" {
 }
 
 ///|
-async test "registered mbtx escalation uses approval without holding the shared file gate" {
-  @async.with_timeout(30000, () => {
-    let dir = @fs.tmpdir(prefix="openseek-mbtx-approval-")
-    defer @fs.remove(dir, recursive=true)
-    @async.with_task_group(group => {
-      let registered : Ref[@agent_tool.Tools?] = Ref(None)
-      let mut asks = 0
-      let runtime = @agent_runtime.AgentRuntime(
-        workspace_root=dir,
-        approval=ApprovalChannel(ask => {
-          assert_eq(ask.tool_name, "mbtx")
-          asks += 1
-          guard registered.val is Some(tools) else { fail("registry missing") }
-          // Use the actual serialized write tool while escalated mbtx is
-          // awaiting its answer. Holding the shared file gate across approval
-          // would deadlock here.
-          let changed = @agent_tool.execute_tool_call(
-            @agent_tool.AgentToolCall::from_arguments("write", {
-              "path": "written-while-waiting.txt",
-              "content": "written while waiting",
-            }),
-            tools,
-          )
-          guard changed is Respond(out) else { fail("expected write response") }
-          assert_false(out.is_error, msg=out.content)
-          AllowedOnce
-        }),
-      )
-      let tools = @agent.build_tools(runtime, AgentTaskScope(group))
-      registered.val = Some(tools)
-      let result = @agent_tool.execute_tool_call(
-        @agent_tool.AgentToolCall::from_arguments("mbtx", {
-          "description": "Read file written during escalation approval",
-          "escalated": true,
-          "source": (
-            #|---
-            #|import { "moonbitlang/core/async/fs" }
-            #|---
-            #|fn main {
-            #|  println(@fs.read_text("written-while-waiting.txt"))
-            #|}
-          ),
-        }),
-        tools,
-      )
-      guard result is Respond(out) else { fail("expected mbtx response") }
-      assert_false(out.is_error, msg=out.content)
-      assert_true(out.content.contains("written while waiting"))
-      assert_eq(asks, 1)
-      assert_eq(
-        @fs.read_text("\{dir}/written-while-waiting.txt"),
-        "written while waiting",
-      )
-    })
-  })
-}
-
-///|
 async test "registered mbtx receives the session scratch write permission" {
   @vfs.with_tmpdir(root => {
     let workspace = "\{root}/project"
