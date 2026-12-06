@@ -76,6 +76,14 @@ h2 {
   line-height: 1.3;
 }
 
+#settings-dialog {
+  background: light-dark(var(--light-bg-canvas), var(--dark-bg-surface)) !important;
+}
+
+#settings-dialog .settings-tab-list {
+  background-color: var(--color-bg-canvas) !important;
+}
+
 #settings-dialog-title,
 #skills-dialog-title,
 #schedules-dialog-title {
