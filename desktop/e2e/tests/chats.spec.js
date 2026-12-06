@@ -1,5 +1,6 @@
 import { test, expect, sidebarMode } from './support/test.js';
 import { CloudHarness } from './support/cloud_harness.js';
+import { openAccountSettings } from './support/settings.js';
 
 test('an empty Chat list starts a draft without creating a session', async ({ page }) => {
   const cloud = new CloudHarness(page, { desktop: true });
@@ -24,9 +25,8 @@ test('a project draft survives Chat navigation and account sign-out', async ({ p
   await page.locator('#task').fill('Keep this project draft');
   await sidebarMode(page, 'Chat').click();
   await cloud.open();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Account', exact: true }).click();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const account = await openAccountSettings(page);
+  await account.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('dialog', { name: 'Settings', exact: true })
     .getByRole('button', { name: 'Dismiss', exact: true }).click();
   await sidebarMode(page, 'Work').click();

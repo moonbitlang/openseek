@@ -47,7 +47,7 @@ test('Excel copies TSV, Markdown, and merged cells, fits narrow panes, and retri
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()).then(text => text.replaceAll('\r\n', '\n')))
     .toBe(tsv.replaceAll('\r\n', '\n'));
   await page.getByRole('button', { name: 'Copy as Markdown table', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()).then(text => text.replaceAll('\r\n', '\n')))
     .toBe('| 商品 | 说明 | 金额 |\n| --- | --- | --- |\n| 月光杯 🌙 | 管道\\|反斜\\\\<br>"引号"\t&lt;文字&gt; | 123 |');
   await expect(page.locator('.mention-chip')).toHaveCount(0);
   await expect(page.locator('.office-selection-preview textarea')).toHaveValue('');
