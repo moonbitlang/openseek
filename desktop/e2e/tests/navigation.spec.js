@@ -30,7 +30,7 @@ test('management dialogs preserve the work surface, draft and browser entry', as
     expect(await page.evaluate(() => history.length)).toBe(entries);
     expect(await originalComposer.evaluate(node => node.isConnected)).toBe(true);
     await dialog(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
-    await expect(page.locator('#management-dialog')).not.toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
     await expect(composer).toHaveValue('Unsent input survives dialogs');
   }
 });

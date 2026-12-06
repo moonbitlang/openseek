@@ -498,7 +498,7 @@ pub fn component(
       )
     }
     let settings_title = @messages.text(input.locale, Settings)
-    @html.aside(attrs=@action_menu.content_attrs("sidebar"), [
+    @html.aside([
       // The leading edge stays clear for the shell-owned fixed toggle and
       // native controls; the mode switch sits at the trailing edge.
       @html.div(class="sidebar-header", [

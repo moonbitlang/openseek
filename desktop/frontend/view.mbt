@@ -643,7 +643,7 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
     work_sections,
     update_label: self.self_update.sidebar_label(locale=self.locale),
     update_enabled: self.self_update.sidebar_enabled(),
-    settings_active: self.management_dialog is Some(Settings(_)),
+    settings_active: self.settings_dialog_open(),
     downloads: self.show_app_downloads(),
     account: self.sidebar_account(),
     account_action: if self.sidebar_account() is Some(_) {
@@ -2611,7 +2611,6 @@ fn view(
   let page_content = [
     @html.div(
       class=if model.screen is Codex { "topbar codex-topbar" } else { "topbar" },
-      attrs=@action_menu.content_attrs("heading"),
       header,
     ),
     ..content,
@@ -2795,14 +2794,6 @@ fn view(
     model.focused == Local &&
     model.bridge_state() is BridgeLost(message) {
     children.push(bridge_lost_overlay(locale=model.locale, message))
-  }
-  // Dialogs and notices keep link actions, without a shell-wide trigger.
-  // The first three slots are the toggle, sidebar and conversation/panel layout.
-  for index in 3..<children.length() {
-    children[index] = @action_menu.content_region(
-      "overlay:\{index}",
-      children[index],
-    )
   }
   if native_sidebar && model.console.auth is AuthSignedIn(..) {
     // The native pull gesture invokes the same command as Settings. Its

@@ -72,7 +72,7 @@
     content: ''; position: absolute; width: max(100%, 44px); height: max(100%, 44px);
 }
 .sidebar-collapsed .sidebar-toggle[data-ios-navigation], .topbar button.panel-toggle, .right-panel-toggle,
-:is(#management-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
+:is(#settings-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
     background: var(--ios-glass) !important;
     border: 1px solid var(--ios-edge) !important;
     border-radius: 100px !important;
@@ -99,7 +99,7 @@ main > .composer .composer-inner::before {
     backdrop-filter: var(--ios-blur);
 }
 
-:is(#management-dialog, #skill-detail-dialog)[open] {
+:is(#settings-dialog, #skills-dialog, #skill-detail-dialog)[open] {
     width: 100% !important; max-width: none !important;
     height: 100% !important; max-height: 100% !important;
     inset: 0 !important; margin: 0 !important; padding: 0 !important;
@@ -107,50 +107,50 @@ main > .composer .composer-inner::before {
     background: var(--color-bg-canvas) !important;
     font-family: -apple-system, system-ui, sans-serif;
 }
-:is(#management-dialog, #skill-detail-dialog) [data-slot="dialog-header"] {
+:is(#settings-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-header"] {
     min-height: 56px; padding: 6px 16px !important; box-sizing: border-box;
 }
-:is(#management-dialog, #skill-detail-dialog) [data-slot="dialog-title"] {
+:is(#settings-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-title"] {
     font: 600 20px/1.2 -apple-system, system-ui, sans-serif !important;
 }
-:is(#management-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
+:is(#settings-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
     min-width: 44px; min-height: 44px; align-self: center; margin: 4px 10px !important;
 }
-#management-dialog .settings-tabs {
+#settings-dialog .settings-tabs {
     --settings-columns: minmax(0, 1fr);
     --settings-rows: auto minmax(0, 1fr);
 }
-#management-dialog .settings-tab-list {
+#settings-dialog .settings-tab-list {
     flex-flow: row nowrap !important; justify-content: flex-start; overflow-x: auto;
     padding: 4px 12px 8px !important; gap: 4px !important;
 }
-#management-dialog .settings-tab-list .settings-tab { min-height: 44px !important; border-radius: 14px; }
-#management-dialog .settings-tab[aria-selected="true"] {
+#settings-dialog .settings-tab-list .settings-tab { min-height: 44px !important; border-radius: 14px; }
+#settings-dialog .settings-tab[aria-selected="true"] {
     background: var(--ios-glass) !important; box-shadow: inset 0 0 0 1px var(--ios-edge), var(--ios-shadow);
 }
-#management-dialog .settings-tab-panel { padding: 10px 14px 18px; }
-#management-dialog .form-section-card, #management-dialog .skill-row { border-radius: 16px; }
-#management-dialog .skills-page { padding: 8px 16px 0; gap: 10px !important; }
-#management-dialog .skills-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-#management-dialog .skills-toolbar { gap: 8px; align-items: stretch; }
-#management-dialog .skills-toolbar .search-field {
+#settings-dialog .settings-tab-panel { padding: 10px 14px 18px; }
+#settings-dialog .form-section-card, #skills-dialog .skill-row { border-radius: 16px; }
+#skills-dialog .skills-page { padding: 8px 16px 0; gap: 10px !important; }
+#skills-dialog .skills-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#skills-dialog .skills-toolbar { gap: 8px; align-items: stretch; }
+#skills-dialog .skills-toolbar .search-field {
     min-width: 0; flex: 1 1 10em; padding-block: 0;
 }
-#management-dialog #skills-search { font-size: max(16px, 1em); min-height: 44px; background: transparent; border: 0; }
-#management-dialog .skills-toolbar [role="tablist"] {
+#skills-dialog #skills-search { font-size: max(16px, 1em); min-height: 44px; background: transparent; border: 0; }
+#skills-dialog .skills-toolbar [role="tablist"] {
     flex: 1 1 100%; gap: 3px !important; padding: 3px !important;
     background: var(--color-bg-subtle); border-radius: 16px;
 }
-#management-dialog .skills-toolbar .skills-tab {
+#skills-dialog .skills-toolbar .skills-tab {
     flex: 1 !important; justify-content: center; border-radius: 13px;
 }
-#management-dialog .skills-tab[aria-selected="true"] {
+#skills-dialog .skills-tab[aria-selected="true"] {
     background: var(--ios-glass) !important; box-shadow: inset 0 0 0 1px var(--ios-edge), var(--ios-shadow);
 }
-#management-dialog .skills-toolbar .skills-tab::after { display: none; }
-#management-dialog :is(.skill-summary, .skills-tab, .skills-library-select button) { min-height: 44px; }
+#skills-dialog .skills-toolbar .skills-tab::after { display: none; }
+#skills-dialog :is(.skill-summary, .skills-tab, .skills-library-select button) { min-height: 44px; }
 @media (max-height: 480px) {
-    #management-dialog .skills-toolbar [role="tablist"] {
+    #skills-dialog .skills-toolbar [role="tablist"] {
         flex-basis: 10em;
     }
 }
@@ -158,52 +158,53 @@ main > .composer .composer-inner::before {
 
 /* The native list header contains the two live catalog tabs. The detail
    header takes one row and leaves the whole document available for reading. */
-html[data-ios-skills-bar="list"] #management-dialog,
+html[data-ios-skills-bar="list"] #skills-dialog,
 html[data-ios-skills-bar="detail"] #skill-detail-dialog {
     --color-bg-canvas: var(--ios-chat-canvas);
     grid-template-rows: var(--ios-skills-header, 56px) minmax(0, 1fr);
     border: 0 !important;
 }
-html[data-ios-skills-bar="list"] #management-dialog { --ios-skills-header: 104px; }
-html[data-ios-skills-bar="list"] #management-dialog :is([data-slot="dialog-header"], form:has(> [data-slot="dialog-close"])),
+html[data-ios-skills-bar="list"] #skills-dialog { --ios-skills-header: 104px; }
+html[data-ios-skills-bar="list"] #skills-dialog :is([data-slot="dialog-header"], form:has(> [data-slot="dialog-close"])),
 html[data-ios-skills-bar="detail"] #skill-detail-dialog :is([data-slot="dialog-header"], form:has(> [data-slot="dialog-close"])) {
     visibility: hidden;
 }
-html[data-ios-skills-bar="list"] #management-dialog :is(.skills-refresh, .skills-toolbar [role="tablist"]) { display: none !important; }
+html[data-ios-skills-bar="list"] #skills-dialog :is(.skills-refresh, .skills-toolbar [role="tablist"]) { display: none !important; }
 
-#management-dialog .skills-library-select { flex: 1 1 100%; max-width: none; }
-#management-dialog .skills-toolbar > .setting-select { flex: 0 1 auto; width: auto; }
-#management-dialog .skills-page :is(.search-field, .setting-select-button, button[role="combobox"], .skills-results-meta button, .skill-action, .skill-menu-trigger),
+#skills-dialog .skills-library-select { flex: 1 1 100%; max-width: none; }
+#skills-dialog .skills-toolbar > .setting-select { flex: 0 1 auto; width: auto; }
+#skills-dialog .skills-page :is(.search-field, .setting-select-button, button[role="combobox"], .skills-results-meta button, .skill-action, .skill-menu-trigger),
 #skill-detail-dialog :is(.skill-action, .skill-copy-button, .skill-menu-trigger) {
     min-height: 44px; border-radius: 22px !important;
     border: 1px solid var(--ios-edge) !important; box-shadow: var(--ios-shadow);
-    background: var(--ios-glass) !important; color: var(--color-text-primary);
+    background: var(--ios-glass) !important;
+    color: var(--color-text-primary);
     -webkit-backdrop-filter: var(--ios-blur); backdrop-filter: var(--ios-blur);
 }
-#management-dialog .skills-page :is(.skill-menu-trigger, button[role="switch"]),
+#skills-dialog .skills-page :is(.skill-menu-trigger, button[role="switch"]),
 #skill-detail-dialog :is(.skill-menu-trigger, button[role="switch"]) { min-width: 44px; }
-#management-dialog .skills-page .skill-installed-actions,
+#skills-dialog .skills-page .skill-installed-actions,
 #skill-detail-dialog .skill-installed-actions { grid-template-columns: auto auto; }
-#management-dialog .skills-page .menu-surface,
+#skills-dialog .skills-page .menu-surface,
 #skill-detail-dialog .menu-surface {
     background: var(--ios-glass); border: 1px solid var(--ios-edge); border-radius: 16px;
     box-shadow: var(--ios-shadow), var(--shadow-surface);
     -webkit-backdrop-filter: var(--ios-blur); backdrop-filter: var(--ios-blur);
 }
-#management-dialog .skills-page .menu-surface button,
+#skills-dialog .skills-page .menu-surface button,
 #skill-detail-dialog .menu-surface button { min-height: 44px; }
-#management-dialog .skills-grid .skill-row, #skill-detail-dialog .skill-detail-header {
+#skills-dialog .skills-grid .skill-row, #skill-detail-dialog .skill-detail-header {
     padding: 14px 16px; border-radius: 20px;
     border: 1px solid var(--ios-edge);
     background: var(--ios-glass); box-shadow: var(--ios-shadow);
 }
-#management-dialog .skill-desc { font-size: 1rem; line-height: 1.45; }
+#skills-dialog .skill-desc { font-size: 1rem; line-height: 1.45; }
 #skill-detail-dialog .skill-detail-header > .skill-header { display: flex; flex-wrap: wrap; }
 #skill-detail-dialog .skill-file-bar { padding-block: 8px; }
 #skill-detail-dialog .dialog-scroll-body { padding: 10px 16px 20px; }
 @media (max-height: 480px) {
-    #management-dialog .skills-page { overflow: auto; grid-template-rows: auto auto auto !important; align-content: start; }
-    #management-dialog :is(.skills-results-region, .skills-results) { display: block; overflow: visible; }
+    #skills-dialog .skills-page { overflow: auto; grid-template-rows: auto auto auto !important; align-content: start; }
+    #skills-dialog :is(.skills-results-region, .skills-results) { display: block; overflow: visible; }
 }
 
 /* Only an empty transcript gets the greeting. The hosted second line can
@@ -366,19 +367,19 @@ main > .composer #composer-followup-select:focus-visible { outline: 2px solid va
 
 /* Hosted-only settings such as the engine can have text fields and secrets.
    Keep their editors in WebKit and give forms room to wrap on iPhone. */
-#management-dialog .settings-tab-panel .form-row {
+#settings-dialog .settings-tab-panel .form-row {
     flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 14px;
 }
-#management-dialog .settings-tab-panel .form-row :is(input:not([type=checkbox]), textarea) { font-size: max(16px, 1em); }
-#management-dialog .form-row-controls { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+#settings-dialog .settings-tab-panel .form-row :is(input:not([type=checkbox]), textarea) { font-size: max(16px, 1em); }
+#settings-dialog .form-row-controls { min-width: 0; max-width: 100%; flex-wrap: wrap; }
 
 /* The 56pt hosted header reserves the native toolbar's space. Keep its
    original controls mounted so selection and dismissal use the same actions. */
-html[data-ios-settings-bar] #management-dialog :is([data-slot="dialog-header"], [data-slot="dialog-close"]) {
+html[data-ios-settings-bar] #settings-dialog :is([data-slot="dialog-header"], [data-slot="dialog-close"]) {
     visibility: hidden;
 }
-html[data-ios-settings-bar] #management-dialog .settings-tab-list { display: none !important; }
-html[data-ios-settings-bar] #management-dialog .settings-tabs { --settings-rows: minmax(0,1fr); }
-html[data-ios-settings-bar] #management-dialog .form-layout > h2:first-child { display: none; }
+html[data-ios-settings-bar] #settings-dialog .settings-tab-list { display: none !important; }
+html[data-ios-settings-bar] #settings-dialog .settings-tabs { --settings-rows: minmax(0,1fr); }
+html[data-ios-settings-bar] #settings-dialog .form-layout > h2:first-child { display: none; }
 #settings-panel-data .archived-chat-row { flex-wrap: wrap; row-gap: 8px; }
 #settings-panel-data .archived-chat-actions button { min-height: 44px; }

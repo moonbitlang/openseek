@@ -347,7 +347,7 @@ pub fn body_view(
     },
   )
   let markdown_viewer_host = @html.div(
-    attrs=@action_menu.content_attrs("file-markdown")
+    attrs=@action_menu.file_context_attrs("file-markdown")
       .id(MarkdownViewerHostId)
       .class(
         if use_markdown_surface {
@@ -422,7 +422,7 @@ pub fn body_view(
   @html.div(class="editor-body", [
     @html.div(
       class="viewer-stack",
-      attrs=@action_menu.content_attrs("file-preview")
+      attrs=@action_menu.file_context_attrs("file-preview")
         .on_keydown(event => {
           if event
             .to_keyboard_event()
@@ -687,7 +687,7 @@ fn tree_pane(
   }
   @html.div(
     class="file-tree-pane",
-    attrs=@action_menu.content_attrs("file-tree"),
+    attrs=@action_menu.file_context_attrs("file-tree"),
     [
       // The grab strip on the panel's top seam for drag-to-resize; wired
       // imperatively like the editor's left-edge handle (see tree_resize.mbt).

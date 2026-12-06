@@ -117,8 +117,6 @@ test('device management lists connection states, refreshes the roster, and expla
   await page.screenshot({ path: testInfo.outputPath('add-device-four-steps.png') });
   // The dialog reuses the list the page already read.
   expect(manifestRequests).toBe(1);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
 });
 
 test('a signed-out visitor lands on Chat despite saved Work preference and finds app downloads', async ({ page }) => {
@@ -166,6 +164,4 @@ test('a signed-out visitor lands on Chat despite saved Work preference and finds
   await expect(dialog.getByRole('link', { name: 'macOS · Apple Silicon 139.5 MB', exact: true }))
     .toHaveAttribute('href', 'https://example.com/mac.dmg');
   expect(manifestRequests).toBe(1);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
 });

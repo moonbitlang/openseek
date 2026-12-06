@@ -30,7 +30,15 @@ priv enum UiMessage {
   OnceIn
   MinutesLabel
   TimeoutMinutes
-  ModelDefault
+  ModelLabel
+  ModelDescription
+  ModelPlaceholder
+  DetailsSection
+  ExecutionSection
+  SchedulesSection
+  BackLabel
+  NamePlaceholder
+  TaskPlaceholder
   SaveRunNow
   SaveSchedule
   CancelLabel
@@ -49,8 +57,6 @@ priv enum UiMessage {
   StopRun
   DeleteLabel
   RunHistory
-  NoRunningTasks
-  NoFinishedRuns
   OpenSession
   ViewLog
   LogLabel
@@ -235,15 +241,60 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, TimeoutMinutes) => "超时时间（分钟）"
     (TraditionalChinese, TimeoutMinutes) => "逾時時間（分鐘）"
     (Japanese, TimeoutMinutes) => "タイムアウト（分）"
-    (English, ModelDefault) => "Model (blank uses host default)"
-    (Spanish, ModelDefault) =>
-      "Modelo (vacío para usar el predeterminado del host)"
-    (SimplifiedChinese, ModelDefault) =>
-      "模型（留空使用主机默认值）"
-    (TraditionalChinese, ModelDefault) =>
-      "模型（留空使用主機預設值）"
-    (Japanese, ModelDefault) =>
-      "モデル（空欄でホストの既定値を使用）"
+    (English, ModelLabel) => "Model"
+    (Spanish, ModelLabel) => "Modelo"
+    (SimplifiedChinese, ModelLabel) => "模型"
+    (TraditionalChinese, ModelLabel) => "模型"
+    (Japanese, ModelLabel) => "モデル"
+    (English, ModelDescription) => "Leave blank to use the host default."
+    (Spanish, ModelDescription) =>
+      "Déjalo vacío para usar el predeterminado del host."
+    (SimplifiedChinese, ModelDescription) =>
+      "留空以使用主机默认模型。"
+    (TraditionalChinese, ModelDescription) =>
+      "留空以使用主機預設模型。"
+    (Japanese, ModelDescription) =>
+      "空欄にするとホストの既定値を使用します。"
+    (English, ModelPlaceholder) => "Host default"
+    (Spanish, ModelPlaceholder) => "Predeterminado del host"
+    (SimplifiedChinese, ModelPlaceholder) => "主机默认"
+    (TraditionalChinese, ModelPlaceholder) => "主機預設"
+    (Japanese, ModelPlaceholder) => "ホスト既定値"
+    (English, DetailsSection) => "Details"
+    (Spanish, DetailsSection) => "Detalles"
+    (SimplifiedChinese, DetailsSection) => "基本信息"
+    (TraditionalChinese, DetailsSection) => "基本資訊"
+    (Japanese, DetailsSection) => "基本設定"
+    (English, ExecutionSection) => "Schedule & limits"
+    (Spanish, ExecutionSection) => "Programación y límites"
+    (SimplifiedChinese, ExecutionSection) => "计划与限制"
+    (TraditionalChinese, ExecutionSection) => "計劃與限制"
+    (Japanese, ExecutionSection) => "スケジュールと制限"
+    (English, SchedulesSection) => "Schedules"
+    (Spanish, SchedulesSection) => "Programaciones"
+    (SimplifiedChinese, SchedulesSection) => "定时计划"
+    (TraditionalChinese, SchedulesSection) => "定時計劃"
+    (Japanese, SchedulesSection) => "スケジュール"
+    (English, BackLabel) => "Back"
+    (Spanish, BackLabel) => "Volver"
+    (SimplifiedChinese, BackLabel) => "返回"
+    (TraditionalChinese, BackLabel) => "返回"
+    (Japanese, BackLabel) => "戻る"
+    (English, NamePlaceholder) => "e.g. Daily repository check"
+    (Spanish, NamePlaceholder) => "p. ej., Revisión diaria del repositorio"
+    (SimplifiedChinese, NamePlaceholder) => "例如：每日仓库检查"
+    (TraditionalChinese, NamePlaceholder) => "例如：每日儲存庫檢查"
+    (Japanese, NamePlaceholder) => "例：毎日のリポジトリ確認"
+    (English, TaskPlaceholder) =>
+      "Describe what the agent should do when this schedule runs…"
+    (Spanish, TaskPlaceholder) =>
+      "Describe qué debe hacer el agente al ejecutarse…"
+    (SimplifiedChinese, TaskPlaceholder) =>
+      "描述计划触发时智能体需要执行的任务…"
+    (TraditionalChinese, TaskPlaceholder) =>
+      "描述計劃觸發時智能體需要執行的任務…"
+    (Japanese, TaskPlaceholder) =>
+      "スケジュール実行時にエージェントが行う作業を入力…"
     (English, SaveRunNow) => "Save and run now"
     (Spanish, SaveRunNow) => "Guardar y ejecutar ahora"
     (SimplifiedChinese, SaveRunNow) => "保存并立即运行"
@@ -341,17 +392,6 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, RunHistory) => "运行历史"
     (TraditionalChinese, RunHistory) => "執行歷史"
     (Japanese, RunHistory) => "実行履歴"
-    (English, NoRunningTasks) => "No tasks are running."
-    (Spanish, NoRunningTasks) => "No hay tareas en ejecución."
-    (SimplifiedChinese, NoRunningTasks) => "没有正在运行的任务。"
-    (TraditionalChinese, NoRunningTasks) => "沒有正在執行的任務。"
-    (Japanese, NoRunningTasks) => "実行中のタスクはありません。"
-    (English, NoFinishedRuns) => "No finished runs yet."
-    (Spanish, NoFinishedRuns) => "Aún no hay ejecuciones finalizadas."
-    (SimplifiedChinese, NoFinishedRuns) => "尚无已结束的运行记录。"
-    (TraditionalChinese, NoFinishedRuns) => "尚無已結束的執行記錄。"
-    (Japanese, NoFinishedRuns) =>
-      "終了した実行履歴はまだありません。"
     (English, OpenSession) => "Open session"
     (Spanish, OpenSession) => "Abrir sesión"
     (SimplifiedChinese, OpenSession) => "打开会话"
@@ -592,5 +632,29 @@ fn schedule_delete_question(locale : @i18n.Locale, name : String) -> String {
       "刪除「\{name}」？其執行記錄和工作目錄會保留。"
     Japanese =>
       "「\{name}」を削除しますか？実行履歴と作業ディレクトリは残ります。"
+  }
+}
+
+///|
+fn schedules_count_text(locale : @i18n.Locale, count : Int32) -> String {
+  match (locale, count) {
+    (English, 1) => "1 schedule"
+    (English, _) => "\{count} schedules"
+    (Spanish, 1) => "1 programación"
+    (Spanish, _) => "\{count} programaciones"
+    (SimplifiedChinese, _) => "\{count} 个计划"
+    (TraditionalChinese, _) => "\{count} 個計劃"
+    (Japanese, _) => "\{count} 件のスケジュール"
+  }
+}
+
+///|
+fn schedules_running_count_text(locale : @i18n.Locale, count : Int32) -> String {
+  match locale {
+    English => "\{count} running"
+    Spanish => "\{count} en ejecución"
+    SimplifiedChinese => "\{count} 个运行中"
+    TraditionalChinese => "\{count} 個執行中"
+    Japanese => "\{count} 件実行中"
   }
 }

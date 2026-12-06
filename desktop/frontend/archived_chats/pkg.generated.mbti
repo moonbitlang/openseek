@@ -11,7 +11,7 @@ import {
 }
 
 // Values
-pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Array[Group]], Actions) -> @rabbita.Val[@html.Html]
+pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Array[Group]], @rabbita.Val[String], @cmd.Emit[String], Actions) -> @rabbita.Val[@html.Html]
 
 pub fn text(@i18n.Locale, Message) -> String
 
@@ -50,15 +50,6 @@ pub(all) enum Message {
   Delete
   CloudBadge
   CodexBadge
-}
-
-pub enum Msg {
-  QueryChanged(String)
-}
-
-#derive(Eq, @debug.Debug)
-pub struct State {
-  query : String
 }
 
 // Type aliases

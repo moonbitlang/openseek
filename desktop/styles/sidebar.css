@@ -534,8 +534,6 @@
 #project-picker-dialog {
   --dialog-max-height: min(40rem, calc(100dvh - 2rem));
   height: var(--dialog-max-height);
-}
-#project-picker-dialog[open] {
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:
     "header close"

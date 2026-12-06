@@ -90,7 +90,7 @@ test "Cloud selection after Settings wins over the previous navigation destinati
   let dispatch = test_dispatch()
   let model = integrated_cloud_model()
   let (_, settings) = update(dispatch, OpenSetup, model)
-  assert_true(settings.management_dialog is Some(Settings(General)))
+  assert_true(settings.settings_open && settings.settings_section is General)
   let (_, cloud) = update(
     dispatch,
     OpenCloudConversation(account="fixture-user", session="cloud-a"),
@@ -131,7 +131,7 @@ test "navigation restores Cloud across Settings and Work without losing its iden
   let dispatch = test_dispatch()
   let model = integrated_cloud_model()
   let (_, settings) = update(dispatch, OpenSetup, model)
-  let (_, back) = update(dispatch, CloseManagementDialog, settings)
+  let (_, back) = update(dispatch, CloseSettings, settings)
   assert_true(back.screen is Chat)
   assert_true(back.cloud_identity() == model.cloud_identity())
   let (_, work) = update(dispatch, OpenSession(Local, "desktop-test"), back)
@@ -167,7 +167,7 @@ test "Cloud navigation works in a browser without any host device" {
     OpenCloudConversation(account="fixture-user", session="cloud-b"),
     settings,
   )
-  assert_true(second.management_dialog is None)
+  assert_false(second.sidebar_tool_dialog_open())
   assert_true(
     second.cloud_identity()
     is Some(@interop.Cloud(account="fixture-user", session="cloud-b")),
@@ -187,7 +187,7 @@ test "Cloud navigation restores Settings while the host is offline" {
     OpenCloudConversation(account="fixture-user", session="cloud-a"),
     settings,
   )
-  assert_true(reopened.management_dialog is None)
+  assert_false(reopened.sidebar_tool_dialog_open())
   assert_true(reopened.cloud_identity() == cloud.cloud_identity())
   assert_true(reopened.navigation.phase is Active)
 }

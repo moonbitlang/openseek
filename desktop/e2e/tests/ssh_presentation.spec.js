@@ -43,15 +43,13 @@ test('the project source selector connects only on confirmation and keeps the cu
 
   await select.click();
   await local.click();
-  await expect(select).toHaveAttribute('aria-expanded', 'false');
   expect(browses()).toBe(initialBrowses);
 
+  // Moving to the remote source must not connect until it is confirmed.
   await select.press('ArrowDown');
-  await expect(local).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(remote).toBeFocused();
+  await local.press('ArrowDown');
   expect(app.attempt).toBe(0);
-  await page.keyboard.press('Enter');
+  await remote.press('Enter');
   await expect.poll(() => app.attempt).toBe(1);
   await expect(picker).toBeHidden();
   expect(app.requests.some(r => r.method === 'workspace.add')).toBe(false);

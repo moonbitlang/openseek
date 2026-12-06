@@ -62,9 +62,8 @@ test('opening another conversation saves an edited title, and a failed rename re
   const first = page.locator('.conversation-row[title="session-1"]');
   const second = page.locator('.conversation-row[title="session-2"]');
   await first.locator('.conversation-open').click({ button: 'right' });
-  await expect(page.getByRole('menu', { name: 'Conversation actions' }))
-    .toHaveAttribute('data-slot', 'context-menu-content');
-  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  await page.getByRole('menu', { name: 'Conversation actions' })
+    .getByRole('menuitem', { name: 'Rename…' }).click();
   const input = first.getByRole('textbox', { name: 'Rename conversation' });
   await expect(input).toBeFocused();
   await input.fill('Saved by opening another');

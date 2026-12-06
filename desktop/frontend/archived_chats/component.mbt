@@ -1,17 +1,15 @@
 ///|
-/// The archived page as a component that owns its filter. The shell mounts
-/// one per visit, so each visit starts unfiltered; the rows come from the
-/// stores the shell owns and arrive through `groups`.
+/// The archived page uses the shell's filter query and groups. The shell
+/// resets the query on entry to Data, so each visit starts unfiltered
+/// without remounting the page or clearing it during the close transition.
 pub fn component(
   locale : @rabbita.Val[@i18n.Locale],
   groups : @rabbita.Val[Array[Group]],
+  query : @rabbita.Val[String],
+  on_query_change : @cmd.Emit[String],
   actions : Actions,
 ) -> @rabbita.Val[@html.Html] {
-  let (state, emit) = @rabbita.create_pure_state(State::empty(), update=(
-    state,
-    msg,
-  ) => state.update(msg))
-  state.view3(groups, locale, (state, groups, locale) => {
-    view(locale, groups, state, emit, actions)
+  query.view3(groups, locale, (query, groups, locale) => {
+    view(locale, groups, query, on_query_change, actions)
   })
 }

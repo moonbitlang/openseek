@@ -108,8 +108,7 @@ test('GitHub media keeps proxy URLs, native playback and responsive sizing', asy
   expect(app.requests.filter(r => r.method === 'fs.read_file')).toEqual([]);
 });
 
-test('GitHub HTML links normalize source URLs, copy correctly and route each click once', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('GitHub HTML links normalize source URLs and route each click once', async ({ page, context }) => {
   await context.route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: '<title>GitHub fixture</title>' }));
   const { app, body } = await openHTMLPR(page, '<p><a href="../blob/main/README.md">Guide</a> <a href="#discussion">Discussion</a></p>');
   const guide = body.getByRole('link', { name: 'Guide', exact: true });
@@ -117,11 +116,10 @@ test('GitHub HTML links normalize source URLs, copy correctly and route each cli
   const guideURL = 'https://github.com/owner/project/blob/main/README.md';
   await expect(guide).toHaveAttribute('href', guideURL);
   await expect(discussion).toHaveAttribute('href', `${prURL}#discussion`);
-  await discussion.click({ button: 'right' });
-  const menu = page.getByRole('menu', { name: 'Context menu' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['Open in New Tab', 'Copy Link']);
-  await menu.getByRole('menuitem', { name: 'Copy Link', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${prURL}#discussion`);
+  // Outside the transcript, link context menus belong to the browser.
+  expect(await discussion.evaluate(link => link.dispatchEvent(
+    new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }),
+  ))).toBe(true);
   const originalURL = page.url();
   const opened = [];
   context.on('page', popup => opened.push(popup));

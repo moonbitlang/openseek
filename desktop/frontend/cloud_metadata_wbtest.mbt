@@ -148,7 +148,7 @@ test "archiving the selected Cloud creates a new Cloud without retiring its arch
   assert_true(archived.cloud.conversations.contains("cloud-a"))
   assert_true(archived.navigation.location == archived.navigation_location())
   let (_, settings) = update(test_dispatch(), OpenSetup, archived)
-  let (_, back) = update(test_dispatch(), CloseManagementDialog, settings)
+  let (_, back) = update(test_dispatch(), CloseSettings, settings)
   assert_true(back.cloud_draft_identity() == archived.cloud_draft_identity())
 }
 

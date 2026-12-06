@@ -266,7 +266,7 @@ test('Windows caption row follows the app font and theme and clears in fullscree
   await expect.poll(() => lastStyle()?.background_color).toBe('#3f3f3f');
   await page.keyboard.press('Escape');
   await expect(page.locator('#ssh-modal')).toBeHidden();
-  await expect(page.locator('#management-dialog:modal')).toBeVisible();
+  await expect(page.locator('#settings-dialog:modal')).toBeVisible();
   await expect.poll(() => lastStyle()?.background_color).toBe('#7f7f7f');
   await settingsDialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
 

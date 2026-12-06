@@ -44,3 +44,6 @@ eval/ptc_prompt/_build/
 # prebuilt the runtime is assembled from; the runtime itself lives in the
 # user-level cache the manifest points at.
 .proton/
+
+# Startup log written to CWD by Windows Chromium / CEF (Playwright or Proton).
+debug.log
