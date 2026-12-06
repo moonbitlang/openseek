@@ -320,7 +320,9 @@ class Build {
     }
     await cp(join(this.officeViewerSource(), "public", "licenses"),
       join(output, "licenses/office-viewer"), { recursive: true });
-    await cp(join(this.desktop, "vendor/katex"), join(output, "vendor/katex"), { recursive: true });
+    await mkdir(join(output, "vendor/katex"), { recursive: true });
+    await cp(join(work, "katex/dist/katex.min.css"), join(output, "vendor/katex/katex.min.css"));
+    await cp(join(work, "katex/LICENSE"), join(output, "vendor/katex/LICENSE"));
     const katexFonts = join(work, "katex/dist/fonts");
     await cp(katexFonts, join(output, "vendor/katex/fonts"), {
       recursive: true,
