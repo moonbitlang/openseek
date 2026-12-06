@@ -149,11 +149,12 @@ from a snippet (`@shell.Cmd("moon", ["test", ...])`).
 The wasm run carries a moonrun policy on every platform. Unsupported FFI is
 reported by the wasm compiler through normal build diagnostics. The snippet
 may read anywhere. It may write inside its own `@fs.tmpdir()`, any
-caller-provided scratch lab, and — for the main agent only — anywhere inside
-the workspace. Inside the workspace, prompts and tool descriptions guide the
-main agent to prefer `edit`/`multi_edit`, `write`, and `remove` for MoonBit
-source files, manifests, and deletions rather than blocking workspace source
-writes in the policy. Read-only and worker roles get no workspace grant.
+caller-provided scratch lab, and — for writable roles (the main agent and
+workers) — anywhere inside the workspace root. Inside the workspace, prompts
+and tool descriptions guide agents to prefer `edit`/`multi_edit`, `write`, and
+`remove` for MoonBit source files, manifests, and deletions rather than
+blocking workspace source writes in the policy. Read-only roles get no
+workspace grant.
 Process spawning is checked against the
 implementation's allowlist; the
 live tool description summarizes the command surface the model should use.
