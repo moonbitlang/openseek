@@ -1647,7 +1647,7 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
                 "ptc",
                 Json({
                   "type": "boolean",
-                  "description": "Enable @tools.call(name, arguments) for edit, multi_edit, write, remove, and web_search through an explicit \"moonbitlang/openseek_tools@0.4.2\" import. Each arguments value is the same JSON object as for the direct tool. Uses registered host tools and structured results. Defaults to true for runs without escalated; false opts out. Normal foreground/background timing is unchanged. Explicit true cannot combine with escalated.",
+                  "description": "Enable @tools.call(name, arguments) for edit, multi_edit, write, and web_search through an explicit \"moonbitlang/openseek_tools@0.4.2\" import. Each arguments value is the same JSON object as for the direct tool. Uses registered host tools and structured results. Defaults to true for runs without escalated; false opts out. Normal foreground/background timing is unchanged. Explicit true cannot combine with escalated.",
                 }),
               ),
             ]
@@ -1807,11 +1807,11 @@ fn description(
         #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
         #|  Environment. Use the actual scratch path for cross-call files, binary
         #|  data, and command output. Temporary files must be consumed before the
-        #|  execution ends. Prefer `edit`/`multi_edit`, `write`, and `remove` for
-        #|  MoonBit source files, manifests, and deletions so changes stay
-        #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
-        #|  and `git checkout` run normally. Writing outside these roots is refused by
-        #|  policy — not a filesystem fault to debug or route around.
+        #|  execution ends. Prefer `edit`/`multi_edit` and `write` for MoonBit
+        #|  source files and manifests so changes stay line-anchored, syntax-checked,
+        #|  and reviewable; commands such as `moon fmt` and `git checkout` run
+        #|  normally. Writing outside these roots is refused by policy — not a
+        #|  filesystem fault to debug or route around.
     Denied =>
       sb <+
         #|- Direct filesystem IO READS anywhere and WRITES only its own `@fs.tmpdir()`

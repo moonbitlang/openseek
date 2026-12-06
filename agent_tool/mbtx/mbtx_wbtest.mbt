@@ -188,11 +188,11 @@ test "the mbtx description carries the rendered spawn list" {
       #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
       #|  Environment. Use the actual scratch path for cross-call files, binary
       #|  data, and command output. Temporary files must be consumed before the
-      #|  execution ends. Prefer `edit`/`multi_edit`, `write`, and `remove` for
-      #|  MoonBit source files, manifests, and deletions so changes stay
-      #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
-      #|  and `git checkout` run normally. Writing outside these roots is refused by
-      #|  policy — not a filesystem fault to debug or route around.
+      #|  execution ends. Prefer `edit`/`multi_edit` and `write` for MoonBit
+      #|  source files and manifests so changes stay line-anchored, syntax-checked,
+      #|  and reviewable; commands such as `moon fmt` and `git checkout` run
+      #|  normally. Writing outside these roots is refused by policy — not a
+      #|  filesystem fault to debug or route around.
       #|- DNS and outbound connections are allowed. A snippet may bind/listen only on
       #|  IPv4 or IPv6 localhost; wildcard and external-interface binds are refused.
       #|  These network rules do not constrain an allowed child process.
@@ -307,11 +307,11 @@ test "the mbtx description for the main agent" {
       #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
       #|  Environment. Use the actual scratch path for cross-call files, binary
       #|  data, and command output. Temporary files must be consumed before the
-      #|  execution ends. Prefer `edit`/`multi_edit`, `write`, and `remove` for
-      #|  MoonBit source files, manifests, and deletions so changes stay
-      #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
-      #|  and `git checkout` run normally. Writing outside these roots is refused by
-      #|  policy — not a filesystem fault to debug or route around.
+      #|  execution ends. Prefer `edit`/`multi_edit` and `write` for MoonBit
+      #|  source files and manifests so changes stay line-anchored, syntax-checked,
+      #|  and reviewable; commands such as `moon fmt` and `git checkout` run
+      #|  normally. Writing outside these roots is refused by policy — not a
+      #|  filesystem fault to debug or route around.
       #|- DNS and outbound connections are allowed. A snippet may bind/listen only on
       #|  IPv4 or IPv6 localhost; wildcard and external-interface binds are refused.
       #|  These network rules do not constrain an allowed child process.

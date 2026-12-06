@@ -58,7 +58,7 @@ MCP tools for external services do not go through `@tools.call`. In a script, im
 
 - `image`: Read an image. Use only if the current model supports image input.
 - `edit`: Match and replace one occurrence starting at `start_line`. `multi_edit`: Submit several line-anchored edits at once.
-- `write`: Create a file or replace an entire non-source file. `remove`: Delete a file or directory and give a reason.
+- `write`: Create a file or replace an entire non-source file.
 - `plan`: Track a multi-step task. `goal`: Manage a standing goal. `finish`: Submit the final answer and end the turn.
 - `job_output`, `job_wait`, `job_stop`: Read background results, wait for completion, or cancel a job. If `subagent` is available, you can delegate independent work. Give the subagent a self-contained brief; it cannot see this conversation.
 

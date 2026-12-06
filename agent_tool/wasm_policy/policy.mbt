@@ -169,9 +169,8 @@ fn wrap_bullet(bullet : String) -> String {
 /// outside the workspace and its scratch roots is INVISIBLE in the transcript,
 /// where a `write` tool call naming the same path is right there to read.
 /// Inside the workspace, the main agent is guided — not forced by policy — to
-/// use `edit`/`multi_edit`, `write`, and `remove` for MoonBit source files and
-/// deletions; read-only and worker roles omit `workspace` so they cannot write
-/// the tree at all.
+/// use `edit`/`multi_edit` and `write` for MoonBit source files and manifests;
+/// read-only roles omit `workspace` so they cannot write the tree at all.
 ///
 /// What this binds is the SNIPPET, on every platform. It does not reach the
 /// child processes its `process` rules let the snippet start: those run with the
