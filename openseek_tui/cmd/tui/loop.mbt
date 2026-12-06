@@ -154,7 +154,7 @@ fn engine_extra_env(config : AppConfig) -> Map[String, String] {
   }
   match config.provider {
     ApiKey => {
-      env["OPENSEEK_PROVIDER"] = ""
+      env["OPENSEEK_PROVIDER"] = "api_key"
       env["OPENSEEK_API_URL"] = config.api_url.unwrap_or("")
       env["OPENSEEK_MODEL"] = config.model.to_string()
       let api_key_env = config.model.api_key_env()
@@ -162,11 +162,8 @@ fn engine_extra_env(config : AppConfig) -> Map[String, String] {
     }
     OpenAIOAuth => {
       env["OPENSEEK_PROVIDER"] = "openai_oauth"
-      env["OPENSEEK_API_URL"] = ""
       if config.model_explicit {
         env["OPENSEEK_MODEL"] = config.model.to_string()
-      } else {
-        env["OPENSEEK_MODEL"] = ""
       }
     }
   }
@@ -191,6 +188,15 @@ fn engine_env(
   inherited : Map[String, String],
 ) -> Map[String, String] {
   let env = inherited.copy()
+  match config.provider {
+    ApiKey => env.remove(@openai_oauth.StoreFileEnv)
+    OpenAIOAuth => {
+      env.remove("OPENSEEK_API_URL")
+      if !config.model_explicit {
+        env.remove("OPENSEEK_MODEL")
+      }
+    }
+  }
   env.merge_in_place(engine_extra_env(config))
   env
 }

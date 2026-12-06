@@ -35,7 +35,9 @@ pub(all) suberror ImageRequestError {
 
 ///|
 impl Show for ImageRequestError with fn output(_self, logger) {
-  logger.write_string("images require a DeepSeek image-capable endpoint")
+  logger.write_string(
+    "images are not supported by the selected model or endpoint",
+  )
 }
 
 ///|
@@ -563,8 +565,7 @@ fn resolve_responses_reasoning_effort(
     None =>
       match thinking {
         No => None
-        High => Some("high")
-        Max => Some("xhigh")
+        High | Max => Some("high")
       }
     Some(info) => {
       let supported = info.supported_reasoning_levels
@@ -669,6 +670,12 @@ async fn Client::chat_openai_oauth(
   response_format? : @deepseek.ResponseFormat,
   stream? : StreamHandler,
 ) -> @deepseek.ChatResponse {
+  if !supports_images &&
+    messages.any(message => {
+      message.content.0.any(part => part is (ImageUrl(_) | File(_)))
+    }) {
+    raise UnsupportedProvider
+  }
   let cached_models = @openai_oauth.load_cached_models(path=store_path) catch {
     _ => []
   }
@@ -676,16 +683,6 @@ async fn Client::chat_openai_oauth(
     cached_models,
     Show::to_string(self.model),
   )
-  let image_supported = match model_info {
-    Some(info) => supports_images && info.supports_images
-    None => supports_images
-  }
-  if !image_supported &&
-    messages.any(message => {
-      message.content.0.any(part => part is (ImageUrl(_) | File(_)))
-    }) {
-    raise UnsupportedProvider
-  }
   let reasoning_effort = resolve_responses_reasoning_effort(
     self.thinking,
     model_info,
@@ -751,7 +748,8 @@ async fn Client::chat_openai_oauth(
       }
     },
   ) catch {
-    @openai_oauth.OAuthError(message) => raise @openai_oauth.OAuthError(message)
+    @openai_oauth.OAuthError(_) | @openai_oauth.OAuthTransientError(_) as err =>
+      raise err
     HttpStatusError(code, body) =>
       raise HttpError(
         status=code,

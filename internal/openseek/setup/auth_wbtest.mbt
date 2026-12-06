@@ -142,4 +142,43 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
   assert_eq(resumed.model, Custom("gpt-6.1-terra", context_window=350_000))
   assert_eq(resumed.thinking, Max)
   assert_true(resumed.auth is Some(OpenAIOAuth(..)))
+
+  // Empty OPENSEEK_MODEL="" must not crash dynamic OpenAI OAuth model resolution.
+  let parsed_empty_model = @argparse.parse(
+    @options.root_command(),
+    argv=["run", "--provider", "openai-oauth", "hello"],
+    env={ "OPENSEEK_MODEL": "" },
+  )
+  guard parsed_empty_model.subcommand is Some(("run", empty_model_matches)) else {
+    fail("expected run subcommand")
+  }
+  let resolved_empty = resolve_chat_runtime(empty_model_matches, None)
+  assert_eq(resolved_empty.model, Custom("gpt-6.2-sol", context_window=500_000))
+
+  // Explicit OPENSEEK_PROVIDER=api_key (as sent by Desktop after switching away
+  // from OpenAI OAuth) or explicit --model deepseek-flash overrides recorded
+  // openai_oauth provider.
+  let parsed_switch_away = @argparse.parse(
+    @options.root_command(),
+    argv=["run", "continue"],
+    env={
+      "OPENSEEK_PROVIDER": "api_key",
+      "OPENSEEK_MODEL": "deepseek-flash",
+      "DEEPSEEK": "sk-test",
+    },
+  )
+  guard parsed_switch_away.subcommand is Some(("run", switch_away_matches)) else {
+    fail("expected run subcommand")
+  }
+  let switched = resolve_chat_runtime(
+    switch_away_matches,
+    Some({
+      model: Custom("gpt-6.1-terra", context_window=350_000),
+      thinking: High,
+      provider: Some("openai_oauth"),
+    }),
+  )
+  assert_eq(switched.model, Deepseek(V4Flash))
+  assert_eq(switched.api_key, "sk-test")
+  assert_true(switched.auth is None)
 }

@@ -136,6 +136,11 @@ async fn read_credentials_unlocked(path : String) -> Credentials? {
 
 ///|
 async fn write_credentials_unlocked(path : String, creds : Credentials) -> Unit {
+  let previous_account = match
+    (read_credentials_unlocked(path) catch { _ => None }) {
+    Some(prev) => Some(prev.account_id)
+    None => None
+  }
   ensure_parent_dir(path)
   let encoded = encode_credentials(creds).stringify(indent=2)
   @atomic_file.write_atomic(
@@ -148,6 +153,11 @@ async fn write_credentials_unlocked(path : String, creds : Credentials) -> Unit 
     permission=0o600,
   ) catch {
     error => raise OAuthError("cannot save OpenAI OAuth credentials: \{error}")
+  }
+  if previous_account is Some(prev_id) && prev_id != creds.account_id {
+    @fs.remove(models_cache_path(path), allow_missing=true) catch {
+      _ => ()
+    }
   }
 }
 

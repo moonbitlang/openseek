@@ -6,23 +6,27 @@ pub fn explicitly_provided(matches : @argparse.Matches, name : String) -> Bool {
 }
 
 ///|
+/// Parse only the configured thinking mode without parsing `--model`.
+pub fn thinking_mode(
+  matches : @argparse.Matches,
+) -> @deepseek.ThinkingMode raise {
+  match matches {
+    { values: { "thinking": [thinking, ..], .. }, .. } =>
+      @deepseek.ThinkingMode::parse(thinking)
+    _ => fail("missing parsed thinking default")
+  }
+}
+
+///|
 /// Resolve the model, thinking mode, and optional endpoint from parsed arguments.
 pub fn agent_settings(
   matches : @argparse.Matches,
 ) -> (@deepseek.Model, @deepseek.ThinkingMode, String?) raise {
   match matches {
-    {
-      values: {
-        "model": [model, ..],
-        "thinking": [thinking, ..],
-        "api-url": [api_url, ..],
-        ..
-      },
-      ..
-    } =>
+    { values: { "model": [model, ..], "api-url": [api_url, ..], .. }, .. } =>
       (
         @deepseek.Model::parse(model),
-        @deepseek.ThinkingMode::parse(thinking),
+        thinking_mode(matches),
         match api_url.trim() {
           "" => None
           url => Some("\{url}")

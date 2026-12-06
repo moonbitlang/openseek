@@ -2,6 +2,16 @@
 
 ///|
 #derive(Eq)
+priv enum OpenAIOAuthPendingAction {
+  StartingSignIn
+  SubmittingCallback
+  CancellingSignIn
+  SigningOut
+  RefreshingModels
+}
+
+///|
+#derive(Eq)
 priv struct OpenAIOAuthState {
   loaded : Bool
   signed_in : Bool
@@ -12,9 +22,10 @@ priv struct OpenAIOAuthState {
   authorize_url : String?
   loopback_listening : Bool
   models : Array[@protocol.OpenAIOAuthModelInfo]
+  models_loading : Bool
   models_error : String?
   last_error : String?
-  busy : Bool
+  pending_action : OpenAIOAuthPendingAction?
 }
 
 ///|
@@ -29,15 +40,17 @@ fn OpenAIOAuthState::empty() -> OpenAIOAuthState {
     authorize_url: None,
     loopback_listening: false,
     models: [],
+    models_loading: false,
     models_error: None,
     last_error: None,
-    busy: false,
+    pending_action: None,
   }
 }
 
 ///|
 fn OpenAIOAuthState::from_status(
   payload : @protocol.OpenAIOAuthStatusPayload,
+  pending_action~ : OpenAIOAuthPendingAction? = None,
 ) -> OpenAIOAuthState {
   {
     loaded: true,
@@ -49,10 +62,21 @@ fn OpenAIOAuthState::from_status(
     authorize_url: payload.authorize_url,
     loopback_listening: payload.loopback_listening,
     models: payload.models,
+    models_loading: payload.models_loading,
     models_error: payload.models_error,
     last_error: payload.last_error,
-    busy: false,
+    pending_action,
   }
+}
+
+///|
+fn OpenAIOAuthState::is_busy(self : OpenAIOAuthState) -> Bool {
+  self.pending_action is Some(_)
+}
+
+///|
+fn OpenAIOAuthState::can_cancel(self : OpenAIOAuthState) -> Bool {
+  !(self.pending_action is Some(CancellingSignIn))
 }
 
 ///|
@@ -82,7 +106,7 @@ fn fetch_openai_oauth_status(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   connection_generation : Int32,
-  request_generation : Int32,
+  status_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -98,7 +122,8 @@ fn fetch_openai_oauth_status(
               OpenAIOAuthActionFailed(
                 @interop.bridge_error_text(error),
                 connection_generation~,
-                request_generation~,
+                status_generation=Some(status_generation),
+                action_generation=None,
               ),
             ),
           )
@@ -110,7 +135,8 @@ fn fetch_openai_oauth_status(
           OpenAIOAuthStatusLoaded(
             reply,
             connection_generation=Some(connection_generation),
-            request_generation=Some(request_generation),
+            status_generation=Some(status_generation),
+            action_generation=None,
           ),
         ),
       )
@@ -124,7 +150,8 @@ fn start_openai_oauth_login(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   connection_generation : Int32,
-  request_generation : Int32,
+  status_generation : Int32,
+  action_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -140,7 +167,8 @@ fn start_openai_oauth_login(
               OpenAIOAuthActionFailed(
                 @interop.bridge_error_text(error),
                 connection_generation~,
-                request_generation~,
+                status_generation=None,
+                action_generation=Some(action_generation),
               ),
             ),
           )
@@ -152,7 +180,8 @@ fn start_openai_oauth_login(
           OpenAIOAuthStatusLoaded(
             reply,
             connection_generation=Some(connection_generation),
-            request_generation=Some(request_generation),
+            status_generation=Some(status_generation),
+            action_generation=Some(action_generation),
           ),
         ),
       )
@@ -167,7 +196,8 @@ fn submit_openai_oauth_callback(
   channel : @interop.ChannelId,
   input : String,
   connection_generation : Int32,
-  request_generation : Int32,
+  status_generation : Int32,
+  action_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -183,7 +213,8 @@ fn submit_openai_oauth_callback(
               OpenAIOAuthActionFailed(
                 @interop.bridge_error_text(error),
                 connection_generation~,
-                request_generation~,
+                status_generation=None,
+                action_generation=Some(action_generation),
               ),
             ),
           )
@@ -195,7 +226,8 @@ fn submit_openai_oauth_callback(
           OpenAIOAuthStatusLoaded(
             reply,
             connection_generation=Some(connection_generation),
-            request_generation=Some(request_generation),
+            status_generation=Some(status_generation),
+            action_generation=Some(action_generation),
           ),
         ),
       )
@@ -209,7 +241,8 @@ fn cancel_openai_oauth_login(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   connection_generation : Int32,
-  request_generation : Int32,
+  status_generation : Int32,
+  action_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -225,7 +258,8 @@ fn cancel_openai_oauth_login(
               OpenAIOAuthActionFailed(
                 @interop.bridge_error_text(error),
                 connection_generation~,
-                request_generation~,
+                status_generation=None,
+                action_generation=Some(action_generation),
               ),
             ),
           )
@@ -237,7 +271,8 @@ fn cancel_openai_oauth_login(
           OpenAIOAuthStatusLoaded(
             reply,
             connection_generation=Some(connection_generation),
-            request_generation=Some(request_generation),
+            status_generation=Some(status_generation),
+            action_generation=Some(action_generation),
           ),
         ),
       )
@@ -251,7 +286,8 @@ fn logout_openai_oauth(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   connection_generation : Int32,
-  request_generation : Int32,
+  status_generation : Int32,
+  action_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -267,7 +303,8 @@ fn logout_openai_oauth(
               OpenAIOAuthActionFailed(
                 @interop.bridge_error_text(error),
                 connection_generation~,
-                request_generation~,
+                status_generation=None,
+                action_generation=Some(action_generation),
               ),
             ),
           )
@@ -279,7 +316,8 @@ fn logout_openai_oauth(
           OpenAIOAuthStatusLoaded(
             reply,
             connection_generation=Some(connection_generation),
-            request_generation=Some(request_generation),
+            status_generation=Some(status_generation),
+            action_generation=Some(action_generation),
           ),
         ),
       )
@@ -293,7 +331,8 @@ fn refresh_openai_oauth_models(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   connection_generation : Int32,
-  request_generation : Int32,
+  status_generation : Int32,
+  action_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -309,7 +348,8 @@ fn refresh_openai_oauth_models(
               OpenAIOAuthActionFailed(
                 @interop.bridge_error_text(error),
                 connection_generation~,
-                request_generation~,
+                status_generation=None,
+                action_generation=Some(action_generation),
               ),
             ),
           )
@@ -321,7 +361,8 @@ fn refresh_openai_oauth_models(
           OpenAIOAuthStatusLoaded(
             reply,
             connection_generation=Some(connection_generation),
-            request_generation=Some(request_generation),
+            status_generation=Some(status_generation),
+            action_generation=Some(action_generation),
           ),
         ),
       )

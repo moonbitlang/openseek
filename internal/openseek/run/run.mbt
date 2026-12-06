@@ -349,7 +349,7 @@ async fn run_preset(
   requested_max_steps~ : Int32?,
   workspace_root~ : String,
 ) -> KindOutcome {
-  let (model, thinking, _) = @setup.session_agent_settings(matches, None)
+  let thinking = @options.thinking_mode(matches)
   let (session_id, append_item, record_model, instructions) : (
     String,
     async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
@@ -390,11 +390,12 @@ async fn run_preset(
       // first record: a session with a transcript and no inbox is then one
       // that takes no instructions, never one that has not got to it yet.
       // A preset's session is new, so it records the model it runs on with
-      // its first append; `echo` appends nothing and records nothing.
+      // its first append (`record_model` populates the resolved runtime model
+      // before any append); `echo` appends nothing and records nothing.
       let writer = @setup.SessionWriter(
         store,
         id,
-        { model, thinking, provider: None, },
+        { model: Deepseek(V4Flash), thinking, provider: None, },
         None,
       )
       let inbox = if kind.takes_instructions() {

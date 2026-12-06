@@ -1125,7 +1125,8 @@ priv struct DeviceState {
   host_settings : HostSettingsMirror
   // This host's ChatGPT Plus/Pro OAuth sign-in state and live model catalog.
   openai_oauth : OpenAIOAuthState
-  openai_oauth_request_generation : Int32
+  openai_oauth_status_generation : Int32
+  openai_oauth_action_generation : Int32
   // The project the user last selected — where "New chat" lands. `None`
   // means nothing has been selected on this device yet, not that a chat has
   // nowhere to go: see `target_project`. A placement always retains its
@@ -1161,7 +1162,8 @@ fn empty_device_state(channel : @interop.ChannelId) -> DeviceState {
     workspace_settings: [],
     host_settings: HostSettingsMirror::loading(),
     openai_oauth: OpenAIOAuthState::empty(),
-    openai_oauth_request_generation: 0,
+    openai_oauth_status_generation: 0,
+    openai_oauth_action_generation: 0,
     active_project: None,
   }
 }
@@ -2265,17 +2267,19 @@ priv enum DeviceMsg {
   HostSettingsApplied(HostSettings, connection_generation~ : Int32)
   // A `settings.set` this client sent failed; the message pops as a toast.
   HostSettingsSaveFailed(String, connection_generation~ : Int32)
-  // Authoritative OpenAI OAuth status from `openai_auth.*` RPCs (`Some`
-  // generations) or `openai_auth.changed` broadcasts (`None`).
+  // Authoritative OpenAI OAuth status from `openai_auth.*` RPCs or
+  // `openai_auth.changed` broadcasts (`status_generation=None, action_generation=None`).
   OpenAIOAuthStatusLoaded(
     @protocol.OpenAIOAuthStatusPayload,
     connection_generation~ : Int32?,
-    request_generation~ : Int32?,
+    status_generation~ : Int32?,
+    action_generation~ : Int32?,
   )
   OpenAIOAuthActionFailed(
     String,
     connection_generation~ : Int32,
-    request_generation~ : Int32,
+    status_generation~ : Int32?,
+    action_generation~ : Int32?,
   )
   // A `settings.balance` reply (or its transport failure, folded into
   // `BalanceFailed`); only the newest request's reply is applied.
@@ -3490,11 +3494,21 @@ fn Model::settle_api_setup(self : Model) -> Model {
 
 ///|
 /// Whether the configured endpoint is usable as it stands: keyed providers
-/// need their own credential, and a custom endpoint needs a plausible URL.
-/// OpenRouter uses the same model selector as the official DeepSeek endpoint.
-/// The credentials themselves live on the host; a start carries none.
+/// need their own credential, OpenAI OAuth additionally needs at least one
+/// live model once OAuth status has loaded, and a custom endpoint needs a
+/// plausible URL. OpenRouter uses the same model selector as the official
+/// DeepSeek endpoint. The credentials themselves live on the host; a start
+/// carries none.
 fn Model::api_ready(self : Model) -> Bool {
-  self.host_settings() is Some(settings) && settings.endpoint.ready()
+  guard self.host_settings() is Some(settings) else { return false }
+  match settings.endpoint.provider {
+    OpenAIOAuth => {
+      let oauth = self.openai_oauth()
+      settings.endpoint.ready() &&
+      (!oauth.loaded || (oauth.signed_in && !oauth.models.is_empty()))
+    }
+    _ => settings.endpoint.ready()
+  }
 }
 
 ///|

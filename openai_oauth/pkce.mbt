@@ -311,9 +311,18 @@ pub fn parse_manual_input(
     }
     return Granted(code)
   }
-  // Bare authorization code.
+  // Bare authorization code: reject malformed URLs or query fragments so a
+  // truncated paste surfaces a validation error instead of consuming the session.
   if trimmed.any(ch => ch.is_whitespace() || ch.is_control()) {
     return Invalid("authorization code must not contain whitespace")
+  }
+  if trimmed.contains("://") ||
+    trimmed.contains("/") ||
+    trimmed.contains("=") ||
+    trimmed.contains("&") {
+    return Invalid(
+      "paste the full redirect URL with code and state, or an authorization code",
+    )
   }
   Granted(trimmed)
 }

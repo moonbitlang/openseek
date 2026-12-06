@@ -128,6 +128,17 @@ test "pkce challenge, authorize url, callback parsing, and jwt claims" {
     @openai_oauth.parse_manual_input("raw-code#", expected_state=state)
     is Invalid(_),
   )
+  assert_true(
+    @openai_oauth.parse_manual_input(
+      "http://localhost:1455/auth/callback",
+      expected_state=state,
+    )
+    is Invalid(_),
+  )
+  assert_true(
+    @openai_oauth.parse_manual_input("state=wrong", expected_state=state)
+    is Invalid(_),
+  )
 
   let jwt = make_test_jwt("acct-123", email="dev@example.com", plan_type="pro")
   let claims = @openai_oauth.parse_jwt_claims(jwt)
@@ -505,6 +516,31 @@ async test "cancel during exchange and logout during fetch_models leave no resur
     }
     assert_true(fetch_result is Err(_))
     assert_false(@openai_oauth.status(path=store_path).signed_in)
+    assert_eq(@openai_oauth.load_cached_models(path=store_path), [])
+
+    // 3. Switching accounts without signing out clears the old account's cached models.
+    @openai_oauth.save_credentials(path=store_path, {
+      access_token: jwt,
+      refresh_token: "rt-acct-a",
+      expires_at_ms: @env.now().reinterpret_as_int64() + 3_600_000L,
+      account_id: "acct-a",
+      email: Some("a@example.com"),
+      plan_type: Some("pro"),
+    })
+    @fs.write_text(
+      store_path + ".models.json",
+      "{\"version\":1,\"models\":[{\"slug\":\"acct-a-model\",\"display_name\":\"A\"}]}",
+      create_mode=CreateOrTruncate,
+    )
+    assert_eq(@openai_oauth.load_cached_models(path=store_path).length(), 1)
+    @openai_oauth.save_credentials(path=store_path, {
+      access_token: jwt,
+      refresh_token: "rt-acct-b",
+      expires_at_ms: @env.now().reinterpret_as_int64() + 3_600_000L,
+      account_id: "acct-b",
+      email: Some("b@example.com"),
+      plan_type: Some("plus"),
+    })
     assert_eq(@openai_oauth.load_cached_models(path=store_path), [])
   })
 }

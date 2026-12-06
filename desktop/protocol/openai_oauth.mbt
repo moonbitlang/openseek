@@ -63,6 +63,7 @@ pub(all) struct OpenAIOAuthStatusPayload {
   authorize_url : String?
   loopback_listening : Bool
   models : Array[OpenAIOAuthModelInfo]
+  models_loading : Bool
   models_error : String?
   last_error : String?
 }
@@ -88,6 +89,7 @@ pub impl FromJson for OpenAIOAuthStatusPayload with fn from_json(json, path) {
     .optional_bool("loopback_listening")
     .unwrap_or(false),
     models,
+    models_loading: object.optional_bool("models_loading").unwrap_or(false),
     models_error: object.optional_string("models_error"),
     last_error: object.optional_string("last_error"),
   }
@@ -100,6 +102,7 @@ pub impl ToJson for OpenAIOAuthStatusPayload with fn to_json(self) {
     "login_in_progress": Json(self.login_in_progress),
     "loopback_listening": Json(self.loopback_listening),
     "models": Json(self.models),
+    "models_loading": Json(self.models_loading),
   }
   if self.account_id is Some(account_id) {
     fields["account_id"] = Json(account_id)

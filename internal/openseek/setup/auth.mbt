@@ -75,12 +75,19 @@ pub async fn resolve_chat_runtime(
   matches : @argparse.Matches,
   recorded : @store.SessionModel?,
 ) -> ResolvedChatRuntime {
+  let explicit_api_key_override = matches.sources.get("api-url") is Some(Argv) ||
+    matches.sources.get("api-key") is Some(Argv) ||
+    (
+      matches.sources.get("model") is Some(Argv) &&
+      raw_model_value(matches).map(is_builtin_non_openai_model).unwrap_or(false)
+    )
   let effective_provider : @cli.ChatProvider = if matches.sources.get(
       "provider",
     )
     is Some(Argv | Env) {
     @cli.resolve_chat_provider(matches)
-  } else if recorded is Some({ provider: Some("openai_oauth"), .. }) {
+  } else if !explicit_api_key_override &&
+    recorded is Some({ provider: Some("openai_oauth"), .. }) {
     OpenAIOAuth
   } else {
     @cli.resolve_chat_provider(matches)
@@ -121,7 +128,7 @@ pub async fn resolve_chat_runtime(
           "OpenAI OAuth sign-in is required: run `openseek auth login openai`",
         )
       }
-      let (_, parsed_thinking, _) = @options.agent_settings(matches)
+      let parsed_thinking = @options.thinking_mode(matches)
       let thinking = if recorded is Some(saved) &&
         !(matches.sources.get("thinking") is Some(Argv | Env)) {
         saved.thinking
@@ -161,6 +168,10 @@ pub async fn resolve_chat_runtime(
       ) = if use_supplied_model {
         guard raw_model_value(matches) is Some(slug) else {
           fail("a model needs a name")
+        }
+        if matches.sources.get("model") is Some(Argv) &&
+          is_builtin_non_openai_model(slug) {
+          fail("model \{slug} does not belong to provider openai-oauth")
         }
         let info_window = @openai_oauth.find_model(cached_models, slug).bind(info => {
           info.context_window

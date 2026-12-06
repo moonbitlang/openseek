@@ -228,3 +228,15 @@ main > .conversation-load-state {
   }
   .ssh-context { gap: 6px; padding-right: 6px; }
 }
+
+@container main-pane (max-width: 720px) {
+  .transcript,
+  .composer,
+  .user-question-region {
+    --conversation-padding-inline: var(--space-5);
+  }
+
+  .stream {
+    padding-inline: var(--space-2);
+  }
+}

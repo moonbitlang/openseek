@@ -67,11 +67,18 @@ async fn run_auth_login(matches : @argparse.Matches) -> Unit {
     }
   } else {
     let mut completed : @openai_oauth.Credentials? = None
+    let ready_listening : @async.Queue[Bool] = Queue(kind=Blocking(1))
     @async.with_task_group(group => {
       group.spawn_bg(no_wait=true, () => {
         for ;; {
           let line = @stdio.stdin.text.read_until("\n") catch { _ => None }
-          guard line is Some(raw) else { break }
+          guard line is Some(raw) else {
+            let listening = ready_listening.get()
+            if !listening {
+              session.cancel()
+            }
+            break
+          }
           if raw.trim().is_empty() {
             continue
           }
@@ -84,6 +91,7 @@ async fn run_auth_login(matches : @argparse.Matches) -> Unit {
       })
       completed = Some(
         session.wait_and_complete(bind_loopback=true, on_ready=(url, listening) => {
+          ignore(ready_listening.try_put(listening) catch { _ => false })
           group.spawn_bg(no_wait=true, () => {
             write_stderr(
               "Open this URL in your browser to sign in with ChatGPT:",

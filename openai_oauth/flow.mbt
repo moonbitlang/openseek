@@ -59,54 +59,81 @@ priv enum LoopbackOutcome {
 }
 
 ///|
+const MaxLoopbackConcurrency : Int32 = 8
+
+///|
+async fn handle_loopback_connection(
+  conn : @http.ServerConnection,
+  expected_state~ : String,
+) -> CallbackParse {
+  let parsed_opt = @async.with_timeout_opt(LoopbackReadTimeoutMs, () => {
+    let req = conn.read_request()
+    let host_ok = match req.headers.get("host") {
+      Some(host) => is_loopback_host(host)
+      None => true
+    }
+    let parsed = if !(req.meth is Get) || !host_ok {
+      Invalid("unsupported request")
+    } else {
+      parse_callback_target(req.path, expected_state~)
+    }
+    match parsed {
+      Granted(_) => ()
+      Denied(_) => respond_loopback_html(conn, 200, "OK", LoginDeniedHtml)
+      Invalid(_) => respond_loopback_html(conn, 404, "Not Found", "not found")
+    }
+    parsed
+  })
+  match parsed_opt {
+    Some(parsed) => parsed
+    None => Invalid("timed out")
+  }
+}
+
+///|
 async fn accept_loopback_callback(
   server : @http.Server,
   expected_state~ : String,
 ) -> (String, @http.ServerConnection) {
-  for ;; {
-    let conn = server.accept()
-    let outcome = try {
-      errdefer conn.close()
-      let parsed_opt = @async.with_timeout_opt(LoopbackReadTimeoutMs, () => {
-        let req = conn.read_request()
-        let host_ok = match req.headers.get("host") {
-          Some(host) => is_loopback_host(host)
-          None => true
+  let slots = @async.Semaphore(MaxLoopbackConcurrency)
+  let mut result : Result[(String, @http.ServerConnection), String]? = None
+  @async.with_task_group(group => {
+    for ;; {
+      let conn = server.accept()
+      slots.acquire()
+      group.spawn_bg(no_wait=true, allow_failure=true, () => {
+        defer slots.release()
+        let outcome = handle_loopback_connection(conn, expected_state~) catch {
+          _ => {
+            conn.close()
+            return
+          }
         }
-        let parsed = if !(req.meth is Get) || !host_ok {
-          Invalid("unsupported request")
-        } else {
-          parse_callback_target(req.path, expected_state~)
+        match outcome {
+          Granted(code) =>
+            if result is None {
+              result = Some(Ok((code, conn)))
+              group.return_immediately()
+            } else {
+              conn.close()
+            }
+          Denied(reason) => {
+            conn.close()
+            if result is None {
+              result = Some(Err(reason))
+              group.return_immediately()
+            }
+          }
+          Invalid(_) => conn.close()
         }
-        match parsed {
-          Granted(_) => ()
-          Denied(_) => respond_loopback_html(conn, 200, "OK", LoginDeniedHtml)
-          Invalid(_) =>
-            respond_loopback_html(conn, 404, "Not Found", "not found")
-        }
-        parsed
       })
-      match parsed_opt {
-        Some(parsed) => parsed
-        None => {
-          conn.close()
-          continue
-        }
-      }
-    } catch {
-      _ => continue
     }
-    match outcome {
-      Granted(code) => return (code, conn)
-      Denied(reason) => {
-        conn.close()
-        raise OAuthError("OpenAI sign-in was declined: \{reason}")
-      }
-      Invalid(_) => {
-        conn.close()
-        continue
-      }
-    }
+  })
+  match result {
+    Some(Ok(granted)) => granted
+    Some(Err(reason)) =>
+      raise OAuthError("OpenAI sign-in was declined: \{reason}")
+    None => raise OAuthError("OpenAI sign-in was cancelled")
   }
 }
 
@@ -204,6 +231,46 @@ pub async fn LoginSession::complete_with_code(
 }
 
 ///|
+async fn bind_loopback_servers(port : Int32) -> Array[@http.Server] {
+  let addr4 = @socket.Addr::parse("127.0.0.1:\{port}") catch {
+    _ => raise OAuthError("invalid callback port \{port}")
+  }
+  guard (Some(@http.Server(addr4, reuse_addr=true)) catch { _ => None })
+    is Some(server4) else {
+    return []
+  }
+  let servers : Array[@http.Server] = [server4]
+  if (Some(@socket.Addr::parse("[::1]:\{port}")) catch { _ => None })
+    is Some(addr6) {
+    match (Some(@http.Server(addr6, reuse_addr=true)) catch { _ => None }) {
+      Some(server6) => servers.push(server6)
+      None => {
+        // Distinguish IPv6 unavailable from port already in use on IPv6:
+        // if an ephemeral `[::1]:0` bind succeeds, the target port is occupied
+        // on IPv6 and `localhost` redirects may hit another process.
+        let ipv6_available = match
+          (Some(@socket.Addr::parse("[::1]:0")) catch { _ => None }) {
+          Some(probe_addr) =>
+            match (Some(@http.Server(probe_addr)) catch { _ => None }) {
+              Some(probe) => {
+                probe.close()
+                true
+              }
+              None => false
+            }
+          None => false
+        }
+        if ipv6_available {
+          server4.close()
+          return []
+        }
+      }
+    }
+  }
+  servers
+}
+
+///|
 /// Bind the loopback callback server (if `bind_loopback=true`), invoke
 /// `on_ready(authorize_url, listening)`, and wait until either the browser
 /// redirects to `localhost:<callback_port>/auth/callback`, `submit_manual` is
@@ -214,64 +281,70 @@ pub async fn LoginSession::wait_and_complete(
   timeout_ms~ : Int32 = LoginTimeoutMs,
   on_ready~ : (String, Bool) -> Unit = (_, _) => (),
 ) -> Credentials {
-  let servers : Array[@http.Server] = []
-  if bind_loopback {
-    let addr4 = @socket.Addr::parse("127.0.0.1:\{self.config.callback_port}") catch {
-      _ =>
-        raise OAuthError("invalid callback port \{self.config.callback_port}")
-    }
-    if (Some(@http.Server(addr4, reuse_addr=true)) catch { _ => None })
-      is Some(server4) {
-      servers.push(server4)
-    }
-    if (Some(@socket.Addr::parse("[::1]:\{self.config.callback_port}")) catch {
-        _ => None
-      })
-      is Some(addr6) {
-      if (Some(@http.Server(addr6, reuse_addr=true)) catch { _ => None })
-        is Some(server6) {
-        servers.push(server6)
-      }
-    }
+  let servers : Array[@http.Server] = if bind_loopback {
+    bind_loopback_servers(self.config.callback_port)
+  } else {
+    []
   }
   defer (for server in servers {
     server.close()
   })
   on_ready(self.authorize_url, !servers.is_empty())
-  let tasks : Array[async () -> LoopbackOutcome] = [
-    () => {
-      if self.cancelled {
-        return Cancelled
+  let mut winner : LoopbackOutcome? = None
+  let mut loopback_error : Error? = None
+  @async.with_task_group(group => {
+    async fn settle(outcome : LoopbackOutcome) -> Unit {
+      if winner is None && loopback_error is None {
+        winner = Some(outcome)
+        group.return_immediately()
+      } else if outcome is FromBrowser(_, conn) {
+        conn.close()
       }
-      self.cancel_queue.get()
-      Cancelled
-    },
-    () => {
-      let code = self.manual_queue.get()
-      FromManual(code)
-    },
-    () => {
-      @async.sleep(timeout_ms)
-      TimedOut
-    },
-  ]
-  for server in servers {
-    let listener = server
-    tasks.push(() => {
-      let (code, conn) = accept_loopback_callback(
-        listener,
-        expected_state=self.state,
-      )
-      FromBrowser(code, conn)
+    }
+    group.spawn_bg(allow_failure=true, () => {
+      if !self.cancelled {
+        self.cancel_queue.get()
+      }
+      settle(Cancelled)
     })
+    group.spawn_bg(allow_failure=true, () => {
+      let code = self.manual_queue.get()
+      settle(FromManual(code))
+    })
+    group.spawn_bg(allow_failure=true, () => {
+      @async.sleep(timeout_ms)
+      settle(TimedOut)
+    })
+    for server in servers {
+      let listener = server
+      group.spawn_bg(allow_failure=true, () => {
+        try {
+          let (code, conn) = accept_loopback_callback(
+            listener,
+            expected_state=self.state,
+          )
+          settle(FromBrowser(code, conn))
+        } catch {
+          err =>
+            if !@async.is_being_cancelled() &&
+              winner is None &&
+              loopback_error is None {
+              loopback_error = Some(err)
+              group.return_immediately()
+            }
+        }
+      })
+    }
+  })
+  if loopback_error is Some(err) {
+    raise err
   }
-  let outcome = @async.any(tasks)
-  match outcome {
-    Cancelled => raise OAuthError("OpenAI sign-in was cancelled")
-    TimedOut =>
+  match winner {
+    Some(Cancelled) | None => raise OAuthError("OpenAI sign-in was cancelled")
+    Some(TimedOut) =>
       raise OAuthError("OpenAI sign-in timed out waiting for the browser")
-    FromManual(code) => self.complete_with_code(code)
-    FromBrowser(code, conn) => {
+    Some(FromManual(code)) => self.complete_with_code(code)
+    Some(FromBrowser(code, conn)) => {
       defer conn.close()
       let creds = self.complete_with_code(code)
       respond_loopback_html(conn, 200, "OK", LoginSuccessHtml) catch {

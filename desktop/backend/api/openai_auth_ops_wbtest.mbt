@@ -57,6 +57,16 @@ async test "openai_auth controller guards unattached group, cancels cleanly, and
   assert_eq(recovered.models.length(), 1)
   assert_eq(recovered.models[0].slug, "gpt-6.2-sol")
 
+  // Explicit refresh errors survive status reads even when stale cached models exist.
+  state.openai_auth.models_error = Some("temporary refresh failure")
+  let with_refresh_err = openai_auth_status_payload(
+    state,
+    schedule_refresh=false,
+  )
+  assert_eq(with_refresh_err.models_error, Some("temporary refresh failure"))
+  assert_eq(with_refresh_err.models.length(), 1)
+  state.openai_auth.models_error = None
+
   // 3. With a task group attached, login_start -> login_cancel and logout
   //    cleanly stop tasks and clear credentials + cached models.
   @async.with_task_group(group => {

@@ -38,6 +38,7 @@ test "openai oauth provider dynamically lists live models, aligns fresh chats, a
         supports_images: false,
       },
     ],
+    models_loading: false,
     models_error: None,
     last_error: None,
   }
@@ -46,7 +47,8 @@ test "openai oauth provider dynamically lists live models, aligns fresh chats, a
     OpenAIOAuthStatusLoaded(
       live_status,
       connection_generation=None,
-      request_generation=None,
+      status_generation=None,
+      action_generation=None,
     ),
     switched,
   )
@@ -115,13 +117,13 @@ test "openai oauth preserves saved non-first model across BridgeReady race and i
     }),
   }
 
-  // BridgeReady resets openai_oauth and bumps connection_generation & request_generation.
+  // BridgeReady resets openai_oauth and bumps connection_generation & status/action generations.
   let (_, reconnected) = update_dev(dispatch, BridgeReady, boot)
   assert_false(reconnected.openai_oauth().loaded)
   let conn_gen = reconnected.focused_connection_generation()
-  let req_gen = reconnected
+  let status_gen = reconnected
     .focused_device()
-    .map_or(0, dev => dev.openai_oauth_request_generation)
+    .map_or(0, dev => dev.openai_oauth_status_generation)
 
   // HostSettingsLoaded arrives BEFORE OpenAIOAuthStatusLoaded: must NOT wipe saved_second.
   let settings = HostSettings::from_status({
@@ -150,6 +152,7 @@ test "openai oauth preserves saved non-first model across BridgeReady race and i
     authorize_url: None,
     loopback_listening: false,
     models: [],
+    models_loading: false,
     models_error: None,
     last_error: Some("stale"),
   }
@@ -158,7 +161,8 @@ test "openai oauth preserves saved non-first model across BridgeReady race and i
     OpenAIOAuthStatusLoaded(
       stale_signed_out,
       connection_generation=Some(conn_gen - 1),
-      request_generation=Some(req_gen),
+      status_generation=Some(status_gen),
+      action_generation=None,
     ),
     after_settings,
   )
@@ -194,6 +198,7 @@ test "openai oauth preserves saved non-first model across BridgeReady race and i
         supports_images: false,
       },
     ],
+    models_loading: false,
     models_error: None,
     last_error: None,
   }
@@ -202,7 +207,8 @@ test "openai oauth preserves saved non-first model across BridgeReady race and i
     OpenAIOAuthStatusLoaded(
       live_status,
       connection_generation=Some(conn_gen),
-      request_generation=Some(req_gen),
+      status_generation=Some(status_gen),
+      action_generation=None,
     ),
     after_stale,
   )
@@ -212,13 +218,14 @@ test "openai oauth preserves saved non-first model across BridgeReady race and i
   }
   assert_eq(conv.engine_model, saved_second)
 
-  // Live broadcast invalidates an older in-flight RPC reply from an earlier request_generation.
+  // Live broadcast invalidates an older in-flight status RPC reply from an earlier status_generation.
   let (_, after_broadcast) = update_dev(
     dispatch,
     OpenAIOAuthStatusLoaded(
       { ..live_status, login_in_progress: true, },
       connection_generation=None,
-      request_generation=None,
+      status_generation=None,
+      action_generation=None,
     ),
     synced,
   )
@@ -228,9 +235,181 @@ test "openai oauth preserves saved non-first model across BridgeReady race and i
     OpenAIOAuthStatusLoaded(
       live_status,
       connection_generation=Some(conn_gen),
-      request_generation=Some(req_gen),
+      status_generation=Some(status_gen),
+      action_generation=None,
     ),
     after_broadcast,
   )
   assert_true(after_late_rpc.openai_oauth().login_in_progress)
+}
+
+///|
+test "openai oauth live broadcasts preserve in-flight mutation errors and allow cancelling callback submission" {
+  let dispatch = test_dispatch()
+  let (_, switched) = update(
+    dispatch,
+    ProviderChanged("openai_oauth"),
+    test_model(),
+  )
+  let pending_status : @protocol.OpenAIOAuthStatusPayload = {
+    signed_in: false,
+    account_id: None,
+    email: None,
+    plan_type: None,
+    login_in_progress: true,
+    authorize_url: Some("https://auth.openai.com/oauth/authorize?state=abc"),
+    loopback_listening: true,
+    models: [],
+    models_loading: false,
+    models_error: None,
+    last_error: None,
+  }
+  let (_, pending) = update_dev(
+    dispatch,
+    OpenAIOAuthStatusLoaded(
+      pending_status,
+      connection_generation=None,
+      status_generation=None,
+      action_generation=None,
+    ),
+    switched,
+  )
+  let (_, typed) = update(
+    dispatch,
+    OpenAIOAuthCallbackInputChanged(
+      "http://localhost:1455/auth/callback?code=bad&state=wrong",
+    ),
+    pending,
+  )
+  let (_, submitting) = update(dispatch, OpenAIOAuthSubmitCallback, typed)
+  assert_true(submitting.openai_oauth().is_busy())
+  assert_true(submitting.openai_oauth().can_cancel())
+  let conn_gen = submitting.focused_connection_generation()
+  let action_gen = submitting
+    .focused_device()
+    .map_or(0, dev => dev.openai_oauth_action_generation)
+
+  // An intervening live status broadcast bumps status_generation, NOT action_generation,
+  // so the pending submission stays busy and its subsequent error is NOT dropped.
+  let (_, after_broadcast) = update_dev(
+    dispatch,
+    OpenAIOAuthStatusLoaded(
+      pending_status,
+      connection_generation=None,
+      status_generation=None,
+      action_generation=None,
+    ),
+    submitting,
+  )
+  assert_true(after_broadcast.openai_oauth().is_busy())
+  assert_true(after_broadcast.openai_oauth().can_cancel())
+
+  let (_, after_error) = update_dev(
+    dispatch,
+    OpenAIOAuthActionFailed(
+      "OAuth state mismatch",
+      connection_generation=conn_gen,
+      status_generation=None,
+      action_generation=Some(action_gen),
+    ),
+    after_broadcast,
+  )
+  assert_false(after_error.openai_oauth().is_busy())
+  assert_eq(after_error.openai_oauth().last_error, Some("OAuth state mismatch"))
+
+  // Cancelling while SubmittingCallback is still allowed.
+  let (_, submitting_again) = update(
+    dispatch,
+    OpenAIOAuthSubmitCallback,
+    after_error,
+  )
+  assert_true(submitting_again.openai_oauth().can_cancel())
+  let (_, cancelling) = update(
+    dispatch,
+    OpenAIOAuthCancelSignIn,
+    submitting_again,
+  )
+  assert_true(
+    cancelling.openai_oauth().pending_action is Some(CancellingSignIn),
+  )
+}
+
+///|
+test "openai oauth closes api setup modal once live models finish loading" {
+  let dispatch = test_dispatch()
+  let (_, switched) = update(
+    dispatch,
+    ProviderChanged("openai_oauth"),
+    test_model(),
+  )
+  let settings = HostSettings::from_status({
+    revision: 3,
+    provider: "openai_oauth",
+    providers: { "openai_oauth": { api_url: None, has_api_key: true, } },
+    models: [],
+    followup_behavior: "steer",
+    prompt_source: "builtin_moonbit_guide",
+    custom_prompt: "",
+  })
+  let (_, with_settings) = update_dev(
+    dispatch,
+    HostSettingsApplied(settings, connection_generation=0),
+    switched,
+  )
+  // Signed in, models still empty -> api_ready() is false; opening setup modal keeps it open.
+  let empty_signed_in : @protocol.OpenAIOAuthStatusPayload = {
+    signed_in: true,
+    account_id: Some("acct-ui-3"),
+    email: Some("dev@example.com"),
+    plan_type: Some("pro"),
+    login_in_progress: false,
+    authorize_url: None,
+    loopback_listening: false,
+    models: [],
+    models_loading: true,
+    models_error: None,
+    last_error: None,
+  }
+  let (_, loading_models) = update_dev(
+    dispatch,
+    OpenAIOAuthStatusLoaded(
+      empty_signed_in,
+      connection_generation=None,
+      status_generation=None,
+      action_generation=None,
+    ),
+    with_settings,
+  )
+  assert_false(loading_models.api_ready())
+  let opened : Model = { ..loading_models, api_setup: Open, }
+  assert_true(opened.api_setup.is_open())
+
+  // Live models arrive -> api_ready() becomes true and api_setup modal closes automatically.
+  let loaded_models : @protocol.OpenAIOAuthStatusPayload = {
+    ..empty_signed_in,
+    models: [
+      {
+        slug: "gpt-6.2-sol",
+        display_name: "GPT-6.2-Sol",
+        description: None,
+        context_window: Some(500_000),
+        default_reasoning_level: Some("high"),
+        supported_reasoning_levels: ["high"],
+        supports_images: true,
+      },
+    ],
+    models_loading: false,
+  }
+  let (_, ready) = update_dev(
+    dispatch,
+    OpenAIOAuthStatusLoaded(
+      loaded_models,
+      connection_generation=None,
+      status_generation=None,
+      action_generation=None,
+    ),
+    opened,
+  )
+  assert_true(ready.api_ready())
+  assert_false(ready.api_setup.is_open())
 }

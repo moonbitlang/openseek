@@ -8,6 +8,7 @@ const OpenAIOAuthCallbackWaitMs : Int32 = 35_000
 
 ///|
 priv struct OpenAIOAuthController {
+  lifecycle_lock : @async.Mutex
   mut group : @async.TaskGroup?
   mut auth_epoch : Int64
   mut active_session : @openai_oauth.LoginSession?
@@ -25,6 +26,7 @@ priv struct OpenAIOAuthController {
 ///|
 fn OpenAIOAuthController::new() -> OpenAIOAuthController {
   {
+    lifecycle_lock: Mutex(),
     group: None,
     auth_epoch: 0L,
     active_session: None,
@@ -91,15 +93,21 @@ fn maybe_schedule_background_models_refresh(
     try {
       let fresh = @openai_oauth.fetch_models(path=store_path)
       guard ctrl.auth_epoch == epoch else { return }
+      if ctrl.models_refresh_epoch == epoch {
+        ctrl.models_refresh_task = None
+      }
       ctrl.models_last_refreshed_ms = @async.now()
       ctrl.models_error = None
-      if fresh != previous || had_error {
+      if fresh != previous || had_error || !has_cached_models {
         ignore(publish_openai_auth_changed(state))
       }
     } catch {
       err => {
         if @async.is_being_cancelled() || ctrl.auth_epoch != epoch {
           return
+        }
+        if ctrl.models_refresh_epoch == epoch {
+          ctrl.models_refresh_task = None
         }
         // Keep cached models quietly usable on transient offline failures;
         // surface an error only when no models are available yet.
@@ -152,6 +160,7 @@ async fn openai_auth_status_payload(
         authorize_url: ctrl.active_authorize_url,
         loopback_listening: ctrl.loopback_listening,
         models: [],
+        models_loading: false,
         models_error: None,
         last_error: Some("\{err}"),
       }
@@ -170,9 +179,6 @@ async fn openai_auth_status_payload(
         cache_error = Some("\{err}")
         []
       }
-    }
-    if cache_error is None && !cached.is_empty() {
-      ctrl.models_error = None
     }
     if schedule_refresh {
       maybe_schedule_background_models_refresh(
@@ -202,6 +208,7 @@ async fn openai_auth_status_payload(
     authorize_url: ctrl.active_authorize_url,
     loopback_listening: ctrl.loopback_listening,
     models,
+    models_loading: account.signed_in && ctrl.models_refresh_task is Some(_),
     models_error,
     last_error: match status_error {
       Some(_) => status_error
@@ -234,6 +241,8 @@ async fn openai_auth_login_start(
   local_browser~ : Bool = false,
 ) -> @protocol.OpenAIOAuthStatusPayload {
   let ctrl = state.openai_auth
+  ctrl.lifecycle_lock.acquire()
+  defer ctrl.lifecycle_lock.release()
   guard ctrl.group is Some(group) else {
     raise @host.HostError("OpenAI sign-in service is not started")
   }
@@ -245,6 +254,11 @@ async fn openai_auth_login_start(
   }
   let session = @openai_oauth.LoginSession::new(store_path~) catch {
     err => raise @host.HostError("could not start OpenAI sign-in: \{err}")
+  }
+  let stale_refresh = ctrl.models_refresh_task
+  ctrl.models_refresh_task = None
+  if stale_refresh is Some(task) {
+    task.cancel()
   }
   let done : @async.Queue[Result[Unit, String]] = Queue(kind=Blocking(2))
   ctrl.auth_epoch += 1L
@@ -299,21 +313,21 @@ async fn openai_auth_login_start(
         Err(msg) => ctrl.last_error = Some(msg)
       }
     }
-    // Wake any waiting `submit_callback` as soon as credentials are persisted,
-    // without blocking its timeout on the asynchronous model catalog fetch.
+    // Schedule model sync before resolving `done` and publishing so the first
+    // signed-in snapshot already reports `models_loading: true` and never
+    // flashes an empty-models error while fetching.
+    if still_current && settled is Ok(_) {
+      maybe_schedule_background_models_refresh(
+        state,
+        store_path,
+        has_cached_models=false,
+      )
+    }
     ignore(done.try_put(settled) catch { _ => false })
     if still_current {
-      match settled {
-        Ok(_) => {
-          ignore(publish_openai_auth_changed(state, include_settings=true))
-          maybe_schedule_background_models_refresh(
-            state,
-            store_path,
-            has_cached_models=false,
-          )
-        }
-        Err(_) => ignore(publish_openai_auth_changed(state))
-      }
+      ignore(
+        publish_openai_auth_changed(state, include_settings=settled is Ok(_)),
+      )
     }
   })
   ctrl.active_task = Some(task)
@@ -379,6 +393,8 @@ async fn openai_auth_login_cancel(
   state : ApiState,
 ) -> @protocol.OpenAIOAuthStatusPayload {
   let ctrl = state.openai_auth
+  ctrl.lifecycle_lock.acquire()
+  defer ctrl.lifecycle_lock.release()
   ctrl.auth_epoch += 1L
   ctrl.last_error = None
   cancel_active_login_and_wait(ctrl)
@@ -390,10 +406,13 @@ async fn openai_auth_logout(
   state : ApiState,
 ) -> @protocol.OpenAIOAuthStatusPayload {
   let ctrl = state.openai_auth
+  ctrl.lifecycle_lock.acquire()
+  defer ctrl.lifecycle_lock.release()
   let store_path = state.manager.openai_oauth_store_path() catch {
     err => raise @host.HostError("could not resolve OpenAI OAuth store: \{err}")
   }
   ctrl.auth_epoch += 1L
+  let logout_epoch = ctrl.auth_epoch
   let refresh_task = ctrl.models_refresh_task
   ctrl.models_refresh_task = None
   cancel_active_login_and_wait(ctrl)
@@ -403,12 +422,15 @@ async fn openai_auth_logout(
       _ => ()
     }
   }
-  @openai_oauth.clear_credentials(path=store_path) catch {
-    err => raise @host.HostError("could not remove OpenAI credentials: \{err}")
+  if ctrl.auth_epoch == logout_epoch {
+    @openai_oauth.clear_credentials(path=store_path) catch {
+      err =>
+        raise @host.HostError("could not remove OpenAI credentials: \{err}")
+    }
+    ctrl.last_error = None
+    ctrl.models_error = None
+    ctrl.models_last_refreshed_ms = 0L
   }
-  ctrl.last_error = None
-  ctrl.models_error = None
-  ctrl.models_last_refreshed_ms = 0L
   publish_openai_auth_changed(state, include_settings=true)
 }
 

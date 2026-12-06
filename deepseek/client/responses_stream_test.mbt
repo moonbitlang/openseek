@@ -298,19 +298,27 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
             "event: response.output_item.done\n" +
             "data: {\"type\":\"response.output_item.done\",\"output_index\":2,\"item\":{\"id\":\"fc_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"second_tool\",\"arguments\":\"\"}}\n\n",
           )
+          // Unkeyed text delta followed by completed output must NOT duplicate text.
+          conn.write(
+            "event: response.output_text.delta\n" +
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Done.\"}\n\n",
+          )
+          // Completed output has fc_1 at idx=0 and fc_2 at idx=1 (shifted from
+          // streaming output_index=2); fc_2 must match fc_2 by id/call_id and
+          // fc_1 at idx=0 must NOT clobber or collide with any other tool call.
           conn.write(
             "event: response.completed\n" +
             "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"msg_0\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Done.\"}]},{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"first_tool\",\"arguments\":\"{\\\"n\\\":1}\"},{\"id\":\"fc_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"second_tool\",\"arguments\":\"\"}]}}\n\n",
           )
         } else if call_num.val == 3 {
-          // response.incomplete must fail rather than return truncated text as success.
+          // response.done with status=incomplete must fail rather than return truncated text as success.
           conn.write(
             "event: response.output_text.delta\n" +
             "data: {\"type\":\"response.output_text.delta\",\"delta\":\"half\"}\n\n",
           )
           conn.write(
-            "event: response.incomplete\n" +
-            "data: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n",
+            "event: response.done\n" +
+            "data: {\"type\":\"response.done\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n",
           )
         } else {
           conn.write(

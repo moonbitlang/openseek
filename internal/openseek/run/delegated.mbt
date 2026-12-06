@@ -9,8 +9,8 @@
 /// refuses any option given twice.
 let delegated_options : Array[String] = [
   "input-format", "cancel-on-stdin-eof", "kind", "result-file", "result-root", "dir",
-  "session", "session-root", "no-session", "provider", "model", "api-url", "api-key",
-  "thinking", "max-steps", "retry-attempts", "retry-backoff-ms", "approval", "claim",
+  "session", "session-root", "no-session", "model", "api-url", "api-key", "thinking",
+  "max-steps", "retry-attempts", "retry-backoff-ms", "approval", "claim",
 ]
 
 ///|

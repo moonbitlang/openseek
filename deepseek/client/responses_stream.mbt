@@ -54,7 +54,9 @@ priv struct ResponsesStreamAccumulator {
   reasoning_content : StringBuilder
   tool_calls : Array[ResponsesToolCall]
   streamed_text_keys : Map[String, Bool]
-  mut last_summary_index : Int32?
+  message_item_ids : Map[Int32, String]
+  mut unkeyed_text_streamed : Bool
+  mut last_reasoning_key : String?
   mut usage : Json?
 }
 
@@ -65,7 +67,9 @@ fn ResponsesStreamAccumulator::new() -> ResponsesStreamAccumulator {
     reasoning_content: StringBuilder(),
     tool_calls: [],
     streamed_text_keys: Map([]),
-    last_summary_index: None,
+    message_item_ids: Map([]),
+    unkeyed_text_streamed: false,
+    last_reasoning_key: None,
     usage: None,
   }
 }
@@ -142,16 +146,6 @@ fn ResponsesStreamAccumulator::find_or_create_tool_call(
       }
     }
   }
-  if output_index is Some(idx) {
-    for call in self.tool_calls {
-      if call.output_index == Some(idx) {
-        if call.item_id.is_empty() && !item_id.is_empty() {
-          call.item_id = item_id
-        }
-        return call
-      }
-    }
-  }
   if !call_id.is_empty() {
     for call in self.tool_calls {
       if call.call_id == call_id {
@@ -160,6 +154,22 @@ fn ResponsesStreamAccumulator::find_or_create_tool_call(
         }
         if call.output_index is None && output_index is Some(_) {
           call.output_index = output_index
+        }
+        return call
+      }
+    }
+  }
+  if output_index is Some(idx) {
+    for call in self.tool_calls {
+      let id_compatible = call.item_id.is_empty() ||
+        item_id.is_empty() ||
+        call.item_id == item_id
+      let call_id_compatible = call.call_id.is_empty() ||
+        call_id.is_empty() ||
+        call.call_id == call_id
+      if call.output_index == Some(idx) && id_compatible && call_id_compatible {
+        if call.item_id.is_empty() && !item_id.is_empty() {
+          call.item_id = item_id
         }
         return call
       }
@@ -233,8 +243,18 @@ fn ResponsesStreamAccumulator::item_has_streamed_text(
   output_index~ : Int32?,
   part_index~ : Int32,
 ) -> Bool {
-  if !item_id.is_empty() {
-    let prefix = "id:\{item_id}"
+  if self.unkeyed_text_streamed {
+    return true
+  }
+  let resolved_id = if !item_id.is_empty() {
+    item_id
+  } else if output_index is Some(idx) {
+    self.message_item_ids.get(idx).unwrap_or("")
+  } else {
+    ""
+  }
+  if !resolved_id.is_empty() {
+    let prefix = "id:\{resolved_id}"
     if self.streamed_text_keys.contains(prefix) ||
       self.streamed_text_keys.contains("\{prefix}:part:\{part_index}") {
       return true
@@ -257,10 +277,22 @@ fn ResponsesStreamAccumulator::mark_streamed_text(
   output_index~ : Int32?,
   content_index~ : Int32?,
 ) -> Unit {
-  if text_part_key(item_id~, output_index~, content_index~) is Some(key) {
+  let resolved_id = if !item_id.is_empty() {
+    item_id
+  } else if output_index is Some(idx) {
+    self.message_item_ids.get(idx).unwrap_or("")
+  } else {
+    ""
+  }
+  if resolved_id.is_empty() && output_index is None {
+    self.unkeyed_text_streamed = true
+    return
+  }
+  if text_part_key(item_id=resolved_id, output_index~, content_index~)
+    is Some(key) {
     self.streamed_text_keys[key] = true
   }
-  if !item_id.is_empty() && output_index is Some(idx) {
+  if !resolved_id.is_empty() && output_index is Some(idx) {
     if text_part_key(item_id="", output_index=Some(idx), content_index~)
       is Some(idx_key) {
       self.streamed_text_keys[idx_key] = true
@@ -452,22 +484,23 @@ async fn apply_responses_event(
     }
     "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
       if json is { "delta": String(delta), .. } && !delta.is_empty() {
-        if event_type == "response.reasoning_summary_text.delta" {
-          let summary_index : Int32? = match json {
-            { "summary_index": Number(idx, ..), .. } => Some(idx.to_int())
-            _ => None
-          }
-          if summary_index is Some(idx) {
-            if acc.last_summary_index is Some(prev) &&
-              prev != idx &&
-              !acc.reasoning_content.is_empty() {
-              acc.reasoning_content.write_string("\n\n")
-              on_output_emitted()
-              on_reasoning_delta("\n\n")
-            }
-            acc.last_summary_index = Some(idx)
-          }
+        let summary_index = match json {
+          { "summary_index": Number(idx, ..), .. } => "\{idx.to_int()}"
+          _ => ""
         }
+        let out_key = match output_index {
+          Some(idx) => "\{idx}"
+          None => ""
+        }
+        let key = "\{event_type}:\{item_id}:\{out_key}:\{summary_index}"
+        if acc.last_reasoning_key is Some(prev) &&
+          prev != key &&
+          !acc.reasoning_content.is_empty() {
+          acc.reasoning_content.write_string("\n\n")
+          on_output_emitted()
+          on_reasoning_delta("\n\n")
+        }
+        acc.last_reasoning_key = Some(key)
         acc.reasoning_content.write_string(delta)
         on_output_emitted()
         on_reasoning_delta(delta)
@@ -476,6 +509,11 @@ async fn apply_responses_event(
     }
     "response.output_item.added" => {
       if json is { "item": item, .. } {
+        if item is { "type": String("message"), "id": String(id), .. } &&
+          !id.is_empty() &&
+          output_index is Some(idx) {
+          acc.message_item_ids[idx] = id
+        }
         if acc.upsert_function_call_item(item, output_index~, is_done=false) {
           on_output_emitted()
         }
@@ -517,6 +555,27 @@ async fn apply_responses_event(
     }
     "response.completed" | "response.done" => {
       if json is { "response": resp_json, .. } {
+        if resp_json is { "status": String(status), .. } {
+          match status {
+            "failed" => {
+              let (retry_status, msg) = responses_error_status_and_message(json)
+              match retry_status {
+                Some(code) => raise HttpStatusError(code, msg)
+                None => fail("OpenAI Responses error: \{msg}")
+              }
+            }
+            "incomplete" => {
+              let reason = match resp_json {
+                { "incomplete_details": { "reason": String(reason), .. }, .. } if !reason.is_blank() =>
+                  reason
+                _ => "unknown"
+              }
+              fail("OpenAI Responses incomplete: \{reason}")
+            }
+            "cancelled" => fail("OpenAI Responses cancelled")
+            _ => ()
+          }
+        }
         if resp_json is { "usage": usage_json, .. } &&
           decode_responses_usage_json(usage_json) is Some(usage) {
           acc.usage = Some(usage)
@@ -644,8 +703,8 @@ async fn read_responses_stream(
           if flush() {
             break
           }
-        } else if sse_event_name(raw) is Some(ev) {
-          current_event = Some(ev)
+        } else if raw.has_prefix("event:") {
+          current_event = sse_event_name(raw)
         } else if sse_data_fragment(raw) is Some(data) {
           data_lines.push(data)
           sse.buffered_data = true

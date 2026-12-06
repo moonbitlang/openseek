@@ -1345,7 +1345,7 @@ fn openai_oauth_account_row(
     action_buttons.push(
       @ui.button(
         variant=Secondary,
-        disabled=oauth.busy,
+        disabled=!oauth.can_cancel(),
         on_click=dispatch(OpenAIOAuthCancelSignIn),
         @settings.text(model.locale, CancelSignIn),
       ),
@@ -1372,14 +1372,15 @@ fn openai_oauth_account_row(
               @cmd.none
             }
           })
-          .disabled(oauth.busy),
+          .disabled(oauth.is_busy()),
       ),
     )
     controls.push(
       @html.div(class="api-key-buttons", [
         @ui.button(
           variant=Primary,
-          disabled=oauth.busy || model.openai_oauth_callback_input.is_blank(),
+          disabled=oauth.is_busy() ||
+            model.openai_oauth_callback_input.is_blank(),
           on_click=dispatch(OpenAIOAuthSubmitCallback),
           attrs=@html.Attrs::build().data_set(
             "openai-oauth-action", "submit-callback",
@@ -1403,7 +1404,10 @@ fn openai_oauth_account_row(
         identity,
       ),
     )
-    if oauth.models.is_empty() && oauth.models_error is None {
+    let models_missing = oauth.loaded &&
+      !oauth.models_loading &&
+      oauth.models.is_empty()
+    if models_missing && oauth.models_error is None {
       controls.push(
         @html.span(
           class="form-row-description",
@@ -1412,11 +1416,11 @@ fn openai_oauth_account_row(
       )
     }
     let buttons : Array[@html.Html] = []
-    if oauth.models.is_empty() || oauth.models_error is Some(_) {
+    if models_missing || oauth.models_error is Some(_) {
       buttons.push(
         @ui.button(
           variant=Secondary,
-          disabled=!settings_loaded || oauth.busy,
+          disabled=!settings_loaded || oauth.is_busy(),
           on_click=dispatch(OpenAIOAuthRefreshModels),
           attrs=@html.Attrs::build().data_set(
             "openai-oauth-action", "retry-models",
@@ -1431,13 +1435,13 @@ fn openai_oauth_account_row(
         model,
         compact=false,
         secondary_variant~,
-        disabled=oauth.busy,
+        disabled=oauth.is_busy(),
       ),
     )
     buttons.push(
       @ui.button(
         variant=Secondary,
-        disabled=!settings_loaded || oauth.busy,
+        disabled=!settings_loaded || oauth.is_busy(),
         on_click=dispatch(OpenAIOAuthSignOut),
         attrs=@html.Attrs::build().data_set("openai-oauth-action", "sign-out"),
         @settings.text(model.locale, SignOut),
@@ -1460,7 +1464,7 @@ fn openai_oauth_account_row(
       @html.div(class="api-key-buttons", [
         @ui.button(
           variant=Primary,
-          disabled=!settings_loaded || oauth.busy,
+          disabled=!settings_loaded || oauth.is_busy(),
           on_click=dispatch(OpenAIOAuthStartSignIn),
           attrs=@html.Attrs::build().data_set("openai-oauth-action", "sign-in"),
           @settings.text(model.locale, SignInChatGPT),

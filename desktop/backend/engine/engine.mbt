@@ -1463,7 +1463,7 @@ async fn engine_process_env(
       }
     }
     None => {
-      env.remove("OPENSEEK_PROVIDER")
+      env["OPENSEEK_PROVIDER"] = "api_key"
       env.remove(@openai_oauth.StoreFileEnv)
       apply_model_env(
         env,

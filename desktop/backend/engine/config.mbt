@@ -179,7 +179,8 @@ fn key_env_for(
       "GLM"
     }
     OpenRouter | Custom => model_key
-    OpenAIOAuth =>
+    OpenAIOAuth => {
+      guard !model.is_blank() else { raise EngineError("a model needs a name") }
       match
         (@deepseek.Model::parse(model) catch {
           _ => Custom(model, context_window=400_000)
@@ -190,6 +191,7 @@ fn key_env_for(
           )
         Custom(_, ..) => ""
       }
+    }
   }
 }
 

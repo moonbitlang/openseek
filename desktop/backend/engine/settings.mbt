@@ -663,7 +663,7 @@ pub async fn pattern_repair_environment(
       }
     }
     None => {
-      env.remove("OPENSEEK_PROVIDER")
+      env["OPENSEEK_PROVIDER"] = "api_key"
       env.remove(@openai_oauth.StoreFileEnv)
       apply_model_env(
         env,
