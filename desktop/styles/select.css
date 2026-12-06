@@ -44,6 +44,7 @@
   margin: 6px 0 0;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: none;
   overscroll-behavior: contain none;
 }
 
