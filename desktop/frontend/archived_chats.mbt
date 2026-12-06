@@ -98,11 +98,10 @@ fn archive_groups_value(
   let devices = state
     .map(m => m.devices)
     .map(devices => devices.map(DeviceState::archive))
-  devices.map7(
+  devices.map6(
     state.map(m => m.focused),
     state.map(m => m.is_desktop),
     state.map(m => m.console.roster),
-    state.map(m => m.codex).map(c => c.archived_catalog()),
     cloud_archive_value(state, locale),
     locale,
     archived_groups,
@@ -122,7 +121,6 @@ fn archived_groups(
   focused : @interop.ChannelId,
   desktop : Bool,
   roster : Array[DeviceMeta],
-  codex : @codex.Archive,
   chats : Array[@conversation.Input],
   locale : @i18n.Locale,
 ) -> Array[@archived_chats.Group] {
@@ -187,12 +185,6 @@ fn archived_groups(
           @conversation.Delete(title=shell_text(locale, DeleteArchivedHint)),
         ],
       })
-    }
-    // Codex state mirrors the focused device only.
-    if dev.channel == focused {
-      for row in codex.rows(locale~, focused) {
-        place(dev, row)
-      }
     }
   }
   let groups : Array[@archived_chats.Group] = []

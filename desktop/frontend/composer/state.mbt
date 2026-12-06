@@ -23,7 +23,6 @@ priv enum CompletionChoice {
   RunCommand(String, detail~ : String)
   OpenModel(ModelSelect)
   OpenEffort(ReasoningSelect)
-  OpenPermission(PermissionControl)
   OpenApproval(ApprovalSelect)
   AddMention(Mention, detail~ : String)
 }
@@ -38,7 +37,7 @@ fn CompletionChoice::detail(
       detail
     OpenModel(_) => ui(locale, ModelLabel)
     OpenEffort(_) => ui(locale, ReasoningEffort)
-    OpenPermission(_) | OpenApproval(_) => ui(locale, ApprovalMode)
+    OpenApproval(_) => ui(locale, ApprovalMode)
   }
 }
 
@@ -96,8 +95,6 @@ fn Entry::slash_completion(
             { label: "/model", choice: OpenModel(control), }
           ReasoningStatus(control) if !control.disabled =>
             { label: "/effort", choice: OpenEffort(control), }
-          PermissionStatus(control) if control.enabled =>
-            { label: "/permissions", choice: OpenPermission(control), }
           ApprovalStatus(control) if control.enabled =>
             { label: "/permissions", choice: OpenApproval(control), }
           _ => continue

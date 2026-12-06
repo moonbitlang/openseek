@@ -56,9 +56,6 @@ fn focus_channel(
     @cmd.batch([
       fetch_host_settings(dispatch, channel, dev.connection_generation),
       fetch_installed_skills(dispatch, channel),
-      // Let update advance the catalog generations after focus moves. Calling
-      // the request method against the old state would reuse an old token.
-      dispatch(Codex(channel~, @codex.Msg::refresh())),
     ])
   } else if channel == @interop.ChannelId::Local {
     // Inert Local: a browser console whose required device is unavailable
@@ -110,10 +107,6 @@ fn focus_channel(
     conversation_load_failure: None,
     loading_conversation: None,
     installed_skills: [],
-    // Codex is host-owned just like the other focused mirrors. Clear the
-    // previous device's account and conversation list before its replies
-    // can be mistaken for this device's sidebar section.
-    codex: model.codex.reset_for_channel(),
     // The old HostConnection is already parked. Preserve the remaining
     // owner/root state until the post-dispatch sync retires its file-index
     // cache and re-roots against the newly focused host.
@@ -132,7 +125,6 @@ fn focus_channel(
   )
   (
     @cmd.batch([
-      @dialog.close("codex-permission-dialog"),
       @dialog.close("worktree-archive-dialog"),
       focus_cmd,
       unwatch_cmd,
@@ -396,30 +388,13 @@ fn request_archived_refresh(
 }
 
 ///|
-/// Finish an add without rotating the draft that requested it.
+/// Finish an add by opening a fresh chat in the newly added project.
 fn focus_added_project(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   project : @common.Uri,
-  codex_draft : String?,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  if codex_draft is Some(id) {
-    // The add belongs to the captured draft, not to whichever conversation
-    // the user selects later. A superseded owner must not create a new chat.
-    guard channel == model.focused &&
-      model.codex_work_selected() &&
-      model.codex.active_id() == Some(id) &&
-      model.codex.composing_draft() &&
-      @resource.path_for(project, channel) is Some(cwd) else {
-      return (@cmd.none, model)
-    }
-    return update(
-      dispatch,
-      Codex(channel~, @codex.Msg::change_draft_project(cwd)),
-      model.with_active_project(Some(project)),
-    )
-  }
   update(dispatch, NewChatIn(channel, Some(project)), model)
 }
 
@@ -457,10 +432,7 @@ fn adopt_projects(
     Some(pending) if pending.channel == channel &&
       pending.resolved is Some(target) &&
       paths.contains(target) =>
-      (
-        Some((target, pending.codex_draft)),
-        { ..model, pending_project_adoption: None, },
-      )
+      (Some(target), { ..model, pending_project_adoption: None, })
     _ => (None, model)
   }
   let selected_detached = channel == model.focused &&
@@ -547,8 +519,6 @@ fn adopt_projects(
     return (@cmd.batch(commands), next)
   }
   if selected_detached {
-    // The detached OpenSeek selection may be hidden behind a Codex draft.
-    // Clear that stale selection without changing the visible engine.
     let next = {
       ..next,
       active_session: "",
@@ -556,19 +526,13 @@ fn adopt_projects(
       conversation_load_failure: None,
       loading_conversation: None,
     }
-    if focus_target is Some((project, codex_draft)) {
+    if focus_target is Some(project) {
       let (focus_cmd, focused) = focus_added_project(
-        dispatch, channel, project, codex_draft, next,
+        dispatch, channel, project, next,
       )
       commands.push(focus_cmd)
       commands.push(reveal_active_project())
       return (@cmd.batch(commands), focused)
-    }
-    if (next.screen is Codex && next.codex.has_active()) ||
-      next.codex_project_adoption_pending() {
-      // A broadcast can precede the add reply. Keep its captured draft
-      // alive until the reply identifies the project to adopt.
-      return (@cmd.batch(commands), next)
     }
     if sessions.get(0) is Some(fallback) {
       // The retained list is newest-first. Activate its first entry before
@@ -624,11 +588,11 @@ fn adopt_projects(
       },
     )
   }
-  if focus_target is Some((project, codex_draft)) {
-    // The confirmed add just committed: retarget its Codex draft or start a
-    // fresh chat, then reveal the active project in a long sidebar.
+  if focus_target is Some(project) {
+    // The confirmed add just committed: start a fresh chat, then reveal the
+    // active project in a long sidebar.
     let (focus_cmd, focused) = focus_added_project(
-      dispatch, channel, project, codex_draft, next,
+      dispatch, channel, project, next,
     )
     commands.push(focus_cmd)
     commands.push(reveal_active_project())
@@ -637,12 +601,8 @@ fn adopt_projects(
   // Nothing is on screen and this device now has somewhere to put a chat:
   // the app's own startup rotation lands here, because it is issued before
   // the registry has answered and has no project to place until it does.
-  // A selected Codex task already occupies the screen even though it has no
-  // OpenSeek conversation; a registry broadcast must not rotate it away.
   if channel == next.focused &&
     next.active_conversation() is None &&
-    !(next.screen is Codex && next.codex.has_active()) &&
-    !next.codex_project_adoption_pending() &&
     !paths.is_empty() {
     commands.push(rotate_session(dispatch, channel, next.navigation.revision))
   }
@@ -899,10 +859,9 @@ fn open_explorer(
   mode : @fileeditor.ExplorerMode,
 ) -> (@cmd.Cmd, Model) {
   let model = model.begin_editor_navigation()
-  let screen = if model.screen is Codex { Screen::Codex } else { Chat }
   let next = {
     ..model,
-    screen,
+    screen: Chat,
     right_panel_open: true,
     right_panel_menu_open: false,
     file_panel: { ..model.file_panel, tree_open: true, },
@@ -958,25 +917,8 @@ fn reveal_local_directory(
 }
 
 ///|
-/// Bring a path into the workspace shown on screen. Codex file mentions come
-/// from app-server's fuzzy search and are normally already relative; an
-/// absolute value is accepted only inside the selected Codex thread's cwd.
+/// Bring a path into the workspace shown on screen.
 fn Model::active_relative_path(self : Model, path : String) -> @pathx.Relative? {
-  if self.screen is Codex {
-    guard self.active_checkout() is Some(active) &&
-      active.placement is Some(placement) &&
-      placement.checkout_root() is Some(workspace) else {
-      return None
-    }
-    if @resource.of_path(self.focused, path) is Some(absolute) {
-      guard @resource.relative_to(absolute, workspace) is Some(rest) &&
-        !rest.is_root() else {
-        return None
-      }
-      return Some(rest)
-    }
-    return Some(Relative(path))
-  }
   guard self.active_conversation() is Some(conv) else { return None }
   conversation_relative(self, conv, path)
 }
@@ -1281,9 +1223,9 @@ fn apply_engine_event(
 }
 
 ///|
-/// The selected OpenSeek conversation or Codex task, with its single resolved
-/// directory placement. Owner identity remains separate because it fences
-/// asynchronous replies even while placement is unresolved or missing.
+/// The selected OpenSeek conversation, with its single resolved directory
+/// placement. Owner identity remains separate because it fences asynchronous
+/// replies even while placement is unresolved or missing.
 priv struct ActiveCheckout {
   owner : @interop.ConversationKey
   placement : @interop.CheckoutPlacement?
@@ -1291,16 +1233,9 @@ priv struct ActiveCheckout {
 
 ///|
 /// Select the same owner and placement for transcript links, Files, Terminal,
-/// and language services. This is the only screen-dependent directory choice;
-/// downstream packages merely project roots from `placement`.
+/// and language services. Downstream packages merely project roots from
+/// `placement`.
 fn Model::active_checkout(self : Model) -> ActiveCheckout? {
-  if self.screen is Codex {
-    guard self.codex.active_id() is Some(session) else { return None }
-    return Some({
-      owner: { channel: self.focused, session, },
-      placement: self.codex.active_placement(self.focused),
-    })
-  }
   guard self.active_conversation() is Some(conv) else { return None }
   Some({
     owner: { channel: conv.device, session: conv.session_id, },
@@ -1320,17 +1255,10 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     owner: { channel: model.focused, session: "", },
     placement: None,
   })
-  // A cwd-less Codex task has a valid scratch Terminal identity but app-server
-  // exposes no path that Files or language services may address. Keep the one
-  // typed placement in Codex state, then project this capability as absent at
-  // the file-editor boundary rather than inventing a directory.
   let file_placement = if model.cloud_selected() {
     None
   } else {
-    match active.placement {
-      Some(@interop.Scratch(root=None)) if model.screen is Codex => None
-      placement => placement
-    }
+    active.placement
   }
   let active_conversation = model.find_conversation(
     active.owner.channel,
@@ -1385,8 +1313,7 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // dock can instead show its browser or empty-strip launcher. CSS hides the
     // file body in all three cases. Report actual visibility so the file
     // subsystem parks its workspace watches and Changes refreshes off-screen.
-    panel_open: model.right_panel_open &&
-    (model.screen is Codex || (model.screen is Chat && file_body_visible)),
+    panel_open: model.right_panel_open && file_body_visible,
     open_files: @dock.file_paths(model.dock_state()),
     preview_files: model.preview.local_files(),
     preview_rechecks: model.preview.files_to_check(),
@@ -1398,11 +1325,10 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
 }
 
 ///|
-/// The terminal package's view of the active conversation. On the Codex page,
-/// the selected app-server thread supplies the PTY session id and cwd. The
-/// focused device owns every PTY opened from either source; a remote connection
-/// is considered unavailable from its first socket loss because its old PTYs
-/// are torn down at that boundary, even before the page escalates to BridgeLost.
+/// The terminal package's view of the active conversation. The focused device
+/// owns every PTY opened from it; a remote connection is considered
+/// unavailable from its first socket loss because its old PTYs are torn down
+/// at that boundary, even before the page escalates to BridgeLost.
 fn terminal_ctx(model : Model) -> @terminal.Ctx {
   let cloud = match model.cloud_draft_identity() {
     Some(owner) => Some(owner)
@@ -1489,11 +1415,11 @@ fn sync_file_panel(
       }
     } else {
       @mention_context.review_changes(
-        (if model.screen is Codex {
-          model.codex_composer_input().draft.mentions
-        } else {
-          model.active_conversation().map(conv => conv.mentions).unwrap_or([])
-        }).map(mention => mention.ref_),
+        model
+        .active_conversation()
+        .map(conv => conv.mentions)
+        .unwrap_or([])
+        .map(mention => mention.ref_),
       )
     },
   )
@@ -1636,21 +1562,6 @@ fn close_dock_tabs(
       right_panel_expanded: model.right_panel_expanded,
     },
   )
-}
-
-///|
-/// Take Codex's next state. The shell owns its approval menu's open state,
-/// so the menu closes here once the mode can no longer change — a turn
-/// started, from this page or another client — rather than staying open
-/// behind a disabled trigger.
-fn Model::with_codex(self : Model, codex : @codex.State) -> Model {
-  let select_menu = if self.select_menu is Some(CodexPermissionMenu) &&
-    !codex.can_choose_permission() {
-    None
-  } else {
-    self.select_menu
-  }
-  { ..self, codex, select_menu, }
 }
 
 ///|
@@ -1819,8 +1730,6 @@ fn update_msg(
       model=stored,
       conversation_approvals~,
       agent~,
-      codex_model~,
-      codex_effort~,
       openseek_effort~,
       glm_effort~,
     ) => {
@@ -1846,36 +1755,6 @@ fn update_msg(
       let glm_reasoning = glm_effort
         .bind(@protocol.Thinking::parse)
         .unwrap_or(model.glm_reasoning)
-      // The stored Codex pick seeds Codex's own selection state. When the
-      // catalog arrives, `with_models` keeps this id if it is still listed
-      // and otherwise falls back to the catalog default — exactly the
-      // semantics a stale stored preference should have.
-      let (codex_cmd, codex) = if codex_model is Some(codex_model) &&
-        !codex_model.is_blank() {
-        @codex.update(
-          locale=model.locale,
-          dispatch.map(msg => Codex(channel=model.focused, msg)),
-          @codex.Msg::model_changed(codex_model.trim().to_owned()),
-          model.codex,
-          model.focused,
-          url => open_external_link(dispatch, url),
-        )
-      } else {
-        (@cmd.none, model.codex)
-      }
-      let (codex_effort_cmd, codex) = if codex_effort is Some(codex_effort) &&
-        !codex_effort.is_blank() {
-        @codex.update(
-          locale=model.locale,
-          dispatch.map(msg => Codex(channel=model.focused, msg)),
-          @codex.Msg::effort_changed(codex_effort.trim().to_owned()),
-          codex,
-          model.focused,
-          url => open_external_link(dispatch, url),
-        )
-      } else {
-        (@cmd.none, codex)
-      }
       let next = {
         ..model,
         display: {
@@ -1898,7 +1777,6 @@ fn update_msg(
         .unwrap_or([]),
         openseek_reasoning,
         glm_reasoning,
-        codex,
       }
       // The localStorage read and the host settings request start together.
       // If the host won that race, reconcile the just-loaded model preference
@@ -1908,8 +1786,6 @@ fn update_msg(
         @cmd.batch([
           theme.apply(model.system_dark),
           apply_app_font_size(app_font_size),
-          codex_cmd,
-          codex_effort_cmd,
         ]),
         next,
       )
@@ -1918,8 +1794,6 @@ fn update_msg(
     // edit broadcast. Revisions order concurrent clients and RPC replies;
     // while this page has optimistic writes, keep only the newest status and
     // apply it once the last write settles.
-    CodexComposerAction(action) =>
-      update_codex_composer_action(dispatch, action, model)
     ComposerAction(action) => update_composer_action(dispatch, action, model)
     JumpToLocation(path~, range~, annotation~) =>
       request_open_path(dispatch, model, path, range, annotation?)
@@ -1982,201 +1856,37 @@ fn update_msg(
       }
       // The selected row is still actionable so keyboard and pointer behavior
       // are uniform, but choosing it must not rotate a second empty session.
-      if current == workspace &&
-        (
-          model.screen != Codex ||
-          model.codex.active_placement(model.focused) is Some(_)
-        ) {
+      if current == workspace {
         (@cmd.none, closed)
-      } else if model.screen is Codex {
-        guard !model.codex.is_busy() &&
-          @resource.path_for(workspace, model.focused) is Some(cwd) else {
-          return (@cmd.none, closed)
-        }
-        update_msg(
-          dispatch,
-          Codex(channel=model.focused, @codex.Msg::change_draft_project(cwd)),
-          closed.with_active_project(Some(workspace)),
-        )
       } else {
         update_msg(dispatch, NewChatIn(model.focused, Some(workspace)), closed)
       }
     }
-    ModelPicked(value, draft~) => {
-      // Project adoption still owns this draft. Transferring it to another
-      // engine would leave the pending add pointing at an abandoned owner.
-      guard !(model.screen is Codex && model.codex_project_adoption_pending()) else {
+    ModelPicked(value) => {
+      guard ModelChoice::parse(value) is Some(OpenSeekModel(engine_model)) else {
         return (@cmd.none, model)
-      }
-      guard ModelChoice::parse(value) is Some(choice) else {
-        return (@cmd.none, model)
-      }
-      let switches = match choice {
-        CodexModel(_) | CodexUnavailablePick => model.screen is Chat
-        OpenSeekModel(_) => model.screen is Codex
-      }
-      let model = if switches {
-        {
-          ..model,
-          chat_navigation_generation: model.chat_navigation_generation + 1,
-        }
-      } else {
-        model
       }
       let model = { ..model, select_menu: None, }
-      match choice {
-        OpenSeekModel(engine_model) =>
-          if model.screen is Codex {
-            // Transfer the same unsent conversation, including the component's
-            // current draft. No id rotation or second sidebar row is needed.
-            guard model.codex.composing_draft() &&
-              model.codex.active_id() is Some(session) &&
-              @resource.of_path(model.focused, model.codex.new_thread_cwd())
-              is Some(workspace) else {
-              return (@cmd.none, model)
-            }
-            let worktree_mode = model.codex.draft_worktree_mode()
-            let (abandon_cmd, codex) = @codex.update(
-              locale=model.locale,
-              dispatch.map(msg => Codex(channel=model.focused, msg)),
-              @codex.Msg::abandon_draft(),
-              model.codex,
-              model.focused,
-              url => open_external_link(dispatch, url),
-            )
-            let conv = {
-              ..empty_conversation(
-                model.focused,
-                session,
-                workspace,
-                model=engine_model,
-                system_prompt?=model.draft_system_prompt(
-                  model.focused,
-                  engine_model,
-                ),
-              ),
-              task: draft.task,
-              mentions: draft.mentions,
-              images: draft.images,
-              composer_draft_present: !draft.is_empty(),
-              worktree_mode,
-            }
-            let next = { ..model, codex, }
-              .replace_conversation(conv)
-              .activate(model.focused, session, workspace)
-              .with_active_project(Some(workspace))
-            (
-              @cmd.batch([
-                abandon_cmd,
-                save_default_model(engine_model),
-                save_default_agent(OpenSeekAgent),
-              ]),
-              {
-                ..next,
-                screen: Chat,
-                default_model: engine_model,
-                default_agent: OpenSeekAgent,
-                loading_conversation: None,
-              },
-            )
-          } else {
-            // The selector changes the conversation on screen. While it is
-            // a new chat the pick is also what the next new chat starts
-            // from; once the conversation has started it belongs to that
-            // session alone, which records it when the next turn runs (a
-            // pick left unsent is not kept). A turn already in flight keeps
-            // the model it was started with; this takes effect on the next.
-            guard model.active_conversation() is Some(conv) else {
-              return (@cmd.none, model)
-            }
-            let next = model.replace_conversation({ ..conv, engine_model, })
-            if model.conversation_is_new_chat(conv) {
-              (
-                @cmd.batch([
-                  save_default_model(engine_model),
-                  save_default_agent(OpenSeekAgent),
-                ]),
-                {
-                  ..next,
-                  default_model: engine_model,
-                  default_agent: OpenSeekAgent,
-                },
-              )
-            } else {
-              (@cmd.none, next)
-            }
-          }
-        CodexModel(id) => {
-          let (model_cmd, codex) = @codex.update(
-            locale=model.locale,
-            dispatch.map(msg => Codex(channel=model.focused, msg)),
-            @codex.Msg::model_changed(id),
-            model.codex,
-            model.focused,
-            url => open_external_link(dispatch, url),
-          )
-          let persist = @cmd.batch([
-            model_cmd,
-            save_codex_model(id),
-            save_default_agent(CodexAgent),
-          ])
-          if model.screen is Codex {
-            // A pick within the Codex group: the next thread start or turn
-            // uses it, on the draft and stored-thread surfaces alike.
-            (persist, { ..model, codex, default_agent: CodexAgent, })
-          } else {
-            guard model.composing_new_chat() &&
-              model.active_conversation() is Some(conv) &&
-              conv.controls.edit is None &&
-              conv.controls.pending is None &&
-              conv.pending_semantic_submission is None &&
-              @resource.path_for(conv.project(), model.focused) is Some(cwd) else {
-              return (@cmd.none, model)
-            }
-            let (start_cmd, codex) = @codex.update(
-              locale=model.locale,
-              dispatch.map(msg => Codex(channel=model.focused, msg)),
-              @codex.Msg::start_draft(
-                conv.session_id,
-                cwd,
-                draft~,
-                worktree=conv.worktree_mode,
-              ),
-              codex,
-              model.focused,
-              url => open_external_link(dispatch, url),
-            )
-            (
-              @cmd.batch([persist, start_cmd]),
-              {
-                ..model,
-                codex,
-                default_agent: CodexAgent,
-                screen: Codex,
-                selected_conversation: None,
-                conversations: model.conversations.filter(item => {
-                  item.device != conv.device ||
-                  item.session_id != conv.session_id
-                }),
-                composer_entry_changes: [
-                  ..model.composer_entry_changes,
-                  @composer.Retire(
-                    @interop.Host({
-                      channel: conv.device,
-                      session: conv.session_id,
-                    }),
-                  ),
-                ],
-                sidebar: { ..model.sidebar, drawer_open: false, },
-              },
-            )
-          }
-        }
-        CodexUnavailablePick =>
-          // The Codex group's placeholder row: not a model, a doorway.
-          // Sign-in and connection state live in the Settings page's Codex
-          // group.
-          update_msg(dispatch, OpenSettingsAt(Engine), model)
+      // The selector changes the conversation on screen. While it is
+      // a new chat the pick is also what the next new chat starts
+      // from; once the conversation has started it belongs to that
+      // session alone, which records it when the next turn runs (a
+      // pick left unsent is not kept). A turn already in flight keeps
+      // the model it was started with; this takes effect on the next.
+      guard model.active_conversation() is Some(conv) else {
+        return (@cmd.none, model)
+      }
+      let next = model.replace_conversation({ ..conv, engine_model, })
+      if model.conversation_is_new_chat(conv) {
+        (
+          @cmd.batch([
+            save_default_model(engine_model),
+            save_default_agent(OpenSeekAgent),
+          ]),
+          { ..next, default_model: engine_model, default_agent: OpenSeekAgent, },
+        )
+      } else {
+        (@cmd.none, next)
       }
     }
     RefreshApiBalance => model.refresh_api_balance(dispatch, force=true)
@@ -2257,11 +1967,81 @@ fn update_msg(
         setup_api_key: "",
         select_menu: None,
       }.align_new_chats_with_provider(model.focused)
+      let cmd = if provider is OpenAIOAuth &&
+        !@interop.is_native_ssh(model.focused) {
+        @cmd.batch([push, fetch_openai_oauth_status(dispatch, model.focused)])
+      } else {
+        push
+      }
       // The switch can move the endpoint between usable and not. Inside the
       // setup modal the form simply re-renders for the new provider; a
       // switch that breaks a usable endpoint away from the Settings page
       // opens the modal — it is the announcement now, not a toast.
-      (push, next.settle_api_setup())
+      (cmd, next.settle_api_setup())
+    }
+    OpenAIOAuthStartSignIn => {
+      guard !@interop.is_native_ssh(model.focused) else {
+        return (@cmd.none, model)
+      }
+      let next = model.map_openai_oauth(model.focused, oauth => {
+        ..oauth,
+        busy: true,
+        last_error: None,
+      })
+      (start_openai_oauth_login(dispatch, model.focused), next)
+    }
+    OpenAIOAuthCancelSignIn => {
+      guard !@interop.is_native_ssh(model.focused) else {
+        return (@cmd.none, model)
+      }
+      let next = {
+        ..model.map_openai_oauth(model.focused, oauth => {
+          ..oauth,
+          busy: true,
+        }),
+        openai_oauth_callback_input: "",
+      }
+      (cancel_openai_oauth_login(dispatch, model.focused), next)
+    }
+    OpenAIOAuthCallbackInputChanged(value) =>
+      (@cmd.none, { ..model, openai_oauth_callback_input: value, })
+    OpenAIOAuthSubmitCallback => {
+      guard !@interop.is_native_ssh(model.focused) else {
+        return (@cmd.none, model)
+      }
+      let input = model.openai_oauth_callback_input.trim().to_owned()
+      guard !input.is_empty() else { return (@cmd.none, model) }
+      let next = model.map_openai_oauth(model.focused, oauth => {
+        ..oauth,
+        busy: true,
+        last_error: None,
+      })
+      (submit_openai_oauth_callback(dispatch, model.focused, input), next)
+    }
+    OpenAIOAuthSignOut => {
+      guard !@interop.is_native_ssh(model.focused) else {
+        return (@cmd.none, model)
+      }
+      let next = {
+        ..model.map_openai_oauth(model.focused, oauth => {
+          ..oauth,
+          busy: true,
+          last_error: None,
+        }),
+        openai_oauth_callback_input: "",
+      }
+      (logout_openai_oauth(dispatch, model.focused), next)
+    }
+    OpenAIOAuthRefreshModels => {
+      guard !@interop.is_native_ssh(model.focused) else {
+        return (@cmd.none, model)
+      }
+      let next = model.map_openai_oauth(model.focused, oauth => {
+        ..oauth,
+        busy: true,
+        models_error: None,
+      })
+      (refresh_openai_oauth_models(dispatch, model.focused), next)
     }
     FollowupBehaviorChanged(value) => {
       let behavior = FollowupBehavior::parse(value)
@@ -2602,93 +2382,6 @@ fn update_msg(
     Navigation(message) => update_navigation(dispatch, message, model)
     DismissApiSetup if !model.api_setup.is_open() => (@cmd.none, model)
     DismissApiSetup => (@cmd.none, { ..model, api_setup: Dismissed, })
-    OpenCodexConfig =>
-      (open_codex_config(locale=model.locale, dispatch, model.focused), model)
-    CodexConfigOpenFailed(message) => model.notify_error(dispatch, message)
-    OpenCodex => {
-      let (cmd, codex) = @codex.update(
-        locale=model.locale,
-        dispatch.map(msg => Codex(channel=model.focused, msg)),
-        @codex.Msg::refresh(),
-        model.codex,
-        model.focused,
-        url => open_external_link(dispatch, url),
-      )
-      (cmd, { ..model.with_drawer_closed(), screen: Codex, codex, })
-    }
-    CodexDraftRotated(cwd~, id~) => {
-      let (cmd, codex) = @codex.update(
-        locale=model.locale,
-        dispatch.map(msg => Codex(channel=model.focused, msg)),
-        @codex.Msg::start_draft(id, cwd),
-        model.codex,
-        model.focused,
-        url => open_external_link(dispatch, url),
-      )
-      (cmd, { ..model.with_drawer_closed(), screen: Codex, codex, })
-    }
-    CodexOpenThread(thread_id) => {
-      let (cmd, codex) = @codex.update(
-        locale=model.locale,
-        dispatch.map(msg => Codex(channel=model.focused, msg)),
-        @codex.Msg::open_thread(thread_id),
-        model.codex,
-        model.focused,
-        url => open_external_link(dispatch, url),
-      )
-      (cmd, { ..model.with_drawer_closed(), screen: Codex, codex, })
-    }
-    CodexArchiveThread(thread_id) => {
-      let (cmd, codex) = @codex.update(
-        locale=model.locale,
-        dispatch.map(msg => Codex(channel=model.focused, msg)),
-        @codex.Msg::archive_thread(thread_id),
-        model.codex,
-        model.focused,
-        url => open_external_link(dispatch, url),
-      )
-      (cmd, { ..model, codex, })
-    }
-    CodexUnarchiveThread(thread_id) => {
-      let (cmd, codex) = @codex.update(
-        locale=model.locale,
-        dispatch.map(msg => Codex(channel=model.focused, msg)),
-        @codex.Msg::unarchive_thread(thread_id),
-        model.codex,
-        model.focused,
-        url => open_external_link(dispatch, url),
-      )
-      (cmd, { ..model, codex, })
-    }
-    Codex(channel~, msg) => {
-      // A reply, approval request, or status event belongs to the host that
-      // produced it. Device focus is the root authority boundary.
-      if channel != model.focused {
-        return (@cmd.none, model)
-      }
-      if model.codex_project_adoption_pending() && msg.is_account_action() {
-        return (@cmd.none, model)
-      }
-      let (cmd, codex) = @codex.update(
-        locale=model.locale,
-        dispatch.map(next => Codex(channel~, next)),
-        msg,
-        model.codex,
-        channel,
-        url => open_external_link(dispatch, url),
-      )
-      let model = model.with_codex(codex)
-      // The Codex transcript renders a failed restore as its notice; on any
-      // other screen, such as the archived page Restore runs from, it is a
-      // toast.
-      match msg.restore_failure(locale=model.locale) {
-        Some(message) if !(model.screen is Codex) => {
-          let (toast, model) = model.notify_error(dispatch, message)
-          (@cmd.batch([cmd, toast]), model)
-        }
-        _ => (cmd, model)
-      }
-    }
     ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
     CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
     SidebarModeSelected(sidebar_mode) => {
@@ -2841,7 +2534,7 @@ fn update_msg(
           // modal optimistically; one that leaves it incomplete (Custom
           // with no URL yet) keeps the modal up mid-setup. A failed save
           // comes back as a toast.
-          MoonBit365 => (@cmd.none, model)
+          MoonBit365 | OpenAIOAuth => (@cmd.none, model)
           Deepseek | Glm | OpenRouter | Custom as provider => {
             let next = {
               ..model.edit_host_endpoint({
@@ -3000,21 +2693,11 @@ fn update_msg(
       )
     }
     NewChatRequested => {
-      let target = if model.codex_work_selected() {
-        model.codex
-        .active_placement(model.focused)
-        .bind(p => p.project_root())
-        .map(project => (model.focused, project))
-      } else {
-        model
+      let target = model
         .conversation_selection()
         .map(selection => (selection.channel, selection.workspace))
-      }
-      let mode : @sidebar.Mode = if !model.codex_work_selected() &&
-        (
-          model.cloud_identity() is Some(_) ||
-          model.cloud_draft_identity() is Some(_)
-        ) {
+      let mode : @sidebar.Mode = if model.cloud_identity() is Some(_) ||
+        model.cloud_draft_identity() is Some(_) {
         ChatMode
       } else if target is Some((channel, project)) {
         if model
@@ -3076,38 +2759,20 @@ fn update_msg(
       let model = model.request_new_navigation()
       // A fresh conversation can start at any time: the current one keeps
       // running in the background and stays one sidebar click away. It lands
-      // in the active workspace — the one the on-screen conversation uses —
-      // and starts with whichever agent the model chip was last picked from.
+      // in the active workspace — the one the on-screen conversation uses.
       let model = { ..model, selected_conversation: None, }
-      if model.default_agent is CodexAgent {
-        new_codex_chat(
-          dispatch,
-          model,
-          model.focused_device().bind(dev => dev.active_project),
-        )
-      } else {
-        (
-          rotate_session(dispatch, model.focused, model.navigation.revision),
-          { ..model, loading_conversation: None, },
-        )
-      }
+      (
+        rotate_session(dispatch, model.focused, model.navigation.revision),
+        { ..model, loading_conversation: None, },
+      )
     }
     NewChatIn(channel, workspace) => {
       let blank = model.at_blank_new_page()
-      let current_project = if model.screen is Codex {
-        @resource.of_path(model.focused, model.codex.new_thread_cwd())
-      } else {
-        model.active_conversation().map(conv => conv.project())
-      }
+      let current_project = model
+        .active_conversation()
+        .map(conv => conv.project())
       if blank && model.focused == channel && current_project == workspace {
         return (@cmd.none, model)
-      }
-      // Moving a blank entry to a project keeps the engine already visible,
-      // even if a deep link differs from the remembered default agent.
-      let use_codex = if blank {
-        model.screen is Codex
-      } else {
-        model.default_agent is CodexAgent
       }
       let model = model.request_new_navigation()
       // A workspace section's own "new chat": the fresh conversation lands in
@@ -3124,11 +2789,11 @@ fn update_msg(
         selected_conversation: None,
         loading_conversation: None,
       }
-      let (start_cmd, model) = if use_codex {
-        new_codex_chat(dispatch, model, workspace)
-      } else {
-        (rotate_session(dispatch, channel, model.navigation.revision), model)
-      }
+      let start_cmd = rotate_session(
+        dispatch,
+        channel,
+        model.navigation.revision,
+      )
       (@cmd.batch([focus_cmd, start_cmd]), model)
     }
     ConfirmArchiveDiscard =>
@@ -3297,8 +2962,7 @@ fn update_msg(
     PickProject(channel) => {
       // Focus moves for the surrounding UI, while the picker itself keeps
       // `channel` as its owner through every later navigation and confirm.
-      guard model.device_state(channel) is Some(_) &&
-        model.can_pick_project(channel) else {
+      guard model.device_state(channel) is Some(_) else {
         return (@cmd.none, model)
       }
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
@@ -3620,7 +3284,7 @@ fn update_msg(
       // One edit at a time: a save still in flight keeps its field, so its
       // failure has somewhere to be shown.
       if (
-          id.source() is (@conversation.OpenSeekLive | @conversation.CodexLive) ||
+          id.source() is @conversation.OpenSeekLive ||
           (
             id.source() is @conversation.CloudLive &&
             model.cloud.user_id == Some(id.channel()) &&
@@ -4369,13 +4033,7 @@ fn update_msg(
         },
       }
       guard completed else { return (cmd, model) }
-      let (git_cmd, model) = if model.screen is Codex {
-        let (git_cmd, codex) = model.codex.refresh_git(
-          dispatch.map(msg => Codex(channel=model.focused, msg)),
-          model.focused,
-        )
-        (git_cmd, { ..model, codex, })
-      } else if model.active_conversation() is Some(conv) {
+      let (git_cmd, model) = if model.active_conversation() is Some(conv) {
         probe_branch(
           dispatch,
           model,
@@ -4751,45 +4409,6 @@ fn Model::reject_start(
 }
 
 ///|
-/// Reconcile the selected Codex task from one authoritative worktree registry
-/// snapshot. List replies and live broadcasts have different freshness rules,
-/// but once their caller accepts them they must project the same host-owned row
-/// into Files, Terminal, language services, Git and skills.
-fn Model::apply_codex_worktree_snapshot(
-  self : Model,
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-  workspace : @common.Uri,
-  rows : Array[WorktreeRow],
-) -> (@cmd.Cmd, Model) {
-  guard channel == self.focused && self.codex.active_id() is Some(thread_id) else {
-    return (@cmd.none, self)
-  }
-  for row in rows {
-    if row.codex_thread is Some(thread) &&
-      thread == thread_id &&
-      row.path is Some(path) {
-      let (command, codex) = @codex.update(
-        locale=self.locale,
-        dispatch.map(msg => Codex(channel~, msg)),
-        @codex.Msg::worktree_changed(
-          thread_id,
-          workspace.path,
-          row.name,
-          path.path,
-          row.present,
-        ),
-        self.codex,
-        channel,
-        url => open_external_link(dispatch, url),
-      )
-      return (command, { ..self, codex, })
-    }
-  }
-  (@cmd.none, self)
-}
-
-///|
 /// Catch up the transcript of a sub-run child the reader is looking at.
 ///
 /// A child's record is written by a process the host manages no writer for, so
@@ -4978,6 +4597,9 @@ fn update_device_msg(
         ),
         fetch_host_settings(dispatch, channel, connection_generation),
       ]
+      if !@interop.is_native_ssh(channel) {
+        commands.push(fetch_openai_oauth_status(dispatch, channel))
+      }
       if channel == Local && model.is_desktop {
         commands.push(ssh_load(dispatch))
       }
@@ -4991,10 +4613,6 @@ fn update_device_msg(
         commands.push(fetch_installed_skills(dispatch, channel))
       }
       if channel == model.focused {
-        // Codex conversations are always visible in the global sidebar, so
-        // populate that focused-host catalog on bridge readiness rather than
-        // waiting for a separate Codex page to be opened.
-        commands.push(dispatch(Codex(channel~, @codex.Msg::refresh())))
         // Self-update and the relay sign-in are the desktop window's alone
         // (see `is_desktop`); a browser never checks, so neither UI
         // materializes there. The startup update check rides here so it
@@ -5298,6 +4916,28 @@ fn update_device_msg(
     }
     ApiBalanceLoaded(reply, request~) =>
       (@cmd.none, model.receive_api_balance(channel, reply, request))
+    OpenAIOAuthStatusLoaded(status) => {
+      let next_oauth = OpenAIOAuthState::from_status(status)
+      let next = model.replace_device({ ..dev, openai_oauth: next_oauth, })
+      let next = if next_oauth.signed_in && channel == next.focused {
+        { ..next, openai_oauth_callback_input: "", }
+      } else {
+        next
+      }
+      let next = next.align_new_chats_with_provider(channel)
+      (@cmd.none, next)
+    }
+    OpenAIOAuthActionFailed(message) => {
+      let next = model.replace_device({
+        ..dev,
+        openai_oauth: {
+          ..dev.openai_oauth,
+          busy: false,
+          last_error: Some(message),
+        },
+      })
+      (@cmd.none, next)
+    }
     HostSettingsSaveFailed(message, connection_generation~) => {
       guard connection_generation == dev.connection_generation else {
         return (@cmd.none, model)
@@ -5793,11 +5433,7 @@ fn update_device_msg(
         // focus it now, the way the row's own ＋ does.
         let cleared = { ..model, pending_project_adoption: None, }
         let (focus_cmd, focused) = focus_added_project(
-          dispatch,
-          channel,
-          target,
-          pending.codex_draft,
-          cleared,
+          dispatch, channel, target, cleared,
         )
         (@cmd.batch([focus_cmd, reveal_active_project()]), focused)
       } else {
@@ -5974,12 +5610,7 @@ fn update_device_msg(
         next_dev,
         fence~,
       )
-      // The list reply is the reconnect catch-up path: live
-      // `worktree.changed` notifications are not replayed after a gap, so the
-      // accepted snapshot must also repair the selected Codex task's placement.
-      { ..next, conversations, }.apply_codex_worktree_snapshot(
-        dispatch, channel, workspace, rows,
-      )
+      (@cmd.none, { ..next, conversations, })
     }
     WorktreesFailed(
       workspace~,
@@ -6037,11 +5668,7 @@ fn update_device_msg(
         other => other
       }
       let next = { ..next, conversations, archive_confirm, }
-      // `worktree.create` commits and broadcasts the owner row before the
-      // initiating frontend receives its turn reply. Apply the same accepted
-      // snapshot transition as reconnect, so every frontend displaying this
-      // Codex task moves its native roots together.
-      next.apply_codex_worktree_snapshot(dispatch, channel, workspace, rows)
+      (@cmd.none, next)
     }
     WorktreeCreated(workspace~, name~, session~) => {
       // The chain's checkout exists: bind the composing conversation, so
@@ -7950,31 +7577,6 @@ fn test_reloading(buffered : Array[BufferedCommit]) -> TranscriptSync {
 ///|
 fn running_conversation() -> Conversation {
   { ..test_conversation(), run: Open(run_id="r7", stage=Opened), }
-}
-
-///|
-fn large_semantic_reference_for_test() -> @mention_context.SemanticSearchReference {
-  let matches : Array[@protocol.SemanticSelectionMatch] = []
-  for index in 0..<101 {
-    matches.push({
-      rule_id: "rule",
-      description: Some("test rule"),
-      file: "src/file-\{index}.mbt",
-      start_line: 1,
-      start_column: 1,
-      end_line: 1,
-      end_column: 8,
-      matched_source: "inspect(value)",
-    })
-  }
-  {
-    id: "semantic-search-send-test",
-    root: "/work",
-    patterns: ["inspect($(x:arg))"],
-    include_glob: "",
-    exclude_glob: "",
-    matches,
-  }
 }
 
 ///|
@@ -11386,50 +10988,6 @@ test "a file-link host failure is visible only for the latest navigation" {
 }
 
 ///|
-test "a Codex file-link failure is fenced by the selected Codex task" {
-  let dispatch = test_dispatch()
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-1",
-      "preview": "Open a file",
-      "cwd": "/work/codex-project",
-      "turns": [],
-    },
-  })
-  let model = { ..test_model(), codex, screen: Codex, }.begin_editor_navigation()
-  let hidden_openseek : @interop.ConversationKey = {
-    channel: model.focused,
-    session: model.active().session_id,
-  }
-  let codex_owner : @interop.ConversationKey = {
-    channel: model.focused,
-    session: "codex-thread-1",
-  }
-  let (_, hidden) = update(
-    dispatch,
-    OpenPathResolved(
-      FileOpenContext::new(hidden_openseek, 1),
-      Refused("hidden OpenSeek failure"),
-    ),
-    model,
-  )
-  inspect(hidden.notifications.length(), content="0")
-  let message = OpenPathResolved(
-    FileOpenContext::new(codex_owner, 1),
-    Refused("Codex path failed"),
-  )
-  let (_, first) = update(dispatch, message, model)
-  let (_, second) = update(dispatch, message, model)
-  inspect(first.notifications.length(), content="1")
-  inspect(
-    first.notifications[0].message.text(English),
-    content="Codex path failed",
-  )
-  assert_true(first.notifications == second.notifications)
-  assert_eq(first.notification_seq, second.notification_seq)
-}
-
-///|
 test "opening an external link is a pure model transition" {
   let dispatch = test_dispatch()
   let base = test_model()
@@ -13582,9 +13140,7 @@ test "loaded UI preferences parse their wire names" {
       minimal_transcript=false,
       model=Some("deepseek-v4-flash"),
       conversation_approvals=Some("[\"local/desktop-test\", 7]"),
-      agent=Some("codex"),
-      codex_model=Some("gpt-5.4-codex"),
-      codex_effort=Some("xhigh"),
+      agent=Some("openseek"),
       openseek_effort=Some("high"),
       glm_effort=Some("max"),
     ),
@@ -13594,7 +13150,7 @@ test "loaded UI preferences parse their wire names" {
   assert_true(restored.display.theme is Dark)
   assert_eq(restored.display.app_font_size, Some(AppFontSize(15)))
   assert_true(restored.default_model is Deepseek(V4Flash))
-  assert_true(restored.default_agent is CodexAgent)
+  assert_true(restored.default_agent is OpenSeekAgent)
   assert_true(restored.openseek_reasoning is ThinkingHigh)
   assert_true(restored.glm_reasoning is ThinkingMax)
   // Its stored approval choice comes back too; a malformed row is skipped.
@@ -13618,8 +13174,6 @@ test "loaded UI preferences parse their wire names" {
       model=None,
       conversation_approvals=None,
       agent=Some("broken"),
-      codex_model=None,
-      codex_effort=None,
       openseek_effort=Some("broken"),
       glm_effort=Some("broken"),
     ),
@@ -13645,11 +13199,7 @@ test "the model selector switches one conversation, not the app" {
   )
   let (_, flash) = update(
     dispatch,
-    ModelPicked("openseek:deepseek-v4-flash", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
+    ModelPicked("openseek:deepseek-v4-flash"),
     model,
   )
   assert_true(flash.active().engine_model is Deepseek(V4Flash))
@@ -13657,11 +13207,7 @@ test "the model selector switches one conversation, not the app" {
   // the same selected/default/stored model state.
   let (_, flash_again) = update(
     dispatch,
-    ModelPicked("openseek:deepseek-v4-flash", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
+    ModelPicked("openseek:deepseek-v4-flash"),
     model,
   )
   @debug.assert_eq(
@@ -13689,11 +13235,7 @@ test "the model selector switches one conversation, not the app" {
   )
   let (_, pro) = update(
     dispatch,
-    ModelPicked("openseek:deepseek-v4-pro", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
+    ModelPicked("openseek:deepseek-v4-pro"),
     flash,
   )
   assert_true(pro.active().engine_model is Deepseek(V4Pro))
@@ -13708,11 +13250,7 @@ test "a start never overrides the tier picked for the next turn" {
   // client began, which says nothing about what this user means to send.
   let (_, queued) = update(
     dispatch,
-    ModelPicked("openseek:deepseek-v4-flash", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
+    ModelPicked("openseek:deepseek-v4-flash"),
     test_model(),
   )
   assert_true(queued.active().engine_model is Deepseek(V4Flash))
@@ -13836,11 +13374,7 @@ test "picks in a started conversation leave new chats' defaults alone" {
   )
   let (_, flash) = update(
     dispatch,
-    ModelPicked("openseek:deepseek-v4-flash", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
+    ModelPicked("openseek:deepseek-v4-flash"),
     stored,
   )
   let (_, off) = update(
@@ -13865,11 +13399,7 @@ test "picks in a started conversation leave new chats' defaults alone" {
   )
   let (_, pro) = update(
     dispatch,
-    ModelPicked("openseek:deepseek-v4-pro", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
+    ModelPicked("openseek:deepseek-v4-pro"),
     fresh,
   )
   let (_, max) = update(
@@ -13884,371 +13414,6 @@ test "picks in a started conversation leave new chats' defaults alone" {
   )
   assert_true(max.default_model is Deepseek(V4Pro))
   assert_true(max.openseek_reasoning is ThinkingMax)
-}
-
-///|
-test "model switches transfer one draft and retire the old owner actions" {
-  let dispatch = test_dispatch()
-  let before = test_model().replace_conversation({
-    ..test_conversation(),
-    composer_draft_present: true,
-    worktree_mode: true,
-  })
-  let identity = before.composer_input().identity
-  let draft : @composer.Draft = {
-    task: "Inspect this screenshot 👀",
-    mentions: [],
-    images: [{ name: "screen.png", url: "data:image/png;base64,cGlj", }],
-  }
-  let action = ComposerAction(
-    @composer.ModelSelected(identity~, value="codex:gpt-5.4-codex", draft~),
-  )
-  let (_, switched) = update(dispatch, action, before)
-  let (_, repeated) = update(dispatch, action, before)
-  assert_true(switched.screen is Codex)
-  assert_true(switched.default_agent is CodexAgent)
-  assert_true(switched.active_conversation() is None)
-  assert_true(switched.codex.active_id() == Some(identity.owner.session()))
-  assert_true(switched.codex_composer_input().draft == draft)
-  assert_true(switched.codex == repeated.codex)
-  assert_true(
-    switched.composer_entry_changes == repeated.composer_entry_changes,
-  )
-  assert_true(switched.codex.draft_worktree_mode())
-  assert_true(before.active_conversation() is Some(_))
-  assert_true(before.composer_entry_changes.is_empty())
-  let codex_identity = switched.codex_composer_input().identity
-  let edited = { ..draft, task: "Edited in Codex", }
-  let back_action = CodexComposerAction(
-    @composer.ModelSelected(
-      identity=codex_identity,
-      value="openseek:deepseek-v4-pro",
-      draft=edited,
-    ),
-  )
-  let (_, back) = update(dispatch, back_action, switched)
-  let (_, back_repeated) = update(dispatch, back_action, switched)
-  assert_true(back.screen is Chat)
-  assert_true(!back.codex.composing_draft())
-  assert_true(back.composer_input().draft == edited)
-  assert_true(back.composer_input() == back_repeated.composer_input())
-  assert_true(back.codex == back_repeated.codex)
-  assert_true(back.active().worktree_mode)
-  assert_eq(back.active_session, identity.owner.session())
-  assert_true(back.conversation_for_composer_action(identity) is None)
-  assert_true(
-    !back.codex.accepts_composer_identity(codex_identity, back.focused),
-  )
-  let (_, stale) = update(dispatch, action, back)
-  assert_true(stale.screen is Chat)
-  assert_true(stale.composer_input().draft == edited)
-  // Returning again must use the latest draft, including an intentional clear.
-  let empty : @composer.Draft = { task: "", mentions: [], images: [], }
-  let (_, again) = update(
-    dispatch,
-    ComposerAction(
-      @composer.ModelSelected(
-        identity=back.composer_input().identity,
-        value="codex:gpt-5.4-codex",
-        draft=empty,
-      ),
-    ),
-    back,
-  )
-  assert_true(again.codex_composer_input().draft == empty)
-  assert_true(
-    !again.codex.accepts_composer_identity(codex_identity, again.focused),
-  )
-  assert_true(again.active_conversation() is None)
-}
-
-///|
-test "Codex composer retirements stay monotonic across device focus" {
-  let dispatch = test_dispatch()
-  let source = @interop.ChannelId::Local
-  let remote = @interop.ChannelId::Remote("remote-device")
-  let initial = test_model()
-  let initial = {
-    ..initial,
-    devices: [..initial.devices, empty_device_state(remote)],
-  }
-  let (_, started) = update(
-    dispatch,
-    Codex(channel=source, @codex.Msg::start_draft("local-draft", "/local")),
-    initial,
-  )
-  let old_identity = started.codex_composer_input().identity
-  let (_, retired) = update(
-    dispatch,
-    Codex(channel=source, @codex.Msg::abandon_draft()),
-    started,
-  )
-  let old_retirements = retired.codex_composer_input().entry_changes
-  assert_eq(old_retirements.length(), 1)
-  let (_, focused) = focus_channel(dispatch, retired, remote)
-  assert_true(focused.codex_composer_input().entry_changes == old_retirements)
-  assert_true(!focused.codex.has_active())
-  let (_, remote_started) = update(
-    dispatch,
-    Codex(channel=remote, @codex.Msg::start_draft("remote-draft", "/remote")),
-    focused,
-  )
-  let (_, remote_retired) = update(
-    dispatch,
-    Codex(channel=remote, @codex.Msg::abandon_draft()),
-    remote_started,
-  )
-  let retirements = remote_retired.codex_composer_input().entry_changes
-  assert_eq(retirements.length(), 2)
-  assert_true(retirements[0] == old_retirements[0])
-  assert_true(
-    retirements[1] ==
-    @composer.Retire(
-      @interop.Host({ channel: remote, session: "remote-draft", }),
-    ),
-  )
-  let (_, returned) = focus_channel(dispatch, remote_retired, source)
-  let (_, reopened) = update(
-    dispatch,
-    Codex(channel=source, @codex.Msg::start_draft("local-draft", "/local")),
-    returned,
-  )
-  assert_true(reopened.codex_composer_input().entry_changes == retirements)
-  assert_true(!reopened.codex.accepts_composer_identity(old_identity, source))
-  assert_true(retired.codex_composer_input().entry_changes == old_retirements)
-}
-
-///|
-test "a goal editor cannot lose its draft through an agent switch" {
-  let before = test_model().replace_conversation({
-    ..test_conversation(),
-    controls: {
-      ..test_conversation().controls,
-      edit: Some({ draft: "Keep this goal", }),
-    },
-  })
-  assert_true(before.openseek_model_chip(before.active()).disabled)
-  let (_, after) = update(
-    test_dispatch(),
-    ModelPicked("codex:gpt-5.4-codex", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
-    before,
-  )
-  assert_true(after.screen is Chat)
-  assert_true(after.active().controls.edit == before.active().controls.edit)
-  assert_true(after.composer_entry_changes.is_empty())
-}
-
-///|
-test "an agent switch cannot discard a pending goal write" {
-  let dispatch = test_dispatch()
-  let editing = test_model().replace_conversation({
-    ..test_conversation(),
-    controls: {
-      ..test_conversation().controls,
-      edit: Some({ draft: "Keep this goal", }),
-    },
-  })
-  let (_, pending) = update(
-    dispatch,
-    ComposerAction(
-      @composer.GoalSubmitted(
-        identity=editing.composer_input().identity,
-        draft="Keep this goal",
-        prompt_present=false,
-      ),
-    ),
-    editing,
-  )
-  assert_true(pending.active().controls.edit is None)
-  assert_true(pending.openseek_model_chip(pending.active()).disabled)
-  let (_, after) = update(
-    dispatch,
-    ModelPicked("codex:gpt-5.4-codex", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
-    pending,
-  )
-  assert_true(after.screen is Chat)
-  assert_true(
-    after.active().controls.pending == pending.active().controls.pending,
-  )
-  guard after.active().controls.pending is Some(command) else {
-    fail("pending goal must remain recoverable")
-  }
-  let (_, rejected) = update_dev(
-    dispatch,
-    SessionCommandDelivered(
-      session="desktop-test",
-      id=command.id,
-      message=Some("disk full"),
-      command=@wire.GoalClear,
-      delivery=@engine_session.Rejected,
-    ),
-    after,
-  )
-  assert_true(
-    rejected.active().controls.edit is Some({ draft: "Keep this goal", }),
-  )
-  assert_true(rejected.active().controls.pending is None)
-}
-
-///|
-test "an agent switch cannot discard a pending semantic submission" {
-  let before = test_model().replace_conversation({
-    ..test_conversation(),
-    pending_semantic_submission: Some({
-      submission_id: "pending-semantic-send",
-      reference: large_semantic_reference_for_test(),
-      task: "Inspect these matches",
-      mentions: [],
-      followup: None,
-    }),
-  })
-  assert_true(before.openseek_model_chip(before.active()).disabled)
-  let (_, after) = update(
-    test_dispatch(),
-    ModelPicked("codex:gpt-5.4-codex", draft={
-      task: "Inspect these matches",
-      mentions: [],
-      images: [],
-    }),
-    before,
-  )
-  assert_true(after.screen is Chat)
-  assert_true(after.default_agent is OpenSeekAgent)
-  assert_true(
-    after.active().pending_semantic_submission ==
-    before.active().pending_semantic_submission,
-  )
-  assert_true(after.composer_entry_changes.is_empty())
-}
-
-///|
-test "a begun conversation never changes agents" {
-  let dispatch = test_dispatch()
-  let (_, ran) = update_dev(
-    dispatch,
-    Started(
-      run_id="r1",
-      session="desktop-test",
-      model=Deepseek(V4Pro),
-      max_steps=1000,
-      session_root=None,
-      submission_id=None,
-    ),
-    test_model(),
-  )
-  let (_, unchanged) = update(
-    dispatch,
-    ModelPicked("codex:gpt-5.4-codex", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
-    ran,
-  )
-  assert_true(unchanged.screen is Chat)
-  assert_true(unchanged.default_agent is OpenSeekAgent)
-}
-
-///|
-test "an OpenSeek pick on a composing Codex draft hands the chat back" {
-  let dispatch = test_dispatch()
-  let (_, drafting) = update(
-    dispatch,
-    CodexDraftRotated(cwd="/work", id="desktop-draft-1"),
-    test_model(),
-  )
-  assert_true(drafting.screen is Codex)
-  assert_true(drafting.codex.composing_draft())
-  let (_, back) = update(
-    dispatch,
-    ModelPicked("openseek:deepseek-v4-flash", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
-    drafting,
-  )
-  assert_false(back.codex.composing_draft())
-  assert_true(back.default_agent is OpenSeekAgent)
-  assert_true(back.default_model is Deepseek(V4Flash))
-}
-
-///|
-test "the Codex group's placeholder row opens Settings" {
-  let dispatch = test_dispatch()
-  let (_, opened) = update(
-    dispatch,
-    ModelPicked("codex.unavailable", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
-    test_model(),
-  )
-  // Sign-in and connection state live in the Settings page's Codex group.
-  assert_true(opened.settings_open && opened.settings_section is Engine)
-  // A placeholder pick is a doorway, not a model: nothing was selected.
-  assert_true(opened.default_agent is OpenSeekAgent)
-}
-
-///|
-test "Codex threads share the Projects section's project rows" {
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-1",
-      "cwd": "/work",
-      "projectRoot": "/work",
-      "preview": "Codex task",
-      "updatedAt": 2000,
-      "turns": [],
-    },
-  })
-  let model = { ..test_model(), codex, screen: Codex, }.with_dev(dev => {
-    ..dev,
-    sessions: [
-      {
-        id: "desktop-newer",
-        title: Some("after the Codex task"),
-        workspace: @interop.ChannelId::Local.test_project(),
-        workspace_name: "work",
-        updated_at_ms: Some(3_000_000.0),
-        model_settings: None,
-        pull_requests: [],
-      },
-      {
-        id: "desktop-older",
-        title: Some("before the Codex task"),
-        workspace: @interop.ChannelId::Local.test_project(),
-        workspace_name: "work",
-        updated_at_ms: Some(1_000_000.0),
-        model_settings: None,
-        pull_requests: [],
-      },
-    ],
-  })
-  let dev = model.dev()
-  let project = model.work_sidebar_projects(
-    dev,
-    model.codex_sidebar_context(dev),
-  )[0].project_input()
-  // The fixture's unsent OpenSeek chat is represented by its project rather
-  // than a child row. Durable history still interleaves newest-first across
-  // both agents.
-  let order = project.conversations.map(row => row.id.conversation())
-  assert_eq(order, ["desktop-newer", "codex-thread-1", "desktop-older"])
-  assert_true(project.conversations[1].id.source() is @conversation.CodexLive)
-  assert_true(project.conversations[1].nested)
-  // With the Codex page on screen, its active task claims the activation.
-  assert_eq(project.activation, Some("codex-thread-1"))
-  assert_eq(model.sidebar_activation(), Some((WorkMode, "codex-thread-1")))
 }
 
 ///|
@@ -14542,8 +13707,6 @@ test "the GLM provider aligns only a fresh chat to its model family" {
       model=Some("deepseek-v4-pro"),
       conversation_approvals=None,
       agent=None,
-      codex_model=None,
-      codex_effort=None,
       openseek_effort=None,
       glm_effort=None,
     ),
@@ -15837,11 +15000,7 @@ test "custom select menus switch and dismiss deterministically" {
   )
   let (_, picked) = update(
     dispatch,
-    ModelPicked("openseek:deepseek-v4-flash", draft={
-      task: "",
-      mentions: [],
-      images: [],
-    }),
+    ModelPicked("openseek:deepseek-v4-flash"),
     reopened,
   )
   assert_true(picked.select_menu is None)
@@ -17674,143 +16833,6 @@ test "selecting a conversation returns from the skills page to the chat" {
 }
 
 ///|
-test "Codex sidebar selection uses the main conversation screen" {
-  let dispatch = test_dispatch()
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-1",
-      "preview": "Shared sidebar",
-      "cwd": "/work/codex-project",
-      "turns": [],
-    },
-  })
-  let wide = { ..test_model(), codex, }.with_sidebar_open(true)
-  let (_, opened) = update(dispatch, CodexOpenThread("codex-thread-1"), wide)
-  assert_true(opened.screen is Codex)
-  assert_true(opened.sidebar_open())
-  assert_true(opened.codex.active_id() is Some("codex-thread-1"))
-  assert_true(
-    opened.file_panel.owner
-    is Some(@interop.Host({ channel: Local, session: "codex-thread-1", })),
-  )
-  let workspace = @interop.ChannelId::Local.test_resource("/work/codex-project")
-  guard opened.active_checkout() is Some(active) else {
-    fail("selected Codex task did not project an active checkout")
-  }
-  assert_eq(active.owner, {
-    channel: @interop.ChannelId::Local,
-    session: "codex-thread-1",
-  })
-  assert_eq(
-    active.placement.bind(value => value.checkout_root()),
-    Some(workspace),
-  )
-  assert_true(opened.conversation_root(opened.active()) != Some(workspace))
-  assert_true(file_ctx(opened).placement is Some(@interop.WorkspaceRoot(..)))
-  assert_eq(
-    file_ctx(opened).placement.bind(value => value.checkout_root()),
-    Some(workspace),
-  )
-  let opened_terminal = terminal_ctx(opened)
-  inspect(opened_terminal.session, content="codex-thread-1")
-  assert_true(opened_terminal.placement is Some(@interop.WorkspaceRoot(..)))
-  assert_eq(
-    opened_terminal.placement.bind(value => value.checkout_root()),
-    Some(workspace),
-  )
-  assert_true(opened_terminal.connected)
-
-  // The same input and model produce the same state; the bridge call remains
-  // an opaque Cmd and is not executed inside the reducer.
-  let (_, opened_again) = update(
-    dispatch,
-    CodexOpenThread("codex-thread-1"),
-    wide,
-  )
-  assert_true(opened_again.screen is Codex)
-  assert_true(opened_again.sidebar_open())
-  assert_true(opened_again.codex.active_id() is Some("codex-thread-1"))
-  assert_true(
-    opened_again.file_panel.owner
-    is Some(@interop.Host({ channel: Local, session: "codex-thread-1", })),
-  )
-}
-
-///|
-test "Codex events from a background device cannot mutate the focused host" {
-  let dispatch = test_dispatch()
-  let model = test_model()
-  let (_, next) = update(
-    dispatch,
-    Codex(
-      channel=@interop.ChannelId::Remote("background"),
-      @codex.Msg::status_changed({ "status": "ready" }),
-    ),
-    model,
-  )
-  assert_true(next.codex == model.codex)
-  assert_eq(next.focused, model.focused)
-}
-
-///|
-test "cwd-less Codex tasks keep Files unavailable and use scratch Terminal" {
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": { "id": "codex-scratch-1", "preview": "No cwd yet", "turns": [] },
-  })
-  let model = { ..test_model(), codex, screen: Codex, }
-  let files = file_ctx(model)
-  inspect(files.owner.session(), content="codex-scratch-1")
-  assert_true(files.placement is None)
-
-  // The owner remains stable for async fencing. Terminal identifies the
-  // host-lazy scratch group by task id without inventing a Files directory.
-  let terminal = terminal_ctx(model)
-  inspect(terminal.session, content="codex-scratch-1")
-  assert_true(terminal.placement is Some(@interop.Scratch(root=None)))
-  assert_true(terminal.connected)
-}
-
-///|
-test "Codex sidebar actions close only the narrow drawer" {
-  let dispatch = test_dispatch()
-  let narrow = { ..test_model(), narrow: true, screen: Chat, }.with_sidebar_open(
-    true,
-  )
-  let (_, opened) = update(dispatch, OpenCodex, narrow)
-  assert_true(opened.screen is Codex)
-  assert_false(opened.sidebar_open())
-
-  // Opening a dialog does not turn the underlying blank chat into a
-  // different destination. New chat dismisses it without replacing the draft.
-  let (_, ready) = update(
-    dispatch,
-    Codex(
-      channel=narrow.focused,
-      @codex.Msg::status_changed({ "status": "ready" }),
-    ),
-    {
-      ..narrow,
-      settings_open: true,
-      settings_section: General,
-      default_agent: CodexAgent,
-    },
-  )
-  let (_, creating) = update(dispatch, NewChat, ready)
-  assert_true(creating.screen is Chat)
-  assert_false(creating.sidebar_tool_dialog_open())
-  assert_false(creating.sidebar_open())
-
-  // Archiving from the shared sidebar acts on that row without changing the
-  // OpenSeek conversation currently occupying the main pane.
-  let (_, archiving) = update(
-    dispatch,
-    CodexArchiveThread("codex-thread-1"),
-    narrow,
-  )
-  assert_true(archiving.screen is Chat)
-}
-
-///|
 test "an unreadable library becomes the focused page's notice" {
   let dispatch = test_dispatch()
   let home = test_model()
@@ -17971,14 +16993,6 @@ test "only synchronous file-open messages suppress panel reactivation" {
   }
   assert_false(
     ComposerAction(
-      @composer.MentionOpened(identity~, mention={
-        ref_: File(path="a.mbt"),
-        range: None,
-      }),
-    ).opens_file_before_panel_reconciliation(host),
-  )
-  assert_false(
-    CodexComposerAction(
       @composer.MentionOpened(identity~, mention={
         ref_: File(path="a.mbt"),
         range: None,
@@ -18297,7 +17311,6 @@ test "update is pure: a resolved transcript position opens its owning file" {
             {
               name: "wt-4",
               sessions: ["desktop-test"],
-              codex_thread: None,
               path: Some(worktree),
               present: true,
             },
@@ -18803,64 +17816,6 @@ test "DiffCommentAdded preserves modified and original-only line identity" {
 }
 
 ///|
-test "Codex original-side diff feedback queues in the Codex draft" {
-  let dispatch = test_dispatch()
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-original-feedback",
-      "cwd": "/work/project",
-      "preview": "Review",
-      "turns": [
-        { "id": "codex-turn-original", "status": "inProgress", "items": [] },
-      ],
-    },
-  })
-  let model = { ..test_model(), codex, screen: Codex, }
-  let (_, batched) = update(
-    dispatch,
-    FileEditor(
-      DiffCommentAdded(
-        file=Relative("src/main.mbt"),
-        original_line_number=Some(3),
-        modified_line_number=None,
-        quote="obsolete()",
-        comment="keep this removal",
-        resource=None,
-        feedback_id=None,
-      ),
-    ),
-    model,
-  )
-  assert_true(batched.active().mentions.is_empty())
-  let draft = batched.codex_composer_input().draft
-  assert_eq(draft.mentions.length(), 1)
-  assert_true(
-    draft.mentions[0].ref_
-    is Annotation(
-      file="src/main.mbt",
-      start_line=3,
-      end_line=3,
-      quote="obsolete()",
-      comment="keep this removal",
-      side=@mention_context.OriginalRevision,
-    ),
-  )
-  assert_eq(draft.mentions[0].range, None)
-  let (_, applied) = update(
-    dispatch,
-    FileEditor(@fileeditor.ApplyAllFeedback),
-    batched,
-  )
-  let queued = applied.codex.transcript_items()
-  assert_eq(queued.length(), 1)
-  guard queued[0].kind is @transcript.User(content=prompt) else {
-    fail("expected the queued feedback as a user prompt")
-  }
-  assert_true(prompt.contains("side=\"original\""))
-  assert_true(prompt.contains("keep this removal"))
-}
-
-///|
 test "original-revision diff comment chip does not navigate into the working file" {
   let dispatch = test_dispatch()
   let original_comment : Mention = {
@@ -18889,148 +17844,6 @@ test "original-revision diff comment chip does not navigate into the working fil
   )
   assert_false(next.right_panel_open)
   assert_true(next.dock_state().active is None)
-}
-
-///|
-test "Codex editor comments use annotation context, not textarea text or OpenSeek chat" {
-  let dispatch = test_dispatch()
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-1",
-      "cwd": "/work/project",
-      "preview": "Review",
-      "turns": [],
-    },
-  })
-  let model = { ..test_model(), codex, screen: Codex, }
-  let msg : Msg = FileEditor(
-    EditorCommentAdded(
-      resource=@fileeditor.ModelUri::of(
-        @interop.ChannelId::Local.test_resource("/work/project/src/main.mbt"),
-      ),
-      file=Relative("src/main.mbt"),
-      range=@common.Range(5, 1, 6, 3),
-      quote="fn parse_hover() {",
-      comment="rename this",
-      feedback_id="viewer-feedback-codex",
-    ),
-  )
-  let (_, once) = update(dispatch, msg, model)
-  let (_, twice) = update(dispatch, msg, model)
-  assert_true(once.active().mentions.is_empty())
-  assert_true(twice.active().mentions.is_empty())
-  assert_eq(once.codex.draft_text(), twice.codex.draft_text())
-  // The textarea stays untouched. Codex owns the annotation chip and sends
-  // its file/range/comment/quote through the shared mention envelope.
-  assert_eq(once.codex.draft_text(), "")
-}
-
-///|
-test "Codex semantic selection becomes a composer chip" {
-  let dispatch = test_dispatch()
-  let reference = large_semantic_reference_for_test()
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-semantic-selection",
-      "cwd": "/work/project",
-      "preview": "Semantic selection",
-      "turns": [],
-    },
-  })
-  let model = { ..test_model(), codex, screen: Codex, }
-  let owner : @interop.ConversationKey = {
-    channel: @interop.ChannelId::Local,
-    session: "codex-thread-semantic-selection",
-  }
-  let (_, selected) = update(
-    dispatch,
-    FileEditor(
-      @fileeditor.SemanticSelectionChanged(owner~, reference=Some(reference)),
-    ),
-    model,
-  )
-  let mentions = selected.codex_composer_input().draft.mentions
-  assert_eq(mentions.length(), 1)
-  assert_true(
-    mentions[0].ref_ is @mention_context.SemanticSearch(current) &&
-    current == reference,
-  )
-
-  let (_, cleared) = update(
-    dispatch,
-    FileEditor(@fileeditor.SemanticSelectionChanged(owner~, reference=None)),
-    selected,
-  )
-  assert_true(cleared.codex_composer_input().draft.mentions.is_empty())
-}
-
-///|
-test "Codex ApplyAllFeedback steers the running task through its composer" {
-  let dispatch = test_dispatch()
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-feedback",
-      "cwd": "/work/project",
-      "preview": "Review",
-      "turns": [
-        { "id": "codex-turn-feedback", "status": "inProgress", "items": [] },
-      ],
-    },
-  })
-  let model = { ..test_model(), codex, screen: Codex, }
-  let (_, batched) = update(
-    dispatch,
-    FileEditor(
-      EditorCommentAdded(
-        resource=@fileeditor.ModelUri::of(
-          @interop.ChannelId::Local.test_resource("/work/project/README.md"),
-        ),
-        file=Relative("README.md"),
-        range=@common.Range(3, 1, 6, 46),
-        quote="DeepSeek, Kimi, and Z.AI GLM models",
-        comment="make this clearer",
-        feedback_id="viewer-feedback-codex-immediate",
-      ),
-    ),
-    model,
-  )
-  let before = batched.codex_composer_input()
-  assert_eq(before.draft.mentions.length(), 1)
-  for
-    feedback in [
-      @fileeditor.ApplyAllFeedback,
-      @fileeditor.ApplyEditorFeedback(
-        @fileeditor.ModelUri::of(
-          @interop.ChannelId::Local.test_resource("/work/project/README.md"),
-        ),
-      ),
-    ] {
-    let (_, applied) = update(dispatch, FileEditor(feedback), batched)
-    assert_eq(
-      before.draft.mentions,
-      batched.codex_composer_input().draft.mentions,
-    )
-    let queued = applied.codex.transcript_items()
-    assert_eq(queued.length(), 1)
-    guard queued[0].kind is @transcript.User(content=prompt) else {
-      fail("expected the queued comment as a user prompt")
-    }
-    assert_eq(
-      prompt.text(),
-      (
-        #|<user_mentions>
-        #|<annotation file="README.md" lines="3-6">
-        #|<quote>
-        #|DeepSeek, Kimi, and Z.AI GLM models
-        #|</quote>
-        #|<user_comment>
-        #|make this clearer
-        #|</user_comment>
-        #|</annotation>
-        #|</user_mentions>
-      ),
-    )
-  }
 }
 
 ///|
@@ -20825,7 +19638,6 @@ test "file rows and location jumps cannot open while checkout placement is missi
               name: "wt",
               sessions: ["desktop-test"],
               path: None,
-              codex_thread: None,
               present: false,
             },
           ],
@@ -21202,37 +20014,6 @@ test "web links open (and reuse) a dock browser tab; other schemes do not" {
   assert_eq(settings.dock_state().tabs.length(), 3)
   assert_eq(settings.preview.pages.length(), 3)
   assert_eq(settings.file_panel.file_link_generation, generation + 4)
-}
-
-///|
-test "Codex web links use the same dock browser route as OpenSeek" {
-  let dispatch = test_dispatch()
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-1",
-      "preview": "Open its pull request",
-      "cwd": "/work/codex-project",
-      "turns": [],
-    },
-  })
-  // Exercise the same root transition as a sidebar click. It selects the
-  // Codex screen and, before a later PR click can arrive, reconciles the live
-  // dock strip from the OpenSeek conversation owner to this Codex task.
-  let (_, model) = update(dispatch, CodexOpenThread("codex-thread-1"), {
-    ..desktop_model(),
-    codex,
-  })
-  let (_, model) = update(
-    dispatch,
-    ExternalLinkClicked("https://github.com/moonbit-community/pty/pull/18"),
-    model,
-  )
-  assert_true(model.right_panel_open)
-  assert_true(@dock.active_browser(model.dock_state()) == Some(1))
-  assert_true(
-    @preview.page(model.preview, 1).unwrap().url ==
-    Some("https://github.com/moonbit-community/pty/pull/18"),
-  )
 }
 
 ///|

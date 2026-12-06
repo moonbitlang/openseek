@@ -78,7 +78,7 @@
 
 /* Grouping containers never draw another card around individual rows. */
 .composer-context :is(.pending-steers, .queued-inputs, .subrun-dock,
-  .shell-commands-running, .codex-pending) {
+  .shell-commands-running) {
   display: grid;
   gap: var(--space-4);
   width: 100%;
@@ -91,7 +91,7 @@
 }
 
 .composer-context :is(.pending-steers, .queued-inputs, .subrun-dock,
-  .shell-commands-running, .codex-pending):empty {
+  .shell-commands-running):empty {
   display: none;
 }
 
@@ -153,7 +153,7 @@
 }
 
 .composer-context :is(.composer-notice-btn, .composer-approval-action,
-  .composer-goal-action, .codex-request-action) {
+  .composer-goal-action) {
   min-height: 2rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
@@ -165,12 +165,12 @@
 }
 
 .composer-context :is(.composer-notice-btn, .composer-approval-action,
-  .composer-goal-action, .codex-request-action):hover:not(:disabled) {
+  .composer-goal-action):hover:not(:disabled) {
   background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 
-.composer-context :is(.composer-approval-allow, .codex-request-action-primary) {
+.composer-context .composer-approval-allow {
   color: var(--color-text-primary);
   font-weight: var(--font-weight-control);
 }
@@ -250,12 +250,6 @@
   justify-content: center;
   width: var(--icon-lg);
   height: var(--icon-lg);
-}
-
-.composer-context .codex-request-title {
-  flex: 1;
-  min-width: 0;
-  font-weight: var(--font-weight-emphasis);
 }
 
 .composer-context .composer-attachment-confirm {
@@ -504,13 +498,6 @@
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
-}
-
-/* The composer already owns the outer width and spacing for Codex requests. */
-.codex-pending .user-question-card {
-  width: 100%;
-  max-width: none;
-  margin: 0;
 }
 
 .user-question-option-description {

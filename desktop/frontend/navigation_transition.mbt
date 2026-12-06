@@ -46,11 +46,7 @@ fn NavigationObservation::addresses_blank(
     self.location is Some(projected) else {
     return false
   }
-  (current.target is ChatNew && projected.target is (ChatDraft(_) | Session(_))) ||
-  (
-    current.target is CodexNew &&
-    projected.target is (CodexDraft(_) | Thread(_))
-  )
+  current.target is ChatNew && projected.target is (ChatDraft(_) | Session(_))
 }
 
 ///|

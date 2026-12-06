@@ -200,19 +200,8 @@ const ModelStorageKey : String = "openseek.model"
 const AgentStorageKey : String = "openseek.agent"
 
 ///|
-/// The Codex model id the next Codex thread or turn starts with. Codex's own
-/// catalog default applies when this is absent or no longer listed.
-const CodexModelStorageKey : String = "openseek.codex_model"
-
-///|
-/// The Codex reasoning effort the next ordinary turn starts with. The fetched
-/// model catalog validates it before the frontend sends it to app-server.
-const CodexReasoningEffortStorageKey : String = "openseek.codex_reasoning_effort"
-
-///|
 /// The OpenSeek reasoning choice used by the next start, compaction, or goal
-/// request. It is page-local like the model choice and separate from Codex's
-/// catalog-backed setting because their supported wire values differ.
+/// request.
 const OpenSeekReasoningStorageKey : String = "openseek.reasoning_effort"
 
 ///|
@@ -328,6 +317,7 @@ fn AppFontSize::base_pixels(self : AppFontSize) -> Int32 {
 priv enum ApiProvider {
   Deepseek
   MoonBit365
+  OpenAIOAuth
   Glm
   OpenRouter
   Custom
@@ -373,6 +363,7 @@ fn ApiProvider::wire(self : ApiProvider) -> String {
   match self {
     Deepseek => "deepseek"
     MoonBit365 => "moonbit365"
+    OpenAIOAuth => "openai_oauth"
     Glm => "glm"
     OpenRouter => "openrouter"
     Custom => "custom"
@@ -387,6 +378,7 @@ fn ApiProvider::parse(value : String) -> ApiProvider {
   match value.trim() {
     "openseek" | "openseek-staging" | "deepseek" => Deepseek
     "moonbit365" => MoonBit365
+    "openai_oauth" | "openai-oauth" => OpenAIOAuth
     "glm" => Glm
     "openrouter" => OpenRouter
     "custom" => Custom
@@ -399,7 +391,8 @@ fn ApiProvider::parse(value : String) -> ApiProvider {
 /// the page's last model choice belong to different known model families.
 fn ApiProvider::default_model(self : ApiProvider) -> @deepseek.Model {
   match self {
-    Deepseek | MoonBit365 | OpenRouter | Custom => Deepseek(V4Flash)
+    Deepseek | MoonBit365 | OpenAIOAuth | OpenRouter | Custom =>
+      Deepseek(V4Flash)
     Glm => Glm(G53)
   }
 }
@@ -415,7 +408,7 @@ fn @deepseek.Model::matches_provider(
   provider : ApiProvider,
 ) -> Bool {
   match (provider, self) {
-    (Custom, Custom(_)) => true
+    (Custom | OpenAIOAuth, Custom(_)) => true
     (_, Kimi(_)) => true
     (Deepseek | MoonBit365 | OpenRouter, Deepseek(_)) | (Glm, Glm(_)) => true
     _ => false
@@ -426,11 +419,17 @@ fn @deepseek.Model::matches_provider(
 fn provider_default_model_for(
   provider : ApiProvider,
   models : Array[@protocol.CustomModel],
+  openai_models~ : Array[@protocol.OpenAIOAuthModelInfo] = [],
 ) -> @deepseek.Model {
   match provider {
     Custom =>
       match models {
         [first, ..] => custom_model_engine_model(first)
+        [] => provider.default_model()
+      }
+    OpenAIOAuth =>
+      match openai_models {
+        [first, ..] => openai_oauth_engine_model(first)
         [] => provider.default_model()
       }
     _ => provider.default_model()
@@ -941,7 +940,6 @@ priv struct BufferedCommit {
 #derive(Eq)
 priv enum Screen {
   Chat
-  Codex
 }
 
 ///|
@@ -1125,6 +1123,8 @@ priv struct DeviceState {
   // kept fresh by `settings.changed`), mirrored per device so one host's
   // replies and broadcasts can only ever land on its own entry.
   host_settings : HostSettingsMirror
+  // This host's ChatGPT Plus/Pro OAuth sign-in state and live model catalog.
+  openai_oauth : OpenAIOAuthState
   // The project the user last selected — where "New chat" lands. `None`
   // means nothing has been selected on this device yet, not that a chat has
   // nowhere to go: see `target_project`. A placement always retains its
@@ -1159,6 +1159,7 @@ fn empty_device_state(channel : @interop.ChannelId) -> DeviceState {
     worktrees: [],
     workspace_settings: [],
     host_settings: HostSettingsMirror::loading(),
+    openai_oauth: OpenAIOAuthState::empty(),
     active_project: None,
   }
 }
@@ -1178,9 +1179,6 @@ priv enum SelectMenu {
   OpenSeekModelMenu
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
-  CodexModelMenu
-  CodexReasoningMenu
-  CodexPermissionMenu
   ApiProviderMenu
   PromptMenu
   FontSizeMenu
@@ -1380,6 +1378,8 @@ priv struct Model {
   // saved through `settings.set`. The host settings themselves live on each
   // `DeviceState`.
   setup_api_key : String
+  // Manual redirect URL or authorization code input while signing in via OpenAI OAuth.
+  openai_oauth_callback_input : String
   api_connection_probe : ApiConnectionProbe?
   // What the focused host's provider says the configured credential or
   // MoonBit 365 account can still spend, read through `settings.balance`.
@@ -1548,10 +1548,6 @@ priv struct Model {
   // Destination identities and history; page data stays in its owning state.
   navigation : AppNavigation
   navigation_initial : String?
-  // Codex app-server has an independent durable thread/turn/item model. Keep
-  // its page state beside the screen selector instead of folding it into an
-  // OpenSeek Conversation, whose persistence and event protocol are different.
-  codex : @codex.State
   // The Skills page's own state — the registry catalog, the search filter,
   // in-flight actions, the last failure — which only that page can see.
   schedules : SchedulePage
@@ -1695,8 +1691,6 @@ priv struct ProjectAdoption {
   picked : @common.Uri
   known : Array[@common.Uri]
   resolved : @common.Uri?
-  // Retarget only the unsent Codex draft that initiated this add.
-  codex_draft : String?
 }
 
 ///|
@@ -1772,8 +1766,6 @@ priv enum Msg {
     model~ : String?,
     conversation_approvals~ : String?,
     agent~ : String?,
-    codex_model~ : String?,
-    codex_effort~ : String?,
     openseek_effort~ : String?,
     glm_effort~ : String?,
   )
@@ -1798,10 +1790,6 @@ priv enum Msg {
   )
   ArtifactFollowupConfirmed
   ArtifactFollowupDismissed
-  // Codex renders a second instance of the same composer component. Keep its
-  // action route distinct so an identical thread/session-shaped id can never
-  // be mistaken for an OpenSeek conversation owned by the root store.
-  CodexComposerAction(@composer.Action)
   // Jump the editor side-panel to a transcript chip's resolved location — a
   // sent message's mention, parsed back out of its `<user_mentions>` envelope,
   // so it carries the location itself rather than a draft index. The path is
@@ -1831,7 +1819,7 @@ priv enum Msg {
   // model; on a composing conversation a cross-agent pick hands the fresh
   // chat to the other agent instead. Either way the pick becomes the default
   // agent and model for new conversations.
-  ModelPicked(String, draft~ : @composer.Draft)
+  ModelPicked(String)
   Prompt(@prompt.Msg)
   RetryHostSettings
   // Re-read the focused host's provider balance or MoonBit 365 quota.
@@ -1839,6 +1827,12 @@ priv enum Msg {
   MaxStepsChanged(String)
   SetupApiKeyChanged(String)
   ProviderChanged(String)
+  OpenAIOAuthStartSignIn
+  OpenAIOAuthCancelSignIn
+  OpenAIOAuthCallbackInputChanged(String)
+  OpenAIOAuthSubmitCallback
+  OpenAIOAuthSignOut
+  OpenAIOAuthRefreshModels
   FollowupBehaviorChanged(String)
   CustomApiUrlChanged(String)
   // The Settings choice of which window corner error toasts pop up in.
@@ -1899,25 +1893,6 @@ priv enum Msg {
   Navigation(NavigationMsg)
   // The API-setup modal's "Not now" button and its backdrop click.
   DismissApiSetup
-  // Open the app-server-backed Codex page and refresh its authoritative
-  // account, model, and thread catalogs.
-  OpenCodex
-  // The Settings page's "Open config.toml" button: the host ensures and
-  // opens the Codex home's configuration with the platform opener. A
-  // failure comes back as the toast message below.
-  OpenCodexConfig
-  CodexConfigOpenFailed(String)
-  // The add button creates only a browser-local draft. The generated id owns
-  // Files and Terminal until the first prompt creates an app-server thread.
-  CodexDraftRotated(cwd~ : String, id~ : String)
-  CodexOpenThread(String)
-  CodexArchiveThread(String)
-  CodexUnarchiveThread(String)
-  // Codex owns every app-server-local transition; the root only wraps the
-  // package message so Rabbita still has one application Msg type.
-  // Every async Codex request and host event retains its source device. The
-  // root rejects it after focus moves instead of applying it to another host.
-  Codex(channel~ : @interop.ChannelId, @codex.Msg)
   ToggleSidebar
   // The sidebar header's Chat/Work switch, and the stored pick read back at
   // startup.
@@ -2288,6 +2263,9 @@ priv enum DeviceMsg {
   HostSettingsApplied(HostSettings, connection_generation~ : Int32)
   // A `settings.set` this client sent failed; the message pops as a toast.
   HostSettingsSaveFailed(String, connection_generation~ : Int32)
+  // Authoritative OpenAI OAuth status from `openai_auth.*` RPCs or `openai_auth.changed`.
+  OpenAIOAuthStatusLoaded(@protocol.OpenAIOAuthStatusPayload)
+  OpenAIOAuthActionFailed(String)
   // A `settings.balance` reply (or its transport failure, folded into
   // `BalanceFailed`); only the newest request's reply is applied.
   ApiBalanceLoaded(@protocol.ApiBalanceReply, request~ : Int32)
@@ -2824,6 +2802,7 @@ fn initial_model(
     api_connection_probe: None,
     api_balance: ApiBalanceState::empty(),
     setup_api_key: "",
+    openai_oauth_callback_input: "",
     custom_model: None,
     is_desktop: desktop,
     is_android_app: android,
@@ -2904,7 +2883,6 @@ fn initial_model(
     } else {
       Some(navigation_initial_path(login_return_to, page_device))
     },
-    codex: @codex.State(),
     schedules: SchedulePage::empty(),
     connectors: @connectors.State::empty(),
     cloud_connectors: @connectors.State::empty(),
@@ -2993,12 +2971,7 @@ fn Model::toggle_select_menu(self : Model, menu : SelectMenu) -> Model {
   } else {
     Some(menu)
   }
-  {
-    ..self,
-    select_menu,
-    git_details_open: false,
-    codex: self.codex.with_git_details_closed(),
-  }
+  { ..self, select_menu, git_details_open: false, }
 }
 
 ///|
@@ -3228,6 +3201,7 @@ fn Model::reset_api_setup(self : Model) -> Model {
     ..self,
     api_setup: self.api_setup.close(),
     setup_api_key: "",
+    openai_oauth_callback_input: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
   }
@@ -3365,10 +3339,16 @@ fn Model::align_new_chats_with_provider(
       // On a custom endpoint, only models configured in its saved entries are
       // served; removed or unconfigured ones fall forward to a saved entry.
       Custom => find_custom_model(models, model) is Some(_)
+      OpenAIOAuth =>
+        find_openai_oauth_model(dev.openai_oauth.models, model) is Some(_)
       _ => model.matches_provider(provider)
     }
   }
-  let fallback = provider_default_model_for(provider, models)
+  let fallback = provider_default_model_for(
+    provider,
+    models,
+    openai_models=dev.openai_oauth.models,
+  )
   let next = if channel == self.focused && !model_aligned(self.default_model) {
     { ..self, default_model: fallback, }
   } else {
@@ -3503,9 +3483,16 @@ fn Model::api_ready(self : Model) -> Bool {
 }
 
 ///|
+fn Model::openai_oauth(self : Model) -> OpenAIOAuthState {
+  self
+  .focused_device()
+  .map_or(OpenAIOAuthState::empty(), dev => dev.openai_oauth)
+}
+
+///|
 fn HostEndpoint::ready(self : HostEndpoint) -> Bool {
   match self.provider {
-    Deepseek | MoonBit365 | Glm | OpenRouter => self.key_saved()
+    Deepseek | MoonBit365 | OpenAIOAuth | Glm | OpenRouter => self.key_saved()
     Custom => plausible_endpoint_url(self.config(Custom).api_url.unwrap_or(""))
   }
 }
@@ -4033,32 +4020,10 @@ fn Model::composing_new_chat(self : Model) -> Bool {
 }
 
 ///|
-fn Model::codex_work_selected(self : Model) -> Bool {
-  self.screen is Codex
-}
-
-///|
-fn Model::codex_project_adoption_pending(self : Model) -> Bool {
-  self.codex_work_selected() &&
-  self.pending_project_adoption is Some(pending) &&
-  pending.channel == self.focused &&
-  pending.codex_draft is Some(id) &&
-  self.codex.active_id() == Some(id)
-}
-
-///|
 /// The title switcher exists only while the visible draft still
 /// belongs to a registered project. Keeping this predicate at the root lets
 /// rendering, event admission, and post-update menu cleanup share one rule.
 fn Model::can_choose_new_chat_project(self : Model) -> Bool {
-  if self.screen is Codex && self.codex.is_busy() {
-    return false
-  }
-  // The add reply and registry broadcast together own the next project.
-  // Keep this draft from starting another retarget before both have landed.
-  if self.screen is Codex && self.codex_project_adoption_pending() {
-    return false
-  }
   guard self.new_chat_project() is Ok(Some(project)) &&
     self.focused_device() is Some(dev) else {
     return false
@@ -4067,14 +4032,12 @@ fn Model::can_choose_new_chat_project(self : Model) -> Bool {
 }
 
 ///|
-/// The visible unsent draft's project, independent of its execution engine.
+/// The visible unsent draft's project.
 fn Model::new_chat_project(self : Model) -> Result[@common.Uri?, String] {
-  match self.screen {
-    Chat if self.composing_new_chat() =>
-      Ok(self.active_conversation().map(conv => conv.project()))
-    Codex if self.codex.composing_draft() =>
-      self.codex.draft_project(self.focused)
-    _ => Ok(None)
+  if self.composing_new_chat() {
+    Ok(self.active_conversation().map(conv => conv.project()))
+  } else {
+    Ok(None)
   }
 }
 
@@ -4177,15 +4140,7 @@ fn Model::conversation_by_pending_steer(
 /// Rendering and read acknowledgment must agree on whether it covers a chat.
 fn Model::file_panel_visible(self : Model) -> Bool {
   (!self.cloud_selected() || file_ctx(self).cloud_files is Some(_)) &&
-  self.right_panel_open &&
-  (
-    self.screen is Chat ||
-    (
-      self.screen is Codex &&
-      file_ctx(self).placement is Some(placement) &&
-      placement.checkout_root() is Some(_)
-    )
-  )
+  self.right_panel_open
 }
 
 ///|
@@ -4236,9 +4191,7 @@ fn Model::mark_conversation_read(
 /// returns to the transcript.
 fn Model::mark_visible_conversation_read(self : Model) -> Model {
   guard self.transcript_is_visible() else { return self }
-  if self.screen is Codex {
-    { ..self, codex: self.codex.mark_visible_read(), }
-  } else if self.cloud_selected() {
+  if self.cloud_selected() {
     if self.cloud_identity() is Some(@interop.Cloud(account~, session~)) &&
       self.cloud.user_id == Some(account) {
       { ..self, cloud: self.cloud.mark_read(session), }

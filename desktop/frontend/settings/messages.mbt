@@ -28,17 +28,10 @@ pub(all) enum Message {
   LoadingDevices
   SignIn
   SignInChatGPT
-  CodexAccountDescription
   SignInPage
   Open
   CancelSignIn
   FinishSignIn
-  Configuration
-  OpenConfig
-  ConfigDescription
-  RemoteCodex
-  RefreshAccount
-  RemoteCodexDescription
   LocalApiFallback
   OpenLocalApiSettings
   LocalApiFallbackDescription
@@ -71,12 +64,20 @@ pub(all) enum Message {
   UpToDate
   DeepseekHint
   MoonBit365Hint
+  OpenAIOAuthHint
   GlmHint
   OpenRouterHint
   CustomHint
   DeepseekStepOne
   MoonBit365StepOne
   MoonBit365StepTwo
+  OpenAIOAuthAccountDescription
+  OpenAIOAuthSignedOut
+  OpenAIOAuthCallbackPlaceholder
+  OpenAIOAuthSubmitCallback
+  OpenAIOAuthNoModels
+  OpenAIOAuthRetryModels
+  OpenAIOAuthModelsMissingNotice
   CreateKey
   DeepseekPasteKey
   GlmStepOne
@@ -499,15 +500,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, SignOut) => "退出登入"
     (Japanese, SignOut) => "ログアウト"
     (English, SignOutDescription) =>
-      "Removes the ChatGPT credentials used by Codex on this computer."
+      "Removes the ChatGPT credentials stored on this computer."
     (Spanish, SignOutDescription) =>
-      "Elimina las credenciales de ChatGPT que usa Codex en este equipo."
+      "Elimina las credenciales de ChatGPT guardadas en este equipo."
     (SimplifiedChinese, SignOutDescription) =>
-      "退出后将移除本机 Codex 使用的 ChatGPT 登录凭据。"
+      "退出后将移除本机保存的 ChatGPT 登录凭据。"
     (TraditionalChinese, SignOutDescription) =>
-      "登出後將移除本機 Codex 使用的 ChatGPT 登入憑證。"
+      "登出後將移除本機儲存的 ChatGPT 登入憑證。"
     (Japanese, SignOutDescription) =>
-      "このコンピューターで Codex が使用する ChatGPT の認証情報を削除します。"
+      "このコンピューターに保存されている ChatGPT の認証情報を削除します。"
     (English, RemoveDevice) => "Remove"
     (Spanish, RemoveDevice) => "Eliminar"
     (SimplifiedChinese, RemoveDevice) => "移除"
@@ -563,16 +564,6 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, SignInChatGPT) => "使用 ChatGPT 登录"
     (TraditionalChinese, SignInChatGPT) => "使用 ChatGPT 登入"
     (Japanese, SignInChatGPT) => "ChatGPT でログイン"
-    (English, CodexAccountDescription) =>
-      "Codex conversations run with your ChatGPT account."
-    (Spanish, CodexAccountDescription) =>
-      "Las conversaciones de Codex se ejecutan con tu cuenta de ChatGPT."
-    (SimplifiedChinese, CodexAccountDescription) =>
-      "Codex 对话使用你的 ChatGPT 账号运行。"
-    (TraditionalChinese, CodexAccountDescription) =>
-      "Codex 對話使用你的 ChatGPT 帳號執行。"
-    (Japanese, CodexAccountDescription) =>
-      "Codex チャットはあなたの ChatGPT アカウントで実行されます。"
     (English, SignInPage) => "Sign-in page"
     (Spanish, SignInPage) => "Página de inicio de sesión"
     (SimplifiedChinese, SignInPage) => "登录页面"
@@ -598,46 +589,6 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "請在瀏覽器頁面完成登入，或取消本次登入。"
     (Japanese, FinishSignIn) =>
       "ブラウザーでログインを完了するか、今回のログインをキャンセルしてください。"
-    (English, Configuration) => "Configuration"
-    (Spanish, Configuration) => "Configuración"
-    (SimplifiedChinese, Configuration) => "配置"
-    (TraditionalChinese, Configuration) => "配置"
-    (Japanese, Configuration) => "構成"
-    (English, OpenConfig) => "Open config.toml"
-    (Spanish, OpenConfig) => "Abrir config.toml"
-    (SimplifiedChinese, OpenConfig) => "打开 config.toml"
-    (TraditionalChinese, OpenConfig) => "開啟 config.toml"
-    (Japanese, OpenConfig) => "config.toml を開く"
-    (English, ConfigDescription) =>
-      "Opens Codex's config.toml (created if missing). Restart to apply changes."
-    (Spanish, ConfigDescription) =>
-      "Abre el config.toml de Codex (se crea si no existe). Reinicia para aplicar los cambios."
-    (SimplifiedChinese, ConfigDescription) =>
-      "打开 Codex 的 config.toml（不存在将自动创建），修改后需重启生效。"
-    (TraditionalChinese, ConfigDescription) =>
-      "開啟 Codex 的 config.toml（不存在將自動建立），修改後需重啟生效。"
-    (Japanese, ConfigDescription) =>
-      "Codex の config.toml を開きます（存在しない場合は作成）。変更を反映するには再起動してください。"
-    (English, RemoteCodex) => "Remote Codex"
-    (Spanish, RemoteCodex) => "Codex remoto"
-    (SimplifiedChinese, RemoteCodex) => "远程 Codex"
-    (TraditionalChinese, RemoteCodex) => "遠端 Codex"
-    (Japanese, RemoteCodex) => "リモート Codex"
-    (English, RefreshAccount) => "Refresh account"
-    (Spanish, RefreshAccount) => "Actualizar cuenta"
-    (SimplifiedChinese, RefreshAccount) => "刷新账号"
-    (TraditionalChinese, RefreshAccount) => "重新整理帳號"
-    (Japanese, RefreshAccount) => "アカウントを更新"
-    (English, RemoteCodexDescription) =>
-      "Run codex login --device-auth in this host's terminal. Configure ~/.codex/config.toml on the remote host; credentials remain there."
-    (Spanish, RemoteCodexDescription) =>
-      "Ejecuta codex login --device-auth en el terminal de este host. Configura ~/.codex/config.toml en el host remoto; las credenciales permanecen allí."
-    (SimplifiedChinese, RemoteCodexDescription) =>
-      "在此主机的终端中运行 codex login --device-auth。在远程主机上配置 ~/.codex/config.toml；凭据保留在远程主机上。"
-    (TraditionalChinese, RemoteCodexDescription) =>
-      "在此主機的終端機中執行 codex login --device-auth。在遠端主機上設定 ~/.codex/config.toml；憑證保留在遠端主機上。"
-    (Japanese, RemoteCodexDescription) =>
-      "このホストのターミナルで codex login --device-auth を実行してください。~/.codex/config.toml はリモートホストで設定し、認証情報もそこに保持されます。"
     (English, LocalApiFallback) => "API key fallback from this computer"
     (Spanish, LocalApiFallback) => "Clave API de respaldo de este equipo"
     (SimplifiedChinese, LocalApiFallback) =>
@@ -1700,5 +1651,66 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, ViewBalance) => "详情"
     (TraditionalChinese, ViewBalance) => "詳情"
     (Japanese, ViewBalance) => "詳細"
+    (English, OpenAIOAuthHint) => "Use your ChatGPT Plus or Pro subscription."
+    (Spanish, OpenAIOAuthHint) => "Usa tu suscripción de ChatGPT Plus o Pro."
+    (SimplifiedChinese, OpenAIOAuthHint) =>
+      "使用你的 ChatGPT Plus / Pro 订阅。"
+    (TraditionalChinese, OpenAIOAuthHint) =>
+      "使用你的 ChatGPT Plus / Pro 訂閱。"
+    (Japanese, OpenAIOAuthHint) =>
+      "ChatGPT Plus / Pro サブスクリプションを使用します。"
+    (English, OpenAIOAuthAccountDescription) =>
+      "Sign in with your ChatGPT account. Credentials stay on this computer."
+    (Spanish, OpenAIOAuthAccountDescription) =>
+      "Inicia sesión con tu cuenta de ChatGPT. Las credenciales se guardan en este equipo."
+    (SimplifiedChinese, OpenAIOAuthAccountDescription) =>
+      "登录你的 ChatGPT 账号，登录状态仅保存在本机。"
+    (TraditionalChinese, OpenAIOAuthAccountDescription) =>
+      "登入你的 ChatGPT 帳號，登入狀態僅儲存在本機。"
+    (Japanese, OpenAIOAuthAccountDescription) =>
+      "ChatGPT アカウントでサインインします。認証情報はこのコンピューターにのみ保存されます。"
+    (English, OpenAIOAuthSignedOut) => "Not signed in to ChatGPT."
+    (Spanish, OpenAIOAuthSignedOut) => "No has iniciado sesión en ChatGPT."
+    (SimplifiedChinese, OpenAIOAuthSignedOut) => "尚未登录 ChatGPT。"
+    (TraditionalChinese, OpenAIOAuthSignedOut) => "尚未登入 ChatGPT。"
+    (Japanese, OpenAIOAuthSignedOut) =>
+      "ChatGPT にサインインしていません。"
+    (English, OpenAIOAuthCallbackPlaceholder) =>
+      "If your browser did not redirect back, paste the callback URL here"
+    (Spanish, OpenAIOAuthCallbackPlaceholder) =>
+      "Si el navegador no volvió automáticamente, pega aquí la URL de redirección"
+    (SimplifiedChinese, OpenAIOAuthCallbackPlaceholder) =>
+      "如果浏览器未自动跳回，请粘贴跳转后的链接"
+    (TraditionalChinese, OpenAIOAuthCallbackPlaceholder) =>
+      "如果瀏覽器未自動跳回，請貼上跳轉後的連結"
+    (Japanese, OpenAIOAuthCallbackPlaceholder) =>
+      "自動で戻らない場合はリダイレクト先の URL を貼り付けてください"
+    (English, OpenAIOAuthSubmitCallback) => "Complete sign-in"
+    (Spanish, OpenAIOAuthSubmitCallback) => "Completar inicio de sesión"
+    (SimplifiedChinese, OpenAIOAuthSubmitCallback) => "完成登录"
+    (TraditionalChinese, OpenAIOAuthSubmitCallback) => "完成登入"
+    (Japanese, OpenAIOAuthSubmitCallback) => "ログインを完了"
+    (English, OpenAIOAuthNoModels) => "Could not load available models."
+    (Spanish, OpenAIOAuthNoModels) =>
+      "No se pudieron cargar los modelos disponibles."
+    (SimplifiedChinese, OpenAIOAuthNoModels) => "未能加载可用模型。"
+    (TraditionalChinese, OpenAIOAuthNoModels) => "未能載入可用模型。"
+    (Japanese, OpenAIOAuthNoModels) =>
+      "利用可能なモデルを読み込めませんでした。"
+    (English, OpenAIOAuthRetryModels) => "Retry"
+    (Spanish, OpenAIOAuthRetryModels) => "Reintentar"
+    (SimplifiedChinese, OpenAIOAuthRetryModels) => "重试"
+    (TraditionalChinese, OpenAIOAuthRetryModels) => "重試"
+    (Japanese, OpenAIOAuthRetryModels) => "再試行"
+    (English, OpenAIOAuthModelsMissingNotice) =>
+      "No OpenAI models loaded yet — sign in or retry in Settings."
+    (Spanish, OpenAIOAuthModelsMissingNotice) =>
+      "Aún no hay modelos de OpenAI cargados; inicia sesión o reintenta en Configuración."
+    (SimplifiedChinese, OpenAIOAuthModelsMissingNotice) =>
+      "尚未获取到 OpenAI 模型列表，请在设置中登录或重试。"
+    (TraditionalChinese, OpenAIOAuthModelsMissingNotice) =>
+      "尚未取得 OpenAI 模型清單，請在設定中登入或重試。"
+    (Japanese, OpenAIOAuthModelsMissingNotice) =>
+      "OpenAI モデルが未取得です。設定でログインまたは再試行してください。"
   }
 }

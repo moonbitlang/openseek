@@ -102,9 +102,7 @@ pub(all) enum NotificationKind {
   UpdateDownloaded
   UpdateDownloadFailed
   AuthChanged
-  CodexStatusChanged
-  CodexNotification
-  CodexServerRequest
+  OpenAIOAuthChanged
   LspDiagnostics
   FsChanged
   FsWatchFailed

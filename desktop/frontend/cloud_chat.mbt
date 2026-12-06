@@ -513,7 +513,6 @@ fn update_cloud(
 
 ///|
 fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
-  guard self.screen is Chat else { return None }
   let owner = match self.cloud_draft_identity() {
     Some(owner) => Some(owner)
     None => self.cloud_identity()

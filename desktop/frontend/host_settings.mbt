@@ -12,7 +12,7 @@ fn HostSettings::from_status(
 ) -> HostSettings {
   let provider = ApiProvider::parse(payload.provider)
   let mut providers = @sorted_map.SortedMap([])
-  for provider in [Deepseek, MoonBit365, Glm, OpenRouter, Custom] {
+  for provider in [Deepseek, MoonBit365, OpenAIOAuth, Glm, OpenRouter, Custom] {
     if payload.providers.get(provider.wire()) is Some(config) {
       providers = providers.insert(provider, ProviderConfig::{
         api_url: config.api_url,

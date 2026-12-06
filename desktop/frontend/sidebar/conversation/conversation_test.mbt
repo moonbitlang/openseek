@@ -52,7 +52,7 @@ test "a live row lists Delete only where its source offers one" {
     ("Archive", true, false),
     ("Delete…", true, true),
   ])
-  let archive_only = live_row(CodexLive, [Archive(title="Archive")])
+  let archive_only = live_row(OpenSeekLive, [Archive(title="Archive")])
   assert_eq(menu_actions(archive_only), [
     ("Rename…", true, false),
     ("Archive", true, false),

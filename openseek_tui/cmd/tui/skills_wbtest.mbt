@@ -1,6 +1,8 @@
 ///|
 fn skills_test_state() -> State {
   State({
+    provider: ApiKey,
+    model_explicit: true,
     api_key: "k",
     api_url: Some("https://proxy.example/v1/chat/completions"),
     model: Deepseek(V4Pro),

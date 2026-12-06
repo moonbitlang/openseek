@@ -29,11 +29,13 @@ Commands:
   run       Run one task headlessly; print its answer on stdout and its progress on stderr.
   serve     Session server: read JSONL commands (prompt/steer/cancel/compact/goal) from stdin.
   mcp       List configured MCP servers and the tools they expose.
+  auth      Manage ChatGPT Plus/Pro OpenAI OAuth credentials and live models.
   sessions  Manage durable sessions.
 
 Options:
   -h, --help                             Show help information.
   -V, --version                          Show version information.
+  --provider <provider>                  Chat authentication provider: leave empty for API-key providers, or openai-oauth for ChatGPT Plus/Pro OAuth. [env: OPENSEEK_PROVIDER] [default: ]
   --api-key <api-key>                    API key for the selected chat provider. [env: OPENSEEK_API_KEY] [default: ]
   --model <model>                        Chat model: deepseek-flash, deepseek-v4-pro, kimi-k2.7-code, kimi-k2.7-code-highspeed, glm-5.3, glm-5.3-flash, or any model id configured in Settings. [env: OPENSEEK_MODEL] [default: deepseek-flash]
   --api-url <api-url>                    OpenAI-compatible chat completions endpoint. [env: OPENSEEK_API_URL] [default: ]
@@ -143,6 +145,7 @@ Arguments:
 
 Options:
   -h, --help                                                   Show help information.
+  --provider <provider>                                        Chat authentication provider: leave empty for API-key providers, or openai-oauth for ChatGPT Plus/Pro OAuth. [env: OPENSEEK_PROVIDER] [default: ]
   --api-key <api-key>                                          API key for the selected chat provider. [env: OPENSEEK_API_KEY] [default: ]
   --model <model>                                              Chat model: deepseek-flash, deepseek-v4-pro, kimi-k2.7-code, kimi-k2.7-code-highspeed, glm-5.3, glm-5.3-flash, or any model id configured in Settings. [env: OPENSEEK_MODEL] [default: deepseek-flash]
   --api-url <api-url>                                          OpenAI-compatible chat completions endpoint. [env: OPENSEEK_API_URL] [default: ]

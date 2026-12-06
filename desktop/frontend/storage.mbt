@@ -30,8 +30,6 @@ fn load_saved_settings(
           model=load_setting(ModelStorageKey),
           conversation_approvals=load_setting(ConversationApprovalsStorageKey),
           agent=load_setting(AgentStorageKey),
-          codex_model=load_setting(CodexModelStorageKey),
-          codex_effort=load_setting(CodexReasoningEffortStorageKey),
           openseek_effort=load_setting(OpenSeekReasoningStorageKey),
           glm_effort=load_setting(GlmReasoningStorageKey),
         ),
@@ -125,18 +123,6 @@ fn save_default_model(model : @deepseek.Model) -> @cmd.Cmd {
 /// Persist the agent new conversations start with.
 fn save_default_agent(agent : AgentChoice) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => save_setting(AgentStorageKey, agent.wire()))
-}
-
-///|
-/// Persist the Codex model the next thread or turn starts with.
-fn save_codex_model(id : String) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => save_setting(CodexModelStorageKey, id))
-}
-
-///|
-/// Persist the catalog-validated Codex effort used for the next ordinary turn.
-fn save_codex_reasoning_effort(effort : String) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => save_setting(CodexReasoningEffortStorageKey, effort))
 }
 
 ///|

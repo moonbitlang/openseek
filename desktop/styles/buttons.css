@@ -9,13 +9,19 @@
   --button-hover-background: var(--button-background);
   --button-disabled-opacity: 0.5;
 
-  padding: 0.5em 1em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 0.55em 1em;
   border: 1px solid var(--button-border-color);
   border-radius: var(--radius-control);
   background: var(--button-background);
   color: var(--button-color);
   font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
+  line-height: 1;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   cursor: pointer;
 
   &:where(:not(.secondary, .primary, .danger, .compact, .ghost-control, .icon-button)) {

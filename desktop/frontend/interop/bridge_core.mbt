@@ -112,21 +112,6 @@ fn[Reply : @json.FromJson] decode_reply(
 }
 
 ///|
-/// Call one `codex.*` command and unwrap its command-level result. Native
-/// handlers return original error text inside the reply so Proton cannot
-/// replace it with a generic rejected-promise message.
-pub async fn[Payload : ToJson, Reply : @json.FromJson] codex_request(
-  channel : ChannelId,
-  command : @commands.Command[Payload, @protocol.CodexCommandReply[Reply]],
-  payload : Payload,
-) -> Reply {
-  match bridge_request(channel, command, payload) {
-    CodexCommandSuccess(reply) => reply
-    CodexCommandError(message) => raise BridgeRefused(message)
-  }
-}
-
-///|
 /// Keep the native handoff serialized even if a preceding request rejects.
 fn js_ordered_method_promise(
   target : @js.Value,
@@ -261,14 +246,9 @@ test "a lane key separates what must not share a lane" {
 }
 
 ///|
-test "a Codex command error keeps its detail and is a definite refusal" {
-  let error : Error = BridgeRefused(
-    "Codex app-server request turn/start failed: invalid model",
-  )
-  assert_eq(
-    bridge_error_text(error),
-    "Codex app-server request turn/start failed: invalid model",
-  )
+test "a bridge refusal keeps its detail and is a definite refusal" {
+  let error : Error = BridgeRefused("request failed: invalid model")
+  assert_eq(bridge_error_text(error), "request failed: invalid model")
   assert_true(bridge_failure(error) is Refused)
 }
 

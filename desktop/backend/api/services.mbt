@@ -1,9 +1,9 @@
 ///|
 /// Bring the backend up on the caller's task group. The first-launch and
 /// migration work on the workspace registry finishes first, before anything
-/// here can serve a client; then the app-lifetime owners start: the Codex
-/// app-server and engine supervisors, the schedule runner, the host pumps,
-/// and the host's tool server when it has one. Every host of the backend
+/// here can serve a client; then the app-lifetime owners start: the engine
+/// supervisor, the schedule runner, the host pumps, and the host's tool server
+/// when it has one. Every host of the backend
 /// starts through this one call, so none can serve a workspace list it has
 /// not prepared, and a client finds the same backend behind any of them. The
 /// owners feed every page and client rather than borrowing one request's
@@ -14,6 +14,8 @@ pub async fn ApiState::start_services(
 ) -> Unit {
   prepare_workspaces()
   self.connectors.attach(group)
+  self.openai_auth.attach(group)
+  schedule_startup_openai_models_refresh(self)
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
     self.actions_monitor.start(notify=notice => {
       self.deliver_actions_notice(notice)
@@ -24,14 +26,6 @@ pub async fn ApiState::start_services(
   })
   group.spawn_bg(() => self.run_session_messages())
   group.spawn_bg(() => self.run_user_questions())
-  group.spawn_bg(allow_failure=true, () => {
-    self.codex.run((method_, params) => {
-      if @protocol.Notification::from_wire(method_, params)
-        is Some(notification) {
-        self.publish(notification)
-      }
-    })
-  })
   group.spawn_bg(allow_failure=true, () => {
     self.engine.run(self.sink(), message => {
       self.publish(

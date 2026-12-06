@@ -1,7 +1,6 @@
 import {
   "moonbit-community/rui",
   "openseek_desktop/frontend/cloud_client",
-  "openseek_desktop/frontend/question_card",
   "moonbitlang/openseek_protocol" @wire,
   "moonbitlang/openseek/deepseek",
   "openseek_desktop/frontend/i18n",
@@ -29,7 +28,6 @@ import {
   "openseek_desktop/frontend/transcript",
   "openseek_desktop/frontend/skills",
   "openseek_desktop/frontend/subrun",
-  "openseek_desktop/frontend/internal/jsonx",
   "openseek_desktop/frontend/internal/uuid/browser" @uuid,
   "openseek_desktop/protocol",
   "openseek_desktop/commands",

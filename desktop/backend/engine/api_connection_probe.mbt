@@ -14,8 +14,43 @@ async fn resolve_api_connection_probe(
   let settings = load_engine_settings(manager.runtime_dir)
   let endpoint = resolved_endpoint(
     settings,
+    runtime_dir=manager.runtime_dir,
     account_session=manager.account_session,
   )
+  if endpoint.openai_oauth_store_path is Some(store_path) {
+    let cached = @openai_oauth.load_cached_models(path=store_path) catch {
+      _ => []
+    }
+    let models = if cached.is_empty() {
+      @openai_oauth.fetch_models(path=store_path) catch {
+        err =>
+          raise EngineError(
+            "Could not load OpenAI models before testing: \{err}",
+          )
+      }
+    } else {
+      cached
+    }
+    let slug = match payload.model {
+      Some(id) if !id.is_blank() => id.trim().to_owned()
+      _ =>
+        match @openai_oauth.default_model_slug(models) {
+          Some(slug) => slug
+          None =>
+            raise EngineError(
+              "No OpenAI models are available to test. Refresh models in Settings.",
+            )
+        }
+    }
+    let context_window = @openai_oauth.find_model(models, slug)
+      .bind(m => m.context_window)
+      .unwrap_or(400_000)
+    return Client(
+      auth=OpenAIOAuth(store_path~, config=@openai_oauth.Config::default()),
+      model=Custom(slug, context_window~),
+      retry_attempts=1,
+    )
+  }
   let model = match payload.model {
     None => @deepseek.Model::parse(settings.provider.default_model())
     Some(id) => {

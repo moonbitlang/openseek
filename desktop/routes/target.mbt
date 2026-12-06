@@ -12,10 +12,6 @@ pub(all) enum Target {
   CloudSession(account~ : String?, session~ : String)
   // A page-local composer entry; its ID is never a Cloud session ID.
   CloudDraft(account~ : String?, id~ : String)
-  Codex
-  CodexNew
-  Thread(String)
-  CodexDraft(String)
 }
 
 ///|

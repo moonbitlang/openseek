@@ -1087,17 +1087,6 @@ test "account changes retire focused host mirrors before the new roster answers"
     Console(RosterLoaded(console_test_roster(), generation=1)),
     signed,
   )
-  let (_, codex) = @codex.update(
-    @cmd.Emit(_ => @cmd.none),
-    @codex.Msg::start_draft("draft", "/work", draft={
-      task: "old account draft",
-      mentions: [],
-      images: [],
-    }),
-    listed.codex,
-    channel,
-    _ => @cmd.none,
-  )
   let old = {
     ..listed.with_host_settings(mirror => {
       ..mirror,
@@ -1125,7 +1114,6 @@ test "account changes retire focused host mirrors before the new roster answers"
         enabled: true,
       },
     ],
-    codex,
     file_panel: {
       ..listed.file_panel,
       watching: Some({
@@ -1153,7 +1141,6 @@ test "account changes retire focused host mirrors before the new roster answers"
   assert_true(pending.devices.is_empty() && pending.conversations.is_empty())
   assert_false(pending.host_settings_loaded())
   assert_true(pending.installed_skills.is_empty())
-  assert_eq(pending.codex.draft_text(), "")
   assert_true(pending.file_panel.watching is None)
   assert_eq(pending.file_panel.watch_generation, 4)
   let (_, failed) = update(
@@ -1178,7 +1165,6 @@ test "account changes retire focused host mirrors before the new roster answers"
     Ok(old.account),
   )
   assert_true(refreshed.host_settings() is Some({ revision: 7, .. }))
-  assert_eq(refreshed.codex.draft_text(), "old account draft")
 }
 
 ///|

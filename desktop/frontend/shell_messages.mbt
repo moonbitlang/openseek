@@ -67,6 +67,7 @@ priv enum ShellMessage {
   SetupGlm
   SetupOpenRouter
   SetupMoonBit365
+  SetupOpenAIOAuth
   SetupEndpoint
   NotNow
   DismissLabel
@@ -77,6 +78,7 @@ priv enum ShellMessage {
   NoGlmKey
   NoOpenRouterKey
   NoMoonBit365Account
+  NoOpenAIOAuthAccount
   NoDeepSeekKey
   SubmitFeedback
   CompactContext
@@ -516,6 +518,11 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, SetupMoonBit365) => "登录 MoonBit 365 账号"
     (TraditionalChinese, SetupMoonBit365) => "登入 MoonBit 365 帳號"
     (Japanese, SetupMoonBit365) => "MoonBit 365 にログイン"
+    (English, SetupOpenAIOAuth) => "Sign in to ChatGPT"
+    (Spanish, SetupOpenAIOAuth) => "Inicia sesión en ChatGPT"
+    (SimplifiedChinese, SetupOpenAIOAuth) => "登录 ChatGPT 账号"
+    (TraditionalChinese, SetupOpenAIOAuth) => "登入 ChatGPT 帳號"
+    (Japanese, SetupOpenAIOAuth) => "ChatGPT にログイン"
     (English, SetupEndpoint) => "Set your endpoint URL"
     (Spanish, SetupEndpoint) => "Configura la URL de tu endpoint"
     (SimplifiedChinese, SetupEndpoint) => "设置端点 URL"
@@ -586,6 +593,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "尚未登入 MoonBit 365 帳號，無法傳送。"
     (Japanese, NoMoonBit365Account) =>
       "MoonBit 365 にログインしていないため送信できません。"
+    (English, NoOpenAIOAuthAccount) =>
+      "Not signed in with ChatGPT — Send is disabled."
+    (Spanish, NoOpenAIOAuthAccount) =>
+      "No has iniciado sesión con ChatGPT; Enviar está deshabilitado."
+    (SimplifiedChinese, NoOpenAIOAuthAccount) =>
+      "尚未登录 ChatGPT，无法发送。"
+    (TraditionalChinese, NoOpenAIOAuthAccount) =>
+      "尚未登入 ChatGPT，無法傳送。"
+    (Japanese, NoOpenAIOAuthAccount) =>
+      "ChatGPT にログインしていないため送信できません。"
     (English, NoDeepSeekKey) =>
       "No DeepSeek API key configured — Send is disabled."
     (Spanish, NoDeepSeekKey) =>

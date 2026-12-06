@@ -148,12 +148,6 @@ fn apply_review_context_change(
     model.file_panel.accepts_review_context(selection) else {
     return (@cmd.none, model)
   }
-  if model.screen is Codex {
-    return (
-      @cmd.none,
-      { ..model, codex: model.codex.with_review_changes(selection, adding~), },
-    )
-  }
   if owner is @interop.Cloud(..) {
     guard model.composer_input().quote_target() is Some(identity) &&
       identity.owner == owner else {
@@ -192,17 +186,6 @@ fn apply_semantic_selection_change(
   owner : @interop.ConversationKey,
   reference : @mention_context.SemanticSearchReference?,
 ) -> (@cmd.Cmd, Model) {
-  if model.screen is Codex {
-    guard owner.channel == model.focused &&
-      model.codex.active_id() is Some(session) &&
-      session == owner.session else {
-      return (@cmd.none, model)
-    }
-    return (
-      @cmd.none,
-      { ..model, codex: model.codex.with_semantic_selection(reference), },
-    )
-  }
   guard model.active_conversation() is Some(conv) &&
     conv.device == owner.channel &&
     conv.session_id == owner.session else {

@@ -60,24 +60,3 @@ test('one connection notice replaces pending inventory failures and preserves th
   app.notify('workspace.changed', { workspaces: ['/workspace', '/rejected-project'] });
   await expect(page.locator('.notification').filter({ hasText: '/rejected-project' })).toContainText('MoonBit 365 connection lost');
 });
-
-test('Codex drafts use the same reconnecting notice and cannot send offline', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.codexModels = [{ id: 'gpt-test', displayName: 'Codex offline', isDefault: true }];
-  await app.install();
-  await app.goto();
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
-  await page.getByRole('option', { name: 'Codex offline', exact: true }).click();
-  await expect(page.locator('#task')).toHaveAttribute('placeholder', /Ask Codex/);
-  await page.locator('#task').fill('Keep this Codex draft');
-  app.connectionAvailable = false;
-  app.socket.close({ code: 1001, reason: 'fixture offline' });
-  await expect(page.locator('.composer-banner:visible')).toHaveCount(1);
-  await expect(page.locator('#send')).toBeDisabled();
-  await expect(page.locator('#task')).toHaveValue('Keep this Codex draft');
-  app.connectionAvailable = true;
-  await expect(page.locator('.composer-banner:visible')).toHaveCount(0, { timeout: 15000 });
-  await expect(page.locator('#send')).toBeEnabled();
-  await expect(page.locator('#task')).toHaveValue('Keep this Codex draft');
-  expect(app.requests.filter(r => r.method === 'codex.turn.start')).toHaveLength(0);
-});

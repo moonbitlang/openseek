@@ -210,16 +210,35 @@ fn parse_config(matches : @argparse.Matches) -> AppConfig raise {
     Some(engine_input)
   }
   // Enforced here rather than via argparse `required`: see `@cli.agent_shared_options`.
-  let model = @deepseek.Model::parse(model_input)
+  let provider = @cli.resolve_chat_provider(matches)
+  let model_explicit = matches.sources.get("model") is Some(Argv | Env)
   let api_url = match api_url_input.trim() {
     "" => None
     url => Some("\{url}")
   }
-  if model is Custom(_, ..) && api_url is None {
-    fail("an --api-url is required for custom model \{model}")
-  }
-  guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
-    fail("an API key is required for \{model}: pass --api-key")
+  let (model, api_key) : (@deepseek.Model, String) = match provider {
+    ApiKey => {
+      let model = @deepseek.Model::parse(model_input)
+      if model is Custom(_, ..) && api_url is None {
+        fail("an --api-url is required for custom model \{model}")
+      }
+      guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
+        fail("an API key is required for \{model}: pass --api-key")
+      }
+      (model, api_key)
+    }
+    OpenAIOAuth => {
+      let model : @deepseek.Model = if model_explicit {
+        let slug = model_input.trim().to_owned()
+        if slug.is_empty() {
+          fail("a model needs a name")
+        }
+        Custom(slug, context_window=400_000)
+      } else {
+        Custom("", context_window=400_000)
+      }
+      (model, "")
+    }
   }
   let (engine, engine_args_prefix, engine_version) = match explicit_engine {
     Some(engine) => (engine, [], None)
@@ -229,6 +248,8 @@ fn parse_config(matches : @argparse.Matches) -> AppConfig raise {
     }
   }
   {
+    provider,
+    model_explicit,
     api_key,
     api_url,
     model,

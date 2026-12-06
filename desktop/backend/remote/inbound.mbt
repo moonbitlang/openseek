@@ -22,7 +22,7 @@ async fn Inbound::read(reader : &@io.BinaryReader) -> Inbound {
 
 ///|
 async test "remote image requests survive incremental reads at the frame limit" {
-  let request = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"codex.turn.start\",\"params\":{\"input\":[{\"type\":\"image\",\"url\":\"data:image/png;base64,YQ==\"}]}}"
+  let request = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"agent.start\",\"params\":{\"images\":[\"data:image/png;base64,YQ==\"]}}"
   let reader = @io.MemoryReader(writer => {
     writer.write(request)
     let padding = b" ".repeat(65536)
@@ -36,10 +36,8 @@ async test "remote image requests survive incremental reads at the frame limit" 
   match Inbound::read(reader) {
     Request(id, method_, params) => {
       assert_eq(id, Json::number(1))
-      assert_eq(method_, "codex.turn.start")
-      assert_eq(params, {
-        "input": [{ "type": "image", "url": "data:image/png;base64,YQ==" }],
-      })
+      assert_eq(method_, "agent.start")
+      assert_eq(params, { "images": ["data:image/png;base64,YQ=="] })
     }
     _ => fail("a request at the exact size limit was rejected")
   }

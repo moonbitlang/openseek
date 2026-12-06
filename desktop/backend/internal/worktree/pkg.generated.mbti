@@ -19,8 +19,6 @@ pub async fn drop_placements(@pathx.Absolute, Array[String]) -> Array[@protocol.
 
 pub async fn list(@pathx.Absolute) -> @protocol.WorktreesReply
 
-pub async fn list_codex_worktree_bindings() -> Array[CodexWorktreeBinding]
-
 pub async fn owner_dir(@pathx.Absolute, @pathx.Absolute) -> @pathx.Absolute
 
 pub async fn remove(WorktreeHost, @pathx.Absolute, String, Bool, (Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.WorktreesReply
@@ -38,13 +36,6 @@ pub suberror WorktreeError {
 }
 
 // Types and methods
-#derive(Eq, @debug.Debug)
-pub struct CodexWorktreeBinding {
-  thread_id : String
-  workspace : String
-  worktree : @protocol.WorktreeInfo
-}
-
 pub enum ForkCheckout {
   WorkspaceRoot(@pathx.Absolute)
   NewWorktree(dir~ : @pathx.Absolute, uncommitted~ : Array[String], omitted~ : Int32)
@@ -63,7 +54,6 @@ type WorktreeOwner
 pub async fn WorktreeOwner::archive_check(Self, WorktreeHost) -> @protocol.ArchiveNeedsForceReply?
 pub async fn WorktreeOwner::archive_checkout(Self, WorktreeHost, Bool, workspace? : @pathx.Absolute, family? : Array[String], on_committed? : (String, Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.ArchiveNeedsForceReply?
 pub async fn WorktreeOwner::checkout_removal(Self, WorktreeHost, workspace? : @pathx.Absolute, family? : Array[String]) -> @protocol.CheckoutRemoval?
-pub fn WorktreeOwner::codex(String) -> Self
 pub fn WorktreeOwner::openseek(String) -> Self
 
 // Type aliases

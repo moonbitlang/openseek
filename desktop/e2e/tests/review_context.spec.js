@@ -302,64 +302,6 @@ test('review context survives regrouping and a partial group changes only on exp
   await expect(contextButtons(page)).toHaveText('Add to context');
 });
 
-test('Codex composer groups multiple files and preserves deletion context on send', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.codexModels = [{ id: 'gpt-5.4-codex', displayName: 'GPT-5.4 Codex', isDefault: true,
-    defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: 'Balanced' }] }];
-  app.gitChanges[1] = { path: 'src/lib.mbt', index_status: ' ', worktree_status: 'D', kind: 'deleted' };
-  delete app.workingFiles['src/lib.mbt'];
-  await app.install();
-  await app.goto();
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
-  await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
-  await app.openReview();
-  const files = page.locator('#review-changes-body');
-  await files.getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
-  await clickHunkContext(page);
-  await files.getByRole('treeitem', { name: /View diff: src\/lib\.mbt/ }).click();
-  await clickHunkContext(page);
-  const chip = page.locator('.composer-changes .changes-chip .mention-jump');
-  await expect(chip).toContainText('Changes · 2 files');
-  await chip.click();
-  const popup = page.getByRole('dialog', { name: 'Selected changes' });
-  const deleted = popup.locator('.changes-file').filter({ hasText: 'lib.mbt' });
-  await expect(deleted.locator('.editor-diff-row.removed').first()).toBeVisible();
-  await expect(deleted.locator('.editor-diff-row.added')).toHaveCount(0);
-  await popup.getByTitle('src/lib.mbt', { exact: true }).click();
-  await expect(deleted.locator('.changes-preview')).toHaveCount(0);
-  await popup.getByTitle('src/lib.mbt', { exact: true }).click();
-  await expect(deleted.locator('.changes-preview')).toBeVisible();
-  // A narrow composer owns its popup width and independently scrolls long diffs.
-  await page.setViewportSize({ width: 1060, height: 800 });
-  const box = await popup.boundingBox();
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(1060);
-  await page.keyboard.press('Escape');
-  await expect(chip).toBeFocused();
-  await page.locator('#task').fill('Explain these selected changes');
-  await page.getByTitle('Send', { exact: true }).click();
-  await expect.poll(() => app.requests.find(request => request.method === 'codex.turn.start'))
-    .toBeTruthy();
-  const input = app.requests.find(request => request.method === 'codex.turn.start').params.input;
-  const selected = input.filter(item => item.type === 'text' && item.text.includes('<review_changes workspace='));
-  expect(selected).toHaveLength(1);
-  expect(selected[0].text.match(/<review_changes /g)).toHaveLength(1);
-  expect(selected[0].text).toContain('<file path="src/main.mbt"');
-  const deletion = selected[0].text.split('<file path="src/lib.mbt"')[1].split('</file>')[0];
-  expect(deletion).toContain('<modified/>');
-  expect(deletion).toContain('\n  41\n');
-  expect(deletion).toContain('<original lines=');
-  await expect(chip).toHaveCount(0);
-  const sentChip = page.locator('.user-bubble .changes-chip .mention-jump');
-  await expect(sentChip).toHaveText('Changes · 2 files');
-  await sentChip.click();
-  await expect(popup.locator('.changes-file')).toHaveCount(2);
-  await expect(popup.locator('.changes-file').filter({ hasText: 'lib.mbt' })
-    .locator('.editor-diff-row.added')).toHaveCount(0);
-  await expect(popup.getByRole('button', { name: /Remove/ })).toHaveCount(0);
-});
-
-
 test('saved message changes keep independent disclosures and immutable previews', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   const selection = (file, oldText, newText, oldLine = 8, newLine = 9) => `<file path="${file}" version="saved-comparison">\n<hunk>\n<original lines="${oldLine}">\n${oldText}\n</original>\n<modified lines="${newLine}">\n${newText}\n</modified>\n</hunk>\n</file>`;

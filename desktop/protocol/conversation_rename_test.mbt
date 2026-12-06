@@ -26,17 +26,3 @@ test "conversation rename payload requires its durable identity and title" {
     assert_true(decoded is None)
   }
 }
-
-///|
-test "Codex rename payload matches thread name set" {
-  let payload : @protocol.CodexThreadRenamePayload = @json.from_json({
-    "threadId": "thread-1",
-    "name": "Renamed task",
-  })
-  assert_eq(payload.thread_id, "thread-1")
-  assert_eq(payload.name, "Renamed task")
-  @debug.assert_eq(payload.to_json(), {
-    "threadId": "thread-1",
-    "name": "Renamed task",
-  })
-}

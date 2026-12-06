@@ -28,7 +28,7 @@ async fn prepare_git_repo(dir : @pathx.Absolute) -> Unit {
 
 ///|
 /// Stage placement rows the way the worktree registry writes them: one
-/// `(name, branch, owning session, owning Codex thread)` per row. The file is
+/// `(name, branch, owning session)` per row. The file is
 /// a desktop-owned on-disk contract
 /// (`<workspace>/.openseek/worktrees.json`), so writing it directly keeps
 /// these engine-side tests free of a real git checkout — what they exercise
@@ -36,13 +36,13 @@ async fn prepare_git_repo(dir : @pathx.Absolute) -> Unit {
 #cfg(not(platform="windows"))
 async fn stage_worktree_placements(
   workspace : @pathx.Absolute,
-  rows : Array[(String, String, String?, String?)],
+  rows : Array[(String, String, String?)],
   base~ : String = "abc",
 ) -> Unit {
   let store = @workspaces.store_root(workspace)
   @fsx.ensure_dir(store.to_path())
   let entries : Array[Json] = []
-  for (name, branch, session, codex_thread) in rows {
+  for (name, branch, session) in rows {
     let entry : Map[String, Json] = {
       "name": Json(name),
       "branch": Json(branch),
@@ -50,9 +50,6 @@ async fn stage_worktree_placements(
     }
     if session is Some(session) {
       entry["sessions"] = Json([session])
-    }
-    if codex_thread is Some(thread) {
-      entry["codex_thread"] = Json(thread)
     }
     entries.push(Json(entry))
   }
@@ -79,12 +76,8 @@ async test "session workspace dir follows the worktree mapping while it exists" 
   guard ws.to_uri_path() is Some(ws_resource) else {
     fail("workspace fixture could not be represented as a frontend resource")
   }
-  stage_worktree_placements(ws, [
-    ("wt", "openseek/wt", Some("s-wt"), None),
-    ("codex", "openseek/codex", None, Some("codex-thread-1")),
-  ])
+  stage_worktree_placements(ws, [("wt", "openseek/wt", Some("s-wt"))])
   @fsx.ensure_dir(ws.join(".worktrees/wt").to_path())
-  @fsx.ensure_dir(ws.join(".worktrees/codex").to_path())
   assert_eq(
     @work_dir.of_session("s-wt").map(dir => dir.to_string()),
     Some(ws.join(".worktrees/wt").to_string()),
@@ -111,15 +104,6 @@ async test "session workspace dir follows the worktree mapping while it exists" 
     ),
     Some(ws.to_string()),
   )
-  // Terminal and file operations use the same conversation id field for
-  // both products; Codex ownership must route to its registered checkout.
-  assert_eq(
-    @work_dir.resolve_in_workspace("codex-thread-1", "", workspace=ws_resource).map(dir => {
-        dir.to_string()
-      },
-    ),
-    Some(ws.join(".worktrees/codex").to_string()),
-  )
   // Deleting the checkout retains the binding but removes the usable root:
   // every session-scoped operation refuses until Repair recreates it.
   @fs.remove(ws.join(".worktrees/wt").to_string(), recursive=true)
@@ -142,7 +126,7 @@ async test "attached workspace dir resolves registered worktree paths" {
   let ws = root.join("ws")
   @fsx.ensure_dir(ws.to_path())
   ignore(@workspaces.add(ws.to_string(), _ => ()))
-  stage_worktree_placements(ws, [("wt", "openseek/wt", None, None)])
+  stage_worktree_placements(ws, [("wt", "openseek/wt", None)])
   @fsx.ensure_dir(ws.join(".worktrees/wt/src").to_path())
   @fsx.ensure_dir(ws.join(".worktrees/stray").to_path())
   @fsx.ensure_dir(ws.join("src").to_path())
@@ -207,7 +191,7 @@ async test "a bound session routes every start through its checkout" {
   @fsx.ensure_dir(ws.join(".worktrees/wt").to_path())
   ignore(@workspaces.add(ws.to_string(), _ => ()))
   // Creation is the binding; the start path only READS the registry.
-  stage_worktree_placements(ws, [("wt", "openseek/wt", Some("s-bind"), None)])
+  stage_worktree_placements(ws, [("wt", "openseek/wt", Some("s-bind"))])
   let manager = new_engine_manager("openseek")
   let first = run_config(manager, {
     system_prompt: None,
@@ -292,9 +276,7 @@ async test "worktree remove refuses a running conversation without unmapping it"
   @async.with_task_group(group => {
     serve_until_pumping(actor, manager, sink, group~)
     ignore(@workspaces.add(ws.to_string(), _ => ()))
-    stage_worktree_placements(ws, [
-      ("wt", "openseek/wt", Some("s-wt-run"), None),
-    ])
+    stage_worktree_placements(ws, [("wt", "openseek/wt", Some("s-wt-run"))])
     let reply = start_run(
       sink,
       manager,
@@ -626,30 +608,6 @@ async test "archive keeps worktree placement for explicit repair after unarchive
   assert_true(first.present)
   assert_false(second.present)
   assert_eq(second.sessions, ["s-arc2"])
-  // Codex archive uses the same dirty-check and retained-placement methods;
-  // app-server fencing happens in the API immediately before this call.
-  let codex_owner = @worktree.WorktreeOwner::codex("thread-archive")
-  let codex = @worktree.create(manager.worktree_host(), repo, codex_owner, _ => {
-    ()
-  })
-  @fs.write_text(
-    repo.join(".worktrees/\{codex.name}/local.txt").to_string(),
-    "dirty",
-    create_mode=CreateOrTruncate,
-  )
-  guard codex_owner.archive_check(manager.worktree_host())
-    is Some(codex_refusal) else {
-    fail("Codex archive should require confirmation for a dirty checkout")
-  }
-  assert_eq(codex_refusal.worktree, codex.name)
-  ignore(codex_owner.archive_checkout(manager.worktree_host(), true))
-  guard @worktree.list(repo).worktrees
-    .iter()
-    .find_first(info => info.codex_thread == Some("thread-archive"))
-    is Some(codex_archived) else {
-    fail("Codex archive must retain its registry placement")
-  }
-  assert_false(codex_archived.present)
 }
 
 ///|
@@ -807,8 +765,8 @@ async test "permanent archived deletion drops placement but keeps files and bran
   stage_worktree_placements(
     workspace,
     [
-      ("chat-tree", "openseek/chat", Some("chat"), None),
-      ("other-tree", "openseek/other", Some("other"), None),
+      ("chat-tree", "openseek/chat", Some("chat")),
+      ("other-tree", "openseek/other", Some("other")),
     ],
     base=@gitx.run(workspace, ["rev-parse", "HEAD"]),
   )

@@ -216,16 +216,8 @@ async fn run_general(
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
   match @setup.resolved_session_id(matches) {
     None => {
-      let (model, thinking, api_url) = @setup.session_agent_settings(
-        matches,
-        None,
-      )
-      if model is Custom(_, ..) && api_url is None {
-        fail("an --api-url is required for custom model \{model}")
-      }
-      guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
-        fail("an API key is required for \{model}: pass --api-key")
-      }
+      let resolved = @setup.resolve_chat_runtime(matches, None)
+      let { model, thinking, api_url, api_key, auth, } = resolved
       let session_scratch_dir = @fs.tmpdir(prefix="openseek-session-")
       defer @async.protect_from_cancel(() => {
         @fs.remove(session_scratch_dir, recursive=true)
@@ -253,6 +245,7 @@ async fn run_general(
         append_item=(session, item) => turn.record(session.append(item)),
         session_scratch_dir~,
         api_key~,
+        auth?,
         model~,
         task~,
         max_steps?,
@@ -279,15 +272,8 @@ async fn run_general(
       // A resumed session keeps the model it recorded unless this run was
       // configured with another one.
       let recorded = store.model(id)
-      let (model, thinking, api_url) = @setup.session_agent_settings(
-        matches, recorded,
-      )
-      if model is Custom(_, ..) && api_url is None {
-        fail("an --api-url is required for custom model \{model}")
-      }
-      guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
-        fail("an API key is required for \{model}: pass --api-key")
-      }
+      let resolved = @setup.resolve_chat_runtime(matches, recorded)
+      let { model, thinking, api_url, api_key, auth, } = resolved
       let writer = @setup.SessionWriter(
         store,
         id,
@@ -328,6 +314,7 @@ async fn run_general(
         job_log_dir=store.job_logs_dir(id),
         session_scratch_dir=store.scratch_dir(id),
         api_key~,
+        auth?,
         model~,
         task~,
         max_steps?,
@@ -362,7 +349,7 @@ async fn run_preset(
   requested_max_steps~ : Int32?,
   workspace_root~ : String,
 ) -> KindOutcome {
-  let (model, thinking, api_url) = @setup.session_agent_settings(matches, None)
+  let (model, thinking, _) = @setup.session_agent_settings(matches, None)
   let (session_id, append_item, instructions) : (
     String,
     async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
@@ -446,9 +433,7 @@ async fn run_preset(
   }
   kind.run(input, {
     matches,
-    model,
     thinking,
-    api_url,
     workspace_root,
     requested_max_steps,
     session_id,

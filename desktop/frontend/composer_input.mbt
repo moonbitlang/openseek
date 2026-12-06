@@ -135,7 +135,11 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     ModelNoneSaved =>
       context.push(
         @composer.ApiSetupNotice(
-          text=@settings.text(self.locale, CustomModelsMissingNotice),
+          text=if self.api_provider() is OpenAIOAuth {
+            @settings.text(self.locale, OpenAIOAuthModelsMissingNotice)
+          } else {
+            @settings.text(self.locale, CustomModelsMissingNotice)
+          },
         ),
       )
     ModelReady => ()
@@ -143,6 +147,8 @@ fn Model::composer_input(self : Model) -> @composer.Input {
   if self.api_setup_banner_visible() {
     let text = if self.api_provider() is MoonBit365 {
       shell_text(self.locale, NoMoonBit365Account)
+    } else if self.api_provider() is OpenAIOAuth {
+      shell_text(self.locale, NoOpenAIOAuthAccount)
     } else if self.settings_status() is SetupRequired {
       shell_text(self.locale, NoEndpoint)
     } else if self.api_provider() is Glm {
@@ -314,15 +320,20 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     active_file: self.active_workspace_file(),
     file_index,
     presentation: {
-      // Custom models accept images by default; built-in tiers keep their route rule.
+      // Custom models accept images by default; OpenAI OAuth uses live model
+      // metadata; built-in tiers keep their route rule.
       images_enabled: self.conversation_model_ready(conv.engine_model) &&
-      (
+      (if self.api_provider() is OpenAIOAuth {
+        find_openai_oauth_model(self.openai_oauth().models, conv.engine_model)
+        .map(entry => entry.supports_images)
+        .unwrap_or(false)
+      } else {
         conv.engine_model is Custom(_) ||
         (
           conv.engine_model is Deepseek(V4Flash) &&
           self.api_provider() is (Deepseek | MoonBit365 | Custom)
         )
-      ),
+      }),
       context,
       status,
       placeholder: if conv.controls.edit is Some(_) {
@@ -360,84 +371,6 @@ fn Model::composer_file_index(self : Model) -> @composer.FileIndex {
       @composer.FileIndexReady(epoch=self.file_panel.request_epoch, truncated~)
     @fileeditor.IndexFailed =>
       @composer.FileIndexFailed(epoch=self.file_panel.request_epoch)
-  }
-}
-
-///|
-/// Project the selected Codex task into a second instance of the same
-/// package-owned composer component used by OpenSeek conversations.
-fn Model::codex_composer_input(self : Model) -> @composer.Input {
-  // The two component instances stay mounted across page switches. Supply
-  // workspace-file facts only while Codex owns the visible, resolved checkout
-  // so its hidden draft can never offer paths indexed for an OpenSeek chat.
-  let workspace_ready = self.screen is Codex &&
-    self.codex.active_placement(self.focused) is Some(placement) &&
-    placement.checkout_root() is Some(_)
-  let search = if workspace_ready {
-    self.file_search()
-  } else {
-    @files.Search([], [], None)
-  }
-  let input = self.codex.composer_input(locale=self.locale, {
-    channel: self.focused,
-    // The model state is root-built because a cross-agent pick on a
-    // composing draft leaves the Codex package entirely. The resulting
-    // action still returns through the shared composer's typed route.
-    model_control: self.codex_model_chip(),
-    reasoning_control: self.codex.reasoning_effort_chip(
-      locale=self.locale,
-      self.select_menu is Some(CodexReasoningMenu),
-    ),
-    permission_menu_open: self.select_menu is Some(CodexPermissionMenu),
-    file_candidates: search.candidates,
-    open_files: if workspace_ready {
-      self.live_editor_files()
-    } else {
-      []
-    },
-    active_file: if workspace_ready {
-      self.active_workspace_file()
-    } else {
-      None
-    },
-    file_index: if workspace_ready {
-      self.composer_file_index()
-    } else {
-      @composer.FileIndexEmpty(epoch=self.file_panel.request_epoch)
-    },
-  })
-  let input = {
-    ..input,
-    presentation: {
-      ..input.presentation,
-      context: [self.connection_banner(), ..input.presentation.context],
-      primary_action: if self.bridge_state() is Connected {
-        input.presentation.primary_action
-      } else {
-        match input.presentation.primary_action {
-          Send(..) => @composer.Send(available=false)
-          SaveQueuedInput(..) => @composer.SaveQueuedInput(available=false)
-          Running(submit~, ..) =>
-            @composer.Running(
-              submit~,
-              steer_available=false,
-              can_stop=false,
-              queue_available=false,
-            )
-        }
-      },
-    },
-  }
-  if self.codex_project_adoption_pending() {
-    {
-      ..input,
-      presentation: {
-        ..input.presentation,
-        primary_action: @composer.Send(available=false),
-      },
-    }
-  } else {
-    input
   }
 }
 

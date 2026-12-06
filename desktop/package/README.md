@@ -83,7 +83,7 @@ The intended `PATH` precedence is:
 bundled MoonBit bin : packaged command bin : login-shell PATH
 ```
 
-Check the Desktop process, engine, Codex app-server, integrated terminals, and
+Check the Desktop process, engine, integrated terminals, and
 children created with `inherit_env=false`. Login shells can replace `PATH`, so
 terminal activation must restore the packaged directories afterward. On
 Windows, avoid creating separate `Path` and `PATH` entries.

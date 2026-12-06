@@ -348,7 +348,6 @@ fn TranscriptSectionKey::jump_latest() -> TranscriptSectionKey {
 fn Source::assistant_name(self : Source) -> String {
   match self {
     OpenSeek => "OpenSeek"
-    Codex => "Codex"
   }
 }
 
@@ -361,7 +360,6 @@ fn Source::assistant_name(self : Source) -> String {
 /// session that does not exist. An unsaved conversation has no parent id to
 /// hang a child off, and `subrun_child_session` rejects the empty parent.
 fn Input::subrun_parent(self : Input) -> String? {
-  guard self.source is OpenSeek else { return None }
   Some(self.active_session)
 }
 

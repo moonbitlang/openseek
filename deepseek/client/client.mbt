@@ -115,10 +115,23 @@ pub fn Client::supports_image_input(self : Client) -> Bool {
 type API_KEY = String
 
 ///|
-/// HTTP client for the DeepSeek chat completions API.
+/// Authentication source for `Client` requests.
+///
+/// `StaticApiKey` authenticates against OpenAI-compatible `/chat/completions`
+/// endpoints with a static Bearer key. `OpenAIOAuth` authenticates against
+/// ChatGPT's Codex Responses endpoint using locally stored PKCE OAuth tokens
+/// and automatically refreshes expired or rejected access tokens.
+#derive(Debug(ignore=API_KEY))
+pub(all) enum AuthSource {
+  StaticApiKey(API_KEY)
+  OpenAIOAuth(store_path~ : String, config~ : @openai_oauth.Config)
+}
+
+///|
+/// HTTP client for chat completion and OpenAI Codex Responses requests.
 #derive(Debug(ignore=API_KEY))
 pub struct Client {
-  priv api_key : API_KEY
+  priv auth : AuthSource
   model : @deepseek.Model
   api_url : String
   thinking : @deepseek.ThinkingMode
@@ -156,19 +169,32 @@ pub struct Client {
 /// Defaults to 120s; it applies to the streaming path only (the mode the agent
 /// and TUI use).
 pub fn Client::Client(
-  api_key~ : String,
+  api_key~ : String = "",
+  auth? : AuthSource,
   model~ : @deepseek.Model = default_model,
-  api_url~ : String = default_api_url_for_model(model),
+  api_url? : String,
   thinking~ : @deepseek.ThinkingMode = No,
   retry_attempts~ : Int32 = 5,
   retry_backoff_ms~ : Int32 = 500,
   idle_timeout_ms~ : Int32 = 120_000,
   telemetry_headers~ : Map[@http.CaseInsensitiveString, String] = Map([]),
 ) -> Client {
+  let resolved_auth = match auth {
+    Some(source) => source
+    None => StaticApiKey(api_key)
+  }
+  let resolved_api_url = match api_url {
+    Some(url) => url
+    None =>
+      match resolved_auth {
+        StaticApiKey(_) => default_api_url_for_model(model)
+        OpenAIOAuth(..) => @openai_oauth.DefaultResponsesUrl
+      }
+  }
   {
-    api_key,
+    auth: resolved_auth,
     model,
-    api_url,
+    api_url: resolved_api_url,
     thinking,
     retry_attempts,
     retry_backoff_ms,
@@ -340,6 +366,16 @@ pub async fn Client::chat(
   if max_tokens is Some(limit) && limit <= 0 {
     fail("max_tokens must be positive")
   }
+  if self.auth is OpenAIOAuth(store_path~, config~) {
+    return self.chat_openai_oauth(
+      store_path~,
+      config~,
+      messages,
+      tools~,
+      response_format?,
+      stream?,
+    )
+  }
   let is_streaming = stream is Some(_)
   let body = encode_chat_request_for_endpoint(
     api_url=self.api_url,
@@ -423,7 +459,11 @@ fn Client::request_headers(
     }
   }
   headers["Content-Type"] = "application/json"
-  headers["Authorization"] = "Bearer \{self.api_key}"
+  let api_key = match self.auth {
+    StaticApiKey(key) => key
+    OpenAIOAuth(..) => ""
+  }
+  headers["Authorization"] = "Bearer \{api_key}"
   if stream {
     // Without an explicit Accept-Encoding the HTTP client advertises gzip and
     // transparently decompresses. A gzip-compressing intermediary buffers
@@ -500,4 +540,172 @@ async fn Client::chat_stream_attempt(
     on_content_delta=stream.on_content_delta,
     on_reasoning_delta=stream.on_reasoning_delta,
   )
+}
+
+///|
+fn resolve_responses_reasoning_effort(
+  thinking : @deepseek.ThinkingMode,
+  model_info : @openai_oauth.ModelInfo?,
+) -> String? {
+  let supported = match model_info {
+    Some(info) => info.supported_reasoning_levels
+    None => []
+  }
+  match thinking {
+    No => None
+    High =>
+      if supported.is_empty() || supported.contains("high") {
+        Some("high")
+      } else if supported.contains("medium") {
+        Some("medium")
+      } else {
+        Some(supported[supported.length() - 1])
+      }
+    Max =>
+      if supported.contains("xhigh") {
+        Some("xhigh")
+      } else if supported.is_empty() || supported.contains("high") {
+        Some("high")
+      } else {
+        Some(supported[supported.length() - 1])
+      }
+  }
+}
+
+///|
+fn responses_request_headers(
+  creds : @openai_oauth.Credentials,
+  config : @openai_oauth.Config,
+) -> Map[@http.CaseInsensitiveString, String] {
+  let headers : Map[@http.CaseInsensitiveString, String] = Map([])
+  headers["Content-Type"] = "application/json"
+  headers["Authorization"] = "Bearer \{creds.access_token}"
+  headers["chatgpt-account-id"] = creds.account_id
+  headers["OpenAI-Beta"] = "responses=experimental"
+  headers["originator"] = config.originator
+  headers["Accept"] = "text/event-stream"
+  headers["Accept-Encoding"] = "identity"
+  headers
+}
+
+///|
+async fn Client::responses_stream_attempt(
+  self : Client,
+  body : Json,
+  creds : @openai_oauth.Credentials,
+  config : @openai_oauth.Config,
+  progress : RequestProgress,
+  stream : StreamHandler,
+) -> @deepseek.ChatResponse {
+  let client = @http.post_stream(
+    self.api_url,
+    headers=responses_request_headers(creds, config),
+  )
+  defer client.close()
+  progress.phase = WriteRequest
+  client.write(body.stringify())
+  progress.phase = ResponseHeaders
+  let resp = with_idle_timeout(
+    self.idle_timeout_ms,
+    "OpenAI Responses headers",
+    () => client.end_request(),
+  )
+  progress.http_status = Some(resp.code)
+  guard resp.code >= 200 && resp.code < 300 else {
+    progress.phase = ResponseBody
+    let text = client.read_all().text()
+    raise HttpStatusError(resp.code, text)
+  }
+  read_responses_stream(
+    client,
+    progress,
+    idle_timeout_ms=self.idle_timeout_ms,
+    on_content_delta=stream.on_content_delta,
+    on_reasoning_delta=stream.on_reasoning_delta,
+  )
+}
+
+///|
+async fn Client::chat_openai_oauth(
+  self : Client,
+  store_path~ : String,
+  config~ : @openai_oauth.Config,
+  messages : Array[@deepseek.ChatMessage],
+  tools~ : Array[@deepseek.ToolDefinition],
+  response_format? : @deepseek.ResponseFormat,
+  stream? : StreamHandler,
+) -> @deepseek.ChatResponse {
+  let cached_models = @openai_oauth.load_cached_models(path=store_path) catch {
+    _ => []
+  }
+  let model_info = @openai_oauth.find_model(
+    cached_models,
+    Show::to_string(self.model),
+  )
+  let reasoning_effort = resolve_responses_reasoning_effort(
+    self.thinking,
+    model_info,
+  )
+  let body = @deepseek.encode_responses_request(
+    model=self.model,
+    tools~,
+    thinking=self.thinking,
+    reasoning_effort?,
+    response_format?,
+    messages,
+  )
+  let effective_stream = match stream {
+    Some(handler) => handler
+    None => StreamHandler(on_content_delta=_ => ())
+  }
+  let progress = RequestProgress()
+  self.with_retries(
+    () => {
+      progress.begin_attempt()
+      let creds = @openai_oauth.resolve_valid_credentials(
+        path=store_path,
+        config~,
+      ) catch {
+        err => fail("OpenAI OAuth error: \{err}")
+      }
+      self.responses_stream_attempt(
+        body, creds, config, progress, effective_stream,
+      ) catch {
+        HttpStatusError(401, _) => {
+          progress.phase = Connect
+          progress.http_status = None
+          let refreshed = @openai_oauth.resolve_valid_credentials(
+            path=store_path,
+            config~,
+            force_refresh=true,
+            failed_access_token=creds.access_token,
+          ) catch {
+            err => fail("OpenAI OAuth error: \{err}")
+          }
+          self.responses_stream_attempt(
+            body, refreshed, config, progress, effective_stream,
+          )
+        }
+        err => raise err
+      }
+    },
+    error => {
+      progress.streamed() &&
+      !(effective_stream.on_retry is Some(_) && is_stream_interruption(error))
+    },
+    progress~,
+    on_retry=(attempt, error) => {
+      if effective_stream.on_retry is Some(on_retry) {
+        on_retry(attempt, self.retry_attempts, error_detail(error))
+      }
+    },
+  ) catch {
+    HttpStatusError(code, body) =>
+      raise HttpError(
+        status=code,
+        body~,
+        detail=progress.failure_message(self, HttpStatusError(code, body)),
+      )
+    error => fail(progress.failure_message(self, error))
+  }
 }

@@ -274,8 +274,7 @@ test "annotation lifecycle starts, picks, fails, cancels, and reconciles" {
     attached.annotation() is Idle && attached.annotation_request() is None,
   )
   assert_true(
-    attach_effect
-    is Some(AttachAnnotation(owner=found_owner, codex=false, element=found)) &&
+    attach_effect is Some(AttachAnnotation(owner=found_owner, element=found)) &&
     found_owner == default_owner &&
     found == sample_element,
   )
@@ -310,13 +309,11 @@ test "annotation lifecycle starts, picks, fails, cancels, and reconciles" {
   assert_true(after_nav.annotation() is Idle)
   let (_, kept) = selecting.reconcile_annotation(
     owner=default_owner,
-    codex=false,
     desired=id,
   )
   assert_true(kept == selecting)
   let (_, switched) = selecting.reconcile_annotation(
     owner=@interop.Host({ channel: Local, session: "other-chat", }),
-    codex=false,
     desired=id,
   )
   assert_true(switched.annotation() is Idle)

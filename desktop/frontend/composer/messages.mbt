@@ -67,15 +67,7 @@ priv enum UiMessage {
   WaitingPlacement
   RetryWorktreeList
   RetryLabel
-  ApproveForMe
-  FullAccess
   RequestApproval
-  AskDescription
-  ReviewDescription
-  FullAccessDescription
-  PermissionHint
-  PermissionLocked
-  PermissionQuestion
   AutoReviewLabel
   ApprovalMode
   RequestApprovalDescription
@@ -88,29 +80,7 @@ priv enum UiMessage {
   RemoveLabel
   RemoveImage
   RemovePrefix
-  NetworkDestination
-  CommandLabel
-  WorkingDirectory
-  RequestedRule
-  AllowedPath
-  AdditionalPermissions
-  AllowByRule
-  ApproveOnce
-  ApproveSession
-  DeclineLabel
   CancelLabel
-  UnsupportedChoices
-  ShowDetails
-  NetworkApproval
-  CommandApproval
-  FileApproval
-  PermissionRequest
-  CodexNeedsInput
-  ToolRequest
-  GrantTurn
-  GrantSession
-  SubmitJson
-  UnsupportedRequest
   NoChecks
   OneFile
   BranchLabel
@@ -514,77 +484,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, RetryLabel) => "重试"
     (TraditionalChinese, RetryLabel) => "重試"
     (Japanese, RetryLabel) => "再試行"
-    (English, ApproveForMe) => "Approve for me"
-    (Spanish, ApproveForMe) => "Aprobar por mí"
-    (SimplifiedChinese, ApproveForMe) => "代我审批"
-    (TraditionalChinese, ApproveForMe) => "代我審批"
-    (Japanese, ApproveForMe) => "代理で承認"
-    (English, FullAccess) => "Full access"
-    (Spanish, FullAccess) => "Acceso completo"
-    (SimplifiedChinese, FullAccess) => "完全访问"
-    (TraditionalChinese, FullAccess) => "完全訪問"
-    (Japanese, FullAccess) => "フルアクセス"
     (English, RequestApproval) => "Request approval"
     (Spanish, RequestApproval) => "Solicitar aprobación"
     (SimplifiedChinese, RequestApproval) => "请求批准"
     (TraditionalChinese, RequestApproval) => "請求批准"
     (Japanese, RequestApproval) => "承認を要求"
-    (English, AskDescription) =>
-      "Always ask before editing outside the workspace or using the internet"
-    (Spanish, AskDescription) =>
-      "Preguntar siempre antes de editar fuera del espacio de trabajo o usar Internet"
-    (SimplifiedChinese, AskDescription) =>
-      "编辑工作区外的文件或访问互联网前始终询问"
-    (TraditionalChinese, AskDescription) =>
-      "編輯工作區外的檔案或訪問網際網路前始終詢問"
-    (Japanese, AskDescription) =>
-      "ワークスペース外のファイル編集やインターネットへのアクセス前に必ず確認"
-    (English, ReviewDescription) =>
-      "Ask only when the reviewer detects a risky operation"
-    (Spanish, ReviewDescription) =>
-      "Preguntar solo cuando el revisor detecte una operación arriesgada"
-    (SimplifiedChinese, ReviewDescription) =>
-      "仅在审查器检测到风险操作时询问"
-    (TraditionalChinese, ReviewDescription) =>
-      "僅在審查器檢測到風險操作時詢問"
-    (Japanese, ReviewDescription) =>
-      "レビュアーがリスクのある操作を検出した場合のみ確認"
-    (English, FullAccessDescription) =>
-      "Unrestricted internet access and access to any file on this computer"
-    (Spanish, FullAccessDescription) =>
-      "Acceso sin restricciones a Internet y a cualquier archivo de este equipo"
-    (SimplifiedChinese, FullAccessDescription) =>
-      "不受限制地访问互联网和此电脑上的任何文件"
-    (TraditionalChinese, FullAccessDescription) =>
-      "不受限制地訪問網際網路和此電腦上的任何檔案"
-    (Japanese, FullAccessDescription) =>
-      "インターネットとこのコンピューターの全ファイルに制限なくアクセス"
-    (English, PermissionHint) => "Choose how Codex handles approval requests"
-    (Spanish, PermissionHint) =>
-      "Elegir cómo gestiona Codex las solicitudes de aprobación"
-    (SimplifiedChinese, PermissionHint) =>
-      "选择 Codex 处理审批请求的方式"
-    (TraditionalChinese, PermissionHint) =>
-      "選擇 Codex 處理審批請求的方式"
-    (Japanese, PermissionHint) =>
-      "Codex の承認要求の処理方法を選択"
-    (English, PermissionLocked) =>
-      "Permission mode cannot change while Codex is running"
-    (Spanish, PermissionLocked) =>
-      "No se pueden cambiar los permisos mientras Codex está en ejecución"
-    (SimplifiedChinese, PermissionLocked) =>
-      "Codex 运行期间无法更改权限模式"
-    (TraditionalChinese, PermissionLocked) =>
-      "Codex 執行期間無法更改許可權模式"
-    (Japanese, PermissionLocked) =>
-      "Codex の実行中は権限モードを変更できません"
-    (English, PermissionQuestion) => "How should Codex approve operations?"
-    (Spanish, PermissionQuestion) =>
-      "¿Cómo debe aprobar Codex las operaciones?"
-    (SimplifiedChinese, PermissionQuestion) => "Codex 应如何批准操作？"
-    (TraditionalChinese, PermissionQuestion) => "Codex 應如何批准操作？"
-    (Japanese, PermissionQuestion) =>
-      "Codex の操作をどのように承認しますか？"
     (English, AutoReviewLabel) => "Auto-review"
     (Spanish, AutoReviewLabel) => "Revisión automática"
     (SimplifiedChinese, AutoReviewLabel) => "自动审批"
@@ -658,129 +562,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, RemovePrefix) => "移除 "
     (TraditionalChinese, RemovePrefix) => "移除 "
     (Japanese, RemovePrefix) => "削除："
-    (English, NetworkDestination) => "Network destination"
-    (Spanish, NetworkDestination) => "Destino de red"
-    (SimplifiedChinese, NetworkDestination) => "网络目标"
-    (TraditionalChinese, NetworkDestination) => "網路目標"
-    (Japanese, NetworkDestination) => "ネットワークの接続先"
-    (English, CommandLabel) => "Command"
-    (Spanish, CommandLabel) => "Comando"
-    (SimplifiedChinese, CommandLabel) => "命令"
-    (TraditionalChinese, CommandLabel) => "命令"
-    (Japanese, CommandLabel) => "コマンド"
-    (English, WorkingDirectory) => "Working directory"
-    (Spanish, WorkingDirectory) => "Directorio de trabajo"
-    (SimplifiedChinese, WorkingDirectory) => "工作目录"
-    (TraditionalChinese, WorkingDirectory) => "工作目錄"
-    (Japanese, WorkingDirectory) => "作業ディレクトリ"
-    (English, RequestedRule) => "Requested rule"
-    (Spanish, RequestedRule) => "Regla solicitada"
-    (SimplifiedChinese, RequestedRule) => "请求的规则"
-    (TraditionalChinese, RequestedRule) => "請求的規則"
-    (Japanese, RequestedRule) => "要求されたルール"
-    (English, AllowedPath) => "Allowed path"
-    (Spanish, AllowedPath) => "Ruta permitida"
-    (SimplifiedChinese, AllowedPath) => "允许的路径"
-    (TraditionalChinese, AllowedPath) => "允許的路徑"
-    (Japanese, AllowedPath) => "許可するパス"
-    (English, AdditionalPermissions) => "Additional permissions"
-    (Spanish, AdditionalPermissions) => "Permisos adicionales"
-    (SimplifiedChinese, AdditionalPermissions) => "额外权限"
-    (TraditionalChinese, AdditionalPermissions) => "額外許可權"
-    (Japanese, AdditionalPermissions) => "追加の権限"
-    (English, AllowByRule) => "Allow by rule"
-    (Spanish, AllowByRule) => "Permitir mediante regla"
-    (SimplifiedChinese, AllowByRule) => "按规则允许"
-    (TraditionalChinese, AllowByRule) => "按規則允許"
-    (Japanese, AllowByRule) => "ルールに従って許可"
-    (English, ApproveOnce) => "Approve once"
-    (Spanish, ApproveOnce) => "Aprobar una vez"
-    (SimplifiedChinese, ApproveOnce) => "批准一次"
-    (TraditionalChinese, ApproveOnce) => "批准一次"
-    (Japanese, ApproveOnce) => "今回のみ承認"
-    (English, ApproveSession) => "Approve for session"
-    (Spanish, ApproveSession) => "Aprobar para la sesión"
-    (SimplifiedChinese, ApproveSession) => "在此会话中批准"
-    (TraditionalChinese, ApproveSession) => "在此會話中批准"
-    (Japanese, ApproveSession) => "このセッションで承認"
-    (English, DeclineLabel) => "Decline"
-    (Spanish, DeclineLabel) => "Rechazar"
-    (SimplifiedChinese, DeclineLabel) => "拒绝"
-    (TraditionalChinese, DeclineLabel) => "拒絕"
-    (Japanese, DeclineLabel) => "拒否"
     (English, CancelLabel) => "Cancel"
     (Spanish, CancelLabel) => "Cancelar"
     (SimplifiedChinese, CancelLabel) => "取消"
     (TraditionalChinese, CancelLabel) => "取消"
     (Japanese, CancelLabel) => "キャンセル"
-    (English, UnsupportedChoices) =>
-      "This app version cannot answer the advertised approval choices."
-    (Spanish, UnsupportedChoices) =>
-      "Esta versión de la aplicación no puede responder a las opciones de aprobación indicadas."
-    (SimplifiedChinese, UnsupportedChoices) =>
-      "此应用版本无法处理提供的审批选项。"
-    (TraditionalChinese, UnsupportedChoices) =>
-      "此應用版本無法處理提供的審批選項。"
-    (Japanese, UnsupportedChoices) =>
-      "このアプリのバージョンでは、指定された承認オプションを処理できません。"
-    (English, ShowDetails) => "Show details"
-    (Spanish, ShowDetails) => "Mostrar detalles"
-    (SimplifiedChinese, ShowDetails) => "显示详情"
-    (TraditionalChinese, ShowDetails) => "顯示詳情"
-    (Japanese, ShowDetails) => "詳細を表示"
-    (English, NetworkApproval) => "Network access approval"
-    (Spanish, NetworkApproval) => "Aprobación de acceso a la red"
-    (SimplifiedChinese, NetworkApproval) => "网络访问审批"
-    (TraditionalChinese, NetworkApproval) => "網路訪問審批"
-    (Japanese, NetworkApproval) => "ネットワークアクセスの承認"
-    (English, CommandApproval) => "Command approval"
-    (Spanish, CommandApproval) => "Aprobación de comando"
-    (SimplifiedChinese, CommandApproval) => "命令审批"
-    (TraditionalChinese, CommandApproval) => "命令審批"
-    (Japanese, CommandApproval) => "コマンドの承認"
-    (English, FileApproval) => "File change approval"
-    (Spanish, FileApproval) => "Aprobación de cambios en archivos"
-    (SimplifiedChinese, FileApproval) => "文件更改审批"
-    (TraditionalChinese, FileApproval) => "檔案更改審批"
-    (Japanese, FileApproval) => "ファイル変更の承認"
-    (English, PermissionRequest) => "Permission request"
-    (Spanish, PermissionRequest) => "Solicitud de permisos"
-    (SimplifiedChinese, PermissionRequest) => "权限请求"
-    (TraditionalChinese, PermissionRequest) => "許可權請求"
-    (Japanese, PermissionRequest) => "権限の要求"
-    (English, CodexNeedsInput) => "Codex needs your input"
-    (Spanish, CodexNeedsInput) => "Codex necesita tu respuesta"
-    (SimplifiedChinese, CodexNeedsInput) => "Codex 需要你的输入"
-    (TraditionalChinese, CodexNeedsInput) => "Codex 需要你的輸入"
-    (Japanese, CodexNeedsInput) => "Codex が入力を求めています"
-    (English, ToolRequest) => "Tool request"
-    (Spanish, ToolRequest) => "Solicitud de herramienta"
-    (SimplifiedChinese, ToolRequest) => "工具请求"
-    (TraditionalChinese, ToolRequest) => "工具請求"
-    (Japanese, ToolRequest) => "ツールの要求"
-    (English, GrantTurn) => "Grant for turn"
-    (Spanish, GrantTurn) => "Conceder para el turno"
-    (SimplifiedChinese, GrantTurn) => "本轮允许"
-    (TraditionalChinese, GrantTurn) => "本輪允許"
-    (Japanese, GrantTurn) => "このターンで許可"
-    (English, GrantSession) => "Grant for session"
-    (Spanish, GrantSession) => "Conceder para la sesión"
-    (SimplifiedChinese, GrantSession) => "本会话允许"
-    (TraditionalChinese, GrantSession) => "本會話允許"
-    (Japanese, GrantSession) => "このセッションで許可"
-    (English, SubmitJson) => "Submit JSON"
-    (Spanish, SubmitJson) => "Enviar JSON"
-    (SimplifiedChinese, SubmitJson) => "提交 JSON"
-    (TraditionalChinese, SubmitJson) => "提交 JSON"
-    (Japanese, SubmitJson) => "JSON を送信"
-    (English, UnsupportedRequest) => "Unsupported app-server request:\n"
-    (Spanish, UnsupportedRequest) => "Solicitud de app-server no compatible:\n"
-    (SimplifiedChinese, UnsupportedRequest) =>
-      "不支持的应用服务请求：\n"
-    (TraditionalChinese, UnsupportedRequest) =>
-      "不支援的應用服務請求：\n"
-    (Japanese, UnsupportedRequest) =>
-      "未対応のアプリサーバー要求：\n"
     (English, NoChecks) => "no checks"
     (Spanish, NoChecks) => "ninguna comprobación"
     (SimplifiedChinese, NoChecks) => "没有检查"

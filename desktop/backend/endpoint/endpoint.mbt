@@ -53,38 +53,6 @@ pub fn[Payload : @json.FromJson, Reply : ToJson] Endpoint::sync(
 }
 
 ///|
-/// Construct a Codex endpoint whose raised handler errors travel as ordinary
-/// typed replies. Proton may redact a raised error, so the catch must happen
-/// before the shared endpoint hands the result to either channel.
-pub fn[Payload : @json.FromJson, Reply : ToJson] Endpoint::codex(
-  command : @commands.Command[Payload, @protocol.CodexCommandReply[Reply]],
-  handler : async (Payload) -> Reply,
-) -> Endpoint {
-  Endpoint(command, payload => {
-    let reply = handler(payload) catch {
-      error => return CodexCommandError("\{error}")
-    }
-    CodexCommandSuccess(reply)
-  })
-}
-
-///|
-/// Construct a Codex endpoint whose handler completes synchronously. Keeping
-/// this separate avoids pretending a synchronous command can suspend merely
-/// to share the Codex error-reply contract.
-pub fn[Payload : @json.FromJson, Reply : ToJson] Endpoint::codex_sync(
-  command : @commands.Command[Payload, @protocol.CodexCommandReply[Reply]],
-  handler : (Payload) -> Reply raise,
-) -> Endpoint {
-  Endpoint::sync(command, payload => {
-    let reply = handler(payload) catch {
-      error => return CodexCommandError("\{error}")
-    }
-    CodexCommandSuccess(reply)
-  })
-}
-
-///|
 pub fn Endpoint::name(self : Endpoint) -> String {
   self.name
 }

@@ -12,7 +12,6 @@ import {
   "openseek_desktop/backend/api",
   "openseek_desktop/backend/auth",
   "openseek_desktop/commands",
-  "openseek_desktop/backend/codex",
   "openseek_desktop/backend/engine",
   "openseek_desktop/app/internal/extension",
   "openseek_desktop/backend/host",

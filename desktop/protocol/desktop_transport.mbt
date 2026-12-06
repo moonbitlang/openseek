@@ -29,9 +29,7 @@ pub fn NotificationKind::wire_name(self : NotificationKind) -> String {
     UpdateDownloaded => "update.downloaded"
     UpdateDownloadFailed => "update.download_failed"
     AuthChanged => "auth.changed"
-    CodexStatusChanged => "codex.status_changed"
-    CodexNotification => "codex.notification"
-    CodexServerRequest => "codex.server_request"
+    OpenAIOAuthChanged => "openai_auth.changed"
     LspDiagnostics => "lsp.diagnostics"
     FsChanged => "fs.changed"
     FsWatchFailed => "fs.watch_failed"
@@ -69,9 +67,7 @@ pub fn NotificationKind::all() -> Array[NotificationKind] {
     UpdateDownloaded,
     UpdateDownloadFailed,
     AuthChanged,
-    CodexStatusChanged,
-    CodexNotification,
-    CodexServerRequest,
+    OpenAIOAuthChanged,
     LspDiagnostics,
     FsChanged,
     FsWatchFailed,
@@ -111,12 +107,7 @@ pub(all) enum Notification {
   UpdateDownloaded(UpdateDownloadedPayload)
   UpdateDownloadFailed(UpdateDownloadFailedPayload)
   AuthChanged(AuthStatusPayload)
-  // Codex app-server owns its versioned payload schema. These three closed
-  // Desktop event identities carry JSON only across that upstream boundary;
-  // the frontend Codex package performs the method-specific decoding.
-  CodexStatusChanged(Json)
-  CodexNotification(Json)
-  CodexServerRequest(Json)
+  OpenAIOAuthChanged(OpenAIOAuthStatusPayload)
   LspDiagnostics(DiagnosticsPayload)
   FsChanged(FsChangedPayload)
   FsWatchFailed(FsWatchFailedPayload)
@@ -201,9 +192,10 @@ pub fn Notification::from_wire(name : String, params : Json) -> Notification? {
       )
     "auth.changed" =>
       Some(AuthChanged(@json.from_json(params) catch { _ => return None }))
-    "codex.status_changed" => Some(CodexStatusChanged(params))
-    "codex.notification" => Some(CodexNotification(params))
-    "codex.server_request" => Some(CodexServerRequest(params))
+    "openai_auth.changed" =>
+      Some(
+        OpenAIOAuthChanged(@json.from_json(params) catch { _ => return None }),
+      )
     "lsp.diagnostics" =>
       Some(LspDiagnostics(@json.from_json(params) catch { _ => return None }))
     "fs.changed" =>
@@ -254,9 +246,7 @@ fn Notification::kind(self : Notification) -> NotificationKind {
     UpdateDownloaded(_) => UpdateDownloaded
     UpdateDownloadFailed(_) => UpdateDownloadFailed
     AuthChanged(_) => AuthChanged
-    CodexStatusChanged(_) => CodexStatusChanged
-    CodexNotification(_) => CodexNotification
-    CodexServerRequest(_) => CodexServerRequest
+    OpenAIOAuthChanged(_) => OpenAIOAuthChanged
     LspDiagnostics(_) => LspDiagnostics
     FsChanged(_) => FsChanged
     FsWatchFailed(_) => FsWatchFailed
@@ -300,9 +290,7 @@ pub fn Notification::params(self : Notification) -> Json {
     UpdateDownloaded(payload) => ToJson::to_json(payload)
     UpdateDownloadFailed(payload) => ToJson::to_json(payload)
     AuthChanged(payload) => ToJson::to_json(payload)
-    CodexStatusChanged(payload) => payload
-    CodexNotification(payload) => payload
-    CodexServerRequest(payload) => payload
+    OpenAIOAuthChanged(payload) => ToJson::to_json(payload)
     LspDiagnostics(payload) => ToJson::to_json(payload)
     FsChanged(payload) => ToJson::to_json(payload)
     FsWatchFailed(payload) => ToJson::to_json(payload)

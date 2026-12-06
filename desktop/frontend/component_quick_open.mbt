@@ -106,13 +106,9 @@ fn update_quick_open(
     )
     return (@cmd.batch([cmd, open]), next)
   }
-  // Settings and catalog surfaces return to Chat because they have no editor.
-  // Codex keeps its owning surface so the editor resolves the accepted row
-  // against that task's checkout instead of the hidden OpenSeek conversation.
-  let screen = if model.screen is Codex { Screen::Codex } else { Chat }
   let (open_cmd, model) = request_open_path(
     dispatch,
-    { ..model, screen, },
+    { ..model, screen: Chat, },
     target.path,
     target.range,
   )

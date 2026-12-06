@@ -16,6 +16,7 @@ pub let default_explore_max_steps : Int32 = 300
 pub async fn run_child(
   input : Json,
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   max_steps~ : Int32,
   thinking~ : @deepseek.ThinkingMode = Max,
@@ -49,6 +50,7 @@ pub async fn run_child(
     },
     max_steps~,
     api_key~,
+    auth?,
     model~,
     thinking~,
     api_url?,

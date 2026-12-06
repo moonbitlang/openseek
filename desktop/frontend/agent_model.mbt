@@ -6,19 +6,16 @@
 // handed to the other agent, so only those chips offer both groups.
 
 ///|
-/// Which agent runs a conversation. Persisted as the default for the next
-/// "New chat"; a conversation that has begun never changes agents.
+/// Which agent runs a conversation.
 #derive(Eq)
 priv enum AgentChoice {
   OpenSeekAgent
-  CodexAgent
 }
 
 ///|
 fn AgentChoice::wire(self : AgentChoice) -> String {
   match self {
     OpenSeekAgent => "openseek"
-    CodexAgent => "codex"
   }
 }
 
@@ -26,61 +23,37 @@ fn AgentChoice::wire(self : AgentChoice) -> String {
 fn AgentChoice::parse(value : String) -> AgentChoice? {
   match value.trim() {
     "openseek" => Some(OpenSeekAgent)
-    "codex" => Some(CodexAgent)
     _ => None
   }
 }
 
 ///|
 /// One pick in the unified model chip, encoded into the native select's
-/// option value. Codex ids live in their own namespace so one can never be
-/// mistaken for an OpenSeek model, even when both services use the same name.
+/// option value.
 priv enum ModelChoice {
   OpenSeekModel(@deepseek.Model)
-  CodexModel(String)
-  // The Codex group's only row while no model catalog is usable. Picking it
-  // is a request to open the Codex page, where sign-in and connection state
-  // live; it never changes the selected model.
-  CodexUnavailablePick
 }
 
 ///|
 const OpenSeekChoicePrefix = "openseek:"
 
 ///|
-const CodexChoicePrefix = "codex:"
-
-///|
-const CodexUnavailableChoiceWire = "codex.unavailable"
-
-///|
 fn ModelChoice::wire(self : ModelChoice) -> String {
   match self {
     OpenSeekModel(model) => OpenSeekChoicePrefix + model.to_string()
-    CodexModel(id) => CodexChoicePrefix + id
-    CodexUnavailablePick => CodexUnavailableChoiceWire
   }
 }
 
 ///|
 fn ModelChoice::parse(value : String) -> ModelChoice? {
-  if value == CodexUnavailableChoiceWire {
-    return Some(CodexUnavailablePick)
-  }
   if value.strip_prefix(OpenSeekChoicePrefix) is Some(rest) {
     return parse_engine_model(rest).map(model => OpenSeekModel(model))
-  }
-  if value.strip_prefix(CodexChoicePrefix) is Some(rest) {
-    let id = rest.to_owned()
-    if !id.trim().is_empty() {
-      return Some(CodexModel(id))
-    }
   }
   None
 }
 
 ///|
-test "model choices round-trip and the agent namespaces stay disjoint" {
+test "model choices round-trip with the openseek namespace" {
   assert_true(
     ModelChoice::parse("openseek:deepseek-v4-pro")
     is Some(OpenSeekModel(Deepseek(V4Pro))),
@@ -88,37 +61,20 @@ test "model choices round-trip and the agent namespaces stay disjoint" {
   assert_true(
     ModelChoice::parse("openseek:glm-5.3") is Some(OpenSeekModel(Glm(G53))),
   )
-  // A tier's wire name inside the Codex namespace is a Codex id, never a
-  // tier — and a bare wire name belongs to neither agent.
-  assert_true(
-    ModelChoice::parse("codex:deepseek-v4-pro")
-    is Some(CodexModel("deepseek-v4-pro")),
-  )
   assert_true(ModelChoice::parse("deepseek-v4-pro") is None)
-  assert_true(
-    ModelChoice::parse("codex.unavailable") is Some(CodexUnavailablePick),
-  )
-  assert_true(ModelChoice::parse("codex:") is None)
   assert_true(ModelChoice::parse("openseek:") is None)
   inspect(
     ModelChoice::OpenSeekModel(Deepseek(V4Flash)).wire(),
     content="openseek:deepseek-flash",
-  )
-  inspect(ModelChoice::CodexModel("gpt-5.4").wire(), content="codex:gpt-5.4")
-  assert_true(
-    ModelChoice::parse(ModelChoice::CodexModel("gpt-5.4").wire())
-    is Some(CodexModel("gpt-5.4")),
   )
 }
 
 ///|
 test "agent choices round-trip their wire names" {
   assert_true(AgentChoice::parse("openseek") is Some(OpenSeekAgent))
-  assert_true(AgentChoice::parse("codex") is Some(CodexAgent))
   assert_true(AgentChoice::parse("") is None)
   assert_true(AgentChoice::parse("claude") is None)
   inspect(AgentChoice::OpenSeekAgent.wire(), content="openseek")
-  inspect(AgentChoice::CodexAgent.wire(), content="codex")
 }
 
 ///|
@@ -132,12 +88,13 @@ fn openseek_model_group(
   provider : ApiProvider,
   selected : @deepseek.Model,
   saved : Array[@protocol.CustomModel],
+  openai_models : Array[@protocol.OpenAIOAuthModelInfo],
   locale : @i18n.Locale,
 ) -> @composer.ModelGroup {
   let listed : Array[@deepseek.Model] = match provider {
     Deepseek | MoonBit365 | OpenRouter => [Deepseek(V4Pro), Deepseek(V4Flash)]
     Glm => [Glm(G53), Glm(G53Flash)]
-    Custom => []
+    Custom | OpenAIOAuth => []
   }
   let options = listed.map(model => @composer.ModelOption::{
     value: ModelChoice::OpenSeekModel(model).wire(),
@@ -151,10 +108,26 @@ fn openseek_model_group(
       })
     }
   }
+  if provider is OpenAIOAuth {
+    for entry in openai_models {
+      options.push({
+        value: ModelChoice::OpenSeekModel(openai_oauth_engine_model(entry)).wire(),
+        label: entry.display_name,
+      })
+    }
+  }
   let selected_is_listed = listed.contains(selected) ||
-    (provider is Custom && find_custom_model(saved, selected) is Some(_))
+    (provider is Custom && find_custom_model(saved, selected) is Some(_)) ||
+    (
+      provider is OpenAIOAuth &&
+      find_openai_oauth_model(openai_models, selected) is Some(_)
+    )
   if !selected_is_listed {
-    let name = if provider is Custom || selected is @deepseek.Custom(_) {
+    let name = if provider is OpenAIOAuth {
+      find_openai_oauth_model(openai_models, selected)
+      .map(entry => entry.display_name)
+      .unwrap_or(selected.label())
+    } else if provider is Custom || selected is @deepseek.Custom(_) {
       find_custom_model(saved, selected)
       .map(custom_model_display_name)
       .unwrap_or(selected.label())
@@ -163,7 +136,8 @@ fn openseek_model_group(
     }
     options.push({
       value: ModelChoice::OpenSeekModel(selected).wire(),
-      label: if model_availability_for(provider, selected, saved) is ModelReady {
+      label: if model_availability_for(provider, selected, saved, openai_models)
+        is ModelReady {
         name
       } else {
         name + " " + @settings.text(locale, ModelNotOnEndpointLabel)
@@ -174,30 +148,7 @@ fn openseek_model_group(
 }
 
 ///|
-/// Codex's group mirrors the fetched catalog; without one it offers the one
-/// row that leads to the Codex page instead of hiding the agent entirely.
-fn Model::codex_model_group(self : Model) -> @composer.ModelGroup {
-  match self.codex.model_listing(locale=self.locale) {
-    CodexModels(options, selected=_) => {
-      let prefixed = options.map(option => @composer.ModelOption::{
-        value: ModelChoice::CodexModel(option.value).wire(),
-        label: option.label,
-      })
-      { label: "Codex", options: prefixed, }
-    }
-    CodexModelsUnavailable(label) =>
-      {
-        label: "Codex",
-        options: [{ value: CodexUnavailableChoiceWire, label, }],
-      }
-  }
-}
-
-///|
-/// The unified model chip on an OpenSeek conversation. A conversation that
-/// has not begun may still be handed to Codex, so its chip offers both
-/// groups; once the transcript exists the agent is fixed and the menu
-/// narrows to OpenSeek's tiers.
+/// The model chip on an OpenSeek conversation.
 fn Model::openseek_model_chip(
   self : Model,
   conv : Conversation,
@@ -207,12 +158,10 @@ fn Model::openseek_model_chip(
       self.api_provider(),
       conv.engine_model,
       self.host_settings().map(settings => settings.models).unwrap_or([]),
+      self.openai_oauth().models,
       self.locale,
     ),
   ]
-  if self.composing_new_chat() {
-    groups.push(self.codex_model_group())
-  }
   {
     id: "openseek-model-picker",
     groups,
@@ -240,6 +189,11 @@ fn Model::openseek_model_chip(
 /// gave it one (on Custom or for a custom entry), the built-in's product name
 /// otherwise.
 fn Model::selected_model_name(self : Model, model : @deepseek.Model) -> String {
+  if self.api_provider() is OpenAIOAuth {
+    if find_openai_oauth_model(self.openai_oauth().models, model) is Some(entry) {
+      return entry.display_name
+    }
+  }
   if self.api_provider() is Custom || model is @deepseek.Custom(_) {
     if find_custom_model(self.custom_models(), model) is Some(entry) {
       return custom_model_display_name(entry)
@@ -259,7 +213,16 @@ fn Model::openseek_reasoning_chip(
   self : Model,
   conv : Conversation,
 ) -> @composer.ReasoningSelect? {
-  guard conv.engine_model.supports_reasoning() else { return None }
+  let supports_reasoning = if self.api_provider() is OpenAIOAuth {
+    match
+      find_openai_oauth_model(self.openai_oauth().models, conv.engine_model) {
+      Some(entry) => !entry.supported_reasoning_levels.is_empty()
+      None => false
+    }
+  } else {
+    conv.engine_model.supports_reasoning()
+  }
+  guard supports_reasoning else { return None }
   Some(
     openseek_reasoning_control(
       conv.engine_model,
@@ -311,43 +274,6 @@ fn openseek_reasoning_control(
 }
 
 ///|
-/// The unified model chip on the Codex page. A composing draft may still be
-/// handed back to OpenSeek; a stored thread's transcript is Codex's alone,
-/// so its menu narrows to Codex models.
-fn Model::codex_model_chip(self : Model) -> @composer.ModelSelect {
-  let groups : Array[@composer.ModelGroup] = []
-  if self.codex.composing_draft() {
-    groups.push(
-      openseek_model_group(
-        self.api_provider(),
-        self.default_model,
-        self.host_settings().map(settings => settings.models).unwrap_or([]),
-        self.locale,
-      ),
-    )
-  }
-  groups.push(self.codex_model_group())
-  let selected = match self.codex.model_listing(locale=self.locale) {
-    CodexModels(_, selected~) => ModelChoice::CodexModel(selected).wire()
-    CodexModelsUnavailable(_) => CodexUnavailableChoiceWire
-  }
-  {
-    id: "codex-model-picker",
-    groups,
-    selected,
-    disabled: self.codex_project_adoption_pending(),
-    open: self.select_menu is Some(CodexModelMenu),
-    title: match self.locale {
-      SimplifiedChinese => "Codex 模型"
-      TraditionalChinese => "Codex 模型"
-      Japanese => "Codex モデル"
-      English => "Codex model"
-      Spanish => "Modelo de Codex"
-    },
-  }
-}
-
-///|
 test "the model menu lists saved entries under their own names" {
   let saved : Array[@protocol.CustomModel] = [
     {
@@ -361,7 +287,13 @@ test "the model menu lists saved entries under their own names" {
       context_window: @protocol.DefaultCustomModelContextWindow,
     },
   ]
-  let group = openseek_model_group(Deepseek, Deepseek(V4Flash), saved, English)
+  let group = openseek_model_group(
+    Deepseek,
+    Deepseek(V4Flash),
+    saved,
+    [],
+    English,
+  )
   assert_eq(group.options.map(option => option.value), [
     "openseek:deepseek-v4-pro", "openseek:deepseek-flash",
   ])
@@ -372,6 +304,7 @@ test "the model menu lists saved entries under their own names" {
       context_window=@protocol.DefaultCustomModelContextWindow,
     ),
     saved,
+    [],
     English,
   )
   assert_eq(stale.options.map(option => option.value), [
@@ -384,12 +317,13 @@ test "the model menu lists saved entries under their own names" {
       context_window=@protocol.DefaultCustomModelContextWindow,
     ),
     saved,
+    [],
     English,
   )
   assert_eq(custom.options.map(option => option.label), [
     "Gemini 4 Carbon", "o3-mini",
   ])
-  let kept = openseek_model_group(Custom, Deepseek(V4Flash), saved, English)
+  let kept = openseek_model_group(Custom, Deepseek(V4Flash), saved, [], English)
   assert_eq(kept.options.map(option => option.value), [
     "openseek:gemini-4-carbon", "openseek:o3-mini", "openseek:deepseek-flash",
   ])
@@ -401,6 +335,7 @@ test "the model menu lists saved entries under their own names" {
     Custom,
     Deepseek(V4Flash),
     with_flash,
+    [],
     English,
   )
   assert_eq(served.options.map(option => option.value), [
@@ -422,6 +357,7 @@ fn model_availability_for(
   provider : ApiProvider,
   model : @deepseek.Model,
   saved : Array[@protocol.CustomModel],
+  openai_models : Array[@protocol.OpenAIOAuthModelInfo],
 ) -> ModelAvailability {
   match (provider, model) {
     (Custom, _) if saved.is_empty() => ModelNoneSaved
@@ -430,6 +366,13 @@ fn model_availability_for(
         ModelReady
       } else if model is @deepseek.Custom(_) {
         ModelEntryDeleted
+      } else {
+        ModelNotOnEndpoint
+      }
+    (OpenAIOAuth, _) if openai_models.is_empty() => ModelNoneSaved
+    (OpenAIOAuth, _) =>
+      if find_openai_oauth_model(openai_models, model) is Some(_) {
+        ModelReady
       } else {
         ModelNotOnEndpoint
       }
@@ -443,7 +386,12 @@ fn Model::model_availability(
   self : Model,
   model : @deepseek.Model,
 ) -> ModelAvailability {
-  model_availability_for(self.api_provider(), model, self.custom_models())
+  model_availability_for(
+    self.api_provider(),
+    model,
+    self.custom_models(),
+    self.openai_oauth().models,
+  )
 }
 
 ///|

@@ -14,7 +14,6 @@ pub(all) enum Message {
   Restore
   Delete
   CloudBadge
-  CodexBadge
 }
 
 ///|
@@ -89,6 +88,5 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, Delete) => "刪除"
     (Japanese, Delete) => "削除"
     (_, CloudBadge) => "Cloud"
-    (_, CodexBadge) => "Codex"
   }
 }

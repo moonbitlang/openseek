@@ -7,7 +7,6 @@ import {
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
-  "moonbitlang/core/json",
   "moonbitlang/editor/base/common",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol",
@@ -17,7 +16,6 @@ import {
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mention_context",
   "openseek_desktop/frontend/pathx",
-  "openseek_desktop/frontend/question_card",
   "openseek_desktop/frontend/skills",
   "openseek_desktop/frontend/subrun",
   "openseek_desktop/frontend/transcript",
@@ -70,13 +68,6 @@ pub(all) enum Action {
   ModelSelected(identity~ : Identity, value~ : String, draft~ : Draft)
   ReasoningSelected(identity~ : Identity, value~ : String)
   ApprovalAnswered(identity~ : Identity, allow~ : Bool)
-  CodexRequestToggled(identity~ : Identity, request_key~ : String)
-  CodexRequestAnswerChanged(identity~ : Identity, request_key~ : String, question_id~ : String, answer~ : String)
-  CodexQuestionChanged(identity~ : Identity, request_key~ : String, action~ : @question_card.Action)
-  CodexRequestResponded(identity~ : Identity, request_key~ : String, decision~ : @json.Json)
-  PermissionMenuToggled(identity~ : Identity)
-  PermissionMenuDismissed(identity~ : Identity)
-  PermissionSelected(identity~ : Identity, mode~ : @protocol.CodexPermissionMode)
   GitDetailsToggled(identity~ : Identity)
   WorktreeModeToggled(identity~ : Identity)
   ApprovalMenuToggled(identity~ : Identity)
@@ -118,18 +109,6 @@ pub(all) enum AttachmentFailure {
   ImagesUnsupported
 }
 
-#derive(Eq)
-pub(all) struct CodexRequestInput {
-  questions : Array[@question_card.Question]
-  question_draft : @question_card.Model
-  connected : Bool
-  request_key : String
-  expanded : Bool
-  method_ : String
-  params : @json.Json
-  answers : Map[String, String]
-}
-
 pub(all) enum CommandResult {
   FeedbackSettled(Identity, String, Result[Unit, FeedbackFailure])
   RestoreFeedback(Input, String, String?)
@@ -147,7 +126,6 @@ pub(all) enum ContextComponent {
   BalanceNotice(text~ : String, button~ : String)
   MoonBit365PrivacyNotice
   ApprovalRequest(ApprovalNotice)
-  CodexRequests(requests~ : Array[CodexRequestInput])
   PendingSteerPanel(items~ : Array[PendingSteerInput])
   ShellCommandsRunning(commands~ : Array[String])
   QueuedInputPanel(items~ : Array[QueuedInput], enabled~ : Bool)
@@ -322,13 +300,6 @@ pub(all) struct PendingSteerInput {
 }
 
 #derive(Eq)
-pub(all) struct PermissionControl {
-  mode : @protocol.CodexPermissionMode
-  open : Bool
-  enabled : Bool
-}
-
-#derive(Eq)
 pub(all) struct Presentation {
   context : Array[ContextComponent]
   status : Array[StatusComponent]
@@ -409,7 +380,6 @@ pub(all) struct SlashCommand {
 pub(all) enum StatusComponent {
   ModelStatus(ModelSelect)
   ReasoningStatus(ReasoningSelect)
-  PermissionStatus(PermissionControl)
   GitStatus(GitControl)
   WorktreeStatus(WorktreeControl)
   ApprovalStatus(ApprovalSelect)

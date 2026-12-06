@@ -372,15 +372,14 @@ pub(all) struct WorktreeListPayload {
 }
 
 ///|
-/// `worktree.create` names the workspace and exactly one conversation owner.
-/// Existing clients send `session`; Codex sends `codex_thread`. Creation is
-/// the binding, and that owner id doubles as the idempotency key for retries.
-/// The host generates the worktree's name and returns it in the reply.
+/// `worktree.create` names the workspace and the OpenSeek conversation session
+/// that owns it. Creation is the binding, and `session` doubles as the
+/// idempotency key for retries. The host generates the worktree's name and
+/// returns it in the reply.
 #derive(Debug, Eq)
 pub(all) struct WorktreeCreatePayload {
   workspace : String
-  session : String?
-  codex_thread : String?
+  session : String
 }
 
 ///|
@@ -390,29 +389,13 @@ pub impl FromJson for WorktreeCreatePayload with fn from_json(json, path) {
   }
   let object = JsonObject::of(fields, path)
   let workspace = object.required_string("workspace")
-  let session = object.optional_string("session")
-  let codex_thread = object.optional_string("codex_thread")
-  // Unknown fields remain forward-compatible, but ownership is deliberately
-  // closed: a worktree is created for one OpenSeek session or one Codex
-  // thread.
-  if (session is Some(_)) == (codex_thread is Some(_)) {
-    raise JsonDecodeError(
-      (path, "expected exactly one of session or codex_thread"),
-    )
-  }
-  { workspace, session, codex_thread, }
+  let session = object.required_string("session")
+  { workspace, session, }
 }
 
 ///|
 pub impl ToJson for WorktreeCreatePayload with fn to_json(self) {
-  let fields : Map[String, Json] = { "workspace": Json(self.workspace) }
-  if self.session is Some(session) {
-    fields["session"] = Json(session)
-  }
-  if self.codex_thread is Some(codex_thread) {
-    fields["codex_thread"] = Json(codex_thread)
-  }
-  Json(fields)
+  { "workspace": Json(self.workspace), "session": Json(self.session) }
 }
 
 ///|
@@ -475,9 +458,8 @@ pub(all) struct GitBranchPayload {
 ///
 /// Address the same working directory as `git.branch` — the pull request is
 /// looked up for whatever branch that directory has checked out, so the two
-/// chips can never describe different branches. Codex-managed worktrees are
-/// commonly detached; `branch_hint` is app-server's creation-time branch and
-/// is accepted only when that local branch still points at the current HEAD.
+/// chips can never describe different branches. When a checkout is detached,
+/// `branch_hint` is accepted only if that local branch still points at HEAD.
 #derive(Debug, Eq)
 pub(all) struct GitPullRequestPayload {
   session : String
@@ -1538,7 +1520,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 23
+pub const HostProtocolRevision : Int32 = 24
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads

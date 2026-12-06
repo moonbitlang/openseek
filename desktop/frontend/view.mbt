@@ -378,7 +378,6 @@ fn Model::can_start_work_chat(self : Model, dev : DeviceState) -> Bool {
 fn Model::work_sidebar_projects(
   self : Model,
   dev : DeviceState,
-  codex_context : @codex.SidebarContext?,
 ) -> Array[WorkSidebarProject] {
   let channel = dev.channel.uri_authority()
   let listed_ids = Set::from_iter(dev.sessions.iter().map(item => item.id))
@@ -396,36 +395,11 @@ fn Model::work_sidebar_projects(
     }
     let stamped : Array[(RowStamp, @conversation.Input)] = []
     self.push_group_component_inputs(stamped, dev, path, listed~, archived~)
-    let mut codex_activation : String? = None
-    if codex_context is Some(context) &&
-      @resource.path_for(path, dev.channel) is Some(root) {
-      // The selected Codex draft is the project's new-chat page, not a child
-      // conversation yet. `project_draft` returns only an off-screen draft
-      // that needs a recovery row.
-      if self.codex.project_draft(locale=self.locale, context, root)
-        is Some(draft) {
-        stamped.push((ComposingNow, draft))
-      }
-      for
-        row in self.codex.project_conversations(
-          locale=self.locale,
-          context,
-          root,
-        ) {
-        stamped.push(
-          (
-            row.updated_at_ms.map_or(Unstamped, ms => ActiveAt(ms)),
-            self.decorate_conversation_input(row.input),
-          ),
-        )
-      }
-      codex_activation = self.codex.project_activation(context, root)
-    }
     let activation = if dev.active_project == Some(path) &&
       chat_activation is Some(_) {
       chat_activation
     } else {
-      codex_activation
+      None
     }
     let host_name = if dev.channel == Local {
       None
@@ -470,7 +444,7 @@ fn Model::work_overview_entries(
   dev : DeviceState,
 ) -> Array[@section.Entry] {
   self
-  .work_sidebar_projects(dev, self.codex_sidebar_context(dev))
+  .work_sidebar_projects(dev)
   .map(project => @section.Project(project.project_input()))
 }
 
@@ -479,14 +453,9 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
   let mut current : @project.Input? = None
   let recent : Array[(RowStamp, @conversation.Input)] = []
   for dev in self.devices {
-    let context = self.codex_sidebar_context(dev)
-    for project in self.work_sidebar_projects(dev, context) {
+    for project in self.work_sidebar_projects(dev) {
       let is_current = dev.channel == self.focused &&
-        (if self.screen is Codex {
-          project.row.activation is Some(_)
-        } else {
-          dev.active_project == Some(project.workspace)
-        })
+        dev.active_project == Some(project.workspace)
       if is_current {
         current = Some(project.project_input())
       }
@@ -541,7 +510,7 @@ fn Model::work_sidebar_sections(self : Model) -> Array[@section.Input] {
       id: "openseek.projects",
       action: picker_owner.map(dev => {
         title: @sidebar_messages.text(self.locale, New),
-        disabled: !self.can_pick_project(dev.channel),
+        disabled: false,
         intent: PickProject(dev.channel),
       }),
       secondary_actions: [],
@@ -564,22 +533,6 @@ fn Model::work_sidebar_sections(self : Model) -> Array[@section.Input] {
 }
 
 ///|
-/// Codex only has a catalog for the focused device.
-fn Model::codex_sidebar_context(
-  self : Model,
-  dev : DeviceState,
-) -> @codex.SidebarContext? {
-  guard dev.channel == self.focused else { return None }
-  Some({
-    channel: dev.channel,
-    selected: self.screen is Codex,
-    registered_projects: dev.projects.filter_map(project => {
-      @resource.path_for(project, dev.channel)
-    }),
-  })
-}
-
-///|
 /// The list holding the conversation on screen, with that conversation's
 /// identity; `None` on a page that shows no conversation. Cloud conversations
 /// belong to Chats; registered project conversations belong to Work. Cloud
@@ -590,16 +543,11 @@ fn Model::sidebar_activation(self : Model) -> (@sidebar.Mode, String)? {
     return self.cloud_identity().map(owner => (ChatMode, owner.session()))
   }
   guard self.focused_device() is Some(dev) else { return None }
-  match self.screen {
-    Chat => {
-      guard dev.active_project is Some(project) else { return None }
-      if dev.is_chat_workspace(project) {
-        return None
-      }
-      Some((WorkMode, self.active_session))
-    }
-    Codex => self.codex.active_id().map(id => (WorkMode, id))
+  guard dev.active_project is Some(project) else { return None }
+  if dev.is_chat_workspace(project) {
+    return None
   }
+  Some((WorkMode, self.active_session))
 }
 
 ///|
@@ -632,7 +580,7 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
   let work_sections = self.work_sidebar_sections()
   @sidebar.Input::{
     search: self.session_search,
-    search_state: self.sidebar_search_state(work_sections),
+    search_state: self.sidebar_search_state(),
     notices,
     locale: self.locale,
     mode: self.sidebar_mode,
@@ -712,115 +660,6 @@ fn archived_read_only_view(
       ),
     ]),
   ])
-}
-
-///|
-/// The Codex group's rows: connection and account state, and the account
-/// actions themselves. Sign-in and sign-out live here rather than on the
-/// Codex conversation topbar — Settings is where the desktop manages every
-/// account it holds.
-fn codex_account_rows(
-  dispatch : @cmd.Emit[Msg],
-  model : @codex.AccountStatus,
-  locale : @i18n.Locale,
-  channel : @interop.ChannelId,
-  adopting : Bool,
-) -> Array[@html.Html] {
-  let busy = model.busy || adopting
-  let rows : Array[@html.Html] = [
-    @ui.form_row(
-      @settings.text(locale, Status),
-      [],
-      desc="\{model.connection_label(locale~)} · \{model.account_label(locale~)}",
-    ),
-  ]
-  if model.signed_in() {
-    rows.push(
-      @ui.form_row(
-        @settings.text(locale, Account),
-        [
-          @rui.button(
-            variant=Secondary,
-            disabled=busy,
-            on_click=dispatch(Codex(channel~, @codex.Msg::logout())),
-            @settings.text(locale, SignOut),
-          ),
-        ],
-        desc=@settings.text(locale, SignOutDescription),
-      ),
-    )
-  } else if model.sign_in_required() && !@interop.is_native_ssh(channel) {
-    rows.push(
-      @ui.form_row(
-        @settings.text(locale, SignIn),
-        [
-          @rui.button(
-            variant=Default,
-            disabled=busy,
-            on_click=dispatch(Codex(channel~, @codex.Msg::login())),
-            @settings.text(locale, SignInChatGPT),
-          ),
-        ],
-        desc=@settings.text(locale, CodexAccountDescription),
-      ),
-    )
-  }
-  if model.auth_url is Some(url) {
-    rows.push(
-      @ui.form_row(
-        @settings.text(locale, SignInPage),
-        [
-          // The shared external-link listener keeps the desktop webview in
-          // place and hands this URL to the system browser.
-          @ui.button_link(
-            variant=Secondary,
-            class="setting-link",
-            href=url,
-            target=Blank,
-            rel="noopener noreferrer",
-            [icon(icon_link_external), @html.span(@settings.text(locale, Open))],
-          ),
-          @rui.button(
-            variant=Secondary,
-            disabled=busy,
-            on_click=dispatch(Codex(channel~, @codex.Msg::cancel_login())),
-            @settings.text(locale, CancelSignIn),
-          ),
-        ],
-        desc=@settings.text(locale, FinishSignIn),
-      ),
-    )
-  }
-  if @interop.is_native_ssh(channel) {
-    rows.push(
-      @ui.form_row(
-        @settings.text(locale, RemoteCodex),
-        [
-          @rui.button(
-            variant=Secondary,
-            on_click=dispatch(Codex(channel~, @codex.Msg::refresh())),
-            @settings.text(locale, RefreshAccount),
-          ),
-        ],
-        desc=@settings.text(locale, RemoteCodexDescription),
-      ),
-    )
-    return rows
-  }
-  rows.push(
-    @ui.form_row(
-      @settings.text(locale, Configuration),
-      [
-        @rui.button(
-          variant=Secondary,
-          on_click=dispatch(OpenCodexConfig),
-          @settings.text(locale, OpenConfig),
-        ),
-      ],
-      desc=@settings.text(locale, ConfigDescription),
-    ),
-  )
-  rows
 }
 
 ///|
@@ -1165,6 +1004,7 @@ fn provider_hint(model : ApiSettingsInput, provider : ApiProvider) -> String {
   match provider {
     Deepseek => @settings.text(model.locale, DeepseekHint)
     MoonBit365 => @settings.text(model.locale, MoonBit365Hint)
+    OpenAIOAuth => @settings.text(model.locale, OpenAIOAuthHint)
     Glm => @settings.text(model.locale, GlmHint)
     OpenRouter => @settings.text(model.locale, OpenRouterHint)
     Custom => @settings.text(model.locale, CustomHint)
@@ -1221,6 +1061,7 @@ fn byok_setup_guide(
         step(1, @settings.text(model.locale, MoonBit365StepOne)),
         step(2, @settings.text(model.locale, MoonBit365StepTwo)),
       ]
+    OpenAIOAuth => []
     Glm =>
       [
         step(1, @settings.text(model.locale, GlmStepOne)),
@@ -1241,9 +1082,9 @@ fn byok_setup_guide(
   }
   @html.div(
     class="setup-guide",
-    attrs=@html.Attrs::build().hidden(model.ready),
+    attrs=@html.Attrs::build().hidden(model.ready || steps.is_empty()),
     [
-      if provider is MoonBit365 {
+      if provider is (MoonBit365 | OpenAIOAuth) {
         @html.nothing
       } else {
         @html.p(@settings.text(model.locale, OwnProviderDescription))
@@ -1298,9 +1139,9 @@ fn api_settings_rows(
   }
   let settings_loaded = model.loaded
   let rows : Array[@html.Html] = [
-    // Keep row positions stable: conditional removal can reuse a URL input
-    // as the password input and retain its browser-owned value.
-    byok_setup_guide(dispatch, model),
+    // Put the provider selector first so the Engine tab never looks bound to a
+    // single default backend, and keep row positions stable so conditional
+    // removal never reuses the URL input as the password input.
     @ui.form_row(
       @settings.text(model.locale, ApiEndpoint),
       [
@@ -1314,6 +1155,7 @@ fn api_settings_rows(
               label=@settings.text(model.locale, DeepseekOfficial),
             ),
             @select.ViewOption(value="moonbit365", label="MoonBit 365"),
+            @select.ViewOption(value="openai_oauth", label="OpenAI (ChatGPT)"),
             @select.ViewOption(
               value="glm",
               label=@settings.text(model.locale, GlmOfficial),
@@ -1332,6 +1174,7 @@ fn api_settings_rows(
       ],
       desc=provider_hint(model, model.provider),
     ),
+    byok_setup_guide(dispatch, model),
   ]
   rows.push(
     @ui.form_row(
@@ -1371,7 +1214,7 @@ fn api_settings_rows(
       Glm => Some(GlmApiKey)
       OpenRouter => Some(OpenRouterApiKey)
       Custom => Some(CustomApiKey)
-      MoonBit365 => None
+      MoonBit365 | OpenAIOAuth => None
     }
     rows.push(
       if key_label is Some(label) {
@@ -1403,6 +1246,8 @@ fn api_settings_rows(
           desc=@settings.text(model.locale, KeyStorageDescription),
           stack=true,
         )
+      } else if model.provider is OpenAIOAuth {
+        openai_oauth_account_row(dispatch, model, settings_loaded~, secondary_variant~)
       } else {
         @ui.form_row(
           @settings.text(model.locale, Account),
@@ -1454,6 +1299,182 @@ fn api_settings_rows(
     rows.append(custom_model_rows(dispatch, model, secondary_variant~))
   }
   rows
+}
+
+///|
+fn openai_oauth_account_row(
+  dispatch : @cmd.Emit[Msg],
+  model : ApiSettingsInput,
+  settings_loaded~ : Bool,
+  secondary_variant~ : @rui.ButtonVariant,
+) -> @html.Html {
+  let oauth = model.openai_oauth
+  let signed_in = oauth.signed_in || model.key_saved
+  let controls : Array[@html.Html] = []
+  if oauth.login_in_progress {
+    controls.push(
+      @html.span(
+        class="form-row-description",
+        @settings.text(model.locale, FinishSignIn),
+      ),
+    )
+    let action_buttons : Array[@html.Html] = []
+    if oauth.authorize_url is Some(url) {
+      action_buttons.push(
+        @ui.button_link(
+          variant=Secondary,
+          class="setting-link",
+          href=url,
+          target=Blank,
+          rel="noopener noreferrer",
+          escape=true,
+          attrs=@html.Attrs::build().on_click(event => {
+            if model.is_desktop {
+              event.prevent_default()
+              open_external_link(dispatch, url)
+            } else {
+              @cmd.none
+            }
+          }),
+          [
+            icon(icon_link_external),
+            @html.span(@settings.text(model.locale, Open)),
+          ],
+        ),
+      )
+    }
+    action_buttons.push(
+      @ui.button(
+        variant=Secondary,
+        disabled=oauth.busy,
+        on_click=dispatch(OpenAIOAuthCancelSignIn),
+        @settings.text(model.locale, CancelSignIn),
+      ),
+    )
+    controls.push(@html.div(class="api-key-buttons", action_buttons))
+    controls.push(
+      @html.input(
+        class="setting-input field-surface",
+        input_type=@html.InputType::Text,
+        value=model.openai_oauth_callback_input,
+        placeholder=@settings.text(model.locale, OpenAIOAuthCallbackPlaceholder),
+        on_input=dispatch.map(value => OpenAIOAuthCallbackInputChanged(value)),
+        attrs=@html.Attrs::build()
+          .aria_label(
+            @settings.text(model.locale, OpenAIOAuthCallbackPlaceholder),
+          )
+          .data_set("openai-oauth-callback", "")
+          .data_set("focus-owner", "")
+          .on_keydown(event => {
+            if event.key() == "Enter" && !event.is_composing() {
+              event.prevent_default()
+              dispatch(OpenAIOAuthSubmitCallback)
+            } else {
+              @cmd.none
+            }
+          })
+          .disabled(oauth.busy),
+      ),
+    )
+    controls.push(
+      @html.div(class="api-key-buttons", [
+        @ui.button(
+          variant=Primary,
+          disabled=oauth.busy || model.openai_oauth_callback_input.is_blank(),
+          on_click=dispatch(OpenAIOAuthSubmitCallback),
+          attrs=@html.Attrs::build().data_set(
+            "openai-oauth-action", "submit-callback",
+          ),
+          @settings.text(model.locale, OpenAIOAuthSubmitCallback),
+        ),
+      ]),
+    )
+  } else if signed_in {
+    let identity = match (oauth.email, oauth.plan_type, oauth.account_id) {
+      (Some(email), Some(plan), _) => "\{email} (\{plan})"
+      (Some(email), None, _) => email
+      (None, Some(plan), Some(account_id)) => "\{account_id} (\{plan})"
+      (None, None, Some(account_id)) => account_id
+      _ => @settings.text(model.locale, SignedIn)
+    }
+    controls.push(
+      @html.span(
+        class="form-row-description",
+        attrs=@html.Attrs::build().data_set("openai-oauth-identity", ""),
+        identity,
+      ),
+    )
+    if oauth.models.is_empty() && oauth.models_error is None {
+      controls.push(
+        @html.span(
+          class="form-row-description",
+          @settings.text(model.locale, OpenAIOAuthNoModels),
+        ),
+      )
+    }
+    let buttons : Array[@html.Html] = []
+    if oauth.models.is_empty() || oauth.models_error is Some(_) {
+      buttons.push(
+        @ui.button(
+          variant=Secondary,
+          disabled=!settings_loaded || oauth.busy,
+          on_click=dispatch(OpenAIOAuthRefreshModels),
+          attrs=@html.Attrs::build().data_set(
+            "openai-oauth-action", "retry-models",
+          ),
+          @settings.text(model.locale, OpenAIOAuthRetryModels),
+        ),
+      )
+    }
+    buttons.push(
+      connection_test_button(dispatch, model, compact=false, secondary_variant~),
+    )
+    buttons.push(
+      @ui.button(
+        variant=Secondary,
+        disabled=!settings_loaded || oauth.busy,
+        on_click=dispatch(OpenAIOAuthSignOut),
+        attrs=@html.Attrs::build().data_set("openai-oauth-action", "sign-out"),
+        @settings.text(model.locale, SignOut),
+      ),
+    )
+    controls.push(
+      @html.div(class="api-key-actions", [
+        connection_probe_status_line(model),
+        @html.div(class="api-key-buttons", buttons),
+      ]),
+    )
+  } else {
+    controls.push(
+      @html.span(
+        class="form-row-description",
+        @settings.text(model.locale, OpenAIOAuthSignedOut),
+      ),
+    )
+    controls.push(
+      @html.div(class="api-key-buttons", [
+        @ui.button(
+          variant=Primary,
+          disabled=!settings_loaded || oauth.busy,
+          on_click=dispatch(OpenAIOAuthStartSignIn),
+          attrs=@html.Attrs::build().data_set("openai-oauth-action", "sign-in"),
+          @settings.text(model.locale, SignInChatGPT),
+        ),
+      ]),
+    )
+  }
+  if oauth.last_error is Some(err) && !err.is_blank() {
+    controls.push(@html.span(class="form-row-description is-invalid", err))
+  }
+  if oauth.models_error is Some(err) && !err.is_blank() {
+    controls.push(@html.span(class="form-row-description is-invalid", err))
+  }
+  @ui.form_row(
+    @settings.text(model.locale, Account),
+    controls,
+    desc=@settings.text(model.locale, OpenAIOAuthAccountDescription),
+    stack=true,
+  )
 }
 
 ///|
@@ -2201,13 +2222,6 @@ fn Model::terminal_panel_visible(self : Model) -> Bool {
     !self.cloud_selected() ||
     self.cloud_identity() is Some(_) ||
     self.cloud_draft_identity() is Some(_)
-  ) &&
-  (
-    self.screen is Chat ||
-    (
-      self.screen is Codex &&
-      self.codex.active_placement(self.focused) is Some(_)
-    )
   )
 }
 
@@ -2298,271 +2312,233 @@ fn view(
   transcript_html : @html.Html,
   right_panel_html : @html.Html,
   composer_html : @html.Html,
-  codex_composer_html : @html.Html,
   sidebar_html : @html.Html,
   shell_overlays : (@html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
   native_sidebar~ : Bool = false,
 ) -> @html.Html {
   let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
-  let codex_emit = dispatch.map(msg => Codex(channel=model.focused, msg))
   // Until the relay session and its device exist, the console frame —
   // sidebar, composer, overlays — stays unbuilt and inert Local cannot
   // receive UI work.
   let host_gated = model.is_console_gated() && !model.cloud_selected()
   let file_panel_visible = model.file_panel_visible()
   let terminal_panel_visible = model.terminal_panel_visible()
-  let codex_actions : @codex.PageActions = {
-    toggle_terminal,
-    conversation_heading: (title, tooltip, workspace) => {
-      model.conversation_heading(model.focused, title, tooltip, workspace)
-    },
-    transcript: transcript_html,
-    composer: codex_composer_html,
-  }
-  let header = match model.screen {
-    Chat =>
-      if host_gated || model.cloud_selected() {
-        [
-          @html.h1(
-            class="topbar-title",
-            if host_gated {
-              "MoonBit 365"
-            } else {
-              model.cloud_title()
-            },
-          ),
-          if model.cloud_selected() &&
-            model.cloud_display_status() is Some(status) {
-            run_indicator(
-              status,
-              status is (Starting | Running | Step(_)),
-              locale=model.locale,
-            )
-          } else {
-            @html.nothing
-          },
-          if model.cloud_identity() is Some(_) {
-            @html.button(
-              class="panel-toggle",
-              title=shell_text(model.locale, ExportConversation),
-              on_click=dispatch(OpenCloudExport),
-              icon(icon_chat_export),
-            )
-          } else {
-            @html.nothing
-          },
-          if !model.narrow &&
-            model.account is Some(_) &&
-            !model.cloud_archived() &&
-            (
-              model.cloud_identity() is Some(_) ||
-              model.cloud_draft_identity() is Some(_)
-            ) {
-            model.terminal_toggle(toggle_terminal)
-          } else {
-            @html.nothing
-          },
-          if model.cloud_identity() is Some(_) {
-            @conversation_overview.toggle(
-              locale=model.locale,
-              model.overview_open,
-              dispatch(ToggleOverview),
-            )
-          } else {
-            @html.nothing
-          },
-        ]
+  let header = if host_gated || model.cloud_selected() {
+    [
+      @html.h1(
+        class="topbar-title",
+        if host_gated {
+          "MoonBit 365"
+        } else {
+          model.cloud_title()
+        },
+      ),
+      if model.cloud_selected() && model.cloud_display_status() is Some(status) {
+        run_indicator(
+          status,
+          status is (Starting | Running | Step(_)),
+          locale=model.locale,
+        )
       } else {
-        match model.chat_column() {
-          Transcript(conversation=conv, ..) =>
-            conversation_header(dispatch, toggle_terminal, model, conv)
-          _ => {
-            let title = model.selected_conversation_title()
-            let selected = model.conversation_selection()
-            let items = model.conversation_heading(
-              selected.map_or(model.focused, selected => selected.channel),
-              title,
-              title,
-              selected.map(selected => selected.workspace),
-            )
-            items.push(model.conversation_export_button(dispatch))
-            items
-          }
-        }
+        @html.nothing
+      },
+      if model.cloud_identity() is Some(_) {
+        @html.button(
+          class="panel-toggle",
+          title=shell_text(model.locale, ExportConversation),
+          on_click=dispatch(OpenCloudExport),
+          icon(icon_chat_export),
+        )
+      } else {
+        @html.nothing
+      },
+      if !model.narrow &&
+        model.account is Some(_) &&
+        !model.cloud_archived() &&
+        (
+          model.cloud_identity() is Some(_) ||
+          model.cloud_draft_identity() is Some(_)
+        ) {
+        model.terminal_toggle(toggle_terminal)
+      } else {
+        @html.nothing
+      },
+      if model.cloud_identity() is Some(_) {
+        @conversation_overview.toggle(
+          locale=model.locale,
+          model.overview_open,
+          dispatch(ToggleOverview),
+        )
+      } else {
+        @html.nothing
+      },
+    ]
+  } else {
+    match model.chat_column() {
+      Transcript(conversation=conv, ..) =>
+        conversation_header(dispatch, toggle_terminal, model, conv)
+      _ => {
+        let title = model.selected_conversation_title()
+        let selected = model.conversation_selection()
+        let items = model.conversation_heading(
+          selected.map_or(model.focused, selected => selected.channel),
+          title,
+          title,
+          selected.map(selected => selected.workspace),
+        )
+        items.push(model.conversation_export_button(dispatch))
+        items
       }
-    Codex =>
-      model.codex.header(
-        locale=model.locale,
-        model.focused,
-        terminal_open=terminal_panel_visible,
-        narrow=model.narrow,
-        codex_actions,
-      )
+    }
   }
   if @interop.is_native_ssh(model.focused) {
     header.insert(0, ssh_context(dispatch, model))
   }
-  let content = match model.screen {
-    // `Model::chat_column` is the one fork that decides what the conversation
-    // column is; the transcript component's lifetime follows the same value.
-    Chat =>
-      if host_gated {
+  let content = if host_gated {
+    [
+      console_gate_view(
+        locale=model.locale,
+        dispatch,
+        model.console,
+        account_error=model.account_controls.error.map(failure => {
+          failure.text(model.locale)
+        }),
+        host_incompatible=model.host_incompatible(),
+      ),
+    ]
+  } else {
+    match model.chat_column() {
+      CloudTranscript(..) =>
         [
-          console_gate_view(
+          transcript_html,
+          if model.cloud_identity() is Some(@interop.Cloud(account~, session~)) &&
+            model.cloud.conversations.get(session) is Some(conversation) &&
+            conversation.control
+            is Some({ status: Running, active_task_id: Some(task), .. }) {
+            conversation.questions.view(
+              session,
+              model.locale,
+              true,
+              dispatch.map(msg => CloudQuestions(account~, session~, task~, msg)),
+            )
+          } else {
+            @html.nothing
+          },
+          if model.cloud_archived() &&
+            model.cloud_identity() is Some(@interop.Cloud(account~, session~)) {
+            archived_read_only_view(
+              locale=model.locale,
+              dispatch(
+                CloudAction(
+                  @cloud.Edit(account~, session~, edit=Archive(false)),
+                ),
+              ),
+              disabled=model.cloud.metadata_saves.contains(session),
+            )
+          } else {
+            composer_html
+          },
+          if model.overview_open &&
+            model.cloud_identity() is Some(owner) &&
+            model.file_panel.owner == Some(owner) {
+            let workspace = model.file_panel.overview_changes(model.locale)
+            let attached = @session_changes.summary(
+              locale=model.locale,
+              owner,
+              None,
+              model.changes,
+            )
+            @conversation_overview.view(
+              locale=model.locale,
+              model.overview,
+              changes=match attached {
+                None => workspace
+                Some(summary) =>
+                  Some({
+                    summary: match workspace {
+                      Some(w) if !w.summary.is_empty() =>
+                        w.summary + " · " + summary
+                      _ => summary
+                    },
+                    rows: () => {
+                      workspace.map_or([], w => (w.rows)()) +
+                      @session_changes.rows(
+                        locale=model.locale,
+                        owner,
+                        None,
+                        model.changes,
+                        dispatch.map(msg => Changes(msg)),
+                      )
+                    },
+                  })
+              },
+              dispatch.map(msg => Overview(msg)),
+            )
+          } else {
+            @html.nothing
+          },
+        ]
+      CloudHome => [cloud_home_view(dispatch, model)]
+      LoadFailed(message~, retry~) =>
+        [
+          conversation_load_failed_view(
             locale=model.locale,
             dispatch,
-            model.console,
-            account_error=model.account_controls.error.map(failure => {
-              failure.text(model.locale)
-            }),
-            host_incompatible=model.host_incompatible(),
+            message,
+            retry~,
           ),
         ]
-      } else {
-        match model.chat_column() {
-          CloudTranscript(..) =>
-            [
-              transcript_html,
-              if model.cloud_identity()
-                is Some(@interop.Cloud(account~, session~)) &&
-                model.cloud.conversations.get(session) is Some(conversation) &&
-                conversation.control
-                is Some({ status: Running, active_task_id: Some(task), .. }) {
-                conversation.questions.view(
-                  session,
-                  model.locale,
-                  true,
-                  dispatch.map(msg => {
-                    CloudQuestions(account~, session~, task~, msg)
-                  }),
+      Loading => [conversation_loading_view(locale=model.locale)]
+      Onboarding => [onboarding_view(dispatch, model)]
+      Transcript(conversation=conv, ..) =>
+        [
+          transcript_html,
+          if model.device_state(conv.device) is Some(device) &&
+            !conv.is_archived_read_only() {
+            device.questions.view(
+              conv.session_id,
+              model.locale,
+              device.bridge is Connected,
+              dispatch.map(msg => {
+                UserQuestions(
+                  channel=conv.device,
+                  connection_generation=device.connection_generation,
+                  msg,
                 )
-              } else {
-                @html.nothing
-              },
-              if model.cloud_archived() &&
-                model.cloud_identity()
-                is Some(@interop.Cloud(account~, session~)) {
-                archived_read_only_view(
-                  locale=model.locale,
-                  dispatch(
-                    CloudAction(
-                      @cloud.Edit(account~, session~, edit=Archive(false)),
-                    ),
-                  ),
-                  disabled=model.cloud.metadata_saves.contains(session),
-                )
-              } else {
-                composer_html
-              },
-              if model.overview_open &&
-                model.cloud_identity() is Some(owner) &&
-                model.file_panel.owner == Some(owner) {
-                let workspace = model.file_panel.overview_changes(model.locale)
-                let attached = @session_changes.summary(
-                  locale=model.locale,
-                  owner,
-                  None,
-                  model.changes,
-                )
-                @conversation_overview.view(
-                  locale=model.locale,
-                  model.overview,
-                  changes=match attached {
-                    None => workspace
-                    Some(summary) =>
-                      Some({
-                        summary: match workspace {
-                          Some(w) if !w.summary.is_empty() =>
-                            w.summary + " · " + summary
-                          _ => summary
-                        },
-                        rows: () => {
-                          workspace.map_or([], w => (w.rows)()) +
-                          @session_changes.rows(
-                            locale=model.locale,
-                            owner,
-                            None,
-                            model.changes,
-                            dispatch.map(msg => Changes(msg)),
-                          )
-                        },
-                      })
-                  },
-                  dispatch.map(msg => Overview(msg)),
-                )
-              } else {
-                @html.nothing
-              },
-            ]
-          CloudHome => [cloud_home_view(dispatch, model)]
-          LoadFailed(message~, retry~) =>
-            [
-              conversation_load_failed_view(
-                locale=model.locale,
-                dispatch,
-                message,
-                retry~,
-              ),
-            ]
-          Loading => [conversation_loading_view(locale=model.locale)]
-          Onboarding => [onboarding_view(dispatch, model)]
-          Transcript(conversation=conv, ..) =>
-            [
-              transcript_html,
-              if model.device_state(conv.device) is Some(device) &&
-                !conv.is_archived_read_only() {
-                device.questions.view(
-                  conv.session_id,
-                  model.locale,
-                  device.bridge is Connected,
-                  dispatch.map(msg => {
-                    UserQuestions(
-                      channel=conv.device,
-                      connection_generation=device.connection_generation,
-                      msg,
-                    )
-                  }),
-                )
-              } else {
-                @html.div(class="user-question-region", @html.nothing)
-              },
-              if conv.is_archived_read_only() {
-                archived_read_only_view(
-                  locale=model.locale,
-                  dispatch(UnarchiveSession(conv.device, conv.session_id)),
-                )
-              } else if model.scheduled_session_read_only(conv) {
-                @html.div(class="composer archived-read-only", [
-                  @html.div(class="archived-read-only-bar", [
-                    @html.span(
-                      class="archived-read-only-text",
-                      shell_text(model.locale, ScheduleReadOnly),
-                    ),
-                    @html.button(
-                      class="archived-read-only-restore",
-                      on_click=dispatch(OpenSchedules),
-                      shell_text(model.locale, ViewTask),
-                    ),
-                  ]),
-                ])
-              } else {
-                composer_html
-              },
-              if model.overview_open {
-                overview_view(dispatch, model, conv)
-              } else {
-                @html.nothing
-              },
-            ]
-        }
-      }
-    Codex => {
-      let page = [codex_actions.transcript, codex_actions.composer]
-      if model.new_chat_project() is Err(message) {
-        page.push(@html.div(class="notice error", [@html.text(message)]))
-      }
-      page
+              }),
+            )
+          } else {
+            @html.div(class="user-question-region", @html.nothing)
+          },
+          if conv.is_archived_read_only() {
+            archived_read_only_view(
+              locale=model.locale,
+              dispatch(UnarchiveSession(conv.device, conv.session_id)),
+            )
+          } else if model.scheduled_session_read_only(conv) {
+            @html.div(class="composer archived-read-only", [
+              @html.div(class="archived-read-only-bar", [
+                @html.span(
+                  class="archived-read-only-text",
+                  shell_text(model.locale, ScheduleReadOnly),
+                ),
+                @html.button(
+                  class="archived-read-only-restore",
+                  on_click=dispatch(OpenSchedules),
+                  shell_text(model.locale, ViewTask),
+                ),
+              ]),
+            ])
+          } else {
+            composer_html
+          },
+          if model.overview_open {
+            overview_view(dispatch, model, conv)
+          } else {
+            @html.nothing
+          },
+        ]
     }
   }
   // An incompatible host can drive no page. Show why wherever the page is,
@@ -2584,7 +2560,7 @@ fn view(
   }
   // The app is `sidebar | content`; `content` itself splits into the
   // conversation (left) and the editor (right) as two independent parts, so
-  // either side can be swapped out later. Files open over an OpenSeek or Codex
+  // either side can be swapped out later. Files open over an OpenSeek
   // conversation with a real workspace; on the other pages the editor column
   // (and its viewer host) stays rendered so the attached viewer is never torn
   // down.
@@ -2610,32 +2586,20 @@ fn view(
   }
   let page_content = [
     @html.div(
-      class=if model.screen is Codex { "topbar codex-topbar" } else { "topbar" },
+      class="topbar",
       header,
     ),
     ..content,
   ]
-  let panel_available = (
-      !model.cloud_selected() || file_ctx(model).cloud_files is Some(_)
-    ) &&
-    (
-      model.screen is Chat ||
-      (
-        file_ctx(model).placement is Some(placement) &&
-        placement.checkout_root() is Some(_)
-      )
-    )
+  let panel_available = !model.cloud_selected() ||
+    file_ctx(model).cloud_files is Some(_)
   let panel_toggle_visible = if model.cloud_selected() {
     file_ctx(model).cloud_files is Some(_)
   } else {
-    file_panel_visible ||
-    (model.screen is Chat && model.active_conversation() is Some(_)) ||
-    (!model.narrow && model.screen is Codex)
+    file_panel_visible || model.active_conversation() is Some(_)
   }
   let panel_toggle_label = if file_panel_visible {
     shell_text(model.locale, HidePanel)
-  } else if model.screen is Codex {
-    model.codex.files_toggle_label(locale=model.locale, model.focused)
   } else {
     shell_text(model.locale, ShowPanel)
   }
@@ -2752,8 +2716,6 @@ fn view(
         confirm: dispatch(ConfirmArchiveDiscard),
       }),
     ),
-    model.codex.archive_dialog(locale=model.locale, codex_emit),
-    @codex.permission_dialog(locale=model.locale, codex_emit),
     @github.checkout_dialog(
       locale=model.locale,
       model.github,
@@ -2855,6 +2817,7 @@ fn api_setup_modal(
       let title = match model.provider {
         Deepseek => shell_text(model.locale, SetupDeepSeek)
         MoonBit365 => shell_text(model.locale, SetupMoonBit365)
+        OpenAIOAuth => shell_text(model.locale, SetupOpenAIOAuth)
         Glm => shell_text(model.locale, SetupGlm)
         OpenRouter => shell_text(model.locale, SetupOpenRouter)
         Custom => shell_text(model.locale, SetupEndpoint)
@@ -2958,44 +2921,6 @@ test "search finds a conversation once in project focus" {
   )
   let ids = searching.sidebar_component_input().search_results()
   assert_eq(ids.map(id => id.conversation()), ["desktop-test"])
-}
-
-///|
-test "Work search only finds Codex conversations from registered projects" {
-  let project = @interop.ChannelId::Local.test_resource("/work/demo")
-  let model = {
-    ..test_model(),
-    codex: @codex.State::from_thread_snapshot({
-      "thread": {
-        "id": "codex-history",
-        "projectRoot": project.path,
-        "cwd": project.path,
-        "name": "Review project history",
-        "turns": [],
-      },
-    }),
-  }
-  let attached = model.with_dev(dev => { ..dev, projects: [project], })
-  for layout in [BrowseByProject, RecentConversations] {
-    let model = {
-      ..attached,
-      display: { ..attached.display, work_sidebar_layout: layout, },
-    }
-    let (_, searching) = update(
-      test_dispatch(),
-      SessionSearch(Changed("Review project history")),
-      model,
-    )
-    let results = (model : Model) => {
-      model
-      .sidebar_component_input()
-      .search_results()
-      .map(id => id.conversation())
-    }
-    assert_eq(results(searching), ["codex-history"])
-    let detached = searching.with_dev(dev => { ..dev, projects: [], })
-    assert_eq(results(detached), [])
-  }
 }
 
 ///|

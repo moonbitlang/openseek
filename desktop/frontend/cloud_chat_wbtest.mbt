@@ -503,52 +503,6 @@ test "Cloud selection revokes a pending host snapshot's foreground intent" {
 }
 
 ///|
-test "Codex projection cannot use the remembered Cloud transcript or its capability restrictions" {
-  let model = integrated_cloud_model()
-  let codex = {
-    ..model,
-    screen: Codex,
-    codex: @codex.State::from_thread_snapshot({
-      "thread": { "id": "thread-fixture", "turns": [] },
-    }),
-  }
-  assert_false(codex.cloud_selected())
-  let without_cloud_selection = { ..codex, selected_conversation: None, }
-  assert_true(
-    codex.transcript_input() == without_cloud_selection.transcript_input(),
-  )
-  assert_true(
-    codex.transcript_slot()
-    is Some(HostTranscript(source=@transcript_component.Codex, ..)),
-  )
-  assert_true(codex.quote_screen() is Some(CodexQuote))
-  let back = { ..codex, screen: Chat, }
-  assert_true(back.transcript_slot() is Some(CloudTranscriptSlot(_)))
-}
-
-///|
-test "a roster focus change preserves remembered Cloud selection on other screens" {
-  let cloud = integrated_cloud_model()
-  for screen in [Screen::Codex] {
-    let model = {
-      ..cloud,
-      screen,
-      is_desktop: false,
-      console: empty_console_state(Some("d_on"), None),
-    }
-    let (_, reconciled) = apply_roster(
-      test_dispatch(),
-      model,
-      console_test_roster(),
-    )
-    assert_true(reconciled.cloud_identity() == cloud.cloud_identity())
-    assert_true(reconciled.screen == screen)
-    let back = { ..reconciled, screen: Chat, }
-    assert_true(back.transcript_slot() is Some(CloudTranscriptSlot(_)))
-  }
-}
-
-///|
 test "notification navigation prevents a pending Cloud creation from stealing focus" {
   let model = {
     ..running_model(),
@@ -777,7 +731,7 @@ test "the new-chat shortcut follows the visible conversation instead of the side
 }
 
 ///|
-test "managed local and Codex Chats start Cloud even when browsing Work" {
+test "managed local Chats start Cloud even when browsing Work" {
   let channel = @interop.ChannelId::Local
   let root = channel.test_resource("/app-data/workspaces")
   let managed = channel.test_resource("/app-data/workspaces/old-chat")
@@ -802,71 +756,6 @@ test "managed local and Codex Chats start Cloud even when browsing Work" {
     let (_, created) = update(test_dispatch(), NewChatRequested, covered)
     assert_true(created.cloud.creation is Some(_))
   }
-  let codex = {
-    ..model,
-    screen: Codex,
-    codex: @codex.State::from_thread_snapshot({
-      "thread": {
-        "id": "local-codex",
-        "cwd": managed.path,
-        "projectRoot": managed.path,
-        "turns": [],
-      },
-    }),
-  }
-  let (_, created) = update(test_dispatch(), NewChatRequested, codex)
-  assert_true(created.cloud.creation is Some(_))
-  for message in [OpenSetup, OpenSkills, OpenSchedules] {
-    let (_, covered) = update(test_dispatch(), message, codex)
-    let (_, created) = update(test_dispatch(), NewChatRequested, covered)
-    assert_true(created.cloud.creation is Some(_))
-  }
-}
-
-///|
-test "new-chat shortcuts create conversations in the selected Codex project" {
-  let channel = @interop.ChannelId::Local
-  let chat_root = channel.test_resource("/app-data/workspaces")
-  let managed = channel.test_resource("/app-data/workspaces/old-chat")
-  let ordinary = channel.test_resource("/work/previous-project")
-  let project = channel.test_resource("/work/codex-project")
-  let actual : Array[@common.Uri] = []
-  for previous in [managed, ordinary] {
-    let model = test_model().with_dev(dev => {
-      ..dev,
-      projects: [previous, project],
-      active_project: Some(previous),
-      chat_root: Some(Ok(chat_root)),
-    })
-    let model = model.replace_conversation({
-      ..model.active(),
-      workspace: Project(root=previous),
-    })
-    let model = {
-      ..model,
-      screen: Codex,
-      sidebar_mode: WorkMode,
-      codex: @codex.State::from_thread_snapshot({
-        "thread": {
-          "id": "codex-work",
-          "cwd": project.path,
-          "projectRoot": project.path,
-          "turns": [],
-        },
-      }),
-    }
-    let (_, settings) = update(test_dispatch(), OpenSetup, model)
-    for selected in [model, settings] {
-      let (_, requested) = update(test_dispatch(), NewChatRequested, selected)
-      let (_, created) = update(
-        test_dispatch(),
-        SessionRotated({ channel, session: "new-work", }),
-        requested,
-      )
-      actual.push(created.active().project())
-    }
-  }
-  assert_eq(actual, [project, project, project, project])
 }
 
 ///|

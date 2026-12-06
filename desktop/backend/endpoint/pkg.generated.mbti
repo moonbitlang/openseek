@@ -4,7 +4,6 @@ package "openseek_desktop/backend/endpoint"
 import {
   "moonbitlang/core/json",
   "openseek_desktop/commands",
-  "openseek_desktop/protocol",
 }
 
 // Values
@@ -14,8 +13,6 @@ import {
 // Types and methods
 type Endpoint
 pub fn[Payload : @json.FromJson, Reply : @json.ToJson] Endpoint::Endpoint(@commands.Command[Payload, Reply], async (Payload) -> Reply) -> Self
-pub fn[Payload : @json.FromJson, Reply : @json.ToJson] Endpoint::codex(@commands.Command[Payload, @protocol.CodexCommandReply[Reply]], async (Payload) -> Reply) -> Self
-pub fn[Payload : @json.FromJson, Reply : @json.ToJson] Endpoint::codex_sync(@commands.Command[Payload, @protocol.CodexCommandReply[Reply]], (Payload) -> Reply raise) -> Self
 pub async fn Endpoint::invoke(Self, @json.Json) -> @json.Json
 pub fn Endpoint::name(Self) -> String
 pub fn[Payload : @json.FromJson, Reply : @json.ToJson] Endpoint::sync(@commands.Command[Payload, Reply], (Payload) -> Reply raise) -> Self
