@@ -134,7 +134,9 @@ pub async fn BuiltinSkills::sync(
       }
   }
   let before = try {
-    recover_pending_changes(library_dir)
+    if recover_pending_changes(library_dir) && on_changed is Some(callback) {
+      callback()
+    }
     installed_skills(library_dir~)
   } catch {
     error => {

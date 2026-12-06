@@ -217,7 +217,7 @@ async fn install_skill_impl(
   }
   with_library_lock(library_dir, () => {
     let root : SkillLibrary = { root: Path(library_dir), }
-    root.recover_all()
+    ignore(root.recover_all())
     let location = root.locate(slug)
     let library = location.library
     let target = library.target(slug)
@@ -360,7 +360,7 @@ pub async fn uninstall_skill(
   guard valid_slug(id) else { raise SkillsError("invalid skill id: \{id}") }
   guard with_existing_library_lock(library_dir, () => {
       let library : SkillLibrary = { root: Path(library_dir), }
-      library.recover_all()
+      ignore(library.recover_all())
       let location = library.locate(id)
       let target = location.library.target(id)
       guard @fs.exists(target) else {
@@ -398,7 +398,7 @@ pub async fn set_skill_enabled(
   let library_dir = resolve_library_dir(library_dir)
   guard with_existing_library_lock(library_dir, () => {
       let library : SkillLibrary = { root: Path(library_dir), }
-      library.recover_all()
+      ignore(library.recover_all())
       let location = library.locate(id)
       let entry = if location.library.has_directory_skill(id) {
         id

@@ -272,9 +272,7 @@ async test "library aliases share a lock and missing-library reads create no sto
   // bounded wait, while a writer waits until release.
   library_lock.acquire()
   let mut locked = true
-  defer (if locked {
-    library_lock.release()
-  })
+  defer (if locked { library_lock.release() })
   let (listed_count, preview) = @async.with_timeout(2000, () => {
     (
       installed_skills(library_dir="\{lib}/.").length(),
@@ -378,12 +376,56 @@ async test "startup sync recovers parked backups before checking for upgrades" {
       create_mode=CreateOrTruncate,
     )
     let builtins = test_builtins([widget_identity()])
-    assert_eq(builtins.sync(registry=base, library_dir=lib), 1)
+    let mut notifications = 0
+    assert_eq(
+      builtins.sync(registry=base, library_dir=lib, on_changed=() => {
+        notifications += 1
+      }),
+      1,
+    )
+    // One notification for restoring the parked backup, one for the v2 upgrade.
+    assert_eq(notifications, 2)
     assert_true(builtins.errors().is_empty())
     guard installed_skills(library_dir=lib) is [updated] else {
       fail("expected recovered and upgraded built-in skill")
     }
     assert_eq(updated.source, Some("acme/widget@2.0.0"))
+    assert_false(@fs.exists("\{lib}/.backup/acme-widget"))
+
+    // Cleaning stale `.staging` alone does not trigger `on_changed`.
+    @fs.mkdir("\{lib}/.staging/acme-widget", recursive=true)
+    @fs.write_text(
+      "\{lib}/.staging/acme-widget/SKILL.md",
+      "incomplete",
+      create_mode=CreateOrTruncate,
+    )
+    let mut cleanup_notifications = 0
+    assert_eq(
+      builtins.sync(registry=base, library_dir=lib, on_changed=() => {
+        cleanup_notifications += 1
+      }),
+      0,
+    )
+    assert_eq(cleanup_notifications, 0)
+    assert_false(@fs.exists("\{lib}/.staging/acme-widget"))
+
+    // Restoring a parked backup whose version already matches the catalog
+    // still notifies readers without counting as a new install.
+    @fs.mkdir("\{lib}/.backup", recursive=true, allow_existing=true)
+    @fs.rename(
+      "\{lib}/acme-widget",
+      "\{lib}/.backup/acme-widget",
+      replace=false,
+    )
+    let mut restore_notifications = 0
+    assert_eq(
+      builtins.sync(registry=base, library_dir=lib, on_changed=() => {
+        restore_notifications += 1
+      }),
+      0,
+    )
+    assert_eq(restore_notifications, 1)
+    assert_true(@fs.exists("\{lib}/acme-widget/SKILL.md"))
     assert_false(@fs.exists("\{lib}/.backup/acme-widget"))
   }
 }

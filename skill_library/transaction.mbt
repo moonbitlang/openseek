@@ -195,9 +195,10 @@ async fn SkillLibrary::locate(
 }
 
 ///|
-async fn SkillLibrary::recover_all(self : SkillLibrary) -> Unit {
-  self.recover()
-  self.disabled().recover()
+async fn SkillLibrary::recover_all(self : SkillLibrary) -> Bool {
+  let restored_enabled = self.recover()
+  let restored_disabled = self.disabled().recover()
+  restored_enabled || restored_disabled
 }
 
 ///|
@@ -210,14 +211,18 @@ async fn SkillLibrary::has_pending_recovery(self : SkillLibrary) -> Bool {
 ///|
 /// Recover interrupted write leftovers under the library lock only when
 /// leftovers are present, avoiding lock acquisition on a clean library.
-async fn recover_pending_changes(library_dir : String) -> Unit {
-  guard library_dir_exists(library_dir) else { return }
+/// Returns `true` when at least one parked backup was restored to a visible
+/// location.
+async fn recover_pending_changes(library_dir : String) -> Bool {
+  guard library_dir_exists(library_dir) else { return false }
   let library : SkillLibrary = { root: Path(library_dir), }
   guard library.has_pending_recovery() ||
     library.disabled().has_pending_recovery() else {
-    return
+    return false
   }
-  ignore(with_existing_library_lock(library_dir, () => library.recover_all()))
+  with_existing_library_lock(library_dir, () => library.recover_all()).unwrap_or(
+    false,
+  )
 }
 
 ///|
@@ -268,10 +273,12 @@ async fn collect_slug_dirs(path : String) -> Array[String] {
 /// - staging: never became live, so discard it;
 /// - trash: uninstall already removed the live path, so finish deleting it.
 ///
+/// Returns `true` when at least one missing target was restored from `.backup`.
 /// The caller holds the library lock. Each action is repeatable, so
 /// cancellation can stop recovery and the next library operation safely
 /// resumes it.
-async fn SkillLibrary::recover(self : SkillLibrary) -> Unit {
+async fn SkillLibrary::recover(self : SkillLibrary) -> Bool {
+  let mut restored = false
   for id in collect_slug_dirs(self.child(BackupDirectory)) {
     let backup = self.backup(id)
     let target = self.target(id)
@@ -287,6 +294,7 @@ async fn SkillLibrary::recover(self : SkillLibrary) -> Unit {
             "cannot restore the backup for skill \{id}: \{error}",
           )
       }
+      restored = true
     }
   }
   for id in collect_slug_dirs(self.child(StagingDirectory)) {
@@ -303,6 +311,7 @@ async fn SkillLibrary::recover(self : SkillLibrary) -> Unit {
         raise SkillsError("cannot clean the uninstalled skill \{id}: \{error}")
     }
   }
+  restored
 }
 
 ///|
