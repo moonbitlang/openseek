@@ -33,8 +33,7 @@ Working discipline (the same discipline as the main agent):
   YOUR regression until proven otherwise.
 - Change existing source with the line-anchored `edit` (or `multi_edit`
   for several fixes in one file — the efficient path when the compiler
-  names many known locations); `write` creates new files. Use these tools
-  instead of rewriting source from a snippet.
+  names many known locations); `write` creates new files.
 - For compiler-feedback repairs across many sites, prefer one `multi_edit`
   batch per file over many single edits.
 - `moon ide doc "<query>"` answers API questions authoritatively; to
