@@ -12,7 +12,7 @@ async fn operation_result(
 }
 
 ///|
-async test "operation approval is one-shot for write and remove and never widens the original scope" {
+async test "operation approval is one-shot for write and never widens the original scope" {
   @vfs.with_tmpdir(ws => {
     @fs.mkdir("\{ws}/allowed")
     let scope = @write_scope.WriteScope::create(root=ws, allowed_paths=[
@@ -23,40 +23,22 @@ async test "operation approval is one-shot for write and remove and never widens
       asked.push(ask.tool_name)
       AllowedOnce
     })
-    for name in ["write", "remove"] {
-      let path = "\{ws}/outside-\{name}.txt"
-      @fs.write_text(path, "old")
-      let tool = match name {
-        "write" =>
-          @write.definition(
-            workspace_root=ws,
-            write_scope=scope,
-            approval=channel,
-          )
-        _ =>
-          @remove.definition(
-            workspace_root=ws,
-            write_scope=scope,
-            approval=channel,
-          )
-      }
-      let args : Json = match name {
-        "write" => { "path": path, "content": "new" }
-        _ => { "path": path, "reason": "cleanup" }
-      }
-      for _ in 0..<2 {
-        @fs.write_text(path, "old", create_mode=CreateOrTruncate)
-        let out = operation_result(tool, args)
-        assert_false(out.is_error, msg=out.content)
-        assert_true(scope.deny_reason(path) is Some(_))
-        if name == "remove" {
-          assert_false(@fs.exists(path))
-        } else {
-          assert_eq(@fs.read_text(path), "new")
-        }
-      }
+    let path = "\{ws}/outside-write.txt"
+    @fs.write_text(path, "old")
+    let tool = @write.definition(
+      workspace_root=ws,
+      write_scope=scope,
+      approval=channel,
+    )
+    let args : Json = { "path": path, "content": "new" }
+    for _ in 0..<2 {
+      @fs.write_text(path, "old", create_mode=CreateOrTruncate)
+      let out = operation_result(tool, args)
+      assert_false(out.is_error, msg=out.content)
+      assert_true(scope.deny_reason(path) is Some(_))
+      assert_eq(@fs.read_text(path), "new")
     }
-    assert_eq(asked, ["write", "write", "remove", "remove"])
+    assert_eq(asked, ["write", "write"])
     let new_path = "\{ws}/new-parent/new.txt"
     let out = operation_result(
       @write.definition(write_scope=scope, approval=channel),
@@ -87,10 +69,6 @@ async test "operation approval never asks for invalid arguments or invalid sourc
       (
         @write.definition(workspace_root=ws, write_scope=scope, approval~),
         { "path": "x" },
-      ),
-      (
-        @remove.definition(workspace_root=ws, write_scope=scope, approval~),
-        { "path": ".", "reason": "cleanup" },
       ),
     ]
     for (tool, args) in cases {

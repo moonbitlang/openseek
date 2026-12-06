@@ -4,7 +4,6 @@ import {
   "moonbitlang/openseek/agent_tool",
   "moonbitlang/openseek/agent_tool/edit",
   "moonbitlang/openseek/agent_tool/multi_edit",
-  "moonbitlang/openseek/agent_tool/remove",
   "moonbitlang/openseek/agent_tool/mbtx",
   "moonbitlang/openseek/agent_tool/write",
   "moonbitlang/openseek/agent_tool/write_scope",

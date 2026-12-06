@@ -1,7 +1,7 @@
 # internal/workspace_path
 
 Lexical path helpers shared by every agent tool that has to interpret a path
-the model wrote. `write`, `edit`, `multi_edit`, `remove`, `mbtx`,
+the model wrote. `write`, `edit`, `multi_edit`, `mbtx`,
 `write_scope`, `auto_check`, `moon_check`, `sandbox`,
 `agent_subtask`, and the root CLI entry point all resolve and compare
 paths through this package,
@@ -118,7 +118,7 @@ test "parent_dir drives a terminating upward walk" {
 ## Containment
 
 `is_under_workspace_root` answers "is this path the root or below it". Write
-scopes, `remove` and the sandbox profiles gate on it, so its prefix handling
+scopes and the sandbox profiles gate on it, so its prefix handling
 matters: a sibling directory whose name merely starts with the root must not
 count.
 

@@ -180,8 +180,7 @@ pub async fn run_child(
     git_index: input.git_index,
   }
   // One provenance map across every file tool, as the main registry wires
-  // it: remove's automatic-deletion gate and edit's rebind detection only work
-  // when all four tools share the record.
+  // it, so edit's rebind detection shares the record across tools.
   let file_state = @agent_tool.FileStateMap()
   let mut post_edit_check_timeouts = 0
   let report = @agent_kind.execute_kind(
@@ -212,11 +211,6 @@ pub async fn run_child(
           write_scope~,
         ),
         @write.definition(
-          workspace_root=input.worker_root,
-          file_state~,
-          write_scope~,
-        ),
-        @remove.definition(
           workspace_root=input.worker_root,
           file_state~,
           write_scope~,

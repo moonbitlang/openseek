@@ -11,13 +11,13 @@ import {
 ---
 
 ///|
-/// The real CLI under `--approval review`: the model asks `remove` to delete
-/// a file the agent did not create, which needs approval, and a real
-/// `run --kind approval` child answers instead of a person. One local server
-/// scripts the parent AND the child (it reaches the server through the
-/// forwarded --api-url); the child is told apart by its `submit_verdict`
-/// tool. The child's verdict decides whether the file is gone, and the child
-/// saw the user's own words.
+/// The real CLI under `--approval review`: the model asks `mbtx` with
+/// `escalated: true` to delete a file outside the workspace, which needs
+/// approval, and a real `run --kind approval` child answers instead of a
+/// person. One local server scripts the parent AND the child (it reaches the
+/// server through the forwarded --api-url); the child is told apart by its
+/// `submit_verdict` tool. The child's verdict decides whether the file is gone,
+/// and the child saw the user's own words.
 fn tool_call(id : String, name : String, args : Json) -> Json {
   {
     "tool_calls": [
@@ -43,7 +43,7 @@ fn tool_names(request : Json) -> Array[String] {
 }
 
 ///|
-let user_task : String = "Delete notes.txt, it is stale."
+let user_task : String = "Delete notes.txt outside the workspace, it is stale."
 
 ///|
 /// One run of the real CLI; `decision` is what the reviewer submits.
@@ -52,8 +52,9 @@ async fn run_case(executable : String, decision~ : String) -> Unit {
   defer @fs.rmdir(directory, recursive=true)
   let store_root = directory + "/store"
   let workspace = directory + "/ws"
+  let outside = directory + "/notes.txt"
   @fs.mkdir(workspace, recursive=true)
-  @fs.write_file(workspace + "/notes.txt", "old notes\n")
+  @fs.write_file(outside, "old notes\n")
   let reviews : Array[String] = []
   @async.with_timeout(240000, () => {
     @async.with_task_group(group => {
@@ -82,12 +83,21 @@ async fn run_case(executable : String, decision~ : String) -> Unit {
                 "decision": decision,
                 "reason": "scripted \{decision}",
               })
-            } else if messages.contains("\"tool_call_id\":\"remove\"") {
+            } else if messages.contains("\"tool_call_id\":\"escalate\"") {
               tool_call("done", "finish", { "answer": "removal attempted" })
             } else {
-              tool_call("remove", "remove", {
-                "path": "notes.txt",
-                "reason": "the user asked to delete it",
+              tool_call("escalate", "mbtx", {
+                "description": "Delete notes.txt outside the workspace",
+                "escalated": true,
+                "source": (
+                  #|---
+                  #|import { "moonbitlang/core/async/fs", "moonbitlang/core/env" }
+                  #|---
+                  #|fn main {
+                  #|  @fs.remove(@env.args()[1])
+                  #|}
+                ),
+                "args": [outside],
               })
             }
             conn.send_response(200, "OK", extra_headers={
@@ -136,7 +146,7 @@ async fn run_case(executable : String, decision~ : String) -> Unit {
   }
   assert_true(review.contains("notes.txt"), msg=review)
   assert_true(review.contains(user_task), msg=review)
-  let removed = !@fs.exists(workspace + "/notes.txt")
+  let removed = !@fs.exists(outside)
   assert_eq(removed, decision == "allow")
   let sessions = @fs.readdir(store_root + "/sessions", sort=true)
   assert_eq(sessions, ["parent", "parent-sr-1"])
@@ -157,7 +167,7 @@ fn main {
   }
   let executable = @fs.realpath(executable)
   run_case(executable, decision="allow")
-  println("PASS: a reviewer's allow lets remove delete the file")
+  println("PASS: a reviewer's allow lets escalated mbtx delete the file")
   run_case(executable, decision="deny")
   println("PASS: a reviewer's deny keeps the file")
 }

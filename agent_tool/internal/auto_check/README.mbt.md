@@ -1,7 +1,7 @@
 # agent_tool/internal/auto_check
 
-The guardrails that run around a write. `write`, `edit`, `multi_edit`, and
-`remove` all use this package to answer three questions about a change to
+The guardrails that run around a write. `write`, `edit`, and `multi_edit`
+all use this package to answer three questions about a change to
 MoonBit source:
 
 1. **Does the candidate content even parse?** — `gate_paths` and

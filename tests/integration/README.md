@@ -39,11 +39,11 @@ step is held until the instruction is posted, and its next model request must
 carry it.
 
 `tests/integration/approval_review.mbtx` (also under `just test-subagents`)
-runs `run --approval review`: the model asks `remove` to delete a file the
-agent did not create, and a real `--kind approval` child answers the
-permission question. The child's `allow` deletes the file and its `deny`
-keeps it; either way it saw the user's message and its transcript records the
-verdict.
+runs `run --approval review`: the model asks `mbtx` to run an escalated snippet
+that deletes a file outside the workspace, and a real `--kind approval` child
+answers the permission question. The child's `allow` lets the snippet delete
+the file and its `deny` keeps it; either way it saw the user's message and its
+transcript records the verdict.
 
 # File artifact scripts
 

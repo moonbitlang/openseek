@@ -41,7 +41,7 @@ fn background_notice_text(snapshot : @bgjobs.BgJobSnapshot) -> String {
 /// Build the agent's standard tool registry bound to `runtime` and `scope`.
 ///
 /// The returned registry contains the built-in local tools: `image`, `edit`,
-/// `multi_edit`, `write`, `remove`, `plan`, `goal`, `mbtx`, `job_output`,
+/// `multi_edit`, `write`, `plan`, `goal`, `mbtx`, `job_output`,
 /// `job_stop`, and `finish`. Commands are `mbtx`'s job — it compiles and
 /// runs a MoonBit program that spawns processes through the shell-free
 /// `moonbitlang/async/shell` API, so there is no shell tool and no shell parsing
@@ -84,9 +84,8 @@ pub async fn build_tools(
 ) -> @agent_tool.Tools {
   let workspace_root = runtime.workspace_root()
   // One session-scoped file-state map, shared by the file-writing tools so they
-  // record which paths the agent created vs. modified this session — the record
-  // `remove` reads to tell an agent-created file (safe to delete) from a
-  // pre-existing one.
+  // coordinate access and record which paths the agent created vs. modified
+  // this session.
   let file_state = @agent_tool.FileStateMap()
   // Scratch files follow the scope. Adopted job logs use separate storage so
   // removing compiler/snippet scratch space cannot remove a user's log.
@@ -222,14 +221,6 @@ pub async fn build_tools(
       approval?=runtime.approval_channel(),
     ),
   ].map(tool => file_state.serialize(tool))
-  // Remove owns its file gate, releasing it while awaiting approval.
-  file_tools.push(
-    @remove.definition(
-      workspace_root~,
-      file_state~,
-      approval?=runtime.approval_channel(),
-    ),
-  )
   let extras = extra_tools.map(tool => {
     if tool.is_concurrent_safe() {
       tool
