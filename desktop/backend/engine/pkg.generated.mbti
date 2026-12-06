@@ -55,6 +55,10 @@ pub async fn migrate_global_store() -> Int32
 
 pub fn new_engine_actor(String, runtime_dir? : @pathx.Path, host_mcp? : @mcp.Server, skills_dir? : @pathx.Path, moonbit? : @moonbit.ToolchainSource, account_session? : () -> ProxyAccount?) -> EngineActor
 
+pub fn parse_api_route_session(String) -> String?
+
+pub fn parse_open_job_query(String) -> (String, String, Int64?)
+
 pub async fn pattern_repair_environment(EngineManager, model~ : String) -> PatternRepairEnvironment
 
 pub fn queue_run(EngineManager, @protocol.QueuePayload) -> @protocol.QueueReply raise EngineError
@@ -102,7 +106,7 @@ pub struct ConversationExport {
   html : String
   json : String
 }
-pub fn ConversationExport::ConversationExport(@viz_export.StandaloneExport, Array[@viz_export.Session]) -> Self raise
+pub fn ConversationExport::ConversationExport(@viz_export.StandaloneExport, Array[@viz_export.Session], runs? : Array[@viz_export.TrajectoryDocument]) -> Self raise
 pub async fn ConversationExport::capture(EngineManager, @protocol.SessionExportPayload, String, String) -> Self
 
 type EditReplacement
@@ -124,6 +128,15 @@ pub(all) enum EngineEvent {
 }
 
 type EngineManager
+pub async fn EngineManager::resolve_job_generation(Self, TrajectoryTarget, String, String, start_hint? : Int64) -> String?
+pub async fn EngineManager::resolve_trajectory_target(Self, @protocol.SessionTrajectoryPayload) -> TrajectoryTarget
+pub async fn EngineManager::trajectory_api_reply(Self, (String) -> TrajectoryTarget?, TrajectoryTarget?, String) -> (Int32, String, String)?
+pub async fn EngineManager::trajectory_has_session(Self, TrajectoryTarget, String) -> Bool
+pub async fn EngineManager::trajectory_job_reply_json(Self, TrajectoryTarget, String, String, start_hint? : Int64, cursor? : Int64, max_bytes? : Int32) -> String
+pub async fn EngineManager::trajectory_json(Self, TrajectoryTarget, cursor? : String, lazy_mode? : Bool, expand? : Array[String]) -> String
+pub async fn EngineManager::trajectory_session_envelope_json(Self, TrajectoryTarget, String, known_bytes? : Int64) -> String
+pub async fn EngineManager::trajectory_sessions_json(Self, TrajectoryTarget) -> String
+pub async fn EngineManager::trajectory_turn_json(Self, TrajectoryTarget, String) -> String?
 pub fn EngineManager::worktree_host(Self) -> @worktree.WorktreeHost
 
 pub(all) struct EventSink((EngineEvent) -> Unit)
@@ -165,6 +178,15 @@ pub(all) struct SettingsPatch {
   provider : String?
   providers : Map[String, @protocol.ProviderPatch]?
 }
+
+pub(all) struct TrajectoryTarget {
+  session : String
+  workspace : @pathx.Absolute
+  root : @pathx.Absolute
+  title : String
+  archived : Bool
+}
+pub fn TrajectoryTarget::in_run(Self, String) -> Bool
 
 // Type aliases
 

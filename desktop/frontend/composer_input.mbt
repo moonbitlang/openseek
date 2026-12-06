@@ -613,6 +613,14 @@ fn Model::openseek_commands(
       prompt: Some(DreamPrompt),
     },
   ]
+  if !self.cloud_selected() && self.focused is Local {
+    commands.push({
+      label: "/trace",
+      detail: shell_text(self.locale, OpenTraceTimeline),
+      command: "trace",
+      prompt: None,
+    })
+  }
   if !editing_queue {
     commands.push({
       label: "/feedback",

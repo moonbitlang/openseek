@@ -87,6 +87,7 @@ priv enum ShellMessage {
   SimplifyProject
   ShrinkApi
   DreamConsolidate
+  OpenTraceTimeline
   ContinuePrompt
   GoalPlaceholder
   EditQueuePlaceholder
@@ -673,6 +674,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "整理歷史會話，自動沉澱並精簡專案記憶（MEMORY.md）與可複用技能（Skills）"
     (Japanese, DreamConsolidate) =>
       "最近のセッションを整理し、プロジェクトメモリ（MEMORY.md）や再利用可能なスキルに定着"
+    (English, OpenTraceTimeline) =>
+      "Open this conversation's trajectory waterfall in the browser"
+    (Spanish, OpenTraceTimeline) =>
+      "Abrir la línea de tiempo de esta conversación en el navegador"
+    (SimplifiedChinese, OpenTraceTimeline) =>
+      "在浏览器中打开当前对话的轨迹瀑布图"
+    (TraditionalChinese, OpenTraceTimeline) =>
+      "在瀏覽器中開啟目前對話的軌跡瀑布圖"
+    (Japanese, OpenTraceTimeline) =>
+      "この会話のタイムラインをブラウザで開く"
     (English, ContinuePrompt) =>
       "Continue the task from the checkpoint summary. Do not redo finished work; take the next step."
     (Spanish, ContinuePrompt) =>

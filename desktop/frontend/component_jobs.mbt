@@ -10,6 +10,10 @@ fn Model::jobs_owner(self : Model) -> @jobs.Owner? {
       .bind(conv => conv.job_connection(credentials.token, session))
     return Some(Cloud(session, connection))
   }
+  if self.jobs_scope_override is Some((anchor, channel, scope)) &&
+    anchor == self.active_session {
+    return Some(Host(channel, scope))
+  }
   guard self.screen is Chat &&
     self.active_conversation() is Some(conv) &&
     conv.has_begun() else {

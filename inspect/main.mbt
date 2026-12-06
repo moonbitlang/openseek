@@ -10,6 +10,10 @@
 ///   (`?known_bytes=N` answers `{found, unchanged, events_bytes}` while the log
 ///   is still N bytes, so a `--watch` viewer can poll cheaply)
 /// - `GET /api/sessions/<key>/openseek_session-<id>.jsonl` → raw session file (header line + events)
+/// - `GET /api/sessions/<key>/jobs/<job>`         → one background job's record and a page of its output
+///   (`?start=<ms>` picks the generation that was running then, `?cursor=<byte>` reads
+///   forward from a page that was already sent)
+/// - `GET /api/trajectory/<id>`             → one run's waterfall: the root session and every sub-run it spawned
 /// - `GET /api/info`                          → `{server, version, identity}`, so a
 ///   second `inspect` can tell whether a busy port already serves its sessions
 ///
@@ -34,6 +38,7 @@ priv struct VizConfig {
   web_dir_explicit : Bool
   bundle : String
   export_path : String
+  export_format : String
   export_session : String
   // `--watch`: the served viewer re-checks the open session and the list.
   watch : Bool
@@ -56,6 +61,7 @@ fn viz_config_from_matches(matches : @argparse.Matches) -> VizConfig raise {
     web_dir,
     bundle,
     export_path,
+    export_format,
     export_session,
     idle_exit,
   ) = match matches {
@@ -68,6 +74,7 @@ fn viz_config_from_matches(matches : @argparse.Matches) -> VizConfig raise {
         "web-dir": [web_dir, ..],
         "bundle": [bundle, ..],
         "export": [export_path, ..],
+        "export-format": [export_format, ..],
         "export-session": [export_session, ..],
         "idle-exit": [idle_exit, ..],
         ..
@@ -76,9 +83,21 @@ fn viz_config_from_matches(matches : @argparse.Matches) -> VizConfig raise {
     } =>
       (
         port, host, session_root, session_root_name, web_dir, bundle, export_path,
-        export_session, idle_exit,
+        export_format, export_session, idle_exit,
       )
     _ => fail("missing parsed visualizer defaults")
+  }
+  let export_path = export_path.trim().to_owned()
+  let export_format = export_format.trim().to_owned().to_lower()
+  guard export_format is ("html" | "json") else {
+    fail("--export-format must be 'html' or 'json', got: \{export_format}")
+  }
+  guard matches.sources.get("export-format") is (Some(Default) | None) ||
+    !export_path.is_blank() else {
+    fail("--export-format requires --export")
+  }
+  guard export_path != "-" || export_format == "json" else {
+    fail("--export - requires --export-format json")
   }
   guard export_session.is_blank() || !export_path.is_blank() else {
     fail("--export-session requires --export")
@@ -108,6 +127,7 @@ fn viz_config_from_matches(matches : @argparse.Matches) -> VizConfig raise {
     web_dir_explicit: !(matches.sources.get("web-dir") is (Some(Default) | None)),
     bundle,
     export_path,
+    export_format,
     export_session: export_session.trim().to_owned(),
     watch: matches.flags.get("watch") is Some(true),
     ensure,
@@ -158,11 +178,31 @@ fn main {
     config.search_dirs,
     config.session_root_name,
   )
-  // Export mode: freeze the sessions the server would serve into one standalone
-  // HTML and exit, rather than run_forever. The exported file is decoupled from
-  // this server and from the current parser — it carries its own bundle + data.
+  // Export mode: freeze the sessions the server would serve into one artifact
+  // and exit, rather than run_forever. JSON export skips the web shell and
+  // JS bundle so CI, evals, and external pipelines can consume trajectories
+  // headlessly.
   if config.export_path != "" {
     let rows = catalog.rows()
+    if config.export_format == "json" {
+      let (json_text, run_count) = build_export_json(
+        rows,
+        export_session=config.export_session,
+      )
+      if config.export_path == "-" {
+        println(json_text)
+      } else {
+        @fs.write_text(
+          config.export_path,
+          json_text,
+          create_mode=CreateOrTruncate,
+        )
+        println(
+          "openseek viz: wrote trajectory JSON '\{config.export_path}' (\{run_count} run(s), \{json_text.length()} chars)",
+        )
+      }
+      return
+    }
     // --export-session scopes the freeze to one parent and its subagent
     // children — one run, one tidy file — instead of every session the
     // scan found.
@@ -555,53 +595,92 @@ async fn build_reply(
             404, "Not Found", "viz_app.js not found; build it with: moon build",
           )
       }
-    "/api/sessions" => session_list_reply(catalog)
     "/api/info" => info_reply(assets.identity)
-    _ =>
-      match path.strip_prefix("/api/sessions/") {
-        Some(rest) =>
-          session_path_reply(
-            catalog,
-            "\{rest}",
-            known_bytes?=known_bytes_param(request.path),
-          )
-        None => text_reply(404, "Not Found", "no route for \{path}")
+    _ => api_route_reply(catalog, request.path)
+  }
+}
+
+///|
+async fn api_route_reply(
+  catalog : SessionCatalog,
+  request_path : String,
+) -> Reply {
+  match @trajectory_service.parse_api_route(request_path) {
+    Sessions => session_list_reply(catalog)
+    Trajectory(id~, cursor~, resolve_root~, lazy_mode~, expand~, turn_id~) =>
+      trajectory_query_reply(
+        catalog,
+        id,
+        cursor?,
+        resolve_root~,
+        lazy_mode~,
+        expand~,
+        turn_id?,
+      )
+    SessionJob(key~, job_id~, start_hint~, cursor~, ..) =>
+      session_job_reply(catalog, key, job_id, start=start_hint, cursor~)
+    SessionFile(key~, name~) => session_file_reply(catalog, key, name)
+    SessionEnvelope(key~, known_bytes~) =>
+      session_envelope_by_key_reply(catalog, key, known_bytes?)
+    Unknown(path~) => text_reply(404, "Not Found", "no route for \{path}")
+  }
+}
+
+///|
+async fn lookup_catalog_session(
+  catalog : SessionCatalog,
+  key : String,
+) -> Result[SessionListRow, Reply] {
+  let row = match catalog.lookup(key) {
+    Some(found) => found
+    None => return Err(text_reply(404, "Not Found", "session file not found"))
+  }
+  guard valid_session_id(row.id) else {
+    return Err(text_reply(400, "Bad Request", "invalid session id"))
+  }
+  Ok(row)
+}
+
+///|
+async fn session_envelope_by_key_reply(
+  catalog : SessionCatalog,
+  key : String,
+  known_bytes? : Int64,
+) -> Reply {
+  match lookup_catalog_session(catalog, key) {
+    Err(reply) => reply
+    Ok(row) => session_envelope_reply(row.path, known_bytes?)
+  }
+}
+
+///|
+async fn session_file_reply(
+  catalog : SessionCatalog,
+  key : String,
+  name : String,
+) -> Reply {
+  match lookup_catalog_session(catalog, key) {
+    Err(reply) => reply
+    Ok(row) =>
+      if name == session_file_name(row.id) {
+        asset_reply(row.path, "application/x-ndjson; charset=utf-8")
+      } else {
+        text_reply(404, "Not Found", "no such session file: \{name}")
       }
   }
 }
 
 ///|
-/// Resolve `<key>` (envelope) or `<key>/<file>` (raw) after the
-/// `/api/sessions/` route prefix. A key is either legacy `<id>` for the first
-/// matching file, or an opaque key returned by `/api/sessions`. Both segments
-/// are percent-decoded — ids containing URL-reserved characters (spaces, `?`,
-/// `#`) must decode in both positions to resolve the right session. `+` stays
-/// literal, as it is in a path segment, and malformed escapes stay verbatim. The
-/// resolved path always comes from the catalog scan, never from the URL file
-/// segment.
-async fn session_path_reply(
+async fn session_job_reply(
   catalog : SessionCatalog,
-  rest : String,
-  known_bytes? : Int64,
+  key : String,
+  job_id : String,
+  start~ : Int64?,
+  cursor~ : Int64?,
 ) -> Reply {
-  let (key, file) = match rest.split_once("/") {
-    None => (@percent.decode_lossy(rest), None)
-    Some((key, file)) =>
-      (@percent.decode_lossy(key), Some(@percent.decode_lossy(file)))
-  }
-  let row = match catalog.lookup(key) {
-    Some(found) => found
-    None => return text_reply(404, "Not Found", "session file not found")
-  }
-  guard valid_session_id(row.id) else {
-    return text_reply(400, "Bad Request", "invalid session id")
-  }
-  match file {
-    None => session_envelope_reply(row.path, known_bytes?)
-    Some(name) if name == session_file_name(row.id) =>
-      asset_reply(row.path, "application/x-ndjson; charset=utf-8")
-    Some(other) =>
-      text_reply(404, "Not Found", "no such session file: \{other}")
+  match lookup_catalog_session(catalog, key) {
+    Err(reply) => reply
+    Ok(row) => job_reply(row.path, row.id, job_id, start~, cursor~)
   }
 }
 
@@ -633,22 +712,7 @@ fn valid_session_id(value : String) -> Bool {
 /// instead of resending the whole file. Session logs are append-only between
 /// compactions, and a compaction rewrites the file to a different size.
 async fn session_envelope_reply(path : String, known_bytes? : Int64) -> Reply {
-  if !@fs.exists(path) {
-    return json_reply({ "found": false })
-  }
-  if known_bytes is Some(known) && file_size(path) == known {
-    return json_reply({
-      "found": true,
-      "unchanged": true,
-      "events_bytes": Json(known.to_double()),
-    })
-  }
-  let bytes = @fs.read_binary(path)
-  json_reply({
-    "found": true,
-    "events": @utf8.decode_lossy(bytes),
-    "events_bytes": Json(bytes.length().to_double()),
-  })
+  json_reply(@trajectory_service.session_envelope_json(path, known_bytes~))
 }
 
 ///|
@@ -664,14 +728,80 @@ async fn session_list_reply(catalog : SessionCatalog) -> Reply {
 /// transport checks that map before hitting the network, so the exported file
 /// renders every session offline, with no server and no dependence on the
 /// current parser: the bundle that understands these logs ships alongside them.
+async fn run_sources_of(
+  entries : Array[(SessionListRow, String)],
+) -> Array[@viz_export.RunSource] {
+  [
+    for entry in entries => {
+      let (row, text) = entry
+      @viz_export.RunSource(
+        id=row.id,
+        store=row.root,
+        first_prompt=row.first_prompt,
+        text~,
+        jobs=read_session_job_metadata(row.path, row.id),
+      )
+    }
+  ]
+}
+
+///|
+/// Fold sessions into standalone Trajectory JSON without needing the frontend
+/// bundle or web shell. When `export_session` is given, outputs that run's
+/// single Trajectory JSON object; otherwise outputs `{schema_version, runs}`.
+async fn build_export_json(
+  rows : Array[SessionListRow],
+  export_session~ : String,
+) -> (String, Int32) {
+  if !export_session.is_empty() {
+    let target_store = match rows.search_by(row => row.id == export_session) {
+      Some(index) => rows[index].root
+      None =>
+        fail(
+          "openseek viz: no session '\{export_session}' in the scanned roots",
+        )
+    }
+    let store_entries : Array[(SessionListRow, String)] = [
+      for row in rows if row.root == target_store => {
+        (row, read_text_lossy(row.path))
+      }
+    ]
+    let sources = run_sources_of(store_entries)
+    guard @viz_export.bake_run(sources, export_session) is Some(document) else {
+      fail("openseek viz: no trajectory could be built for '\{export_session}'")
+    }
+    return (document.body, 1)
+  }
+  let entries : Array[(SessionListRow, String)] = [
+    for row in rows => (row, read_text_lossy(row.path))
+  ]
+  let runs = @viz_export.bake_runs(run_sources_of(entries))
+  let parsed_runs : Array[Json] = []
+  for run in runs {
+    parsed_runs.push(@json.parse(run.body))
+  }
+  let envelope = Json::object({
+    "schema_version": Json(1.0),
+    "runs": Json(parsed_runs),
+  })
+  (envelope.stringify(), runs.length())
+}
+
+///|
 async fn build_export_html(
   rows : Array[SessionListRow],
   shell_html : String,
   bundle_js : String,
 ) -> String {
-  let sessions : Array[@viz_export.Session] = []
-  for row in rows {
-    sessions.push(
+  // Read each file once: the session envelope and the run fold that carries it
+  // both come from the same text.
+  let texts : Array[(SessionListRow, String)] = [
+    for row in rows => (row, read_text_lossy(row.path))
+  ]
+  let (runs, roots) = @viz_export.bake_runs_with_roots(run_sources_of(texts))
+  let sessions : Array[@viz_export.Session] = [
+    for entry in texts => {
+      let (row, events) = entry
       Session(
         key=row.key,
         id=row.id,
@@ -680,11 +810,12 @@ async fn build_export_html(
         is_marker=row.is_marker,
         last_active=row.last_active.map(seconds => seconds.to_double()),
         first_prompt=row.first_prompt,
-        events=read_text_lossy(row.path),
-      ),
-    )
-  }
-  @viz_export.StandaloneExport(shell_html, bundle_js).render(sessions)
+        events~,
+        run_root?=roots.get("\{row.root}\u0000\{row.id}"),
+      )
+    }
+  ]
+  @viz_export.StandaloneExport(shell_html, bundle_js).render(sessions, runs~)
 }
 
 ///|
@@ -781,19 +912,15 @@ priv struct SessionListRow {
 
 ///|
 fn SessionListRow::to_json(self : SessionListRow) -> Json {
-  let last_active : Json = match self.last_active {
-    Some(seconds) => Json(seconds.to_double())
-    None => null
-  }
-  {
-    "key": self.key,
-    "id": self.id,
-    "root": self.root,
-    "root_label": self.root_label,
-    "is_marker": self.is_marker,
-    "last_active": last_active,
-    "first_prompt": self.first_prompt,
-  }
+  @trajectory.session_row_json(
+    key=self.key,
+    id=self.id,
+    root=self.root,
+    root_label=self.root_label,
+    is_marker=self.is_marker,
+    last_active?=self.last_active.map(seconds => seconds.to_double()),
+    first_prompt=self.first_prompt,
+  )
 }
 
 ///|
@@ -1070,6 +1197,25 @@ async fn SessionCatalog::rows(self : SessionCatalog) -> Array[SessionListRow] {
 }
 
 ///|
+/// One session file the catalog can see: its id, the store it belongs to, and
+/// its path. Built from the scan alone — unlike `rows`, nothing here opens a
+/// file, so a poller that already parsed a run pays no per-file read.
+async fn SessionCatalog::files(
+  self : SessionCatalog,
+) -> Array[(String, String, String)] {
+  let out : Array[(String, String, String)] = []
+  for root in self.roots {
+    for path in session_files_under(root.scan_path, root.recursive) {
+      guard session_id_from_file_name(path_tail(path)) is Some(id) else {
+        continue
+      }
+      out.push((id, root.path, path))
+    }
+  }
+  out
+}
+
+///|
 async fn session_files_under(path : String, recursive : Bool) -> Array[String] {
   let files : Array[String] = []
   collect_session_files(path, files, recursive)
@@ -1311,15 +1457,6 @@ async fn read_text_lossy(path : String) -> String {
 }
 
 ///|
-async fn file_size(path : String) -> Int64 {
-  let file = @fs.open(path, mode=ReadOnly) catch { _ => return 0L }
-  defer file.close()
-  file.size() catch {
-    _ => 0L
-  }
-}
-
-///|
 fn json_reply(body : Json) -> Reply {
   {
     code: 200,
@@ -1424,7 +1561,14 @@ fn cli_command() -> @argparse.Command {
         long="export",
         env="OPENSEEK_VIZ_EXPORT",
         default_values=[""],
-        about="Write a self-contained standalone HTML (all discovered sessions embedded, no server needed) to this path and exit, instead of serving.",
+        about="Write an offline export to this path and exit instead of serving (`html` standalone viewer by default, or `json` trajectory output with --export-format json; use `-` for stdout in json mode).",
+      ),
+      OptionArg(
+        "export-format",
+        long="export-format",
+        env="OPENSEEK_VIZ_EXPORT_FORMAT",
+        default_values=["html"],
+        about="Output format for --export: 'html' (standalone interactive viewer, default) or 'json' (headless structured trajectory schema without requiring the web bundle).",
       ),
       OptionArg(
         "export-session",

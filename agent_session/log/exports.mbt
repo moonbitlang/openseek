@@ -21,21 +21,18 @@ pub(all) struct ParsedLog {
 }
 
 ///|
-/// Parse a session file into a header record and typed `SessionEvent`s,
-/// tolerating a truncated trailing line and per-line decode failures. Blank
-/// lines are ignored. The first content line is read as the header when it is
-/// one; a header-less text (a bare event log) still parses with
-/// `header=None`. A decode failure on any line other than an unterminated
-/// final line is recorded as a `LineError` and parsing continues.
-pub fn parse_events(text : String) -> ParsedLog {
-  let mut header : SessionFileHeader? = None
-  let events : Array[@agent_session.SessionEvent] = []
-  let errors : Array[LineError] = []
-  let ends_with_newline = text.has_suffix("\n")
-  let lines = text.split("\n").map(line => line.to_owned()).collect()
+fn parse_lines_into(
+  lines : ArrayView[String],
+  base_line : Int32,
+  ends_with_newline : Bool,
+  first_content_in : Bool,
+  header_in : SessionFileHeader?,
+  events : Array[@agent_session.SessionEvent],
+  errors : Array[LineError],
+) -> (SessionFileHeader?, Bool, Bool) {
+  let mut header = header_in
+  let mut first_content_line = first_content_in
   let mut partial_tail = false
-  // The one policy for a line that does not decode: an unterminated final
-  // line is a torn tail; anything else is a recorded per-line error.
   fn note_bad_line(
     line_number : Int32,
     line : String,
@@ -49,9 +46,8 @@ pub fn parse_events(text : String) -> ParsedLog {
     }
   }
 
-  let mut first_content_line = true
   for index, line in lines {
-    let line_number = index + 1
+    let line_number = base_line + index + 1
     if line.is_blank() {
       continue
     }
@@ -76,5 +72,32 @@ pub fn parse_events(text : String) -> ParsedLog {
     }
     events.push(event)
   }
+  (header, first_content_line, partial_tail)
+}
+
+///|
+/// Parse a session file into a header record and typed `SessionEvent`s,
+/// tolerating a truncated trailing line and per-line decode failures. Blank
+/// lines are ignored. The first content line is read as the header when it is
+/// one; a header-less text (a bare event log) still parses with
+/// `header=None`. A decode failure on any line other than an unterminated
+/// final line is recorded as a `LineError` and parsing continues.
+pub fn parse_events(text : String) -> ParsedLog {
+  let events : Array[@agent_session.SessionEvent] = []
+  let errors : Array[LineError] = []
+  let ends_with_newline = text.has_suffix("\n")
+  let lines : Array[String] = text
+    .split("\n")
+    .map(line => line.to_owned())
+    .collect()
+  let (header, _, partial_tail) = parse_lines_into(
+    lines,
+    0,
+    ends_with_newline,
+    true,
+    None,
+    events,
+    errors,
+  )
   { header, events, errors, partial_tail, }
 }

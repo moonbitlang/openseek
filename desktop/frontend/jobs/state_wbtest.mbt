@@ -650,3 +650,77 @@ test "first-page polling drops loaded history once a live row leaves it" {
   assert_eq(reset.jobs.map(view => view.job.id), ["newest"])
   assert_eq(reset.next_offset, Some(100))
 }
+
+///|
+test "trajectory launch errors surface on state and clear on next open or poll" {
+  let emit : @cmd.Emit[Msg] = Emit(_ => @cmd.none)
+  let (_, failed) = update(
+    emit,
+    TrajectoryFailed("open failed"),
+    State::empty(),
+  )
+  assert_eq(failed.trajectory_error, Some("open failed"))
+  let (_, reopened) = update(
+    emit,
+    OpenTrajectory(Some("bg-1"), Some(100L)),
+    failed,
+  )
+  assert_eq(reopened.trajectory_error, None)
+}
+
+///|
+test "reconcile focus fetches out-of-page selected job and reads its output on Listed" {
+  let emit : @cmd.Emit[Msg] = Emit(_ => @cmd.none)
+  let owner = fixture_owner("sess-1")
+  let (cmd, reconciled) = reconcile(
+    emit,
+    State::empty(),
+    Some(owner),
+    Panel,
+    focus=("gen-old", "bg-old"),
+  )
+  ignore(cmd)
+  assert_true(reconciled.listing)
+  assert_true(reconciled.history_expanded)
+  assert_eq(reconciled.selected, Some(("gen-old", "bg-old")))
+
+  let older_view = {
+    ..fixture_job("bg-old", Exited(0)),
+    output_path: Some("/tmp/bg-old.out"),
+  }
+  let newer_view = fixture_job("bg-new", Running)
+  let reply : @protocol.JobsListReply = {
+    jobs: [newer_view],
+    selected: Some({
+      ..older_view,
+      job: { ..older_view.job, generation: "gen-old", },
+    }),
+    next_offset: Some(100),
+    errors: [],
+  }
+  let (_, listed) = update(
+    emit,
+    Listed(reconciled.epoch, 0, Ok(reply)),
+    reconciled,
+  )
+  assert_false(listed.listing)
+  assert_eq(listed.selected, Some(("gen-old", "bg-old")))
+  assert_true(selected_job(listed) is Some(_))
+  // Initial output fetch runs even though `selected` stayed `Some(("gen-old", "bg-old"))`.
+  assert_true(listed.reading)
+}
+
+///|
+test "selecting an unloaded older job triggers a list fetch to hydrate it" {
+  let emit : @cmd.Emit[Msg] = Emit(_ => @cmd.none)
+  let state = {
+    ..State::empty(),
+    owner: Some(fixture_owner("sess-1")),
+    watch: Panel,
+    jobs: [fixture_job("bg-1", Exited(0))],
+  }
+  let (_, selecting) = update(emit, Select("gen-old", "bg-old"), state)
+  assert_eq(selecting.selected, Some(("gen-old", "bg-old")))
+  assert_true(selecting.listing)
+  assert_false(selecting.reading)
+}
