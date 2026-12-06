@@ -847,8 +847,7 @@ fn page_view(
     let details : Array[@html.Html] = [
       @html.label([
         @html.span(ui(locale, IncludeFiles)),
-        @html.input(
-          class="field-surface",
+        @rui.input(
           input_type=@html.InputType::Text,
           value=page.include_glob,
           placeholder=ui(locale, IncludeExample),
@@ -860,8 +859,7 @@ fn page_view(
       ]),
       @html.label([
         @html.span(ui(locale, ExcludeFiles)),
-        @html.input(
-          class="field-surface",
+        @rui.input(
           input_type=@html.InputType::Text,
           value=page.exclude_glob,
           placeholder=ui(locale, ExcludeExample),
@@ -877,24 +875,21 @@ fn page_view(
     @html.nothing
   }
   @html.div(class="workspace-search", [
-    @html.div(class="search-query-row", [
+    @rui.input_group(class="search-query-row", [
       if semantic_enabled {
         mode_control(locale~, page.mode, emit)
       } else {
         @html.nothing
       },
       if page.mode is Text {
-        @html.textarea(
-          class="field-surface",
+        @rui.input_group_textarea(
           value=page.text.query,
           placeholder=ui(locale, SearchLabel),
           on_input=emit.map(value => QueryChanged(value)),
           attrs=query_key_attrs(locale~, emit),
-          "",
         )
       } else {
-        @html.textarea(
-          class="field-surface",
+        @rui.input_group_textarea(
           value=page.semantic.patterns[0],
           placeholder="inspect($(x:arg))",
           on_input=emit.map(value => PatternChanged(0, value)),
@@ -902,7 +897,6 @@ fn page_view(
             .aria_label(ui(locale, PatternLabel))
             .data_set("focus-owner", "")
             .on_keydown(event => submit_search_on_enter(event, emit)),
-          "",
         )
       },
       if page.mode is Semantic {
@@ -929,9 +923,8 @@ fn page_view(
       for index, pattern in page.semantic.patterns {
         if index > 0 {
           patterns.push(
-            @html.div(class="search-semantic-source", [
-              @html.textarea(
-                class="field-surface",
+            @rui.input_group(class="search-semantic-source", [
+              @rui.input_group_textarea(
                 value=pattern,
                 placeholder="inspect($(x:arg))",
                 on_input=emit.map(value => PatternChanged(index, value)),
@@ -939,7 +932,6 @@ fn page_view(
                   .aria_label(ui(locale, PatternLabel))
                   .data_set("focus-owner", "")
                   .on_keydown(event => submit_search_on_enter(event, emit)),
-                "",
               ),
               @html.button(on_click=emit(RemovePattern(index)), "−"),
             ]),

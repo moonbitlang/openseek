@@ -108,8 +108,8 @@ fn cloud_subagents_dialog(
       Some(Err(error)) => {
         body.push(@html.p(error.text(locale)))
         body.push(
-          @ui.button(
-            variant=Secondary,
+          @rui.button(
+            variant=Outline,
             on_click=dispatch(OpenCloudTranscriptChild(page.owner, page.child)),
             shell_text(locale, RetryLabel),
           ),

@@ -111,7 +111,6 @@
   transition: padding-inline-start var(--drawer-duration) var(--drawer-easing);
   display: flex;
   align-items: center;
-  gap: var(--space-5);
   flex: 0 0 auto;
   height: var(--topbar-height);
   padding: 0 var(--panel-toggle-reserved-width) 0 calc(var(--font-size-base) * 12 / 14);
@@ -570,7 +569,6 @@
 }
 .browser-address {
   flex: 1 1 auto;
-  padding: var(--space-2) var(--space-5);
 }
 .browser-failure {
   flex: 0 0 auto;
@@ -615,20 +613,17 @@
   flex: 0 0 auto;
   padding: var(--space-5) var(--space-5) var(--space-3) var(--space-5);
 }
-.search-query-row > input,
 .search-query-row > textarea,
-.search-semantic-source input,
 .search-semantic-source textarea {
-  flex: 1 1 8.75rem;
-  min-width: 5.75rem;
-  height: 2.25em;
-  min-height: calc(1lh + 0.5em + 2px);
+  --app-input-height: 2.25em;
+  --app-input-min-height: calc(1lh + 0.5em + 2px);
+  --app-input-padding: 0.25em 0.5em;
+  --rui-control-font-size: var(--font-size-sm);
+  --rui-control-line-height: 1.35;
+  flex: 1 1 8.75rem !important;
+  min-width: 5.75rem !important;
   max-height: 11em;
-  padding: 0.25em 0.5em;
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-sm);
-  line-height: 1.35;
-  resize: vertical;
+  resize: vertical !important;
 }
 .search-option {
   flex: 0 0 auto;
@@ -660,8 +655,6 @@
 }
 .search-mode {
   flex: 0 0 auto;
-  --segmented-padding: 2px;
-  --segmented-gap: 2px;
   --segmented-item-radius: calc(var(--radius-control) - 2px);
 }
 .search-mode-button {
@@ -814,16 +807,12 @@
 }
 .search-details input {
   min-height: 2em;
-  padding: 0.25em 0.5em;
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-sm);
+  --rui-control-font-size: var(--font-size-sm);
 }
 .search-query-row > .search-mode {
   order: -1;
 }
 .search-semantic-source {
-  display: flex;
-  align-items: center;
   gap: var(--space-2);
 }
 .search-code-patterns {
@@ -1107,7 +1096,6 @@
   background: transparent;
   color: var(--color-accent);
   font: inherit;
-  font-size: inherit;
   text-decoration: underline;
   cursor: pointer;
 }
@@ -1327,9 +1315,7 @@ button.review-section-header:hover,
 
 .git-graph-header {
   justify-content: flex-start;
-  gap: var(--space-1);
   height: 2.25rem;
-  min-height: 2.25rem;
   padding: 0 var(--space-2) 0 var(--space-4);
 }
 
@@ -1889,8 +1875,6 @@ button.git-history-file.selected {
 }
 
 .change-tree .tree-row {
-  min-height: 1.75rem;
-  gap: var(--space-2);
   padding-right: var(--space-3);
 }
 
@@ -3134,7 +3118,7 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
 .github-checkout-notification.pending .github-checkout-message > .icon { animation: jobs-spin 1s linear infinite; }
 .github-checkout-details { margin: var(--space-4) 0 0; max-height: 180px; overflow: auto; white-space: pre-wrap; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .github-checkout-choices { flex-direction: column; }
-.github-checkout-discard { color: var(--color-danger); }
+.github-checkout-discard { --rui-button-fg: var(--color-danger); }
 @media (prefers-reduced-motion: reduce) { .github-checkout.pending .icon, .github-checkout-notification.pending .icon { animation: none; } }
 @media (hover: none) { .github-checkout { opacity: 1; } }
 .github-avatar { position: relative; display: inline-flex; flex: 0 0 16px; width: 16px; height: 16px; border-radius: 50%; overflow: hidden; color: var(--color-text-secondary); }
@@ -3229,8 +3213,6 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
 
 .review-path-filter > input {
   flex: 1 1 100%;
-  width: 100%;
-  padding: var(--space-2) var(--space-3);
 }
 
 .review-filter-count {
@@ -3246,9 +3228,6 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
 
 .review-type-trigger {
   anchor-name: --review-file-types;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
   max-width: 100%;
 }
 

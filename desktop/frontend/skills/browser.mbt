@@ -68,8 +68,8 @@ fn market_card(
   } else if installed {
     @html.span(class="skill-operation", ui(locale, InstalledLabel))
   } else {
-    @ui.button(
-      variant=Secondary,
+    @rui.button(
+      variant=Outline,
       class="skill-action",
       on_click=emit(Install(item)),
       ui(locale, Install),
@@ -182,12 +182,12 @@ fn list_page(
       style=["flex-wrap:wrap;gap:var(--space-4);padding:0"],
       tabs,
     ),
-    @html.div(
-      class="search-field field-surface",
+    @rui.input_group(
+      class="search-field",
       attrs=@html.Attrs::build().data_set("focus-owner", ""),
       [
-        icon(icon_search),
-        @html.input(
+        @rui.input_group_addon(for_="skills-search", icon(icon_search)),
+        @rui.input_group_input(
           input_type=@html.InputType::Search,
           value=state.query,
           placeholder=ui(locale, Search),
@@ -302,7 +302,8 @@ fn list_page(
     [
       @html.div(class="skills-context", [
         selector,
-        @ui.button(
+        @rui.button(
+          variant=Ghost,
           class="skills-refresh",
           disabled=catalog_loading || !input.available(),
           on_click=emit(RefreshCatalog),
@@ -322,7 +323,11 @@ fn list_page(
           },
           if !state.query.is_blank() ||
             (!discover && !(state.filter is AllSkills)) {
-            @ui.button(on_click=emit(ClearFilters), ui(locale, Clear))
+            @rui.button(
+              variant=Ghost,
+              on_click=emit(ClearFilters),
+              ui(locale, Clear),
+            )
           } else {
             @html.nothing
           },

@@ -58,7 +58,7 @@ body {
   summary,
   select,
   [role="button"],
-  .button,
+  a.button,
   .ghost-control,
   .menu-surface,
   .menu-option
@@ -120,23 +120,6 @@ textarea {
   background: var(--color-bg-canvas);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-surface);
-}
-
-.search-field {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  width: 100%;
-  min-width: 0;
-  padding: var(--space-4) var(--space-5);
-}
-
-.search-field > input {
-  flex: 1;
-  border: none;
-  color: inherit;
-  padding: 0;
-  border-radius: 0;
 }
 
 :where(

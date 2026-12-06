@@ -36,8 +36,8 @@ fn settings_devices(
           meta.connection_label(locale, bridge),
         ),
         if relay {
-          @ui.button(
-            variant=@ui.Danger,
+          @rui.button(
+            variant=Destructive,
             disabled=console.device_removal is Removing(_),
             on_click=dispatch(Console(RemoveDevice(meta.id))),
             @settings.text(
@@ -90,7 +90,7 @@ fn settings_devices(
   }
   @ui.form_section(@settings.text(locale, Devices), rows, actions=[
     if relay {
-      @ui.button(
+      @rui.button(
         variant=Secondary,
         on_click=dispatch(OpenAddDevice),
         @sidebar_messages.text(locale, AddDevice),
@@ -98,7 +98,7 @@ fn settings_devices(
     } else {
       @html.nothing
     },
-    @ui.button(
+    @rui.button(
       variant=Secondary,
       disabled=console.busy || console.roster_sync.loading(),
       on_click=dispatch(Console(RefreshClicked)),
@@ -130,13 +130,13 @@ fn remove_device_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       ),
       @html.div(@settings.text(model.locale, RemoveDeviceWarning)),
       @rui.dialog_footer([
-        @ui.button(
-          variant=Secondary,
+        @rui.button(
+          variant=Outline,
           on_click=dispatch(Console(CancelRemoveDevice)),
           @settings.text(model.locale, Cancel),
         ),
-        @ui.button(
-          variant=@ui.Danger,
+        @rui.button(
+          variant=Destructive,
           on_click=dispatch(Console(ConfirmRemoveDevice)),
           @settings.text(model.locale, RemoveDevice),
         ),

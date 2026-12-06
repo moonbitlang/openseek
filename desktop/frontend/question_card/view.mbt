@@ -89,9 +89,9 @@ pub fn Model::view(
     },
   )
   let actions = @html.div(class="user-question-actions", [
-    @ui.button(
-      compact=true,
-      class="composer-context-action user-question-submit",
+    @rui.button(
+      variant=Outline,
+      size=Sm,
       disabled=action_disabled,
       on_click=action,
       label(locale, if sending { Sending } else if last { Send } else { Next }),
@@ -138,12 +138,12 @@ pub fn Model::view(
           }),
         ),
         @html.div(class="user-question-response", [
-          @html.div(
-            class="user-question-input input-surface",
+          @rui.input_group(
+            class="user-question-input",
             attrs=@html.Attrs::build().data_set("focus-owner", ""),
             [
               @icons.icon(@icons.icon_edit),
-              @html.textarea(
+              @rui.input_group_textarea(
                 id=input_id,
                 attrs=@html.Attrs::build()
                   .data_set("focus-target", "")
@@ -161,14 +161,13 @@ pub fn Model::view(
                       @cmd.none
                     }
                   }),
-                class="user-question-answer field-surface",
+                class="user-question-answer",
                 rows=1,
                 value~,
                 disabled~,
                 placeholder=label(locale, Answer),
                 title=question.title,
                 on_input=emit.map(text => Edit(question=question.id, text~)),
-                "",
               ),
             ],
           ),

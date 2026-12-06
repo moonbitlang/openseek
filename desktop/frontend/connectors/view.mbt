@@ -111,7 +111,7 @@ pub fn view(
         )
       }
       controls.push(
-        @ui.button(
+        @rui.button(
           variant=Secondary,
           disabled=busy,
           on_click=emit(Connect(row.id)),
@@ -138,7 +138,7 @@ pub fn view(
       )
       if row.connected || row.error is Some(_) {
         controls.push(
-          @ui.button(
+          @rui.button(
             variant=Secondary,
             disabled=busy,
             on_click=emit(Disconnect(row.id)),
@@ -246,7 +246,7 @@ pub fn view(
                 ja="認証ページを開く",
               ),
             ),
-            @ui.button(
+            @rui.button(
               variant=Secondary,
               on_click=emit(Cancel),
               text(
@@ -284,7 +284,7 @@ pub fn view(
     }
   }
   @ui.form_section(if cloud { "Cloud MCP" } else { "MCP" }, rows, actions=[
-    @ui.button(
+    @rui.button(
       variant=Secondary,
       disabled=busy,
       on_click=emit(Refresh),

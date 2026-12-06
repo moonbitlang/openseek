@@ -576,8 +576,8 @@ fn viewer_notice(
   let preview = state.large_preview_file(ctx)
   if preview is Some((path, _)) {
     content.push(
-      @ui.button(
-        variant=Secondary,
+      @rui.button(
+        variant=Outline,
         on_click=dispatch(
           PreviewLargeFile(owner=ctx.owner, epoch=state.request_epoch, path~),
         ),
@@ -3799,8 +3799,7 @@ fn review_filter_controls(
       },
     ),
     @html.div(class="review-path-filter", [
-      @html.input(
-        class="field-surface",
+      @rui.input(
         input_type=@html.InputType::Text,
         value=state.change_path_filter,
         placeholder=ui(locale, FilterFilesPath),
@@ -3821,8 +3820,8 @@ fn review_filter_controls(
           }),
       ),
       change_extension_filter(locale~, dispatch, state),
-      @ui.button(
-        variant=Secondary,
+      @rui.button(
+        variant=Outline,
         disabled=state.change_path_filter.is_empty() &&
           state.change_extensions is None,
         on_click=@cmd.batch([
@@ -3884,8 +3883,8 @@ fn change_extension_filter(
       selected.map(value => extension_label(locale~, value)).join(", ")
   }
   @html.div(class="review-type-filter", [
-    @ui.button(
-      variant=Secondary,
+    @rui.button(
+      variant=Outline,
       class="review-type-trigger",
       disabled=review_filter_inventory(state) is None,
       title=label,

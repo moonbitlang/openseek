@@ -23,7 +23,6 @@
 
 .form-section-header h2 {
   font-size: var(--font-size-md);
-  font-weight: var(--font-weight-heading);
   color: var(--color-text-primary);
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -76,12 +75,6 @@
   color: var(--color-danger);
   -webkit-user-select: text;
   user-select: text;
-}
-
-/* The field itself carries the rejection too, so a glance finds it without
-   reading the line below. */
-.field-surface[aria-invalid="true"] {
-  border-color: var(--color-danger);
 }
 
 .form-row-controls {
@@ -182,8 +175,7 @@
   margin-left: auto;
 }
 
-.form-section-actions > .button {
-  --button-hover-background: var(--hover-layer) var(--button-background);
+.form-section-actions > a.button {
   white-space: nowrap;
 }
 

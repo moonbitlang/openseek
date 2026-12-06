@@ -160,10 +160,7 @@ fn view(
   ]
   if groups.is_empty() {
     content.push(
-      @html.div(
-        class="form-section-body archived-chats-empty-card",
-        text(locale, Empty),
-      ),
+      @html.div(class="archived-chats-empty-card", text(locale, Empty)),
     )
     return @ui.dialog_page(class="archived-chats-page", content)
   }
@@ -188,10 +185,7 @@ fn view(
   let shown = filtered(locale, groups, state.query)
   if shown.is_empty() {
     content.push(
-      @html.div(
-        class="form-section-body archived-chats-empty-card",
-        text(locale, NoMatches),
-      ),
+      @html.div(class="archived-chats-empty-card", text(locale, NoMatches)),
     )
   }
   for group in shown {

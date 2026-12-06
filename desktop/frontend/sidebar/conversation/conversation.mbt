@@ -475,7 +475,7 @@ fn rename_field(
   rename : Rename,
   actions : Actions,
 ) -> @html.Html {
-  @html.input(
+  @rui.input(
     id=RenameFieldId,
     class="sidebar-label conversation-rename-input",
     value=rename.draft,

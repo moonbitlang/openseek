@@ -252,10 +252,9 @@ fn dialog_contents(
     _ => "false"
   }
   @html.div([
-    @html.div(class="quick-open-input-wrap input-surface", [
-      @icons.icon(@icons.icon_search),
-      @html.input(
-        class="field-surface",
+    @rui.input_group(class="quick-open-input-wrap", [
+      @rui.input_group_addon(for_=InputId, @icons.icon(@icons.icon_search)),
+      @rui.input_group_input(
         input_type=@html.InputType::Text,
         value=open.value,
         placeholder~,

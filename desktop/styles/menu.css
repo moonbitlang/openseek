@@ -20,7 +20,6 @@
   gap: 10px;
   width: 100%;
   margin: 0;
-  padding: 7px 9px;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -40,6 +39,7 @@
 
 [id="conversation-transfer:actions"] .action-menu-item {
   grid-template-columns: 16px minmax(0, 1fr);
+  padding: 7px 9px;
 }
 
 .menu-option.selected:not(.custom-select-option),

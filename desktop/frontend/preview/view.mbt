@@ -63,14 +63,14 @@ pub fn toolbar_view(
       on_click=actions.reload,
       icon(@icons.icon_sync),
     ),
-    @html.input(
+    @rui.input(
       input_type=@html.InputType::Text,
       value=page.input,
       placeholder=ui(locale, EnterUrl),
       on_input=actions.input,
       attrs=@html.Attrs::build()
         .id(AddressInputId)
-        .class("browser-address field-surface")
+        .class("browser-address")
         .data_set("focus-owner", "")
         .on_keydown(event => {
           match event.key() {

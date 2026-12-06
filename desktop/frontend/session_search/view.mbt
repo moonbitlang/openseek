@@ -28,8 +28,11 @@ pub fn Model::view(
 ) -> @html.Html {
   let label = @messages.text(locale, SearchConversations)
   let children : Array[@html.Html] = [
-    @icons.icon(@icons.icon_search),
-    @html.input(
+    @rui.input_group_addon(
+      for_="session-search-input",
+      @icons.icon(@icons.icon_search),
+    ),
+    @rui.input_group_input(
       id="session-search-input",
       value=self.query,
       placeholder=label,
@@ -65,14 +68,17 @@ pub fn Model::view(
   if !self.query.is_empty() {
     let label = clear_label(locale)
     children.push(
-      @ui.icon_button(
-        label,
-        @icons.icon(@icons.icon_close),
-        compact=true,
-        class="sidebar-search-clear",
-        on_click=emit(Clear),
+      @rui.input_group_addon(
+        align=InputInlineEnd,
+        @ui.icon_button(
+          label,
+          @icons.icon(@icons.icon_close),
+          compact=true,
+          class="sidebar-search-clear",
+          on_click=emit(Clear),
+        ),
       ),
     )
   }
-  @html.div(class="sidebar-search input-surface", children)
+  @rui.input_group(class="sidebar-search", children)
 }

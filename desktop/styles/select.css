@@ -123,18 +123,21 @@
   gap: var(--space-4) !important;
   width: 100%;
   min-width: 0;
-  height: auto !important;
-  border-color: transparent !important;
-  border-radius: var(--radius-control-lg) !important;
-  --rui-control-base-bg: var(--color-bg-select) !important;
-  --rui-select-hover-bg: var(--hover-layer) var(--color-bg-select);
+  height: 2rem !important;
+  border-color: transparent;
+  border-radius: var(--radius-control) !important;
   background-color: var(--color-bg-select);
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5) !important;
+  padding: 0 var(--space-4) 0 var(--space-5) !important;
   font: inherit !important;
-  font-size: var(--font-size-md) !important;
+  font-size: var(--setting-select-font-size, var(--font-size-md)) !important;
   line-height: 1.35 !important;
   letter-spacing: -0.01em;
   text-align: left;
+}
+
+.setting-select-button:not([data-slot]):focus-visible {
+  border-color: var(--color-focus-ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-focus-ring) 50%, transparent);
 }
 
 .setting-select-button:is(.open, [data-state="open"]) {

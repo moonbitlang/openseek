@@ -193,13 +193,11 @@
   cursor: text;
 }
 .conversation-rename-input {
+  --app-input-padding: 0;
+  --rui-input-background: transparent;
   align-self: stretch;
   margin: var(--space-1) 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  color: var(--color-text-primary);
-  font: inherit;
+  border-width: 0 !important;
 }
 .conversation-row:hover {
   /* The action fade needs the same opaque endpoint as the row underneath. */
@@ -579,11 +577,11 @@
   flex: 1 1 auto;
   align-items: center;
   min-width: 0;
+}
+.picker-crumbs {
   min-height: 2.5rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
-}
-.picker-crumbs {
   display: flex;
   overflow-x: auto;
   gap: var(--space-1);
@@ -592,28 +590,6 @@
 }
 .picker-crumbs::-webkit-scrollbar {
   display: none;
-}
-.picker-path-editor {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 2rem;
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
-}
-.picker-path-editor:focus-within {
-  border-color: var(--color-focus-ring);
-}
-.picker-path-editor-icon {
-  --icon-size: var(--icon-sm);
-  display: grid;
-  place-items: center;
-  color: var(--color-text-secondary);
-}
-.picker-path-editor input {
-  width: 100%;
-  height: 2rem;
-  padding: 0 var(--space-2);
-  border: 0;
-  background: transparent;
-  font-size: var(--font-size-sm);
 }
 .picker-path-editor-cancel {
   --icon-size: var(--icon-xs);
@@ -804,11 +780,6 @@
   height: 28px;
   color: var(--color-text-secondary);
 }
-.picker-create-row input {
-  width: 100%;
-  height: 2.5rem;
-  padding: 0 var(--space-4);
-}
 .picker-create-cancel,
 .picker-create-submit {
   min-height: 2.5rem;
@@ -878,8 +849,9 @@
   flex: none;
   gap: var(--space-4);
 }
-.picker-actions .button.secondary {
-  --button-background: transparent;
+.picker-actions [data-variant="outline"] {
+  --rui-outline-background: transparent;
+  --rui-outline-hover-bg: var(--hover-layer) transparent;
 }
 #project-picker-dialog input:disabled {
   cursor: default;
@@ -1069,39 +1041,15 @@
 
 .sidebar-search {
   --icon-size: var(--icon-md);
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-  min-height: 2em;
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-secondary);
-}
-.sidebar-search > .icon {
-  justify-self: center;
-  color: var(--color-text-muted);
+  --rui-control-fg: var(--color-text-secondary);
 }
 .sidebar-search:hover {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
+  --rui-input-background: var(--hover-layer) var(--color-bg-select);
+  --rui-control-fg: var(--color-text-primary);
 }
 .sidebar-tool-button:disabled {
   cursor: default;
   opacity: 0.5;
-}
-.sidebar-search input {
-  min-width: 0;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
 }
 .sidebar-search-clear { --icon-size: var(--icon-sm); width: 1.5rem; height: 1.5rem; }
 .conversation-row.search-selected {

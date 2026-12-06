@@ -2,6 +2,7 @@
 @import url("./styles/palette-dark.css");
 @import url("./styles/tokens.css");
 @import url("./styles/base.css");
+@import url("./styles/katex-tune.css");
 
 /* Shared UI primitives (@rui + desktop/frontend/ui) */
 @import url("./styles/rui.css");

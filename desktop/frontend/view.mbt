@@ -739,7 +739,7 @@ fn codex_account_rows(
       @ui.form_row(
         @settings.text(locale, Account),
         [
-          @ui.button(
+          @rui.button(
             variant=Secondary,
             disabled=busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::logout())),
@@ -754,8 +754,8 @@ fn codex_account_rows(
       @ui.form_row(
         @settings.text(locale, SignIn),
         [
-          @ui.button(
-            variant=Primary,
+          @rui.button(
+            variant=Default,
             disabled=busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::login())),
             @settings.text(locale, SignInChatGPT),
@@ -780,7 +780,7 @@ fn codex_account_rows(
             rel="noopener noreferrer",
             [icon(icon_link_external), @html.span(@settings.text(locale, Open))],
           ),
-          @ui.button(
+          @rui.button(
             variant=Secondary,
             disabled=busy,
             on_click=dispatch(Codex(channel~, @codex.Msg::cancel_login())),
@@ -796,7 +796,7 @@ fn codex_account_rows(
       @ui.form_row(
         @settings.text(locale, RemoteCodex),
         [
-          @ui.button(
+          @rui.button(
             variant=Secondary,
             on_click=dispatch(Codex(channel~, @codex.Msg::refresh())),
             @settings.text(locale, RefreshAccount),
@@ -811,7 +811,7 @@ fn codex_account_rows(
     @ui.form_row(
       @settings.text(locale, Configuration),
       [
-        @ui.button(
+        @rui.button(
           variant=Secondary,
           on_click=dispatch(OpenCodexConfig),
           @settings.text(locale, OpenConfig),
@@ -849,8 +849,8 @@ fn settings_sign_in_controls(
     ]
   } else {
     [
-      @ui.button(
-        variant=Primary,
+      @rui.button(
+        variant=Default,
         on_click=dispatch(RemoteConnectClicked),
         @settings.text(locale, SignIn),
       ),
@@ -858,7 +858,7 @@ fn settings_sign_in_controls(
   }
   if desktop && model.login is Some(_) {
     controls.push(
-      @ui.button(
+      @rui.button(
         variant=Secondary,
         disabled=model.login is Some(Cancelling(..)),
         on_click=dispatch(RemoteCancelClicked),
@@ -888,7 +888,7 @@ fn settings_account_banner(
   }
   let controls = if account is Some(_) {
     [
-      @ui.button(
+      @rui.button(
         variant=Secondary,
         disabled=model.connecting || busy,
         on_click=dispatch(RemoteDisconnectClicked),
@@ -900,7 +900,7 @@ fn settings_account_banner(
   }
   if account is Some(_) && desktop && model.login is Some(_) {
     controls.push(
-      @ui.button(
+      @rui.button(
         variant=Secondary,
         disabled=model.login is Some(Cancelling(..)),
         on_click=dispatch(RemoteCancelClicked),
@@ -1006,7 +1006,7 @@ fn settings_notifications_row(
     )
   }
   let test_button = (disabled : Bool) => {
-    @ui.button(
+    @rui.button(
       variant=Secondary,
       disabled~,
       on_click=dispatch(WebPush(SendTest)),
@@ -1279,14 +1279,15 @@ fn api_settings_rows(
   dispatch : @cmd.Emit[Msg],
   model : ApiSettingsInput,
   id_prefix~ : String,
+  secondary_variant~ : @rui.ButtonVariant = Secondary,
 ) -> Array[@html.Html] {
   if @interop.is_native_ssh(model.focused) {
     return [
       @ui.form_row(
         @settings.text(model.locale, LocalApiFallback),
         [
-          @ui.button(
-            variant=Secondary,
+          @rui.button(
+            variant=secondary_variant,
             on_click=dispatch(OpenLocalApiSettings),
             @settings.text(model.locale, OpenLocalApiSettings),
           ),
@@ -1336,8 +1337,8 @@ fn api_settings_rows(
     @ui.form_row(
       @settings.text(model.locale, EndpointUrl),
       [
-        @html.input(
-          class="setting-input field-surface",
+        @rui.input(
+          class="setting-input",
           input_type=@html.InputType::Text,
           value=model.custom_url,
           placeholder="https://host/v1",
@@ -1377,8 +1378,8 @@ fn api_settings_rows(
         @ui.form_row(
           @settings.text(model.locale, label),
           [
-            @html.input(
-              class="setting-input field-surface",
+            @rui.input(
+              class="setting-input",
               input_type=@html.InputType::Password,
               value=model.setup_api_key,
               placeholder=if model.key_saved {
@@ -1392,7 +1393,12 @@ fn api_settings_rows(
                 .data_set("focus-owner", "")
                 .disabled(!settings_loaded),
             ),
-            api_key_actions(dispatch, model, settings_loaded~),
+            api_key_actions(
+              dispatch,
+              model,
+              settings_loaded~,
+              secondary_variant~,
+            ),
           ],
           desc=@settings.text(model.locale, KeyStorageDescription),
           stack=true,
@@ -1414,11 +1420,18 @@ fn api_settings_rows(
               @html.div(
                 class="api-key-buttons",
                 if model.key_saved {
-                  [connection_test_button(dispatch, model, compact=false)]
+                  [
+                    connection_test_button(
+                      dispatch,
+                      model,
+                      compact=false,
+                      secondary_variant~,
+                    ),
+                  ]
                 } else {
                   [
-                    @ui.button(
-                      variant=Primary,
+                    @rui.button(
+                      variant=Default,
                       disabled=model.remote_connecting,
                       on_click=dispatch(RemoteConnectClicked),
                       @settings.text(model.locale, SignIn),
@@ -1433,12 +1446,12 @@ fn api_settings_rows(
         )
       },
     )
-    rows.push(api_balance_row(dispatch, model))
+    rows.push(api_balance_row(dispatch, model, secondary_variant~))
   }
   // The custom models this endpoint serves close the section: one row each,
   // with the editor in place of the entry it changes.
   if model.provider is Custom {
-    rows.append(custom_model_rows(dispatch, model))
+    rows.append(custom_model_rows(dispatch, model, secondary_variant~))
   }
   rows
 }
@@ -1485,8 +1498,8 @@ fn engine_preferences_section(
     @ui.form_row(
       @settings.text(locale, MaxSteps),
       [
-        @html.input(
-          class="setting-input field-surface",
+        @rui.input(
+          class="setting-input",
           input_type=@html.InputType::Number,
           value=max_steps,
           placeholder="1000",
@@ -1994,8 +2007,8 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     (Connected, Some(dev)) if dev.projects.is_empty() => {
       card.push(@html.p(shell_text(model.locale, ProjectOnboarding)))
       card.push(
-        @ui.button(
-          variant=Primary,
+        @rui.button(
+          variant=Default,
           on_click=dispatch(PickProject(dev.channel)),
           shell_text(model.locale, AddProject),
         ),
@@ -2062,8 +2075,8 @@ fn console_gate_view(
         card.push(@html.p(error.unwrap_or(shell_text(locale, CheckingSignIn))))
         if error is Some(_) {
           card.push(
-            @ui.button(
-              variant=Primary,
+            @rui.button(
+              variant=Default,
               on_click=dispatch(Console(RefreshClicked)),
               shell_text(locale, TryAgain),
             ),
@@ -2093,8 +2106,8 @@ fn console_gate_view(
             card.push(@html.h2(shell_text(locale, CannotLoadDevice)))
             card.push(@html.p(message.text(locale)))
             card.push(
-              @ui.button(
-                variant=Primary,
+              @rui.button(
+                variant=Default,
                 on_click=dispatch(Console(RefreshClicked)),
                 shell_text(locale, TryAgain),
               ),
@@ -2122,8 +2135,8 @@ fn console_gate_view(
               card.push(@html.p(shell_text(locale, DeviceNotInAccount)))
             }
             card.push(
-              @ui.button(
-                variant=Primary,
+              @rui.button(
+                variant=Default,
                 on_click=dispatch(Console(RefreshClicked)),
                 shell_text(locale, RefreshLabel),
               ),
@@ -2139,8 +2152,9 @@ fn console_gate_view(
   // account escape hatch here once, independent of why device access is gated.
   if console.auth is AuthSignedIn(..) {
     card.push(
-      @ui.button(
-        variant=Secondary,
+      @rui.button(
+        variant=Outline,
+        attrs=@html.Attrs::build().data_set("console-action", "sign-out"),
         disabled=console.busy,
         on_click=dispatch(Console(SignOutClicked)),
         if console.busy {
@@ -2237,8 +2251,8 @@ fn conversation_load_failed_view(
       @html.span(class="conversation-load-state-message", message),
       ..if retry {
         [
-          @ui.button(
-            variant=Secondary,
+          @rui.button(
+            variant=Outline,
             on_click=dispatch(RetrySelectedConversation),
             shell_text(locale, RetryLabel),
           ),
@@ -2856,10 +2870,17 @@ fn api_setup_modal(
       }
       [
         @rui.dialog_header(@rui.dialog_title(id="api-setup-title", title)),
-        @html.div(api_settings_rows(dispatch, model, id_prefix="setup-api")),
+        @html.div(
+          api_settings_rows(
+            dispatch,
+            model,
+            id_prefix="setup-api",
+            secondary_variant=Outline,
+          ),
+        ),
         @rui.dialog_footer([
-          @ui.button(
-            variant=Secondary,
+          @rui.button(
+            variant=Outline,
             on_click=@dialog.close("api-setup-dialog"),
             shell_text(model.locale, NotNow),
           ),
@@ -3130,8 +3151,8 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
   if model.account_controls.error is Some(failure) {
     children.push(@html.p(class="empty-detail", failure.text(locale)))
     children.push(
-      @ui.button(
-        variant=Primary,
+      @rui.button(
+        variant=Default,
         on_click=dispatch(AccountRetryClicked),
         shell_text(locale, TryAgain),
       ),
@@ -3142,8 +3163,9 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     )
   } else {
     children.push(
-      @ui.button(
-        variant=Primary,
+      @rui.button(
+        variant=Default,
+        attrs=@html.Attrs::build().data_set("console-action", "sign-in"),
         on_click=dispatch(RemoteConnectClicked),
         shell_text(locale, SignInLabel),
       ),

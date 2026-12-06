@@ -1,6 +1,5 @@
-/* The base owns ordinary labeled-action geometry. Intent classes only paint a
-   recognized action, so an icon control may use `danger` without inheriting
-   this component's dimensions. */
+/* Legacy button links, PDF actions and code-copy controls retain this recipe.
+   RUI buttons do not carry .button, keeping their state and size recipes isolated. */
 .button {
   --button-color: var(--color-text-primary);
   --button-border-color: transparent;
@@ -18,6 +17,14 @@
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   cursor: pointer;
+
+  &:where(:not(.secondary, .primary, .danger, .compact, .ghost-control, .icon-button)) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 2rem;
+    padding-block: 0;
+  }
 
   &:where(.compact) {
     min-height: 2.25em;
@@ -72,7 +79,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ghost-control-gap);
-  box-sizing: border-box;
   height: var(--ghost-control-height);
   margin: 0;
   padding: 0 var(--ghost-control-padding-inline);
@@ -130,7 +136,6 @@
 
   &.icon-button-compact {
     --icon-button-size: calc(var(--font-size-base) * 24 / 14);
-    border-radius: var(--radius-control);
   }
 }
 
@@ -166,7 +171,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--segmented-gap);
-  box-sizing: border-box;
   padding: var(--segmented-padding);
   border-radius: calc(var(--segmented-item-radius) + var(--segmented-padding));
   background: var(--color-bg-subtle);
