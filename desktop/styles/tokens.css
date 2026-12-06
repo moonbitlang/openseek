@@ -34,6 +34,7 @@
   /* Typography */
   --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
+  --font-family-code: var(--font-family-mono);
   --font-family-sans: "Google Sans Variable", "Noto Sans SC Variable", ui-sans-serif,
     system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   /* Keep this root default in sync with DefaultEditorFontSize in
@@ -208,9 +209,9 @@
 .editor-shell,
 .moonbit-source,
 .composer-approval-body {
-  --editor-font-family: var(--font-family-mono);
+  --editor-font-family: var(--font-family-code);
   --editor-line-height: var(--line-height-relaxed);
-  --monaco-monospace-font: var(--font-family-mono);
+  --monaco-monospace-font: var(--font-family-code);
   --ui-font-family: var(--font-family-sans);
 }
 

@@ -148,7 +148,7 @@ priv struct ViewerHost {
   mut theme : String
   // Desired family survives before the Viewer mounts, so startup settings and
   // a later first file open cannot race back to the editor package default.
-  font_family : String
+  mut font_family : String
   // Desired size has the same pre-mount lifetime as the family. The Viewer
   // consumes pixels as a Double and re-measures whenever this value changes.
   mut font_size : Double
@@ -721,6 +721,30 @@ pub fn apply_font_size(font_size : Double) -> @cmd.Cmd {
     viewer_state.font_size = font_size
     if viewer_state.viewer is Some(viewer) {
       viewer.update_options(viewer.get_options().with_font_size(font_size))
+    }
+    refresh_diff_pane_options()
+  })
+}
+
+///|
+fn editor_font_stack(code_font : String) -> String {
+  if code_font.is_empty() {
+    DefaultEditorFontFamily
+  } else {
+    "\{@json.Json(code_font).stringify()}, \{DefaultEditorFontFamily}"
+  }
+}
+
+///|
+/// Retain the selected family for future mounts and update every measured code
+/// surface. ViewerOptions recalculates glyph metrics, wrapping, and cursor
+/// geometry without replacing the mounted document.
+pub fn apply_font_family(code_font : String) -> @cmd.Cmd {
+  @cmd.custom_cmd(_scheduler => {
+    let font_family = editor_font_stack(code_font)
+    viewer_state.font_family = font_family
+    if viewer_state.viewer is Some(viewer) {
+      viewer.update_options(viewer.get_options().with_font_family(font_family))
     }
     refresh_diff_pane_options()
   })

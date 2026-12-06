@@ -1814,6 +1814,7 @@ fn update_msg(
       tree_layout~,
       theme~,
       font_size~,
+      code_font~,
       fps_overlay_enabled~,
       minimal_transcript~,
       model=stored,
@@ -1831,6 +1832,9 @@ fn update_msg(
         Some(size) => Some(size)
         None => model.display.app_font_size
       }
+      let code_font = code_font
+        .bind(parse_code_font)
+        .unwrap_or(model.display.code_font)
       // Startup runs before any conversation exists, so adopting the stored
       // tiers here is enough — every conversation minted afterwards reads
       // them.
@@ -1888,6 +1892,7 @@ fn update_msg(
           .unwrap_or(model.display.tree_layout),
           theme,
           app_font_size,
+          code_font,
           minimal_transcript,
         },
         fps_overlay_enabled,
@@ -1908,6 +1913,7 @@ fn update_msg(
         @cmd.batch([
           theme.apply(model.system_dark),
           apply_app_font_size(app_font_size),
+          apply_code_font(code_font),
           codex_cmd,
           codex_effort_cmd,
         ]),
@@ -3866,6 +3872,20 @@ fn update_msg(
             ..model,
             display: { ..model.display, app_font_size: Some(app_font_size), },
           },
+        )
+      }
+    }
+    CodeFontChanged(value) => {
+      let model = { ..model, select_menu: None, }
+      guard parse_code_font(value) is Some(code_font) else {
+        return (@cmd.none, model)
+      }
+      if code_font == model.display.code_font {
+        (@cmd.none, model)
+      } else {
+        (
+          @cmd.batch([apply_code_font(code_font), save_code_font(code_font)]),
+          { ..model, display: { ..model.display, code_font, }, },
         )
       }
     }
@@ -13561,6 +13581,7 @@ test "loaded UI preferences parse their wire names" {
       tree_layout=None,
       theme=Some("dark"),
       font_size=Some("15"),
+      code_font=Some("  JetBrains Mono  "),
       fps_overlay_enabled=true,
       minimal_transcript=false,
       model=Some("deepseek-v4-flash"),
@@ -13576,6 +13597,7 @@ test "loaded UI preferences parse their wire names" {
   assert_true(restored.display.notification_corner is TopLeft)
   assert_true(restored.display.theme is Dark)
   assert_eq(restored.display.app_font_size, Some(AppFontSize(15)))
+  assert_eq(restored.display.code_font, "JetBrains Mono")
   assert_true(restored.default_model is Deepseek(V4Flash))
   assert_true(restored.default_agent is CodexAgent)
   assert_true(restored.openseek_reasoning is ThinkingHigh)
@@ -13596,6 +13618,7 @@ test "loaded UI preferences parse their wire names" {
       tree_layout=None,
       theme=Some("broken"),
       font_size=Some("broken"),
+      code_font=Some("Fira Code, monospace"),
       fps_overlay_enabled=false,
       minimal_transcript=false,
       model=None,
@@ -13610,10 +13633,30 @@ test "loaded UI preferences parse their wire names" {
   )
   assert_true(unknown.display.notification_corner is BottomRight)
   assert_true(unknown.display.theme is System)
+  assert_eq(unknown.display.code_font, "")
   assert_true(unknown.default_model is Deepseek(V4Flash))
   assert_true(unknown.openseek_reasoning is ThinkingHigh)
   assert_true(unknown.glm_reasoning is ThinkingOff)
   assert_true(unknown.default_agent is OpenSeekAgent)
+}
+
+///|
+test "code font changes accept one family and empty restores the default" {
+  let dispatch = test_dispatch()
+  let (_, changed) = update(
+    dispatch,
+    CodeFontChanged("  Fira Code  "),
+    test_model(),
+  )
+  assert_eq(changed.display.code_font, "Fira Code")
+  let (_, invalid) = update(
+    dispatch,
+    CodeFontChanged("Fira Code, monospace"),
+    changed,
+  )
+  assert_eq(invalid.display.code_font, "Fira Code")
+  let (_, cleared) = update(dispatch, CodeFontChanged("  "), invalid)
+  assert_eq(cleared.display.code_font, "")
 }
 
 ///|
@@ -14517,6 +14560,7 @@ test "the GLM provider aligns only a fresh chat to its model family" {
       tree_layout=None,
       theme=None,
       font_size=None,
+      code_font=None,
       fps_overlay_enabled=false,
       minimal_transcript=false,
       model=Some("deepseek-v4-pro"),

@@ -963,7 +963,7 @@
   color: var(--color-text-primary);
   font: inherit;
   font-size: var(--font-size-md);
-  font-family: var(--font-family-mono);
+  font-family: var(--font-family-code);
   line-height: 1.5;
   text-align: left;
   cursor: pointer;
@@ -2570,7 +2570,7 @@ button.git-history-file.selected {
   overflow: auto;
   color: var(--vscode-editor-foreground, var(--color-text-primary));
   background: var(--vscode-editor-background, var(--color-bg-surface));
-  font-family: var(--font-family-mono);
+  font-family: var(--font-family-code);
   /* `contain` still permits native rubber-banding. Keep horizontal boundary
      gestures from visually shifting the shared diff container. */
   overscroll-behavior: none contain;

@@ -176,6 +176,8 @@ pub(all) enum Message {
   ThemeDescription
   FontSize
   FontSizeDescription
+  CodeFont
+  CodeFontDescription
   NotificationCorner
   BottomRight
   BottomLeft
