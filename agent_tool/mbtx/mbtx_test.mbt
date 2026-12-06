@@ -913,12 +913,29 @@ async test "a worker's snippet writes its own tree but not a sibling's" {
       #|}
     ).replace_all(old="SIBLING", new=sibling)
     let output = dispatch(definition, { "source": source })
-    assert_true(output.content.contains("mine=true"), msg=output.content)
-    assert_true(output.content.contains("removed=true"), msg=output.content)
-    assert_true(output.content.contains("theirs=false"), msg=output.content)
-    assert_true(@fs.read_text("\{worker}/mine.mbt").contains("-> Int { 11 }"))
+    inspect(
+      output.content.replace_all(old=sibling, new="SIBLING"),
+      content=(
+        #|Sandbox policy blocked file write: "SIBLING/theirs.mbt"
+        #|mine=true removed=true theirs=false
+        #|
+      ),
+    )
+    inspect(
+      @fs.read_text("\{worker}/mine.mbt"),
+      content=(
+        #|fn mine() -> Int { 11 }
+        #|
+      ),
+    )
     assert_false(@fs.exists("\{worker}/obsolete.txt"))
-    assert_true(@fs.read_text("\{sibling}/theirs.mbt").contains("fn theirs"))
+    inspect(
+      @fs.read_text("\{sibling}/theirs.mbt"),
+      content=(
+        #|fn theirs() -> Int { 2 }
+        #|
+      ),
+    )
   })
 }
 
@@ -942,7 +959,14 @@ async test "read-only snippets write no workspace file at all" {
       #|}
     let definition = @mbtx.definition(workspace_root=ws, read_only=true)
     let output = dispatch(definition, { "source": source })
-    assert_true(output.content.contains("data=false"), msg=output.content)
+    inspect(
+      output.content,
+      content=(
+        #|Sandbox policy blocked file write: "data.json"
+        #|data=false
+        #|
+      ),
+    )
     assert_false(@fs.exists("\{ws}/data.json"))
   })
 }
