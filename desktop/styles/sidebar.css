@@ -781,7 +781,6 @@
   color: var(--color-text-secondary);
 }
 .picker-create-row input {
-  --app-input-height: 2.5rem;
   --app-input-padding: 0 var(--space-4);
 }
 .picker-create-cancel,
@@ -1045,11 +1044,10 @@
 
 .sidebar-search {
   --icon-size: var(--icon-md);
-  --rui-input-background: transparent;
   --rui-control-fg: var(--color-text-secondary);
 }
 .sidebar-search:hover {
-  --rui-input-background: var(--hover-layer) transparent;
+  --rui-input-background: var(--hover-layer) var(--color-bg-select);
   --rui-control-fg: var(--color-text-primary);
 }
 .sidebar-tool-button:disabled {

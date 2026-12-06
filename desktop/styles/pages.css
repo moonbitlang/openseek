@@ -230,20 +230,13 @@ h2 {
     0 0 0 1px color-mix(in srgb, var(--color-border) 55%, transparent);
 }
 
-/* Soft borderless tinted controls matching the flat settings canvas. */
 .settings-tab-panel .form-row:not(.stack) .setting-select-button {
-  --setting-select-min-height: 2.25rem;
-  --setting-select-padding: 0 var(--space-4);
-  --setting-select-radius: var(--radius-control);
   --setting-select-font-size: var(--font-size-sm);
   width: 13.5rem;
 }
 
 .settings-tab-panel .form-row:not(.stack) input.setting-input {
   --app-input-width: 13.5rem;
-  --app-input-height: 2.25rem;
-  --app-input-padding: 0 var(--space-4);
-  --rui-input-background: var(--color-bg-subtle);
   --rui-control-font-size: var(--font-size-sm);
 }
 
@@ -255,12 +248,7 @@ h2 {
 
 .settings-tab-panel .form-row.stack input.setting-input,
 .settings-tab-panel .form-row.stack textarea.prompt-input {
-  --rui-input-background: color-mix(in srgb, var(--color-bg-subtle) 65%, transparent);
   --rui-control-font-size: var(--font-size-sm);
-}
-
-.settings-tab-panel .form-row :is(input.setting-input, textarea.prompt-input):focus {
-  --rui-input-background: var(--color-bg-canvas);
 }
 
 .settings-tab-panel a.button.secondary {
@@ -526,10 +514,6 @@ button.archived-chat-open:hover .archived-chat-title {
   flex: 1 1 8rem;
   text-align: end;
   overflow-wrap: anywhere;
-}
-
-.setting-input {
-  --app-input-padding: var(--space-4) var(--space-5);
 }
 
 /* ---------- skills page ---------- */
