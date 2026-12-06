@@ -9,7 +9,7 @@ import {
 }
 
 // Values
-pub fn component(Section, @rabbita.Val[@i18n.Locale], @rabbita.Val[Bool], @rabbita.Val[Array[Section]], @rabbita.Val[Bool], @cmd.Cmd, (Section) -> @cmd.Cmd, (Section) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
+pub fn component(@rabbita.Val[Section], @rabbita.Val[@i18n.Locale], @rabbita.Val[Bool], @rabbita.Val[Array[Section]], @cmd.Emit[Section], (Section) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
 
 // Errors
 

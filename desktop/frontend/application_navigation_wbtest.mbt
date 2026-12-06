@@ -5,7 +5,7 @@ test "management dialogs preserve the work destination" {
   let (_, initial) = update(dispatch, ToggleSidebar, initial)
   let (_, settings) = update(dispatch, OpenSetup, initial)
   let (_, skills) = update(dispatch, OpenSkills, settings)
-  assert_true(settings.settings_section is Some(General))
+  assert_true(settings.settings_open && settings.settings_section is General)
   assert_true(skills.skills_dialog_open)
   assert_true(skills.navigation == initial.navigation)
   let (_, conversation) = update(dispatch, CloseSkills, skills)
@@ -171,7 +171,7 @@ test "background rotations do not replace an explicit management destination" {
     SessionRotated({ channel: Local, session: "late", }),
     settings,
   )
-  assert_true(late.settings_section is Some(General))
+  assert_true(late.settings_open && late.settings_section is General)
 }
 
 ///|
@@ -208,7 +208,7 @@ test "allocated drafts cannot overtake a newer navigation intent" {
     ),
     settings,
   )
-  assert_true(late.settings_section is Some(General))
+  assert_true(late.settings_open && late.settings_section is General)
 }
 
 ///|
@@ -638,7 +638,7 @@ test "deleting a conversation from this page retires its shown side chat" {
 test "opening a settings entry preserves work navigation" {
   let model = { ..test_model(), is_desktop: true, }
   let (_, opened) = update(test_dispatch(), OpenSettingsAt(Engine), model)
-  assert_true(opened.settings_section is Some(Engine))
+  assert_true(opened.settings_open && opened.settings_section is Engine)
   assert_true(opened.screen == model.screen)
   assert_true(opened.navigation_location() == model.navigation_location())
 }
@@ -648,9 +648,9 @@ test "device-less data settings is a management dialog" {
   let model = test_model()
   let model = { ..model, console: { ..model.console, page_device: None, }, }
   let (_, opened) = update(test_dispatch(), OpenSettingsAt(Data), model)
-  assert_true(opened.settings_section is Some(Data))
+  assert_true(opened.settings_open && opened.settings_section is Data)
   assert_true(opened.navigation_location() == model.navigation_location())
   let (_, closed) = update(test_dispatch(), CloseSettings, opened)
-  assert_true(closed.settings_section is None)
+  assert_true(!closed.settings_open)
   assert_true(closed.screen == model.screen)
 }

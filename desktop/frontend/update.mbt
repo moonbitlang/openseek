@@ -2518,7 +2518,8 @@ fn update_msg(
         cmd,
         {
           ..focused.close_sidebar_tool_dialogs(),
-          settings_section: Some(Engine),
+          settings_open: true,
+          settings_section: Engine,
           setup_api_key: "",
           api_setup: focused.api_setup.close(),
           select_menu: None,
@@ -2531,7 +2532,8 @@ fn update_msg(
         @cmd.none,
         {
           ..model.close_sidebar_tool_dialogs(),
-          settings_section: Some(General),
+          settings_open: true,
+          settings_section: General,
           setup_api_key: "",
           api_setup: model.api_setup.close(),
           select_menu: None,
@@ -2580,12 +2582,13 @@ fn update_msg(
         @cmd.none,
         {
           ..model.close_sidebar_tool_dialogs(),
-          settings_section: Some(section),
+          settings_open: true,
+          settings_section: section,
           api_setup: model.api_setup.close(),
           select_menu: None,
         },
       )
-    CloseSettings => (@cmd.none, { ..model, settings_section: None, })
+    CloseSettings => (@cmd.none, { ..model, settings_open: false, })
     Navigation(message) => update_navigation(dispatch, message, model)
     DismissApiSetup if !model.api_setup.is_open() => (@cmd.none, model)
     DismissApiSetup => (@cmd.none, { ..model, api_setup: Dismissed, })
@@ -9443,7 +9446,11 @@ test "a finish in an unfocused window still needs attention" {
 ///|
 test "a finish behind settings stays unread until the chat is reopened" {
   let dispatch = test_dispatch()
-  let model = { ..running_model(), settings_section: Some(General), }
+  let model = {
+    ..running_model(),
+    settings_open: true,
+    settings_section: General,
+  }
   let (_, next) = update_dev(
     dispatch,
     Finished(run_id="r7", status="finished", answer=Some("done")),
@@ -14177,7 +14184,7 @@ test "the Codex group's placeholder row opens Settings" {
     test_model(),
   )
   // Sign-in and connection state live in the Settings page's Codex group.
-  assert_true(opened.settings_section is Some(Engine))
+  assert_true(opened.settings_open && opened.settings_section is Engine)
   // A placeholder pick is a doorway, not a model: nothing was selected.
   assert_true(opened.default_agent is OpenSeekAgent)
 }
@@ -14432,7 +14439,9 @@ test "the setup modal tracks endpoint usability without toasts" {
     ..broken,
     api_setup: Open,
   })
-  assert_true(on_settings.settings_section is Some(General))
+  assert_true(
+    on_settings.settings_open && on_settings.settings_section is General,
+  )
   assert_false(on_settings.api_setup.is_open())
   // Breaking while the Settings page is open does not pop the modal over
   // the form; the guide there already explains it.
@@ -14447,7 +14456,8 @@ test "the setup modal tracks endpoint usability without toasts" {
         provider=Custom,
         custom_api_url="https://ok.example/chat",
       ),
-      settings_section: Some(Engine),
+      settings_open: true,
+      settings_section: Engine,
     },
   )
   assert_false(mid_edit.api_setup.is_open())
@@ -14986,7 +14996,8 @@ test "a settled host save that completes the setup closes the modal" {
   // owned by the Settings page rather than an open setup modal.
   let page = {
     ..typing,
-    settings_section: Some(Engine),
+    settings_open: true,
+    settings_section: Engine,
     api_setup: Armed,
     select_menu: Some(ApiProviderMenu),
   }.flush_host_settings(Local)
@@ -15306,7 +15317,8 @@ test "saving a key marks the active provider credential only" {
       deepseek_key_saved=false,
     ),
     setup_api_key: "  sk-new  ",
-    settings_section: Some(Engine),
+    settings_open: true,
+    settings_section: Engine,
   }
   let (_, saved_deepseek) = update(dispatch, SaveApiKey, deepseek)
   assert_true(saved_deepseek.test_endpoint().config(Deepseek).has_api_key)
@@ -15315,7 +15327,9 @@ test "saving a key marks the active provider credential only" {
   inspect(saved_deepseek.host_settings_mirror().saves, content="1")
   // The save never navigates: a key saved on the Settings page leaves the
   // user on the form they were filling in.
-  assert_true(saved_deepseek.settings_section is Some(Engine))
+  assert_true(
+    saved_deepseek.settings_open && saved_deepseek.settings_section is Engine,
+  )
   // Each provider's flag is independent: switching to Custom and saving
   // marks only the custom credential.
   let custom = {
@@ -15325,12 +15339,15 @@ test "saving a key marks the active provider credential only" {
       custom_api_url="https://proxy.example/chat/completions",
     ),
     setup_api_key: "  sk-custom-new  ",
-    settings_section: Some(Engine),
+    settings_open: true,
+    settings_section: Engine,
   }
   let (_, saved_custom) = update(dispatch, SaveApiKey, custom)
   assert_false(saved_custom.test_endpoint().config(Deepseek).has_api_key)
   assert_true(saved_custom.test_endpoint().config(Custom).has_api_key)
-  assert_true(saved_custom.settings_section is Some(Engine))
+  assert_true(
+    saved_custom.settings_open && saved_custom.settings_section is Engine,
+  )
   // A GLM key lands in the GLM slot alone.
   let glm = {
     ..test_model().with_host_endpoint(
@@ -15339,13 +15356,14 @@ test "saving a key marks the active provider credential only" {
       glm_key_saved=false,
     ),
     setup_api_key: "  glm-new  ",
-    settings_section: Some(Engine),
+    settings_open: true,
+    settings_section: Engine,
   }
   let (_, saved_glm) = update(dispatch, SaveApiKey, glm)
   assert_true(saved_glm.test_endpoint().config(Glm).has_api_key)
   assert_false(saved_glm.test_endpoint().config(Deepseek).has_api_key)
   assert_false(saved_glm.test_endpoint().config(Custom).has_api_key)
-  assert_true(saved_glm.settings_section is Some(Engine))
+  assert_true(saved_glm.settings_open && saved_glm.settings_section is Engine)
   let openrouter = {
     ..test_model().with_host_endpoint(
       provider=OpenRouter,
@@ -15353,7 +15371,8 @@ test "saving a key marks the active provider credential only" {
       custom_key_saved=false,
     ),
     setup_api_key: "  sk-openrouter-new  ",
-    settings_section: Some(Engine),
+    settings_open: true,
+    settings_section: Engine,
   }
   let (_, saved_openrouter) = update(dispatch, SaveApiKey, openrouter)
   assert_true(saved_openrouter.test_endpoint().config(OpenRouter).has_api_key)
@@ -15364,7 +15383,7 @@ test "saving a key marks the active provider credential only" {
 /// Conversation navigation must still work beneath Settings.
 test "sidebar navigation leaves the settings page" {
   let dispatch = test_dispatch()
-  let model = { ..test_model(), settings_section: Some(Engine), }
+  let model = { ..test_model(), settings_open: true, settings_section: Engine, }
   let (_, next) = update(
     dispatch,
     SessionRotated({ channel: Local, session: "s-fresh", }),
@@ -17759,7 +17778,12 @@ test "Codex sidebar actions close only the narrow drawer" {
       channel=narrow.focused,
       @codex.Msg::status_changed({ "status": "ready" }),
     ),
-    { ..narrow, settings_section: Some(General), default_agent: CodexAgent, },
+    {
+      ..narrow,
+      settings_open: true,
+      settings_section: General,
+      default_agent: CodexAgent,
+    },
   )
   let (_, creating) = update(dispatch, NewChat, ready)
   assert_true(creating.screen is Chat)
@@ -17920,7 +17944,7 @@ test "file editor context reports the file body actual visibility" {
   assert_false(file_ctx(launcher_model).panel_open)
   assert_true(file_ctx({ ..file_model, skills_dialog_open: true, }).panel_open)
   assert_true(
-    file_ctx({ ..file_model, settings_section: Some(General), }).panel_open,
+    file_ctx({ ..file_model, settings_open: true, settings_section: General, }).panel_open,
   )
 }
 
@@ -21163,7 +21187,7 @@ test "web links open (and reuse) a dock browser tab; other schemes do not" {
   let (_, settings) = update(
     dispatch,
     ExternalLinkClicked("https://openseek.test/d/abc"),
-    { ..model, settings_section: Some(General), },
+    { ..model, settings_open: true, settings_section: General, },
   )
   assert_eq(settings.dock_state().tabs.length(), 3)
   assert_eq(settings.preview.pages.length(), 3)

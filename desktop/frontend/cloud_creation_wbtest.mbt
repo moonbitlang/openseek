@@ -221,7 +221,7 @@ test "Cloud creation behind Settings promotes its navigation without leaving Set
     ),
     settings,
   )
-  assert_true(created.settings_section is Some(General))
+  assert_true(created.settings_open && created.settings_section is General)
   let (_, back) = update(test_dispatch(), CloseSettings, created)
   assert_true(
     back.cloud_identity() is Some(@interop.Cloud(session="new-cloud", ..)),

@@ -25,13 +25,9 @@ test "Back's overlay dismissals close and never reopen" {
     assert_false(panel.right_panel_menu_open)
     let (_, dialog) = update(dispatch, CloseSettings, {
       ..model,
-      settings_section: if open {
-        Some(General)
-      } else {
-        None
-      },
+      settings_open: open,
     })
-    assert_true(dialog.settings_section is None)
+    assert_true(!dialog.settings_open)
   }
 }
 

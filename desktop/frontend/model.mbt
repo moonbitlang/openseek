@@ -1539,7 +1539,8 @@ priv struct Model {
   // A confirmed add waiting for its registry snapshot; None otherwise.
   pending_project_adoption : ProjectAdoption?
   screen : Screen
-  settings_section : SettingsSection?
+  settings_open : Bool
+  settings_section : SettingsSection
   skills_dialog_open : Bool
   schedules_dialog_open : Bool
   artifact_followup : ArtifactFollowup?
@@ -2889,7 +2890,8 @@ fn initial_model(
     selected_conversation: None,
     conversation_load_failure: None,
     screen: Chat,
-    settings_section: None,
+    settings_open: false,
+    settings_section: General,
     skills_dialog_open: false,
     schedules_dialog_open: false,
     artifact_followup: None,

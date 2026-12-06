@@ -3,17 +3,9 @@ fn settings_component(
   state : @rabbita.Val[Model],
   device : @rabbita.Val[DeviceState?],
   api : @rabbita.Val[ApiSettingsInput],
-  entry : SettingsSection,
   dispatch : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
   let locale = state.map(model => model.locale)
-  let enter = (section : SettingsSection) => {
-    if section is Connectors {
-      dispatch(RefreshConnectors)
-    } else {
-      @cmd.none
-    }
-  }
   let available = state
     .map(m => m.is_desktop)
     .map3(state.map(Model::has_host), state.map(m => m.account is Some(_)), (
@@ -37,13 +29,11 @@ fn settings_component(
       Map::from_array(devices.map(dev => (dev.channel, dev.bridge)))
     })
   @settings_tabs.component(
-    entry,
+    state.map(m => m.settings_section),
     locale,
     state.map(m => m.narrow),
     available,
-    state.map(m => m.select_menu is Some(_)),
-    dispatch(CloseSelectMenu),
-    enter,
+    dispatch.map(section => OpenSettingsAt(section)),
     section => {
       settings_section_component(
         state, device, api, bridges, locale, section, dispatch,

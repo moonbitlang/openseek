@@ -1,6 +1,6 @@
 ///|
 fn Model::settings_dialog_open(self : Model) -> Bool {
-  self.settings_section is Some(_)
+  self.settings_open
 }
 
 ///|
@@ -14,7 +14,7 @@ fn Model::sidebar_tool_dialog_open(self : Model) -> Bool {
 fn Model::close_sidebar_tool_dialogs(self : Model) -> Model {
   {
     ..self,
-    settings_section: None,
+    settings_open: false,
     skills_dialog_open: false,
     schedules_dialog_open: false,
   }
@@ -40,20 +40,10 @@ fn sidebar_tool_host_gate(
 }
 
 ///|
-#derive(Eq)
-priv enum SettingsSurface {
-  Closed
-  Section(SettingsSection)
-  IncompatibleHost
-}
-
-///|
-impl @rabbita.Enumerate for SettingsSurface with fn tag(self) {
-  match self {
-    Closed => "closed"
-    Section(entry) => "settings/" + entry.id()
-    IncompatibleHost => "gate"
-  }
+fn Model::settings_connectors_visible(self : Model) -> Bool {
+  self.settings_open &&
+  self.settings_section is Connectors &&
+  !(self.bridge_state() is HostIncompatible)
 }
 
 ///|
@@ -64,28 +54,24 @@ fn settings_dialog_view(
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  let surface : @rabbita.Val[SettingsSurface] = state
-    .map(model => model.settings_section)
-    .map2(device, (section, dev) => {
-      match section {
-        Some(_) if dev is Some({ bridge: HostIncompatible, .. }) =>
-          IncompatibleHost
-        Some(entry) => Section(entry)
-        None => Closed
-      }
-    })
-  let page = surface.switch(surface => {
-    match surface {
-      Closed => @rabbita.Val::constant(@html.nothing)
-      Section(entry) => settings_component(state, device, api, entry, emit)
-      IncompatibleHost => sidebar_tool_host_gate(state, locale, emit)
-    }
+  let incompatible = device.map(dev => {
+    dev is Some({ bridge: HostIncompatible, .. })
   })
+  let page = incompatible.switch_by(
+    incompatible => {
+      if incompatible {
+        sidebar_tool_host_gate(state, locale, emit)
+      } else {
+        settings_component(state, device, api, emit)
+      }
+    },
+    by=incompatible => incompatible.to_string(),
+  )
   page.view4(
     locale,
-    surface,
+    incompatible,
     state.map(model => model.delete_confirm is Open(_)),
-    (content, locale, surface, deleting) => {
+    (content, locale, incompatible, deleting) => {
       @rui.dialog(
         id="settings-dialog",
         class="dialog-surface dialog-size-large dialog-scroll-layout",
@@ -107,10 +93,10 @@ fn settings_dialog_view(
             ),
           ]),
           @html.div(
-            class=if surface is Section(_) {
-              "dialog-scroll-body dialog-pane-container"
-            } else {
+            class=if incompatible {
               "dialog-scroll-body dialog-content"
+            } else {
+              "dialog-scroll-body dialog-pane-container"
             },
             content,
           ),
@@ -126,24 +112,12 @@ fn skills_dialog_views(
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[(@html.Html, @html.Html)] {
-  let pages = state
-    .map(model => model.skills_dialog_open)
-    .switch_by(
-      open => {
-        if open {
-          @skills.component(
-            state.map(Model::skills_input),
-            state.map(model => model.skills),
-            locale,
-            @rabbita.Val::constant(true),
-            emit.map(msg => Skills(msg)),
-          )
-        } else {
-          @rabbita.Val::constant((@html.nothing, @html.nothing))
-        }
-      },
-      by=open => if open { "skills" } else { "closed" },
-    )
+  let pages = @skills.component(
+    state.map(Model::skills_input),
+    state.map(model => model.skills),
+    locale,
+    emit.map(msg => Skills(msg)),
+  )
   pages.map2(locale, (pages, locale) => {
     let (list, detail) = pages
     let dialog = @rui.dialog(
@@ -168,44 +142,20 @@ fn skills_dialog_views(
 }
 
 ///|
-#derive(Eq)
-priv enum SchedulesSurface {
-  Closed
-  ShowingSchedules
-  IncompatibleHost
-}
-
-///|
-impl @rabbita.Enumerate for SchedulesSurface with fn tag(self) {
-  match self {
-    Closed => "closed"
-    ShowingSchedules => "schedules"
-    IncompatibleHost => "gate"
-  }
-}
-
-///|
 fn schedules_dialog_view(
   state : @rabbita.Val[Model],
   device : @rabbita.Val[DeviceState?],
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  let surface : @rabbita.Val[SchedulesSurface] = state
-    .map(model => model.schedules_dialog_open)
-    .map2(device, (open, dev) => {
-      if !open {
-        Closed
-      } else if dev is Some({ bridge: HostIncompatible, .. }) {
-        IncompatibleHost
+  let incompatible = device.map(dev => {
+    dev is Some({ bridge: HostIncompatible, .. })
+  })
+  let page = incompatible.switch_by(
+    incompatible => {
+      if incompatible {
+        sidebar_tool_host_gate(state, locale, emit)
       } else {
-        ShowingSchedules
-      }
-    })
-  let page = surface.switch(surface => {
-    match surface {
-      Closed => @rabbita.Val::constant(@html.nothing)
-      ShowingSchedules => {
         let projects = device.map(dev => dev.map_or([], dev => dev.projects))
         state
         .map(model => model.schedules)
@@ -213,10 +163,10 @@ fn schedules_dialog_view(
           schedules_page(emit, locale, page, projects)
         })
       }
-      IncompatibleHost => sidebar_tool_host_gate(state, locale, emit)
-    }
-  })
-  page.view3(locale, surface, (content, locale, surface) => {
+    },
+    by=incompatible => incompatible.to_string(),
+  )
+  page.view3(locale, incompatible, (content, locale, incompatible) => {
     @rui.dialog(
       id="schedules-dialog",
       class="dialog-surface dialog-size-medium dialog-scroll-layout schedules-dialog",
@@ -232,10 +182,10 @@ fn schedules_dialog_view(
           ),
         ]),
         @html.div(
-          class=if surface is ShowingSchedules {
-            "dialog-scroll-body dialog-pane-container"
-          } else {
+          class=if incompatible {
             "dialog-scroll-body dialog-content"
+          } else {
+            "dialog-scroll-body dialog-pane-container"
           },
           content,
         ),

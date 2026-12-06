@@ -77,11 +77,11 @@ test "navigating away from Settings also cancels a pending device removal dialog
   }
   let confirming = {
     ..base,
-    settings_section: Some(General),
+    settings_open: true,
     console: { ..base.console, device_removal: Confirming(meta), },
   }
   let (_, next) = update(dispatch, NewChat, confirming)
-  assert_true(next.settings_section is None)
+  assert_true(!next.settings_open)
   assert_true(next.console.device_removal is Idle)
 }
 

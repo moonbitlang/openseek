@@ -248,13 +248,15 @@ fn reconcile_pre_navigation_invariants(
   model : Model,
   navigates~ : Bool,
 ) -> Model {
-  let model = match model.settings_section {
-    Some(section) if !section.available(
-        desktop=model.is_desktop,
-        host=model.has_host(),
-        account=model.account is Some(_),
-      ) => { ..model, settings_section: Some(General), select_menu: None, }
-    _ => model
+  let model = if model.settings_open &&
+    !model.settings_section.available(
+      desktop=model.is_desktop,
+      host=model.has_host(),
+      account=model.account is Some(_),
+    ) {
+    { ..model, settings_section: General, select_menu: None, }
+  } else {
+    model
   }
   let model = if navigates { model.close_sidebar_tool_dialogs() } else { model }
   model.restore_message_approvals()
@@ -394,6 +396,7 @@ fn reconcile_transient_overlays(
       model.active_session != previous.active_session ||
       model.focused != previous.focused ||
       model.screen != previous.screen ||
+      model.settings_open != previous.settings_open ||
       model.settings_section != previous.settings_section ||
       model.skills_dialog_open != previous.skills_dialog_open ||
       model.schedules_dialog_open != previous.schedules_dialog_open
@@ -768,6 +771,15 @@ fn reconcile_update(
   )
   let model = reconcile_transient_overlays(msg, previous, model)
   let dialogs_cmd = sync_native_dialogs(previous, model)
+  let connectors_cmd = if model.settings_connectors_visible() &&
+    (
+      !previous.settings_connectors_visible() ||
+      msg is OpenSettingsAt(Connectors)
+    ) {
+    dispatch(RefreshConnectors)
+  } else {
+    @cmd.none
+  }
   let notification_badge_cmd = notification_badge_command(
     previous,
     model,
@@ -786,9 +798,9 @@ fn reconcile_update(
   )
   (
     @cmd.batch([
-      history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd, preferences_cmd,
-      notification_badge_cmd, sidebar_cmd, quick_open_cmd, right_panel_cmd, overview_terminal_jobs_cmd,
-      browser_preview_cmd,
+      history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd, connectors_cmd,
+      preferences_cmd, notification_badge_cmd, sidebar_cmd, quick_open_cmd, right_panel_cmd,
+      overview_terminal_jobs_cmd, browser_preview_cmd,
     ]),
     model,
   )

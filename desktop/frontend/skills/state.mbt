@@ -45,6 +45,8 @@ struct State {
   preview : Preview
   preview_cache : Map[(String, String), String]
   preview_library : Library?
+  preview_request : Int32
+  detail_visible : Bool
   section : BrowseSection
   filter : StatusFilter
   filter_open : Bool
@@ -198,10 +200,10 @@ fn State::update_candidate(
 ///|
 #derive(Eq)
 enum Preview {
-  Closed
+  Empty
   Loading(target~ : PreviewTarget, request~ : Int32)
-  Ready(target~ : PreviewTarget, request~ : Int32, content~ : String)
-  Failed(target~ : PreviewTarget, request~ : Int32, message~ : String)
+  Ready(target~ : PreviewTarget, content~ : String)
+  Failed(target~ : PreviewTarget, message~ : String)
 }
 
 ///|
@@ -217,8 +219,22 @@ enum PreviewTarget {
 }
 
 ///|
+fn State::preview_for(self : State, library : Library) -> Preview {
+  if self.preview_library == Some(library) {
+    self.preview
+  } else {
+    Empty
+  }
+}
+
+///|
 pub fn State::detail_open(self : State, library : Library) -> Bool {
-  self.preview_library == Some(library) && !(self.preview is Closed)
+  self.detail_visible && !(self.preview_for(library) is Empty)
+}
+
+///|
+fn State::clear_preview(self : State) -> State {
+  { ..self, preview: Empty, preview_library: None, detail_visible: false, }
 }
 
 ///|
@@ -230,9 +246,11 @@ pub fn State::empty() -> State {
     query: "",
     busy: [],
     notices: [],
-    preview: Closed,
+    preview: Empty,
     preview_cache: Map([]),
     preview_library: None,
+    preview_request: 0,
+    detail_visible: false,
     section: Discover,
     filter: AllSkills,
     filter_open: false,
@@ -312,8 +330,13 @@ pub fn State::opening(
   emit : @cmd.Emit[Msg],
   input : Input,
 ) -> (@cmd.Cmd, State) {
+  let state = if self.preview_library == Some(input.library) {
+    self
+  } else {
+    self.clear_preview()
+  }
   let state = {
-    ..self,
+    ..state,
     selection: Some({ library: input.library, installed: input.installed, }),
     installed_loading: input.available() && input.installed.is_empty(),
     filter_open: false,
@@ -368,10 +391,11 @@ pub fn State::sync_library(
 ) -> (@cmd.Cmd, State) {
   guard input.available() else { return (@cmd.none, self) }
   guard self.preview_library == Some(input.library) else {
-    return (@cmd.none, { ..self, preview: Closed, preview_library: None, })
+    return (@cmd.none, self.clear_preview())
   }
+  guard self.detail_visible else { return (@cmd.none, self) }
   let target = match self.preview {
-    Closed => return (@cmd.none, self)
+    Empty => return (@cmd.none, self)
     Loading(target~, ..) | Ready(target~, ..) | Failed(target~, ..) => target
   }
   let current = match target {
@@ -393,11 +417,44 @@ pub fn State::sync_library(
   // outstanding read can still settle against the target it was issued for;
   // its `enabled` stays historical until the document itself changes.
   guard document_changed else { return (@cmd.none, self) }
-  let request = preview_request_id(self.preview) + 1
+  self.load_preview(emit, input, current)
+}
+
+///|
+fn State::load_preview(
+  self : State,
+  emit : @cmd.Emit[Msg],
+  input : Input,
+  target : PreviewTarget,
+) -> (@cmd.Cmd, State) {
+  // Clearing or replacing the preview must not reuse an in-flight read's ID.
+  let request = self.preview_request + 1
   (
-    fetch_content(emit, input.library, input.locale, request, current),
-    { ..self, preview: Loading(target=current, request~), },
+    fetch_content(emit, input.library, input.locale, request, target),
+    { ..self, preview: Loading(target~, request~), preview_request: request, },
   )
+}
+
+///|
+fn State::open_preview(
+  self : State,
+  emit : @cmd.Emit[Msg],
+  input : Input,
+  target : PreviewTarget,
+) -> (@cmd.Cmd, State, Outcome?) {
+  let state = {
+    ..self,
+    preview_library: Some(input.library),
+    detail_visible: true,
+  }
+  match self.preview_cache.get((input.library.key(), preview_cache_key(target))) {
+    Some(content) =>
+      (@cmd.none, { ..state, preview: Ready(target~, content~), }, None)
+    None => {
+      let (cmd, state) = state.load_preview(emit, input, target)
+      (cmd, state, None)
+    }
+  }
 }
 
 ///|
@@ -424,70 +481,15 @@ pub fn State::handle(
   match msg {
     QueryChanged(value) =>
       (scroll_results_to_start(), { ..self, query: value, }, None)
-    PreviewMarket(item) => {
-      let target = preview_target_for_market(input.installed, item)
-      match
-        self.preview_cache.get((input.library.key(), preview_cache_key(target))) {
-        Some(content) =>
-          (
-            @cmd.none,
-            {
-              ..self,
-              preview: Ready(target~, request=0, content~),
-              preview_library: Some(input.library),
-            },
-            None,
-          )
-        None => {
-          let request = preview_request_id(self.preview) + 1
-          (
-            fetch_content(emit, input.library, input.locale, request, target),
-            {
-              ..self,
-              preview: Loading(target~, request~),
-              preview_library: Some(input.library),
-            },
-            None,
-          )
-        }
-      }
-    }
-    PreviewInstalled(item) => {
-      let target = Installed(item)
-      match
-        self.preview_cache.get((input.library.key(), preview_cache_key(target))) {
-        Some(content) =>
-          (
-            @cmd.none,
-            {
-              ..self,
-              preview: Ready(target~, request=0, content~),
-              preview_library: Some(input.library),
-            },
-            None,
-          )
-        None => {
-          let request = preview_request_id(self.preview) + 1
-          (
-            fetch_installed_content(
-              emit,
-              input.library,
-              input.locale,
-              request,
-              item,
-            ),
-            {
-              ..self,
-              preview: Loading(target~, request~),
-              preview_library: Some(input.library),
-            },
-            None,
-          )
-        }
-      }
-    }
+    PreviewMarket(item) =>
+      self.open_preview(
+        emit,
+        input,
+        preview_target_for_market(input.installed, item),
+      )
+    PreviewInstalled(item) => self.open_preview(emit, input, Installed(item))
     PreviewLoaded(library~, request~, target~, content~) => {
-      guard library == input.library && self.preview_library == Some(library) else {
+      guard library == input.library && self.detail_open(library) else {
         return (@cmd.none, self, None)
       }
       guard self.preview is Loading(request=current, target=current_target) &&
@@ -501,14 +503,14 @@ pub fn State::handle(
         @cmd.none,
         {
           ..self,
-          preview: Ready(target~, request~, content~),
+          preview: Ready(target~, content~),
           preview_cache: cache,
         },
         None,
       )
     }
     PreviewFailed(library~, request~, target~, message~) => {
-      guard library == input.library && self.preview_library == Some(library) else {
+      guard library == input.library && self.detail_open(library) else {
         return (@cmd.none, self, None)
       }
       guard self.preview is Loading(request=current, target=current_target) &&
@@ -518,12 +520,13 @@ pub fn State::handle(
       }
       (
         @cmd.none,
-        { ..self, preview: Failed(target~, request~, message~), },
+        { ..self, preview: Failed(target~, message~), },
         None,
       )
     }
-    BackToList =>
-      (@cmd.none, { ..self, preview: Closed, preview_library: None, }, None)
+    // Retain the document for RUI's close transition without accepting any
+    // further replies or refreshing it while hidden.
+    BackToList => (@cmd.none, { ..self, detail_visible: false, }, None)
     Browse(section) =>
       (
         scroll_results_to_start(),
@@ -555,15 +558,10 @@ pub fn State::handle(
         }) else {
         return (@cmd.none, self, None)
       }
+      let state = self.clear_preview()
       (
         @cmd.none,
-        {
-          ..self,
-          selection: Some({ library, installed: [], }),
-          catalog: Idle,
-          preview: Closed,
-          preview_library: None,
-        },
+        { ..state, selection: Some({ library, installed: [], }), catalog: Idle, },
         Some(LibrarySelected(library)),
       )
     }
@@ -676,15 +674,6 @@ pub fn State::handle(
         }
       }
     }
-  }
-}
-
-///|
-fn preview_request_id(preview : Preview) -> Int32 {
-  match preview {
-    Closed => 0
-    Loading(request~, ..) | Ready(request~, ..) | Failed(request~, ..) =>
-      request
   }
 }
 
