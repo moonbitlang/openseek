@@ -447,7 +447,8 @@ fn State::open_preview(
     preview_library: Some(input.library),
     detail_visible: true,
   }
-  match self.preview_cache.get((input.library.key(), preview_cache_key(target))) {
+  match
+    self.preview_cache.get((input.library.key(), preview_cache_key(target))) {
     Some(content) =>
       (@cmd.none, { ..state, preview: Ready(target~, content~), }, None)
     None => {
@@ -501,11 +502,7 @@ pub fn State::handle(
       cache[(library.key(), preview_cache_key(target))] = content
       (
         @cmd.none,
-        {
-          ..self,
-          preview: Ready(target~, content~),
-          preview_cache: cache,
-        },
+        { ..self, preview: Ready(target~, content~), preview_cache: cache, },
         None,
       )
     }
@@ -518,11 +515,7 @@ pub fn State::handle(
         current_target == target else {
         return (@cmd.none, self, None)
       }
-      (
-        @cmd.none,
-        { ..self, preview: Failed(target~, message~), },
-        None,
-      )
+      (@cmd.none, { ..self, preview: Failed(target~, message~), }, None)
     }
     // Retain the document for RUI's close transition without accepting any
     // further replies or refreshing it while hidden.
@@ -561,7 +554,11 @@ pub fn State::handle(
       let state = self.clear_preview()
       (
         @cmd.none,
-        { ..state, selection: Some({ library, installed: [], }), catalog: Idle, },
+        {
+          ..state,
+          selection: Some({ library, installed: [], }),
+          catalog: Idle,
+        },
         Some(LibrarySelected(library)),
       )
     }

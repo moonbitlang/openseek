@@ -18,10 +18,10 @@ pub fn component(
   select : @cmd.Emit[Section],
   panel : (Section) -> @rabbita.Val[@html.Html],
 ) -> @rabbita.Val[@html.Html] {
-  let panels = available.map(sections => @vector.from_array(sections)).assoc_by(
-    (section, _) => panel(section).map(html => (section, html)),
-    by=section => section,
-  )
+  let panels = available
+    .map(sections => @vector.from_array(sections))
+    .assoc_by((section, _) => panel(section).map(html => (section, html)), by=section =>
+      section)
   panels.view5(locale, selected, narrow, available, (
     panels,
     locale,
