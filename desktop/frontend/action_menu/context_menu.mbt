@@ -97,7 +97,8 @@ fn element_context(
         .filter(path => !path.is_empty()),
     )
   }
-  guard links && element.closest("a[href]") is Some(anchor) &&
+  guard links &&
+    element.closest("a[href]") is Some(anchor) &&
     region.contains(anchor.as_node()) &&
     !anchor.has_attribute("download") else {
     return NoTarget
