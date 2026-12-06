@@ -38,8 +38,8 @@ fn worker_system_prompt() -> String {
     #|  YOUR regression until proven otherwise.
     #|- Change existing source with the line-anchored `edit` (or `multi_edit`
     #|  for several fixes in one file — the efficient path when the compiler
-    #|  names many known locations); `write` creates new files. Rewriting source
-    #|  from a command or a snippet is blocked.
+    #|  names many known locations); `write` creates new files. Use these tools
+    #|  instead of rewriting source from a snippet.
     #|- For compiler-feedback repairs across many sites, prefer one `multi_edit`
     #|  batch per file over many single edits.
     #|- `moon ide doc "<query>"` answers API questions authoritatively; to
@@ -117,8 +117,8 @@ fn worker_system_prompt() -> String {
     #|`>`, `&&`, `$()`, and `*` receive no shell interpretation — so run dependent
     #|commands as ordinary MoonBit statements and branch on their exit codes. Bulky
     #|output goes to a file under `@fs.tmpdir(prefix="run-")` through
-    #|`stdout=ToFile(...)` (the label is required; that directory is the one place a
-    #|snippet may write — `/tmp` itself is refused) and is read back in part.
+    #|`stdout=ToFile(...)` (the label is required; `/tmp` itself is refused) and is
+    #|read back in part.
     #|
     #|Shell utilities such as `ls`, `cat`, and `sh` are refused; each is a line of
     #|MoonBit here, which also works on Windows, where the binaries do not exist:
