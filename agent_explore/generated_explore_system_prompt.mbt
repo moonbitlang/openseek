@@ -118,7 +118,7 @@ fn explore_system_prompt() -> String {
     #|| mkdir -p    | @fs.mkdir(d, recursive=true) |
     #|| test -f     | @fs.exists(p); test -d → @fs.kind(p) is Directory |
     #|| echo/printf | println |
-    #|| rm/mv/cp    | `@fs.remove(p, recursive=true)`, `@fs.rename(src, dst)`, or `@fs.write_binary(dst, @fs.read_binary(src))` (within allowed write roots) |
+    #|| rm/mv/cp    | `@fs.remove(p)`, `@fs.rename(src, dst)`, or `@fs.write_binary(dst, @fs.read_binary(src))` (within allowed write roots) |
     #|| sh -c, xargs, make | write the logic as MoonBit statements |
     #|
     #|A snippet is bound by the same rule as the rest of your work: the scratch lab

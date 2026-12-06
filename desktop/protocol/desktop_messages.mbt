@@ -41,8 +41,8 @@ pub fn Thinking::parse(value : String) -> Thinking? {
 }
 
 ///|
-/// Who answers an OpenSeek engine's permission questions (sandbox escalation,
-/// deletion, writes outside the allowed scope). The host passes it to the
+/// Who answers an OpenSeek engine's permission questions (sandbox escalation
+/// or writes outside the allowed scope). The host passes it to the
 /// engine as `--approval`; an absent request field means `ApprovalAsk`, the
 /// behavior every host had before the field existed.
 #derive(Debug, Eq)

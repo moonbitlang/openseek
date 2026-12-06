@@ -131,7 +131,7 @@ MoonBit here, which also works on Windows, where the binaries do not exist:
 | mkdir -p    | @fs.mkdir(d, recursive=true) |
 | test -f     | @fs.exists(p); test -d → @fs.kind(p) is Directory |
 | echo/printf | println |
-| rm/mv/cp    | `@fs.remove(p, recursive=true)`, `@fs.rename(src, dst)`, `@fs.write_binary(dst, @fs.read_binary(src))`, or the `write` tool |
+| rm/mv/cp    | `@fs.remove(p)`, `@fs.rename(src, dst)`, `@fs.write_binary(dst, @fs.read_binary(src))`, or the `write` tool |
 | sh -c, xargs, make | write the logic as MoonBit statements |
 
 Two narrowings are yours, per the confinement above:

@@ -121,7 +121,7 @@ fn moonbit_syntax_and_api() -> String {
     #|| mkdir -p    | @fs.mkdir(d, recursive=true) |
     #|| test -f     | @fs.exists(p); test -d → @fs.kind(p) is Directory |
     #|| echo/printf | println |
-    #|| rm/mv/cp    | `@fs.remove(p, recursive=true)`, `@fs.rename(src, dst)`, `@fs.write_binary(dst, @fs.read_binary(src))`, or the `write` tool |
+    #|| rm/mv/cp    | `@fs.remove(p)`, `@fs.rename(src, dst)`, `@fs.write_binary(dst, @fs.read_binary(src))`, or the `write` tool |
     #|| sh -c, xargs, make | write the logic as MoonBit statements |
     #|
     #|`@fs.kind(p)` returns a `FileKind` enum — `Directory`, `Regular`, `SymLink`, `BlockDevice`, `CharDevice`, `Pipe`, `Socket`, `Unknown` — which does **not** implement `Show`, so never interpolate or `println` it directly: `"\{@fs.kind(p)}"` is a type error. Test it with `is` (`@fs.kind(p) is Directory`, `@fs.kind(p) is Regular`); `match` it only when you need the full set. To print one for debugging, use `"\{Repr(k)}"`
