@@ -2,15 +2,13 @@
 pub const RestartDialogId : String = "update-restart-dialog"
 
 ///|
-/// Settings row controls for self-update: status text, a download's progress,
-/// the restart button once a release is staged, or the accent Update button a
-/// failed download restored — on the left, the Check button on the right.
 pub fn State::settings_controls(
   self : State,
   dispatch : @cmd.Emit[Msg],
   locale~ : @i18n.Locale = English,
 ) -> Array[@html.Html] {
   let controls : Array[@html.Html] = []
+  let actions : Array[@html.Html] = []
   match self {
     Unknown => ()
     Checking =>
@@ -26,7 +24,7 @@ pub fn State::settings_controls(
       )
     Available(version~, installable~) =>
       if installable {
-        controls.push(
+        actions.push(
           @ui.button(
             variant=Primary,
             on_click=dispatch(ActionClicked),
@@ -40,7 +38,7 @@ pub fn State::settings_controls(
             @settings.text(locale, CannotInstallUpdate(version)),
           ),
         )
-        controls.push(
+        actions.push(
           @ui.button_link(
             variant=Secondary,
             class="setting-link",
@@ -56,7 +54,7 @@ pub fn State::settings_controls(
       if message is Some(notice) {
         controls.push(@html.span(class="update-status", notice))
       }
-      controls.push(
+      actions.push(
         @ui.button(
           variant=Primary,
           on_click=dispatch(ActionClicked),
@@ -66,7 +64,7 @@ pub fn State::settings_controls(
     }
     Ready(version~) =>
       // The release is staged; this button is the restart the flow waits for.
-      controls.push(
+      actions.push(
         @ui.button(
           variant=Primary,
           on_click=dispatch(ActionClicked),
@@ -76,7 +74,7 @@ pub fn State::settings_controls(
     ConfirmingRestart(version~) =>
       // The interrupt modal is up over this row; keep the button visible
       // behind it so the row does not blink while the user decides.
-      controls.push(
+      actions.push(
         @ui.button(
           variant=Primary,
           @settings.text(locale, RestartToInstall(version)),
@@ -113,14 +111,21 @@ pub fn State::settings_controls(
     CheckFailed(message~) =>
       controls.push(@html.span(class="update-status update-error", message))
   }
-  controls.push(
-    @ui.button(
-      variant=Secondary,
-      disabled=self is (Checking | Downloading(..) | Ready(..) | Restarting(..)),
-      on_click=dispatch(CheckRequested),
-      @settings.text(locale, CheckUpdates),
-    ),
-  )
+  if !(self
+    is (Available(installable=true, ..)
+    | ManualUpdate(..)
+    | Ready(..)
+    | ConfirmingRestart(..))) {
+    actions.push(
+      @ui.button(
+        variant=Secondary,
+        disabled=self is (Checking | Downloading(..) | Restarting(..)),
+        on_click=dispatch(CheckRequested),
+        @settings.text(locale, CheckUpdates),
+      ),
+    )
+  }
+  controls.push(@html.div(class="settings-update-actions", actions))
   controls
 }
 

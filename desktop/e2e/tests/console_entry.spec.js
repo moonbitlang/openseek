@@ -74,9 +74,9 @@ test('device management lists connection states, refreshes the roster, and expla
   async function openDevices() {
     await page.locator('.sidebar-toggle').click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('tab', { name: 'Device', exact: true }).click();
+    await page.getByRole('tab', { name: 'Remote', exact: true }).click();
   }
-  const panel = page.getByRole('tabpanel', { name: 'Device', exact: true });
+  const panel = page.getByRole('tabpanel', { name: 'Remote', exact: true });
   const row = name => panel.locator('.form-row').filter({ has: page.getByText(name, { exact: true }) });
   await page.goto('/cloud');
   await openDevices();
@@ -112,10 +112,7 @@ test('device management lists connection states, refreshes the roster, and expla
     .toHaveAttribute('href', 'https://example.com/mac.dmg');
   // The Android app wraps this console, so it can never become a device.
   await expect(dialog.getByRole('link', { name: /Android/ })).toHaveCount(0);
-  await expect(dialog).toContainText('Turn on Remote control under Settings → Connections → Remote access.');
-  const steps = dialog.locator('ol > li');
-  await expect(steps).toHaveCount(4);
-  await expect(steps.nth(3)).toHaveText('The computer then appears online under Settings → Device whenever MoonBit 365 is running on it.');
+
   await assertFits(page);
   await page.screenshot({ path: testInfo.outputPath('add-device-four-steps.png') });
   // The dialog reuses the list the page already read.

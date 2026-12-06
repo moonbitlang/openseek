@@ -260,8 +260,7 @@ test('Windows caption row follows the app font and theme and clears in fullscree
 
   // Nested SSH editor dims the caption further and restores the outer dialog color on close.
   const settingsDialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const initialTab = (await settingsDialog.locator('[role="tab"][aria-selected="true"]').textContent()).trim();
-  await settingsDialog.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await settingsDialog.getByRole('tab', { name: 'Remote', exact: true }).click();
   await expect.poll(() => lastStyle()?.background_color).toBe('#7f7f7f');
   await page.locator('#ssh-settings-add-host').click();
   await expect.poll(() => lastStyle()?.background_color).toBe('#3f3f3f');
@@ -269,7 +268,7 @@ test('Windows caption row follows the app font and theme and clears in fullscree
   await expect(page.locator('#ssh-modal')).toBeHidden();
   await expect(page.locator('#management-dialog:modal')).toBeVisible();
   await expect.poll(() => lastStyle()?.background_color).toBe('#7f7f7f');
-  await settingsDialog.getByRole('tab', { name: initialTab, exact: true }).click();
+  await settingsDialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
 
   await page.getByRole('button', { name: 'Font size', exact: true }).click();
   await page.getByRole('option', { name: '22px', exact: true }).click();
@@ -279,8 +278,8 @@ test('Windows caption row follows the app font and theme and clears in fullscree
   expect(lastStyle().height).toBeCloseTo(resized.preferredHeight);
   const lightBackground = lastStyle().background_color;
 
-  await page.getByRole('button', { name: 'Theme', exact: true }).click();
-  await page.getByRole('option', { name: 'Dark', exact: true }).click();
+  const theme = settingsDialog.getByRole('group', { name: 'Theme', exact: true });
+  await theme.getByRole('button', { name: 'Dark', exact: true }).click();
   await expect.poll(() => lastStyle()?.dark).toBe(true);
   const darkBackdrop = lastStyle().background_color;
   expect(darkBackdrop).not.toBe(lightBackground);
@@ -344,16 +343,16 @@ test('desktop theme follows Proton and ignores browser color-scheme changes', as
   await page.evaluate(() => window.desktopEvent('openseek.app.system_appearance_changed', {}));
   await expect(root).toHaveAttribute('data-theme', 'light');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Theme', exact: true }).click();
-  await page.getByRole('option', { name: 'Dark', exact: true }).click();
+  await page.getByRole('tab', { name: 'Appearance', exact: true }).click();
+  const theme = page.getByRole('group', { name: 'Theme', exact: true });
+  await theme.getByRole('button', { name: 'Dark', exact: true }).click();
   await expect(root).toHaveAttribute('data-theme', 'dark');
   const queries = () => app.requests.filter(r => r.method === 'app.system_appearance').length;
   const before = queries();
   await page.evaluate(() => window.desktopEvent('openseek.app.system_appearance_changed', {}));
   await expect.poll(queries).toBe(before + 1);
   await expect(root).toHaveAttribute('data-theme', 'dark');
-  await page.getByRole('button', { name: 'Theme', exact: true }).click();
-  await page.getByRole('option', { name: 'System', exact: true }).click();
+  await theme.getByRole('button', { name: 'System', exact: true }).click();
   await expect(root).toHaveAttribute('data-theme', 'light');
   await page.reload();
   await expect.poll(queries).toBe(before + 2);

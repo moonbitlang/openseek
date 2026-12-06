@@ -824,31 +824,13 @@ fn codex_account_rows(
 }
 
 ///|
-fn settings_account_rows(
+fn settings_sign_in_controls(
   dispatch : @cmd.Emit[Msg],
   model : AccountControls,
-  account : @protocol.AccountUser?,
   desktop : Bool,
-  busy : Bool,
   locale : @i18n.Locale,
 ) -> Array[@html.Html] {
-  let rows : Array[@html.Html] = []
-  let controls : Array[@html.Html] = if account is Some(account) {
-    [
-      if account.avatar_url.is_empty() {
-        @html.nothing
-      } else {
-        @html.img(src=account.avatar_url, alt="", class="console-avatar")
-      },
-      @html.span(account.login),
-      @ui.button(
-        variant=Secondary,
-        disabled=model.connecting || busy,
-        on_click=dispatch(RemoteDisconnectClicked),
-        @settings.text(locale, SignOut),
-      ),
-    ]
-  } else if model.connecting {
+  let controls : Array[@html.Html] = if model.connecting {
     [
       @html.span(
         class="conversation-load-spinner",
@@ -884,63 +866,129 @@ fn settings_account_rows(
       ),
     )
   }
-  rows.push(@ui.form_row(@settings.text(locale, Account), controls))
-  if account is Some(_) {
-    let preferences = model.preferences
-    let controls : Array[@html.Html] = []
-    if preferences.value is Some(enabled) {
-      controls.push(
-        @ui.switch_control(
-          enabled~,
-          label=@settings.text(locale, HelpImproveSeekMoon),
-          disabled=preferences.pending || model.connecting || busy,
-          on_click=dispatch(AccountPreferencesChanged(!enabled)),
-        ),
-      )
-    } else if preferences.pending {
-      controls.push(@html.span(@settings.text(locale, LoadingSettings)))
-    }
-    if preferences.error is Some(error) {
-      controls.push(
-        @html.span(
-          attrs=@html.Attrs::build().role("alert"),
-          @settings.text(
-            locale,
-            if preferences.value is Some(_) {
-              PreferencesSaveFailed(error.text(locale))
-            } else {
-              PreferencesReadFailed(error.text(locale))
-            },
-          ),
-        ),
-      )
-    }
-    rows.push(
-      @ui.form_row(
-        @settings.text(locale, HelpImproveSeekMoon),
-        controls,
-        desc=@settings.text(locale, ContentImprovementDescription),
-      ),
-    )
-    if settings_notifications_row(dispatch, locale, model.web_push) is Some(row) {
-      rows.push(row)
-    }
-  }
-  if model.error is Some(failure) {
-    rows.push(
-      @ui.form_row(
-        @settings.text(locale, Problem),
-        [],
-        desc=failure.text(locale),
-      ),
-    )
-  }
-  rows
+  controls
 }
 
 ///|
-/// This browser's Web Push switch. None while the first probe runs and where
-/// the relay has no push; the window never probes, so it never shows.
+fn settings_account_banner(
+  dispatch : @cmd.Emit[Msg],
+  model : AccountControls,
+  account : @protocol.AccountUser?,
+  desktop : Bool,
+  busy : Bool,
+  locale : @i18n.Locale,
+) -> @html.Html {
+  let (title, description) = match account {
+    Some(user) => (user.login, @settings.text(locale, SignedIn))
+    None =>
+      (
+        @settings.text(locale, AccountTitle),
+        @settings.text(locale, AccountDescription),
+      )
+  }
+  let controls = if account is Some(_) {
+    [
+      @ui.button(
+        variant=Secondary,
+        disabled=model.connecting || busy,
+        on_click=dispatch(RemoteDisconnectClicked),
+        @settings.text(locale, SignOut),
+      ),
+    ]
+  } else {
+    settings_sign_in_controls(dispatch, model, desktop, locale)
+  }
+  if account is Some(_) && desktop && model.login is Some(_) {
+    controls.push(
+      @ui.button(
+        variant=Secondary,
+        disabled=model.login is Some(Cancelling(..)),
+        on_click=dispatch(RemoteCancelClicked),
+        @settings.text(locale, Cancel),
+      ),
+    )
+  }
+  @html.section(
+    class="settings-profile",
+    attrs=@html.Attrs::build().aria_label(@settings.text(locale, AccountTitle)),
+    [
+      @html.div(class="settings-profile-main", [
+        if account is Some(user) && !user.avatar_url.is_empty() {
+          @html.img(
+            src=user.avatar_url,
+            alt="",
+            class="console-avatar settings-profile-avatar",
+          )
+        } else {
+          @html.div(class="settings-profile-placeholder", [
+            @icons.icon(@icons.icon_account),
+          ])
+        },
+        @html.div(class="settings-profile-copy", [
+          @html.h2(title),
+          @html.div(class="form-row-description", description),
+        ]),
+        @html.div(class="settings-profile-actions", controls),
+      ]),
+      if model.error is Some(failure) {
+        @html.div(
+          class="form-row-description danger",
+          attrs=@html.Attrs::build().role("alert"),
+          failure.text(locale),
+        )
+      } else {
+        @html.nothing
+      },
+    ],
+  )
+}
+
+///|
+fn settings_privacy_row(
+  dispatch : @cmd.Emit[Msg],
+  model : AccountControls,
+  busy : Bool,
+  locale : @i18n.Locale,
+) -> @html.Html {
+  let preferences = model.preferences
+  let controls : Array[@html.Html] = []
+  if preferences.value is Some(enabled) {
+    controls.push(
+      @ui.switch_control(
+        enabled~,
+        label=@settings.text(locale, HelpImproveSeekMoon),
+        disabled=preferences.pending || model.connecting || busy,
+        on_click=dispatch(AccountPreferencesChanged(!enabled)),
+      ),
+    )
+  } else if preferences.pending {
+    controls.push(@html.span(@settings.text(locale, LoadingSettings)))
+  }
+  if preferences.error is Some(error) {
+    controls.push(
+      @html.span(
+        attrs=@html.Attrs::build().role("alert"),
+        @settings.text(
+          locale,
+          if preferences.value is Some(_) {
+            PreferencesSaveFailed(error.text(locale))
+          } else {
+            PreferencesReadFailed(error.text(locale))
+          },
+        ),
+      ),
+    )
+  }
+  @ui.form_row(
+    @settings.text(locale, HelpImproveSeekMoon),
+    controls,
+    desc=@settings.text(locale, ContentImprovementDescription),
+  )
+}
+
+///|
+/// This browser's Web Push switch. Only browsers with push support expose it;
+/// the window never probes, so it never shows.
 fn settings_notifications_row(
   dispatch : @cmd.Emit[Msg],
   locale : @i18n.Locale,
@@ -968,10 +1016,9 @@ fn settings_notifications_row(
   // The switch keeps the first slot so the test button never takes its node.
   let (controls, desc, error) : (Array[@html.Html], @settings.Message, String?) = match
     push {
-    Checking | Unavailable => return None
+    Checking | Unavailable | Unsupported => return None
     // Off and disabled where only the browser can change it, so the row
     // reads like its neighbours.
-    Unsupported => ([switch(false, None)], PushNotificationsNeedInstall, None)
     Blocked => ([switch(false, None)], PushNotificationsBlocked, None)
     Off(error~, ..) =>
       ([switch(false, Some(TurnOn))], PushNotificationsDescription, error)
@@ -1016,8 +1063,7 @@ fn remote_access_settings(
   remote_access : RemoteAccess?,
   remote_access_error : String?,
   signed_in : Bool,
-  remote_connecting : Bool,
-  open_account : @cmd.Cmd,
+  account : AccountControls,
 ) -> @html.Html {
   let rows : Array[@html.Html] = []
   // The development console uses loopback, independently of relay sign-in.
@@ -1051,13 +1097,7 @@ fn remote_access_settings(
       rows.push(
         @ui.form_row(
           @settings.text(locale, Account),
-          [
-            @ui.button(
-              variant=Secondary,
-              on_click=open_account,
-              @settings.text(locale, SignIn),
-            ),
-          ],
+          settings_sign_in_controls(dispatch, account, true, locale),
           desc=@settings.text(locale, RemoteAccessSignInRequired),
         ),
       )
@@ -1072,7 +1112,7 @@ fn remote_access_settings(
             @ui.switch_control(
               enabled~,
               label=@settings.text(locale, RemoteControl),
-              disabled=!signed_in || managed || remote_connecting,
+              disabled=!signed_in || managed || account.connecting,
               on_click=dispatch(RemoteAccessSet(!enabled)),
             ),
           ]
@@ -1103,15 +1143,21 @@ fn remote_access_settings(
       )
     }
   }
+  if !signed_in && account.error is Some(failure) {
+    rows.push(
+      @ui.form_row(
+        @settings.text(locale, Problem),
+        [],
+        desc=failure.text(locale),
+        desc_invalid=true,
+      ),
+    )
+  }
   if remote_access_error is Some(message) {
     rows.push(@ui.form_row(@settings.text(locale, Problem), [], desc=message))
   }
 
-  @ui.form_section(
-    icon=@icons.icon_vm_connect,
-    @settings.text(locale, RemoteAccess),
-    rows,
-  )
+  @ui.form_section(@settings.text(locale, RemoteAccess), rows)
 }
 
 ///|
@@ -1197,16 +1243,11 @@ fn byok_setup_guide(
     class="setup-guide",
     attrs=@html.Attrs::build().hidden(model.ready),
     [
-      @html.p(
-        @settings.text(
-          model.locale,
-          if provider is MoonBit365 {
-            MoonBit365ProviderDescription
-          } else {
-            OwnProviderDescription
-          },
-        ),
-      ),
+      if provider is MoonBit365 {
+        @html.nothing
+      } else {
+        @html.p(@settings.text(model.locale, OwnProviderDescription))
+      },
       @html.div(class="setup-guide-steps", steps),
       ..if provider is Deepseek {
         [
@@ -1403,7 +1444,6 @@ fn api_settings_rows(
 }
 
 ///|
-/// The runtime settings share their controls with the API-setup guide.
 fn engine_preferences_section(
   dispatch : @cmd.Emit[Msg],
   locale : @i18n.Locale,
@@ -1461,16 +1501,11 @@ fn engine_preferences_section(
     settings_followup_row(
       dispatch,
       locale,
-      menu,
       settings.map_or(FollowupSteer, s => s.endpoint.followup_behavior),
       disabled=!settings_loaded,
     ),
   ]
-  @ui.form_section(
-    icon=@icons.icon_chip,
-    @settings.text(locale, Engine),
-    engine_rows,
-  )
+  @ui.form_section(@settings.text(locale, AgentBehavior), engine_rows)
 }
 
 ///|
@@ -1479,24 +1514,20 @@ fn engine_preferences_section(
 fn settings_followup_row(
   dispatch : @cmd.Emit[Msg],
   locale : @i18n.Locale,
-  menu : SelectMenu?,
   behavior : FollowupBehavior,
   disabled~ : Bool = false,
 ) -> @html.Html {
   @ui.form_row(
     @settings.text(locale, Followup),
     [
-      FollowupBehaviorMenu.setting_control(
+      settings_segmented(
         dispatch,
-        menu,
-        id="followup-behavior-select",
-        options=[
-          @select.ViewOption(value="steer", label=@settings.text(locale, Steer)),
-          @select.ViewOption(value="queue", label=@settings.text(locale, Queue)),
+        locale,
+        Followup,
+        [
+          (behavior is FollowupSteer, Steer, FollowupBehaviorChanged("steer")),
+          (behavior is FollowupQueue, Queue, FollowupBehaviorChanged("queue")),
         ],
-        selected=behavior.wire(),
-        aria_label=@settings.text(locale, Followup),
-        change=dispatch.map(value => FollowupBehaviorChanged(value)),
         disabled~,
       ),
     ],
@@ -1505,71 +1536,40 @@ fn settings_followup_row(
 }
 
 ///|
-fn settings_general_group(
+fn settings_segmented(
   dispatch : @cmd.Emit[Msg],
-  model : DisplayPreferences,
+  locale : @i18n.Locale,
+  label : @settings.Message,
+  options : Array[(Bool, @settings.Message, Msg)],
+  disabled~ : Bool = false,
+) -> @html.Html {
+  @ui.segmented_control(
+    class="settings-segmented",
+    attrs=@html.Attrs::build()
+      .role("group")
+      .aria_label(@settings.text(locale, label)),
+    options.map(option => {
+      let (active, label, message) = option
+      @ui.segmented_option(
+        active~,
+        disabled~,
+        on_click=dispatch(message),
+        attrs=@html.Attrs::build().aria_pressed(active.to_string()),
+        @settings.text(locale, label),
+      )
+    }),
+  )
+}
+
+///|
+fn settings_language_rows(
+  dispatch : @cmd.Emit[Msg],
+  language : @i18n.Preference,
   locale : @i18n.Locale,
   menu : SelectMenu?,
   cloud_followup : FollowupBehavior?,
-  show_sidebar_layout~ : Bool,
 ) -> @html.Html {
   let rows : Array[@html.Html] = [
-    ..if show_sidebar_layout {
-      [
-        @ui.form_row(
-          @settings.text(locale, SidebarLayout),
-          [
-            WorkSidebarLayoutMenu.setting_control(
-              dispatch,
-              menu,
-              id="sidebar-layout-select",
-              options=[
-                @select.ViewOption(
-                  value=WorkSidebarLayout::BrowseByProject.wire(),
-                  label=@settings.text(locale, ProjectOverview),
-                ),
-                @select.ViewOption(
-                  value=WorkSidebarLayout::RecentConversations.wire(),
-                  label=@settings.text(locale, ProjectFocus),
-                ),
-              ],
-              selected=model.work_sidebar_layout.wire(),
-              aria_label=@settings.text(locale, SidebarLayout),
-              change=dispatch.map(value => WorkSidebarLayoutChanged(value)),
-            ),
-          ],
-          desc=@settings.text(locale, SidebarLayoutDescription),
-        ),
-      ]
-    } else {
-      []
-    },
-    @ui.form_row(
-      @settings.text(locale, TranscriptView),
-      [
-        TranscriptViewMenu.setting_control(
-          dispatch,
-          menu,
-          id="transcript-view-select",
-          options=[
-            @select.ViewOption(
-              value="minimal",
-              label=@settings.text(locale, MinimalView),
-            ),
-            @select.ViewOption(
-              value="detail",
-              label=@settings.text(locale, DetailView),
-            ),
-          ],
-          selected=if model.minimal_transcript { "minimal" } else { "detail" },
-          aria_label=@settings.text(locale, TranscriptView),
-          change=dispatch.map(value => {
-            MinimalTranscriptChanged(value == "minimal")
-          }),
-        ),
-      ],
-      desc=@settings.text(locale, TranscriptViewDescription),
-    ),
     @ui.form_row(
       @settings.text(locale, Language),
       [
@@ -1588,7 +1588,7 @@ fn settings_general_group(
             @select.ViewOption(value="ja", label="日本語"),
             @select.ViewOption(value="es", label="Español"),
           ],
-          selected=model.language.wire(),
+          selected=language.wire(),
           aria_label=@settings.text(locale, Language),
           change=@cmd.Emit(value => {
             dispatch(LanguageChanged(value, browser_languages()))
@@ -1600,30 +1600,29 @@ fn settings_general_group(
     // Without a host the Engine section is absent, so the Cloud preference is
     // offered here.
     ..cloud_followup.map_or([], behavior => {
-      [settings_followup_row(dispatch, locale, menu, behavior)]
+      [settings_followup_row(dispatch, locale, behavior)]
     }),
+  ]
+  @html.fragment(rows)
+}
+
+///|
+fn settings_appearance_groups(
+  dispatch : @cmd.Emit[Msg],
+  model : DisplayPreferences,
+  locale : @i18n.Locale,
+  menu : SelectMenu?,
+  show_sidebar_layout~ : Bool,
+) -> @html.Html {
+  let theme = @ui.form_section(@settings.text(locale, ThemeTypography), [
     @ui.form_row(
       @settings.text(locale, Theme),
       [
-        ThemeMenu.setting_control(
-          dispatch,
-          menu,
-          id="theme-select",
-          options=[
-            @select.ViewOption(
-              value="system",
-              label=@settings.text(locale, System),
-            ),
-            @select.ViewOption(
-              value="light",
-              label=@settings.text(locale, Light),
-            ),
-            @select.ViewOption(value="dark", label=@settings.text(locale, Dark)),
-          ],
-          selected=model.theme.wire(),
-          aria_label=@settings.text(locale, Theme),
-          change=dispatch.map(value => ThemeChanged(value)),
-        ),
+        settings_segmented(dispatch, locale, Theme, [
+          (model.theme is System, System, ThemeChanged("system")),
+          (model.theme is Light, Light, ThemeChanged("light")),
+          (model.theme is Dark, Dark, ThemeChanged("dark")),
+        ]),
       ],
       desc=@settings.text(locale, ThemeDescription),
     ),
@@ -1648,6 +1647,86 @@ fn settings_general_group(
       ],
       desc=@settings.text(locale, FontSizeDescription),
     ),
+  ])
+  let workspace = @ui.form_section(
+    @settings.text(locale, WorkspaceLayout),
+    [
+      ..if show_sidebar_layout {
+        [
+          @ui.form_row(
+            @settings.text(locale, SidebarLayout),
+            [
+              settings_segmented(dispatch, locale, SidebarLayout, [
+                (
+                  model.work_sidebar_layout is BrowseByProject,
+                  ProjectOverview,
+                  WorkSidebarLayoutChanged(
+                    WorkSidebarLayout::BrowseByProject.wire(),
+                  ),
+                ),
+                (
+                  model.work_sidebar_layout is RecentConversations,
+                  ProjectFocus,
+                  WorkSidebarLayoutChanged(
+                    WorkSidebarLayout::RecentConversations.wire(),
+                  ),
+                ),
+              ]),
+            ],
+            desc=@settings.text(locale, SidebarLayoutDescription),
+          ),
+        ]
+      },
+      @ui.form_row(
+        @settings.text(locale, FileTreeLayout),
+        [
+          settings_segmented(dispatch, locale, FileTreeLayout, [
+            (
+              model.tree_layout is RightSidebar,
+              RightSidebar,
+              TreeLayoutChanged("right-sidebar"),
+            ),
+            (
+              model.tree_layout is BottomPanel,
+              BottomPanel,
+              TreeLayoutChanged("bottom-panel"),
+            ),
+          ]),
+        ],
+        desc=@settings.text(locale, FileTreeDescription),
+      ),
+      @ui.form_row(
+        @settings.text(locale, TranscriptView),
+        [
+          settings_segmented(dispatch, locale, TranscriptView, [
+            (
+              model.minimal_transcript,
+              MinimalView,
+              MinimalTranscriptChanged(true),
+            ),
+            (
+              !model.minimal_transcript,
+              DetailView,
+              MinimalTranscriptChanged(false),
+            ),
+          ]),
+        ],
+        desc=@settings.text(locale, TranscriptViewDescription),
+      ),
+    ],
+  )
+  @html.fragment([theme, workspace])
+}
+
+///|
+fn settings_notifications_rows(
+  dispatch : @cmd.Emit[Msg],
+  corner : NotificationCorner,
+  locale : @i18n.Locale,
+  menu : SelectMenu?,
+  push : @web_push.State?,
+) -> @html.Html {
+  let rows = [
     @ui.form_row(
       @settings.text(locale, NotificationCorner),
       [
@@ -1673,68 +1752,19 @@ fn settings_general_group(
               label=@settings.text(locale, TopLeft),
             ),
           ],
-          selected=model.notification_corner.wire(),
+          selected=corner.wire(),
           aria_label=@settings.text(locale, NotificationCorner),
           change=dispatch.map(value => NotificationCornerChanged(value)),
         ),
       ],
       desc=@settings.text(locale, NotificationDescription),
     ),
-    @ui.form_row(
-      @settings.text(locale, FileTreeLayout),
-      [
-        TreeLayoutMenu.setting_control(
-          dispatch,
-          menu,
-          id="tree-layout-select",
-          options=[
-            @select.ViewOption(
-              value="right-sidebar",
-              label=@settings.text(locale, RightSidebar),
-            ),
-            @select.ViewOption(
-              value="bottom-panel",
-              label=@settings.text(locale, BottomPanel),
-            ),
-          ],
-          selected=model.tree_layout.wire(),
-          aria_label=@settings.text(locale, FileTreeLayout),
-          change=dispatch.map(value => TreeLayoutChanged(value)),
-        ),
-      ],
-      desc=@settings.text(locale, FileTreeDescription),
-    ),
   ]
-  @ui.form_section(
-    icon=@icons.icon_settings_sliders,
-    @settings.text(locale, General),
-    rows,
-  )
-}
-
-///|
-fn settings_diagnostics_group(
-  dispatch : @cmd.Emit[Msg],
-  locale : @i18n.Locale,
-  fps_overlay_enabled : Bool,
-) -> @html.Html {
-  @ui.form_section(
-    icon=@icons.icon_pulse,
-    @settings.text(locale, Diagnostics),
-    [
-      @ui.form_row(
-        @settings.text(locale, FpsOverlay),
-        [
-          @ui.switch_control(
-            enabled=fps_overlay_enabled,
-            label=@settings.text(locale, FpsOverlay),
-            on_click=dispatch(FpsOverlayChanged(!fps_overlay_enabled)),
-          ),
-        ],
-        desc=@settings.text(locale, FpsDescription),
-      ),
-    ],
-  )
+  if push is Some(push) &&
+    settings_notifications_row(dispatch, locale, push) is Some(row) {
+    rows.push(row)
+  }
+  @html.fragment(rows)
 }
 
 ///|
@@ -1743,16 +1773,28 @@ fn settings_updates_group(
   locale : @i18n.Locale,
   app_version : String,
   self_update : @self_update.State,
+  fps_overlay_enabled : Bool,
 ) -> @html.Html {
-  @ui.form_section(icon=icon_sync, @settings.text(locale, Updates), [
+  @ui.form_section(@settings.text(locale, UpdatesDiagnostics), [
     @ui.form_row(
-      @settings.text(locale, CheckUpdates),
+      @settings.text(locale, AppUpdates),
       self_update.settings_controls(dispatch.map(m => SelfUpdate(m)), locale~),
-      desc=@settings.text(locale, DesktopAppVersion(app_version)),
+      desc=@settings.text(
+        locale,
+        AppEngineVersions(app_version, @version.VERSION),
+      ),
     ),
-    @ui.form_row(@settings.text(locale, EngineVersion), [
-      @html.span(@version.VERSION),
-    ]),
+    @ui.form_row(
+      @settings.text(locale, FpsOverlay),
+      [
+        @ui.switch_control(
+          enabled=fps_overlay_enabled,
+          label=@settings.text(locale, FpsOverlay),
+          on_click=dispatch(FpsOverlayChanged(!fps_overlay_enabled)),
+        ),
+      ],
+      desc=@settings.text(locale, FpsDescription),
+    ),
   ])
 }
 

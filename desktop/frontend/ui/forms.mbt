@@ -70,12 +70,12 @@ pub fn form_row(
 }
 
 ///|
-/// A titled section whose content shares a card surface.
 pub fn[C : @html.IsChildren] form_section(
   icon? : () -> @html.Html,
   title : String,
   rows : C,
   actions~ : Array[@html.Html] = [],
+  card~ : Bool = false,
 ) -> @html.Html {
   @html.section(
     class="form-section",
@@ -93,7 +93,14 @@ pub fn[C : @html.IsChildren] form_section(
           },
         ],
       ),
-      @html.div(class="form-section-body card-surface", rows),
+      @html.div(
+        class=if card {
+          "form-section-body form-section-card card-surface"
+        } else {
+          "form-section-body"
+        },
+        rows,
+      ),
     ],
   )
 }

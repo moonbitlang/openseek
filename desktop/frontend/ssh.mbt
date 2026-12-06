@@ -1358,11 +1358,7 @@ fn ssh_settings(
       ),
     )
   }
-  @ui.form_section(
-    icon=@icons.icon_server,
-    @settings.text(locale, SshHosts),
-    rows,
-  )
+  @ui.form_section(@settings.text(locale, SshHosts), rows)
 }
 
 ///|

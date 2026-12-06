@@ -71,7 +71,7 @@ test('bundled iPhone drawer and composer follow the shared console in both orien
   expect(await act('tool', 'settings')).toBe(true);
   await expect.poll(panel).toMatchObject({
     mode: 'settings',
-    data: {overview: true, hosted: false, section: 'settings-panel-account', identity: {name: 'octocat'}},
+    data: {overview: true, hosted: true, section: 'settings-panel-general', identity: {name: 'octocat'}},
   });
 });
 

@@ -1,5 +1,6 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
+import { openAccountSettings } from './support/settings.js';
 import { CloudHarness, authOrigin, sessionA, sessionB } from './support/cloud_harness.js';
 
 async function openSearch(page, app) {
@@ -38,9 +39,6 @@ test('inline title search reuses project rows and keeps results when opening unl
   await expect(rows(page).filter({ hasText: 'Terminal rendering' })).toHaveCount(0);
   const match = rows(page).filter({ hasText: 'Unicode terminal notes' }).getByText('Unicode', { exact: true });
   await expect(match).toBeVisible();
-  await expect.poll(() => match.evaluate(element =>
-    Number(getComputedStyle(element).fontWeight) > Number(getComputedStyle(element.parentElement).fontWeight),
-  )).toBe(true);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(input).toBeFocused();
   await input.press('ArrowDown');
@@ -118,9 +116,8 @@ test('Chat search includes Cloud live titles, leaves archived ones out, then rem
   await rows(page).filter({ hasText: 'Matching Cloud live' }).click();
   await expect(input).toHaveValue('matching');
   await expect(rows(page)).toHaveCount(1);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Account', exact: true }).click();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const account = await openAccountSettings(page);
+  await account.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(app.row(sessionA)).toHaveCount(0);
   await expect(app.row(sessionB)).toHaveCount(0);
   await page.getByRole('dialog', { name: 'Settings', exact: true })

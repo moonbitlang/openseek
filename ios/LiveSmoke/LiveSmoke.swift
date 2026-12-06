@@ -256,8 +256,8 @@ final class LiveSmoke: XCTestCase {
         XCTAssertFalse(name.isEmpty)
         settings.tap()
         let home = app.buttons["settings.close"]
-        let account = app.buttons["settings-tab-account"]
-        let general = app.buttons["settings-tab-general"]
+        let account = app.buttons["settings-tab-general"]
+        let general = app.buttons["settings-tab-appearance"]
         XCTAssertTrue(home.waitForExistence(timeout: 6))
         XCTAssertTrue(account.isHittable && general.isHittable)
         XCTAssertTrue(account.label.contains(name))
@@ -287,7 +287,7 @@ final class LiveSmoke: XCTestCase {
         back()
         XCTAssertTrue(theme.waitForExistence(timeout: 5))
         back()
-        app.buttons["settings-tab-devices"].tap()
+        app.buttons["settings-tab-remote"].tap()
         let refresh = app.buttons.matching(NSPredicate(format: "label IN %@", ["Refresh", "刷新"])).firstMatch
         XCTAssertTrue(refresh.waitForExistence(timeout: 8))
         refresh.tap()
@@ -298,7 +298,7 @@ final class LiveSmoke: XCTestCase {
         XCTAssertFalse(app.webViews.buttons.matching(identifier: refresh.label).firstMatch.exists)
         keepScreenshot(app, name: "MCP")
         back()
-        app.buttons["settings-tab-archived-chats"].tap()
+        app.buttons["settings-tab-data"].tap()
         XCTAssertTrue(app.scrollViews["settings.archive"].waitForExistence(timeout: 8))
         keepScreenshot(app, name: "Archive")
         back()

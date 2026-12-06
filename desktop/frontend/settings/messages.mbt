@@ -50,7 +50,6 @@ pub(all) enum Message {
   PushNotifications
   PushNotificationsDescription
   PushNotificationsBlocked
-  PushNotificationsNeedInstall
   SendTestNotification
   TestNotificationSent
   PreferencesReadFailed(String)
@@ -88,7 +87,6 @@ pub(all) enum Message {
   EnterEndpoint
   OptionalEndpointKey
   OwnProviderDescription
-  MoonBit365ProviderDescription
   DeepseekKeysLink
   GlmKeysLink
   ApiEndpoint
@@ -140,8 +138,18 @@ pub(all) enum Message {
   Settings
   Preferences
   General
-  Connections
-  SystemSettings
+  Appearance
+  Remote
+  Data
+  AccountTitle
+  AccountDescription
+  SignedIn
+  UpdatesDiagnostics
+  ThemeTypography
+  WorkspaceLayout
+  ApiModels
+  AgentBehavior
+  Privacy
   RemoteAccessSignInRequired
   SshHosts
   Interface
@@ -177,22 +185,19 @@ pub(all) enum Message {
   RightSidebar
   BottomPanel
   FileTreeDescription
-  Diagnostics
   FpsOverlay
   On
   Off
   FpsDescription
   RemoteAccess
-  Updates
+  AppUpdates
   CheckUpdates
   LoadingSettings
-  RuntimeSettings
   DeepseekKey
   GlmKey
   OpenRouterKey
   CustomEndpoint
-  DesktopAppVersion(String)
-  EngineVersion
+  AppEngineVersions(String, String)
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId
@@ -224,31 +229,86 @@ pub(all) enum Message {
 /// ```
 pub fn text(locale : @i18n.Locale, message : Message) -> String {
   match (locale, message) {
+    (English, Appearance) => "Appearance"
+    (Spanish, Appearance) => "Apariencia"
+    (SimplifiedChinese, Appearance) => "外观"
+    (TraditionalChinese, Appearance) => "外觀"
+    (Japanese, Appearance) => "外観"
+    (English, Remote) => "Remote"
+    (Spanish, Remote) => "Remoto"
+    (SimplifiedChinese, Remote) => "远程"
+    (TraditionalChinese, Remote) => "遠端"
+    (Japanese, Remote) => "リモート"
+    (English, Data) => "Data"
+    (Spanish, Data) => "Datos"
+    (SimplifiedChinese, Data) => "数据"
+    (TraditionalChinese, Data) => "資料"
+    (Japanese, Data) => "データ"
+    (English, AccountTitle) => "MoonBit 365 account"
+    (Spanish, AccountTitle) => "Cuenta de MoonBit 365"
+    (SimplifiedChinese, AccountTitle) => "MoonBit 365 账号"
+    (TraditionalChinese, AccountTitle) => "MoonBit 365 帳號"
+    (Japanese, AccountTitle) => "MoonBit 365 アカウント"
+    (English, AccountDescription) =>
+      "Sign in for remote access, cloud sync, and cloud MCP."
+    (Spanish, AccountDescription) =>
+      "Inicia sesión para usar el acceso remoto, la sincronización en la nube y MCP en la nube."
+    (SimplifiedChinese, AccountDescription) =>
+      "登录后可使用远程访问、云端同步与云端 MCP。"
+    (TraditionalChinese, AccountDescription) =>
+      "登入後可使用遠端存取、雲端同步與雲端 MCP。"
+    (Japanese, AccountDescription) =>
+      "ログインすると、リモートアクセス、クラウド同期、クラウド MCP を利用できます。"
+    (English, SignedIn) => "Signed in"
+    (Spanish, SignedIn) => "Sesión iniciada"
+    (SimplifiedChinese, SignedIn) => "已登录"
+    (TraditionalChinese, SignedIn) => "已登入"
+    (Japanese, SignedIn) => "ログイン済み"
+    (English, UpdatesDiagnostics) => "Updates & diagnostics"
+    (Spanish, UpdatesDiagnostics) => "Actualizaciones y diagnóstico"
+    (SimplifiedChinese, UpdatesDiagnostics) => "更新与诊断"
+    (TraditionalChinese, UpdatesDiagnostics) => "更新與診斷"
+    (Japanese, UpdatesDiagnostics) => "更新と診断"
+    (English, ThemeTypography) => "Theme & typography"
+    (Spanish, ThemeTypography) => "Tema y tipografía"
+    (SimplifiedChinese, ThemeTypography) => "主题与字体"
+    (TraditionalChinese, ThemeTypography) => "主題與字型"
+    (Japanese, ThemeTypography) => "テーマとフォント"
+    (English, WorkspaceLayout) => "Workspace layout"
+    (Spanish, WorkspaceLayout) => "Diseño del espacio de trabajo"
+    (SimplifiedChinese, WorkspaceLayout) => "工作区布局"
+    (TraditionalChinese, WorkspaceLayout) => "工作區版面"
+    (Japanese, WorkspaceLayout) => "ワークスペースのレイアウト"
+    (English, ApiModels) => "API & models"
+    (Spanish, ApiModels) => "API y modelos"
+    (SimplifiedChinese, ApiModels) => "API 与模型"
+    (TraditionalChinese, ApiModels) => "API 與模型"
+    (Japanese, ApiModels) => "API とモデル"
+    (English, AgentBehavior) => "Agent behavior"
+    (Spanish, AgentBehavior) => "Comportamiento del agente"
+    (SimplifiedChinese, AgentBehavior) => "引擎行为"
+    (TraditionalChinese, AgentBehavior) => "引擎行為"
+    (Japanese, AgentBehavior) => "エージェントの動作"
+    (English, Privacy) => "Privacy"
+    (Spanish, Privacy) => "Privacidad"
+    (SimplifiedChinese, Privacy) => "隐私"
+    (TraditionalChinese, Privacy) => "隱私"
+    (Japanese, Privacy) => "プライバシー"
     (English, General) => "General"
     (Spanish, General) => "General"
     (SimplifiedChinese, General) => "通用"
     (TraditionalChinese, General) => "一般"
     (Japanese, General) => "一般"
-    (English, Connections) => "Connections"
-    (Spanish, Connections) => "Conexiones"
-    (SimplifiedChinese, Connections) => "连接"
-    (TraditionalChinese, Connections) => "連線"
-    (Japanese, Connections) => "接続"
-    (English, SystemSettings) => "System"
-    (Spanish, SystemSettings) => "Sistema"
-    (SimplifiedChinese, SystemSettings) => "系统"
-    (TraditionalChinese, SystemSettings) => "系統"
-    (Japanese, SystemSettings) => "システム"
     (English, RemoteAccessSignInRequired) =>
-      "Sign in under Account to allow other devices to access this computer."
+      "Sign in to access this computer remotely from other devices."
     (Spanish, RemoteAccessSignInRequired) =>
-      "Inicia sesión en Cuenta para permitir que otros dispositivos accedan a este equipo."
+      "Inicia sesión para acceder a este equipo de forma remota desde otros dispositivos."
     (SimplifiedChinese, RemoteAccessSignInRequired) =>
-      "在“账户”中登录后，可允许其他设备访问这台电脑。"
+      "登录后即可从其他设备远程访问此电脑。"
     (TraditionalChinese, RemoteAccessSignInRequired) =>
-      "在「帳戶」中登入後，可允許其他裝置存取這台電腦。"
+      "登入後即可從其他裝置遠端存取此電腦。"
     (Japanese, RemoteAccessSignInRequired) =>
-      "他のデバイスからこのコンピューターへのアクセスを許可するには、「アカウント」でログインしてください。"
+      "他のデバイスからこのコンピューターにリモートアクセスするには、ログインしてください。"
     (English, SshHosts) => "SSH hosts"
     (Spanish, SshHosts) => "Hosts SSH"
     (SimplifiedChinese, SshHosts) => "SSH 主机"
@@ -260,30 +320,30 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, HelpImproveSeekMoon) => "協助改進 MoonBit 365"
     (Japanese, HelpImproveSeekMoon) => "MoonBit 365 の改善に協力する"
     (English, ContentImprovementDescription) =>
-      "Use Cloud chat content and history to improve tools and models (turning off keeps chats intact). Cloud chats only; MoonBit 365 API provider requests are still uploaded."
+      "Allow Cloud conversations to help improve models and tools. Turning this off keeps your history intact; MoonBit 365 API provider requests are still uploaded."
     (Spanish, ContentImprovementDescription) =>
-      "Permite usar chats en la nube e historial para mejorar herramientas y modelos (desactivarlo no afecta al historial). Solo chats en la nube; el proveedor MoonBit 365 sigue subiendo datos."
+      "Permite usar las conversaciones en la nube para mejorar modelos y herramientas. Desactivarlo conserva tu historial; las solicitudes al proveedor de API MoonBit 365 se siguen subiendo."
     (SimplifiedChinese, ContentImprovementDescription) =>
-      "允许使用云端聊天及历史改进工具与模型（关闭不影响功能与记录）。仅限云端聊天；MoonBit 365 API 服务商数据仍会上传。"
+      "允许使用云端对话改进模型与工具，关闭不影响现有记录。仅针对云端对话；使用 MoonBit 365 API 服务商时数据仍会上传。"
     (TraditionalChinese, ContentImprovementDescription) =>
-      "允許使用雲端聊天及歷史改進工具與模型（關閉不影響功能與記錄）。僅限雲端聊天；MoonBit 365 API 服務商資料仍會上傳。"
+      "允許使用雲端對話改進模型與工具，關閉不影響現有記錄。僅針對雲端對話；使用 MoonBit 365 API 服務商時資料仍會上傳。"
     (Japanese, ContentImprovementDescription) =>
-      "クラウドチャットと履歴をツール・モデルの改善に使用します（オフでも機能・履歴に影響なし）。クラウド専用（MoonBit 365 API 利用時は引き続きアップロードされます）。"
-    (English, PushNotifications) => "Notifications"
-    (Spanish, PushNotifications) => "Notificaciones"
-    (SimplifiedChinese, PushNotifications) => "通知"
-    (TraditionalChinese, PushNotifications) => "通知"
-    (Japanese, PushNotifications) => "通知"
+      "クラウドの会話をモデルやツールの改善に使用することを許可します。オフにしても履歴は保持されます。MoonBit 365 API プロバイダーへのリクエストは引き続きアップロードされます。"
+    (English, PushNotifications) => "Browser notifications"
+    (Spanish, PushNotifications) => "Notificaciones del navegador"
+    (SimplifiedChinese, PushNotifications) => "浏览器通知"
+    (TraditionalChinese, PushNotifications) => "瀏覽器通知"
+    (Japanese, PushNotifications) => "ブラウザー通知"
     (English, PushNotificationsDescription) =>
-      "Notify this browser when a task finishes or needs your permission."
+      "Send browser alerts when a task finishes or needs approval."
     (Spanish, PushNotificationsDescription) =>
-      "Avisa en este navegador cuando una tarea termine o necesite tu permiso."
+      "Envía avisos del navegador cuando una tarea termine o necesite aprobación."
     (SimplifiedChinese, PushNotificationsDescription) =>
-      "任务完成或需要你授权时，在此浏览器上通知你。"
+      "任务完成或需要确认时发送浏览器通知。"
     (TraditionalChinese, PushNotificationsDescription) =>
-      "任務完成或需要你授權時，在此瀏覽器上通知你。"
+      "任務完成或需要確認時傳送瀏覽器通知。"
     (Japanese, PushNotificationsDescription) =>
-      "タスクが完了したときや許可が必要なときに、このブラウザに通知します。"
+      "タスクが完了したときや承認が必要なときに、ブラウザー通知を送信します。"
     (English, PushNotificationsBlocked) =>
       "Notifications are blocked in browser settings"
     (Spanish, PushNotificationsBlocked) =>
@@ -294,31 +354,21 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "通知已在瀏覽器設定中被封鎖"
     (Japanese, PushNotificationsBlocked) =>
       "通知はブラウザの設定でブロックされています"
-    (English, PushNotificationsNeedInstall) =>
-      "Add to Home Screen to get notifications"
-    (Spanish, PushNotificationsNeedInstall) =>
-      "Añade a la pantalla de inicio para recibir notificaciones"
-    (SimplifiedChinese, PushNotificationsNeedInstall) =>
-      "添加到主屏幕后即可接收通知"
-    (TraditionalChinese, PushNotificationsNeedInstall) =>
-      "加入主畫面後即可接收通知"
-    (Japanese, PushNotificationsNeedInstall) =>
-      "ホーム画面に追加すると通知を受け取れます"
     (English, SendTestNotification) => "Send test"
     (Spanish, SendTestNotification) => "Enviar prueba"
     (SimplifiedChinese, SendTestNotification) => "发送测试"
     (TraditionalChinese, SendTestNotification) => "傳送測試"
     (Japanese, SendTestNotification) => "テスト送信"
     (English, TestNotificationSent) =>
-      "Test sent. While this page is in front, the system may put it straight into Notification Center without a banner."
+      "Test sent. When this tab is active, your OS may deliver it silently to Notification Center."
     (Spanish, TestNotificationSent) =>
-      "Prueba enviada. Mientras esta página esté al frente, el sistema puede dejarla en el centro de notificaciones sin mostrar un aviso."
+      "Prueba enviada. Cuando esta pestaña está activa, el sistema puede enviarla directamente al centro de notificaciones sin mostrar un aviso."
     (SimplifiedChinese, TestNotificationSent) =>
-      "测试通知已发送。此页面在前台时，系统可能不弹横幅，直接放进通知中心。"
+      "已发送测试通知。当前页面在前台时，系统可能会直接收入通知中心而不弹横幅。"
     (TraditionalChinese, TestNotificationSent) =>
-      "測試通知已傳送。此頁面在前景時，系統可能不顯示橫幅，直接放進通知中心。"
+      "已傳送測試通知。目前頁面在前景時，系統可能會直接收入通知中心而不顯示橫幅。"
     (Japanese, TestNotificationSent) =>
-      "テスト通知を送信しました。このページが前面にあるあいだは、バナーを出さずに通知センターへ直接入ることがあります。"
+      "テスト通知を送信しました。このタブがアクティブな場合、OS がバナーを表示せずに通知センターへ直接届けることがあります。"
     (English, PreferencesReadFailed(error)) =>
       "Could not load account preferences: \{error}"
     (Spanish, PreferencesReadFailed(error)) =>
@@ -340,23 +390,23 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, PreferencesSaveFailed(error)) =>
       "アカウント設定を保存できませんでした：\{error}"
     (English, DevicePageDescription(name, url)) =>
-      "\{name} — open \{url} in a signed-in browser."
+      "\{name} · Open \{url} in a signed-in browser."
     (Spanish, DevicePageDescription(name, url)) =>
-      "\{name} — abre \{url} en un navegador con la sesión iniciada."
+      "\{name} · Abre \{url} en un navegador con la sesión iniciada."
     (SimplifiedChinese, DevicePageDescription(name, url)) =>
-      "\{name} — 在已登录的浏览器中打开 \{url}。"
+      "\{name} · 在已登录的浏览器中打开 \{url}。"
     (TraditionalChinese, DevicePageDescription(name, url)) =>
-      "\{name} — 在已登入的瀏覽器中開啟 \{url}。"
+      "\{name} · 在已登入的瀏覽器中開啟 \{url}。"
     (Japanese, DevicePageDescription(name, url)) =>
-      "\{name} — ログイン済みのブラウザーで \{url} を開いてください。"
+      "\{name} · ログイン済みのブラウザーで \{url} を開いてください。"
     (English, RegisterServer(server)) =>
-      "Registers this machine at \{server} so your browser can drive it."
+      "Registers this computer at \{server} so your browser can drive it."
     (Spanish, RegisterServer(server)) =>
       "Registra este equipo en \{server} para controlarlo desde el navegador."
     (SimplifiedChinese, RegisterServer(server)) =>
-      "将此设备注册到 \{server}，以便通过浏览器远程控制。"
+      "将此电脑注册到 \{server}，以便通过浏览器远程控制。"
     (TraditionalChinese, RegisterServer(server)) =>
-      "將此裝置註冊到 \{server}，以便透過瀏覽器遠端控制。"
+      "將此電腦註冊到 \{server}，以便透過瀏覽器遠端控制。"
     (Japanese, RegisterServer(server)) =>
       "このデバイスを \{server} に登録し、ブラウザーからリモート操作できるようにします。"
     (English, UpdateTo(version)) => "Update to \{version}"
@@ -440,8 +490,8 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, Status) => "状態"
     (English, Account) => "Account"
     (Spanish, Account) => "Cuenta"
-    (SimplifiedChinese, Account) => "账户"
-    (TraditionalChinese, Account) => "帳戶"
+    (SimplifiedChinese, Account) => "账号"
+    (TraditionalChinese, Account) => "帳號"
     (Japanese, Account) => "アカウント"
     (English, SignOut) => "Sign out"
     (Spanish, SignOut) => "Cerrar sesión"
@@ -449,15 +499,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, SignOut) => "退出登入"
     (Japanese, SignOut) => "ログアウト"
     (English, SignOutDescription) =>
-      "Signing out removes the ChatGPT credentials this desktop's Codex uses."
+      "Removes the ChatGPT credentials used by Codex on this computer."
     (Spanish, SignOutDescription) =>
-      "Al cerrar sesión se eliminan las credenciales de ChatGPT que usa Codex en este equipo."
+      "Elimina las credenciales de ChatGPT que usa Codex en este equipo."
     (SimplifiedChinese, SignOutDescription) =>
-      "退出登录将移除此桌面应用中 Codex 使用的 ChatGPT 凭据。"
+      "退出后将移除本机 Codex 使用的 ChatGPT 登录凭据。"
     (TraditionalChinese, SignOutDescription) =>
-      "退出登入將移除此桌面應用中 Codex 使用的 ChatGPT 憑據。"
+      "登出後將移除本機 Codex 使用的 ChatGPT 登入憑證。"
     (Japanese, SignOutDescription) =>
-      "ログアウトすると、このデスクトップの Codex が使用する ChatGPT の認証情報が削除されます。"
+      "このコンピューターで Codex が使用する ChatGPT の認証情報を削除します。"
     (English, RemoveDevice) => "Remove"
     (Spanish, RemoveDevice) => "Eliminar"
     (SimplifiedChinese, RemoveDevice) => "移除"
@@ -469,20 +519,20 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, RemovingDevice) => "正在移除…"
     (Japanese, RemovingDevice) => "削除中…"
     (English, RemoveDeviceWarning) =>
-      "Removing this device will immediately disconnect its remote connection."
+      "This immediately disconnects the device. You can add it back anytime."
     (Spanish, RemoveDeviceWarning) =>
-      "Al eliminar este dispositivo, se desconectará inmediatamente su conexión remota."
+      "Esto desconecta el dispositivo inmediatamente. Puedes volver a añadirlo cuando quieras."
     (SimplifiedChinese, RemoveDeviceWarning) =>
-      "移除后将立即断开此设备的远程连接。"
+      "移除后将立即断开该设备的远程连接，之后可随时重新添加。"
     (TraditionalChinese, RemoveDeviceWarning) =>
-      "移除後將立即中斷此裝置的遠端連線。"
+      "移除後將立即中斷該裝置的遠端連線，之後可隨時重新新增。"
     (Japanese, RemoveDeviceWarning) =>
-      "削除すると、このデバイスのリモート接続が直ちに切断されます。"
-    (English, Devices) => "Device"
-    (Spanish, Devices) => "Dispositivo"
-    (SimplifiedChinese, Devices) => "设备"
-    (TraditionalChinese, Devices) => "裝置"
-    (Japanese, Devices) => "デバイス"
+      "デバイスの接続が直ちに切断されます。いつでも再追加できます。"
+    (English, Devices) => "Connected devices"
+    (Spanish, Devices) => "Dispositivos conectados"
+    (SimplifiedChinese, Devices) => "已连接设备"
+    (TraditionalChinese, Devices) => "已連線裝置"
+    (Japanese, Devices) => "接続済みデバイス"
     (English, DeviceOffline) => "Offline"
     (Spanish, DeviceOffline) => "Sin conexión"
     (SimplifiedChinese, DeviceOffline) => "离线"
@@ -518,9 +568,9 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Spanish, CodexAccountDescription) =>
       "Las conversaciones de Codex se ejecutan con tu cuenta de ChatGPT."
     (SimplifiedChinese, CodexAccountDescription) =>
-      "Codex 对话使用你的 ChatGPT 账户运行。"
+      "Codex 对话使用你的 ChatGPT 账号运行。"
     (TraditionalChinese, CodexAccountDescription) =>
-      "Codex 對話使用你的 ChatGPT 帳戶執行。"
+      "Codex 對話使用你的 ChatGPT 帳號執行。"
     (Japanese, CodexAccountDescription) =>
       "Codex チャットはあなたの ChatGPT アカウントで実行されます。"
     (English, SignInPage) => "Sign-in page"
@@ -559,15 +609,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, OpenConfig) => "開啟 config.toml"
     (Japanese, OpenConfig) => "config.toml を開く"
     (English, ConfigDescription) =>
-      "Codex config.toml (created if missing). Restart app to apply edits."
+      "Opens Codex's config.toml (created if missing). Restart to apply changes."
     (Spanish, ConfigDescription) =>
-      "config.toml de Codex (se crea si falta). Reinicia la app para aplicar cambios."
+      "Abre el config.toml de Codex (se crea si no existe). Reinicia para aplicar los cambios."
     (SimplifiedChinese, ConfigDescription) =>
-      "Codex 目录中的 config.toml（不存在则新建）。修改需重启生效。"
+      "打开 Codex 的 config.toml（不存在将自动创建），修改后需重启生效。"
     (TraditionalChinese, ConfigDescription) =>
-      "Codex 目錄中的 config.toml（不存在則新建）。修改需重啟生效。"
+      "開啟 Codex 的 config.toml（不存在將自動建立），修改後需重啟生效。"
     (Japanese, ConfigDescription) =>
-      "Codex の config.toml（なければ空で作成）。変更はアプリ再起動後に反映されます。"
+      "Codex の config.toml を開きます（存在しない場合は作成）。変更を反映するには再起動してください。"
     (English, RemoteCodex) => "Remote Codex"
     (Spanish, RemoteCodex) => "Codex remoto"
     (SimplifiedChinese, RemoteCodex) => "远程 Codex"
@@ -575,8 +625,8 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, RemoteCodex) => "リモート Codex"
     (English, RefreshAccount) => "Refresh account"
     (Spanish, RefreshAccount) => "Actualizar cuenta"
-    (SimplifiedChinese, RefreshAccount) => "刷新账户"
-    (TraditionalChinese, RefreshAccount) => "重新整理帳戶"
+    (SimplifiedChinese, RefreshAccount) => "刷新账号"
+    (TraditionalChinese, RefreshAccount) => "重新整理帳號"
     (Japanese, RefreshAccount) => "アカウントを更新"
     (English, RemoteCodexDescription) =>
       "Run codex login --device-auth in this host's terminal. Configure ~/.codex/config.toml on the remote host; credentials remain there."
@@ -602,7 +652,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, OpenLocalApiSettings) => "開啟本機 API 設定"
     (Japanese, OpenLocalApiSettings) => "ローカル API 設定を開く"
     (English, LocalApiFallbackDescription) =>
-      "Remote API settings take priority; this machine supplies only a fallback key. Reconnect after editing."
+      "Remote API settings take priority; this computer supplies only a fallback key. Reconnect after editing."
     (Spanish, LocalApiFallbackDescription) =>
       "Prioridad a la configuración remota; este equipo solo aporta una clave de respaldo. Reconecta tras cambiarla."
     (SimplifiedChinese, LocalApiFallbackDescription) =>
@@ -617,15 +667,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, LocalConsole) => "本機主控台"
     (Japanese, LocalConsole) => "ローカルコンソール"
     (English, LocalConsoleDescription) =>
-      "Development build — open the console this host serves in a browser on this machine."
+      "Development build · Open this host's local web console in your browser."
     (Spanish, LocalConsoleDescription) =>
-      "Versión de desarrollo: abre la consola de este host en un navegador de este equipo."
+      "Versión de desarrollo · Abre la consola web local de este host en tu navegador."
     (SimplifiedChinese, LocalConsoleDescription) =>
-      "开发版本：在此电脑的浏览器中打开本机提供的控制台。"
+      "开发模式 · 在浏览器中打开本机 Web 控制台。"
     (TraditionalChinese, LocalConsoleDescription) =>
-      "開發版本：在此電腦的瀏覽器中開啟本機提供的主控台。"
+      "開發模式 · 在瀏覽器中開啟本機 Web 主控台。"
     (Japanese, LocalConsoleDescription) =>
-      "開発ビルド — このホストのコンソールを、このコンピュータのブラウザで開きます。"
+      "開発ビルド · このホストのローカル Web コンソールをブラウザーで開きます。"
     (English, RemoteControl) => "Remote control"
     (Spanish, RemoteControl) => "Control remoto"
     (SimplifiedChinese, RemoteControl) => "远程控制"
@@ -646,45 +696,47 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "由環境變數 OPENSEEK_RELAY_URL 管理。登出帳號不會關閉此偵錯連線。"
     (Japanese, EnvironmentRelay) =>
       "環境変数 OPENSEEK_RELAY_URL で管理されています。ログアウトしてもこのデバッグ接続は閉じません。"
-    (English, OnlineRelay) => "online — reachable from your browser"
-    (Spanish, OnlineRelay) => "en línea — accesible desde el navegador"
-    (SimplifiedChinese, OnlineRelay) => "在线，可通过浏览器访问"
-    (TraditionalChinese, OnlineRelay) => "線上，可透過瀏覽器訪問"
+    (English, OnlineRelay) => "Online · Reachable from your browser"
+    (Spanish, OnlineRelay) => "En línea · Accesible desde tu navegador"
+    (SimplifiedChinese, OnlineRelay) =>
+      "在线 · 可通过浏览器远程访问"
+    (TraditionalChinese, OnlineRelay) =>
+      "線上 · 可透過瀏覽器遠端存取"
     (Japanese, OnlineRelay) =>
-      "オンライン、ブラウザーからアクセス可能"
-    (English, ConnectingRelay) => "connecting to the relay…"
-    (Spanish, ConnectingRelay) => "conectando con el relay…"
+      "オンライン · ブラウザーからアクセス可能"
+    (English, ConnectingRelay) => "Connecting to relay…"
+    (Spanish, ConnectingRelay) => "Conectando al servicio de retransmisión…"
     (SimplifiedChinese, ConnectingRelay) => "正在连接中继服务…"
     (TraditionalChinese, ConnectingRelay) => "正在連線中繼服務…"
     (Japanese, ConnectingRelay) => "リレーサービスに接続中…"
     (English, SignedInAs) => "Signed in as"
     (Spanish, SignedInAs) => "Sesión iniciada como"
-    (SimplifiedChinese, SignedInAs) => "已登录账户"
-    (TraditionalChinese, SignedInAs) => "已登入帳戶"
+    (SimplifiedChinese, SignedInAs) => "已登录账号"
+    (TraditionalChinese, SignedInAs) => "已登入帳號"
     (Japanese, SignedInAs) => "ログイン中のアカウント"
     (English, Disconnect) => "Disconnect"
     (Spanish, Disconnect) => "Desconectar"
     (SimplifiedChinese, Disconnect) => "断开连接"
     (TraditionalChinese, Disconnect) => "斷開連線"
     (Japanese, Disconnect) => "切断"
-    (English, ThisMachine) => "this machine"
-    (Spanish, ThisMachine) => "este equipo"
-    (SimplifiedChinese, ThisMachine) => "此设备"
-    (TraditionalChinese, ThisMachine) => "此裝置"
-    (Japanese, ThisMachine) => "このデバイス"
+    (English, ThisMachine) => "This computer"
+    (Spanish, ThisMachine) => "Este equipo"
+    (SimplifiedChinese, ThisMachine) => "此电脑"
+    (TraditionalChinese, ThisMachine) => "此電腦"
+    (Japanese, ThisMachine) => "このコンピューター"
     (English, DevicePage) => "Device page"
     (Spanish, DevicePage) => "Página del dispositivo"
     (SimplifiedChinese, DevicePage) => "设备页面"
     (TraditionalChinese, DevicePage) => "裝置頁面"
     (Japanese, DevicePage) => "デバイスページ"
     (English, RegisterRelay) =>
-      "Registers this machine so your browser can drive it through the relay."
+      "Registers this computer so your browser can drive it through the relay."
     (Spanish, RegisterRelay) =>
       "Registra este equipo para controlarlo desde el navegador a través del relay."
     (SimplifiedChinese, RegisterRelay) =>
-      "注册此设备，以便通过中继服务在浏览器中远程控制。"
+      "注册此电脑，以便通过中继服务在浏览器中远程控制。"
     (TraditionalChinese, RegisterRelay) =>
-      "註冊此裝置，以便透過中繼服務在瀏覽器中遠端控制。"
+      "註冊此電腦，以便透過中繼服務在瀏覽器中遠端控制。"
     (Japanese, RegisterRelay) =>
       "このデバイスを登録し、リレーサービス経由でブラウザーからリモート操作します。"
     (English, WaitingBrowser) => "Finish signing in in your browser…"
@@ -730,15 +782,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, DeepseekHint) =>
       "リクエストはあなたのキーを使用して api.deepseek.com に直接送信されます。"
     (English, MoonBit365Hint) =>
-      "DeepSeek requests go through MoonBit 365 using your signed-in account (admin allowlist required). Data is uploaded and used to improve MoonBit 365; switch to a bring-your-own-key provider to avoid uploading."
+      "Routes DeepSeek through your MoonBit 365 account (allowlist required). Requests are used to improve MoonBit 365; use a BYOK provider to opt out."
     (Spanish, MoonBit365Hint) =>
-      "Las solicitudes de DeepSeek pasan por MoonBit 365 usando tu cuenta iniciada (requiere autorización de administrador). Los datos se suben y se usan para mejorar MoonBit 365; cambia a un proveedor con tu propia clave de API para evitarlo."
+      "Envía las solicitudes de DeepSeek a través de tu cuenta de MoonBit 365 (requiere autorización). Se usan para mejorar MoonBit 365; usa un proveedor con tu propia clave para excluirlas."
     (SimplifiedChinese, MoonBit365Hint) =>
-      "DeepSeek 请求将使用已登录的 MoonBit 365 账号通过代理发送（需管理员授权）。使用该服务商的数据会上传并用于改进 MoonBit 365；如不希望上传，请切换为自带 API 密钥的服务商。"
+      "通过 MoonBit 365 账号代理调用 DeepSeek（需开通权限）。请求数据将用于改进产品，如需隐私隔离请切换为自带密钥的服务商。"
     (TraditionalChinese, MoonBit365Hint) =>
-      "DeepSeek 請求將使用已登入的 MoonBit 365 帳號透過代理傳送（需管理員授權）。使用該服務商的資料會上傳並用於改進 MoonBit 365；如不希望上傳，請切換為自帶 API 金鑰的服務商。"
+      "透過 MoonBit 365 帳號代理呼叫 DeepSeek（需開通權限）。請求資料將用於改進產品，如需隱私隔離請切換為自帶金鑰的服務商。"
     (Japanese, MoonBit365Hint) =>
-      "DeepSeek へのリクエストは、ログイン済みの MoonBit 365 アカウントでプロキシ経由で送信されます（管理者の許可が必要です）。データはアップロードされ、MoonBit 365 の改善に使用されます。アップロードを避けるには、ご自身の API キーを使うプロバイダーに切り替えてください。"
+      "MoonBit 365 アカウント経由で DeepSeek を利用します（許可リストへの登録が必要）。リクエストは MoonBit 365 の改善に使用されます。対象外にするには、自分の API キーを使うプロバイダーに切り替えてください。"
     (English, GlmHint) => "Requests go straight to api.z.ai with your key."
     (Spanish, GlmHint) =>
       "Las solicitudes se envían directamente a api.z.ai con tu clave."
@@ -777,15 +829,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, DeepseekStepOne) =>
       "platform.deepseek.com を開いてログインしてください。"
     (English, MoonBit365StepOne) =>
-      "Sign in to your MoonBit 365 account below or under Settings → Account."
+      "Sign in to MoonBit 365 below or in Settings → General."
     (Spanish, MoonBit365StepOne) =>
-      "Inicia sesión en tu cuenta de MoonBit 365 abajo o en Configuración → Cuenta."
+      "Inicia sesión en MoonBit 365 a continuación o en Configuración → General."
     (SimplifiedChinese, MoonBit365StepOne) =>
-      "在下方或「设置 → 账号」中登录你的 MoonBit 365 账号。"
+      "在下方或「设置 → 通用」中登录 MoonBit 365 账号。"
     (TraditionalChinese, MoonBit365StepOne) =>
-      "在下方或「設定 → 帳號」中登入你的 MoonBit 365 帳號。"
+      "在下方或「設定 → 一般」中登入 MoonBit 365 帳號。"
     (Japanese, MoonBit365StepOne) =>
-      "下または「設定 → アカウント」から MoonBit 365 アカウントにログインしてください。"
+      "下または「設定 → 一般」から MoonBit 365 にログインしてください。"
     (English, MoonBit365StepTwo) =>
       "Ask an administrator to enable DeepSeek proxy access for your account."
     (Spanish, MoonBit365StepTwo) =>
@@ -880,21 +932,11 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Spanish, OwnProviderDescription) =>
       "Las solicitudes van directo a tu proveedor (a tu cargo). La clave es local; MoonBit 365 nunca la lee."
     (SimplifiedChinese, OwnProviderDescription) =>
-      "请求直接发往你的服务商（由你的账户计费），密钥仅存本地，MoonBit 365 不会读取。"
+      "请求直接发往你的服务商（由你的账号计费），密钥仅存本地，MoonBit 365 不会读取。"
     (TraditionalChinese, OwnProviderDescription) =>
-      "請求直接傳送至你的服務商（由你的帳戶計費），金鑰僅存本機，MoonBit 365 不會讀取。"
+      "請求直接傳送至你的服務商（由你的帳號計費），金鑰僅存本機，MoonBit 365 不會讀取。"
     (Japanese, OwnProviderDescription) =>
       "リクエストはプロバイダーへ直接送信されます（ご自身のアカウントに課金）。キーはローカル保存のみで MoonBit 365 は読み取りません。"
-    (English, MoonBit365ProviderDescription) =>
-      "Requests are uploaded to improve MoonBit 365. Use your own API key provider to opt out."
-    (Spanish, MoonBit365ProviderDescription) =>
-      "Las solicitudes se suben para mejorar MoonBit 365. Usa tu propia clave de API para evitarlo."
-    (SimplifiedChinese, MoonBit365ProviderDescription) =>
-      "请求数据将上传用于改进 MoonBit 365；不想上传请换用自有密钥服务商。"
-    (TraditionalChinese, MoonBit365ProviderDescription) =>
-      "請求資料將上傳用於改進 MoonBit 365；不想上傳請改用自有金鑰服務商。"
-    (Japanese, MoonBit365ProviderDescription) =>
-      "リクエストデータは MoonBit 365 の改善のためアップロードされます（回避には独自キーを使用）。"
     (English, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (Spanish, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (SimplifiedChinese, DeepseekKeysLink) =>
@@ -907,13 +949,13 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, GlmKeysLink) => "z.ai → API 密钥"
     (TraditionalChinese, GlmKeysLink) => "z.ai → API 金鑰"
     (Japanese, GlmKeysLink) => "z.ai → API キー"
-    (English, ApiEndpoint) => "API endpoint"
-    (Spanish, ApiEndpoint) => "Endpoint de la API"
-    (SimplifiedChinese, ApiEndpoint) => "API 端点"
-    (TraditionalChinese, ApiEndpoint) => "API 端點"
-    (Japanese, ApiEndpoint) => "API エンドポイント"
-    (English, DeepseekOfficial) => "DeepSeek official (your API key)"
-    (Spanish, DeepseekOfficial) => "DeepSeek oficial (tu clave de API)"
+    (English, ApiEndpoint) => "Provider"
+    (Spanish, ApiEndpoint) => "Proveedor"
+    (SimplifiedChinese, ApiEndpoint) => "模型服务商"
+    (TraditionalChinese, ApiEndpoint) => "模型服務商"
+    (Japanese, ApiEndpoint) => "プロバイダー"
+    (English, DeepseekOfficial) => "DeepSeek"
+    (Spanish, DeepseekOfficial) => "DeepSeek"
     (SimplifiedChinese, DeepseekOfficial) => "DeepSeek 官方"
     (TraditionalChinese, DeepseekOfficial) => "DeepSeek 官方"
     (Japanese, DeepseekOfficial) => "DeepSeek 公式"
@@ -928,17 +970,17 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, MoonBit365AccountSignIn) =>
       "DeepSeek プロキシを使用するには MoonBit 365 アカウントにログインしてください。"
     (English, MoonBit365AccountSignedIn) =>
-      "Signed in — requests authenticate with your MoonBit 365 account session."
+      "Signed in · Requests authenticate with your current account."
     (Spanish, MoonBit365AccountSignedIn) =>
-      "Sesión iniciada: las solicitudes se autentican con tu sesión de MoonBit 365."
+      "Sesión iniciada · Las solicitudes se autentican con tu cuenta actual."
     (SimplifiedChinese, MoonBit365AccountSignedIn) =>
-      "已登录 — 请求将使用当前 MoonBit 365 账号会话进行认证。"
+      "已登录 · 将使用当前账号凭据发起请求。"
     (TraditionalChinese, MoonBit365AccountSignedIn) =>
-      "已登入 — 請求將使用目前 MoonBit 365 帳號工作階段進行驗證。"
+      "已登入 · 將使用目前帳號憑證發起請求。"
     (Japanese, MoonBit365AccountSignedIn) =>
-      "ログイン済み — リクエストは現在の MoonBit 365 アカウントセッションで認証されます。"
+      "ログイン済み · リクエストは現在のアカウントで認証されます。"
     (English, MoonBit365AccountDescription) =>
-      "No API key is stored on this device. Access and CNY spending limits are managed by your MoonBit 365 administrator."
+      "No API key is stored on this computer. Access and CNY spending limits are managed by your MoonBit 365 administrator."
     (Spanish, MoonBit365AccountDescription) =>
       "No se guarda ninguna clave de API en este dispositivo. El acceso y los límites de gasto en CNY los gestiona tu administrador de MoonBit 365."
     (SimplifiedChinese, MoonBit365AccountDescription) =>
@@ -947,8 +989,8 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "本機無需儲存 API 金鑰。存取權限與人民幣額度上限由 MoonBit 365 管理員設定。"
     (Japanese, MoonBit365AccountDescription) =>
       "このデバイスに API キーは保存されません。利用許可と CNY 上限は MoonBit 365 管理者が管理します。"
-    (English, GlmOfficial) => "Z.AI GLM (your API key)"
-    (Spanish, GlmOfficial) => "Z.AI GLM (tu clave de API)"
+    (English, GlmOfficial) => "Z.AI GLM"
+    (Spanish, GlmOfficial) => "Z.AI GLM"
     (SimplifiedChinese, GlmOfficial) => "Z.AI GLM"
     (TraditionalChinese, GlmOfficial) => "Z.AI GLM"
     (Japanese, GlmOfficial) => "Z.AI GLM"
@@ -958,15 +1000,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, CustomUrl) => "自訂 URL"
     (Japanese, CustomUrl) => "カスタム URL"
     (English, EndpointUrlDescription) =>
-      "Use a base URL (https://host/v1) or a full Chat Completions URL. Saved when you leave the field or press Enter."
+      "Base URL (https://host/v1) or full Chat Completions URL. Press Enter to save."
     (SimplifiedChinese, EndpointUrlDescription) =>
-      "填写基础 URL（https://host/v1）或完整的 Chat Completions 地址。离开输入框或按 Enter 时保存。"
+      "支持基础地址（https://host/v1）或完整 Chat Completions 地址，按 Enter 保存。"
     (TraditionalChinese, EndpointUrlDescription) =>
-      "填寫基礎 URL（https://host/v1）或完整的 Chat Completions 網址。離開輸入框或按 Enter 時儲存。"
+      "支援基礎網址（https://host/v1）或完整 Chat Completions 網址，按 Enter 儲存。"
     (Japanese, EndpointUrlDescription) =>
-      "ベース URL（https://host/v1）または完全な Chat Completions URL を入力します。フォーカスを外すか Enter キーで保存します。"
+      "ベース URL（https://host/v1）または完全な Chat Completions URL。Enter キーで保存します。"
     (Spanish, EndpointUrlDescription) =>
-      "Introduce una URL base (https://host/v1) o la URL completa de Chat Completions. Se guarda al salir del campo o pulsar Enter."
+      "URL base (https://host/v1) o URL completa de Chat Completions. Pulsa Enter para guardar."
     (English, EndpointUrl) => "Endpoint URL"
     (Spanish, EndpointUrl) => "URL del endpoint"
     (SimplifiedChinese, EndpointUrl) => "端点 URL"
@@ -992,12 +1034,12 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, CustomApiKey) => "自定义 API 密钥"
     (TraditionalChinese, CustomApiKey) => "自訂 API 金鑰"
     (Japanese, CustomApiKey) => "カスタム API キー"
-    (English, SavedKey) => "saved — enter to replace"
-    (Spanish, SavedKey) => "guardada — introduce otra para reemplazarla"
+    (English, SavedKey) => "Saved · Enter to replace"
+    (Spanish, SavedKey) => "Guardada · Introduce otra para reemplazarla"
     (SimplifiedChinese, SavedKey) => "已保存，输入新密钥可替换"
     (TraditionalChinese, SavedKey) => "已儲存，輸入新金鑰可替換"
     (Japanese, SavedKey) =>
-      "保存済み — 新しいキーを入力すると置き換えます"
+      "保存済み · 新しいキーを入力すると置き換えます"
     (English, ApiKey) => "API key"
     (Spanish, ApiKey) => "Clave de API"
     (SimplifiedChinese, ApiKey) => "API 密钥"
@@ -1024,30 +1066,28 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, SaveApiKey) => "儲存 API 金鑰"
     (Japanese, SaveApiKey) => "API キーを保存"
     (English, KeyStorageDescription) =>
-      "Stored on this machine and sent only with API requests. MoonBit 365 never reads it."
+      "Stored locally on this computer and sent only to your provider."
     (Spanish, KeyStorageDescription) =>
-      "Se almacena en este equipo y solo se envía con las solicitudes de API. MoonBit 365 nunca la lee."
+      "Se guarda localmente en este equipo y solo se envía a tu proveedor."
     (SimplifiedChinese, KeyStorageDescription) =>
-      "保存在此设备上，仅随 API 请求发送。MoonBit 365 不会读取它。"
+      "仅保存在本地，只会直接发往你选择的服务商。"
     (TraditionalChinese, KeyStorageDescription) =>
-      "儲存在此裝置上，僅隨 API 請求傳送。MoonBit 365 不會讀取它。"
+      "僅儲存在本機，只會直接傳送至你選擇的服務商。"
     (Japanese, KeyStorageDescription) =>
-      "このデバイスに保存され、API リクエストでのみ送信されます。MoonBit 365 が読み取ることはありません。"
+      "このコンピューターにローカル保存され、選択したプロバイダーにのみ送信されます。"
     (English, Language) => "Language"
     (Spanish, Language) => "Idioma"
     (SimplifiedChinese, Language) => "语言"
     (TraditionalChinese, Language) => "語言"
     (Japanese, Language) => "言語"
-    (English, LanguageDescription) =>
-      "Language for app controls. System follows your preferred languages."
+    (English, LanguageDescription) => "Display language for the app interface."
     (Spanish, LanguageDescription) =>
-      "Idioma de los controles de la aplicación. Sistema sigue tus idiomas preferidos."
-    (SimplifiedChinese, LanguageDescription) =>
-      "应用界面的语言。选择“跟随系统”将使用系统的首选语言。"
+      "Idioma de visualización de la interfaz de la aplicación."
+    (SimplifiedChinese, LanguageDescription) => "应用界面的显示语言。"
     (TraditionalChinese, LanguageDescription) =>
-      "應用介面的語言。選擇“跟隨系統”將使用系統的首選語言。"
+      "應用程式介面的顯示語言。"
     (Japanese, LanguageDescription) =>
-      "アプリの表示言語です。「システムに従う」ではシステムの優先言語を使用します。"
+      "アプリのインターフェースの表示言語。"
     (English, System) => "System"
     (Spanish, System) => "Sistema"
     (SimplifiedChinese, System) => "跟随系统"
@@ -1069,30 +1109,30 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, TranscriptView) => "對話顯示"
     (Japanese, TranscriptView) => "会話の表示"
     (English, TranscriptViewDescription) =>
-      "Choose how much detail conversations show. Narrow screens use Minimal."
+      "Control how much tool and step detail appears in chat. Narrow screens always use Minimal."
     (Spanish, TranscriptViewDescription) =>
-      "Elige cuánto detalle muestran las conversaciones. Las pantallas estrechas usan la vista mínima."
+      "Controla cuánto detalle de herramientas y pasos aparece en la conversación. Las pantallas estrechas siempre usan la vista mínima."
     (SimplifiedChinese, TranscriptViewDescription) =>
-      "选择对话显示的详细程度。窄屏使用精简模式。"
+      "控制对话中展示的工具调用与步骤细节（窄屏自动使用精简模式）。"
     (TraditionalChinese, TranscriptViewDescription) =>
-      "選擇對話顯示的詳細程度。窄螢幕使用精簡模式。"
+      "控制對話中顯示的工具呼叫與步驟細節（窄螢幕自動使用精簡模式）。"
     (Japanese, TranscriptViewDescription) =>
-      "会話の詳しさを選択します。狭い画面では簡易表示になります。"
+      "会話に表示するツールやステップの詳細度を設定します。狭い画面では常に簡易表示になります。"
     (English, SidebarLayout) => "Sidebar layout"
     (Spanish, SidebarLayout) => "Diseño de la barra lateral"
-    (SimplifiedChinese, SidebarLayout) => "侧栏布局"
-    (TraditionalChinese, SidebarLayout) => "側欄版面"
+    (SimplifiedChinese, SidebarLayout) => "侧边栏布局"
+    (TraditionalChinese, SidebarLayout) => "側邊欄版面"
     (Japanese, SidebarLayout) => "サイドバーのレイアウト"
     (English, SidebarLayoutDescription) =>
-      "Browse all projects or focus on the current project."
+      "Show all projects together, or focus on the active one."
     (Spanish, SidebarLayoutDescription) =>
-      "Explora todos los proyectos o céntrate en el proyecto actual."
+      "Muestra todos los proyectos juntos o céntrate en el proyecto activo."
     (SimplifiedChinese, SidebarLayoutDescription) =>
-      "浏览所有项目，或聚焦当前项目。"
+      "并列浏览所有项目，或仅聚焦当前项目。"
     (TraditionalChinese, SidebarLayoutDescription) =>
-      "瀏覽所有專案，或聚焦目前專案。"
+      "並列瀏覽所有專案，或僅聚焦目前專案。"
     (Japanese, SidebarLayoutDescription) =>
-      "すべてのプロジェクトを閲覧するか、現在のプロジェクトに集中します。"
+      "すべてのプロジェクトをまとめて表示するか、アクティブなプロジェクトだけに集中します。"
     (English, ProjectOverview) => "Overview"
     (Spanish, ProjectOverview) => "Vista general"
     (SimplifiedChinese, ProjectOverview) => "总览"
@@ -1133,15 +1173,16 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, MaxSteps) => "最大步数"
     (TraditionalChinese, MaxSteps) => "最大步數"
     (Japanese, MaxSteps) => "最大ステップ数"
-    (English, MaxStepsDescription) => "How many agent steps one turn may take."
+    (English, MaxStepsDescription) =>
+      "Maximum tool and reasoning steps per turn."
     (Spanish, MaxStepsDescription) =>
-      "Número máximo de pasos del agente por turno."
+      "Máximo de pasos de herramientas y razonamiento por turno."
     (SimplifiedChinese, MaxStepsDescription) =>
-      "每轮任务允许执行的最大步骤数。"
+      "单轮任务允许执行的最大步骤数上限。"
     (TraditionalChinese, MaxStepsDescription) =>
-      "每輪任務允許執行的最大步驟數。"
+      "單輪任務允許執行的最大步驟數上限。"
     (Japanese, MaxStepsDescription) =>
-      "1 ターンでエージェントが実行できる最大ステップ数。"
+      "1 ターンで実行できるツールと推論の最大ステップ数。"
     (English, Followup) => "Follow-up messages"
     (Spanish, Followup) => "Mensajes de seguimiento"
     (SimplifiedChinese, Followup) => "后续消息"
@@ -1158,15 +1199,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, Queue) => "加入佇列"
     (Japanese, Queue) => "キューに追加"
     (English, FollowupDescription) =>
-      "Default for messages sent while a task is running. Change it for one message beside the send button."
+      "When sending a message mid-task, steer the current run or queue it for next. Can be overridden beside Send."
     (Spanish, FollowupDescription) =>
-      "Acción predeterminada para mensajes enviados durante una tarea. Cámbiala para un mensaje junto al botón de enviar."
+      "Al enviar un mensaje durante una tarea, orienta la ejecución actual o ponlo en cola para la siguiente. Puedes cambiarlo junto a Enviar."
     (SimplifiedChinese, FollowupDescription) =>
-      "任务运行期间发送消息的默认方式。可在发送按钮旁为单条消息更改。"
+      "任务运行时发送新消息，默认立即引导当前任务或排队等待（发送时可临时切换）。"
     (TraditionalChinese, FollowupDescription) =>
-      "任務執行期間傳送訊息的預設方式。可在傳送按鈕旁為單條訊息更改。"
+      "任務執行時傳送新訊息，預設立即引導目前任務或排隊等候（傳送時可暫時切換）。"
     (Japanese, FollowupDescription) =>
-      "タスク実行中に送信するメッセージの既定の処理方法です。送信ボタンの隣でメッセージごとに変更できます。"
+      "タスク実行中にメッセージを送る際、現在の実行に指示するか、次の実行のためにキューに追加します。送信ボタンの隣で一時的に変更できます。"
     (English, Theme) => "Theme"
     (Spanish, Theme) => "Tema"
     (SimplifiedChinese, Theme) => "主题"
@@ -1183,32 +1224,32 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, Dark) => "深色"
     (Japanese, Dark) => "ダーク"
     (English, ThemeDescription) =>
-      "Used by the app, editor, and terminal. System follows the OS appearance."
+      "Applies to the interface, editor, and terminal."
     (Spanish, ThemeDescription) =>
-      "Se aplica a la aplicación, el editor y la terminal. Sistema sigue la apariencia del sistema operativo."
+      "Se aplica a la interfaz, el editor y la terminal."
     (SimplifiedChinese, ThemeDescription) =>
-      "应用于界面、编辑器和终端。选择“跟随系统”将使用系统外观。"
+      "同时应用于界面、编辑器与终端。"
     (TraditionalChinese, ThemeDescription) =>
-      "應用於介面、編輯器和終端。選擇“跟隨系統”將使用系統外觀。"
+      "同時套用於介面、編輯器與終端機。"
     (Japanese, ThemeDescription) =>
-      "アプリ、エディター、ターミナルに適用します。「システムに従う」では OS の外観を使用します。"
+      "インターフェース、エディター、ターミナルに適用します。"
     (English, FontSize) => "Font size"
     (Spanish, FontSize) => "Tamaño de fuente"
     (SimplifiedChinese, FontSize) => "字号"
     (TraditionalChinese, FontSize) => "字型大小"
     (Japanese, FontSize) => "フォントサイズ"
     (English, FontSizeDescription) =>
-      "Scales app text; code uses a visually matched monospace size."
+      "Adjusts interface text size; code scales proportionally."
     (Spanish, FontSizeDescription) =>
-      "Ajusta el texto de la aplicación; el código usa un tamaño monoespaciado visualmente equivalente."
+      "Ajusta el tamaño del texto de la interfaz; el código se escala proporcionalmente."
     (SimplifiedChinese, FontSizeDescription) =>
-      "调整界面文字大小；代码使用视觉大小相近的等宽字体。"
+      "调整界面字号，代码区域按比例同步缩放。"
     (TraditionalChinese, FontSizeDescription) =>
-      "調整介面文字大小；程式碼使用視覺大小相近的等寬字型。"
+      "調整介面字型大小，程式碼區域按比例同步縮放。"
     (Japanese, FontSizeDescription) =>
-      "UI の文字サイズを調整します。コードには見た目のサイズを合わせた等幅フォントを使用します。"
-    (English, NotificationCorner) => "Notification corner"
-    (Spanish, NotificationCorner) => "Esquina de notificaciones"
+      "インターフェースの文字サイズを調整します。コードも比例して拡大・縮小されます。"
+    (English, NotificationCorner) => "Notification position"
+    (Spanish, NotificationCorner) => "Posición de las notificaciones"
     (SimplifiedChinese, NotificationCorner) => "通知位置"
     (TraditionalChinese, NotificationCorner) => "通知位置"
     (Japanese, NotificationCorner) => "通知の位置"
@@ -1232,20 +1273,21 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, TopLeft) => "左上角"
     (TraditionalChinese, TopLeft) => "左上角"
     (Japanese, TopLeft) => "左上"
-    (English, NotificationDescription) => "Where error notifications pop up."
+    (English, NotificationDescription) =>
+      "Corner where in-app alert popups appear."
     (Spanish, NotificationDescription) =>
-      "Dónde aparecen las notificaciones de error."
+      "Esquina donde aparecen los avisos emergentes dentro de la aplicación."
     (SimplifiedChinese, NotificationDescription) =>
-      "错误通知的显示位置。"
+      "应用内提示弹窗在窗口中的显示位置。"
     (TraditionalChinese, NotificationDescription) =>
-      "錯誤通知的顯示位置。"
+      "應用程式內提示彈窗在視窗中的顯示位置。"
     (Japanese, NotificationDescription) =>
-      "エラー通知を表示する位置。"
-    (English, FileTreeLayout) => "File tree layout"
-    (Spanish, FileTreeLayout) => "Disposición del árbol de archivos"
-    (SimplifiedChinese, FileTreeLayout) => "文件树布局"
-    (TraditionalChinese, FileTreeLayout) => "檔案樹佈局"
-    (Japanese, FileTreeLayout) => "ファイルツリーの配置"
+      "アプリ内の通知ポップアップを表示するウィンドウの隅。"
+    (English, FileTreeLayout) => "File tree"
+    (Spanish, FileTreeLayout) => "Árbol de archivos"
+    (SimplifiedChinese, FileTreeLayout) => "文件树位置"
+    (TraditionalChinese, FileTreeLayout) => "檔案樹位置"
+    (Japanese, FileTreeLayout) => "ファイルツリー"
     (English, RightSidebar) => "Right sidebar"
     (Spanish, RightSidebar) => "Barra lateral derecha"
     (SimplifiedChinese, RightSidebar) => "右侧边栏"
@@ -1257,20 +1299,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, BottomPanel) => "底部面板"
     (Japanese, BottomPanel) => "下部パネル"
     (English, FileTreeDescription) =>
-      "Where the editor panel docks its file tree."
+      "Where the file tree docks inside the editor panel."
     (Spanish, FileTreeDescription) =>
-      "Dónde se acopla el árbol de archivos del panel del editor."
+      "Dónde se acopla el árbol de archivos dentro del panel del editor."
     (SimplifiedChinese, FileTreeDescription) =>
-      "编辑器面板中文件树的停靠位置。"
+      "文件树在编辑器面板中的停靠位置。"
     (TraditionalChinese, FileTreeDescription) =>
-      "編輯器面板中檔案樹的停靠位置。"
+      "檔案樹在編輯器面板中的停靠位置。"
     (Japanese, FileTreeDescription) =>
-      "エディターパネル内のファイルツリーの配置。"
-    (English, Diagnostics) => "Diagnostics"
-    (Spanish, Diagnostics) => "Diagnóstico"
-    (SimplifiedChinese, Diagnostics) => "诊断"
-    (TraditionalChinese, Diagnostics) => "診斷"
-    (Japanese, Diagnostics) => "診断"
+      "エディターパネル内でファイルツリーを配置する位置。"
     (English, FpsOverlay) => "FPS overlay"
     (Spanish, FpsOverlay) => "Indicador de FPS"
     (SimplifiedChinese, FpsOverlay) => "帧率浮层"
@@ -1287,25 +1324,25 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, Off) => "關閉"
     (Japanese, Off) => "オフ"
     (English, FpsDescription) =>
-      "Show FPS and frame intervals at the top of the window. Off by default."
+      "Display real-time frame rate at the top of the window."
     (Spanish, FpsDescription) =>
-      "Mostrar FPS e intervalos entre fotogramas en la parte superior de la ventana. Desactivado de forma predeterminada."
+      "Muestra la tasa de fotogramas en tiempo real en la parte superior de la ventana."
     (SimplifiedChinese, FpsDescription) =>
-      "在窗口顶部显示帧率和帧间隔。默认关闭。"
+      "在窗口顶部显示实时帧率与渲染耗时。"
     (TraditionalChinese, FpsDescription) =>
-      "在視窗頂部顯示幀率和幀間隔。預設關閉。"
+      "在視窗頂部顯示即時幀率與算繪耗時。"
     (Japanese, FpsDescription) =>
-      "ウィンドウ上部に FPS とフレーム間隔を表示します。既定ではオフです。"
+      "ウィンドウ上部にリアルタイムのフレームレートを表示します。"
     (English, RemoteAccess) => "Remote access"
     (Spanish, RemoteAccess) => "Acceso remoto"
     (SimplifiedChinese, RemoteAccess) => "远程访问"
     (TraditionalChinese, RemoteAccess) => "遠端存取"
     (Japanese, RemoteAccess) => "リモートアクセス"
-    (English, Updates) => "Updates"
-    (Spanish, Updates) => "Actualizaciones"
-    (SimplifiedChinese, Updates) => "更新"
-    (TraditionalChinese, Updates) => "更新"
-    (Japanese, Updates) => "更新"
+    (English, AppUpdates) => "App updates"
+    (Spanish, AppUpdates) => "Actualizaciones de la aplicación"
+    (SimplifiedChinese, AppUpdates) => "应用更新"
+    (TraditionalChinese, AppUpdates) => "應用程式更新"
+    (Japanese, AppUpdates) => "アプリの更新"
     (English, CheckUpdates) => "Check for updates"
     (Spanish, CheckUpdates) => "Buscar actualizaciones"
     (SimplifiedChinese, CheckUpdates) => "检查更新"
@@ -1316,12 +1353,6 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, LoadingSettings) => "正在加载运行设置…"
     (TraditionalChinese, LoadingSettings) => "正在載入執行設定…"
     (Japanese, LoadingSettings) => "実行設定を読み込み中…"
-    (English, RuntimeSettings) => "Runtime settings for the OpenSeek engine."
-    (Spanish, RuntimeSettings) =>
-      "Configuración de ejecución del motor de OpenSeek."
-    (SimplifiedChinese, RuntimeSettings) => "OpenSeek 引擎的运行设置。"
-    (TraditionalChinese, RuntimeSettings) => "OpenSeek 引擎的執行設定。"
-    (Japanese, RuntimeSettings) => "OpenSeek エンジンの実行設定。"
     (English, DeepseekKey) => "Enter a DeepSeek API key to start."
     (Spanish, DeepseekKey) =>
       "Introduce una clave de API de DeepSeek para empezar."
@@ -1356,20 +1387,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "輸入 chat-completions 端點 URL 以開始使用。"
     (Japanese, CustomEndpoint) =>
       "利用を開始するには chat-completions エンドポイント URL を入力してください。"
-    (English, DesktopAppVersion(version)) => "Desktop app version: \{version}."
-    (Spanish, DesktopAppVersion(version)) =>
-      "Versión de la aplicación de escritorio: \{version}."
-    (SimplifiedChinese, DesktopAppVersion(version)) =>
-      "桌面应用版本：\{version}。"
-    (TraditionalChinese, DesktopAppVersion(version)) =>
-      "桌面應用程式版本：\{version}。"
-    (Japanese, DesktopAppVersion(version)) =>
-      "デスクトップアプリのバージョン：\{version}。"
-    (English, EngineVersion) => "Engine version"
-    (Spanish, EngineVersion) => "Versión del motor"
-    (SimplifiedChinese, EngineVersion) => "引擎版本"
-    (TraditionalChinese, EngineVersion) => "引擎版本"
-    (Japanese, EngineVersion) => "エンジンのバージョン"
+    (English, AppEngineVersions(app, engine)) =>
+      "App \{app} · Engine \{engine}"
+    (Spanish, AppEngineVersions(app, engine)) => "App \{app} · Motor \{engine}"
+    (SimplifiedChinese, AppEngineVersions(app, engine)) =>
+      "应用 \{app} · 引擎 \{engine}"
+    (TraditionalChinese, AppEngineVersions(app, engine)) =>
+      "應用 \{app} · 引擎 \{engine}"
+    (Japanese, AppEngineVersions(app, engine)) =>
+      "アプリ \{app} · エンジン \{engine}"
     (English, LanguageStorageFailed(detail)) =>
       "Could not access the language preference: \{detail}"
     (Spanish, LanguageStorageFailed(detail)) =>
@@ -1472,13 +1498,13 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Spanish, ModelDeletedNotice) =>
       "El modelo de esta conversación se eliminó. Añádelo de nuevo en Ajustes o elige otro."
     (SimplifiedChinese, ModelDeletedNotice) =>
-      "本会话使用的模型已被删除。请在设置中重新添加，或换一个模型。"
+      "本对话使用的模型已被删除。请在设置中重新添加，或换一个模型。"
     (TraditionalChinese, ModelDeletedNotice) =>
-      "本會話使用的模型已被刪除。請在設定中重新新增，或換一個模型。"
+      "本對話使用的模型已被刪除。請在設定中重新新增，或換一個模型。"
     (Japanese, ModelDeletedNotice) =>
       "この会話のモデルは削除されました。設定で再追加するか、別のモデルを選んでください。"
     (English, ModelNotOnEndpointNotice) =>
-      "This chat runs a model the custom endpoint does not serve. Pick one of your saved models, or add one in Settings."
+      "This conversation uses a model the custom endpoint does not serve. Pick a saved model, or add one in Settings."
     (Spanish, ModelNotOnEndpointNotice) =>
       "Esta conversación usa un modelo que este endpoint personalizado no sirve. Elige uno de tus modelos guardados o añade uno en Ajustes."
     (SimplifiedChinese, ModelNotOnEndpointNotice) =>
@@ -1487,14 +1513,14 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "本對話使用的模型不在此自訂端點上。請選擇一個已儲存的模型，或先在設定中新增。"
     (Japanese, ModelNotOnEndpointNotice) =>
       "この会話のモデルはこのカスタムエンドポイントでは提供されません。保存済みのモデルを選ぶか、設定で追加してください。"
-    (English, ModelNotOnEndpointLabel) => "(not served here)"
+    (English, ModelNotOnEndpointLabel) => "(Not served here)"
     (Spanish, ModelNotOnEndpointLabel) => "(no disponible aquí)"
     (SimplifiedChinese, ModelNotOnEndpointLabel) => "（此端点不提供）"
     (TraditionalChinese, ModelNotOnEndpointLabel) => "（此端點未提供）"
     (Japanese, ModelNotOnEndpointLabel) =>
       "（このエンドポイントでは未対応）"
     (English, CustomModelsMissingNotice) =>
-      "The custom endpoint has no model yet. Add one in Settings to start a chat here."
+      "The custom endpoint has no model yet. Add one in Settings to start a conversation."
     (Spanish, CustomModelsMissingNotice) =>
       "El endpoint personalizado aún no tiene ningún modelo. Añade uno en Ajustes para iniciar un chat aquí."
     (SimplifiedChinese, CustomModelsMissingNotice) =>
@@ -1518,15 +1544,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, CheckingBalance) => "正在查询…"
     (TraditionalChinese, CheckingBalance) => "正在查詢…"
     (Japanese, CheckingBalance) => "確認中…"
-    (English, BalanceExhausted) => "not enough for new requests"
-    (Spanish, BalanceExhausted) => "no alcanza para nuevas solicitudes"
+    (English, BalanceExhausted) => "Not enough for new requests"
+    (Spanish, BalanceExhausted) => "No alcanza para nuevas solicitudes"
     (SimplifiedChinese, BalanceExhausted) => "余额不足，新请求将失败"
     (TraditionalChinese, BalanceExhausted) =>
       "餘額不足，新請求將失敗"
     (Japanese, BalanceExhausted) =>
       "残高不足のため新しいリクエストは失敗します"
-    (English, QuotaLimitReached) => "limit reached"
-    (Spanish, QuotaLimitReached) => "límite alcanzado"
+    (English, QuotaLimitReached) => "Limit reached"
+    (Spanish, QuotaLimitReached) => "Límite alcanzado"
     (SimplifiedChinese, QuotaLimitReached) => "已达上限"
     (TraditionalChinese, QuotaLimitReached) => "已達上限"
     (Japanese, QuotaLimitReached) => "上限に達しました"
@@ -1537,8 +1563,8 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, QuotaDisabled) => "此帳號未開通代理權限"
     (Japanese, QuotaDisabled) =>
       "このアカウントではプロキシ利用が有効になっていません"
-    (English, QuotaUnlimited) => "no limit"
-    (Spanish, QuotaUnlimited) => "sin límite"
+    (English, QuotaUnlimited) => "No limit"
+    (Spanish, QuotaUnlimited) => "Sin límite"
     (SimplifiedChinese, QuotaUnlimited) => "无上限"
     (TraditionalChinese, QuotaUnlimited) => "無上限"
     (Japanese, QuotaUnlimited) => "上限なし"
@@ -1594,9 +1620,9 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Spanish, OpenRouterUncapped) =>
       "Esta clave no tiene límite de crédito. OpenRouter solo muestra los créditos de la cuenta en su sitio web."
     (SimplifiedChinese, OpenRouterUncapped) =>
-      "这把密钥未设额度上限。OpenRouter 只在其网站上显示账户余额。"
+      "这把密钥未设额度上限。OpenRouter 只在其网站上显示账号余额。"
     (TraditionalChinese, OpenRouterUncapped) =>
-      "這把金鑰未設額度上限。OpenRouter 只在其網站上顯示帳戶餘額。"
+      "這把金鑰未設額度上限。OpenRouter 只在其網站上顯示帳號餘額。"
     (Japanese, OpenRouterUncapped) =>
       "このキーにはクレジット上限がありません。アカウントのクレジットは OpenRouter のウェブサイトでのみ確認できます。"
     (English, LowBalanceNotice(provider, amount)) =>
@@ -1610,7 +1636,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, LowBalanceNotice(provider, amount)) =>
       "\{provider} の残高が少なくなっています（\{amount}）。"
     (English, ExhaustedBalanceNotice(provider)) =>
-      "Your \{provider} balance has run out — new requests will fail."
+      "Your \{provider} balance has run out · New requests will fail."
     (Spanish, ExhaustedBalanceNotice(provider)) =>
       "Tu saldo de \{provider} se agotó; las nuevas solicitudes fallarán."
     (SimplifiedChinese, ExhaustedBalanceNotice(provider)) =>
@@ -1640,7 +1666,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, LowCreditsNotice(amount)) =>
       "MoonBit 365 の利用可能額が少なくなっています（残り \{amount}）。"
     (English, ExhaustedCreditsNotice) =>
-      "Your MoonBit 365 credits have run out — new requests will fail."
+      "Your MoonBit 365 credits have run out · New requests will fail."
     (Spanish, ExhaustedCreditsNotice) =>
       "Tus créditos de MoonBit 365 se agotaron; las nuevas solicitudes fallarán."
     (SimplifiedChinese, ExhaustedCreditsNotice) =>
@@ -1660,7 +1686,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, LowQuotaNotice(period, amount)) =>
       "MoonBit 365 の\{period}利用枠が少なくなっています（残り \{amount}）。"
     (English, ExhaustedQuotaNotice(period)) =>
-      "Your MoonBit 365 \{period} quota has run out — new requests will fail."
+      "Your MoonBit 365 \{period} quota has run out · New requests will fail."
     (Spanish, ExhaustedQuotaNotice(period)) =>
       "Tu cuota de MoonBit 365 (\{period}) se agotó; las nuevas solicitudes fallarán."
     (SimplifiedChinese, ExhaustedQuotaNotice(period)) =>

@@ -306,7 +306,7 @@
 }
 .bridge-lost-title {
   font-size: var(--font-size-lg);
-  font-weight: 600;
+  font-weight: var(--font-weight-heading);
   color: var(--color-text-primary);
 }
 .bridge-lost-body {
@@ -323,7 +323,7 @@
   overflow-wrap: anywhere;
 }
 .workspace-settings-name {
-  font-weight: 500;
+  font-weight: var(--font-weight-emphasis);
 }
 #workspace-settings-dialog .form-layout {
   gap: 1.5em;
@@ -473,7 +473,7 @@
   padding: var(--space-5) 1rem var(--space-3);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-heading);
   letter-spacing: 0.02em;
 }
 
@@ -531,7 +531,7 @@
   overflow: hidden;
   color: inherit;
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-emphasis);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

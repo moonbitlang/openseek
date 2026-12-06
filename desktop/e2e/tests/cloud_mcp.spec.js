@@ -1,5 +1,6 @@
 import { test, expect } from './support/test.js';
 import { CloudHarness, authOrigin, sessionA, sessionB } from './support/cloud_harness.js';
+import { openAccountSettings } from './support/settings.js';
 
 function clientTools(app) {
   app.clientMcp = async request => {
@@ -96,9 +97,8 @@ test('desktop sends wait for MCP ready and logout closes every connection', asyn
   await expect.poll(() => app.requests.filter(r => r.path.endsWith('/commands')).length).toBe(1);
   await app.open(sessionB);
   await connected(app, sessionB);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Account', exact: true }).click();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const account = await openAccountSettings(page);
+  await account.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect.poll(() => app.mcpSockets.size).toBe(0);
 });
 

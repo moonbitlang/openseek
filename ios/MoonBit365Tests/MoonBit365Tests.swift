@@ -234,15 +234,15 @@ import XCTest
             <div class="composer-actions"><button id="send" title="Send" onclick="window.sent = task.value">Send</button></div>
             </div></section></main></div></div>
             <dialog id="management-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
-            <button class="settings-tab" aria-selected="true" aria-controls="settings-panel-devices">Devices</button>
+            <button class="settings-tab" aria-selected="true" aria-controls="settings-panel-remote">Devices</button>
             <button class="settings-tab" aria-selected="false" aria-controls="settings-panel-engine">Engine</button>
-            <button class="settings-tab" id="settings-tab-account" aria-selected="false" aria-controls="settings-panel-account">Account</button>
-            <section id="settings-panel-account" hidden><section class="form-section">
+            <button class="settings-tab" id="settings-tab-general" aria-selected="false" aria-controls="settings-panel-general">Account</button>
+            <section id="settings-panel-general" hidden><section class="form-section">
             <div class="form-row"><span class="form-row-label">Account</span><div class="form-row-controls"><span>Test user</span></div></div>
             <div class="form-row"><span class="form-row-label">Sharing</span><div class="form-row-controls">
             <button role="switch" aria-label="Sharing" aria-checked="false" onclick="this.setAttribute('aria-checked','true')"></button>
             </div></div></section></section>
-            <section id="settings-panel-devices"><section class="form-section"><div class="form-row">
+            <section id="settings-panel-remote"><section class="form-section"><div class="form-row">
             <div class="form-row-label">Test Mac</div><div class="form-row-controls"><span>Online</span>
             <button class="danger" onclick="confirmDevice.showModal()">Remove</button></div></div></section></section>
             <section id="settings-panel-engine" hidden><input type="password" value="local-test-value"></section></dialog>
@@ -532,7 +532,7 @@ import XCTest
 
         home.overview()
         await waitUntil { settings()?.page.overview == true }
-        settings()?.perform(try XCTUnwrap(settings()?.page.sections.first { $0.sourceID == "settings-tab-archived-chats" }).id)
+        settings()?.perform(try XCTUnwrap(settings()?.page.sections.first { $0.sourceID == "settings-tab-data" }).id)
         func rows() -> [ConsoleSettings.Archive.Group.Chat] { settings()?.page.archive?.groups.flatMap(\.rows) ?? [] }
         await waitUntil { rows().count == 3 }
         let archive = try XCTUnwrap(settings())

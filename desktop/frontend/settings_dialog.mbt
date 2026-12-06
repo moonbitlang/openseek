@@ -88,9 +88,10 @@ fn settings_devices(
       ),
     )
   }
-  @ui.form_section(icon=@icons.icon_vm, @settings.text(locale, Devices), rows, actions=[
+  @ui.form_section(@settings.text(locale, Devices), rows, actions=[
     if relay {
       @ui.button(
+        variant=Secondary,
         on_click=dispatch(OpenAddDevice),
         @sidebar_messages.text(locale, AddDevice),
       )
@@ -98,6 +99,7 @@ fn settings_devices(
       @html.nothing
     },
     @ui.button(
+      variant=Secondary,
       disabled=console.busy || console.roster_sync.loading(),
       on_click=dispatch(Console(RefreshClicked)),
       @sidebar_messages.text(locale, Refresh),

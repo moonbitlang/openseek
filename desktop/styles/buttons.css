@@ -213,7 +213,7 @@
   &:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
     background-color: var(--color-accent-soft);
     color: var(--color-accent);
-    font-weight: 600;
+    font-weight: var(--font-weight-control);
     box-shadow: none;
   }
 }

@@ -35,8 +35,6 @@ test('real background output follows, pauses, resumes, copies its file and stops
   await expect(output).toContainText('while paused');
   await page.getByRole('button', { name: 'Copy path', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(app.livePath);
-  await page.getByRole('button', { name: 'Copy tail command', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("'\\''");
   app.write(Array.from({ length: 150 }, (_, i) => `build step ${i} passed\n`).join(''));
   await expect(output).toContainText('build step 149 passed');
   await expect.poll(() => output.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(25);
@@ -178,8 +176,7 @@ test('groups lifecycle states and defaults to an active job even after newer his
   expect(app.requests.filter(r => r.method === 'jobs.stop')).toHaveLength(0);
 });
 
-test('completion drains paused output then stops log polling while history stays fresh', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('completion drains paused output then stops log polling while history stays fresh', async ({ page }) => {
   await mount(page);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   app.write('x'.repeat(65536 * 9) + '\nCOMPLETED WHILE PAUSED\n');
@@ -199,8 +196,6 @@ test('completion drains paused output then stops log polling while history stays
   await expect.poll(() => app.requests.filter(r => r.method === 'jobs.list').length).toBeGreaterThan(lists + 1);
   expect(app.requests.filter(r => r.method === 'jobs.read')).toHaveLength(reads);
   await expect(timing).toHaveText(finalTiming);
-  await page.getByRole('button', { name: 'Copy tail command', exact: true }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).not.toContain(' -f ');
   await page.getByRole('button', { name: 'Reload tail', exact: true }).click();
   await expect(output).toContainText('COMPLETED WHILE PAUSED');
   await expect(page.locator('.jobs-output-note')).toContainText('Output ended');

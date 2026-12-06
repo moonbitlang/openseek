@@ -8,6 +8,15 @@
   min-width: 0;
 }
 
+.custom-select,
+.setting-select-button {
+  --hover-layer: var(--select-hover-layer);
+}
+
+.custom-select-button.ghost-control.open {
+  background-color: var(--color-bg-select);
+}
+
 .custom-select-button {
   anchor-name: --custom-select-trigger;
   margin: 0;
@@ -35,6 +44,7 @@
   margin: 6px 0 0;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: none;
   overscroll-behavior: contain none;
 }
 
@@ -116,9 +126,9 @@
   height: auto !important;
   border-color: transparent !important;
   border-radius: var(--radius-control-lg) !important;
-  --rui-control-base-bg: var(--color-bg-subtle) !important;
-  --rui-select-hover-bg: var(--hover-layer) var(--color-bg-subtle);
-  background-color: var(--color-bg-subtle);
+  --rui-control-base-bg: var(--color-bg-select) !important;
+  --rui-select-hover-bg: var(--hover-layer) var(--color-bg-select);
+  background-color: var(--color-bg-select);
   padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5) !important;
   font: inherit !important;
   font-size: var(--font-size-md) !important;
@@ -128,7 +138,7 @@
 }
 
 .setting-select-button:is(.open, [data-state="open"]) {
-  --rui-control-bg: var(--hover-layer) var(--color-bg-subtle);
+  --rui-control-bg: var(--hover-layer) var(--color-bg-select);
   background-image: var(--hover-layer);
 }
 

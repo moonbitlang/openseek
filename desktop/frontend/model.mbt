@@ -1191,14 +1191,9 @@ priv enum SelectMenu {
   CodexPermissionMenu
   ApiProviderMenu
   PromptMenu
-  FollowupBehaviorMenu
-  ThemeMenu
   FontSizeMenu
   LanguageMenu
   NotificationCornerMenu
-  TreeLayoutMenu
-  TranscriptViewMenu
-  WorkSidebarLayoutMenu
   ProjectMenu(query~ : String)
 }
 
@@ -1644,7 +1639,7 @@ priv struct Model {
   // Whether an account read has settled since the page started, so the Cloud
   // home can tell an account it has not heard about from a signed-out one.
   account_checked : Bool
-  // The last failure of the Remote access switch, shown in Connections.
+  // The last failure of the Remote access switch, shown in Remote.
   remote_access_error : String?
 }
 

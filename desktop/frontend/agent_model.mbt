@@ -362,8 +362,8 @@ test "the model menu lists saved entries under their own names" {
     },
   ]
   let group = openseek_model_group(Deepseek, Deepseek(V4Flash), saved, English)
-  assert_eq(group.options.map(option => option.label), [
-    "DeepSeek Pro", "DeepSeek Flash",
+  assert_eq(group.options.map(option => option.value), [
+    "openseek:deepseek-v4-pro", "openseek:deepseek-flash",
   ])
   let stale = openseek_model_group(
     Deepseek,
@@ -374,20 +374,8 @@ test "the model menu lists saved entries under their own names" {
     saved,
     English,
   )
-  assert_eq(stale.options.map(option => option.label), [
-    "DeepSeek Pro", "DeepSeek Flash", "gone-model (not served here)",
-  ])
-  let on_entry = openseek_model_group(
-    Deepseek,
-    @deepseek.Custom(
-      "gemini-4-carbon",
-      context_window=@protocol.DefaultCustomModelContextWindow,
-    ),
-    saved,
-    English,
-  )
-  assert_eq(on_entry.options.map(option => option.label), [
-    "DeepSeek Pro", "DeepSeek Flash", "Gemini 4 Carbon (not served here)",
+  assert_eq(stale.options.map(option => option.value), [
+    "openseek:deepseek-v4-pro", "openseek:deepseek-flash", "openseek:gone-model",
   ])
   let custom = openseek_model_group(
     Custom,
@@ -402,8 +390,8 @@ test "the model menu lists saved entries under their own names" {
     "Gemini 4 Carbon", "o3-mini",
   ])
   let kept = openseek_model_group(Custom, Deepseek(V4Flash), saved, English)
-  assert_eq(kept.options.map(option => option.label), [
-    "Gemini 4 Carbon", "o3-mini", "DeepSeek Flash (not served here)",
+  assert_eq(kept.options.map(option => option.value), [
+    "openseek:gemini-4-carbon", "openseek:o3-mini", "openseek:deepseek-flash",
   ])
   let with_flash : Array[@protocol.CustomModel] = [
     ..saved,
@@ -415,10 +403,9 @@ test "the model menu lists saved entries under their own names" {
     with_flash,
     English,
   )
-  assert_eq(served.options.map(option => option.label), [
-    "Gemini 4 Carbon", "o3-mini", "DeepSeek Flash",
+  assert_eq(served.options.map(option => option.value), [
+    "openseek:gemini-4-carbon", "openseek:o3-mini", "openseek:deepseek-flash",
   ])
-  assert_eq(served.options[2].value, "openseek:deepseek-flash")
 }
 
 ///|

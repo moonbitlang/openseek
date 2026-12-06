@@ -34,7 +34,7 @@
   /* Typography */
   --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
-  --font-family-sans: "Google Sans Variable", "Noto Sans SC Variable", ui-sans-serif,
+  --font-family-sans: "Google Sans Flex Variable", "Noto Sans SC Variable", ui-sans-serif,
     system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   /* Keep this root default in sync with DefaultEditorFontSize in
      desktop/frontend/fileeditor/editor_panel.mbt (the pre-settings fallback). */
@@ -61,6 +61,9 @@
   --ui-font-family: var(--font-family-sans);
   --ui-font-size: var(--font-size-sm);
   --font-weight-regular: 400;
+  --font-weight-heading: 500;
+  --font-weight-control: 500;
+  --font-weight-emphasis: 500;
   --line-height-tight: 1;
   --line-height-normal: 1.5;
   --line-height-relaxed: 1.6;
@@ -77,6 +80,7 @@
 
   /* Surfaces and text */
   --color-bg-canvas: light-dark(var(--light-bg-canvas), var(--dark-bg-canvas));
+  --color-bg-select: light-dark(var(--light-bg-select), var(--dark-bg-select));
   --color-bg-select-option: light-dark(
     var(--light-bg-select-option),
     var(--dark-bg-select-option)
@@ -155,6 +159,13 @@
     transparent
   );
   --hover-layer: linear-gradient(var(--color-hover-subtle), var(--color-hover-subtle));
+  --select-hover-weight: 8%;
+  --color-select-hover-subtle: color-mix(
+    in srgb,
+    var(--color-text-primary) var(--select-hover-weight),
+    transparent
+  );
+  --select-hover-layer: linear-gradient(var(--color-select-hover-subtle), var(--color-select-hover-subtle));
   --color-backdrop: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.5));
 
   /* dom_helpers.mbt sets the occupied scrollbar width. Zero covers overlay

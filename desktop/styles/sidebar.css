@@ -227,7 +227,7 @@
 .conversation-load-failed {
   color: var(--color-danger);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-emphasis);
 }
 @keyframes conversation-load-spin {
   to {
@@ -467,12 +467,12 @@
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  font-weight: 500;
+  font-weight: var(--font-weight-emphasis);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .workspace-row.active .workspace-disclosure > .sidebar-label {
-  font-weight: 600;
+  font-weight: var(--font-weight-emphasis);
 }
 .workspace-chevron {
   --icon-size: var(--icon-sm);
@@ -653,7 +653,7 @@
 }
 .picker-crumb.current {
   color: var(--color-text-primary);
-  font-weight: 600;
+  font-weight: var(--font-weight-emphasis);
   cursor: text;
 }
 .picker-crumb-sep {
@@ -718,7 +718,7 @@
   background: var(--color-bg-canvas);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-heading);
 }
 .picker-list-count {
   color: var(--color-text-muted);
@@ -842,7 +842,7 @@
 .picker-empty-title {
   color: var(--color-text-primary);
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-heading);
 }
 .picker-empty-detail {
   max-width: 320px;
@@ -869,7 +869,7 @@
   overflow: hidden;
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
-  font-weight: 550;
+  font-weight: var(--font-weight-emphasis);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1108,7 +1108,7 @@
   --row-base: var(--color-bg-subtle);
   background: var(--row-bg);
 }
-.conversation-open strong { color: var(--color-text-primary); font-weight: 600; }
+.conversation-open strong { color: var(--color-text-primary); font-weight: var(--font-weight-emphasis); }
 .conversation-row.has-search-excerpt {
   align-items: flex-start;
   padding-top: var(--space-1);
@@ -1142,7 +1142,7 @@
 }
 .conversation-search-excerpt strong {
   color: var(--color-text-primary);
-  font-weight: 600;
+  font-weight: var(--font-weight-emphasis);
 }
 .conversation-search-role {
   color: var(--color-text-secondary);
@@ -1182,7 +1182,7 @@
   max-width: 100%;
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
-  font-weight: 400;
+  font-weight: var(--font-weight-regular);
   white-space: nowrap;
 }
 .workspace-host-name {

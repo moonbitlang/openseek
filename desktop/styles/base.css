@@ -164,7 +164,7 @@ kbd,
 samp,
 .tool-diff {
   font-family: var(--font-family-mono);
-  font-weight: 400;
+  font-weight: var(--font-weight-regular);
 }
 
 ::selection {

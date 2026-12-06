@@ -1,50 +1,54 @@
 .form-layout {
   display: grid;
   align-content: start;
-  gap: var(--space-7);
+  gap: 2rem;
 }
 
 .form-section {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .form-section-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-4);
+  min-height: 1.5rem;
 }
 
 .form-section-header .icon {
-  color: var(--color-accent);
+  color: var(--color-text-secondary);
 }
 
 .form-section-header h2 {
   font-size: var(--font-size-md);
+  font-weight: var(--font-weight-heading);
+  color: var(--color-text-primary);
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
-.form-section-body {
+.form-section-card {
   padding: var(--space-1) var(--space-6);
 }
 
 .form-row {
   display: flex;
-  gap: var(--space-6);
+  gap: var(--space-7);
   align-items: center;
   justify-content: space-between;
-  padding: 1rem 0;
+  padding: 0.75rem 0;
 }
 
 .form-row + .form-row {
-  border-top: 1px solid var(--color-divider);
+  border-top: 1px solid color-mix(in srgb, var(--color-divider) 42%, transparent);
 }
 
 .form-row.stack {
   flex-direction: column;
   align-items: stretch;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .form-row-text {
@@ -55,13 +59,15 @@
 }
 
 .form-row-label {
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.4;
 }
 
 .form-row-description {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
@@ -79,13 +85,14 @@
 }
 
 .form-row-controls {
+  width: auto;
+  max-width: 100%;
   flex-shrink: 0;
-  width: 280px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: var(--space-4);
+  flex-wrap: nowrap;
+  gap: var(--space-3);
 }
 
 .form-row.stack .form-row-controls {
@@ -156,6 +163,7 @@
 
   .form-row-controls {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: flex-start;
   }
 }

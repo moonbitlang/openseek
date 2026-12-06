@@ -262,11 +262,13 @@ fn dialog_contents(
           icon=@icons.icon_comment_discussion,
           ui(locale, ConversationsLabel),
           conversation_rows,
+          card=true,
         ),
         @ui.form_section(
           icon=@icons.icon_worktree,
           ui(locale, WorktreesLabel),
           worktree_rows,
+          card=true,
         ),
       ]),
       if input.error is Some(message) {
