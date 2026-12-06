@@ -46,6 +46,49 @@
   --rui-sidebar-ring: var(--color-focus-ring) !important;
 }
 
+/* RUI owns the native nodes and state recipes. Override its inline base
+   surface, not the focus/invalid channels; grouped controls stay unpainted. */
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="input-group"]) {
+  --rui-radius: var(--radius-control);
+  --rui-control-base-border: transparent !important;
+}
+
+/* Size hooks bridge RUI's inline geometry to responsive application layouts. */
+:where([data-slot="input"], [data-slot="textarea"], [data-slot="input-group-control"]) {
+  --rui-control-font-size: var(--font-size-md);
+  --rui-control-line-height: var(--line-height-normal);
+  width: var(--app-input-width, 100%) !important;
+  padding: var(--app-input-padding, 0.75em) !important;
+}
+
+:where(input[data-slot="input"], input[data-slot="input-group-control"]) {
+  height: var(--app-input-height, auto) !important;
+}
+
+:where(textarea[data-slot="textarea"], textarea[data-slot="input-group-control"]) {
+  height: var(--app-input-height, auto);
+  min-height: var(--app-input-min-height, 4rem) !important;
+}
+
+:where([data-slot="input-group"]) {
+  --rui-input-group-height: auto;
+}
+
+:where(input[data-slot="input-group-control"]) {
+  --app-input-padding: var(--rui-input-group-padding-top, 0.25rem) var(--rui-input-group-padding-end, 0.625rem) var(--rui-input-group-padding-bottom, 0.25rem) var(--rui-input-group-padding-start, 0.625rem);
+}
+
+/* A disabled action does not disable the editable group; when the field is
+   disabled, only its shell fades, rather than multiplying both opacities. */
+[data-slot="input-group"]:has(:disabled):not([data-disabled]):not(:has([data-slot="input-group-control"]:disabled)) {
+  --rui-control-bg: var(--rui-control-base-bg);
+  opacity: 1;
+}
+
+[data-slot="input-group"]:is([data-disabled], :has([data-slot="input-group-control"]:disabled)) > [data-slot="input-group-control"]:disabled {
+  opacity: 1 !important;
+}
+
 /* These RUI slots calculate their radius inline from a single scale. Map
    their painted edges here so native, custom and RUI controls agree. */
 [data-slot="select-trigger"],

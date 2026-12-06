@@ -182,12 +182,12 @@ fn list_page(
       style=["flex-wrap:wrap;gap:var(--space-4);padding:0"],
       tabs,
     ),
-    @html.div(
-      class="search-field field-surface",
+    @rui.input_group(
+      class="search-field",
       attrs=@html.Attrs::build().data_set("focus-owner", ""),
       [
         icon(icon_search),
-        @html.input(
+        @rui.input_group_input(
           input_type=@html.InputType::Search,
           value=state.query,
           placeholder=ui(locale, Search),

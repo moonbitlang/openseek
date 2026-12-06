@@ -85,8 +85,9 @@ fn custom_model_editor_rows(
     on_input : @cmd.Emit[String],
     invalid : Bool,
   ) => {
-    @html.input(
-      class="setting-input field-surface",
+    @rui.input(
+      class="setting-input",
+      invalid~,
       input_type=@html.InputType::Text,
       value~,
       placeholder~,

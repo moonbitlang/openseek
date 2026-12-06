@@ -77,12 +77,6 @@
   user-select: text;
 }
 
-/* The field itself carries the rejection too, so a glance finds it without
-   reading the line below. */
-.field-surface[aria-invalid="true"] {
-  border-color: var(--color-danger);
-}
-
 .form-row-controls {
   width: auto;
   max-width: 100%;

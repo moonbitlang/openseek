@@ -1469,8 +1469,7 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
           @html.Attrs::build().class("ssh-field").for_("ssh-command"),
           [
             @html.span(ssh_text(locale, SshCommand)),
-            @html.input(
-              class="field-surface",
+            @rui.input(
               autofocus=true,
               value=ui.command,
               placeholder="ssh -p 22 user@host",
@@ -1497,8 +1496,7 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
               ssh_text(locale, OptionalDisplayName)
             },
           ),
-          @html.input(
-            class="field-surface",
+          @rui.input(
             autofocus=editing,
             value=ui.display_name,
             placeholder=draft.display_label(),
@@ -1849,8 +1847,7 @@ fn ssh_auth_region(
             [
               @html.span(class="ssh-auth-prompt", label),
               @html.div(class="ssh-secret", [
-                @html.input(
-                  class="field-surface",
+                @rui.input(
                   input_type=if ui.revealed { Text } else { Password },
                   auto_complete="off",
                   attrs=@html.Attrs::build()

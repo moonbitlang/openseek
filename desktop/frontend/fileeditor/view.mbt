@@ -3799,8 +3799,7 @@ fn review_filter_controls(
       },
     ),
     @html.div(class="review-path-filter", [
-      @html.input(
-        class="field-surface",
+      @rui.input(
         input_type=@html.InputType::Text,
         value=state.change_path_filter,
         placeholder=ui(locale, FilterFilesPath),

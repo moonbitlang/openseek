@@ -193,13 +193,11 @@
   cursor: text;
 }
 .conversation-rename-input {
+  --app-input-padding: 0;
+  --rui-input-background: transparent;
   align-self: stretch;
   margin: var(--space-1) 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  color: var(--color-text-primary);
-  font: inherit;
+  border-width: 0 !important;
 }
 .conversation-row:hover {
   /* The action fade needs the same opaque endpoint as the row underneath. */
@@ -579,11 +577,11 @@
   flex: 1 1 auto;
   align-items: center;
   min-width: 0;
-  min-height: 2.5rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
+  min-height: 2.5rem !important;
 }
 .picker-crumbs {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
   display: flex;
   overflow-x: auto;
   gap: var(--space-1);
@@ -594,26 +592,19 @@
   display: none;
 }
 .picker-path-editor {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 2rem;
   padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
-}
-.picker-path-editor:focus-within {
-  border-color: var(--color-focus-ring);
 }
 .picker-path-editor-icon {
   --icon-size: var(--icon-sm);
+  flex: 0 0 22px;
   display: grid;
   place-items: center;
   color: var(--color-text-secondary);
 }
 .picker-path-editor input {
-  width: 100%;
-  height: 2rem;
-  padding: 0 var(--space-2);
-  border: 0;
-  background: transparent;
-  font-size: var(--font-size-sm);
+  --app-input-height: 2rem;
+  --app-input-padding: 0 var(--space-2);
+  --rui-control-font-size: var(--font-size-sm);
 }
 .picker-path-editor-cancel {
   --icon-size: var(--icon-xs);
@@ -805,9 +796,8 @@
   color: var(--color-text-secondary);
 }
 .picker-create-row input {
-  width: 100%;
-  height: 2.5rem;
-  padding: 0 var(--space-4);
+  --app-input-height: 2.5rem;
+  --app-input-padding: 0 var(--space-4);
 }
 .picker-create-cancel,
 .picker-create-submit {
@@ -1069,39 +1059,25 @@
 
 .sidebar-search {
   --icon-size: var(--icon-md);
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: center;
+  --rui-input-background: transparent;
+  --rui-control-fg: var(--color-text-secondary);
   gap: var(--space-4);
-  min-width: 0;
-  min-height: 2em;
   padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-secondary);
 }
 .sidebar-search > .icon {
-  justify-self: center;
+  flex: 0 0 20px;
   color: var(--color-text-muted);
 }
 .sidebar-search:hover {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
+  --rui-input-background: var(--hover-layer) transparent;
+  --rui-control-fg: var(--color-text-primary);
 }
 .sidebar-tool-button:disabled {
   cursor: default;
   opacity: 0.5;
 }
 .sidebar-search input {
-  min-width: 0;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
+  --app-input-padding: 0;
 }
 .sidebar-search-clear { --icon-size: var(--icon-sm); width: 1.5rem; height: 1.5rem; }
 .conversation-row.search-selected {

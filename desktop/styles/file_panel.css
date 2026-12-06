@@ -569,7 +569,7 @@
 }
 .browser-address {
   flex: 1 1 auto;
-  padding: var(--space-2) var(--space-5);
+  --app-input-padding: var(--space-2) var(--space-5);
 }
 .browser-failure {
   flex: 0 0 auto;
@@ -614,20 +614,17 @@
   flex: 0 0 auto;
   padding: var(--space-5) var(--space-5) var(--space-3) var(--space-5);
 }
-.search-query-row > input,
 .search-query-row > textarea,
-.search-semantic-source input,
 .search-semantic-source textarea {
-  flex: 1 1 8.75rem;
-  min-width: 5.75rem;
-  height: 2.25em;
-  min-height: calc(1lh + 0.5em + 2px);
+  --app-input-height: 2.25em;
+  --app-input-min-height: calc(1lh + 0.5em + 2px);
+  --app-input-padding: 0.25em 0.5em;
+  --rui-control-font-size: var(--font-size-sm);
+  --rui-control-line-height: 1.35;
+  flex: 1 1 8.75rem !important;
+  min-width: 5.75rem !important;
   max-height: 11em;
-  padding: 0.25em 0.5em;
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-sm);
-  line-height: 1.35;
-  resize: vertical;
+  resize: vertical !important;
 }
 .search-option {
   flex: 0 0 auto;
@@ -811,16 +808,13 @@
 }
 .search-details input {
   min-height: 2em;
-  padding: 0.25em 0.5em;
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-sm);
+  --app-input-padding: 0.25em 0.5em;
+  --rui-control-font-size: var(--font-size-sm);
 }
 .search-query-row > .search-mode {
   order: -1;
 }
 .search-semantic-source {
-  display: flex;
-  align-items: center;
   gap: var(--space-2);
 }
 .search-code-patterns {
@@ -3221,8 +3215,7 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
 
 .review-path-filter > input {
   flex: 1 1 100%;
-  width: 100%;
-  padding: var(--space-2) var(--space-3);
+  --app-input-padding: var(--space-2) var(--space-3);
 }
 
 .review-filter-count {

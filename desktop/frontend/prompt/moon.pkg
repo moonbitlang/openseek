@@ -1,4 +1,5 @@
 import {
+  "moonbit-community/rui",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek/prompt" @content,
   "moonbit-community/rabbita/cmd",

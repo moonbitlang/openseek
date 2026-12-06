@@ -374,8 +374,7 @@ fn CodexRequestInput::render(
     "mcpServer/elicitation/request" => {
       body.push(@html.pre(class="codex-raw", self.params.stringify(indent=2)))
       body.push(
-        @html.textarea(
-          class="field-surface",
+        @rui.textarea(
           value=self.answers.get("__content").unwrap_or("{}"),
           placeholder=match locale {
             SimplifiedChinese => "工具要求的 JSON 内容"
@@ -393,7 +392,6 @@ fn CodexRequestInput::render(
             )
           }),
           attrs=@html.Attrs::build().data_set("focus-owner", ""),
-          "",
         ),
       )
       body.push(

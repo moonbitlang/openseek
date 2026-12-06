@@ -245,36 +245,27 @@ h2 {
 }
 
 .settings-tab-panel .form-row:not(.stack) input.setting-input {
-  width: 13.5rem;
-  height: 2.25rem;
-  padding: 0 var(--space-4);
-  border-color: transparent;
-  background: var(--color-bg-subtle);
-  font-size: var(--font-size-sm);
-}
-
-.settings-tab-panel .form-row:not(.stack) input.setting-input:focus {
-  border-color: var(--color-border);
-  background: var(--color-bg-canvas);
+  --app-input-width: 13.5rem;
+  --app-input-height: 2.25rem;
+  --app-input-padding: 0 var(--space-4);
+  --rui-input-background: var(--color-bg-subtle);
+  --rui-control-font-size: var(--font-size-sm);
 }
 
 .settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
-  width: 8rem;
+  --app-input-width: 8rem;
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
 
 .settings-tab-panel .form-row.stack input.setting-input,
 .settings-tab-panel .form-row.stack textarea.prompt-input {
-  border-color: color-mix(in srgb, var(--color-border) 75%, transparent);
-  background: color-mix(in srgb, var(--color-bg-subtle) 65%, transparent);
-  font-size: var(--font-size-sm);
+  --rui-input-background: color-mix(in srgb, var(--color-bg-subtle) 65%, transparent);
+  --rui-control-font-size: var(--font-size-sm);
 }
 
-.settings-tab-panel .form-row.stack input.setting-input:focus,
-.settings-tab-panel .form-row.stack textarea.prompt-input:focus {
-  border-color: var(--color-border);
-  background: var(--color-bg-canvas);
+.settings-tab-panel .form-row :is(input.setting-input, textarea.prompt-input):focus {
+  --rui-input-background: var(--color-bg-canvas);
 }
 
 .settings-tab-panel .button:where(.primary, .secondary, .danger) {
@@ -311,6 +302,7 @@ h2 {
   .settings-tab-panel .form-row:not(.stack) .setting-select-button,
   .settings-tab-panel .form-row:not(.stack) input.setting-input,
   .settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
+    --app-input-width: 100%;
     width: 100%;
     text-align: start;
   }
@@ -332,6 +324,7 @@ h2 {
   .settings-tab-panel .form-row:not(.stack) .setting-select-button,
   .settings-tab-panel .form-row:not(.stack) input.setting-input,
   .settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
+    --app-input-width: 100%;
     width: 100%;
     text-align: start;
   }
@@ -368,13 +361,8 @@ h2 {
 }
 
 .prompt-input {
-  width: 100%;
-  min-height: 140px;
-  box-sizing: border-box;
-  padding: var(--space-4);
-  resize: vertical;
-  border-radius: var(--radius-control);
-  font: inherit;
+  --app-input-min-height: 140px;
+  --app-input-padding: var(--space-4);
 }
 
 .prompt-save-bar {
@@ -548,9 +536,7 @@ button.archived-chat-open:hover .archived-chat-title {
 }
 
 .setting-input {
-  width: 100%;
-  padding: var(--space-4) var(--space-5);
-  font-size: var(--font-size-md);
+  --app-input-padding: var(--space-4) var(--space-5);
 }
 
 /* ---------- skills page ---------- */

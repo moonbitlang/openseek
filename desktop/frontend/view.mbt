@@ -1336,8 +1336,8 @@ fn api_settings_rows(
     @ui.form_row(
       @settings.text(model.locale, EndpointUrl),
       [
-        @html.input(
-          class="setting-input field-surface",
+        @rui.input(
+          class="setting-input",
           input_type=@html.InputType::Text,
           value=model.custom_url,
           placeholder="https://host/v1",
@@ -1377,8 +1377,8 @@ fn api_settings_rows(
         @ui.form_row(
           @settings.text(model.locale, label),
           [
-            @html.input(
-              class="setting-input field-surface",
+            @rui.input(
+              class="setting-input",
               input_type=@html.InputType::Password,
               value=model.setup_api_key,
               placeholder=if model.key_saved {
@@ -1485,8 +1485,8 @@ fn engine_preferences_section(
     @ui.form_row(
       @settings.text(locale, MaxSteps),
       [
-        @html.input(
-          class="setting-input field-surface",
+        @rui.input(
+          class="setting-input",
           input_type=@html.InputType::Number,
           value=max_steps,
           placeholder="1000",

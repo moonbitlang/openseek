@@ -29,7 +29,7 @@ pub fn Model::view(
   let label = @messages.text(locale, SearchConversations)
   let children : Array[@html.Html] = [
     @icons.icon(@icons.icon_search),
-    @html.input(
+    @rui.input_group_input(
       id="session-search-input",
       value=self.query,
       placeholder=label,
@@ -74,5 +74,5 @@ pub fn Model::view(
       ),
     )
   }
-  @html.div(class="sidebar-search input-surface", children)
+  @rui.input_group(class="sidebar-search", children)
 }

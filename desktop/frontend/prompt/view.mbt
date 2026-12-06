@@ -55,8 +55,8 @@ pub fn Model::view(
         @ui.form_row(
           text(locale, CustomPrompt),
           [
-            @html.textarea(
-              class="prompt-input field-surface",
+            @rui.textarea(
+              class="prompt-input",
               value=self.draft.unwrap_or(self.custom_text),
               disabled=!ready || saving,
               rows=6,
@@ -64,7 +64,6 @@ pub fn Model::view(
               attrs=@html.Attrs::build()
                 .aria_label(text(locale, CustomPrompt))
                 .data_set("focus-owner", ""),
-              "",
             ),
             @html.div(class="prompt-save-bar", [
               @html.span(

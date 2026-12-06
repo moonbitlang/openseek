@@ -215,16 +215,15 @@ fn EmptyProjectControl::render(
           .aria_label(ui(locale, ChooseProject))
           .popover("manual"),
         [
-          @html.div(
-            class="empty-project-search input-surface",
+          @rui.input_group(
+            class="empty-project-search",
             attrs=@html.Attrs::build().data_set("focus-owner", ""),
             [
               @html.span(
                 class="empty-project-search-icon",
                 @icons.icon(@icons.icon_search),
               ),
-              @html.input(
-                class="field-surface",
+              @rui.input_group_input(
                 input_type=@html.InputType::Text,
                 value=self.query,
                 autofocus=true,

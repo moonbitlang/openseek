@@ -233,16 +233,15 @@ fn path_editor(
   } else {
     base_attrs
   }
-  @html.div(class="picker-path-editor input-surface", [
+  @rui.input_group(class="picker-path-editor", [
     @html.span(
       class="picker-path-editor-icon",
       attrs=@html.Attrs::build().aria_hidden("true"),
       @icons.icon(@icons.icon_folder_opened),
     ),
-    @html.input(
+    @rui.input_group_input(
       input_type=@html.InputType::Text,
       value~,
-      class="field-surface",
       autofocus=true,
       placeholder=ui(locale, EnterFolderPath),
       on_input=emit.map(next => PathChanged(next)),
@@ -269,10 +268,9 @@ fn new_folder_row(
   let valid = !name.trim().is_empty()
   @html.div(class="picker-create-row", [
     @html.span(class="picker-create-icon", @icons.icon(@icons.icon_folder)),
-    @html.input(
+    @rui.input(
       input_type=@html.InputType::Text,
       value=name,
-      class="field-surface",
       autofocus=true,
       placeholder=ui(locale, NewFolderName),
       on_input=emit.map(value => NewFolderNameChanged(value)),

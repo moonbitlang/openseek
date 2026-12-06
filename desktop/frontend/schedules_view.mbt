@@ -359,7 +359,7 @@ fn schedule_form_view(
       @rui.textarea(
         id="schedule-task",
         value=form.task,
-        style=["min-height:100px"],
+        style=["--app-input-min-height:100px"],
         attrs=@html.Attrs::build().data_set("focus-owner", ""),
         on_input=emit.map(value => Field(Task(value))),
       ),

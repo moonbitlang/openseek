@@ -183,14 +183,12 @@
 }
 
 .ssh-field input {
-  width: 100%;
-  box-sizing: border-box;
   font-weight: var(--font-weight-regular);
 }
 
 #ssh-command {
-  font-family: var(--font-family-mono);
-  font-size: var(--font-size-xs);
+  --rui-font-sans: var(--font-family-mono);
+  --rui-control-font-size: var(--font-size-xs);
 }
 
 .ssh-preview {
@@ -332,7 +330,6 @@
 }
 
 .ssh-secret input {
-  min-width: 0;
   flex: 1;
 }
 
