@@ -142,8 +142,8 @@ fn row_view(
 fn view(
   locale : @i18n.Locale,
   groups : Array[Group],
-  state : State,
-  emit : @cmd.Emit[Msg],
+  query : String,
+  on_query_change : @cmd.Emit[String],
   actions : Actions,
 ) -> @html.Html {
   let content : Array[@html.Html] = [
@@ -173,16 +173,16 @@ fn view(
       @rui.input_group_input(
         id="archived-chats-filter",
         input_type=@html.InputType::Search,
-        value=state.query,
+        value=query,
         placeholder=text(locale, Filter),
-        on_input=emit.map(query => QueryChanged(query)),
+        on_input=on_query_change,
         attrs=@html.Attrs::build()
           .aria_label(text(locale, Filter))
           .data_set("focus-target", ""),
       ),
     ]),
   )
-  let shown = filtered(locale, groups, state.query)
+  let shown = filtered(locale, groups, query)
   if shown.is_empty() {
     content.push(
       @html.div(class="archived-chats-empty-card", text(locale, NoMatches)),

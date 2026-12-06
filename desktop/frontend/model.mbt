@@ -1541,6 +1541,7 @@ priv struct Model {
   screen : Screen
   settings_open : Bool
   settings_section : SettingsSection
+  archived_chats_query : String
   skills_dialog_open : Bool
   schedules_dialog_open : Bool
   artifact_followup : ArtifactFollowup?
@@ -1893,6 +1894,7 @@ priv enum Msg {
   OpenSetup
   OpenSettingsAt(SettingsSection)
   CloseSettings
+  ArchivedChatsQueryChanged(String)
   OpenLocalApiSettings
   Navigation(NavigationMsg)
   // The API-setup modal's "Not now" button and its backdrop click.
@@ -2892,6 +2894,7 @@ fn initial_model(
     screen: Chat,
     settings_open: false,
     settings_section: General,
+    archived_chats_query: "",
     skills_dialog_open: false,
     schedules_dialog_open: false,
     artifact_followup: None,

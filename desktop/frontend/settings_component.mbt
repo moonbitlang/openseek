@@ -289,6 +289,8 @@ fn settings_section_component(
       let archives = @archived_chats.component(
         locale,
         archive_groups_value(state, locale),
+        state.map(m => m.archived_chats_query),
+        dispatch.map(query => ArchivedChatsQueryChanged(query)),
         archived_chats_actions(dispatch),
       )
       privacy.view2(archives, (privacy, archives) => {

@@ -2577,18 +2577,28 @@ fn update_msg(
       )
       (cmd, { ..model, connectors, })
     }
-    OpenSettingsAt(section) =>
+    OpenSettingsAt(section) => {
+      let archived_chats_query = if section is Data &&
+        (!model.settings_open || !(model.settings_section is Data)) {
+        ""
+      } else {
+        model.archived_chats_query
+      }
       (
         @cmd.none,
         {
           ..model.close_sidebar_tool_dialogs(),
           settings_open: true,
           settings_section: section,
+          archived_chats_query,
           api_setup: model.api_setup.close(),
           select_menu: None,
         },
       )
+    }
     CloseSettings => (@cmd.none, { ..model, settings_open: false, })
+    ArchivedChatsQueryChanged(query) =>
+      (@cmd.none, { ..model, archived_chats_query: query, })
     Navigation(message) => update_navigation(dispatch, message, model)
     DismissApiSetup if !model.api_setup.is_open() => (@cmd.none, model)
     DismissApiSetup => (@cmd.none, { ..model, api_setup: Dismissed, })
