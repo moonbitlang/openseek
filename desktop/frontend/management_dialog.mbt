@@ -69,12 +69,9 @@ fn management_dialogs(
       SchedulesPage => {
         let schedule = state.map(model => model.schedules)
         let projects = device.map(dev => dev.map_or([], dev => dev.projects))
-        let name = state
-          .map(m => m.focused)
-          .map2(state.map(m => m.console.roster), roster_device_name)
         schedule
-        .view4(locale, name, projects, (page, locale, name, projects) => {
-          schedules_page(emit, locale, page, name, projects)
+        .view3(locale, projects, (page, locale, projects) => {
+          schedules_page(emit, locale, page, projects)
         })
         .map(page => (page, @html.nothing))
       }
@@ -127,7 +124,7 @@ fn management_dialogs(
               @rui.dialog_title(id="management-dialog-title", title),
             ]),
             @html.div(
-              class=if surface is (SkillsPage | SettingsPage(_)) {
+              class=if surface is (SkillsPage | SettingsPage(_) | SchedulesPage) {
                 "dialog-scroll-body dialog-pane-container"
               } else {
                 "dialog-scroll-body dialog-content"
