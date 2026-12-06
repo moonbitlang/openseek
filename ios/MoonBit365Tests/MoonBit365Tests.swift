@@ -644,7 +644,7 @@ import XCTest
         // Mount the same signed-out gate the browser renders after sign-out.
         _ = try await web.evaluateJavaScript("""
             localStorage.removeItem('seekmoon.account.v1');
-            document.body.insertAdjacentHTML('afterbegin', '<div class="cloud-home"><div class="empty"><button class="primary">Sign in</button></div></div>');
+            document.body.insertAdjacentHTML('afterbegin', '<div class="cloud-home"><div class="empty"><button data-console-action="sign-in">Sign in</button></div></div>');
             """)
         let signedOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             controller.conversationView.accessibilityElementsHidden
@@ -1118,7 +1118,7 @@ import XCTest
         let navigation = ConsoleNavigation()
         navigation.attach(to: controller, web: web)
         let device = Console.origin.appending(path: "device/test/chat")
-        let fixture = "<section class='portal-card'><button class='button primary'>Refresh</button><button class='button secondary'>Sign out</button></section>"
+        let fixture = "<section class='portal-card'><button>Refresh</button><button data-console-action='sign-out'>Sign out</button></section>"
         for (url, expected) in [(device, true), (URL(string: "https://example.invalid/device/test/chat")!, false)] {
             let document = DocumentLoaded()
             web.navigationDelegate = document

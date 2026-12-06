@@ -456,7 +456,6 @@ fn Entry::view(
         content.push(
           @rui.button(
             variant=Outline,
-            class="composer-context-action",
             on_click=action_emit(
               FeedbackSignIn(
                 identity=self.identity(),
@@ -471,7 +470,6 @@ fn Entry::view(
         content.push(
           @rui.button(
             variant=Outline,
-            class="composer-context-action",
             disabled=input.presentation.disabled ||
               input.feedback_message({ ..self.draft, task: retry, }) is None,
             on_click=emit(RetryFeedback),

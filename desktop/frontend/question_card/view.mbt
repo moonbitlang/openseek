@@ -92,7 +92,6 @@ pub fn Model::view(
     @rui.button(
       variant=Outline,
       size=Sm,
-      class="composer-context-action user-question-submit",
       disabled=action_disabled,
       on_click=action,
       label(locale, if sending { Sending } else if last { Send } else { Next }),

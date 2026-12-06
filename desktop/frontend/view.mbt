@@ -2154,6 +2154,7 @@ fn console_gate_view(
     card.push(
       @rui.button(
         variant=Outline,
+        attrs=@html.Attrs::build().data_set("console-action", "sign-out"),
         disabled=console.busy,
         on_click=dispatch(Console(SignOutClicked)),
         if console.busy {
@@ -3164,6 +3165,7 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     children.push(
       @rui.button(
         variant=Default,
+        attrs=@html.Attrs::build().data_set("console-action", "sign-in"),
         on_click=dispatch(RemoteConnectClicked),
         shell_text(locale, SignInLabel),
       ),

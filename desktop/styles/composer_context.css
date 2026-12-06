@@ -170,10 +170,6 @@
   color: var(--color-text-primary);
 }
 
-.composer-context-action {
-  --rui-button-shadow: var(--shadow-surface);
-}
-
 .composer-context :is(.composer-approval-allow, .codex-request-action-primary) {
   color: var(--color-text-primary);
   font-weight: var(--font-weight-control);

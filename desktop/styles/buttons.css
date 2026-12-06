@@ -1,6 +1,5 @@
-/* The base owns ordinary labeled-action geometry. Intent classes only paint a
-   recognized action, so an icon control may use `danger` without inheriting
-   this component's dimensions. */
+/* Legacy button links, PDF actions and code-copy controls retain this recipe.
+   RUI buttons do not carry .button, keeping their state and size recipes isolated. */
 .button {
   --button-color: var(--color-text-primary);
   --button-border-color: transparent;
