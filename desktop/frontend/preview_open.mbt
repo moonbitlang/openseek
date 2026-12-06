@@ -34,7 +34,9 @@ fn Model::open_pending_preview(
   self : Model,
   dispatch : @cmd.Emit[Msg],
 ) -> (@cmd.Cmd, Model) {
-  guard self.is_desktop && self.screen is Chat && self.management_dialog is None else {
+  guard self.is_desktop &&
+    self.screen is Chat &&
+    !self.sidebar_tool_dialog_open() else {
     return (@cmd.none, self)
   }
   let ctx = file_ctx(self)

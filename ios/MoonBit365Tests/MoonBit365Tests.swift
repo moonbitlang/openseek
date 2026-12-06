@@ -225,7 +225,7 @@ import XCTest
             <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
             <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div>
             <div id="sidebar-account-menu-content"><button id="sidebar-menu-settings"
-            onclick="document.querySelector('#management-dialog').showModal()">Settings</button></div></aside>
+            onclick="document.querySelector('#settings-dialog').showModal()">Settings</button></div></aside>
             <div class="content"><main><div class="topbar"></div><div id="transcript">Conversation</div>
             <section class="composer"><div class="composer-inner"><div class="composer-add">
             <button id="composer-attach" title="Attach">+</button></div>
@@ -233,7 +233,7 @@ import XCTest
             data-attachment-byte-limit="20971520" placeholder="Message"></textarea></div>
             <div class="composer-actions"><button id="send" title="Send" onclick="window.sent = task.value">Send</button></div>
             </div></section></main></div></div>
-            <dialog id="management-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
+            <dialog id="settings-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
             <button class="settings-tab" aria-selected="true" aria-controls="settings-panel-remote">Devices</button>
             <button class="settings-tab" aria-selected="false" aria-controls="settings-panel-engine">Engine</button>
             <button class="settings-tab" id="settings-tab-general" aria-selected="false" aria-controls="settings-panel-general">Account</button>
@@ -277,7 +277,7 @@ import XCTest
         func settings() -> UIHostingController<ConsoleSettingsScreen>? {
             controller.children.compactMap { $0 as? UIHostingController<ConsoleSettingsScreen> }.first
         }
-        _ = try await web.evaluateJavaScript("document.querySelector('#management-dialog').showModal()")
+        _ = try await web.evaluateJavaScript("document.querySelector('#settings-dialog').showModal()")
         await waitUntil { settings() != nil && composer.isHidden }
         XCTAssertFalse(editor.isFirstResponder)
         let screen = try XCTUnwrap(settings()?.rootView)
@@ -585,9 +585,9 @@ import XCTest
             <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
             <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div>
             <div id="sidebar-account-menu-content"><button id="sidebar-menu-skills"
-            onclick="document.querySelector('#management-dialog').showModal()">Skills</button></div></aside>
+            onclick="document.querySelector('#skills-dialog').showModal()">Skills</button></div></aside>
             <div class="content"><main><div class="topbar"></div><div id="transcript">My chat</div></main></div></div>
-            <dialog id="management-dialog"><header data-slot="dialog-header"><h1 data-slot="dialog-title">Skills</h1></header>
+            <dialog id="skills-dialog"><header data-slot="dialog-header"><h1 data-slot="dialog-title">Skills</h1></header>
             <button data-slot="dialog-close" onclick="this.closest('dialog').close()">Close</button>
             <div class="skills-page"><div class="skills-toolbar"><button class="skills-tab" aria-selected="true">Library</button></div>
             <button id="detail" onclick="document.querySelector('#skill-detail-dialog').showModal()">Read</button></div></dialog>

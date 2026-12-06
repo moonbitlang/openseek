@@ -643,7 +643,7 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
     work_sections,
     update_label: self.self_update.sidebar_label(locale=self.locale),
     update_enabled: self.self_update.sidebar_enabled(),
-    settings_active: self.management_dialog is Some(Settings(_)),
+    settings_active: self.settings_dialog_open(),
     downloads: self.show_app_downloads(),
     account: self.sidebar_account(),
     account_action: if self.sidebar_account() is Some(_) {

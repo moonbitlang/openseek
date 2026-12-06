@@ -6,7 +6,7 @@
 /// swallowing the clicks that land there.
 fn covering_overlay(model : Model) -> Bool {
   (model.narrow && model.sidebar.drawer_open) ||
-  model.management_dialog is Some(_) ||
+  model.sidebar_tool_dialog_open() ||
   model.project_picker is Some(_) ||
   model.ssh_ui.editor_open ||
   model.ssh_ui.details is Some(_) ||
@@ -132,14 +132,20 @@ priv enum NativeDialogOp {
 /// Compute the ordered native `<dialog>` transitions between `previous` and
 /// `model`. All outgoing dialogs close before any incoming dialog opens so
 /// browsers restore focus before capturing a replacement dialog's return-focus
-/// target; nested dialogs close before `management-dialog` and open after it so
-/// the top layer keeps them above their parent.
+/// target; nested dialogs close before their parent and open after it so the
+/// top layer keeps them above it.
 fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
   let dialogs : Array[(String, Bool, Bool)] = [
     (
-      "management-dialog",
-      previous.management_dialog is Some(_),
-      model.management_dialog is Some(_),
+      "settings-dialog",
+      previous.settings_dialog_open(),
+      model.settings_dialog_open(),
+    ),
+    ("skills-dialog", previous.skills_dialog_open, model.skills_dialog_open),
+    (
+      "schedules-dialog",
+      previous.schedules_dialog_open,
+      model.schedules_dialog_open,
     ),
     (
       "skill-detail-dialog",
@@ -242,24 +248,15 @@ fn reconcile_pre_navigation_invariants(
   model : Model,
   navigates~ : Bool,
 ) -> Model {
-  let model = match model.management_dialog {
-    Some(Settings(section)) if !section.available(
+  let model = match model.settings_section {
+    Some(section) if !section.available(
         desktop=model.is_desktop,
         host=model.has_host(),
         account=model.account is Some(_),
-      ) =>
-      {
-        ..model,
-        management_dialog: Some(Settings(General)),
-        select_menu: None,
-      }
+      ) => { ..model, settings_section: Some(General), select_menu: None, }
     _ => model
   }
-  let model = if navigates {
-    { ..model, management_dialog: None, }
-  } else {
-    model
-  }
+  let model = if navigates { model.close_sidebar_tool_dialogs() } else { model }
   model.restore_message_approvals()
 }
 
@@ -273,8 +270,8 @@ fn reconcile_skills_dialog(
   previous : Model,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  guard previous.management_dialog is Some(Skills) &&
-    model.management_dialog is Some(Skills) &&
+  guard previous.skills_dialog_open &&
+    model.skills_dialog_open &&
     !(msg is Skills(@skills.SelectLibrary(_))) else {
     return (@cmd.none, model)
   }
@@ -314,10 +311,11 @@ fn reconcile_transient_overlays(
   } else {
     model
   }
+  // A device removal confirmation belongs to Settings.
   let model = if account_changed ||
     (
       model.console.device_removal is Confirming(_) &&
-      model.management_dialog is None
+      !model.settings_dialog_open()
     ) {
     { ..model, console: { ..model.console, device_removal: Idle, }, }
   } else {
@@ -396,7 +394,9 @@ fn reconcile_transient_overlays(
       model.active_session != previous.active_session ||
       model.focused != previous.focused ||
       model.screen != previous.screen ||
-      model.management_dialog != previous.management_dialog
+      model.settings_section != previous.settings_section ||
+      model.skills_dialog_open != previous.skills_dialog_open ||
+      model.schedules_dialog_open != previous.schedules_dialog_open
     ) {
     model.with_drawer_closed()
   } else {

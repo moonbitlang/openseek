@@ -2517,8 +2517,8 @@ fn update_msg(
       (
         cmd,
         {
-          ..focused,
-          management_dialog: Some(Settings(Engine)),
+          ..focused.close_sidebar_tool_dialogs(),
+          settings_section: Some(Engine),
           setup_api_key: "",
           api_setup: focused.api_setup.close(),
           select_menu: None,
@@ -2526,11 +2526,12 @@ fn update_msg(
       )
     }
     OpenSetup =>
+      // The global Settings shortcut still works from inside another dialog.
       (
         @cmd.none,
         {
-          ..model,
-          management_dialog: Some(Settings(General)),
+          ..model.close_sidebar_tool_dialogs(),
+          settings_section: Some(General),
           setup_api_key: "",
           api_setup: model.api_setup.close(),
           select_menu: None,
@@ -2578,13 +2579,13 @@ fn update_msg(
       (
         @cmd.none,
         {
-          ..model,
-          management_dialog: Some(Settings(section)),
+          ..model.close_sidebar_tool_dialogs(),
+          settings_section: Some(section),
           api_setup: model.api_setup.close(),
           select_menu: None,
         },
       )
-    CloseManagementDialog => (@cmd.none, { ..model, management_dialog: None, })
+    CloseSettings => (@cmd.none, { ..model, settings_section: None, })
     Navigation(message) => update_navigation(dispatch, message, model)
     DismissApiSetup if !model.api_setup.is_open() => (@cmd.none, model)
     DismissApiSetup => (@cmd.none, { ..model, api_setup: Dismissed, })
@@ -2866,12 +2867,14 @@ fn update_msg(
     Downloads(msg) =>
       (@cmd.none, { ..model, downloads: @downloads.Model::update(msg), })
     OpenSchedules => open_schedules(dispatch, model)
+    CloseSchedules => (@cmd.none, { ..model, schedules_dialog_open: false, })
     SchedulePage(msg) => update_schedules(dispatch, msg, model)
     OpenSkills =>
       open_skills_library(dispatch, {
-        ..model,
-        management_dialog: Some(Skills),
+        ..model.close_sidebar_tool_dialogs(),
+        skills_dialog_open: true,
       })
+    CloseSkills => (@cmd.none, { ..model, skills_dialog_open: false, })
     Skills(msg) => {
       let (page_cmd, skills, outcome) = model.skills.handle(
         dispatch.map(next => Skills(next)),
@@ -3659,8 +3662,7 @@ fn update_msg(
               dispatch,
               OpenCloudConversation(account~, session=session.id),
               {
-                ..model,
-                management_dialog: None,
+                ..model.close_sidebar_tool_dialogs(),
                 chat_navigation_generation: model.chat_navigation_generation + 1,
               },
             )
@@ -3677,8 +3679,7 @@ fn update_msg(
       }
       if conv is Some(conv) {
         update_msg(dispatch, OpenSession(conv.device, conv.session_id), {
-          ..model,
-          management_dialog: None,
+          ..model.close_sidebar_tool_dialogs(),
           chat_navigation_generation: model.chat_navigation_generation + 1,
         })
       } else {
@@ -4628,8 +4629,7 @@ fn update_msg(
             dispatch,
             OpenCloudConversation(account~, session~),
             {
-              ..model,
-              management_dialog: None,
+              ..model.close_sidebar_tool_dialogs(),
               chat_navigation_generation: model.chat_navigation_generation + 1,
             },
           )
@@ -9443,7 +9443,7 @@ test "a finish in an unfocused window still needs attention" {
 ///|
 test "a finish behind settings stays unread until the chat is reopened" {
   let dispatch = test_dispatch()
-  let model = { ..running_model(), management_dialog: Some(Settings(General)), }
+  let model = { ..running_model(), settings_section: Some(General), }
   let (_, next) = update_dev(
     dispatch,
     Finished(run_id="r7", status="finished", answer=Some("done")),
@@ -9451,7 +9451,7 @@ test "a finish behind settings stays unread until the chat is reopened" {
   )
   inspect(next.active().unseen_finish, content="true")
   inspect(next.notification_badge_count(), content="1")
-  let (_, opened) = update(dispatch, CloseManagementDialog, next)
+  let (_, opened) = update(dispatch, CloseSettings, next)
   assert_true(opened.screen is Chat)
   inspect(opened.active().unseen_finish, content="false")
   inspect(opened.notification_badge_count(), content="0")
@@ -11087,7 +11087,7 @@ test "returning to a fresh active chat does not load a missing session" {
       ..test_conversation(),
       task: "unsent draft",
     }),
-    management_dialog: Some(Skills),
+    skills_dialog_open: true,
   }
   let (_, next) = update(
     dispatch,
@@ -14177,7 +14177,7 @@ test "the Codex group's placeholder row opens Settings" {
     test_model(),
   )
   // Sign-in and connection state live in the Settings page's Codex group.
-  assert_true(opened.management_dialog is Some(Settings(Engine)))
+  assert_true(opened.settings_section is Some(Engine))
   // A placeholder pick is a doorway, not a model: nothing was selected.
   assert_true(opened.default_agent is OpenSeekAgent)
 }
@@ -14432,7 +14432,7 @@ test "the setup modal tracks endpoint usability without toasts" {
     ..broken,
     api_setup: Open,
   })
-  assert_true(on_settings.management_dialog is Some(Settings(General)))
+  assert_true(on_settings.settings_section is Some(General))
   assert_false(on_settings.api_setup.is_open())
   // Breaking while the Settings page is open does not pop the modal over
   // the form; the guide there already explains it.
@@ -14447,7 +14447,7 @@ test "the setup modal tracks endpoint usability without toasts" {
         provider=Custom,
         custom_api_url="https://ok.example/chat",
       ),
-      management_dialog: Some(Settings(Engine)),
+      settings_section: Some(Engine),
     },
   )
   assert_false(mid_edit.api_setup.is_open())
@@ -14927,12 +14927,12 @@ test "saving from the setup modal stays on the page it opened over" {
   // yank the user to Chat.
   let over_skills = {
     ..test_model().with_host_endpoint(deepseek_key_saved=false),
-    management_dialog: Some(Skills),
+    skills_dialog_open: true,
     api_setup: Open,
   }
   let (_, typed) = update(dispatch, SetupApiKeyChanged("sk-test"), over_skills)
   let (_, saved) = update(dispatch, SaveApiKey, typed)
-  assert_true(saved.management_dialog is Some(Skills))
+  assert_true(saved.skills_dialog_open)
   assert_false(saved.api_setup.is_open())
   // A save that leaves the setup incomplete (Custom, no URL yet) keeps the
   // modal up mid-setup instead of dumping the user on Settings.
@@ -14986,7 +14986,7 @@ test "a settled host save that completes the setup closes the modal" {
   // owned by the Settings page rather than an open setup modal.
   let page = {
     ..typing,
-    management_dialog: Some(Settings(Engine)),
+    settings_section: Some(Engine),
     api_setup: Armed,
     select_menu: Some(ApiProviderMenu),
   }.flush_host_settings(Local)
@@ -15306,7 +15306,7 @@ test "saving a key marks the active provider credential only" {
       deepseek_key_saved=false,
     ),
     setup_api_key: "  sk-new  ",
-    management_dialog: Some(Settings(Engine)),
+    settings_section: Some(Engine),
   }
   let (_, saved_deepseek) = update(dispatch, SaveApiKey, deepseek)
   assert_true(saved_deepseek.test_endpoint().config(Deepseek).has_api_key)
@@ -15315,7 +15315,7 @@ test "saving a key marks the active provider credential only" {
   inspect(saved_deepseek.host_settings_mirror().saves, content="1")
   // The save never navigates: a key saved on the Settings page leaves the
   // user on the form they were filling in.
-  assert_true(saved_deepseek.management_dialog is Some(Settings(Engine)))
+  assert_true(saved_deepseek.settings_section is Some(Engine))
   // Each provider's flag is independent: switching to Custom and saving
   // marks only the custom credential.
   let custom = {
@@ -15325,12 +15325,12 @@ test "saving a key marks the active provider credential only" {
       custom_api_url="https://proxy.example/chat/completions",
     ),
     setup_api_key: "  sk-custom-new  ",
-    management_dialog: Some(Settings(Engine)),
+    settings_section: Some(Engine),
   }
   let (_, saved_custom) = update(dispatch, SaveApiKey, custom)
   assert_false(saved_custom.test_endpoint().config(Deepseek).has_api_key)
   assert_true(saved_custom.test_endpoint().config(Custom).has_api_key)
-  assert_true(saved_custom.management_dialog is Some(Settings(Engine)))
+  assert_true(saved_custom.settings_section is Some(Engine))
   // A GLM key lands in the GLM slot alone.
   let glm = {
     ..test_model().with_host_endpoint(
@@ -15339,13 +15339,13 @@ test "saving a key marks the active provider credential only" {
       glm_key_saved=false,
     ),
     setup_api_key: "  glm-new  ",
-    management_dialog: Some(Settings(Engine)),
+    settings_section: Some(Engine),
   }
   let (_, saved_glm) = update(dispatch, SaveApiKey, glm)
   assert_true(saved_glm.test_endpoint().config(Glm).has_api_key)
   assert_false(saved_glm.test_endpoint().config(Deepseek).has_api_key)
   assert_false(saved_glm.test_endpoint().config(Custom).has_api_key)
-  assert_true(saved_glm.management_dialog is Some(Settings(Engine)))
+  assert_true(saved_glm.settings_section is Some(Engine))
   let openrouter = {
     ..test_model().with_host_endpoint(
       provider=OpenRouter,
@@ -15353,7 +15353,7 @@ test "saving a key marks the active provider credential only" {
       custom_key_saved=false,
     ),
     setup_api_key: "  sk-openrouter-new  ",
-    management_dialog: Some(Settings(Engine)),
+    settings_section: Some(Engine),
   }
   let (_, saved_openrouter) = update(dispatch, SaveApiKey, openrouter)
   assert_true(saved_openrouter.test_endpoint().config(OpenRouter).has_api_key)
@@ -15364,7 +15364,7 @@ test "saving a key marks the active provider credential only" {
 /// Conversation navigation must still work beneath Settings.
 test "sidebar navigation leaves the settings page" {
   let dispatch = test_dispatch()
-  let model = { ..test_model(), management_dialog: Some(Settings(Engine)), }
+  let model = { ..test_model(), settings_section: Some(Engine), }
   let (_, next) = update(
     dispatch,
     SessionRotated({ channel: Local, session: "s-fresh", }),
@@ -17623,7 +17623,7 @@ test "theme settings switch fixed palettes and are idempotent" {
 test "selecting a conversation returns from the skills page to the chat" {
   let dispatch = test_dispatch()
   let (_, opened) = update(dispatch, OpenSkills, test_model())
-  assert_true(opened.management_dialog is Some(Skills))
+  assert_true(opened.skills_dialog_open)
 
   // Re-selecting the active conversation is enough to switch back…
   let (_, back) = update(
@@ -17759,15 +17759,11 @@ test "Codex sidebar actions close only the narrow drawer" {
       channel=narrow.focused,
       @codex.Msg::status_changed({ "status": "ready" }),
     ),
-    {
-      ..narrow,
-      management_dialog: Some(Settings(General)),
-      default_agent: CodexAgent,
-    },
+    { ..narrow, settings_section: Some(General), default_agent: CodexAgent, },
   )
   let (_, creating) = update(dispatch, NewChat, ready)
   assert_true(creating.screen is Chat)
-  assert_true(creating.management_dialog is None)
+  assert_false(creating.sidebar_tool_dialog_open())
   assert_false(creating.sidebar_open())
 
   // Archiving from the shared sidebar acts on that row without changing the
@@ -17922,11 +17918,9 @@ test "file editor context reports the file body actual visibility" {
   assert_false(file_ctx(browser_model).panel_open)
   let launcher_model = file_model.with_dock_state(@dock.DockState::empty())
   assert_false(file_ctx(launcher_model).panel_open)
+  assert_true(file_ctx({ ..file_model, skills_dialog_open: true, }).panel_open)
   assert_true(
-    file_ctx({ ..file_model, management_dialog: Some(Skills), }).panel_open,
-  )
-  assert_true(
-    file_ctx({ ..file_model, management_dialog: Some(Settings(General)), }).panel_open,
+    file_ctx({ ..file_model, settings_section: Some(General), }).panel_open,
   )
 }
 
@@ -21169,7 +21163,7 @@ test "web links open (and reuse) a dock browser tab; other schemes do not" {
   let (_, settings) = update(
     dispatch,
     ExternalLinkClicked("https://openseek.test/d/abc"),
-    { ..model, management_dialog: Some(Settings(General)), },
+    { ..model, settings_section: Some(General), },
   )
   assert_eq(settings.dock_state().tabs.length(), 3)
   assert_eq(settings.preview.pages.length(), 3)

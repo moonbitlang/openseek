@@ -211,7 +211,7 @@ fn open_user_link(
 ) -> (@cmd.Cmd, Model) {
   if !model.is_desktop {
     (@browser_chrome.open_browser_link(url), model)
-  } else if model.management_dialog is None && @preview.is_web_url(url) {
+  } else if !model.sidebar_tool_dialog_open() && @preview.is_web_url(url) {
     let model = model.begin_editor_navigation()
     // Scan only this conversation's strip so a parked tab cannot shadow it.
     let reuse = for tab in model.dock_state().tabs {

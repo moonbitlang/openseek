@@ -179,7 +179,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         scheduleUpdate();
     };
     document.addEventListener('close', event => {
-        if (event.target.id === 'management-dialog' && !event.target.open) {
+        if (event.target.id === 'settings-dialog' && !event.target.open) {
             overview = false;
             selectGeneral = false;
             scheduleUpdate();
@@ -188,9 +188,9 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
 
     const authorizationLink = '#settings-panel-connectors .form-row-controls a.button[href][target="_blank"]';
     function settings() {
-        const dialog = document.querySelector('#management-dialog[open]');
+        const dialog = document.querySelector('#settings-dialog[open]');
         if (!dialog) return null;
-        if (document.querySelector('dialog[open]:not(#management-dialog)')) return null;
+        if (document.querySelector('dialog[open]:not(#settings-dialog)')) return null;
         if (selectGeneral) {
             selectGeneral = false;
             const general = dialog.querySelector('#settings-tab-general:enabled');
@@ -248,8 +248,8 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         if (!node?.isConnected || node.disabled ||
             !(node instanceof HTMLButtonElement || (node.matches(authorizationLink) && ['https:', 'http:'].includes(node.protocol))) ||
             (!node.getClientRects().length && !node.matches('.settings-tab,[data-slot="dialog-close"]'))) return false;
-        if (document.querySelector('dialog[open]:not(#management-dialog)') ||
-            !node.closest('#management-dialog[open]')) return false;
+        if (document.querySelector('dialog[open]:not(#settings-dialog)') ||
+            !node.closest('#settings-dialog[open]')) return false;
         if (node.matches('.settings-tab')) overview = false;
         node.click();
         scheduleUpdate();
@@ -257,10 +257,10 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
     };
 
     function skillsDialog() {
-        if (!mobile.nativeMenu || document.querySelector('dialog[open]:not(#management-dialog, #skill-detail-dialog)')) return null;
+        if (!mobile.nativeMenu || document.querySelector('dialog[open]:not(#skills-dialog, #skill-detail-dialog)')) return null;
         const detail = document.querySelector('#skill-detail-dialog:modal');
         if (detail) return detail;
-        const list = document.querySelector('#management-dialog:modal');
+        const list = document.querySelector('#skills-dialog:modal');
         return list?.querySelector('.skills-page')?.getClientRects().length ? list : null;
     }
 

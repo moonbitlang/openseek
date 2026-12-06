@@ -177,7 +177,7 @@
         }
         const dialogs = document.querySelectorAll('dialog[open]');
         const covered = !!content && dialogs.length === 1 &&
-            dialogs[0].matches(':modal:not(#management-dialog, #skill-detail-dialog)');
+            dialogs[0].matches(':modal:not(#settings-dialog, #skills-dialog, #skill-detail-dialog)');
         document.documentElement.toggleAttribute('data-ios-chat-dialog', covered);
         updateSurfaces();
         const behindWeb = covered && mobile.hostedGlass;

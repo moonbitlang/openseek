@@ -65,7 +65,7 @@ test('bundled iPhone drawer and composer follow the shared console in both orien
   const panel = () => page.evaluate(() => window.iphone.panel);
   await expect.poll(panel).toMatchObject({mode: 'list'});
   expect(await page.evaluate(() => window.consoleSkillsAction(window.iphone.panel.data.close.id))).toBe(true);
-  await expect(page.locator('#management-dialog')).toBeHidden();
+  await expect(page.locator('#skills-dialog')).toBeHidden();
   await expect.poll(panel).toMatchObject({mode: null, data: null});
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   expect(await act('tool', 'settings')).toBe(true);

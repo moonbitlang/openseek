@@ -956,6 +956,16 @@ test "a confirmed add keeps the raw host path for reply correlation" {
 }
 
 ///|
+fn sidebar_tool_states() -> Array[(SettingsSection?, Bool, Bool)] {
+  [
+    (None, false, false),
+    (Some(General), false, false),
+    (None, true, false),
+    (None, false, true),
+  ]
+}
+
+///|
 test "a Codex project add preserves its draft in either reply order" {
   let dispatch = test_dispatch()
   let channel = @interop.ChannelId::Local
@@ -968,29 +978,32 @@ test "a Codex project add preserves its draft in either reply order" {
         { ..test_model(), screen: Codex, default_agent: CodexAgent, },
       )
       for
-        initial_dialog in [
-          None,
-          Some(Settings(General)),
-          Some(Skills),
-          Some(Schedules),
-        ] {
+        (settings_section, skills_dialog_open, schedules_dialog_open) in sidebar_tool_states() {
+        let initial = {
+          ..started,
+          settings_section,
+          skills_dialog_open,
+          schedules_dialog_open,
+        }
         let (_, confirmed) = adopt_picked_directory(
           dispatch,
           channel,
           picked.path,
-          { ..started, management_dialog: initial_dialog, },
+          initial,
         )
         let (_, repeated) = adopt_picked_directory(
           dispatch,
           channel,
           picked.path,
-          { ..started, management_dialog: initial_dialog, },
+          initial,
         )
         assert_true(confirmed.codex_project_adoption_pending())
         assert_true(repeated.codex_project_adoption_pending())
         assert_true(confirmed.codex == repeated.codex)
-        assert_true(confirmed.management_dialog == initial_dialog)
-        if initial_dialog is None {
+        assert_true(confirmed.settings_section == settings_section)
+        assert_true(confirmed.skills_dialog_open == skills_dialog_open)
+        assert_true(confirmed.schedules_dialog_open == schedules_dialog_open)
+        if !initial.sidebar_tool_dialog_open() {
           assert_true(confirmed.codex_model_chip().disabled)
           let switch_agent = ModelPicked("openseek:deepseek-v4-pro", draft={
             task: "Keep this draft",
@@ -1005,13 +1018,13 @@ test "a Codex project add preserves its draft in either reply order" {
           assert_true(unchanged.codex_project_adoption_pending())
         }
         for
-          management_dialog in [
-            None,
-            Some(Settings(General)),
-            Some(Skills),
-            Some(Schedules),
-          ] {
-          let confirmed = { ..confirmed, management_dialog, }
+          (settings_section, skills_dialog_open, schedules_dialog_open) in sidebar_tool_states() {
+          let confirmed = {
+            ..confirmed,
+            settings_section,
+            skills_dialog_open,
+            schedules_dialog_open,
+          }
           for
             action in [
               @codex.Msg::login(),
@@ -1059,7 +1072,9 @@ test "a Codex project add preserves its draft in either reply order" {
           if detach_previous {
             assert_true(focused.conversation_selection() is None)
           }
-          assert_true(focused.management_dialog == management_dialog)
+          assert_true(focused.settings_section == settings_section)
+          assert_true(focused.skills_dialog_open == skills_dialog_open)
+          assert_true(focused.schedules_dialog_open == schedules_dialog_open)
           assert_eq(focused.codex.active_id(), Some("codex-add-project"))
           assert_eq(focused.codex.new_thread_cwd(), picked.path)
           assert_eq(focused.dev().active_project, Some(picked))
@@ -1082,13 +1097,14 @@ test "OpenSeek selection supersedes retained Codex project ownership" {
   )
   assert_false(started.can_pick_project(channel))
   for
-    management_dialog in [
-      None,
-      Some(Settings(General)),
-      Some(Skills),
-      Some(Schedules),
-    ] {
-    let selected = { ..started, screen: Chat, management_dialog, }
+    (settings_section, skills_dialog_open, schedules_dialog_open) in sidebar_tool_states() {
+    let selected = {
+      ..started,
+      screen: Chat,
+      settings_section,
+      skills_dialog_open,
+      schedules_dialog_open,
+    }
     assert_true(selected.can_pick_project(channel))
     let (_, focused) = focus_added_project(
       dispatch,

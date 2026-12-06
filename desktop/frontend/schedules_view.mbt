@@ -91,7 +91,7 @@ fn schedules_overview_page(
     )
   }
   let topbar = @html.div(class="schedules-bar", [
-    @html.div(class="schedules-bar-inner schedules-overview-width", [
+    @html.div(class="schedules-bar-inner", [
       @html.div(class="schedules-bar-summary", summary),
       @html.div(class="schedules-bar-actions", [
         @rui.button(variant=Ghost, size=Sm, on_click=emit(Poll), [
@@ -208,7 +208,7 @@ fn schedules_overview_page(
   @html.section(class="schedules-page", [
     topbar,
     @html.div(class="schedules-scroll", attrs=schedule_scroll_attrs(), [
-      @html.div(class="schedules-container schedules-overview-width", content),
+      @html.div(class="schedules-container", content),
     ]),
   ])
 }
@@ -487,7 +487,7 @@ fn schedule_form_page(
     ui(locale, NewSchedule)
   }
   let header = @html.div(class="schedules-bar schedules-form-bar", [
-    @html.div(class="schedules-bar-inner schedules-form-width", [
+    @html.div(class="schedules-bar-inner", [
       @html.div(class="schedules-form-heading", [
         @rui.button(
           variant=Ghost,
@@ -605,7 +605,7 @@ fn schedule_form_page(
     @html.div(class="form-layout", [details_section, execution_section]),
   )
   let footer = @html.div(class="schedules-form-footer", [
-    @html.div(class="schedules-form-footer-inner schedules-form-width", [
+    @html.div(class="schedules-form-footer-inner", [
       @rui.button(
         variant=Ghost,
         on_click=emit(CloseForm),
@@ -628,10 +628,7 @@ fn schedule_form_page(
   @html.section(class="schedules-page schedules-page-form", [
     header,
     @html.div(class="schedules-scroll", attrs=schedule_scroll_attrs(), [
-      @html.div(
-        class="schedules-container schedules-form-width schedule-form",
-        body_nodes,
-      ),
+      @html.div(class="schedules-container schedule-form", body_nodes),
     ]),
     footer,
   ])

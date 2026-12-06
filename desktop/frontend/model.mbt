@@ -945,14 +945,6 @@ priv enum Screen {
 }
 
 ///|
-#derive(Eq)
-priv enum ManagementDialog {
-  Skills
-  Schedules
-  Settings(SettingsSection)
-}
-
-///|
 type SettingsSection = @settings_tabs.Section
 
 ///|
@@ -1547,7 +1539,9 @@ priv struct Model {
   // A confirmed add waiting for its registry snapshot; None otherwise.
   pending_project_adoption : ProjectAdoption?
   screen : Screen
-  management_dialog : ManagementDialog?
+  settings_section : SettingsSection?
+  skills_dialog_open : Bool
+  schedules_dialog_open : Bool
   artifact_followup : ArtifactFollowup?
   // Destination identities and history; page data stays in its owning state.
   navigation : AppNavigation
@@ -1897,7 +1891,7 @@ priv enum Msg {
   AppInfoLoaded(version~ : String, console_url~ : String?)
   OpenSetup
   OpenSettingsAt(SettingsSection)
-  CloseManagementDialog
+  CloseSettings
   OpenLocalApiSettings
   Navigation(NavigationMsg)
   // The API-setup modal's "Not now" button and its backdrop click.
@@ -1949,8 +1943,10 @@ priv enum Msg {
   SaveApiKey
   CustomModel(CustomModelMsg)
   OpenSchedules
+  CloseSchedules
   SchedulePage(SchedulePageMsg)
   OpenSkills
+  CloseSkills
   // Everything the Skills page does with itself once it is open.
   Connectors(@connectors.Msg)
   RefreshConnectors
@@ -2893,7 +2889,9 @@ fn initial_model(
     selected_conversation: None,
     conversation_load_failure: None,
     screen: Chat,
-    management_dialog: None,
+    settings_section: None,
+    skills_dialog_open: false,
+    schedules_dialog_open: false,
     artifact_followup: None,
     navigation: AppNavigation::empty(),
     navigation_initial: if desktop {
@@ -3482,7 +3480,7 @@ fn Model::settle_api_setup(self : Model) -> Model {
   if self.api_ready() {
     { ..self, api_setup: Armed, select_menu, }
   } else if self.api_setup is Dismissed ||
-    self.management_dialog is Some(Settings(_)) ||
+    self.settings_dialog_open() ||
     self.cloud_selected() {
     { ..self, api_setup: self.api_setup.close(), select_menu, }
   } else {
@@ -4030,6 +4028,11 @@ fn Model::composing_new_chat(self : Model) -> Bool {
 }
 
 ///|
+fn Model::codex_work_selected(self : Model) -> Bool {
+  self.screen is Codex
+}
+
+///|
 fn Model::codex_project_adoption_pending(self : Model) -> Bool {
   self.codex_work_selected() &&
   self.pending_project_adoption is Some(pending) &&
@@ -4183,7 +4186,7 @@ fn Model::file_panel_visible(self : Model) -> Bool {
 ///|
 fn Model::transcript_is_visible(self : Model) -> Bool {
   self.window_focused &&
-  self.management_dialog is None &&
+  !self.sidebar_tool_dialog_open() &&
   !(self.terminal_panel_visible() && self.terminal.is_maximized()) &&
   !(self.file_panel_visible() && (self.right_panel_expanded || self.narrow))
 }
