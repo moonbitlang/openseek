@@ -38,7 +38,7 @@ async fn resolve_api_connection_probe(
           Some(slug) => slug
           None =>
             raise EngineError(
-              "No OpenAI models are available to test. Refresh models in Settings.",
+              "No OpenAI models are available to test. Sign in or retry in Settings.",
             )
         }
     }

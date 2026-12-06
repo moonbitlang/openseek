@@ -1,7 +1,4 @@
-// The openai_auth.* op bodies: host-owned ChatGPT Plus/Pro OAuth PKCE sign-in,
-// manual callback paste fallback, sign-out, and live model catalog refresh.
-// Access and refresh tokens remain inside the locked 0600 store on disk and
-// never cross into RPC replies or broadcasts.
+// Host-owned OpenAI (ChatGPT) OAuth PKCE login, logout, and model catalog sync.
 
 ///|
 const OpenAIOAuthModelsRefreshTtlMs : Int64 = 300_000L
@@ -149,12 +146,19 @@ async fn openai_auth_status_payload(
         last_error: Some("\{err}"),
       }
   }
+  let mut status_error : String? = None
   let account = @openai_oauth.status(path=store_path) catch {
-    _ => { signed_in: false, account_id: None, email: None, plan_type: None, }
+    err => {
+      status_error = Some("\{err}")
+      @openai_oauth.AccountStatus::signed_out()
+    }
   }
   let models : Array[@protocol.OpenAIOAuthModelInfo] = if account.signed_in {
     let cached = @openai_oauth.load_cached_models(path=store_path) catch {
-      _ => []
+      err => {
+        ctrl.models_error = Some("\{err}")
+        []
+      }
     }
     if schedule_refresh {
       maybe_schedule_background_models_refresh(
@@ -177,7 +181,10 @@ async fn openai_auth_status_payload(
     loopback_listening: ctrl.loopback_listening,
     models,
     models_error: ctrl.models_error,
-    last_error: ctrl.last_error,
+    last_error: match status_error {
+      Some(_) => status_error
+      None => ctrl.last_error
+    },
   }
 }
 
@@ -290,38 +297,18 @@ async fn openai_auth_login_submit_callback(
   guard ctrl.active_session is Some(session) else {
     raise @host.HostError("no OpenAI sign-in is currently in progress")
   }
-  if ctrl.group is Some(_) {
-    session.submit_manual(payload.input) catch {
-      err => raise @host.HostError("\{err}")
-    }
-    if ctrl.active_done is Some(done) {
-      let outcome = @async.with_timeout_opt(30_000, () => done.get())
-      if outcome is Some(Err(msg)) {
-        raise @host.HostError(msg)
-      }
-    }
-    return openai_auth_status_payload(state)
+  guard ctrl.group is Some(_) else {
+    raise @host.HostError("OpenAI sign-in service is not started")
   }
-  // Fallback when running without attached background service group (e.g. unit tests).
-  let code = match
-    @openai_oauth.parse_manual_input(
-      payload.input,
-      expected_state=session.state,
-    ) {
-    Granted(code) => code
-    Denied(reason) =>
-      raise @host.HostError("OpenAI sign-in was declined: \{reason}")
-    Invalid(reason) => raise @host.HostError(reason)
-  }
-  let _ = session.complete_with_code(code) catch {
+  session.submit_manual(payload.input) catch {
     err => raise @host.HostError("\{err}")
   }
-  ctrl.active_session = None
-  ctrl.active_authorize_url = None
-  ctrl.loopback_listening = false
-  ctrl.active_done = None
-  ctrl.last_error = None
-  finish_openai_login_models_and_broadcast(state, session.store_path)
+  if ctrl.active_done is Some(done) {
+    let outcome = @async.with_timeout_opt(30_000, () => done.get())
+    if outcome is Some(Err(msg)) {
+      raise @host.HostError(msg)
+    }
+  }
   openai_auth_status_payload(state)
 }
 

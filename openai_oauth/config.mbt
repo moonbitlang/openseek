@@ -44,8 +44,6 @@ pub const StoreFileEnv : String = "OPENSEEK_OPENAI_OAUTH_FILE"
 
 ///|
 /// Configuration for OpenAI OAuth PKCE authentication and token refresh.
-/// Centralizing these parameters allows swapping endpoints or registering a
-/// dedicated `oaiapp_*` client later without changing callers.
 #derive(Debug, Eq)
 pub(all) struct Config {
   client_id : String

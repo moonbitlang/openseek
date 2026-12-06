@@ -1980,9 +1980,6 @@ fn update_msg(
       (cmd, next.settle_api_setup())
     }
     OpenAIOAuthStartSignIn => {
-      guard !@interop.is_native_ssh(model.focused) else {
-        return (@cmd.none, model)
-      }
       let next = model.map_openai_oauth(model.focused, oauth => {
         ..oauth,
         busy: true,
@@ -1991,9 +1988,6 @@ fn update_msg(
       (start_openai_oauth_login(dispatch, model.focused), next)
     }
     OpenAIOAuthCancelSignIn => {
-      guard !@interop.is_native_ssh(model.focused) else {
-        return (@cmd.none, model)
-      }
       let next = {
         ..model.map_openai_oauth(model.focused, oauth => {
           ..oauth,
@@ -2006,9 +2000,6 @@ fn update_msg(
     OpenAIOAuthCallbackInputChanged(value) =>
       (@cmd.none, { ..model, openai_oauth_callback_input: value, })
     OpenAIOAuthSubmitCallback => {
-      guard !@interop.is_native_ssh(model.focused) else {
-        return (@cmd.none, model)
-      }
       let input = model.openai_oauth_callback_input.trim().to_owned()
       guard !input.is_empty() else { return (@cmd.none, model) }
       let next = model.map_openai_oauth(model.focused, oauth => {
@@ -2019,9 +2010,6 @@ fn update_msg(
       (submit_openai_oauth_callback(dispatch, model.focused, input), next)
     }
     OpenAIOAuthSignOut => {
-      guard !@interop.is_native_ssh(model.focused) else {
-        return (@cmd.none, model)
-      }
       let next = {
         ..model.map_openai_oauth(model.focused, oauth => {
           ..oauth,
@@ -2033,9 +2021,6 @@ fn update_msg(
       (logout_openai_oauth(dispatch, model.focused), next)
     }
     OpenAIOAuthRefreshModels => {
-      guard !@interop.is_native_ssh(model.focused) else {
-        return (@cmd.none, model)
-      }
       let next = model.map_openai_oauth(model.focused, oauth => {
         ..oauth,
         busy: true,

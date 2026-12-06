@@ -64,7 +64,6 @@ test "openai oauth provider dynamically lists live models, aligns fresh chats, a
   guard ready.active_conversation() is Some(conv) else {
     fail("expected active conversation")
   }
-  // Fresh conversation auto-aligned to first live model without any hardcoded OpenAI default.
   assert_eq(conv.engine_model, Custom("gpt-6.2-sol", context_window=500_000))
   assert_eq(ready.selected_model_name(conv.engine_model), "GPT-6.2-Sol")
   assert_true(ready.openseek_reasoning_chip(conv) is Some(_))

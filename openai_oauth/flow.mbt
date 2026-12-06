@@ -171,8 +171,7 @@ pub async fn LoginSession::wait_and_complete(
         raise OAuthError("invalid callback port \{self.config.callback_port}")
     }
     Some(Server(addr)) catch {
-      // Port 1455 may already be bound (e.g. by Codex CLI); degrade gracefully
-      // to manual redirect-URL paste instead of aborting sign-in.
+      // Loopback port may already be bound; fall back to manual callback paste.
       _ => None
     }
   } else {

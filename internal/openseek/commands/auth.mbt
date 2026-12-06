@@ -42,16 +42,7 @@ fn format_model_line(model : @openai_oauth.ModelInfo) -> String {
 
 ///|
 async fn write_stderr(line : String) -> Unit {
-  @stdio.stderr.text.write("\{line}\n") catch {
-    _ => ()
-  }
-}
-
-///|
-async fn write_stdout(line : String) -> Unit {
-  @stdio.stdout.text.write("\{line}\n") catch {
-    _ => ()
-  }
+  @stdio.stderr.text.write("\{line}\n")
 }
 
 ///|
@@ -123,8 +114,8 @@ async fn run_auth_login(matches : @argparse.Matches) -> Unit {
     (None, Some(plan)) => "\{creds.account_id} (\{plan})"
     (None, None) => creds.account_id
   }
-  write_stdout("Signed in to OpenAI as \{identity}.")
-  write_stdout("Credentials saved to \{store_path}.")
+  println("Signed in to OpenAI as \{identity}.")
+  println("Credentials saved to \{store_path}.")
   let models : Array[@openai_oauth.ModelInfo] = @openai_oauth.fetch_models(
     path=store_path,
   ) catch {
@@ -134,9 +125,9 @@ async fn run_auth_login(matches : @argparse.Matches) -> Unit {
     }
   }
   if !models.is_empty() {
-    write_stdout("Available models (\{models.length()}):")
+    println("Available models (\{models.length()}):")
     for model in models {
-      write_stdout("  \{format_model_line(model)}")
+      println("  \{format_model_line(model)}")
     }
   }
 }
@@ -146,7 +137,7 @@ async fn run_auth_logout(matches : @argparse.Matches) -> Unit {
   validate_auth_provider(matches)
   let store_path = @openai_oauth.default_store_path()
   @openai_oauth.clear_credentials(path=store_path)
-  write_stdout("Removed OpenAI OAuth credentials from \{store_path}.")
+  println("Removed OpenAI OAuth credentials from \{store_path}.")
 }
 
 ///|
@@ -154,30 +145,26 @@ async fn run_auth_status() -> Unit {
   let store_path = @openai_oauth.default_store_path()
   let st = @openai_oauth.status(path=store_path)
   if !st.signed_in {
-    write_stdout("OpenAI OAuth: signed out (store: \{store_path})")
+    println("OpenAI OAuth: signed out (store: \{store_path})")
     return
   }
-  write_stdout("OpenAI OAuth: signed in")
+  println("OpenAI OAuth: signed in")
   if st.email is Some(email) {
-    write_stdout("  email: \{email}")
+    println("  email: \{email}")
   }
   if st.plan_type is Some(plan) {
-    write_stdout("  plan: \{plan}")
+    println("  plan: \{plan}")
   }
   if st.account_id is Some(account_id) {
-    write_stdout("  account_id: \{account_id}")
+    println("  account_id: \{account_id}")
   }
-  write_stdout("  store: \{store_path}")
-  let cached = @openai_oauth.load_cached_models(path=store_path) catch {
-    _ => []
-  }
+  println("  store: \{store_path}")
+  let cached = @openai_oauth.load_cached_models(path=store_path)
   if cached.is_empty() {
-    write_stdout("  cached_models: 0 (run `openseek auth models` to refresh)")
+    println("  cached_models: 0 (run `openseek auth models` to refresh)")
   } else {
     let default_slug = @openai_oauth.default_model_slug(cached).unwrap_or("")
-    write_stdout(
-      "  cached_models: \{cached.length()} (default: \{default_slug})",
-    )
+    println("  cached_models: \{cached.length()} (default: \{default_slug})")
   }
 }
 
@@ -186,11 +173,11 @@ async fn run_auth_models() -> Unit {
   let store_path = @openai_oauth.default_store_path()
   let models = @openai_oauth.fetch_models(path=store_path)
   if models.is_empty() {
-    write_stdout("No visible OpenAI models were returned for this account.")
+    println("No visible OpenAI models were returned for this account.")
     return
   }
   for model in models {
-    write_stdout(format_model_line(model))
+    println(format_model_line(model))
   }
 }
 

@@ -50,47 +50,32 @@ fn encode_model_info(model : ModelInfo) -> Json {
 ///|
 fn extract_optional_nonblank(
   fields : Map[String, Json],
-  keys : Array[String],
+  key : String,
 ) -> String? {
-  for key in keys {
-    if fields.get(key) is Some(String(value)) && !value.is_blank() {
-      return Some(value.trim().to_owned())
-    }
+  if fields.get(key) is Some(String(value)) && !value.is_blank() {
+    return Some(value.trim().to_owned())
   }
   None
 }
 
 ///|
-fn extract_positive_int32(
-  fields : Map[String, Json],
-  keys : Array[String],
-) -> Int32? {
-  for key in keys {
-    if fields.get(key) is Some(Number(value, ..)) && value > 0.0 {
-      return Some(value.to_int())
-    }
+fn extract_positive_int32(fields : Map[String, Json], key : String) -> Int32? {
+  if fields.get(key) is Some(Number(value, ..)) && value > 0.0 {
+    return Some(value.to_int())
   }
   None
 }
 
 ///|
 fn extract_reasoning_levels(fields : Map[String, Json]) -> Array[String] {
-  let raw = for
-    key in [
-      "supported_reasoning_levels", "supported_reasoning_efforts", "supportedReasoningEfforts",
-    ] {
-    if fields.get(key) is Some(Array(items)) {
-      break items
-    }
-  } nobreak {
+  guard fields.get("supported_reasoning_levels") is Some(Array(raw)) else {
     return []
   }
   let levels : Array[String] = []
   for item in raw {
     let effort : String? = match item {
       String(value) if !value.is_blank() => Some(value.trim().to_owned())
-      Object(obj) =>
-        extract_optional_nonblank(obj, ["effort", "reasoningEffort", "level"])
+      Object(obj) => extract_optional_nonblank(obj, "effort")
       _ => None
     }
     if effort is Some(level) && !levels.contains(level) {
@@ -112,45 +97,38 @@ fn extract_supports_images(fields : Map[String, Json]) -> Bool {
       item is String(modality) && modality.to_lower() == "image"
     })
   }
-  true
+  false
 }
 
 ///|
 /// Parse a live `/backend-api/codex/models` JSON payload or local cache file
 /// into visible `ModelInfo` entries ordered by priority.
 pub fn parse_models_catalog(json : Json) -> Array[ModelInfo] {
-  let items = match json {
-    { "models": Array(models), .. } => models
-    { "data": Array(models), .. } => models
-    Array(models) => models
-    _ => return []
-  }
+  guard json is { "models": Array(items), .. } else { return [] }
   let ranked : Array[(Int32, Int32, ModelInfo)] = []
   let seen : Map[String, Bool] = Map([])
   for index, item in items {
     guard item is Object(fields) else { continue }
-    match extract_optional_nonblank(fields, ["visibility"]) {
+    match extract_optional_nonblank(fields, "visibility") {
       Some(visibility) if visibility.to_lower() == "hide" ||
         visibility.to_lower() == "none" => continue
       _ => ()
     }
-    guard extract_optional_nonblank(fields, ["slug", "id"]) is Some(slug) else {
+    guard extract_optional_nonblank(fields, "slug") is Some(slug) else {
       continue
     }
     if seen.contains(slug) {
       continue
     }
     seen[slug] = true
-    let display_name = extract_optional_nonblank(fields, [
-      "display_name", "displayName",
-    ]).unwrap_or(slug)
-    let description = extract_optional_nonblank(fields, ["description"])
-    let context_window = extract_positive_int32(fields, [
-      "context_window", "max_context_window",
-    ])
-    let default_reasoning_level = extract_optional_nonblank(fields, [
-      "default_reasoning_level", "default_reasoning_effort", "defaultReasoningEffort",
-    ])
+    let display_name = extract_optional_nonblank(fields, "display_name").unwrap_or(
+      slug,
+    )
+    let description = extract_optional_nonblank(fields, "description")
+    let context_window = extract_positive_int32(fields, "context_window")
+    let default_reasoning_level = extract_optional_nonblank(
+      fields, "default_reasoning_level",
+    )
     let supported_reasoning_levels = extract_reasoning_levels(fields)
     let supports_images = extract_supports_images(fields)
     let priority = match fields.get("priority") {
@@ -187,9 +165,7 @@ pub fn parse_models_catalog(json : Json) -> Array[ModelInfo] {
 ///|
 /// Save a fetched model catalog beside `store_path` with 0600 permissions.
 async fn save_cached_models(path : String, models : Array[ModelInfo]) -> Unit {
-  ensure_parent_dir(path) catch {
-    _ => return
-  }
+  ensure_parent_dir(path)
   let payload : Json = {
     "version": Json(1),
     "models": Json::array(models.map(encode_model_info)),
@@ -199,16 +175,21 @@ async fn save_cached_models(path : String, models : Array[ModelInfo]) -> Unit {
     payload.stringify(indent=2),
     permission=0o600,
   ) catch {
-    _ => ()
+    error => raise OAuthError("cannot save OpenAI OAuth models cache: \{error}")
   }
 }
 
 ///|
 /// Load the last cached OpenAI OAuth model catalog for `path`, or an empty
-/// array when none has been fetched yet.
+/// array when the cache file does not exist yet.
 pub async fn load_cached_models(path~ : String) -> Array[ModelInfo] {
-  let text = @fs.read_text(models_cache_path(path)) catch { _ => return [] }
-  let json = @json.parse(text) catch { _ => return [] }
+  let text = @fs.read_text(models_cache_path(path)) catch {
+    @os_error.OsError(NotFound, ..) => return []
+    error => raise OAuthError("cannot read OpenAI OAuth models cache: \{error}")
+  }
+  let json = @json.parse(text) catch {
+    _ => raise OAuthError("corrupted OpenAI OAuth models cache")
+  }
   parse_models_catalog(json)
 }
 

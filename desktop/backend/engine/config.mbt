@@ -133,8 +133,6 @@ fn apply_model_env(
 fn ApiProvider::default_model(self : ApiProvider) -> String {
   match self {
     Glm => "glm-5.3"
-    // OpenAI OAuth never falls back to a hardcoded model slug; callers resolve
-    // the live model from `/backend-api/codex/models` directly.
     OpenAIOAuth => ""
     Deepseek | MoonBit365 | OpenRouter | Custom => DefaultModel
   }
@@ -341,7 +339,7 @@ async fn serve_config(
       (
         resolved_model,
         info.bind(m => m.context_window),
-        info.map(m => m.supports_images).unwrap_or(true),
+        info.map(m => m.supports_images).unwrap_or(false),
       )
     }
     None => {

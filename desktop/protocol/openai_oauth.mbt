@@ -1,6 +1,5 @@
 ///|
-/// One live OpenAI model entry returned by the ChatGPT Codex catalog for the
-/// signed-in OpenAI OAuth account. No model slugs are hardcoded in the client.
+/// One model entry returned by the ChatGPT Codex catalog for the signed-in account.
 #derive(Debug, Eq)
 pub(all) struct OpenAIOAuthModelInfo {
   slug : String
@@ -28,7 +27,7 @@ pub impl FromJson for OpenAIOAuthModelInfo with fn from_json(json, path) {
     context_window: object.optional_int("context_window"),
     default_reasoning_level: object.optional_string("default_reasoning_level"),
     supported_reasoning_levels,
-    supports_images: object.optional_bool("supports_images").unwrap_or(true),
+    supports_images: object.optional_bool("supports_images").unwrap_or(false),
   }
 }
 
@@ -53,9 +52,7 @@ pub impl ToJson for OpenAIOAuthModelInfo with fn to_json(self) {
 }
 
 ///|
-/// Public OpenAI (ChatGPT OAuth) account, sign-in flow, and live model catalog
-/// status reported by the host. Access and refresh tokens never cross this
-/// boundary.
+/// Host-reported OpenAI (ChatGPT) account, sign-in flow, and model catalog status.
 #derive(Debug, Eq)
 pub(all) struct OpenAIOAuthStatusPayload {
   signed_in : Bool

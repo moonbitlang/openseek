@@ -1,6 +1,4 @@
-// OpenAI (ChatGPT OAuth) state mirror and host RPCs. Tokens stay on the host;
-// the frontend only mirrors account metadata, sign-in progress, authorize URL,
-// and the dynamically fetched live model catalog.
+// OpenAI (ChatGPT) account status mirror and host RPCs.
 
 ///|
 #derive(Eq)

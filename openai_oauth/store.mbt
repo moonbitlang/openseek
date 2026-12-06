@@ -138,7 +138,7 @@ pub async fn load_credentials(path~ : String) -> Credentials? {
 ///|
 /// Return non-secret account status for `path` without touching the network.
 pub async fn status(path~ : String) -> AccountStatus {
-  match (load_credentials(path~) catch { _ => None }) {
+  match load_credentials(path~) {
     Some(creds) => creds.status()
     None => AccountStatus::signed_out()
   }
@@ -164,7 +164,8 @@ pub async fn clear_credentials(path~ : String) -> Unit {
       raise OAuthError("cannot remove OpenAI OAuth credentials: \{error}")
   }
   @fs.remove(models_cache_path(path), allow_missing=true) catch {
-    _ => ()
+    error =>
+      raise OAuthError("cannot remove OpenAI OAuth models cache: \{error}")
   }
 }
 

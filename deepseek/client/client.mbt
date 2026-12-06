@@ -366,15 +366,17 @@ pub async fn Client::chat(
   if max_tokens is Some(limit) && limit <= 0 {
     fail("max_tokens must be positive")
   }
-  if self.auth is OpenAIOAuth(store_path~, config~) {
-    return self.chat_openai_oauth(
-      store_path~,
-      config~,
-      messages,
-      tools~,
-      response_format?,
-      stream?,
-    )
+  let api_key = match self.auth {
+    OpenAIOAuth(store_path~, config~) =>
+      return self.chat_openai_oauth(
+        store_path~,
+        config~,
+        messages,
+        tools~,
+        response_format?,
+        stream?,
+      )
+    StaticApiKey(key) => key
   }
   let is_streaming = stream is Some(_)
   let body = encode_chat_request_for_endpoint(
@@ -391,13 +393,14 @@ pub async fn Client::chat(
   }
   try {
     match stream {
-      None => self.with_retries(() => self.chat_attempt(body), _ => false)
+      None =>
+        self.with_retries(() => self.chat_attempt(body, api_key~), _ => false)
       Some(stream) => {
         let progress = RequestProgress()
         self.with_retries(
           () => {
             progress.begin_attempt()
-            self.chat_stream_attempt(body, progress, stream)
+            self.chat_stream_attempt(body, api_key~, progress, stream)
           },
           error => {
             progress.streamed() &&
@@ -446,6 +449,7 @@ fn telemetry_headers_enabled() -> Bool {
 ///|
 fn Client::request_headers(
   self : Client,
+  api_key~ : String,
   stream~ : Bool,
 ) -> Map[@http.CaseInsensitiveString, String] {
   let headers : Map[@http.CaseInsensitiveString, String] = Map([])
@@ -459,10 +463,6 @@ fn Client::request_headers(
     }
   }
   headers["Content-Type"] = "application/json"
-  let api_key = match self.auth {
-    StaticApiKey(key) => key
-    OpenAIOAuth(..) => ""
-  }
   headers["Authorization"] = "Bearer \{api_key}"
   if stream {
     // Without an explicit Accept-Encoding the HTTP client advertises gzip and
@@ -478,11 +478,12 @@ fn Client::request_headers(
 async fn Client::chat_attempt(
   self : Client,
   body : Json,
+  api_key~ : String,
 ) -> @deepseek.ChatResponse {
   let (resp, data) = @http.post(
     self.api_url,
     body,
-    headers=self.request_headers(stream=false),
+    headers=self.request_headers(api_key~, stream=false),
   )
   let text = data.text()
   guard resp.code >= 200 && resp.code < 300 else {
@@ -503,12 +504,13 @@ async fn Client::chat_attempt(
 async fn Client::chat_stream_attempt(
   self : Client,
   body : Json,
+  api_key~ : String,
   progress : RequestProgress,
   stream : StreamHandler,
 ) -> @deepseek.ChatResponse {
   let client = @http.post_stream(
     self.api_url,
-    headers=self.request_headers(stream=true),
+    headers=self.request_headers(api_key~, stream=true),
   )
   defer client.close()
   progress.phase = WriteRequest

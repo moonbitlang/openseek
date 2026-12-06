@@ -1139,9 +1139,8 @@ fn api_settings_rows(
   }
   let settings_loaded = model.loaded
   let rows : Array[@html.Html] = [
-    // Put the provider selector first so the Engine tab never looks bound to a
-    // single default backend, and keep row positions stable so conditional
-    // removal never reuses the URL input as the password input.
+    // Keep row positions stable so conditional hiding never reuses the URL
+    // input as the password input.
     @ui.form_row(
       @settings.text(model.locale, ApiEndpoint),
       [
@@ -1309,7 +1308,7 @@ fn openai_oauth_account_row(
   secondary_variant~ : @rui.ButtonVariant,
 ) -> @html.Html {
   let oauth = model.openai_oauth
-  let signed_in = oauth.signed_in || model.key_saved
+  let signed_in = if oauth.loaded { oauth.signed_in } else { model.key_saved }
   let controls : Array[@html.Html] = []
   if oauth.login_in_progress {
     controls.push(
