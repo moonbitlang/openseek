@@ -75,8 +75,7 @@ pub fn Model::view(
                   ""
                 },
               ),
-              @ui.button(
-                variant=Primary,
+              @rui.button(
                 disabled=!ready || saving || self.draft is None,
                 on_click=dispatch(Save),
                 text(locale, if saving { Saving } else { SavePrompt }),

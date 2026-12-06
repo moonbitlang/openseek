@@ -1,4 +1,5 @@
 import {
+  "moonbit-community/rui",
   "openseek_desktop/frontend/cloud_client",
   "moonbitlang/core/json",
   "openseek_desktop/frontend/ui",

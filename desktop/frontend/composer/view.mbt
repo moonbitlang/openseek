@@ -897,13 +897,13 @@ pub fn worktree_archive_dialog(
         @html.form(
           method_="dialog",
           @rui.dialog_footer([
-            @ui.button(
-              variant=Secondary,
+            @rui.button(
+              variant=Outline,
               type_="submit",
               ui(locale, KeepWorking),
             ),
-            @ui.button(
-              variant=Primary,
+            @rui.button(
+              variant=Default,
               on_click=self.confirm,
               ui(locale, DiscardAndArchive),
             ),

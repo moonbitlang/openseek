@@ -89,8 +89,9 @@ pub fn Model::view(
     },
   )
   let actions = @html.div(class="user-question-actions", [
-    @ui.button(
-      compact=true,
+    @rui.button(
+      variant=Outline,
+      size=Sm,
       class="composer-context-action user-question-submit",
       disabled=action_disabled,
       on_click=action,

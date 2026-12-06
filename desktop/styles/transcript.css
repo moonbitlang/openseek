@@ -509,14 +509,6 @@
 .empty-project-search {
   --icon-size: var(--icon-md);
   margin-bottom: var(--space-4);
-  padding: 0 var(--space-5);
-}
-.empty-project-search-icon {
-  flex: 0 0 var(--space-7);
-  color: var(--color-text-muted);
-}
-.empty-project-search input {
-  --app-input-padding: var(--space-5) 0;
 }
 .empty-project-options {
   display: grid;

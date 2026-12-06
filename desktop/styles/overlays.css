@@ -449,18 +449,7 @@
 
 /* ---------- unified file / workspace-symbol Quick Open ---------- */
 .quick-open-input-wrap {
-  gap: var(--space-5);
-  min-height: 52px !important;
-  padding: 0 var(--space-6);
   border-bottom-color: var(--color-border) !important;
-}
-
-.quick-open-input-wrap > .icon {
-  color: var(--color-text-muted);
-}
-
-.quick-open-input-wrap input {
-  --app-input-padding: var(--space-5) 0;
 }
 
 .quick-open-group-label {

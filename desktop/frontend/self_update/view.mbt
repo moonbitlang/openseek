@@ -25,8 +25,7 @@ pub fn State::settings_controls(
     Available(version~, installable~) =>
       if installable {
         actions.push(
-          @ui.button(
-            variant=Primary,
+          @rui.button(
             on_click=dispatch(ActionClicked),
             @settings.text(locale, UpdateTo(version)),
           ),
@@ -55,8 +54,7 @@ pub fn State::settings_controls(
         controls.push(@html.span(class="update-status", notice))
       }
       actions.push(
-        @ui.button(
-          variant=Primary,
+        @rui.button(
           on_click=dispatch(ActionClicked),
           @settings.text(locale, DownloadUpdate(version)),
         ),
@@ -65,8 +63,7 @@ pub fn State::settings_controls(
     Ready(version~) =>
       // The release is staged; this button is the restart the flow waits for.
       actions.push(
-        @ui.button(
-          variant=Primary,
+        @rui.button(
           on_click=dispatch(ActionClicked),
           @settings.text(locale, RestartToInstall(version)),
         ),
@@ -75,10 +72,7 @@ pub fn State::settings_controls(
       // The interrupt modal is up over this row; keep the button visible
       // behind it so the row does not blink while the user decides.
       actions.push(
-        @ui.button(
-          variant=Primary,
-          @settings.text(locale, RestartToInstall(version)),
-        ),
+        @rui.button(@settings.text(locale, RestartToInstall(version))),
       )
     Downloading(version~, progress~) => {
       let (fill_class, fill_style) = match progress.percentage() {
@@ -117,7 +111,7 @@ pub fn State::settings_controls(
     | Ready(..)
     | ConfirmingRestart(..))) {
     actions.push(
-      @ui.button(
+      @rui.button(
         variant=Secondary,
         disabled=self is (Checking | Downloading(..) | Restarting(..)),
         on_click=dispatch(CheckRequested),
@@ -155,13 +149,12 @@ pub fn State::confirm_restart_modal(
         ),
         @html.div(text(locale, InterruptForUpdate)),
         @rui.dialog_footer([
-          @ui.button(
-            variant=Secondary,
+          @rui.button(
+            variant=Outline,
             on_click=@dialog.close(RestartDialogId),
             text(locale, KeepWorking),
           ),
-          @ui.button(
-            variant=Primary,
+          @rui.button(
             on_click=dispatch(ConfirmRestart),
             text(locale, RestartNow),
           ),

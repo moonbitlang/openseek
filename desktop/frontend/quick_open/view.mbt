@@ -253,7 +253,7 @@ fn dialog_contents(
   }
   @html.div([
     @rui.input_group(class="quick-open-input-wrap", [
-      @icons.icon(@icons.icon_search),
+      @rui.input_group_addon(for_=InputId, @icons.icon(@icons.icon_search)),
       @rui.input_group_input(
         input_type=@html.InputType::Text,
         value=open.value,

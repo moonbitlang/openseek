@@ -234,9 +234,8 @@ fn path_editor(
     base_attrs
   }
   @rui.input_group(class="picker-path-editor", [
-    @html.span(
-      class="picker-path-editor-icon",
-      attrs=@html.Attrs::build().aria_hidden("true"),
+    @rui.input_group_addon(
+      for_=PathInputId,
       @icons.icon(@icons.icon_folder_opened),
     ),
     @rui.input_group_input(
@@ -247,13 +246,16 @@ fn path_editor(
       on_input=emit.map(next => PathChanged(next)),
       attrs=input_attrs,
     ),
-    @html.button(
-      class="picker-path-editor-cancel",
-      type_="button",
-      title=ui(locale, CancelPathEditing),
-      on_click=emit(CancelPathEdit),
-      attrs=@html.Attrs::build().aria_label(ui(locale, CancelPathEditing)),
-      @icons.icon(@icons.icon_close),
+    @rui.input_group_addon(
+      align=InputInlineEnd,
+      @html.button(
+        class="picker-path-editor-cancel",
+        type_="button",
+        title=ui(locale, CancelPathEditing),
+        on_click=emit(CancelPathEdit),
+        attrs=@html.Attrs::build().aria_label(ui(locale, CancelPathEditing)),
+        @icons.icon(@icons.icon_close),
+      ),
     ),
   ])
 }
@@ -352,13 +354,12 @@ fn picker_footer(
   @rui.dialog_footer(class="picker-footer", [
     current_location(locale~, picker),
     @html.div(class="picker-actions", [
-      @ui.button(
-        variant=Secondary,
+      @rui.button(
+        variant=Outline,
         on_click=@dialog.close("project-picker-dialog"),
         ui(locale, CancelLabel),
       ),
-      @ui.button(
-        variant=Primary,
+      @rui.button(
         disabled=!can_confirm,
         on_click=emit(Confirm),
         ui(locale, AddProjectLabel),

@@ -140,11 +140,6 @@ h2 {
   max-width: none;
 }
 
-.settings-tab-panel .form-section-actions > .button {
-  min-height: 28px;
-  font-size: var(--font-size-xs);
-}
-
 .settings-profile {
   display: grid;
   gap: var(--space-3);
@@ -268,16 +263,13 @@ h2 {
   --rui-input-background: var(--color-bg-canvas);
 }
 
-.settings-tab-panel .button:where(.primary, .secondary, .danger) {
+.settings-tab-panel a.button.secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 2.25rem;
   padding: 0 var(--space-4);
   font-weight: var(--font-weight-control);
-}
-
-.settings-tab-panel .button.secondary {
   --button-border-color: transparent;
   --button-background: var(--color-bg-subtle);
 }
@@ -379,9 +371,10 @@ h2 {
   color: var(--color-text-muted);
 }
 
-.prompt-save-bar > .button {
+.prompt-save-bar > [data-slot="button"] {
   flex: none;
-  margin-inline-start: auto;
+  /* RUI resets margins inline; the save action stays at the trailing edge. */
+  margin-inline-start: auto !important;
 }
 
 /* ---------- archived chats (a Settings page) ---------- */
@@ -580,7 +573,6 @@ button.archived-chat-open:hover .archived-chat-title {
   border-block-end-color: var(--color-seam);
 }
 
-.skills-results-meta .button { font-size: inherit; }
 .skills-results { min-height: 0; overflow: auto; padding: 2px 2px var(--space-5); }
 
 .skills-results .skills-notice { margin-bottom: var(--space-4); }
@@ -883,12 +875,6 @@ button.archived-chat-open:hover .archived-chat-title {
   white-space: nowrap;
 }
 
-.skill-copy-button {
-  flex-shrink: 0;
-  padding: var(--space-2) var(--space-5);
-  font-size: var(--font-size-xs);
-}
-
 .skill-file-status {
   flex-shrink: 0;
   color: var(--color-text-muted);
@@ -969,9 +955,7 @@ button.archived-chat-open:hover .archived-chat-title {
 }
 
 .skills-refresh {
-  --button-hover-background: var(--hover-layer) var(--button-background);
-  margin-left: auto;
-  white-space: nowrap;
+  margin-left: auto !important;
 }
 
 .skills-empty,

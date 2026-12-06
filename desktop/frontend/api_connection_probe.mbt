@@ -155,10 +155,11 @@ fn connection_test_button(
   model : ApiSettingsInput,
   model_id~ : String? = None,
   compact~ : Bool = true,
+  secondary_variant~ : @rui.ButtonVariant,
 ) -> @html.Html {
-  @ui.button(
-    variant=Secondary,
-    compact~,
+  @rui.button(
+    variant=secondary_variant,
+    size=if compact { Sm } else { Default },
     disabled=!model.can_probe || model.probe is Some({ reply: None, .. }),
     on_click=dispatch(TestApiConnection(model_id)),
     @settings.text(model.locale, TestConnection),
@@ -170,15 +171,18 @@ fn api_key_actions(
   dispatch : @cmd.Emit[Msg],
   model : ApiSettingsInput,
   settings_loaded~ : Bool,
+  secondary_variant~ : @rui.ButtonVariant,
 ) -> @html.Html {
   let locale = model.locale
   let buttons : Array[@html.Html] = []
   if !(model.provider is Custom) {
-    buttons.push(connection_test_button(dispatch, model, compact=false))
+    buttons.push(
+      connection_test_button(dispatch, model, compact=false, secondary_variant~),
+    )
   }
   buttons.push(
-    @ui.button(
-      variant=Primary,
+    @rui.button(
+      variant=Default,
       disabled=!settings_loaded || model.setup_api_key.is_blank(),
       on_click=dispatch(SaveApiKey),
       @settings.text(locale, SaveApiKey),

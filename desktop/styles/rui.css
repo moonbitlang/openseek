@@ -58,24 +58,19 @@
   --rui-control-font-size: var(--font-size-md);
   --rui-control-line-height: var(--line-height-normal);
   width: var(--app-input-width, 100%) !important;
+}
+
+:where([data-slot="input"], [data-slot="textarea"], textarea[data-slot="input-group-control"]) {
   padding: var(--app-input-padding, 0.75em) !important;
 }
 
-:where(input[data-slot="input"], input[data-slot="input-group-control"]) {
+:where(input[data-slot="input"]) {
   height: var(--app-input-height, auto) !important;
 }
 
 :where(textarea[data-slot="textarea"], textarea[data-slot="input-group-control"]) {
   height: var(--app-input-height, auto);
   min-height: var(--app-input-min-height, 4rem) !important;
-}
-
-:where([data-slot="input-group"]) {
-  --rui-input-group-height: auto;
-}
-
-:where(input[data-slot="input-group-control"]) {
-  --app-input-padding: var(--rui-input-group-padding-top, 0.25rem) var(--rui-input-group-padding-end, 0.625rem) var(--rui-input-group-padding-bottom, 0.25rem) var(--rui-input-group-padding-start, 0.625rem);
 }
 
 /* A disabled action does not disable the editable group; when the field is

@@ -19,6 +19,14 @@
   line-height: var(--line-height-normal);
   cursor: pointer;
 
+  &:where(:not(.secondary, .primary, .danger, .compact, .ghost-control, .icon-button)) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 2rem;
+    padding-block: 0;
+  }
+
   &:where(.compact) {
     min-height: 2.25em;
     padding: 0.25em 0.75em;

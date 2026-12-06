@@ -577,9 +577,9 @@
   flex: 1 1 auto;
   align-items: center;
   min-width: 0;
-  min-height: 2.5rem !important;
 }
 .picker-crumbs {
+  min-height: 2.5rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   display: flex;
@@ -590,21 +590,6 @@
 }
 .picker-crumbs::-webkit-scrollbar {
   display: none;
-}
-.picker-path-editor {
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
-}
-.picker-path-editor-icon {
-  --icon-size: var(--icon-sm);
-  flex: 0 0 22px;
-  display: grid;
-  place-items: center;
-  color: var(--color-text-secondary);
-}
-.picker-path-editor input {
-  --app-input-height: 2rem;
-  --app-input-padding: 0 var(--space-2);
-  --rui-control-font-size: var(--font-size-sm);
 }
 .picker-path-editor-cancel {
   --icon-size: var(--icon-xs);
@@ -868,8 +853,9 @@
   flex: none;
   gap: var(--space-4);
 }
-.picker-actions .button.secondary {
-  --button-background: transparent;
+.picker-actions [data-variant="outline"] {
+  --rui-outline-background: transparent;
+  --rui-outline-hover-bg: var(--hover-layer) transparent;
 }
 #project-picker-dialog input:disabled {
   cursor: default;
@@ -1061,12 +1047,6 @@
   --icon-size: var(--icon-md);
   --rui-input-background: transparent;
   --rui-control-fg: var(--color-text-secondary);
-  gap: var(--space-4);
-  padding: 0 var(--space-4);
-}
-.sidebar-search > .icon {
-  flex: 0 0 20px;
-  color: var(--color-text-muted);
 }
 .sidebar-search:hover {
   --rui-input-background: var(--hover-layer) transparent;
@@ -1075,9 +1055,6 @@
 .sidebar-tool-button:disabled {
   cursor: default;
   opacity: 0.5;
-}
-.sidebar-search input {
-  --app-input-padding: 0;
 }
 .sidebar-search-clear { --icon-size: var(--icon-sm); width: 1.5rem; height: 1.5rem; }
 .conversation-row.search-selected {

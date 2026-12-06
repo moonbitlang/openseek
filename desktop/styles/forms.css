@@ -175,7 +175,7 @@
   margin-left: auto;
 }
 
-.form-section-actions > .button {
+.form-section-actions > a.button {
   white-space: nowrap;
 }
 

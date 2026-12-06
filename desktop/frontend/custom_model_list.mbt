@@ -5,6 +5,7 @@
 fn custom_model_rows(
   dispatch : @cmd.Emit[Msg],
   model : ApiSettingsInput,
+  secondary_variant~ : @rui.ButtonVariant,
 ) -> Array[@html.Html] {
   let locale = model.locale
   let rows : Array[@html.Html] = []
@@ -16,22 +17,24 @@ fn custom_model_rows(
       _ => false
     }
     if replaces_this {
-      rows.append(custom_model_editor_rows(dispatch, model))
+      rows.append(custom_model_editor_rows(dispatch, model, secondary_variant~))
     } else {
-      rows.push(custom_model_entry_row(dispatch, model, entry))
+      rows.push(
+        custom_model_entry_row(dispatch, model, entry, secondary_variant~),
+      )
     }
   }
   if entries.is_empty() && editing is None {
     rows.push(@ui.form_row("", [], desc=@settings.text(locale, NoCustomModels)))
   }
   if editing is Some({ original: None, .. }) {
-    rows.append(custom_model_editor_rows(dispatch, model))
+    rows.append(custom_model_editor_rows(dispatch, model, secondary_variant~))
   } else {
     rows.push(
       @ui.form_row("", [
-        @ui.button(
-          variant=Secondary,
-          compact=true,
+        @rui.button(
+          variant=secondary_variant,
+          size=Sm,
           on_click=dispatch(CustomModel(Add)),
           @settings.text(locale, AddModel),
         ),
@@ -46,22 +49,28 @@ fn custom_model_entry_row(
   dispatch : @cmd.Emit[Msg],
   model : ApiSettingsInput,
   entry : @protocol.CustomModel,
+  secondary_variant~ : @rui.ButtonVariant,
 ) -> @html.Html {
   let locale = model.locale
   @ui.form_row(
     custom_model_display_name(entry),
     [
       connection_probe_status_line(model, model_id=Some(entry.id)),
-      connection_test_button(dispatch, model, model_id=Some(entry.id)),
-      @ui.button(
-        variant=Secondary,
-        compact=true,
+      connection_test_button(
+        dispatch,
+        model,
+        model_id=Some(entry.id),
+        secondary_variant~,
+      ),
+      @rui.button(
+        variant=secondary_variant,
+        size=Sm,
         on_click=dispatch(CustomModel(Edit(entry.id))),
         @settings.text(locale, EditModel),
       ),
-      @ui.button(
-        variant=@ui.Danger,
-        compact=true,
+      @rui.button(
+        variant=Destructive,
+        size=Sm,
         on_click=dispatch(CustomModel(Delete(entry.id))),
         @settings.text(locale, DeleteModel),
       ),
@@ -74,6 +83,7 @@ fn custom_model_entry_row(
 fn custom_model_editor_rows(
   dispatch : @cmd.Emit[Msg],
   model : ApiSettingsInput,
+  secondary_variant~ : @rui.ButtonVariant,
 ) -> Array[@html.Html] {
   let locale = model.locale
   guard model.custom_model is Some(draft) else { return [] }
@@ -149,16 +159,16 @@ fn custom_model_editor_rows(
       desc_invalid=!draft.window_ok(),
     ),
     @html.div(class="form-row custom-model-save-row", [
-      @ui.button(
-        variant=Primary,
-        compact=true,
+      @rui.button(
+        variant=Default,
+        size=Sm,
         disabled=!draft.can_submit(existing),
         on_click=dispatch(CustomModel(Submit)),
         @settings.text(locale, SaveModel),
       ),
-      @ui.button(
-        variant=Secondary,
-        compact=true,
+      @rui.button(
+        variant=secondary_variant,
+        size=Sm,
         on_click=dispatch(CustomModel(Cancel)),
         @settings.text(locale, Cancel),
       ),

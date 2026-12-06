@@ -3120,7 +3120,7 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
 .github-checkout-notification.pending .github-checkout-message > .icon { animation: jobs-spin 1s linear infinite; }
 .github-checkout-details { margin: var(--space-4) 0 0; max-height: 180px; overflow: auto; white-space: pre-wrap; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .github-checkout-choices { flex-direction: column; }
-.github-checkout-discard { color: var(--color-danger); }
+.github-checkout-discard { --rui-button-fg: var(--color-danger); }
 @media (prefers-reduced-motion: reduce) { .github-checkout.pending .icon, .github-checkout-notification.pending .icon { animation: none; } }
 @media (hover: none) { .github-checkout { opacity: 1; } }
 .github-avatar { position: relative; display: inline-flex; flex: 0 0 16px; width: 16px; height: 16px; border-radius: 50%; overflow: hidden; color: var(--color-text-secondary); }
@@ -3231,9 +3231,6 @@ summary.github-checks-summary::-webkit-details-marker { display: none; }
 
 .review-type-trigger {
   anchor-name: --review-file-types;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
   max-width: 100%;
 }
 

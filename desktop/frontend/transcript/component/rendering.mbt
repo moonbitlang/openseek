@@ -219,8 +219,8 @@ fn EmptyProjectControl::render(
             class="empty-project-search",
             attrs=@html.Attrs::build().data_set("focus-owner", ""),
             [
-              @html.span(
-                class="empty-project-search-icon",
+              @rui.input_group_addon(
+                for_=EmptyProjectSearchId,
                 @icons.icon(@icons.icon_search),
               ),
               @rui.input_group_input(

@@ -170,14 +170,8 @@
   color: var(--color-text-primary);
 }
 
-.button.composer-context-action {
-  --button-color: var(--color-text-primary);
-  --button-border-color: var(--color-border);
-  --button-background: var(--color-bg-surface);
-  --button-hover-background: var(--hover-layer) var(--button-background);
-  box-shadow: var(--shadow-surface);
-  font-weight: var(--font-weight-control);
-  white-space: nowrap;
+.composer-context-action {
+  --rui-button-shadow: var(--shadow-surface);
 }
 
 .composer-context :is(.composer-approval-allow, .codex-request-action-primary) {

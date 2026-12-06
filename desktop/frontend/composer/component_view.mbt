@@ -454,7 +454,8 @@ fn Entry::view(
     match status {
       Failed(SignInRequired, held~) =>
         content.push(
-          @ui.button(
+          @rui.button(
+            variant=Outline,
             class="composer-context-action",
             on_click=action_emit(
               FeedbackSignIn(
@@ -468,7 +469,8 @@ fn Entry::view(
         )
       Failed(Diagnostic(_), held=Some(retry)) | RetryReady(retry) =>
         content.push(
-          @ui.button(
+          @rui.button(
+            variant=Outline,
             class="composer-context-action",
             disabled=input.presentation.disabled ||
               input.feedback_message({ ..self.draft, task: retry, }) is None,

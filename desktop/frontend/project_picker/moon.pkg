@@ -10,7 +10,6 @@ import {
   "openseek_desktop/commands",
   "openseek_desktop/protocol",
   "openseek_desktop/frontend/icons",
-  "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/interop",
 }
 
