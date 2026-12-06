@@ -14573,9 +14573,9 @@ test "switching to and from the custom provider aligns fresh chats and guards un
   assert_true(switched.active().engine_model is Custom("gemini-4-hydrogen", ..))
   assert_eq(
     switched.openseek_model_chip(switched.active()).groups[0].options.map(o => {
-      o.label
+      o.value
     }),
-    ["Gemini 4 Hydrogen", "gemini-4-neon"],
+    ["openseek:gemini-4-hydrogen", "openseek:gemini-4-neon"],
   )
   // A begun chat keeps its model visible, marked unserved, with Send disabled.
   let (_, begun_switched) = update(
@@ -14586,10 +14586,12 @@ test "switching to and from the custom provider aligns fresh chats and guards un
   assert_true(begun_switched.active().engine_model is Deepseek(V4Pro))
   assert_eq(
     begun_switched.openseek_model_chip(begun_switched.active()).groups[0].options.map(o => {
-        o.label
+        o.value
       },
     ),
-    ["Gemini 4 Hydrogen", "gemini-4-neon", "DeepSeek Pro (not served here)"],
+    [
+      "openseek:gemini-4-hydrogen", "openseek:gemini-4-neon", "openseek:deepseek-v4-pro",
+    ],
   )
   let unserved = switched.replace_conversation({
     ..test_conversation(),
@@ -14613,9 +14615,11 @@ test "switching to and from the custom provider aligns fresh chats and guards un
   let (_, back_to_ds) = update(dispatch, ProviderChanged("deepseek"), on_entry)
   assert_eq(
     back_to_ds.openseek_model_chip(back_to_ds.active()).groups[0].options.map(o => {
-      o.label
+      o.value
     }),
-    ["DeepSeek Pro", "DeepSeek Flash", "Gemini 4 Hydrogen (not served here)"],
+    [
+      "openseek:deepseek-v4-pro", "openseek:deepseek-flash", "openseek:gemini-4-hydrogen",
+    ],
   )
   let (_, fresh_ds) = update(
     dispatch,
