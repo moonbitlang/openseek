@@ -1392,7 +1392,7 @@ fn transcript_view(
   // rotation has no other visible signal (`rabbita_dom.spec.js`, "new-chat
   // project title filters and switches registered projects").
   @html.section(
-    attrs=@action_menu.content_attrs("transcript")
+    attrs=@action_menu.transcript_context_attrs()
       .id("transcript")
       .class("transcript")
       // Text selected here gets the shell's floating reply.

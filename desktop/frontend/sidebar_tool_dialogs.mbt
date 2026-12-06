@@ -193,23 +193,3 @@ fn schedules_dialog_view(
     )
   })
 }
-
-///|
-fn sidebar_tool_dialogs(
-  state : @rabbita.Val[Model],
-  device : @rabbita.Val[DeviceState?],
-  api : @rabbita.Val[ApiSettingsInput],
-  emit : @cmd.Emit[Msg],
-) -> @rabbita.Val[@html.Html] {
-  let locale = state.map(model => model.locale)
-  let settings = settings_dialog_view(state, device, api, locale, emit)
-  let skills = skills_dialog_views(state, locale, emit)
-  let schedules = schedules_dialog_view(state, device, locale, emit)
-  settings.view3(skills, schedules, (settings, skills, schedules) => {
-    let (skills, detail) = skills
-    @action_menu.content_region(
-      "sidebar-tools",
-      @html.fragment([settings, skills, detail, schedules]),
-    )
-  })
-}

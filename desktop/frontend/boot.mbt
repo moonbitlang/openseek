@@ -1243,7 +1243,10 @@ fn main {
       .map(input => cloud_subagents_dialog(emit, input.0, input.1))
     let device = focused_device_value(state)
     let api = api_settings_value(state, device)
-    let sidebar_tools = sidebar_tool_dialogs(state, device, api, emit)
+    let locale = state.map(model => model.locale)
+    let settings = settings_dialog_view(state, device, api, locale, emit)
+    let skills = skills_dialog_views(state, locale, emit)
+    let schedules = schedules_dialog_view(state, device, locale, emit)
     let api_setup = state
       .map(model => model.api_setup.is_open())
       .switch_by(
@@ -1256,21 +1259,24 @@ fn main {
         },
         by=open => open.to_string(),
       )
-      .view(input => {
-        @action_menu.content_region("api-setup", api_setup_modal(emit, input))
-      })
-    shell.view5(context_menu, subagents, sidebar_tools, api_setup, (
-      shell,
-      menu,
-      dialog,
-      sidebar_tools,
+      .view(input => api_setup_modal(emit, input))
+    shell.view7(
+      context_menu,
+      subagents,
+      settings,
+      skills,
+      schedules,
       api_setup,
-    ) => {
-      @rui.theme(
-        style=["display:contents"],
-        @html.fragment([shell, menu, dialog, sidebar_tools, api_setup]),
-      )
-    })
+      (shell, menu, subagents, settings, skills, schedules, api_setup) => {
+        let (skills, detail) = skills
+        @rui.theme(
+          style=["display:contents"],
+          @html.fragment([
+            shell, menu, subagents, settings, skills, detail, schedules, api_setup,
+          ]),
+        )
+      },
+    )
   })
   app.mount("app")
 }
