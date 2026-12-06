@@ -26,7 +26,6 @@ pub(all) enum Message {
   Status
   Account
   SignOut
-  SignOutDescription
   Devices
   DeviceOffline
   RemoveDevice
@@ -37,7 +36,6 @@ pub(all) enum Message {
   LoadingDevices
   SignIn
   SignInChatGPT
-  SignInPage
   Open
   CancelSignIn
   FinishSignIn

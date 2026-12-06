@@ -179,7 +179,17 @@ fn key_env_for(
       "GLM"
     }
     OpenRouter | Custom => model_key
-    OpenAIOAuth => ""
+    OpenAIOAuth =>
+      match
+        (@deepseek.Model::parse(model) catch {
+          _ => Custom(model, context_window=400_000)
+        }) {
+        Deepseek(_) | Kimi(_) | Glm(_) =>
+          raise EngineError(
+            "model \{model} does not belong to the configured OpenAI provider",
+          )
+        Custom(_, ..) => ""
+      }
   }
 }
 
@@ -322,10 +332,23 @@ async fn serve_config(
       }
       let resolved_model = match model {
         Some(m) if !m.is_blank() => m.trim().to_owned()
-        _ =>
-          match @env.get("OPENSEEK_MODEL") {
-            Some(m) if !m.is_blank() => m.trim().to_owned()
-            _ =>
+        _ => {
+          let env_model : String? = match @env.get("OPENSEEK_MODEL") {
+            Some(m) if !m.is_blank() => {
+              let trimmed = m.trim().to_owned()
+              match
+                (@deepseek.Model::parse(trimmed) catch {
+                  _ => Custom(trimmed, context_window=400_000)
+                }) {
+                Deepseek(_) | Kimi(_) | Glm(_) => None
+                Custom(_, ..) => Some(trimmed)
+              }
+            }
+            _ => None
+          }
+          match env_model {
+            Some(slug) => slug
+            None =>
               match @openai_oauth.default_model_slug(cached) {
                 Some(slug) => slug
                 None =>
@@ -334,6 +357,7 @@ async fn serve_config(
                   )
               }
           }
+        }
       }
       let info = @openai_oauth.find_model(cached, resolved_model)
       (
@@ -404,6 +428,7 @@ fn engine_fingerprint(config : RunConfig) -> String {
     config.web_search_url.unwrap_or(""),
     config.telemetry_headers.to_string(),
     config.openai_oauth_store_path.unwrap_or(""),
+    config.openai_supports_images.to_string(),
     config.model,
     config.context_window.map(w => w.to_string()).unwrap_or(""),
     config.thinking.wire(),
@@ -458,6 +483,15 @@ test "a different endpoint cannot reuse a live engine process" {
     engine_fingerprint(base) !=
     engine_fingerprint({ ..base, thinking: ThinkingHigh, }),
   )
+  assert_true(
+    engine_fingerprint(base) !=
+    engine_fingerprint({ ..base, openai_supports_images: true, }),
+  )
+  assert_true(
+    (Ok(key_env_for(OpenAIOAuth, "deepseek-flash")) catch { err => Err(err) })
+    is Err(_),
+  )
+  assert_eq(key_env_for(OpenAIOAuth, "gpt-6.2-sol"), "")
   // `--approval` is fixed when the process starts, so switching a
   // conversation to the reviewer takes a new one.
   assert_true(

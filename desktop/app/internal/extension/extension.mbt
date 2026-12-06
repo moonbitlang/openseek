@@ -400,6 +400,7 @@ pub fn openseek_capability(
     bridge.host_connection,
     local_share=true,
     local_feedback=true,
+    local_browser=true,
     on_share_progress=payload => {
       bridge.inbox.put(Deliver(Hub(SessionShareProgress(payload))))
     },

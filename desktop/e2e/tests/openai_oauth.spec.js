@@ -28,9 +28,24 @@ test('OpenAI (ChatGPT OAuth) signs in via manual callback, auto-syncs live model
   await page.getByRole('button', { name: 'Provider', exact: true }).click();
   await page.getByRole('option', { name: 'OpenAI (ChatGPT)' }).click();
 
-  // Start PKCE sign-in and complete via manual redirect URL paste.
+  // Start PKCE sign-in, verify cancel resets the pending flow, then test invalid callback recovery.
   await dialog(page).locator('[data-openai-oauth-action="sign-in"]').click();
   await expect(dialog(page).locator('[data-openai-oauth-callback]')).toBeVisible();
+  await dialog(page).locator('[data-openai-oauth-callback]').fill('partial-input');
+  await dialog(page).getByRole('button', { name: 'Cancel sign-in', exact: true }).click();
+  await expect(dialog(page).locator('[data-openai-oauth-action="sign-in"]')).toBeVisible();
+
+  await dialog(page).locator('[data-openai-oauth-action="sign-in"]').click();
+  await expect(dialog(page).locator('[data-openai-oauth-callback]')).toHaveValue('');
+  await dialog(page)
+    .locator('[data-openai-oauth-callback]')
+    .fill('http://localhost:1455/auth/callback?code=code-e2e&state=bad-state');
+  await dialog(page).locator('[data-openai-oauth-action="submit-callback"]').click();
+  await expect(dialog(page).locator('.form-row-description.danger')).toContainText(
+    'OAuth state mismatch',
+  );
+
+  // Complete sign-in via valid manual redirect URL paste.
   await dialog(page)
     .locator('[data-openai-oauth-callback]')
     .fill('http://localhost:1455/auth/callback?code=code-e2e&state=fixture-state');
@@ -48,18 +63,26 @@ test('OpenAI (ChatGPT OAuth) signs in via manual callback, auto-syncs live model
 
   const modelPicker = page.getByRole('button', { name: 'Model', exact: true });
   await expect(modelPicker).toContainText('GPT-6.2-Sol');
+
+  // Verify reasoning effort selection on an OpenAI OAuth model is forwarded on agent.start.
+  const reasoningPicker = page.getByRole('button', { name: 'Reasoning effort', exact: true });
+  await expect(reasoningPicker).toBeVisible();
+  await reasoningPicker.click();
+  await page.getByRole('option', { name: 'Max' }).click();
+
+  await page.locator('#task').fill('Check reasoning effort');
+  await page.locator('#task').press('Enter');
+  await expect.poll(() =>
+    app.requests.find(r => r.method === 'agent.start')?.params,
+  ).toMatchObject({ model: 'gpt-6.2-sol', thinking: 'max' });
+
+  // Switch to the second live model and verify switching preserves reasoning control.
   await modelPicker.click();
   await expect(page.getByRole('option', { name: 'GPT-6.2-Sol' })).toBeVisible();
   await expect(page.getByRole('option', { name: 'GPT-6.1-Terra' })).toBeVisible();
   await page.getByRole('option', { name: 'GPT-6.1-Terra' }).click();
   await expect(modelPicker).toContainText('GPT-6.1-Terra');
-
-  // Send a prompt and verify agent.start runs directly through OpenSeek's harness with the live model slug.
-  await page.locator('#task').fill('Refactor parser');
-  await page.locator('#task').press('Enter');
-  await expect.poll(() =>
-    app.requests.find(r => r.method === 'agent.start')?.params?.model,
-  ).toBe('gpt-6.1-terra');
+  await expect(reasoningPicker).toBeVisible();
 
   // Background host sync broadcasts newly available models with no manual user refresh button.
   app.openAIOAuthStatus = {

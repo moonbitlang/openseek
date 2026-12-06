@@ -108,7 +108,10 @@ fn supports_image_route(model : @deepseek.Model, api_url : String) -> Bool {
 ///|
 /// Whether this client permits image content under the same policy as encoding.
 pub fn Client::supports_image_input(self : Client) -> Bool {
-  supports_image_route(self.model, self.api_url)
+  match self.auth {
+    OpenAIOAuth(supports_images~, ..) => supports_images
+    StaticApiKey(_) => supports_image_route(self.model, self.api_url)
+  }
 }
 
 ///|
@@ -124,7 +127,11 @@ type API_KEY = String
 #derive(Debug(ignore=API_KEY))
 pub(all) enum AuthSource {
   StaticApiKey(API_KEY)
-  OpenAIOAuth(store_path~ : String, config~ : @openai_oauth.Config)
+  OpenAIOAuth(
+    store_path~ : String,
+    config~ : @openai_oauth.Config,
+    supports_images~ : Bool,
+  )
 }
 
 ///|
@@ -317,6 +324,8 @@ async fn[T] Client::with_retries(
       let fatal = stopped ||
         (match error {
           HttpStatusError(code, _) => !retryable_status(code)
+          @openai_oauth.OAuthError(_) => true
+          @openai_oauth.OAuthTransientError(_) => false
           Failure::_ | @http.URIParseError::_ => true
           _ => false
         })
@@ -367,10 +376,11 @@ pub async fn Client::chat(
     fail("max_tokens must be positive")
   }
   let api_key = match self.auth {
-    OpenAIOAuth(store_path~, config~) =>
+    OpenAIOAuth(store_path~, config~, supports_images~) =>
       return self.chat_openai_oauth(
         store_path~,
         config~,
+        supports_images~,
         messages,
         tools~,
         response_format?,
@@ -549,28 +559,47 @@ fn resolve_responses_reasoning_effort(
   thinking : @deepseek.ThinkingMode,
   model_info : @openai_oauth.ModelInfo?,
 ) -> String? {
-  let supported = match model_info {
-    Some(info) => info.supported_reasoning_levels
-    None => []
-  }
-  match thinking {
-    No => None
-    High =>
-      if supported.is_empty() || supported.contains("high") {
-        Some("high")
-      } else if supported.contains("medium") {
-        Some("medium")
-      } else {
-        Some(supported[supported.length() - 1])
+  match model_info {
+    None =>
+      match thinking {
+        No => None
+        High => Some("high")
+        Max => Some("xhigh")
       }
-    Max =>
-      if supported.contains("xhigh") {
-        Some("xhigh")
-      } else if supported.is_empty() || supported.contains("high") {
-        Some("high")
-      } else {
-        Some(supported[supported.length() - 1])
+    Some(info) => {
+      let supported = info.supported_reasoning_levels
+      if supported.is_empty() {
+        return None
       }
+      match thinking {
+        No =>
+          if supported.contains("none") {
+            Some("none")
+          } else if supported.contains("minimal") {
+            Some("minimal")
+          } else if supported.contains("low") {
+            Some("low")
+          } else {
+            None
+          }
+        High =>
+          if supported.contains("high") {
+            Some("high")
+          } else if supported.contains("medium") {
+            Some("medium")
+          } else {
+            Some(supported[supported.length() - 1])
+          }
+        Max =>
+          if supported.contains("xhigh") {
+            Some("xhigh")
+          } else if supported.contains("high") {
+            Some("high")
+          } else {
+            Some(supported[supported.length() - 1])
+          }
+      }
+    }
   }
 }
 
@@ -597,6 +626,7 @@ async fn Client::responses_stream_attempt(
   creds : @openai_oauth.Credentials,
   config : @openai_oauth.Config,
   progress : RequestProgress,
+  output_emitted : Ref[Bool],
   stream : StreamHandler,
 ) -> @deepseek.ChatResponse {
   let client = @http.post_stream(
@@ -621,6 +651,7 @@ async fn Client::responses_stream_attempt(
   read_responses_stream(
     client,
     progress,
+    output_emitted~,
     idle_timeout_ms=self.idle_timeout_ms,
     on_content_delta=stream.on_content_delta,
     on_reasoning_delta=stream.on_reasoning_delta,
@@ -632,6 +663,7 @@ async fn Client::chat_openai_oauth(
   self : Client,
   store_path~ : String,
   config~ : @openai_oauth.Config,
+  supports_images~ : Bool,
   messages : Array[@deepseek.ChatMessage],
   tools~ : Array[@deepseek.ToolDefinition],
   response_format? : @deepseek.ResponseFormat,
@@ -644,6 +676,16 @@ async fn Client::chat_openai_oauth(
     cached_models,
     Show::to_string(self.model),
   )
+  let image_supported = match model_info {
+    Some(info) => supports_images && info.supports_images
+    None => supports_images
+  }
+  if !image_supported &&
+    messages.any(message => {
+      message.content.0.any(part => part is (ImageUrl(_) | File(_)))
+    }) {
+    raise UnsupportedProvider
+  }
   let reasoning_effort = resolve_responses_reasoning_effort(
     self.thinking,
     model_info,
@@ -651,7 +693,6 @@ async fn Client::chat_openai_oauth(
   let body = @deepseek.encode_responses_request(
     model=self.model,
     tools~,
-    thinking=self.thinking,
     reasoning_effort?,
     response_format?,
     messages,
@@ -661,40 +702,48 @@ async fn Client::chat_openai_oauth(
     None => StreamHandler(on_content_delta=_ => ())
   }
   let progress = RequestProgress()
+  let output_emitted = Ref(false)
+  let bail : (Error) -> Bool = match stream {
+    None => _ => false
+    Some(handler) =>
+      error => {
+        let retryable_after_output = handler.on_retry is Some(_) &&
+          (
+            is_stream_interruption(error) ||
+            (error is HttpStatusError(code, _) && retryable_status(code))
+          )
+        output_emitted.val && !retryable_after_output
+      }
+  }
   self.with_retries(
     () => {
       progress.begin_attempt()
+      output_emitted.val = false
       let creds = @openai_oauth.resolve_valid_credentials(
         path=store_path,
         config~,
-      ) catch {
-        err => fail("OpenAI OAuth error: \{err}")
-      }
+      )
       self.responses_stream_attempt(
-        body, creds, config, progress, effective_stream,
+        body, creds, config, progress, output_emitted, effective_stream,
       ) catch {
         HttpStatusError(401, _) => {
           progress.phase = Connect
           progress.http_status = None
+          output_emitted.val = false
           let refreshed = @openai_oauth.resolve_valid_credentials(
             path=store_path,
             config~,
             force_refresh=true,
             failed_access_token=creds.access_token,
-          ) catch {
-            err => fail("OpenAI OAuth error: \{err}")
-          }
+          )
           self.responses_stream_attempt(
-            body, refreshed, config, progress, effective_stream,
+            body, refreshed, config, progress, output_emitted, effective_stream,
           )
         }
         err => raise err
       }
     },
-    error => {
-      progress.streamed() &&
-      !(effective_stream.on_retry is Some(_) && is_stream_interruption(error))
-    },
+    bail,
     progress~,
     on_retry=(attempt, error) => {
       if effective_stream.on_retry is Some(on_retry) {
@@ -702,6 +751,7 @@ async fn Client::chat_openai_oauth(
       }
     },
   ) catch {
+    @openai_oauth.OAuthError(message) => raise @openai_oauth.OAuthError(message)
     HttpStatusError(code, body) =>
       raise HttpError(
         status=code,

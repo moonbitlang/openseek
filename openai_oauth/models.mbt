@@ -163,8 +163,19 @@ pub fn parse_models_catalog(json : Json) -> Array[ModelInfo] {
 }
 
 ///|
-/// Save a fetched model catalog beside `store_path` with 0600 permissions.
-async fn save_cached_models(path : String, models : Array[ModelInfo]) -> Unit {
+/// Save a fetched model catalog beside `store_path` with 0600 permissions under
+/// the store lock, only if `account_id` is still the active signed-in account.
+async fn save_cached_models_for_account(
+  path : String,
+  account_id : String,
+  models : Array[ModelInfo],
+) -> Bool {
+  let lock = lock_store(path)
+  defer lock.release()
+  guard read_credentials_unlocked(path) is Some(current) &&
+    current.account_id == account_id else {
+    return false
+  }
   ensure_parent_dir(path)
   let payload : Json = {
     "version": Json(1),
@@ -177,6 +188,7 @@ async fn save_cached_models(path : String, models : Array[ModelInfo]) -> Unit {
   ) catch {
     error => raise OAuthError("cannot save OpenAI OAuth models cache: \{error}")
   }
+  true
 }
 
 ///|
@@ -224,14 +236,18 @@ async fn request_models_raw(
       "originator": config.originator,
       "Accept": "application/json",
     }) catch {
-      error => raise OAuthError("OpenAI models request failed: \{error}")
+      error =>
+        raise OAuthTransientError("OpenAI models request failed: \{error}")
     }
   })
   guard result is Some((response, body)) else {
-    raise OAuthError("OpenAI models request timed out")
+    raise OAuthTransientError("OpenAI models request timed out")
   }
   let text = body.text() catch {
-    error => raise OAuthError("failed to read OpenAI models response: \{error}")
+    error =>
+      raise OAuthTransientError(
+        "failed to read OpenAI models response: \{error}",
+      )
   }
   (response.code, text)
 }
@@ -245,21 +261,25 @@ pub async fn fetch_models(
 ) -> Array[ModelInfo] {
   let creds = resolve_valid_credentials(path~, config~)
   let (first_status, first_text) = request_models_raw(config, creds)
-  let (http_status, text) = if first_status == 401 {
+  let (active_creds, http_status, text) = if first_status == 401 {
     let refreshed = resolve_valid_credentials(
       path~,
       config~,
       force_refresh=true,
       failed_access_token=creds.access_token,
     )
-    request_models_raw(config, refreshed)
+    let (status, body_text) = request_models_raw(config, refreshed)
+    (refreshed, status, body_text)
   } else {
-    (first_status, first_text)
+    (creds, first_status, first_text)
   }
   guard http_status >= 200 && http_status < 300 else {
     let detail = match (Some(@json.parse(text)) catch { _ => None }) {
       Some(json) => oauth_error_detail(json, "HTTP \{http_status}")
       None => "HTTP \{http_status}"
+    }
+    if http_status == 429 || http_status >= 500 {
+      raise OAuthTransientError("OpenAI models request failed: \{detail}")
     }
     raise OAuthError("OpenAI models request failed: \{detail}")
   }
@@ -267,6 +287,10 @@ pub async fn fetch_models(
     _ => raise OAuthError("OpenAI models endpoint returned invalid JSON")
   }
   let models = parse_models_catalog(json)
-  save_cached_models(path, models)
+  guard save_cached_models_for_account(path, active_creds.account_id, models) else {
+    raise OAuthError(
+      "OpenAI account signed out or changed during model refresh",
+    )
+  }
   models
 }

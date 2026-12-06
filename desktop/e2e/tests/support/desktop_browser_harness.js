@@ -654,17 +654,28 @@ export class DesktopBrowserHarness {
           return;
         }
         const errorMessage = this.rpcErrors.get(request.method);
-        const response = errorMessage === undefined
-          ? {
+        let response;
+        if (errorMessage !== undefined) {
+          response = {
+            jsonrpc: '2.0',
+            id: request.id,
+            error: { code: -32000, message: errorMessage },
+          };
+        } else {
+          try {
+            response = {
               jsonrpc: '2.0',
               id: request.id,
               result: await this.dispatchRpc(request),
-            }
-          : {
+            };
+          } catch (error) {
+            response = {
               jsonrpc: '2.0',
               id: request.id,
-              error: { code: -32000, message: errorMessage },
+              error: { code: -32000, message: error?.message || String(error) },
             };
+          }
+        }
         const delay = this.rpcDelays.get(request.method) || 0;
         if (delay > 0) {
           setTimeout(() => socket.send(JSON.stringify(response)), delay);

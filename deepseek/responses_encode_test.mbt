@@ -43,14 +43,19 @@ test "encode_responses_request encodes instructions, multimodal input, tools, an
         "role": "user",
         "content": [
           { "type": "input_text", "text": "Look at this screenshot" },
-          { "type": "input_image", "image_url": "data:image/png;base64,AAAA" },
+          {
+            "type": "input_image",
+            "image_url": "data:image/png;base64,AAAA",
+            "detail": "auto",
+          },
         ],
       },
       {
         "type": "message",
         "role": "assistant",
-        "status": "completed",
-        "content": [{ "type": "output_text", "text": "Checking file." }],
+        "content": [
+          { "type": "output_text", "text": "Checking file.", "annotations": [] },
+        ],
       },
       {
         "type": "function_call",
@@ -81,7 +86,6 @@ test "encode_responses_request encodes instructions, multimodal input, tools, an
     "tool_choice": "auto",
     "parallel_tool_calls": true,
     "reasoning": { "effort": "high", "summary": "auto" },
-    "include": ["reasoning.encrypted_content"],
   })
 }
 

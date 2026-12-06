@@ -134,7 +134,13 @@ fn child_model_env(
       env["OPENSEEK_PROVIDER"] = "openai_oauth"
       env[@openai_oauth.StoreFileEnv] = store_path
     }
-    _ => if api_key is Some(key) { env[model.api_key_env()] = key }
+    _ => {
+      env["OPENSEEK_PROVIDER"] = ""
+      env[@openai_oauth.StoreFileEnv] = ""
+      if api_key is Some(key) {
+        env[model.api_key_env()] = key
+      }
+    }
   }
   env
 }

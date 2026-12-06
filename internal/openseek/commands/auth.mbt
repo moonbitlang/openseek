@@ -159,12 +159,25 @@ async fn run_auth_status() -> Unit {
     println("  account_id: \{account_id}")
   }
   println("  store: \{store_path}")
-  let cached = @openai_oauth.load_cached_models(path=store_path)
-  if cached.is_empty() {
-    println("  cached_models: 0 (run `openseek auth models` to refresh)")
-  } else {
-    let default_slug = @openai_oauth.default_model_slug(cached).unwrap_or("")
-    println("  cached_models: \{cached.length()} (default: \{default_slug})")
+  match
+    (Ok(@openai_oauth.load_cached_models(path=store_path)) catch {
+      err => Err(err)
+    }) {
+    Ok(cached) =>
+      if cached.is_empty() {
+        println("  cached_models: 0 (run `openseek auth models` to refresh)")
+      } else {
+        let default_slug = @openai_oauth.default_model_slug(cached).unwrap_or(
+          "",
+        )
+        println(
+          "  cached_models: \{cached.length()} (default: \{default_slug})",
+        )
+      }
+    Err(err) =>
+      println(
+        "  cached_models: unavailable (\{err}; run `openseek auth models` to refresh)",
+      )
   }
 }
 

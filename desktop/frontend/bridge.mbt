@@ -225,7 +225,14 @@ fn device_msg(
           connection_generation=None,
         ),
       )
-    OpenAIOAuthChanged(payload) => Some(OpenAIOAuthStatusLoaded(payload))
+    OpenAIOAuthChanged(payload) =>
+      Some(
+        OpenAIOAuthStatusLoaded(
+          payload,
+          connection_generation=None,
+          request_generation=None,
+        ),
+      )
     // The payload is intentionally empty: the installed library is the
     // source of truth, so every client re-reads it instead of applying a
     // requester-specific install/uninstall guess.
@@ -904,14 +911,20 @@ fn start_payload(
   approval~ : @protocol.OpenSeekApproval,
   system_prompt? : String,
   images~ : Array[String] = [],
+  supports_reasoning? : Bool,
 ) -> @protocol.StartPayload {
   let session = session.trim().to_owned()
+  let thinking = match supports_reasoning {
+    Some(true) => Some(reasoning)
+    Some(false) => None
+    None => selected_model.thinking(reasoning)
+  }
   {
     task,
     images,
     submission_id: Some(submission_id),
     model: Some(selected_model.to_string()),
-    thinking: selected_model.thinking(reasoning),
+    thinking,
     approval: Some(approval),
     system_prompt,
     max_steps: parsed_max_steps(max_steps),

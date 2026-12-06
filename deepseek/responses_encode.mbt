@@ -11,7 +11,11 @@ fn encode_responses_content_parts(
     match part {
       Text(text) => parts.push({ "type": "input_text", "text": Json(text) })
       ImageUrl(url~) =>
-        parts.push({ "type": "input_image", "image_url": Json(url) })
+        parts.push({
+          "type": "input_image",
+          "image_url": Json(url),
+          "detail": "auto",
+        })
       File(_) => raise FileContentNotAllowed(role)
     }
   }
@@ -88,8 +92,13 @@ pub fn encode_responses_request(
           input.push({
             "type": "message",
             "role": "assistant",
-            "status": "completed",
-            "content": [{ "type": "output_text", "text": Json(text) }],
+            "content": [
+              {
+                "type": "output_text",
+                "text": Json(text),
+                "annotations": ([] : Array[Json]),
+              },
+            ],
           })
         }
         for call in message.tool_calls {
@@ -148,7 +157,6 @@ pub fn encode_responses_request(
               "reasoning",
               ({ "effort": Json(effort), "summary": "auto" } : Json),
             ),
-            ("include", (["reasoning.encrypted_content"] : Json)),
           ]
         },
       ],

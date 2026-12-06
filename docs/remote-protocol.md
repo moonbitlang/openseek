@@ -508,9 +508,11 @@ its next start.
 
 `provider` is the chat endpoint selection: `deepseek` (the official
 endpoint with the user's key), `glm` (the official Z.AI GLM endpoint
-with its own key), or `custom` (any OpenAI-compatible
-chat-completions URL; key optional). SeekMoon runs are
-bring-your-own-key only — the hosted proxy is retired, and the retired
+with its own key), `openrouter` (OpenRouter with its own key), `openai_oauth`
+(local ChatGPT Plus/Pro PKCE OAuth routed directly by the OpenSeek engine;
+never forwarded over SSH), `moonbit365` (SeekMoon account endpoint), or
+`custom` (any OpenAI-compatible chat-completions URL; key optional). SeekMoon
+runs are bring-your-own-key only — the hosted proxy is retired, and the retired
 names `openseek` / `openseek-staging` are accepted aliases that resolve
 to `deepseek`. The update channel is always `production` and remote
 access always targets the SeekMoon relay origin: both live on the
@@ -528,13 +530,14 @@ The status shape, also the params of every `settings.changed` notification:
 ```jsonc
 {
   "revision": 7,                    // host-process monotonic revision
-  "provider": "deepseek" | "glm" | "openrouter" | "custom",
+  "provider": "deepseek" | "glm" | "openrouter" | "openai_oauth" | "moonbit365" | "custom",
   "providers": {
     "deepseek": { "has_api_key": false },
     "glm": { "has_api_key": false },
     "openrouter": { "has_api_key": false },
+    "openai_oauth": { "has_api_key": false },
     "custom": { "api_url": "https://…", "has_api_key": false }
-  } // api_url is absent when unset; key text never leaves the host
+  } // api_url is absent when unset; key text and OAuth tokens never leave the host
 }
 ```
 
@@ -827,7 +830,7 @@ Cloud history, drafts, and browser host connections before loading replacements.
 | `auth.cancel` | `{}` | aborts this window's pending account sign-in; no-op otherwise |
 | `openai_auth.status` | `{}` | public ChatGPT Plus/Pro OAuth status, active authorize URL, and cached live models (tokens never cross this boundary) |
 | `openai_auth.login_start` | `{}` | starts an OpenAI OAuth PKCE sign-in flow (`localhost:1455/auth/callback` + manual paste fallback), broadcasts `openai_auth.changed` |
-| `openai_auth.login_submit_callback` | `{input}` | completes an in-flight OpenAI OAuth login from a pasted redirect URL or authorization code and fetches live models |
+| `openai_auth.login_submit_callback` | `{input}` | completes an in-flight OpenAI OAuth login from a pasted redirect URL or authorization code, broadcasts `openai_auth.changed` and `settings.changed`, and schedules live model sync |
 | `openai_auth.login_cancel` | `{}` | cancels an in-flight OpenAI OAuth login; no-op otherwise |
 | `openai_auth.logout` | `{}` | removes stored OpenAI OAuth credentials and cached models; broadcasts `openai_auth.changed` and `settings.changed` |
 | `openai_auth.models_refresh` | `{}` | fetches the live visible OpenAI models catalog for the signed-in account and broadcasts `openai_auth.changed` |
@@ -878,6 +881,34 @@ Notification:
 | method | params |
 |---|---|
 | `auth.changed` | the status shape — pushed whenever registration state moves (connector registered, dropped, token revoked, signed out) |
+| `openai_auth.changed` | the `OpenAIOAuthStatusPayload` shape below — pushed whenever ChatGPT OAuth login, logout, or background model catalog state changes |
+
+`openai_auth.changed` and `openai_auth.*` status shape (OAuth tokens never cross this boundary):
+
+```jsonc
+{
+  "signed_in": true,
+  "account_id": "acct_…",                // optional
+  "email": "user@example.com",           // optional
+  "plan_type": "pro",                    // optional
+  "login_in_progress": false,
+  "authorize_url": "https://auth.openai.com/…", // present while login_in_progress
+  "loopback_listening": false,
+  "models": [
+    {
+      "slug": "…",
+      "display_name": "…",
+      "description": "…",                // optional
+      "context_window": 400000,          // optional
+      "default_reasoning_level": "high", // optional
+      "supported_reasoning_levels": ["low", "medium", "high"],
+      "supports_images": true
+    }
+  ],
+  "models_error": null,                  // optional string
+  "last_error": null                     // optional string
+}
+```
 
 ### update.*
 

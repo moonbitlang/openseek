@@ -109,8 +109,9 @@ pub fn export_retry_overrides(matches : @argparse.Matches) -> Unit raise {
   if backoff_ms is Some(backoff_ms) {
     @env.set_env_var("OPENSEEK_RETRY_BACKOFF_MS", "\{backoff_ms}")
   }
-  if @cli.resolve_chat_provider(matches) is OpenAIOAuth {
-    @env.set_env_var("OPENSEEK_PROVIDER", "openai_oauth")
+  match @cli.resolve_chat_provider(matches) {
+    OpenAIOAuth => @env.set_env_var("OPENSEEK_PROVIDER", "openai_oauth")
+    ApiKey => @env.unset_env_var("OPENSEEK_PROVIDER")
   }
 }
 

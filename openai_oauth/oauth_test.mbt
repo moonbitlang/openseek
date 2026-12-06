@@ -98,6 +98,36 @@ test "pkce challenge, authorize url, callback parsing, and jwt claims" {
     )
     is Invalid(_),
   )
+  // URL / query forms must include matching state and expected callback path.
+  assert_true(
+    @openai_oauth.parse_manual_input(
+      "http://localhost:1455/auth/callback?code=man-1",
+      expected_state=state,
+    )
+    is Invalid(_),
+  )
+  assert_true(
+    @openai_oauth.parse_manual_input(
+      "http://localhost:1455/other?code=man-1&state=\{state}",
+      expected_state=state,
+    )
+    is Invalid(_),
+  )
+  assert_eq(
+    @openai_oauth.parse_manual_input(
+      "code=man-2&state=\{state}#ignored",
+      expected_state=state,
+    ),
+    Granted("man-2"),
+  )
+  assert_true(
+    @openai_oauth.parse_manual_input("code=man-2", expected_state=state)
+    is Invalid(_),
+  )
+  assert_true(
+    @openai_oauth.parse_manual_input("raw-code#", expected_state=state)
+    is Invalid(_),
+  )
 
   let jwt = make_test_jwt("acct-123", email="dev@example.com", plan_type="pro")
   let claims = @openai_oauth.parse_jwt_claims(jwt)
@@ -283,7 +313,7 @@ async test "token exchange, locked refresh, models fetch with 401 retry, and log
     assert_eq(logged_in.plan_type, Some("plus"))
     let debug_text = Debug::to_repr(logged_in).to_string()
     assert_false(debug_text.contains(initial_jwt))
-    assert_false(debug_text.contains("refresh-1"))
+    assert_false(debug_text.contains("rt-initial"))
     let st = @openai_oauth.status(path=store_path)
     assert_true(st.signed_in)
     assert_eq(st.account_id, Some("acct-live"))
@@ -347,7 +377,8 @@ async test "token exchange, locked refresh, models fetch with 401 retry, and log
     assert_eq(loopback_creds.access_token, initial_jwt)
     @openai_oauth.clear_credentials(path=store_path)
 
-    // 6. Cancellation aborts LoginSession promptly.
+    // 6. Cancellation aborts LoginSession promptly and prevents saving
+    // credentials even if cancelled while exchange_code is in flight.
     let cancel_session = @openai_oauth.LoginSession::new(config~, store_path~)
     group.spawn_bg(() => {
       @async.sleep(20)
@@ -359,5 +390,121 @@ async test "token exchange, locked refresh, models fetch with 401 retry, and log
       err => Err(err)
     }
     assert_true(cancelled is Err(_))
+    assert_false(@openai_oauth.status(path=store_path).signed_in)
+
+    // 7. Duplicate submit_manual is rejected immediately by single-submit latch.
+    let dup_session = @openai_oauth.LoginSession::new(config~, store_path~)
+    dup_session.submit_manual(
+      "http://localhost:1455/auth/callback?code=code-1&state=\{dup_session.state}",
+    )
+    let second_submit : Result[Unit, Error] = Ok(
+      dup_session.submit_manual(
+        "http://localhost:1455/auth/callback?code=code-2&state=\{dup_session.state}",
+      ),
+    ) catch {
+      err => Err(err)
+    }
+    assert_true(second_submit is Err(_))
+  })
+}
+
+///|
+async test "cancel during exchange and logout during fetch_models leave no resurrected files" {
+  let root = "/tmp/openseek-openai-oauth-race-\{@env.now()}"
+  @fs.mkdir(root, permission=0o700, recursive=true, allow_existing=true)
+  defer (@fs.remove(root, recursive=true, allow_missing=true) catch { _ => () })
+  let store_path = "\{root}/openai-oauth.json"
+  let jwt = make_test_jwt(
+    "acct-race",
+    email="race@example.com",
+    plan_type="pro",
+  )
+  let exchange_entered : @async.Queue[Unit] = Queue(kind=Blocking(1))
+  let models_entered : @async.Queue[Unit] = Queue(kind=Blocking(1))
+  let release_exchange : @async.Queue[Unit] = Queue(kind=Blocking(1))
+  let release_models : @async.Queue[Unit] = Queue(kind=Blocking(1))
+
+  let server : @http.Server = Server(@socket.Addr::parse("127.0.0.1:0"))
+  let base_url = "http://127.0.0.1:\{server.local_addr().port}"
+
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => {
+      server.run_forever((req, conn) => {
+        if req.path == "/oauth/token" {
+          ignore(exchange_entered.try_put(()) catch { _ => false })
+          release_exchange.get()
+          let payload : Json = {
+            "access_token": Json(jwt),
+            "refresh_token": "rt-race",
+            "expires_in": 3600,
+          }
+          conn.send_response(200, "OK", extra_headers={
+            "Content-Type": "application/json",
+          })
+          conn.text.write(payload.stringify())
+          conn.end_response()
+        } else if req.path.has_prefix("/backend-api/codex/models") {
+          ignore(models_entered.try_put(()) catch { _ => false })
+          release_models.get()
+          let payload : Json = {
+            "models": [{ "slug": "gpt-6.2-sol", "display_name": "GPT-6.2 Sol" }],
+          }
+          conn.send_response(200, "OK", extra_headers={
+            "Content-Type": "application/json",
+          })
+          conn.text.write(payload.stringify())
+          conn.end_response()
+        } else {
+          conn.send_response(404, "Not Found")
+          conn.end_response()
+        }
+      })
+    })
+    let config : @openai_oauth.Config = {
+      ..@openai_oauth.Config::default(),
+      token_url: "\{base_url}/oauth/token",
+      models_url: "\{base_url}/backend-api/codex/models",
+    }
+
+    // 1. Cancel while exchange_code is in flight -> no credentials written.
+    let session = @openai_oauth.LoginSession::new(config~, store_path~)
+    session.submit_manual(
+      "http://localhost:1455/auth/callback?code=c1&state=\{session.state}",
+    )
+    group.spawn_bg(() => {
+      exchange_entered.get()
+      session.cancel()
+      ignore(release_exchange.try_put(()) catch { _ => false })
+    })
+    let login_result : Result[@openai_oauth.Credentials, Error] = Ok(
+      session.wait_and_complete(bind_loopback=false, timeout_ms=5000),
+    ) catch {
+      err => Err(err)
+    }
+    assert_true(login_result is Err(_))
+    assert_false(@openai_oauth.status(path=store_path).signed_in)
+
+    // 2. Logout while fetch_models is in flight -> no orphaned models cache.
+    @openai_oauth.save_credentials(path=store_path, {
+      access_token: jwt,
+      refresh_token: "rt-race",
+      expires_at_ms: @env.now().reinterpret_as_int64() + 3_600_000L,
+      account_id: "acct-race",
+      email: Some("race@example.com"),
+      plan_type: Some("pro"),
+    })
+    group.spawn_bg(() => {
+      models_entered.get()
+      @openai_oauth.clear_credentials(path=store_path)
+      ignore(release_models.try_put(()) catch { _ => false })
+    })
+    let fetch_result : Result[Array[@openai_oauth.ModelInfo], Error] = Ok(
+      @openai_oauth.fetch_models(path=store_path, config~),
+    ) catch {
+      err => Err(err)
+    }
+    assert_true(fetch_result is Err(_))
+    assert_false(@openai_oauth.status(path=store_path).signed_in)
+    assert_eq(@openai_oauth.load_cached_models(path=store_path), [])
   })
 }

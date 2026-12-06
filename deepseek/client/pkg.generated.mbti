@@ -47,7 +47,7 @@ pub(all) suberror ImageRequestError {
 #derive(@debug.Debug)
 pub(all) enum AuthSource {
   StaticApiKey(String)
-  OpenAIOAuth(store_path~ : String, config~ : @openai_oauth.Config)
+  OpenAIOAuth(store_path~ : String, config~ : @openai_oauth.Config, supports_images~ : Bool)
 }
 
 #derive(@debug.Debug)

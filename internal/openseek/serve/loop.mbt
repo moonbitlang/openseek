@@ -77,7 +77,7 @@ async fn run_serve(
   let review_deadline_ms = @options.review_deadline_ms(matches)
   let writer = match durable {
     Some((store, id)) =>
-      Some(@setup.SessionWriter(store, id, { model, thinking, }, recorded))
+      Some(@setup.SessionWriter(store, id, resolved.session_model(), recorded))
     None => None
   }
   let ephemeral_scratch = if session_id is None {

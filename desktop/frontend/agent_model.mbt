@@ -203,26 +203,56 @@ fn Model::selected_model_name(self : Model, model : @deepseek.Model) -> String {
 }
 
 ///|
-/// OpenSeek's reasoning chip shares the same control as Codex but offers only
-/// the values its request format defines. An unknown model may be a
-/// provider such as Kimi, so hiding the chip there is safer than sending a
-/// setting that provider deliberately ignores. GLM 5.3 cannot disable
-/// thinking — the engine maps `no` to GLM's lowest supported effort — so its
-/// first option says "Low" rather than promising "Off".
-fn Model::openseek_reasoning_chip(
+fn Model::supports_reasoning_for(
   self : Model,
-  conv : Conversation,
-) -> @composer.ReasoningSelect? {
-  let supports_reasoning = if self.api_provider() is OpenAIOAuth {
-    match
-      find_openai_oauth_model(self.openai_oauth().models, conv.engine_model) {
+  channel : @interop.ChannelId,
+  engine_model : @deepseek.Model,
+) -> Bool {
+  let provider = self
+    .device_state(channel)
+    .bind(dev => dev.host_settings.current)
+    .map_or(Deepseek, settings => settings.endpoint.provider)
+  if provider is OpenAIOAuth {
+    let models = match self.device_state(channel) {
+      Some(dev) => dev.openai_oauth.models
+      None => []
+    }
+    match find_openai_oauth_model(models, engine_model) {
       Some(entry) => !entry.supported_reasoning_levels.is_empty()
       None => false
     }
   } else {
-    conv.engine_model.supports_reasoning()
+    engine_model.supports_reasoning()
   }
-  guard supports_reasoning else { return None }
+}
+
+///|
+fn Model::thinking_for(
+  self : Model,
+  channel : @interop.ChannelId,
+  engine_model : @deepseek.Model,
+  reasoning : @protocol.Thinking,
+) -> @protocol.Thinking? {
+  if self.supports_reasoning_for(channel, engine_model) {
+    Some(reasoning)
+  } else {
+    None
+  }
+}
+
+///|
+/// OpenSeek's reasoning chip offers only the values its request format defines.
+/// An unknown model may be a provider such as Kimi, so hiding the chip there is
+/// safer than sending a setting that provider deliberately ignores. GLM 5.3
+/// cannot disable thinking — the engine maps `no` to GLM's lowest supported
+/// effort — so its first option says "Low" rather than promising "Off".
+fn Model::openseek_reasoning_chip(
+  self : Model,
+  conv : Conversation,
+) -> @composer.ReasoningSelect? {
+  guard self.supports_reasoning_for(conv.device, conv.engine_model) else {
+    return None
+  }
   Some(
     openseek_reasoning_control(
       conv.engine_model,

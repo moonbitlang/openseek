@@ -130,20 +130,27 @@ async fn post_token_form(
       "Accept": "application/json",
       "Content-Type": "application/x-www-form-urlencoded",
     }) catch {
-      error => raise OAuthError("OpenAI OAuth request failed: \{error}")
+      error =>
+        raise OAuthTransientError("OpenAI OAuth request failed: \{error}")
     }
   })
   guard result is Some((response, body)) else {
-    raise OAuthError("OpenAI OAuth token request timed out")
+    raise OAuthTransientError("OpenAI OAuth token request timed out")
   }
   let text = body.text() catch {
-    error => raise OAuthError("failed to read OpenAI OAuth response: \{error}")
+    error =>
+      raise OAuthTransientError(
+        "failed to read OpenAI OAuth response: \{error}",
+      )
   }
   let json = @json.parse(text) catch {
-    _ =>
-      raise OAuthError(
-        "OpenAI OAuth returned HTTP \{response.code} with non-JSON body",
-      )
+    _ => {
+      let message = "OpenAI OAuth returned HTTP \{response.code} with non-JSON body"
+      if response.code == 429 || response.code >= 500 {
+        raise OAuthTransientError(message)
+      }
+      raise OAuthError(message)
+    }
   }
   (response.code, json)
 }
@@ -164,7 +171,11 @@ pub async fn exchange_code(
   ])
   guard status >= 200 && status < 300 else {
     let detail = oauth_error_detail(json, "HTTP \{status}")
-    raise OAuthError("OpenAI token exchange failed: \{detail}")
+    let message = "OpenAI token exchange failed: \{detail}"
+    if status == 429 || status >= 500 {
+      raise OAuthTransientError(message)
+    }
+    raise OAuthError(message)
   }
   parse_token_response(json)
 }
@@ -190,7 +201,11 @@ pub async fn refresh_tokens(
       )
     }
     let detail = oauth_error_detail(json, "HTTP \{status}")
-    raise OAuthError("OpenAI token refresh failed: \{detail}")
+    let message = "OpenAI token refresh failed: \{detail}"
+    if status == 429 || status >= 500 {
+      raise OAuthTransientError(message)
+    }
+    raise OAuthError(message)
   }
   parse_token_response(
     json,

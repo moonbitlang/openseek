@@ -156,11 +156,14 @@ fn connection_test_button(
   model_id~ : String? = None,
   compact~ : Bool = true,
   secondary_variant~ : @rui.ButtonVariant,
+  disabled~ : Bool = false,
 ) -> @html.Html {
   @rui.button(
     variant=secondary_variant,
     size=if compact { Sm } else { Default },
-    disabled=!model.can_probe || model.probe is Some({ reply: None, .. }),
+    disabled=disabled ||
+      !model.can_probe ||
+      model.probe is Some({ reply: None, .. }),
     on_click=dispatch(TestApiConnection(model_id)),
     @settings.text(model.locale, TestConnection),
   )

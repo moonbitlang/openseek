@@ -24,6 +24,17 @@ fn ResponsesToolCall::new(
 }
 
 ///|
+fn ResponsesToolCall::set_final_arguments(
+  self : ResponsesToolCall,
+  arguments : String,
+) -> Unit {
+  if !arguments.is_empty() ||
+    (self.final_arguments is None && self.arguments.is_empty()) {
+    self.final_arguments = Some(arguments)
+  }
+}
+
+///|
 fn ResponsesToolCall::to_json(self : ResponsesToolCall) -> Json {
   let id = if !self.call_id.is_empty() { self.call_id } else { self.item_id }
   let args = match self.final_arguments {
@@ -42,6 +53,8 @@ priv struct ResponsesStreamAccumulator {
   content : StringBuilder
   reasoning_content : StringBuilder
   tool_calls : Array[ResponsesToolCall]
+  streamed_text_keys : Map[String, Bool]
+  mut last_summary_index : Int32?
   mut usage : Json?
 }
 
@@ -51,6 +64,8 @@ fn ResponsesStreamAccumulator::new() -> ResponsesStreamAccumulator {
     content: StringBuilder(),
     reasoning_content: StringBuilder(),
     tool_calls: [],
+    streamed_text_keys: Map([]),
+    last_summary_index: None,
     usage: None,
   }
 }
@@ -60,6 +75,25 @@ fn ResponsesStreamAccumulator::response(
   self : ResponsesStreamAccumulator,
 ) -> @deepseek.ChatResponse raise {
   let reasoning_content = self.reasoning_content.to_string()
+  let ordered_calls : Array[(Int32, ResponsesToolCall)] = []
+  for arrival, call in self.tool_calls {
+    ordered_calls.push((arrival, call))
+  }
+  ordered_calls.sort_by((a, b) => {
+    match (a.1.output_index, b.1.output_index) {
+      (Some(ia), Some(ib)) => {
+        let cmp = ia.compare(ib)
+        if cmp != 0 {
+          cmp
+        } else {
+          a.0.compare(b.0)
+        }
+      }
+      (Some(_), None) => -1
+      (None, Some(_)) => 1
+      (None, None) => a.0.compare(b.0)
+    }
+  })
   let message = Json(
     Map(
       [
@@ -67,11 +101,11 @@ fn ResponsesStreamAccumulator::response(
         ..if reasoning_content != "" {
           [("reasoning_content", Json(reasoning_content))]
         },
-        ..if self.tool_calls.length() > 0 {
+        ..if ordered_calls.length() > 0 {
           [
             (
               "tool_calls",
-              ([ for call in self.tool_calls => call.to_json() ] : Json),
+              ([ for entry in ordered_calls => entry.1.to_json() ] : Json),
             ),
           ]
         },
@@ -96,6 +130,7 @@ fn ResponsesStreamAccumulator::find_or_create_tool_call(
   self : ResponsesStreamAccumulator,
   item_id~ : String,
   output_index~ : Int32?,
+  call_id~ : String = "",
 ) -> ResponsesToolCall {
   if !item_id.is_empty() {
     for call in self.tool_calls {
@@ -117,6 +152,19 @@ fn ResponsesStreamAccumulator::find_or_create_tool_call(
       }
     }
   }
+  if !call_id.is_empty() {
+    for call in self.tool_calls {
+      if call.call_id == call_id {
+        if call.item_id.is_empty() && !item_id.is_empty() {
+          call.item_id = item_id
+        }
+        if call.output_index is None && output_index is Some(_) {
+          call.output_index = output_index
+        }
+        return call
+      }
+    }
+  }
   let created = ResponsesToolCall::new(item_id~, output_index~)
   self.tool_calls.push(created)
   created
@@ -128,14 +176,18 @@ fn ResponsesStreamAccumulator::upsert_function_call_item(
   item : Json,
   output_index~ : Int32?,
   is_done~ : Bool,
-) -> Unit {
-  guard item is { "type": String("function_call"), .. } else { return }
+) -> Bool {
+  guard item is { "type": String("function_call"), .. } else { return false }
   let item_id = match item {
     { "id": String(id), .. } => id
     _ => ""
   }
-  let call = self.find_or_create_tool_call(item_id~, output_index~)
-  if item is { "call_id": String(call_id), .. } && !call_id.is_empty() {
+  let call_id = match item {
+    { "call_id": String(cid), .. } => cid
+    _ => ""
+  }
+  let call = self.find_or_create_tool_call(item_id~, output_index~, call_id~)
+  if !call_id.is_empty() {
     call.call_id = call_id
   }
   if item is { "name": String(name), .. } && !name.is_empty() {
@@ -143,9 +195,114 @@ fn ResponsesStreamAccumulator::upsert_function_call_item(
   }
   if item is { "arguments": String(arguments), .. } {
     if is_done {
-      call.final_arguments = Some(arguments)
+      call.set_final_arguments(arguments)
     } else if !arguments.is_empty() && call.arguments.is_empty() {
       call.arguments.write_string(arguments)
+    }
+  }
+  true
+}
+
+///|
+fn text_part_key(
+  item_id~ : String,
+  output_index~ : Int32?,
+  content_index~ : Int32?,
+) -> String? {
+  let item_part = if !item_id.is_empty() {
+    Some("id:\{item_id}")
+  } else if output_index is Some(idx) {
+    Some("out:\{idx}")
+  } else {
+    None
+  }
+  match item_part {
+    Some(base) =>
+      match content_index {
+        Some(cidx) => Some("\{base}:part:\{cidx}")
+        None => Some(base)
+      }
+    None => None
+  }
+}
+
+///|
+fn ResponsesStreamAccumulator::item_has_streamed_text(
+  self : ResponsesStreamAccumulator,
+  item_id~ : String,
+  output_index~ : Int32?,
+  part_index~ : Int32,
+) -> Bool {
+  if !item_id.is_empty() {
+    let prefix = "id:\{item_id}"
+    if self.streamed_text_keys.contains(prefix) ||
+      self.streamed_text_keys.contains("\{prefix}:part:\{part_index}") {
+      return true
+    }
+  }
+  if output_index is Some(idx) {
+    let prefix = "out:\{idx}"
+    if self.streamed_text_keys.contains(prefix) ||
+      self.streamed_text_keys.contains("\{prefix}:part:\{part_index}") {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn ResponsesStreamAccumulator::mark_streamed_text(
+  self : ResponsesStreamAccumulator,
+  item_id~ : String,
+  output_index~ : Int32?,
+  content_index~ : Int32?,
+) -> Unit {
+  if text_part_key(item_id~, output_index~, content_index~) is Some(key) {
+    self.streamed_text_keys[key] = true
+  }
+  if !item_id.is_empty() && output_index is Some(idx) {
+    if text_part_key(item_id="", output_index=Some(idx), content_index~)
+      is Some(idx_key) {
+      self.streamed_text_keys[idx_key] = true
+    }
+  }
+}
+
+///|
+async fn ResponsesStreamAccumulator::reconcile_message_item(
+  self : ResponsesStreamAccumulator,
+  item : Json,
+  output_index~ : Int32?,
+  on_output_emitted~ : () -> Unit,
+  on_content_delta~ : async (String) -> Unit,
+) -> Unit {
+  guard item is { "type": String("message"), "content": Array(parts), .. } else {
+    return
+  }
+  let item_id = match item {
+    { "id": String(id), .. } => id
+    _ => ""
+  }
+  for part_index, part in parts {
+    if self.item_has_streamed_text(item_id~, output_index~, part_index~) {
+      continue
+    }
+    let text : String? = match part {
+      { "type": String("output_text"), "text": String(text), .. } if !text.is_empty() =>
+        Some(text)
+      { "type": String("refusal"), "refusal": String(refusal), .. } if !refusal.is_empty() =>
+        Some(refusal)
+      _ => None
+    }
+    if text is Some(text) {
+      self.mark_streamed_text(
+        item_id~,
+        output_index~,
+        content_index=Some(part_index),
+      )
+      self.content.write_string(text)
+      on_output_emitted()
+      on_content_delta(text)
     }
   }
 }
@@ -189,115 +346,213 @@ fn responses_error_status_and_message(json : Json) -> (Int32?, String) {
     _ => json
   }
   let code = match err_obj {
-    { "code": String(c), .. } => Some(c)
+    { "code": String(c), .. } if !c.is_blank() => Some(c)
     _ => None
+  }
+  let err_type = match err_obj {
+    { "type": String(t), .. } if !t.is_blank() => Some(t)
+    _ => None
+  }
+  let kind = match code {
+    Some(_) => code
+    None => err_type
   }
   let message = match err_obj {
     { "message": String(m), .. } if !m.is_blank() => m
     _ =>
-      match code {
-        Some(c) => c
+      match kind {
+        Some(k) => k
         None => json.stringify()
       }
   }
-  let retry_status : Int32? = match code {
-    Some("rate_limit_exceeded") => Some(429)
-    Some("server_error") => Some(500)
+  let retry_status : Int32? = match (code, err_type) {
+    (Some("rate_limit_exceeded"), _) | (_, Some("rate_limit_exceeded")) =>
+      Some(429)
+    (Some("server_error"), _) | (_, Some("server_error")) => Some(500)
     _ => None
   }
   (retry_status, message)
 }
 
 ///|
+fn sse_event_name(line : String) -> String? {
+  guard line.has_prefix("event:") else { return None }
+  let name = line[6:].trim().to_owned()
+  if name.is_empty() {
+    None
+  } else {
+    Some(name)
+  }
+}
+
+///|
 async fn apply_responses_event(
   acc : ResponsesStreamAccumulator,
   json : Json,
+  sse_event~ : String?,
+  on_output_emitted~ : () -> Unit,
   on_content_delta~ : async (String) -> Unit,
   on_reasoning_delta~ : async (String) -> Unit,
 ) -> Bool {
-  guard json is { "type": String(event_type), .. } else { return false }
+  let event_type : String = match json {
+    { "type": String(t), .. } if !t.is_blank() => t
+    _ =>
+      match sse_event {
+        Some(ev) => ev
+        None =>
+          if json is { "error": Object(_), .. } {
+            "error"
+          } else {
+            return false
+          }
+      }
+  }
   let output_index : Int32? = match json {
     { "output_index": Number(idx, ..), .. } => Some(idx.to_int())
     _ => None
   }
+  let content_index : Int32? = match json {
+    { "content_index": Number(idx, ..), .. } => Some(idx.to_int())
+    _ => None
+  }
+  let item_id = match json {
+    { "item_id": String(id), .. } => id
+    _ => ""
+  }
   match event_type {
-    "response.output_text.delta" => {
+    "response.output_text.delta" | "response.refusal.delta" => {
       if json is { "delta": String(delta), .. } && !delta.is_empty() {
+        acc.mark_streamed_text(item_id~, output_index~, content_index~)
         acc.content.write_string(delta)
+        on_output_emitted()
         on_content_delta(delta)
+      }
+      false
+    }
+    "response.output_text.done" | "response.refusal.done" => {
+      let part_index = content_index.unwrap_or(0)
+      if !acc.item_has_streamed_text(item_id~, output_index~, part_index~) {
+        let text : String? = match json {
+          { "text": String(t), .. } if !t.is_empty() => Some(t)
+          { "refusal": String(r), .. } if !r.is_empty() => Some(r)
+          _ => None
+        }
+        if text is Some(text) {
+          acc.mark_streamed_text(
+            item_id~,
+            output_index~,
+            content_index=Some(part_index),
+          )
+          acc.content.write_string(text)
+          on_output_emitted()
+          on_content_delta(text)
+        }
       }
       false
     }
     "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
       if json is { "delta": String(delta), .. } && !delta.is_empty() {
+        if event_type == "response.reasoning_summary_text.delta" {
+          let summary_index : Int32? = match json {
+            { "summary_index": Number(idx, ..), .. } => Some(idx.to_int())
+            _ => None
+          }
+          if summary_index is Some(idx) {
+            if acc.last_summary_index is Some(prev) &&
+              prev != idx &&
+              !acc.reasoning_content.is_empty() {
+              acc.reasoning_content.write_string("\n\n")
+              on_output_emitted()
+              on_reasoning_delta("\n\n")
+            }
+            acc.last_summary_index = Some(idx)
+          }
+        }
         acc.reasoning_content.write_string(delta)
+        on_output_emitted()
         on_reasoning_delta(delta)
       }
       false
     }
     "response.output_item.added" => {
       if json is { "item": item, .. } {
-        acc.upsert_function_call_item(item, output_index~, is_done=false)
+        if acc.upsert_function_call_item(item, output_index~, is_done=false) {
+          on_output_emitted()
+        }
       }
       false
     }
     "response.function_call_arguments.delta" => {
       if json is { "delta": String(delta), .. } && !delta.is_empty() {
-        let item_id = match json {
-          { "item_id": String(id), .. } => id
-          _ => ""
-        }
         let call = acc.find_or_create_tool_call(item_id~, output_index~)
         call.arguments.write_string(delta)
+        on_output_emitted()
       }
       false
     }
     "response.function_call_arguments.done" => {
       if json is { "arguments": String(arguments), .. } {
-        let item_id = match json {
-          { "item_id": String(id), .. } => id
-          _ => ""
-        }
         let call = acc.find_or_create_tool_call(item_id~, output_index~)
-        call.final_arguments = Some(arguments)
+        if json is { "name": String(name), .. } && !name.is_empty() {
+          call.name = name
+        }
+        call.set_final_arguments(arguments)
+        on_output_emitted()
       }
       false
     }
     "response.output_item.done" => {
       if json is { "item": item, .. } {
-        acc.upsert_function_call_item(item, output_index~, is_done=true)
-        if acc.content.is_empty() &&
-          item is { "type": String("message"), "content": Array(parts), .. } {
-          for part in parts {
-            if part
-              is { "type": String("output_text"), "text": String(text), .. } &&
-              !text.is_empty() {
-              acc.content.write_string(text)
-              on_content_delta(text)
-            }
-          }
+        if acc.upsert_function_call_item(item, output_index~, is_done=true) {
+          on_output_emitted()
         }
+        acc.reconcile_message_item(
+          item,
+          output_index~,
+          on_output_emitted~,
+          on_content_delta~,
+        )
       }
       false
     }
-    "response.completed" | "response.done" | "response.incomplete" => {
+    "response.completed" | "response.done" => {
       if json is { "response": resp_json, .. } {
         if resp_json is { "usage": usage_json, .. } &&
           decode_responses_usage_json(usage_json) is Some(usage) {
           acc.usage = Some(usage)
         }
-        if acc.tool_calls.is_empty() &&
-          resp_json is { "output": Array(items), .. } {
+        if resp_json is { "output": Array(items), .. } {
           for idx, item in items {
-            acc.upsert_function_call_item(
+            if acc.upsert_function_call_item(
+                item,
+                output_index=Some(idx),
+                is_done=true,
+              ) {
+              on_output_emitted()
+            }
+            acc.reconcile_message_item(
               item,
               output_index=Some(idx),
-              is_done=true,
+              on_output_emitted~,
+              on_content_delta~,
             )
           }
         }
       }
       true
+    }
+    "response.incomplete" => {
+      let reason = match json {
+        {
+          "response": {
+            "incomplete_details": { "reason": String(reason), .. },
+            ..
+          },
+          ..
+        } if !reason.is_blank() => reason
+        _ => "unknown"
+      }
+      fail("OpenAI Responses incomplete: \{reason}")
     }
     "response.failed" | "error" => {
       let (retry_status, msg) = responses_error_status_and_message(json)
@@ -314,7 +569,9 @@ async fn apply_responses_event(
 async fn flush_responses_sse_event(
   acc : ResponsesStreamAccumulator,
   data_lines : Array[String],
+  sse_event~ : String?,
   on_stream_event~ : () -> Unit,
+  on_output_emitted~ : () -> Unit,
   on_content_delta~ : async (String) -> Unit,
   on_reasoning_delta~ : async (String) -> Unit,
 ) -> Bool {
@@ -331,13 +588,21 @@ async fn flush_responses_sse_event(
     error =>
       fail("OpenAI Responses stream decode error: \{error}; data: \{data}")
   }
-  apply_responses_event(acc, parsed, on_content_delta~, on_reasoning_delta~)
+  apply_responses_event(
+    acc,
+    parsed,
+    sse_event~,
+    on_output_emitted~,
+    on_content_delta~,
+    on_reasoning_delta~,
+  )
 }
 
 ///|
 async fn read_responses_stream(
   reader : @http.Client,
   progress : RequestProgress,
+  output_emitted~ : Ref[Bool],
   idle_timeout_ms~ : Int32,
   on_content_delta~ : async (String) -> Unit,
   on_reasoning_delta~ : async (String) -> Unit,
@@ -352,14 +617,20 @@ async fn read_responses_stream(
     sse.event_count += 1
     sse.last_event_at = Some(@async.now())
   }
+  let on_output_emitted = () => output_emitted.val = true
   let acc = ResponsesStreamAccumulator::new()
   let data_lines : Array[String] = []
+  let mut current_event : String? = None
   async fn flush() -> Bool {
     sse.buffered_data = false
+    let ev = current_event
+    current_event = None
     flush_responses_sse_event(
       acc,
       data_lines,
+      sse_event=ev,
       on_stream_event~,
+      on_output_emitted~,
       on_content_delta~,
       on_reasoning_delta~,
     )
@@ -373,6 +644,8 @@ async fn read_responses_stream(
           if flush() {
             break
           }
+        } else if sse_event_name(raw) is Some(ev) {
+          current_event = Some(ev)
         } else if sse_data_fragment(raw) is Some(data) {
           data_lines.push(data)
           sse.buffered_data = true

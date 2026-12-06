@@ -845,6 +845,7 @@ fn send_active_conversation(
     conv.draft_sendable() &&
     model.bridge_state() is Connected &&
     model.api_ready() &&
+    model.conversation_model_ready(conv.engine_model) &&
     checkout is Some(placement) &&
     !(placement is @interop.MissingWorktree(..))
   guard sendable else { return (@cmd.none, model) }
@@ -1027,6 +1028,10 @@ fn start_new_turn(
     approval=model.approval_for(conv.device, conv.session_id),
     system_prompt?=conv.system_prompt,
     images=conv.images.map(image => image.url),
+    supports_reasoning=model.supports_reasoning_for(
+      conv.device,
+      conv.engine_model,
+    ),
   )
   let start_cmd = if fresh_worktree && conv.workspace is Project(root=workspace) {
     start_in_new_worktree(

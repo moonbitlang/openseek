@@ -17,7 +17,6 @@ pub(all) enum Message {
   Status
   Account
   SignOut
-  SignOutDescription
   Devices
   DeviceOffline
   RemoveDevice
@@ -28,7 +27,6 @@ pub(all) enum Message {
   LoadingDevices
   SignIn
   SignInChatGPT
-  SignInPage
   Open
   CancelSignIn
   FinishSignIn
@@ -499,16 +497,6 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, SignOut) => "退出登录"
     (TraditionalChinese, SignOut) => "退出登入"
     (Japanese, SignOut) => "ログアウト"
-    (English, SignOutDescription) =>
-      "Removes the ChatGPT credentials stored on this computer."
-    (Spanish, SignOutDescription) =>
-      "Elimina las credenciales de ChatGPT guardadas en este equipo."
-    (SimplifiedChinese, SignOutDescription) =>
-      "退出后将移除本机保存的 ChatGPT 登录凭据。"
-    (TraditionalChinese, SignOutDescription) =>
-      "登出後將移除本機儲存的 ChatGPT 登入憑證。"
-    (Japanese, SignOutDescription) =>
-      "このコンピューターに保存されている ChatGPT の認証情報を削除します。"
     (English, RemoveDevice) => "Remove"
     (Spanish, RemoveDevice) => "Eliminar"
     (SimplifiedChinese, RemoveDevice) => "移除"
@@ -564,11 +552,6 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, SignInChatGPT) => "使用 ChatGPT 登录"
     (TraditionalChinese, SignInChatGPT) => "使用 ChatGPT 登入"
     (Japanese, SignInChatGPT) => "ChatGPT でログイン"
-    (English, SignInPage) => "Sign-in page"
-    (Spanish, SignInPage) => "Página de inicio de sesión"
-    (SimplifiedChinese, SignInPage) => "登录页面"
-    (TraditionalChinese, SignInPage) => "登入頁面"
-    (Japanese, SignInPage) => "ログインページ"
     (English, Open) => "Open"
     (Spanish, Open) => "Abrir"
     (SimplifiedChinese, Open) => "打开"

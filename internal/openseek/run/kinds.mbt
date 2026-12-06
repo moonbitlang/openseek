@@ -132,6 +132,7 @@ priv struct KindLaunch {
   requested_max_steps : Int32?
   session_id : String
   append_item : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session
+  record_model : (@store.SessionModel) -> Unit
   /// What arrived in this run's inbox since the last call, as steering
   /// input, when the kind takes instructions and the run has a session to
   /// keep an inbox in.
@@ -172,6 +173,7 @@ async fn Kind::run(
     String?,
   ) {
     let resolved = @setup.resolve_chat_runtime(matches, None)
+    (launch.record_model)(resolved.session_model())
     (resolved.model, resolved.api_key, resolved.auth, resolved.api_url)
   }
   match self {

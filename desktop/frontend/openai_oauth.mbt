@@ -78,22 +78,11 @@ fn find_openai_oauth_model(
 }
 
 ///|
-fn Model::map_openai_oauth(
-  self : Model,
-  channel : @interop.ChannelId,
-  f : (OpenAIOAuthState) -> OpenAIOAuthState,
-) -> Model {
-  match self.device_state(channel) {
-    Some(dev) =>
-      self.replace_device({ ..dev, openai_oauth: f(dev.openai_oauth), })
-    None => self
-  }
-}
-
-///|
 fn fetch_openai_oauth_status(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
+  connection_generation : Int32,
+  request_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -105,12 +94,26 @@ fn fetch_openai_oauth_status(
       ) catch {
         error => {
           scheduler.add(
-            dispatch(OpenAIOAuthActionFailed(@interop.bridge_error_text(error))),
+            dispatch(
+              OpenAIOAuthActionFailed(
+                @interop.bridge_error_text(error),
+                connection_generation~,
+                request_generation~,
+              ),
+            ),
           )
           return
         }
       }
-      scheduler.add(dispatch(OpenAIOAuthStatusLoaded(reply)))
+      scheduler.add(
+        dispatch(
+          OpenAIOAuthStatusLoaded(
+            reply,
+            connection_generation=Some(connection_generation),
+            request_generation=Some(request_generation),
+          ),
+        ),
+      )
     })
     |> ignore
   })
@@ -120,6 +123,8 @@ fn fetch_openai_oauth_status(
 fn start_openai_oauth_login(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
+  connection_generation : Int32,
+  request_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -131,12 +136,26 @@ fn start_openai_oauth_login(
       ) catch {
         error => {
           scheduler.add(
-            dispatch(OpenAIOAuthActionFailed(@interop.bridge_error_text(error))),
+            dispatch(
+              OpenAIOAuthActionFailed(
+                @interop.bridge_error_text(error),
+                connection_generation~,
+                request_generation~,
+              ),
+            ),
           )
           return
         }
       }
-      scheduler.add(dispatch(OpenAIOAuthStatusLoaded(reply)))
+      scheduler.add(
+        dispatch(
+          OpenAIOAuthStatusLoaded(
+            reply,
+            connection_generation=Some(connection_generation),
+            request_generation=Some(request_generation),
+          ),
+        ),
+      )
     })
     |> ignore
   })
@@ -147,6 +166,8 @@ fn submit_openai_oauth_callback(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   input : String,
+  connection_generation : Int32,
+  request_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -158,12 +179,26 @@ fn submit_openai_oauth_callback(
       ) catch {
         error => {
           scheduler.add(
-            dispatch(OpenAIOAuthActionFailed(@interop.bridge_error_text(error))),
+            dispatch(
+              OpenAIOAuthActionFailed(
+                @interop.bridge_error_text(error),
+                connection_generation~,
+                request_generation~,
+              ),
+            ),
           )
           return
         }
       }
-      scheduler.add(dispatch(OpenAIOAuthStatusLoaded(reply)))
+      scheduler.add(
+        dispatch(
+          OpenAIOAuthStatusLoaded(
+            reply,
+            connection_generation=Some(connection_generation),
+            request_generation=Some(request_generation),
+          ),
+        ),
+      )
     })
     |> ignore
   })
@@ -173,6 +208,8 @@ fn submit_openai_oauth_callback(
 fn cancel_openai_oauth_login(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
+  connection_generation : Int32,
+  request_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -184,12 +221,26 @@ fn cancel_openai_oauth_login(
       ) catch {
         error => {
           scheduler.add(
-            dispatch(OpenAIOAuthActionFailed(@interop.bridge_error_text(error))),
+            dispatch(
+              OpenAIOAuthActionFailed(
+                @interop.bridge_error_text(error),
+                connection_generation~,
+                request_generation~,
+              ),
+            ),
           )
           return
         }
       }
-      scheduler.add(dispatch(OpenAIOAuthStatusLoaded(reply)))
+      scheduler.add(
+        dispatch(
+          OpenAIOAuthStatusLoaded(
+            reply,
+            connection_generation=Some(connection_generation),
+            request_generation=Some(request_generation),
+          ),
+        ),
+      )
     })
     |> ignore
   })
@@ -199,6 +250,8 @@ fn cancel_openai_oauth_login(
 fn logout_openai_oauth(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
+  connection_generation : Int32,
+  request_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -210,12 +263,26 @@ fn logout_openai_oauth(
       ) catch {
         error => {
           scheduler.add(
-            dispatch(OpenAIOAuthActionFailed(@interop.bridge_error_text(error))),
+            dispatch(
+              OpenAIOAuthActionFailed(
+                @interop.bridge_error_text(error),
+                connection_generation~,
+                request_generation~,
+              ),
+            ),
           )
           return
         }
       }
-      scheduler.add(dispatch(OpenAIOAuthStatusLoaded(reply)))
+      scheduler.add(
+        dispatch(
+          OpenAIOAuthStatusLoaded(
+            reply,
+            connection_generation=Some(connection_generation),
+            request_generation=Some(request_generation),
+          ),
+        ),
+      )
     })
     |> ignore
   })
@@ -225,6 +292,8 @@ fn logout_openai_oauth(
 fn refresh_openai_oauth_models(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
+  connection_generation : Int32,
+  request_generation : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -236,12 +305,26 @@ fn refresh_openai_oauth_models(
       ) catch {
         error => {
           scheduler.add(
-            dispatch(OpenAIOAuthActionFailed(@interop.bridge_error_text(error))),
+            dispatch(
+              OpenAIOAuthActionFailed(
+                @interop.bridge_error_text(error),
+                connection_generation~,
+                request_generation~,
+              ),
+            ),
           )
           return
         }
       }
-      scheduler.add(dispatch(OpenAIOAuthStatusLoaded(reply)))
+      scheduler.add(
+        dispatch(
+          OpenAIOAuthStatusLoaded(
+            reply,
+            connection_generation=Some(connection_generation),
+            request_generation=Some(request_generation),
+          ),
+        ),
+      )
     })
     |> ignore
   })

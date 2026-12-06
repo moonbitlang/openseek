@@ -41,4 +41,45 @@ test "openai oauth protocol payloads and notifications round-trip" {
     @protocol.Notification::from_wire(note.wire_name(), note.params()),
     Some(note),
   )
+
+  // Unknown fields are ignored and null optional fields decode as None.
+  let sparse_json : Json = {
+    "signed_in": false,
+    "account_id": null,
+    "email": null,
+    "plan_type": null,
+    "login_in_progress": false,
+    "authorize_url": null,
+    "loopback_listening": false,
+    "models": [],
+    "models_error": null,
+    "last_error": null,
+    "future_field": 123,
+  }
+  let sparse : @protocol.OpenAIOAuthStatusPayload = @json.from_json(sparse_json)
+  assert_false(sparse.signed_in)
+  assert_eq(sparse.account_id, None)
+  assert_true(sparse.models.is_empty())
+
+  // Missing required fields or wrong types fail cleanly.
+  let bad_status : Result[@protocol.OpenAIOAuthStatusPayload, Error] = Ok(
+    @json.from_json({}),
+  ) catch {
+    err => Err(err)
+  }
+  assert_true(bad_status is Err(_))
+
+  let bad_type_status : Result[@protocol.OpenAIOAuthStatusPayload, Error] = Ok(
+    @json.from_json({ "signed_in": "yes" }),
+  ) catch {
+    err => Err(err)
+  }
+  assert_true(bad_type_status is Err(_))
+
+  let bad_submit : Result[@protocol.OpenAIOAuthSubmitCallbackPayload, Error] = Ok(
+    @json.from_json({}),
+  ) catch {
+    err => Err(err)
+  }
+  assert_true(bad_submit is Err(_))
 }

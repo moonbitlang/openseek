@@ -211,33 +211,59 @@ fn parse_config(matches : @argparse.Matches) -> AppConfig raise {
   }
   // Enforced here rather than via argparse `required`: see `@cli.agent_shared_options`.
   let provider = @cli.resolve_chat_provider(matches)
-  let model_explicit = matches.sources.get("model") is Some(Argv | Env)
-  let api_url = match api_url_input.trim() {
+  let raw_model_explicit = matches.sources.get("model") is Some(Argv | Env)
+  let raw_api_url = match api_url_input.trim() {
     "" => None
     url => Some("\{url}")
   }
-  let (model, api_key) : (@deepseek.Model, String) = match provider {
+  let (model, model_explicit, api_url, api_key) : (
+    @deepseek.Model,
+    Bool,
+    String?,
+    String,
+  ) = match provider {
     ApiKey => {
       let model = @deepseek.Model::parse(model_input)
-      if model is Custom(_, ..) && api_url is None {
+      if model is Custom(_, ..) && raw_api_url is None {
         fail("an --api-url is required for custom model \{model}")
       }
       guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
         fail("an API key is required for \{model}: pass --api-key")
       }
-      (model, api_key)
+      (model, raw_model_explicit, raw_api_url, api_key)
     }
     OpenAIOAuth => {
-      let model : @deepseek.Model = if model_explicit {
+      if matches.sources.get("api-url") is Some(Argv) {
+        fail("--api-url is not supported with --provider openai-oauth")
+      }
+      let use_supplied_model = match matches.sources.get("model") {
+        Some(Argv) => true
+        Some(Env) => {
+          let trimmed = model_input.trim().to_owned()
+          if trimmed.is_empty() {
+            false
+          } else {
+            match
+              (@deepseek.Model::parse(trimmed) catch {
+                _ => Custom(trimmed, context_window=400_000)
+              }) {
+              Deepseek(_) | Kimi(_) | Glm(_) => false
+              Custom(_, ..) => true
+            }
+          }
+        }
+        _ => false
+      }
+      let model : @deepseek.Model = if use_supplied_model {
         let slug = model_input.trim().to_owned()
         if slug.is_empty() {
           fail("a model needs a name")
         }
         Custom(slug, context_window=400_000)
       } else {
-        Custom("", context_window=400_000)
+        Custom("openai-oauth", context_window=400_000)
       }
-      (model, "")
+      (model, use_supplied_model, None, "")
     }
   }
   let (engine, engine_args_prefix, engine_version) = match explicit_engine {
@@ -669,6 +695,26 @@ pub async fn run(matches : @argparse.Matches) -> Unit {
     config = with_latest_session(config)
   }
   reject_prompt_for_existing_session(config)
+  if config.provider is OpenAIOAuth {
+    let store_path = @openai_oauth.default_store_path()
+    let status = @openai_oauth.status(path=store_path) catch {
+      err => fail("failed to read OpenAI OAuth status: \{err}")
+    }
+    guard status.signed_in else {
+      fail("OpenAI OAuth sign-in is required: run `openseek auth login openai`")
+    }
+    if !config.model_explicit {
+      let cached = @openai_oauth.load_cached_models(path=store_path) catch {
+        _ => []
+      }
+      if @openai_oauth.default_model_slug(cached) is Some(slug) {
+        let window = @openai_oauth.find_model(cached, slug)
+          .bind(info => info.context_window)
+          .unwrap_or(400_000)
+        config = { ..config, model: Custom(slug, context_window=window), }
+      }
+    }
+  }
   // Fail before the terminal UI takes over the screen if the engine is unusable,
   // rather than dropping the user into a UI that dies on the first task.
   let probe = probe_engine_with_notice(config)

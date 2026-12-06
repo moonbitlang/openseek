@@ -150,19 +150,23 @@ fn engine_exit_without_result(
 ///|
 fn engine_extra_env(config : AppConfig) -> Map[String, String] {
   let env : Map[String, String] = {
-    "OPENSEEK_API_URL": config.api_url.unwrap_or(""),
     "OPENSEEK_THINKING": config.thinking.to_string(),
   }
   match config.provider {
     ApiKey => {
+      env["OPENSEEK_PROVIDER"] = ""
+      env["OPENSEEK_API_URL"] = config.api_url.unwrap_or("")
       env["OPENSEEK_MODEL"] = config.model.to_string()
       let api_key_env = config.model.api_key_env()
       env[api_key_env] = config.api_key
     }
     OpenAIOAuth => {
       env["OPENSEEK_PROVIDER"] = "openai_oauth"
+      env["OPENSEEK_API_URL"] = ""
       if config.model_explicit {
         env["OPENSEEK_MODEL"] = config.model.to_string()
+      } else {
+        env["OPENSEEK_MODEL"] = ""
       }
     }
   }

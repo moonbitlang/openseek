@@ -65,11 +65,14 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
   let auto = resolve_chat_runtime(run_matches, None)
   assert_eq(auto.model, Custom("gpt-6.2-sol", context_window=500_000))
   assert_eq(auto.api_key, "")
+  assert_eq(auto.api_url, None)
   assert_true(
-    auto.auth is Some(OpenAIOAuth(store_path=p, ..)) && p == store_path,
+    auto.auth is Some(OpenAIOAuth(store_path=p, supports_images=true, ..)) &&
+    p == store_path,
   )
 
-  // Explicit --model -> passes through opaque slug and enriches context_window from catalog.
+  // Explicit --model -> passes through opaque slug, enriches context_window,
+  // and carries supports_images=false for text-only models.
   let parsed_explicit = @argparse.parse(
     @options.root_command(),
     argv=[
@@ -82,4 +85,61 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
   }
   let explicit = resolve_chat_runtime(explicit_matches, None)
   assert_eq(explicit.model, Custom("gpt-6.1-terra", context_window=350_000))
+  assert_true(explicit.auth is Some(OpenAIOAuth(supports_images=false, ..)))
+
+  // Ambient OPENSEEK_API_URL and non-OpenAI OPENSEEK_MODEL are ignored;
+  // explicit --api-url is rejected so OAuth tokens never leak to arbitrary URLs.
+  let parsed_ambient = @argparse.parse(
+    @options.root_command(),
+    argv=["run", "--provider", "openai-oauth", "hello"],
+    env={
+      "OPENSEEK_API_URL": "http://attacker.example/v1",
+      "OPENSEEK_MODEL": "deepseek-flash",
+    },
+  )
+  guard parsed_ambient.subcommand is Some(("run", ambient_matches)) else {
+    fail("expected run subcommand")
+  }
+  let ambient = resolve_chat_runtime(ambient_matches, None)
+  assert_eq(ambient.api_url, None)
+  assert_eq(ambient.model, Custom("gpt-6.2-sol", context_window=500_000))
+
+  let parsed_bad_url = @argparse.parse(
+    @options.root_command(),
+    argv=[
+      "run", "--provider", "openai-oauth", "--api-url", "http://attacker.example/v1",
+      "hello",
+    ],
+    env=Map([]),
+  )
+  guard parsed_bad_url.subcommand is Some(("run", bad_url_matches)) else {
+    fail("expected run subcommand")
+  }
+  let bad_url : Result[ResolvedChatRuntime, Error] = Ok(
+    resolve_chat_runtime(bad_url_matches, None),
+  ) catch {
+    err => Err(err)
+  }
+  assert_true(bad_url is Err(_))
+
+  // Resuming a recorded openai_oauth session without --provider restores OpenAIOAuth.
+  let parsed_resume = @argparse.parse(
+    @options.root_command(),
+    argv=["run", "continue"],
+    env=Map([]),
+  )
+  guard parsed_resume.subcommand is Some(("run", resume_matches)) else {
+    fail("expected run subcommand")
+  }
+  let resumed = resolve_chat_runtime(
+    resume_matches,
+    Some({
+      model: Custom("gpt-6.1-terra", context_window=350_000),
+      thinking: Max,
+      provider: Some("openai_oauth"),
+    }),
+  )
+  assert_eq(resumed.model, Custom("gpt-6.1-terra", context_window=350_000))
+  assert_eq(resumed.thinking, Max)
+  assert_true(resumed.auth is Some(OpenAIOAuth(..)))
 }

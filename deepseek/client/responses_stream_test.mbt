@@ -39,7 +39,7 @@ async test "openai oauth responses stream decodes text, reasoning, tool calls, u
 
   let initial_jwt = make_oauth_test_jwt("acct-resp-1", plan="plus")
   let refreshed_jwt = make_oauth_test_jwt("acct-resp-1", plan="pro")
-  let now_ms = @async.now()
+  let now_ms = @env.now().reinterpret_as_int64()
   @openai_oauth.save_credentials(path=store_path, {
     access_token: initial_jwt,
     refresh_token: "rt-1",
@@ -148,7 +148,7 @@ async test "openai oauth responses stream decodes text, reasoning, tool calls, u
       models_url: "\{base_url}/backend-api/codex/models",
     }
     let client = @client.Client(
-      auth=OpenAIOAuth(store_path~, config~),
+      auth=OpenAIOAuth(store_path~, config~, supports_images=true),
       model=Custom("gpt-6.2-sol", context_window=500_000),
       api_url="\{base_url}/backend-api/codex/responses",
       thinking=High,
@@ -201,5 +201,189 @@ async test "openai oauth responses stream decodes text, reasoning, tool calls, u
     ])
     assert_eq(non_stream_resp.content, "Hello world")
     assert_eq(response_calls.val, 3)
+  })
+}
+
+///|
+async test "openai oauth retries SSE 429 after response.created, sorts tool calls, preserves args, and rejects incomplete" {
+  guard bind_test_server(
+      "local TCP bind unavailable; skipping responses edge test",
+    )
+    is Some(server) else {
+    return
+  }
+  let tmp_dir = @fs.tmpdir(prefix="openseek-responses-edges-")
+  defer (@fs.rmdir(tmp_dir, recursive=true) catch { _ => () })
+  let store_path = @path.Path(tmp_dir).join("openai-oauth.json").to_string()
+  let jwt = make_oauth_test_jwt("acct-edge-1", plan="pro")
+  @openai_oauth.save_credentials(path=store_path, {
+    access_token: jwt,
+    refresh_token: "rt-edge",
+    expires_at_ms: @env.now().reinterpret_as_int64() + 3_600_000L,
+    account_id: "acct-edge-1",
+    email: Some("dev@example.com"),
+    plan_type: Some("pro"),
+  })
+  // Cache two models: one text-only non-reasoning model, one reasoning model.
+  let cache_json : Json = {
+    "version": 1,
+    "models": [
+      {
+        "slug": "text-only-basic",
+        "display_name": "Text Only Basic",
+        "supported_reasoning_levels": [],
+        "supports_images": false,
+      },
+      {
+        "slug": "reasoner-pro",
+        "display_name": "Reasoner Pro",
+        "supported_reasoning_levels": ["low", "medium", "high"],
+        "supports_images": true,
+      },
+    ],
+  }
+  @fs.write_file(
+    store_path + ".models.json",
+    cache_json.stringify(),
+    create_mode=CreateOrTruncate,
+  )
+
+  let call_num = Ref(0)
+  let seen_bodies : Array[String] = []
+
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => {
+      server.run_forever((req, body, conn) => {
+        if req.path != "/backend-api/codex/responses" {
+          conn.send_response(404, "Not Found")
+          conn.end_response()
+          return
+        }
+        call_num.val += 1
+        seen_bodies.push(body.read_all().text())
+        conn.send_response(200, "OK", extra_headers={
+          "Content-Type": "text/event-stream",
+        })
+        if call_num.val == 1 {
+          // Lifecycle frame followed by SSE rate_limit_exceeded without JSON type.
+          conn.write(
+            "event: response.created\n" +
+            "data: {\"type\":\"response.created\",\"response\":{\"id\":\"r1\"}}\n\n",
+          )
+          conn.write(
+            "event: error\n" +
+            "data: {\"error\":{\"type\":\"rate_limit_exceeded\",\"message\":\"slow down\"}}\n\n",
+          )
+        } else if call_num.val == 2 {
+          // Retry succeeds: out-of-order parallel tool calls, empty done arguments,
+          // multi-part reasoning summary, and reconciled second tool call in completed.
+          conn.write(
+            "event: response.reasoning_summary_text.delta\n" +
+            "data: {\"type\":\"response.reasoning_summary_text.delta\",\"summary_index\":0,\"delta\":\"Part 1\"}\n\n",
+          )
+          conn.write(
+            "event: response.reasoning_summary_text.delta\n" +
+            "data: {\"type\":\"response.reasoning_summary_text.delta\",\"summary_index\":1,\"delta\":\"Part 2\"}\n\n",
+          )
+          conn.write(
+            "event: response.output_item.added\n" +
+            "data: {\"type\":\"response.output_item.added\",\"output_index\":2,\"item\":{\"id\":\"fc_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"second_tool\",\"arguments\":\"\"}}\n\n",
+          )
+          conn.write(
+            "event: response.function_call_arguments.delta\n" +
+            "data: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_2\",\"output_index\":2,\"delta\":\"{\\\"n\\\":2}\"}\n\n",
+          )
+          // Empty arguments in output_item.done must NOT wipe streamed arguments.
+          conn.write(
+            "event: response.output_item.done\n" +
+            "data: {\"type\":\"response.output_item.done\",\"output_index\":2,\"item\":{\"id\":\"fc_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"second_tool\",\"arguments\":\"\"}}\n\n",
+          )
+          conn.write(
+            "event: response.completed\n" +
+            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"msg_0\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Done.\"}]},{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"first_tool\",\"arguments\":\"{\\\"n\\\":1}\"},{\"id\":\"fc_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"second_tool\",\"arguments\":\"\"}]}}\n\n",
+          )
+        } else if call_num.val == 3 {
+          // response.incomplete must fail rather than return truncated text as success.
+          conn.write(
+            "event: response.output_text.delta\n" +
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"half\"}\n\n",
+          )
+          conn.write(
+            "event: response.incomplete\n" +
+            "data: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n",
+          )
+        } else {
+          conn.write(
+            "event: response.completed\n" +
+            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"msg_ok\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}]}}\n\n",
+          )
+        }
+        conn.end_response()
+      })
+    })
+
+    let base_url = "http://127.0.0.1:\{server.addr.port()}"
+    let config : @openai_oauth.Config = {
+      ..@openai_oauth.Config::default(),
+      token_url: "\{base_url}/oauth/token",
+      models_url: "\{base_url}/backend-api/codex/models",
+    }
+
+    // 1. SSE 429 after response.created retries automatically; tool calls sorted & preserved.
+    let reasoner = @client.Client(
+      auth=OpenAIOAuth(store_path~, config~, supports_images=true),
+      model=Custom("reasoner-pro", context_window=200_000),
+      api_url="\{base_url}/backend-api/codex/responses",
+      thinking=No,
+      retry_attempts=3,
+      retry_backoff_ms=10,
+    )
+    let resp = reasoner.chat(
+      [ChatMessage(User, content=[Text("run tools")])],
+      stream=StreamHandler(on_content_delta=_ => ()),
+    )
+    assert_eq(call_num.val, 2)
+    assert_true(seen_bodies[0].contains("\"effort\":\"low\""))
+    assert_eq(resp.content, "Done.")
+    assert_eq(resp.reasoning_content, "Part 1\n\nPart 2")
+    assert_eq(resp.tool_calls.length(), 2)
+    assert_eq(resp.tool_calls[0].id, "call_1")
+    assert_eq(resp.tool_calls[0].arguments, "{\"n\":1}")
+    assert_eq(resp.tool_calls[1].id, "call_2")
+    assert_eq(resp.tool_calls[1].arguments, "{\"n\":2}")
+
+    // 2. response.incomplete raises an error instead of returning success.
+    let incomplete : Result[@deepseek.ChatResponse, Error] = Ok(
+      reasoner.chat(
+        [ChatMessage(User, content=[Text("truncate")])],
+        stream=StreamHandler(on_content_delta=_ => ()),
+      ),
+    ) catch {
+      err => Err(err)
+    }
+    assert_true(incomplete is Err(_))
+
+    // 3. Text-only non-reasoning model rejects images and omits `reasoning`.
+    let basic = @client.Client(
+      auth=OpenAIOAuth(store_path~, config~, supports_images=false),
+      model=Custom("text-only-basic", context_window=128_000),
+      api_url="\{base_url}/backend-api/codex/responses",
+      thinking=High,
+      retry_attempts=1,
+    )
+    assert_false(basic.supports_image_input())
+    let img_rejected : Result[@deepseek.ChatResponse, Error] = Ok(
+      basic.chat([
+        ChatMessage(User, content=[ImageUrl(url="data:image/png;base64,AA==")]),
+      ]),
+    ) catch {
+      err => Err(err)
+    }
+    assert_true(img_rejected is Err(@client.UnsupportedProvider))
+    let basic_resp = basic.chat([ChatMessage(User, content=[Text("plain")])])
+    assert_eq(basic_resp.content, "ok")
+    assert_false(
+      seen_bodies[seen_bodies.length() - 1].contains("\"reasoning\""),
+    )
   })
 }

@@ -163,6 +163,7 @@ pub fn endpoints(
   connection : @host.HostConnection,
   local_share~ : Bool = false,
   local_feedback~ : Bool = false,
+  local_browser~ : Bool = false,
   on_share_progress~ : async (@protocol.SessionShareProgress) -> Unit = _ => (),
 ) -> Array[@endpoint.Endpoint] {
   let endpoints = [
@@ -522,7 +523,7 @@ pub fn endpoints(
       openai_auth_status_payload(state, schedule_refresh=true)
     }),
     Endpoint(@commands.openai_auth_login_start, _ => {
-      openai_auth_login_start(state)
+      openai_auth_login_start(state, local_browser~)
     }),
     Endpoint(@commands.openai_auth_login_submit_callback, payload => {
       openai_auth_login_submit_callback(state, payload)

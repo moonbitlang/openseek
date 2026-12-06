@@ -1297,7 +1297,7 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     },
     locale: model.locale,
     model: engine_model.to_string(),
-    thinking: engine_model.thinking(reasoning),
+    thinking: model.thinking_for(model.focused, engine_model, reasoning),
     request_epoch: model.file_panel.request_epoch,
     // The native bridge and its watcher survive a page reload. Namespace the
     // panel's monotonic counter with this page's existing random identity so
@@ -1863,8 +1863,15 @@ fn update_msg(
       }
     }
     ModelPicked(value) => {
-      guard ModelChoice::parse(value) is Some(OpenSeekModel(engine_model)) else {
+      guard ModelChoice::parse(value) is Some(OpenSeekModel(parsed_model)) else {
         return (@cmd.none, model)
+      }
+      let engine_model = if model.api_provider() is OpenAIOAuth {
+        find_openai_oauth_model(model.openai_oauth().models, parsed_model)
+        .map(openai_oauth_engine_model)
+        .unwrap_or(parsed_model)
+      } else {
+        parsed_model
       }
       let model = { ..model, select_menu: None, }
       // The selector changes the conversation on screen. While it is
@@ -1965,13 +1972,32 @@ fn update_msg(
       let next = {
         ..model.edit_host_endpoint({ ..endpoint, provider, }),
         setup_api_key: "",
+        openai_oauth_callback_input: "",
         select_menu: None,
       }.align_new_chats_with_provider(model.focused)
-      let cmd = if provider is OpenAIOAuth &&
-        !@interop.is_native_ssh(model.focused) {
-        @cmd.batch([push, fetch_openai_oauth_status(dispatch, model.focused)])
+      let (cmd, next) = if provider is OpenAIOAuth &&
+        !@interop.is_native_ssh(model.focused) &&
+        next.device_state(model.focused) is Some(dev) &&
+        dev.bridge is Connected {
+        let req_gen = dev.openai_oauth_request_generation + 1
+        let next = next.replace_device({
+          ..dev,
+          openai_oauth_request_generation: req_gen,
+        })
+        (
+          @cmd.batch([
+            push,
+            fetch_openai_oauth_status(
+              dispatch,
+              model.focused,
+              dev.connection_generation,
+              req_gen,
+            ),
+          ]),
+          next,
+        )
       } else {
-        push
+        (push, next)
       }
       // The switch can move the endpoint between usable and not. Inside the
       // setup modal the form simply re-renders for the new provider; a
@@ -1980,53 +2006,135 @@ fn update_msg(
       (cmd, next.settle_api_setup())
     }
     OpenAIOAuthStartSignIn => {
-      let next = model.map_openai_oauth(model.focused, oauth => {
-        ..oauth,
-        busy: true,
-        last_error: None,
+      guard !@interop.is_native_ssh(model.focused) &&
+        model.device_state(model.focused) is Some(dev) &&
+        dev.bridge is Connected &&
+        !dev.openai_oauth.busy else {
+        return (@cmd.none, model)
+      }
+      let req_gen = dev.openai_oauth_request_generation + 1
+      let next = model.replace_device({
+        ..dev,
+        openai_oauth_request_generation: req_gen,
+        openai_oauth: { ..dev.openai_oauth, busy: true, last_error: None, },
       })
-      (start_openai_oauth_login(dispatch, model.focused), next)
+      (
+        start_openai_oauth_login(
+          dispatch,
+          model.focused,
+          dev.connection_generation,
+          req_gen,
+        ),
+        next,
+      )
     }
     OpenAIOAuthCancelSignIn => {
+      guard !@interop.is_native_ssh(model.focused) &&
+        model.device_state(model.focused) is Some(dev) &&
+        dev.bridge is Connected &&
+        !dev.openai_oauth.busy else {
+        return (@cmd.none, model)
+      }
+      let req_gen = dev.openai_oauth_request_generation + 1
       let next = {
-        ..model.map_openai_oauth(model.focused, oauth => {
-          ..oauth,
-          busy: true,
+        ..model.replace_device({
+          ..dev,
+          openai_oauth_request_generation: req_gen,
+          openai_oauth: { ..dev.openai_oauth, busy: true, },
         }),
         openai_oauth_callback_input: "",
       }
-      (cancel_openai_oauth_login(dispatch, model.focused), next)
+      (
+        cancel_openai_oauth_login(
+          dispatch,
+          model.focused,
+          dev.connection_generation,
+          req_gen,
+        ),
+        next,
+      )
     }
     OpenAIOAuthCallbackInputChanged(value) =>
       (@cmd.none, { ..model, openai_oauth_callback_input: value, })
     OpenAIOAuthSubmitCallback => {
       let input = model.openai_oauth_callback_input.trim().to_owned()
-      guard !input.is_empty() else { return (@cmd.none, model) }
-      let next = model.map_openai_oauth(model.focused, oauth => {
-        ..oauth,
-        busy: true,
-        last_error: None,
+      guard !input.is_empty() &&
+        !@interop.is_native_ssh(model.focused) &&
+        model.device_state(model.focused) is Some(dev) &&
+        dev.bridge is Connected &&
+        !dev.openai_oauth.busy else {
+        return (@cmd.none, model)
+      }
+      let req_gen = dev.openai_oauth_request_generation + 1
+      let next = model.replace_device({
+        ..dev,
+        openai_oauth_request_generation: req_gen,
+        openai_oauth: { ..dev.openai_oauth, busy: true, last_error: None, },
       })
-      (submit_openai_oauth_callback(dispatch, model.focused, input), next)
+      (
+        submit_openai_oauth_callback(
+          dispatch,
+          model.focused,
+          input,
+          dev.connection_generation,
+          req_gen,
+        ),
+        next,
+      )
     }
     OpenAIOAuthSignOut => {
+      guard !@interop.is_native_ssh(model.focused) &&
+        model.device_state(model.focused) is Some(dev) &&
+        dev.bridge is Connected &&
+        !dev.openai_oauth.busy else {
+        return (@cmd.none, model)
+      }
+      let req_gen = dev.openai_oauth_request_generation + 1
       let next = {
-        ..model.map_openai_oauth(model.focused, oauth => {
-          ..oauth,
-          busy: true,
-          last_error: None,
+        ..model.replace_device({
+          ..dev,
+          openai_oauth_request_generation: req_gen,
+          openai_oauth: { ..dev.openai_oauth, busy: true, last_error: None, },
         }),
         openai_oauth_callback_input: "",
       }
-      (logout_openai_oauth(dispatch, model.focused), next)
+      (
+        logout_openai_oauth(
+          dispatch,
+          model.focused,
+          dev.connection_generation,
+          req_gen,
+        ),
+        next,
+      )
     }
     OpenAIOAuthRefreshModels => {
-      let next = model.map_openai_oauth(model.focused, oauth => {
-        ..oauth,
-        busy: true,
-        models_error: None,
+      guard !@interop.is_native_ssh(model.focused) &&
+        model.device_state(model.focused) is Some(dev) &&
+        dev.bridge is Connected &&
+        !dev.openai_oauth.busy else {
+        return (@cmd.none, model)
+      }
+      let req_gen = dev.openai_oauth_request_generation + 1
+      let next = model.replace_device({
+        ..dev,
+        openai_oauth_request_generation: req_gen,
+        openai_oauth: {
+          ..dev.openai_oauth,
+          busy: true,
+          models_error: None,
+          last_error: None,
+        },
       })
-      (refresh_openai_oauth_models(dispatch, model.focused), next)
+      (
+        refresh_openai_oauth_models(
+          dispatch,
+          model.focused,
+          dev.connection_generation,
+          req_gen,
+        ),
+        next,
+      )
     }
     FollowupBehaviorChanged(value) => {
       let behavior = FollowupBehavior::parse(value)
@@ -2286,6 +2394,7 @@ fn update_msg(
           settings_open: true,
           settings_section: Engine,
           setup_api_key: "",
+          openai_oauth_callback_input: "",
           api_setup: focused.api_setup.close(),
           select_menu: None,
         },
@@ -2300,6 +2409,7 @@ fn update_msg(
           settings_open: true,
           settings_section: General,
           setup_api_key: "",
+          openai_oauth_callback_input: "",
           api_setup: model.api_setup.close(),
           select_menu: None,
         },
@@ -4582,8 +4692,14 @@ fn update_device_msg(
         ),
         fetch_host_settings(dispatch, channel, connection_generation),
       ]
+      let openai_oauth_request_generation = dev.openai_oauth_request_generation +
+        1
       if !@interop.is_native_ssh(channel) {
-        commands.push(fetch_openai_oauth_status(dispatch, channel))
+        commands.push(
+          fetch_openai_oauth_status(
+            dispatch, channel, connection_generation, openai_oauth_request_generation,
+          ),
+        )
       }
       if channel == Local && model.is_desktop {
         commands.push(ssh_load(dispatch))
@@ -4667,6 +4783,8 @@ fn update_device_msg(
         // its in-memory settings revision, so its first authoritative status
         // starts a fresh monotonic round.
         host_settings: HostSettingsMirror::loading(),
+        openai_oauth: OpenAIOAuthState::empty(),
+        openai_oauth_request_generation,
       })
       let model = if channel == model.focused {
         { ..model.reset_api_setup(), conversations, }
@@ -4901,10 +5019,27 @@ fn update_device_msg(
     }
     ApiBalanceLoaded(reply, request~) =>
       (@cmd.none, model.receive_api_balance(channel, reply, request))
-    OpenAIOAuthStatusLoaded(status) => {
+    OpenAIOAuthStatusLoaded(status, connection_generation~, request_generation~) => {
+      if connection_generation is Some(gen) && gen != dev.connection_generation {
+        return (@cmd.none, model)
+      }
+      if request_generation is Some(req) &&
+        req != dev.openai_oauth_request_generation {
+        return (@cmd.none, model)
+      }
       let next_oauth = OpenAIOAuthState::from_status(status)
-      let next = model.replace_device({ ..dev, openai_oauth: next_oauth, })
-      let next = if next_oauth.signed_in && channel == next.focused {
+      let next_req_gen = if request_generation is None {
+        dev.openai_oauth_request_generation + 1
+      } else {
+        dev.openai_oauth_request_generation
+      }
+      let next = model.replace_device({
+        ..dev,
+        openai_oauth: next_oauth,
+        openai_oauth_request_generation: next_req_gen,
+      })
+      let next = if (next_oauth.signed_in || !next_oauth.login_in_progress) &&
+        channel == next.focused {
         { ..next, openai_oauth_callback_input: "", }
       } else {
         next
@@ -4912,7 +5047,15 @@ fn update_device_msg(
       let next = next.align_new_chats_with_provider(channel)
       (@cmd.none, next)
     }
-    OpenAIOAuthActionFailed(message) => {
+    OpenAIOAuthActionFailed(
+      message,
+      connection_generation~,
+      request_generation~,
+    ) => {
+      guard connection_generation == dev.connection_generation &&
+        request_generation == dev.openai_oauth_request_generation else {
+        return (@cmd.none, model)
+      }
       let next = model.replace_device({
         ..dev,
         openai_oauth: {

@@ -78,11 +78,13 @@ pub fn Config::default() -> Config {
 #derive(Debug, Eq)
 pub(all) suberror OAuthError {
   OAuthError(String)
+  OAuthTransientError(String)
 }
 
 ///|
 pub impl Show for OAuthError with fn output(self, logger) {
   match self {
-    OAuthError(message) => logger.write_string(message)
+    OAuthError(message) | OAuthTransientError(message) =>
+      logger.write_string(message)
   }
 }

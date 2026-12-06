@@ -1426,7 +1426,13 @@ fn openai_oauth_account_row(
       )
     }
     buttons.push(
-      connection_test_button(dispatch, model, compact=false, secondary_variant~),
+      connection_test_button(
+        dispatch,
+        model,
+        compact=false,
+        secondary_variant~,
+        disabled=oauth.busy,
+      ),
     )
     buttons.push(
       @ui.button(
@@ -1463,10 +1469,12 @@ fn openai_oauth_account_row(
     )
   }
   if oauth.last_error is Some(err) && !err.is_blank() {
-    controls.push(@html.span(class="form-row-description is-invalid", err))
+    controls.push(@html.span(class="form-row-description danger", err))
   }
-  if oauth.models_error is Some(err) && !err.is_blank() {
-    controls.push(@html.span(class="form-row-description is-invalid", err))
+  if oauth.models_error is Some(err) &&
+    !err.is_blank() &&
+    oauth.last_error != Some(err) {
+    controls.push(@html.span(class="form-row-description danger", err))
   }
   @ui.form_row(
     @settings.text(model.locale, Account),
@@ -2824,6 +2832,7 @@ fn api_setup_modal(
       [
         @rui.dialog_header(@rui.dialog_title(id="api-setup-title", title)),
         @html.div(
+          class="setup-modal-form",
           api_settings_rows(
             dispatch,
             model,

@@ -71,6 +71,7 @@ pub async fn status(path~ : String) -> AccountStatus
 #derive(Eq, @debug.Debug)
 pub(all) suberror OAuthError {
   OAuthError(String)
+  OAuthTransientError(String)
 }
 pub impl Show for OAuthError
 
@@ -126,7 +127,6 @@ pub(all) struct JwtClaims {
 pub struct LoginSession {
   config : Config
   store_path : String
-  verifier : String
   state : String
   authorize_url : String
   // private fields

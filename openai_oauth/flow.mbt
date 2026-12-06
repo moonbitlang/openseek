@@ -2,6 +2,20 @@
 const LoginTimeoutMs : Int32 = 300_000
 
 ///|
+const LoopbackReadTimeoutMs : Int32 = 5_000
+
+///|
+fn is_loopback_host(host : String) -> Bool {
+  let lower = host.trim().to_lower()
+  lower == "localhost" ||
+  lower.has_prefix("localhost:") ||
+  lower == "127.0.0.1" ||
+  lower.has_prefix("127.0.0.1:") ||
+  lower == "[::1]" ||
+  lower.has_prefix("[::1]:")
+}
+
+///|
 const LoginPageStyle : String =
   #|<style>
   #|  :root { color-scheme: light dark; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
@@ -53,14 +67,32 @@ async fn accept_loopback_callback(
     let conn = server.accept()
     let outcome = try {
       errdefer conn.close()
-      let req = conn.read_request()
-      let parsed = parse_callback_target(req.path, expected_state~)
-      match parsed {
-        Granted(_) => ()
-        Denied(_) => respond_loopback_html(conn, 200, "OK", LoginDeniedHtml)
-        Invalid(_) => respond_loopback_html(conn, 404, "Not Found", "not found")
+      let parsed_opt = @async.with_timeout_opt(LoopbackReadTimeoutMs, () => {
+        let req = conn.read_request()
+        let host_ok = match req.headers.get("host") {
+          Some(host) => is_loopback_host(host)
+          None => true
+        }
+        let parsed = if !(req.meth is Get) || !host_ok {
+          Invalid("unsupported request")
+        } else {
+          parse_callback_target(req.path, expected_state~)
+        }
+        match parsed {
+          Granted(_) => ()
+          Denied(_) => respond_loopback_html(conn, 200, "OK", LoginDeniedHtml)
+          Invalid(_) =>
+            respond_loopback_html(conn, 404, "Not Found", "not found")
+        }
+        parsed
+      })
+      match parsed_opt {
+        Some(parsed) => parsed
+        None => {
+          conn.close()
+          continue
+        }
       }
-      parsed
     } catch {
       _ => continue
     }
@@ -84,9 +116,11 @@ async fn accept_loopback_callback(
 pub struct LoginSession {
   config : Config
   store_path : String
-  verifier : String
+  priv verifier : String
   state : String
   authorize_url : String
+  priv mut cancelled : Bool
+  priv mut submitted : Bool
   priv cancel_queue : @async.Queue[Unit]
   priv manual_queue : @async.Queue[String]
 }
@@ -105,8 +139,10 @@ pub fn LoginSession::new(
     verifier,
     state,
     authorize_url,
+    cancelled: false,
+    submitted: false,
     cancel_queue: Queue(kind=Blocking(1)),
-    manual_queue: Queue(kind=Blocking(4)),
+    manual_queue: Queue(kind=Blocking(1)),
   }
 }
 
@@ -119,6 +155,7 @@ pub fn LoginSession::authorize_url(self : LoginSession) -> String {
 ///|
 /// Cancel an in-flight `wait_and_complete` call.
 pub fn LoginSession::cancel(self : LoginSession) -> Unit {
+  self.cancelled = true
   (self.cancel_queue.try_put(()) catch { _ => false }) |> ignore
 }
 
@@ -129,8 +166,15 @@ pub fn LoginSession::submit_manual(
   self : LoginSession,
   input : String,
 ) -> Unit raise OAuthError {
+  guard !self.cancelled else {
+    raise OAuthError("OpenAI sign-in was cancelled")
+  }
+  guard !self.submitted else {
+    raise OAuthError("sign-in callback is already being processed")
+  }
   match parse_manual_input(input, expected_state=self.state) {
     Granted(code) => {
+      self.submitted = true
       let queued = self.manual_queue.try_put(code) catch { _ => false }
       if !queued {
         raise OAuthError("sign-in callback is already being processed")
@@ -149,15 +193,20 @@ pub async fn LoginSession::complete_with_code(
   self : LoginSession,
   code : String,
 ) -> Credentials {
+  guard !self.cancelled else {
+    raise OAuthError("OpenAI sign-in was cancelled")
+  }
   let creds = exchange_code(config=self.config, code~, verifier=self.verifier)
-  save_credentials(path=self.store_path, creds)
+  save_credentials_unless_cancelled(path=self.store_path, creds, () => {
+    self.cancelled || @async.is_being_cancelled()
+  })
   creds
 }
 
 ///|
 /// Bind the loopback callback server (if `bind_loopback=true`), invoke
 /// `on_ready(authorize_url, listening)`, and wait until either the browser
-/// redirects to `127.0.0.1:<callback_port>/auth/callback`, `submit_manual` is
+/// redirects to `localhost:<callback_port>/auth/callback`, `submit_manual` is
 /// called, `cancel` is triggered, or `timeout_ms` expires.
 pub async fn LoginSession::wait_and_complete(
   self : LoginSession,
@@ -165,22 +214,35 @@ pub async fn LoginSession::wait_and_complete(
   timeout_ms~ : Int32 = LoginTimeoutMs,
   on_ready~ : (String, Bool) -> Unit = (_, _) => (),
 ) -> Credentials {
-  let server : @http.Server? = if bind_loopback {
-    let addr = @socket.Addr::parse("127.0.0.1:\{self.config.callback_port}") catch {
+  let servers : Array[@http.Server] = []
+  if bind_loopback {
+    let addr4 = @socket.Addr::parse("127.0.0.1:\{self.config.callback_port}") catch {
       _ =>
         raise OAuthError("invalid callback port \{self.config.callback_port}")
     }
-    Some(Server(addr)) catch {
-      // Loopback port may already be bound; fall back to manual callback paste.
-      _ => None
+    if (Some(@http.Server(addr4, reuse_addr=true)) catch { _ => None })
+      is Some(server4) {
+      servers.push(server4)
     }
-  } else {
-    None
+    if (Some(@socket.Addr::parse("[::1]:\{self.config.callback_port}")) catch {
+        _ => None
+      })
+      is Some(addr6) {
+      if (Some(@http.Server(addr6, reuse_addr=true)) catch { _ => None })
+        is Some(server6) {
+        servers.push(server6)
+      }
+    }
   }
-  defer (if server is Some(server) { server.close() })
-  on_ready(self.authorize_url, server is Some(_))
+  defer (for server in servers {
+    server.close()
+  })
+  on_ready(self.authorize_url, !servers.is_empty())
   let tasks : Array[async () -> LoopbackOutcome] = [
     () => {
+      if self.cancelled {
+        return Cancelled
+      }
       self.cancel_queue.get()
       Cancelled
     },
@@ -193,10 +255,11 @@ pub async fn LoginSession::wait_and_complete(
       TimedOut
     },
   ]
-  if server is Some(server) {
+  for server in servers {
+    let listener = server
     tasks.push(() => {
       let (code, conn) = accept_loopback_callback(
-        server,
+        listener,
         expected_state=self.state,
       )
       FromBrowser(code, conn)

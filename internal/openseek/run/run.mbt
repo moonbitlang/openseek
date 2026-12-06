@@ -277,7 +277,7 @@ async fn run_general(
       let writer = @setup.SessionWriter(
         store,
         id,
-        { model, thinking, },
+        resolved.session_model(),
         recorded,
       )
       // Name the recording up front so a user scanning the event stream knows
@@ -350,9 +350,10 @@ async fn run_preset(
   workspace_root~ : String,
 ) -> KindOutcome {
   let (model, thinking, _) = @setup.session_agent_settings(matches, None)
-  let (session_id, append_item, instructions) : (
+  let (session_id, append_item, record_model, instructions) : (
     String,
     async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
+    (@store.SessionModel) -> Unit,
     (async () -> Array[@agent_runtime.SteerInput])?,
   ) = match @setup.resolved_session_id(matches) {
     None => {
@@ -367,6 +368,7 @@ async fn run_preset(
       (
         ephemeral_id.value(),
         (session, item) => turn.record(session.append(item)),
+        _ => (),
         None,
       )
     }
@@ -389,7 +391,12 @@ async fn run_preset(
       // that takes no instructions, never one that has not got to it yet.
       // A preset's session is new, so it records the model it runs on with
       // its first append; `echo` appends nothing and records nothing.
-      let writer = @setup.SessionWriter(store, id, { model, thinking, }, None)
+      let writer = @setup.SessionWriter(
+        store,
+        id,
+        { model, thinking, provider: None, },
+        None,
+      )
       let inbox = if kind.takes_instructions() {
         Some(store.inbox_path(id))
       } else {
@@ -423,6 +430,7 @@ async fn run_preset(
           }
           turn.record(next)
         },
+        session_model => writer.set_model(session_model),
         inbox.map(path => {
           let reader = @inbox.Reader(path)
           let launcher = launcher_of(id.value())
@@ -438,6 +446,7 @@ async fn run_preset(
     requested_max_steps,
     session_id,
     append_item,
+    record_model,
     instructions,
   })
 }

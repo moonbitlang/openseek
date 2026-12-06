@@ -88,7 +88,24 @@ async fn ensure_parent_dir(path : String) -> Unit {
 }
 
 ///|
-async fn lock_store(path : String) -> @fs.File {
+let store_mutex : @async.Mutex = Mutex()
+
+///|
+priv struct StoreLock {
+  file : @fs.File
+}
+
+///|
+fn StoreLock::release(self : StoreLock) -> Unit {
+  self.file.unlock()
+  self.file.close()
+  store_mutex.release()
+}
+
+///|
+async fn lock_store(path : String) -> StoreLock {
+  store_mutex.acquire()
+  errdefer store_mutex.release()
   ensure_parent_dir(path)
   let file = @fs.open(
     path + ".lock",
@@ -102,7 +119,7 @@ async fn lock_store(path : String) -> @fs.File {
   file.lock(Exclusive) catch {
     error => raise OAuthError("cannot lock OpenAI OAuth store: \{error}")
   }
-  file
+  { file, }
 }
 
 ///|
@@ -120,9 +137,14 @@ async fn read_credentials_unlocked(path : String) -> Credentials? {
 ///|
 async fn write_credentials_unlocked(path : String, creds : Credentials) -> Unit {
   ensure_parent_dir(path)
-  @atomic_file.write_text_atomic(
+  let encoded = encode_credentials(creds).stringify(indent=2)
+  @atomic_file.write_atomic(
     path,
-    encode_credentials(creds).stringify(indent=2),
+    file => {
+      file.text.write(encoded)
+      file.sync()
+    },
+    replace=true,
     permission=0o600,
   ) catch {
     error => raise OAuthError("cannot save OpenAI OAuth credentials: \{error}")
@@ -149,7 +171,21 @@ pub async fn status(path~ : String) -> AccountStatus {
 /// cross-process store lock.
 pub async fn save_credentials(path~ : String, creds : Credentials) -> Unit {
   let lock = lock_store(path)
-  defer lock.close()
+  defer lock.release()
+  write_credentials_unlocked(path, creds)
+}
+
+///|
+async fn save_credentials_unless_cancelled(
+  path~ : String,
+  creds : Credentials,
+  is_cancelled : () -> Bool,
+) -> Unit {
+  let lock = lock_store(path)
+  defer lock.release()
+  if is_cancelled() {
+    raise OAuthError("OpenAI sign-in was cancelled")
+  }
   write_credentials_unlocked(path, creds)
 }
 
@@ -158,7 +194,7 @@ pub async fn save_credentials(path~ : String, creds : Credentials) -> Unit {
 /// cross-process store lock.
 pub async fn clear_credentials(path~ : String) -> Unit {
   let lock = lock_store(path)
-  defer lock.close()
+  defer lock.release()
   @fs.remove(path, allow_missing=true) catch {
     error =>
       raise OAuthError("cannot remove OpenAI OAuth credentials: \{error}")
@@ -196,7 +232,7 @@ pub async fn resolve_valid_credentials(
     return initial
   }
   let lock = lock_store(path)
-  defer lock.close()
+  defer lock.release()
   // Re-read after taking the lock: another process may have already rotated
   // the refresh token while we waited.
   let current = match read_credentials_unlocked(path) {
@@ -214,17 +250,28 @@ pub async fn resolve_valid_credentials(
   if !current.needs_refresh(now_locked) && (!force_refresh || already_rotated) {
     return current
   }
-  // Protect refresh-token rotation from mid-flight turn cancellation so the
-  // rotated refresh token is never lost on disk.
+  // Run `refresh_tokens` in a child task so its HTTP timeout remains effective,
+  // while shielding the wait + atomic save so a rotated refresh token is never
+  // lost if the outer caller is cancelled mid-flight.
+  let refreshed : Ref[Credentials?] = Ref(None)
   @async.protect_from_cancel(() => {
-    let refreshed = refresh_tokens(
-      config~,
-      refresh_token=current.refresh_token,
-      fallback_account_id=current.account_id,
-      fallback_email?=current.email,
-      fallback_plan_type?=current.plan_type,
-    )
-    write_credentials_unlocked(path, refreshed)
-    refreshed
+    @async.with_task_group(group => {
+      let task = group.spawn(() => {
+        refresh_tokens(
+          config~,
+          refresh_token=current.refresh_token,
+          fallback_account_id=current.account_id,
+          fallback_email?=current.email,
+          fallback_plan_type?=current.plan_type,
+        )
+      })
+      let fresh = task.wait()
+      write_credentials_unlocked(path, fresh)
+      refreshed.val = Some(fresh)
+    })
   })
+  match refreshed.val {
+    Some(fresh) => fresh
+    None => raise OAuthError("OpenAI token refresh returned no credentials")
+  }
 }

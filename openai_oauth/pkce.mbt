@@ -204,6 +204,44 @@ fn parse_query_params(query : StringView) -> Map[String, String] {
 }
 
 ///|
+fn constant_time_equal(a : String, b : String) -> Bool {
+  let a_bytes = @utf8.encode(a)
+  let b_bytes = @utf8.encode(b)
+  if a_bytes.length() != b_bytes.length() {
+    return false
+  }
+  let mut diff : Byte = 0
+  for i in 0..<a_bytes.length() {
+    diff = diff | (a_bytes[i] ^ b_bytes[i])
+  }
+  diff == 0
+}
+
+///|
+fn parse_callback_query(
+  query : String,
+  expected_state~ : String,
+  missing_code_message~ : String,
+) -> CallbackParse {
+  let params = parse_query_params(query)
+  guard params.get("state") is Some(state) &&
+    constant_time_equal(state, expected_state) else {
+    return Invalid("OAuth state mismatch")
+  }
+  if params.get("error") is Some(error_) && !error_.is_blank() {
+    let detail = match params.get("error_description") {
+      Some(desc) if !desc.is_blank() => "\{error_}: \{desc}"
+      _ => error_
+    }
+    return Denied(detail)
+  }
+  match params.get("code") {
+    Some(code) if !code.is_blank() => Granted(code.trim().to_owned())
+    _ => Invalid(missing_code_message)
+  }
+}
+
+///|
 /// Parse an incoming HTTP loopback request target such as
 /// `/auth/callback?code=...&state=...`.
 pub fn parse_callback_target(
@@ -215,21 +253,11 @@ pub fn parse_callback_target(
     None => (target, "")
   }
   guard path == "/auth/callback" else { return Invalid("unexpected path") }
-  let params = parse_query_params(query)
-  guard params.get("state") is Some(state) && state == expected_state else {
-    return Invalid("state mismatch")
-  }
-  if params.get("error") is Some(error_) && !error_.is_blank() {
-    let detail = match params.get("error_description") {
-      Some(desc) if !desc.is_blank() => "\{error_}: \{desc}"
-      _ => error_
-    }
-    return Denied(detail)
-  }
-  match params.get("code") {
-    Some(code) if !code.is_blank() => Granted(code.trim().to_owned())
-    _ => Invalid("missing authorization code")
-  }
+  parse_callback_query(
+    query.to_owned(),
+    expected_state~,
+    missing_code_message="missing authorization code",
+  )
 }
 
 ///|
@@ -243,42 +271,38 @@ pub fn parse_manual_input(
   if trimmed.is_empty() {
     return Invalid("paste the redirect URL or authorization code")
   }
-  // Full URL or path+query: extract the query portion before any fragment.
-  if trimmed.split_once("?") is Some((_, after_q)) {
+  // Full URL or path+query: validate callback path (when present) and extract
+  // the query portion before any fragment.
+  if trimmed.split_once("?") is Some((prefix, after_q)) {
+    if !prefix.is_empty() && !prefix.has_suffix("/auth/callback") {
+      return Invalid("unexpected callback URL path")
+    }
     let query = match after_q.split_once("#") {
-      Some((q, _)) => q
-      None => after_q
+      Some((q, _)) => q.to_owned()
+      None => after_q.to_owned()
     }
-    let params = parse_query_params(query)
-    if params.get("state") is Some(state) && state != expected_state {
-      return Invalid("OAuth state mismatch")
-    }
-    if params.get("error") is Some(error_) && !error_.is_blank() {
-      let detail = match params.get("error_description") {
-        Some(desc) if !desc.is_blank() => "\{error_}: \{desc}"
-        _ => error_
-      }
-      return Denied(detail)
-    }
-    return match params.get("code") {
-      Some(code) if !code.is_blank() => Granted(code.trim().to_owned())
-      _ => Invalid("redirect URL does not contain an authorization code")
-    }
+    return parse_callback_query(
+      query,
+      expected_state~,
+      missing_code_message="redirect URL does not contain an authorization code",
+    )
   }
-  // Bare `code=...&state=...` query fragment.
-  if trimmed.contains("code=") {
-    let params = parse_query_params(trimmed)
-    if params.get("state") is Some(state) && state != expected_state {
-      return Invalid("OAuth state mismatch")
+  // Bare `code=...&state=...` query fragment (strip any trailing `#fragment`).
+  if trimmed.contains("code=") || trimmed.contains("error=") {
+    let query = match trimmed.split_once("#") {
+      Some((q, _)) => q.to_owned()
+      None => trimmed
     }
-    return match params.get("code") {
-      Some(code) if !code.is_blank() => Granted(code.trim().to_owned())
-      _ => Invalid("input does not contain an authorization code")
-    }
+    return parse_callback_query(
+      query,
+      expected_state~,
+      missing_code_message="input does not contain an authorization code",
+    )
   }
   // `code#state` form.
   if trimmed.split_once("#") is Some((code, state)) {
-    if !state.is_empty() && state.to_owned() != expected_state {
+    if state.is_empty() ||
+      !constant_time_equal(state.to_owned(), expected_state) {
       return Invalid("OAuth state mismatch")
     }
     let code = code.trim().to_owned()
