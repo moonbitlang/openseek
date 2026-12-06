@@ -326,7 +326,6 @@
 
 .moonbit-diff-editor .diff-editor-inline-deleted-line,
 .moonbit-diff-editor .diff-editor-inline-delete-sign {
-  box-sizing: border-box;
   height: var(--editor-line-height);
   line-height: var(--editor-line-height);
 }
@@ -403,40 +402,8 @@
   );
 }
 
-/* The normal empty-range rule uses the text background as a three-pixel solid
-   caret. That token is absent in HC, so VS Code falls back to the ordinary
-   one-pixel dashed character border instead. */
-.moonbit-diff-editor
-  .monaco-editor[data-theme="hc-black"]
-  .diff-editor-char-delete.diff-range-empty {
-  border-left: 1px dashed
-    var(--vscode-diffEditor-removedTextBorder, #ff008f);
-}
-
-.moonbit-diff-editor
-  .monaco-editor[data-theme="hc-light"]
-  .diff-editor-char-delete.diff-range-empty {
-  border-left: 1px dashed
-    var(--vscode-diffEditor-removedTextBorder, #ad0707);
-}
-
-.moonbit-diff-editor
-  .monaco-editor[data-theme="hc-black"]
-  .diff-editor-char-insert.diff-range-empty {
-  border-left: 1px dashed
-    var(--vscode-diffEditor-insertedTextBorder, #33ff2e);
-}
-
-.moonbit-diff-editor
-  .monaco-editor[data-theme="hc-light"]
-  .diff-editor-char-insert.diff-range-empty {
-  border-left: 1px dashed
-    var(--vscode-diffEditor-insertedTextBorder, #374e06);
-}
-
 .moonbit-diff-editor .diff-editor-inline-delete-sign {
-  display: flex;
-  align-items: center;
+  box-sizing: border-box;
   justify-content: center;
 }
 

@@ -130,14 +130,11 @@ main > .composer .composer-inner::before {
 }
 #management-dialog .settings-tab-panel { padding: 10px 14px 18px; }
 #management-dialog .form-section-card, #management-dialog .skill-row { border-radius: 16px; }
-#management-dialog #settings-panel-general .console-avatar {
-    width: 36px; height: 36px; border-radius: 50%; object-fit: cover;
-}
 #management-dialog .skills-page { padding: 8px 16px 0; gap: 10px !important; }
 #management-dialog .skills-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 #management-dialog .skills-toolbar { gap: 8px; align-items: stretch; }
 #management-dialog .skills-toolbar .search-field {
-    min-width: 0; flex: 1 1 10em; min-height: 44px; border-radius: 22px; padding-block: 0;
+    min-width: 0; flex: 1 1 10em; padding-block: 0;
 }
 #management-dialog #skills-search { font-size: max(16px, 1em); min-height: 44px; background: transparent; border: 0; }
 #management-dialog .skills-toolbar [role="tablist"] {

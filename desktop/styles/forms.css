@@ -23,7 +23,6 @@
 
 .form-section-header h2 {
   font-size: var(--font-size-md);
-  font-weight: var(--font-weight-heading);
   color: var(--color-text-primary);
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -183,7 +182,6 @@
 }
 
 .form-section-actions > .button {
-  --button-hover-background: var(--hover-layer) var(--button-background);
   white-space: nowrap;
 }
 

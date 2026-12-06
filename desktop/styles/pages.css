@@ -91,10 +91,8 @@ h2 {
 }
 
 .settings-tab-list {
-  background: transparent !important;
+  --settings-tab-list-padding: var(--space-5) var(--space-3);
   border-inline-end: 1px solid color-mix(in srgb, var(--color-border) 75%, transparent);
-  padding: var(--space-5) var(--space-3) !important;
-  gap: 2px !important;
 }
 
 .settings-tab-separator {
@@ -104,24 +102,13 @@ h2 {
   flex: none;
 }
 
-.settings-tab {
-  gap: var(--space-3) !important;
-  min-height: 2.125rem !important;
-  padding: 0 var(--space-4) !important;
-  font-size: var(--font-size-sm) !important;
-  font-weight: var(--font-weight-regular) !important;
-  --rui-tabs-fg: var(--color-text-secondary);
-}
-
 .settings-tab:not([aria-selected="true"]):hover {
   --rui-tabs-bg: color-mix(in srgb, var(--color-bg-subtle) 65%, transparent);
   --rui-tabs-fg: var(--color-text-primary);
 }
 
 .settings-tab[aria-selected="true"] {
-  --rui-tabs-bg: var(--color-bg-subtle);
-  --rui-tabs-fg: var(--color-text-primary);
-  font-weight: var(--font-weight-control) !important;
+  --settings-tab-weight: var(--font-weight-control);
 }
 
 .settings-tab > .icon {
@@ -153,16 +140,8 @@ h2 {
   max-width: none;
 }
 
-.settings-tab-panel .form-section-body {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-}
-
 .settings-tab-panel .form-section-actions > .button {
   min-height: 28px;
-  padding: 0 var(--space-4);
   font-size: var(--font-size-xs);
 }
 
@@ -175,24 +154,24 @@ h2 {
   border-radius: var(--radius-control-lg);
 }
 
-.settings-profile-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
+.settings-profile-avatar,
 .settings-profile-placeholder {
   width: 36px;
   height: 36px;
   border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.settings-profile-avatar {
+  object-fit: cover;
+}
+
+.settings-profile-placeholder {
   background: var(--color-bg-canvas);
   border: 1px solid color-mix(in srgb, var(--color-border) 75%, transparent);
   display: grid;
   place-items: center;
   color: var(--color-text-secondary);
-  flex-shrink: 0;
 }
 
 .settings-profile-main {
@@ -212,9 +191,7 @@ h2 {
 
 .settings-profile-copy h2 {
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-heading);
   line-height: 1.35;
-  margin: 0;
 }
 
 .settings-profile-actions {
@@ -236,13 +213,8 @@ h2 {
 }
 
 .settings-segmented {
-  --segmented-padding: 2px;
-  --segmented-gap: 2px;
   --segmented-item-radius: calc(var(--radius-control) - 2px);
   width: fit-content;
-  background: var(--color-bg-subtle);
-  border: 0;
-  border-radius: var(--radius-control);
 }
 
 .settings-segmented .segmented-option {
@@ -265,15 +237,11 @@ h2 {
 
 /* Soft borderless tinted controls matching the flat settings canvas. */
 .settings-tab-panel .form-row:not(.stack) .setting-select-button {
+  --setting-select-min-height: 2.25rem;
+  --setting-select-padding: 0 var(--space-4);
+  --setting-select-radius: var(--radius-control);
+  --setting-select-font-size: var(--font-size-sm);
   width: 13.5rem;
-  min-height: 2.25rem !important;
-  padding: 0 var(--space-4) !important;
-  border: 1px solid transparent !important;
-  border-radius: var(--radius-control) !important;
-  background-color: var(--color-bg-select) !important;
-  --rui-control-base-bg: var(--color-bg-select) !important;
-  --rui-select-hover-bg: var(--hover-layer) var(--color-bg-select);
-  font-size: var(--font-size-sm) !important;
 }
 
 .settings-tab-panel .form-row:not(.stack) input.setting-input {
@@ -375,9 +343,9 @@ h2 {
   }
 
   .settings-tab-list {
+    --settings-tab-list-padding: var(--space-3) var(--space-4);
     border-inline-end: 0;
     border-bottom: 1px solid var(--color-border);
-    padding: var(--space-3) var(--space-4) !important;
   }
 
   .settings-tab-separator {
@@ -452,9 +420,9 @@ h2 {
 }
 
 .archived-chats-empty-card {
-  padding: var(--space-5) var(--space-5) !important;
-  background: color-mix(in srgb, var(--color-bg-subtle) 50%, transparent) !important;
-  border-radius: var(--radius-control-lg) !important;
+  padding: var(--space-5);
+  background: color-mix(in srgb, var(--color-bg-subtle) 50%, transparent);
+  border-radius: var(--radius-control-lg);
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }

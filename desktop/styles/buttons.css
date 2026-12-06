@@ -72,7 +72,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ghost-control-gap);
-  box-sizing: border-box;
   height: var(--ghost-control-height);
   margin: 0;
   padding: 0 var(--ghost-control-padding-inline);
@@ -130,7 +129,6 @@
 
   &.icon-button-compact {
     --icon-button-size: calc(var(--font-size-base) * 24 / 14);
-    border-radius: var(--radius-control);
   }
 }
 
@@ -166,7 +164,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--segmented-gap);
-  box-sizing: border-box;
   padding: var(--segmented-padding);
   border-radius: calc(var(--segmented-item-radius) + var(--segmented-padding));
   background: var(--color-bg-subtle);

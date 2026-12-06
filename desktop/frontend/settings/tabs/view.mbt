@@ -87,6 +87,7 @@ fn settings_page(
         class="settings-tab",
         style=[
           "flex:none;justify-content:flex-start;text-align:start;white-space:var(--settings-tab-white-space,normal);overflow-wrap:anywhere",
+          "gap:var(--space-3);min-height:2.125rem;padding:0 var(--space-4);font-size:var(--font-size-sm);font-weight:var(--settings-tab-weight,var(--font-weight-regular))",
         ],
         [@icons.icon(icon), @html.span(label)],
       ),
@@ -122,7 +123,7 @@ fn settings_page(
         aria_label=@settings.text(locale, Preferences),
         class="settings-tab-list",
         style=[
-          "width:auto;min-width:0;min-height:0;flex:none;gap:var(--space-2);border-radius:0;padding:var(--space-4);overflow:auto;background:transparent;align-items:stretch",
+          "width:auto;min-width:0;min-height:0;flex:none;gap:2px;border-radius:0;padding:var(--settings-tab-list-padding);overflow:auto;background:transparent;align-items:stretch",
         ],
         triggers,
       ),

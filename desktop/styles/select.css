@@ -124,14 +124,15 @@
   width: 100%;
   min-width: 0;
   height: auto !important;
+  min-height: var(--setting-select-min-height, auto);
   border-color: transparent !important;
-  border-radius: var(--radius-control-lg) !important;
+  border-radius: var(--setting-select-radius, var(--radius-control-lg)) !important;
   --rui-control-base-bg: var(--color-bg-select) !important;
   --rui-select-hover-bg: var(--hover-layer) var(--color-bg-select);
   background-color: var(--color-bg-select);
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5) !important;
+  padding: var(--setting-select-padding, var(--space-3) var(--space-4) var(--space-3) var(--space-5)) !important;
   font: inherit !important;
-  font-size: var(--font-size-md) !important;
+  font-size: var(--setting-select-font-size, var(--font-size-md)) !important;
   line-height: 1.35 !important;
   letter-spacing: -0.01em;
   text-align: left;
