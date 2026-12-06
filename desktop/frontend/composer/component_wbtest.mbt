@@ -9,6 +9,7 @@ fn Input::fixture(task : String) -> Input {
     draft: { images: [], task, mentions: [], },
     turn_id: None,
     goal: { draft: None, standing: None, pending: None, },
+    toolbar_commands: true,
     slash_commands: [],
     shell_available: false,
     history: [],

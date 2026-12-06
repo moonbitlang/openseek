@@ -285,6 +285,7 @@ pub(all) struct Input {
   prediction_source : Int32?
   prediction : @wire.PredictionRecord?
   slash_commands : Array[SlashCommand]
+  toolbar_commands : Bool
   // Whether a draft beginning with `!` is a shell command (see
   // `Input::shell_command`). Only an OpenSeek conversation runs one.
   shell_available : Bool
