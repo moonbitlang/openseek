@@ -2,7 +2,7 @@
 /// Compile D2/Diago source with the same renderer used by Markdown documents.
 /// Invalid source returns `None` so the caller can preserve its code fallback.
 pub fn render_diago_diagram_svg(source : String) -> String? {
-  @markdown_core.render_diago_svg(source)
+  @browser_markdown.render_diago_diagram_svg(source)
 }
 
 ///|
