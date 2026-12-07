@@ -1416,7 +1416,9 @@ fn openai_oauth_account_row(
       )
     }
     let buttons : Array[@html.Html] = []
-    if models_missing || oauth.models_error is Some(_) {
+    if models_missing ||
+      oauth.models_error is Some(_) ||
+      oauth.status_unavailable() {
       buttons.push(
         @ui.button(
           variant=Secondary,

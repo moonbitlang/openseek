@@ -123,7 +123,12 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     let text = if self.api_provider() is MoonBit365 {
       shell_text(self.locale, NoMoonBit365Account)
     } else if self.api_provider() is OpenAIOAuth {
-      if self.openai_oauth().loaded && self.openai_oauth().signed_in {
+      let oauth = self.openai_oauth()
+      let host_signed_in = self
+        .host_settings()
+        .map_or(false, settings => settings.endpoint.key_saved())
+      if (oauth.loaded && oauth.signed_in) ||
+        (host_signed_in && oauth.status_unavailable()) {
         @settings.text(self.locale, OpenAIOAuthModelsMissingNotice)
       } else {
         shell_text(self.locale, NoOpenAIOAuthAccount)
@@ -138,7 +143,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       shell_text(self.locale, NoDeepSeekKey)
     }
     context.push(@composer.ApiSetupNotice(text~))
-  } else {
+  } else if self.bridge_state() is Connected && self.host_settings_loaded() {
     match self.model_availability(conv.engine_model) {
       ModelEntryDeleted =>
         context.push(

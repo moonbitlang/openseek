@@ -5115,7 +5115,10 @@ fn update_device_msg(
         next
       }
       let next = next.align_new_chats_with_provider(channel)
-      let next = if channel == next.focused && next.api_ready() {
+      let next = if channel == next.focused &&
+        next.api_provider() is OpenAIOAuth &&
+        !model.api_ready() &&
+        next.api_ready() {
         next.settle_api_setup()
       } else {
         next

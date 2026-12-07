@@ -80,6 +80,12 @@ fn OpenAIOAuthState::can_cancel(self : OpenAIOAuthState) -> Bool {
 }
 
 ///|
+fn OpenAIOAuthState::status_unavailable(self : OpenAIOAuthState) -> Bool {
+  !self.loaded &&
+  (self.last_error is Some(_) || self.pending_action is Some(RefreshingModels))
+}
+
+///|
 const OpenAIOAuthDefaultWindow : Int32 = 400_000
 
 ///|

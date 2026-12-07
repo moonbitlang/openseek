@@ -467,4 +467,94 @@ test "openai oauth closes api setup modal once live models finish loading" {
   assert_eq(mismatch_notices, [
     @settings.text(pinned_deepseek.locale, ModelNotOnProviderNotice),
   ])
+
+  // An unrelated OpenAIOAuthStatusLoaded broadcast when api_ready() was ALREADY
+  // true does NOT forcibly close an open setup modal.
+  let manual_modal : Model = { ..ready, api_setup: Open, }
+  let (_, still_open) = update_dev(
+    dispatch,
+    OpenAIOAuthStatusLoaded(
+      loaded_models,
+      connection_generation=None,
+      status_generation=None,
+      action_generation=None,
+    ),
+    manual_modal,
+  )
+  assert_true(still_open.api_setup.is_open())
+
+  // While host settings are still loading after BridgeReady on a Custom/OAuth
+  // model, composer does NOT emit a false ModelNotOnProviderNotice.
+  let (_, reconnecting) = update_dev(dispatch, BridgeReady, ready)
+  let reconnect_notices = reconnecting.composer_input().presentation.context.filter_map(item => {
+      match item {
+        @composer.ApiSetupNotice(text~) => Some(text)
+        _ => None
+      }
+    },
+  )
+  assert_false(
+    reconnect_notices.contains(
+      @settings.text(reconnecting.locale, ModelNotOnProviderNotice),
+    ),
+  )
+
+  // Initial openai_auth.status RPC failure marks load_failed, sets api_ready()
+  // false, and explains the issue in the composer instead of silently showing Ready.
+  let conn_gen = reconnecting.focused_connection_generation()
+  let status_gen = reconnecting
+    .focused_device()
+    .map_or(0, dev => dev.openai_oauth_status_generation)
+  let (_, with_host_settings) = update_dev(
+    dispatch,
+    HostSettingsLoaded(settings, connection_generation=Some(conn_gen)),
+    reconnecting,
+  )
+  let (_, after_status_fail) = update_dev(
+    dispatch,
+    OpenAIOAuthActionFailed(
+      "relay unreachable",
+      connection_generation=conn_gen,
+      status_generation=Some(status_gen),
+      action_generation=None,
+    ),
+    with_host_settings,
+  )
+  assert_true(after_status_fail.openai_oauth().status_unavailable())
+  assert_false(after_status_fail.api_ready())
+  let fail_notices = after_status_fail.composer_input().presentation.context.filter_map(item => {
+      match item {
+        @composer.ApiSetupNotice(text~) => Some(text)
+        _ => None
+      }
+    },
+  )
+  assert_eq(fail_notices, [
+    @settings.text(after_status_fail.locale, OpenAIOAuthModelsMissingNotice),
+  ])
+
+  // Clicking Retry from initial status failure keeps api_ready() false while
+  // in flight and closes the setup modal cleanly once live models arrive.
+  let modal_on_fail : Model = { ..after_status_fail, api_setup: Open, }
+  let (_, retrying) = update(dispatch, OpenAIOAuthRefreshModels, modal_on_fail)
+  assert_true(retrying.openai_oauth().status_unavailable())
+  assert_false(retrying.api_ready())
+  let retry_status_gen = retrying
+    .focused_device()
+    .map_or(0, dev => dev.openai_oauth_status_generation)
+  let retry_action_gen = retrying
+    .focused_device()
+    .map_or(0, dev => dev.openai_oauth_action_generation)
+  let (_, recovered) = update_dev(
+    dispatch,
+    OpenAIOAuthStatusLoaded(
+      loaded_models,
+      connection_generation=Some(conn_gen),
+      status_generation=Some(retry_status_gen),
+      action_generation=Some(retry_action_gen),
+    ),
+    retrying,
+  )
+  assert_true(recovered.api_ready())
+  assert_false(recovered.api_setup.is_open())
 }

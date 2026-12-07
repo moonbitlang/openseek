@@ -3505,7 +3505,10 @@ fn Model::api_ready(self : Model) -> Bool {
     OpenAIOAuth => {
       let oauth = self.openai_oauth()
       settings.endpoint.ready() &&
-      (!oauth.loaded || (oauth.signed_in && !oauth.models.is_empty()))
+      (
+        (!oauth.loaded && !oauth.status_unavailable()) ||
+        (oauth.signed_in && !oauth.models.is_empty())
+      )
     }
     _ => settings.endpoint.ready()
   }
