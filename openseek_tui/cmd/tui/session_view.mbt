@@ -116,7 +116,6 @@ async fn append_session_history(state : State, ui : @ui.Ui) -> Unit {
       return
     }
   }
-  state.session_created = true
   for item in session_transcript_items(session) {
     ui.append_item(item)
   }
