@@ -270,12 +270,8 @@
     .sticky-toolbar .mode-row { margin-bottom: 0; }
     .sticky-toolbar .filter-bars { margin: 10px 0 0; }
     /* All filter bars share one wrapping row so the sticky toolbar keeps the
-       height the anchor offsets account for; the bars' standalone margins
-       are the container's job here. */
+       height the anchor offsets account for. */
     .filter-bars { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
-    .filter-bars .error-bar,
-    .filter-bars .escalated-bar,
-    .filter-bars .build-error-bar { margin: 0; }
     .mode-row {
       display: flex;
       align-items: center;
@@ -351,20 +347,22 @@
       white-space: nowrap;
     }
 
-    /* find-failures bar */
-    .error-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: -6px 0 16px; }
-    .error-count { color: var(--error); font-size: 12px; font-weight: 600; margin-right: 2px; }
-    .error-toggle, .error-jump {
+    .error-bar { --find-color: var(--error); }
+    .escalated-bar { --find-color: var(--accent); }
+    .build-error-bar { --find-color: var(--warn); }
+    .find-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .find-count { color: var(--find-color); font-size: 12px; font-weight: 600; margin-right: 2px; }
+    .find-button {
       background: var(--panel); color: var(--text);
       border: 1px solid var(--border); border-radius: 999px;
       padding: 4px 12px; cursor: pointer; font-size: 12px;
     }
-    .error-jump { padding: 4px 11px; font-family: ui-monospace, monospace; }
-    .error-toggle:hover, .error-jump:hover { border-color: var(--error); }
-    .error-toggle.active { background: var(--error); color: #fff; border-color: var(--error); }
+    .find-jump { padding: 4px 11px; font-family: ui-monospace, monospace; }
+    .find-button:hover { border-color: var(--find-color); }
+    .find-button.active { background: var(--find-color); color: var(--on-accent); border-color: var(--find-color); }
+    .find-empty { color: var(--muted); margin-top: 24px; }
     .turn-error-badge { color: var(--error); }
     .turn-steer-badge { color: var(--user); }
-    .errors-only-empty { color: var(--muted); margin-top: 24px; }
     /* errors-only: keep failed tool-result cards AND the assistant card holding the
        failing call (so the call and its result stay as two cells), plus the turns
        containing an error; hide everything else. */
@@ -375,17 +373,6 @@
     /* escalated-only: derive the audit view from durable tool-call arguments.
        Keep each top-level escalated:true call and its unambiguously paired result;
        hide unrelated calls inside an otherwise retained assistant card. */
-    .escalated-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: -6px 0 16px; }
-    .escalated-count { color: var(--accent); font-size: 12px; font-weight: 600; margin-right: 2px; }
-    .escalated-toggle, .escalated-jump {
-      background: var(--panel); color: var(--text);
-      border: 1px solid var(--border); border-radius: 999px;
-      padding: 4px 12px; cursor: pointer; font-size: 12px;
-    }
-    .escalated-jump { padding: 4px 11px; font-family: ui-monospace, monospace; }
-    .escalated-toggle:hover, .escalated-jump:hover { border-color: var(--accent); }
-    .escalated-toggle.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-    .escalated-only-empty { color: var(--muted); margin-top: 24px; }
     .session-view.escalated-only .card:not(.assistant):not(.tool.escalated) { display: none; }
     .session-view.escalated-only .card.assistant:not(:has(.tool-call-escalated)) { display: none; }
     .session-view.escalated-only .card.assistant .tool-call:not(.tool-call-escalated) { display: none; }
@@ -403,17 +390,6 @@
     /* build-errors-only: find compile errors. Keep each mbtx call whose result
        brief says the BUILD failed, its paired result card (tagged build-failed),
        and their turns; hide everything else. */
-    .build-error-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: -6px 0 16px; }
-    .build-error-count { color: var(--warn); font-size: 12px; font-weight: 600; margin-right: 2px; }
-    .build-error-toggle, .build-error-jump {
-      background: var(--panel); color: var(--text);
-      border: 1px solid var(--border); border-radius: 999px;
-      padding: 4px 12px; cursor: pointer; font-size: 12px;
-    }
-    .build-error-jump { padding: 4px 11px; font-family: ui-monospace, monospace; }
-    .build-error-toggle:hover, .build-error-jump:hover { border-color: var(--warn); }
-    .build-error-toggle.active { background: var(--warn); color: var(--on-accent); border-color: var(--warn); }
-    .build-errors-only-empty { color: var(--muted); margin-top: 24px; }
     .session-view.build-errors-only .card:not(.assistant):not(.tool.build-failed) { display: none; }
     .session-view.build-errors-only .card.assistant:not(:has(.tool-call-build-failed)) { display: none; }
     .session-view.build-errors-only .card.assistant .tool-call:not(.tool-call-build-failed) { display: none; }
@@ -754,25 +730,12 @@
     .tool-call-failed { border-color: var(--error); }
     .tool-call-escalated { border-color: var(--accent); }
 
-    /* call <-> result pairing: the same `call N` chip on a tool call and its
-       result, each an anchor that jumps to its partner. When one assistant turn
-       fires several tool calls, this is what ties each result card back to the
-       call that produced it. */
-    .tool-link {
+    .chip-link {
       font-family: ui-monospace, monospace; font-size: 11px;
       color: var(--accent); text-decoration: none; margin-left: 8px;
       text-transform: none; letter-spacing: 0; opacity: .85; white-space: nowrap;
     }
-    .tool-link:hover { text-decoration: underline; opacity: 1; }
-    /* subagent chip on explore/review result cards: navigates (via #s=) to
-       the child's own session; the inline transcript nests the child's raw
-       log inside the parent card, visually set off by an accent rail. */
-    .subrun-link {
-      font-family: ui-monospace, monospace; font-size: 11px;
-      color: var(--accent); text-decoration: none; margin-left: 8px;
-      text-transform: none; letter-spacing: 0; opacity: .85; white-space: nowrap;
-    }
-    .subrun-link:hover { text-decoration: underline; opacity: 1; }
+    .chip-link:hover { text-decoration: underline; opacity: 1; }
     .subrun-transcript {
       margin-top: 10px; border-left: 3px solid var(--accent);
       padding-left: 10px; background: var(--panel-2);

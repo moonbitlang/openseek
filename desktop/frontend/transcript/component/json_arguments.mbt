@@ -34,7 +34,7 @@ fn json_arguments_content(arguments : String) -> JsonArgumentsContent {
   let parsed = @json.parse(bounded) catch {
     _ =>
       return {
-        body: @html.pre(class="tool-call-arguments", bounded),
+        body: @html.pre(class="tool-panel tool-call-arguments", bounded),
         has_distinct_original: false,
       }
   }
@@ -43,14 +43,14 @@ fn json_arguments_content(arguments : String) -> JsonArgumentsContent {
     friendly_argument_cost(parsed, 0) <= MAX_FRIENDLY_ARGUMENT_NODES else {
     return {
       body: @html.pre(
-        class="tool-call-arguments",
+        class="tool-panel tool-call-arguments",
         truncate_output(parsed.stringify(indent=2)),
       ),
       has_distinct_original: false,
     }
   }
   {
-    body: @html.div(class="tool-call-arguments-friendly", [
+    body: @html.div(class="tool-panel tool-call-arguments-friendly", [
       @html.div(
         class="tool-argument-fields",
         [
@@ -116,7 +116,7 @@ fn argument_value(value : Json) -> @html.Html {
     String(text) => {
       let text = truncate_output(text)
       if text.contains("\n") {
-        @html.pre(class="tool-argument-value-block", text)
+        @html.pre(class="tool-panel tool-argument-value-block", text)
       } else {
         @html.span(class="tool-argument-value tool-argument-string", text)
       }

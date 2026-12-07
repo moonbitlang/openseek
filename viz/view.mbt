@@ -2442,7 +2442,7 @@ fn tool_result_anchor(n : Int32) -> String {
 /// that jumps to its partner (`href`), so clicking the chip on a call scrolls to
 /// its result card and vice versa; `title` states the direction.
 fn pair_link(n : Int32, href~ : String, title~ : String) -> @html.Html {
-  @html.a(class="tool-link", href~, title~) <| "call \{n}"
+  @html.a(class="chip-link tool-link", href~, title~) <| "call \{n}"
 }
 
 ///|
@@ -3253,7 +3253,7 @@ fn subrun_child_id(
 /// not found" rather than hiding that a transcript could have existed.
 fn subrun_chip(child_id : String) -> @html.Html {
   @html.a(
-    class="subrun-link",
+    class="chip-link subrun-link",
     href="#s=\{encode_hash_component(child_id)}",
     title="Open the subagent's own transcript",
   ) <| "↳ subagent"

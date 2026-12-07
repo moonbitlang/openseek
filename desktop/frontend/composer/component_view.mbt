@@ -128,7 +128,10 @@ fn GoalInput::view(
           class="composer-notice-icon",
           @icons.icon(@icons.icon_target),
         ),
-        @html.span(class="composer-goal-text", ui(locale, EditingGoal)),
+        @html.span(
+          class="composer-preview-text ellipsis-label",
+          ui(locale, EditingGoal),
+        ),
         @html.button(
           id="goal-cancel",
           class="composer-goal-action",
@@ -199,7 +202,7 @@ fn GoalInput::view(
           class="composer-notice-icon",
           @icons.icon(@icons.icon_target),
         ),
-        @html.span(class="composer-goal-text", title~, text),
+        @html.span(class="composer-preview-text ellipsis-label", title~, text),
         ..edit,
         @html.button(
           class="composer-goal-action",

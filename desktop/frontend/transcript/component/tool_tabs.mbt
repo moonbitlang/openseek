@@ -131,18 +131,21 @@ fn tool_output_tabs(
     return [
       {
         label: ui(locale, OutputLabel),
-        body: @html.pre(class="tool-call-output", [rendered]),
+        body: @html.pre(class="tool-panel tool-call-output", [rendered]),
       },
       {
         label: ui(locale, OriginalOutput),
-        body: @html.pre(class="tool-card-original-json", output),
+        body: @html.pre(class="tool-panel tool-card-original-json", output),
       },
     ]
   }
   [
     {
       label: ui(locale, OutputLabel),
-      body: @html.pre(class="tool-call-output", truncate_output(output)),
+      body: @html.pre(
+        class="tool-panel tool-call-output",
+        truncate_output(output),
+      ),
     },
   ]
 }

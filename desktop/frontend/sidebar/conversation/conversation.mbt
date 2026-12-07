@@ -560,7 +560,10 @@ fn Input::pull_request_badge(
       ("unknown", @icons.icon_git_pull_request, ui(locale, PullRequestAttached))
   }
   let badge_children : Array[@html.Html] = [
-    @html.span(class="row-pr-icon \{tone_class}", @icons.icon(image)),
+    @html.span(
+      class="pr-state-icon row-pr-icon \{tone_class}",
+      @icons.icon(image),
+    ),
   ]
   if pr.count > 1 {
     badge_children.push(@html.span(class="row-pr-count", pr.count.to_string()))

@@ -167,5 +167,5 @@ fn diff_block(text : String) -> @html.Html {
       @html.div(class=cls, line)
     }
   ]
-  @html.div(class="tool-diff", lines)
+  @html.div(class="tool-panel tool-diff", lines)
 }

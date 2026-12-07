@@ -2073,7 +2073,9 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
         card.push(@html.p(shell_text(model.locale, ConnectingDevice)))
       }
   }
-  @html.section(class="onboarding", [@html.div(class="onboarding-card", card)])
+  @html.section(class="onboarding", [
+    @html.div(class="onboarding-card gate-card", card),
+  ])
 }
 
 ///|
@@ -2209,7 +2211,7 @@ fn console_gate_view(
     [
       @html.div(class="portal-inner", [
         @html.header(class="portal-header", [@html.h1("MoonBit 365")]),
-        @html.div(class="portal-card", card),
+        @html.div(class="portal-card gate-card", card),
       ]),
     ],
   )

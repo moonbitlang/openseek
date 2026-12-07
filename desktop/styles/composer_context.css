@@ -1,12 +1,8 @@
 .composer-goal.hidden {
   display: none;
 }
-.composer-goal-text {
+.composer-preview-text {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .composer-goal-action {
   flex: none;

@@ -2125,7 +2125,7 @@ fn office_viewer_toolbar(
           ),
           @html.input(
             input_type=Number,
-            class="office-slide-input",
+            class="office-page-number-input office-slide-input",
             min=1,
             value=current_slide.to_string(),
             on_change=dispatch.map(value => OfficeSlideChanged(value)),

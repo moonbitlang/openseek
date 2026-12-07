@@ -28,7 +28,7 @@ fn pdf_viewer_toolbar(
     ),
     @html.input(
       input_type=Number,
-      class="pdf-page-input",
+      class="office-page-number-input pdf-page-input",
       min=1,
       value=document.page.to_string(),
       on_change=dispatch.map(value => PdfPageChanged(value)),

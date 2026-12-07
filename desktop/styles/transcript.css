@@ -697,13 +697,10 @@
    transcript controls. File links are inline content despite being buttons. */
 .msg-content,
 .msg-content button.file-link,
-.tool-call pre,
-.tool-result pre,
-.tool-call-arguments-friendly,
+.tool-panel,
 .tool-card-chip,
 .tool-call-section:not(:has(*)),
 .tool-call-section > code,
-.tool-diff,
 .user-shell-line,
 .user-shell-output,
 .plan-step .step-title,
@@ -1624,8 +1621,7 @@
   background-image: var(--hover-layer);
 }
 
-.tool-call pre,
-.tool-result pre {
+.tool-panel {
   margin: 6px 0 8px;
   padding: 10px 12px;
   border-radius: var(--radius-surface);
@@ -1633,6 +1629,9 @@
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-relaxed);
+}
+pre.tool-panel,
+.tool-diff {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1703,15 +1702,6 @@
    per object member, decoded strings shown verbatim, and nested collections
    retaining their hierarchy. The exact recorded payload remains in the
    neighboring Original JSON tab for debugging. */
-.tool-call-arguments-friendly {
-  margin: 6px 0 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius-surface);
-  background: var(--color-bg-subtle);
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-relaxed);
-}
 .tool-argument-field {
   margin: 3px 0;
 }
@@ -1738,7 +1728,7 @@
   color: var(--color-text-muted);
   font-style: italic;
 }
-.tool-call .tool-argument-value-block {
+.tool-argument-value-block {
   margin: 4px 0 6px;
   padding: 8px 10px;
   border: 1px solid var(--color-border);
@@ -1824,20 +1814,6 @@
   overflow-wrap: anywhere;
 }
 
-/* A synthesized `edit` / `multi_edit` diff. Same block treatment as the
-   argument and output dumps beside it, since it stands in for one; the marker
-   column is part of the text, so removed and added lines stay distinguishable
-   without relying on color alone. */
-.tool-diff {
-  margin: 6px 0 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius-surface);
-  background: var(--color-bg-subtle);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-relaxed);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .tool-diff .diff-add {
   color: var(--color-success);
 }
