@@ -206,13 +206,13 @@ jobs:
           path: ${{ runner.temp }}/cores
           retention-days: 3
 
-  # The terminal UI kills the engine's whole process tree, which has its own
-  # Windows implementation. Check and test only the openseek_tui packages:
-  # they build against this checkout's openseek, protocol and editor members
-  # like every other workspace member. Formatting, generated interfaces and
-  # the cram suite (POSIX `sh`) stay on the Linux check job.
-  tui-windows:
-    name: openseek_tui (stable, native, windows)
+  # Check and test packages with Windows-specific native code or filesystem/path
+  # behavior (`openseek_tui` kills the engine's process tree with a Windows
+  # implementation; `skill_library` manages local skill paths, locks, and
+  # transactional moves). Formatting, generated interfaces and the cram suite
+  # (POSIX `sh`) stay on the Linux check job.
+  check-windows:
+    name: check (stable, native, windows)
     runs-on: windows-latest
     permissions:
       contents: read
@@ -229,14 +229,15 @@ jobs:
       - name: Set up MoonBit
         uses: ./.github/actions/setup-moonbit
 
-      - name: Check and test the openseek_tui and skill_library packages
+      - name: Check and test Windows-covered packages
         shell: pwsh
         run: |
-          $packages = @(git ls-files -- 'openseek_tui/*moon.pkg' | ForEach-Object { Split-Path -Parent $_ })
-          if ($packages.Count -eq 0) { throw "no openseek_tui packages found" }
-          moon check --target native --deny-warn skill_library @packages
+          $tui_packages = @(git ls-files -- 'openseek_tui/*moon.pkg' | ForEach-Object { Split-Path -Parent $_ })
+          if ($tui_packages.Count -eq 0) { throw "no openseek_tui packages found" }
+          $packages = @('skill_library') + $tui_packages
+          moon check --target native --deny-warn @packages
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          moon test --target native skill_library @packages
+          moon test --target native @packages
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # cmd/viz_app is a separate MoonBit module and owns its browser test runner.
