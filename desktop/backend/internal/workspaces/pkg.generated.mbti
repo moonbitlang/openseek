@@ -16,7 +16,7 @@ pub async fn exclude_from_git(@pathx.Absolute, String) -> Unit
 
 pub fn expanded_path(String) -> @pathx.Absolute raise WorkspaceError
 
-pub fn global_store_root(payload_root? : @pathx.Path) -> @pathx.Absolute?
+pub fn global_store_root() -> @pathx.Absolute? raise WorkspaceError
 
 pub async fn initialize() -> @pathx.Absolute?
 

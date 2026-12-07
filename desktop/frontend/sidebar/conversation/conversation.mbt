@@ -6,9 +6,6 @@ pub(all) enum ConversationSource {
   CloudLive
   CloudArchived
   OpenSeekArchived
-  CodexLive
-  CodexArchived
-  CodexDraft
 }
 
 ///|
@@ -18,9 +15,6 @@ fn ConversationSource::key(self : ConversationSource) -> String {
     CloudArchived => "cloud.archived"
     OpenSeekLive => "openseek.live"
     OpenSeekArchived => "openseek.archived"
-    CodexLive => "codex.live"
-    CodexArchived => "codex.archived"
-    CodexDraft => "codex.draft"
   }
 }
 
@@ -295,7 +289,6 @@ fn Actions::command(
 priv enum MenuKind {
   LiveMenu
   OpenSeekArchivedMenu
-  CodexArchivedMenu
 }
 
 ///|
@@ -304,10 +297,8 @@ fn Input::menu_kind(self : Input) -> MenuKind? {
     return None
   }
   match self.id.source() {
-    OpenSeekLive | CodexLive | CloudLive => Some(LiveMenu)
+    OpenSeekLive | CloudLive => Some(LiveMenu)
     OpenSeekArchived | CloudArchived => Some(OpenSeekArchivedMenu)
-    CodexArchived => Some(CodexArchivedMenu)
-    CodexDraft => None
   }
 }
 
@@ -389,17 +380,6 @@ fn Input::menu_entries_for_kind(
           command: (actions.delete)(self.id),
         }),
       ]
-    CodexArchivedMenu =>
-      [
-        Action({
-          label: ui(locale, RestoreLabel),
-          title: ui(locale, RestoreConversation),
-          icon: Some(@icons.icon(@icons.icon_unarchive)),
-          enabled: true,
-          destructive: false,
-          command: (actions.restore)(self.id),
-        }),
-      ]
   }
 }
 
@@ -475,7 +455,7 @@ fn rename_field(
   rename : Rename,
   actions : Actions,
 ) -> @html.Html {
-  @html.input(
+  @rui.input(
     id=RenameFieldId,
     class="sidebar-label conversation-rename-input",
     value=rename.draft,
@@ -580,7 +560,10 @@ fn Input::pull_request_badge(
       ("unknown", @icons.icon_git_pull_request, ui(locale, PullRequestAttached))
   }
   let badge_children : Array[@html.Html] = [
-    @html.span(class="row-pr-icon \{tone_class}", @icons.icon(image)),
+    @html.span(
+      class="pr-state-icon row-pr-icon \{tone_class}",
+      @icons.icon(image),
+    ),
   ]
   if pr.count > 1 {
     badge_children.push(@html.span(class="row-pr-count", pr.count.to_string()))

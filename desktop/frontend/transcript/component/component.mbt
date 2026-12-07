@@ -4,14 +4,12 @@
 #derive(Eq)
 pub(all) enum Source {
   OpenSeek
-  Codex
 }
 
 ///|
 pub fn Source::wire(self : Source) -> String {
   match self {
     OpenSeek => "openseek"
-    Codex => "codex"
   }
 }
 
@@ -550,15 +548,15 @@ pub fn component(
 }
 
 ///|
-/// Manual popovers need an explicit top-layer transition after Rabbita has
-/// committed their node. Focus the search field in the same command so typing
-/// can begin immediately and blur provides click-away dismissal.
+/// The shell owns dismissal (including click-away and Escape). Use manual mode
+/// before opening RUI's native popover so light-dismiss cannot bypass the shell.
 fn show_empty_project_menu_after_render() -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
       if @dom.document().get_element_by_id(EmptyProjectMenuId).to_option()
         is Some(element) &&
         element.to_html_element() is Some(menu) {
+        menu.set_popover(Some("manual"))
         menu.show_popover()
       }
       if @dom.document().get_element_by_id(EmptyProjectSearchId).to_option()

@@ -30,7 +30,7 @@ test('management dialogs preserve the work surface, draft and browser entry', as
     expect(await page.evaluate(() => history.length)).toBe(entries);
     expect(await originalComposer.evaluate(node => node.isConnected)).toBe(true);
     await dialog(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
-    await expect(page.locator('#management-dialog')).not.toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
     await expect(composer).toHaveValue('Unsent input survives dialogs');
   }
 });
@@ -101,54 +101,20 @@ test('first send promotes an OpenSeek draft in place without adding a history en
   expect(await page.evaluate(() => history.length)).toBe(entries);
 });
 
-test('sending a transferred draft behind Settings promotes its work URL', async ({ page }) => {
+test('chat blank routes remain stable until content exists', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
-  app.codexModels = [{ id: 'gpt-test', displayName: 'Navigation Codex', isDefault: true }];
-  let finishStart; const pendingStart = new Promise(resolve => { finishStart = resolve; });
-  app.mockRpc({
-    'codex.thread.start': (_request, next) => pendingStart.then(() => next()),
-    'codex.thread.read': () => ({ thread: { id: 'codex-thread-e2e', cwd: '/workspace', projectRoot: '/workspace', preview: 'Navigation thread', updatedAt: 2, turns: [] } }),
-    'codex.thread.resume': () => ({ thread: { id: 'codex-thread-e2e', cwd: '/workspace', projectRoot: '/workspace', preview: 'Navigation thread', updatedAt: 2, turns: [] } }),
-  });
-  await app.install(); await app.goto();
-  await page.locator('#task').fill('Transfer this addressed draft'); await expect(page).toHaveURL(/\/chat\/draft\//);
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
-  await page.getByRole('option', { name: 'Navigation Codex', exact: true }).click(); await expect(page).toHaveURL(/\/codex\/draft\//);
-  const entries = await page.evaluate(() => history.length);
-  await page.locator('#send').click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await expect(dialog(page)).toBeVisible();
-  finishStart(); await expect.poll(() => app.requests.some(r => r.method === 'codex.turn.start')).toBe(true);
-  await expect(page).toHaveURL(new RegExp(path('codex/thread/codex-thread-e2e') + '$'));
-  await expect(dialog(page)).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(dialog(page)).not.toBeVisible(); await expect(page.locator('.codex-topbar')).toBeVisible();
-  expect(await page.evaluate(() => history.length)).toBe(entries);
-  await page.reload();
-  await expect(dialog(page)).not.toBeVisible(); await expect(page.locator('.codex-topbar')).toBeVisible();
-  expect(await page.evaluate(() => history.length)).toBe(entries);
-});
-
-test('chat and codex blank routes remain stable until content exists', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.codexModels = [{ id: 'gpt-test', displayName: 'Navigation Codex', isDefault: true }];
   await app.install();
-  for (const engine of ['chat', 'codex']) {
-    await page.goto(path(`${engine}/new`)); await expect(page.locator('#task')).toBeEditable();
-    const entries = await page.evaluate(() => history.length);
-    await page.locator('.workspace-row').hover();
-    const newChat = page.getByRole('button', { name: 'New conversation in this project', exact: true });
-    await newChat.click(); await newChat.click();
-    await expect(page).toHaveURL(new RegExp(path(`${engine}/new`) + '$'));
-    expect(await page.evaluate(() => history.length)).toBe(entries);
-    await page.locator('#task').fill('Local draft'); await expect(page).toHaveURL(new RegExp(`/${engine}/draft/`));
-    const draft = page.url(); await page.locator('#task').fill(''); await expect(page).toHaveURL(draft);
-    if (engine === 'codex') {
-      await page.reload(); await expect(page).toHaveURL(new RegExp(path('codex/new') + '$'));
-    } else {
-      await app.openSession(); await page.goBack(); await expect(page).toHaveURL(draft);
-    }
-    await expect(page.locator('#task')).toHaveValue('');
-  }
+  await page.goto(path('chat/new')); await expect(page.locator('#task')).toBeEditable();
+  const entries = await page.evaluate(() => history.length);
+  await page.locator('.workspace-row').hover();
+  const newChat = page.getByRole('button', { name: 'New conversation in this project', exact: true });
+  await newChat.click(); await newChat.click();
+  await expect(page).toHaveURL(new RegExp(path('chat/new') + '$'));
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+  await page.locator('#task').fill('Local draft'); await expect(page).toHaveURL(/\/chat\/draft\//);
+  const draft = page.url(); await page.locator('#task').fill(''); await expect(page).toHaveURL(draft);
+  await app.openSession(); await page.goBack(); await expect(page).toHaveURL(draft);
+  await expect(page.locator('#task')).toHaveValue('');
 });
 
 test('history restores the project before creating the next conversation', async ({ page }) => {

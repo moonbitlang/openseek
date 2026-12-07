@@ -20,7 +20,6 @@ import {
   "moonbitlang/openseek/agent_tool/multi_edit",
   "moonbitlang/openseek/agent_tool/plan",
   "moonbitlang/openseek/agent_tool/mbtx",
-  "moonbitlang/openseek/agent_tool/remove",
   "moonbitlang/openseek/agent_tool/write",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek/deepseek/client",
@@ -35,7 +34,6 @@ import {
   "moonbitlang/openseek/agent_tool",
   "moonbitlang/openseek/agent_tool/bgjobs",
   "moonbitlang/openseek/agent_tool/job_wait",
-  "moonbitlang/openseek/agent_tool/job_output",
   "moonbitlang/openseek/agent_tool/finish",
   "moonbitlang/core/async/process",
   "moonbitlang/openseek/agent_runtime",
@@ -49,7 +47,6 @@ import {
   "moonbitlang/openseek/agent_tool/write",
   "moonbitlang/openseek/agent_tool/edit",
   "moonbitlang/openseek/agent_tool/multi_edit",
-  "moonbitlang/openseek/agent_tool/remove",
 } for "test"
 
 warnings = "+unnecessary_annotation"

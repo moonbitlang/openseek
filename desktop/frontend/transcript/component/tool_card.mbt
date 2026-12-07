@@ -119,7 +119,7 @@ fn original_json_content(arguments : String) -> @html.Html {
       _ => bounded
     },
   )
-  @html.pre(class="tool-card-original-json", pretty)
+  @html.pre(class="tool-panel tool-card-original-json", pretty)
 }
 
 ///|

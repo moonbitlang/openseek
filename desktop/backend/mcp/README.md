@@ -124,8 +124,7 @@ The backend registers one tool per action alongside the window's browser
 tools: `session_list`, `session_read`, `session_send`, `session_status`, and
 `session_cancel`. They form the `session` group; include `session` in
 `X-SeekMoon-Tool-Groups` if a configured client filters groups. These operate
-on OpenSeek conversations attached to this host, not Codex threads or
-independent CLI processes.
+on OpenSeek conversations attached to this host, not independent CLI processes.
 
 `session_list` takes optional `offset` and `limit`. It returns a flat
 `sessions` array containing only `id`, `title` (or `null`), and `workspace`,
@@ -191,8 +190,8 @@ approval with the destination and message.
 - Deny the card: the target receives nothing and the sender receives
   `rejected`, synchronously or as a background result.
 
-These tools are offered to the OpenSeek engine; Codex-backed chats are not
-message targets for this implementation.
+These tools are offered to the OpenSeek engine for conversations attached to
+this host.
 
 ## Session artifacts
 

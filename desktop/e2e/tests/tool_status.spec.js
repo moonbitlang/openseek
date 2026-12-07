@@ -6,45 +6,6 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('openseek.minimal_transcript', 'false'));
 });
 
-test('Codex partial output and result-only calls retain pending status until completion', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.codexModels = [{
-    id: 'gpt-5.4-codex', displayName: 'GPT-5.4 Codex', isDefault: true,
-    defaultReasoningEffort: 'medium',
-    supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: 'Balanced' }],
-  }];
-  await app.install();
-  await app.goto();
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
-  await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
-  await expect.poll(() => app.requests.some(request => request.method === 'codex.draft.open')).toBe(true);
-  // The model chip updates before the Codex composer replaces SeekMoon's.
-  // Wait for the destination textbox rather than filling the shared old #task.
-  await page.getByRole('textbox', { name: 'Ask Codex to inspect, edit, or explain this workspace.', exact: true }).fill('Check tool status');
-  await page.getByTitle('Send', { exact: true }).click();
-  await expect.poll(() => app.requests.some(request => request.method === 'codex.turn.start')).toBe(true);
-  const turn = { threadId: 'codex-thread-e2e', turnId: 'codex-turn-e2e' };
-  for (const type of ['commandExecution', 'fileChange']) {
-    const item = type === 'commandExecution'
-      ? { type, id: 'command', command: 'moon test', aggregatedOutput: 'Tests still running' }
-      : { type, id: 'change' }; // No recorded arguments: the result owns this status.
-    app.notify('codex.notification', {
-      generation: 1, method: 'item/started',
-      params: { ...turn, item: { ...item, status: 'inProgress' } },
-    });
-    const row = page.locator(type === 'commandExecution' ? '.tool-call-summary' : '.tool-result-summary').last();
-    await expect(row.getByRole('img', { name: 'Tool in progress' })).toBeVisible();
-    await row.click();
-    await expect(page.locator('.tool-result').last()).toContainText(type === 'commandExecution' ? 'Tests still running' : 'inProgress');
-    app.notify('codex.notification', {
-      generation: 1, method: 'item/completed',
-      params: { ...turn, item: { ...item, status: 'completed' } },
-    });
-    await expect(row.getByRole('img', { name: 'Tool succeeded' })).toBeVisible();
-    await expect(row.locator('.tool-status-spinner')).toHaveCount(0);
-  }
-});
-
 test('tool success and failure preserve each call’s selected inputs and independent status', { tag: '@motion' }, async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   const outcomes = [
@@ -69,11 +30,10 @@ test('tool success and failure preserve each call’s selected inputs and indepe
   const calls = page.locator('#transcript details.tool-call');
   await expect(calls).toHaveCount(2);
   await expect(calls.getByRole('img', { name: 'Tool in progress' })).toHaveCount(2);
-  const spinner = calls.first().locator('.tool-status-spinner');
-  expect(await spinner.evaluate(node => node.getAnimations().some(animation =>
-    animation.playState === 'running' && animation.effect.getTiming().iterations === Infinity))).toBe(true);
+  const pending = calls.first().getByRole('img', { name: 'Tool in progress' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(spinner).toHaveCSS('animation-name', 'none');
+  await expect.poll(() => pending.evaluate(node => node.getAnimations({ subtree: true })
+    .some(animation => animation.playState === 'running'))).toBe(false);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   for (const [index, { id, isError, description }] of outcomes.entries()) {

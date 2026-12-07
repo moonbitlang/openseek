@@ -43,7 +43,7 @@ pub fn window_command(on_error~ : @cmd.Emit[String], WindowMsg, is_desktop~ : Bo
 pub(all) enum Effect {
   NotifyError(String)
   BeginEditorNavigation
-  AttachAnnotation(owner~ : @interop.ConversationIdentity, codex~ : Bool, element~ : @protocol.BrowserElement)
+  AttachAnnotation(owner~ : @interop.ConversationIdentity, element~ : @protocol.BrowserElement)
 }
 
 #derive(Eq, @debug.Debug)
@@ -82,13 +82,13 @@ pub fn State::annotation_request(Self) -> String?
 pub fn State::close_tab(Self, Int32) -> (@cmd.Cmd, Self)
 pub fn State::on_preview_msg(Self, @preview.Msg, dark~ : Bool) -> (@cmd.Cmd, Self)
 pub fn State::reassert_visibility(Self, desired? : Int32) -> @cmd.Cmd
-pub fn State::reconcile_annotation(Self, owner~ : @interop.ConversationIdentity, codex~ : Bool, desired? : Int32) -> (@cmd.Cmd, Self)
+pub fn State::reconcile_annotation(Self, owner~ : @interop.ConversationIdentity, desired? : Int32) -> (@cmd.Cmd, Self)
 pub fn State::rect(Self) -> @preview.Rect?
 pub fn State::reset_pane(Self) -> Self
 pub fn State::reset_pane_for_reuse(Self, Int32) -> Self
 pub fn State::shown(Self) -> Int32?
 pub fn State::sync(Self, @cmd.Emit[Msg], Geometry?) -> (@cmd.Cmd, Self)
-pub fn State::update(Self, @cmd.Emit[Msg], Msg, preview~ : @preview.State, active_browser? : Int32, desired? : Int32, is_desktop? : Bool, dark? : Bool, owner? : @interop.ConversationIdentity, codex? : Bool, can_compose? : Bool) -> (@cmd.Cmd, Self, @preview.State, Effect?)
+pub fn State::update(Self, @cmd.Emit[Msg], Msg, preview~ : @preview.State, active_browser? : Int32, desired? : Int32, is_desktop? : Bool, dark? : Bool, owner? : @interop.ConversationIdentity, can_compose? : Bool) -> (@cmd.Cmd, Self, @preview.State, Effect?)
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WindowMsg {

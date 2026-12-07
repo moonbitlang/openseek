@@ -32,8 +32,6 @@ pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] bridge_request(Chan
 
 pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] bridge_request_in_order(ChannelId, @commands.Command[Payload, Reply], Payload, lane? : String) -> Reply
 
-pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] codex_request(ChannelId, @commands.Command[Payload, @protocol.CodexCommandReply[Reply]], Payload) -> Reply
-
 pub fn current_ssh_epoch(ChannelId) -> Int32?
 
 pub async fn[T] in_ordered_lane(String, async () -> T) -> T

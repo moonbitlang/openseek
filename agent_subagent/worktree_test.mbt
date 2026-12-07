@@ -4,11 +4,36 @@
 /// git when it ends, and handed over to the launching session.
 
 ///|
+#cfg(not(platform="windows"))
+async fn remove_repo_fixture(root : String) -> Unit {
+  @fs.remove(root, recursive=true)
+}
+
+///|
+/// Windows Git marks object files read-only. Node's recursive removal clears
+/// that attribute before unlinking; `@fs.remove` fails with Access is denied.
+#cfg(platform="windows")
+async fn remove_repo_fixture(root : String) -> Unit {
+  ignore(
+    @process.run(
+      "node",
+      [
+        "-e", "require('node:fs').rmSync(process.argv[1], {recursive: true})", "--",
+        root,
+      ],
+      accepted_exit_code=code => code == 0,
+    ),
+  )
+}
+
+///|
 /// A fresh store root holding a repository `repo` with `lib/a.txt` and
 /// `other/b.txt` committed; the store's own files are its siblings.
 async fn seeded(group : @async.TaskGroup) -> (String, String) {
   let root = @fs.tmpdir(prefix="openseek-worker-")
-  group.add_defer(() => @fs.remove(root, recursive=true))
+  group.add_defer(() => {
+    @async.protect_from_cancel(() => remove_repo_fixture(root))
+  })
   let repo = "\{root}/repo"
   @fs.mkdir(repo)
   @fs.mkdir("\{repo}/lib")
@@ -20,6 +45,7 @@ async fn seeded(group : @async.TaskGroup) -> (String, String) {
       ["init", "-q"],
       ["config", "user.email", "e2e@test"],
       ["config", "user.name", "e2e"],
+      ["config", "core.autocrlf", "false"],
       ["add", "-A"],
       ["commit", "-q", "-m", "base"],
     ] {
@@ -33,6 +59,7 @@ async fn seeded(group : @async.TaskGroup) -> (String, String) {
 ///|
 /// A worker child that checks it was handed its worktree (as a worktree,
 /// whatever its caller's input said), then runs `edit` in it and reports.
+#cfg(not(platform="windows"))
 fn worker(edit : String) -> String {
   (
     $|case "$line" in *'"mode":"worktree"'*'"worker_root"'*'"base_oid"'*) ;; *) exit 3 ;; esac
@@ -42,6 +69,7 @@ fn worker(edit : String) -> String {
 }
 
 ///|
+#cfg(not(platform="windows"))
 async fn Harness::start_worker(
   self : Harness,
   name : String,
@@ -240,7 +268,24 @@ async test "a worktree git cannot capture is retried, then handed over with its 
 }
 
 ///|
-#cfg(not(platform="windows"))
+fn recovery_launcher(
+  group : @async.TaskGroup,
+  root : String,
+  cwd : String,
+) -> @agent_subagent.Launcher {
+  let scope : @agent_runtime.AgentTaskScope = AgentTaskScope(group)
+  Launcher(
+    scope,
+    runtime=BgJobRuntime(scope),
+    children=ChildSession(root~, parent="p"),
+    program="",
+    args=[],
+    cwd~,
+    result_dir="\{root}/results",
+  )
+}
+
+///|
 async test "a worktree an earlier engine left is handed over, once, with its session" {
   @async.with_task_group(group => {
     let (root, repo) = seeded(group)
@@ -271,17 +316,17 @@ async test "a worktree an earlier engine left is handed over, once, with its ses
       is Ok(theirs) else {
       fail("provision failed")
     }
-    let h = harness(group, "", root~, cwd=repo)
-    guard h.launcher.recover()
+    let launcher = recovery_launcher(group, root, repo)
+    guard launcher.recover()
       is [("p-sr-7", { state: Committed(commit~), name: "fix-lib", .. })] else {
       fail("expected the orphan to be handed over")
     }
     ignore(must_git(repo, ["cherry-pick", commit]))
     assert_eq(@fs.read_text("\{repo}/lib/a.txt"), "ALPHA\n")
     // Reported until the caller says it delivered the report.
-    assert_true(h.launcher.recover() is [("p-sr-7", _)])
-    h.launcher.reported(["p-sr-7"])
-    assert_true(h.launcher.recover() is [])
+    assert_true(launcher.recover() is [("p-sr-7", _)])
+    launcher.reported(["p-sr-7"])
+    assert_true(launcher.recover() is [])
     assert_true(@fs.exists(theirs.entry.worker_root))
   })
 }
@@ -295,69 +340,10 @@ fn nonce_prefix(parent : String) -> String {
 
 ///|
 /// Workers have their own cap below the session's: each builds in its own
-/// worktree. A read-only child still starts when the workers are full.
+/// worktree. Concurrent starts must respect the cap across session claims,
+/// and a read-only child still fits when the workers are full.
 #cfg(not(platform="windows"))
 async test "workers are capped apart from the other subagents" {
-  @async.with_task_group(group => {
-    let (root, repo) = seeded(group)
-    let h = harness(
-      group,
-      "touch \"$RESULT.reading\"; cat > /dev/null",
-      root~,
-      cwd=repo,
-      max_workers=1,
-    )
-    guard h.start_worker("one", ["lib"]) is Started(job_id~, ..) else {
-      fail("the worker did not start")
-    }
-    guard h.start_worker("two", ["other"]) is WorkersBusy(1) else {
-      fail("a second worker started past the cap")
-    }
-    assert_eq(h.launcher.available_workers(), 0)
-    let launch : @protocol.SubagentLaunch = Script(
-      program="finished-script",
-      call=0,
-    )
-    guard h.launcher.start(
-        kind="explore",
-        input={ "query": "q" },
-        label="scout",
-        launch~,
-        validate=accept,
-      )
-      is Started(job_id=scout, ..) else {
-      fail("a read-only child should fit")
-    }
-    h.launcher.close_owner("finished-script")
-    assert_true(
-      h.launcher.start(
-        kind="worker",
-        input={ "task": "t" },
-        label="closed",
-        launch=Script(program="finished-script", call=1),
-        validate=accept,
-        workplace=Worktree({ name: "closed", allowed_paths: ["other"], }),
-      )
-      is Unavailable(_),
-    )
-    ignore(h.runtime.stop(job_id))
-    ignore(h.settled(scout))
-    ignore(h.settled(job_id))
-    // Its slot is back once it has ended.
-    assert_eq(h.launcher.available_workers(), 1)
-    guard h.start_worker("two", ["other"]) is Started(job_id~, ..) else {
-      fail("the freed worker slot was refused")
-    }
-    ignore(h.runtime.stop(job_id))
-    ignore(h.settled(job_id))
-  })
-}
-
-///|
-/// Workers started at once are admitted against the cap at once: claiming
-/// their sessions suspends, and the cap must hold across it.
-#cfg(not(platform="windows"))
-async test "workers started in parallel stay within the cap" {
   @async.with_task_group(group => {
     let (root, repo) = seeded(group)
     let h = harness(
@@ -372,17 +358,23 @@ async test "workers started in parallel stay within the cap" {
       starts.spawn_bg(() => results.push(h.start_worker("one", ["lib"])))
       starts.spawn_bg(() => results.push(h.start_worker("two", ["other"])))
     })
-    let started = results.filter_map(result => {
-      match result {
-        Started(job_id~, ..) => Some(job_id)
-        _ => None
-      }
-    })
-    assert_eq(started.length(), 1)
-    for job_id in started {
-      ignore(h.runtime.stop(job_id))
-      ignore(h.settled(job_id))
+    let job_id = match results {
+      [Started(job_id~, ..), WorkersBusy(1)]
+      | [WorkersBusy(1), Started(job_id~, ..)] => job_id
+      _ => fail("exactly one worker should be admitted")
     }
+    let (scout, _) = h.start()
+    for id in [scout, job_id] {
+      assert_true(h.runtime.stop(id))
+      ignore(h.settled(id))
+    }
+    // Its slot is back once it has ended.
+    assert_eq(h.launcher.available_workers(), 1)
+    guard h.start_worker("two", ["other"]) is Started(job_id~, ..) else {
+      fail("the freed worker slot was refused")
+    }
+    ignore(h.runtime.stop(job_id))
+    ignore(h.settled(job_id))
   })
 }
 
@@ -390,7 +382,6 @@ async test "workers started in parallel stay within the cap" {
 /// A change an earlier engine captured and handed over as it shut down
 /// reached no notice: the next engine reports it, once, while its branch is
 /// still there to take.
-#cfg(not(platform="windows"))
 async test "a change handed over at shutdown is reported until it is taken" {
   @async.with_task_group(group => {
     let (root, repo) = seeded(group)
@@ -415,70 +406,16 @@ async test "a change handed over at shutdown is reported until it is taken" {
       is Ok(released) else {
       fail("hand-off failed")
     }
-    let h = harness(group, "", root~, cwd=repo)
-    guard h.launcher.recover()
-      is [("p-sr-3", { state: Committed(commit~), .. })] else {
+    let launcher = recovery_launcher(group, root, repo)
+    guard launcher.recover() is [("p-sr-3", { state: Committed(commit~), .. })] else {
       fail("expected the unreported change")
     }
     assert_eq(Some(commit), released.commit_oid)
-    h.launcher.reported(["p-sr-3"])
-    assert_true(h.launcher.recover() is [])
+    launcher.reported(["p-sr-3"])
+    assert_true(launcher.recover() is [])
     // Once it is taken and its branch deleted, nothing is left to report.
     ignore(must_git(repo, ["cherry-pick", commit]))
     ignore(must_git(repo, ["branch", "-D", released.branch]))
-    let fresh = harness(group, "", root~, cwd=repo)
-    assert_true(fresh.launcher.recover() is [])
-  })
-}
-
-///|
-/// A start cut short after its reservation is saved (here while the
-/// dependency cache is being copied in) leaves no worker behind: recovery
-/// takes what it forked, and the same slice can start again.
-#cfg(not(platform="windows"))
-async test "a cancelled worker start leaves nothing that blocks a retry" {
-  @async.with_task_group(group => {
-    let (root, repo) = seeded(group)
-    // A dependency cache big enough that copying it is a window to cancel in.
-    for i in 0..<400 {
-      let dir = "\{repo}/.mooncakes/pkg\{i}"
-      @fs.mkdir(dir, recursive=true)
-      @fs.write_text("\{dir}/f.txt", "x", create_mode=CreateOrTruncate)
-    }
-    let h = harness(
-      group,
-      "touch \"$RESULT.reading\"; cat > /dev/null",
-      root~,
-      cwd=repo,
-    )
-    let registry = "\{repo}/.git/openseek/subtasks"
-    let start = group.spawn(() => h.start_worker("fix-lib", ["lib"]))
-    let mut saw_running = false
-    for _ in 0..<2000 {
-      for name in (@fs.readdir(registry) catch { _ => [] }) {
-        let text = @fs.read_text("\{registry}/\{name}") catch { _ => "" }
-        if name.has_suffix(".json") && text.contains("\"Running\"") {
-          saw_running = true
-        }
-      }
-      if saw_running {
-        break
-      }
-      @async.sleep(1)
-    }
-    start.cancel()
-    ignore(start.wait()) catch {
-      _ => ()
-    }
-    // Whether or not the cancel landed before the job registered, what is
-    // left blocks nothing: recovery takes an orphan, and a retry starts.
-    ignore(h.launcher.recover())
-    guard h.start_worker("fix-lib", ["lib"]) is Started(job_id~, ..) else {
-      fail(
-        "the cancelled start still blocks its slice (saw running: \{saw_running})",
-      )
-    }
-    ignore(h.runtime.stop(job_id))
-    ignore(h.settled(job_id))
+    assert_true(recovery_launcher(group, root, repo).recover() is [])
   })
 }

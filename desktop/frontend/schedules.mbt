@@ -219,8 +219,8 @@ fn open_schedules(
   request_schedules(
     dispatch,
     {
-      ..model.with_drawer_closed(),
-      management_dialog: Some(Schedules),
+      ..model.close_sidebar_tool_dialogs().with_drawer_closed(),
+      schedules_dialog_open: true,
       schedules: page,
     },
     List,
@@ -314,8 +314,7 @@ fn update_schedules(
       (@cmd.none, { ..model, schedules: page, })
     }
     Opened(channel, session, result) => {
-      guard model.management_dialog is Some(Schedules) &&
-        model.focused == channel else {
+      guard model.schedules_dialog_open && model.focused == channel else {
         return (@cmd.none, model)
       }
       let items = match result {
@@ -361,7 +360,7 @@ fn update_schedules(
       )
       (
         @cmd.batch([placement_cmd, open_cmd]),
-        { ..opened, management_dialog: None, },
+        { ..opened, schedules_dialog_open: false, },
       )
     }
     Poll => {
@@ -485,8 +484,7 @@ fn update_schedules(
       )
     }
     LogLoaded(channel, path, result) => {
-      guard model.management_dialog is Some(Schedules) &&
-        model.focused == channel else {
+      guard model.schedules_dialog_open && model.focused == channel else {
         return (@cmd.none, model)
       }
       match result {
@@ -575,7 +573,7 @@ fn Model::scheduled_session_read_only(
 
 ///|
 fn Model::wants_schedule_updates(self : Model) -> Bool {
-  self.management_dialog is Some(Schedules) ||
+  self.schedules_dialog_open ||
   (
     self.screen is Chat &&
     self.active_conversation() is Some(conv) &&

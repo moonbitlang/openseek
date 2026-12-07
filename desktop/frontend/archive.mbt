@@ -516,13 +516,13 @@ fn delete_modal(
       ),
       @html.div(message),
       @rui.dialog_footer([
-        @html.button(
-          class="button secondary",
+        @rui.button(
+          variant=Outline,
           on_click=dispatch(CancelDeleteSession),
           shell_text(locale, CancelLabel),
         ),
-        @html.button(
-          class="button danger",
+        @rui.button(
+          variant=Destructive,
           disabled=!enabled,
           on_click=dispatch(ConfirmDeleteSession),
           shell_text(locale, DeletePermanently),

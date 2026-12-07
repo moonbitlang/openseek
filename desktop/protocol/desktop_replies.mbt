@@ -1023,10 +1023,7 @@ pub impl FromJson for WorkspacesReply with fn from_json(json, path) {
 ///|
 /// One worktree as ops report it: the registry entry plus its derived checkout
 /// path and whether that directory still exists on disk. `sessions` are the
-/// OpenSeek conversations bound to it; a Codex-owned worktree names its one
-/// `codex_thread` instead and has no members. A row with neither is tolerated
-/// only for hand-edited registries and is never claimed by either
-/// conversation source.
+/// OpenSeek conversations bound to it.
 #derive(Debug, Eq)
 pub(all) struct WorktreeInfo {
   name : String
@@ -1035,7 +1032,6 @@ pub(all) struct WorktreeInfo {
   branch : String?
   base : String
   sessions : Array[String]
-  codex_thread : String?
   path : String
   present : Bool
 }
@@ -1053,16 +1049,9 @@ pub impl FromJson for WorktreeInfo with fn from_json(json, path) {
   }
   let base = object.required_string("base")
   let sessions = object.required_string_array("sessions")
-  let codex_thread = object.optional_string("codex_thread")
-  if !sessions.is_empty() && codex_thread is Some(_) {
-    raise JsonDecodeError(
-      (path, "worktree cannot belong to both sessions and codex_thread"),
-    )
-  }
-  let object = JsonObject::of(fields, path)
   let checkout_path = object.required_string("path")
   let present = object.required_bool("present")
-  { name, branch, base, sessions, codex_thread, path: checkout_path, present, }
+  { name, branch, base, sessions, path: checkout_path, present, }
 }
 
 ///|
@@ -1076,9 +1065,6 @@ pub impl ToJson for WorktreeInfo with fn to_json(self) {
   }
   if self.branch is Some(branch) {
     fields["branch"] = Json(branch)
-  }
-  if self.codex_thread is Some(thread_id) {
-    fields["codex_thread"] = Json(thread_id)
   }
   Json(fields)
 }

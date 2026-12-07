@@ -7,6 +7,7 @@ import {
   "moonbitlang/openseek/agent_session/store",
   "moonbitlang/openseek/agent_skill",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/deepseek/client",
 }
 
 // Values
@@ -28,6 +29,8 @@ pub async fn random_salt() -> String
 
 pub async fn remove_scratch_lab(String) -> Unit
 
+pub async fn resolve_chat_runtime(@argparse.Matches, @store.SessionModel?) -> ResolvedChatRuntime
+
 pub async fn resolved_session_id(@argparse.Matches) -> @agent_session.SessionId?
 
 pub async fn self_executable() -> String
@@ -43,9 +46,20 @@ pub fn workflow_launch(String) -> (String, Array[String])
 // Errors
 
 // Types and methods
+pub struct ResolvedChatRuntime {
+  model : @deepseek.Model
+  thinking : @deepseek.ThinkingMode
+  reasoning_effort : String?
+  api_url : String?
+  api_key : String
+  auth : @client.AuthSource?
+}
+pub fn ResolvedChatRuntime::session_model(Self) -> @store.SessionModel
+
 type SessionWriter
 pub fn SessionWriter::SessionWriter(@store.SessionStore, @agent_session.SessionId, @store.SessionModel, @store.SessionModel?) -> Self
 pub async fn SessionWriter::append(Self, @agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session
+pub fn SessionWriter::set_model(Self, @store.SessionModel) -> Unit
 
 // Type aliases
 

@@ -68,8 +68,9 @@ fn market_card(
   } else if installed {
     @html.span(class="skill-operation", ui(locale, InstalledLabel))
   } else {
-    @html.button(
-      class="button secondary skill-action",
+    @rui.button(
+      variant=Outline,
+      class="skill-action",
       on_click=emit(Install(item)),
       ui(locale, Install),
     )
@@ -100,14 +101,14 @@ fn filter_control(
     (WithUpdates, "updates", UpdateAvailable),
   ]
   let options = choices.map(choice => {
-    @select_control.ViewOption(value=choice.1, label=ui(locale, choice.2))
+    @select.ViewOption(value=choice.1, label=ui(locale, choice.2))
   })
   let selected = choices
     .iter()
     .find_first(choice => choice.0 == state.filter)
     .unwrap().1
   let label = ui(locale, Status)
-  @select_control.Control(
+  @select.Control(
     id="skills-status-filter",
     groups=[{ label, options, }],
     selected~,
@@ -181,12 +182,12 @@ fn list_page(
       style=["flex-wrap:wrap;gap:var(--space-4);padding:0"],
       tabs,
     ),
-    @html.div(
-      class="search-field field-surface",
+    @rui.input_group(
+      class="search-field",
       attrs=@html.Attrs::build().data_set("focus-owner", ""),
       [
-        icon(icon_search),
-        @html.input(
+        @rui.input_group_addon(for_="skills-search", icon(icon_search)),
+        @rui.input_group_input(
           input_type=@html.InputType::Search,
           value=state.query,
           placeholder=ui(locale, Search),
@@ -301,8 +302,9 @@ fn list_page(
     [
       @html.div(class="skills-context", [
         selector,
-        @html.button(
-          class="button skills-refresh",
+        @rui.button(
+          variant=Ghost,
+          class="skills-refresh",
           disabled=catalog_loading || !input.available(),
           on_click=emit(RefreshCatalog),
           ui(locale, if catalog_loading { Refreshing } else { Refresh }),
@@ -321,8 +323,8 @@ fn list_page(
           },
           if !state.query.is_blank() ||
             (!discover && !(state.filter is AllSkills)) {
-            @html.button(
-              class="button",
+            @rui.button(
+              variant=Ghost,
               on_click=emit(ClearFilters),
               ui(locale, Clear),
             )

@@ -111,8 +111,8 @@ pub fn view(
         )
       }
       controls.push(
-        @html.button(
-          class="button",
+        @rui.button(
+          variant=Secondary,
           disabled=busy,
           on_click=emit(Connect(row.id)),
           if row.connected || row.error is Some(_) {
@@ -138,8 +138,8 @@ pub fn view(
       )
       if row.connected || row.error is Some(_) {
         controls.push(
-          @html.button(
-            class="button secondary",
+          @rui.button(
+            variant=Secondary,
             disabled=busy,
             on_click=emit(Disconnect(row.id)),
             text(
@@ -233,8 +233,7 @@ pub fn view(
             } else {
               @html.nothing
             },
-            @html.a(
-              class="button",
+            @ui.button_link(
               href=authorization.url,
               target=Blank,
               rel="noopener noreferrer",
@@ -247,8 +246,8 @@ pub fn view(
                 ja="認証ページを開く",
               ),
             ),
-            @html.button(
-              class="button secondary",
+            @rui.button(
+              variant=Secondary,
               on_click=emit(Cancel),
               text(
                 locale,
@@ -284,28 +283,19 @@ pub fn view(
       _ => ()
     }
   }
-  @ui.form_section(
-    icon=@icons.icon_plug,
-    if cloud {
-      "Cloud MCP"
-    } else {
-      "MCP"
-    },
-    rows,
-    actions=[
-      @html.button(
-        class="button",
-        disabled=busy,
-        on_click=emit(Refresh),
-        text(
-          locale,
-          en="Refresh",
-          es="Actualizar",
-          zh="刷新",
-          tw="重新整理",
-          ja="更新",
-        ),
+  @ui.form_section(if cloud { "Cloud MCP" } else { "MCP" }, rows, actions=[
+    @rui.button(
+      variant=Secondary,
+      disabled=busy,
+      on_click=emit(Refresh),
+      text(
+        locale,
+        en="Refresh",
+        es="Actualizar",
+        zh="刷新",
+        tw="重新整理",
+        ja="更新",
       ),
-    ],
-  )
+    ),
+  ])
 }

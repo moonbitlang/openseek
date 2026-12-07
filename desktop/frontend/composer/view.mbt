@@ -17,14 +17,13 @@ fn ActionButton::render(
   self : ActionButton,
 ) -> @html.Html {
   ignore(locale)
-  @html.button(
+  @ui.icon_button(
+    self.title,
+    self.content,
     id=self.id,
     class=self.class_name,
-    type_="button",
-    title=self.title,
     disabled=self.disabled,
     on_click=self.command,
-    self.content,
   )
 }
 
@@ -49,11 +48,11 @@ pub(all) struct ModelGroup {
 ///|
 /// Convert at the package boundary; callers never depend on select-control
 /// representation and the composer contract remains plain comparable data.
-fn ModelGroup::select_group(self : ModelGroup) -> @select_control.Group {
+fn ModelGroup::select_group(self : ModelGroup) -> @select.Group {
   {
     label: self.label,
     options: self.options.map(option => {
-      @select_control.ViewOption(value=option.value, label=option.label)
+      @select.ViewOption(value=option.value, label=option.label)
     }),
   }
 }
@@ -71,15 +70,14 @@ pub(all) struct ModelSelect {
 }
 
 ///|
-fn ModelSelect::render(
-  locale~ : @i18n.Locale = English,
+fn ModelSelect::picker(
+  locale~ : @i18n.Locale,
   self : ModelSelect,
   identity : Identity,
   draft : Draft,
   action_emit : @cmd.Emit[Action],
-) -> @html.Html {
-  ignore(locale)
-  @select_control.Control(
+) -> @select.Control {
+  @select.Control(
     id=self.id,
     groups=self.groups.map(group => group.select_group()),
     selected=self.selected,
@@ -91,7 +89,7 @@ fn ModelSelect::render(
     title=self.title,
     aria_label=ui(locale, ModelLabel),
     presentation=Composer(@icons.icon(@icons.icon_sparkle), false),
-  ).render()
+  )
 }
 
 ///|
@@ -109,20 +107,19 @@ pub(all) struct ReasoningSelect {
 }
 
 ///|
-fn ReasoningSelect::render(
-  locale~ : @i18n.Locale = English,
+fn ReasoningSelect::picker(
+  locale~ : @i18n.Locale,
   self : ReasoningSelect,
   identity : Identity,
   action_emit : @cmd.Emit[Action],
-) -> @html.Html {
-  ignore(locale)
-  @select_control.Control(
+) -> @select.Control {
+  @select.Control(
     id=self.id,
     groups=[
       {
         label: ui(locale, ReasoningEffort),
         options: self.options.map(option => {
-          @select_control.ViewOption(value=option.value, label=option.label)
+          @select.ViewOption(value=option.value, label=option.label)
         }),
       },
     ],
@@ -135,7 +132,7 @@ fn ReasoningSelect::render(
     title=self.title,
     aria_label=ui(locale, ReasoningEffort),
     presentation=Composer(@icons.icon(@icons.icon_lightbulb), true),
-  ).render()
+  )
 }
 
 ///|
@@ -181,21 +178,11 @@ fn WorktreeControl::render(
   action_emit : @cmd.Emit[Action],
 ) -> @html.Html {
   ignore(locale)
-  let (class_name, label, title) = match self.choice {
-    LocalCheckout =>
-      ("composer-worktree", ui(locale, LocalLabel), ui(locale, LocalHint))
-    FreshWorktree =>
-      (
-        "composer-worktree on",
-        ui(locale, WorktreeLabel),
-        ui(locale, WorktreeHint),
-      )
+  let (active, label, title) = match self.choice {
+    LocalCheckout => (false, ui(locale, LocalLabel), ui(locale, LocalHint))
+    FreshWorktree => (true, ui(locale, WorktreeLabel), ui(locale, WorktreeHint))
     BoundWorktree(name) =>
-      (
-        "composer-worktree on",
-        name,
-        dynamic_text(locale, DWorktree(name.to_string())),
-      )
+      (true, name, dynamic_text(locale, DWorktree(name.to_string())))
   }
   let glyph = if self.choice is LocalCheckout {
     @icons.icon(@icons.icon_repo)
@@ -204,26 +191,31 @@ fn WorktreeControl::render(
   }
   let body = [glyph, @html.span(label)]
   if self.enabled && !(self.choice is BoundWorktree(_)) {
-    @html.button(
-      class=class_name,
-      type_="button",
+    @ui.ghost_control(
+      active~,
+      class="composer-worktree",
       title~,
       on_click=action_emit(WorktreeModeToggled(identity~)),
       body,
     )
   } else {
+    let class_name = if active {
+      "ghost-control composer-worktree on"
+    } else {
+      "ghost-control composer-worktree"
+    }
     @html.span(class=class_name, title~, body)
   }
 }
 
 ///|
 /// The approval mode applies to the conversation's next engine start.
-fn ApprovalSelect::render(
-  locale~ : @i18n.Locale = English,
+fn ApprovalSelect::picker(
+  locale~ : @i18n.Locale,
   self : ApprovalSelect,
   identity : Identity,
   action_emit : @cmd.Emit[Action],
-) -> @html.Html {
+) -> @select.Control {
   let modes : Array[(@protocol.OpenSeekApproval, UiMessage, UiMessage)] = [
     (ApprovalAsk, RequestApproval, RequestApprovalDescription),
     (ApprovalReview, AutoReviewLabel, AutoReviewDescription),
@@ -239,13 +231,13 @@ fn ApprovalSelect::render(
       }
     }
   }
-  @select_control.Control(
+  @select.Control(
     id="openseek-approval-picker",
     groups=[
       {
         label: ui(locale, ApprovalMode),
         options: modes.map(mode => {
-          @select_control.ViewOption(
+          @select.ViewOption(
             value=mode.0.wire(),
             label=ui(locale, mode.1),
             description=ui(locale, mode.2),
@@ -268,7 +260,7 @@ fn ApprovalSelect::render(
     aria_label=ui(locale, ApprovalMode),
     heading=ui(locale, ApprovalMode),
     presentation=Composer(@html.text(""), false),
-  ).render()
+  )
 }
 
 ///|
@@ -493,20 +485,6 @@ fn ContextComponent::render(
       )
     ApprovalRequest(approval) =>
       Some(approval.render(locale~, identity, action_emit))
-    CodexRequests(requests~) => {
-      // A resolved sibling must not replace a surviving request's focused
-      // control. The response token identifies one request lifetime, even
-      // when app-server later reuses its JSON-RPC request id.
-      let rendered : Map[String, @html.Html] = Map([])
-      for request in requests {
-        rendered[request.request_key] = request.render(
-          locale~,
-          identity,
-          action_emit,
-        )
-      }
-      Some(@html.div(class="codex-pending", rendered))
-    }
     PendingSteerPanel(items~) => {
       let rows : Map[String, @html.Html] = Map([])
       for item in items {
@@ -518,7 +496,10 @@ fn ContextComponent::render(
                 class="pending-steer-icon",
                 @icons.icon(@icons.icon_indent),
               ),
-              @html.span(class="pending-steer-text", item.content),
+              @html.span(
+                class="composer-preview-text ellipsis-label pending-steer-text",
+                item.content,
+              ),
               @html.span(class="pending-steer-state", ui(locale, SteerLabel)),
             ]),
             @html.div(
@@ -619,7 +600,10 @@ fn ContextComponent::render(
                   class="queued-input-icon",
                   @icons.icon(@icons.icon_indent),
                 ),
-                @html.span(class="queued-input-text", item.content),
+                @html.span(
+                  class="composer-preview-text ellipsis-label queued-input-text",
+                  item.content,
+                ),
                 ..trailing,
               ],
             ),
@@ -725,99 +709,6 @@ fn ContextComponent::render(
 }
 
 ///|
-fn @protocol.CodexPermissionMode::title(
-  locale~ : @i18n.Locale = English,
-  self : @protocol.CodexPermissionMode,
-) -> String {
-  match self {
-    @protocol.RequestApproval => ui(locale, RequestApproval)
-    @protocol.AutoReview => ui(locale, ApproveForMe)
-    @protocol.FullAccess => ui(locale, FullAccess)
-  }
-}
-
-///|
-fn @protocol.CodexPermissionMode::description(
-  locale~ : @i18n.Locale = English,
-  self : @protocol.CodexPermissionMode,
-) -> String {
-  match self {
-    @protocol.RequestApproval => ui(locale, AskDescription)
-    @protocol.AutoReview => ui(locale, ReviewDescription)
-    @protocol.FullAccess => ui(locale, FullAccessDescription)
-  }
-}
-
-///|
-/// Codex's approval mode menu, the same headed select as OpenSeek's. Full
-/// access is the last row and keeps its danger tone; choosing it still goes
-/// through the owner's confirmation before it takes effect.
-fn PermissionControl::render(
-  locale~ : @i18n.Locale = English,
-  self : PermissionControl,
-  identity : Identity,
-  action_emit : @cmd.Emit[Action],
-) -> @html.Html {
-  let modes : Array[@protocol.CodexPermissionMode] = [
-    @protocol.RequestApproval,
-    @protocol.AutoReview,
-    @protocol.FullAccess,
-  ]
-  let wire = (mode : @protocol.CodexPermissionMode) => {
-    match mode {
-      @protocol.RequestApproval => "requestApproval"
-      @protocol.AutoReview => "autoReview"
-      @protocol.FullAccess => "fullAccess"
-    }
-  }
-  let control = @select_control.Control(
-    id="codex-permission-picker",
-    groups=[
-      {
-        label: ui(locale, PermissionQuestion),
-        options: modes.map(mode => {
-          @select_control.ViewOption(
-            value=wire(mode),
-            label=mode.title(locale~),
-            description=mode.description(locale~),
-          )
-        }),
-      },
-    ],
-    selected=wire(self.mode),
-    disabled=!self.enabled,
-    open=self.open,
-    toggle=action_emit(PermissionMenuToggled(identity~)),
-    dismiss=action_emit(PermissionMenuDismissed(identity~)),
-    // The menu offers exactly the wire values above.
-    change=action_emit.map(value => {
-      let mode = match value {
-        "requestApproval" => @protocol.RequestApproval
-        "autoReview" => @protocol.AutoReview
-        _ => @protocol.FullAccess
-      }
-      PermissionSelected(identity~, mode~)
-    }),
-    title=if self.enabled {
-      ui(locale, PermissionHint)
-    } else {
-      ui(locale, PermissionLocked)
-    },
-    aria_label=ui(locale, ApprovalMode),
-    heading=ui(locale, PermissionQuestion),
-    presentation=Composer(@html.text(""), false),
-  )
-  @html.div(
-    class=if self.mode is @protocol.FullAccess {
-      "codex-permission-control danger"
-    } else {
-      "codex-permission-control"
-    },
-    [control.render()],
-  )
-}
-
-///|
 fn StatusComponent::render(
   locale~ : @i18n.Locale = English,
   self : StatusComponent,
@@ -828,9 +719,9 @@ fn StatusComponent::render(
   ignore(locale)
   match self {
     ModelStatus(control) =>
-      control.render(locale~, identity, draft, action_emit)
-    ReasoningStatus(control) => control.render(locale~, identity, action_emit)
-    PermissionStatus(control) => control.render(locale~, identity, action_emit)
+      control.picker(locale~, identity, draft, action_emit).render()
+    ReasoningStatus(control) =>
+      control.picker(locale~, identity, action_emit).render()
     GitStatus(control) =>
       control.presentation.render(
         locale~,
@@ -838,7 +729,8 @@ fn StatusComponent::render(
         toggle=action_emit(GitDetailsToggled(identity~)),
       )
     WorktreeStatus(control) => control.render(locale~, identity, action_emit)
-    ApprovalStatus(toggle) => toggle.render(locale~, identity, action_emit)
+    ApprovalStatus(control) =>
+      control.picker(locale~, identity, action_emit).render()
   }
 }
 
@@ -894,14 +786,13 @@ pub fn worktree_archive_dialog(
         @html.form(
           method_="dialog",
           @rui.dialog_footer([
-            @html.button(
-              class="button secondary",
+            @rui.button(
+              variant=Outline,
               type_="submit",
               ui(locale, KeepWorking),
             ),
-            @html.button(
-              class="button primary",
-              type_="button",
+            @rui.button(
+              variant=Default,
               on_click=self.confirm,
               ui(locale, DiscardAndArchive),
             ),
@@ -1222,6 +1113,7 @@ priv struct KeyboardActions {
   navigate : (Int32) -> @cmd.Cmd
   // Present while the arrow keys may recall an earlier prompt.
   history : ((Int32) -> @cmd.Cmd)?
+  complete : @cmd.Cmd
   accept : @cmd.Cmd
   dismiss : @cmd.Cmd
   submit : @cmd.Cmd
@@ -1243,7 +1135,7 @@ fn KeyboardActions::attrs(self : KeyboardActions) -> @html.Attrs {
         }
         "Tab" => {
           event.prevent_default()
-          self.accept
+          self.complete
         }
         "Enter" =>
           if is_submit_shortcut(event) {

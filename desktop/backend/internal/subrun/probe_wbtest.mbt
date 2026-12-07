@@ -4,7 +4,10 @@
 ///|
 /// Where a store rooted at `root` keeps `session`'s record, as a plain path:
 /// the probe reads paths, the store's layout is `@session_record`'s to say.
-fn record_path_of(root : String, session : String) -> String {
+fn record_path_of(
+  root : String,
+  session : String,
+) -> String raise @pathx.ResolveError {
   @session_record.record_path(@pathx.Path(root).resolve(), session).to_string()
 }
 

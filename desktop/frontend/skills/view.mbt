@@ -65,11 +65,9 @@ fn detail_page(
   emit : @cmd.Emit[Msg],
   menu : @html.Html,
 ) -> @html.Html {
-  guard input.available() else {
-    return @html.div(class="skills-empty", ui(locale, LibraryUnavailable))
-  }
-  match state.preview {
-    Closed => @html.nothing
+  guard input.available() else { return @html.nothing }
+  match state.preview_for(input.library) {
+    Empty => @html.nothing
     Loading(target~, ..) =>
       detail_shell(
         locale~,
@@ -80,7 +78,7 @@ fn detail_page(
         emit,
         menu,
       )
-    Ready(target~, content~, ..) =>
+    Ready(target~, content~) =>
       detail_shell(
         locale~,
         target,
@@ -90,7 +88,7 @@ fn detail_page(
         emit,
         menu,
       )
-    Failed(target~, message~, ..) =>
+    Failed(target~, message~) =>
       detail_shell(
         locale~,
         target,
@@ -169,8 +167,9 @@ fn detail_shell(
       @html.span(class="skill-file-name", "SKILL.md"),
       match state.preview {
         Ready(content~, ..) =>
-          @html.button(
-            class="button secondary skill-copy-button",
+          @rui.button(
+            variant=Outline,
+            class="skill-copy-button",
             attrs=@html.Attrs::build().aria_label(ui(locale, CopyDocument)),
             on_click=copy_content(content),
             ui(locale, Copy),
@@ -225,8 +224,8 @@ fn detail_action(
   match target {
     Market(item) => {
       let pending = state.pending_action(input.library, item.identity())
-      @html.button(
-        class="button primary skill-action",
+      @rui.button(
+        class="skill-action",
         disabled=pending is Some(_),
         on_click=emit(Install(item)),
         if pending is Some(action) {
@@ -308,33 +307,47 @@ fn Library::source(self : Library) -> @source_selector.Source {
 ///|
 /// Each library keeps its identity even while unavailable.
 fn library_select(
-  locale : @i18n.Locale,
-  input : Input,
+  locale : @rabbita.Val[@i18n.Locale],
+  input : @rabbita.Val[Input],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  let selector : @source_selector.Input = {
-    label: ui(locale, Library),
-    selected: input.library.source(),
-    choices: input.choices.map(choice => {
-      source: choice.library.source(),
-      label: choice.label(locale),
-      title: None,
-      disabled: !choice.available,
-    }),
-  }
-  selector.render(
+  let selector : @rabbita.Val[@source_selector.Input?] = input.map2(locale, (
+    input,
+    locale,
+  ) => {
+    Some({
+      label: ui(locale, Library),
+      selected: input.library.source(),
+      choices: input.choices.map(choice => {
+        source: choice.library.source(),
+        label: choice.label(locale),
+        title: None,
+        disabled: !choice.available,
+      }),
+    })
+  })
+  // The Cloud option looks the same across account changes. Resolve it
+  // against the live choices rather than keeping a rendered access token.
+  let (_, choose) = @rabbita.create_state_with_input(
+    input~,
+    init=(_, _) => ((), @cmd.none),
+    update=(_, input, source, _) => {
+      let choice = input.choices
+        .iter()
+        .find_first(choice => {
+          choice.available && choice.library.source() == source
+        })
+      let command = choice.map_or(@cmd.none, choice => {
+        emit(SelectLibrary(choice.library))
+      })
+      ((), command)
+    },
+  )
+  @source_selector.component(
+    selector,
     id="skills-library",
     class="skills-library-select",
-    @cmd.Emit(source => {
-      if input.choices
-        .iter()
-        .find_first(choice => choice.library.source() == source)
-        is Some(choice) {
-        emit(SelectLibrary(choice.library))
-      } else {
-        @cmd.none
-      }
-    }),
+    choose,
   )
 }
 

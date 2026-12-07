@@ -415,6 +415,7 @@ fn Model::balance_notice(self : Model) -> @composer.ContextComponent? {
 fn api_balance_row(
   dispatch : @cmd.Emit[Msg],
   model : ApiSettingsInput,
+  secondary_variant~ : @rui.ButtonVariant,
 ) -> @html.Html {
   let locale = model.locale
   let state = model.balance
@@ -460,9 +461,8 @@ fn api_balance_row(
         attrs=@html.Attrs::build().role("status"),
         text,
       ),
-      @html.button(
-        class="button secondary",
-        type_="button",
+      @rui.button(
+        variant=secondary_variant,
         disabled=state.loading(),
         on_click=dispatch(RefreshApiBalance),
         if state.loading() {

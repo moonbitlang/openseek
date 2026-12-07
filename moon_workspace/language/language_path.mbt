@@ -13,6 +13,7 @@ priv struct LanguageRoot {
 priv struct LanguagePath {
   root : LanguageRoot
   file : @pathx.Absolute
+  workspace_relative : @pathx.Relative?
 }
 
 ///|
@@ -72,16 +73,14 @@ async fn LanguageRoot::authorize(
 /// Keep existing workspace command arguments relative; standard-library
 /// queries use a canonical absolute target with the same project cwd.
 fn LanguagePath::cli_path(self : LanguagePath) -> String {
-  self.file
-  .relative_to(root=self.root.physical)
-  .map_or(self.file.to_string(), relative => relative.0)
+  self.workspace_relative.map_or(self.file.to_string(), relative => relative.0)
 }
 
 ///|
 fn LanguagePath::source_file(self : LanguagePath) -> @pathx.Absolute {
-  self.file
-  .relative_to(root=self.root.physical)
-  .map_or(self.file, relative => self.root.lexical.join(relative))
+  self.workspace_relative.map_or(self.file, relative => {
+    self.root.lexical.join(relative)
+  })
 }
 
 ///|
@@ -102,12 +101,16 @@ async fn LanguagePath::resolve(
     guard file.relative_to(root=stdlib) is Some(relative) && !relative.is_root() else {
       raise PathOutsideRoot
     }
-    return { root, file, }
+    return {
+      root,
+      file,
+      workspace_relative: file.relative_to(root=root.physical),
+    }
   }
-  guard @pathx.Path(path).to_absolute() is None else {
+  guard @pathx.Path(path).to_relative() is Some(relative) else {
     raise InvalidRequest("path must be relative to root")
   }
-  let relative = @pathx.Relative(path).normalize()
+  let relative = relative.normalize()
   guard !relative.is_root() else {
     raise InvalidRequest("path must name a file below root")
   }
@@ -118,5 +121,5 @@ async fn LanguagePath::resolve(
     !relative.is_root() else {
     raise PathOutsideRoot
   }
-  { root, file, }
+  { root, file, workspace_relative: Some(relative), }
 }

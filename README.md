@@ -181,11 +181,11 @@ tree (`run`/`serve`/`mcp`/`sessions`). The interactive terminal
 UI is the separate `openseek_tui` binary, its own module in
 [`openseek_tui/`](openseek_tui/README.md). `openseek run` parses arguments and
 runs the agent package. The agent sends DeepSeek native function tools and
-supports eleven local tools: `mbtx` — both the scripting surface and the
+supports built-in local tools: `mbtx` — both the scripting surface and the
 command runner, spawning processes through the shell-free
 `moonbitlang/async/shell` API, with
 `job_output` and `job_stop` watching anything it detaches as a background job —
-plus `edit`, `multi_edit`, `write`, `remove`, `plan`, `goal`, and
+plus `edit`, `multi_edit`, `write`, `plan`, `goal`, and
 `finish`. There is no shell tool, so no command ever goes through a shell.
 
 To run it on your own project without installing anything, `moonx` fetches the
@@ -350,7 +350,7 @@ tool. This keeps the surface small; revisit if a concrete need appears.
 ## Skills
 
 Reusable markdown playbooks the agent loads on demand. A skill is a
-`<name>.md` file or a `<name>/SKILL.md` directory layout with optional
+`<name>/SKILL.md` directory layout with optional
 `name:`/`description:` frontmatter. Libraries are merged in order: any
 `--skills-dir` given, the global one (`~/.openseek/skills`, or
 `--global-skills-dir`), and the workspace one (`.openseek/skills`), each
@@ -358,7 +358,7 @@ shadowing same-named skills of the ones before it. The system prompt lists each
 skill's name, description, and file path; the agent reads the file before
 applying it. See `agent_skill/README.mbt.md`.
 
-A `<name>/SKILL.md` skill can bring MCP servers in an `mcp.json` beside it, in
+A skill can bring MCP servers in an `mcp.json` beside its `SKILL.md`, in
 the shape `--mcp-config` reads. Skill configurations have these rules:
 
 - Its entries expand variables from the engine's environment, with

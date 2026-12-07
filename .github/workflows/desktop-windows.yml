@@ -53,11 +53,14 @@ jobs:
         with:
           arch: x64
 
-      - name: Test release and packaging scripts
-        run: node --test desktop/scripts/release.test.mjs desktop/package/notarization.test.mjs desktop/package/windows/installer.test.mjs
-
       - name: Set up MoonBit
         uses: ./.github/actions/setup-moonbit
+
+      - name: Install NSIS for installer tests
+        run: choco install nsis --version=3.12.0 --yes --no-progress
+
+      - name: Test release and packaging scripts
+        run: node --test desktop/scripts/release.test.mjs desktop/package/notarization.test.mjs desktop/package/windows/installer.test.mjs
 
       - name: Set up Proton runtime
         uses: ./.github/actions/setup-proton

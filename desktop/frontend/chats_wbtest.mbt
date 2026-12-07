@@ -8,7 +8,6 @@ fn Model::archive_groups_for_test(
     self.focused,
     self.is_desktop,
     self.console.roster,
-    self.codex.archived_catalog(),
     cloud_rows,
     self.locale,
   )
@@ -81,42 +80,6 @@ test "Chats exclude retired local history and user named workspaces remain proje
   // page.
   assert_true(model.archive_groups_for_test().is_empty())
   assert_true(model.account is None)
-}
-
-///|
-test "managed Codex chats are excluded from Chat and Work lists" {
-  let root = @interop.ChannelId::Local.test_resource("/app-data/workspaces")
-  let managed = @interop.ChannelId::Local.test_resource(
-    "/app-data/workspaces/codex-chat",
-  )
-  let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [managed],
-    chat_root: Some(Ok(root)),
-  })
-  let model = {
-    ..model,
-    screen: Codex,
-    sidebar_mode: ChatMode,
-    conversations: [],
-    codex: @codex.State::from_thread_snapshot({
-      "thread": {
-        "id": "local-codex",
-        "name": "Existing Codex chat",
-        "cwd": managed.path,
-        "projectRoot": managed.path,
-        "turns": [],
-      },
-    }),
-  }
-  let input = model.sidebar_component_input()
-  for sections in [input.chat_sections, input.work_sections] {
-    for section in sections {
-      assert_false(
-        section.entries.any(entry => entry is @section.Conversation(_)),
-      )
-    }
-  }
 }
 
 ///|
@@ -290,27 +253,6 @@ test "Host catalogs retain project history and exclude retired standalone histor
     is [{ kind: Project(_), rows: [{ id, .. }], }] &&
     id.conversation() == archived.id,
   )
-}
-
-///|
-test "navigation does not restore retired standalone Codex conversations" {
-  let channel = @interop.ChannelId::Local
-  let root = channel.test_resource("/app-data/workspaces")
-  let old = channel.test_resource("/app-data/workspaces/old")
-  let model = {
-    ..test_model().with_dev(dev => { ..dev, chat_root: Some(Ok(root)), }),
-    screen: Codex,
-    codex: @codex.State::from_thread_snapshot({
-      "thread": {
-        "id": "retired-codex",
-        "cwd": old.path,
-        "projectRoot": old.path,
-        "turns": [],
-      },
-    }),
-  }
-  let (_, unavailable) = update(test_dispatch(), ToggleSidebar, model)
-  assert_true(unavailable.navigation.phase is Missing)
 }
 
 ///|

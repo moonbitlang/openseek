@@ -4,15 +4,9 @@ async test "PTC real script edits and receives reply without deadlock" {
     @async.with_task_group(group => {
       @fs.write_text("\{ws}/note.txt", "old\n")
       let state = @agent_tool.FileStateMap()
-      state.record_created(
-        "\{ws}/note.txt",
-        @agent_tool.content_digest("old\n"),
-      )
       let definitions = [
-        state.serialize(@edit.definition(workspace_root=ws, file_state=state)),
-        state.serialize(
-          @multi_edit.definition(workspace_root=ws, file_state=state),
-        ),
+        state.serialize(@edit.definition(workspace_root=ws)),
+        state.serialize(@multi_edit.definition(workspace_root=ws)),
       ]
       let service = @ptc.Service::start(group, Tools(definitions))
       let tool = @mbtx.definition(
@@ -48,12 +42,6 @@ async test "PTC real script edits and receives reply without deadlock" {
       assert_false(output.is_error, msg=output.content)
       assert_true(output.content.contains("reply received"))
       assert_eq(@fs.read_text("\{ws}/note.txt"), "final\n")
-      assert_true(
-        state.created_and_unchanged(
-          "\{ws}/note.txt",
-          @agent_tool.content_digest("final\n"),
-        ),
-      )
       assert_true(
         output.data
         is Some(
@@ -250,7 +238,7 @@ async test "explicit PTC without a session service is an error" {
 }
 
 ///|
-async test "PTC write and remove preserve existing permissions and deletion approval" {
+async test "PTC write preserves existing permissions and scope restrictions" {
   @vfs.with_tmpdir(ws => {
     @vfs.with_tmpdir(outside_root => {
       @vfs.FileSystem({
@@ -262,25 +250,9 @@ async test "PTC write and remove preserve existing permissions and deletion appr
           "allowed",
         ])
         let state = @agent_tool.FileStateMap()
-        let asked : Array[String] = []
         let tools = @agent_tool.Tools([
           state.serialize(
-            @write.definition(
-              workspace_root=ws,
-              file_state=state,
-              write_scope=scope,
-            ),
-          ),
-          @remove.definition(
-            workspace_root=ws,
-            file_state=state,
-            write_scope=scope,
-            approval=ApprovalChannel(ask => {
-              asked.push(ask.tool_name)
-              @async.sleep(1100)
-              state.with_access(() => ())
-              AllowedOnce
-            }),
+            @write.definition(workspace_root=ws, write_scope=scope),
           ),
         ])
         let service = @ptc.Service::start(group, tools, call_timeout_ms=1000)
@@ -298,10 +270,6 @@ async test "PTC write and remove preserve existing permissions and deletion appr
               #|fn main {
               #|  let made = @tools.call("write", { "path": "allowed/new.txt", "content": "created" })
               #|  if made.is_error { fail(made.content) }
-              #|  for path in ["allowed/new.txt", "allowed/existing.txt"] {
-              #|    let removed = @tools.call("remove", { "path": path, "reason": "cleanup" })
-              #|    if removed.is_error { fail(removed.content) }
-              #|  }
               #|  let outside = @tools.call("write", { "path": "outside.txt", "content": "blocked" })
               #|  if !outside.is_error { fail("scope restriction lifted") }
               #|  let source = @tools.call("write", { "path": "allowed/source.mbt", "content": "fn f() -> Int { 2 }" })
@@ -318,95 +286,12 @@ async test "PTC write and remove preserve existing permissions and deletion appr
         })
         assert_false(out.is_error, msg=out.content)
         assert_true(out.content.contains("PTC permissions preserved"))
-        assert_eq(asked, ["remove"])
-        assert_false(@fs.exists("\{ws}/allowed/new.txt"))
-        assert_false(@fs.exists("\{ws}/allowed/existing.txt"))
+        assert_eq(@fs.read_text("\{ws}/allowed/new.txt"), "created")
         assert_false(@fs.exists("\{ws}/outside.txt"))
         assert_false(@fs.exists("\{outside_root}/forbidden.txt"))
         assert_eq(
           @fs.read_text("\{ws}/allowed/source.mbt"),
           "fn f() -> Int { 1 }",
-        )
-      })
-    })
-  })
-}
-
-///|
-async test "PTC write and remove approve individual scope escapes without lifting the script policy" {
-  @vfs.with_tmpdir(ws => {
-    @vfs.with_tmpdir(outside_root => {
-      @async.with_task_group(group => {
-        let scope = @write_scope.WriteScope::create(root=ws, allowed_paths=[
-          "allowed",
-        ])
-        let state = @agent_tool.FileStateMap()
-        let asked : Array[String] = []
-        let approval = @agent_runtime.ApprovalChannel(ask => {
-          asked.push(ask.tool_name)
-          // Human-paced waits are not the ordinary PTC execution deadline.
-          @async.sleep(100)
-          // Approval must not hold the file-operation gate.
-          state.with_access(() => ())
-          AllowedOnce
-        })
-        let tools = @agent_tool.Tools([
-          @write.definition(
-            workspace_root=ws,
-            file_state=state,
-            write_scope=scope,
-            approval~,
-          ),
-          @remove.definition(
-            workspace_root=ws,
-            file_state=state,
-            write_scope=scope,
-            approval~,
-          ),
-        ])
-        let service = @ptc.Service::start(group, tools, call_timeout_ms=20)
-        let tool = @mbtx.definition(
-          workspace_root=ws,
-          file_state=state,
-          program_service=service,
-        )
-        let out = @async.with_timeout(30000, () => {
-          dispatch(tool, {
-            "source": (
-              #|---
-              #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async", "moonbitlang/core/async/fs" }
-              #|---
-              #|fn main {
-              #|  let made = @tools.call("write", { "path": "outside.txt", "content": "created" })
-              #|  if made.is_error { fail(made.content) }
-              #|  let removed = @tools.call("remove", { "path": "outside.txt", "reason": "cleanup" })
-              #|  if removed.is_error { fail(removed.content) }
-              #|  let denied = try {
-              #|    @fs.write_text("OUTSIDE_ROOT/forbidden.txt", "no", create_mode=CreateNew)
-              #|    false
-              #|  } catch { _ => true }
-              #|  if !denied { fail("tool approval lifted the script policy") }
-              #|  println("approved operations completed")
-              #|}
-            ).replace_all(old="OUTSIDE_ROOT", new=outside_root),
-          })
-        })
-        assert_false(out.is_error, msg=out.content)
-        assert_true(out.content.contains("approved operations completed"))
-        assert_eq(asked, ["write", "remove"])
-        assert_false(@fs.exists("\{ws}/outside.txt"))
-        assert_false(@fs.exists("\{outside_root}/forbidden.txt"))
-        assert_true(
-          out.data
-          is Some(
-            {
-              "ptc_calls": [
-                { "name": "write", "status": "done", .. },
-                { "name": "remove", "status": "done", .. },
-              ],
-              ..
-            },
-          ),
         )
       })
     })

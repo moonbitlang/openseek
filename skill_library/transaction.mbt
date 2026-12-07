@@ -147,23 +147,21 @@ fn SkillLibrary::disabled(self : SkillLibrary) -> SkillLibrary {
 }
 
 ///|
-async fn SkillLibrary::has_directory_skill(
-  self : SkillLibrary,
-  id : String,
-) -> Bool {
-  @fs.exists(self.root.join(Path(id)).join(Path(SkillFile)).to_string())
+fn SkillLibrary::skill_file(self : SkillLibrary, id : String) -> String {
+  self.root.join(Path(id)).join(Path(SkillFile)).to_string()
 }
 
 ///|
-async fn SkillLibrary::has_flat_skill(self : SkillLibrary, id : String) -> Bool {
-  (@fs.kind(self.flat(id)) is Regular) catch {
-    _ => false
+async fn path_exists_under(path : String, id~ : String) -> Bool {
+  @fs.exists(path) catch {
+    @os_error.OsError(NotFound | NotDirectory, ..) => false
+    error => raise SkillsError("cannot inspect skill \{id}: \{error}")
   }
 }
 
 ///|
-async fn SkillLibrary::contains(self : SkillLibrary, id : String) -> Bool {
-  self.has_directory_skill(id) || self.has_flat_skill(id)
+async fn SkillLibrary::has_skill(self : SkillLibrary, id : String) -> Bool {
+  path_exists_under(self.skill_file(id), id~)
 }
 
 ///|
@@ -175,7 +173,7 @@ async fn SkillLibrary::locate(
   id : String,
 ) -> SkillLocation {
   let disabled = self.disabled()
-  guard disabled.contains(id) else { return { library: self, enabled: true, } }
+  guard disabled.has_skill(id) else { return { library: self, enabled: true, } }
   { library: disabled, enabled: false, }
 }
 
@@ -188,11 +186,6 @@ async fn SkillLibrary::recover_all(self : SkillLibrary) -> Unit {
 ///|
 fn SkillLibrary::target(self : SkillLibrary, id : String) -> String {
   self.child(id)
-}
-
-///|
-fn SkillLibrary::flat(self : SkillLibrary, id : String) -> String {
-  self.child("\{id}.md")
 }
 
 ///|

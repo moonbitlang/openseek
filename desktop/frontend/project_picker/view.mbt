@@ -233,28 +233,29 @@ fn path_editor(
   } else {
     base_attrs
   }
-  @html.div(class="picker-path-editor input-surface", [
-    @html.span(
-      class="picker-path-editor-icon",
-      attrs=@html.Attrs::build().aria_hidden("true"),
+  @rui.input_group(class="picker-path-editor", [
+    @rui.input_group_addon(
+      for_=PathInputId,
       @icons.icon(@icons.icon_folder_opened),
     ),
-    @html.input(
+    @rui.input_group_input(
       input_type=@html.InputType::Text,
       value~,
-      class="field-surface",
       autofocus=true,
       placeholder=ui(locale, EnterFolderPath),
       on_input=emit.map(next => PathChanged(next)),
       attrs=input_attrs,
     ),
-    @html.button(
-      class="picker-path-editor-cancel",
-      type_="button",
-      title=ui(locale, CancelPathEditing),
-      on_click=emit(CancelPathEdit),
-      attrs=@html.Attrs::build().aria_label(ui(locale, CancelPathEditing)),
-      @icons.icon(@icons.icon_close),
+    @rui.input_group_addon(
+      align=InputInlineEnd,
+      @html.button(
+        class="picker-path-editor-cancel",
+        type_="button",
+        title=ui(locale, CancelPathEditing),
+        on_click=emit(CancelPathEdit),
+        attrs=@html.Attrs::build().aria_label(ui(locale, CancelPathEditing)),
+        @icons.icon(@icons.icon_close),
+      ),
     ),
   ])
 }
@@ -269,10 +270,9 @@ fn new_folder_row(
   let valid = !name.trim().is_empty()
   @html.div(class="picker-create-row", [
     @html.span(class="picker-create-icon", @icons.icon(@icons.icon_folder)),
-    @html.input(
+    @rui.input(
       input_type=@html.InputType::Text,
       value=name,
-      class="field-surface",
       autofocus=true,
       placeholder=ui(locale, NewFolderName),
       on_input=emit.map(value => NewFolderNameChanged(value)),
@@ -354,15 +354,12 @@ fn picker_footer(
   @rui.dialog_footer(class="picker-footer", [
     current_location(locale~, picker),
     @html.div(class="picker-actions", [
-      @html.button(
-        class="button secondary",
-        type_="button",
+      @rui.button(
+        variant=Outline,
         on_click=@dialog.close("project-picker-dialog"),
         ui(locale, CancelLabel),
       ),
-      @html.button(
-        class="button primary",
-        type_="button",
+      @rui.button(
         disabled=!can_confirm,
         on_click=emit(Confirm),
         ui(locale, AddProjectLabel),

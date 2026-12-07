@@ -8,9 +8,8 @@ import {
 
 import {
   "moonbitlang/core/async",
-  "openseek_desktop/backend/internal/fsx",
+  "moonbitlang/core/env",
   "openseek_desktop/backend/internal/processx",
-  "openseek_desktop/backend/internal/search",
 } for "wbtest"
 
 supported_targets = "+native"

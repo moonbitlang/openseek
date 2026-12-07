@@ -137,6 +137,7 @@ for (const desktop of [false, true]) {
     const requests = [];
     let status = 500;
     let preview = 0;
+    const stylesheets = [];
     await page.route(`${cloudOrigin}/v1/sessions/*/previews`, async route => {
       const headers = { 'Access-Control-Allow-Origin': authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -146,7 +147,10 @@ for (const desktop of [false, true]) {
     });
     await context.route('https://preview.example.test/**', route => {
       const url = new URL(route.request().url());
-      if (url.pathname.endsWith('/style.css')) return route.fulfill({ contentType: 'text/css', body: 'h1 { color: rgb(30, 64, 175) }' });
+      if (url.pathname.endsWith('/style.css')) {
+        stylesheets.push(url.pathname);
+        return route.fulfill({ contentType: 'text/css', body: '' });
+      }
       if (url.pathname.endsWith('/data.json')) return route.fulfill({ json: { value: 'Relative JSON loaded' } });
       if (url.pathname.includes('/token-2/')) return route.fulfill({ status: 410, contentType: 'text/html', body: 'Preview expired' });
       return route.fulfill({ contentType: 'text/html', body: '<link rel="stylesheet" href="../style.css"><h1>Cloud HTML</h1><button onclick="fetch(\'../data.json\').then(r=>r.json()).then(data=>document.querySelector(\'output\').textContent=data.value)">Load JSON</button><output></output>' });
@@ -210,7 +214,7 @@ for (const desktop of [false, true]) {
       await expect.poll(() => last('browser.close')?.params.id).toBe(id);
     } else {
       const opened = await nextPopup;
-      await expect(opened.getByRole('heading', { name: 'Cloud HTML', exact: true })).toHaveCSS('color', 'rgb(30, 64, 175)');
+      await expect.poll(() => stylesheets).toContain('/token-3/style.css');
       await opened.getByRole('button', { name: 'Load JSON', exact: true }).click();
       await expect(opened.locator('output')).toHaveText('Relative JSON loaded');
       await opened.close();

@@ -2,15 +2,13 @@
 pub const RestartDialogId : String = "update-restart-dialog"
 
 ///|
-/// Settings row controls for self-update: status text, a download's progress,
-/// the restart button once a release is staged, or the accent Update button a
-/// failed download restored — on the left, the Check button on the right.
 pub fn State::settings_controls(
   self : State,
   dispatch : @cmd.Emit[Msg],
   locale~ : @i18n.Locale = English,
 ) -> Array[@html.Html] {
   let controls : Array[@html.Html] = []
+  let actions : Array[@html.Html] = []
   match self {
     Unknown => ()
     Checking =>
@@ -26,9 +24,8 @@ pub fn State::settings_controls(
       )
     Available(version~, installable~) =>
       if installable {
-        controls.push(
-          @html.button(
-            class="button primary",
+        actions.push(
+          @rui.button(
             on_click=dispatch(ActionClicked),
             @settings.text(locale, UpdateTo(version)),
           ),
@@ -40,9 +37,10 @@ pub fn State::settings_controls(
             @settings.text(locale, CannotInstallUpdate(version)),
           ),
         )
-        controls.push(
-          @html.a(
-            class="button secondary setting-link",
+        actions.push(
+          @ui.button_link(
+            variant=Secondary,
+            class="setting-link",
             href=@downloads.ReleasesUrl,
             escape=true,
             target=Blank,
@@ -55,9 +53,8 @@ pub fn State::settings_controls(
       if message is Some(notice) {
         controls.push(@html.span(class="update-status", notice))
       }
-      controls.push(
-        @html.button(
-          class="button primary",
+      actions.push(
+        @rui.button(
           on_click=dispatch(ActionClicked),
           @settings.text(locale, DownloadUpdate(version)),
         ),
@@ -65,9 +62,8 @@ pub fn State::settings_controls(
     }
     Ready(version~) =>
       // The release is staged; this button is the restart the flow waits for.
-      controls.push(
-        @html.button(
-          class="button primary",
+      actions.push(
+        @rui.button(
           on_click=dispatch(ActionClicked),
           @settings.text(locale, RestartToInstall(version)),
         ),
@@ -75,11 +71,8 @@ pub fn State::settings_controls(
     ConfirmingRestart(version~) =>
       // The interrupt modal is up over this row; keep the button visible
       // behind it so the row does not blink while the user decides.
-      controls.push(
-        @html.button(
-          class="button primary",
-          @settings.text(locale, RestartToInstall(version)),
-        ),
+      actions.push(
+        @rui.button(@settings.text(locale, RestartToInstall(version))),
       )
     Downloading(version~, progress~) => {
       let (fill_class, fill_style) = match progress.percentage() {
@@ -112,14 +105,21 @@ pub fn State::settings_controls(
     CheckFailed(message~) =>
       controls.push(@html.span(class="update-status update-error", message))
   }
-  controls.push(
-    @html.button(
-      class="button secondary",
-      disabled=self is (Checking | Downloading(..) | Ready(..) | Restarting(..)),
-      on_click=dispatch(CheckRequested),
-      @settings.text(locale, CheckUpdates),
-    ),
-  )
+  if !(self
+    is (Available(installable=true, ..)
+    | ManualUpdate(..)
+    | Ready(..)
+    | ConfirmingRestart(..))) {
+    actions.push(
+      @rui.button(
+        variant=Secondary,
+        disabled=self is (Checking | Downloading(..) | Restarting(..)),
+        on_click=dispatch(CheckRequested),
+        @settings.text(locale, CheckUpdates),
+      ),
+    )
+  }
+  controls.push(@html.div(class="settings-update-actions", actions))
   controls
 }
 
@@ -149,13 +149,12 @@ pub fn State::confirm_restart_modal(
         ),
         @html.div(text(locale, InterruptForUpdate)),
         @rui.dialog_footer([
-          @html.button(
-            class="button secondary",
+          @rui.button(
+            variant=Outline,
             on_click=@dialog.close(RestartDialogId),
             text(locale, KeepWorking),
           ),
-          @html.button(
-            class="button primary",
+          @rui.button(
             on_click=dispatch(ConfirmRestart),
             text(locale, RestartNow),
           ),

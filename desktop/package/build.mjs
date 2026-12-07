@@ -134,7 +134,7 @@ const WebArchives = {
 };
 
 const UiFontArchives = [
-  ["google-sans", "5.3.2", "b48b54bd077e5e9cdebbd5898c0e038e825cee78f54d68a2ff1730a4c2c871cf"],
+  ["google-sans-flex", "5.3.2", "375b7ad901e7d73317ffe6943644aa59b1123d2a45334c4ef6b1fb2acfd39d0b"],
   ["noto-sans-sc", "5.3.1", "95a11c5bbacd9995d94fc8cf964ee687307aacf20957ca6a4a16077519388163"],
 ].map(([name, version, sha]) => {
   const path = `@fontsource-variable/${name}`;
@@ -292,17 +292,19 @@ class Build {
     // web() minifies the browser bundle with the same verified binary.
     this.esbuildBinary = esbuildBinary;
 
-    // The weights and Unicode ranges come from Fontsource's CSS; emit only
-    // the WOFF2 subsets it references, alongside the other staged fonts.
-    const uiFontAliases = UiFontArchives.map(({ path }) =>
-      `--alias:${path}=${join(work, path, "index.css")}`);
+    // Keep package imports out of app.css so dev can load its source directly;
+    // both hosts use this font bundle with Fontsource's weights and Unicode ranges.
+    const uiFontsEntry = join(work, "ui-fonts.css");
+    await writeFile(uiFontsEntry, UiFontArchives.map(({ path }) =>
+      `@import "./${path}/index.css";`).join("\n"));
     for (const [entry, name] of [
+      [uiFontsEntry, "ui-fonts.css"],
       [join(this.desktop, "app.css"), "app.css"],
       [join(this.desktop, "frontend/build/viewer.css"), "viewer.css"],
     ]) {
       await this.commandRun(esbuildBinary, [entry, "--bundle", "--external:*.ttf",
         "--loader:.woff2=file", "--asset-names=fonts/ui/[name]-[hash]",
-        "--loader:.png=dataurl", ...uiFontAliases, `--outfile=${join(output, name)}`]);
+        "--loader:.png=dataurl", `--outfile=${join(output, name)}`]);
     }
     const fontLicenses = join(output, "fonts", "LICENSES");
     await mkdir(fontLicenses, { recursive: true });
@@ -318,7 +320,9 @@ class Build {
     }
     await cp(join(this.officeViewerSource(), "public", "licenses"),
       join(output, "licenses/office-viewer"), { recursive: true });
-    await cp(join(this.desktop, "vendor/katex"), join(output, "vendor/katex"), { recursive: true });
+    await mkdir(join(output, "vendor/katex"), { recursive: true });
+    await cp(join(work, "katex/dist/katex.min.css"), join(output, "vendor/katex/katex.min.css"));
+    await cp(join(work, "katex/LICENSE"), join(output, "vendor/katex/LICENSE"));
     const katexFonts = join(work, "katex/dist/fonts");
     await cp(katexFonts, join(output, "vendor/katex/fonts"), {
       recursive: true,
@@ -416,7 +420,7 @@ class Build {
 
   async sharedWeb(output) {
     const generated = join(this.webTarget, "web");
-    for (const name of ["app.css", "viewer.css", "xterm.js", "xterm.css", "relative-time.js", "relative-time.LICENSE", "snapdom.js", "snapdom.LICENSE", "page-thumbnails.js", "page-thumbnails.css"]) {
+    for (const name of ["app.css", "ui-fonts.css", "viewer.css", "xterm.js", "xterm.css", "relative-time.js", "relative-time.LICENSE", "snapdom.js", "snapdom.LICENSE", "page-thumbnails.js", "page-thumbnails.css"]) {
       await cp(join(generated, name), join(output, name));
     }
     await cp(join(this.repo, "editor/viewer/browser/view/codicon/codicon.ttf"), join(output, "codicon.ttf"));

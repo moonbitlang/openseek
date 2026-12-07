@@ -128,17 +128,20 @@ test "a development bundle keeps its own state directory" {
 async test "an explicit state directory wins over the bundle's name" {
   runtime_env_test_lock.acquire()
   defer runtime_env_test_lock.release()
+  let root = @fs.tmpdir(prefix="openseek-runtime-test-")
+  defer @fs.remove(root, recursive=true)
+  let profile = @pathx.Path(root).join("seekmoon-profile")
+  assert_true(profile.is_host_absolute())
   let previous = @sys.get_env_var("SEEKMOON_STATE_DIR")
-  @sys.set_env_var("SEEKMOON_STATE_DIR", "/tmp/seekmoon-profile")
+  @sys.set_env_var("SEEKMOON_STATE_DIR", profile.to_string())
   defer restore_env("SEEKMOON_STATE_DIR", previous)
-  let executable = "/Applications/SeekMoon.app/Contents/MacOS/seekmoon"
-  guard app_runtime_dir(executable) is Some(dir) else {
-    fail("an explicit state directory must be honoured")
-  }
-  assert_eq(dir.to_string(), "/tmp/seekmoon-profile")
+  let executable = @pathx.Path(root).join(
+    "SeekMoon.app/Contents/MacOS/seekmoon",
+  )
+  assert_eq(app_runtime_dir(executable.to_string()), Some(profile.normalize()))
   // A blank value is not a directory: the bundle's own profile still applies.
   @sys.set_env_var("SEEKMOON_STATE_DIR", "   ")
-  guard app_runtime_dir(executable) is Some(dir) else {
+  guard app_runtime_dir(executable.to_string()) is Some(dir) else {
     fail("the bundle profile must still resolve")
   }
   assert_true(dir.to_string().has_suffix("SeekMoon"))

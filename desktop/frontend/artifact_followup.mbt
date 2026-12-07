@@ -128,13 +128,13 @@ fn artifact_followup_contents(
       None => @html.nothing
     },
     @rui.dialog_footer([
-      @html.button(
-        class="button secondary",
+      @rui.button(
+        variant=Outline,
         on_click=@dialog.close("artifact-followup-dialog"),
         shell_text(locale, CancelLabel),
       ),
-      @html.button(
-        class="button primary",
+      @rui.button(
+        variant=Default,
         on_click=dispatch(ArtifactFollowupConfirmed),
         disabled=model.artifact_followup_target(followup.slot) !=
           Some(followup.identity),

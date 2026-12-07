@@ -1,9 +1,9 @@
 import {
   "openseek_desktop/backend/internal/browser_signin",
-  "moonbitlang/async",
-  "moonbitlang/async/fs",
-  "moonbitlang/async/http",
-  "moonbitlang/async/websocket",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/websocket",
   "moonbitlang/moonback",
   "moonbitlang/moonback/middlewares/unstable_static",
   "tonyfettes/xlog",
@@ -14,6 +14,18 @@ warnings = "+missing_doc+test_unqualified_package+unnecessary_annotation+unneces
 supported_targets = "+native"
 
 import {
-  "moonbitlang/async/aqueue",
-  "moonbitlang/async/socket",
+  "moonbitlang/core/async/aqueue",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/json",
 } for "test"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/aqueue",
+    "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/http",
+    "moonbitlang/core/async/socket",
+    "moonbitlang/core/async/websocket",
+  ],
+)

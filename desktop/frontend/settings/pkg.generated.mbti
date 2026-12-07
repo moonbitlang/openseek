@@ -26,7 +26,6 @@ pub(all) enum Message {
   Status
   Account
   SignOut
-  SignOutDescription
   Devices
   DeviceOffline
   RemoveDevice
@@ -37,17 +36,9 @@ pub(all) enum Message {
   LoadingDevices
   SignIn
   SignInChatGPT
-  CodexAccountDescription
-  SignInPage
   Open
   CancelSignIn
   FinishSignIn
-  Configuration
-  OpenConfig
-  ConfigDescription
-  RemoteCodex
-  RefreshAccount
-  RemoteCodexDescription
   LocalApiFallback
   OpenLocalApiSettings
   LocalApiFallbackDescription
@@ -59,7 +50,6 @@ pub(all) enum Message {
   PushNotifications
   PushNotificationsDescription
   PushNotificationsBlocked
-  PushNotificationsNeedInstall
   SendTestNotification
   TestNotificationSent
   PreferencesReadFailed(String)
@@ -81,12 +71,20 @@ pub(all) enum Message {
   UpToDate
   DeepseekHint
   MoonBit365Hint
+  OpenAIOAuthHint
   GlmHint
   OpenRouterHint
   CustomHint
   DeepseekStepOne
   MoonBit365StepOne
   MoonBit365StepTwo
+  OpenAIOAuthAccountDescription
+  OpenAIOAuthSignedOut
+  OpenAIOAuthCallbackPlaceholder
+  OpenAIOAuthSubmitCallback
+  OpenAIOAuthNoModels
+  OpenAIOAuthRetryModels
+  OpenAIOAuthModelsMissingNotice
   CreateKey
   DeepseekPasteKey
   GlmStepOne
@@ -97,7 +95,6 @@ pub(all) enum Message {
   EnterEndpoint
   OptionalEndpointKey
   OwnProviderDescription
-  MoonBit365ProviderDescription
   DeepseekKeysLink
   GlmKeysLink
   ApiEndpoint
@@ -149,14 +146,25 @@ pub(all) enum Message {
   Settings
   Preferences
   General
-  Connections
-  SystemSettings
+  Appearance
+  Remote
+  Data
+  AccountTitle
+  AccountDescription
+  SignedIn
+  UpdatesDiagnostics
+  ThemeTypography
+  WorkspaceLayout
+  ApiModels
+  AgentBehavior
+  Privacy
   RemoteAccessSignInRequired
   SshHosts
   Interface
   TranscriptView
   TranscriptViewDescription
   SidebarLayout
+  SidebarLayoutDescription
   ProjectOverview
   ProjectFocus
   RecentConversations
@@ -185,22 +193,19 @@ pub(all) enum Message {
   RightSidebar
   BottomPanel
   FileTreeDescription
-  Diagnostics
   FpsOverlay
   On
   Off
   FpsDescription
   RemoteAccess
-  Updates
+  AppUpdates
   CheckUpdates
   LoadingSettings
-  RuntimeSettings
   DeepseekKey
   GlmKey
   OpenRouterKey
   CustomEndpoint
-  DesktopAppVersion(String)
-  EngineVersion
+  AppEngineVersions(String, String)
   LanguageStorageFailed(String)
   NoCustomModels
   ModelId
@@ -217,6 +222,7 @@ pub(all) enum Message {
   DeleteModel
   ModelDeletedNotice
   ModelNotOnEndpointNotice
+  ModelNotOnProviderNotice
   ModelNotOnEndpointLabel
   CustomModelsMissingNotice
 }

@@ -15,22 +15,8 @@ test "session ids that could escape their root are refused" {
   assert_false(@session_store.safe_session_id("../escape"))
 }
 
-// Tests for the lookups that search the registered stores. They redirect
-// HOME, which decides where the workspace registry lives, so they take one
-// lock rather than racing each other's environment.
-
-///|
-#cfg(not(platform="windows"))
-let store_env_test_lock : @async.Mutex = Mutex()
-
-///|
-/// Mark the platform-gated test alias as used: this binding is `_`-prefixed
-/// (never warned about) and its body is never evaluated.
-let _unused_test_imports : Unit = ignore(@sys.get_env_var)
-
 ///|
 /// Whether a lookup refused with the store's own error instead of answering.
-#cfg(not(platform="windows"))
 async fn lookup_refused(lookup : async () -> Unit) -> Bool {
   lookup() catch {
     @session_store.StoreError(message) =>
@@ -45,22 +31,20 @@ async fn lookup_refused(lookup : async () -> Unit) -> Bool {
 /// is an answer callers act on — a run is refused, a worktree is skipped, an
 /// id is treated as free. Only a record that is not there may give it. A
 /// store that is a regular file is as absent as a missing one (ENOTDIR); a
-/// record name longer than a filesystem allows (ENAMETOOLONG) and a record
-/// that is a symlink to itself (ELOOP) could not be inspected at all, and
-/// neither needs permission bits to reproduce.
-#cfg(not(platform="windows"))
+/// record name longer than a filesystem allows (ENAMETOOLONG) and, on
+/// POSIX, a record that is a symlink to itself (ELOOP) cannot be inspected.
 async test "a session lookup raises when a store cannot be inspected" {
-  store_env_test_lock.acquire()
-  defer store_env_test_lock.release()
-  let dir = @fs.tmpdir(prefix="openseek-session-lookup-")
+  let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-session-lookup-"))
   defer @fs.remove(dir, recursive=true)
   let root : @pathx.Path = Path(dir)
-  let previous_home = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.join("home").to_string())
+  let windows = @async.platform is Windows
+  let variable = if windows { "USERPROFILE" } else { "HOME" }
+  let previous_home = @sys.get_env_var(variable)
+  @sys.set_env_var(variable, root.join("home").to_string())
   defer (if previous_home is Some(value) {
-    @sys.set_env_var("HOME", value)
+    @sys.set_env_var(variable, value)
   } else {
-    @sys.unset_env_var("HOME")
+    @sys.unset_env_var(variable)
   })
   // The first store is a file where a directory belongs; the second holds
   // the record. The lookup has to pass the first to find it.
@@ -93,12 +77,14 @@ async test "a session lookup raises when a store cannot be inspected" {
   assert_true(
     lookup_refused(() => ignore(@session_store.archived_root_of(overlong))),
   )
-  let cycle = sessions.join("cycle")
-  @fs.symlink(cycle.to_string(), target=cycle.to_string())
-  assert_true(
-    lookup_refused(() => ignore(@session_store.workspace_of("cycle"))),
-  )
-  assert_true(
-    lookup_refused(() => ignore(@session_store.live_root_of("cycle"))),
-  )
+  if !windows {
+    let cycle = sessions.join("cycle")
+    @fs.symlink(cycle.to_string(), target=cycle.to_string())
+    assert_true(
+      lookup_refused(() => ignore(@session_store.workspace_of("cycle"))),
+    )
+    assert_true(
+      lookup_refused(() => ignore(@session_store.live_root_of("cycle"))),
+    )
+  }
 }

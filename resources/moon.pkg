@@ -2,7 +2,7 @@ import {
   "moonbitlang/openseek/env" @exe,
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
 }
 
 supported_targets = "+native+wasm"

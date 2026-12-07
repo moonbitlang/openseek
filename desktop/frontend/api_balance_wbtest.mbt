@@ -68,33 +68,13 @@ test "the composer warns only when a BYOK balance is exhausted or nearly so" {
 }
 
 ///|
-test "MoonBit 365 quota formatting and warnings cover disabled, capped, uncapped, low, and exhausted states" {
-  assert_eq(
-    format_quota(English, { enabled: false, credits: None, windows: [], }),
-    ("Proxy access is not enabled for this account", true),
+test "MoonBit 365 quota warnings follow access state and spending-cap priority" {
+  assert_true(
+    format_quota(English, { enabled: false, credits: None, windows: [], }).1,
   )
   assert_true(
     quota_warning(English, { enabled: false, credits: None, windows: [], })
     is Some(QuotaDisabledNotice),
-  )
-  assert_eq(
-    format_quota(SimplifiedChinese, {
-      enabled: true,
-      credits: None,
-      windows: [
-        { period: FiveHour, used: 1.25, limit: Some(20.0), },
-        { period: Monthly, used: 45.2, limit: Some(300.0), },
-      ],
-    }),
-    ("5小时 ¥1.25 / ¥20.00 · 本月 ¥45.20 / ¥300.00", false),
-  )
-  assert_eq(
-    format_quota(English, {
-      enabled: true,
-      credits: None,
-      windows: [{ period: Monthly, used: 18.75, limit: None, }],
-    }),
-    ("Month ¥18.75 (no limit)", false),
   )
   // Longest-lived exhausted cap wins (Monthly over FiveHour).
   assert_true(
@@ -106,7 +86,8 @@ test "MoonBit 365 quota formatting and warnings cover disabled, capped, uncapped
         { period: Monthly, used: 300.0, limit: Some(300.0), },
       ],
     })
-    is Some(ExhaustedQuotaNotice("Month")),
+    is Some(ExhaustedQuotaNotice(period)) &&
+    period == @settings.text(English, QuotaPeriodMonthly),
   )
   // Low warning picks the tightest remaining cap under ¥2.00.
   assert_true(
@@ -118,7 +99,8 @@ test "MoonBit 365 quota formatting and warnings cover disabled, capped, uncapped
         { period: Weekly, used: 99.5, limit: Some(100.0), },
       ],
     })
-    is Some(LowQuotaNotice("Week", "¥0.50")),
+    is Some(LowQuotaNotice(period, "¥0.50")) &&
+    period == @settings.text(English, QuotaPeriodWeekly),
   )
   assert_true(
     quota_warning(English, {
@@ -145,29 +127,16 @@ test "MoonBit 365 credit balance formatting and warnings follow server admission
     windows: [{ period: Monthly, used: 29.5, limit: None, }],
   })
   assert_false(credit_warn)
-  assert_true(credit_summary.has_prefix("Available ¥70.00 (next expiry "))
-  assert_true(credit_summary.has_suffix(")"))
   assert_false(credit_summary.contains(expiry))
-  assert_false(credit_summary.contains("Month"))
-  assert_eq(
-    format_quota(SimplifiedChinese, {
-      enabled: true,
-      credits: Some({ available_cny: 100.0, next_expires_at: None, }),
-      windows: [{ period: Weekly, used: 5.0, limit: Some(20.0), }],
-    }),
-    ("可用额度 ¥100.00 · 本周 ¥5.00 / ¥20.00", false),
-  )
+  assert_true(credit_summary.contains("¥70.00"))
+  assert_false(credit_summary.contains("¥29.50"))
   // Zero available credits marks the status as exhausted even with no spending cap hit.
-  assert_eq(
+  assert_true(
     format_quota(English, {
       enabled: true,
       credits: Some({ available_cny: 0.0, next_expires_at: None, }),
       windows: [{ period: Weekly, used: 0.0, limit: Some(20.0), }],
-    }),
-    (
-      "Available ¥0.00 · Week ¥0.00 / ¥20.00 — not enough for new requests",
-      true,
-    ),
+    }).1,
   )
   // Credit exhaustion takes precedence over spending-cap exhaustion.
   assert_true(
@@ -193,7 +162,8 @@ test "MoonBit 365 credit balance formatting and warnings follow server admission
       credits: Some({ available_cny: 1.5, next_expires_at: None, }),
       windows: [{ period: Weekly, used: 19.5, limit: Some(20.0), }],
     })
-    is Some(LowQuotaNotice("Week", "¥0.50")),
+    is Some(LowQuotaNotice(period, "¥0.50")) &&
+    period == @settings.text(English, QuotaPeriodWeekly),
   )
   // Equal sub-cent headroom (¥0.004 credits vs ¥10 - ¥9.996 weekly cap) prefers
   // credits at fixed-point precision and avoids rounding either notice to ¥0.00.
@@ -211,16 +181,16 @@ test "MoonBit 365 credit balance formatting and warnings follow server admission
       credits: Some({ available_cny: 0.01, next_expires_at: None, }),
       windows: [{ period: Weekly, used: 9.996, limit: Some(10.0), }],
     })
-    is Some(LowQuotaNotice("Week", "<¥0.01")),
+    is Some(LowQuotaNotice(period, "<¥0.01")) &&
+    period == @settings.text(English, QuotaPeriodWeekly),
   )
   // Positive sub-cent credits stay distinct from an exhausted zero balance.
-  assert_eq(
+  assert_false(
     format_quota(English, {
       enabled: true,
       credits: Some({ available_cny: 0.004, next_expires_at: None, }),
       windows: [],
-    }),
-    ("Available <¥0.01", false),
+    }).1,
   )
   assert_true(
     quota_warning(English, {

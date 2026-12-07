@@ -17,7 +17,7 @@ async test "chat root metadata reports broken storage without raising into regis
   @fs.write_text(parent.to_string(), "keep", create_mode=CreateOrTruncate)
   assert_true(chat_workspace_root_in(parent.join("workspaces")) is Failed(_))
   assert_true(chat_workspace_root_in(parent) is Failed(_))
-  let missing = @pathx.Path(dir).resolve().join("not-created-yet")
+  let missing = @pathx.Path(dir).resolve().join("not-created-yet/workspaces")
   assert_eq(chat_workspace_root_in(missing), Ready(missing.resource_path()))
   let usable = @pathx.Path(dir).resolve().join("usable")
   @fs.mkdir(usable.to_string())

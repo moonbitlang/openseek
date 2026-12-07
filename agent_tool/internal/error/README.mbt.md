@@ -3,8 +3,8 @@
 One function, `failure_message`, that takes MoonBit's rendering of a raised
 `fail(...)` and gives back just the message the code meant to say.
 
-Ten packages depend on it — `edit`, `goal`, `job_output`, `multi_edit`,
-`plan`, `remove`, `mbtx`, `write`, `goal/internal/decode`, and
+Nine packages depend on it — `edit`, `goal`, `job_output`, `multi_edit`,
+`plan`, `mbtx`, `write`, `goal/internal/decode`, and
 `job_output/internal/decode` — because
 argument validation lives in internal decode packages that signal problems with
 `fail("arguments.path")`. The string a tool would otherwise hand back to the

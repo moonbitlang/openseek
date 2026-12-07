@@ -241,7 +241,7 @@ test "Cloud goal rejection preserves a reopened editor" {
 }
 
 ///|
-test "Cloud missing model credentials reject goal and restore the submitted editor" {
+test "Cloud admission errors reject goal and restore the submitted editor" {
   let editing = goal_action(
     controls_fixture(),
     @composer.GoalEditStarted(identity=goal_identity()),
@@ -257,7 +257,7 @@ test "Cloud missing model credentials reject goal and restore the submitted edit
   let request = requested.conversations["session"].controls.pending.unwrap().id
   let refused = metadata_update(
     requested,
-    CommandFailed(1, "session", request, @wire.GoalClear, ServiceNotConfigured),
+    CommandFailed(1, "session", request, @wire.GoalClear, Http(400)),
   )
   assert_true(refused.conversations["session"].controls.input().pending is None)
   assert_eq(
@@ -266,7 +266,7 @@ test "Cloud missing model credentials reject goal and restore the submitted edit
   )
   assert_true(
     refused.conversations["session"].notice
-    is Some(Notice::Failure(Failure::ServiceNotConfigured)),
+    is Some(Notice::Failure(Failure::Http(400))),
   )
   for failure in ([Unreachable, Http(503), Malformed] : Array[Failure]) {
     let unknown = metadata_update(

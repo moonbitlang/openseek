@@ -132,10 +132,11 @@ test "construct DeepSeek client configuration" {
     client,
     content=(
       #|{
-      #|  api_key: ...,
+      #|  auth: StaticApiKey(...),
       #|  model: Deepseek(V4Flash),
       #|  api_url: "https://api.deepseek.com/chat/completions",
       #|  thinking: Max,
+      #|  reasoning_effort: None,
       #|  retry_attempts: 5,
       #|  retry_backoff_ms: 200,
       #|  idle_timeout_ms: 120000,

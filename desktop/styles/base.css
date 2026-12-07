@@ -1,7 +1,10 @@
-
 * {
   outline: none !important;
   box-sizing: border-box;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -28,6 +31,7 @@ body,
    collapse; the dynamic unit tracks the real visible height so the
    composer stays glued to the bottom instead of floating mid-page. */
 @supports (height: 100dvh) {
+
   html,
   body,
   #app {
@@ -45,6 +49,29 @@ body {
   letter-spacing: -0.01em;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:where(button,
+  summary,
+  select,
+  [role="button"],
+  a.button,
+  .ghost-control,
+  .menu-surface,
+  .menu-option) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable=""],
+[contenteditable="true" i],
+[contenteditable="plaintext-only" i] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 button,
@@ -87,35 +114,40 @@ textarea {
   border: 1px solid var(--color-border);
 }
 
+.ellipsis-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-count {
+  flex: 0 0 auto;
+  min-width: 18px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-inline);
+  background: var(--color-bg-subtle);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(18 / 12);
+  text-align: center;
+}
+
+.group-count.hidden {
+  display: none;
+}
+
 .card-surface {
   background: var(--color-bg-canvas);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-surface);
 }
 
-.search-field {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  width: 100%;
-  min-width: 0;
-  padding: var(--space-4) var(--space-5);
-}
-
-.search-field > input {
-  flex: 1;
-  border: none;
-  color: inherit;
-  padding: 0;
-  border-radius: 0;
-}
-
-:where(
-  input[data-focus-owner],
+:where(input[data-focus-owner],
   input[data-focus-target],
   textarea[data-focus-owner],
-  textarea[data-focus-target]
-) {
+  textarea[data-focus-target]) {
   min-width: 0;
   padding: 0.75em 0.75em;
   border-radius: var(--radius-control);
@@ -135,154 +167,7 @@ kbd,
 samp,
 .tool-diff {
   font-family: var(--font-family-mono);
-  font-weight: 400;
-}
-
-/* Every app-owned select uses the same popup surface and option semantics.
-   Reusing one scoped anchor name gives each select a private positioning seam;
-   its top-layer menu escapes pane clipping without exposing unique CSS names
-   to callers. */
-.custom-select {
-  anchor-scope: --custom-select-trigger;
-  position: relative;
-  min-width: 0;
-}
-
-.custom-select-button {
-  anchor-name: --custom-select-trigger;
-  margin: 0;
-  font: inherit;
-  cursor: pointer;
-}
-
-.custom-select-button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.custom-select-menu {
-  position: fixed;
-  position-anchor: --custom-select-trigger;
-  position-visibility: anchors-visible;
-  position-area: block-end span-inline-end;
-  position-try-order: most-block-size;
-  position-try-fallbacks: flip-block;
-  inset: auto;
-  z-index: var(--z-menu);
-  /* 100% is the chosen position-area block, keeping overflow on one side of
-     the trigger instead of shifting the anchored box across it. */
-  max-height: min(360px, calc(100dvh - 24px), calc(100% - 12px));
-  margin: 6px 0 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain none;
-}
-
-/* Action menus and selects share visual treatment, not value-selection state. */
-.menu-surface,
-[id="conversation-transfer:actions"] {
-  --menu-surface-padding: 5px;
-  padding: var(--menu-surface-padding);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface);
-  background: var(--color-bg-surface);
-  box-shadow: var(--shadow-surface);
-}
-
-.menu-surface.custom-select-menu {
-  background: var(--color-bg-select-option);
-}
-
-[id="conversation-transfer:actions"] {
-  min-width: 140px;
-}
-
-.custom-select-menu:popover-open,
-.custom-select-group,
-.menu-surface[data-slot="select-content"] > [data-slot="select-viewport"] {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.custom-select-group + .custom-select-group {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--color-divider);
-}
-
-.custom-select-group-label,
-.custom-select-heading {
-  padding: 5px 9px 4px;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-}
-
-.menu-option,
-[id="conversation-transfer:actions"] .action-menu-item {
-  display: grid;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  margin: 0;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-normal);
-  text-align: left;
-  cursor: pointer;
-}
-
-.menu-option {
-  --menu-option-padding: 0.7em 9px;
-  grid-template-columns: minmax(0, 1fr) 16px;
-  padding: var(--menu-option-padding);
-}
-
-.custom-select-option {
-  padding-block: 0.45em;
-}
-
-[id="conversation-transfer:actions"] .action-menu-item {
-  grid-template-columns: 16px minmax(0, 1fr);
-}
-
-.menu-option.selected:not(.custom-select-option),
-[id="conversation-transfer:actions"] .action-menu-item:focus-visible {
-  background: var(--color-bg-subtle);
-}
-
-.menu-option:not(:disabled, [aria-disabled="true"]):hover,
-[id="conversation-transfer:actions"] .action-menu-item:not(:disabled, [aria-disabled="true"]):hover {
-  background-image: var(--hover-layer);
-}
-
-.custom-select-option-label {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.custom-select-option-check {
-  color: var(--color-accent);
-  font-size: var(--font-size-md);
-  line-height: 1;
-  text-align: center;
-}
-
-.custom-select-option-text {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.custom-select-option-description {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-regular);
 }
 
 ::selection {
@@ -307,52 +192,92 @@ html {
   width: var(--icon-size, var(--icon-lg));
   height: var(--icon-size, var(--icon-lg));
 }
+
 .icon svg {
   width: 100%;
   height: 100%;
 }
 
-.icon > .codicon {
+.pr-state-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.pr-state-icon.open {
+  color: var(--color-success);
+}
+
+.pr-state-icon.draft {
+  color: var(--color-warning);
+}
+
+.pr-state-icon.merged {
+  color: var(--color-pr-merged);
+}
+
+.pr-state-icon.closed {
+  color: var(--color-danger);
+}
+
+.icon>.codicon {
   font-size: var(--icon-size, var(--icon-lg));
 }
+
 .codicon-arrow-left::before {
   content: "\ea9b";
 }
+
 .codicon-arrow-right::before {
   content: "\ea9c";
 }
+
 .codicon-bell::before {
   content: "\eaa2";
 }
+
 .codicon-circle-small-filled::before {
   content: "\eb8a";
 }
+
 .codicon-stop-circle::before {
   content: "\eba5";
 }
+
 .codicon-chip::before {
   content: "\ec19";
 }
+
 .codicon-vm-connect::before {
   content: "\eba9";
 }
+
 .codicon-plug::before {
   content: "\eb2d";
 }
 
 /* Shared by the composer's running mark and live sub-run marks. */
 @keyframes lane-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.3;
+  }
 }
 
 @keyframes pulseDot {
   0% {
     box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-text-secondary) 45%, transparent);
   }
+
   70% {
     box-shadow: 0 0 0 6px transparent;
   }
+
   100% {
     box-shadow: 0 0 0 0 transparent;
   }
@@ -363,11 +288,13 @@ html {
     transform: rotate(360deg);
   }
 }
+
 @keyframes riseIn {
   from {
     opacity: 0;
     transform: translateY(6px);
   }
+
   to {
     opacity: 1;
     transform: none;
@@ -402,12 +329,12 @@ html {
 
 .resize-handle:is(:hover, [data-resizing]),
 .review-split-handle:focus-visible {
-  background: linear-gradient(var(--color-accent), var(--color-accent)) center /
-    var(--resize-handle-line-size, 2px 100%) no-repeat;
+  background: linear-gradient(var(--color-accent), var(--color-accent)) center / var(--resize-handle-line-size, 2px 100%) no-repeat;
 }
 
-/* Resize handlers prevent selection at mousedown. Global user-select changes
-   make long transcripts expensive to resize even with offscreen rows skipped. */
+/* Resize handlers prevent selection at mousedown. Toggling global user-select
+   during drags makes long transcripts expensive to resize even with offscreen
+   rows skipped. */
 html[data-resizing="col"] {
   cursor: col-resize;
 }
@@ -442,73 +369,44 @@ html[data-resizing] :is(.viewer-stack, .viewer-stack *) {
   --resize-handle-height: 6px;
   --conversation-width: 820px;
   --sidebar-mode-padding: calc(var(--titlebar-control-gap) / 2);
-  --sidebar-mode-height: calc(
-    var(--titlebar-control-size) + 2 * var(--sidebar-mode-padding)
-  );
+  --sidebar-mode-height: calc(var(--titlebar-control-size) + 2 * var(--sidebar-mode-padding));
   /* Match the space below the vertically centered switch. */
-  --sidebar-header-inset: max(
-    0px,
-    (var(--topbar-height) - var(--sidebar-mode-height)) / 2
-  );
-  --sidebar-mode-width: calc(
-    2 * var(--titlebar-control-size) + var(--titlebar-control-gap) +
-      2 * var(--sidebar-mode-padding)
-  );
-  --sidebar-min-width: max(
-    calc(1rem * 220 / 15),
-    calc(
-      var(--sidebar-toggle-reserved-width) + var(--sidebar-mode-width) +
-        var(--sidebar-header-inset) + 1px /* sidebar border */
-    )
-  );
-  --sidebar-column-width: calc(
-    clamp(
-      var(--sidebar-min-width),
-      var(--sidebar-width, calc(1rem * 264 / 15)),
-      calc(1rem * 480 / 15)
-    ) * var(--sidebar-open-progress)
-  );
+  --sidebar-header-inset: max(0px,
+      (var(--topbar-height) - var(--sidebar-mode-height)) / 2);
+  --sidebar-mode-width: calc(2 * var(--titlebar-control-size) + var(--titlebar-control-gap) + 2 * var(--sidebar-mode-padding));
+  --sidebar-min-width: max(calc(1rem * 220 / 15),
+      calc(var(--sidebar-toggle-reserved-width) + var(--sidebar-mode-width) + var(--sidebar-header-inset) + 1px
+        /* sidebar border */
+      ));
+  --sidebar-column-width: calc(clamp(var(--sidebar-min-width),
+        var(--sidebar-width, calc(1rem * 264 / 15)),
+        calc(1rem * 480 / 15)) * var(--sidebar-open-progress));
   --sidebar-drawer-width: min(calc(1rem * 320 / 15), 86vw);
   --titlebar-icon-size: var(--icon-md);
   --titlebar-control-size: calc(var(--titlebar-icon-size) * 24 / 14);
   --titlebar-control-gap: calc(var(--titlebar-icon-size) * 4 / 14);
   --topbar-inline-padding: calc(var(--font-size-base) * 18 / 14);
   /* The native inset is occupied by caption buttons, not visible spacing. */
-  --panel-toggle-inline-inset: max(
-    var(--topbar-inline-padding),
-    calc(var(--native-titlebar-right, 0px) + var(--titlebar-control-block-inset))
-  );
-  --panel-toggle-reserved-width: calc(
-    var(--panel-toggle-inline-inset) + var(--titlebar-control-size) +
-      var(--titlebar-control-gap)
-  );
+  --panel-toggle-inline-inset: max(var(--topbar-inline-padding),
+      calc(var(--native-titlebar-right, 0px) + var(--titlebar-control-block-inset)));
+  --panel-toggle-reserved-width: calc(var(--panel-toggle-inline-inset) + var(--titlebar-control-size) + var(--titlebar-control-gap));
   --topbar-height: max(var(--app-header-height), var(--native-titlebar-height, 0px));
   --titlebar-section-divider: inset 0 -1px var(--color-seam);
-  --titlebar-control-block-inset: max(
-    0px,
-    (var(--topbar-height) - var(--titlebar-control-size)) / 2
-  );
-  --sidebar-toggle-inline-inset: max(
-    var(--titlebar-control-block-inset),
-    var(--native-titlebar-left, 0px)
-  );
+  --titlebar-control-block-inset: max(0px,
+      (var(--topbar-height) - var(--titlebar-control-size)) / 2);
+  --sidebar-toggle-inline-inset: max(var(--titlebar-control-block-inset),
+      var(--native-titlebar-left, 0px));
   --sidebar-toggle-trailing-gap: calc(var(--titlebar-control-gap) * 3);
-  --sidebar-toggle-reserved-width: calc(
-    var(--sidebar-toggle-inline-inset) + var(--titlebar-control-size) +
-      var(--sidebar-toggle-trailing-gap)
-  );
-  --main-titlebar-leading-inset: max(
-    var(--topbar-inline-padding),
-    calc(var(--sidebar-toggle-reserved-width) - var(--sidebar-column-width))
-  );
+  --sidebar-toggle-reserved-width: calc(var(--sidebar-toggle-inline-inset) + var(--titlebar-control-size) + var(--sidebar-toggle-trailing-gap));
+  --main-titlebar-leading-inset: max(var(--topbar-inline-padding),
+      calc(var(--sidebar-toggle-reserved-width) - var(--sidebar-column-width)));
   display: grid;
   grid-template-columns: var(--sidebar-column-width) minmax(0, 1fr);
   /* Track #app's content box (which already accounts for any scrollbar)
      rather than 100vh, so the two height bases can't disagree. */
   height: 100%;
   min-height: 0;
-  transition: --sidebar-open-progress var(--drawer-duration)
-    var(--drawer-easing);
+  transition: --sidebar-open-progress var(--drawer-duration) var(--drawer-easing);
 }
 
 /* Keep the sidebar mounted to preserve scroll position; hide it after the
@@ -516,7 +414,8 @@ html[data-resizing] :is(.viewer-stack, .viewer-stack *) {
 .app.sidebar-collapsed {
   --sidebar-open-progress: 0;
 }
-.app.sidebar-collapsed > aside {
+
+.app.sidebar-collapsed>aside {
   visibility: hidden;
   pointer-events: none;
   transition-delay: var(--drawer-duration);
@@ -551,46 +450,31 @@ html.native-titlebar-overlay .app .editor-tabsbar {
   -webkit-app-region: drag;
   user-select: none;
 }
-html.native-titlebar-overlay .app
-  :is(.sidebar-header, .topbar, .editor-tabsbar)
-  :is(
-    button,
-    a,
-    input,
-    textarea,
-    select,
-    [role="button"],
-    [contenteditable="true"],
-    .editor-tab,
-    .dock-menu
-  ) {
+
+html.native-titlebar-overlay .app :is(.sidebar-header, .topbar, .editor-tabsbar) :is(button,
+  a,
+  input,
+  textarea,
+  select,
+  [role="button"],
+  [contenteditable="true"],
+  .editor-tab,
+  .dock-menu) {
   -webkit-app-region: no-drag;
 }
 
 /* Keep the viewer mounted in a zero-width track while the editor is closed. */
 .content {
-  --main-titlebar-trailing-inset: calc(
-    var(--topbar-inline-padding) +
-    (var(--panel-toggle-reserved-width) - var(--topbar-inline-padding)) *
-    (1 - var(--editor-open-progress))
-  );
+  --main-titlebar-trailing-inset: calc(var(--topbar-inline-padding) + (var(--panel-toggle-reserved-width) - var(--topbar-inline-padding)) * (1 - var(--editor-open-progress)));
 
   --editor-restored-width: clamp(360px, var(--editor-width, 50%), calc(100% - 240px));
   /* Expansion fills the remainder beyond the saved width. Closing scales
      the resulting column to zero without changing the saved drag size. */
-  --editor-column-width: calc(
-    (var(--editor-restored-width) +
-      (100% - var(--editor-restored-width)) * var(--editor-expand-progress)) *
-      var(--editor-open-progress)
-  );
+  --editor-column-width: calc((var(--editor-restored-width) + (100% - var(--editor-restored-width)) * var(--editor-expand-progress)) * var(--editor-open-progress));
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--editor-column-width);
   grid-template-rows:
-    minmax(0, 1fr)
-    calc(
-      clamp(180px, var(--terminal-height, 38%), calc(100% - 180px)) *
-        var(--terminal-open-progress)
-    );
+    minmax(0, 1fr) calc(clamp(180px, var(--terminal-height, 38%), calc(100% - 180px)) * var(--terminal-open-progress));
   min-width: 0;
   min-height: 0;
   transition:
@@ -608,11 +492,13 @@ html.native-titlebar-overlay .app
 .content.terminal-open {
   --terminal-open-progress: 1;
 }
-.content > main {
+
+.content>main {
   grid-row: 1;
   grid-column: 1;
 }
-.content > .editor {
+
+.content>.editor {
   grid-row: 1 / -1;
   grid-column: 2;
 }
@@ -637,21 +523,27 @@ html.native-titlebar-overlay .app
 .codicon-account::before {
   content: "\eb99";
 }
+
 .codicon-browser::before {
   content: "\eaae";
 }
+
 .codicon-link::before {
   content: "\eb15";
 }
+
 .codicon-pulse::before {
   content: "\eb31";
 }
+
 .codicon-repo::before {
   content: "\ea62";
 }
+
 .codicon-save::before {
   content: "\eb4b";
 }
+
 .codicon-settings::before {
   content: "\eb52";
 }

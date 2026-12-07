@@ -67,6 +67,7 @@ priv enum ShellMessage {
   SetupGlm
   SetupOpenRouter
   SetupMoonBit365
+  SetupOpenAIOAuth
   SetupEndpoint
   NotNow
   DismissLabel
@@ -77,6 +78,7 @@ priv enum ShellMessage {
   NoGlmKey
   NoOpenRouterKey
   NoMoonBit365Account
+  NoOpenAIOAuthAccount
   NoDeepSeekKey
   SubmitFeedback
   CompactContext
@@ -180,15 +182,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, LoadingDevice) => "正在載入裝置…"
     (Japanese, LoadingDevice) => "デバイスを読み込み中…"
     (English, NoDevices) =>
-      "No devices yet — open MoonBit 365, sign in under Settings → Account, then enable Remote control under Connections → Remote access."
+      "No devices yet · Open MoonBit 365, sign in under Settings → General, then enable Remote control under Settings → Remote."
     (Spanish, NoDevices) =>
-      "Aún no hay dispositivos; abre MoonBit 365, inicia sesión en Configuración → Cuenta y activa Control remoto en Conexiones → Acceso remoto."
+      "Aún no hay dispositivos; abre MoonBit 365, inicia sesión en Configuración → General y activa Control remoto en Configuración → Remoto."
     (SimplifiedChinese, NoDevices) =>
-      "尚无设备，请打开 MoonBit 365，在“设置 → 账户”中登录，然后在“连接 → 远程访问”中开启远程控制。"
+      "尚无设备，请打开 MoonBit 365，在「设置 → 通用」中登录，然后在「设置 → 远程」中开启远程控制。"
     (TraditionalChinese, NoDevices) =>
-      "尚無裝置，請開啟 MoonBit 365，在「設定 → 帳戶」中登入，然後在「連線 → 遠端存取」中開啟遠端控制。"
+      "尚無裝置，請開啟 MoonBit 365，在「設定 → 一般」中登入，然後在「設定 → 遠端」中開啟遠端控制。"
     (Japanese, NoDevices) =>
-      "デバイスがありません。MoonBit 365 を開き、「設定 → アカウント」でログインしてから、「接続 → リモートアクセス」でリモートコントロールを有効にしてください。"
+      "デバイスがありません。MoonBit 365 を開き、「設定 → 一般」でログインしてから、「設定 → リモート」でリモート操作を有効にしてください。"
     (English, NoOnlineDevice) => "No online device — reconnecting…"
     (Spanish, NoOnlineDevice) =>
       "No hay dispositivos en línea; reconectando…"
@@ -334,9 +336,9 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Spanish, DeviceNotInAccount) =>
       "Este dispositivo no está disponible para la cuenta actual."
     (SimplifiedChinese, DeviceNotInAccount) =>
-      "当前登录的账户无法访问此设备。"
+      "当前登录的账号无法访问此设备。"
     (TraditionalChinese, DeviceNotInAccount) =>
-      "當前登入的帳戶無法訪問此裝置。"
+      "當前登入的帳號無法訪問此裝置。"
     (Japanese, DeviceNotInAccount) =>
       "現在のアカウントではこのデバイスにアクセスできません。"
     (English, RefreshLabel) => "Refresh"
@@ -350,15 +352,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, DeviceLinkRequired) => "需要裝置連結"
     (Japanese, DeviceLinkRequired) => "デバイスのリンクが必要です"
     (English, DeviceLinkDescription) =>
-      "Open this page from Remote access in MoonBit 365 so the URL identifies one device."
+      "Open this page from Settings → Remote in MoonBit 365 so the URL identifies one device."
     (Spanish, DeviceLinkDescription) =>
-      "Abre esta página desde Acceso remoto en MoonBit 365 para que la URL identifique un dispositivo."
+      "Abre esta página desde Configuración → Remoto en MoonBit 365 para que la URL identifique un dispositivo."
     (SimplifiedChinese, DeviceLinkDescription) =>
-      "请从 MoonBit 365 的“远程访问”中打开此页面，以便通过链接识别设备。"
+      "请从 MoonBit 365 的「设置 → 远程」中打开此页面，以便通过链接识别设备。"
     (TraditionalChinese, DeviceLinkDescription) =>
-      "請從 MoonBit 365 的「遠端存取」中開啟此頁面，以便透過連結識別裝置。"
+      "請從 MoonBit 365 的「設定 → 遠端」中開啟此頁面，以便透過連結識別裝置。"
     (Japanese, DeviceLinkDescription) =>
-      "MoonBit 365 の「リモートアクセス」からこのページを開いてください。リンクによってデバイスを識別します。"
+      "MoonBit 365 の「設定 → リモート」からこのページを開いてください。リンクによってデバイスを識別します。"
     (English, SigningOut) => "Signing out…"
     (Spanish, SigningOut) => "Cerrando sesión…"
     (SimplifiedChinese, SigningOut) => "正在退出登录…"
@@ -516,6 +518,11 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, SetupMoonBit365) => "登录 MoonBit 365 账号"
     (TraditionalChinese, SetupMoonBit365) => "登入 MoonBit 365 帳號"
     (Japanese, SetupMoonBit365) => "MoonBit 365 にログイン"
+    (English, SetupOpenAIOAuth) => "Sign in to ChatGPT"
+    (Spanish, SetupOpenAIOAuth) => "Inicia sesión en ChatGPT"
+    (SimplifiedChinese, SetupOpenAIOAuth) => "登录 ChatGPT 账号"
+    (TraditionalChinese, SetupOpenAIOAuth) => "登入 ChatGPT 帳號"
+    (Japanese, SetupOpenAIOAuth) => "ChatGPT にログイン"
     (English, SetupEndpoint) => "Set your endpoint URL"
     (Spanish, SetupEndpoint) => "Configura la URL de tu endpoint"
     (SimplifiedChinese, SetupEndpoint) => "设置端点 URL"
@@ -586,6 +593,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "尚未登入 MoonBit 365 帳號，無法傳送。"
     (Japanese, NoMoonBit365Account) =>
       "MoonBit 365 にログインしていないため送信できません。"
+    (English, NoOpenAIOAuthAccount) =>
+      "Not signed in with ChatGPT — Send is disabled."
+    (Spanish, NoOpenAIOAuthAccount) =>
+      "No has iniciado sesión con ChatGPT; Enviar está deshabilitado."
+    (SimplifiedChinese, NoOpenAIOAuthAccount) =>
+      "尚未登录 ChatGPT，无法发送。"
+    (TraditionalChinese, NoOpenAIOAuthAccount) =>
+      "尚未登入 ChatGPT，無法傳送。"
+    (Japanese, NoOpenAIOAuthAccount) =>
+      "ChatGPT にログインしていないため送信できません。"
     (English, NoDeepSeekKey) =>
       "No DeepSeek API key configured — Send is disabled."
     (Spanish, NoDeepSeekKey) =>

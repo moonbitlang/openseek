@@ -15,17 +15,17 @@ pub fn Model::view(
     @ui.form_row(
       text(locale, AdditionalPrompt),
       [
-        @select_control.Control(
+        @select.Control(
           id="prompt-choice",
           groups=[
             {
               label: text(locale, AdditionalPrompt),
               options: [
-                @select_control.ViewOption(
+                @select.ViewOption(
                   value="builtin_moonbit_guide",
                   label=text(locale, MoonBitGuide),
                 ),
-                @select_control.ViewOption(
+                @select.ViewOption(
                   value="custom",
                   label=text(locale, CustomPrompt),
                 ),
@@ -55,8 +55,8 @@ pub fn Model::view(
         @ui.form_row(
           text(locale, CustomPrompt),
           [
-            @html.textarea(
-              class="prompt-input field-surface",
+            @rui.textarea(
+              class="prompt-input",
               value=self.draft.unwrap_or(self.custom_text),
               disabled=!ready || saving,
               rows=6,
@@ -64,7 +64,6 @@ pub fn Model::view(
               attrs=@html.Attrs::build()
                 .aria_label(text(locale, CustomPrompt))
                 .data_set("focus-owner", ""),
-              "",
             ),
             @html.div(class="prompt-save-bar", [
               @html.span(
@@ -76,9 +75,7 @@ pub fn Model::view(
                   ""
                 },
               ),
-              @html.button(
-                class="button primary",
-                type_="button",
+              @rui.button(
                 disabled=!ready || saving || self.draft is None,
                 on_click=dispatch(Save),
                 text(locale, if saving { Saving } else { SavePrompt }),

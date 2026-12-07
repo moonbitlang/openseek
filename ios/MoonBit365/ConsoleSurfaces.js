@@ -172,63 +172,29 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         disabled: b.disabled === true, danger: b.matches('.danger,[data-variant="destructive"]')
     });
     let overview = false;
-    let selectAccount = false;
+    let selectGeneral = false;
     window.consoleSettingsOverview = () => {
         overview = true;
-        selectAccount = true;
+        selectGeneral = true;
         scheduleUpdate();
     };
     document.addEventListener('close', event => {
-        if (event.target.id === 'management-dialog' && !event.target.open) {
+        if (event.target.id === 'settings-dialog' && !event.target.open) {
             overview = false;
-            selectAccount = false;
+            selectGeneral = false;
             scheduleUpdate();
         }
     }, true);
 
-    function archiveSettings(content, confirmation) {
-        const input = content.querySelector('#archived-chats-filter');
-        const empty = content.querySelector('.archived-chats-empty');
-        return {
-            summary: Array.from(content.querySelectorAll('.page-header .page-subtitle'), label),
-            filter: input && {id: controlID(input), label: input.getAttribute('aria-label') || input.placeholder, value: input.value},
-            empty: empty && label(empty),
-            groups: Array.from(content.querySelectorAll('.form-section'), section => ({
-                id: controlID(section), title: label(section.querySelector('.form-section-header h2')),
-                rows: Array.from(section.querySelectorAll('.archived-chat-row'), row => {
-                    const open = row.querySelector('button.archived-chat-open');
-                    const badge = row.querySelector('[data-slot=badge]');
-                    return {id: controlID(row), title: label(row.querySelector('.archived-chat-title')),
-                        badge: badge && label(badge), open: open && buttonData(open),
-                        actions: Array.from(row.querySelectorAll('.archived-chat-actions button'), buttonData)};
-                })
-            })),
-            confirmation
-        };
-    }
-
     const authorizationLink = '#settings-panel-connectors .form-row-controls a.button[href][target="_blank"]';
     function settings() {
-        const dialog = document.querySelector('#management-dialog[open]');
+        const dialog = document.querySelector('#settings-dialog[open]');
         if (!dialog) return null;
-        const modal = document.querySelector('dialog[open]:not(#management-dialog)');
-        let confirmation = null;
-        if (modal) {
-            if (modal.id !== 'delete-chat-dialog' || !modal.matches(':modal') ||
-                !dialog.querySelector('#settings-tab-archived-chats[aria-selected=true]') ||
-                document.querySelector('dialog[open]:not(#delete-chat-dialog,#management-dialog)')) return null;
-            const title = modal.querySelector('[data-slot=dialog-title]');
-            const message = modal.querySelector('[data-slot=dialog-header] + div');
-            const cancel = modal.querySelector('[data-slot=dialog-footer] button.secondary');
-            const confirm = modal.querySelector('[data-slot=dialog-footer] button.danger');
-            if (!title || !message || !cancel || !confirm) return null;
-            confirmation = {title: label(title), message: label(message), cancel: buttonData(cancel), confirm: buttonData(confirm)};
-        }
-        if (selectAccount) {
-            selectAccount = false;
-            // The account panel owns the live preference values, including pending changes.
-            const account = dialog.querySelector('#settings-tab-account:enabled');
-            if (account && account.getAttribute('aria-selected') !== 'true') account.click();
+        if (document.querySelector('dialog[open]:not(#settings-dialog)')) return null;
+        if (selectGeneral) {
+            selectGeneral = false;
+            const general = dialog.querySelector('#settings-tab-general:enabled');
+            if (general && general.getAttribute('aria-selected') !== 'true') general.click();
         }
         const tab = dialog.querySelector('.settings-tab[aria-selected="true"]');
         const panel = tab && document.getElementById(tab.getAttribute('aria-controls'));
@@ -240,13 +206,9 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
             overview, identity: accountIdentity(), title: label(tab), section: panel.id, close: controlID(close), theme: root.dataset.theme || 'system',
             sections: Array.from(dialog.querySelectorAll('.settings-tab'), buttonData)
         };
-        const archive = panel.id === 'settings-panel-archived-chats' && panel.querySelector('.archived-chats-page');
-        if (archive) {
-            return {...page, hosted: false, actions: [], rows: [], alerts: [], picker: null,
-                archive: archiveSettings(archive, confirmation)};
-        }
         const connectors = panel.id === 'settings-panel-connectors';
-        if ((!connectors && !['settings-panel-general','settings-panel-account','settings-panel-devices'].includes(panel.id)) ||
+        // General and Appearance own cards outside this row projection; Data also owns privacy.
+        if ((!connectors && panel.id !== 'settings-panel-remote') ||
             !section || panel.querySelectorAll('.form-section').length !== 1 || panel.querySelector('input,textarea,select') ||
             Array.from(panel.querySelectorAll('a[href]')).some(a => !a.matches(authorizationLink))) {
             return {...page, hosted: true, canvas: consoleColorChannels(getComputedStyle(dialog).backgroundColor),
@@ -286,31 +248,19 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         if (!node?.isConnected || node.disabled ||
             !(node instanceof HTMLButtonElement || (node.matches(authorizationLink) && ['https:', 'http:'].includes(node.protocol))) ||
             (!node.getClientRects().length && !node.matches('.settings-tab,[data-slot="dialog-close"]'))) return false;
-        const modal = document.querySelector('dialog[open]:not(#management-dialog)');
-        if (modal ? modal.id !== 'delete-chat-dialog' || !modal.contains(node) || !modal.matches(':modal') :
-            !node.closest('#management-dialog[open]')) return false;
+        if (document.querySelector('dialog[open]:not(#settings-dialog)') ||
+            !node.closest('#settings-dialog[open]')) return false;
         if (node.matches('.settings-tab')) overview = false;
         node.click();
         scheduleUpdate();
         return true;
     };
 
-    window.consoleArchiveFilter = (id, value) => {
-        const input = actions.get(id);
-        if (typeof value !== 'string' || !input?.matches('#settings-panel-archived-chats input#archived-chats-filter') ||
-            !input.closest('#management-dialog[open]') || !input.getClientRects().length ||
-            document.querySelector('dialog[open]:not(#management-dialog)')) return false;
-        input.value = value;
-        input.dispatchEvent(new Event('input', {bubbles: true}));
-        scheduleUpdate();
-        return true;
-    };
-
     function skillsDialog() {
-        if (!mobile.nativeMenu || document.querySelector('dialog[open]:not(#management-dialog, #skill-detail-dialog)')) return null;
+        if (!mobile.nativeMenu || document.querySelector('dialog[open]:not(#skills-dialog, #skill-detail-dialog)')) return null;
         const detail = document.querySelector('#skill-detail-dialog:modal');
         if (detail) return detail;
-        const list = document.querySelector('#management-dialog:modal');
+        const list = document.querySelector('#skills-dialog:modal');
         return list?.querySelector('.skills-page')?.getClientRects().length ? list : null;
     }
 

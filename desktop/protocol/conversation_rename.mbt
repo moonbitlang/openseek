@@ -1,6 +1,6 @@
-// Typed contracts for renaming OpenSeek and Codex conversations. Rename is a
-// regular remote-capable operation because the selected row may belong to a
-// connected device rather than the local desktop host.
+// Typed contract for renaming OpenSeek conversations. Rename is a regular
+// remote-capable operation because the selected row may belong to a connected
+// device rather than the local desktop host.
 
 ///|
 #derive(Debug, Eq)
@@ -8,13 +8,6 @@ pub(all) struct SessionRenamePayload {
   session : String
   workspace : String
   title : String
-}
-
-///|
-#derive(Debug, Eq)
-pub(all) struct CodexThreadRenamePayload {
-  thread_id : String
-  name : String
 }
 
 ///|
@@ -33,21 +26,4 @@ pub impl ToJson for SessionRenamePayload with fn to_json(self) {
 }
 
 ///|
-pub impl FromJson for CodexThreadRenamePayload with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "Codex thread rename payload")
-  {
-    thread_id: object.required_string("threadId"),
-    name: object.required_string("name"),
-  }
-}
-
-///|
-pub impl ToJson for CodexThreadRenamePayload with fn to_json(self) {
-  { "threadId": self.thread_id, "name": self.name }
-}
-
-///|
 pub extend SessionRenamePayload with ToJson::{to_json}
-
-///|
-pub extend CodexThreadRenamePayload with ToJson::{to_json}

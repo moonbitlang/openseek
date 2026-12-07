@@ -1,10 +1,53 @@
 ///|
-/// Tests in this package that swap the process-wide HOME hold this lock.
-#cfg(not(platform="windows"))
+/// Blackbox tests that override the process-wide home hold this lock until restoration.
 let home_env_test_lock : @async.Mutex = Mutex()
 
 ///|
-#cfg(not(platform="windows"))
+fn override_host_tools_env(root : @pathx.Absolute) -> () -> Unit {
+  let home = if @async.platform is Windows { "USERPROFILE" } else { "HOME" }
+  let previous = [
+    (home, root.to_string()),
+    ("OPENSEEK_GLOBAL_SKILLS_DIR", root.join("skills").to_string()),
+  ].map(entry => {
+    let (name, value) = entry
+    let old = @sys.get_env_var(name)
+    @sys.set_env_var(name, value)
+    (name, old)
+  })
+  () => {
+    for (name, value) in previous {
+      match value {
+        Some(old) => @sys.set_env_var(name, old)
+        None => @sys.unset_env_var(name)
+      }
+    }
+  }
+}
+
+///|
+async fn host_tools_test_workspace(root : @pathx.Absolute) -> @pathx.Absolute {
+  let workspace = root.join("project")
+  @fs.mkdir(workspace.to_string())
+  let store = root.join(".openseek")
+  @fs.mkdir(store.to_string())
+  // Start after first-launch setup so the host leaves the real Documents folder alone.
+  let registry : Json = {
+    "initialized": true,
+    "workspaces": [Json(workspace.to_string())],
+  }
+  @fs.write_text(
+    store.join("workspaces.json").to_string(),
+    registry.stringify(),
+  )
+  workspace
+}
+
+///|
+fn host_tools_test_state(host_mcp : @mcp.Server) -> @api.ApiState {
+  ApiState(engine="unused", host_mcp~)
+}
+
+///|
 async test "host MCP attaches only to its caller and preserves concurrent artifacts" {
   home_env_test_lock.acquire()
   defer home_env_test_lock.release()
@@ -12,15 +55,9 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
     @fs.realpath(@fs.tmpdir(prefix="seekmoon-pr-artifacts-")),
   ).resolve()
   defer @fs.remove(root.to_string(), recursive=true)
-  let previous = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.to_string())
-  defer (match previous {
-    Some(value) => @sys.set_env_var("HOME", value)
-    None => @sys.unset_env_var("HOME")
-  })
-  let workspace = root.join("project")
-  @fs.mkdir(workspace.to_string())
-  ignore(@workspaces.add(workspace.to_string(), _ => ()))
+  let restore_env = override_host_tools_env(root)
+  defer restore_env()
+  let workspace = host_tools_test_workspace(root)
   for session in ["one", "two"] {
     let dir = workspace.join(".openseek/sessions").join(session)
     @fs.mkdir(dir.to_string(), recursive=true)
@@ -30,7 +67,7 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
     )
   }
   let server = @mcp.Server([], version="test")
-  let state = @api.ApiState(engine="unused", host_mcp=server)
+  let state = host_tools_test_state(server)
   let notifications : @async.Queue[@protocol.Notification] = Queue(
     kind=Blocking(16),
   )
@@ -180,10 +217,7 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
         on_committed=_ => (),
       ),
     )
-    let script = root.join("list-engine.sh").to_string()
-    @fs.write_text(script, "#!/bin/sh\nprintf '[]\\n'\n")
-    @fs.chmod(script, 0o700)
-    let actor = @engine.new_engine_actor(script)
+    let actor = @engine.new_engine_actor("unused")
     let ready : @async.Queue[Unit] = Queue(kind=Blocking(1))
     group.spawn_bg(no_wait=true, () => {
       actor.run(
@@ -270,6 +304,3 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
     group.return_immediately()
   })
 }
-
-///|
-let _platform_test_import : Unit = ignore(@sys.get_env_var)

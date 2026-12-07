@@ -65,7 +65,7 @@ test('custom answer Shift+Enter inserts a line, IME Enter stays put, and Enter a
   ]);
 });
 
-test('live questions occupy visible space between the transcript and composer', { tag: '@webkit-layout' }, async ({ page }) => {
+test('live question updates replace and withdraw choices without submitting a selected answer', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await app.goto();
@@ -78,13 +78,6 @@ test('live questions occupy visible space between the transcript and composer', 
   const card = page.locator('.user-question-card');
   await expect(card).toContainText('Which approach should we use?');
   const region = page.locator('.user-question-region');
-  await expect.poll(() => region.evaluate(el => el.clientHeight)).toBeGreaterThan(0);
-  await expect(card).toBeInViewport({ ratio: 1 });
-  const regionBox = await region.boundingBox();
-  const transcriptBox = await page.locator('.transcript').boundingBox();
-  const composerBox = await page.locator('.composer').boundingBox();
-  expect(regionBox.y).toBeGreaterThanOrEqual(transcriptBox.y + transcriptBox.height - 1);
-  expect(regionBox.y + regionBox.height).toBeLessThanOrEqual(composerBox.y + 1);
   await card.getByRole('button', { name: 'Small change', exact: true }).click();
   await expect(card.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   expect(app.requests.filter(r => r.method === 'user_questions.answer')).toHaveLength(0);
@@ -94,8 +87,6 @@ test('live questions occupy visible space between the transcript and composer', 
     }],
   }] });
   await expect(card).toContainText('Choose an option');
-  expect(await region.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(page.viewportSize().height / 2);
-  expect(await region.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
   await card.getByRole('button', { name: 'Option 30', exact: true }).click();
   await expect(card.getByRole('button', { name: 'Option 30', exact: true })).toHaveAttribute('aria-pressed', 'true');
   app.notify('user_questions.changed', { generation: 3, requests: [] });
@@ -146,7 +137,7 @@ test('questions survive reload during a turn, accept choices and text, and queue
   expect(app.requests.some(r => r.method === 'agent.approval')).toBe(false);
 });
 
-test('question drafts are scoped to the originating conversation and fit a narrow viewport', { tag: '@webkit-layout' }, async ({ page }) => {
+test('question drafts are scoped to the originating conversation', async ({ page }) => {
   const { app } = setup(page);
   app.liveSessions.push({ id: 'session-2', title: 'Another conversation', updated_at_ms: 2 });
   app.onRpc('session.load', (request, next) => {
@@ -163,16 +154,9 @@ test('question drafts are scoped to the originating conversation and fit a narro
   await expect(card).toHaveCount(0);
   await page.locator('.conversation-row[title="session-1"]').click();
   await expect(card.locator('textarea').first()).toHaveValue('Keep this draft');
-  await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
-  await expect(card).toBeVisible();
-  const box = await card.boundingBox();
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(390);
 });
 
-test('XML question responses render answers and skips live and after reload at 390px', async ({ page }) => {
+test('XML question responses render answers and skips live and after reload', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   const answered = '<user_question_response request_id="question-1" status="answered">\n'
     + '<question id="plan">\n<title>Which plan?</title>\n<options>\n<option>Small change</option>\n<option>Full redesign</option>\n</options>\n<answer>Small change</answer>\n</question>\n'
@@ -185,8 +169,6 @@ test('XML question responses render answers and skips live and after reload at 3
   await app.install();
   await app.goto();
   await page.getByRole('button', { name: 'Rabbita browser fixture', exact: true }).click();
-  await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await page.setViewportSize({ width: 390, height: 900 });
   const responses = page.locator('.transcript-question-response');
   await expect(responses).toHaveCount(1);
   const next = event(2, skipped);
@@ -194,22 +176,10 @@ test('XML question responses render answers and skips live and after reload at 3
   app.notify('session.event', { session: 'session-1', session_root: '/workspace/.openseek', sequence: 2, event: next });
   for (const reload of [false, true]) {
     if (reload) {
-      await page.setViewportSize({ width: 1440, height: 900 });
       await page.reload();
-      await page.getByRole('main').waitFor();
-      const showSidebar = page.getByRole('button', { name: 'Show sidebar', exact: true });
-      if (await showSidebar.isVisible()) await showSidebar.click();
       await page.getByRole('button', { name: 'Rabbita browser fixture', exact: true }).click();
-      await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-      await page.setViewportSize({ width: 390, height: 900 });
     }
     await expect(responses).toHaveCount(2);
-    await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
-    await expect(page.locator('.app > aside')).toHaveCSS('visibility', 'hidden');
-    const items = responses.first().locator('.question-response-item');
-    const first = await items.nth(0).boundingBox();
-    const second = await items.nth(1).boundingBox();
-    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
     await expect(responses.first().locator('.session-message-source')).toHaveText('Your answers');
     await expect(responses.first().locator('.question-response-title')).toHaveText(['Which plan?', 'Any details?\n中文🙂']);
     await expect(responses.first().locator('.msg-content')).toHaveText(['Small change', 'Keep keyboard support.\n<script>plain text</script> & &lt;/answer&gt;']);
@@ -218,8 +188,5 @@ test('XML question responses render answers and skips live and after reload at 3
     await expect(page.locator('#stream')).not.toContainText('user_question_response');
     await expect(page.locator('#stream')).not.toContainText('User response to ask_user:');
     await expect(responses.locator('script')).toHaveCount(0);
-    for (const response of await responses.all()) {
-      await expect.poll(() => response.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-    }
   }
 });

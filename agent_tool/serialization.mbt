@@ -1,4 +1,17 @@
 ///|
+/// Session-level file-operation gate serializing file tools across direct agent
+/// tool calls and programmatic tool calls (PTC).
+struct FileStateMap {
+  lock : @async.Mutex
+}
+
+///|
+/// A fresh session file-state handle.
+pub fn FileStateMap::FileStateMap() -> FileStateMap {
+  { lock: Mutex(), }
+}
+
+///|
 /// Serialize a complete file operation, including its checks and rollback.
 /// Never hold this gate while waiting for a program that may call file tools.
 pub async fn[T] FileStateMap::with_access(
@@ -24,9 +37,6 @@ pub fn FileStateMap::serialize(
   self : FileStateMap,
   definition : AgentToolDefinition,
 ) -> AgentToolDefinition {
-  if definition.owns_file_access {
-    return definition
-  }
   {
     ..definition,
     execute: Async(arguments => {
@@ -45,18 +55,4 @@ pub fn Tools::program_tools(self : Tools) -> Tools raise {
     ],
     image_input_supported=self.image_input_supported,
   )
-}
-
-///|
-/// Run human-paced IO outside the file gate, then reacquire it even on
-/// cancellation so the enclosing with_access always releases its own lease.
-/// Only call from an executor currently inside this map's with_access.
-/// The caller must revalidate filesystem state after this returns.
-pub async fn[T] FileStateMap::without_access(
-  self : FileStateMap,
-  operation : async () -> T,
-) -> T {
-  self.lock.release()
-  defer @async.protect_from_cancel(() => self.lock.acquire())
-  operation()
 }

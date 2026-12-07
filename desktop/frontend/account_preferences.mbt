@@ -87,13 +87,13 @@ fn sync_account_preferences(
     model
   }
   let preferences = model.account_controls.preferences
-  guard model.management_dialog is Some(Settings(_)) &&
+  guard model.settings_dialog_open() &&
     !model.account_controls.connecting &&
     !model.console.busy &&
     !preferences.pending &&
     (
       changed ||
-      !(previous.management_dialog is Some(Settings(_))) ||
+      !previous.settings_dialog_open() ||
       (preferences.value is None && preferences.error is None)
     ) &&
     model.account is Some(account) else {

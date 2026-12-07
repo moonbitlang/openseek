@@ -147,9 +147,22 @@ pub async fn moon_package_graph(
   state : MoonCliState,
   payload : @protocol.MoonPackageGraphPayload,
 ) -> @protocol.MoonPackageGraphReply {
-  let cwd = moon_package_graph_cwd(state.lookup, payload)
-  guard state.run_moon(moon_package_graph_args(), cwd)
-    is Some((code, stdout, stderr)) else {
+  let result = try {
+    let cwd = moon_package_graph_cwd(state.lookup, payload)
+    state.run_moon(moon_package_graph_args(), cwd)
+  } catch {
+    @pathx.ResolveError::CurrentDirectoryUnavailable =>
+      return PackageGraphError(
+        message="could not determine the current directory to resolve a Moon path",
+      )
+    LanguageError::InvalidRequest(_)
+    | LanguageError::RootNotOwned
+    | LanguageError::RootMismatch
+    | LanguageError::PathOutsideRoot
+    | @pathx.InvalidResourcePath::InvalidResourcePath as error => raise error
+    error => return PackageGraphError(message="\{error}")
+  }
+  guard result is Some((code, stdout, stderr)) else {
     return PackageGraphError(message="could not run moon tree --package --json")
   }
   moon_package_graph_process_reply(code, stdout, stderr)
@@ -225,10 +238,8 @@ async test "package graph cwd is the authorized moon.mod parent" {
     "not a manifest",
     create_mode=CreateOrTruncate,
   )
-  guard @pathx.Path(root).to_absolute() is Some(root_absolute) &&
-    root_absolute.to_uri_path() is Some(root_resource) else {
-    fail("test root could not be represented as a frontend resource")
-  }
+  let root_absolute = @pathx.Path(@fs.realpath(root)).resolve()
+  let root_resource = root_absolute.resource_path()
   let lookup : async (String, String) -> @pathx.Absolute? = (_, _) => {
     Some(root_absolute)
   }
@@ -237,11 +248,10 @@ async test "package graph cwd is the authorized moon.mod parent" {
     root: root_resource,
     path: "nested/module/moon.mod",
   })
-  let expected_text = @fs.realpath("\{root}/nested/module")
-  guard @pathx.Path(expected_text).to_absolute() is Some(expected) else {
-    fail("test module root is not absolute")
-  }
-  assert_eq(cwd, expected.normalize())
+  assert_eq(
+    cwd.relative_to(root=root_absolute),
+    Some(Relative("nested/module")),
+  )
   let wrong_name_rejected = try {
     ignore(
       moon_package_graph_cwd(lookup, {
@@ -252,7 +262,8 @@ async test "package graph cwd is the authorized moon.mod parent" {
     )
     false
   } catch {
-    _ => true
+    InvalidRequest(_) => true
+    error => raise error
   } noraise {
     rejected => rejected
   }

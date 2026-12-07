@@ -30,10 +30,9 @@ fn load_saved_settings(
           model=load_setting(ModelStorageKey),
           conversation_approvals=load_setting(ConversationApprovalsStorageKey),
           agent=load_setting(AgentStorageKey),
-          codex_model=load_setting(CodexModelStorageKey),
-          codex_effort=load_setting(CodexReasoningEffortStorageKey),
           openseek_effort=load_setting(OpenSeekReasoningStorageKey),
           glm_effort=load_setting(GlmReasoningStorageKey),
+          openai_oauth_effort=load_setting(OpenAIOAuthReasoningStorageKey),
         ),
       ),
     )
@@ -128,18 +127,6 @@ fn save_default_agent(agent : AgentChoice) -> @cmd.Cmd {
 }
 
 ///|
-/// Persist the Codex model the next thread or turn starts with.
-fn save_codex_model(id : String) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => save_setting(CodexModelStorageKey, id))
-}
-
-///|
-/// Persist the catalog-validated Codex effort used for the next ordinary turn.
-fn save_codex_reasoning_effort(effort : String) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => save_setting(CodexReasoningEffortStorageKey, effort))
-}
-
-///|
 /// Persist OpenSeek's typed reasoning choice for its next engine operation.
 fn @protocol.Thinking::save(self : @protocol.Thinking) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => save_setting(OpenSeekReasoningStorageKey, self.wire()))
@@ -151,6 +138,13 @@ fn @protocol.Thinking::save(self : @protocol.Thinking) -> @cmd.Cmd {
 /// long forced-thinking run.
 fn @protocol.Thinking::save_for_glm(self : @protocol.Thinking) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => save_setting(GlmReasoningStorageKey, self.wire()))
+}
+
+///|
+/// Persist the user's preferred OpenAI OAuth reasoning effort independently
+/// from DeepSeek and GLM.
+fn save_openai_oauth_reasoning(effort : String) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => save_setting(OpenAIOAuthReasoningStorageKey, effort))
 }
 
 ///|

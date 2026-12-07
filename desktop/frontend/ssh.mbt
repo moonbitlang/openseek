@@ -13,7 +13,6 @@ priv enum SshOpenTarget {
   Project(@common.Uri?)
   Session(String)
   Archived(String, @common.Uri)
-  CodexThread(String)
 }
 
 ///|
@@ -32,7 +31,6 @@ fn SshPendingOpen::message(self : SshPendingOpen) -> Msg {
     Session(id) => OpenSession(channel, id)
     Archived(id, workspace) =>
       OpenArchivedSession(channel, session=id, workspace~)
-    CodexThread(id) => CodexOpenThread(id)
   }
 }
 
@@ -46,7 +44,6 @@ fn ssh_open_target(msg : Msg, model : Model) -> SshPendingOpen? {
     OpenSession(channel, id) => (channel, Session(id))
     OpenArchivedSession(channel, session~, workspace~) =>
       (channel, Archived(session, workspace))
-    CodexOpenThread(id) => (model.focused, CodexThread(id))
     _ => return None
   }
   guard channel is Remote(id) &&
@@ -1253,8 +1250,8 @@ fn ssh_connection_button(
   let online = model.ssh_online(id)
   if model.ssh_ui.authentication.contains(id) &&
     ssh_visible_host(model.ssh_ui) != Some(id) {
-    return @html.button(
-      class="button primary",
+    return @rui.button(
+      variant=Default,
       on_click=dispatch(Ssh(Details(id))),
       ssh_text(locale, EnterPassword),
     )
@@ -1262,8 +1259,8 @@ fn ssh_connection_button(
   if online || (!connecting && !model.ssh_ui.host_errors.contains(id)) {
     return @html.span("")
   }
-  @html.button(
-    class="button secondary",
+  @rui.button(
+    variant=Outline,
     attrs=if in_modal {
       @html.Attrs::build().id("ssh-connection-action")
     } else {
@@ -1309,14 +1306,14 @@ fn ssh_settings(
         ]),
         @html.div(class="ssh-host-actions", [
           if ssh.authentication.contains(host.id) {
-            @html.button(
-              class="button primary",
+            @rui.button(
+              variant=Default,
               on_click=dispatch(Ssh(Details(host.id))),
               ssh_text(locale, EnterPassword),
             )
           } else {
-            @html.button(
-              class="button secondary",
+            @rui.button(
+              variant=Secondary,
               disabled=connecting,
               on_click=dispatch(Ssh(Select(Remote(host.id)))),
               ssh_text(locale, AddProject),
@@ -1340,9 +1337,9 @@ fn ssh_settings(
   }
   rows.push(
     @html.div(class="ssh-settings-footer", [
-      @html.button(
+      @rui.button(
+        variant=Secondary,
         id="ssh-settings-add-host",
-        class="button secondary",
         on_click=dispatch(Ssh(Open)),
         [@icons.icon(@icons.icon_add), @html.span(ssh_text(locale, AddHost))],
       ),
@@ -1358,11 +1355,7 @@ fn ssh_settings(
       ),
     )
   }
-  @ui.form_section(
-    icon=@icons.icon_server,
-    @settings.text(locale, SshHosts),
-    rows,
-  )
+  @ui.form_section(@settings.text(locale, SshHosts), rows)
 }
 
 ///|
@@ -1473,8 +1466,7 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
           @html.Attrs::build().class("ssh-field").for_("ssh-command"),
           [
             @html.span(ssh_text(locale, SshCommand)),
-            @html.input(
-              class="field-surface",
+            @rui.input(
               autofocus=true,
               value=ui.command,
               placeholder="ssh -p 22 user@host",
@@ -1501,8 +1493,7 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
               ssh_text(locale, OptionalDisplayName)
             },
           ),
-          @html.input(
-            class="field-surface",
+          @rui.input(
             autofocus=editing,
             value=ui.display_name,
             placeholder=draft.display_label(),
@@ -1546,8 +1537,8 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     } else {
       actions.push(
         @rui.dialog_footer([
-          @html.button(
-            class="button secondary",
+          @rui.button(
+            variant=Outline,
             disabled=ui.busy,
             on_click=if stay {
               dispatch(Ssh(Close))
@@ -1560,8 +1551,8 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
               ssh_text(locale, Cancel)
             },
           ),
-          @html.button(
-            class="button primary",
+          @rui.button(
+            variant=Default,
             disabled=ui.busy || connecting || ui.command.trim().is_empty(),
             on_click=dispatch(
               Ssh(
@@ -1619,15 +1610,15 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
       content.push(@html.p(class="ssh-help", ssh_text(locale, RemoveHostHelp)))
       actions.push(
         @rui.dialog_footer([
-          @html.button(
-            class="button secondary",
+          @rui.button(
+            variant=Outline,
             attrs=@html.Attrs::build().id("ssh-remove-cancel"),
             disabled=ui.busy,
             on_click=dispatch(Ssh(CancelRemove)),
             ssh_text(locale, Cancel),
           ),
-          @html.button(
-            class="button danger",
+          @rui.button(
+            variant=Destructive,
             disabled=ui.busy,
             on_click=dispatch(Ssh(ConfirmRemove(id))),
             if ui.busy {
@@ -1649,20 +1640,20 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     } else {
       actions.push(
         @rui.dialog_footer([
-          @html.button(
-            class="button secondary",
+          @rui.button(
+            variant=Outline,
             on_click=dispatch(Ssh(Rename(id))),
             ssh_text(locale, Rename),
           ),
-          @html.button(
-            class="button danger",
+          @rui.button(
+            variant=Destructive,
             attrs=@html.Attrs::build().id("ssh-remove"),
             on_click=dispatch(Ssh(Remove(id))),
             ssh_text(locale, RemoveHost),
           ),
           ssh_connection_button(dispatch, model, id, in_modal=true),
-          @html.button(
-            class="button primary",
+          @rui.button(
+            variant=Default,
             disabled=ui.connecting.contains(id),
             on_click=dispatch(Ssh(Select(Remote(id)))),
             ssh_text(locale, AddProject),
@@ -1853,8 +1844,7 @@ fn ssh_auth_region(
             [
               @html.span(class="ssh-auth-prompt", label),
               @html.div(class="ssh-secret", [
-                @html.input(
-                  class="field-surface",
+                @rui.input(
                   input_type=if ui.revealed { Text } else { Password },
                   auto_complete="off",
                   attrs=@html.Attrs::build()
@@ -1863,9 +1853,8 @@ fn ssh_auth_region(
                     .data_set("focus-owner", "")
                     .disabled(auth.submitting),
                 ),
-                @html.button(
-                  class="button secondary",
-                  type_="button",
+                @rui.button(
+                  variant=Outline,
                   disabled=auth.submitting,
                   attrs=@html.Attrs::build()
                     .aria_label(
@@ -1890,14 +1879,13 @@ fn ssh_auth_region(
         ]
       },
       @html.div(class="ssh-auth-actions", [
-        @html.button(
-          class="button secondary",
-          type_="button",
+        @rui.button(
+          variant=Outline,
           on_click=dispatch(Ssh(Close)),
           ssh_text(locale, CancelConnection),
         ),
-        @html.button(
-          class="button primary",
+        @rui.button(
+          variant=Default,
           type_="submit",
           disabled=auth.submitting,
           attrs=@html.Attrs::build().id("ssh-auth-continue"),

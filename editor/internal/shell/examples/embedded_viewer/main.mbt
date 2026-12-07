@@ -911,7 +911,7 @@ fn view_embed(
               @html.div(class="workspace-title-actions", [
                 @html.button(
                   type_="button",
-                  class="sidebar-action embed-diff-toggle",
+                  class="shell-action embed-diff-toggle",
                   title=if model.diff_visible {
                     "Show source"
                   } else {
@@ -930,7 +930,7 @@ fn view_embed(
                 ),
                 @html.button(
                   type_="button",
-                  class="sidebar-action embed-diff-toggle",
+                  class="shell-action embed-diff-toggle",
                   title=if model.inline_layout {
                     "Use side-by-side diff layout"
                   } else {
@@ -946,7 +946,7 @@ fn view_embed(
                 ),
                 @html.button(
                   type_="button",
-                  class="sidebar-action embed-diff-toggle",
+                  class="shell-action embed-diff-toggle",
                   title=if model.sash_enabled {
                     "Disable diff pane sash"
                   } else {

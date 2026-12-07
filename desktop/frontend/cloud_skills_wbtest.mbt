@@ -62,7 +62,7 @@ test "the selector selects the Cloud library and reads it" {
   let model = {
     ..test_model(),
     account: Some(cloud_skills_test_account("ts_A")),
-    management_dialog: Some(Skills),
+    skills_dialog_open: true,
   }
   guard model.cloud_skills_access() is Some(access) else { fail("signed in") }
   let (_, switched) = update(

@@ -99,36 +99,6 @@ async test "write surfaces filesystem errors through the dispatch boundary" {
 }
 
 ///|
-async test "write records a new file as Created and keeps it on overwrite" {
-  @vfs.with_tmpdir(dir => {
-    let state = @agent_tool.FileStateMap()
-    let tool = @write.definition(file_state=state)
-    let path = "\{dir}/note.txt"
-    // A brand-new file the agent wrote is recorded as its own creation.
-    let _ = run_write(tool, { "path": path, "content": "v1" })
-    assert_true(state.get(path) is Some(Created))
-    // Overwriting that same non-source file keeps the stronger Created state.
-    let _ = run_write(tool, { "path": path, "content": "v2" })
-    assert_true(state.get(path) is Some(Created))
-  })
-}
-
-///|
-async test "write records an overwrite of a pre-existing file as Modified" {
-  @vfs.with_tmpdir(dir => {
-    let state = @agent_tool.FileStateMap()
-    let path = "\{dir}/pre.txt"
-    // The file exists before the agent touches it this session.
-    @vfs.FileSystem({ "pre.txt": "old" }).write_to(dir)
-    let _ = run_write(@write.definition(file_state=state), {
-      "path": path,
-      "content": "new",
-    })
-    assert_true(state.get(path) is Some(Modified))
-  })
-}
-
-///|
 async test "a write scope confines write to its allowed paths" {
   @vfs.with_tmpdir(prefix="openseek-write-scope-", dir => {
     @vfs.FileSystem({ "lib/keep.txt": "k\n" }).write_to(dir)

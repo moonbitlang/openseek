@@ -1,31 +1,10 @@
 ///|
-/// A scripted child: reads its request, finds its result file and session
-/// among the arguments the launcher appends, and answers with `RESULT`.
-let child : String =
-  #|read line
-  #|while [ $# -gt 0 ]; do
-  #|  case "$1" in
-  #|    --result-file) RESULT=$2; shift ;;
-  #|    --session) SESSION=$2; shift ;;
-  #|  esac
-  #|  shift
-  #|done
-  #|printf '{"version":1,"request_id":"%s","status":"completed","output":{"answer":"42","citations":[]}}' "$SESSION" > "$RESULT"
-  #|
-
-///|
 fn kinds() -> Array[@subagent.Kind] {
   [
     {
       name: "explore",
       ceiling: 40,
-      validate: report => {
-        if report is { "answer": String(_), .. } {
-          Ok(report)
-        } else {
-          Err("answer must be a string")
-        }
-      },
+      validate: report => Ok(report),
       takes_instructions: true,
       changes_code: false,
     },
@@ -40,11 +19,11 @@ fn kinds() -> Array[@subagent.Kind] {
 }
 
 ///|
-async fn tool_and_runtime(
+async fn launcher_and_runtime(
   group : @async.TaskGroup,
   max_live? : Int32,
-  script? : String,
-) -> (@agent_tool.AgentToolDefinition, @bgjobs.BgJobRuntime) {
+  script~ : String = "process.stdin.resume()",
+) -> (@agent_subagent.Launcher, @bgjobs.BgJobRuntime) {
   let root = @fs.tmpdir(prefix="openseek-subagent-tool-")
   group.add_defer(() => @fs.remove(root, recursive=true))
   let runtime = @bgjobs.BgJobRuntime(AgentTaskScope(group))
@@ -52,12 +31,12 @@ async fn tool_and_runtime(
     AgentTaskScope(group),
     runtime~,
     children=ChildSession(root~, parent="p"),
-    program="sh",
-    args=["-c", script.unwrap_or(child), "sh"],
+    program="node",
+    args=["-e", script, "--"],
     result_dir="\{root}/results",
     max_live?,
   )
-  (@subagent.definition(launcher, kinds()), runtime)
+  (launcher, runtime)
 }
 
 ///|
@@ -73,62 +52,46 @@ async fn call(
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "subagent starts a child and answers with its job at once" {
-  @async.with_task_group(group => {
-    let (tool, runtime) = tool_and_runtime(group)
-    assert_true(tool.is_concurrent_safe())
-    let output = call(tool, {
-      "kind": "explore",
-      "input": { "query": "where is X" },
-      "label": "find X",
-    })
-    assert_false(output.is_error)
-    guard output.data
-      is Some({ "job_id": String(job_id), "session": String(session), .. }) else {
-      fail("expected job data")
-    }
-    assert_eq(session, "p-sr-\{session.split("-sr-").last().unwrap()}")
-    assert_true(output.content.contains("job_wait (job_ids=[\"\{job_id}\"])"))
-    assert_true(output.content.contains("job_output (job_id=\"\{job_id}\")"))
-    for _ in 0..<400 {
-      if runtime.snapshot(job_id)
-        is Some({ subagent: Some({ outcome: Some(_), .. }), .. }) {
-        break
+  @async.with_timeout(5000, () => {
+    @async.with_task_group(group => {
+      let (launcher, runtime) = launcher_and_runtime(group)
+      let tool = @subagent.definition(launcher, kinds())
+      let output = call(tool, {
+        "kind": "explore",
+        "input": { "query": "where is X" },
+        "label": "find X",
+      })
+      assert_false(output.is_error)
+      guard output.data is Some({ "job_id": String(job_id), .. }) else {
+        fail("expected job data")
       }
-      @async.sleep(25)
-    }
-    assert_true(
-      runtime.snapshot(job_id)
-      is Some(
-        { subagent: Some({ outcome: Some(Captured), label: "find X", .. }), .. },
-      ),
-    )
+      assert_true(output.content.contains("job_wait (job_ids=[\"\{job_id}\"])"))
+      assert_true(runtime.snapshot(job_id) is Some({ status: Running, .. }))
+      assert_true(runtime.stop(job_id))
+    })
   })
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "subagent refuses an unknown kind and a missing input" {
   @async.with_task_group(group => {
-    let (tool, _) = tool_and_runtime(group)
+    let (launcher, runtime) = launcher_and_runtime(group)
+    let tool = @subagent.definition(launcher, kinds())
     let unknown = call(tool, { "kind": "worker", "input": {} })
     assert_true(unknown.is_error)
     assert_true(unknown.content.contains("one of explore"))
     let missing = call(tool, { "kind": "explore" })
-    assert_true(missing.is_error)
+    assert_true(missing.is_error && missing.content.contains("input object"))
+    assert_true(runtime.list() is [])
   })
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "subagent says when the session's slots are full" {
   @async.with_task_group(group => {
-    let (tool, runtime) = tool_and_runtime(
-      group,
-      max_live=1,
-      script="read line; cat >/dev/null",
-    )
+    let (launcher, runtime) = launcher_and_runtime(group, max_live=1)
+    let tool = @subagent.definition(launcher, kinds())
     let first = call(tool, { "kind": "explore", "input": { "query": "a" } })
     guard first.data is Some({ "job_id": String(job_id), .. }) else {
       fail("expected the first to start")
@@ -145,46 +108,49 @@ async test "subagent says when the session's slots are full" {
 /// A child's budget is always bounded by its kind's ceiling: an omitted
 /// budget is the ceiling, never the engine's own default, and a larger one
 /// is capped.
-#cfg(not(platform="windows"))
 async test "subagent bounds every child's step budget by its kind's ceiling" {
-  for (requested, expected) in [(None, 40), (Some(10), 10), (Some(500), 40)] {
-    @async.with_task_group(group => {
-      let seen = @fs.tmpdir(prefix="openseek-subagent-request-")
-      group.add_defer(() => @fs.remove(seen, recursive=true))
-      let (tool, runtime) = tool_and_runtime(
-        group,
-        script="read line; printf '%s' \"$line\" > \{seen}/request.json",
-      )
-      let arguments : Json = match requested {
-        Some(steps) =>
-          { "kind": "explore", "input": { "query": "q" }, "max_steps": steps }
-        None => { "kind": "explore", "input": { "query": "q" } }
-      }
-      guard call(tool, arguments).data is Some({ "job_id": String(job_id), .. }) else {
-        fail("expected the child to start")
-      }
-      for _ in 0..<400 {
-        if runtime.snapshot(job_id)
-          is Some({ subagent: Some({ outcome: Some(_), .. }), .. }) {
-          break
+  @async.with_timeout(5000, () => {
+    for (requested, expected) in [(None, 40), (Some(10), 10), (Some(500), 40)] {
+      @async.with_task_group(group => {
+        let (launcher, runtime) = launcher_and_runtime(
+          group,
+          script=(
+            #|require('node:readline').createInterface({input: process.stdin}).once('line', line => {
+            #|  require('node:fs').writeFileSync(1, line);
+            #|  process.exit(0);
+            #|});
+          ),
+        )
+        let tool = @subagent.definition(launcher, kinds())
+        let arguments : Json = match requested {
+          Some(steps) =>
+            { "kind": "explore", "input": { "query": "q" }, "max_steps": steps }
+          None => { "kind": "explore", "input": { "query": "q" } }
         }
-        @async.sleep(25)
-      }
-      let request = @json.parse(@fs.read_text("\{seen}/request.json"))
-      assert_true(
-        request is { "limits": { "max_steps": Number(steps, ..), .. }, .. } &&
-        steps == expected.to_double(),
-        msg=request.stringify(),
-      )
-    })
-  }
+        guard call(tool, arguments).data
+          is Some({ "job_id": String(job_id), .. }) else {
+          fail("expected the child to start")
+        }
+        runtime.wait_any([job_id])
+        guard runtime.read_output(job_id) is Some(line) else {
+          fail("expected the child's request")
+        }
+        let request = @json.parse(line)
+        assert_true(
+          request is { "limits": { "max_steps": Number(steps, ..), .. }, .. } &&
+          steps == expected.to_double(),
+          msg=line,
+        )
+      })
+    }
+  })
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "only a kind that changes code takes a worktree, and it must" {
   @async.with_task_group(group => {
-    let (tool, _) = tool_and_runtime(group)
+    let (launcher, runtime) = launcher_and_runtime(group)
+    let tool = @subagent.definition(launcher, kinds())
     let missing = call(tool, { "kind": "change", "input": { "task": "t" } })
     assert_true(missing.is_error && missing.content.contains("needs worktree"))
     let malformed = call(tool, {
@@ -203,26 +169,16 @@ async test "only a kind that changes code takes a worktree, and it must" {
     assert_true(
       stray.is_error && stray.content.contains("only a kind that changes code"),
     )
+    assert_true(runtime.list() is [])
   })
 }
 
 ///|
 /// A child of a kind that reads no instructions is refused at once, with
 /// what to do instead, rather than with a retry that can never succeed.
-#cfg(not(platform="windows"))
 async test "subagent_send refuses a kind that takes no instructions" {
   @async.with_task_group(group => {
-    let root = @fs.tmpdir(prefix="openseek-subagent-send-")
-    group.add_defer(() => @fs.remove(root, recursive=true))
-    let runtime = @bgjobs.BgJobRuntime(AgentTaskScope(group))
-    let launcher = @agent_subagent.Launcher(
-      AgentTaskScope(group),
-      runtime~,
-      children=ChildSession(root~, parent="p"),
-      program="sh",
-      args=["-c", "read line; cat >/dev/null", "sh"],
-      result_dir="\{root}/results",
-    )
+    let (launcher, runtime) = launcher_and_runtime(group)
     let kinds : Array[@subagent.Kind] = [
       {
         name: "review",

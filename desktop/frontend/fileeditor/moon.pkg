@@ -56,6 +56,7 @@ import {
   "openseek_desktop/frontend/grep_search",
   "openseek_desktop/frontend/github_review",
   "openseek_desktop/frontend/icons",
+  "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/resource",
   "moonbitlang/openseek/workspace_file_ref",

@@ -542,38 +542,18 @@ test "delete replies and payloads round-trip with optional fields absent" {
 }
 
 ///|
-test "worktree creation accepts exactly representable owner namespaces" {
-  let legacy : @protocol.WorktreeCreatePayload = @json.from_json({
+test "worktree creation requires workspace and session" {
+  let payload : @protocol.WorktreeCreatePayload = @json.from_json({
+    "workspace": "/work/project",
+    "session": "session-1",
+    "futureMetadata": true,
+  })
+  assert_eq(payload.workspace, "/work/project")
+  assert_eq(payload.session, "session-1")
+  @debug.assert_eq(payload.to_json(), {
     "workspace": "/work/project",
     "session": "session-1",
   })
-  assert_eq(legacy.session, Some("session-1"))
-  assert_eq(legacy.codex_thread, None)
-  let codex : @protocol.WorktreeCreatePayload = @json.from_json({
-    "workspace": "/work/project",
-    "codex_thread": "thread-1",
-  })
-  assert_eq(codex.session, None)
-  assert_eq(codex.codex_thread, Some("thread-1"))
-  @debug.assert_eq(codex.to_json(), {
-    "workspace": "/work/project",
-    "codex_thread": "thread-1",
-  })
-  let nullable : @protocol.WorktreeCreatePayload = @json.from_json({
-    "workspace": "/work/project",
-    "session": null,
-    "codex_thread": "thread-1",
-    "futureMetadata": true,
-  })
-  assert_eq(nullable, codex)
-  let both_rejected = refused(() => {
-    let _ : @protocol.WorktreeCreatePayload = @json.from_json({
-      "workspace": "/work/project",
-      "session": "session-1",
-      "codex_thread": "thread-1",
-    })
-  })
-  assert_true(both_rejected)
   let missing_rejected = refused(() => {
     let _ : @protocol.WorktreeCreatePayload = @json.from_json({
       "workspace": "/work/project",
@@ -1282,13 +1262,12 @@ test "Moon package-graph codecs keep routing and outcome explicit" {
 }
 
 ///|
-test "worktree replies name every member and reject ambiguous ownership" {
+test "worktree replies name every member and ignore legacy fields" {
   let openseek : @protocol.WorktreeInfo = @json.from_json({
     "name": "wt-1",
     "branch": "openseek/wt-1",
     "base": "abc",
     "sessions": ["session-1", "session-2"],
-    "codex_thread": null,
     "path": "/work/project/.worktrees/wt-1",
     "present": true,
     "future_metadata": true,
@@ -1302,47 +1281,15 @@ test "worktree replies name every member and reject ambiguous ownership" {
     "path": "/work/project/.worktrees/wt-1",
     "present": true,
   })
-  let codex : @protocol.WorktreeInfo = @json.from_json({
-    "name": "wt-2",
-    "branch": "openseek/wt-2",
-    "base": "def",
-    "sessions": [],
-    "codex_thread": "thread-1",
-    "path": "/work/project/.worktrees/wt-2",
-    "present": false,
-  })
-  @debug.assert_eq(codex.to_json(), {
-    "name": "wt-2",
-    "branch": "openseek/wt-2",
-    "base": "def",
-    "sessions": [],
-    "codex_thread": "thread-1",
-    "path": "/work/project/.worktrees/wt-2",
-    "present": false,
-  })
   let ownerless : @protocol.WorktreeInfo = @json.from_json({
     "name": "legacy",
     "branch": "openseek/legacy",
     "base": "ghi",
     "sessions": [],
-    "codex_thread": null,
     "path": "/work/project/.worktrees/legacy",
     "present": false,
   })
   assert_eq(ownerless.sessions, [])
-  assert_eq(ownerless.codex_thread, None)
-  let ambiguous = refused(() => {
-    let _ : @protocol.WorktreeInfo = @json.from_json({
-      "name": "ambiguous",
-      "branch": "openseek/ambiguous",
-      "base": "jkl",
-      "sessions": ["session-1"],
-      "codex_thread": "thread-1",
-      "path": "/work/project/.worktrees/ambiguous",
-      "present": true,
-    })
-  })
-  assert_true(ambiguous)
   // The member list is part of every row; a reply without it is not one
   // this client can place conversations from.
   let missing_members = refused(() => {

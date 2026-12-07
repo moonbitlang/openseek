@@ -1,50 +1,54 @@
 .form-layout {
   display: grid;
   align-content: start;
-  gap: var(--space-7);
+  gap: 2rem;
 }
 
 .form-section {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .form-section-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-4);
+  min-height: 1.5rem;
 }
 
 .form-section-header .icon {
-  color: var(--color-accent);
+  color: var(--color-text-secondary);
 }
 
 .form-section-header h2 {
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-emphasis);
+  font-weight: 600;
+  color: var(--color-text-primary);
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
-.form-section-body {
+.form-section-card {
   padding: var(--space-1) var(--space-6);
 }
 
 .form-row {
   display: flex;
-  gap: var(--space-6);
+  gap: var(--space-7);
   align-items: center;
   justify-content: space-between;
-  padding: 1rem 0;
+  padding: 0.75rem 0;
 }
 
 .form-row + .form-row {
-  border-top: 1px solid var(--color-divider);
+  border-top: 1px solid color-mix(in srgb, var(--color-divider) 42%, transparent);
 }
 
 .form-row.stack {
   flex-direction: column;
   align-items: stretch;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .form-row-text {
@@ -56,34 +60,33 @@
 
 .form-row-label {
   font-size: var(--font-size-md);
+  font-weight: var(--font-weight-emphasis);
+  line-height: 1.4;
 }
 
 .form-row-description {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
 /* A description that states why the field's value was refused, not a hint. */
 .form-row-description.danger {
   color: var(--color-danger);
-}
-
-/* The field itself carries the rejection too, so a glance finds it without
-   reading the line below. */
-.field-surface[aria-invalid="true"] {
-  border-color: var(--color-danger);
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .form-row-controls {
+  width: auto;
+  max-width: 100%;
   flex-shrink: 0;
-  width: 280px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: var(--space-4);
+  flex-wrap: nowrap;
+  gap: var(--space-3);
 }
 
 .form-row.stack .form-row-controls {
@@ -102,7 +105,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
+  width: 44px;
   height: 32px;
   padding: 0;
   flex-shrink: 0;
@@ -110,8 +113,8 @@
 
 .switch-control-track {
   position: relative;
-  width: 30px;
-  height: 18px;
+  width: 38px;
+  height: 22px;
   border-radius: var(--radius-pill);
   background: var(--color-border);
   transition: background-color 160ms ease;
@@ -122,20 +125,20 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: var(--color-bg-surface);
+  background: var(--color-on-accent);
   transform: translateX(0);
   transition: transform 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.switch-control[aria-checked="true"] .switch-control-track {
+[role="switch"][aria-checked="true"] .switch-control-track {
   background: var(--color-switch-on);
 }
 
-.switch-control[aria-checked="true"] .switch-control-track::after {
-  transform: translateX(12px);
+[role="switch"][aria-checked="true"] .switch-control-track::after {
+  transform: translateX(16px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -143,11 +146,6 @@
   .switch-control-track::after {
     transition: none;
   }
-}
-
-.switch-control:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
 }
 
 @media (max-width: 760px) {
@@ -159,6 +157,7 @@
 
   .form-row-controls {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: flex-start;
   }
 }
@@ -177,8 +176,7 @@
   margin-left: auto;
 }
 
-.form-section-actions > .button {
-  --button-hover-background: var(--hover-layer) var(--button-background);
+.form-section-actions > a.button {
   white-space: nowrap;
 }
 
@@ -193,6 +191,8 @@
 
 .form-row-status.danger {
   color: var(--color-danger);
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .form-row[hidden],

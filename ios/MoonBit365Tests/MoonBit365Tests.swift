@@ -225,7 +225,7 @@ import XCTest
             <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
             <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div>
             <div id="sidebar-account-menu-content"><button id="sidebar-menu-settings"
-            onclick="document.querySelector('#management-dialog').showModal()">Settings</button></div></aside>
+            onclick="document.querySelector('#settings-dialog').showModal()">Settings</button></div></aside>
             <div class="content"><main><div class="topbar"></div><div id="transcript">Conversation</div>
             <section class="composer"><div class="composer-inner"><div class="composer-add">
             <button id="composer-attach" title="Attach">+</button></div>
@@ -233,16 +233,16 @@ import XCTest
             data-attachment-byte-limit="20971520" placeholder="Message"></textarea></div>
             <div class="composer-actions"><button id="send" title="Send" onclick="window.sent = task.value">Send</button></div>
             </div></section></main></div></div>
-            <dialog id="management-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
-            <button class="settings-tab" aria-selected="true" aria-controls="settings-panel-devices">Devices</button>
+            <dialog id="settings-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
+            <button class="settings-tab" aria-selected="true" aria-controls="settings-panel-remote">Devices</button>
             <button class="settings-tab" aria-selected="false" aria-controls="settings-panel-engine">Engine</button>
-            <button class="settings-tab" id="settings-tab-account" aria-selected="false" aria-controls="settings-panel-account">Account</button>
-            <section id="settings-panel-account" hidden><section class="form-section">
+            <button class="settings-tab" id="settings-tab-general" aria-selected="false" aria-controls="settings-panel-general">Account</button>
+            <section id="settings-panel-general" hidden><section class="form-section">
             <div class="form-row"><span class="form-row-label">Account</span><div class="form-row-controls"><span>Test user</span></div></div>
             <div class="form-row"><span class="form-row-label">Sharing</span><div class="form-row-controls">
             <button role="switch" aria-label="Sharing" aria-checked="false" onclick="this.setAttribute('aria-checked','true')"></button>
             </div></div></section></section>
-            <section id="settings-panel-devices"><section class="form-section"><div class="form-row">
+            <section id="settings-panel-remote"><section class="form-section"><div class="form-row">
             <div class="form-row-label">Test Mac</div><div class="form-row-controls"><span>Online</span>
             <button class="danger" onclick="confirmDevice.showModal()">Remove</button></div></div></section></section>
             <section id="settings-panel-engine" hidden><input type="password" value="local-test-value"></section></dialog>
@@ -277,7 +277,7 @@ import XCTest
         func settings() -> UIHostingController<ConsoleSettingsScreen>? {
             controller.children.compactMap { $0 as? UIHostingController<ConsoleSettingsScreen> }.first
         }
-        _ = try await web.evaluateJavaScript("document.querySelector('#management-dialog').showModal()")
+        _ = try await web.evaluateJavaScript("document.querySelector('#settings-dialog').showModal()")
         await waitUntil { settings() != nil && composer.isHidden }
         XCTAssertFalse(editor.isFirstResponder)
         let screen = try XCTUnwrap(settings()?.rootView)
@@ -532,7 +532,7 @@ import XCTest
 
         home.overview()
         await waitUntil { settings()?.page.overview == true }
-        settings()?.perform(try XCTUnwrap(settings()?.page.sections.first { $0.sourceID == "settings-tab-archived-chats" }).id)
+        settings()?.perform(try XCTUnwrap(settings()?.page.sections.first { $0.sourceID == "settings-tab-data" }).id)
         func rows() -> [ConsoleSettings.Archive.Group.Chat] { settings()?.page.archive?.groups.flatMap(\.rows) ?? [] }
         await waitUntil { rows().count == 3 }
         let archive = try XCTUnwrap(settings())
@@ -585,9 +585,9 @@ import XCTest
             <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
             <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div>
             <div id="sidebar-account-menu-content"><button id="sidebar-menu-skills"
-            onclick="document.querySelector('#management-dialog').showModal()">Skills</button></div></aside>
+            onclick="document.querySelector('#skills-dialog').showModal()">Skills</button></div></aside>
             <div class="content"><main><div class="topbar"></div><div id="transcript">My chat</div></main></div></div>
-            <dialog id="management-dialog"><header data-slot="dialog-header"><h1 data-slot="dialog-title">Skills</h1></header>
+            <dialog id="skills-dialog"><header data-slot="dialog-header"><h1 data-slot="dialog-title">Skills</h1></header>
             <button data-slot="dialog-close" onclick="this.closest('dialog').close()">Close</button>
             <div class="skills-page"><div class="skills-toolbar"><button class="skills-tab" aria-selected="true">Library</button></div>
             <button id="detail" onclick="document.querySelector('#skill-detail-dialog').showModal()">Read</button></div></dialog>
@@ -644,7 +644,7 @@ import XCTest
         // Mount the same signed-out gate the browser renders after sign-out.
         _ = try await web.evaluateJavaScript("""
             localStorage.removeItem('seekmoon.account.v1');
-            document.body.insertAdjacentHTML('afterbegin', '<div class="cloud-home"><div class="empty"><button class="primary">Sign in</button></div></div>');
+            document.body.insertAdjacentHTML('afterbegin', '<div class="cloud-home"><div class="empty"><button data-console-action="sign-in">Sign in</button></div></div>');
             """)
         let signedOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             controller.conversationView.accessibilityElementsHidden
@@ -1118,7 +1118,7 @@ import XCTest
         let navigation = ConsoleNavigation()
         navigation.attach(to: controller, web: web)
         let device = Console.origin.appending(path: "device/test/chat")
-        let fixture = "<section class='portal-card'><button class='button primary'>Refresh</button><button class='button secondary'>Sign out</button></section>"
+        let fixture = "<section class='portal-card'><button>Refresh</button><button data-console-action='sign-out'>Sign out</button></section>"
         for (url, expected) in [(device, true), (URL(string: "https://example.invalid/device/test/chat")!, false)] {
             let document = DocumentLoaded()
             web.navigationDelegate = document

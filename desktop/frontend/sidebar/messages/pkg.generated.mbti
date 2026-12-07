@@ -51,7 +51,6 @@ pub(all) enum Message {
   SearchingMessages
   BodySearchUnavailable
   SearchTitlesOnlyCloud
-  SearchCoverageCodexTitlesOnly
   SearchMoreMatches
 }
 

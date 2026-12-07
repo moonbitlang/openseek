@@ -39,7 +39,7 @@ test "a relative path with no working directory is left untouched" {
 ///|
 async test "host-authorized workspaces are exact and session-scoped" {
   let root = @fs.tmpdir(prefix="openseek-authorized-workspace-")
-  let session = "codex-authorized-workspace-test"
+  let session = "host-authorized-workspace-test"
   @work_dir.revoke_host_workspace(session)
   @work_dir.authorize_host_workspace(session, root)
   guard @pathx.Path(root).to_absolute().bind(path => path.to_uri_path())
@@ -58,7 +58,7 @@ async test "host-authorized workspaces are exact and session-scoped" {
     workspace=resource,
   )
   let other_session = @work_dir.resolve_in_workspace(
-    "codex-other-workspace-test",
+    "host-other-workspace-test",
     "src/main.mbt",
     workspace=resource,
   )

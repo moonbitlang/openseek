@@ -31,7 +31,7 @@
 
     function loginGate() {
         const cloud = document.querySelector('.cloud-home .empty');
-        return Boolean(cloud?.querySelector(':scope > button.primary') && !cloud.querySelector('.empty-detail')) ||
+        return Boolean(cloud?.querySelector(':scope > [data-console-action="sign-in"]')) ||
             Boolean(document.querySelector('.portal-card a[href^="/v2/auth/login"]'));
     }
 
@@ -144,7 +144,7 @@
             bridge.postMessage({event: 'login', visible: gate});
         }
         // A restored device can be offline before its sidebar even mounts.
-        const portal = document.querySelector('.portal-card:has(button.secondary)');
+        const portal = document.querySelector('.portal-card:has([data-console-action="sign-out"])');
         if (portal && location.pathname.startsWith('/device/') && !portal.querySelector('a[href="/cloud"]')) {
             const home = document.createElement('a');
             home.href = '/cloud';
@@ -177,7 +177,7 @@
         }
         const dialogs = document.querySelectorAll('dialog[open]');
         const covered = !!content && dialogs.length === 1 &&
-            dialogs[0].matches(':modal:not(#management-dialog, #skill-detail-dialog)');
+            dialogs[0].matches(':modal:not(#settings-dialog, #skills-dialog, #skill-detail-dialog)');
         document.documentElement.toggleAttribute('data-ios-chat-dialog', covered);
         updateSurfaces();
         const behindWeb = covered && mobile.hostedGlass;

@@ -1,23 +1,13 @@
 ///|
-fn pdf_capture_model(
-  codex~ : Bool = false,
-) -> (Model, @fileeditor.Ctx, @common.Uri) raise {
-  let (model, ctx, path) = office_selection_model(codex~)
-  let model = if codex {
-    update_msg(
-      test_dispatch(),
-      Codex(
-        channel=ctx.owner.host().unwrap().channel,
-        @codex.Msg::status_changed({ "status": "ready" }),
-      ),
-      model,
-    ).1
-  } else {
-    guard model.active_conversation() is Some(conv) else {
-      fail("missing conversation")
-    }
-    model.replace_conversation({ ..conv, engine_model: Deepseek(V4Flash), })
+fn pdf_capture_model() -> (Model, @fileeditor.Ctx, @common.Uri) raise {
+  let (model, ctx, path) = office_selection_model()
+  guard model.active_conversation() is Some(conv) else {
+    fail("missing conversation")
   }
+  let model = model.replace_conversation({
+    ..conv,
+    engine_model: Deepseek(V4Flash),
+  })
   let docs = model.file_panel.docs.copy()
   let doc = docs[path]
   docs[path] = {
@@ -62,46 +52,29 @@ fn captured(
 }
 
 ///|
-test "PDF region capture offers feedback without changing either composer and is pure" {
-  for codex in [false, true] {
-    let (model, ctx, path) = pdf_capture_model(codex~)
-    assert_true(model.can_attach_pdf_capture())
-    // No DOM exists in the test: constructing the capture command must not read it.
-    let (_, requested) = update_msg(
-      test_dispatch(),
-      FileEditor(@fileeditor.PdfCaptureRequested),
-      model,
-    )
-    assert_true(requested.file_panel.docs == model.file_panel.docs)
-    let (_, first) = update_msg(test_dispatch(), captured(ctx, path), model)
-    let (_, again) = update_msg(test_dispatch(), captured(ctx, path), model)
-    assert_eq(first.file_panel.pdf_capture_id, 1L)
-    assert_true(first.file_panel == again.file_panel)
-    let input = if codex {
-      first.codex_composer_input()
-    } else {
-      first.composer_input()
-    }
-    let repeated = if codex {
-      again.codex_composer_input()
-    } else {
-      again.composer_input()
-    }
-    assert_true(input.draft.images == repeated.draft.images)
-    assert_true(input.draft.images.is_empty())
-    guard first.file_panel.pdf_capture is Some(draft) else {
-      fail("missing feedback preview")
-    }
-    assert_eq(draft.preview.capture.url, "data:image/png;base64,capture")
-    assert_true(
-      input.draft.task ==
-      (if codex {
-        model.codex_composer_input()
-      } else {
-        model.composer_input()
-      }).draft.task,
-    )
+test "PDF region capture offers feedback without changing the composer and is pure" {
+  let (model, ctx, path) = pdf_capture_model()
+  assert_true(model.can_attach_pdf_capture())
+  // No DOM exists in the test: constructing the capture command must not read it.
+  let (_, requested) = update_msg(
+    test_dispatch(),
+    FileEditor(@fileeditor.PdfCaptureRequested),
+    model,
+  )
+  assert_true(requested.file_panel.docs == model.file_panel.docs)
+  let (_, first) = update_msg(test_dispatch(), captured(ctx, path), model)
+  let (_, again) = update_msg(test_dispatch(), captured(ctx, path), model)
+  assert_eq(first.file_panel.pdf_capture_id, 1L)
+  assert_true(first.file_panel == again.file_panel)
+  let input = first.composer_input()
+  let repeated = again.composer_input()
+  assert_true(input.draft.images == repeated.draft.images)
+  assert_true(input.draft.images.is_empty())
+  guard first.file_panel.pdf_capture is Some(draft) else {
+    fail("missing feedback preview")
   }
+  assert_eq(draft.preview.capture.url, "data:image/png;base64,capture")
+  assert_true(input.draft.task == model.composer_input().draft.task)
 }
 
 ///|
@@ -135,53 +108,47 @@ test "repeated identical screenshots get distinct identities and reject retired 
 
 ///|
 test "capture requests preserve an existing screenshot with or without comment" {
-  for codex in [false, true] {
-    let (model, ctx, path) = pdf_capture_model(codex~)
-    let (_, model) = update_msg(test_dispatch(), captured(ctx, path), model)
-    guard model.file_panel.pdf_capture is Some(draft) else {
-      fail("missing screenshot")
-    }
-    for comment in ["", "Keep the captured region"] {
-      let (_, model) = update_msg(
-        test_dispatch(),
-        FileEditor(
-          @fileeditor.PdfCaptureFeedbackChanged(draft.preview, comment),
-        ),
-        model,
-      )
-      let msg = FileEditor(@fileeditor.PdfCaptureRequested)
-      let (_, first) = update_msg(test_dispatch(), msg, model)
-      let (_, again) = update_msg(test_dispatch(), msg, model)
-      assert_true(first == model)
-      assert_true(again == model)
-    }
+  let (model, ctx, path) = pdf_capture_model()
+  let (_, model) = update_msg(test_dispatch(), captured(ctx, path), model)
+  guard model.file_panel.pdf_capture is Some(draft) else {
+    fail("missing screenshot")
+  }
+  for comment in ["", "Keep the captured region"] {
+    let (_, model) = update_msg(
+      test_dispatch(),
+      FileEditor(@fileeditor.PdfCaptureFeedbackChanged(draft.preview, comment)),
+      model,
+    )
+    let msg = FileEditor(@fileeditor.PdfCaptureRequested)
+    let (_, first) = update_msg(test_dispatch(), msg, model)
+    let (_, again) = update_msg(test_dispatch(), msg, model)
+    assert_true(first == model)
+    assert_true(again == model)
   }
 }
 
 ///|
 test "capture requests preserve a pinned Office annotation without running browser effects" {
-  for codex in [false, true] {
-    let (model, ctx, path) = office_selection_model(codex~)
-    let (_, pending) = update_msg(
-      test_dispatch(),
-      root_office_selection(ctx, path, "Selected text"),
-      model,
-    )
-    guard pending.file_panel.pending_office_selection(file_ctx(pending))
-      is Some(preview) else {
-      fail("missing Office selection")
-    }
-    let (_, drafting) = update_msg(
-      test_dispatch(),
-      FileEditor(@fileeditor.OfficeFeedbackChanged(preview, "Keep this draft")),
-      pending,
-    )
-    let msg = FileEditor(@fileeditor.PdfCaptureRequested)
-    let (_, first) = update_msg(test_dispatch(), msg, drafting)
-    let (_, again) = update_msg(test_dispatch(), msg, drafting)
-    assert_true(first == drafting)
-    assert_true(again == drafting)
+  let (model, ctx, path) = office_selection_model()
+  let (_, pending) = update_msg(
+    test_dispatch(),
+    root_office_selection(ctx, path, "Selected text"),
+    model,
+  )
+  guard pending.file_panel.pending_office_selection(file_ctx(pending))
+    is Some(preview) else {
+    fail("missing Office selection")
   }
+  let (_, drafting) = update_msg(
+    test_dispatch(),
+    FileEditor(@fileeditor.OfficeFeedbackChanged(preview, "Keep this draft")),
+    pending,
+  )
+  let msg = FileEditor(@fileeditor.PdfCaptureRequested)
+  let (_, first) = update_msg(test_dispatch(), msg, drafting)
+  let (_, again) = update_msg(test_dispatch(), msg, drafting)
+  assert_true(first == drafting)
+  assert_true(again == drafting)
 }
 
 ///|

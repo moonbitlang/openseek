@@ -1,16 +1,11 @@
 ///|
-/// Poll `id` until its snapshot is terminal, on a bounded budget.
+/// Wait for terminal publication so tests can inspect both snapshot and events.
 async fn settled(
   rt : @bgjobs.BgJobRuntime,
   id : String,
 ) -> @bgjobs.BgJobSnapshot {
-  for _ in 0..<400 {
-    if rt.snapshot(id) is Some(snap) && !(snap.status is Running) {
-      return snap
-    }
-    @async.sleep(25)
-  }
-  fail("job \{id} did not settle")
+  @async.with_timeout(10000, () => rt.wait_any([id]))
+  rt.snapshot(id).unwrap()
 }
 
 ///|
@@ -30,29 +25,30 @@ fn subagent_info(
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "the end hook learns a natural exit's code" {
   @async.with_task_group(group => {
     let rt = @bgjobs.BgJobRuntime(AgentTaskScope(group))
     let ends : Array[@bgjobs.JobEnd] = []
-    let id = rt.start(program="sh", args=["-c", "exit 3"], command="exit 3", on_end=end => {
-      ends.push(end)
-    })
+    let id = rt.start(
+      program="node",
+      args=["-e", "process.exit(3)"],
+      command="exit 3",
+      on_end=end => ends.push(end),
+    )
     let _ = settled(rt, id)
     assert_true(ends is [Exited(3)])
   })
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "the end hook learns a requested stop" {
   @async.with_task_group(group => {
     let rt = @bgjobs.BgJobRuntime(AgentTaskScope(group))
     let ends : Array[@bgjobs.JobEnd] = []
     let id = rt.start(
-      program="sh",
-      args=["-c", "sleep 30"],
-      command="sleep 30",
+      program="node",
+      args=["-e", "setTimeout(() => {}, 30000)"],
+      command="wait for stop",
       on_end=end => ends.push(end),
     )
     assert_true(rt.stop(id))
@@ -63,18 +59,17 @@ async test "the end hook learns a requested stop" {
 ///|
 /// A job started with `reaped=false` outlives the runtime's wall-clock cap;
 /// an ordinary one beside it is reaped.
-#cfg(not(platform="windows"))
 async test "an unreaped job outlives the wall-clock cap" {
   @async.with_task_group(group => {
     let rt = @bgjobs.BgJobRuntime(AgentTaskScope(group), hard_timeout_ms=100)
     let reaped = rt.start(
-      program="sh",
-      args=["-c", "sleep 5"],
+      program="node",
+      args=["-e", "setTimeout(() => {}, 5000)"],
       command="reaped",
     )
     let kept = rt.start(
-      program="sh",
-      args=["-c", "sleep 1; exit 0"],
+      program="node",
+      args=["-e", "setTimeout(() => {}, 1000)"],
       command="kept",
       reaped=false,
     )
@@ -90,7 +85,6 @@ async test "an unreaped job outlives the wall-clock cap" {
 /// The typed subagent part rides the job's record and snapshot, and is frozen
 /// when the job settles: a later change to what the supplier would say does
 /// not reach the terminal record.
-#cfg(not(platform="windows"))
 async test "a subagent supplier is recorded and frozen at the end" {
   @async.with_task_group(group => {
     let records : Array[@protocol.JobRecord] = []
@@ -100,8 +94,8 @@ async test "a subagent supplier is recorded and frozen at the end" {
     ) => records.push(record))
     let mut outcome : @protocol.SubagentOutcome? = None
     let id = rt.start(
-      program="sh",
-      args=["-c", "exit 0"],
+      program="node",
+      args=["-e", "process.exit(0)"],
       command="child",
       on_end=_ => outcome = Some(Captured),
       subagent=() => subagent_info(outcome),
@@ -120,11 +114,14 @@ async test "a subagent supplier is recorded and frozen at the end" {
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "an ordinary job has no subagent part" {
   @async.with_task_group(group => {
     let rt = @bgjobs.BgJobRuntime(AgentTaskScope(group))
-    let id = rt.start(program="sh", args=["-c", "exit 0"], command="plain")
+    let id = rt.start(
+      program="node",
+      args=["-e", "process.exit(0)"],
+      command="plain",
+    )
     let snap = settled(rt, id)
     assert_true(snap.subagent is None)
     assert_true(rt.records() is [{ subagent: None, .. }])

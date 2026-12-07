@@ -97,7 +97,7 @@ MoonBit here, which also works on Windows, where the binaries do not exist:
 | mkdir -p    | @fs.mkdir(d, recursive=true) |
 | test -f     | @fs.exists(p); test -d → @fs.kind(p) is Directory |
 | echo/printf | println |
-| rm/mv/cp    | the `remove` and `write` tools; `remove` requests approval when automatic deletion is not allowed; do not bypass a refusal |
+| rm/mv/cp    | `@fs.remove(p)`, `@fs.rename(src, dst)`, or `@fs.write_binary(dst, @fs.read_binary(src))` (within allowed write roots) |
 | sh -c, xargs, make | write the logic as MoonBit statements |
 
 

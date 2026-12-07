@@ -1583,9 +1583,6 @@ fn session_view_class(model : Model) -> String {
 ///|
 /// The shape the three "find X" toolbars share: an optional count chip, a
 /// filter toggle that reads `<label>: on` while active, and prev/next jumps.
-/// `kind` is the CSS prefix the three sets of rules are already keyed on
-/// (`error`, `escalated`, `build-error`). Each caller keeps its own
-/// visibility test, because those genuinely differ.
 fn filter_bar(
   emit : @cmd.Emit[Msg],
   count : Int32,
@@ -1600,10 +1597,10 @@ fn filter_bar(
 ) -> @html.Html {
   let children : Array[@html.Html] = [
     ..if count > 0 {
-      [@html.span(class="\{kind}-count") <| count_label]
+      [@html.span(class="find-count") <| count_label]
     },
     @html.button(
-      class=class_with("\{kind}-toggle", "active", active),
+      class=class_with("find-button", "active", active),
       title=toggle_title,
       on_click=emit(toggle),
     ) <| (if active { "\{toggle_label}: on" } else { toggle_label }),
@@ -1611,19 +1608,19 @@ fn filter_bar(
     ..if count > 0 {
       [
         @html.button(
-          class="\{kind}-jump",
+          class="find-button find-jump",
           title="Scroll to the previous \{jump_noun}",
           on_click=emit(jump(-1)),
         ) <| "↑ prev",
         @html.button(
-          class="\{kind}-jump",
+          class="find-button find-jump",
           title="Scroll to the next \{jump_noun}",
           on_click=emit(jump(1)),
         ) <| "↓ next",
       ]
     },
   ]
-  @html.div(class="\{kind}-bar") <| children
+  @html.div(class="find-bar \{kind}-bar") <| children
 }
 
 ///|
@@ -1720,11 +1717,11 @@ fn session_log_view(
   build_error_count : Int32,
 ) -> @html.Html {
   if model.errors_only && error_count == 0 {
-    @html.div(class="errors-only-empty") <| "No failed tool results in this view."
+    @html.div(class="find-empty") <| "No failed tool results in this view."
   } else if model.escalated_only && escalated_count == 0 {
-    @html.div(class="escalated-only-empty") <| "No escalated tool calls in this view."
+    @html.div(class="find-empty") <| "No escalated tool calls in this view."
   } else if model.build_errors_only && build_error_count == 0 {
-    @html.div(class="build-errors-only-empty") <| "No mbtx build errors in this view."
+    @html.div(class="find-empty") <| "No mbtx build errors in this view."
   } else {
     @viz.render_session(
       session,

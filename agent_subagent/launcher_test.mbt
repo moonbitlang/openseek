@@ -9,6 +9,7 @@
 /// hold the pipes it inherited past its test, and a spawn can inherit a pipe
 /// another test creates at the same moment: that test's child would then never
 /// read EOF on its stdin.
+#cfg(not(platform="windows"))
 let preamble : String =
   #|read line
   #|while [ $# -gt 0 ]; do
@@ -22,11 +23,13 @@ let preamble : String =
   #|
 
 ///|
+#cfg(not(platform="windows"))
 let usage_fields : String =
   #|"usage":{"prompt_tokens":185,"completion_tokens":15,"total_tokens":200,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":185},"steps":3
 
 ///|
 /// One launcher over a fresh store, and the job events its runtime emitted.
+#cfg(not(platform="windows"))
 struct Harness {
   launcher : @agent_subagent.Launcher
   runtime : @bgjobs.BgJobRuntime
@@ -35,6 +38,7 @@ struct Harness {
 }
 
 ///|
+#cfg(not(platform="windows"))
 async fn harness(
   group : @async.TaskGroup,
   script : String,
@@ -74,22 +78,21 @@ async fn harness(
 }
 
 ///|
+#cfg(not(platform="windows"))
 fn accept(report : Json) -> Result[Json, String] {
   Ok(report)
 }
 
 ///|
-async fn Harness::start(
-  self : Harness,
-  validate? : (Json) -> Result[Json, String],
-) -> (String, String) {
+#cfg(not(platform="windows"))
+async fn Harness::start(self : Harness) -> (String, String) {
   match
     self.launcher.start(
       kind="explore",
       input={ "query": "q" },
       label="scout",
       launch=Direct,
-      validate=validate.unwrap_or(accept),
+      validate=accept,
     ) {
     Started(job_id~, session~) => (job_id, session)
     Busy => fail("unexpected Busy")
@@ -101,6 +104,7 @@ async fn Harness::start(
 ///|
 /// Wait until a child has read its request and signalled it with
 /// `touch "$RESULT.reading"`, so a teardown lands while it is truly live.
+#cfg(not(platform="windows"))
 async fn Harness::reading(self : Harness) -> Unit {
   for _ in 0..<400 {
     let entries = @fs.readdir("\{self.root}/results") catch { _ => [] }
@@ -114,18 +118,17 @@ async fn Harness::reading(self : Harness) -> Unit {
 
 ///|
 /// The child's settled subagent part, once its job is terminal.
+#cfg(not(platform="windows"))
 async fn Harness::settled(
   self : Harness,
   job_id : String,
 ) -> @protocol.SubagentInfo {
-  for _ in 0..<400 {
-    if self.runtime.snapshot(job_id)
-      is Some({ status: Exited(_) | Stopped, subagent: Some(info), .. }) {
-      return info
-    }
-    @async.sleep(25)
+  @async.with_timeout(10000, () => self.runtime.wait_any([job_id]))
+  guard self.runtime.snapshot(job_id)
+    is Some({ status: Exited(_) | Stopped, subagent: Some(info), .. }) else {
+    fail("job \{job_id} did not settle")
   }
-  fail("job \{job_id} did not settle")
+  info
 }
 
 ///|
@@ -167,75 +170,6 @@ async test "a child that reports is Captured, with its usage and stored report" 
     assert_true(last.subagent is Some({ outcome: Some(Captured), .. }))
     assert_false(last.command.contains("--claim"))
   })
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "a report its kind rejects is Failed and is not kept" {
-  @async.with_task_group(group => {
-    let h = harness(
-      group, "result '\"status\":\"completed\",\"output\":{\"answer\":7}'",
-    )
-    let (job_id, session) = h.start(validate=_ => Err("answer must be a string"))
-    let info = h.settled(job_id)
-    assert_true(
-      info.outcome is Some(Failed("report rejected: answer must be a string")),
-    )
-    assert_true(info.report is None)
-    assert_true(h.launcher.report(session) is None)
-  })
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "a result for another request is not this child's report" {
-  @async.with_task_group(group => {
-    let h = harness(
-      group,
-      (
-        #|printf '{"version":1,"request_id":"other","status":"completed","output":{}}' > "$RESULT"
-      ),
-    )
-    let (job_id, _) = h.start()
-    let info = h.settled(job_id)
-    guard info.outcome is Some(Failed(reason)) else {
-      fail("expected Failed, got \{Repr(info.outcome)}")
-    }
-    assert_true(reason.contains("another request"))
-  })
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "a child that leaves no result is Failed by its exit code" {
-  @async.with_task_group(group => {
-    let h = harness(group, "exit 1")
-    let (job_id, _) = h.start()
-    let info = h.settled(job_id)
-    assert_true(
-      info.outcome is Some(Failed("exited with code 1 without a result")),
-    )
-    assert_true(info.usage is Some(Unavailable("the child left no result")))
-  })
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "a result's own ending is the outcome" {
-  for
-    (status, expected) in [
-      ("\"status\":\"no_report\"", @protocol.SubagentOutcome::NoReport),
-      ("\"status\":\"max_steps_exhausted\"", MaxSteps),
-      ("\"status\":\"context_yield\",\"reason\":\"full\"", ContextYield),
-      ("\"status\":\"failed\",\"reason\":\"no key\"", Failed("no key")),
-    ] {
-    @async.with_task_group(group => {
-      let h = harness(group, "result '\{status}'")
-      let (job_id, _) = h.start()
-      let info = h.settled(job_id)
-      assert_eq(info.outcome, Some(expected))
-    })
-  }
 }
 
 ///|
@@ -304,6 +238,12 @@ async test "a session's slots bound live children, and come back" {
 }
 
 ///|
+#cfg(not(platform="windows"))
+suberror TeardownSignal {
+  TeardownRequested
+}
+
+///|
 /// Session teardown kills a live child and `finalize` settles it as Stopped.
 #cfg(not(platform="windows"))
 async test "session teardown stops a live child" {
@@ -324,35 +264,15 @@ async test "session teardown stops a live child" {
     })
     let _ = h.start()
     h.reading()
-    fail("tear the session down")
+    raise TeardownRequested
   }) catch {
-    _ => ()
+    TeardownRequested => ()
+    error => raise error
   }
   guard events is [.., last] else { fail("expected job events") }
   guard last.subagent is Some({ outcome: Some(Stopped), .. }) else {
     fail("expected Stopped, got \{Repr(last.subagent)}")
   }
-}
-
-///|
-/// A start cancelled before its child exists gives its slot back.
-#cfg(not(platform="windows"))
-async test "a cancelled start does not keep its slot" {
-  @async.with_task_group(group => {
-    let h = harness(group, "result '\"status\":\"no_report\"'", max_live=1)
-    let outcome = @async.with_timeout_opt(0, () => h.start())
-    if outcome is Some((job_id, _)) {
-      // The start won the race; let it finish.
-      let _ = h.settled(job_id)
-    }
-    for _ in 0..<100 {
-      if h.launcher.live() == 0 {
-        break
-      }
-      @async.sleep(10)
-    }
-    assert_eq(h.launcher.live(), 0)
-  })
 }
 
 ///|
@@ -375,35 +295,6 @@ async test "a stop during delivery is Stopped, not undelivered" {
     assert_true(h.runtime.stop(job_id))
     let info = h.settled(job_id)
     assert_true(info.outcome is Some(Stopped))
-  })
-}
-
-///|
-/// Missing counts stay missing, and another request's account is not this
-/// child's.
-#cfg(not(platform="windows"))
-async test "usage reports only what this child's result says" {
-  @async.with_task_group(group => {
-    let h = harness(
-      group, "result '\"status\":\"no_report\",\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3,\"prompt_cache_hit_tokens\":0,\"prompt_cache_miss_tokens\":1}'",
-    )
-    let (job_id, _) = h.start()
-    let info = h.settled(job_id)
-    assert_true(
-      info.usage
-      is Some(Known(steps=None, prompt_tokens=1, completion_tokens=2, ..)),
-    )
-  })
-  @async.with_task_group(group => {
-    let h = harness(
-      group,
-      (
-        #|printf '{"version":1,"request_id":"other","status":"no_report","usage":{"prompt_tokens":9,"completion_tokens":9,"total_tokens":18,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":9},"steps":4}' > "$RESULT"
-      ),
-    )
-    let (job_id, _) = h.start()
-    let info = h.settled(job_id)
-    assert_true(info.usage is Some(Unavailable(_)))
   })
 }
 

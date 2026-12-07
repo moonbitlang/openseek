@@ -52,7 +52,8 @@ test('Theme Lab applies palettes to the real app without remounting its draft or
   await expect(preview.locator('#viewer-host [data-theme]').first()).toHaveAttribute('data-theme', 'dark');
   await expect(composer).toHaveValue('Keep this unsent draft');
   await preview.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(preview.getByRole('button', { name: 'Theme', exact: true })).toBeVisible();
+  await preview.getByRole('tab', { name: 'Appearance', exact: true }).click();
+  await expect(preview.getByRole('group', { name: 'Theme', exact: true })).toBeVisible();
 });
 
 test('opening the HTML directly explains how to launch the real preview', async ({ page }) => {

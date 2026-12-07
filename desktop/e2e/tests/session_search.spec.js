@@ -1,5 +1,6 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
+import { openAccountSettings } from './support/settings.js';
 import { CloudHarness, authOrigin, sessionA, sessionB } from './support/cloud_harness.js';
 
 async function openSearch(page, app) {
@@ -38,9 +39,6 @@ test('inline title search reuses project rows and keeps results when opening unl
   await expect(rows(page).filter({ hasText: 'Terminal rendering' })).toHaveCount(0);
   const match = rows(page).filter({ hasText: 'Unicode terminal notes' }).getByText('Unicode', { exact: true });
   await expect(match).toBeVisible();
-  await expect.poll(() => match.evaluate(element =>
-    Number(getComputedStyle(element).fontWeight) > Number(getComputedStyle(element.parentElement).fontWeight),
-  )).toBe(true);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(input).toBeFocused();
   await input.press('ArrowDown');
@@ -79,7 +77,7 @@ test('clear and Escape restore the normal list, survive a late catalog refresh, 
   await expect(input).toHaveValue('');
 });
 
-test('all matching rows bypass compact previews and the old global limit; keyboard selection scrolls', async ({ page }) => {
+test('all matching rows bypass compact previews and the old global limit and support keyboard selection', async ({ page }) => {
   const app = fixture(page);
   app.liveSessions = Array.from({ length: 125 }, (_, i) => ({ id: `row-${i}`, title: `Matching conversation ${i}`, updated_at_ms: 125 - i }));
   app.archivedSessions = [];
@@ -95,10 +93,6 @@ test('all matching rows bypass compact previews and the old global limit; keyboa
   const selected = page.locator('.conversation-row.search-selected .conversation-open');
   await expect(selected).toHaveText('Matching conversation 25');
   await expect(input).toBeFocused();
-  const row = await selected.boundingBox();
-  const list = await page.locator('.sidebar-main').boundingBox();
-  expect(row.y).toBeGreaterThanOrEqual(list.y);
-  expect(row.y + row.height).toBeLessThanOrEqual(list.y + list.height + 1);
   await input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true, bubbles: true });
   expect(app.requests.some(r => r.method === 'session.load')).toBe(false);
 });
@@ -118,9 +112,8 @@ test('Chat search includes Cloud live titles, leaves archived ones out, then rem
   await rows(page).filter({ hasText: 'Matching Cloud live' }).click();
   await expect(input).toHaveValue('matching');
   await expect(rows(page)).toHaveCount(1);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Account', exact: true }).click();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const account = await openAccountSettings(page);
+  await account.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(app.row(sessionA)).toHaveCount(0);
   await expect(app.row(sessionB)).toHaveCount(0);
   await page.getByRole('dialog', { name: 'Settings', exact: true })

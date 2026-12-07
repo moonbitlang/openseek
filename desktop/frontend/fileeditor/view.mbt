@@ -347,7 +347,7 @@ pub fn body_view(
     },
   )
   let markdown_viewer_host = @html.div(
-    attrs=@action_menu.content_attrs("file-markdown")
+    attrs=@action_menu.file_context_attrs("file-markdown")
       .id(MarkdownViewerHostId)
       .class(
         if use_markdown_surface {
@@ -422,7 +422,7 @@ pub fn body_view(
   @html.div(class="editor-body", [
     @html.div(
       class="viewer-stack",
-      attrs=@action_menu.content_attrs("file-preview")
+      attrs=@action_menu.file_context_attrs("file-preview")
         .on_keydown(event => {
           if event
             .to_keyboard_event()
@@ -576,9 +576,8 @@ fn viewer_notice(
   let preview = state.large_preview_file(ctx)
   if preview is Some((path, _)) {
     content.push(
-      @html.button(
-        type_="button",
-        class="button secondary small",
+      @rui.button(
+        variant=Outline,
         on_click=dispatch(
           PreviewLargeFile(owner=ctx.owner, epoch=state.request_epoch, path~),
         ),
@@ -688,7 +687,7 @@ fn tree_pane(
   }
   @html.div(
     class="file-tree-pane",
-    attrs=@action_menu.content_attrs("file-tree"),
+    attrs=@action_menu.file_context_attrs("file-tree"),
     [
       // The grab strip on the panel's top seam for drag-to-resize; wired
       // imperatively like the editor's left-edge handle (see tree_resize.mbt).
@@ -777,8 +776,8 @@ fn tree_pane(
 fn change_count(changes : ChangeList) -> @html.Html {
   match changes {
     ChangeListReady(repository=true, files~, ..) =>
-      @html.span(class="explorer-count", files.length().to_string())
-    _ => @html.span(class="explorer-count hidden", "")
+      @html.span(class="group-count", files.length().to_string())
+    _ => @html.span(class="group-count hidden", "")
   }
 }
 
@@ -876,7 +875,7 @@ fn review_git_sections(
               [
                 @html.span(class="git-graph-chevron", icon_git_chevron_right()),
                 @html.span(
-                  class="review-section-title git-graph-title",
+                  class="review-section-title git-graph-title ellipsis-label",
                   ui(locale, GraphLabel),
                 ),
               ],
@@ -891,7 +890,7 @@ fn review_git_sections(
                     icon_git_repository(),
                   ),
                   @html.span(
-                    class="git-graph-context-label",
+                    class="ellipsis-label",
                     git_graph_repository_label(locale~, ctx),
                   ),
                 ],
@@ -905,7 +904,7 @@ fn review_git_sections(
                     @icons.icon_git_branch(),
                   ),
                   @html.span(
-                    class="git-graph-context-label",
+                    class="ellipsis-label",
                     git_graph_branch_label(locale~, state),
                   ),
                 ],
@@ -1154,7 +1153,7 @@ fn git_graph_placeholder(
     }
   ]
   @html.span(
-    class="git-history-graph-placeholder",
+    class="git-graph-cell",
     attrs=@html.Attrs::build().aria_hidden("true"),
     @svg.svg(
       class="git-graph-svg",
@@ -1337,7 +1336,7 @@ fn git_commit_refs(
       ),
     ]
     if index == 0 {
-      contents.push(@html.span(class="git-ref-name", ref_.name))
+      contents.push(@html.span(class="git-ref-name ellipsis-label", ref_.name))
     }
     refs.push(
       @html.span(
@@ -1420,8 +1419,8 @@ fn git_commit_row(
       [
         git_graph_cell(layout, commit, head),
         @html.span(class="git-commit-label", [
-          @html.span(class="git-commit-subject", commit.subject),
-          @html.span(class="git-commit-author", commit.author),
+          @html.span(class="git-commit-subject ellipsis-label", commit.subject),
+          @html.span(class="git-commit-author ellipsis-label", commit.author),
         ]),
         @html.span(class="git-ref-list", refs),
         @html.span(
@@ -1521,7 +1520,7 @@ fn git_commit_files(
               active_diff == diff
             let contents : Array[@html.Html] = [
               git_graph_placeholder(columns, highlight_index),
-              @html.span(class="git-history-file-path", file.path),
+              @html.span(class="change-path ellipsis-label", file.path),
               @html.span(
                 class="git-history-file-status status-\{file.status}",
                 historical_status_label(file.status),
@@ -1853,7 +1852,7 @@ fn change_tree_row(
       } else {
         @html.nothing
       },
-      @html.span(class="change-path", row.node.label),
+      @html.span(class="change-path ellipsis-label", row.node.label),
       match item {
         ChangeFile(change) => {
           let count = state.github_review.comment_count(change.path.0)
@@ -2084,23 +2083,18 @@ fn office_viewer_toolbar(
       .aria_label(ui(locale, OfficeControls)),
     [
       if config.kind == Some(Word) || pdf {
-        @html.button(
-          type_="button",
-          class=if state.office_pages_open {
-            "office-viewer-control active"
-          } else {
-            "office-viewer-control"
-          },
-          title=ui(locale, OfficePages),
+        @ui.icon_button(
+          ui(locale, OfficePages),
+          @icons.icon(@icons.icon_layout_sidebar_left),
+          class="office-viewer-control",
           disabled=pdf &&
             active_pdf_document(state, ctx)
             .map(value => value.1.status != PdfReady)
             .unwrap_or(true),
-          attrs=@html.Attrs::build()
-            .aria_label(ui(locale, OfficePages))
-            .aria_pressed(state.office_pages_open.to_string()),
+          attrs=@html.Attrs::build().aria_pressed(
+            state.office_pages_open.to_string(),
+          ),
           on_click=dispatch(OfficePagesToggled),
-          @icons.icon(@icons.icon_layout_sidebar_left),
         )
       } else {
         @html.nothing
@@ -2111,22 +2105,18 @@ fn office_viewer_toolbar(
           .unwrap_or(1)
           .clamp(min=1, max=slide_count)
         [
-          @html.button(
-            type_="button",
+          @ui.icon_button(
+            ui(locale, OfficePreviousSlide),
+            "‹",
             class="office-viewer-control",
             disabled=current_slide <= 1,
-            title=ui(locale, OfficePreviousSlide),
-            attrs=@html.Attrs::build().aria_label(
-              ui(locale, OfficePreviousSlide),
-            ),
             on_click=dispatch(
               OfficeSlideChanged((current_slide - 1).to_string()),
             ),
-            "‹",
           ),
           @html.input(
             input_type=Number,
-            class="office-slide-input",
+            class="office-page-number-input office-slide-input",
             min=1,
             value=current_slide.to_string(),
             on_change=dispatch.map(value => OfficeSlideChanged(value)),
@@ -2135,32 +2125,28 @@ fn office_viewer_toolbar(
               .attribute("max", slide_count.to_string()),
           ),
           @html.span(class="office-slide-total", "/ \{slide_count}"),
-          @html.button(
-            type_="button",
+          @ui.icon_button(
+            ui(locale, OfficeNextSlide),
+            "›",
             class="office-viewer-control",
             disabled=current_slide >= slide_count,
-            title=ui(locale, OfficeNextSlide),
-            attrs=@html.Attrs::build().aria_label(ui(locale, OfficeNextSlide)),
             on_click=dispatch(
               OfficeSlideChanged((current_slide + 1).to_string()),
             ),
-            "›",
           ),
         ]
       } else {
         []
       },
-      @html.button(
-        type_="button",
+      @ui.icon_button(
+        ui(locale, OfficeRegion),
+        @icons.icon(@icons.icon_region_capture),
         class="office-viewer-control",
-        title=ui(locale, OfficeRegion),
         disabled=!ctx.feedback_enabled ||
           state.office_region_request is Some(_) ||
           state.pending_region_feedback(ctx) is Some(_) ||
           state.has_pinned_office_selection(ctx),
         on_click=dispatch(OfficeRegionRequested),
-        attrs=@html.Attrs::build().aria_label(ui(locale, OfficeRegion)),
-        @icons.icon(@icons.icon_region_capture),
       ),
       excel_copy_controls(locale~, dispatch, state, ctx),
       @html.label(
@@ -2201,92 +2187,73 @@ fn office_viewer_toolbar(
         let no_matches = total <= 0
         [
           @html.span(class="office-search-count", "\{current} / \{total}"),
-          @html.button(
-            type_="button",
-            class="office-viewer-control",
-            disabled=no_matches,
-            title=ui(locale, PdfPreviousMatch),
-            attrs=@html.Attrs::build().aria_label(ui(locale, PdfPreviousMatch)),
-            on_click=dispatch(OfficeFind(true)),
+          @ui.icon_button(
+            ui(locale, PdfPreviousMatch),
             "‹",
-          ),
-          @html.button(
-            type_="button",
             class="office-viewer-control",
             disabled=no_matches,
-            title=ui(locale, PdfNextMatch),
-            attrs=@html.Attrs::build().aria_label(ui(locale, PdfNextMatch)),
-            on_click=dispatch(OfficeFind(false)),
+            on_click=dispatch(OfficeFind(true)),
+          ),
+          @ui.icon_button(
+            ui(locale, PdfNextMatch),
             "›",
+            class="office-viewer-control",
+            disabled=no_matches,
+            on_click=dispatch(OfficeFind(false)),
           ),
         ]
       } else {
         []
       },
-      @html.button(
-        type_="button",
+      @ui.icon_button(
+        ui(locale, OfficeZoomOut),
+        "−",
         class="office-viewer-control",
-        title=ui(locale, OfficeZoomOut),
         disabled=config.zoom <= minimum,
         on_click=zoom_out,
-        attrs=@html.Attrs::build().aria_label(ui(locale, OfficeZoomOut)),
-        "−",
       ),
-      @html.button(
-        type_="button",
-        class="office-viewer-control office-viewer-zoom-value",
+      @ui.ghost_control(
+        class="office-viewer-zoom-value",
         title=ui(locale, OfficeZoomReset),
         disabled=config.zoom == 100 && !fit_active,
         on_click=dispatch(OfficeZoomChanged("100")),
         attrs=@html.Attrs::build().aria_label(ui(locale, OfficeZoomReset)),
         "\{config.zoom}%",
       ),
-      @html.button(
-        type_="button",
+      @ui.icon_button(
+        ui(locale, OfficeZoomIn),
+        "+",
         class="office-viewer-control",
-        title=ui(locale, OfficeZoomIn),
         disabled=config.zoom >= maximum,
         on_click=zoom_in,
-        attrs=@html.Attrs::build().aria_label(ui(locale, OfficeZoomIn)),
-        "+",
       ),
       if pdf {
         @html.nothing
       } else {
-        @html.button(
-          type_="button",
-          class=if ctx.active_file is Some(path) &&
-            office_zoom_preference(state, path, config.kind.unwrap_or(Word)).fit_width {
-            "office-viewer-control active"
-          } else {
-            "office-viewer-control"
-          },
-          title=ui(locale, PdfFitWidth),
-          attrs=@html.Attrs::build().aria_label(ui(locale, PdfFitWidth)),
-          on_click=dispatch(OfficeFitWidth),
+        @ui.icon_button(
+          ui(locale, PdfFitWidth),
           "↔",
+          class="office-viewer-control",
+          attrs=@html.Attrs::build().aria_pressed(fit_active.to_string()),
+          on_click=dispatch(OfficeFitWidth),
         )
       },
       if pdf || config.kind == Some(PowerPoint) {
         @html.nothing
       } else {
-        @html.button(
-          type_="button",
-          class=if state.office_prefer_system_fonts {
-            "office-viewer-control active"
-          } else {
-            "office-viewer-control"
-          },
+        @ui.icon_button(
+          ui(locale, OfficeFontSource),
+          "Aa",
+          class="office-viewer-control",
           title=if state.office_prefer_system_fonts {
             ui(locale, OfficeBundledFonts)
           } else {
             ui(locale, OfficeInstalledFonts)
           },
           on_click=dispatch(OfficeSystemFontsToggled),
-          attrs=@html.Attrs::build()
-            .aria_label(ui(locale, OfficeFontSource))
-            .aria_pressed(state.office_prefer_system_fonts.to_string()),
-          "Aa",
+          attrs=@html.Attrs::build().aria_pressed(
+            state.office_prefer_system_fonts.to_string(),
+          ),
         )
       },
     ],
@@ -2563,13 +2530,9 @@ fn mbti_view_button(
   label : String,
 ) -> @html.Html {
   let active = selected == mode
-  @html.button(
-    type_="button",
-    class=if active {
-      "review-mode-button active"
-    } else {
-      "review-mode-button"
-    },
+  @ui.segmented_option(
+    active~,
+    class="review-mode-button",
     on_click=if active {
       @cmd.none
     } else {
@@ -2589,7 +2552,8 @@ fn mbti_view_toolbar(
 ) -> @html.Html {
   guard ctx.active_file is Some(path) else { return @html.nothing }
   let selected = state.mbti_view_mode(path)
-  @html.div(
+  @ui.segmented_control(
+    variant=Tinted,
     class="review-mode-toolbar mbti-view-toolbar",
     attrs=@html.Attrs::build()
       .role("group")
@@ -2645,13 +2609,9 @@ fn moon_mod_view_button(
   label : String,
 ) -> @html.Html {
   let active = selected == mode
-  @html.button(
-    type_="button",
-    class=if active {
-      "review-mode-button active"
-    } else {
-      "review-mode-button"
-    },
+  @ui.segmented_option(
+    active~,
+    class="review-mode-button",
     // An already-selected failed dependency view treats another click as an
     // explicit retry; the update loop leaves every other same-mode click inert.
     on_click=dispatch(MoonModViewModeSelected(mode)),
@@ -2669,7 +2629,8 @@ fn moon_mod_view_toolbar(
 ) -> @html.Html {
   guard ctx.active_file is Some(path) else { return @html.nothing }
   let selected = state.moon_mod_view_mode(path)
-  @html.div(
+  @ui.segmented_control(
+    variant=Tinted,
     class="review-mode-toolbar moon-mod-view-toolbar",
     attrs=@html.Attrs::build()
       .role("group")
@@ -2827,13 +2788,9 @@ fn review_diff_mode_button(
   on_click : @cmd.Cmd,
   enabled~ : Bool,
 ) -> @html.Html {
-  @html.button(
-    type_="button",
-    class=if active {
-      "review-mode-button active"
-    } else {
-      "review-mode-button"
-    },
+  @ui.segmented_option(
+    active~,
+    class="review-mode-button",
     title=match locale {
       SimplifiedChinese => "使用\{mode.label(locale~)}差异"
       TraditionalChinese => "使用\{mode.label(locale~)}差異"
@@ -2875,13 +2832,9 @@ fn review_mode_toolbar(
   let enabled = doc.diff_content() is Some(_)
   let moon = supports_moon_diff(path.path)
   let children : Array[@html.Html] = [
-    @html.button(
-      type_="button",
-      class=if diff {
-        "review-mode-button"
-      } else {
-        "review-mode-button active"
-      },
+    @ui.segmented_option(
+      active=!diff,
+      class="review-mode-button",
       title=ui(locale, ShowFile),
       disabled=!enabled,
       on_click=if diff { dispatch(ToggleReviewDiff) } else { @cmd.none },
@@ -2930,7 +2883,8 @@ fn review_mode_toolbar(
       ),
     )
   }
-  @html.div(
+  @ui.segmented_control(
+    variant=Tinted,
     class=if review_controls_pending(state, ctx) {
       "review-mode-toolbar pending"
     } else {
@@ -2955,7 +2909,8 @@ fn review_diff_mode_toolbar(
   guard moon_diff_controls_visible(state, ctx) else {
     return @html.span(class="review-mode-toolbar hidden", "")
   }
-  @html.div(
+  @ui.segmented_control(
+    variant=Tinted,
     class="review-mode-toolbar review-history-mode-toolbar",
     attrs=@html.Attrs::build()
       .role("toolbar")
@@ -2993,43 +2948,17 @@ fn review_comments_control(
   state : State,
   ctx : Ctx,
 ) -> @html.Html {
-  guard moon_diff_controls_visible(state, ctx) else {
-    return @html.span(class="review-comments-control hidden", "")
-  }
-  let enabled = full_diff_ready(state, ctx) &&
-    state.review_diff_mode != ReviewDiffLine
-  let pending = review_controls_pending(state, ctx) &&
-    state.review_diff_mode != ReviewDiffLine
-  @html.button(
-    type_="button",
-    class="review-comments-control" +
-      (if (enabled || pending) && state.review_diff_ignore_comments {
-        " active"
-      } else {
-        ""
-      }) +
-      (if pending { " pending" } else { "" }),
-    title=if !full_diff_ready(state, ctx) {
-      ui(locale, AvailableDiff)
-    } else if state.review_diff_mode == ReviewDiffLine {
-      ui(locale, AvailableTokenTree)
-    } else if state.review_diff_ignore_comments {
-      ui(locale, IncludeComments)
-    } else {
-      ui(locale, IgnoreCommentChanges)
-    },
-    disabled=!enabled,
-    on_click=dispatch(ToggleReviewDiffIgnoreComments),
-    attrs=@html.Attrs::build()
-      .aria_label(ui(locale, IgnoreComments))
-      .aria_pressed(
-        ((enabled || pending) && state.review_diff_ignore_comments).to_string(),
-      ),
-    if state.review_diff_ignore_comments {
-      ui(locale, CommentsIgnored)
-    } else {
-      ui(locale, CommentsIncluded)
-    },
+  let ignored = state.review_diff_ignore_comments
+  review_diff_filter_toggle(
+    locale~,
+    dispatch,
+    state,
+    ctx,
+    ignored~,
+    label=IgnoreComments,
+    title=if ignored { IncludeComments } else { IgnoreCommentChanges },
+    text=if ignored { CommentsIgnored } else { CommentsIncluded },
+    toggle=ToggleReviewDiffIgnoreComments,
   )
 }
 
@@ -3040,43 +2969,60 @@ fn review_tests_control(
   state : State,
   ctx : Ctx,
 ) -> @html.Html {
+  let ignored = state.review_diff_ignore_tests
+  review_diff_filter_toggle(
+    locale~,
+    dispatch,
+    state,
+    ctx,
+    ignored~,
+    label=IgnoreTests,
+    title=if ignored { IncludeTests } else { IgnoreTestBlocks },
+    text=if ignored { TestsIgnored } else { TestsIncluded },
+    toggle=ToggleReviewDiffIgnoreTests,
+  )
+}
+
+///|
+fn review_diff_filter_toggle(
+  locale~ : @i18n.Locale,
+  dispatch : @cmd.Emit[Msg],
+  state : State,
+  ctx : Ctx,
+  ignored~ : Bool,
+  label~ : UiMessage,
+  title~ : UiMessage,
+  text~ : UiMessage,
+  toggle~ : Msg,
+) -> @html.Html {
   guard moon_diff_controls_visible(state, ctx) else {
-    return @html.span(class="review-tests-control hidden", "")
+    return @html.span(class="review-filter-toggle hidden", "")
   }
-  let enabled = full_diff_ready(state, ctx) &&
-    state.review_diff_mode != ReviewDiffLine
-  let pending = review_controls_pending(state, ctx) &&
-    state.review_diff_mode != ReviewDiffLine
-  @html.button(
-    type_="button",
-    class="review-tests-control" +
-      (if (enabled || pending) && state.review_diff_ignore_tests {
-        " active"
+  let ready = full_diff_ready(state, ctx)
+  let semantic = state.review_diff_mode != ReviewDiffLine
+  let enabled = ready && semantic
+  let pending = semantic && review_controls_pending(state, ctx)
+  let pressed = (enabled || pending) && ignored
+  @ui.button(
+    variant=Secondary,
+    compact=true,
+    class="review-filter-toggle" + (if pending { " pending" } else { "" }),
+    title=ui(
+      locale,
+      if !ready {
+        AvailableDiff
+      } else if !semantic {
+        AvailableTokenTree
       } else {
-        ""
-      }) +
-      (if pending { " pending" } else { "" }),
-    title=if !full_diff_ready(state, ctx) {
-      ui(locale, AvailableDiff)
-    } else if state.review_diff_mode == ReviewDiffLine {
-      ui(locale, AvailableTokenTree)
-    } else if state.review_diff_ignore_tests {
-      ui(locale, IncludeTests)
-    } else {
-      ui(locale, IgnoreTestBlocks)
-    },
+        title
+      },
+    ),
     disabled=!enabled,
-    on_click=dispatch(ToggleReviewDiffIgnoreTests),
+    on_click=dispatch(toggle),
     attrs=@html.Attrs::build()
-      .aria_label(ui(locale, IgnoreTests))
-      .aria_pressed(
-        ((enabled || pending) && state.review_diff_ignore_tests).to_string(),
-      ),
-    if state.review_diff_ignore_tests {
-      ui(locale, TestsIgnored)
-    } else {
-      ui(locale, TestsIncluded)
-    },
+      .aria_label(ui(locale, label))
+      .aria_pressed(pressed.to_string()),
+    ui(locale, text),
   )
 }
 
@@ -3171,9 +3117,9 @@ fn review_navigation_view(
     )
   }
   controls.push(
-    @html.button(
-      type_="button",
-      class="review-nav-button",
+    @rui.button(
+      variant=Ghost,
+      size=IconXs,
       title=ui(locale, PreviousChangeShortcut),
       disabled=!enabled,
       on_click=dispatch(RevealPreviousReviewDiffChange),
@@ -3185,9 +3131,9 @@ fn review_navigation_view(
     ),
   )
   controls.push(
-    @html.button(
-      type_="button",
-      class="review-nav-button",
+    @rui.button(
+      variant=Ghost,
+      size=IconXs,
       title=ui(locale, NextChangeShortcut),
       disabled=!enabled,
       on_click=dispatch(RevealNextReviewDiffChange),
@@ -3275,7 +3221,8 @@ fn review_diff_layout_toggle(
   let pending = review_controls_pending(state, ctx)
   let shown_ready = ready || pending
   let inline = state.review_diff_layout == ReviewInline
-  @html.div(
+  @ui.segmented_control(
+    variant=Tinted,
     class=if pending {
       "review-layout-control pending"
     } else if ready {
@@ -3285,13 +3232,9 @@ fn review_diff_layout_toggle(
     },
     attrs=@html.Attrs::build().role("group").aria_label(ui(locale, DiffLayout)),
     [
-      @html.button(
-        type_="button",
-        class=if shown_ready && !inline {
-          "review-layout-button active"
-        } else {
-          "review-layout-button"
-        },
+      @ui.segmented_option(
+        active=shown_ready && !inline,
+        class="review-layout-button",
         title=ui(locale, SideBySideHint),
         disabled=!ready,
         on_click=if ready && inline {
@@ -3305,13 +3248,9 @@ fn review_diff_layout_toggle(
           .aria_pressed((shown_ready && !inline).to_string()),
         ui(locale, SplitLabel),
       ),
-      @html.button(
-        type_="button",
-        class=if shown_ready && inline {
-          "review-layout-button active"
-        } else {
-          "review-layout-button"
-        },
+      @ui.segmented_option(
+        active=shown_ready && inline,
+        class="review-layout-button",
         title=ui(locale, UnifiedDiffHint),
         disabled=!ready,
         on_click=if ready && !inline {
@@ -3819,8 +3758,7 @@ fn review_filter_controls(
       },
     ),
     @html.div(class="review-path-filter", [
-      @html.input(
-        class="field-surface",
+      @rui.input(
         input_type=@html.InputType::Text,
         value=state.change_path_filter,
         placeholder=ui(locale, FilterFilesPath),
@@ -3841,8 +3779,8 @@ fn review_filter_controls(
           }),
       ),
       change_extension_filter(locale~, dispatch, state),
-      @html.button(
-        class="button secondary small",
+      @rui.button(
+        variant=Outline,
         disabled=state.change_path_filter.is_empty() &&
           state.change_extensions is None,
         on_click=@cmd.batch([
@@ -3904,8 +3842,9 @@ fn change_extension_filter(
       selected.map(value => extension_label(locale~, value)).join(", ")
   }
   @html.div(class="review-type-filter", [
-    @html.button(
-      class="button secondary small review-type-trigger",
+    @rui.button(
+      variant=Outline,
+      class="review-type-trigger",
       disabled=review_filter_inventory(state) is None,
       title=label,
       attrs=@html.Attrs::build()
@@ -3923,11 +3862,11 @@ fn change_extension_filter(
         .aria_controls("review-file-types")
         .attribute("popovertarget", "review-file-types"),
       [
-        @html.span(class="review-type-label", label),
+        @html.span(class="ellipsis-label", label),
         @icons.icon(@icons.icon_chevron_down),
       ],
     ),
-    @html.div(
+    @ui.menu_surface(
       class="review-type-options",
       attrs=@html.Attrs::build()
         .id("review-file-types")

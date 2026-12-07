@@ -180,17 +180,6 @@ fn fetch_content(
 }
 
 ///|
-fn fetch_installed_content(
-  emit : @cmd.Emit[Msg],
-  library : Library,
-  locale : @i18n.Locale,
-  request : Int32,
-  item : InstalledItem,
-) -> @cmd.Cmd {
-  fetch_content(emit, library, locale, request, Installed(item))
-}
-
-///|
 /// Run one library-changing action and settle it as `ActionDone`.
 fn library_action(
   emit : @cmd.Emit[Msg],

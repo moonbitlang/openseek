@@ -9,7 +9,7 @@ import {
 }
 
 // Values
-pub fn component(Section, @rabbita.Val[@i18n.Locale], @rabbita.Val[Bool], @rabbita.Val[Array[Section]], @rabbita.Val[Bool], @cmd.Cmd, (Section) -> @cmd.Cmd, (Section, @cmd.Emit[Section]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
+pub fn component(@rabbita.Val[Section], @rabbita.Val[@i18n.Locale], @rabbita.Val[Bool], @rabbita.Val[Array[Section]], @cmd.Emit[Section], (Section) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
 
 // Errors
 
@@ -17,13 +17,11 @@ pub fn component(Section, @rabbita.Val[@i18n.Locale], @rabbita.Val[Bool], @rabbi
 #derive(Eq, Hash)
 pub(all) enum Section {
   General
+  Appearance
   Engine
-  Account
-  Devices
-  Connections
   Connectors
-  ArchivedChats
-  SystemSettings
+  Remote
+  Data
 }
 pub fn Section::available(Self, desktop~ : Bool, host~ : Bool, account~ : Bool) -> Bool
 pub fn Section::id(Self) -> String

@@ -531,21 +531,16 @@ pub fn[T : Eq] selection_component(
                   @html.span(ui(locale, BatchLabel)),
                 ],
               ),
-              @html.button(
-                class="icon-button selection-reply-submit",
-                type_="button",
-                title=submit_title,
+              @ui.icon_button(
+                submit_title,
+                if state.batched {
+                  @icons.icon_add()
+                } else {
+                  @icons.icon_send()
+                },
+                class="selection-reply-submit",
                 disabled=!sendable,
-                attrs=@html.Attrs::build()
-                  .aria_label(submit_title)
-                  .on_click(_ => emit(Submitted)),
-                [
-                  if state.batched {
-                    @icons.icon_add()
-                  } else {
-                    @icons.icon_send()
-                  },
-                ],
+                on_click=emit(Submitted),
               ),
             ]),
             // Last, so its coming and going moves nothing the reader is

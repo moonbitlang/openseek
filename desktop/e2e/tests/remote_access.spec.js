@@ -1,5 +1,6 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
+import { openAccountSettings } from './support/settings.js';
 
 // The `auth.status` shape (docs/remote-protocol.md): absent fields, never
 // null, stand for a signed-out user and device.
@@ -47,19 +48,14 @@ async function installDesktop(page, { managed = false } = {}) {
   return auth;
 }
 
-test('account sign-in remains independent of remote access and System FPS overlay persists across reload', async ({ page }) => {
+test('account sign-in remains independent of remote access and FPS overlay persists across reload', async ({ page }) => {
   const auth = await installDesktop(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await page.getByRole('tab', { name: 'Remote', exact: true }).click();
   const remoteAccess = page.getByRole('region', { name: 'Remote access', exact: true });
   await remoteAccess.getByRole('button', { name: 'Sign in', exact: true }).click();
-  const section = page.getByRole('region', { name: 'Account', exact: true });
+  const section = await openAccountSettings(page);
 
-  const connect = section.getByRole('button', { name: 'Sign in', exact: true });
-  await expect(connect).toBeEnabled();
-  await connect.click();
-
-  await expect(section.getByRole('status')).toHaveText('Finish signing in in your browser…');
   await expect(section.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
   await expect.poll(() => auth.finishConnect !== null).toBe(true);
 
@@ -67,7 +63,7 @@ test('account sign-in remains independent of remote access and System FPS overla
   const signOut = section.getByRole('button', { name: 'Sign out', exact: true });
   await expect(section.getByText('octocat', { exact: true })).toBeVisible();
   await expect(signOut).toBeEnabled();
-  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await page.getByRole('tab', { name: 'Remote', exact: true }).click();
   const toggle = remoteAccess.getByRole('switch', { name: 'Remote control', exact: true });
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   expect(auth.requests.filter(request => request.method === 'remote.access_set')).toEqual([]);
@@ -76,16 +72,16 @@ test('account sign-in remains independent of remote access and System FPS overla
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  await page.getByRole('tab', { name: 'Account', exact: true }).click();
+  await page.getByRole('tab', { name: 'General', exact: true }).click();
   await expect(signOut).toBeEnabled();
   expect(auth.account.token).toBe('ts_fixture');
   await signOut.click();
   await expect(section.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
-  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await page.getByRole('tab', { name: 'Remote', exact: true }).click();
   await expect(toggle).toBeDisabled();
 
   // FPS overlay switch toggles with the keyboard and restores the saved preference.
-  await page.getByRole('tab', { name: 'System', exact: true }).click();
+  await page.getByRole('tab', { name: 'General', exact: true }).click();
   const fps = page.getByRole('switch', { name: 'FPS overlay', exact: true });
   await expect(fps).toHaveAttribute('aria-checked', 'false');
   await fps.focus();
@@ -94,7 +90,7 @@ test('account sign-in remains independent of remote access and System FPS overla
   await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.fps_overlay'))).toBe('true');
   await page.reload();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'System', exact: true }).click();
+  await page.getByRole('tab', { name: 'General', exact: true }).click();
   await expect(fps).toHaveAttribute('aria-checked', 'true');
   await fps.click();
   await expect(fps).toHaveAttribute('aria-checked', 'false');
@@ -103,15 +99,13 @@ test('account sign-in remains independent of remote access and System FPS overla
 
 test('environment-managed remote access keeps its connection while the account logs out', async ({ page }) => {
   const auth = await installDesktop(page, { managed: true });
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Account', exact: true }).click();
-  const section = page.getByRole('region', { name: 'Account', exact: true });
+  const section = await openAccountSettings(page);
   await section.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect.poll(() => auth.finishConnect !== null).toBe(true);
   auth.finishConnect();
   await section.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(section.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
-  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await page.getByRole('tab', { name: 'Remote', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Remote access', exact: true }).getByRole('link', { name: 'Open', exact: true })).toHaveAttribute('href', signedIn.device.url);
   expect(auth.status.connected).toBe(true);
   expect(auth.requests.filter(request => request.method === 'remote.access_set')).toEqual([]);

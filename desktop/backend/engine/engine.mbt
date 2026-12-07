@@ -1452,14 +1452,33 @@ async fn engine_process_env(
   // ignores that and falls back to its default model. Other providers' shell
   // exports inherit untouched: the engine reads only its model's variable
   // for chat, and `web_search` may legitimately use an ambient `DEEPSEEK`.
-  apply_model_env(
-    env,
-    key_env=config.key_env,
-    api_key=config.api_key,
-    context_window=config.context_window,
-  )
+  match config.openai_oauth_store_path {
+    Some(store_path) => {
+      env["OPENSEEK_PROVIDER"] = "openai_oauth"
+      env[@openai_oauth.StoreFileEnv] = store_path
+      env.remove(@deepseek.CustomApiKeyEnv)
+      match config.context_window {
+        Some(window) => env["OPENSEEK_CONTEXT_WINDOW"] = window.to_string()
+        None => env.remove("OPENSEEK_CONTEXT_WINDOW")
+      }
+    }
+    None => {
+      env["OPENSEEK_PROVIDER"] = "api_key"
+      env.remove(@openai_oauth.StoreFileEnv)
+      apply_model_env(
+        env,
+        key_env=config.key_env,
+        api_key=config.api_key,
+        context_window=config.context_window,
+      )
+    }
+  }
   env["OPENSEEK_MODEL"] = config.model
   env["OPENSEEK_THINKING"] = config.thinking.wire()
+  match config.reasoning_effort {
+    Some(effort) => env["OPENSEEK_REASONING_EFFORT"] = effort
+    None => env.remove("OPENSEEK_REASONING_EFFORT")
+  }
   env["OPENSEEK_MAX_STEPS"] = config.max_steps.to_string()
   // The desktop host owns the Skills panel's library writes, so every serve
   // engine gets the same resolved global library instead of falling back to
@@ -3056,9 +3075,12 @@ async test "native engine env has one authoritative bundled moon path" {
     api_url: None,
     web_search_url: None,
     telemetry_headers: false,
+    openai_oauth_store_path: None,
+    openai_supports_images: false,
     model: "m",
     context_window: None,
     thinking: ThinkingHigh,
+    reasoning_effort: None,
     approval: ApprovalAsk,
     max_steps: 1,
     engine: engine.to_string(),
@@ -3289,9 +3311,12 @@ async test "engine startup rolls back follower on pre-spawn failure" {
     api_url: None,
     web_search_url: None,
     telemetry_headers: false,
+    openai_oauth_store_path: None,
+    openai_supports_images: false,
     model: "test",
     context_window: None,
     thinking: ThinkingMax,
+    reasoning_effort: None,
     approval: ApprovalAsk,
     max_steps: 1,
     engine: dir + "/missing/openseek",
@@ -3401,7 +3426,7 @@ async test "record move waits for readers across pump replacement" {
 }
 
 ///|
-fn pump_test_config(session : String) -> RunConfig {
+fn pump_test_config(session : String) -> RunConfig raise @pathx.ResolveError {
   {
     system_prompt: None,
     content: Content([Text("test")]),
@@ -3410,9 +3435,12 @@ fn pump_test_config(session : String) -> RunConfig {
     api_url: None,
     web_search_url: None,
     telemetry_headers: false,
+    openai_oauth_store_path: None,
+    openai_supports_images: false,
     model: "test",
     context_window: None,
     thinking: ThinkingMax,
+    reasoning_effort: None,
     approval: ApprovalAsk,
     max_steps: 1,
     engine: "unused",

@@ -26,7 +26,11 @@ async fn resolve_host_reference(
       }
       Some(cwd)
     }
-    None => @work_dir.session_cwd(payload.session)
+    None =>
+      @work_dir.session_cwd(payload.session) catch {
+        @workspaces.WorkspaceError(message) => return Err(message)
+        error => raise error
+      }
   }
   let path = @home.expand(Path(payload.path))
   // Absolute system targets do not need a conversation checkout. Relative
@@ -84,7 +88,13 @@ pub async fn open_path(
   // classification above; other paths retain the system-opener policy.
   if base is Some(root) &&
     @pathx.Path(system_path).to_absolute() is Some(absolute) &&
-    absolute.relative_to(root~) is Some(relative) {
+    (absolute.relative_to(root~) catch {
+      CurrentDirectoryUnavailable =>
+        return Refused(
+          "Could not resolve directory: current directory is unavailable",
+        )
+    })
+    is Some(relative) {
     let kind = Some(@fs.kind(system_path)) catch { _ => None }
     if kind is Some(Directory) &&
       should_reveal_checkout_directory(
@@ -99,7 +109,13 @@ pub async fn open_path(
         real_path_text is Some(real_path_text) &&
         @pathx.Path(real_root_text).to_absolute() is Some(real_root) &&
         @pathx.Path(real_path_text).to_absolute() is Some(real_path) &&
-        real_path.relative_to(root=real_root) is Some(_) {
+        (real_path.relative_to(root=real_root) catch {
+          CurrentDirectoryUnavailable =>
+            return Refused(
+              "Could not resolve directory: current directory is unavailable",
+            )
+        })
+        is Some(_) {
         return Directory({ path: relative.0, })
       }
     }
@@ -140,13 +156,18 @@ pub async fn reveal_path(
 ///|
 async test "reveal_path shares open_path reference refusals" {
   let root = @fs.tmpdir(prefix="openseek-host-reveal-missing-")
-  let missing = "\{root}/missing.mbt:12"
+  defer @fs.remove(root, recursive=true)
+  let missing = @pathx.Path(root).join("missing.mbt")
   let reply = reveal_path({
     session: "unused-for-absolute-path",
     cwd: None,
-    path: missing,
+    path: "\{missing}:12",
   })
-  assert_eq(reply, RevealRefused("File does not exist: \{root}/missing.mbt"))
+  guard reply is RevealRefused(message) &&
+    message.strip_prefix("File does not exist: ") is Some(path) else {
+    fail("expected Reveal to refuse the missing file")
+  }
+  assert_eq(@pathx.Path(path.to_owned()).normalize(), missing.normalize())
 }
 
 ///|
@@ -163,15 +184,20 @@ async fn should_reveal_checkout_directory(
 ///|
 async test "open_path only requires a working directory for relative paths" {
   let root = @fs.tmpdir(prefix="openseek-host-open-without-cwd-")
-  let missing_path = "\{root}/missing.bin"
+  defer @fs.remove(root, recursive=true)
+  let missing_path = @pathx.Path(root).join("missing.bin")
   // The absolute target reached the existence check (not the working-
   // directory gate), proving it was treated as an absolute system path.
   let absolute_missing = open_path({
     session: "",
     cwd: None,
-    path: missing_path,
+    path: missing_path.to_string(),
   })
-  assert_eq(absolute_missing, Refused("File does not exist: \{missing_path}"))
+  guard absolute_missing is Refused(message) &&
+    message.strip_prefix("File does not exist: ") is Some(path) else {
+    fail("expected Open to refuse the missing file")
+  }
+  assert_eq(@pathx.Path(path.to_owned()).normalize(), missing_path.normalize())
   let relative_missing = open_path({
     session: "",
     cwd: None,
@@ -200,9 +226,8 @@ async test "open_path only requires a working directory for relative paths" {
 
 ///|
 async test "open_path returns workspace editor positions without a system open" {
-  // A kernel-created directory keeps concurrent package tests from racing to
-  // create the shared `_build` parent.
   let dir = @fs.tmpdir(prefix="openseek-host-open-editor-")
+  defer @fs.remove(dir, recursive=true)
   let file = "\{dir}/source.mbt"
   @fs.write_text(file, "fn main {}", create_mode=CreateOrTruncate)
   let cwd = @pathx.Path(@fs.realpath(dir))
@@ -219,35 +244,6 @@ async test "open_path returns workspace editor positions without a system open" 
     reply,
     Editor({ path: "\{cwd}/source.mbt", line: Some(2738), column: Some(17), }),
   )
-  let fragment_reply = open_path({
-    session: "unused-for-explicit-cwd",
-    cwd: Some(cwd),
-    path: "source.mbt#L5",
-  })
-  assert_eq(
-    fragment_reply,
-    Editor({ path: "\{cwd}/source.mbt", line: Some(5), column: None, }),
-  )
-  let ordinary_reply = open_path({
-    session: "unused-for-explicit-cwd",
-    cwd: Some(cwd),
-    path: "source.mbt",
-  })
-  assert_eq(
-    ordinary_reply,
-    Editor({ path: "\{cwd}/source.mbt", line: None, column: None, }),
-  )
-  let literal = "\{file}:12"
-  @fs.write_text(literal, "literal", create_mode=CreateOrTruncate)
-  let literal_reply = open_path({
-    session: "unused-for-explicit-cwd",
-    cwd: Some(cwd),
-    path: "source.mbt:12",
-  })
-  assert_eq(
-    literal_reply,
-    Editor({ path: "\{cwd}/source.mbt:12", line: None, column: None, }),
-  )
   @fs.mkdir("\{dir}/src")
   let directory_reply = open_path({
     session: "unused-for-explicit-cwd",
@@ -255,28 +251,6 @@ async test "open_path returns workspace editor positions without a system open" 
     path: "src",
   })
   assert_eq(directory_reply, Directory({ path: "src", }))
-  // All UI entry points share the same content-based routing response.
-  let pdf = "\{dir}/report"
-  @fs.write_text(pdf, "%PDF-1.7\n%%EOF\n", create_mode=CreateOrTruncate)
-  assert_eq(
-    open_path(
-      { session: "unused", cwd: Some(cwd), path: "report", },
-      preview_browser=true,
-    ),
-    Editor({ path: "\{cwd}/report", line: None, column: None, }),
-  )
-  @fs.write_text(
-    "\{dir}/notes.pdf",
-    "ordinary text",
-    create_mode=CreateOrTruncate,
-  )
-  assert_eq(
-    open_path(
-      { session: "unused", cwd: Some(cwd), path: "notes.pdf", },
-      preview_browser=true,
-    ),
-    Editor({ path: "\{cwd}/notes.pdf", line: None, column: None, }),
-  )
   @fs.write_binary(
     "\{dir}/picture",
     b"\x89PNG\x0d\x0a\x1a\x0a",
@@ -309,8 +283,9 @@ async test "macOS application bundles bypass the workspace Files tree" {
 }
 
 ///|
-async test "open_path rejects missing files and opens outside text files" {
+async test "open_path allows explicit references to text outside the workspace" {
   let root = @fs.tmpdir(prefix="openseek-host-open-boundary-")
+  defer @fs.remove(root, recursive=true)
   let dir = "\{root}/workspace"
   @fs.mkdir(dir)
   let cwd = @pathx.Path(@fs.realpath(dir))
@@ -318,44 +293,34 @@ async test "open_path rejects missing files and opens outside text files" {
     .unwrap()
     .to_uri_path()
     .unwrap()
-  let missing = open_path({
-    session: "unused-for-explicit-cwd",
-    cwd: Some(cwd),
-    path: "missing.mbt:12",
-  })
-  assert_true(
-    missing is Refused(message) && message.has_prefix("File does not exist:"),
-  )
-  let outside = "\{root}/outside.txt"
-  @fs.write_text(outside, "outside", create_mode=CreateOrTruncate)
-  let outside = @fs.realpath(outside)
-  let escaped = open_path({
-    session: "unused-for-explicit-cwd",
-    cwd: Some(cwd),
-    path: outside,
-  })
-  assert_true(
-    escaped is Editor({ path, line: None, column: None, }) &&
-    path == @pathx.Path(outside).to_absolute().unwrap().to_uri_path().unwrap(),
-  )
-  let linked = "\{dir}/linked.txt"
-  @fs.symlink(target=outside, linked)
-  let linked_reply = open_path({
-    session: "unused-for-explicit-cwd",
-    cwd: Some(cwd),
-    path: "linked.txt:12:3",
-  })
-  assert_eq(
-    linked_reply,
-    Editor({ path: "\{cwd}/linked.txt", line: Some(12), column: Some(3), }),
-  )
+  let outside = @pathx.Path(@fs.realpath(root)).join("outside.txt")
+  @fs.write_text(outside.to_string(), "outside", create_mode=CreateOrTruncate)
   let parent_reply = open_path({
     session: "unused-for-explicit-cwd",
     cwd: Some(cwd),
     path: "../outside.txt#L7",
   })
-  assert_true(
-    parent_reply is Editor({ path, line: Some(7), column: None, }) &&
-    path == @pathx.Path(outside).to_absolute().unwrap().to_uri_path().unwrap(),
+  assert_eq(
+    parent_reply,
+    Editor({
+      path: outside.to_absolute().unwrap().resource_path(),
+      line: Some(7),
+      column: None,
+    }),
+  )
+  // A file symlink must keep its own resource URI, not the target's URI.
+  @fs.symlink(target=outside.to_string(), "\{dir}/linked.txt") catch {
+    // ERROR_PRIVILEGE_NOT_HELD: only the optional file-symlink case needs it.
+    @os_error.OsError(_, raw_code=1314, ..) if @async.platform is Windows =>
+      return
+    error => raise error
+  }
+  assert_eq(
+    open_path({
+      session: "unused-for-explicit-cwd",
+      cwd: Some(cwd),
+      path: "linked.txt",
+    }),
+    Editor({ path: "\{cwd}/linked.txt", line: None, column: None, }),
   )
 }

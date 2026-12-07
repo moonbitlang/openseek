@@ -168,6 +168,51 @@ pub fn root_command() -> @argparse.Command {
         options=agent_options(),
       ),
       Command(
+        "auth",
+        about="Manage ChatGPT Plus/Pro OpenAI OAuth credentials and live models.",
+        subcommand_required=true,
+        disable_help_subcommand=true,
+        subcommands=[
+          Command(
+            "login",
+            about="Sign in with ChatGPT Plus/Pro OAuth (PKCE) and cache live models.",
+            flags=[
+              FlagArg(
+                "manual",
+                long="manual",
+                about="Skip the local localhost:1455 callback listener and paste the redirect URL or code manually.",
+              ),
+            ],
+            positionals=[
+              PositionArg(
+                "service",
+                num_args=ValueRange(lower=0, upper=1),
+                about="OAuth provider to sign in to (default: openai).",
+              ),
+            ],
+          ),
+          Command(
+            "logout",
+            about="Remove stored OpenAI OAuth credentials and cached models.",
+            positionals=[
+              PositionArg(
+                "service",
+                num_args=ValueRange(lower=0, upper=1),
+                about="OAuth provider to sign out of (default: openai).",
+              ),
+            ],
+          ),
+          Command(
+            "status",
+            about="Show OpenAI OAuth sign-in status and cached model count.",
+          ),
+          Command(
+            "models",
+            about="Fetch and print the live OpenAI models available to the signed-in account.",
+          ),
+        ],
+      ),
+      Command(
         "sessions",
         about="Manage durable sessions.",
         subcommand_required=true,

@@ -21,7 +21,6 @@ priv struct AnnotationSession {
   id : Int32
   request : String
   owner : @interop.ConversationIdentity
-  codex : Bool
   state : @preview.Annotation
 }
 
@@ -68,7 +67,6 @@ pub(all) enum Effect {
   BeginEditorNavigation
   AttachAnnotation(
     owner~ : @interop.ConversationIdentity,
-    codex~ : Bool,
     element~ : @protocol.BrowserElement,
   )
 }
@@ -191,13 +189,10 @@ pub fn State::sync(
 pub fn State::reconcile_annotation(
   self : State,
   owner~ : @interop.ConversationIdentity,
-  codex~ : Bool,
   desired? : Int32,
 ) -> (@cmd.Cmd, State) {
   guard self.annotation is Some(session) else { return (@cmd.none, self) }
-  if owner == session.owner &&
-    codex == session.codex &&
-    desired == Some(session.id) {
+  if owner == session.owner && desired == Some(session.id) {
     return (@cmd.none, self)
   }
   (
@@ -216,7 +211,6 @@ fn State::update_annotation(
   desired : Int32?,
   is_desktop : Bool,
   owner : @interop.ConversationIdentity?,
-  codex : Bool,
   can_compose : Bool,
 ) -> (@cmd.Cmd, State, Effect?) {
   match msg {
@@ -243,7 +237,7 @@ fn State::update_annotation(
         @cmd.batch([cancel, capture_element(dispatch, { id, request, })]),
         {
           ..self,
-          annotation: Some({ id, request, owner, codex, state: Selecting, }),
+          annotation: Some({ id, request, owner, state: Selecting, }),
           annotation_generation: generation,
         },
         None,
@@ -261,9 +255,7 @@ fn State::update_annotation(
         session.state is Selecting else {
         return (@cmd.none, self, None)
       }
-      guard owner == Some(session.owner) &&
-        codex == session.codex &&
-        desired == Some(session.id) else {
+      guard owner == Some(session.owner) && desired == Some(session.id) else {
         return (@cmd.none, { ..self, annotation: None, }, None)
       }
       match result {
@@ -271,13 +263,7 @@ fn State::update_annotation(
           (
             @cmd.none,
             { ..self, annotation: None, },
-            Some(
-              AttachAnnotation(
-                owner=session.owner,
-                codex=session.codex,
-                element~,
-              ),
-            ),
+            Some(AttachAnnotation(owner=session.owner, element~)),
           )
         Ok(Cancelled) => (@cmd.none, { ..self, annotation: None, }, None)
         Err(error) =>
@@ -302,7 +288,6 @@ pub fn State::update(
   is_desktop~ : Bool = false,
   dark~ : Bool = false,
   owner? : @interop.ConversationIdentity,
-  codex~ : Bool = false,
   can_compose~ : Bool = false,
 ) -> (@cmd.Cmd, State, @preview.State, Effect?) {
   let on_error = dispatch.map(message => HostError(message))
@@ -395,8 +380,7 @@ pub fn State::update(
     }
     Annotation(msg) => {
       let (cmd, next, effect) = self.update_annotation(
-        dispatch, msg, preview, active_browser, desired, is_desktop, owner, codex,
-        can_compose,
+        dispatch, msg, preview, active_browser, desired, is_desktop, owner, can_compose,
       )
       (cmd, next, preview, effect)
     }

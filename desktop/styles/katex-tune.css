@@ -1,0 +1,24 @@
+.cjk_fallback {
+  font-size: 1em;
+  font-family: var(--font-family-sans);
+}
+
+.katex {
+  font-size: 1em;
+}
+
+.katex .mfrac .frac-line {
+  font-size: 1.25em;
+}
+
+.katex-display {
+  margin: 0.5em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.katex-display > .katex {
+  /* Compensate for font-size-dependent bounding boxes: KaTeX/KaTeX#3965. */
+  padding-top: 0.1em;
+  padding-bottom: 0.15em;
+}

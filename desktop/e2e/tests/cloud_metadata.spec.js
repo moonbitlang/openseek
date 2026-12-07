@@ -1,5 +1,6 @@
 import { test, expect } from './support/test.js';
-import { CloudHarness, sessionA } from './support/cloud_harness.js';
+import { CloudHarness, cloudOrigin, sessionA } from './support/cloud_harness.js';
+import { historyCacheRows } from './support/cloud_history_cache.js';
 
 async function menu(page, cloud, id = sessionA) {
   await cloud.rowContainer(id).hover();
@@ -38,6 +39,10 @@ test('browser Cloud renames through the shared field and keeps its manual title 
   const offlineTitle = 'Revised release plan';
   await (await rename(page, cloud, offlineTitle)).press('Enter');
   await expect(page.locator('main h1')).toHaveText(offlineTitle);
+  await expect.poll(async () => {
+    const rows = await historyCacheRows(page, 'titles');
+    return rows.find(row => row.origin === cloudOrigin && row.user === cloud.userId)?.titles[sessionA];
+  }).toBe(offlineTitle);
   await page.reload();
   await page.getByRole('button', { name: 'Chat', exact: true }).click();
   await cloud.open();

@@ -158,13 +158,11 @@ fn Model::context_menu_input(self : Model) -> @action_menu.ContextInput {
     active.owner.channel is Local &&
     active.placement is Some(placement) &&
     placement.checkout_root() is Some(_)
-  let open_web_links_in_app = self.is_desktop &&
-    (self.screen is Chat || self.screen is Codex)
+  let open_web_links_in_app = self.is_desktop
   let ctx = file_ctx(self)
   {
     platform,
-    scope: ctx.owner.key() +
-    (if self.screen is Chat { ":chat" } else { ":codex" }),
+    scope: ctx.owner.key() + ":chat",
     open_web_links_in_app,
     reveal_files,
     preview_files: ctx.can_preview_html(desktop=self.is_desktop),
@@ -179,7 +177,6 @@ fn Model::context_menu_input(self : Model) -> @action_menu.ContextInput {
 #derive(Eq)
 priv enum QuoteScreen {
   ChatQuote
-  CodexQuote
 }
 
 ///|
@@ -187,7 +184,6 @@ priv enum QuoteScreen {
 #derive(Eq)
 priv enum QuoteTarget {
   ChatComposer(@composer.Identity)
-  CodexComposer(@composer.Identity)
 }
 
 ///|
@@ -195,15 +191,11 @@ priv enum QuoteTarget {
 /// conversation shows its transcript without one.
 fn Model::quote_screen(self : Model) -> QuoteScreen? {
   guard self.cloud_selected() || !self.is_console_gated() else { return None }
-  match self.screen {
-    Codex => Some(CodexQuote)
-    Chat =>
-      match self.chat_column() {
-        CloudTranscript(..) if !self.cloud_archived() => Some(ChatQuote)
-        Transcript(conversation=conv, ..) if !conv.is_archived_read_only() &&
-          !self.scheduled_session_read_only(conv) => Some(ChatQuote)
-        _ => None
-      }
+  match self.chat_column() {
+    CloudTranscript(..) if !self.cloud_archived() => Some(ChatQuote)
+    Transcript(conversation=conv, ..) if !conv.is_archived_read_only() &&
+      !self.scheduled_session_read_only(conv) => Some(ChatQuote)
+    _ => None
   }
 }
 
@@ -218,11 +210,6 @@ fn Model::artifact_quote_target(self : Model, slot : String) -> QuoteTarget? {
       .composer_input()
       .quote_target()
       .map(identity => ChatComposer(identity))
-    Some(CodexQuote) =>
-      self
-      .codex_composer_input()
-      .quote_target()
-      .map(identity => CodexComposer(identity))
     None => None
   }
 }
@@ -320,8 +307,6 @@ fn SidebarDispatcher::conversation_open(
         OpenArchivedSession(channel, session=id.conversation(), workspace~),
       )
     }
-    @conversation.CodexLive => self.emit(CodexOpenThread(id.conversation()))
-    @conversation.CodexDraft => self.emit(OpenCodex)
     source => self.unroutable("open", "source \{Repr(source)}")
   }
 }
@@ -348,7 +333,6 @@ fn SidebarDispatcher::conversation_archive(
   match id.source() {
     @conversation.OpenSeekLive =>
       self.emit(ArchiveSession(channel, id.conversation()))
-    @conversation.CodexLive => self.emit(CodexArchiveThread(id.conversation()))
     source => self.unroutable("archive", "\{Repr(source)}@\{id.channel()}")
   }
 }
@@ -375,8 +359,6 @@ fn SidebarDispatcher::conversation_restore(
   match id.source() {
     @conversation.OpenSeekArchived =>
       self.emit(UnarchiveSession(channel, id.conversation()))
-    @conversation.CodexArchived =>
-      self.emit(CodexUnarchiveThread(id.conversation()))
     source => self.unroutable("restore", "\{Repr(source)}@\{id.channel()}")
   }
 }
@@ -526,7 +508,7 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     open_schedules: self.emit(OpenSchedules),
     open_skills: self.emit(OpenSkills),
     open_settings: self.emit(OpenSetup),
-    open_account: self.emit(OpenSettingsAt(Account)),
+    open_account: self.emit(OpenSettingsAt(General)),
     sign_in: self.emit(RemoteConnectClicked),
     cancel_sign_in: self.emit(RemoteCancelClicked),
     open_downloads: self.emit(OpenDownloads),
@@ -572,9 +554,6 @@ fn main {
     let composer_result : Ref[@cmd.Emit[@composer.CommandResult]] = Ref(
       @cmd.Emit(_ => @cmd.none),
     )
-    let codex_reply : Ref[@cmd.Emit[@composer.QuoteReply]] = Ref(
-      @cmd.Emit(_ => @cmd.none),
-    )
     let (state, emit) = @rabbita.create_state_with_init(
       // Init flows through `update` like any other message, as
       // `with_init(dispatch(Init))` did before the 0.13 migration.
@@ -607,12 +586,9 @@ fn main {
           TranscriptArtifactContextRequested(slot~, snapshot) =>
             match model.artifact_quote_target(slot) {
               Some(target) => {
-                let (identity, deliver) = match target {
-                  ChatComposer(identity) => (identity, composer_reply.val)
-                  CodexComposer(identity) => (identity, codex_reply.val)
-                }
+                let ChatComposer(identity) = target
                 (
-                  deliver({
+                  (composer_reply.val)({
                     identity,
                     content: @composer.Annotation({
                       ref_: @mention_context.InteractiveAnswer(snapshot),
@@ -708,20 +684,12 @@ fn main {
         )
         // Click-away dismissal, one listener per menu and only while that menu
         // is open: a document-wide listener should not outlive what it serves.
-        if model.git_details_open ||
-          (model.screen is Codex && model.codex.git_details_open()) {
-          let close = if model.screen is Codex {
-            emit.map((_ : Unit) => {
-              Codex(channel=model.focused, @codex.Msg::close_git_details())
-            })
-          } else {
-            emit.map((_ : Unit) => CloseGitDetails)
-          }
+        if model.git_details_open {
           subs.push(
             @dismiss.on_outside_click(
               "composer-git-dismiss",
               trigger=".composer-git-button",
-              close,
+              emit.map((_ : Unit) => CloseGitDetails),
             ),
           )
         }
@@ -934,12 +902,17 @@ fn main {
           }
         },
       )
+    let desktop_pickers = !mobile && !native_sidebar
     let composer_input = state.map(model => {
       let input = model.composer_input()
-      if mobile {
-        { ..input, prediction: None, }
-      } else {
-        input
+      {
+        ..input,
+        toolbar_commands: input.toolbar_commands && desktop_pickers,
+        prediction: if mobile {
+          None
+        } else {
+          input.prediction
+        },
       }
     })
     let (composer_html, composer_quote, command_result) = @composer.component(
@@ -949,13 +922,6 @@ fn main {
     )
     composer_reply.val = composer_quote
     composer_result.val = command_result
-    let codex_composer_input = state.map(model => model.codex_composer_input())
-    let (codex_composer_html, codex_composer_quote, _) = @composer.component(
-      state.map(model => model.locale),
-      codex_composer_input,
-      emit.map(action => CodexComposerAction(action)),
-    )
-    codex_reply.val = codex_composer_quote
     let sidebar_input = state.map(model => model.sidebar_component_input())
     let sidebar_html = @sidebar.component(
       sidebar_input,
@@ -973,12 +939,10 @@ fn main {
     // never be delivered to another.
     let quote_target = state
       .map(model => model.quote_screen())
-      .map3(composer_input, codex_composer_input, (screen, chat, codex) => {
+      .map2(composer_input, (screen, chat) => {
         match screen {
           Some(ChatQuote) =>
             chat.quote_target().map(identity => ChatComposer(identity))
-          Some(CodexQuote) =>
-            codex.quote_target().map(identity => CodexComposer(identity))
           None => None
         }
       })
@@ -1008,13 +972,10 @@ fn main {
             }
             let preview = draft.preview
             let (comment, send) = reply
-            let (deliver, identity) = match target {
-              ChatComposer(identity) => (composer_quote, identity)
-              CodexComposer(identity) => (codex_composer_quote, identity)
-            }
+            let ChatComposer(identity) = target
             (
               (),
-              deliver({
+              composer_quote({
                 identity,
                 content: @composer.OfficeSelection(
                   preview.materialized_selection(comment),
@@ -1075,10 +1036,7 @@ fn main {
             guard slot is (Some(preview), _, Some(target)) else {
               return ((), @cmd.none)
             }
-            let (deliver, identity) = match target {
-              ChatComposer(identity) => (composer_quote, identity)
-              CodexComposer(identity) => (codex_composer_quote, identity)
-            }
+            let ChatComposer(identity) = target
             let (comment, send) = reply
             guard preview.owner == identity.owner &&
               preview.materialized_selection(comment) is Some(materialized) else {
@@ -1086,7 +1044,7 @@ fn main {
             }
             (
               (),
-              deliver({
+              composer_quote({
                 identity,
                 content: @composer.OfficeSelection(materialized),
                 images: [],
@@ -1128,11 +1086,8 @@ fn main {
         state.map(model => model.locale),
         quote_target,
         reply => {
-          let (quote, identity) = match reply.target {
-            ChatComposer(identity) => (composer_quote, identity)
-            CodexComposer(identity) => (codex_composer_quote, identity)
-          }
-          quote({
+          let ChatComposer(identity) = reply.target
+          composer_quote({
             identity,
             content: @composer.Text(
               quote=Some(reply.quote),
@@ -1185,12 +1140,11 @@ fn main {
         (quick_open, selection_actions, project_source)
       },
     )
-    let shell = state.view9(
+    let shell = state.view8(
       terminal_html,
       transcript_html,
       right_panel_html,
       composer_html,
-      codex_composer_html,
       sidebar_html,
       shell_overlays,
       workspace_settings_html,
@@ -1200,7 +1154,6 @@ fn main {
         transcript_html,
         right_panel_html,
         composer_html,
-        codex_composer_html,
         sidebar_html,
         shell_overlays,
         workspace_settings_html,
@@ -1214,7 +1167,6 @@ fn main {
           transcript_html,
           right_panel_html,
           composer_html,
-          codex_composer_html,
           sidebar_html,
           shell_overlays,
           workspace_settings_html,
@@ -1240,7 +1192,10 @@ fn main {
       .map(input => cloud_subagents_dialog(emit, input.0, input.1))
     let device = focused_device_value(state)
     let api = api_settings_value(state, device)
-    let management = management_dialogs(state, device, api, emit)
+    let locale = state.map(model => model.locale)
+    let settings = settings_dialog_view(state, device, api, locale, emit)
+    let skills = skills_dialog_views(state, locale, emit)
+    let schedules = schedules_dialog_view(state, device, locale, emit)
     let api_setup = state
       .map(model => model.api_setup.is_open())
       .switch_by(
@@ -1253,21 +1208,24 @@ fn main {
         },
         by=open => open.to_string(),
       )
-      .view(input => {
-        @action_menu.content_region("api-setup", api_setup_modal(emit, input))
-      })
-    shell.view5(context_menu, subagents, management, api_setup, (
-      shell,
-      menu,
-      dialog,
-      management,
+      .view(input => api_setup_modal(emit, input))
+    shell.view7(
+      context_menu,
+      subagents,
+      settings,
+      skills,
+      schedules,
       api_setup,
-    ) => {
-      @rui.theme(
-        style=["display:contents"],
-        @html.fragment([shell, menu, dialog, management, api_setup]),
-      )
-    })
+      (shell, menu, subagents, settings, skills, schedules, api_setup) => {
+        let (skills, detail) = skills
+        @rui.theme(
+          style=["display:contents"],
+          @html.fragment([
+            shell, menu, subagents, settings, skills, detail, schedules, api_setup,
+          ]),
+        )
+      },
+    )
   })
   app.mount("app")
 }

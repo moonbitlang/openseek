@@ -142,11 +142,7 @@ pub fn definition(
   // Per cache key, the generation a stopped build retired (see
   // `open_generation`). Session memory, deliberately: see there.
   let generations : Map[String, Int32] = Map([])
-  let workspace_writes = if read_only || worker_sandbox is Some(_) {
-    Denied
-  } else {
-    Allowed
-  }
+  let workspace_writes = if read_only { Denied } else { Allowed }
   // Deliberately NOT `concurrent_safe`: wasm builds for one session share
   // build directories (see `build_cache_root`), and a call copies its program
   // out of the shared directory only after its own build returns. Two calls
@@ -385,7 +381,6 @@ async fn execute(
           filename,
           source,
           read_only~,
-          file_state~,
           write_scope?,
           scratch_dir?,
         )
@@ -1074,10 +1069,10 @@ async fn execute(
 ///|
 /// What a snippet may write in the workspace, decided once per role.
 priv enum WorkspaceWrites {
-  /// Read-only roles, and workers (a whole-tree grant would ignore their write
-  /// scope's allowed paths).
+  /// Read-only roles: snippets cannot write workspace files.
   Denied
-  /// The main agent: the workspace root is writable.
+  /// Writable roles (the main agent and workers): the workspace root is
+  /// writable.
   Allowed
 }
 
@@ -1651,7 +1646,7 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
                 "ptc",
                 Json({
                   "type": "boolean",
-                  "description": "Enable @tools.call(name, arguments) for edit, multi_edit, write, remove, and web_search through an explicit \"moonbitlang/openseek_tools@0.4.2\" import. Each arguments value is the same JSON object as for the direct tool. Uses registered host tools and structured results. Defaults to true for runs without escalated; false opts out. Normal foreground/background timing is unchanged. Explicit true cannot combine with escalated.",
+                  "description": "Enable @tools.call(name, arguments) for edit, multi_edit, write, and web_search through an explicit \"moonbitlang/openseek_tools@0.4.2\" import. Each arguments value is the same JSON object as for the direct tool. Uses registered host tools and structured results. Defaults to true for runs without escalated; false opts out. Normal foreground/background timing is unchanged. Explicit true cannot combine with escalated.",
                 }),
               ),
             ]
@@ -1811,11 +1806,11 @@ fn description(
         #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
         #|  Environment. Use the actual scratch path for cross-call files, binary
         #|  data, and command output. Temporary files must be consumed before the
-        #|  execution ends. Prefer `edit`/`multi_edit`, `write`, and `remove` for
-        #|  MoonBit source files, manifests, and deletions so changes stay
-        #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
-        #|  and `git checkout` run normally. Writing outside these roots is refused by
-        #|  policy — not a filesystem fault to debug or route around.
+        #|  execution ends. Prefer `edit`/`multi_edit` and `write` for MoonBit
+        #|  source files and manifests so changes stay line-anchored, syntax-checked,
+        #|  and reviewable; commands such as `moon fmt` and `git checkout` run
+        #|  normally. Writing outside these roots is refused by policy — not a
+        #|  filesystem fault to debug or route around.
     Denied =>
       sb <+
         #|- Direct filesystem IO READS anywhere and WRITES only its own `@fs.tmpdir()`

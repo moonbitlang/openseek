@@ -52,6 +52,7 @@ pub fn subagents(
   self_exe~ : String,
   model~ : @deepseek.Model,
   api_key~ : String,
+  auth? : @client.AuthSource,
   api_url~ : String?,
   workspace_root~ : String,
   children~ : @agent_subrun.ChildSession,
@@ -83,7 +84,7 @@ pub fn subagents(
         // The parent's resolved key, under its provider's variable: a key
         // the parent got only from its command line reaches the child, and
         // an unrelated one in the environment does not win over it.
-        env=child_model_env(model, api_key~),
+        env=child_model_env(model, api_key~, auth?),
         result_dir~,
       )
     },
@@ -122,13 +123,23 @@ pub fn subagents(
 fn child_model_env(
   model : @deepseek.Model,
   api_key? : String,
+  auth? : @client.AuthSource,
 ) -> Map[String, String] {
   let env = Map([])
   if model is Custom(_, context_window~) {
     env["OPENSEEK_CONTEXT_WINDOW"] = context_window.to_string()
   }
-  if api_key is Some(key) {
-    env[model.api_key_env()] = key
+  match auth {
+    Some(OpenAIOAuth(store_path~, ..)) => {
+      env["OPENSEEK_PROVIDER"] = "openai_oauth"
+      env[@openai_oauth.StoreFileEnv] = store_path
+    }
+    _ => {
+      env["OPENSEEK_PROVIDER"] = "api_key"
+      if api_key is Some(key) {
+        env[model.api_key_env()] = key
+      }
+    }
   }
   env
 }

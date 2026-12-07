@@ -292,16 +292,14 @@ fn MessageEditor::view(
         ),
         @html.div(class="message-edit-attachments", attachments),
         @html.div(class="message-edit-actions", [
-          @html.button(
-            type_="button",
-            class="button secondary",
+          @rui.button(
+            variant=Outline,
             disabled=action.sending,
             on_click=emit(CancelEdit),
             cancel_label,
           ),
-          @html.button(
-            type_="button",
-            class="button primary",
+          @rui.button(
+            variant=Default,
             disabled=action.disabled || draft.is_blank(),
             on_click=emit(SendEdit),
             if action.sending {

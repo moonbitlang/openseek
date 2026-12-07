@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 23
+pub const HostProtocolRevision : Int32 = 24
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -638,306 +638,6 @@ pub impl @json.FromJson for CloudMcpRequest
 pub impl @json.ToJson for CloudMcpRequest
 
 #derive(Eq, @debug.Debug)
-pub(all) struct CodexAccountLoginCancelPayload {
-  login_id : String
-}
-pub fn CodexAccountLoginCancelPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexAccountLoginCancelPayload
-pub impl @json.ToJson for CodexAccountLoginCancelPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexAccountLoginStartPayload {
-  kind_ : String
-  use_hosted_login_success_page : Bool
-  app_brand : String
-}
-pub fn CodexAccountLoginStartPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexAccountLoginStartPayload
-pub impl @json.ToJson for CodexAccountLoginStartPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexAccountReadPayload {
-  refresh_token : Bool
-}
-pub fn CodexAccountReadPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexAccountReadPayload
-pub impl @json.ToJson for CodexAccountReadPayload
-
-#derive(Eq, @debug.Debug)
-pub struct CodexAccountReply {
-  account : @json.Json?
-  requires_openai_auth : Bool
-}
-pub fn CodexAccountReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexAccountReply
-pub impl @json.ToJson for CodexAccountReply
-
-pub struct CodexArchiveReply {
-  value : @json.Json
-}
-pub fn CodexArchiveReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexArchiveReply
-pub impl @json.ToJson for CodexArchiveReply
-
-pub(all) enum CodexCommandReply[Reply] {
-  CodexCommandSuccess(Reply)
-  CodexCommandError(String)
-}
-pub fn[Reply : @json.ToJson] CodexCommandReply::to_json(Self[Reply]) -> @json.Json
-pub impl[Reply : @json.FromJson] @json.FromJson for CodexCommandReply[Reply]
-pub impl[Reply : @json.ToJson] @json.ToJson for CodexCommandReply[Reply]
-
-#derive(Eq, @debug.Debug)
-pub struct CodexDataReply {
-  data : Array[@json.Json]
-  next_cursor : String?
-}
-pub fn CodexDataReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexDataReply
-pub impl @json.ToJson for CodexDataReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexDraftClosePayload {
-  draft_id : String
-}
-pub fn CodexDraftClosePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexDraftClosePayload
-pub impl @json.ToJson for CodexDraftClosePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexDraftOpenPayload {
-  draft_id : String
-  cwd : String
-}
-pub fn CodexDraftOpenPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexDraftOpenPayload
-pub impl @json.ToJson for CodexDraftOpenPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexDraftOpenReply {
-  draft_id : String
-  cwd : String
-  project_root : String
-}
-pub fn CodexDraftOpenReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexDraftOpenReply
-pub impl @json.ToJson for CodexDraftOpenReply
-
-#derive(Eq, @debug.Debug)
-pub struct CodexFileSearchPayload {
-  thread_id : String
-  cwd : String
-  query : String
-}
-pub fn CodexFileSearchPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexFileSearchPayload
-pub impl @json.ToJson for CodexFileSearchPayload
-
-pub(all) struct CodexFileSearchReply {
-  value : @json.Json
-}
-pub fn CodexFileSearchReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexFileSearchReply
-pub impl @json.ToJson for CodexFileSearchReply
-
-#derive(Eq, @debug.Debug)
-pub struct CodexLoginStartReply {
-  login_id : String
-  auth_url : String
-}
-pub fn CodexLoginStartReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexLoginStartReply
-pub impl @json.ToJson for CodexLoginStartReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexModelListPayload {
-  limit : Int32
-  include_hidden : Bool
-}
-pub fn CodexModelListPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexModelListPayload
-pub impl @json.ToJson for CodexModelListPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) enum CodexPermissionMode {
-  RequestApproval
-  AutoReview
-  FullAccess
-}
-pub fn CodexPermissionMode::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexPermissionMode
-pub impl @json.ToJson for CodexPermissionMode
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexReviewStartPayload {
-  thread_id : String
-  target : CodexReviewTarget
-}
-pub fn CodexReviewStartPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexReviewStartPayload
-pub impl @json.ToJson for CodexReviewStartPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexReviewTarget {
-  kind_ : String
-}
-pub fn CodexReviewTarget::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexReviewTarget
-pub impl @json.ToJson for CodexReviewTarget
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexServerRequestRespondPayload {
-  response_token : String
-  request_id : @json.Json
-  result : @json.Json
-}
-pub fn CodexServerRequestRespondPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexServerRequestRespondPayload
-pub impl @json.ToJson for CodexServerRequestRespondPayload
-
-#derive(Eq, @debug.Debug)
-pub struct CodexServerRequestsReply {
-  data : Array[@json.Json]
-  generation : Int32
-}
-pub fn CodexServerRequestsReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexServerRequestsReply
-pub impl @json.ToJson for CodexServerRequestsReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexSkillsListPayload {
-  thread_id : String
-  cwd : String
-  force_reload : Bool
-}
-pub fn CodexSkillsListPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexSkillsListPayload
-pub impl @json.ToJson for CodexSkillsListPayload
-
-#derive(Eq, @debug.Debug)
-pub struct CodexStatusReply {
-  status : String
-  message : String?
-}
-pub fn CodexStatusReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexStatusReply
-pub impl @json.ToJson for CodexStatusReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexThreadArchivePayload {
-  thread_id : String
-  force : Bool
-}
-pub fn CodexThreadArchivePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexThreadArchivePayload
-pub impl @json.ToJson for CodexThreadArchivePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexThreadListPayload {
-  limit : Int32
-  archived : Bool
-  cursor : String?
-}
-pub fn CodexThreadListPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexThreadListPayload
-pub impl @json.ToJson for CodexThreadListPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexThreadPayload {
-  thread_id : String
-}
-pub fn CodexThreadPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexThreadPayload
-pub impl @json.ToJson for CodexThreadPayload
-
-#derive(Eq, @debug.Debug)
-pub struct CodexThreadReadPayload {
-  thread_id : String
-  include_turns : Bool?
-}
-pub fn CodexThreadReadPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexThreadReadPayload
-pub impl @json.ToJson for CodexThreadReadPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexThreadRenamePayload {
-  thread_id : String
-  name : String
-}
-pub fn CodexThreadRenamePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexThreadRenamePayload
-pub impl @json.ToJson for CodexThreadRenamePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexThreadReply {
-  thread : @json.Json
-}
-pub fn CodexThreadReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexThreadReply
-pub impl @json.ToJson for CodexThreadReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexThreadResumePayload {
-  thread_id : String
-  permission_mode : CodexPermissionMode
-}
-pub fn CodexThreadResumePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexThreadResumePayload
-pub impl @json.ToJson for CodexThreadResumePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexThreadStartPayload {
-  cwd : String?
-  model : String?
-  draft_id : String?
-  permission_mode : CodexPermissionMode
-}
-pub fn CodexThreadStartPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexThreadStartPayload
-pub impl @json.ToJson for CodexThreadStartPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexTurnInterruptPayload {
-  thread_id : String
-  turn_id : String
-}
-pub fn CodexTurnInterruptPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexTurnInterruptPayload
-pub impl @json.ToJson for CodexTurnInterruptPayload
-
-#derive(Eq, @debug.Debug)
-pub struct CodexTurnReply {
-  turn : @json.Json?
-  turn_id : String?
-}
-pub fn CodexTurnReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexTurnReply
-pub impl @json.ToJson for CodexTurnReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexTurnStartPayload {
-  thread_id : String
-  input : Array[@json.Json]
-  model : String?
-  effort : String?
-  cwd : String?
-  permission_mode : CodexPermissionMode
-}
-pub fn CodexTurnStartPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexTurnStartPayload
-pub impl @json.ToJson for CodexTurnStartPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodexTurnSteerPayload {
-  thread_id : String
-  input : Array[@json.Json]
-  expected_turn_id : String
-}
-pub fn CodexTurnSteerPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CodexTurnSteerPayload
-pub impl @json.ToJson for CodexTurnSteerPayload
-
-#derive(Eq, @debug.Debug)
 pub(all) struct ConnectedPayload {
   protocol : Int32?
 }
@@ -1547,9 +1247,7 @@ pub(all) enum Notification {
   UpdateDownloaded(UpdateDownloadedPayload)
   UpdateDownloadFailed(UpdateDownloadFailedPayload)
   AuthChanged(AuthStatusPayload)
-  CodexStatusChanged(@json.Json)
-  CodexNotification(@json.Json)
-  CodexServerRequest(@json.Json)
+  OpenAIOAuthChanged(OpenAIOAuthStatusPayload)
   LspDiagnostics(DiagnosticsPayload)
   FsChanged(FsChangedPayload)
   FsWatchFailed(FsWatchFailedPayload)
@@ -1587,9 +1285,7 @@ pub(all) enum NotificationKind {
   UpdateDownloaded
   UpdateDownloadFailed
   AuthChanged
-  CodexStatusChanged
-  CodexNotification
-  CodexServerRequest
+  OpenAIOAuthChanged
   LspDiagnostics
   FsChanged
   FsWatchFailed
@@ -1599,6 +1295,42 @@ pub(all) enum NotificationKind {
 }
 pub fn NotificationKind::all() -> Array[Self]
 pub fn NotificationKind::wire_name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OpenAIOAuthModelInfo {
+  slug : String
+  display_name : String
+  description : String?
+  context_window : Int32?
+  default_reasoning_level : String?
+  supported_reasoning_levels : Array[String]
+  supports_images : Bool
+}
+pub impl @json.FromJson for OpenAIOAuthModelInfo
+pub impl @json.ToJson for OpenAIOAuthModelInfo
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OpenAIOAuthStatusPayload {
+  signed_in : Bool
+  account_id : String?
+  email : String?
+  plan_type : String?
+  login_in_progress : Bool
+  authorize_url : String?
+  loopback_listening : Bool
+  models : Array[OpenAIOAuthModelInfo]
+  models_error : String?
+  last_error : String?
+}
+pub impl @json.FromJson for OpenAIOAuthStatusPayload
+pub impl @json.ToJson for OpenAIOAuthStatusPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OpenAIOAuthSubmitCallbackPayload {
+  input : String
+}
+pub impl @json.FromJson for OpenAIOAuthSubmitCallbackPayload
+pub impl @json.ToJson for OpenAIOAuthSubmitCallbackPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct OpenExternalReply {
@@ -2271,6 +2003,7 @@ pub(all) struct SessionCommandSettings {
   session : String
   model : String?
   thinking : Thinking?
+  reasoning_effort : String?
   approval : OpenSeekApproval?
   max_steps : Int32?
   workspace : String?
@@ -2350,6 +2083,7 @@ pub(all) struct SessionEditPayload {
   images : Array[String]
   attachment_paths : Array[String]
   thinking : Thinking?
+  reasoning_effort : String?
   approval : OpenSeekApproval?
   max_steps : Int32?
 }
@@ -2925,6 +2659,7 @@ pub(all) struct StartPayload {
   submission_id : String?
   model : String?
   thinking : Thinking?
+  reasoning_effort : String?
   approval : OpenSeekApproval?
   max_steps : Int32?
   session : String
@@ -3259,8 +2994,7 @@ pub impl @json.ToJson for WorktreeChangedPayload
 #derive(Eq, @debug.Debug)
 pub(all) struct WorktreeCreatePayload {
   workspace : String
-  session : String?
-  codex_thread : String?
+  session : String
 }
 pub fn WorktreeCreatePayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for WorktreeCreatePayload
@@ -3290,7 +3024,6 @@ pub(all) struct WorktreeInfo {
   branch : String?
   base : String
   sessions : Array[String]
-  codex_thread : String?
   path : String
   present : Bool
 }

@@ -77,11 +77,11 @@ test "navigating away from Settings also cancels a pending device removal dialog
   }
   let confirming = {
     ..base,
-    management_dialog: Some(Settings(General)),
+    settings_open: true,
     console: { ..base.console, device_removal: Confirming(meta), },
   }
   let (_, next) = update(dispatch, NewChat, confirming)
-  assert_true(next.management_dialog is None)
+  assert_true(!next.settings_open)
   assert_true(next.console.device_removal is Idle)
 }
 
@@ -132,7 +132,7 @@ test "native_dialog_ops closes outgoing dialogs before showing replacements and 
   let (_, settings) = update(dispatch, OpenSetup, open_setup)
   assert_true(
     native_dialog_ops(open_setup, settings)
-    is [Close("api-setup-dialog"), Show("management-dialog")],
+    is [Close("api-setup-dialog"), Show("settings-dialog")],
   )
   let meta : DeviceMeta = {
     id: "dev-1",
@@ -147,10 +147,10 @@ test "native_dialog_ops closes outgoing dialogs before showing replacements and 
   let (_, closed_all) = update(dispatch, NewChat, confirming)
   assert_true(
     native_dialog_ops(confirming, closed_all)
-    is [Close("remove-device-dialog"), Close("management-dialog")],
+    is [Close("remove-device-dialog"), Close("settings-dialog")],
   )
   assert_true(
     native_dialog_ops(closed_all, confirming)
-    is [Show("management-dialog"), Show("remove-device-dialog")],
+    is [Show("settings-dialog"), Show("remove-device-dialog")],
   )
 }

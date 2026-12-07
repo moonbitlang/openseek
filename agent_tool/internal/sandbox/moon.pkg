@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
   "moonbitlang/openseek/internal/workspace_path",
 }
 

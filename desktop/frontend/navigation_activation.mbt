@@ -137,7 +137,7 @@ fn activate_navigation(
   }
   // Session inventory can arrive before the workspace snapshot identifies
   // retired standalone chats. Resolve their ownership before restoring a URL.
-  if location.target is (Session(_) | ChatDraft(_) | Thread(_) | CodexDraft(_)) {
+  if location.target is (Session(_) | ChatDraft(_)) {
     match dev.project_catalog {
       None => return (@cmd.none, model)
       Some(Err(message)) =>
@@ -153,14 +153,7 @@ fn activate_navigation(
   }
   let (command, next, phase) = match location.target {
     Cloud | CloudSession(..) | CloudDraft(..) => (@cmd.none, model, Active)
-    Chat | Codex => {
-      let target : @routes.Target = if location.target is Chat {
-        ChatNew
-      } else {
-        CodexNew
-      }
-      return replace_with_new_navigation(dispatch, model, target)
-    }
+    Chat => return replace_with_new_navigation(dispatch, model, ChatNew)
     ChatNew =>
       if model.active_conversation() is Some(conv) &&
         !conv.has_begun() &&
@@ -180,34 +173,6 @@ fn activate_navigation(
         let next = model.request_new_navigation()
         (
           rotate_session(dispatch, next.focused, next.navigation.revision),
-          next,
-          PreparingNew,
-        )
-      }
-    CodexNew =>
-      if model.codex.composing_draft() &&
-        model.codex.navigation_target() is CodexNew {
-        (@cmd.none, model, Active)
-      } else if !model.codex.can_start_thread() {
-        (
-          @cmd.none,
-          { ..model, codex: model.codex.prepare_new_navigation(), },
-          Active,
-        )
-      } else {
-        let next = {
-          ..model.request_new_navigation(),
-          codex: model.codex.prepare_new_navigation(),
-        }
-        let cwd = model
-          .focused_device()
-          .bind(dev => dev.active_project)
-          .bind(project => @resource.path_for(project, model.focused))
-          .unwrap_or(model.codex.new_thread_cwd())
-        (
-          CodexDraftRotation::{ cwd, revision: next.navigation.revision, }.rotate(
-            dispatch,
-          ),
           next,
           PreparingNew,
         )
@@ -277,22 +242,6 @@ fn activate_navigation(
         (@cmd.none, model, Missing)
       } else {
         (@cmd.none, model, Waiting)
-      }
-    Thread(id) => {
-      let (cmd, next) = update_msg(dispatch, CodexOpenThread(id), model)
-      (cmd, next, Active)
-    }
-    CodexDraft(id) =>
-      if model.codex.restore_navigation_draft(
-          dispatch.map(msg => Codex(channel=model.focused, msg)),
-          model.focused,
-          id,
-        )
-        is Some((cmd, codex)) {
-        let project = @resource.of_path(model.focused, codex.new_thread_cwd())
-        (cmd, { ..model, codex, }.with_active_project(project), Active)
-      } else {
-        return replace_with_new_navigation(dispatch, model, CodexNew)
       }
   }
   let next = { ..next, navigation: { ..next.navigation, phase, }, }

@@ -88,8 +88,9 @@ fn toggle_button(
   pressed : Bool,
   command : @cmd.Cmd,
 ) -> @html.Html {
-  @html.button(
-    class=if pressed { "search-option pressed" } else { "search-option" },
+  @ui.ghost_control(
+    active=pressed,
+    class="search-option",
     title~,
     attrs=@html.Attrs::build()
       .aria_pressed(pressed.to_string())
@@ -130,8 +131,9 @@ fn whole_word_toggle_button(
   pressed : Bool,
   command : @cmd.Cmd,
 ) -> @html.Html {
-  @html.button(
-    class=if pressed { "search-option pressed" } else { "search-option" },
+  @ui.ghost_control(
+    active=pressed,
+    class="search-option",
     title~,
     attrs=@html.Attrs::build()
       .aria_label(title)
@@ -176,25 +178,19 @@ fn mode_control(
   mode : Mode,
   emit : @cmd.Emit[Msg],
 ) -> @html.Html {
-  @html.div(class="search-mode", [
-    @html.button(
-      class=if mode is Text {
-        "search-mode-button pressed"
-      } else {
-        "search-mode-button"
-      },
+  @ui.segmented_control(variant=Tinted, class="search-mode", [
+    @ui.segmented_option(
+      active=mode is Text,
+      class="search-mode-button",
       attrs=@html.Attrs::build()
         .aria_label(ui(locale, TextSearch))
         .aria_pressed((mode is Text).to_string())
         .on_click(_ => emit(ModeChanged(Text))),
       ui(locale, TextLabel),
     ),
-    @html.button(
-      class=if mode is Semantic {
-        "search-mode-button pressed"
-      } else {
-        "search-mode-button"
-      },
+    @ui.segmented_option(
+      active=mode is Semantic,
+      class="search-mode-button",
       attrs=@html.Attrs::build()
         .aria_label(ui(locale, CodeSearch))
         .aria_pressed((mode is Semantic).to_string())
@@ -248,7 +244,7 @@ fn pattern_repair_control(
   } else {
     ui(locale, FixPattern)
   }
-  @html.button(
+  @ui.ghost_control(
     class=if requested {
       "search-option pattern-repair-button is-loading"
     } else {
@@ -445,7 +441,7 @@ fn file_group_view(
   }
   @html.div(class="search-file-group", [
     @html.button(
-      class="search-file-header",
+      class="search-group-header search-file-header",
       title=group.path,
       attrs=@html.Attrs::build()
         .aria_expanded((!collapsed).to_string())
@@ -472,8 +468,8 @@ fn file_group_view(
           ),
         ),
         @html.span(class="search-file-name", name),
-        @html.span(class="search-file-parent", parent),
-        @html.span(class="search-file-count", "\{group.count}"),
+        @html.span(class="search-file-parent ellipsis-label", parent),
+        @html.span(class="group-count", "\{group.count}"),
       ],
     ),
     @html.div(class="search-file-results", rows),
@@ -579,21 +575,25 @@ fn search_body(
   if page.mode is Semantic {
     let filtered = page.semantic_filter is SelectedSemanticResults
     if selected_count > 0 || filtered {
+      let (next_filter, label) = match page.semantic_filter {
+        AllSemanticResults => (SelectedSemanticResults, "Show selected")
+        SelectedSemanticResults => (AllSemanticResults, "Show all")
+      }
       children.push(
         @html.div(class="search-selection-toolbar", [
           @html.span("\{selected_count} selected"),
-          if filtered {
-            @html.button(
-              on_click=emit(SetSemanticResultFilter(AllSemanticResults)),
-              "Show all",
-            )
-          } else {
-            @html.button(
-              on_click=emit(SetSemanticResultFilter(SelectedSemanticResults)),
-              "Show selected",
-            )
-          },
-          @html.button(on_click=emit(ClearSelection), "Clear selection"),
+          @ui.button(
+            variant=Secondary,
+            compact=true,
+            on_click=emit(SetSemanticResultFilter(next_filter)),
+            label,
+          ),
+          @ui.button(
+            variant=Secondary,
+            compact=true,
+            on_click=emit(ClearSelection),
+            "Clear selection",
+          ),
         ]),
       )
     }
@@ -652,7 +652,9 @@ fn search_body(
     let next = VisibleSearchLineStep.min(result_count - shown)
     children.push(
       @html.div(class="search-show-more", [
-        @html.button(
+        @ui.button(
+          variant=Secondary,
+          compact=true,
           on_click=emit(ShowMore),
           dynamic_text(locale, DMoreResults(next.to_string())),
         ),
@@ -761,7 +763,7 @@ fn semantic_file_group_view(
   }
   @html.div(class="search-file-group", [
     @html.button(
-      class="search-file-header",
+      class="search-group-header search-file-header",
       title=path,
       attrs=@html.Attrs::build()
         .aria_expanded((!collapsed).to_string())
@@ -777,8 +779,8 @@ fn semantic_file_group_view(
           },
         ),
         @html.span(class="search-file-name", name),
-        @html.span(class="search-file-parent", parent),
-        @html.span(class="search-file-count", "\{group.count}"),
+        @html.span(class="search-file-parent ellipsis-label", parent),
+        @html.span(class="group-count", "\{group.count}"),
         semantic_group_select_view(
           page.semantic_group_selected(pattern~, path~),
           "file",
@@ -812,7 +814,7 @@ fn semantic_pattern_group_view(
   }
   @html.div(class="search-semantic-pattern-group", [
     @html.button(
-      class="search-semantic-pattern-header",
+      class="search-group-header search-semantic-pattern-header",
       title=pattern,
       attrs=@html.Attrs::build()
         .aria_expanded((!collapsed).to_string())
@@ -827,8 +829,8 @@ fn semantic_pattern_group_view(
             "⌄"
           },
         ),
-        @html.span(class="search-semantic-pattern", pattern),
-        @html.span(class="search-file-count", "\{group.count}"),
+        @html.span(class="search-semantic-pattern ellipsis-label", pattern),
+        @html.span(class="group-count", "\{group.count}"),
         semantic_group_select_view(
           page.semantic_group_selected(pattern~),
           "pattern",
@@ -853,8 +855,7 @@ fn page_view(
     let details : Array[@html.Html] = [
       @html.label([
         @html.span(ui(locale, IncludeFiles)),
-        @html.input(
-          class="field-surface",
+        @rui.input(
           input_type=@html.InputType::Text,
           value=page.include_glob,
           placeholder=ui(locale, IncludeExample),
@@ -866,8 +867,7 @@ fn page_view(
       ]),
       @html.label([
         @html.span(ui(locale, ExcludeFiles)),
-        @html.input(
-          class="field-surface",
+        @rui.input(
           input_type=@html.InputType::Text,
           value=page.exclude_glob,
           placeholder=ui(locale, ExcludeExample),
@@ -883,24 +883,21 @@ fn page_view(
     @html.nothing
   }
   @html.div(class="workspace-search", [
-    @html.div(class="search-query-row", [
+    @rui.input_group(class="search-query-row", [
       if semantic_enabled {
         mode_control(locale~, page.mode, emit)
       } else {
         @html.nothing
       },
       if page.mode is Text {
-        @html.textarea(
-          class="field-surface",
+        @rui.input_group_textarea(
           value=page.text.query,
           placeholder=ui(locale, SearchLabel),
           on_input=emit.map(value => QueryChanged(value)),
           attrs=query_key_attrs(locale~, emit),
-          "",
         )
       } else {
-        @html.textarea(
-          class="field-surface",
+        @rui.input_group_textarea(
           value=page.semantic.patterns[0],
           placeholder="inspect($(x:arg))",
           on_input=emit.map(value => PatternChanged(0, value)),
@@ -908,7 +905,6 @@ fn page_view(
             .aria_label(ui(locale, PatternLabel))
             .data_set("focus-owner", "")
             .on_keydown(event => submit_search_on_enter(event, emit)),
-          "",
         )
       },
       if page.mode is Semantic {
@@ -917,12 +913,9 @@ fn page_view(
         @html.nothing
       },
       mode_options(locale~, page, emit),
-      @html.button(
-        class=if page.details_open {
-          "search-option pressed search-details-toggle"
-        } else {
-          "search-option search-details-toggle"
-        },
+      @ui.ghost_control(
+        active=page.details_open,
+        class="search-option search-details-toggle",
         title=ui(locale, ToggleDetails),
         attrs=@html.Attrs::build()
           .aria_expanded(page.details_open.to_string())
@@ -935,9 +928,8 @@ fn page_view(
       for index, pattern in page.semantic.patterns {
         if index > 0 {
           patterns.push(
-            @html.div(class="search-semantic-source", [
-              @html.textarea(
-                class="field-surface",
+            @rui.input_group(class="search-semantic-source", [
+              @rui.input_group_textarea(
                 value=pattern,
                 placeholder="inspect($(x:arg))",
                 on_input=emit.map(value => PatternChanged(index, value)),
@@ -945,7 +937,6 @@ fn page_view(
                   .aria_label(ui(locale, PatternLabel))
                   .data_set("focus-owner", "")
                   .on_keydown(event => submit_search_on_enter(event, emit)),
-                "",
               ),
               @html.button(on_click=emit(RemovePattern(index)), "−"),
             ]),
@@ -963,17 +954,17 @@ fn page_view(
     },
     details,
     @html.div(class="search-toolbar", [
-      @html.button(
+      @ui.ghost_control(
         title=ui(locale, RefreshLabel),
         on_click=emit(Refresh),
         ui(locale, RefreshLabel),
       ),
-      @html.button(
+      @ui.ghost_control(
         title=ui(locale, ClearResults),
         on_click=emit(ClearResults),
         ui(locale, ClearLabel),
       ),
-      @html.button(
+      @ui.ghost_control(
         title=ui(locale, CollapseAll),
         on_click=emit(CollapseAll),
         ui(locale, CollapseAll),

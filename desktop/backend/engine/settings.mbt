@@ -74,6 +74,7 @@ fn moonbit365_web_search_url(server_url : String) -> String {
 priv enum ApiProvider {
   Deepseek
   MoonBit365
+  OpenAIOAuth
   Glm
   OpenRouter
   Custom
@@ -84,6 +85,7 @@ fn ApiProvider::wire(self : ApiProvider) -> String {
   match self {
     Deepseek => "deepseek"
     MoonBit365 => "moonbit365"
+    OpenAIOAuth => "openai_oauth"
     Glm => "glm"
     OpenRouter => "openrouter"
     Custom => "custom"
@@ -101,11 +103,40 @@ fn ApiProvider::parse(value : String) -> ApiProvider? {
   match value {
     "openseek" | "openseek-staging" | "deepseek" => Some(Deepseek)
     "moonbit365" => Some(MoonBit365)
+    "openai_oauth" | "openai-oauth" => Some(OpenAIOAuth)
     "glm" => Some(Glm)
     "openrouter" => Some(OpenRouter)
     "custom" => Some(Custom)
     _ => None
   }
+}
+
+///|
+const OpenAIOAuthFileName = "openai-oauth.json"
+
+///|
+/// Resolve the host-local file holding OpenAI (ChatGPT OAuth) credentials.
+/// Lives beside `engine-settings.json` in `runtime_dir` when set, falling back
+/// to `@openai_oauth.default_store_path()`.
+fn openai_oauth_file(runtime_dir : @pathx.Path?) -> String raise {
+  match runtime_dir {
+    Some(dir) => dir.join(OpenAIOAuthFileName).to_string()
+    None => @openai_oauth.default_store_path()
+  }
+}
+
+///|
+/// Return the OpenAI OAuth credential store path owned by this engine manager.
+pub fn EngineManager::openai_oauth_store_path(
+  self : EngineManager,
+) -> String raise {
+  openai_oauth_file(self.runtime_dir)
+}
+
+///|
+async fn is_openai_oauth_signed_in(runtime_dir : @pathx.Path?) -> Bool {
+  let path = openai_oauth_file(runtime_dir) catch { _ => return false }
+  (@openai_oauth.status(path~) catch { _ => return false }).signed_in
 }
 
 ///|
@@ -204,14 +235,22 @@ fn settings_status_payload(
   revision : Int32,
   custom_prompt~ : String = "",
   account_session~ : () -> ProxyAccount? = () => None,
+  openai_oauth_signed_in~ : Bool = false,
 ) -> @protocol.SettingsStatusPayload {
   let providers : Map[String, @protocol.ProviderStatus] = Map([])
   let account = account_session()
-  for provider in [Deepseek, MoonBit365, Glm, OpenRouter, Custom] {
+  for provider in [Deepseek, MoonBit365, OpenAIOAuth, Glm, OpenRouter, Custom] {
     if provider is MoonBit365 {
       providers[provider.wire()] = {
         api_url: account.map(a => moonbit365_proxy_url(a.server_url)),
         has_api_key: account is Some(_),
+      }
+      continue
+    }
+    if provider is OpenAIOAuth {
+      providers[provider.wire()] = {
+        api_url: None,
+        has_api_key: openai_oauth_signed_in,
       }
       continue
     }
@@ -220,7 +259,7 @@ fn settings_status_payload(
       (match provider {
         Deepseek => @env.get("DEEPSEEK") is Some(_)
         Glm => @env.get("GLM") is Some(_)
-        OpenRouter | Custom | MoonBit365 => false
+        OpenRouter | Custom | MoonBit365 | OpenAIOAuth => false
       })
     providers[provider.wire()] = { api_url: config.api_url, has_api_key, }
   }
@@ -277,12 +316,13 @@ pub async fn settings_status(
     manager.settings_revision,
     custom_prompt=load_custom_prompt(),
     account_session=manager.account_session,
+    openai_oauth_signed_in=is_openai_oauth_signed_in(manager.runtime_dir),
   )
 }
 
 ///|
 /// Advance the settings revision after an out-of-file change (such as signing
-/// in or out of MoonBit 365) and return the authoritative status.
+/// in or out of MoonBit 365 or OpenAI OAuth) and return the authoritative status.
 pub async fn settings_status_changed(
   manager : EngineManager,
 ) -> @protocol.SettingsStatusPayload {
@@ -294,6 +334,7 @@ pub async fn settings_status_changed(
     manager.settings_revision,
     custom_prompt=load_custom_prompt(),
     account_session=manager.account_session,
+    openai_oauth_signed_in=is_openai_oauth_signed_in(manager.runtime_dir),
   )
 }
 
@@ -368,6 +409,11 @@ pub async fn update_settings(
           "the MoonBit 365 proxy uses your signed-in MoonBit 365 account and does not take an API key",
         )
       }
+      guard edit.api_key is None || !(provider is OpenAIOAuth) else {
+        raise EngineError(
+          "OpenAI (ChatGPT OAuth) uses your signed-in ChatGPT account and does not take an API key",
+        )
+      }
       let name = provider.wire()
       let fields = match providers.get(name) {
         Some(Object(fields)) => fields
@@ -419,6 +465,7 @@ pub async fn update_settings(
     manager.settings_revision,
     custom_prompt=text,
     account_session=manager.account_session,
+    openai_oauth_signed_in=is_openai_oauth_signed_in(manager.runtime_dir),
   )
   if on_committed is Some(callback) {
     callback(status)
@@ -466,13 +513,15 @@ priv struct ResolvedEndpoint {
   api_key : String
   api_url : String?
   web_search_url : String?
+  openai_oauth_store_path : String?
 }
 
 ///|
-fn resolved_endpoint(
+async fn resolved_endpoint(
   settings : EngineSettings,
+  runtime_dir~ : @pathx.Path? = None,
   account_session~ : () -> ProxyAccount? = () => None,
-) -> ResolvedEndpoint raise EngineError {
+) -> ResolvedEndpoint {
   match settings.provider {
     Deepseek => {
       let key = configured_api_key(
@@ -480,7 +529,12 @@ fn resolved_endpoint(
         env_key?=@env.get("DEEPSEEK"),
         missing="DeepSeek API key is required; add it in Settings or set DEEPSEEK",
       )
-      { api_key: key, api_url: None, web_search_url: None, }
+      {
+        api_key: key,
+        api_url: None,
+        web_search_url: None,
+        openai_oauth_store_path: None,
+      }
     }
     MoonBit365 => {
       guard account_session() is Some({ server_url, token, }) &&
@@ -493,6 +547,26 @@ fn resolved_endpoint(
         api_key: token,
         api_url: Some(moonbit365_proxy_url(server_url)),
         web_search_url: Some(moonbit365_web_search_url(server_url)),
+        openai_oauth_store_path: None,
+      }
+    }
+    OpenAIOAuth => {
+      let store_path = openai_oauth_file(runtime_dir) catch {
+        err => raise EngineError("could not resolve OpenAI OAuth store: \{err}")
+      }
+      let status = @openai_oauth.status(path=store_path) catch {
+        err => raise EngineError("could not read OpenAI OAuth status: \{err}")
+      }
+      guard status.signed_in else {
+        raise EngineError(
+          "Sign in with ChatGPT in Settings to use OpenAI (ChatGPT OAuth)",
+        )
+      }
+      {
+        api_key: "",
+        api_url: None,
+        web_search_url: None,
+        openai_oauth_store_path: Some(store_path),
       }
     }
     Glm => {
@@ -501,7 +575,12 @@ fn resolved_endpoint(
         env_key?=@env.get("GLM"),
         missing="GLM API key is required; add it in Settings or set GLM",
       )
-      { api_key: key, api_url: None, web_search_url: None, }
+      {
+        api_key: key,
+        api_url: None,
+        web_search_url: None,
+        openai_oauth_store_path: None,
+      }
     }
     OpenRouter => {
       let key = configured_api_key(
@@ -512,6 +591,7 @@ fn resolved_endpoint(
         api_key: key,
         api_url: Some(OpenRouterChatCompletionsUrl),
         web_search_url: None,
+        openai_oauth_store_path: None,
       }
     }
     Custom => {
@@ -523,7 +603,12 @@ fn resolved_endpoint(
         stored_key?=settings.provider_config(Custom).api_key,
         api_url=url,
       )
-      { api_key: key, api_url: Some(url), web_search_url: None, }
+      {
+        api_key: key,
+        api_url: Some(url),
+        web_search_url: None,
+        openai_oauth_store_path: None,
+      }
     }
   }
 }
@@ -548,19 +633,46 @@ pub async fn pattern_repair_environment(
   model~ : String,
 ) -> PatternRepairEnvironment {
   let settings = manager.settings_snapshot() catch { _ => return Unavailable }
-  let (endpoint, key_env) = (
-    resolved_endpoint(settings, account_session=manager.account_session),
-    key_env_for(settings.provider, model),
-  ) catch {
+  let (endpoint, key_env) = try {
+    let endpoint = resolved_endpoint(
+      settings,
+      runtime_dir=manager.runtime_dir,
+      account_session=manager.account_session,
+    )
+    let key_env = key_env_for(settings.provider, model)
+    (endpoint, key_env)
+  } catch {
     EngineError(message) => return Configuration(message)
+    _ => return Unavailable
   }
   let env = @sys.get_env_vars()
-  apply_model_env(
-    env,
-    key_env~,
-    api_key=endpoint.api_key,
-    context_window=configured_context_window(settings, model),
-  )
+  match endpoint.openai_oauth_store_path {
+    Some(store_path) => {
+      let cached = @openai_oauth.load_cached_models(path=store_path) catch {
+        _ => []
+      }
+      let context_window = @openai_oauth.find_model(cached, model).bind(m => {
+        m.context_window
+      })
+      env["OPENSEEK_PROVIDER"] = "openai_oauth"
+      env[@openai_oauth.StoreFileEnv] = store_path
+      env.remove(@deepseek.CustomApiKeyEnv)
+      match context_window {
+        Some(window) => env["OPENSEEK_CONTEXT_WINDOW"] = window.to_string()
+        None => env.remove("OPENSEEK_CONTEXT_WINDOW")
+      }
+    }
+    None => {
+      env["OPENSEEK_PROVIDER"] = "api_key"
+      env.remove(@openai_oauth.StoreFileEnv)
+      apply_model_env(
+        env,
+        key_env~,
+        api_key=endpoint.api_key,
+        context_window=configured_context_window(settings, model),
+      )
+    }
+  }
   match endpoint.api_url {
     Some(url) => env["OPENSEEK_API_URL"] = url
     None => env.remove("OPENSEEK_API_URL")
@@ -575,6 +687,7 @@ pub async fn pattern_repair_environment(
   // defaults, including its kind-specific step limit.
   env.remove("OPENSEEK_MODEL")
   env.remove("OPENSEEK_THINKING")
+  env.remove("OPENSEEK_REASONING_EFFORT")
   env.remove("OPENSEEK_MAX_STEPS")
   Ready(env)
 }
@@ -704,6 +817,7 @@ async test "missing settings read as the BYOK defaults" {
       "providers": {
         "deepseek": { "has_api_key": false },
         "moonbit365": { "has_api_key": false },
+        "openai_oauth": { "has_api_key": false },
         "glm": { "has_api_key": false },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
@@ -728,6 +842,7 @@ async test "the DEEPSEEK env fallback reads as a usable key" {
       "providers": {
         "deepseek": { "has_api_key": true },
         "moonbit365": { "has_api_key": false },
+        "openai_oauth": { "has_api_key": false },
         "glm": { "has_api_key": false },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
@@ -754,6 +869,7 @@ async test "a saved key round-trips as presence, never as text" {
       "providers": {
         "deepseek": { "has_api_key": true },
         "moonbit365": { "has_api_key": false },
+        "openai_oauth": { "has_api_key": false },
         "glm": { "has_api_key": false },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
@@ -792,6 +908,7 @@ async test "retired hosted providers converge on the DeepSeek default" {
       "providers": {
         "deepseek": { "has_api_key": false },
         "moonbit365": { "has_api_key": false },
+        "openai_oauth": { "has_api_key": false },
         "glm": { "has_api_key": false },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
@@ -830,6 +947,7 @@ async test "a present-but-blank field clears the stored value" {
       "providers": {
         "deepseek": { "has_api_key": false },
         "moonbit365": { "has_api_key": false },
+        "openai_oauth": { "has_api_key": false },
         "glm": { "has_api_key": false },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
@@ -1037,6 +1155,7 @@ async test "run config resolves the endpoint from the stored provider" {
       submission_id: None,
       model: None,
       thinking: None,
+      reasoning_effort: None,
       approval: None,
       max_steps: None,
       session: "s-settings-default",
@@ -1065,6 +1184,7 @@ async test "run config resolves the endpoint from the stored provider" {
       submission_id: None,
       model: None,
       thinking: None,
+      reasoning_effort: None,
       approval: None,
       max_steps: None,
       session: "s-settings-glm",
@@ -1090,6 +1210,7 @@ async test "run config resolves the endpoint from the stored provider" {
       submission_id: None,
       model: None,
       thinking: None,
+      reasoning_effort: None,
       approval: None,
       max_steps: None,
       session: "s-settings-custom",
@@ -1120,6 +1241,7 @@ async test "the GLM provider stores its own key and reports presence" {
       "providers": {
         "deepseek": { "has_api_key": false },
         "moonbit365": { "has_api_key": false },
+        "openai_oauth": { "has_api_key": false },
         "glm": { "has_api_key": true },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
@@ -1151,6 +1273,7 @@ async test "the GLM env fallback reads as a usable key" {
       "providers": {
         "deepseek": { "has_api_key": false },
         "moonbit365": { "has_api_key": false },
+        "openai_oauth": { "has_api_key": false },
         "glm": { "has_api_key": true },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
@@ -1243,6 +1366,7 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
       submission_id: None,
       model: Some("deepseek-flash"),
       thinking: None,
+      reasoning_effort: None,
       approval: None,
       max_steps: None,
       session: "s-moonbit365-flash",
@@ -1256,6 +1380,7 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
       submission_id: None,
       model: Some("deepseek-v4-pro"),
       thinking: None,
+      reasoning_effort: None,
       approval: None,
       max_steps: None,
       session: "s-moonbit365-pro",
@@ -1280,6 +1405,7 @@ async test "a custom provider without a URL refuses to start" {
         submission_id: None,
         model: None,
         thinking: None,
+        reasoning_effort: None,
         approval: None,
         max_steps: None,
         session: "s-settings-missing-url",
@@ -1310,6 +1436,7 @@ async test "pattern repair uses provider credentials and leaves run options to a
     let previous = [
       "OPENSEEK_MODEL",
       "OPENSEEK_THINKING",
+      "OPENSEEK_REASONING_EFFORT",
       "OPENSEEK_MAX_STEPS",
       "OPENSEEK_CONTEXT_WINDOW",
       @deepseek.CustomApiKeyEnv,
@@ -1322,6 +1449,7 @@ async test "pattern repair uses provider credentials and leaves run options to a
     })
     @sys.set_env_var("OPENSEEK_MODEL", "deepseek-v4-pro")
     @sys.set_env_var("OPENSEEK_THINKING", "no")
+    @sys.set_env_var("OPENSEEK_REASONING_EFFORT", "ultra")
     @sys.set_env_var("OPENSEEK_MAX_STEPS", "4")
     @sys.set_env_var("OPENSEEK_CONTEXT_WINDOW", "4096")
     @sys.set_env_var(@deepseek.CustomApiKeyEnv, "ambient-custom-key")
@@ -1336,6 +1464,7 @@ async test "pattern repair uses provider credentials and leaves run options to a
         )
         assert_eq(env.get("OPENSEEK_MODEL"), None)
         assert_eq(env.get("OPENSEEK_THINKING"), None)
+        assert_eq(env.get("OPENSEEK_REASONING_EFFORT"), None)
         assert_eq(env.get("OPENSEEK_MAX_STEPS"), None)
         // A built-in model keeps the engine's table: a window the parent
         // shell exported must not leak into its run.

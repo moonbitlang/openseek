@@ -24,7 +24,6 @@
   all: initial;
   position: fixed;
   z-index: 2575;
-  box-sizing: border-box;
   color: var(--vscode-menu-foreground, var(--moonbit-menu-foreground));
   font-family: var(
     --ui-font-family,
@@ -49,7 +48,6 @@
   --moonbit-menu-background: #ffffff;
   --moonbit-menu-foreground: #3b3b3b;
   --moonbit-menu-selection-background: #005fb8;
-  --moonbit-menu-selection-foreground: #ffffff;
   --moonbit-menu-separator-background: #3b3b3b33;
   --moonbit-menu-border: #cecece;
 }
@@ -68,7 +66,6 @@
   font-size: var(--ui-font-size, 13px);
 }
 
-.moonbit-context-menu .monaco-action-bar,
 .moonbit-context-menu .monaco-action-bar:focus,
 .moonbit-context-menu .action-menu-item:focus {
   outline: 0;
@@ -131,17 +128,16 @@
 
 .moonbit-context-menu .action-label:not(.separator),
 .moonbit-context-menu .keybinding {
-  display: inline-block;
   max-height: 100%;
-  box-sizing: border-box;
   margin: 0;
   padding: 0 2em;
   font-size: inherit;
-  line-height: 1;
 }
 
 .moonbit-context-menu .action-label:not(.separator) {
+  display: inline-block;
   flex: 1 1 auto;
+  line-height: 1;
   text-decoration: none;
 }
 

@@ -1,6 +1,6 @@
 ///|
 fn Model::skills_detail_dialog_open(self : Model) -> Bool {
-  self.management_dialog is Some(Skills) &&
+  self.skills_dialog_open &&
   self.skills.detail_open(self.skills_input().library) &&
   self.skills_input().available()
 }
@@ -25,7 +25,7 @@ fn skills_detail_dialog_view(
           if doc.query_selector(".skills-page .skill-summary:focus").to_option()
             is None &&
             doc
-            .query_selector("#management-dialog:modal #skills-search")
+            .query_selector("#skills-dialog:modal #skills-search")
             .to_option()
             is Some(element) &&
             element.to_html_element() is Some(search) {

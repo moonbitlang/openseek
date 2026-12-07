@@ -9,13 +9,12 @@
 ///|
 /// One registry row of `worktree.list` / `worktree.changed`, reduced to
 /// what the sidebar and file root projection read: the name (the glyph's
-/// tooltip), the OpenSeek conversations bound to it or its Codex owner, its
-/// concrete checkout path, and whether that checkout still exists on disk.
+/// tooltip), the OpenSeek conversations bound to it, its concrete checkout
+/// path, and whether that checkout still exists on disk.
 #derive(Eq)
 priv struct WorktreeRow {
   name : String
   sessions : Array[String]
-  codex_thread : String?
   // The host's concrete checkout root, already bound to its device channel.
   path : @common.Uri?
   present : Bool
@@ -132,11 +131,7 @@ fn start_in_new_worktree(
           let result : @protocol.WorktreeCreateResult = @interop.bridge_request(
             channel,
             @commands.worktree_create,
-            {
-              workspace: workspace.path,
-              session: Some(session),
-              codex_thread: None,
-            },
+            { workspace: workspace.path, session, },
           ) catch {
             _ => {
               // Nothing started: reject the submission so the draft restores.
@@ -290,11 +285,7 @@ fn send_command_in_new_worktree(
           let result : @protocol.WorktreeCreateResult = @interop.bridge_request(
             channel,
             @commands.worktree_create,
-            {
-              workspace: workspace.path,
-              session: Some(session),
-              codex_thread: None,
-            },
+            { workspace: workspace.path, session, },
           ) catch {
             _ => {
               // The goal itself definitely never went out, so its draft comes
@@ -435,8 +426,7 @@ fn run_shell_in_new_worktree(
           match
             @interop.bridge_request(channel, @commands.worktree_create, {
               workspace: workspace.path,
-              session: Some(session),
-              codex_thread: None,
+              session,
             }) {
             @protocol.WorktreeCreatedReply(reply) if !reply.name.is_empty() =>
               Ok(reply.name)
@@ -497,7 +487,7 @@ fn repair_worktree_cmd(
       let result : @protocol.WorktreeCreateResult = @interop.bridge_request(
         channel,
         @commands.worktree_create,
-        { workspace, session: Some(session), codex_thread: None, },
+        { workspace, session, },
       ) catch {
         _ => {
           scheduler.add(
@@ -556,7 +546,6 @@ fn worktree_rows(
         name: info.name,
         sessions: info.sessions.filter(id => !id.is_empty()),
         path: @resource.of_path(channel, info.path),
-        codex_thread: info.codex_thread.filter(id => !id.is_empty()),
         present: info.present,
       }
     }
@@ -782,15 +771,7 @@ fn Model::worktree_control(
 
 ///|
 fn test_worktree_rows() -> Array[WorktreeRow] {
-  [
-    {
-      name: "wt",
-      sessions: ["desktop-wt"],
-      codex_thread: None,
-      path: None,
-      present: true,
-    },
-  ]
+  [{ name: "wt", sessions: ["desktop-wt"], path: None, present: true, }]
 }
 
 ///|
@@ -1034,7 +1015,6 @@ test "a worktree the registry says is bound closes the choice" {
                 name: "wt-1",
                 sessions: ["desktop-test"],
                 path: None,
-                codex_thread: None,
                 present: true,
               },
             ],
@@ -1113,7 +1093,6 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
               name: "wt",
               sessions: ["desktop-test"],
               path: Some(worktree_root),
-              codex_thread: None,
               present: true,
             },
           ],
@@ -1181,15 +1160,7 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
   let (_, gone) = update_dev(
     dispatch,
     WorktreesChanged(
-      [
-        {
-          name: "wt",
-          sessions: ["desktop-test"],
-          path: None,
-          codex_thread: None,
-          present: false,
-        },
-      ],
+      [{ name: "wt", sessions: ["desktop-test"], path: None, present: false, }],
       workspace~,
     ),
     bound,
@@ -1221,7 +1192,6 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
         {
           name: "wt",
           sessions: ["desktop-test"],
-          codex_thread: None,
           path: Some(worktree_root),
           present: true,
         },
@@ -1483,15 +1453,7 @@ test "a broadcast for one workspace never fences a sibling's reply" {
   let (_, changed) = update_dev(
     dispatch,
     WorktreesChanged(
-      [
-        {
-          name: "wt-a",
-          sessions: ["s-a"],
-          codex_thread: None,
-          path: None,
-          present: true,
-        },
-      ],
+      [{ name: "wt-a", sessions: ["s-a"], path: None, present: true, }],
       workspace=a,
     ),
     model,
@@ -1499,15 +1461,7 @@ test "a broadcast for one workspace never fences a sibling's reply" {
   let (_, both) = update_dev(
     dispatch,
     WorktreesLoaded(
-      [
-        {
-          name: "wt-b",
-          sessions: ["s-b"],
-          codex_thread: None,
-          path: None,
-          present: true,
-        },
-      ],
+      [{ name: "wt-b", sessions: ["s-b"], path: None, present: true, }],
       workspace=b,
       connection_generation=0,
       request_generation=1,
@@ -1702,7 +1656,6 @@ test "every conversation bound to a shared worktree is placed in it" {
   let shared : WorktreeRow = {
     name: "wt",
     sessions: ["desktop-test", "desktop-else"],
-    codex_thread: None,
     path: None,
     present: true,
   }
@@ -1731,79 +1684,6 @@ test "every conversation bound to a shared worktree is placed in it" {
   assert_true(left.active().workspace is Project(_))
   assert_true(
     worktree_name_for(left.dev(), workspace, "desktop-else") is Some("wt"),
-  )
-}
-
-///|
-test "worktree broadcasts and reconnect snapshots update an open Codex task" {
-  let dispatch = test_dispatch()
-  let workspace = @interop.ChannelId::Local.test_resource("/work/project")
-  let worktree = @interop.ChannelId::Local.test_resource(
-    "/work/project/.worktrees/wt-1",
-  )
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-1",
-      "cwd": "/work/project",
-      "projectRoot": "/work/project",
-      "turns": [],
-    },
-  })
-  let model = { ..test_model(), codex, screen: Codex, }
-  let rows = [
-    {
-      name: "wt-1",
-      sessions: [],
-      codex_thread: Some("codex-thread-1"),
-      path: Some(worktree),
-      present: true,
-    },
-  ]
-  let broadcast = WorktreesChanged(rows, workspace~)
-  let (_, once) = update_dev(dispatch, broadcast, model)
-  let (_, twice) = update_dev(dispatch, broadcast, model)
-  assert_true(once.codex == twice.codex)
-  assert_true(once.dev() == twice.dev())
-  assert_true(once.conversations == twice.conversations)
-  assert_true(once.archive_confirm == twice.archive_confirm)
-  assert_true(
-    once.codex.active_placement(@interop.ChannelId::Local)
-    is Some(@interop.Worktree(name="wt-1", ..)),
-  )
-  assert_eq(
-    once.codex
-    .active_placement(@interop.ChannelId::Local)
-    .bind(placement => placement.checkout_root())
-    .map(root => root.path),
-    Some("/work/project/.worktrees/wt-1"),
-  )
-  // A client reconnecting after this broadcast was emitted cannot replay it.
-  // Its accepted `worktree.list` snapshot must produce the same Codex state.
-  let reconnect = WorktreesLoaded(
-    rows,
-    workspace~,
-    connection_generation=0,
-    request_generation=1,
-  )
-  let (_, reconnected_once) = update_dev(dispatch, reconnect, model)
-  let (_, reconnected_twice) = update_dev(dispatch, reconnect, model)
-  assert_true(reconnected_once.codex == reconnected_twice.codex)
-  assert_true(reconnected_once.dev() == reconnected_twice.dev())
-  assert_true(reconnected_once.conversations == reconnected_twice.conversations)
-  assert_true(
-    reconnected_once.archive_confirm == reconnected_twice.archive_confirm,
-  )
-  assert_true(reconnected_once.codex == once.codex)
-  assert_true(
-    reconnected_once.codex.active_placement(@interop.ChannelId::Local)
-    is Some(@interop.Worktree(name="wt-1", ..)),
-  )
-  assert_eq(
-    reconnected_once.codex
-    .active_placement(@interop.ChannelId::Local)
-    .bind(placement => placement.checkout_root())
-    .map(root => root.path),
-    Some("/work/project/.worktrees/wt-1"),
   )
 }
 

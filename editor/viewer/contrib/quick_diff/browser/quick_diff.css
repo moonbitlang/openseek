@@ -30,7 +30,8 @@
   opacity: 1;
 }
 
-.monaco-editor .dirty-diff-added:not(.pattern) {
+.monaco-editor .dirty-diff-added:not(.pattern),
+.monaco-editor .dirty-diff-modified:not(.pattern) {
   border-left-style: solid;
 }
 
@@ -42,22 +43,12 @@
   background: var(--vscode-editorGutter-addedBackground);
 }
 
-.monaco-editor .dirty-diff-modified:not(.pattern) {
-  border-left-style: solid;
-}
-
 .monaco-editor .dirty-diff-modified.primary {
   border-left-color: var(--vscode-editorGutter-modifiedBackground);
 }
 
 .monaco-editor .dirty-diff-modified.primary:before {
   background: var(--vscode-editorGutter-modifiedBackground);
-}
-
-.monaco-editor .margin:hover .dirty-diff-added,
-.monaco-editor .margin:hover .dirty-diff-modified,
-.monaco-editor .margin:hover .dirty-diff-deleted {
-  opacity: 1;
 }
 
 .monaco-editor .dirty-diff-deleted:after {
@@ -82,8 +73,4 @@
   margin-left: 3px;
   height: 0;
   bottom: 0;
-}
-
-.monaco-editor .dirty-diff-deleted.primary:before {
-  background: var(--vscode-editorGutter-deletedBackground);
 }

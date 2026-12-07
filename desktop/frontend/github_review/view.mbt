@@ -7,9 +7,10 @@ pub fn toolbar(
 ) -> @html.Html {
   guard current.has_open_pr() else { return @html.nothing }
   @html.div(class="github-review-controls", [
-    @html.button(
+    @ui.button(
+      variant=Secondary,
+      compact=true,
       class="github-review-toggle",
-      type_="button",
       title=ui(locale, ShowComments),
       on_click=emit(Toggle),
       attrs=@html.Attrs::build()
@@ -19,23 +20,17 @@ pub fn toolbar(
       [
         @icons.icon_github(),
         @html.span(ui(locale, CommentsLabel)),
-        @html.span(
-          class=if state.enabled {
-            "github-review-switch on"
-          } else {
-            "github-review-switch"
-          },
-          "",
-        ),
+        @ui.switch_track(),
       ],
     ),
     if state.enabled {
-      @html.button(
+      @ui.icon_button(
+        ui(locale, RefreshComments),
+        @icons.icon(@icons.icon_sync),
+        compact=true,
         class="github-review-refresh",
-        title=ui(locale, RefreshComments),
         disabled=state.loading || state.busy,
         on_click=emit(Refresh),
-        "↻",
       )
     } else {
       @html.nothing
@@ -77,12 +72,13 @@ fn comment_view(
           comment_date(comment.created_at, locale.tag()),
         ),
         if comment.can_delete {
-          @html.button(
+          @ui.icon_button(
+            ui(locale, DeleteComment),
+            @icons.icon_trash(),
+            compact=true,
             class="github-review-delete",
-            title=ui(locale, DeleteComment),
             disabled=state.busy,
             on_click=emit(DeleteRequested(comment.id)),
-            @icons.icon_trash(),
           )
         } else {
           @html.nothing
@@ -99,13 +95,16 @@ fn comment_view(
           attrs=@html.Attrs::build().role("alert"),
           [
             @html.span(ui(locale, ConfirmDelete)),
-            @html.button(
+            @ui.button(
+              variant=Secondary,
+              compact=true,
               disabled=state.busy,
               on_click=emit(DeleteCancelled),
               ui(locale, CancelLabel),
             ),
-            @html.button(
-              class="danger",
+            @ui.button(
+              variant=Danger,
+              compact=true,
               disabled=state.busy,
               on_click=emit(DeleteConfirmed(comment.id)),
               ui(locale, DeleteLabel),
@@ -171,12 +170,16 @@ pub fn composer(
       ),
       if expanded {
         @html.div(class="github-review-composer-actions", [
-          @html.button(
+          @ui.button(
+            variant=Secondary,
+            compact=true,
             disabled=state.busy,
             on_click=emit(Cancel(target)),
             ui(locale, CancelLabel),
           ),
-          @html.button(
+          @ui.button(
+            variant=Secondary,
+            compact=true,
             class="github-review-send",
             disabled=state.busy || !enabled || body.trim().is_empty(),
             on_click=emit(Send(target)),
@@ -231,7 +234,7 @@ pub fn thread_view(
           @html.nothing
         },
         if thread.resolved {
-          @html.button(
+          @ui.ghost_control(
             class="github-review-resolved-toggle",
             on_click=emit(Expand(thread.id)),
             attrs=@html.Attrs::build().aria_expanded((!collapsed).to_string()),
@@ -268,7 +271,9 @@ pub fn thread_view(
             },
             if (!thread.resolved && thread.can_resolve) ||
               (thread.resolved && thread.can_unresolve) {
-              @html.button(
+              @ui.button(
+                variant=Secondary,
+                compact=true,
                 class="github-review-resolve",
                 disabled=state.busy,
                 on_click=emit(Resolve(thread.id, !thread.resolved)),
@@ -307,8 +312,9 @@ pub fn status_view(
         attrs=@html.Attrs::build().role("alert"),
         ui(locale, CheckFailed(error)),
       ),
-      @html.button(
-        type_="button",
+      @ui.button(
+        variant=Secondary,
+        compact=true,
         disabled=current.current_loading,
         on_click=emit(CheckAvailability),
         ui(locale, RetryCheck),
@@ -355,9 +361,10 @@ pub fn status_view(
     children.push(
       @html.div(class="github-review-recovery", [
         @html.span(ui(locale, UpdateHint)),
-        @html.button(
+        @ui.button(
+          variant=Secondary,
+          compact=true,
           class="github-review-update",
-          type_="button",
           disabled=updating || state.busy,
           on_click=update_pr,
           if updating {

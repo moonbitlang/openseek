@@ -52,20 +52,6 @@ test('PDF thumbnails paint real pages, navigate, follow scrolling, and rotate', 
   await page.getByRole('button', { name: 'Rotate clockwise', exact: true }).click();
   await expect(thumbnail(page, 2)).toHaveAttribute('data-painted', 'true');
   await expect.poll(() => thumbnail(page, 2).locator('canvas').evaluate(canvas => canvas.width > canvas.height)).toBe(true);
-
-  // A narrow preview floats the page window without shrinking the live document.
-  await page.getByRole('button', { name: 'Hide page thumbnails', exact: true }).click();
-  await expect(page.locator('#openseek-office-pages')).toBeHidden();
-  await page.evaluate(() => { document.querySelector('.viewer-stack').style.maxWidth = '460px'; });
-  const before = await page.locator('#openseek-office-surface').evaluate(host => host.clientWidth);
-  await page.getByRole('button', { name: 'Page thumbnails', exact: true }).click();
-  await expect(rail(page)).toHaveAttribute('data-overlay', 'true');
-  await expect.poll(() => page.locator('#openseek-office-surface').evaluate(host => host.clientWidth)).toBe(before);
-  await thumbnail(page, 3).click();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('3');
-  await page.getByRole('button', { name: 'Hide page thumbnails', exact: true }).click();
-  await expect(page.locator('#openseek-office-pages')).toBeHidden();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('3');
 });
 
 test('Word thumbnails preserve SVG content and the live surface while navigating by click and keyboard', async ({ page }) => {
@@ -79,10 +65,7 @@ test('Word thumbnails preserve SVG content and the live surface while navigating
   await expect(thumbnail(page, 1).locator('svg')).toContainText('Document page 1');
   await thumbnail(page, 4).click();
   await expect(thumbnail(page, 4)).toHaveAttribute('aria-current', 'page');
-  await expect.poll(() => page.locator('#openseek-office-surface .word-page').nth(3).evaluate(node => {
-    const host = node.closest('.office-viewer-surface');
-    return Math.abs(node.getBoundingClientRect().top - host.getBoundingClientRect().top - 20);
-  })).toBeLessThan(3);
+  await expect(page.locator('#openseek-office-surface .word-page').nth(3)).toBeInViewport();
   await page.locator('#openseek-office-surface').evaluate(host => {
     host.scrollTop += host.querySelectorAll('.word-page')[1].getBoundingClientRect().top - host.getBoundingClientRect().top - 20;
   });

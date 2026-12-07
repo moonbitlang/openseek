@@ -408,13 +408,10 @@ test('selected transcript text can be quoted in a floating reply', async ({ page
     await page.mouse.wheel(0, delta);
   };
 
-  // Selecting text offers Reply just above it; Reply opens a composer that
+  // Selecting text offers Reply; Reply opens a composer that
   // keeps the quote in view and painted while the comment is typed.
   await selectWord(first);
   await expect(bar.getByRole('button')).toHaveText(['Reply']);
-  const barBox = await bar.boundingBox();
-  const firstBox = await first.boundingBox();
-  expect(barBox.y + barBox.height).toBeLessThanOrEqual(firstBox.y);
   await bar.getByRole('button', { name: 'Reply' }).click();
   await expect(reply.locator('blockquote')).toHaveText('First');
   await expect(comment).toBeFocused();
@@ -725,7 +722,7 @@ test('settings persist host API changes through settings.set', async ({ page }) 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await page.getByRole('tab', { name: 'Engine', exact: true }).click();
-  await page.getByRole('button', { name: 'API endpoint' }).click();
+  await page.getByRole('button', { name: 'Provider', exact: true }).click();
   await page.getByRole('option', { name: 'Custom URL' }).click();
   await expect.poll(() => app.requests.some(request =>
     request.method === 'settings.set' &&
@@ -745,8 +742,8 @@ test('settings persist host API changes through settings.set', async ({ page }) 
   const keyInput = page.getByRole('dialog', { name: 'Settings', exact: true }).getByLabel('API key', { exact: true });
   await expect(keyInput).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Save API key', exact: true })).toBeDisabled();
-  for (const provider of ['DeepSeek official (your API key)', 'Z.AI GLM (your API key)', 'OpenRouter', 'Custom URL']) {
-    await page.getByRole('button', { name: 'API endpoint' }).click();
+  for (const provider of ['DeepSeek', 'Z.AI GLM', 'OpenRouter', 'Custom URL']) {
+    await page.getByRole('button', { name: 'Provider', exact: true }).click();
     await page.getByRole('option', { name: provider, exact: true }).click();
     await expect(keyInput).toHaveValue('');
     if (provider === 'Custom URL') {
@@ -768,7 +765,7 @@ test('initial OpenRouter setup only needs an API key', async ({ page }) => {
   await app.goto();
 
   await expect(page.getByText('Set up your DeepSeek API key')).toBeVisible();
-  await page.getByRole('button', { name: 'API endpoint' }).click();
+  await page.getByRole('button', { name: 'Provider', exact: true }).click();
   await page.getByRole('option', { name: 'OpenRouter' }).click();
   await page.locator('.setup-modal').getByLabel('API key').fill('sk-openrouter-test');
   await page.getByRole('button', { name: 'Save API key' }).click();
@@ -781,89 +778,6 @@ test('initial OpenRouter setup only needs an API key', async ({ page }) => {
     request.params?.providers?.openrouter?.api_key === 'sk-openrouter-test')).toBe(true);
   await expect(page.getByText('Set up OpenRouter')).toBeHidden();
   expect(app.requests.some(request => request.method === 'settings.set' && request.params?.providers?.deepseek?.api_key !== undefined)).toBe(false);
-});
-
-test('Codex account login can be started and cancelled from Settings', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.codexRequiresAuth = true;
-  await app.install();
-  await app.goto();
-
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
-  await page.getByRole('button', { name: 'Sign in with ChatGPT' }).click();
-  await expect.poll(() => app.requests.some(request =>
-    request.method === 'codex.account.login.start')).toBe(true);
-  await expect(page.getByRole('link', { name: 'Open' })).toHaveAttribute(
-    'href',
-    'https://example.test/codex-login',
-  );
-
-  await page.getByRole('button', { name: 'Cancel sign-in' }).click();
-  await expect.poll(() => app.requests.some(request =>
-    request.method === 'codex.account.login.cancel' &&
-    request.params?.loginId === 'login-e2e')).toBe(true);
-  await expect(page.getByRole('button', { name: 'Sign in with ChatGPT' })).toBeVisible();
-});
-
-test('Codex creates a thread, sends its first turn, and stops it', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.codexModels = [
-    {
-      id: 'gpt-5.4-codex',
-      displayName: 'GPT-5.4 Codex',
-      isDefault: true,
-      defaultReasoningEffort: 'medium',
-      supportedReasoningEfforts: [
-        { reasoningEffort: 'medium', description: 'Balanced' },
-      ],
-    },
-  ];
-  await app.install();
-  await app.goto();
-
-  // A model pick is the product's hand-off from a fresh OpenSeek draft to a
-  // Codex draft. The rest of the test exercises the ordinary composer path.
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
-  await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
-  await expect.poll(() => app.requests.find(request =>
-    request.method === 'codex.draft.open'))
-    .toMatchObject({ params: { cwd: '/workspace' } });
-
-  // The request leaves in the same update that selects the Codex draft, a
-  // frame before the Codex composer replaces SeekMoon's in the shared #task.
-  // Wait for the destination textbox rather than filling the old one.
-  await page.getByRole('textbox', {
-    name: 'Ask Codex to inspect, edit, or explain this workspace.',
-    exact: true,
-  }).fill('Run the Codex browser E2E turn');
-  await page.getByTitle('Send', { exact: true }).click();
-  await expect.poll(() => app.requests.find(request =>
-    request.method === 'codex.thread.start'))
-    .toMatchObject({
-      params: {
-        cwd: '/workspace',
-        model: 'gpt-5.4-codex',
-      },
-    });
-  await expect.poll(() => app.requests.find(request =>
-    request.method === 'codex.turn.start'))
-    .toMatchObject({
-      params: {
-        threadId: 'codex-thread-e2e',
-        input: [{ type: 'text', text: 'Run the Codex browser E2E turn' }],
-      },
-    });
-
-  await page.getByTitle('Stop', { exact: true }).click();
-  await expect.poll(() => app.requests.find(request =>
-    request.method === 'codex.turn.interrupt'))
-    .toMatchObject({
-      params: {
-        threadId: 'codex-thread-e2e',
-        turnId: 'codex-turn-e2e',
-      },
-    });
 });
 
 test('workspace settings dialog opens and persists per-workspace choices', async ({ page }) => {

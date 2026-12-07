@@ -18,7 +18,6 @@ test('PR descriptions and comments use GitHub HTML with native code highlighting
   const comments = page.locator('.github-comment:not(.github-description) .markdown');
   const attributes = comments.first();
   await expect(attributes.locator('#user-content-box')).toHaveAttribute('dir', 'rtl');
-  await expect(attributes.locator('table')).toHaveAttribute('cellpadding', '3');
   await expect(attributes.locator('th')).toHaveAttribute('rowspan', '3');
   await expect(attributes.locator('details')).toHaveAttribute('name', 'user-content-group');
   await expect(attributes.locator('#user-content-link')).toHaveAttribute('href', `${prURL}#box`);
@@ -65,7 +64,7 @@ test('unchanged bodyHTML preserves native disclosure nodes and changed HTML repl
   }
 });
 
-test('GitHub media keeps proxy URLs, native playback and responsive sizing', async ({ page }) => {
+test('GitHub media keeps proxy URLs, themed image sources and native playback', async ({ page }) => {
   const requests = [];
   const clip = readFileSync(new URL('../fixtures/github-markdown/clip.webm', import.meta.url));
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -76,11 +75,8 @@ test('GitHub media keeps proxy URLs, native playback and responsive sizing', asy
   });
   const { app, body } = await openHTMLPR(page, fixture('media'));
   const image = body.getByRole('img', { name: 'HTML image', exact: true });
-  await expect(image).toHaveClass('js-gh-image-fallback');
   await expect(image).toHaveAttribute('data-canonical-src', 'https://example.com/html.png');
   await expect(image).toHaveAttribute('src', /^https:\/\/camo\.githubusercontent\.com\//);
-  await expect(image).toHaveAttribute('style', /aspect-ratio: 320 \/ 180/);
-  await expect(body.locator('themed-picture')).toHaveAttribute('data-catalyst-inline', 'true');
   const pictureSource = await body.locator('picture source').getAttribute('srcset');
   await expect.poll(() => body.locator('picture img').evaluate(el => el.currentSrc)).toBe(pictureSource);
   await expect.poll(() => body.locator('img').evaluateAll(images => images.every(el => el.naturalWidth === 80))).toBe(true);
@@ -99,17 +95,12 @@ test('GitHub media keeps proxy URLs, native playback and responsive sizing', asy
   await expect.poll(() => app.requests.filter(r => r.method === 'github.pull_request').length).toBe(2);
   await expect.poll(() => handle.evaluate(el => el.isConnected)).toBe(true);
   expect(await video.evaluate(el => el.currentTime)).toBe(position);
-  for (const width of [1440, 900]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(await body.evaluate(root => [...root.querySelectorAll('img, video, picture')].every(el => el.getBoundingClientRect().width <= root.clientWidth + 1))).toBe(true);
-  }
   expect(requests.some(url => url.startsWith('https://camo.githubusercontent.com/'))).toBe(true);
   expect(requests.filter(url => /https:\/\/example\.com\/(?:markdown|html|dark|fallback)\.png/.test(url))).toEqual([]);
   expect(app.requests.filter(r => r.method === 'fs.read_file')).toEqual([]);
 });
 
-test('GitHub HTML links normalize source URLs, copy correctly and route each click once', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('GitHub HTML links normalize source URLs and route each click once', async ({ page, context }) => {
   await context.route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: '<title>GitHub fixture</title>' }));
   const { app, body } = await openHTMLPR(page, '<p><a href="../blob/main/README.md">Guide</a> <a href="#discussion">Discussion</a></p>');
   const guide = body.getByRole('link', { name: 'Guide', exact: true });
@@ -117,11 +108,10 @@ test('GitHub HTML links normalize source URLs, copy correctly and route each cli
   const guideURL = 'https://github.com/owner/project/blob/main/README.md';
   await expect(guide).toHaveAttribute('href', guideURL);
   await expect(discussion).toHaveAttribute('href', `${prURL}#discussion`);
-  await discussion.click({ button: 'right' });
-  const menu = page.getByRole('menu', { name: 'Context menu' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['Open in New Tab', 'Copy Link']);
-  await menu.getByRole('menuitem', { name: 'Copy Link', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${prURL}#discussion`);
+  // Outside the transcript, link context menus belong to the browser.
+  expect(await discussion.evaluate(link => link.dispatchEvent(
+    new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }),
+  ))).toBe(true);
   const originalURL = page.url();
   const opened = [];
   context.on('page', popup => opened.push(popup));

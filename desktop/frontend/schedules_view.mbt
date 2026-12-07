@@ -28,88 +28,192 @@ fn schedule_finished(entry : @protocol.ScheduleEntry, now : Int64) -> Bool {
 }
 
 ///|
+fn schedule_scroll_attrs() -> @html.Attrs {
+  @html.Attrs::build().on_scroll(event => {
+    if event.current_target().to_option() is Some(target) &&
+      target.to_element() is Some(scroll) {
+      let scrolled = scroll.get_scroll_top() > 0.0
+      if scrolled != scroll.has_attribute("data-scrolled") {
+        if scrolled {
+          scroll.set_attribute("data-scrolled", "")
+        } else {
+          scroll.remove_attribute("data-scrolled")
+        }
+      }
+    }
+    @cmd.none
+  })
+}
+
+///|
 fn schedules_page(
   dispatch : @cmd.Emit[Msg],
   locale : @i18n.Locale,
   page : SchedulePage,
-  device_name : String,
   projects : Array[@common.Uri],
 ) -> @html.Html {
   let emit = dispatch.map(msg => SchedulePage(msg))
+  match page.form {
+    Some(form) => schedule_form_page(emit, locale, page, projects, form)
+    None => schedules_overview_page(emit, locale, page)
+  }
+}
+
+///|
+fn schedules_overview_page(
+  emit : @cmd.Emit[SchedulePageMsg],
+  locale : @i18n.Locale,
+  page : SchedulePage,
+) -> @html.Html {
   let now = schedule_client_now()
-  let content : Array[@html.Html] = [
-    @html.div(class="page-header", [
-      @html.div(class="page-eyebrow", device_name),
-    ]),
-    @html.div(class="schedule-toolbar", [
-      @rui.button(
-        variant=Default,
-        disabled=page.changing(),
-        on_click=emit(New),
-        ui(locale, NewSchedule),
+  let running_runs = page.snapshot.runs.filter(run => run.status is Running)
+  let finished_runs = page.snapshot.runs.filter(run => !(run.status is Running))
+  let entries = page.snapshot.entries
+  let summary : Array[@html.Html] = []
+  if !entries.is_empty() {
+    summary.push(
+      @html.span(
+        class="schedules-summary-count",
+        schedules_count_text(locale, entries.length()),
       ),
-      @rui.button(
-        variant=Secondary,
-        on_click=emit(Poll),
-        ui(locale, RefreshLabel),
-      ),
+    )
+  }
+  if !running_runs.is_empty() {
+    summary.push(
+      @html.span(class="schedules-live-pill", [
+        @html.span(
+          class="schedules-live-dot",
+          attrs=@html.Attrs::build().aria_hidden("true"),
+          "",
+        ),
+        @html.span(schedules_running_count_text(locale, running_runs.length())),
+      ]),
+    )
+  }
+  let topbar = @html.div(class="schedules-bar", [
+    @html.div(class="schedules-bar-inner", [
+      @html.div(class="schedules-bar-summary", summary),
+      @html.div(class="schedules-bar-actions", [
+        @rui.button(variant=Ghost, on_click=emit(Poll), [
+          @icons.icon(@icons.icon_sync),
+          @html.span(ui(locale, RefreshLabel)),
+        ]),
+        @rui.button(
+          variant=Default,
+          disabled=page.changing(),
+          on_click=emit(New),
+          [@icons.icon(@icons.icon_add), @html.span(ui(locale, NewSchedule))],
+        ),
+      ]),
     ]),
-  ]
+  ])
+  let content : Array[@html.Html] = []
   if page.error is Some(error) {
     content.push(
       @rui.alert(variant=Destructive, [@rui.alert_description(error)]),
     )
   }
-  // A new schedule's form opens under the button that asked for it; an
-  // edited schedule's form replaces that schedule's card.
-  if page.form is Some(form) && form.id is None {
-    content.push(schedule_form_view(emit, locale, page, projects, form))
-  }
-  if page.snapshot.entries.is_empty() {
-    content.push(@rui.empty_description(ui(locale, EmptySchedules)))
-  }
-  for entry in page.snapshot.entries {
-    if page.form is Some(form) && form.id == Some(entry.id) {
-      content.push(schedule_form_view(emit, locale, page, projects, form))
-    } else {
-      content.push(schedule_entry_card(emit, locale, page, entry, now))
-    }
-  }
-  for running in [true, false] {
-    let title = if running {
-      ui(locale, RunningLabel)
-    } else {
-      ui(locale, RunHistory)
-    }
-    let runs = page.snapshot.runs.filter(run => {
-      (run.status is Running) == running
-    })
-    let section : Array[@html.Html] = [
-      @html.h2(class="schedule-history-title", title),
-    ]
-    if runs.is_empty() {
-      section.push(
-        @rui.empty_description(
-          if running {
-            ui(locale, NoRunningTasks)
-          } else {
-            ui(locale, NoFinishedRuns)
-          },
-        ),
-      )
-    }
-    for run in runs.rev_iter() {
-      section.push(schedule_run_card(emit, locale, page, run))
+  if !running_runs.is_empty() {
+    let title = ui(locale, RunningLabel)
+    let rows : Array[@html.Html] = []
+    for run in running_runs.rev_iter() {
+      rows.push(schedule_run_row(emit, locale, page, run))
     }
     content.push(
-      @html.section(attrs=@html.Attrs::build().aria_label(title), section),
+      @html.section(
+        class="schedules-section",
+        attrs=@html.Attrs::build().aria_label(title),
+        [
+          @html.div(class="form-section-header", [
+            @html.div(class="schedules-section-title", [
+              @html.span(
+                class="schedules-live-dot",
+                attrs=@html.Attrs::build().aria_hidden("true"),
+                "",
+              ),
+              @html.h2(title),
+              @html.span(
+                class="schedules-section-count",
+                running_runs.length().to_string(),
+              ),
+            ]),
+          ]),
+          @html.div(class="schedules-list schedules-list-running", rows),
+        ],
+      ),
     )
   }
-  @ui.dialog_page(class="schedules-page", content)
+  if entries.is_empty() {
+    content.push(
+      @html.div(class="schedules-empty", [
+        @html.div(
+          class="schedules-empty-icon",
+          attrs=@html.Attrs::build().aria_hidden("true"),
+          [@icons.icon(@icons.icon_clockface)],
+        ),
+        @html.p(class="schedules-empty-text", ui(locale, EmptySchedules)),
+      ]),
+    )
+  } else {
+    let title = ui(locale, SchedulesSection)
+    let rows : Array[@html.Html] = []
+    for entry in entries {
+      rows.push(schedule_entry_row(emit, locale, page, entry, now))
+    }
+    content.push(
+      @html.section(
+        class="schedules-section",
+        attrs=@html.Attrs::build().aria_label(title),
+        [
+          @html.div(class="form-section-header", [
+            @html.div(class="schedules-section-title", [
+              @html.h2(title),
+              @html.span(
+                class="schedules-section-count",
+                entries.length().to_string(),
+              ),
+            ]),
+          ]),
+          @html.div(class="schedules-list", rows),
+        ],
+      ),
+    )
+  }
+  if !finished_runs.is_empty() {
+    let title = ui(locale, RunHistory)
+    let rows : Array[@html.Html] = []
+    for run in finished_runs.rev_iter() {
+      rows.push(schedule_run_row(emit, locale, page, run))
+    }
+    content.push(
+      @html.section(
+        class="schedules-section",
+        attrs=@html.Attrs::build().aria_label(title),
+        [
+          @html.div(class="form-section-header", [
+            @html.div(class="schedules-section-title", [
+              @html.h2(title),
+              @html.span(
+                class="schedules-section-count",
+                finished_runs.length().to_string(),
+              ),
+            ]),
+          ]),
+          @html.div(class="schedules-list", rows),
+        ],
+      ),
+    )
+  }
+  @html.section(class="schedules-page", [
+    topbar,
+    @html.div(class="schedules-scroll", attrs=schedule_scroll_attrs(), [
+      @html.div(class="schedules-container", content),
+    ]),
+  ])
 }
 
 ///|
-fn schedule_entry_card(
+fn schedule_entry_row(
   emit : @cmd.Emit[SchedulePageMsg],
   locale : @i18n.Locale,
   page : SchedulePage,
@@ -120,6 +224,7 @@ fn schedule_entry_card(
     run.schedule_id == entry.id && run.status is Running
   })
   let finished = schedule_finished(entry, now)
+  let confirming = page.confirm_delete == Some(entry.id)
   let timing = match entry.spec.timing {
     Every(minutes) => schedule_interval_text(locale, minutes)
     Once(at) => "\{ui(locale, OnceLabel)}\{schedule_time(locale~, at)}"
@@ -140,12 +245,86 @@ fn schedule_entry_card(
         }
     }
   }
-  let actions = if page.confirm_delete == Some(entry.id) {
-    @html.div(class="schedule-confirm", [
-      @html.p(schedule_delete_question(locale, entry.spec.name)),
-      @html.div(class="schedule-toolbar", [
+  let workspace_label = entry.spec.workspace.unwrap_or(
+    ui(locale, AutomaticDirectory),
+  )
+  let meta_items : Array[@html.Html] = [
+    @html.span(class="schedule-meta-item", [@html.text("\{timing} · "), state]),
+    @html.span(
+      class="schedule-meta-item schedule-meta-workspace",
+      title=workspace_label,
+      [
+        @icons.icon(@icons.icon_folder),
+        @html.span(class="schedule-meta-path", workspace_label),
+      ],
+    ),
+  ]
+  if entry.spec.model is Some(model_name) && !model_name.trim().is_empty() {
+    meta_items.push(
+      @html.span(class="schedule-meta-item schedule-meta-model", model_name),
+    )
+  }
+  let head_actions = if confirming {
+    @html.nothing
+  } else {
+    @html.div(class="schedule-row-actions", [
+      @rui.button(
+        variant=Outline,
+        disabled=page.changing() || running || entry.run_requested,
+        on_click=emit(Action(entry.id, Run)),
+        [@icons.icon(@icons.icon_play), @html.span(ui(locale, RunNow))],
+      ),
+      if entry.enabled {
         @rui.button(
-          variant=Secondary,
+          variant=Ghost,
+          disabled=page.changing(),
+          on_click=emit(Action(entry.id, Pause)),
+          ui(locale, PauseLabel),
+        )
+      } else if finished {
+        // A passed one-time schedule resumes only through a new time.
+        @html.nothing
+      } else {
+        @rui.button(
+          variant=Ghost,
+          disabled=page.changing(),
+          on_click=emit(Action(entry.id, Resume)),
+          ui(locale, ResumeLabel),
+        )
+      },
+      @rui.button(
+        variant=Ghost,
+        disabled=page.changing(),
+        on_click=emit(Edit(entry.id)),
+        ui(locale, EditLabel),
+      ),
+      if running {
+        @rui.button(
+          variant=Destructive,
+          disabled=page.changing(),
+          on_click=emit(Action(entry.id, Stop)),
+          ui(locale, StopRun),
+        )
+      } else {
+        @rui.button(
+          variant=Ghost,
+          class="schedule-delete-button",
+          disabled=page.changing(),
+          on_click=emit(AskDelete(entry.id)),
+          ui(locale, DeleteLabel),
+        )
+      },
+    ])
+  }
+  let confirm_bar = if confirming {
+    @html.div(class="schedule-confirm", [
+      @html.p(
+        class="schedule-confirm-text",
+        schedule_delete_question(locale, entry.spec.name),
+      ),
+      @html.div(class="schedule-row-actions", [
+        @rui.button(
+          variant=Outline,
           on_click=emit(CancelDelete),
           ui(locale, CancelLabel),
         ),
@@ -158,73 +337,28 @@ fn schedule_entry_card(
       ]),
     ])
   } else {
-    @html.div(class="schedule-toolbar", [
-      @rui.button(
-        variant=Secondary,
-        disabled=page.changing() || running || entry.run_requested,
-        on_click=emit(Action(entry.id, Run)),
-        ui(locale, RunNow),
-      ),
-      if entry.enabled {
-        @rui.button(
-          variant=Secondary,
-          disabled=page.changing(),
-          on_click=emit(Action(entry.id, Pause)),
-          ui(locale, PauseLabel),
-        )
-      } else if finished {
-        // A passed one-time schedule resumes only through a new time.
-        @html.nothing
-      } else {
-        @rui.button(
-          variant=Secondary,
-          disabled=page.changing(),
-          on_click=emit(Action(entry.id, Resume)),
-          ui(locale, ResumeLabel),
-        )
-      },
-      @rui.button(
-        variant=Secondary,
-        disabled=page.changing(),
-        on_click=emit(Edit(entry.id)),
-        ui(locale, EditLabel),
-      ),
-      if running {
-        @rui.button(
-          variant=Secondary,
-          disabled=page.changing(),
-          on_click=emit(Action(entry.id, Stop)),
-          ui(locale, StopRun),
-        )
-      } else {
-        @rui.button(
-          variant=Secondary,
-          disabled=page.changing(),
-          on_click=emit(AskDelete(entry.id)),
-          ui(locale, DeleteLabel),
-        )
-      },
-    ])
+    @html.nothing
   }
-  @html.div(class="schedule-card schedule-panel card-surface", [
-    @html.h2(entry.spec.name),
-    @html.p(class="schedule-meta", [@html.text("\{timing} · "), state]),
-    @html.p(
-      class="schedule-meta",
-      entry.spec.workspace.unwrap_or(ui(locale, AutomaticDirectory)),
-    ),
+  @html.div(class="schedule-row schedule-entry", [
+    @html.div(class="schedule-entry-head", [
+      @html.div(class="schedule-entry-title-group", [
+        @html.h3(class="schedule-entry-name", entry.spec.name),
+        @html.div(class="schedule-meta-row", meta_items),
+      ]),
+      head_actions,
+    ]),
     @html.p(class="schedule-task", entry.spec.task),
     match entry.skipped {
       Some(skip) =>
-        @html.p(class="schedule-meta", schedule_skip_text(locale, skip))
+        @html.div(class="schedule-skip", schedule_skip_text(locale, skip))
       None => @html.nothing
     },
-    actions,
+    confirm_bar,
   ])
 }
 
 ///|
-fn schedule_run_card(
+fn schedule_run_row(
   emit : @cmd.Emit[SchedulePageMsg],
   locale : @i18n.Locale,
   page : SchedulePage,
@@ -236,41 +370,48 @@ fn schedule_run_card(
     Some((path, text)) if path == run.log_path => Some(text)
     _ => None
   }
-  @html.div(class="schedule-card schedule-panel card-surface", [
-    @html.h3(run.name),
-    @html.p(class="schedule-meta", [
-      @html.text("\{schedule_time(locale~, run.started_at)} · "),
-      schedule_status(locale, run.status),
-    ]),
-    @html.div(class="schedule-toolbar", [
-      if run.status is Running {
+  @html.div(class="schedule-row schedule-run", [
+    @html.div(class="schedule-run-head", [
+      @html.div(class="schedule-run-info", [
+        @html.h3(class="schedule-run-name", run.name),
+        @html.div(class="schedule-run-meta", [
+          @html.span(
+            class="schedule-run-time",
+            schedule_time(locale~, run.started_at),
+          ),
+          schedule_status(locale, run.status),
+        ]),
+      ]),
+      @html.div(class="schedule-row-actions", [
+        if run.status is Running {
+          @rui.button(
+            variant=Destructive,
+            disabled=page.changing(),
+            on_click=emit(Action(run.schedule_id, Stop)),
+            ui(locale, StopRun),
+          )
+        } else {
+          @html.nothing
+        },
         @rui.button(
-          variant=Secondary,
-          disabled=page.changing(),
-          on_click=emit(Action(run.schedule_id, Stop)),
-          ui(locale, StopRun),
-        )
-      } else {
-        @html.nothing
-      },
-      @rui.button(
-        variant=Secondary,
-        on_click=emit(Open(run)),
-        ui(locale, OpenSession),
-      ),
-      if log is Some(_) {
-        @rui.button(
-          variant=Secondary,
-          on_click=emit(CloseLog),
-          ui(locale, CloseLog),
-        )
-      } else {
-        @rui.button(
-          variant=Secondary,
-          on_click=emit(Log(run.log_path)),
-          ui(locale, ViewLog),
-        )
-      },
+          variant=Outline,
+          on_click=emit(Open(run)),
+          ui(locale, OpenSession),
+        ),
+        if log is Some(_) {
+          @rui.button(
+            variant=Ghost,
+            on_click=emit(CloseLog),
+            ui(locale, CloseLog),
+          )
+        } else {
+          @rui.button(
+            variant=Ghost,
+            on_click=emit(Log(run.log_path)),
+            ui(locale, ViewLog),
+          )
+        },
+      ]),
     ]),
     match log {
       Some(text) =>
@@ -280,8 +421,8 @@ fn schedule_run_card(
             .role("region")
             .aria_label(ui(locale, RunLog)),
           [
-            @html.p(
-              class="schedule-meta",
+            @html.div(
+              class="schedule-log-path",
               "\{ui(locale, LogLabel)}\{run.log_path}",
             ),
             @html.pre(class="schedule-log-content", text),
@@ -293,7 +434,27 @@ fn schedule_run_card(
 }
 
 ///|
-fn schedule_form_view(
+fn schedule_form_row(
+  id : String,
+  label : String,
+  control : @html.Html,
+  desc? : String,
+  stack~ : Bool = false,
+) -> @html.Html {
+  let text : Array[@html.Html] = [
+    @html.label(for_=id, class="form-row-label", label),
+  ]
+  if desc is Some(desc) && !desc.is_empty() {
+    text.push(@html.div(class="form-row-description", desc))
+  }
+  @html.div(class=if stack { "form-row stack" } else { "form-row" }, [
+    @html.div(class="form-row-text", text),
+    @html.div(class="form-row-controls", [control]),
+  ])
+}
+
+///|
+fn schedule_form_page(
   emit : @cmd.Emit[SchedulePageMsg],
   locale : @i18n.Locale,
   page : SchedulePage,
@@ -307,43 +468,50 @@ fn schedule_form_view(
   for project in projects {
     options.push(@rui.native_select_option(value=project.path, project.path))
   }
-  fn field(id : String, label : UiMessage, control : @html.Html) -> @html.Html {
-    @html.div(class="schedule-field", [
-      @rui.label(for_=id, ui(locale, label)),
-      control,
-    ])
+  let form_title = if form.id is Some(_) {
+    ui(locale, EditSchedule)
+  } else {
+    ui(locale, NewSchedule)
   }
-  fn text_field(
-    id : String,
-    label : UiMessage,
-    edit : (String) -> ScheduleField,
-    value : String,
-  ) -> @html.Html {
-    field(
-      id,
-      label,
-      @rui.input(
-        id~,
-        value~,
-        attrs=@html.Attrs::build().data_set("focus-owner", ""),
-        on_input=emit.map(value => Field(edit(value))),
-      ),
+  let header = @html.div(class="schedules-bar schedules-form-bar", [
+    @html.div(class="schedules-bar-inner", [
+      @html.div(class="schedules-form-heading", [
+        @rui.button(
+          variant=Ghost,
+          size=IconSm,
+          on_click=emit(CloseForm),
+          attrs=@html.Attrs::build().aria_label(ui(locale, BackLabel)),
+          @icons.icon(@icons.icon_arrow_left),
+        ),
+        @html.h2(class="schedules-form-title", form_title),
+      ]),
+    ]),
+  ])
+  let body_nodes : Array[@html.Html] = []
+  if page.error is Some(error) {
+    body_nodes.push(
+      @rui.alert(variant=Destructive, [@rui.alert_description(error)]),
     )
   }
-  @html.div(class="schedule-form schedule-panel card-surface", [
-    @html.h2(
-      if form.id is Some(_) {
-        ui(locale, EditSchedule)
-      } else {
-        ui(locale, NewSchedule)
-      },
+  let details_section = @ui.form_section(ui(locale, DetailsSection), [
+    schedule_form_row(
+      "schedule-name",
+      ui(locale, NameLabel),
+      @rui.input(
+        id="schedule-name",
+        class="schedule-input",
+        value=form.name,
+        placeholder=ui(locale, NamePlaceholder),
+        attrs=@html.Attrs::build().data_set("focus-owner", ""),
+        on_input=emit.map(value => Field(Name(value))),
+      ),
     ),
-    text_field("schedule-name", NameLabel, value => Name(value), form.name),
-    field(
+    schedule_form_row(
       "schedule-workspace",
-      WorkingDirectory,
+      ui(locale, WorkingDirectory),
       @rui.native_select(
         id="schedule-workspace",
+        class="schedule-select",
         value=workspace,
         wrapper_style=["width:100%"],
         attrs=@html.Attrs::build().data_set("focus-owner", ""),
@@ -353,58 +521,82 @@ fn schedule_form_view(
         options,
       ),
     ),
-    field(
+    schedule_form_row(
       "schedule-task",
-      TaskLabel,
+      ui(locale, TaskLabel),
       @rui.textarea(
         id="schedule-task",
+        class="schedule-textarea",
         value=form.task,
-        style=["min-height:100px"],
+        placeholder=ui(locale, TaskPlaceholder),
         attrs=@html.Attrs::build().data_set("focus-owner", ""),
         on_input=emit.map(value => Field(Task(value))),
       ),
+      stack=true,
     ),
-    @html.div(class="schedule-form-grid", [
-      field(
-        "schedule-timing",
-        ScheduleLabel,
-        @rui.native_select(
-          id="schedule-timing",
-          value=if form.once { "once" } else { "every" },
-          wrapper_style=["width:100%"],
-          attrs=@html.Attrs::build().data_set("focus-owner", ""),
-          on_change=emit.map(value => Field(OneTime(value == "once"))),
-          [
-            @rui.native_select_option(value="every", ui(locale, EveryLabel)),
-            @rui.native_select_option(value="once", ui(locale, OnceIn)),
-          ],
-        ),
+  ])
+  let execution_section = @ui.form_section(ui(locale, ExecutionSection), [
+    schedule_form_row(
+      "schedule-timing",
+      ui(locale, ScheduleLabel),
+      @rui.native_select(
+        id="schedule-timing",
+        class="schedule-select-compact",
+        value=if form.once { "once" } else { "every" },
+        wrapper_style=["width:100%"],
+        attrs=@html.Attrs::build().data_set("focus-owner", ""),
+        on_change=emit.map(value => Field(OneTime(value == "once"))),
+        [
+          @rui.native_select_option(value="every", ui(locale, EveryLabel)),
+          @rui.native_select_option(value="once", ui(locale, OnceIn)),
+        ],
       ),
-      text_field(
-        "schedule-minutes",
-        MinutesLabel,
-        value => Minutes(value),
-        form.minutes,
+    ),
+    schedule_form_row(
+      "schedule-minutes",
+      ui(locale, MinutesLabel),
+      @rui.input(
+        id="schedule-minutes",
+        class="schedule-input-number",
+        value=form.minutes,
+        attrs=@html.Attrs::build().data_set("focus-owner", ""),
+        on_input=emit.map(value => Field(Minutes(value))),
       ),
-      text_field(
-        "schedule-timeout",
-        TimeoutMinutes,
-        value => Timeout(value),
-        form.timeout,
+    ),
+    schedule_form_row(
+      "schedule-timeout",
+      ui(locale, TimeoutMinutes),
+      @rui.input(
+        id="schedule-timeout",
+        class="schedule-input-number",
+        value=form.timeout,
+        attrs=@html.Attrs::build().data_set("focus-owner", ""),
+        on_input=emit.map(value => Field(Timeout(value))),
       ),
-    ]),
-    text_field(
+    ),
+    schedule_form_row(
       "schedule-model",
-      ModelDefault,
-      value => Model(value),
-      form.model,
+      ui(locale, ModelLabel),
+      @rui.input(
+        id="schedule-model",
+        class="schedule-input",
+        value=form.model,
+        placeholder=ui(locale, ModelPlaceholder),
+        attrs=@html.Attrs::build().data_set("focus-owner", ""),
+        on_input=emit.map(value => Field(Model(value))),
+      ),
+      desc=ui(locale, ModelDescription),
     ),
-    @html.div(class="schedule-toolbar", [
+  ])
+  body_nodes.push(
+    @html.div(class="form-layout", [details_section, execution_section]),
+  )
+  let footer = @html.div(class="schedules-form-footer", [
+    @html.div(class="schedules-form-footer-inner", [
       @rui.button(
-        variant=Default,
-        disabled=page.changing(),
-        on_click=emit(Save(false)),
-        ui(locale, SaveSchedule),
+        variant=Ghost,
+        on_click=emit(CloseForm),
+        ui(locale, CancelLabel),
       ),
       @rui.button(
         variant=Secondary,
@@ -413,10 +605,18 @@ fn schedule_form_view(
         ui(locale, SaveRunNow),
       ),
       @rui.button(
-        variant=Secondary,
-        on_click=emit(CloseForm),
-        ui(locale, CancelLabel),
+        variant=Default,
+        disabled=page.changing(),
+        on_click=emit(Save(false)),
+        ui(locale, SaveSchedule),
       ),
     ]),
+  ])
+  @html.section(class="schedules-page schedules-page-form", [
+    header,
+    @html.div(class="schedules-scroll", attrs=schedule_scroll_attrs(), [
+      @html.div(class="schedules-container schedule-form", body_nodes),
+    ]),
+    footer,
   ])
 }

@@ -303,7 +303,7 @@ async fn Ui::handle_tty_event(self : Self, event : @tty.Event) -> Event? {
       self.redraw_after_text_change()
       None
     }
-    Input(FocusIn | FocusOut | Mouse(_)) => None
+    Input(_) => None
     Resize(size) => {
       self.redraw_after_resize(size)
       None

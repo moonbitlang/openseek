@@ -345,7 +345,10 @@ fn item(
   remove~ : @cmd.Cmd??,
 ) -> @html.Html {
   let body = [
-    @html.span(class="conv-changes-icon \{tone}", @icons.icon(image)),
+    @html.span(
+      class="pr-state-icon conv-changes-icon \{tone}",
+      @icons.icon(image),
+    ),
     @html.span(class="conv-changes-text", label),
     ..aside,
   ]
@@ -406,7 +409,7 @@ fn merged_fold(
       on_click=toggle,
       [
         @html.span(
-          class="conv-changes-icon merged",
+          class="pr-state-icon conv-changes-icon merged",
           @icons.icon(@icons.icon_git_merge),
         ),
         @html.span(class="conv-changes-text", [

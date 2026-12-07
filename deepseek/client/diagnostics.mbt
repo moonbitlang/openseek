@@ -75,6 +75,8 @@ fn error_detail(error : Error) -> String {
     HttpStatusError(code, body) => "HTTP \{code}: \{body}"
     StreamEnded => "Stream ended before [DONE]"
     StreamTransport(cause) => "Stream transport error: \{@debug.Repr(cause)}"
+    @openai_oauth.OAuthError(message)
+    | @openai_oauth.OAuthTransientError(message) => message
     @http.IncorrectBodyLength => "HTTP response body length mismatch"
     error => "\{@debug.Repr(error)}"
   }

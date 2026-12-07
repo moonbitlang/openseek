@@ -103,7 +103,7 @@ fn Model::with_targeted_conversation(
 }
 
 ///|
-/// Open a composer mention chip on a Host/Codex conversation, routing semantic
+/// Open a composer mention chip on a Host conversation, routing semantic
 /// selections to the Search explorer and file/annotation mentions to the editor.
 fn open_host_mention(
   dispatch : @cmd.Emit[Msg],
@@ -155,114 +155,6 @@ fn toggle_git_details(
     conv.session_id,
     model.conversation_root(conv),
   )
-}
-
-///|
-/// Hand a Codex composer action the shell does not own to the Codex package.
-fn codex_composer_action(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-  action : @composer.Action,
-) -> (@cmd.Cmd, Model) {
-  let channel = model.focused
-  let (command, codex) = @codex.update(
-    locale=model.locale,
-    dispatch.map(next => Codex(channel~, next)),
-    @codex.Msg::composer_action(action),
-    model.codex,
-    channel,
-    url => open_external_link(dispatch, url),
-  )
-  (command, model.with_codex(codex))
-}
-
-///|
-fn update_codex_composer_action(
-  dispatch : @cmd.Emit[Msg],
-  action : @composer.Action,
-  model : Model,
-) -> (@cmd.Cmd, Model) {
-  if action is @composer.DraftSubmitted(..) &&
-    model.codex_project_adoption_pending() {
-    // The new project owns this draft as soon as Add is confirmed.
-    // Do not start a thread in its old cwd while the registry settles.
-    return (@cmd.none, model)
-  }
-  let accepted = model.screen is Codex &&
-    model.codex.accepts_composer_identity(action.identity(), model.focused)
-  match action {
-    @composer.ModelMenuToggled(..) =>
-      if accepted {
-        (@cmd.none, model.toggle_select_menu(CodexModelMenu))
-      } else {
-        (@cmd.none, model)
-      }
-    @composer.ReasoningMenuToggled(..) =>
-      if accepted {
-        (@cmd.none, model.toggle_select_menu(CodexReasoningMenu))
-      } else {
-        (@cmd.none, model)
-      }
-    @composer.SelectMenuDismissed(..) | @composer.PermissionMenuDismissed(..) =>
-      if accepted {
-        (@cmd.none, { ..model, select_menu: None, })
-      } else {
-        (@cmd.none, model)
-      }
-    @composer.ModelSelected(value~, draft~, ..) =>
-      if accepted {
-        update_msg(dispatch, ModelPicked(value, draft~), model)
-      } else {
-        (@cmd.none, model)
-      }
-    @composer.ReasoningSelected(value~, ..) => {
-      guard accepted else { return (@cmd.none, model) }
-      let model = { ..model, select_menu: None, }
-      let (effort_cmd, codex) = @codex.update(
-        locale=model.locale,
-        dispatch.map(msg => Codex(channel=model.focused, msg)),
-        @codex.Msg::effort_changed(value),
-        model.codex,
-        model.focused,
-        url => open_external_link(dispatch, url),
-      )
-      (
-        @cmd.batch([effort_cmd, save_codex_reasoning_effort(value)]),
-        { ..model, codex, },
-      )
-    }
-    @composer.PermissionMenuToggled(..) =>
-      if accepted && model.codex.can_open_permission_menu() {
-        (@cmd.none, model.toggle_select_menu(CodexPermissionMenu))
-      } else {
-        (@cmd.none, model)
-      }
-    @composer.PermissionSelected(..) => {
-      guard accepted else { return (@cmd.none, model) }
-      // The menu closes with the choice; Codex applies it, or asks to
-      // confirm Full access first.
-      codex_composer_action(dispatch, { ..model, select_menu: None, }, action)
-    }
-    @composer.ReviewChangesOpened(selection~, ..) =>
-      if accepted {
-        open_review_context(dispatch, model, selection)
-      } else {
-        (@cmd.none, model)
-      }
-    @composer.MentionOpened(mention~, ..) =>
-      if accepted {
-        open_host_mention(dispatch, model, mention)
-      } else {
-        (@cmd.none, model)
-      }
-    @composer.FileIndexEnsured(..) =>
-      if accepted {
-        update_file_editor(dispatch, @fileeditor.EnsureFileIndex, model)
-      } else {
-        (@cmd.none, model)
-      }
-    _ => codex_composer_action(dispatch, model, action)
-  }
 }
 
 ///|
@@ -527,9 +419,33 @@ fn update_host_composer_action(
       (@cmd.none, model.toggle_select_menu(OpenSeekReasoningMenu))
     @composer.SelectMenuDismissed(..) if is_active =>
       (@cmd.none, { ..model, select_menu: None, })
-    @composer.ModelSelected(value~, draft~, ..) if is_active =>
-      update_msg(dispatch, ModelPicked(value, draft~), model)
+    @composer.ModelSelected(value~, ..) if is_active =>
+      update_msg(dispatch, ModelPicked(value), model)
     @composer.ReasoningSelected(value~, ..) if is_active => {
+      if model.provider_for(conv.device) is OpenAIOAuth {
+        let effort = value.trim().to_lower().to_owned()
+        guard model.openai_oauth_model_for(conv.device, conv.engine_model)
+          is Some(entry) &&
+          entry.supported_reasoning_levels.contains(effort) else {
+          return (@cmd.none, model)
+        }
+        if !model.conversation_is_new_chat(conv) {
+          return (
+            @cmd.none,
+            {
+              ..model.replace_conversation({
+                ..conv,
+                reasoning_effort: Some(effort),
+              }),
+              select_menu: None,
+            },
+          )
+        }
+        return (
+          save_openai_oauth_reasoning(effort),
+          { ..model, openai_oauth_reasoning: Some(effort), select_menu: None, },
+        )
+      }
       guard @protocol.Thinking::parse(value) is Some(reasoning) else {
         return (@cmd.none, model)
       }
@@ -953,6 +869,7 @@ fn send_active_conversation(
     conv.draft_sendable() &&
     model.bridge_state() is Connected &&
     model.api_ready() &&
+    model.conversation_model_ready(conv.engine_model) &&
     checkout is Some(placement) &&
     !(placement is @interop.MissingWorktree(..))
   guard sendable else { return (@cmd.none, model) }
@@ -1107,6 +1024,7 @@ fn start_new_turn(
 ) -> (@cmd.Cmd, Model) {
   let (model, submission_id) = model.allocate_submission_id()
   let fresh_worktree = conv.wants_fresh_worktree()
+  let openai_effort = model.conversation_openai_reasoning(conv)
   let next = {
     ..conv,
     pending_prompt: Some({
@@ -1123,6 +1041,7 @@ fn start_new_turn(
     turn: RunState::for_run(conv.durable_frontier()),
     run_started_ms: Some(@interop.now_ms()),
     reasoning: Some(model.conversation_reasoning(conv)),
+    reasoning_effort: openai_effort,
   }
   let payload = start_payload(
     task,
@@ -1135,6 +1054,9 @@ fn start_new_turn(
     approval=model.approval_for(conv.device, conv.session_id),
     system_prompt?=conv.system_prompt,
     images=conv.images.map(image => image.url),
+    supports_reasoning=!(model.provider_for(conv.device) is OpenAIOAuth) &&
+      model.supports_reasoning_for(conv.device, conv.engine_model),
+    reasoning_effort?=openai_effort,
   )
   let start_cmd = if fresh_worktree && conv.workspace is Project(root=workspace) {
     start_in_new_worktree(

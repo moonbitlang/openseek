@@ -140,9 +140,9 @@ async test "configured system prompt can replace and append files" {
 ///|
 async test "configured system prompt advertises global skills" {
   @vfs.with_tmpdir(prefix="openseek-global-skills-", dir => {
-    @fs.mkdir("\{dir}/skills", recursive=true)
+    @fs.mkdir("\{dir}/skills/release", recursive=true)
     @fs.write_text(
-      "\{dir}/skills/release.md",
+      "\{dir}/skills/release/SKILL.md",
       (
         #|---
         #|name: release
@@ -165,7 +165,7 @@ async test "configured system prompt advertises global skills" {
     assert_true(prompt.contains("## Skills"))
     assert_true(
       prompt.contains(
-        "release — Cut a release. (file: \{dir}/skills/release.md)",
+        "release — Cut a release. (file: \{dir}/skills/release/SKILL.md)",
       ),
     )
   })
@@ -180,9 +180,9 @@ async test "configured system prompt uses the selected workspace root" {
       "workspace prompt\n",
       create_mode=CreateOrTruncate,
     )
-    @fs.mkdir("\{workspace}/.openseek/skills", recursive=true)
+    @fs.mkdir("\{workspace}/.openseek/skills/release", recursive=true)
     @fs.write_text(
-      "\{workspace}/.openseek/skills/release.md",
+      "\{workspace}/.openseek/skills/release/SKILL.md",
       (
         #|---
         #|name: release
@@ -210,7 +210,7 @@ async test "configured system prompt uses the selected workspace root" {
     assert_true(prompt.contains("Working directory: \{real_workspace}"))
     assert_true(
       prompt.contains(
-        "release — Cut a workspace release. (file: \{real_workspace}/.openseek/skills/release.md)",
+        "release — Cut a workspace release. (file: \{real_workspace}/.openseek/skills/release/SKILL.md)",
       ),
     )
   })

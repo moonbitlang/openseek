@@ -39,11 +39,13 @@ pub let plan_reminder_after_steps : Int32 = 50
 /// turns.
 pub async fn run(
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   task~ : String,
   system_prompt_text~ : String,
   max_steps~ : Int32 = unbounded_max_steps,
   thinking~ : @deepseek.ThinkingMode = Max,
+  reasoning_effort? : String,
   api_url? : String,
   retry_attempts? : Int32,
   retry_backoff_ms? : Int32,
@@ -56,12 +58,14 @@ pub async fn run(
   ignore(
     run_turn_with_append(
       api_key~,
+      auth?,
       model~,
       session~,
       task~,
       append_item=(session, item) => session.append(item),
       max_steps~,
       thinking~,
+      reasoning_effort?,
       api_url?,
       retry_attempts?,
       retry_backoff_ms?,

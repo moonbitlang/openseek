@@ -106,7 +106,7 @@ main:has(> .conv-overview) {
   background: transparent;
   color: var(--color-text-primary);
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--font-weight-control);
   cursor: pointer;
 }
 /* The disclosure chevrons of the cards and of the changes card's folds. */
@@ -238,24 +238,6 @@ a.conv-changes-link:hover {
   background: var(--color-hover-subtle);
 }
 
-.conv-changes-icon {
-  display: inline-flex;
-  flex: none;
-  color: var(--color-text-muted);
-}
-.conv-changes-icon.open {
-  color: var(--color-success);
-}
-.conv-changes-icon.draft {
-  color: var(--color-warning);
-}
-.conv-changes-icon.merged {
-  color: var(--color-pr-merged);
-}
-.conv-changes-icon.closed {
-  color: var(--color-danger);
-}
-
 .conv-changes-text {
   display: flex;
   flex: 1 1 auto;
@@ -337,5 +319,5 @@ a.conv-changes-link:hover {
 .conv-changes-fold > .icon {
   --icon-size: var(--icon-sm);
   flex: none;
-  color: var(--color-text-faint);
+  color: var(--color-text-muted);
 }

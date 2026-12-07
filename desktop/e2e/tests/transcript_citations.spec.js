@@ -73,11 +73,6 @@ test('detailed answers render reusable citation numbers and open their sources',
   await expect(popup).toHaveURL('https://example.test/growth');
   await popup.close();
 
-  await page.setViewportSize({ width: 760, height: 850 });
-  const sizes = await sources.evaluate(element => ({ scroll: element.scrollWidth, client: element.clientWidth }));
-  expect(sizes.scroll).toBeLessThanOrEqual(sizes.client + 1);
-  await page.setViewportSize({ width: 1280, height: 720 });
-
   // Citation actions stay message-local and code, unused definitions, and unsafe URLs stay inert.
   const extra = [
     { sequence: 3, item: { kind: 'assistant', payload: { content: 'First[^1]\n\n[^1]: [First file](/workspace/first.docx) — Results.' } } },

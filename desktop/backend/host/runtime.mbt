@@ -17,7 +17,9 @@
 /// `SEEKMOON_STATE_DIR` overrides the whole decision with an absolute
 /// directory. An unbundled Moon host instead keeps state under the detected
 /// checkout's `desktop/target/dev-state`.
-fn app_runtime_dir(executable : String) -> @pathx.Path? {
+fn app_runtime_dir(
+  executable : String,
+) -> @pathx.Path? raise @pathx.ResolveError {
   if @development.Layout::detect(executable) is Some(layout) {
     let state : @pathx.Path = layout.state_dir()
     return Some(state)
@@ -42,7 +44,7 @@ fn state_dir_name(executable : String) -> String {
   // copied aside for local verification is usually `MoonBit365-dev.app`. Keep
   // recognizing legacy `SeekMoon*.app` bundles. The Windows installer moves
   // a colliding program away from this stable data root: stored workspace
-  // paths, Git worktrees and Codex rollout paths can all be absolute.
+  // paths and Git worktrees can all be absolute.
   if executable.contains("MoonBit365Dev.app") ||
     executable.contains("MoonBit365-dev.app") ||
     executable.contains("MoonBit365 Dev.app") ||

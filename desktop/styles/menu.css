@@ -1,0 +1,53 @@
+/* Action menus and selects share visual treatment, not value-selection state. */
+.menu-surface,
+[id="conversation-transfer:actions"] {
+  --menu-surface-padding: 6px;
+  padding: var(--menu-surface-padding);
+  border: 1px solid var(--color-border);
+  border-radius: calc(var(--radius-control) + var(--menu-surface-padding));
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-surface);
+}
+
+[id="conversation-transfer:actions"] {
+  min-width: 140px;
+}
+
+.menu-option,
+[id="conversation-transfer:actions"] .action-menu-item {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-option {
+  --menu-option-padding: 0.7em 9px;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  padding: var(--menu-option-padding);
+}
+
+[id="conversation-transfer:actions"] .action-menu-item {
+  grid-template-columns: 16px minmax(0, 1fr);
+  padding: 7px 9px;
+}
+
+.menu-option.selected:not(.custom-select-option),
+[id="conversation-transfer:actions"] .action-menu-item:focus-visible {
+  background: var(--color-bg-subtle);
+}
+
+.menu-option:not(:disabled, [aria-disabled="true"]):hover,
+[id="conversation-transfer:actions"] .action-menu-item:not(:disabled, [aria-disabled="true"]):hover {
+  background-image: var(--hover-layer);
+}

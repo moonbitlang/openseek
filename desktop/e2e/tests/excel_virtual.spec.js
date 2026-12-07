@@ -52,7 +52,7 @@ test('Excel search and typed feedback retain source addresses beyond the old pre
   await feedback.locator('textarea').fill('Inspect this sparse row');
   await search.click();
   await search.fill('LAST_CELL');
-  await expect(page.locator('td[data-cell="XFD1048576"]')).toBeInViewport();
+  await expect(page.locator('td.office-search-hit')).toHaveAttribute('data-cell', 'XFD1048576');
   await search.click();
   await search.fill('BEYOND_1000');
   await expect(feedback.locator('textarea')).toBeVisible();

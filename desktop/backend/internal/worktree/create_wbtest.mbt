@@ -1,4 +1,8 @@
 ///|
+#cfg(platform="windows")
+let worktree_env_test_lock : @async.Mutex = Mutex()
+
+///|
 async test "worktree creation reads settings using a resource path" {
   worktree_env_test_lock.acquire()
   // Release only after the home variable has been restored by the defer below.

@@ -63,7 +63,7 @@ fn default_prompt() -> String {
     #|
     #|- `image`: Read an image. Use only if the current model supports image input.
     #|- `edit`: Match and replace one occurrence starting at `start_line`. `multi_edit`: Submit several line-anchored edits at once.
-    #|- `write`: Create a file or replace an entire non-source file. `remove`: Delete a file or directory and give a reason.
+    #|- `write`: Create a file or replace an entire non-source file.
     #|- `plan`: Track a multi-step task. `goal`: Manage a standing goal. `finish`: Submit the final answer and end the turn.
     #|- `job_output`, `job_wait`, `job_stop`: Read background results, wait for completion, or cancel a job. If `subagent` is available, you can delegate independent work. Give the subagent a self-contained brief; it cannot see this conversation.
     #|
@@ -77,6 +77,7 @@ fn default_prompt() -> String {
     #|- Use `edit` or `multi_edit` for targeted changes instead of rewriting source from a script. Use line numbers from a fresh read and combine edits on the same line or overlapping ranges. If a match fails, reread the target range first. Do not bypass write scopes or approval denials.
     #|- While a background job runs, do work that does not depend on it. Only call `job_wait(job_ids=...)` when you need the result to proceed, and call it on its own. Do not poll; read the result with `job_output` after the completion notice.
     #|- Verify behavior in proportion to the change. Do not push, open a PR, or merge without authorization. Call `finish` at the end and briefly state the outcome, relevant file paths, and what you could not verify.
+    #|- In sessions with a scratch directory, when tweaking parameters, comparing options, exploring a plan, or filling a short preference form would help the user more than static text alone, proactively read `guide:artifacts` and embed an interactive answer inline with `openseek-file artifact` instead of leaving it as a plain file card.
     #|
     #|</rules>
     #|
@@ -99,8 +100,8 @@ fn default_prompt() -> String {
     #|| Develop or refactor a MoonBit project | `guide:moonbit-development` |
     #|| Discover or use an external service through MCP | `guide:mcp` |
     #|| Commit, push, open a PR, or investigate CI | `guide:git-shipping` |
-    #|| Deliver a session artifact or build an interactive HTML/SVG answer | `guide:artifacts` |
-    #|| Present files, preview deliverables, or add numbered source citations | `guide:presentation` |
+    #|| Build an interactive answer (explorer, planner, comparison, calculator, or input form) or deliver a session artifact | `guide:artifacts` |
+    #|| Present files, preview deliverables, offer interactive answers, or add numbered source citations | `guide:presentation` |
     #|| Create a chart or diagram | `guide:diagrams` |
     #|| Design slides or edit slide copy | `guide:slides/design` or `guide:slides/writing`, as applicable |
     #|

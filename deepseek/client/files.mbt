@@ -225,6 +225,7 @@ pub async fn Client::upload_image(
   upload.validate()
   let media_type = upload.media_type()
   guard timeout_ms > 0 else { raise InvalidTimeoutMs(timeout_ms) }
+  guard self.auth is StaticApiKey(api_key) else { raise UnsupportedApiUrl }
   guard self.api_url.strip_suffix("/chat/completions") is Some(base) else {
     raise UnsupportedApiUrl
   }
@@ -236,7 +237,7 @@ pub async fn Client::upload_image(
     defer writer.close()
     let form = @multipart.FormWriter(writer)
     let connection = @http.post_stream("\{base}/files", headers={
-      "Authorization": "Bearer \{self.api_key}",
+      "Authorization": "Bearer \{api_key}",
       "Content-Type": form.content_type(),
     })
     defer connection.close()

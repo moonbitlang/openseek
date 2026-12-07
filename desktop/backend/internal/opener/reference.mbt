@@ -1,8 +1,7 @@
 // Resolution of file references. Viewer-sized text opens in the editor;
 // Office documents and PDFs open in the file panel; raster images open in the
 // browser. Other existing paths go to the system application.
-// A trailing `:line[:column]` or `#Lline` is
-// only treated as an editor position after the literal path is known not to exist.
+// A trailing `:line[:column]` or `#Lline` never overrides a real filename.
 
 ///|
 /// One literal path surfaced by the agent and clicked by the user.
@@ -39,15 +38,27 @@ priv struct ExistingPath {
 }
 
 ///|
-/// Resolve this reference without letting suffix syntax override a real path.
-/// Filesystem errors propagate to the host: an unreadable path must not be
-/// silently reinterpreted as a different file.
+const WindowsErrorInvalidName : Int32 = 123
+
+///|
+/// A real path (including an NTFS stream) wins before trying a position suffix.
 async fn Reference::resolve(self : Reference) -> Resolution {
-  if @fs.exists(self.0) {
-    let existing : ExistingPath = { path: self.0, line: None, column: None, }
-    return existing.resolve()
+  let invalid_literal = try @fs.exists(self.0) catch {
+    // Windows can reject a colon position as invalid stream syntax, not missing.
+    @os_error.OsError(_, raw_code=WindowsErrorInvalidName, ..) as error if @async.platform
+      is Windows => Some(error)
+    error => raise error
+  } noraise {
+    true => {
+      let existing : ExistingPath = { path: self.0, line: None, column: None, }
+      return existing.resolve()
+    }
+    false => None
   }
   guard self.editor_candidate() is Some(candidate) else {
+    if invalid_literal is Some(error) {
+      raise error
+    }
     return MissingPath(self.0)
   }
   guard @fs.exists(candidate.path) else { return MissingPath(candidate.path) }

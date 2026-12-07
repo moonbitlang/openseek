@@ -27,8 +27,6 @@ fn Model::decorate_conversation_input(
   }
   let selected = match input.id.source() {
     @conversation.OpenSeekLive | @conversation.OpenSeekArchived =>
-      // Remembered OpenSeek selection survives page switches, but its row
-      // must stop highlighting while Codex or another page is on screen.
       self.screen is Chat &&
       self
       .conversation_selection()
@@ -245,25 +243,6 @@ fn rename_conversation(
             channel,
             @commands.session_rename,
             { session: rename.id.conversation(), workspace, title, },
-          ) catch {
-            error => {
-              scheduler.add(
-                dispatch(
-                  ConversationRenameFailed(
-                    id=rename.id,
-                    message=Bridge(@interop.bridge_problem(error)),
-                  ),
-                ),
-              )
-              return
-            }
-          }
-        }
-        @conversation.CodexLive => {
-          let _ : @protocol.EmptyReply = @interop.codex_request(
-            channel,
-            @commands.codex_thread_rename,
-            { thread_id: rename.id.conversation(), name: title, },
           ) catch {
             error => {
               scheduler.add(

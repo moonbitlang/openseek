@@ -33,6 +33,7 @@ pub fn SessionListing::title(Self) -> String?
 pub(all) struct SessionModel {
   model : @deepseek.Model
   thinking : @deepseek.ThinkingMode
+  provider : String?
 }
 pub impl @json.ToJson for SessionModel
 
