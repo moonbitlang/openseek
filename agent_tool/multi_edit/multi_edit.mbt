@@ -10,7 +10,6 @@
 /// listed contiguously.
 pub fn definition(
   workspace_root~ : String = ".",
-  file_state~ : @agent_tool.FileStateMap = FileStateMap(),
   write_scope? : @write_scope.WriteScope,
 ) -> @agent_tool.AgentToolDefinition {
   AgentToolDefinition(
@@ -137,12 +136,7 @@ pub fn definition(
       },
     }),
     execute=Async(arguments => {
-      execute_with_workspace(
-        workspace_root,
-        file_state,
-        arguments,
-        write_scope?,
-      )
+      execute_with_workspace(workspace_root, arguments, write_scope?)
     }),
   )
 }
@@ -150,7 +144,6 @@ pub fn definition(
 ///|
 async fn execute_with_workspace(
   workspace_root : String,
-  file_state : @agent_tool.FileStateMap,
   arguments : Json,
   write_scope? : @write_scope.WriteScope,
 ) -> @agent_tool.ToolAction {
@@ -183,7 +176,6 @@ async fn execute_with_workspace(
     args.revert_if_error_delta_greater_or_equal,
     revert_on_parse_errors=args.revert_on_parse_errors,
     revert_if_warning_delta_greater_or_equal=args.revert_if_warning_delta_greater_or_equal,
-    file_state~,
     write_scope?,
   )
 }
@@ -273,7 +265,6 @@ async fn multi_edit_files(
   revert_if_error_delta_greater_or_equal : Int32?,
   revert_on_parse_errors~ : Bool,
   revert_if_warning_delta_greater_or_equal~ : Int32?,
-  file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
 ) -> @agent_tool.ToolAction {
   let brief = "multi_edit"
@@ -488,7 +479,7 @@ async fn multi_edit_files(
   }
   // Compare the checked projects again and roll back the batch if either
   // count delta reaches its threshold. Non-project files have no check.
-  let response = if check_paths.is_empty() {
+  if check_paths.is_empty() {
     // No file in a MoonBit project: nothing to check, the batch stands.
     @agent_tool.respond(
       success_summary(writes),
@@ -505,33 +496,6 @@ async fn multi_edit_files(
       write_scope?,
     )
   }
-  // Record each file's provenance and content digest AFTER the auto-revert guard
-  // above, which may have rewritten some files back to their pre-batch content —
-  // so read each file's FINAL content rather than assuming the new content stuck.
-  // A targeted edit's continuity turns on the PRE-batch content (original_content
-  // = what the tool read): a `Created` file keeps that provenance only if the tool
-  // saw the agent's own content, so a file rebound before the batch is downgraded
-  // and not deletable. (A write that fails mid-batch returns earlier, before this
-  // loop, leaving the already-written files unrecorded — a safe under-record for
-  // that error case.)
-  for write in writes {
-    let seen_digest = @agent_tool.content_digest(write.original_content)
-    let new_digest = @agent_tool.content_digest(write.new_content)
-    let final_content = @fs.read_text(write.path) catch {
-      _ => write.new_content
-    }
-    let final_digest = @agent_tool.content_digest(final_content)
-    // Only record when the file's final content is one the tool itself left: the
-    // applied `new_content` (kept), or the `original_content` (rolled back by the
-    // revert guard). If it is neither, an external writer changed the file during
-    // the guard's `moon check` window — leave any prior entry untouched (its
-    // recorded digest will not match the replacement, so `remove` requires approval) rather
-    // than bless the external content as the agent's.
-    if final_digest == new_digest || final_digest == seen_digest {
-      file_state.record_edited(write.path, seen_digest, final_digest)
-    }
-  }
-  response
 }
 
 ///|

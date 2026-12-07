@@ -6,7 +6,7 @@ async test "default PTC survives background handoff and persists job-owned edit 
         @fs.write_text("\{ws}/note.txt", "before\n")
         let state = @agent_tool.FileStateMap()
         let tools = @agent_tool.Tools([
-          state.serialize(@edit.definition(workspace_root=ws, file_state=state)),
+          state.serialize(@edit.definition(workspace_root=ws)),
         ])
         let service = @ptc.Service::start(group, tools)
         let jobs = @bgjobs.BgJobRuntime(
@@ -189,12 +189,7 @@ async test "background edits after foreground edits validate stale input and kee
         )
         let service = @ptc.Service::start(
           group,
-          Tools([
-            state.serialize(
-              @edit.definition(workspace_root=ws, file_state=state),
-            ),
-            wait,
-          ]),
+          Tools([state.serialize(@edit.definition(workspace_root=ws)), wait]),
         )
         let jobs = @bgjobs.BgJobRuntime(AgentTaskScope(group), spill_dir=ws)
         let current : Ref[Json?] = Ref(None)
@@ -372,12 +367,7 @@ async test "handoff failure retains completed mutations and interrupts pending c
         )
         let service = @ptc.Service::start(
           group,
-          Tools([
-            state.serialize(
-              @edit.definition(workspace_root=ws, file_state=state),
-            ),
-            sabotage,
-          ]),
+          Tools([state.serialize(@edit.definition(workspace_root=ws)), sabotage]),
         )
         let jobs = @bgjobs.BgJobRuntime(
           AgentTaskScope(group),

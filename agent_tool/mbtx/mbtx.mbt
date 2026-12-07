@@ -381,7 +381,6 @@ async fn execute(
           filename,
           source,
           read_only~,
-          file_state~,
           write_scope?,
           scratch_dir?,
         )

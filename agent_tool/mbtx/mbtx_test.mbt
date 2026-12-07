@@ -109,8 +109,7 @@ async test "script arguments reach inline and reused scripts verbatim" {
 ///|
 async test "save and run creates parents, suggests reuse, and preserves existing content" {
   @vfs.with_tmpdir(ws => {
-    let state = @agent_tool.FileStateMap()
-    let tool = @mbtx.definition(workspace_root=ws, file_state=state)
+    let tool = @mbtx.definition(workspace_root=ws)
     let source = "fn main { println(42) }"
     let args : Json = { "source": source, "filename": "scripts/check.mbtx" }
     let out = dispatch(tool, args)
@@ -120,9 +119,6 @@ async test "save and run creates parents, suggests reuse, and preserves existing
     assert_true(out.content.contains("omit source"))
     let path = "\{ws}/scripts/check.mbtx"
     assert_eq(@fs.read_text(path), source)
-    assert_true(
-      state.created_and_unchanged(path, @agent_tool.content_digest(source)),
-    )
     assert_false(dispatch(tool, args).is_error)
     assert_false(dispatch(tool, { "filename": "scripts/check.mbtx" }).is_error)
     let out = dispatch(tool, {
