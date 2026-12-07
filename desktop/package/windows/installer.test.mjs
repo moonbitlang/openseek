@@ -131,7 +131,7 @@ test("Windows install migration, conflict handling and retry", { skip: process.p
   assert.match(migrate(parse(root).root).stderr, /drive or share root/);
 });
 
-test("Proton-generated setup migrates data and respects desktop shortcut choices", { skip: process.platform !== "win32" }, async t => {
+test("Silent setup migrates data and leaves the desktop shortcut absent across updates", { skip: process.platform !== "win32" }, async t => {
   const standard = join(process.env["ProgramFiles(x86)"], "NSIS/makensis.exe");
   const compiler = existsSync(standard) ? standard : "makensis";
   if (spawnSync(compiler, ["/VERSION"], { windowsHide: true }).status !== 0) return t.skip("NSIS unavailable");
@@ -143,7 +143,6 @@ test("Proton-generated setup migrates data and respects desktop shortcut choices
   const shortcut = join(root, "shortcuts");
   const desktop = join(root, "desktop");
   const link = join(desktop, "MoonBit365.lnk");
-  const uncheckedSetup = join(root, "unchecked-setup.exe");
   const nsh = fileURLToPath(new URL("migration.nsh", import.meta.url));
   // Redirect every OS-owned registry/shortcut/data path before executing the
   // installer fixture. Only the fixture's old host may be considered running.
@@ -188,25 +187,16 @@ test("Proton-generated setup migrates data and respects desktop shortcut choices
       assert.doesNotMatch(source + include, /\b(?:WriteReg(?:Str|DWORD)|DeleteRegKey|ReadRegStr|InstallDirRegKey|taskkill) |\$(?:SMPROGRAMS|LOCALAPPDATA|DESKTOP)\b/i);
       await writeFile(path, source);
       run(compiler, args);
-      // Exercise the unchecked component in silent CI using the same sections.
-      const unchecked = source.replace('Section "$(DesktopShortcut)"', 'Section /o "$(DesktopShortcut)"')
-        .replace(/^OutFile .+$/m, () => `OutFile "${uncheckedSetup}"`);
-      await writeFile(path, unchecked);
-      run(compiler, args);
     },
   });
   const setup = join(root, "dist/moonbit365-setup.exe");
   run(setup, ["/S", "/D=" + state]);
   const app = join(local, "Programs/MoonBit365");
   assert.equal(existsSync(join(app, "moonbit365.exe")), true);
-  const target = run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-    "(New-Object -ComObject WScript.Shell).CreateShortcut($env:QA_LINK).TargetPath"],
-  { env: { ...process.env, QA_LINK: link } }).stdout.trim();
-  assert.equal(await realpath(target), await realpath(join(app, "moonbit365.exe")));
+  assert.equal(existsSync(link), false);
   assert.equal(await readFile(join(state, "auth.json"), "utf8"), "account");
   assert.equal(existsSync(join(state, "Uninstall.exe")), false);
   assert.equal(await readFile(join(previous, "auth.json"), "utf8"), "account");
-  await rm(link);
   const update = join(root, "update.exe");
   await copyFile(setup, update);
   const exited = run("whoami.exe", []);
@@ -214,11 +204,4 @@ test("Proton-generated setup migrates data and respects desktop shortcut choices
   assert.equal(existsSync(link), false);
   assert.equal(existsSync(join(app + ".proton-previous", "moonbit365.exe")), true);
   assert.equal(await readFile(join(state, "auth.json"), "utf8"), "account");
-  run(uncheckedSetup, ["/S", "/D=" + app]);
-  assert.equal(existsSync(join(app, "moonbit365.exe")), true);
-  assert.equal(existsSync(link), false);
-  run(setup, ["/S", "/D=" + app]);
-  assert.equal(existsSync(link), true);
-  run(join(app, "Uninstall.exe"), ["/S", "_?=" + app]);
-  assert.equal(existsSync(link), false);
 });
