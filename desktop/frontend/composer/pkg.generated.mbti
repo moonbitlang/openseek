@@ -107,6 +107,7 @@ pub(all) enum AttachmentFailure {
   Image(@image_input.Failure)
   WorkspaceRequired
   ImagesUnsupported
+  Refused(String)
 }
 
 pub(all) enum CommandResult {

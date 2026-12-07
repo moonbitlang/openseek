@@ -211,15 +211,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, SaveQueued) => "儲存排隊訊息"
     (Japanese, SaveQueued) => "待機中のメッセージを保存"
     (English, AttachHint) =>
-      "Attach images or PDF, DOCX, XLSX, PPTX documents (20 MiB per file)"
+      "Attach images or PDF, DOCX, XLSX, PPTX, Markdown documents (20 MiB per file)"
     (Spanish, AttachHint) =>
-      "Adjuntar imágenes o documentos PDF, DOCX, XLSX, PPTX (20 MiB por archivo)"
+      "Adjuntar imágenes o documentos PDF, DOCX, XLSX, PPTX, Markdown (20 MiB por archivo)"
     (SimplifiedChinese, AttachHint) =>
-      "添加图片或 PDF、DOCX、XLSX、PPTX 文档（每个文件最多 20 MiB）"
+      "添加图片或 PDF、DOCX、XLSX、PPTX、Markdown 文档（每个文件最多 20 MiB）"
     (TraditionalChinese, AttachHint) =>
-      "新增圖片或 PDF、DOCX、XLSX、PPTX 文件（每個文件最多 20 MiB）"
+      "新增圖片或 PDF、DOCX、XLSX、PPTX、Markdown 文件（每個文件最多 20 MiB）"
     (Japanese, AttachHint) =>
-      "画像または PDF、DOCX、XLSX、PPTX 文書を添付（1 ファイル最大 20 MiB）"
+      "画像または PDF、DOCX、XLSX、PPTX、Markdown 文書を添付（1 ファイル最大 20 MiB）"
     (English, AttachImages) => "Attach files"
     (Spanish, AttachImages) => "Adjuntar archivos"
     (SimplifiedChinese, AttachImages) => "添加附件"

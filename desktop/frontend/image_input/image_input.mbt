@@ -28,7 +28,9 @@ fn document_name(name : String) -> Bool {
   name.has_suffix(".pdf") ||
   name.has_suffix(".docx") ||
   name.has_suffix(".xlsx") ||
-  name.has_suffix(".pptx")
+  name.has_suffix(".pptx") ||
+  name.has_suffix(".md") ||
+  name.has_suffix(".markdown")
 }
 
 ///|
@@ -56,9 +58,9 @@ pub const MaxDocumentBytes : Int32 = 20 * 1024 * 1024
 ///|
 pub fn picker_accept(allow_images~ : Bool) -> String {
   if allow_images {
-    "image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.xlsx,.pptx"
+    "image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.xlsx,.pptx,.md,.markdown"
   } else {
-    ".pdf,.docx,.xlsx,.pptx"
+    ".pdf,.docx,.xlsx,.pptx,.md,.markdown"
   }
 }
 

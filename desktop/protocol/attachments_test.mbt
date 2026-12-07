@@ -28,6 +28,14 @@ test "attachment sources preserve local paths and uploaded bytes" {
 }
 
 ///|
+test "attachment refusals preserve their explanatory message" {
+  let reply : @protocol.PrepareAttachmentReply = AttachmentRefused(
+    message="choose a supported document",
+  )
+  assert_eq(@json.from_json(reply.to_json()), reply)
+}
+
+///|
 test "attachment preparation requires the fields consumed by each variant" {
   for
     json in (
@@ -48,6 +56,7 @@ test "attachment preparation requires the fields consumed by each variant" {
         { "kind": "reference", "path": null },
         { "kind": "upload_required" },
         { "kind": "image", "name": "picture.png", "url": false },
+        { "kind": "refused" },
         { "kind": "unknown" },
       ] : Array[Json]) {
     let reply : @protocol.PrepareAttachmentReply? = Some(@json.from_json(json)) catch {

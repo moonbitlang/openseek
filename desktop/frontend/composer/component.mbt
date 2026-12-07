@@ -976,6 +976,8 @@ fn Model::update(
           } else {
             return reject_image(target, target.without_attachment(id))
           }
+        Ok(@protocol.AttachmentRefused(message~)) =>
+          target.attachment_failed(id, Refused(message))
         Err(message) => target.attachment_failed(id, message)
       }
       self.commit_entry_change(target, next, @cmd.none, action_emit)

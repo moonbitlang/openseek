@@ -63,6 +63,36 @@ test "native picker results preserve concurrent browser reads and remain pure" {
 }
 
 ///|
+test "backend attachment refusals remain visible and localized" {
+  let input = Input::fixture("keep this text")
+  let model = attachment_reading(input)
+  let request = model.active(input).attachment_requests[0]
+  let next = attachment_step(
+    model,
+    input,
+    AttachmentPrepared(
+      input.identity,
+      request.root,
+      request.id,
+      Ok(@protocol.AttachmentRefused(message="choose a supported document")),
+    ),
+  )
+  assert_true(next.active(input).attachment_requests.is_empty())
+  assert_true(
+    next.active(input).image_error
+    is Some(Refused("choose a supported document")),
+  )
+  assert_eq(
+    Refused("choose a supported document").text(English),
+    "Could not attach file: choose a supported document",
+  )
+  assert_eq(
+    Refused("choose a supported document").text(SimplifiedChinese),
+    "无法添加附件：choose a supported document",
+  )
+}
+
+///|
 test "native selection belongs to its original draft and ignores retired drafts" {
   let input = Input::fixture("keep this text")
   let other = {

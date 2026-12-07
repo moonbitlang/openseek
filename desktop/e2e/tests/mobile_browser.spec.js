@@ -210,8 +210,21 @@ test('iPhone publishes workspaces while the menu is covered and restores navigat
     menu: null, canSwipe: false,
   });
 
-  await cover.evaluate(e => { e.style.pointerEvents = 'none'; });
-  await expect.poll(update).toMatchObject({menu: {covered: false}, canSwipe: true});
+  await expect(page.locator('.sidebar-toggle')).toHaveCSS('visibility', 'visible');
+  // Native bridge state must advance even when WebKit defers animation frames.
+  await page.evaluate(() => {
+    window.__restoreAnimationFrame = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+  });
+  try {
+    await cover.evaluate(e => { e.style.pointerEvents = 'none'; });
+    await expect.poll(update).toMatchObject({menu: {covered: false}, canSwipe: true});
+  } finally {
+    await page.evaluate(() => {
+      window.requestAnimationFrame = window.__restoreAnimationFrame;
+      delete window.__restoreAnimationFrame;
+    });
+  }
   await cover.evaluate(e => { e.style.pointerEvents = 'auto'; });
   await expect.poll(update).toMatchObject({menu: null, canSwipe: false});
   await cover.evaluate(e => { e.style.transform = 'translateX(-100%)'; });

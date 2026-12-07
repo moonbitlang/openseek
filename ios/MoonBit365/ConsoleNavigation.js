@@ -333,12 +333,15 @@
         }
     }
 
-    let frame;
+    let updateQueued = false;
     let sidebarChanged = true;
     function scheduleUpdate() {
-        if (frame) return;
-        frame = requestAnimationFrame(() => {
-            frame = null;
+        if (updateQueued) return;
+        updateQueued = true;
+        // Native catalog/menu state must not wait for a painted frame. WebKit can
+        // defer animation frames under parallel load, leaving the bridge stale.
+        queueMicrotask(() => {
+            updateQueued = false;
             render();
         });
     }
