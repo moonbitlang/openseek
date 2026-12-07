@@ -11,6 +11,7 @@ import { OfficeFontFiles, resolveOfficeFontSource } from "./office_fonts.mjs";
 import { OfficePdfArchive, stageOfficePdfAssets } from "./office_pdf.mjs";
 import { reportNotarizationFailure } from "./notarization.mjs";
 import { packageWindowsInstaller } from "./windows/installer.mjs";
+import { protonVersion } from "./proton-version.mjs";
 
 const Hosts = {
   darwin: {
@@ -218,9 +219,7 @@ class Build {
   }
 
   async proton(args, env = {}) {
-    const manifest = await readFile(join(this.app, "moon.mod"), "utf8");
-    const version = manifest.match(/"moonbit-community\/proton@([^\"]+)"/)?.[1];
-    if (!version) throw new Error("desktop/app/moon.mod does not pin proton");
+    const version = await protonVersion();
     await this.commandRun("moonx", [`moonbit-community/proton_cli@${version}`, ...args], { env });
   }
 

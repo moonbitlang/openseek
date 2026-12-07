@@ -8,6 +8,7 @@ import { dirname, join, parse, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { packageWindowsInstaller } from "./installer.mjs";
+import { protonVersion } from "../proton-version.mjs";
 
 const script = fileURLToPath(new URL("migration.ps1", import.meta.url));
 
@@ -131,7 +132,7 @@ test("Windows install migration, conflict handling and retry", { skip: process.p
   assert.match(migrate(parse(root).root).stderr, /drive or share root/);
 });
 
-test("Proton-generated NSIS embeds the migration in the distributed setup", { skip: process.platform !== "win32" }, async t => {
+test("Proton-generated setup migrates data and respects desktop shortcut choices", { skip: process.platform !== "win32" }, async t => {
   const standard = join(process.env["ProgramFiles(x86)"], "NSIS/makensis.exe");
   const compiler = existsSync(standard) ? standard : "makensis";
   if (spawnSync(compiler, ["/VERSION"], { windowsHide: true }).status !== 0) return t.skip("NSIS unavailable");
@@ -141,10 +142,14 @@ test("Proton-generated NSIS embeds the migration in the distributed setup", { sk
   const state = join(local, "SeekMoon");
   const previous = state + ".proton-previous";
   const shortcut = join(root, "shortcuts");
+  const desktop = join(root, "desktop");
+  const link = join(desktop, "MoonBit365.lnk");
+  const uncheckedSetup = join(root, "unchecked-setup.exe");
   const nsh = fileURLToPath(new URL("migration.nsh", import.meta.url));
   // Redirect every OS-owned registry/shortcut/data path before executing the
   // installer fixture. Only the fixture's old host may be considered running.
   const isolated = source => source.replaceAll("$LOCALAPPDATA", local).replaceAll("$SMPROGRAMS", shortcut)
+    .replaceAll("$DESKTOP", desktop)
     .replace(/^InstallDirRegKey .+$/gm, "")
     .replace(/^\s*(?:WriteReg(?:Str|DWORD)|DeleteRegKey) .+$/gm, "")
     .replace(/nsExec::Exec 'taskkill [^']+'/g, 'Push 0');
@@ -152,6 +157,7 @@ test("Proton-generated NSIS embeds the migration in the distributed setup", { sk
   await writeFile(join(root, "migration.nsh"), include);
   await copyFile(script, join(root, "migration.ps1"));
   await mkdir(shortcut);
+  await mkdir(desktop);
   for (const dir of [state, previous]) {
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "Uninstall.exe"), "");
@@ -163,21 +169,27 @@ test("Proton-generated NSIS embeds the migration in the distributed setup", { sk
   function run(command, args, options = {}) {
     const result = spawnSync(command, args, { encoding: "utf8", windowsHide: true, ...options });
     assert.equal(result.status, 0, command + ": " + (result.error ?? result.stderr + result.stdout));
+    return result;
   }
   await packageWindowsInstaller({
     desktop: root, config, product: "MoonBit365", targets: ["nsis"],
     async build(project, formats) {
       const spec = JSON.parse(await readFile(join(root, project), "utf8"));
       const env = { ...process.env, PATH: dirname(compiler) + ";" + process.env.PATH };
-      run("moonx", ["moonbit-community/proton_package@0.10.0", "--executable", join(process.env.SystemRoot, "System32/whoami.exe"),
+      run("moonx", [`moonbit-community/proton_package@${await protonVersion()}`, "--executable", join(process.env.SystemRoot, "System32/whoami.exe"),
         "--product-name", "MoonBit365", "--identifier", "example.invalid.migration-test", "--version", "1.2.3",
         ...formats.flatMap(f => ["--format", f]), "--output", resolve(root, spec.package.output)], { env });
     },
     async run(_, args) {
       const path = args.at(-1);
       const source = isolated(await readFile(path, "utf8")).replace(nsh, () => join(root, "migration.nsh"));
-      assert.doesNotMatch(source + include, /(?:WriteReg(?:Str|DWORD)|DeleteRegKey|ReadRegStr|InstallDirRegKey|taskkill|\$SMPROGRAMS|\$LOCALAPPDATA) /i);
+      assert.doesNotMatch(source + include, /\b(?:WriteReg(?:Str|DWORD)|DeleteRegKey|ReadRegStr|InstallDirRegKey|taskkill) |\$(?:SMPROGRAMS|LOCALAPPDATA|DESKTOP)\b/i);
       await writeFile(path, source);
+      run(compiler, args);
+      // Exercise the unchecked component in silent CI using the same sections.
+      const unchecked = source.replace('Section "$(DesktopShortcut)"', 'Section /o "$(DesktopShortcut)"')
+        .replace(/^OutFile .+$/m, () => `OutFile "${uncheckedSetup}"`);
+      await writeFile(path, unchecked);
       run(compiler, args);
     },
   });
@@ -185,10 +197,26 @@ test("Proton-generated NSIS embeds the migration in the distributed setup", { sk
   run(setup, ["/S", "/D=" + state]);
   const app = join(local, "Programs/MoonBit365");
   assert.equal(existsSync(join(app, "moonbit365.exe")), true);
+  const target = run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    "(New-Object -ComObject WScript.Shell).CreateShortcut($env:QA_LINK).TargetPath"],
+  { env: { ...process.env, QA_LINK: link } }).stdout.trim();
+  assert.equal(await realpath(target), await realpath(join(app, "moonbit365.exe")));
   assert.equal(await readFile(join(state, "auth.json"), "utf8"), "account");
   assert.equal(existsSync(join(state, "Uninstall.exe")), false);
   assert.equal(await readFile(join(previous, "auth.json"), "utf8"), "account");
-  run(setup, ["/S", "/D=" + app]);
+  await rm(link);
+  const update = join(root, "update.exe");
+  await copyFile(setup, update);
+  const exited = run("whoami.exe", []);
+  run(update, ["/S", "/PROTON-UPDATE=1", "/PROTON-PID=" + exited.pid, "/PROTON-CREATED=0", "/D=" + app]);
+  assert.equal(existsSync(link), false);
   assert.equal(existsSync(join(app + ".proton-previous", "moonbit365.exe")), true);
   assert.equal(await readFile(join(state, "auth.json"), "utf8"), "account");
+  run(uncheckedSetup, ["/S", "/D=" + app]);
+  assert.equal(existsSync(join(app, "moonbit365.exe")), true);
+  assert.equal(existsSync(link), false);
+  run(setup, ["/S", "/D=" + app]);
+  assert.equal(existsSync(link), true);
+  run(join(app, "Uninstall.exe"), ["/S", "_?=" + app]);
+  assert.equal(existsSync(link), false);
 });
