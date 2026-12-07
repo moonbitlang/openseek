@@ -59,8 +59,6 @@ test('local Console signs in independently, keeps its account across reload, and
   await page.locator('#task').fill('Cloud with my independent browser account');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => local.postCount).toBe(1);
-  expect(local.localRequests.filter(r => r.path === '/v2/cloud/model-request')).toHaveLength(1);
-  expect(local.device.requests.some(r => r.method === 'cloud.model_request')).toBe(false);
   const requests = local.requests.filter(request => request.side === 'cloud');
   expect(requests.every(request => request.headers.authorization === `Bearer ${browserAccount.token}`)).toBe(true);
   await expect(page.locator('#transcript')).toContainText('您好 🌙 — calculation complete.');

@@ -257,13 +257,7 @@ test "Cloud missing model credentials reject goal and restore the submitted edit
   let request = requested.conversations["session"].controls.pending.unwrap().id
   let refused = metadata_update(
     requested,
-    CommandFailed(
-      1,
-      "session",
-      request,
-      @wire.GoalClear,
-      RemoteMessage("provider key required"),
-    ),
+    CommandFailed(1, "session", request, @wire.GoalClear, ServiceNotConfigured),
   )
   assert_true(refused.conversations["session"].controls.input().pending is None)
   assert_eq(
@@ -272,7 +266,7 @@ test "Cloud missing model credentials reject goal and restore the submitted edit
   )
   assert_true(
     refused.conversations["session"].notice
-    is Some(Notice::Failure(Failure::RemoteMessage("provider key required"))),
+    is Some(Notice::Failure(Failure::ServiceNotConfigured)),
   )
   for failure in ([Unreachable, Http(503), Malformed] : Array[Failure]) {
     let unknown = metadata_update(

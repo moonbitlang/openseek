@@ -174,7 +174,6 @@ pub(all) struct Input {
   thinking : @protocol.Thinking?
   owner : @interop.ConversationIdentity
   root : @common.Uri?
-  model_host : @cloud_client.ModelHost?
   cloud_access : @cloud_client.Access?
 }
 
@@ -185,21 +184,13 @@ pub fn Input::Input(
   owner~ : @interop.ConversationKey,
   root~ : @common.Uri?,
 ) -> Input {
-  {
-    owner: Host(owner),
-    root,
-    model,
-    thinking,
-    cloud_access: None,
-    model_host: None,
-  }
+  { owner: Host(owner), root, model, thinking, cloud_access: None, }
 }
 
 ///|
 pub fn Input::cloud(
   owner~ : @interop.ConversationIdentity,
   access~ : @cloud_client.Access,
-  model_host? : @cloud_client.ModelHost,
   root~ : @common.Uri,
 ) -> Input {
   {
@@ -208,7 +199,6 @@ pub fn Input::cloud(
     model: "",
     thinking: None,
     cloud_access: Some(access),
-    model_host,
   }
 }
 

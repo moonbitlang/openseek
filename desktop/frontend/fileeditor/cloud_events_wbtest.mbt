@@ -94,7 +94,7 @@ test "Cloud reconciles only the parent of a structural event from the current se
   assert_true(quiet == state)
   let (_, retired) = update(test_emit(), event, state, {
     ..ctx,
-    cloud_files: Some({ model_host: None, epoch: 5, token: "new", }),
+    cloud_files: Some({ epoch: 5, token: "new", }),
   })
   assert_true(retired == state)
   assert_true(

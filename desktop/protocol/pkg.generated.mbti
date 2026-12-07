@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 25
+pub const HostProtocolRevision : Int32 = 24
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -636,23 +636,6 @@ pub fn CloudMcpRequest::account(Self) -> String
 pub fn CloudMcpRequest::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudMcpRequest
 pub impl @json.ToJson for CloudMcpRequest
-
-#derive(@json.FromJson, @json.ToJson)
-pub(all) struct CloudModelReply {
-  status : Int32
-  body : String
-}
-
-#derive(@json.FromJson, @json.ToJson)
-pub(all) struct CloudModelRequest {
-  account : String
-  session : String
-  domestic : Bool
-  repair : Bool
-  provider : String
-  model : String
-  body : @json.Json
-}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ConnectedPayload {

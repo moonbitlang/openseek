@@ -93,62 +93,6 @@ fn Model::accepts_composer_action(
 }
 
 ///|
-fn Model::cloud_model(self : Model, session : String) -> @deepseek.Model {
-  let selected = match self.cloud.creation {
-    Some(creation) if creation.id == session => Some(creation.model)
-    _ =>
-      self.cloud.sessions
-      .iter()
-      .find_first(item => item.id == session)
-      .map(item => item.model)
-  }
-  let provider = self.api_provider()
-  let models = self
-    .host_settings()
-    .map(settings => settings.models)
-    .unwrap_or([])
-  if selected is Some(model) &&
-    (
-      !self.has_host() ||
-      (
-        model.matches_provider(provider) &&
-        model_availability_for(provider, model, models, []) is ModelReady
-      ) ||
-      (provider is Custom && find_custom_model(models, model) is Some(_))
-    ) {
-    return model
-  }
-  if self.default_model.matches_provider(provider) &&
-    model_availability_for(provider, self.default_model, models, [])
-    is ModelReady {
-    return self.default_model
-  }
-  provider_default_model_for(provider, models)
-}
-
-///|
-fn Model::cloud_model_host(
-  self : Model,
-  session : String,
-) -> @cloud_client.ModelHost? {
-  guard self.has_host() && self.account is Some(account) else { return None }
-  let provider = self
-    .host_settings()
-    .map(s => s.endpoint.provider.wire())
-    .unwrap_or("")
-  Some({
-    channel: self.focused,
-    account: account.user.user_id,
-    provider,
-    model: if self.api_provider() is Custom && self.custom_models().is_empty() {
-      ""
-    } else {
-      self.cloud_model(session).to_string()
-    },
-  })
-}
-
-///|
 fn update_cloud(
   dispatch : @cmd.Emit[Msg],
   message : @cloud.Msg,
@@ -182,10 +126,6 @@ fn update_cloud(
     return (@cmd.none, model)
   }
   let before = model.cloud
-  let owner = match model.cloud_draft_identity() {
-    Some(owner) => Some(owner)
-    None => model.cloud_identity()
-  }
   let (cloud, command, selected) = @cloud.update(
     before,
     message,
@@ -193,9 +133,6 @@ fn update_cloud(
     token?=model.account.map(account => account.token),
     navigation=model.chat_navigation_generation,
     client_tools=model.is_desktop,
-    model_host?=model.cloud_model_host(
-      owner.map(o => o.session()).unwrap_or(""),
-    ),
   )
   let completion = if model.account.map(account => account.user.user_id) ==
     before.user_id {
@@ -704,40 +641,12 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         }
         context
       },
-      status: {
-        let provider = if self.has_host() {
-          self.api_provider()
-        } else {
-          MoonBit365
-        }
-        let selected = self.cloud_model(owner.session())
-        let entries : Array[@composer.StatusComponent] = [
-          @composer.ModelStatus({
-            id: "cloud-model-picker",
-            selected: ModelChoice::OpenSeekModel(selected).wire(),
-            groups: [
-              openseek_model_group(
-                provider,
-                selected,
-                self.custom_models(),
-                [],
-                self.locale,
-              ),
-            ],
-            disabled: pending ||
-            !self.cloud.can_choose_settings(owner.session()),
-            open: self.select_menu is Some(OpenSeekModelMenu),
-            title: self.selected_model_name(selected),
-          }),
-        ]
-        if !pending &&
-          self.cloud_git is Some(presentation) &&
-          self.cloud_identity() == Some(owner) {
-          entries.push(
-            @composer.GitStatus({ presentation, open: self.git_details_open, }),
-          )
-        }
-        entries
+      status: if !pending &&
+        self.cloud_git is Some(presentation) &&
+        self.cloud_identity() == Some(owner) {
+        [@composer.GitStatus({ presentation, open: self.git_details_open, })]
+      } else {
+        []
       },
       placeholder: shell_text(self.locale, AskPlaceholder),
       disabled: pending || !self.cloud.can_compose(owner.session()),

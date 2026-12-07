@@ -81,7 +81,7 @@ fn live_test_session() -> Session {
     generating: false,
     archived: false,
     approval: "ask",
-    model: @deepseek.Deepseek(V4Flash),
+    model: @deepseek.V4Flash,
     thinking: @protocol.ThinkingHigh,
   }
 }
@@ -418,7 +418,6 @@ test "desktop Cloud sending waits for client MCP readiness and fences old socket
   let base = { ..base, client_tools: true, }
   let original = base.conversations["session"]
   let outgoing : PendingCommand = {
-    host: None,
     request: base.sequence + 1,
     input: Prompt(
       draft={ task: "Hello", mentions: [], images: [], },

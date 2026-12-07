@@ -7,6 +7,7 @@ pub(all) enum Failure {
   Unreachable
   Malformed
   ExportUnavailable
+  ServiceNotConfigured
   SignInFailed(String)
   RemoteMessage(String)
   InvalidImage

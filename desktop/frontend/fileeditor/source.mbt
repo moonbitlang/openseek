@@ -2,7 +2,6 @@
 /// Credentials stay in the live context, never in document URIs or caches.
 #derive(Eq)
 pub(all) struct CloudFiles {
-  model_host : @cloud_client.ModelHost?
   epoch : Int32
   token : String
 }

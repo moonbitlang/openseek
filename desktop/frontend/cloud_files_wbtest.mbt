@@ -184,7 +184,7 @@ test "deleting an inactive Cloud session clears its documents and dock bookmarks
           generating: false,
           archived: false,
           approval: "ask",
-          model: @deepseek.Deepseek(V4Flash),
+          model: @deepseek.V4Flash,
           thinking: @protocol.ThinkingHigh,
         },
       ],

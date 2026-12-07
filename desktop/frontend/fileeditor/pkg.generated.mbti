@@ -143,7 +143,6 @@ pub struct ChangedFileReview {
 
 #derive(Eq)
 pub(all) struct CloudFiles {
-  model_host : @cloud_client.ModelHost?
   epoch : Int32
   token : String
 }

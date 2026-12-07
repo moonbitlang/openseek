@@ -29,25 +29,6 @@ async test "local console access does not require credentials" {
     assert_true(
       body.json() is { "devices": [{ "id": "host", "online": true, .. }], .. },
     )
-    let (no_account, _) = @http.post_text(
-      origin + "/v2/cloud/model-request",
-      "",
-    )
-    assert_eq(no_account.code, 401)
-    let (wrong_provider, _) = @http.post_json(
-      origin + "/v2/cloud/model-request",
-      {
-        "account": "browser-user",
-        "session": "cloud-session",
-        "domestic": false,
-        "repair": false,
-        "provider": "glm",
-        "model": "glm-5.3",
-        "body": {},
-      },
-      headers={ "Authorization": "Bearer ts_browser_fixture" },
-    )
-    assert_eq(wrong_provider.code, 409)
     let (logout, _) = @http.post_text(origin + "/v1/auth/logout", "", headers={
       "Origin": origin,
     })
@@ -97,7 +78,7 @@ async test "local console rejects unrelated web origins and hostnames" {
     for
       path in [
         "/", "/device/host/chat", "/v1/auth/me", "/v1/devices", "/v1/devices/host/ws",
-        "/v2/auth/login", "/cb", "/v2/cloud/model-request",
+        "/v2/auth/login", "/cb",
       ] {
       for foreign in ["https://example.com", "http://127.0.0.1:1", "null"] {
         let (response, _) = @http.get(origin + path, headers={

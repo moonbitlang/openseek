@@ -30,11 +30,10 @@ pub(all) struct Input {
   thinking : @protocol.Thinking?
   owner : @interop.ConversationIdentity
   root : @common.Uri?
-  model_host : @cloud_client.ModelHost?
   cloud_access : @cloud_client.Access?
 }
 pub fn Input::Input(model~ : String, thinking~ : @protocol.Thinking?, owner~ : @interop.ConversationKey, root~ : @common.Uri?) -> Self
-pub fn Input::cloud(owner~ : @interop.ConversationIdentity, access~ : @cloud_client.Access, model_host? : @cloud_client.ModelHost, root~ : @common.Uri) -> Self
+pub fn Input::cloud(owner~ : @interop.ConversationIdentity, access~ : @cloud_client.Access, root~ : @common.Uri) -> Self
 
 #derive(Eq, @debug.Debug)
 type Mode

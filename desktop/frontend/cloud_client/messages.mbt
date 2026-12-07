@@ -60,6 +60,16 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
       "この会話にはエクスポートできる完全な元のログがありません。"
     (Spanish, ExportUnavailable) =>
       "Esta conversación no tiene un registro original completo para exportar."
+    (English, ServiceNotConfigured) =>
+      "Cloud model credentials are not configured. Contact the service administrator."
+    (SimplifiedChinese, ServiceNotConfigured) =>
+      "尚未配置云端模型凭据。请联系服务管理员。"
+    (TraditionalChinese, ServiceNotConfigured) =>
+      "尚未設定雲端模型憑證。請聯絡服務管理員。"
+    (Japanese, ServiceNotConfigured) =>
+      "クラウドモデルの認証情報が設定されていません。サービス管理者にお問い合わせください。"
+    (Spanish, ServiceNotConfigured) =>
+      "Las credenciales del modelo de Cloud no están configuradas. Contacta con el administrador del servicio."
     (_, SignInFailed(detail)) | (_, RemoteMessage(detail)) => detail
     (English, InvalidImage) =>
       "Choose a valid PNG, JPEG, GIF or WebP image up to \{max_image_mib} MiB."

@@ -44,7 +44,7 @@ pub async fn submit_feedback(String, String, @protocol.FeedbackMetadata) -> @pro
 
 pub fn subscriptions(State, String?, String?, @cmd.Emit[Msg]) -> @sub.Sub
 
-pub fn update(State, Msg, @cmd.Emit[Msg], token? : String, navigation~ : Int32, client_tools? : Bool, model_host? : @cloud_client.ModelHost) -> (State, @cmd.Cmd, String?)
+pub fn update(State, Msg, @cmd.Emit[Msg], token? : String, navigation~ : Int32, client_tools? : Bool) -> (State, @cmd.Cmd, String?)
 
 // Errors
 
@@ -217,7 +217,7 @@ pub struct Creation {
   request : Int32
   navigation : Int32
   approval : String
-  model : @deepseek.Model
+  model : @deepseek.DsVariant
   thinking : @protocol.Thinking
 }
 
@@ -344,7 +344,6 @@ pub struct PendingAssistant {
 
 #derive(Eq)
 pub struct PendingCommand {
-  host : @cloud_client.ModelHost?
   request : Int32
   input : CommandInput
 }
@@ -374,7 +373,7 @@ pub(all) struct Session {
   generating : Bool
   archived : Bool
   approval : String
-  model : @deepseek.Model
+  model : @deepseek.DsVariant
   thinking : @protocol.Thinking
 }
 
@@ -383,7 +382,7 @@ pub(all) enum SessionEdit {
   Rename(String)
   Archive(Bool)
   SetApproval(String)
-  SetModel(@deepseek.Model)
+  SetModel(@deepseek.DsVariant)
   SetThinking(@protocol.Thinking)
 }
 
@@ -397,7 +396,6 @@ pub enum SessionListStatus {
 #derive(Eq)
 pub(all) struct State {
   history_view : @protocol.CloudHistoryView
-  model_host : @cloud_client.ModelHost?
   client_tools : Bool
   user_id : String?
   epoch : Int32

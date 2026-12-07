@@ -123,7 +123,6 @@ async fn send_command(
   session : String,
   command : @wire.Command,
   task_id? : String,
-  host? : @cloud_client.ModelHost,
 ) -> ControlResult {
   let body : CommandRequest = { command, task_id, }
   // Older Cloud hosts ignore the capability query and still accept the prompt.
@@ -132,41 +131,25 @@ async fn send_command(
   } else {
     ""
   }
-  let (status, text) = match host {
-    Some(host) => {
-      let response = host.post(
-        session,
-        ToJson::to_json(body),
-        token,
-        repair=false,
-      ) catch {
-        _ => raise @cloud_client.RequestError(Unreachable)
-      }
-      (response.status, response.body)
-    }
-    None => {
-      let (response, data) = @http.request(
-        cloud_origin +
-        "/v1/sessions/\{@uri.encode_component(session)}/commands" +
-        query,
-        Post,
-        {
-          "Authorization": "Bearer " + token,
-          "Content-Type": "application/json",
-        },
-        ToJson::to_json(body).stringify(),
-      ) catch {
-        _ => raise @cloud_client.RequestError(Unreachable)
-      }
-      (response.code, data.text())
+  let (response, data) = @http.request(
+    cloud_origin +
+    "/v1/sessions/\{@uri.encode_component(session)}/commands" +
+    query,
+    Post,
+    { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+    ToJson::to_json(body).stringify(),
+  ) catch {
+    _ => raise @cloud_client.RequestError(Unreachable)
+  }
+  if response.code == 503 {
+    let message = data.text()
+    if message.trim() == "server model credentials are not configured" {
+      raise @cloud_client.RequestError(ServiceNotConfigured)
     }
   }
-  if status == 400 {
-    raise @cloud_client.RequestError(RemoteMessage(text))
-  }
-  if status == 409 {
+  if response.code == 409 {
     // A refusal is definitive regardless of its body encoding.
-    let body = text
+    let body = data.text()
     let json : Json = @json.parse(body) catch { _ => null }
     let reason = match json {
       { "error": String(error), .. } => error.trim()
@@ -180,13 +163,13 @@ async fn send_command(
       },
     )
   }
-  if status != 202 {
-    check_status(status)
+  if response.code != 202 {
+    check_status(response.code)
   }
-  let json = @json.parse(text) catch {
+  let json = data.json() catch {
     _ => raise @cloud_client.RequestError(Malformed)
   }
-  if status == 202 && json is { "accepted": True, .. } {
+  if response.code == 202 && json is { "accepted": True, .. } {
     Accepted
   } else {
     raise @cloud_client.RequestError(Malformed)

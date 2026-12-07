@@ -554,12 +554,11 @@ test('Cloud code search streams shared results, navigates ranges, cancels obsole
     await search.locator('.search-result-row').getByRole('button').click();
     await expect(source(page)).toContainText('inspect(1)');
 
-    // Pattern repair uses the same device-selected provider as chat.
+    // Cloud AI pattern repair sends no client configuration overrides.
     await pattern.fill('broken');
     await search.locator('.pattern-repair-button').click();
     await expect.poll(() => repairs.length).toBe(1);
-    expect(repairs[0]).toEqual({ pattern: 'broken', generation: expect.any(Number),
-      model_route: { provider: 'deepseek', model: 'deepseek-flash' }, api_key: 'fixture-provider-key' });
+    expect(repairs[0]).toEqual({ pattern: 'broken', generation: expect.any(Number) });
     await expect(pattern).toHaveValue('inspect($_)');
 
     expect(fileHostRequests(cloud)).toEqual([]);

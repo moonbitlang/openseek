@@ -10,7 +10,6 @@ priv suberror PatternRepairRequestSub {
     @interop.ConversationIdentity,
     @protocol.PatternRepairPayload,
     @cloud_client.Access?,
-    @cloud_client.ModelHost?,
     Int32,
     @cmd.Emit[Msg],
   )
@@ -26,7 +25,6 @@ fn pattern_repair_request_loader(
       owner,
       request,
       access,
-      model_host,
       delay_ms,
       emit,
     ) else {
@@ -51,38 +49,16 @@ fn pattern_repair_request_loader(
               guard access is Some(access) else {
                 raise @cloud_client.RequestError(Unauthorized)
               }
-              let body : Json = {
-                "pattern": request.pattern,
-                "generation": request.generation,
-              }
-              let json : Json = match model_host {
-                Some(host) => {
-                  let reply = host.post(
-                    owner.session(),
-                    body,
-                    access.token,
-                    repair=true,
-                  )
-                  if reply.status != 200 {
-                    {
-                      "validation_status": "failed",
-                      "generation": request.generation,
-                      "message": reply.body,
-                      "trace": [],
-                    }
-                  } else {
-                    @json.parse(reply.body)
-                  }
-                }
-                None =>
-                  @cloud_client.request(
-                    @cloud_client.cloud_origin,
-                    "/v1/sessions/\{@uri.encode_component(owner.session())}/files/search/semantic/repair",
-                    Post,
-                    token=access.token,
-                    body~,
-                  )
-              }
+              let json = @cloud_client.request(
+                @cloud_client.cloud_origin,
+                "/v1/sessions/\{@uri.encode_component(owner.session())}/files/search/semantic/repair",
+                Post,
+                token=access.token,
+                body={
+                  "pattern": request.pattern,
+                  "generation": request.generation,
+                },
+              )
               let fields : Map[String, Json] = @json.from_json(json)
               fields["root"] = Json(request.root)
               @json.from_json(Json(fields))
@@ -118,14 +94,7 @@ fn pattern_repair_request_loader(
     },
     update_tagger: payload => {
       guard payload
-        is PatternRepairRequestSub::PatternRepairRequest(
-          _,
-          _,
-          _,
-          _,
-          _,
-          next_emit,
-        ) else {
+        is PatternRepairRequestSub::PatternRepairRequest(_, _, _, _, next_emit) else {
         return
       }
       emit = next_emit
@@ -189,7 +158,6 @@ fn State::pattern_repair_subscription(
       input.owner,
       request,
       input.cloud_access,
-      input.model_host,
       0,
       emit,
     ),

@@ -85,8 +85,6 @@ pub let cloud_history_cache : Command[@protocol.CloudHistoryCacheRequest, @proto
 
 pub let cloud_mcp : Command[@protocol.CloudMcpRequest, @json.Json]
 
-pub let cloud_model_request : Command[@protocol.CloudModelRequest, @protocol.CloudModelReply]
-
 pub let connectors_cancel : Command[@moonbitlang/openseek_connectors/types.ConnectorRequest, @moonbitlang/openseek_connectors/types.ConnectorReply]
 
 pub let connectors_connect : Command[@moonbitlang/openseek_connectors/types.ConnectorRequest, @moonbitlang/openseek_connectors/types.ConnectorReply]

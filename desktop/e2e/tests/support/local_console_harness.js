@@ -40,11 +40,6 @@ export class LocalConsoleHarness extends CloudHarness {
       if (url.pathname === '/v2/auth/login') {
         return route.fulfill({ contentType: 'text/html', body: `<script>location.replace('/cb?code=fixture&state=fixture');</script>` });
       }
-      if (url.pathname === '/v2/cloud/model-request' && request.method() === 'POST') {
-        if (recorded.headers.authorization !== 'Bearer ' + browserAccount.token) return route.fulfill({ status: 401 });
-        const reply = await this.submitModel(request.postDataJSON(), browserAccount.token);
-        return route.fulfill({ status: reply.status, body: reply.body });
-      }
       if (url.pathname === '/v2/auth/logout' && request.method() === 'POST') {
         return route.fulfill({ status: this.logoutStatus });
       }
