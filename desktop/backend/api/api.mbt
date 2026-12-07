@@ -389,6 +389,13 @@ pub fn endpoints(
     Endpoint(@commands.settings_test, payload => {
       @engine.test_api_connection(state.manager, payload)
     }),
+    Endpoint(@commands.cloud_model_request, payload => {
+      guard state.auth.account() is Some(account) &&
+        account.user.user_id == payload.account else {
+        return { status: 401, body: "Sign in to the Cloud session account.", }
+      }
+      @engine.send_cloud_model_request(state.manager, payload, account.token)
+    }),
     Endpoint(@commands.settings_balance, _ => @engine.api_balance(state.manager)),
     @endpoint.Endpoint::sync(@commands.app_info, _ => {
       version: state.app_version,

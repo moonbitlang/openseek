@@ -9,7 +9,7 @@ pub(all) struct Session {
   archived : Bool
   // The policy the next engine starts with; a running turn keeps its own.
   approval : String
-  model : @deepseek.DsVariant
+  model : @deepseek.Model
   thinking : @protocol.Thinking
 }
 
@@ -224,7 +224,7 @@ pub struct Creation {
   request : Int32
   navigation : Int32
   approval : String
-  model : @deepseek.DsVariant
+  model : @deepseek.Model
   thinking : @protocol.Thinking
 }
 
@@ -232,6 +232,7 @@ pub struct Creation {
 /// One unsent submission, retained on the conversation until its HTTP handoff.
 #derive(Eq)
 pub struct PendingCommand {
+  host : @cloud_client.ModelHost?
   request : Int32
   input : CommandInput
 }
@@ -254,7 +255,7 @@ pub(all) enum SessionEdit {
   Rename(String)
   Archive(Bool)
   SetApproval(String)
-  SetModel(@deepseek.DsVariant)
+  SetModel(@deepseek.Model)
   SetThinking(@protocol.Thinking)
 }
 
@@ -264,7 +265,7 @@ impl ToJson for SessionEdit with fn to_json(self) {
     Rename(title) => { "title": Json(title) }
     Archive(archived) => { "archived": Json(archived) }
     SetApproval(mode) => { "approval": Json(mode) }
-    SetModel(model) => { "model": Json(@deepseek.Deepseek(model).to_string()) }
+    SetModel(model) => { "model": Json(model.to_string()) }
     SetThinking(thinking) => { "thinking": thinking.to_json() }
   }
 }
@@ -291,6 +292,7 @@ pub enum SessionListStatus {
 #derive(Eq)
 pub(all) struct State {
   history_view : @protocol.CloudHistoryView
+  model_host : @cloud_client.ModelHost?
   client_tools : Bool
   user_id : String?
   epoch : Int32
@@ -313,6 +315,7 @@ pub(all) struct State {
 pub fn State::empty() -> State {
   {
     history_view: Minimal,
+    model_host: None,
     client_tools: false,
     user_id: None,
     epoch: 0,
@@ -469,9 +472,11 @@ fn decode_sessions(json : Json) -> Array[Session] raise RequestError {
       _ => required_string(item, "approval")
     },
     model: match item {
-      Object(fields) if !fields.contains("model") => V4Flash
-      { "model": "deepseek-flash", .. } => V4Flash
-      { "model": "deepseek-v4-pro", .. } => V4Pro
+      Object(fields) if !fields.contains("model") => Deepseek(V4Flash)
+      { "model": String(id), .. } =>
+        @deepseek.Model::parse(id) catch {
+          _ => raise @cloud_client.RequestError(Malformed)
+        }
       _ => raise @cloud_client.RequestError(Malformed)
     },
     thinking: match item {

@@ -46,3 +46,30 @@ pub async fn request(
     _ => raise RequestError(Malformed)
   }
 }
+
+///|
+#derive(Eq)
+pub(all) struct ModelHost {
+  channel : @interop.ChannelId
+  account : String
+  provider : String
+  model : String
+}
+
+///|
+pub async fn ModelHost::post(
+  self : ModelHost,
+  session : String,
+  body : Json,
+  repair~ : Bool,
+) -> @protocol.CloudModelReply {
+  @interop.bridge_request(self.channel, @commands.cloud_model_request, {
+    account: self.account,
+    session,
+    domestic: is_domestic_site(),
+    repair,
+    provider: self.provider,
+    model: self.model,
+    body,
+  })
+}

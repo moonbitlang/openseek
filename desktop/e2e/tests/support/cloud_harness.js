@@ -83,6 +83,26 @@ export class CloudHarness {
   }
 
   async install() {
+    this.device.onRpc('cloud.model_request', async request => {
+      const {account, session, repair, model, body} = request.params;
+      if (account !== this.userId) return {status: 401, body: 'Wrong account'};
+      const {provider, providers} = this.device.hostSettings;
+      const config = providers[provider];
+      if (provider !== 'moonbit365' && provider !== 'custom' && !config?.has_api_key)
+        return {status: 400, body: 'Provider API key is required'};
+      const route = {provider, model};
+      if (provider === 'custom') route.api_url = config.api_url;
+      const envelope = {...body, model_route: route};
+      if (provider !== 'moonbit365') envelope.api_key = 'fixture-provider-key';
+      return this.page.evaluate(async ({url, token, envelope}) => {
+        const reply = await fetch(url, {method: 'POST', headers: {
+          'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'
+        }, body: JSON.stringify(envelope)});
+        return {status: reply.status, body: await reply.text()};
+      }, {url: cloudOrigin + '/v1/sessions/' + encodeURIComponent(session) + '/' +
+          (repair ? 'files/search/semantic/repair' : 'commands?session_questions=true'),
+          token: this.account().token, envelope});
+    });
     await this.device.install();
     await this.page.exposeFunction('cloudWaitForEvent', index => this.eventPauses?.get(index));
     await this.page.exposeFunction('cloudStreamCancelled', () => this.streamCancellations++);

@@ -406,8 +406,9 @@ pub fn update(
   token? : String,
   navigation~ : Int32,
   client_tools~ : Bool = false,
+  model_host? : @cloud_client.ModelHost,
 ) -> (State, @cmd.Cmd, String?) {
-  let state = { ..state, client_tools, }
+  let state = { ..state, client_tools, model_host, }
   // A boundary observed while this read was in flight may be missing from it.
   // Settle the read first so its records are not discarded, then read again.
   let follow_up = match msg {
@@ -456,6 +457,7 @@ pub fn update(
         ..State::empty(),
         history_view: state.history_view,
         client_tools,
+        model_host,
         user_id,
         epoch: state.epoch + 1,
         sequence: state.sequence,
@@ -558,7 +560,7 @@ pub fn update(
             generating: false,
             archived: false,
             approval: "ask",
-            model: V4Flash,
+            model: Deepseek(V4Flash),
             thinking: ThinkingHigh,
           })
         }
@@ -587,7 +589,13 @@ pub fn update(
           request,
           navigation,
           approval: "review",
-          model: V4Flash,
+          model: match model_host {
+            Some(host) =>
+              @deepseek.Model::parse(host.model) catch {
+                _ => Deepseek(V4Flash)
+              }
+            None => Deepseek(V4Flash)
+          },
           thinking: ThinkingHigh,
         }),
         notice: None,
@@ -610,7 +618,11 @@ pub fn update(
       }
       let (next, command) = state.submit_command(
         id,
-        { request: state.sequence + 1, input: Terminal(shell), },
+        {
+          request: state.sequence + 1,
+          host: state.model_host,
+          input: Terminal(shell),
+        },
         emit,
         token,
         navigation,
@@ -1644,7 +1656,7 @@ pub fn update(
         conversation.pending is Some(_) else {
         return (state, @cmd.none, None)
       }
-      let configuration = error is ServiceNotConfigured
+      let configuration = error is RemoteMessage(_)
       let conversation = if configuration {
         conversation.fence_history(state.sequence + 1)
       } else {
@@ -1799,6 +1811,7 @@ fn State::submit(
     id,
     {
       request: state.sequence + 1,
+      host: self.model_host,
       input: Prompt(content~, draft~, attachments~),
     },
     emit,

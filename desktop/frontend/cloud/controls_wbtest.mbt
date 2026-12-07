@@ -13,7 +13,7 @@ fn controls_fixture() -> State {
         generating: true,
         archived: false,
         approval: "ask",
-        model: @deepseek.V4Flash,
+        model: @deepseek.Deepseek(V4Flash),
         thinking: @protocol.ThinkingHigh,
       },
     ],

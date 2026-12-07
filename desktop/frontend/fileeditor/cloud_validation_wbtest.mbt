@@ -52,7 +52,10 @@ test "Cloud version checks preserve cached content and reject retired authentica
     let (_, ignored) = update(test_emit(), reply, state, ctx)
     assert_true(ignored == state)
   }
-  let renewed = { ..ctx, cloud_files: Some({ epoch: 5, token: "new-token", }), }
+  let renewed = {
+    ..ctx,
+    cloud_files: Some({ model_host: None, epoch: 5, token: "new-token", }),
+  }
   let (_, retired) = update(test_emit(), reply, state, renewed)
   assert_true(retired == state)
   let (renewed_state, _) = sync(test_emit(), state, renewed)
@@ -154,7 +157,10 @@ test "unchanged Cloud PDF runtimes retain ready events while read epochs validat
   )
   assert_false(
     checked.accepts_pdf_callback(
-      { ..ctx, cloud_files: Some({ epoch: 5, token: "new-token", }), },
+      {
+        ..ctx,
+        cloud_files: Some({ model_host: None, epoch: 5, token: "new-token", }),
+      },
       ctx.owner,
       9,
       path,

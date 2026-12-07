@@ -8,12 +8,14 @@ test "session inference codecs cover all choices and reject malformed values" {
   }
   guard base is Object(fields) else { fail("object fixture") }
   let defaults = decode_sessions({ "sessions": [base] })[0]
-  assert_true(defaults.model is V4Flash)
+  assert_true(defaults.model is Deepseek(V4Flash))
   assert_true(defaults.thinking is ThinkingHigh)
   for
     (name, model) in [
-      ("deepseek-flash", @deepseek.V4Flash),
-      ("deepseek-v4-pro", @deepseek.V4Pro),
+      ("deepseek-flash", @deepseek.Deepseek(V4Flash)),
+      ("deepseek-v4-pro", @deepseek.Deepseek(V4Pro)),
+      ("glm-5.3", @deepseek.Glm(G53)),
+      ("team/model-1", @deepseek.Model::parse("team/model-1")),
     ] {
     for
       (wire, thinking) in [
@@ -36,7 +38,7 @@ test "session inference codecs cover all choices and reject malformed values" {
   for
     (field, invalid) in [
       ("model", Json::null()),
-      ("model", Json("pro")),
+      ("model", Json("")),
       ("thinking", Json("off")),
       ("thinking", Json::null()),
       ("thinking", Json(1)),
@@ -57,14 +59,14 @@ test "session inference codecs cover all choices and reject malformed values" {
 ///|
 test "inference saves update only the selected option after confirmation" {
   let initial = deletion_state()
-  for edit in [SetModel(V4Pro), SetThinking(ThinkingMax)] {
+  for edit in [SetModel(Deepseek(V4Pro)), SetThinking(ThinkingMax)] {
     let pending = metadata_update(
       initial,
       Edit(account="fixture", session="a", edit~),
     )
     assert_false(pending.can_send("a"))
     assert_false(pending.can_choose_settings("a"))
-    assert_true(stored_model(pending, "a") is V4Flash)
+    assert_true(stored_model(pending, "a") is Deepseek(V4Flash))
     assert_true(stored_thinking(pending, "a") is ThinkingHigh)
     let request = pending.metadata_saves["a"].request
     let saved = metadata_update(pending, Edited(2, "a", request))
@@ -72,11 +74,11 @@ test "inference saves update only the selected option after confirmation" {
     assert_true(saved.can_choose_settings("a"))
     match edit {
       SetModel(_) => {
-        assert_true(stored_model(saved, "a") is V4Pro)
+        assert_true(stored_model(saved, "a") is Deepseek(V4Pro))
         assert_true(stored_thinking(saved, "a") is ThinkingHigh)
       }
       SetThinking(_) => {
-        assert_true(stored_model(saved, "a") is V4Flash)
+        assert_true(stored_model(saved, "a") is Deepseek(V4Flash))
         assert_true(stored_thinking(saved, "a") is ThinkingMax)
       }
       _ => fail("inference edit")
@@ -110,7 +112,11 @@ test "busy or compacting sessions refuse all engine option edits" {
       }),
     ] {
     for
-      edit in [SetApproval("review"), SetModel(V4Pro), SetThinking(ThinkingOff)] {
+      edit in [
+        SetApproval("review"),
+        SetModel(Deepseek(V4Pro)),
+        SetThinking(ThinkingOff),
+      ] {
       assert_false(running.can_choose_settings("a"))
       assert_true(
         metadata_update(running, Edit(account="fixture", session="a", edit~)) ==
@@ -127,7 +133,11 @@ test "created sessions inherit both draft inference choices" {
   let chosen = metadata_update(
     metadata_update(
       blank,
-      Edit(account="account", session=owner.session(), edit=SetModel(V4Pro)),
+      Edit(
+        account="account",
+        session=owner.session(),
+        edit=SetModel(Deepseek(V4Pro)),
+      ),
     ),
     Edit(
       account="account",
@@ -143,7 +153,7 @@ test "created sessions inherit both draft inference choices" {
     pending,
     Created(1, pending.creation.unwrap().request, "new"),
   )
-  assert_true(stored_model(created, "new") is V4Pro)
+  assert_true(stored_model(created, "new") is Deepseek(V4Pro))
   assert_true(stored_thinking(created, "new") is ThinkingOff)
 }
 
@@ -151,7 +161,7 @@ test "created sessions inherit both draft inference choices" {
 test "uncertain option saves stay fenced until a fresh catalog succeeds" {
   for
     (edit, failure) in [
-      (SetModel(V4Pro), @cloud_client.Unreachable),
+      (SetModel(Deepseek(V4Pro)), @cloud_client.Unreachable),
       (SetThinking(ThinkingMax), @cloud_client.Http(408)),
       (SetApproval("review"), @cloud_client.Http(502)),
     ] {
@@ -208,7 +218,7 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
 ///|
 /// The inference options the catalog stores for `id`; its next turn starts with
 /// them.
-fn stored_model(state : State, id : String) -> @deepseek.DsVariant {
+fn stored_model(state : State, id : String) -> @deepseek.Model {
   state.sessions.iter().find_first(session => session.id == id).unwrap().model
 }
 

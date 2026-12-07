@@ -1291,6 +1291,7 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
       .map(credentials => @fileeditor.CloudFiles::{
         epoch: model.cloud.epoch,
         token: credentials.token,
+        model_host: model.cloud_model_host(model.dock_owner().session()),
       })
     } else {
       None

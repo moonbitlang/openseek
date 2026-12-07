@@ -4,7 +4,7 @@ fn cloud_ctx(account : String, session : String, epoch : Int32) -> Ctx {
     ..test_ctx(),
     owner: @interop.Cloud(account~, session~),
     placement: None,
-    cloud_files: Some({ epoch, token: "fixture-token", }),
+    cloud_files: Some({ model_host: None, epoch, token: "fixture-token", }),
   }
 }
 
@@ -140,7 +140,10 @@ test "Cloud file state fences session switches and account lifecycle changes" {
   )
   let (_, ignored) = update(emit, stale, returned, a)
   assert_true(ignored.docs.get(path) is Some({ state: TabLoading, .. }))
-  let relogged = { ..a, cloud_files: Some({ epoch: 3, token: "new-token", }), }
+  let relogged = {
+    ..a,
+    cloud_files: Some({ model_host: None, epoch: 3, token: "new-token", }),
+  }
   assert_eq(relogged.resource(Relative("same.mbt")), Some(path))
   let (renewed, _) = sync(emit, returned, relogged)
   assert_true(renewed.request_epoch > returned.request_epoch)

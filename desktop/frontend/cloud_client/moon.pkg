@@ -1,4 +1,6 @@
 import {
+  "openseek_desktop/frontend/interop",
+  "openseek_desktop/commands",
   "moonbitlang/async/http",
   "moonbitlang/core/json",
   "openseek_desktop/frontend/i18n",

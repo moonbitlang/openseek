@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/moon_workspace/types",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/interop",
   "openseek_desktop/protocol",
 }
 
@@ -74,12 +75,20 @@ pub(all) enum Failure {
   Unreachable
   Malformed
   ExportUnavailable
-  ServiceNotConfigured
   SignInFailed(String)
   RemoteMessage(String)
   InvalidImage
 }
 pub fn Failure::text(Self, @i18n.Locale) -> String
+
+#derive(Eq)
+pub(all) struct ModelHost {
+  channel : @interop.ChannelId
+  account : String
+  provider : String
+  model : String
+}
+pub async fn ModelHost::post(Self, String, @json.Json, repair~ : Bool) -> @protocol.CloudModelReply
 
 pub struct SseParser {
   mut event : String

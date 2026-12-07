@@ -364,8 +364,7 @@ fn update_cloud_composer_action(
       let edit = match action {
         @composer.ApprovalSelected(mode~, ..) => @cloud.SetApproval(mode.wire())
         @composer.ModelSelected(value~, ..) => {
-          guard ModelChoice::parse(value)
-            is Some(OpenSeekModel(Deepseek(engine_model))) else {
+          guard ModelChoice::parse(value) is Some(OpenSeekModel(engine_model)) else {
             return (@cmd.none, model)
           }
           @cloud.SetModel(engine_model)

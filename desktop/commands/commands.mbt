@@ -961,3 +961,9 @@ pub let connectors_disconnect : Command[
   @protocol.ConnectorRequest,
   @protocol.ConnectorReply,
 ] = Command("connectors.disconnect")
+
+///|
+pub let cloud_model_request : Command[
+  @protocol.CloudModelRequest,
+  @protocol.CloudModelReply,
+] = Command("cloud.model_request")

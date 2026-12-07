@@ -65,7 +65,7 @@ test "download completions are fenced by account epoch and owner" {
   )
   let (_, rejected) = update(test_emit(), failed, pending, {
     ..ctx,
-    cloud_files: Some({ epoch: 5, token: "other-token", }),
+    cloud_files: Some({ model_host: None, epoch: 5, token: "other-token", }),
   })
   assert_true(rejected == pending)
   let (_, rejected) = update(test_emit(), failed, pending, {

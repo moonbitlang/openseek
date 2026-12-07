@@ -704,6 +704,7 @@ test "checkout reset clears results while preserving the generation fence" {
     thinking: Some(ThinkingHigh),
     owner: Host({ channel: @interop.ChannelId::Local, session: "first", }),
     cloud_access: None,
+    model_host: None,
     root: Some(@common.Uri::parse("file:///work/a")),
   }
   let state = State::empty().handle(QueryChanged("moon"), input)
@@ -722,6 +723,7 @@ test "mode changes preserve each search input and shared details" {
     thinking: Some(ThinkingHigh),
     owner: Host({ channel: @interop.ChannelId::Local, session: "mode-state", }),
     cloud_access: None,
+    model_host: None,
     root: Some(@common.Uri::parse("file:///work")),
   }
   let state = State::empty()
@@ -754,6 +756,7 @@ test "query changes debounce and stale replies cannot replace the page" {
     thinking: Some(ThinkingHigh),
     owner,
     cloud_access: None,
+    model_host: None,
     root: Some(root),
   }
   let state = State::empty().handle(QueryChanged("moon"), input)
@@ -789,6 +792,7 @@ test "semantic progress streams partial hits and late progress is fenced" {
     thinking: Some(ThinkingHigh),
     owner,
     cloud_access: None,
+    model_host: None,
     root: Some(root),
   }
   let state = State::empty()
@@ -850,6 +854,7 @@ test "semantic progress batches append only new hits" {
     thinking: Some(ThinkingHigh),
     owner,
     cloud_access: None,
+    model_host: None,
     root: Some(root),
   }
   let state = State::empty()
@@ -907,6 +912,7 @@ test "new semantic search clears partial results and cancellation clears them" {
     thinking: Some(ThinkingHigh),
     owner,
     cloud_access: None,
+    model_host: None,
     root: Some(root),
   }
   let state = State::empty()
@@ -970,6 +976,7 @@ test "active result helpers share file grouping and highlight projection" {
     thinking: Some(ThinkingHigh),
     owner,
     cloud_access: None,
+    model_host: None,
     root: Some(root),
   }
   let state = State::empty().handle(QueryChanged("moon"), input)
@@ -1028,6 +1035,7 @@ test "parking a checkout keeps its draft and fences the in-flight reply" {
     thinking: Some(ThinkingHigh),
     owner,
     cloud_access: None,
+    model_host: None,
     root: Some(root),
   }
   let running = State::empty()
@@ -1070,6 +1078,7 @@ test "refresh is immediate and loaded file groups can collapse and clear" {
     thinking: Some(ThinkingHigh),
     owner,
     cloud_access: None,
+    model_host: None,
     root: Some(root),
   }
   let state = State::empty()
@@ -1130,6 +1139,7 @@ test "editor highlights include every retained match for the file" {
     thinking: Some(ThinkingHigh),
     owner,
     cloud_access: None,
+    model_host: None,
     root: Some(root),
   }
   let state = State::empty()
@@ -1204,6 +1214,7 @@ test "invalid regex replies retain their actionable Host error" {
     thinking: Some(ThinkingHigh),
     owner,
     cloud_access: None,
+    model_host: None,
     root: Some(root),
   }
   let state = State::empty()

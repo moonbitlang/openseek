@@ -10,6 +10,19 @@ fn State::submit_command(
 ) -> (State, @cmd.Cmd) {
   let conversation = self.conversations[session]
   guard conversation.outgoing is None else { return (self, @cmd.none) }
+  if submission.host is Some(host) &&
+    !(submission.input is Terminal(_)) &&
+    host.model.is_blank() {
+    return (
+      self.replace(session, {
+        ..conversation,
+        notice: Some(
+          Notice::Failure(RemoteMessage("Choose a model in Settings.")),
+        ),
+      }),
+      @cmd.none,
+    )
+  }
   let next = { ..self, sequence: submission.request, notice: None, }.replace(
     session,
     { ..conversation, outgoing: Some(submission), notice: None, },
@@ -27,6 +40,12 @@ fn State::submit_command(
           required_string(
             request(cloud_origin, "/v1/sessions", Post, token~, body={
               "approval": Json(creation.approval),
+              "model": Json(
+                submission.host
+                .map(h => h.model)
+                .unwrap_or(creation.model.to_string()),
+              ),
+              "thinking": creation.thinking.to_json(),
             }),
             "id",
           ),
@@ -127,7 +146,9 @@ fn State::send_pending(
             (@wire.Prompt(content~, submission_id=None), None)
           }
         }
-        Ok(send_command(token, session, command, task_id?))
+        Ok(
+          send_command(token, session, command, task_id?, host?=submission.host),
+        )
       } catch {
         @cloud_client.RequestError(failure) => Err(failure)
         _ => Err(Unreachable)

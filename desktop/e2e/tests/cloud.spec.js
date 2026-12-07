@@ -7,7 +7,8 @@ test('browser creates Cloud on first send through the existing composer and unif
   cloud.device.hostSettings.providers.deepseek.has_api_key = false;
   await context.addCookies([{ name: 'session', value: 'fixture-account', url: authOrigin }]);
   await cloud.install();
-  await cloud.goto();
+  await page.goto(authOrigin + '/cloud');
+  await cloud.row(sessionA).waitFor();
   await cloud.create();
   await expect(page.getByRole('menuitem', { name: 'Local', exact: true })).toHaveCount(0);
   expect(cloud.device.requests.some(request => request.method === 'fs.create_unnamed_workspace')).toBe(false);

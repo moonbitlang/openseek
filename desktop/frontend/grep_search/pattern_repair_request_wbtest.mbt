@@ -3,6 +3,7 @@ test "pattern repair carries model and thinking through the request codec" {
   let input : Input = {
     owner: Host({ channel: @interop.ChannelId::Local, session: "repair", }),
     cloud_access: None,
+    model_host: None,
     root: Some(@common.Uri::parse("file:///work")),
     model: "glm-5.3",
     thinking: Some(ThinkingMax),
@@ -31,6 +32,7 @@ test "repair completion is pure, ignores stale replies, and preserves outcomes" 
   let input : Input = {
     owner: Host({ channel: @interop.ChannelId::Local, session: "repair", }),
     cloud_access: None,
+    model_host: None,
     root: Some(@common.Uri::parse("file:///work")),
     model: "glm-5.3",
     thinking: None,
