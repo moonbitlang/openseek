@@ -179,6 +179,9 @@ fn engine_extra_env(config : AppConfig) -> Map[String, String] {
   if config.retry_backoff_ms is Some(backoff_ms) {
     env["OPENSEEK_RETRY_BACKOFF_MS"] = backoff_ms.to_string()
   }
+  if config.reasoning_effort is Some(effort) {
+    env["OPENSEEK_REASONING_EFFORT"] = effort
+  }
   env
 }
 
@@ -1046,6 +1049,7 @@ fn drain_test_state() -> State {
     retry_attempts: None,
     retry_backoff_ms: None,
     thinking: Max,
+    reasoning_effort: None,
     session_id: SessionId("test"),
     session_root: ".openseek",
     system_prompt_file: None,

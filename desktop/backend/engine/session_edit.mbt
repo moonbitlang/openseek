@@ -54,6 +54,7 @@ pub async fn edit_session(
     images: payload.images,
     model: Some(payload.model),
     thinking: payload.thinking,
+    reasoning_effort: payload.reasoning_effort,
     approval: payload.approval,
     max_steps: payload.max_steps,
     submission_id: Some(submission_id),

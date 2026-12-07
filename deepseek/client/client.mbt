@@ -111,7 +111,7 @@ fn supports_image_route(model : @deepseek.Model, api_url : String) -> Bool {
 /// Whether this client permits image content under the same policy as encoding.
 pub fn Client::supports_image_input(self : Client) -> Bool {
   match self.auth {
-    OpenAIOAuth(supports_images~, ..) => supports_images
+    OpenAIOAuth(supports_images~, ..) => supports_images.unwrap_or(false)
     StaticApiKey(_) => supports_image_route(self.model, self.api_url)
   }
 }
@@ -132,7 +132,7 @@ pub(all) enum AuthSource {
   OpenAIOAuth(
     store_path~ : String,
     config~ : @openai_oauth.Config,
-    supports_images~ : Bool,
+    supports_images~ : Bool?,
   )
 }
 
@@ -144,6 +144,7 @@ pub struct Client {
   model : @deepseek.Model
   api_url : String
   thinking : @deepseek.ThinkingMode
+  reasoning_effort : String?
   retry_attempts : Int32
   retry_backoff_ms : Int32
   idle_timeout_ms : Int32
@@ -183,6 +184,7 @@ pub fn Client::Client(
   model~ : @deepseek.Model = default_model,
   api_url? : String,
   thinking~ : @deepseek.ThinkingMode = No,
+  reasoning_effort? : String,
   retry_attempts~ : Int32 = 5,
   retry_backoff_ms~ : Int32 = 500,
   idle_timeout_ms~ : Int32 = 120_000,
@@ -200,11 +202,16 @@ pub fn Client::Client(
         OpenAIOAuth(..) => @openai_oauth.DefaultResponsesUrl
       }
   }
+  let normalized_effort = match reasoning_effort {
+    Some(value) if !value.is_blank() => Some(value.trim().to_lower().to_owned())
+    _ => None
+  }
   {
     auth: resolved_auth,
     model,
     api_url: resolved_api_url,
     thinking,
+    reasoning_effort: normalized_effort,
     retry_attempts,
     retry_backoff_ms,
     idle_timeout_ms,
@@ -559,13 +566,35 @@ async fn Client::chat_stream_attempt(
 ///|
 fn resolve_responses_reasoning_effort(
   thinking : @deepseek.ThinkingMode,
+  explicit_effort : String?,
   model_info : @openai_oauth.ModelInfo?,
 ) -> String? {
+  if explicit_effort is Some(raw) && !raw.is_blank() {
+    let effort = raw.trim().to_lower().to_owned()
+    return match model_info {
+      Some(info) => {
+        let supported = info.supported_reasoning_levels
+        if supported.is_empty() {
+          None
+        } else if supported.contains(effort) {
+          Some(effort)
+        } else if info.default_reasoning_level is Some(def) &&
+          !def.is_blank() &&
+          supported.contains(def) {
+          Some(def)
+        } else {
+          Some(supported[0])
+        }
+      }
+      None => Some(effort)
+    }
+  }
   match model_info {
     None =>
       match thinking {
         No => None
-        High | Max => Some("high")
+        High => Some("high")
+        Max => Some("max")
       }
     Some(info) => {
       let supported = info.supported_reasoning_levels
@@ -592,7 +621,9 @@ fn resolve_responses_reasoning_effort(
             Some(supported[supported.length() - 1])
           }
         Max =>
-          if supported.contains("xhigh") {
+          if supported.contains("max") {
+            Some("max")
+          } else if supported.contains("xhigh") {
             Some("xhigh")
           } else if supported.contains("high") {
             Some("high")
@@ -666,13 +697,13 @@ async fn Client::chat_openai_oauth(
   self : Client,
   store_path~ : String,
   config~ : @openai_oauth.Config,
-  supports_images~ : Bool,
+  supports_images~ : Bool?,
   messages : Array[@deepseek.ChatMessage],
   tools~ : Array[@deepseek.ToolDefinition],
   response_format? : @deepseek.ResponseFormat,
   stream? : StreamHandler,
 ) -> @deepseek.ChatResponse {
-  if !supports_images &&
+  if supports_images == Some(false) &&
     messages.any(message => {
       message.content.0.any(part => part is (ImageUrl(_) | File(_)))
     }) {
@@ -687,6 +718,7 @@ async fn Client::chat_openai_oauth(
   )
   let reasoning_effort = resolve_responses_reasoning_effort(
     self.thinking,
+    self.reasoning_effort,
     model_info,
   )
   let body = @deepseek.encode_responses_request(

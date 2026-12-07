@@ -208,16 +208,8 @@ fn Model::supports_reasoning_for(
   channel : @interop.ChannelId,
   engine_model : @deepseek.Model,
 ) -> Bool {
-  let provider = self
-    .device_state(channel)
-    .bind(dev => dev.host_settings.current)
-    .map_or(Deepseek, settings => settings.endpoint.provider)
-  if provider is OpenAIOAuth {
-    let models = match self.device_state(channel) {
-      Some(dev) => dev.openai_oauth.models
-      None => []
-    }
-    match find_openai_oauth_model(models, engine_model) {
+  if self.provider_for(channel) is OpenAIOAuth {
+    match self.openai_oauth_model_for(channel, engine_model) {
       Some(entry) => !entry.supported_reasoning_levels.is_empty()
       None => false
     }
@@ -233,6 +225,11 @@ fn Model::thinking_for(
   engine_model : @deepseek.Model,
   reasoning : @protocol.Thinking,
 ) -> @protocol.Thinking? {
+  // OpenAI OAuth carries its model-native `reasoning_effort` string instead of
+  // DeepSeek's 3-tier `Thinking` enum.
+  if self.provider_for(channel) is OpenAIOAuth {
+    return None
+  }
   if self.supports_reasoning_for(channel, engine_model) {
     Some(reasoning)
   } else {
@@ -241,7 +238,59 @@ fn Model::thinking_for(
 }
 
 ///|
+fn reasoning_effort_title_prefix(locale : @i18n.Locale) -> String {
+  match locale {
+    SimplifiedChinese => "推理强度："
+    TraditionalChinese => "推理強度："
+    Japanese => "推論の強度："
+    English => "Reasoning effort: "
+    Spanish => "Esfuerzo de razonamiento: "
+  }
+}
+
+///|
+fn openai_reasoning_effort_label(
+  effort : String,
+  locale~ : @i18n.Locale,
+) -> String {
+  match (effort.trim().to_lower(), locale) {
+    ("none", SimplifiedChinese) => "关闭"
+    ("none", TraditionalChinese) => "關閉"
+    ("none", Japanese) => "オフ"
+    ("none", English) => "None"
+    ("none", Spanish) => "Ninguno"
+    ("minimal", SimplifiedChinese) => "极低"
+    ("minimal", TraditionalChinese) => "極低"
+    ("minimal", Japanese) => "最小"
+    ("minimal", English) => "Minimal"
+    ("minimal", Spanish) => "Mínimo"
+    ("low", SimplifiedChinese | TraditionalChinese | Japanese) => "低"
+    ("low", English) => "Low"
+    ("low", Spanish) => "Bajo"
+    ("medium", SimplifiedChinese | TraditionalChinese | Japanese) => "中"
+    ("medium", English) => "Medium"
+    ("medium", Spanish) => "Medio"
+    ("high", SimplifiedChinese | TraditionalChinese | Japanese) => "高"
+    ("high", English) => "High"
+    ("high", Spanish) => "Alto"
+    ("xhigh", SimplifiedChinese) => "极高"
+    ("xhigh", TraditionalChinese) => "極高"
+    ("xhigh", Japanese) => "特高"
+    ("xhigh", English) => "Extra High"
+    ("xhigh", Spanish) => "Muy alto"
+    ("max", SimplifiedChinese | TraditionalChinese) => "最高"
+    ("max", Japanese) => "最大"
+    ("max", English) => "Max"
+    ("max", Spanish) => "Máximo"
+    ("ultra", _) => "Ultra"
+    _ => effort
+  }
+}
+
+///|
 /// OpenSeek's reasoning chip offers only the values its request format defines.
+/// For OpenAI OAuth, the chip renders the selected live model's own advertised
+/// `supported_reasoning_levels` and defaults to its `default_reasoning_level`.
 /// An unknown model may be a provider such as Kimi, so hiding the chip there is
 /// safer than sending a setting that provider deliberately ignores. GLM 5.3
 /// cannot disable thinking — the engine maps `no` to GLM's lowest supported
@@ -250,6 +299,27 @@ fn Model::openseek_reasoning_chip(
   self : Model,
   conv : Conversation,
 ) -> @composer.ReasoningSelect? {
+  if self.provider_for(conv.device) is OpenAIOAuth {
+    guard self.openai_oauth_model_for(conv.device, conv.engine_model)
+      is Some(entry) &&
+      self.conversation_openai_reasoning(conv) is Some(selected) else {
+      return None
+    }
+    let options : Array[@composer.ModelOption] = entry.supported_reasoning_levels.map(level => {
+        value: level,
+        label: openai_reasoning_effort_label(level, locale=self.locale),
+      },
+    )
+    return Some({
+      id: "openseek-reasoning-picker",
+      options,
+      selected,
+      disabled: false,
+      open: self.select_menu is Some(OpenSeekReasoningMenu),
+      title: reasoning_effort_title_prefix(self.locale) +
+      openai_reasoning_effort_label(selected, locale=self.locale),
+    })
+  }
   guard self.supports_reasoning_for(conv.device, conv.engine_model) else {
     return None
   }
@@ -292,13 +362,7 @@ fn openseek_reasoning_control(
     selected: reasoning.wire(),
     disabled,
     open,
-    title: (match locale {
-      SimplifiedChinese => "推理强度："
-      TraditionalChinese => "推理強度："
-      Japanese => "推論の強度："
-      English => "Reasoning effort: "
-      Spanish => "Esfuerzo de razonamiento: "
-    }) +
+    title: reasoning_effort_title_prefix(locale) +
     reasoning.label_for_model(locale~, model),
   }
 }

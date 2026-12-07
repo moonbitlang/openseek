@@ -6,6 +6,16 @@ pub fn explicitly_provided(matches : @argparse.Matches, name : String) -> Bool {
 }
 
 ///|
+/// Read the explicit model-native reasoning effort override (`--reasoning-effort`
+/// / `OPENSEEK_REASONING_EFFORT`), normalized to lowercase, or `None` when blank.
+pub fn reasoning_effort(matches : @argparse.Matches) -> String? {
+  match matches.values.get("reasoning-effort") {
+    Some([raw, ..]) if !raw.is_blank() => Some(raw.trim().to_lower().to_owned())
+    _ => None
+  }
+}
+
+///|
 /// Parse only the configured thinking mode without parsing `--model`.
 pub fn thinking_mode(
   matches : @argparse.Matches,
@@ -116,6 +126,10 @@ pub fn export_retry_overrides(matches : @argparse.Matches) -> Unit raise {
   match @cli.resolve_chat_provider(matches) {
     OpenAIOAuth => @env.set_env_var("OPENSEEK_PROVIDER", "openai_oauth")
     ApiKey => @env.unset_env_var("OPENSEEK_PROVIDER")
+  }
+  match reasoning_effort(matches) {
+    Some(effort) => @env.set_env_var("OPENSEEK_REASONING_EFFORT", effort)
+    None => ()
   }
 }
 

@@ -46,6 +46,7 @@ fn send_session_command(
         conv.engine_model,
         model.conversation_reasoning(conv),
       ),
+      reasoning_effort: model.conversation_openai_reasoning(conv),
       max_steps: parsed_max_steps(model.max_steps),
       workspace: Some(workspace.path),
       approval: Some(model.approval_for(conv.device, conv.session_id)),

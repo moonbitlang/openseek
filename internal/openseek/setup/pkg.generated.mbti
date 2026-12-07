@@ -49,6 +49,7 @@ pub fn workflow_launch(String) -> (String, Array[String])
 pub struct ResolvedChatRuntime {
   model : @deepseek.Model
   thinking : @deepseek.ThinkingMode
+  reasoning_effort : String?
   api_url : String?
   api_key : String
   auth : @client.AuthSource?

@@ -2003,6 +2003,7 @@ pub(all) struct SessionCommandSettings {
   session : String
   model : String?
   thinking : Thinking?
+  reasoning_effort : String?
   approval : OpenSeekApproval?
   max_steps : Int32?
   workspace : String?
@@ -2082,6 +2083,7 @@ pub(all) struct SessionEditPayload {
   images : Array[String]
   attachment_paths : Array[String]
   thinking : Thinking?
+  reasoning_effort : String?
   approval : OpenSeekApproval?
   max_steps : Int32?
 }
@@ -2657,6 +2659,7 @@ pub(all) struct StartPayload {
   submission_id : String?
   model : String?
   thinking : Thinking?
+  reasoning_effort : String?
   approval : OpenSeekApproval?
   max_steps : Int32?
   session : String

@@ -47,6 +47,10 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
         "context_window": 500000,
         "visibility": "list",
         "priority": 1,
+        "default_reasoning_level": "low",
+        "supported_reasoning_levels": [
+          "low", "medium", "high", "xhigh", "max", "ultra",
+        ],
         "input_modalities": ["text", "image"],
       },
       {
@@ -64,10 +68,11 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
   // No --model -> picks first visible model dynamically with its live context_window.
   let auto = resolve_chat_runtime(run_matches, None)
   assert_eq(auto.model, Custom("gpt-6.2-sol", context_window=500_000))
+  assert_eq(auto.reasoning_effort, Some("low"))
   assert_eq(auto.api_key, "")
   assert_eq(auto.api_url, None)
   assert_true(
-    auto.auth is Some(OpenAIOAuth(store_path=p, supports_images=true, ..)) &&
+    auto.auth is Some(OpenAIOAuth(store_path=p, supports_images=Some(true), ..)) &&
     p == store_path,
   )
 
@@ -85,7 +90,9 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
   }
   let explicit = resolve_chat_runtime(explicit_matches, None)
   assert_eq(explicit.model, Custom("gpt-6.1-terra", context_window=350_000))
-  assert_true(explicit.auth is Some(OpenAIOAuth(supports_images=false, ..)))
+  assert_true(
+    explicit.auth is Some(OpenAIOAuth(supports_images=Some(false), ..)),
+  )
 
   // Ambient OPENSEEK_API_URL and non-OpenAI OPENSEEK_MODEL are ignored;
   // explicit --api-url is rejected so OAuth tokens never leak to arbitrary URLs.
@@ -181,4 +188,65 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
   assert_eq(switched.model, Deepseek(V4Flash))
   assert_eq(switched.api_key, "sk-test")
   assert_true(switched.auth is None)
+
+  // Explicit --reasoning-effort wins over default; CLI --thinking beats ambient
+  // OPENSEEK_REASONING_EFFORT; OPENSEEK_REASONING_EFFORT beats ambient OPENSEEK_THINKING.
+  let parsed_effort = @argparse.parse(
+    @options.root_command(),
+    argv=[
+      "run", "--provider", "openai-oauth", "--reasoning-effort", "medium", "hello",
+    ],
+    env=Map([]),
+  )
+  guard parsed_effort.subcommand is Some(("run", effort_matches)) else {
+    fail("expected run subcommand")
+  }
+  assert_eq(
+    resolve_chat_runtime(effort_matches, None).reasoning_effort,
+    Some("medium"),
+  )
+
+  let parsed_cli_thinking = @argparse.parse(
+    @options.root_command(),
+    argv=["run", "--provider", "openai-oauth", "--thinking", "no", "hello"],
+    env={ "OPENSEEK_REASONING_EFFORT": "ultra" },
+  )
+  guard parsed_cli_thinking.subcommand is Some(("run", cli_thinking_matches)) else {
+    fail("expected run subcommand")
+  }
+  assert_eq(
+    resolve_chat_runtime(cli_thinking_matches, None).reasoning_effort,
+    None,
+  )
+
+  let parsed_desktop_env = @argparse.parse(
+    @options.root_command(),
+    argv=["run", "hello"],
+    env={
+      "OPENSEEK_PROVIDER": "openai_oauth",
+      "OPENSEEK_MODEL": "gpt-6.2-sol",
+      "OPENSEEK_THINKING": "high",
+      "OPENSEEK_REASONING_EFFORT": "low",
+    },
+  )
+  guard parsed_desktop_env.subcommand is Some(("run", desktop_env_matches)) else {
+    fail("expected run subcommand")
+  }
+  assert_eq(
+    resolve_chat_runtime(desktop_env_matches, None).reasoning_effort,
+    Some("low"),
+  )
+
+  // A missing catalog entry leaves image support unknown (`None`), not `Some(false)`.
+  let resumed_uncached = resolve_chat_runtime(
+    resume_matches,
+    Some({
+      model: Custom("gpt-uncached-future", context_window=400_000),
+      thinking: High,
+      provider: Some("openai_oauth"),
+    }),
+  )
+  assert_true(
+    resumed_uncached.auth is Some(OpenAIOAuth(supports_images=None, ..)),
+  )
 }

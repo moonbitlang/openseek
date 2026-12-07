@@ -687,6 +687,7 @@ pub async fn pattern_repair_environment(
   // defaults, including its kind-specific step limit.
   env.remove("OPENSEEK_MODEL")
   env.remove("OPENSEEK_THINKING")
+  env.remove("OPENSEEK_REASONING_EFFORT")
   env.remove("OPENSEEK_MAX_STEPS")
   Ready(env)
 }
@@ -1154,6 +1155,7 @@ async test "run config resolves the endpoint from the stored provider" {
       submission_id: None,
       model: None,
       thinking: None,
+      reasoning_effort: None,
       approval: None,
       max_steps: None,
       session: "s-settings-default",
@@ -1182,6 +1184,7 @@ async test "run config resolves the endpoint from the stored provider" {
       submission_id: None,
       model: None,
       thinking: None,
+      reasoning_effort: None,
       approval: None,
       max_steps: None,
       session: "s-settings-glm",
@@ -1207,6 +1210,7 @@ async test "run config resolves the endpoint from the stored provider" {
       submission_id: None,
       model: None,
       thinking: None,
+      reasoning_effort: None,
       approval: None,
       max_steps: None,
       session: "s-settings-custom",
@@ -1362,6 +1366,7 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
       submission_id: None,
       model: Some("deepseek-flash"),
       thinking: None,
+      reasoning_effort: None,
       approval: None,
       max_steps: None,
       session: "s-moonbit365-flash",
@@ -1375,6 +1380,7 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
       submission_id: None,
       model: Some("deepseek-v4-pro"),
       thinking: None,
+      reasoning_effort: None,
       approval: None,
       max_steps: None,
       session: "s-moonbit365-pro",
@@ -1399,6 +1405,7 @@ async test "a custom provider without a URL refuses to start" {
         submission_id: None,
         model: None,
         thinking: None,
+        reasoning_effort: None,
         approval: None,
         max_steps: None,
         session: "s-settings-missing-url",
@@ -1429,6 +1436,7 @@ async test "pattern repair uses provider credentials and leaves run options to a
     let previous = [
       "OPENSEEK_MODEL",
       "OPENSEEK_THINKING",
+      "OPENSEEK_REASONING_EFFORT",
       "OPENSEEK_MAX_STEPS",
       "OPENSEEK_CONTEXT_WINDOW",
       @deepseek.CustomApiKeyEnv,
@@ -1441,6 +1449,7 @@ async test "pattern repair uses provider credentials and leaves run options to a
     })
     @sys.set_env_var("OPENSEEK_MODEL", "deepseek-v4-pro")
     @sys.set_env_var("OPENSEEK_THINKING", "no")
+    @sys.set_env_var("OPENSEEK_REASONING_EFFORT", "ultra")
     @sys.set_env_var("OPENSEEK_MAX_STEPS", "4")
     @sys.set_env_var("OPENSEEK_CONTEXT_WINDOW", "4096")
     @sys.set_env_var(@deepseek.CustomApiKeyEnv, "ambient-custom-key")
@@ -1455,6 +1464,7 @@ async test "pattern repair uses provider credentials and leaves run options to a
         )
         assert_eq(env.get("OPENSEEK_MODEL"), None)
         assert_eq(env.get("OPENSEEK_THINKING"), None)
+        assert_eq(env.get("OPENSEEK_REASONING_EFFORT"), None)
         assert_eq(env.get("OPENSEEK_MAX_STEPS"), None)
         // A built-in model keeps the engine's table: a window the parent
         // shell exported must not leak into its run.

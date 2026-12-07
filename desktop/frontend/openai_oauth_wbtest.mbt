@@ -91,10 +91,17 @@ test "openai oauth provider dynamically lists live models, aligns fresh chats, a
   }
   assert_eq(conv.engine_model, Custom("gpt-6.2-sol", context_window=500_000))
   assert_eq(ready.selected_model_name(conv.engine_model), "GPT-6.2-Sol")
-  assert_true(ready.openseek_reasoning_chip(conv) is Some(_))
+  guard ready.openseek_reasoning_chip(conv) is Some(chip) else {
+    fail("expected reasoning chip")
+  }
+  assert_eq(chip.selected, "high")
+  assert_eq(chip.options.map(option => option.value), [
+    "low", "medium", "high", "xhigh",
+  ])
+  assert_eq(ready.conversation_openai_reasoning(conv), Some("high"))
   assert_eq(
     ready.thinking_for(conv.device, conv.engine_model, ThinkingMax),
-    Some(ThinkingMax),
+    None,
   )
   assert_true(ready.composer_input().presentation.images_enabled)
 
@@ -455,4 +462,119 @@ test "openai oauth composer notices, setup modal lifecycle, and initial status f
   )
   assert_true(recovered.api_ready())
   assert_false(recovered.api_setup.is_open())
+}
+
+///|
+test "openai oauth reasoning chip uses per-model levels, defaults to default_reasoning_level, and reconciles across model switches" {
+  let dispatch = test_dispatch()
+  let (_, switched) = update(
+    dispatch,
+    ProviderChanged("openai_oauth"),
+    test_model(),
+  )
+  let catalog : Array[@protocol.OpenAIOAuthModelInfo] = [
+    {
+      slug: "gpt-6.2-sol",
+      display_name: "GPT-6.2-Sol",
+      description: Some("Flagship"),
+      context_window: Some(500_000),
+      default_reasoning_level: Some("low"),
+      supported_reasoning_levels: [
+        "low", "medium", "high", "xhigh", "max", "ultra",
+      ],
+      supports_images: true,
+    },
+    {
+      slug: "gpt-6-luna",
+      display_name: "GPT-6-Luna",
+      description: Some("Fast"),
+      context_window: Some(272_000),
+      default_reasoning_level: Some("medium"),
+      supported_reasoning_levels: ["low", "medium", "high", "xhigh", "max"],
+      supports_images: true,
+    },
+  ]
+  let live_status : @protocol.OpenAIOAuthStatusPayload = {
+    signed_in: true,
+    account_id: Some("acct-ui-effort"),
+    email: Some("dev@example.com"),
+    plan_type: Some("pro"),
+    login_in_progress: false,
+    authorize_url: None,
+    loopback_listening: false,
+    models: catalog,
+    models_error: None,
+    last_error: None,
+  }
+  let (_, with_oauth) = update_dev(
+    dispatch,
+    OpenAIOAuthStatusLoaded(
+      live_status,
+      connection_generation=None,
+      request_generation=None,
+    ),
+    switched,
+  )
+  let (_, ready) = update_dev(
+    dispatch,
+    HostSettingsApplied(openai_oauth_settings(), connection_generation=0),
+    with_oauth,
+  )
+  guard ready.active_conversation() is Some(conv) else {
+    fail("expected active conversation")
+  }
+  // Defaults to gpt-6.2-sol's own default ("low"), NOT DeepSeek's ThinkingHigh.
+  guard ready.openseek_reasoning_chip(conv) is Some(initial_chip) else {
+    fail("expected reasoning chip")
+  }
+  assert_eq(initial_chip.selected, "low")
+  assert_eq(initial_chip.options.map(o => o.value), [
+    "low", "medium", "high", "xhigh", "max", "ultra",
+  ])
+  let initial_payload = start_payload(
+    "hello",
+    conv.engine_model,
+    ready.conversation_reasoning(conv),
+    ready.max_steps,
+    conv.session_id,
+    "sub-1",
+    workspace=conv.project(),
+    approval=ApprovalAsk,
+    supports_reasoning=false,
+    reasoning_effort?=ready.conversation_openai_reasoning(conv),
+  )
+  assert_eq(initial_payload.thinking, None)
+  assert_eq(initial_payload.reasoning_effort, Some("low"))
+
+  // Picking "ultra" in a new chat updates openai_oauth_reasoning without
+  // mutating DeepSeek's openseek_reasoning.
+  let identity = ready.composer_input().identity
+  let (_, picked_ultra) = update(
+    dispatch,
+    ComposerAction(@composer.ReasoningSelected(identity~, value="ultra")),
+    ready,
+  )
+  assert_eq(picked_ultra.openai_oauth_reasoning, Some("ultra"))
+  assert_true(picked_ultra.openseek_reasoning is ThinkingHigh)
+  assert_eq(
+    picked_ultra.conversation_openai_reasoning(picked_ultra.active()),
+    Some("ultra"),
+  )
+
+  // Switching to gpt-6-luna (no "ultra") falls back to gpt-6-luna's default ("medium").
+  let (_, on_luna) = update(
+    dispatch,
+    ModelPicked("openseek:gpt-6-luna"),
+    picked_ultra,
+  )
+  guard on_luna.active_conversation() is Some(luna_conv) else {
+    fail("expected active conversation")
+  }
+  guard on_luna.openseek_reasoning_chip(luna_conv) is Some(luna_chip) else {
+    fail("expected luna reasoning chip")
+  }
+  assert_eq(luna_chip.selected, "medium")
+  assert_eq(luna_chip.options.map(o => o.value), [
+    "low", "medium", "high", "xhigh", "max",
+  ])
 }

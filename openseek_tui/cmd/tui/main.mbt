@@ -317,6 +317,11 @@ fn parse_config(
     // Parsed eagerly so a typo fails at launch with a CLI error instead of
     // inside the first turn's engine run.
     thinking: @deepseek.ThinkingMode::parse(thinking_input),
+    reasoning_effort: match matches.values.get("reasoning-effort") {
+      Some([raw, ..]) if !raw.is_blank() =>
+        Some(raw.trim().to_lower().to_owned())
+      _ => None
+    },
     session_id: match explicit_session {
       Some(id) => id
       None => generated_session_id(@env.now().reinterpret_as_int64())
@@ -1233,6 +1238,18 @@ test "cli openai-oauth strips ambient OPENSEEK_MODEL and OPENSEEK_API_URL and re
   assert_eq(child_env.get("OPENSEEK_PROVIDER"), Some("openai_oauth"))
   assert_eq(child_env.get("OPENSEEK_MODEL"), None)
   assert_eq(child_env.get("OPENSEEK_API_URL"), None)
+  assert_eq(child_env.get("OPENSEEK_REASONING_EFFORT"), None)
+
+  let effort_parsed = cli_command().parse(
+    argv=["--provider", "openai-oauth", "--reasoning-effort", "Low"],
+    env={},
+  )
+  let effort_config = parse_config(effort_parsed)
+  assert_eq(effort_config.reasoning_effort, Some("low"))
+  assert_eq(
+    engine_env(effort_config, {}).get("OPENSEEK_REASONING_EFFORT"),
+    Some("low"),
+  )
 
   // Resuming a recorded openai_oauth session without --provider inherits OpenAIOAuth
   // even without DEEPSEEK set and keeps the recorded model for status display.
