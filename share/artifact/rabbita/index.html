@@ -5,23 +5,23 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Parallel speedup</title>
   <style>
-    :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+    :root { color-scheme: light dark; font: 14px/1.5 var(--host-font-sans, system-ui, sans-serif); }
     :root[data-theme="light"] { color-scheme: light; }
     :root[data-theme="dark"] { color-scheme: dark; }
     * { box-sizing: border-box; }
-    body { margin: 0; color: light-dark(#1f2937, #e5e7eb); background: transparent; }
+    body { margin: 0; color: var(--host-fg, light-dark(#191919, #f1f1f1)); background: transparent; }
     .answer { max-width: 48rem; padding: 1rem; }
     h2 { margin: 0 0 1rem; font-size: 1.15rem; }
     .controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: 1rem; }
     label { display: block; }
-    input { width: 100%; margin: .5rem 0; accent-color: #6366f1; }
+    input { width: 100%; margin: .5rem 0; accent-color: var(--host-accent, light-dark(#315fe5, #257ddf)); }
     output { display: block; margin: 1rem 0; font-size: 2rem; font-weight: 650; }
     .composition { display: flex; height: 1.25rem; overflow: hidden; border-radius: .3rem; }
-    .serial { background: #d97706; }
-    .parallel { background: #6366f1; }
-    .legend { font-size: .9rem; }
-    button { padding: .35rem .8rem; color: inherit; background: transparent; border: 1px solid light-dark(#9ca3af,#6b7280); border-radius: .35rem; cursor: pointer; }
-    :focus-visible { outline: 2px solid #6366f1; outline-offset: 3px; }
+    .serial { background: var(--host-warning, #d97706); }
+    .parallel { background: var(--host-accent, light-dark(#315fe5, #257ddf)); }
+    .legend { font-size: .9rem; color: var(--host-muted, light-dark(#565d68, #969daa)); }
+    button { padding: .35rem .8rem; color: inherit; background: var(--host-surface, transparent); border: 1px solid var(--host-border, light-dark(#e5e5e5, #303030)); border-radius: var(--host-radius-sm, 8px); cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--host-accent, light-dark(#315fe5, #257ddf)); outline-offset: 2px; }
 /* MoonPlot 0.19.0 moonplot.css, Apache-2.0.
    https://github.com/moonbit-community/moonplot */
 /* Optional component styles. All rules are scoped to MoonPlot nodes. */

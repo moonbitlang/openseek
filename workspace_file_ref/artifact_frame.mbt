@@ -1,0 +1,135 @@
+///|
+/// Maximum auto-resized height (in CSS pixels) for an inline artifact iframe.
+/// Tall enough for multi-day planners and comparison tables to scroll naturally
+/// with the conversation while still bounding pathological layouts.
+pub const ArtifactFrameMaxHeight : Int32 = 16000
+
+///|
+const ARTIFACT_FRAME_POLICY : String = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+
+///|
+/// Shared base stylesheet injected into every inline artifact iframe before
+/// author styles. Mirrors MoonBit 365's light/dark semantic palette through
+/// `--host-*` custom properties so components blend naturally into the host
+/// transcript and follow live `data-theme` switches without reloading.
+const ARTIFACT_FRAME_THEME_STYLE : String = "<style>:root{color-scheme:light dark;--host-bg:transparent;--host-canvas:light-dark(#ffffff,#191919);--host-surface:light-dark(#fafafa,#1f1f1f);--host-surface-subtle:light-dark(#f2f2f2,#252525);--host-fg:light-dark(#191919,#f1f1f1);--host-fg-secondary:light-dark(#3f444d,#a3a3a3);--host-muted:light-dark(#565d68,#969daa);--host-border:light-dark(#e5e5e5,#303030);--host-accent:light-dark(#315fe5,#257ddf);--host-accent-soft:light-dark(#eef2fe,#1e2740);--host-accent-border:light-dark(#d6e0fd,#2f3e63);--host-on-accent:#ffffff;--host-success:light-dark(#176b46,#3fd089);--host-danger:light-dark(#c0453b,#ff8a80);--host-warning:light-dark(#875a16,#e3b341);--host-radius:12px;--host-radius-sm:8px;--host-font-sans:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",\"Segoe UI\",sans-serif;--host-font-mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,\"Liberation Mono\",\"Courier New\",monospace}:root[data-theme=\"light\"]{color-scheme:light}:root[data-theme=\"dark\"]{color-scheme:dark}html{height:auto!important;min-height:0!important;background:transparent}body{background:transparent;color:var(--host-fg);font-family:var(--host-font-sans)}</style>"
+
+///|
+/// Runs inside the frame after the artifact to report natural flow height
+/// (growing and shrinking with dynamic content) and surface uncaught script
+/// errors instead of failing silently.
+let artifact_frame_resize : String =
+  #|const MAX_HEIGHT = 16000;
+  #|const measure = () => {
+  #|  const root = document.documentElement;
+  #|  const body = document.body;
+  #|  if (!root || !body) return 420;
+  #|  const bodyStyle = getComputedStyle(body);
+  #|  const padBottom = parseFloat(bodyStyle.paddingBottom) || 0;
+  #|  const borderBottom = parseFloat(bodyStyle.borderBottomWidth) || 0;
+  #|  const marginBottom = parseFloat(bodyStyle.marginBottom) || 0;
+  #|  const rootRect = root.getBoundingClientRect();
+  #|  let maxBottom = 0;
+  #|  for (const child of body.children) {
+  #|    if (child.tagName === "SCRIPT" || child.tagName === "STYLE") continue;
+  #|    const style = getComputedStyle(child);
+  #|    if (style.display === "none") continue;
+  #|    const rect = child.getBoundingClientRect();
+  #|    if (rect.height <= 0 && rect.width <= 0) continue;
+  #|    const childMb = parseFloat(style.marginBottom) || 0;
+  #|    maxBottom = Math.max(maxBottom, rect.bottom + childMb);
+  #|  }
+  #|  const childrenHeight = maxBottom > 0
+  #|    ? maxBottom - rootRect.top + padBottom + borderBottom + marginBottom
+  #|    : 0;
+  #|  const height = Math.max(rootRect.height, childrenHeight);
+  #|  return Number.isFinite(height) && height > 0 ? Math.ceil(height) : 420;
+  #|};
+  #|let lastSent = 0;
+  #|let pending = 0;
+  #|const sendNow = () => {
+  #|  pending = 0;
+  #|  const height = measure();
+  #|  if (document.documentElement) {
+  #|    document.documentElement.style.overflowY = height > MAX_HEIGHT ? "auto" : "hidden";
+  #|  }
+  #|  if (height === lastSent) return;
+  #|  lastSent = height;
+  #|  parent.postMessage({ type: "openseek-artifact-height", height }, "*");
+  #|};
+  #|const schedule = () => {
+  #|  if (!pending) pending = requestAnimationFrame(sendNow);
+  #|};
+  #|const showRuntimeError = message => {
+  #|  const body = document.body;
+  #|  if (!body || !message) return;
+  #|  let bar = document.getElementById("__openseek_artifact_error");
+  #|  if (!bar) {
+  #|    bar = document.createElement("div");
+  #|    bar.id = "__openseek_artifact_error";
+  #|    bar.setAttribute("role", "alert");
+  #|    bar.style.cssText = "margin:10px 0 0;padding:8px 10px;border-radius:var(--host-radius-sm,8px);border:1px solid color-mix(in srgb,var(--host-danger,#c0453b) 35%,transparent);background:color-mix(in srgb,var(--host-danger,#c0453b) 8%,transparent);color:var(--host-danger,#c0453b);font:12px/1.45 var(--host-font-mono,monospace);white-space:pre-wrap;overflow-wrap:anywhere";
+  #|    body.appendChild(bar);
+  #|  }
+  #|  bar.textContent = "Script error: " + String(message);
+  #|  schedule();
+  #|};
+  #|addEventListener("error", event => {
+  #|  showRuntimeError(event.message || event.error?.message || "Unexpected error");
+  #|});
+  #|addEventListener("unhandledrejection", event => {
+  #|  const reason = event.reason;
+  #|  showRuntimeError(reason instanceof Error ? reason.message : String(reason ?? "Unhandled rejection"));
+  #|});
+  #|const start = () => {
+  #|  if (!document.body) return;
+  #|  if (typeof ResizeObserver === "function") {
+  #|    const observer = new ResizeObserver(schedule);
+  #|    observer.observe(document.body);
+  #|    if (document.documentElement) observer.observe(document.documentElement);
+  #|  }
+  #|  if (typeof MutationObserver === "function") {
+  #|    new MutationObserver(schedule).observe(document.body, {
+  #|      childList: true,
+  #|      subtree: true,
+  #|      attributes: true,
+  #|      characterData: true,
+  #|    });
+  #|  }
+  #|  addEventListener("resize", schedule);
+  #|  document.fonts?.ready?.then(schedule).catch(() => {});
+  #|  sendNow();
+  #|};
+  #|if (document.readyState === "loading") {
+  #|  addEventListener("DOMContentLoaded", start, { once: true });
+  #|} else {
+  #|  start();
+  #|}
+  #|addEventListener("load", schedule);
+
+///|
+/// Strip an optional leading `<!doctype ...>` so the host's `<!doctype html>`
+/// stays first and keeps every embedded document in Standards Mode.
+fn strip_leading_doctype(content : String) -> String {
+  let without_bom = content.strip_prefix("\u{FEFF}").unwrap_or(content)
+  let trimmed = without_bom.trim_start()
+  if trimmed.to_lower().has_prefix("<!doctype") &&
+    trimmed.find(">") is Some(end) {
+    trimmed[end + 1:].to_owned()
+  } else {
+    without_bom.to_owned()
+  }
+}
+
+///|
+/// Wrap self-contained artifact HTML/SVG with strict CSP, host design tokens,
+/// the host-provided `bridge_script`, Standards Mode doctype, auto-resize, and
+/// runtime error reporting.
+pub fn artifact_srcdoc(content : String, bridge_script~ : String) -> String {
+  "<!doctype html>" +
+  "<meta http-equiv=\"Content-Security-Policy\" content=\"\{ARTIFACT_FRAME_POLICY}\"><meta name=\"referrer\" content=\"no-referrer\">" +
+  ARTIFACT_FRAME_THEME_STYLE +
+  "<script>(() => {\n\{bridge_script}\n})();</script>" +
+  strip_leading_doctype(content) +
+  "<script>(() => {\n\{artifact_frame_resize}\n})();</script>"
+}

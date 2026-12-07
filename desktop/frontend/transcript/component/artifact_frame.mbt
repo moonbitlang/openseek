@@ -1,13 +1,4 @@
 ///|
-const ARTIFACT_FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
-
-///|
-const ARTIFACT_FRAME_THEME_STYLE = "<style>:root[data-theme=\"light\"]{color-scheme:light}:root[data-theme=\"dark\"]{color-scheme:dark}html{height:auto!important;min-height:0!important;background:transparent}body{background:transparent}</style>"
-
-///|
-const ARTIFACT_FRAME_MAX_HEIGHT : Double = 16000.0
-
-///|
 fn artifact_theme(dark_mode : Bool) -> String {
   if dark_mode {
     "dark"
@@ -84,92 +75,6 @@ let artifact_frame_followup : String =
   #|};
 
 ///|
-/// Runs inside the frame after the artifact and reports its natural content
-/// height (growing and shrinking with dynamic content) so the embedded frame
-/// flows with the surrounding conversation without an inner scrollbar.
-let artifact_frame_resize : String =
-  #|const MAX_HEIGHT = 16000;
-  #|const measure = () => {
-  #|  const root = document.documentElement;
-  #|  const body = document.body;
-  #|  if (!root || !body) return 420;
-  #|  const bodyStyle = getComputedStyle(body);
-  #|  const padBottom = parseFloat(bodyStyle.paddingBottom) || 0;
-  #|  const borderBottom = parseFloat(bodyStyle.borderBottomWidth) || 0;
-  #|  const marginBottom = parseFloat(bodyStyle.marginBottom) || 0;
-  #|  const rootRect = root.getBoundingClientRect();
-  #|  let maxBottom = 0;
-  #|  for (const child of body.children) {
-  #|    if (child.tagName === "SCRIPT" || child.tagName === "STYLE") continue;
-  #|    const style = getComputedStyle(child);
-  #|    if (style.display === "none") continue;
-  #|    const rect = child.getBoundingClientRect();
-  #|    if (rect.height <= 0 && rect.width <= 0) continue;
-  #|    const childMb = parseFloat(style.marginBottom) || 0;
-  #|    maxBottom = Math.max(maxBottom, rect.bottom + childMb);
-  #|  }
-  #|  const childrenHeight = maxBottom > 0
-  #|    ? maxBottom - rootRect.top + padBottom + borderBottom + marginBottom
-  #|    : 0;
-  #|  const height = Math.max(rootRect.height, childrenHeight);
-  #|  return Number.isFinite(height) && height > 0 ? Math.ceil(height) : 420;
-  #|};
-  #|let lastSent = 0;
-  #|let pending = 0;
-  #|const sendNow = () => {
-  #|  pending = 0;
-  #|  const height = measure();
-  #|  if (document.documentElement) {
-  #|    document.documentElement.style.overflowY = height > MAX_HEIGHT ? "auto" : "hidden";
-  #|  }
-  #|  if (height === lastSent) return;
-  #|  lastSent = height;
-  #|  parent.postMessage({ type: "openseek-artifact-height", height }, "*");
-  #|};
-  #|const schedule = () => {
-  #|  if (!pending) pending = requestAnimationFrame(sendNow);
-  #|};
-  #|const start = () => {
-  #|  if (!document.body) return;
-  #|  if (typeof ResizeObserver === "function") {
-  #|    const observer = new ResizeObserver(schedule);
-  #|    observer.observe(document.body);
-  #|    if (document.documentElement) observer.observe(document.documentElement);
-  #|  }
-  #|  if (typeof MutationObserver === "function") {
-  #|    new MutationObserver(schedule).observe(document.body, {
-  #|      childList: true,
-  #|      subtree: true,
-  #|      attributes: true,
-  #|      characterData: true,
-  #|    });
-  #|  }
-  #|  addEventListener("resize", schedule);
-  #|  document.fonts?.ready?.then(schedule).catch(() => {});
-  #|  sendNow();
-  #|};
-  #|if (document.readyState === "loading") {
-  #|  addEventListener("DOMContentLoaded", start, { once: true });
-  #|} else {
-  #|  start();
-  #|}
-  #|addEventListener("load", schedule);
-
-///|
-/// Strip an optional leading `<!doctype ...>` so the host's `<!doctype html>`
-/// stays first and keeps every embedded document in Standards Mode.
-fn strip_leading_doctype(content : String) -> String {
-  let without_bom = content.strip_prefix("\u{FEFF}").unwrap_or(content)
-  let trimmed = without_bom.trim_start()
-  if trimmed.to_lower().has_prefix("<!doctype") &&
-    trimmed.find(">") is Some(end) {
-    trimmed[end + 1:].to_owned()
-  } else {
-    without_bom.to_owned()
-  }
-}
-
-///|
 fn artifact_srcdoc(
   content : String,
   token : String,
@@ -181,12 +86,8 @@ fn artifact_srcdoc(
   let initial_theme = Json::string(theme).stringify()
   let initial_locale = Json::string(locale).stringify()
   let followup = if followup_enabled { artifact_frame_followup } else { "" }
-  "<!doctype html>" +
-  "<meta http-equiv=\"Content-Security-Policy\" content=\"\{ARTIFACT_FRAME_POLICY}\"><meta name=\"referrer\" content=\"no-referrer\">" +
-  ARTIFACT_FRAME_THEME_STYLE +
-  "<script>(() => {\nconst token = \{token};\nconst initialTheme = \{initial_theme};\nconst initialLocale = \{initial_locale};\n\{artifact_frame_bridge}\n\{followup}\n})();</script>" +
-  strip_leading_doctype(content) +
-  "<script>(() => {\n\{artifact_frame_resize}\n})();</script>"
+  let bridge_script = "const token = \{token};\nconst initialTheme = \{initial_theme};\nconst initialLocale = \{initial_locale};\n\{artifact_frame_bridge}\n\{followup}"
+  @workspace_file_ref.artifact_srcdoc(content, bridge_script~)
 }
 
 ///|
@@ -260,14 +161,23 @@ fn settle_artifact_frames(
       frame.remove_attribute("data-artifact-theme")
       frame.remove_attribute("data-artifact-locale")
       set_display(frame, "none")
+      if frame.to_html_element() is Some(element) {
+        let style = element.get_style()
+        style.set_property("height", "1px")
+        style.set_property("opacity", "0")
+      }
       if button is Some(button) {
         set_display(button, "none")
       }
     }
     let fallback = node.query_selector("[data-artifact-fallback]")
-    let show_fallback = () => {
-      if fallback is Some(fallback) && is_hidden(fallback) {
-        set_display(fallback, "")
+    let error_note = node.query_selector("[data-artifact-error]")
+    let hide_fallback = () => {
+      if fallback is Some(fallback) && !is_hidden(fallback) {
+        set_display(fallback, "none")
+      }
+      if error_note is Some(note) && !is_hidden(note) {
+        set_display(note, "none")
       }
     }
     match state {
@@ -279,6 +189,11 @@ fn settle_artifact_frames(
         if button is Some(button) {
           set_display(button, "none")
         }
+        if frame.to_html_element() is Some(element) {
+          let style = element.get_style()
+          style.set_property("height", "1px")
+          style.set_property("opacity", "0")
+        }
         frame.set_attribute(
           "srcdoc",
           artifact_srcdoc(content, token, followup_enabled~, theme~, locale~),
@@ -286,17 +201,23 @@ fn settle_artifact_frames(
         frame.set_attribute("data-artifact-loaded", owner)
         frame.set_attribute("data-artifact-reference", reference)
         set_display(frame, "block")
-        if fallback is Some(fallback) {
-          set_display(fallback, "none")
-        }
+        hide_fallback()
       }
       FailedArtifact(error) => {
         if node.get_attribute("title") != Some(error) {
           node.set_attribute("title", error)
         }
-        show_fallback()
+        if fallback is Some(fallback) && is_hidden(fallback) {
+          set_display(fallback, "")
+        }
+        if error_note is Some(note) {
+          set_text_content(note, error)
+          if is_hidden(note) {
+            set_display(note, "")
+          }
+        }
       }
-      LoadingArtifact => show_fallback()
+      LoadingArtifact => hide_fallback()
     }
   }
 }
@@ -337,7 +258,13 @@ fn ArtifactFrameMessage::decode(data : @js.Value) -> ArtifactFrameMessage? {
     Some("openseek-artifact-height") =>
       number("height").map(height => {
         ArtifactHeight(
-          height.ceil().clamp(min=64.0, max=ARTIFACT_FRAME_MAX_HEIGHT).to_int(),
+          height
+          .ceil()
+          .clamp(
+            min=64.0,
+            max=@workspace_file_ref.ArtifactFrameMaxHeight.to_double(),
+          )
+          .to_int(),
         )
       })
     Some("openseek-artifact-state") => {
@@ -414,10 +341,18 @@ fn artifact_frame_listener(
     match message {
       ArtifactHeight(height) => {
         let height = "\{height}px"
-        if frame.to_html_element() is Some(frame) &&
-          frame.get_style().get_property_value("height") != height {
-          frame.get_style().set_property("height", height)
-          changed()
+        if frame.to_html_element() is Some(frame) {
+          let style = frame.get_style()
+          let height_changed = style.get_property_value("height") != height
+          if height_changed {
+            style.set_property("height", height)
+          }
+          if style.get_property_value("opacity") != "1" {
+            style.set_property("opacity", "1")
+          }
+          if height_changed {
+            changed()
+          }
         }
       }
       ArtifactState(token~, payload~) => {
@@ -507,4 +442,10 @@ extern "js" fn post_context_to_frame(
   #|    { type: "openseek-artifact-context", version: 2, token, theme, locale },
   #|    "*",
   #|  );
+  #|}
+
+///|
+extern "js" fn set_text_content(element : @dom.Element, text : String) -> Unit =
+  #|(element, text) => {
+  #|  if (element.textContent !== text) element.textContent = text;
   #|}

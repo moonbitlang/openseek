@@ -72,6 +72,8 @@ priv enum ShellMessage {
   NotNow
   DismissLabel
   CancelLabel
+  SendLabel
+  ArtifactFollowupDefaultTitle
   DeleteChatQuestion
   DeletePermanently
   NoEndpoint
@@ -543,6 +545,18 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, CancelLabel) => "取消"
     (TraditionalChinese, CancelLabel) => "取消"
     (Japanese, CancelLabel) => "キャンセル"
+    (English, SendLabel) => "Send"
+    (Spanish, SendLabel) => "Enviar"
+    (SimplifiedChinese, SendLabel) => "发送"
+    (TraditionalChinese, SendLabel) => "傳送"
+    (Japanese, SendLabel) => "送信"
+    (English, ArtifactFollowupDefaultTitle) => "Send follow-up?"
+    (Spanish, ArtifactFollowupDefaultTitle) =>
+      "¿Enviar pregunta de seguimiento?"
+    (SimplifiedChinese, ArtifactFollowupDefaultTitle) => "发送追问？"
+    (TraditionalChinese, ArtifactFollowupDefaultTitle) => "傳送追問？"
+    (Japanese, ArtifactFollowupDefaultTitle) =>
+      "追加の質問を送信しますか？"
     (English, DeleteChatQuestion) => "Permanently delete this chat?"
     (Spanish, DeleteChatQuestion) =>
       "¿Eliminar esta conversación de forma permanente?"

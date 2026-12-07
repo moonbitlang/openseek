@@ -103,6 +103,7 @@ test('non-HTML and oversized artifact cards resolve their owning file without ex
     : next());
   await app.install(); await app.goto(); await app.openSession();
   await expect(page.getByRole('button', { name: 'Open large.html', exact: true })).toBeVisible();
+  await expect(page.getByText('File exceeds the 8 MiB preview limit', { exact: true })).toBeVisible();
   await expect(page.locator('.chat-artifact-frame')).toBeHidden();
   await page.getByRole('button', { name: 'Open revenue.csv', exact: true }).click();
   await expect.poll(() => app.requests.filter(request => request.method === 'host.open_path' || request.method === 'host.open_path_preview').length).toBeGreaterThan(0);
@@ -141,9 +142,30 @@ test('tall interactive artifacts expand beyond 2000px without an inner scrollbar
   const frame = page.frameLocator('#transcript .chat-artifact-frame');
   await expect(frame.locator('#toggle')).toBeVisible();
   expect(await frame.locator('body').evaluate(() => document.compatMode)).toBe('CSS1Compat');
+  expect(await frame.locator('body').evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--host-accent').trim())).not.toBe('');
   await expect.poll(async () => (await element.boundingBox())?.height ?? 0).toBeGreaterThan(2500);
   expect(await frame.locator('body').evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1)).toBe(true);
   await frame.locator('#toggle').click();
   await expect(frame.locator('#toggle')).toHaveText('Expand');
   await expect.poll(async () => (await element.boundingBox())?.height ?? 9999).toBeLessThan(500);
+});
+
+test('uncaught script errors inside an inline artifact surface visibly instead of failing silently', { tag: '@allow-pageerror' }, async ({ page }) => {
+  const broken = `<!doctype html><html><body><button id="boom" type="button">Break</button><script>
+    document.getElementById('boom').onclick = () => { throw new Error('boom from click'); };
+  </script></body></html>`;
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = history(fence('broken.html'));
+  app.onRpc('fs.read_file', request => ({
+    kind: 'content',
+    absolute: request.params.root + '/' + request.params.path,
+    content: broken,
+    sig: 'fixture',
+  }));
+  await app.install(); await app.goto(); await app.openSession();
+  const frame = page.frameLocator('#transcript .chat-artifact-frame');
+  await expect(frame.locator('#boom')).toBeVisible();
+  await expect(frame.getByRole('alert')).toHaveCount(0);
+  await frame.locator('#boom').click();
+  await expect(frame.getByRole('alert')).toContainText('boom from click');
 });

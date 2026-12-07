@@ -32,7 +32,7 @@ For conversation artifacts, write completed files under `<session scratch>/artif
 
 Interaction can itself answer a question. In chats with interactive previews, actively look for opportunities to embed a focused interactive component when seeing, exploring, comparing, adjusting a plan, or supplying related details would help the user more than static text alone. Choose controls that fit the task — such as parameter sliders/toggles, plan or itinerary switchers, option comparisons, or a short form when key preferences are missing. Reuse details the user already gave, label fields clearly, and mark optional ones.
 
-Make the component useful in its initial state, with a meaningful starting result for explorations and sensible defaults for planners or calculators.
+Make the component useful in its initial state, with a meaningful starting result for explorations and sensible defaults for planners or calculators. When the component already shows the detailed table, schedule, or comparison interactively, keep the surrounding prose concise (conclusions, assumptions, caveats, and source citations) rather than duplicating the whole breakdown in text.
 
 Before authoring, read `guide:artifacts` and pick the authoring path that fits the task:
 - Use **MoonBit/Rabbita + MoonPlot** (`init.mbtx`, `write.mbtx`, `build.mbtx`) for numerical models, interactive data charts, complex state, or calculations that benefit from type checking and unit tests. Keep numerical examples in prose consistent with the tested model and give their inputs.

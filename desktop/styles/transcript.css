@@ -1095,15 +1095,47 @@
 
 /* A fenced `openseek-file` reference. The same markup is usable as a button
    in the live transcript and as a static div in exported visualizations. */
+.msg-content.markdown .chat-artifact-file {
+  margin: 0.65em 0;
+}
+.msg-content.markdown .chat-artifact-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  transition: opacity 120ms ease;
+}
+.msg-content.markdown .chat-artifact-error {
+  margin: 4px 0 0;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-normal);
+  color: var(--color-danger);
+  overflow-wrap: anywhere;
+}
 .msg-content.markdown .chat-artifact-context {
-  margin: 0.35em 0 0.8em;
-  padding: 5px 10px;
+  display: inline-flex;
+  align-items: center;
+  margin: 8px 0 0;
+  padding: 5px 11px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface, 9px);
+  border-radius: var(--radius-control);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
-  font: inherit;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-control);
+  line-height: var(--line-height-normal);
   cursor: pointer;
+}
+.msg-content.markdown .chat-artifact-context:hover:not(:disabled) {
+  background-image: var(--hover-layer);
+}
+.msg-content.markdown .chat-artifact-context:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
+}
+.msg-content.markdown .chat-artifact-context:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .workspace-file-card {
   display: flex;

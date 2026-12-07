@@ -93,35 +93,19 @@ fn artifact_followup_contents(
 ) -> Array[@html.Html] {
   let locale = model.locale
   let title = if followup.title.is_empty() {
-    match locale {
-      SimplifiedChinese => "发送追问？"
-      TraditionalChinese => "傳送追問？"
-      Japanese => "追加の質問を送信しますか？"
-      Spanish => "¿Enviar pregunta de seguimiento?"
-      English => "Send follow-up?"
-    }
+    shell_text(locale, ArtifactFollowupDefaultTitle)
   } else {
     followup.title
   }
-  let send = match locale {
-    SimplifiedChinese => "发送"
-    TraditionalChinese => "傳送"
-    Japanese => "送信"
-    Spanish => "Enviar"
-    English => "Send"
-  }
   [
     @rui.dialog_header(@rui.dialog_title(id="artifact-followup-title", title)),
-    @html.div(
-      style=["white-space:pre-wrap", "overflow-wrap:anywhere"],
-      followup.prompt,
-    ),
+    @html.div(class="artifact-followup-prompt", followup.prompt),
     match followup.snapshot {
       Some(snapshot) =>
-        @html.details([
-          @html.summary(snapshot.title),
+        @html.details(class="artifact-followup-details", [
+          @html.summary(class="artifact-followup-summary", snapshot.title),
           @html.pre(
-            style=["white-space:pre-wrap", "overflow-wrap:anywhere"],
+            class="artifact-followup-pre",
             snapshot.state.stringify(indent=2),
           ),
         ])
@@ -138,7 +122,7 @@ fn artifact_followup_contents(
         on_click=dispatch(ArtifactFollowupConfirmed),
         disabled=model.artifact_followup_target(followup.slot) !=
           Some(followup.identity),
-        send,
+        shell_text(locale, SendLabel),
       ),
     ]),
   ]

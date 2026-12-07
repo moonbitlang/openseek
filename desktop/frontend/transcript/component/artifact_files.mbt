@@ -83,15 +83,25 @@ fn artifact_file_view(
       .data_set("artifact-owner", owner.key()),
     [
       @html.div(
+        style=["display:none"],
         attrs=@html.Attrs::build().data_set("artifact-fallback", ""),
-        card,
+        [
+          card,
+          @html.p(
+            class="chat-artifact-error",
+            style=["display:none"],
+            attrs=@html.Attrs::build().data_set("artifact-error", ""),
+            "",
+          ),
+        ],
       ),
       @html.iframe(
         class="chat-artifact-frame",
         title=file.name,
         sandbox="allow-scripts",
         style=[
-          "display:none", "width:100%", "height:420px", "border:0", "background:transparent",
+          "display:none", "width:100%", "height:1px", "border:0", "background:transparent",
+          "opacity:0",
         ],
         attrs=@html.Attrs::build().referrerpolicy("no-referrer"),
       ),
@@ -100,13 +110,7 @@ fn artifact_file_view(
         class="chat-artifact-context",
         style=["display:none"],
         disabled=owner.archived,
-        match locale {
-          SimplifiedChinese => "使用当前设置提问"
-          TraditionalChinese => "帶著目前設定提問"
-          Japanese => "現在の設定で質問する"
-          Spanish => "Preguntar con estos ajustes"
-          _ => "Ask with current settings"
-        },
+        ui(locale, AskWithCurrentSettings),
       ),
     ],
   )

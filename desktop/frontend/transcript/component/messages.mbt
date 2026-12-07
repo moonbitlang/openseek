@@ -47,6 +47,7 @@ priv enum UiMessage {
   ShellFailed
   ShellStopped
   ShellTruncated
+  AskWithCurrentSettings
 }
 
 ///|
@@ -294,5 +295,10 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, ShellTruncated) => "输出已截断"
     (TraditionalChinese, ShellTruncated) => "輸出已截斷"
     (Japanese, ShellTruncated) => "出力は切り詰められました"
+    (English, AskWithCurrentSettings) => "Ask with current settings"
+    (Spanish, AskWithCurrentSettings) => "Preguntar con estos ajustes"
+    (SimplifiedChinese, AskWithCurrentSettings) => "使用当前设置提问"
+    (TraditionalChinese, AskWithCurrentSettings) => "帶著目前設定提問"
+    (Japanese, AskWithCurrentSettings) => "現在の設定で質問する"
   }
 }

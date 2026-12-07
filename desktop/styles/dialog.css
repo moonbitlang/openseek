@@ -106,6 +106,43 @@ dialog.dialog-scroll-layout[open] {
   overflow: hidden;
 }
 
+.artifact-followup-prompt {
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-relaxed);
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.artifact-followup-details {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
+  padding: 8px 10px;
+}
+
+.artifact-followup-summary {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-control);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.artifact-followup-pre {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-inline);
+  background: var(--color-bg-content);
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow: auto;
+}
+
 @media (max-width: 600px) {
   dialog.dialog-size-large {
     --dialog-width: calc(100vw - 2rem);
