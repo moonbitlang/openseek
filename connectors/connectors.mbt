@@ -1,4 +1,17 @@
 ///|
+/// One skill source discovered by the host, in ascending precedence order
+/// (later sources override earlier ones when two skills declare the same MCP
+/// server name). When `stable_id_prefix` is present (for example a canonical
+/// plugin key `moonbitlang/typst@mooncakes`), connector IDs use
+/// `<stable_id_prefix>#<server>` instead of the physical `mcp.json` path so
+/// plugin version upgrades preserve connector IDs across in-flight OAuth flows.
+pub(all) struct SkillSource {
+  name : String
+  path : String
+  stable_id_prefix : String?
+}
+
+///|
 priv struct Entry {
   info : @types.ConnectorInfo
   resource : String
@@ -17,6 +30,7 @@ priv struct Attempt {
 struct Service {
   bundled : String?
   overrides : () -> String?
+  sources : (async () -> Array[SkillSource])?
   begin_browser : (async (
     @async.TaskGroup,
     String,
@@ -29,10 +43,13 @@ struct Service {
 }
 
 ///|
-/// Discover connectors in the bundled skills and optional host overrides.
+/// Discover connectors in the bundled skills and optional host overrides, or
+/// through a host-provided `sources` callback returning skill sources in
+/// ascending precedence order.
 pub fn Service::Service(
   bundled : String?,
   overrides~ : () -> String? = () => None,
+  sources? : async () -> Array[SkillSource],
   begin_browser? : async (
     @async.TaskGroup,
     String,
@@ -43,6 +60,7 @@ pub fn Service::Service(
   {
     bundled,
     overrides,
+    sources,
     begin_browser,
     attempts: Map([]),
     lock: Mutex(),
@@ -100,47 +118,97 @@ async fn begin_device(
 }
 
 ///|
-async fn Service::entries(self : Service) -> Array[Entry] {
-  let mut library = if self.bundled is Some(path) {
+async fn Service::skill_sources(self : Service) -> Array[SkillSource] {
+  if self.sources is Some(discover) {
+    return discover()
+  }
+  let bundled_skills = if self.bundled is Some(path) {
     @agent_skill.discover_skills(path)
   } else {
     []
   }
-  if (self.overrides)() is Some(path) {
-    library = @agent_skill.merge_skills(
-      library,
-      overrides=@agent_skill.discover_skills(path),
-    )
+  let override_skills = if (self.overrides)() is Some(path) {
+    @agent_skill.discover_skills(path)
+  } else {
+    []
   }
-  let result = []
+  let taken : Set[String] = Set(
+    [
+      for skill in override_skills => skill.name()
+    ],
+  )
+  let ordered : Array[SkillSource] = []
+  for skill in bundled_skills {
+    if !taken.contains(skill.name()) {
+      ordered.push({
+        name: skill.name(),
+        path: skill.path(),
+        stable_id_prefix: None,
+      })
+    }
+  }
+  for skill in override_skills {
+    ordered.push({
+      name: skill.name(),
+      path: skill.path(),
+      stable_id_prefix: None,
+    })
+  }
+  ordered
+}
+
+///|
+async fn Service::entries(self : Service) -> Array[Entry] {
+  let library = self.skill_sources()
+  let result : Array[Entry] = []
+  let server_positions : Map[String, Int32] = Map([])
+  fn record_server(name : String, entry : Entry) -> Unit {
+    match server_positions.get(name) {
+      Some(index) => result[index] = entry
+      None => {
+        server_positions[name] = result.length()
+        result.push(entry)
+      }
+    }
+  }
+
   for skill in library {
-    let skill_path = @path.Path(skill.path())
+    let skill_path = @path.Path(skill.path)
     guard skill_path.basename() == "SKILL.md" else { continue }
     let dir = skill_path.dirname().to_string()
     let path = skill_path.dirname().join(Path("mcp.json")).to_string()
+    let error_id = skill.stable_id_prefix.unwrap_or(path)
     let text = @fs.read_text(path) catch {
       @os_error.OsError(NotFound, ..) => continue
       error => {
         result.push(
-          error_entry(path, skill.name(), "Cannot read mcp.json: \{error}"),
+          error_entry(
+            error_id,
+            path,
+            skill.name,
+            "Cannot read mcp.json: \{error}",
+          ),
         )
         continue
       }
     }
     let json = @json.parse(text) catch {
       _ => {
-        result.push(error_entry(path, skill.name(), "Invalid mcp.json"))
+        result.push(error_entry(error_id, path, skill.name, "Invalid mcp.json"))
         continue
       }
     }
     guard json is { "mcpServers": Object(servers), .. } else {
       result.push(
-        error_entry(path, skill.name(), "mcpServers must be an object"),
+        error_entry(error_id, path, skill.name, "mcpServers must be an object"),
       )
       continue
     }
     for name, server in servers {
-      let id = "\{path}#\{name}"
+      let id = match skill.stable_id_prefix {
+        Some(prefix) => "\{prefix}#\{name}"
+        None => "\{path}#\{name}"
+      }
       let auth = match server {
         { "oauth": _, .. } => "oauth"
         { "headersHelper": _, .. } => "helper"
@@ -149,14 +217,14 @@ async fn Service::entries(self : Service) -> Array[Entry] {
       let info : @types.ConnectorInfo = {
         id,
         name,
-        skill: skill.name(),
+        skill: skill.name,
         source: path,
         auth,
         connected: false,
         error: None,
       }
       if auth != "oauth" {
-        result.push({ info, resource: "", oauth: None, })
+        record_server(name, { info, resource: "", oauth: None, })
         continue
       }
       let env = @env.get_env_vars()
@@ -166,7 +234,7 @@ async fn Service::entries(self : Service) -> Array[Entry] {
         env~,
       ) catch {
         error => {
-          result.push({
+          record_server(name, {
             info: { ..info, auth: "invalid", error: Some("\{error}"), },
             resource: "",
             oauth: None,
@@ -177,7 +245,7 @@ async fn Service::entries(self : Service) -> Array[Entry] {
       guard parsed is [Http(url~, oauth=Some(oauth), ..)] else { continue }
       let connected = @oauth.authorized(url, oauth) catch {
         error => {
-          result.push({
+          record_server(name, {
             info: { ..info, error: Some("Cannot read credentials: \{error}"), },
             resource: url,
             oauth: Some(oauth),
@@ -185,7 +253,7 @@ async fn Service::entries(self : Service) -> Array[Entry] {
           continue
         }
       }
-      result.push({
+      record_server(name, {
         info: { ..info, connected, },
         resource: url,
         oauth: Some(oauth),
@@ -196,10 +264,15 @@ async fn Service::entries(self : Service) -> Array[Entry] {
 }
 
 ///|
-fn error_entry(path : String, skill : String, error : String) -> Entry {
+fn error_entry(
+  id : String,
+  path : String,
+  skill : String,
+  error : String,
+) -> Entry {
   {
     info: {
-      id: path,
+      id,
       name: skill,
       skill,
       source: path,

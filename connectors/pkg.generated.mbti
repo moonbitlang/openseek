@@ -14,11 +14,17 @@ import {
 
 // Types and methods
 type Service
-pub fn Service::Service(String?, overrides? : () -> String?, begin_browser? : async (@async.TaskGroup, String, @config.AuthorizationCodeConfig, @oauth.CredentialCommit) -> (String, @async.Task[Unit])) -> Self
+pub fn Service::Service(String?, overrides? : () -> String?, sources? : async () -> Array[SkillSource], begin_browser? : async (@async.TaskGroup, String, @config.AuthorizationCodeConfig, @oauth.CredentialCommit) -> (String, @async.Task[Unit])) -> Self
 pub async fn Service::action(Self, String, @types.ConnectorRequest) -> @types.ConnectorReply
 pub fn Service::attach(Self, @async.TaskGroup) -> Unit
 pub fn Service::has_pending_login(Self) -> Bool
 pub async fn Service::list(Self) -> @types.ConnectorReply
+
+pub(all) struct SkillSource {
+  name : String
+  path : String
+  stable_id_prefix : String?
+}
 
 // Type aliases
 

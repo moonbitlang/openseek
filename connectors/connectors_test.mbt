@@ -51,3 +51,50 @@ async test "a late poll or cancel cannot retire the replacement login" {
     assert_true(service.action("poll", current).error is Some(_))
   })
 }
+
+///|
+async test "sources callback uses stable_id_prefix and deduplicates MCP servers by ascending precedence" {
+  let dir = @fs.tmpdir(prefix="connectors-sources-")
+  defer @fs.remove(dir, recursive=true)
+  @fs.mkdir("\{dir}/low", recursive=true)
+  @fs.write_text("\{dir}/low/SKILL.md", "---\nname: low\n---\n")
+  @fs.write_text(
+    "\{dir}/low/mcp.json",
+    (
+      #|{"mcpServers":{"shared":{"command":"low-cmd"},"low-only":{"command":"a"}}}
+    ),
+  )
+  @fs.mkdir("\{dir}/plugin/1.0.0", recursive=true)
+  @fs.write_text("\{dir}/plugin/1.0.0/SKILL.md", "---\nname: high\n---\n")
+  @fs.write_text(
+    "\{dir}/plugin/1.0.0/mcp.json",
+    (
+      #|{"mcpServers":{"shared":{"command":"high-cmd"}}}
+    ),
+  )
+  let service = @openseek_connectors.Service(None, sources=() => {
+    [
+      { name: "low", path: "\{dir}/low/SKILL.md", stable_id_prefix: None, },
+      {
+        name: "acme/high:high",
+        path: "\{dir}/plugin/1.0.0/SKILL.md",
+        stable_id_prefix: Some("acme/high@mooncakes"),
+      },
+    ]
+  })
+  let listed = service.list()
+  assert_eq(listed.error, None)
+  assert_eq(listed.connectors.length(), 2)
+  let shared = listed.connectors
+    .iter()
+    .find_first(c => c.name == "shared")
+    .unwrap()
+  assert_eq(shared.id, "acme/high@mooncakes#shared")
+  assert_eq(shared.skill, "acme/high:high")
+  assert_eq(shared.source, "\{dir}/plugin/1.0.0/mcp.json")
+  let low_only = listed.connectors
+    .iter()
+    .find_first(c => c.name == "low-only")
+    .unwrap()
+  assert_eq(low_only.id, "\{dir}/low/mcp.json#low-only")
+}
