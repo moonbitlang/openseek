@@ -1003,30 +1003,43 @@ async fn refresh_sessions_into(
       return
     }
   }
-  // A failed store is not an empty store. Report the host's cause and keep
-  // the last successful inventory instead of replacing it with missing rows.
+  // A failed store is not an empty store: report the host's cause and preserve
+  // previously loaded rows for failed workspaces while still loading healthy
+  // workspaces so one unreadable project never hides unrelated sessions.
+  let failed_messages : Array[String] = []
+  let failed_workspaces : Array[@common.Uri] = []
+  let mut all_failed_identified = true
   for group in reply.groups {
     if !group.error.is_empty() {
-      scheduler.add(
-        dispatch(
-          SessionsFailed(
-            message="\{group.workspace}: \{group.error}",
-            connection_generation~,
-            request_generation~,
-          ),
-        ),
-      )
-      return
+      failed_messages.push("\{group.workspace}: \{group.error}")
+      match @resource.of_path(channel, group.workspace) {
+        Some(workspace) => failed_workspaces.push(workspace)
+        None => all_failed_identified = false
+      }
     }
   }
-  scheduler.add(
-    dispatch(
-      SessionsLoaded(
-        @transcript.sessions_from_reply(reply, channel),
-        connection_generation~,
-        request_generation~,
+  let items = @transcript.sessions_from_reply(reply, channel)
+  if !failed_messages.is_empty() {
+    let message = failed_messages.join("; ")
+    scheduler.add(
+      dispatch(
+        if all_failed_identified {
+          SessionsPartiallyLoaded(
+            items,
+            failed_workspaces~,
+            message~,
+            connection_generation~,
+            request_generation~,
+          )
+        } else {
+          SessionsFailed(message~, connection_generation~, request_generation~)
+        },
       ),
-    ),
+    )
+    return
+  }
+  scheduler.add(
+    dispatch(SessionsLoaded(items, connection_generation~, request_generation~)),
   )
 }
 

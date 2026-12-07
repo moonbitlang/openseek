@@ -2348,6 +2348,13 @@ priv enum DeviceMsg {
     connection_generation~ : Int32,
     request_generation~ : Int32,
   )
+  SessionsPartiallyLoaded(
+    Array[@transcript.SessionListItem],
+    failed_workspaces~ : Array[@common.Uri],
+    message~ : String,
+    connection_generation~ : Int32,
+    request_generation~ : Int32,
+  )
   SessionsFailed(
     message~ : String,
     connection_generation~ : Int32,
