@@ -87,7 +87,7 @@ fn settings_page(
         class="settings-tab",
         style=[
           "flex:none;justify-content:flex-start;text-align:start;white-space:var(--settings-tab-white-space,normal);overflow-wrap:anywhere",
-          "gap:var(--space-3);min-height:2.125rem;padding:0 var(--space-4);font-size:var(--font-size-sm);font-weight:var(--settings-tab-weight,var(--font-weight-regular))",
+          "gap:var(--space-4);min-height:2.375rem;padding:0 var(--space-5);font-size:var(--font-size-md);font-weight:var(--settings-tab-weight,var(--font-weight-regular))",
         ],
         [@icons.icon(icon), @html.span(label)],
       ),

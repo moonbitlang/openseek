@@ -19,7 +19,7 @@ dialog.dialog-size-medium {
 }
 
 dialog.dialog-size-large {
-  --dialog-width: min(84rem, 86vw);
+  --dialog-width: min(70rem, 80vw);
   height: min(64rem, 84dvh);
 }
 

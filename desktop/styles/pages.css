@@ -1,14 +1,3 @@
-/* A Device page is navigation, so it remains an anchor while matching the
-   secondary controls beside it. The desktop's delegated link handler opens it
-   in the system browser instead of navigating the app frame. */
-a:where(.setting-link) {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  border-radius: var(--radius-control);
-  text-decoration: none;
-}
-
 .onboarding {
   grid-row: 2 / -1;
   display: grid;
@@ -87,7 +76,8 @@ h2 {
 #settings-dialog-title,
 #skills-dialog-title,
 #schedules-dialog-title {
-  font-weight: var(--font-weight-heading) !important;
+  font-size: var(--font-size-lg) !important;
+  font-weight: 600 !important;
 }
 
 .page-subtitle {
@@ -96,12 +86,12 @@ h2 {
 }
 
 .settings-tabs {
-  --settings-columns: 12.25rem minmax(0, 1fr);
+  --settings-columns: 14.5rem minmax(0, 1fr);
   --settings-rows: minmax(0, 1fr);
 }
 
 .settings-tab-list {
-  --settings-tab-list-padding: var(--space-5) var(--space-3);
+  --settings-tab-list-padding: var(--space-5) var(--space-4);
   border-inline-end: 1px solid color-mix(in srgb, var(--color-border) 75%, transparent);
 }
 
@@ -118,11 +108,11 @@ h2 {
 }
 
 .settings-tab[aria-selected="true"] {
-  --settings-tab-weight: var(--font-weight-control);
+  --settings-tab-weight: 600;
 }
 
 .settings-tab > .icon {
-  --icon-size: 15px;
+  --icon-size: 1.2rem;
   opacity: 0.72;
   flex-shrink: 0;
 }
@@ -195,7 +185,8 @@ h2 {
 }
 
 .settings-profile-copy h2 {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
+  font-weight: 600;
   line-height: 1.35;
 }
 
@@ -259,21 +250,6 @@ h2 {
 .settings-tab-panel .form-row.stack input.setting-input,
 .settings-tab-panel .form-row.stack textarea.prompt-input {
   --rui-control-font-size: var(--font-size-sm);
-}
-
-.settings-tab-panel a.button.secondary,
-.setup-modal-form a.button.secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.25rem;
-  padding: 0 var(--space-4);
-  line-height: 1;
-  text-box-trim: trim-both;
-  text-box-edge: cap alphabetic;
-  font-weight: var(--font-weight-control);
-  --button-border-color: transparent;
-  --button-background: var(--color-bg-subtle);
 }
 
 @container settings-content (max-width: 38rem) {
@@ -691,7 +667,7 @@ button.archived-chat-open:hover .archived-chat-title {
 
 .skill-installed-actions {
   display: grid;
-  grid-template-columns: 40px 32px;
+  grid-template-columns: 44px 32px;
 }
 
 .skill-menu-trigger {
