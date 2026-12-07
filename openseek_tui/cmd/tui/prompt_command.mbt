@@ -39,6 +39,17 @@ const ShrinkPrompt : String =
   #|Focus:
 
 ///|
+/// Matches Desktop's `/dream [focus]` in `desktop/frontend/composer_input.mbt`.
+const DreamPrompt : String =
+  #|Consolidate recent OpenSeek sessions into durable project memory and reusable skills with the bundled dream workflow.
+  #|
+  #|1. Call the `mbtx` tool with `filename: "@builtin/dream.mbtx"` and `args: ["--", <focus>]`, where the focus is the Focus text below; when it is empty, pass no args.
+  #|2. Wait for the job with `job_wait` and read it with `job_output`.
+  #|3. Report what was added, updated, or pruned in `.openseek/memory/` (MEMORY.md, topics/, and skills/), or say plainly if everything was already up to date.
+  #|
+  #|Focus:
+
+///|
 /// Run a prompt command such as `/ultrareview [focus]`: start a turn whose
 /// prompt is `prompt` followed by the typed `arguments`. The expanded prompt is
 /// what the transcript shows, as a resumed session will show it too.
@@ -136,5 +147,22 @@ test "prompt commands take multi-line focus text" {
     .map(spec => spec.name())
   // A command that takes no text, like `/exit`, keeps a pasted `/exit` and a
   // newline an ordinary prompt.
-  assert_eq(takes_text, ["ultrareview", "simplify", "shrink"])
+  assert_eq(takes_text, ["ultrareview", "simplify", "shrink", "dream"])
+}
+
+///|
+test "dream starts a turn with the memory workflow prompt" {
+  let state = drain_test_state()
+  let cmds = update(
+    state,
+    UiInput(SlashCommand(name="dream", arguments="  recent parser work  ")),
+  )
+  guard cmds is [AppendItem(Input(Prompt(shown))), StartAgent(text, ..)] else {
+    fail("expected an echo and a started turn, got \{cmds.length()} commands")
+  }
+  assert_eq(text, "\{DreamPrompt} recent parser work")
+  assert_eq(shown, text)
+  assert_true(text.contains("\"@builtin/dream.mbtx\""))
+  let busy = update(state, UiInput(SlashCommand(name="dream", arguments="")))
+  assert_eq(error_item_count(busy), 1)
 }
