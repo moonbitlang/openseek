@@ -222,6 +222,7 @@ pub(all) enum Message {
   DeleteModel
   ModelDeletedNotice
   ModelNotOnEndpointNotice
+  ModelNotOnProviderNotice
   ModelNotOnEndpointLabel
   CustomModelsMissingNotice
 }

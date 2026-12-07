@@ -369,9 +369,15 @@ async test "token exchange, locked refresh, models fetch with 401 retry, and log
       store_path~,
     )
     let ready_queue : @async.Queue[Bool] = Queue(kind=Blocking(1))
+    let idle_tcp_ref : Ref[@socket.Tcp?] = Ref(None)
     group.spawn_bg(() => {
       let listening = ready_queue.get()
       assert_true(listening)
+      // Simulate a browser's speculative idle TCP preconnect alongside the callback.
+      let idle_tcp = @socket.Tcp::connect(
+        @socket.Addr::parse("127.0.0.1:\{loopback_port}"),
+      )
+      idle_tcp_ref.val = Some(idle_tcp)
       let (resp, body) = @http.get(
         "http://127.0.0.1:\{loopback_port}/auth/callback?code=loopback-1&state=\{loopback_session.state}",
       )
@@ -386,6 +392,13 @@ async test "token exchange, locked refresh, models fetch with 401 retry, and log
       },
     )
     assert_eq(loopback_creds.access_token, initial_jwt)
+    // Speculative idle peer socket must observe EOF (server closed it on cancellation).
+    guard idle_tcp_ref.val is Some(idle_tcp) else {
+      fail("expected speculative idle connection")
+    }
+    defer idle_tcp.close()
+    let eof_bytes = @async.with_timeout(2000, () => idle_tcp.read_all())
+    assert_eq(eof_bytes.length(), 0)
     @openai_oauth.clear_credentials(path=store_path)
 
     // 6. Cancellation aborts LoginSession promptly and prevents saving

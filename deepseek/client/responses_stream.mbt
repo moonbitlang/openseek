@@ -261,10 +261,17 @@ fn ResponsesStreamAccumulator::item_has_streamed_text(
     }
   }
   if output_index is Some(idx) {
-    let prefix = "out:\{idx}"
-    if self.streamed_text_keys.contains(prefix) ||
-      self.streamed_text_keys.contains("\{prefix}:part:\{part_index}") {
-      return true
+    let idx_compatible = resolved_id.is_empty() ||
+      (match self.message_item_ids.get(idx) {
+        None => true
+        Some(recorded_id) => recorded_id == resolved_id
+      })
+    if idx_compatible {
+      let prefix = "out:\{idx}"
+      if self.streamed_text_keys.contains(prefix) ||
+        self.streamed_text_keys.contains("\{prefix}:part:\{part_index}") {
+        return true
+      }
     }
   }
   false
@@ -287,6 +294,9 @@ fn ResponsesStreamAccumulator::mark_streamed_text(
   if resolved_id.is_empty() && output_index is None {
     self.unkeyed_text_streamed = true
     return
+  }
+  if !resolved_id.is_empty() && output_index is Some(idx) {
+    self.message_item_ids[idx] = resolved_id
   }
   if text_part_key(item_id=resolved_id, output_index~, content_index~)
     is Some(key) {
@@ -426,16 +436,20 @@ async fn apply_responses_event(
   on_content_delta~ : async (String) -> Unit,
   on_reasoning_delta~ : async (String) -> Unit,
 ) -> Bool {
-  let event_type : String = match json {
-    { "type": String(t), .. } if !t.is_blank() => t
+  let event_type : String = match sse_event {
+    Some("error") => "error"
     _ =>
-      match sse_event {
-        Some(ev) => ev
-        None =>
-          if json is { "error": Object(_), .. } {
-            "error"
-          } else {
-            return false
+      match json {
+        { "type": String(t), .. } if !t.is_blank() => t
+        _ =>
+          match sse_event {
+            Some(ev) => ev
+            None =>
+              if json is { "error": Object(_), .. } {
+                "error"
+              } else {
+                return false
+              }
           }
       }
   }
@@ -492,7 +506,11 @@ async fn apply_responses_event(
           Some(idx) => "\{idx}"
           None => ""
         }
-        let key = "\{event_type}:\{item_id}:\{out_key}:\{summary_index}"
+        let content_key = match content_index {
+          Some(idx) => "\{idx}"
+          None => ""
+        }
+        let key = "\{event_type}:\{item_id}:\{out_key}:\{summary_index}:\{content_key}"
         if acc.last_reasoning_key is Some(prev) &&
           prev != key &&
           !acc.reasoning_content.is_empty() {

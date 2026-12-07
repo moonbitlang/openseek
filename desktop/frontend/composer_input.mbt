@@ -119,36 +119,15 @@ fn Model::composer_input(self : Model) -> @composer.Input {
   // A model this host cannot run is not swapped for another one behind the
   // user's back: Send stays out of reach until the entry is re-added, one of
   // the endpoint's own models is picked, or the provider changes back.
-  match self.model_availability(conv.engine_model) {
-    ModelEntryDeleted =>
-      context.push(
-        @composer.ApiSetupNotice(
-          text=@settings.text(self.locale, ModelDeletedNotice),
-        ),
-      )
-    ModelNotOnEndpoint =>
-      context.push(
-        @composer.ApiSetupNotice(
-          text=@settings.text(self.locale, ModelNotOnEndpointNotice),
-        ),
-      )
-    ModelNoneSaved =>
-      context.push(
-        @composer.ApiSetupNotice(
-          text=if self.api_provider() is OpenAIOAuth {
-            @settings.text(self.locale, OpenAIOAuthModelsMissingNotice)
-          } else {
-            @settings.text(self.locale, CustomModelsMissingNotice)
-          },
-        ),
-      )
-    ModelReady => ()
-  }
   if self.api_setup_banner_visible() {
     let text = if self.api_provider() is MoonBit365 {
       shell_text(self.locale, NoMoonBit365Account)
     } else if self.api_provider() is OpenAIOAuth {
-      shell_text(self.locale, NoOpenAIOAuthAccount)
+      if self.openai_oauth().loaded && self.openai_oauth().signed_in {
+        @settings.text(self.locale, OpenAIOAuthModelsMissingNotice)
+      } else {
+        shell_text(self.locale, NoOpenAIOAuthAccount)
+      }
     } else if self.settings_status() is SetupRequired {
       shell_text(self.locale, NoEndpoint)
     } else if self.api_provider() is Glm {
@@ -159,6 +138,42 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       shell_text(self.locale, NoDeepSeekKey)
     }
     context.push(@composer.ApiSetupNotice(text~))
+  } else {
+    match self.model_availability(conv.engine_model) {
+      ModelEntryDeleted =>
+        context.push(
+          @composer.ApiSetupNotice(
+            text=@settings.text(self.locale, ModelDeletedNotice),
+          ),
+        )
+      ModelNotOnEndpoint =>
+        context.push(
+          @composer.ApiSetupNotice(
+            text=if self.api_provider() is Custom {
+              @settings.text(self.locale, ModelNotOnEndpointNotice)
+            } else {
+              @settings.text(self.locale, ModelNotOnProviderNotice)
+            },
+          ),
+        )
+      ModelNoneSaved =>
+        if self.api_provider() is OpenAIOAuth {
+          if self.openai_oauth().loaded {
+            context.push(
+              @composer.ApiSetupNotice(
+                text=@settings.text(self.locale, OpenAIOAuthModelsMissingNotice),
+              ),
+            )
+          }
+        } else {
+          context.push(
+            @composer.ApiSetupNotice(
+              text=@settings.text(self.locale, CustomModelsMissingNotice),
+            ),
+          )
+        }
+      ModelReady => ()
+    }
   }
   if self.balance_notice() is Some(notice) {
     context.push(notice)

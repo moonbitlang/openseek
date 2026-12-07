@@ -213,6 +213,7 @@ pub(all) enum Message {
   DeleteModel
   ModelDeletedNotice
   ModelNotOnEndpointNotice
+  ModelNotOnProviderNotice
   ModelNotOnEndpointLabel
   CustomModelsMissingNotice
 }
@@ -1447,6 +1448,16 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "本對話使用的模型不在此自訂端點上。請選擇一個已儲存的模型，或先在設定中新增。"
     (Japanese, ModelNotOnEndpointNotice) =>
       "この会話のモデルはこのカスタムエンドポイントでは提供されません。保存済みのモデルを選ぶか、設定で追加してください。"
+    (English, ModelNotOnProviderNotice) =>
+      "This conversation uses a model not available for the current provider. Pick a model from the list, or switch providers."
+    (Spanish, ModelNotOnProviderNotice) =>
+      "Esta conversación usa un modelo no disponible para el proveedor actual. Elige un modelo de la lista o cambia de proveedor."
+    (SimplifiedChinese, ModelNotOnProviderNotice) =>
+      "本对话使用的模型不属于当前服务商。请切换为可用模型，或切回原服务商。"
+    (TraditionalChinese, ModelNotOnProviderNotice) =>
+      "本對話使用的模型不屬於目前服務商。請切換為可用模型，或切回原服務商。"
+    (Japanese, ModelNotOnProviderNotice) =>
+      "この会話のモデルは現在のプロバイダーでは利用できません。別のモデルを選ぶか、プロバイダーを切り替えてください。"
     (English, ModelNotOnEndpointLabel) => "(Not served here)"
     (Spanish, ModelNotOnEndpointLabel) => "(no disponible aquí)"
     (SimplifiedChinese, ModelNotOnEndpointLabel) => "（此端点不提供）"

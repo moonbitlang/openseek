@@ -96,41 +96,57 @@ async fn accept_loopback_callback(
   expected_state~ : String,
 ) -> (String, @http.ServerConnection) {
   let slots = @async.Semaphore(MaxLoopbackConcurrency)
+  let open_conns : Map[Int32, @http.ServerConnection] = Map([])
+  let mut next_conn_id = 0
   let mut result : Result[(String, @http.ServerConnection), String]? = None
+  let mut result_handed_off = false
+  defer (for _, conn in open_conns {
+    conn.close()
+  })
+  defer (if !result_handed_off && result is Some(Ok((_, conn))) {
+    conn.close()
+  })
   @async.with_task_group(group => {
     for ;; {
-      let conn = server.accept()
       slots.acquire()
+      let conn = {
+        errdefer slots.release()
+        server.accept()
+      }
+      let conn_id = next_conn_id
+      next_conn_id += 1
+      open_conns[conn_id] = conn
       group.spawn_bg(no_wait=true, allow_failure=true, () => {
         defer slots.release()
+        defer (if open_conns.get(conn_id) is Some(c) {
+          open_conns.remove(conn_id)
+          c.close()
+        })
         let outcome = handle_loopback_connection(conn, expected_state~) catch {
-          _ => {
-            conn.close()
-            return
-          }
+          _ => return
         }
         match outcome {
           Granted(code) =>
             if result is None {
+              open_conns.remove(conn_id)
               result = Some(Ok((code, conn)))
               group.return_immediately()
-            } else {
-              conn.close()
             }
-          Denied(reason) => {
-            conn.close()
+          Denied(reason) =>
             if result is None {
               result = Some(Err(reason))
               group.return_immediately()
             }
-          }
-          Invalid(_) => conn.close()
+          Invalid(_) => ()
         }
       })
     }
   })
   match result {
-    Some(Ok(granted)) => granted
+    Some(Ok(granted)) => {
+      result_handed_off = true
+      granted
+    }
     Some(Err(reason)) =>
       raise OAuthError("OpenAI sign-in was declined: \{reason}")
     None => raise OAuthError("OpenAI sign-in was cancelled")
@@ -239,6 +255,8 @@ async fn bind_loopback_servers(port : Int32) -> Array[@http.Server] {
     is Some(server4) else {
     return []
   }
+  let mut handed_off = false
+  defer (if !handed_off { server4.close() })
   let servers : Array[@http.Server] = [server4]
   if (Some(@socket.Addr::parse("[::1]:\{port}")) catch { _ => None })
     is Some(addr6) {
@@ -261,12 +279,12 @@ async fn bind_loopback_servers(port : Int32) -> Array[@http.Server] {
           None => false
         }
         if ipv6_available {
-          server4.close()
           return []
         }
       }
     }
   }
+  handed_off = true
   servers
 }
 
@@ -291,7 +309,11 @@ pub async fn LoginSession::wait_and_complete(
   })
   on_ready(self.authorize_url, !servers.is_empty())
   let mut winner : LoopbackOutcome? = None
+  let mut winner_handed_off = false
   let mut loopback_error : Error? = None
+  defer (if !winner_handed_off && winner is Some(FromBrowser(_, conn)) {
+    conn.close()
+  })
   @async.with_task_group(group => {
     async fn settle(outcome : LoopbackOutcome) -> Unit {
       if winner is None && loopback_error is None {
@@ -326,9 +348,7 @@ pub async fn LoginSession::wait_and_complete(
           settle(FromBrowser(code, conn))
         } catch {
           err =>
-            if !@async.is_being_cancelled() &&
-              winner is None &&
-              loopback_error is None {
+            if winner is None && loopback_error is None {
               loopback_error = Some(err)
               group.return_immediately()
             }
@@ -345,6 +365,7 @@ pub async fn LoginSession::wait_and_complete(
       raise OAuthError("OpenAI sign-in timed out waiting for the browser")
     Some(FromManual(code)) => self.complete_with_code(code)
     Some(FromBrowser(code, conn)) => {
+      winner_handed_off = true
       defer conn.close()
       let creds = self.complete_with_code(code)
       respond_loopback_html(conn, 200, "OK", LoginSuccessHtml) catch {

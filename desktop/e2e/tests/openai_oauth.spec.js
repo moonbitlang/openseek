@@ -102,6 +102,7 @@ test('OpenAI (ChatGPT OAuth) signs in via manual callback, auto-syncs live model
     models_error: 'temporary network error',
   };
   app.notify('openai_auth.changed', app.openAIOAuthStatus);
+  await expect(page.getByText('No OpenAI models loaded yet')).toBeVisible();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Engine', exact: true }).click();
   await expect(dialog(page).locator('[data-openai-oauth-action="retry-models"]')).toBeVisible();

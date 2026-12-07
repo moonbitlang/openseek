@@ -320,6 +320,31 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
             "event: response.done\n" +
             "data: {\"type\":\"response.done\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n",
           )
+        } else if call_num.val == 4 {
+          // Flat `event: error` with invalid_request_error must fail immediately without retries.
+          conn.write(
+            "event: error\n" +
+            "data: {\"type\":\"invalid_request_error\",\"message\":\"Invalid tool schema\"}\n\n",
+          )
+        } else if call_num.val == 5 {
+          // Shifted message indices in response.completed must NOT drop msg_2,
+          // and reasoning_text parts with distinct content_index must separate with \n\n.
+          conn.write(
+            "event: response.reasoning_text.delta\n" +
+            "data: {\"type\":\"response.reasoning_text.delta\",\"item_id\":\"rs_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"Step A\"}\n\n",
+          )
+          conn.write(
+            "event: response.reasoning_text.delta\n" +
+            "data: {\"type\":\"response.reasoning_text.delta\",\"item_id\":\"rs_0\",\"output_index\":0,\"content_index\":1,\"delta\":\"Step B\"}\n\n",
+          )
+          conn.write(
+            "event: response.output_text.delta\n" +
+            "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"output_index\":1,\"content_index\":0,\"delta\":\"First.\"}\n\n",
+          )
+          conn.write(
+            "event: response.completed\n" +
+            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"First.\"}]},{\"id\":\"msg_2\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\" Second.\"}]}]}}\n\n",
+          )
         } else {
           conn.write(
             "event: response.completed\n" +
@@ -371,7 +396,28 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
     }
     assert_true(incomplete is Err(_))
 
-    // 3. Text-only non-reasoning model rejects images and omits `reasoning`.
+    // 3. Flat `event: error` with invalid_request_error fails immediately (1 call, no retry).
+    let calls_before_flat_err = call_num.val
+    let flat_err : Result[@deepseek.ChatResponse, Error] = Ok(
+      reasoner.chat(
+        [ChatMessage(User, content=[Text("bad schema")])],
+        stream=StreamHandler(on_content_delta=_ => ()),
+      ),
+    ) catch {
+      err => Err(err)
+    }
+    assert_true(flat_err is Err(_))
+    assert_eq(call_num.val, calls_before_flat_err + 1)
+
+    // 4. Shifted completed message indices preserve non-streamed msg_2 and separate reasoning_text parts.
+    let shifted_resp = reasoner.chat(
+      [ChatMessage(User, content=[Text("shifted")])],
+      stream=StreamHandler(on_content_delta=_ => ()),
+    )
+    assert_eq(shifted_resp.content, "First. Second.")
+    assert_eq(shifted_resp.reasoning_content, "Step A\n\nStep B")
+
+    // 5. Text-only non-reasoning model rejects images and omits `reasoning`.
     let basic = @client.Client(
       auth=OpenAIOAuth(store_path~, config~, supports_images=false),
       model=Custom("text-only-basic", context_window=128_000),

@@ -356,7 +356,18 @@ test "openai oauth closes api setup modal once live models finish loading" {
     HostSettingsApplied(settings, connection_generation=0),
     switched,
   )
-  // Signed in, models still empty -> api_ready() is false; opening setup modal keeps it open.
+  // Before openai_auth.status arrives (!oauth.loaded), do not flash a premature missing-models notice.
+  let preload_notices = with_settings.composer_input().presentation.context.filter_map(item => {
+      match item {
+        @composer.ApiSetupNotice(text~) => Some(text)
+        _ => None
+      }
+    },
+  )
+  assert_eq(preload_notices, [])
+
+  // Signed in, models still empty -> api_ready() is false; composer banner reports
+  // missing models rather than falsely claiming the user is signed out.
   let empty_signed_in : @protocol.OpenAIOAuthStatusPayload = {
     signed_in: true,
     account_id: Some("acct-ui-3"),
@@ -381,6 +392,16 @@ test "openai oauth closes api setup modal once live models finish loading" {
     with_settings,
   )
   assert_false(loading_models.api_ready())
+  let empty_notices = loading_models.composer_input().presentation.context.filter_map(item => {
+      match item {
+        @composer.ApiSetupNotice(text~) => Some(text)
+        _ => None
+      }
+    },
+  )
+  assert_eq(empty_notices, [
+    @settings.text(loading_models.locale, OpenAIOAuthModelsMissingNotice),
+  ])
   let opened : Model = { ..loading_models, api_setup: Open, }
   assert_true(opened.api_setup.is_open())
 
@@ -412,4 +433,38 @@ test "openai oauth closes api setup modal once live models finish loading" {
   )
   assert_true(ready.api_ready())
   assert_false(ready.api_setup.is_open())
+
+  // A previously Dismissed setup modal re-arms to Armed once live models arrive.
+  let dismissed : Model = { ..loading_models, api_setup: Dismissed, }
+  let (_, rearmed) = update_dev(
+    dispatch,
+    OpenAIOAuthStatusLoaded(
+      loaded_models,
+      connection_generation=None,
+      status_generation=None,
+      action_generation=None,
+    ),
+    dismissed,
+  )
+  assert_true(rearmed.api_setup is Armed)
+
+  // A started chat pinned to a non-OpenAI model displays provider-neutral copy,
+  // not custom-endpoint copy, while OpenAI (ChatGPT) is active.
+  let pinned_deepseek : Model = {
+    ..ready,
+    conversations: ready.conversations.map(conv => {
+      ..conv,
+      engine_model: @deepseek.Deepseek(V4Flash),
+    }),
+  }
+  let mismatch_notices = pinned_deepseek.composer_input().presentation.context.filter_map(item => {
+      match item {
+        @composer.ApiSetupNotice(text~) => Some(text)
+        _ => None
+      }
+    },
+  )
+  assert_eq(mismatch_notices, [
+    @settings.text(pinned_deepseek.locale, ModelNotOnProviderNotice),
+  ])
 }

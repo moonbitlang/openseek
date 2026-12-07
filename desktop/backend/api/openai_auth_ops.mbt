@@ -21,6 +21,7 @@ priv struct OpenAIOAuthController {
   mut models_refresh_task : @async.Task[Unit]?
   mut models_refresh_epoch : Int64
   mut models_last_refreshed_ms : Int64
+  mut logging_out : Bool
 }
 
 ///|
@@ -39,6 +40,7 @@ fn OpenAIOAuthController::new() -> OpenAIOAuthController {
     models_refresh_task: None,
     models_refresh_epoch: 0L,
     models_last_refreshed_ms: 0L,
+    logging_out: false,
   }
 }
 
@@ -72,7 +74,9 @@ fn maybe_schedule_background_models_refresh(
   has_cached_models~ : Bool,
 ) -> Unit {
   let ctrl = state.openai_auth
-  guard ctrl.group is Some(group) && ctrl.models_refresh_task is None else {
+  guard !ctrl.logging_out &&
+    ctrl.group is Some(group) &&
+    ctrl.models_refresh_task is None else {
     return
   }
   let now = @async.now()
@@ -103,9 +107,7 @@ fn maybe_schedule_background_models_refresh(
       }
     } catch {
       err => {
-        if @async.is_being_cancelled() || ctrl.auth_epoch != epoch {
-          return
-        }
+        guard ctrl.auth_epoch == epoch else { return }
         if ctrl.models_refresh_epoch == epoch {
           ctrl.models_refresh_task = None
         }
@@ -208,7 +210,9 @@ async fn openai_auth_status_payload(
     authorize_url: ctrl.active_authorize_url,
     loopback_listening: ctrl.loopback_listening,
     models,
-    models_loading: account.signed_in && ctrl.models_refresh_task is Some(_),
+    models_loading: account.signed_in &&
+    models.is_empty() &&
+    ctrl.models_refresh_task is Some(_),
     models_error,
     last_error: match status_error {
       Some(_) => status_error
@@ -285,9 +289,9 @@ async fn openai_auth_login_start(
           group.spawn_bg(no_wait=true, allow_failure=true, () => {
             if ctrl.auth_epoch == epoch {
               ignore(publish_openai_auth_changed(state))
-            }
-            if local_browser {
-              ignore(@platform.open_url(url) catch { _ => 1 })
+              if local_browser {
+                ignore(@platform.open_url(url) catch { _ => 1 })
+              }
             }
           })
         }
@@ -411,8 +415,11 @@ async fn openai_auth_logout(
   let store_path = state.manager.openai_oauth_store_path() catch {
     err => raise @host.HostError("could not resolve OpenAI OAuth store: \{err}")
   }
+  ctrl.logging_out = true
+  defer {
+    ctrl.logging_out = false
+  }
   ctrl.auth_epoch += 1L
-  let logout_epoch = ctrl.auth_epoch
   let refresh_task = ctrl.models_refresh_task
   ctrl.models_refresh_task = None
   cancel_active_login_and_wait(ctrl)
@@ -422,15 +429,12 @@ async fn openai_auth_logout(
       _ => ()
     }
   }
-  if ctrl.auth_epoch == logout_epoch {
-    @openai_oauth.clear_credentials(path=store_path) catch {
-      err =>
-        raise @host.HostError("could not remove OpenAI credentials: \{err}")
-    }
-    ctrl.last_error = None
-    ctrl.models_error = None
-    ctrl.models_last_refreshed_ms = 0L
+  @openai_oauth.clear_credentials(path=store_path) catch {
+    err => raise @host.HostError("could not remove OpenAI credentials: \{err}")
   }
+  ctrl.last_error = None
+  ctrl.models_error = None
+  ctrl.models_last_refreshed_ms = 0L
   publish_openai_auth_changed(state, include_settings=true)
 }
 
