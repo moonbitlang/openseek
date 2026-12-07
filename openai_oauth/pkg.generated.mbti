@@ -13,11 +13,11 @@ pub const DefaultCallbackPort : Int32 = 1455
 
 pub const DefaultClientId : String = "app_EMoamEEZ73f0CkXaXp7hrann"
 
-pub const DefaultClientVersion : String = "0.100.0"
+pub const DefaultClientVersion : String = "0.173.0"
 
 pub const DefaultModelsUrl : String = "https://chatgpt.com/backend-api/codex/models"
 
-pub const DefaultOriginator : String = "openseek"
+pub const DefaultOriginator : String = "codex_cli_rs"
 
 pub const DefaultRedirectUri : String = "http://localhost:1455/auth/callback"
 
@@ -105,6 +105,7 @@ pub(all) struct Config {
   client_version : String
 }
 pub fn Config::default() -> Self
+pub fn Config::user_agent(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Credentials {

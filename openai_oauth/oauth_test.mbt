@@ -52,7 +52,7 @@ test "pkce challenge, authorize url, callback parsing, and jwt claims" {
   assert_true(url.contains("code_challenge_method=S256"))
   assert_true(url.contains("codex_cli_simplified_flow=true"))
   assert_true(url.contains("id_token_add_organizations=true"))
-  assert_true(url.contains("originator=openseek"))
+  assert_true(url.contains("originator=codex_cli_rs"))
   assert_true(url.contains("state=\{state}"))
 
   assert_eq(
@@ -260,6 +260,20 @@ async test "token exchange, locked refresh, models fetch with 401 retry, and log
           models_calls.val += 1
           let auth = req.headers.get("authorization").unwrap_or("")
           let acct = req.headers.get("chatgpt-account-id").unwrap_or("")
+          assert_eq(req.headers.get("originator"), Some("codex_cli_rs"))
+          assert_eq(
+            req.headers.get("user-agent"),
+            Some("codex_cli_rs/\{@openai_oauth.DefaultClientVersion}"),
+          )
+          assert_eq(
+            req.headers.get("version"),
+            Some(@openai_oauth.DefaultClientVersion),
+          )
+          assert_true(
+            req.path.contains(
+              "client_version=\{@openai_oauth.DefaultClientVersion}",
+            ),
+          )
           if auth == "Bearer \{initial_jwt}" {
             // Force a 401 on the initial token to verify automatic refresh+retry.
             conn.send_response(401, "Unauthorized", extra_headers={

@@ -234,7 +234,10 @@ async fn request_models_raw(
       "Authorization": "Bearer \{creds.access_token}",
       "chatgpt-account-id": creds.account_id,
       "originator": config.originator,
+      "User-Agent": config.user_agent(),
+      "version": config.client_version,
       "Accept": "application/json",
+      "Accept-Encoding": "identity",
     }) catch {
       error =>
         raise OAuthTransientError("OpenAI models request failed: \{error}")
