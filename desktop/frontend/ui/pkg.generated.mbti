@@ -21,7 +21,7 @@ pub fn[C : @html.IsChildren] form_section(icon? : () -> @html.Html, String, C, a
 
 pub fn[C : @html.IsChildren] ghost_control(active? : Bool, open? : Bool, class? : String, id? : String, title? : String, disabled? : Bool, on_click? : @cmd.Cmd, attrs? : @html.Attrs, C) -> @html.Html
 
-pub fn[C : @html.IsChildren] icon_button(String, C, on_click~ : @cmd.Cmd, compact? : Bool, class? : String, id? : String, title? : String, disabled? : Bool) -> @html.Html
+pub fn[C : @html.IsChildren] icon_button(String, C, on_click~ : @cmd.Cmd, compact? : Bool, class? : String, id? : String, title? : String, disabled? : Bool, attrs? : @html.Attrs) -> @html.Html
 
 pub fn[C : @html.IsChildren] menu_surface(class? : String, id? : String, attrs? : @html.Attrs, C) -> @html.Html
 

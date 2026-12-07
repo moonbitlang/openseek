@@ -257,18 +257,14 @@ fn excel_copy_controls(
         class="excel-copy-range",
         preview.summary.location.unwrap_or(""),
       ),
-      @html.button(
-        type_="button",
-        class="office-viewer-control excel-copy-table",
+      @ui.ghost_control(
         title=ui(locale, ExcelCopyTableHint),
         disabled=copying,
         attrs=@html.Attrs::build().aria_label(ui(locale, ExcelCopyTable)),
         on_click=dispatch(ExcelSelectionCopyRequested(preview, Tsv)),
         ui(locale, ExcelCopyTable),
       ),
-      @html.button(
-        type_="button",
-        class="office-viewer-control excel-copy-markdown",
+      @ui.ghost_control(
         title=ui(locale, ExcelCopyMarkdownHint),
         disabled=copying,
         attrs=@html.Attrs::build().aria_label(ui(locale, ExcelCopyMarkdown)),

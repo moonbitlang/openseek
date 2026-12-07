@@ -2083,23 +2083,18 @@ fn office_viewer_toolbar(
       .aria_label(ui(locale, OfficeControls)),
     [
       if config.kind == Some(Word) || pdf {
-        @html.button(
-          type_="button",
-          class=if state.office_pages_open {
-            "office-viewer-control active"
-          } else {
-            "office-viewer-control"
-          },
-          title=ui(locale, OfficePages),
+        @ui.icon_button(
+          ui(locale, OfficePages),
+          @icons.icon(@icons.icon_layout_sidebar_left),
+          class="office-viewer-control",
           disabled=pdf &&
             active_pdf_document(state, ctx)
             .map(value => value.1.status != PdfReady)
             .unwrap_or(true),
-          attrs=@html.Attrs::build()
-            .aria_label(ui(locale, OfficePages))
-            .aria_pressed(state.office_pages_open.to_string()),
+          attrs=@html.Attrs::build().aria_pressed(
+            state.office_pages_open.to_string(),
+          ),
           on_click=dispatch(OfficePagesToggled),
-          @icons.icon(@icons.icon_layout_sidebar_left),
         )
       } else {
         @html.nothing
@@ -2110,18 +2105,14 @@ fn office_viewer_toolbar(
           .unwrap_or(1)
           .clamp(min=1, max=slide_count)
         [
-          @html.button(
-            type_="button",
+          @ui.icon_button(
+            ui(locale, OfficePreviousSlide),
+            "‹",
             class="office-viewer-control",
             disabled=current_slide <= 1,
-            title=ui(locale, OfficePreviousSlide),
-            attrs=@html.Attrs::build().aria_label(
-              ui(locale, OfficePreviousSlide),
-            ),
             on_click=dispatch(
               OfficeSlideChanged((current_slide - 1).to_string()),
             ),
-            "‹",
           ),
           @html.input(
             input_type=Number,
@@ -2134,32 +2125,28 @@ fn office_viewer_toolbar(
               .attribute("max", slide_count.to_string()),
           ),
           @html.span(class="office-slide-total", "/ \{slide_count}"),
-          @html.button(
-            type_="button",
+          @ui.icon_button(
+            ui(locale, OfficeNextSlide),
+            "›",
             class="office-viewer-control",
             disabled=current_slide >= slide_count,
-            title=ui(locale, OfficeNextSlide),
-            attrs=@html.Attrs::build().aria_label(ui(locale, OfficeNextSlide)),
             on_click=dispatch(
               OfficeSlideChanged((current_slide + 1).to_string()),
             ),
-            "›",
           ),
         ]
       } else {
         []
       },
-      @html.button(
-        type_="button",
+      @ui.icon_button(
+        ui(locale, OfficeRegion),
+        @icons.icon(@icons.icon_region_capture),
         class="office-viewer-control",
-        title=ui(locale, OfficeRegion),
         disabled=!ctx.feedback_enabled ||
           state.office_region_request is Some(_) ||
           state.pending_region_feedback(ctx) is Some(_) ||
           state.has_pinned_office_selection(ctx),
         on_click=dispatch(OfficeRegionRequested),
-        attrs=@html.Attrs::build().aria_label(ui(locale, OfficeRegion)),
-        @icons.icon(@icons.icon_region_capture),
       ),
       excel_copy_controls(locale~, dispatch, state, ctx),
       @html.label(
@@ -2200,92 +2187,73 @@ fn office_viewer_toolbar(
         let no_matches = total <= 0
         [
           @html.span(class="office-search-count", "\{current} / \{total}"),
-          @html.button(
-            type_="button",
-            class="office-viewer-control",
-            disabled=no_matches,
-            title=ui(locale, PdfPreviousMatch),
-            attrs=@html.Attrs::build().aria_label(ui(locale, PdfPreviousMatch)),
-            on_click=dispatch(OfficeFind(true)),
+          @ui.icon_button(
+            ui(locale, PdfPreviousMatch),
             "‹",
-          ),
-          @html.button(
-            type_="button",
             class="office-viewer-control",
             disabled=no_matches,
-            title=ui(locale, PdfNextMatch),
-            attrs=@html.Attrs::build().aria_label(ui(locale, PdfNextMatch)),
-            on_click=dispatch(OfficeFind(false)),
+            on_click=dispatch(OfficeFind(true)),
+          ),
+          @ui.icon_button(
+            ui(locale, PdfNextMatch),
             "›",
+            class="office-viewer-control",
+            disabled=no_matches,
+            on_click=dispatch(OfficeFind(false)),
           ),
         ]
       } else {
         []
       },
-      @html.button(
-        type_="button",
+      @ui.icon_button(
+        ui(locale, OfficeZoomOut),
+        "−",
         class="office-viewer-control",
-        title=ui(locale, OfficeZoomOut),
         disabled=config.zoom <= minimum,
         on_click=zoom_out,
-        attrs=@html.Attrs::build().aria_label(ui(locale, OfficeZoomOut)),
-        "−",
       ),
-      @html.button(
-        type_="button",
-        class="office-viewer-control office-viewer-zoom-value",
+      @ui.ghost_control(
+        class="office-viewer-zoom-value",
         title=ui(locale, OfficeZoomReset),
         disabled=config.zoom == 100 && !fit_active,
         on_click=dispatch(OfficeZoomChanged("100")),
         attrs=@html.Attrs::build().aria_label(ui(locale, OfficeZoomReset)),
         "\{config.zoom}%",
       ),
-      @html.button(
-        type_="button",
+      @ui.icon_button(
+        ui(locale, OfficeZoomIn),
+        "+",
         class="office-viewer-control",
-        title=ui(locale, OfficeZoomIn),
         disabled=config.zoom >= maximum,
         on_click=zoom_in,
-        attrs=@html.Attrs::build().aria_label(ui(locale, OfficeZoomIn)),
-        "+",
       ),
       if pdf {
         @html.nothing
       } else {
-        @html.button(
-          type_="button",
-          class=if ctx.active_file is Some(path) &&
-            office_zoom_preference(state, path, config.kind.unwrap_or(Word)).fit_width {
-            "office-viewer-control active"
-          } else {
-            "office-viewer-control"
-          },
-          title=ui(locale, PdfFitWidth),
-          attrs=@html.Attrs::build().aria_label(ui(locale, PdfFitWidth)),
-          on_click=dispatch(OfficeFitWidth),
+        @ui.icon_button(
+          ui(locale, PdfFitWidth),
           "↔",
+          class="office-viewer-control",
+          attrs=@html.Attrs::build().aria_pressed(fit_active.to_string()),
+          on_click=dispatch(OfficeFitWidth),
         )
       },
       if pdf || config.kind == Some(PowerPoint) {
         @html.nothing
       } else {
-        @html.button(
-          type_="button",
-          class=if state.office_prefer_system_fonts {
-            "office-viewer-control active"
-          } else {
-            "office-viewer-control"
-          },
+        @ui.icon_button(
+          ui(locale, OfficeFontSource),
+          "Aa",
+          class="office-viewer-control",
           title=if state.office_prefer_system_fonts {
             ui(locale, OfficeBundledFonts)
           } else {
             ui(locale, OfficeInstalledFonts)
           },
           on_click=dispatch(OfficeSystemFontsToggled),
-          attrs=@html.Attrs::build()
-            .aria_label(ui(locale, OfficeFontSource))
-            .aria_pressed(state.office_prefer_system_fonts.to_string()),
-          "Aa",
+          attrs=@html.Attrs::build().aria_pressed(
+            state.office_prefer_system_fonts.to_string(),
+          ),
         )
       },
     ],

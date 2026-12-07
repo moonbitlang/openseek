@@ -144,12 +144,11 @@ fn detail_actions(
         ),
       ],
     ),
-    @html.button(
-      class="tab-action github-detail-dismiss",
-      title=ui(locale, CloseDetails),
-      attrs=@html.Attrs::build().aria_label(ui(locale, CloseDetails)),
-      on_click=emit(CloseDetail),
+    @ui.icon_button(
+      ui(locale, CloseDetails),
       @icons.icon(@icons.icon_close),
+      class="tab-action github-detail-dismiss",
+      on_click=emit(CloseDetail),
     ),
   ])
 }
@@ -411,7 +410,7 @@ fn checks_view(
     }
   }
   @html.section(
-    class="github-card github-checks-card",
+    class="github-card",
     attrs=@html.Attrs::build().aria_label(ui(locale, ChecksLabel)),
     [
       if pr.checks.is_empty() {

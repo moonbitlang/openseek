@@ -3253,7 +3253,7 @@ fn subrun_child_id(
 /// not found" rather than hiding that a transcript could have existed.
 fn subrun_chip(child_id : String) -> @html.Html {
   @html.a(
-    class="chip-link subrun-link",
+    class="chip-link",
     href="#s=\{encode_hash_component(child_id)}",
     title="Open the subagent's own transcript",
   ) <| "↳ subagent"

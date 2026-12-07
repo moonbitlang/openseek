@@ -103,7 +103,6 @@
 }
 
 .github-detail-dismiss {
-  flex: none;
   margin-left: auto;
   color: var(--gh-muted);
 }
@@ -835,10 +834,6 @@ summary.github-checks-summary::-webkit-details-marker {
 .github-checkout-message>span {
   flex: 1;
   min-width: 0;
-}
-
-.github-checkout-message>.tab-action {
-  flex: none;
 }
 
 .github-checkout-notification.failed .github-checkout-message>.icon {

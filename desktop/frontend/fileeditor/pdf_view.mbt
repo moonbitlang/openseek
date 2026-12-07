@@ -17,14 +17,12 @@ fn pdf_viewer_toolbar(
     state.pending_pdf_capture(ctx) is Some(_)
   let pages = document.pages.map(pages => pages.to_string()).unwrap_or("…")
   let controls = [
-    @html.button(
-      type_="button",
+    @ui.icon_button(
+      ui(locale, PdfPreviousPage),
+      "‹",
       class="office-viewer-control",
       disabled=!ready || document.page <= 1,
-      title=ui(locale, PdfPreviousPage),
-      attrs=@html.Attrs::build().aria_label(ui(locale, PdfPreviousPage)),
       on_click=dispatch(PdfPageChanged((document.page - 1).to_string())),
-      "‹",
     ),
     @html.input(
       input_type=Number,
@@ -37,80 +35,51 @@ fn pdf_viewer_toolbar(
         .disabled(!ready),
     ),
     @html.span(class="pdf-page-total", "/ \{pages}"),
-    @html.button(
-      type_="button",
+    @ui.icon_button(
+      ui(locale, PdfNextPage),
+      "›",
       class="office-viewer-control",
       disabled=!ready ||
         document.pages.map(pages => document.page >= pages).unwrap_or(true),
-      title=ui(locale, PdfNextPage),
-      attrs=@html.Attrs::build().aria_label(ui(locale, PdfNextPage)),
       on_click=dispatch(PdfPageChanged((document.page + 1).to_string())),
-      "›",
     ),
-    @html.button(
-      type_="button",
-      class=if fit_active {
-        "office-viewer-control active"
-      } else {
-        "office-viewer-control"
-      },
-      disabled=!ready,
-      title=ui(locale, PdfFitWidth),
-      attrs=@html.Attrs::build()
-        .aria_label(ui(locale, PdfFitWidth))
-        .aria_pressed(fit_active.to_string()),
-      on_click=dispatch(PdfFitWidth),
+    @ui.icon_button(
+      ui(locale, PdfFitWidth),
       "↔",
-    ),
-    @html.button(
-      type_="button",
-      class=if fit_page_active {
-        "office-viewer-control active"
-      } else {
-        "office-viewer-control"
-      },
+      class="office-viewer-control",
       disabled=!ready,
-      title=ui(locale, PdfFitPage),
-      attrs=@html.Attrs::build()
-        .aria_label(ui(locale, PdfFitPage))
-        .aria_pressed(fit_page_active.to_string()),
-      on_click=dispatch(PdfFitPage),
+      attrs=@html.Attrs::build().aria_pressed(fit_active.to_string()),
+      on_click=dispatch(PdfFitWidth),
+    ),
+    @ui.icon_button(
+      ui(locale, PdfFitPage),
       "⤢",
-    ),
-    @html.button(
-      type_="button",
       class="office-viewer-control",
       disabled=!ready,
-      title=ui(locale, PdfRotateCounterClockwise),
-      attrs=@html.Attrs::build().aria_label(
-        ui(locale, PdfRotateCounterClockwise),
-      ),
-      on_click=dispatch(PdfRotatedCounterClockwise),
+      attrs=@html.Attrs::build().aria_pressed(fit_page_active.to_string()),
+      on_click=dispatch(PdfFitPage),
+    ),
+    @ui.icon_button(
+      ui(locale, PdfRotateCounterClockwise),
       "↺",
-    ),
-    @html.button(
-      type_="button",
       class="office-viewer-control",
       disabled=!ready,
-      title=ui(locale, PdfRotate),
-      attrs=@html.Attrs::build().aria_label(ui(locale, PdfRotate)),
-      on_click=dispatch(PdfRotated),
-      "↻",
+      on_click=dispatch(PdfRotatedCounterClockwise),
     ),
-    @html.button(
-      type_="button",
-      class=if invert_active {
-        "office-viewer-control active"
-      } else {
-        "office-viewer-control"
-      },
+    @ui.icon_button(
+      ui(locale, PdfRotate),
+      "↻",
+      class="office-viewer-control",
       disabled=!ready,
-      title=ui(locale, PdfInvertColors),
-      attrs=@html.Attrs::build()
-        .aria_label(ui(locale, PdfInvertColors))
-        .aria_pressed(invert_active.to_string()),
-      on_click=dispatch(PdfInvertToggled),
+      on_click=dispatch(PdfRotated),
+    ),
+    @ui.icon_button(
+      ui(locale, PdfInvertColors),
       "◐",
+      class="office-viewer-control",
+      disabled=!ready,
+      attrs=@html.Attrs::build().aria_pressed(invert_active.to_string()),
+      on_click=dispatch(PdfInvertToggled),
     ),
   ]
   controls.push(
@@ -143,25 +112,21 @@ fn pdf_viewer_toolbar(
     let no_matches = !ready ||
       document.search.map(pair => pair.1 == 0).unwrap_or(true)
     controls.push(
-      @html.button(
-        type_="button",
+      @ui.icon_button(
+        ui(locale, PdfPreviousMatch),
+        "‹",
         class="office-viewer-control",
         disabled=no_matches,
-        title=ui(locale, PdfPreviousMatch),
-        attrs=@html.Attrs::build().aria_label(ui(locale, PdfPreviousMatch)),
         on_click=dispatch(PdfFind(true)),
-        "‹",
       ),
     )
     controls.push(
-      @html.button(
-        type_="button",
+      @ui.icon_button(
+        ui(locale, PdfNextMatch),
+        "›",
         class="office-viewer-control",
         disabled=no_matches,
-        title=ui(locale, PdfNextMatch),
-        attrs=@html.Attrs::build().aria_label(ui(locale, PdfNextMatch)),
         on_click=dispatch(PdfFind(false)),
-        "›",
       ),
     )
   }

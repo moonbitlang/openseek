@@ -224,29 +224,27 @@ pub fn tabs_bar(
   // appended after every stable child.
   let children : Array[@html.Html] = [
     @html.div(class="editor-tabs", tabs),
-    @html.button(
-      class="tab-action tab-close-all",
-      title=ui(locale, CloseAllTabs),
-      attrs=@html.Attrs::build()
-        .aria_label(ui(locale, CloseAllTabs))
-        .disabled(state.tabs.is_empty())
-        .on_click(_ => close_tabs(All)),
+    @ui.icon_button(
+      ui(locale, CloseAllTabs),
       @icons.icon(@icons.icon_close_all),
+      class="tab-action",
+      disabled=state.tabs.is_empty(),
+      on_click=close_tabs(All),
     ),
-    @html.button(
+    @ui.icon_button(
+      ui(locale, NewTab),
+      @icons.icon(@icons.icon_add),
       class=if chips.is_empty() {
         "tab-action tab-add hidden"
       } else {
         "tab-action tab-add"
       },
-      title=ui(locale, NewTab),
+      id="dock-new-tab",
       attrs=@html.Attrs::build()
-        .id("dock-new-tab")
         .aria_haspopup("menu")
         .aria_controls("dock-new-tab-menu")
         .aria_expanded(menu_open.to_string()),
       on_click=menu.toggle(),
-      @icons.icon(@icons.icon_add),
     ),
     @html.button(
       class="panel-toggle panel-expand",

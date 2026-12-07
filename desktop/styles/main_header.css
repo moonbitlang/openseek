@@ -72,7 +72,6 @@ main {
 .sidebar-toggle,
 .topbar > .panel-toggle,
 .editor-tabsbar > .panel-toggle,
-.editor-tabsbar > .tab-action,
 .right-panel-toggle {
   --icon-size: var(--titlebar-icon-size);
   display: grid;
@@ -100,6 +99,11 @@ main {
 .sidebar-toggle:hover {
   background-image: var(--hover-layer);
   color: var(--color-text-primary);
+}
+
+.editor-tabsbar > .tab-action {
+  --icon-button-size: var(--titlebar-control-size);
+  --icon-size: var(--titlebar-icon-size);
 }
 
 .editor-tabsbar {

@@ -291,13 +291,12 @@ fn inventory(
         title=state.scope.map(owner => owner.cwd).unwrap_or("GitHub"),
         repository.map(reply => reply.repository).unwrap_or("GitHub"),
       ),
-      @html.button(
+      @ui.icon_button(
+        ui(locale, RefreshGithub),
+        @icons.icon(@icons.icon_sync),
         class="tab-action",
-        title=ui(locale, RefreshGithub),
-        attrs=@html.Attrs::build().aria_label(ui(locale, RefreshGithub)),
         disabled=!state.active || state.scope is None,
         on_click=emit(Refresh),
-        @icons.icon(@icons.icon_sync),
       ),
     ]),
     if state.scope is None {

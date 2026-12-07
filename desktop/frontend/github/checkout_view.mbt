@@ -25,12 +25,11 @@ pub fn checkout_notification(
         @icons.icon(if failed { @icons.icon_error } else { @icons.icon_sync }),
         @html.span(message),
         if failed {
-          @html.button(
-            class="tab-action",
-            title=ui(locale, DismissCheckout),
-            attrs=@html.Attrs::build().aria_label(ui(locale, DismissCheckout)),
-            on_click=emit(DismissCheckout),
+          @ui.icon_button(
+            ui(locale, DismissCheckout),
             @icons.icon(@icons.icon_close),
+            class="tab-action",
+            on_click=emit(DismissCheckout),
           )
         } else {
           @html.nothing

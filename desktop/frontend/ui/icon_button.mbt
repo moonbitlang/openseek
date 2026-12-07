@@ -10,6 +10,7 @@ pub fn[C : @html.IsChildren] icon_button(
   id? : String,
   title? : String,
   disabled~ : Bool = false,
+  attrs~ : @html.Attrs = @html.Attrs::build(),
 ) -> @html.Html {
   let base_class = if compact {
     "icon-button icon-button-compact"
@@ -28,7 +29,7 @@ pub fn[C : @html.IsChildren] icon_button(
     title=title.unwrap_or(label),
     disabled~,
     on_click~,
-    attrs=@html.Attrs::build().aria_label(label),
+    attrs=attrs.aria_label(label),
     content,
   )
 }

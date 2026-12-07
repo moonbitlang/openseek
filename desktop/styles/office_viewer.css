@@ -383,10 +383,8 @@
   flex-wrap: wrap;
   max-width: 100%;
 }
-.excel-copy-controls .office-viewer-control {
-  width: auto;
-  padding-inline: var(--space-4);
-  white-space: nowrap;
+.excel-copy-controls .ghost-control {
+  --ghost-control-height: 2em;
 }
 .excel-copy-feedback {
   font-size: var(--font-size-caption);
