@@ -154,8 +154,9 @@ pub fn panel(
         @html.span("\{state.jobs.length() - running} in history"),
       ]),
     ]),
-    @html.button(
-      class="jobs-action",
+    @ui.button(
+      variant=Secondary,
+      compact=true,
       on_click=emit(Poll),
       disabled=state.listing,
       ui(locale, RefreshLabel),
@@ -266,8 +267,10 @@ pub fn panel(
       let content : Array[@html.Html] = [@html.div(class="jobs-cards", cards)]
       if terminal && state.next_offset is Some(_) {
         content.push(
-          @html.button(
-            class="jobs-action jobs-more",
+          @ui.button(
+            variant=Secondary,
+            compact=true,
+            class="jobs-more",
             disabled=state.listing,
             on_click=emit(More),
             ui(locale, LoadOlder),
@@ -390,24 +393,27 @@ pub fn panel(
         details.push(@html.div(class="jobs-detail-meta", activity))
       }
       let actions : Array[@html.Html] = [
-        @html.button(
-          class="jobs-action",
+        @ui.button(
+          variant=Secondary,
+          compact=true,
           on_click=@clipboard.copy(Text(job.id)),
           ui(locale, CopyId),
         ),
       ]
       if !cloud && job.subagent is Some(info) {
         actions.push(
-          @html.button(
-            class="jobs-action",
+          @ui.button(
+            variant=Secondary,
+            compact=true,
             on_click=emit(OpenSession(info.session)),
             ui(locale, OpenTranscript),
           ),
         )
         if info.workspace is Worktree({ path, .. }) {
           actions.push(
-            @html.button(
-              class="jobs-action",
+            @ui.button(
+              variant=Secondary,
+              compact=true,
               on_click=@clipboard.copy(Text(path)),
               ui(locale, CopyWorktreePath),
             ),
@@ -419,20 +425,23 @@ pub fn panel(
           @html.div(class="jobs-path", [@html.code(title=path, path)]),
         )
         actions.append([
-          @html.button(
-            class="jobs-action",
+          @ui.button(
+            variant=Secondary,
+            compact=true,
             on_click=@clipboard.copy(Text(path)),
             ui(locale, CopyPath),
           ),
-          @html.button(
-            class="jobs-action",
+          @ui.button(
+            variant=Secondary,
+            compact=true,
             on_click=@clipboard.copy(
               Text(tail_command(path, follow=!job.state.is_terminal())),
             ),
             ui(locale, CopyTail),
           ),
-          @html.button(
-            class="jobs-action",
+          @ui.button(
+            variant=Secondary,
+            compact=true,
             on_click=emit(Reload),
             ui(locale, ReloadTail),
           ),
@@ -440,8 +449,9 @@ pub fn panel(
       }
       if view.output_path is Some(_) && !job.state.is_terminal() {
         actions.push(
-          @html.button(
-            class="jobs-action",
+          @ui.button(
+            variant=Secondary,
+            compact=true,
             on_click=emit(ToggleFollow),
             attrs=@html.Attrs::build().aria_pressed(state.follow.to_string()),
             if state.follow {
@@ -454,8 +464,10 @@ pub fn panel(
       }
       if !job.state.is_terminal() {
         actions.push(
-          @html.button(
-            class="jobs-action jobs-stop",
+          @ui.button(
+            variant=Danger,
+            compact=true,
+            class="jobs-stop",
             disabled=!view.controllable ||
               state.stopping ||
               job.state is Stopping,

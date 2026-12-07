@@ -43,7 +43,9 @@ fn list_view(
           attrs=@html.Attrs::build().role("alert"),
           [
             @html.div(error),
-            @html.button(
+            @ui.button(
+              variant=Secondary,
+              compact=true,
               class="github-more",
               disabled=group.loading,
               on_click=emit(Retry(kind)),
@@ -119,7 +121,9 @@ fn list_view(
     }
     if reply.has_more && !group.loading {
       children.push(
-        @html.button(
+        @ui.button(
+          variant=Secondary,
+          compact=true,
           class="github-more",
           on_click=if reply.items.length() < 1000 {
             emit(More(kind))
@@ -154,7 +158,9 @@ fn list_view(
         attrs=@html.Attrs::build().role("alert"),
         [
           @html.div(error),
-          @html.button(
+          @ui.button(
+            variant=Secondary,
+            compact=true,
             class="github-more",
             on_click=emit(Retry(kind)),
             ui(locale, RetryLabel),

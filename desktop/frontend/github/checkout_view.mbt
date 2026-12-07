@@ -38,7 +38,9 @@ pub fn checkout_notification(
       ]),
       if checkout.phase is Failed(_, Some(details)) {
         @html.div([
-          @html.button(
+          @ui.button(
+            variant=Secondary,
+            compact=true,
             class="github-more",
             attrs=@html.Attrs::build().aria_expanded(
               checkout.show_details.to_string(),

@@ -1520,7 +1520,7 @@ fn git_commit_files(
               active_diff == diff
             let contents : Array[@html.Html] = [
               git_graph_placeholder(columns, highlight_index),
-              @html.span(class="git-history-file-path", file.path),
+              @html.span(class="change-path", file.path),
               @html.span(
                 class="git-history-file-status status-\{file.status}",
                 historical_status_label(file.status),
@@ -2980,43 +2980,17 @@ fn review_comments_control(
   state : State,
   ctx : Ctx,
 ) -> @html.Html {
-  guard moon_diff_controls_visible(state, ctx) else {
-    return @html.span(class="review-comments-control hidden", "")
-  }
-  let enabled = full_diff_ready(state, ctx) &&
-    state.review_diff_mode != ReviewDiffLine
-  let pending = review_controls_pending(state, ctx) &&
-    state.review_diff_mode != ReviewDiffLine
-  @html.button(
-    type_="button",
-    class="review-comments-control" +
-      (if (enabled || pending) && state.review_diff_ignore_comments {
-        " active"
-      } else {
-        ""
-      }) +
-      (if pending { " pending" } else { "" }),
-    title=if !full_diff_ready(state, ctx) {
-      ui(locale, AvailableDiff)
-    } else if state.review_diff_mode == ReviewDiffLine {
-      ui(locale, AvailableTokenTree)
-    } else if state.review_diff_ignore_comments {
-      ui(locale, IncludeComments)
-    } else {
-      ui(locale, IgnoreCommentChanges)
-    },
-    disabled=!enabled,
-    on_click=dispatch(ToggleReviewDiffIgnoreComments),
-    attrs=@html.Attrs::build()
-      .aria_label(ui(locale, IgnoreComments))
-      .aria_pressed(
-        ((enabled || pending) && state.review_diff_ignore_comments).to_string(),
-      ),
-    if state.review_diff_ignore_comments {
-      ui(locale, CommentsIgnored)
-    } else {
-      ui(locale, CommentsIncluded)
-    },
+  let ignored = state.review_diff_ignore_comments
+  review_diff_filter_toggle(
+    locale~,
+    dispatch,
+    state,
+    ctx,
+    ignored~,
+    label=IgnoreComments,
+    title=if ignored { IncludeComments } else { IgnoreCommentChanges },
+    text=if ignored { CommentsIgnored } else { CommentsIncluded },
+    toggle=ToggleReviewDiffIgnoreComments,
   )
 }
 
@@ -3027,43 +3001,60 @@ fn review_tests_control(
   state : State,
   ctx : Ctx,
 ) -> @html.Html {
+  let ignored = state.review_diff_ignore_tests
+  review_diff_filter_toggle(
+    locale~,
+    dispatch,
+    state,
+    ctx,
+    ignored~,
+    label=IgnoreTests,
+    title=if ignored { IncludeTests } else { IgnoreTestBlocks },
+    text=if ignored { TestsIgnored } else { TestsIncluded },
+    toggle=ToggleReviewDiffIgnoreTests,
+  )
+}
+
+///|
+fn review_diff_filter_toggle(
+  locale~ : @i18n.Locale,
+  dispatch : @cmd.Emit[Msg],
+  state : State,
+  ctx : Ctx,
+  ignored~ : Bool,
+  label~ : UiMessage,
+  title~ : UiMessage,
+  text~ : UiMessage,
+  toggle~ : Msg,
+) -> @html.Html {
   guard moon_diff_controls_visible(state, ctx) else {
-    return @html.span(class="review-tests-control hidden", "")
+    return @html.span(class="review-filter-toggle hidden", "")
   }
-  let enabled = full_diff_ready(state, ctx) &&
-    state.review_diff_mode != ReviewDiffLine
-  let pending = review_controls_pending(state, ctx) &&
-    state.review_diff_mode != ReviewDiffLine
-  @html.button(
-    type_="button",
-    class="review-tests-control" +
-      (if (enabled || pending) && state.review_diff_ignore_tests {
-        " active"
+  let ready = full_diff_ready(state, ctx)
+  let semantic = state.review_diff_mode != ReviewDiffLine
+  let enabled = ready && semantic
+  let pending = semantic && review_controls_pending(state, ctx)
+  let pressed = (enabled || pending) && ignored
+  @ui.button(
+    variant=Secondary,
+    compact=true,
+    class="review-filter-toggle" + (if pending { " pending" } else { "" }),
+    title=ui(
+      locale,
+      if !ready {
+        AvailableDiff
+      } else if !semantic {
+        AvailableTokenTree
       } else {
-        ""
-      }) +
-      (if pending { " pending" } else { "" }),
-    title=if !full_diff_ready(state, ctx) {
-      ui(locale, AvailableDiff)
-    } else if state.review_diff_mode == ReviewDiffLine {
-      ui(locale, AvailableTokenTree)
-    } else if state.review_diff_ignore_tests {
-      ui(locale, IncludeTests)
-    } else {
-      ui(locale, IgnoreTestBlocks)
-    },
+        title
+      },
+    ),
     disabled=!enabled,
-    on_click=dispatch(ToggleReviewDiffIgnoreTests),
+    on_click=dispatch(toggle),
     attrs=@html.Attrs::build()
-      .aria_label(ui(locale, IgnoreTests))
-      .aria_pressed(
-        ((enabled || pending) && state.review_diff_ignore_tests).to_string(),
-      ),
-    if state.review_diff_ignore_tests {
-      ui(locale, TestsIgnored)
-    } else {
-      ui(locale, TestsIncluded)
-    },
+      .aria_label(ui(locale, label))
+      .aria_pressed(pressed.to_string()),
+    ui(locale, text),
   )
 }
 
@@ -3158,9 +3149,9 @@ fn review_navigation_view(
     )
   }
   controls.push(
-    @html.button(
-      type_="button",
-      class="review-nav-button",
+    @rui.button(
+      variant=Ghost,
+      size=IconXs,
       title=ui(locale, PreviousChangeShortcut),
       disabled=!enabled,
       on_click=dispatch(RevealPreviousReviewDiffChange),
@@ -3172,9 +3163,9 @@ fn review_navigation_view(
     ),
   )
   controls.push(
-    @html.button(
-      type_="button",
-      class="review-nav-button",
+    @rui.button(
+      variant=Ghost,
+      size=IconXs,
       title=ui(locale, NextChangeShortcut),
       disabled=!enabled,
       on_click=dispatch(RevealNextReviewDiffChange),

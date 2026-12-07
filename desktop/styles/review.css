@@ -1,0 +1,1446 @@
+.editor.mode-picker.mode-review .viewer-stack::after {
+  content: "Select a changed file to review";
+}
+
+/* Review splits the tree inventory into two independently scrolling panes:
+   current working changes above and immutable Git history below. */
+.file-tree.review-git-tree {
+  overflow: hidden;
+  padding: 0;
+}
+
+.review-git-layout {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.review-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.review-changes-section {
+  flex: 0 0 clamp(96px, var(--review-changes-height, 40%), calc(100% - 96px));
+}
+
+/* Mirrors the pinned VS Code `scmGraph.*` registry with light-dark contrast
+   adjustments so every lane stays legible on both canvases. */
+.git-graph-section {
+  /* Rows, graph cells and expanded-file continuations share one geometry. */
+  --git-graph-row-height: calc(1rem * 22 / 14);
+  --git-graph-current: light-dark(#1A5CFF, #57A3F8);
+  --git-graph-upstream: light-dark(#652D90, #AD80D7);
+  --git-graph-base: #EA5C00;
+  --git-graph-foreground-1: light-dark(#B57600, #FFB000);
+  --git-graph-foreground-2: #DC267F;
+  --git-graph-foreground-3: light-dark(#994F00, #E0823D);
+  --git-graph-foreground-4: light-dark(#247A73, #40B0A6);
+  --git-graph-foreground-5: light-dark(#8642CC, #B66DFF);
+  flex: 1 1 auto;
+}
+
+.review-section.collapsed {
+  flex: 0 0 auto;
+}
+
+.review-git-layout.changes-collapsed .git-graph-section,
+.review-git-layout.graph-collapsed .review-changes-section {
+  flex: 1 1 auto;
+}
+
+.review-section.collapsed .review-section-body {
+  display: none;
+}
+
+.review-section-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  background: var(--color-bg-canvas);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-md);
+  text-align: left;
+}
+
+button.review-section-header,
+.git-graph-collapse,
+.git-graph-refresh {
+  cursor: pointer;
+}
+
+button.review-section-header:hover,
+.git-graph-refresh:enabled:hover {
+  color: var(--color-text-primary);
+  background-image: var(--hover-layer);
+}
+
+.review-section-title {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-heading);
+  white-space: nowrap;
+}
+
+.review-section-header>.explorer-count {
+  margin-left: var(--space-2);
+}
+
+.review-section-chevron,
+.git-graph-chevron {
+  display: flex;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  transform: rotate(90deg);
+  transition: transform 120ms ease;
+}
+
+.review-section.collapsed .review-section-chevron,
+.git-graph-section.collapsed .git-graph-chevron {
+  transform: rotate(0deg);
+}
+
+.review-section-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.review-split-handle {
+  --resize-handle-line-size: 100% 2px;
+  position: relative;
+  flex: 0 0 var(--resize-handle-height);
+  background: linear-gradient(var(--color-seam), var(--color-seam)) center / 100% 1px no-repeat;
+  cursor: row-resize;
+}
+
+.review-split-handle.hidden {
+  display: none;
+}
+
+.git-graph-header {
+  justify-content: flex-start;
+  height: 2.25rem;
+  padding: 0 var(--space-2) 0 var(--space-4);
+}
+
+.git-graph-collapse {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 1 auto;
+  min-width: 0;
+  align-self: stretch;
+  padding: 0 var(--space-1) 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.git-graph-collapse:hover {
+  color: var(--color-text-primary);
+}
+
+.git-graph-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 52px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-graph-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.git-graph-context {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100px;
+  height: var(--git-graph-row-height);
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  line-height: calc(22 / 14);
+  white-space: nowrap;
+}
+
+.git-graph-repository {
+  flex: 1 1 72px;
+}
+
+.git-graph-branch {
+  flex: 0 1 86px;
+}
+
+.git-graph-context-icon {
+  display: flex;
+  flex: 0 0 var(--icon-lg);
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  color: var(--color-text-secondary);
+}
+
+.git-graph-context-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-graph-refresh {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 var(--git-graph-row-height);
+  width: var(--git-graph-row-height);
+  height: var(--git-graph-row-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.git-graph-refresh-icon {
+  display: flex;
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+
+.git-graph-body {
+  overflow-x: hidden;
+}
+
+.git-graph-list {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  font-size: var(--font-size-md);
+}
+
+.git-commit-entry {
+  width: 100%;
+  min-width: 0;
+}
+
+.git-commit-row {
+  --git-graph-row-base: var(--color-bg-canvas);
+  --git-graph-node-background: var(--git-graph-row-base);
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: var(--git-graph-row-height);
+  min-height: var(--git-graph-row-height);
+  padding: 0 var(--space-2) 0 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  line-height: calc(22 / 14);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.git-commit-row:focus-visible {
+  --git-graph-row-base: var(--color-bg-subtle);
+  background: var(--git-graph-row-base);
+}
+
+.git-commit-row.selected {
+  --git-graph-row-base: color-mix(in srgb,
+      var(--color-accent) 10%,
+      var(--color-bg-surface));
+  background: var(--git-graph-row-base);
+}
+
+.git-commit-row:hover {
+  /* SVG masks need the opaque result of compositing the hover tint. */
+  --git-graph-node-background: color-mix(in srgb, var(--color-text-primary) var(--hover-weight), var(--git-graph-row-base));
+  background: var(--git-graph-node-background);
+}
+
+.git-graph-cell {
+  display: flex;
+  flex: 0 0 auto;
+  height: var(--git-graph-row-height);
+  overflow: hidden;
+}
+
+.git-graph-svg {
+  display: block;
+  flex: none;
+  /* The viewBox keeps the normalized graph coordinates; both display axes
+     follow the row height, including expanded-file continuation segments. */
+  width: auto;
+  height: var(--git-graph-row-height);
+}
+
+.git-graph-edge {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.git-graph-edge-highlight {
+  stroke-width: 3px;
+}
+
+.git-graph-node {
+  fill: currentColor;
+  stroke: var(--git-graph-node-background);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.git-graph-node-head-inner {
+  fill: var(--git-graph-node-background);
+  stroke: var(--git-graph-node-background);
+  stroke-width: 4px;
+}
+
+.git-graph-node-merge-inner {
+  fill: currentColor;
+  stroke: var(--git-graph-node-background);
+  stroke-width: 2px;
+}
+
+.git-graph-color-0 {
+  color: var(--git-graph-foreground-1);
+}
+
+.git-graph-color-1 {
+  color: var(--git-graph-foreground-2);
+}
+
+.git-graph-color-2 {
+  color: var(--git-graph-foreground-3);
+}
+
+.git-graph-color-3 {
+  color: var(--git-graph-foreground-4);
+}
+
+.git-graph-color-4 {
+  color: var(--git-graph-foreground-5);
+}
+
+.git-graph-color-5 {
+  color: var(--git-graph-current);
+}
+
+.git-graph-color-6 {
+  color: var(--git-graph-upstream);
+}
+
+.git-graph-color-7 {
+  color: var(--git-graph-base);
+}
+
+.git-commit-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--git-graph-row-height);
+  overflow: hidden;
+  margin-left: var(--space-2);
+}
+
+.git-commit-subject,
+.git-commit-author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-commit-subject {
+  flex: 0 1 auto;
+}
+
+.git-commit-author {
+  flex: 0 1 auto;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.git-commit-row.current .git-commit-subject {
+  font-weight: var(--font-weight-emphasis);
+}
+
+.git-commit-row.current .git-commit-author {
+  font-weight: var(--font-weight-emphasis);
+}
+
+.git-ref-list {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 46%;
+  height: auto;
+  margin-left: var(--space-2);
+  overflow: hidden;
+}
+
+.git-ref-list:empty {
+  display: none;
+}
+
+.git-ref {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 1 auto;
+  min-width: 1.5em;
+  max-width: 122px;
+  height: 1.5em;
+  overflow: hidden;
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  color: var(--color-bg-surface);
+  background: var(--git-graph-current);
+  font-size: var(--font-size-xs);
+  line-height: calc(18 / 12);
+  white-space: nowrap;
+}
+
+.git-ref-upstream {
+  background: var(--git-graph-upstream);
+}
+
+.git-ref-base {
+  background: var(--git-graph-base);
+}
+
+.git-ref-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 1rem;
+  width: 1rem;
+  height: 1rem;
+}
+
+.git-ref-current .git-ref-icon svg,
+.git-ref-head .git-ref-icon svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.git-ref-name {
+  min-width: 0;
+  max-width: 100px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-commit-actions {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 var(--git-graph-row-height);
+  width: var(--git-graph-row-height);
+  height: var(--git-graph-row-height);
+  color: var(--color-text-secondary);
+}
+
+.git-commit-row:hover .git-commit-actions,
+.git-commit-row:focus-visible .git-commit-actions {
+  display: flex;
+}
+
+.git-commit-actions svg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+
+.git-commit-files {
+  width: 100%;
+  margin: 0;
+  border: 0;
+}
+
+.git-history-graph-placeholder {
+  display: flex;
+  flex: 0 0 auto;
+  height: var(--git-graph-row-height);
+  overflow: hidden;
+}
+
+.git-history-file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  height: var(--git-graph-row-height);
+  min-height: var(--git-graph-row-height);
+  padding: 0 var(--space-2) 0 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: calc(22 / 13);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+button.git-history-file:where(:enabled):hover {
+  color: var(--color-text-secondary);
+  background-image: var(--hover-layer);
+}
+
+button.git-history-file:focus-visible {
+  color: var(--color-text-secondary);
+  background-color: var(--color-bg-subtle);
+}
+
+button.git-history-file.selected {
+  color: var(--color-accent);
+  background-color: var(--color-accent-soft);
+}
+
+.git-history-file.unavailable {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.git-history-file-status {
+  flex: 0 0 auto;
+  margin-left: var(--space-2);
+  margin-right: var(--space-2);
+  font-weight: var(--font-weight-emphasis);
+}
+
+.git-history-file-status.status-added {
+  color: var(--color-success);
+}
+
+.git-history-file-status.status-deleted {
+  color: var(--color-danger);
+}
+
+.git-history-file-status.status-renamed,
+.git-history-file-status.status-copied {
+  color: var(--color-accent);
+}
+
+.git-commit-files-message,
+.git-graph-message,
+.git-graph-load-error {
+  min-height: var(--git-graph-row-height);
+  padding: 0 var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: calc(22 / 13);
+}
+
+.git-commit-files-message {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  overflow: hidden;
+}
+
+.git-commit-files-message.error,
+.git-graph-load-error {
+  color: var(--color-danger);
+}
+
+.git-commit-files-message-content {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.git-graph-message {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  line-height: normal;
+}
+
+.git-graph-retry,
+.git-history-retry {
+  align-self: flex-start;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: calc(20 / 13);
+  cursor: pointer;
+}
+
+.git-graph-retry:hover,
+.git-history-retry:hover {
+  background: var(--color-hover-subtle);
+}
+
+.git-graph-load-more {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: var(--git-graph-row-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.git-graph-load-more:enabled:hover {
+  background-image: var(--hover-layer);
+}
+
+.git-graph-load-more:focus-visible {
+  background-color: var(--color-bg-subtle);
+}
+
+.git-graph-load-more:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.git-graph-load-more-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--git-graph-row-height);
+}
+
+.git-graph-body>.file-panel-empty {
+  min-height: var(--git-graph-row-height);
+  padding: var(--space-2) var(--space-4);
+}
+
+.change-tree {
+  --tree-step: 14px;
+  --tree-guide-color: color-mix(in srgb, var(--color-text-primary) 18%, transparent);
+  padding: var(--space-1) var(--space-2) var(--space-4);
+}
+
+.change-tree .tree-row {
+  padding-right: var(--space-3);
+}
+
+.change-row.disabled {
+  cursor: default;
+  color: var(--color-text-muted);
+}
+
+.change-row.added .change-path,
+.change-status.added {
+  color: var(--color-success);
+}
+
+.change-row.deleted .change-path,
+.change-row.unmerged .change-path,
+.change-status.deleted,
+.change-status.unmerged {
+  color: var(--color-danger);
+}
+
+.change-row.renamed .change-path,
+.change-status.renamed {
+  color: var(--color-accent);
+}
+
+.change-row.modified .change-path,
+.change-status.modified {
+  color: var(--color-warning);
+}
+
+.change-row.reviewed .change-path {
+  color: var(--color-text-secondary);
+}
+
+.review-progress-summary {
+  padding: var(--space-2) var(--space-5) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.change-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.change-status {
+  flex: 0 0 16px;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-emphasis);
+  text-align: center;
+}
+
+.change-file-icon {
+  display: flex;
+  flex: 0 0 16px;
+  color: var(--color-text-muted);
+}
+
+.change-review-checkbox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  margin: 0 var(--space-1) 0 0;
+  border: 1px solid color-mix(in srgb, var(--color-text-primary) 30%, transparent);
+  border-radius: var(--radius-inline);
+  color: var(--color-accent);
+  background: transparent;
+  cursor: pointer;
+}
+
+.change-review-checkbox[aria-checked="true"],
+.change-review-checkbox[aria-checked="mixed"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.change-review-checkbox:hover:not(:disabled) {
+  border-color: var(--color-accent);
+}
+
+.change-review-checkbox:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.change-review-checkbox svg {
+  width: 12px;
+  height: 12px;
+}
+
+.change-review-partial {
+  width: 8px;
+  height: 2px;
+  background: currentColor;
+}
+
+.review-command-row {
+  /* Keep the toolbar height stable when the ready navigation group appears. */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  padding-right: var(--space-5);
+  background: var(--color-bg-subtle);
+}
+
+/* Scrolling narrow toolbars must not add or remove a scrollbar row. */
+.review-command-row::-webkit-scrollbar {
+  display: none;
+}
+
+/* The changed-file row is the review action; this badge names the active
+   comparison source and the typed cases where a textual HEAD diff is not
+   available. It stays compact so the path retains the breadcrumb's width. */
+.review-badge {
+  flex: 0 0 auto;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  color: var(--color-text-muted);
+  background: var(--color-control-surface);
+  font-size: var(--font-size-xs);
+  line-height: calc(16 / 12);
+}
+
+.review-badge.hidden {
+  display: none;
+}
+
+.review-diff-navigation {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.review-diff-navigation.hidden {
+  display: none;
+}
+
+.review-nav-position,
+.review-hunk-position {
+  min-width: 2.75rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  text-align: center;
+}
+
+.review-badge-action {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.review-badge-action:hover {
+  border-color: transparent;
+  color: var(--color-text-primary);
+  background-image: var(--hover-layer);
+}
+
+.review-control-divider {
+  margin: 0 var(--space-1);
+}
+
+.review-layout-control.disabled {
+  color: var(--color-text-muted);
+  opacity: 0.5;
+}
+
+.review-layout-control:not(.pending) .review-layout-button:disabled {
+  color: inherit;
+}
+
+/* Override the shared button dimming for controls awaiting replacement data. */
+.review-command-row .pending :disabled,
+.review-command-row :disabled.pending {
+  opacity: 1;
+}
+
+.review-filter-toggle {
+  --button-background: var(--color-control-surface);
+  --button-color: var(--color-text-secondary);
+  --button-hover-color: var(--color-text-primary);
+  appearance: none;
+  flex: 0 0 auto;
+  min-height: 2.5em;
+  font-size: var(--font-size-xs);
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+.review-filter-toggle[aria-pressed="true"] {
+  --button-background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+  --button-color: var(--color-accent);
+  --button-hover-color: var(--color-accent);
+}
+
+.review-filter-toggle:disabled:not(.pending) {
+  --button-color: var(--color-text-muted);
+}
+
+.review-command-row .review-diff-navigation {
+  margin-left: auto;
+}
+
+.review-navigation-controls {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+.review-progress {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.review-progress.reviewed {
+  border-color: transparent;
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 10%, transparent);
+}
+
+/* Port of VS Code's MultiDiffEditor container/item presentation from
+   editor/vscode/src/vs/editor/browser/widget/multiDiffEditor/{style.css,
+   diffEditorItemTemplate.ts}. MoonDiff supplies top-level items; each item
+   retains our real DiffEditor while this host owns the single scroll plane. */
+.semantic-review-host {
+  overflow: auto;
+  color: var(--vscode-editor-foreground, var(--color-text-primary));
+  background: var(--vscode-editor-background, var(--color-bg-surface));
+  font-family: var(--font-family-mono);
+  /* `contain` still permits native rubber-banding. Keep horizontal boundary
+     gestures from visually shifting the shared diff container. */
+  overscroll-behavior: none contain;
+}
+
+.semantic-review-host .semantic-review {
+  position: relative;
+  box-sizing: border-box;
+  width: calc(var(--semantic-review-viewport-width, 100%) + var(--semantic-review-scroll-width, 0px));
+  min-height: 100%;
+  min-width: 0;
+}
+
+.semantic-review-host .semantic-document {
+  /* Pin the item frames in the browser's scroll pass, before JS receives a
+     scroll event. The wider parent supplies the shared horizontal extent. */
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: var(--semantic-review-viewport-width, 100%);
+  min-width: 0;
+}
+
+.semantic-review-host .semantic-diff-entry {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  overflow: visible;
+  background: var(--vscode-editor-background, var(--color-bg-surface));
+}
+
+.semantic-review-host .semantic-entry-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  padding-top: var(--space-4);
+  background: var(--vscode-editor-background, var(--color-bg-surface));
+}
+
+.semantic-review-host .semantic-entry-header-content {
+  appearance: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--color-seam);
+  border-bottom: 1px solid var(--color-seam);
+  border-radius: 0;
+  padding: var(--space-2) var(--space-2);
+  color: var(--vscode-editor-foreground, var(--color-text-primary));
+  background: var(--color-bg-subtle);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.semantic-review-host .semantic-diff-entry.collapsed .semantic-entry-header-content {
+  border-bottom-color: transparent;
+}
+
+.semantic-review-host .semantic-entry-header-content:hover {
+  background-image: var(--hover-layer);
+}
+
+.semantic-review-host .semantic-entry-chevron {
+  flex: 0 0 16px;
+  width: 16px;
+  margin: 0 var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+.semantic-review-host .semantic-entry-file-icon {
+  position: relative;
+  flex: 0 0 13px;
+  box-sizing: border-box;
+  width: 13px;
+  height: 16px;
+  margin-right: var(--space-4);
+  border: 1px solid currentColor;
+  border-radius: 1px;
+  color: var(--color-text-secondary);
+  opacity: 0.8;
+}
+
+.semantic-review-host .semantic-entry-file-icon::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: 3px;
+  left: 3px;
+  border-top: 1px solid currentColor;
+  box-shadow: 0 -3px 0 currentColor;
+}
+
+.semantic-review-host .semantic-entry-path {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.semantic-review-host .semantic-entry-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-emphasis);
+  line-height: var(--line-height-relaxed);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.semantic-review-host .semantic-entry-location {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: var(--space-4);
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-relaxed);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.semantic-review-host .semantic-entry-location:empty {
+  display: none;
+}
+
+.semantic-review-host .semantic-entry-status {
+  flex: 0 0 auto;
+  margin: 0 var(--space-5);
+  font-weight: var(--font-weight-emphasis);
+  line-height: calc(22 / 14);
+}
+
+.semantic-review-host .semantic-entry-status.added {
+  color: var(--color-success);
+}
+
+.semantic-review-host .semantic-entry-status.deleted {
+  color: var(--color-danger);
+}
+
+.semantic-review-host .semantic-entry-content {
+  border-bottom: 1px solid var(--color-seam);
+  overflow: hidden;
+}
+
+.semantic-review-host .semantic-diff-entry.collapsed .semantic-entry-content {
+  display: none;
+}
+
+.semantic-review-host .semantic-reorder,
+.semantic-review-host .diff-notice {
+  color: var(--color-warning);
+  background: color-mix(in srgb,
+      var(--color-warning) 9%,
+      var(--vscode-editor-background, var(--color-bg-surface)));
+}
+
+.semantic-review-host .semantic-reorder {
+  margin: var(--space-4) 0 0;
+  border-top: 1px solid var(--color-seam);
+  border-bottom: 1px solid var(--color-seam);
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-heading);
+  line-height: 1.45;
+}
+
+.semantic-review-host .diff-notice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+}
+
+.semantic-review-host .diff-notice strong {
+  flex: 0 0 auto;
+  font-size: inherit;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.semantic-review-host .semantic-empty {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  padding: var(--space-7);
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-sans);
+  text-align: center;
+}
+
+.semantic-review-host .semantic-empty p {
+  margin: 0;
+}
+
+.semantic-review-host .semantic-entry-editor-parent {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.semantic-review-host .semantic-diff-editor-host {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  overflow: hidden;
+  background: var(--vscode-editor-background, var(--color-bg-surface));
+}
+
+.semantic-review-host .semantic-diff-editor-host>.moonbit-diff-editor {
+  position: absolute;
+  inset: 0;
+}
+
+/* Each item expands to content height, so only the shared outer host owns
+   scrollbars. This matches VS Code's per-item `vertical: hidden`,
+   `horizontal: hidden`, and `handleMouseWheel: false` presentation. */
+.semantic-review-host .semantic-diff-editor-host .scrollbar.vertical,
+.semantic-review-host .semantic-diff-editor-host .scrollbar.horizontal {
+  display: none !important;
+}
+
+.moonbit-diff-hunk-action .review-hunk-marker {
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  line-height: calc(16 / 13);
+  color: var(--color-text-muted);
+  border-color: var(--color-text-muted);
+}
+
+.moonbit-diff-hunk-action .review-hunk-marker:where(:enabled):hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-text-primary);
+  background-image: var(--hover-layer);
+}
+
+.moonbit-diff-hunk-action .review-hunk-marker[aria-pressed="true"],
+.moonbit-diff-hunk-action .review-hunk-marker[aria-pressed="mixed"] {
+  color: var(--color-success);
+  border-color: var(--color-success);
+  background-color: color-mix(in srgb, var(--color-success) 10%, var(--color-bg-surface));
+}
+
+.moonbit-diff-hunk-action .review-hunk-marker:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.review-path-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.review-path-filter>input {
+  flex: 1 1 100%;
+}
+
+.review-filter-count {
+  padding: var(--space-2) var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.review-type-filter {
+  min-width: 0;
+  flex: 1;
+}
+
+.review-type-trigger {
+  anchor-name: --review-file-types;
+  max-width: 100%;
+}
+
+.review-type-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-type-options {
+  position: fixed;
+  position-anchor: --review-file-types;
+  top: anchor(bottom);
+  left: anchor(left);
+  position-try-fallbacks: flip-block, flip-inline;
+  margin: var(--space-2) 0;
+  min-width: 180px;
+  max-width: calc(100vw - 16px);
+  max-height: min(320px, 60vh);
+  overflow: auto;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.review-type-heading {
+  padding: var(--space-2) var(--space-3);
+  font-weight: var(--font-weight-heading);
+}
+
+.review-type-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.review-type-option:hover {
+  background: var(--color-hover-subtle);
+}
+
+.review-type-count {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+}
+
+.review-filter-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.review-filter-controls {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.review-filter-layout>.review-git-layout {
+  flex: 1;
+  height: auto;
+}
+
+.review-filter-scope {
+  padding: var(--space-2) var(--space-4) 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+/* Viewed remains a gutter control; the context action follows the hovered
+   pane's hunk anchor supplied by the diff widget. */
+.moonbit-diff-hunk-action:has(.review-hunk-actions) {
+  width: auto;
+  right: 18px;
+  pointer-events: none;
+}
+
+.review-hunk-actions {
+  position: relative;
+  width: 100%;
+  height: var(--diff-hunk-height, 1.5rem);
+  pointer-events: none;
+}
+
+.review-hunk-actions>.review-hunk-marker {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  box-sizing: border-box;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 1px solid;
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.review-hunk-actions[data-context="full"]::after,
+.review-hunk-actions[data-context="partial"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 24px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-control);
+  pointer-events: none;
+}
+
+.review-hunk-actions[data-context="partial"]::after {
+  border-style: dashed;
+}
+
+.review-hunk-context {
+  position: absolute;
+  left: calc(var(--diff-hunk-hover-left) + 2px);
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.moonbit-diff-hunk-action[data-hovered] .review-hunk-context,
+.review-hunk-context:hover,
+.review-hunk-context:has(:focus-visible),
+.review-hunk-context:has(.review-hunk-context-menu:not([hidden])) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.review-hunk-context-button {
+  display: grid;
+  grid-template-columns: 14px 0fr;
+  align-items: center;
+  column-gap: 0;
+  height: 2rem;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 24%, var(--color-border));
+  background: var(--color-bg-surface);
+  color: var(--color-accent);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xs);
+  box-shadow: var(--shadow-surface);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: grid-template-columns 160ms ease, column-gap 160ms ease, padding 160ms ease;
+}
+
+.review-hunk-context-label {
+  min-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.review-hunk-context-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  grid-template-columns: 14px 1fr;
+  column-gap: var(--space-3);
+  padding: 0 var(--space-5);
+}
+
+.review-hunk-context-button:is(:hover, :focus-visible, [aria-expanded="true"]) .review-hunk-context-label {
+  opacity: 1;
+}
+
+.review-hunk-context-button:hover {
+  background-image: var(--hover-layer);
+}
+
+.review-hunk-context-button[aria-pressed="mixed"] .review-hunk-context-label::after {
+  content: "⌄";
+  margin-left: var(--space-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .review-hunk-context-button,
+  .review-hunk-context-label {
+    transition: none;
+  }
+}
+
+.review-hunk-context-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 5px);
+  width: max-content;
+  min-width: min(14.75rem, var(--diff-hunk-width));
+  max-width: var(--diff-hunk-width);
+  transform: translateX(min(0px, calc(var(--diff-hunk-width) - var(--diff-hunk-hover-left) - 2px - 100%)));
+}
+
+.review-hunk-context-menu[hidden] {
+  display: none;
+}
+
+/* Keep pointer travel across the visual gap inside the anchored menu. */
+.review-hunk-context-menu::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  height: 0.5rem;
+}
+
+.review-hunk-context-menu button {
+  display: block;
+  width: 100%;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xs);
+}
+
+.review-hunk-context-menu button:enabled:hover {
+  background: var(--color-hover-subtle);
+}
+
+.review-hunk-context {
+  z-index: 1;
+}
+
+.moonbit-diff-hunk-action:has(.review-hunk-context:hover),
+.moonbit-diff-hunk-action:has(.review-hunk-context :focus-visible),
+.moonbit-diff-hunk-action:has(.review-hunk-context-menu:not([hidden])) {
+  /* The split-pane resize handle uses 20; expanded actions may cross it. */
+  z-index: 21;
+}
+
+.semantic-entry-editor-parent {
+  position: relative;
+}
