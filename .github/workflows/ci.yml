@@ -229,14 +229,14 @@ jobs:
       - name: Set up MoonBit
         uses: ./.github/actions/setup-moonbit
 
-      - name: Check and test the openseek_tui packages
+      - name: Check and test the openseek_tui and skill_library packages
         shell: pwsh
         run: |
           $packages = @(git ls-files -- 'openseek_tui/*moon.pkg' | ForEach-Object { Split-Path -Parent $_ })
           if ($packages.Count -eq 0) { throw "no openseek_tui packages found" }
-          moon check --target native --deny-warn @packages
+          moon check --target native --deny-warn skill_library @packages
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          moon test --target native @packages
+          moon test --target native skill_library @packages
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # cmd/viz_app is a separate MoonBit module and owns its browser test runner.
