@@ -139,6 +139,12 @@ async test "store list and listings ignore stray non-directory files such as .DS
     "explorer metadata",
     create_mode=CreateOrTruncate,
   )
+  if !(@async.platform is Windows) {
+    @fs.symlink("\{store.root()}/sessions/link-file", target=".DS_Store")
+    @fs.symlink("\{store.root()}/sessions/link-notdir", target=".DS_Store/x")
+    @fs.symlink("\{store.root()}/sessions/link-loop", target="link-loop")
+    @fs.symlink("\{store.root()}/sessions/link-dir", target="valid")
+  }
   assert_eq(store.list().map(id => id.value()), ["valid"])
   let listings = store.listings()
   assert_eq(listings.length(), 1)
