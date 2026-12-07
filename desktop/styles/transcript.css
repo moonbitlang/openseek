@@ -108,9 +108,10 @@
   --dot-cycle: 1.2s;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: calc(var(--dot-size) * 0.75);
   flex-shrink: 0;
-  width: calc(var(--dot-size) * 4.5);
+  width: calc(var(--dot-size) * 5);
   height: calc(var(--dot-size) * 4);
   color: var(--color-accent);
 }
@@ -139,7 +140,7 @@
   --swap-step: calc(var(--dot-size) * 2.5);
   display: grid;
   grid-template: repeat(2, var(--dot-size)) / repeat(2, var(--dot-size));
-  place-content: center start;
+  place-content: center;
   gap: calc(var(--swap-step) - var(--dot-size));
 }
 
