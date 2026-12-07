@@ -11,6 +11,7 @@ fn skills_test_state() -> State {
     retry_attempts: None,
     retry_backoff_ms: None,
     thinking: Max,
+    reasoning_effort: None,
     session_id: SessionId("skills-test"),
     session_root: ".openseek",
     system_prompt_file: None,
