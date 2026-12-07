@@ -8,6 +8,10 @@ fn artifact_theme(dark_mode : Bool) -> String {
 }
 
 ///|
+/// Keep in sync with `--font-size-base` in `desktop/styles/tokens.css`.
+const ARTIFACT_DEFAULT_FONT_SIZE : Int32 = 15
+
+///|
 /// Runs inside the frame before the artifact, with `token`, `initialTheme`,
 /// `initialLocale`, and `initialFontSize` bound by `artifact_srcdoc`.
 /// Serializes inside the frame, so the parent only receives a string and
@@ -28,25 +32,27 @@ let artifact_frame_bridge : String =
   #|};
   #|let hostContext = null;
   #|const applyHostContext = next => {
+  #|  const prev = hostContext;
   #|  const theme = next?.theme === "dark" ? "dark" : "light";
   #|  const locale = typeof next?.locale === "string" && next.locale ? next.locale : "en";
   #|  const fontSize = normalizeFontSize(next?.fontSize);
   #|  const nextZoom = fontSize === DEFAULT_FONT_SIZE
   #|    ? ""
   #|    : String(Math.round((fontSize / DEFAULT_FONT_SIZE) * 10000) / 10000);
+  #|  hostContext = Object.freeze({ theme, locale, fontSize });
   #|  const root = document.documentElement;
   #|  if (root) {
   #|    root.dataset.theme = theme;
   #|    root.style.colorScheme = theme;
-  #|    const zoomChanged = root.style.zoom !== nextZoom;
-  #|    if (zoomChanged) {
+  #|    const prevZoom = root.style.zoom;
+  #|    if (prevZoom !== nextZoom) {
   #|      root.style.zoom = nextZoom;
   #|    }
-  #|    if ((hostContext && hostContext.fontSize !== fontSize) || zoomChanged) {
+  #|    const zoomChanged = root.style.zoom !== prevZoom;
+  #|    if (prev && (prev.fontSize !== fontSize || zoomChanged)) {
   #|      dispatchEvent(new Event("resize"));
   #|    }
   #|  }
-  #|  hostContext = Object.freeze({ theme, locale, fontSize });
   #|  return hostContext;
   #|};
   #|applyHostContext({ theme: initialTheme, locale: initialLocale, fontSize: initialFontSize });
@@ -97,7 +103,7 @@ fn artifact_srcdoc(
   followup_enabled~ : Bool,
   theme~ : String,
   locale~ : String,
-  font_size~ : Int32 = 15,
+  font_size~ : Int32 = ARTIFACT_DEFAULT_FONT_SIZE,
 ) -> String {
   let token = Json::string(token).stringify()
   let initial_theme = Json::string(theme).stringify()
@@ -475,6 +481,21 @@ fn artifact_frame_listener(
       frame.get_attribute("data-artifact-token") is Some(token) &&
       frame.closest("#transcript") is Some(_) else {
       return
+    }
+    // Re-sync the frame's recorded host context once `about:srcdoc` has loaded
+    // so any theme/locale/font-size change sent during navigation is not lost.
+    if frame.get_attribute("data-artifact-theme") is Some(theme) &&
+      frame.get_attribute("data-artifact-locale") is Some(locale) {
+      let font_size = frame
+        .get_attribute("data-artifact-font-size")
+        .bind(raw => {
+          match (@json.parse(raw) catch { _ => Json::null() }) {
+            Number(value, ..) => Some(value.to_int())
+            _ => None
+          }
+        })
+        .unwrap_or(ARTIFACT_DEFAULT_FONT_SIZE)
+      post_context_to_frame(frame, token, theme, locale, font_size)
     }
     schedule_frame_reveal_failsafe(frame, token, changed)
   }

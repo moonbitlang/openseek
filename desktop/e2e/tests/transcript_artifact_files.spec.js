@@ -240,7 +240,9 @@ test('inline artifacts scale proportionally and re-measure height when app font 
   expect(await frame.locator('html').evaluate(root => root.currentCSSZoom)).toBeCloseTo(1, 2);
   expect(await frame.locator('body').evaluate(() => window.openseekArtifact.hostContext.fontSize)).toBe(15);
 
-  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  const mod = await page.evaluate(() =>
+    /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform || '') ? 'Meta' : 'Control',
+  );
   await page.locator('#task').focus();
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press(`${mod}+Equal`);
@@ -249,8 +251,8 @@ test('inline artifacts scale proportionally and re-measure height when app font 
   await expect.poll(() => frame.locator('html').evaluate(root => root.currentCSSZoom)).toBeCloseTo(21 / 15, 2);
   await expect.poll(async () => (await frame.locator('#copy').boundingBox()).height).toBeGreaterThan(initialCopyHeight * 1.3);
   await expect.poll(async () => (await element.boundingBox()).height).toBeGreaterThan(initialHeight + 40);
-  expect(await frame.locator('html').evaluate(root => root.scrollWidth <= root.clientWidth + 1)).toBe(true);
-  expect(await frame.locator('html').evaluate(root => root.scrollHeight <= window.innerHeight + 1)).toBe(true);
+  await expect.poll(() => frame.locator('html').evaluate(root => root.scrollWidth <= root.clientWidth + 1)).toBe(true);
+  await expect.poll(() => frame.locator('html').evaluate(root => root.scrollHeight <= window.innerHeight + 1)).toBe(true);
   expect(await frame.locator('body').evaluate(() => window.__contextUpdates.at(-1)?.fontSize)).toBe(21);
   await element.scrollIntoViewIfNeeded();
   await hoverSample(page, element, frame);

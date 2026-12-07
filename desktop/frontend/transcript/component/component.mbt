@@ -113,7 +113,7 @@ struct Input {
 pub fn Input::Input(
   locale~ : @i18n.Locale = English,
   dark_mode~ : Bool = false,
-  font_size~ : Int32 = 15,
+  font_size~ : Int32 = ARTIFACT_DEFAULT_FONT_SIZE,
   minimal~ : Bool = false,
   source~ : Source,
   focused? : @interop.ChannelId,
