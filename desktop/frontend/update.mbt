@@ -5387,148 +5387,36 @@ fn update_device_msg(
         request_generation == dev.sessions_request_generation else {
         return (@cmd.none, model)
       }
-      // Whole-list replies have no store revision. An identity notification
-      // delivered after this request was issued wins for its session: remove
-      // newly archived rows and retain newly unarchived rows from the current
-      // model when the stale reply omitted them.
-      let items = items.filter(item => {
-        let disposition = dev.archive_override({
-          session: item.id,
-          workspace: item.workspace,
-        })
-        !dev.is_chat_workspace(item.workspace) &&
-        disposition != Some(ArchiveStored) &&
-        disposition != Some(ArchiveDeleted)
-      })
-      for fact in dev.archive_overrides {
-        if fact.disposition is ArchiveLive &&
-          !items.any(item => fact.key.matches(item)) {
-          for current in dev.sessions {
-            if fact.key.matches(current) {
-              items.push(current)
-            }
-          }
+      apply_sessions_loaded(dispatch, channel, model, dev, items)
+    }
+    SessionsPartiallyLoaded(
+      items,
+      failed_workspaces~,
+      message~,
+      connection_generation~,
+      request_generation~,
+    ) => {
+      guard connection_generation == dev.connection_generation &&
+        request_generation == dev.sessions_request_generation else {
+        return (@cmd.none, model)
+      }
+      let merged : Array[@transcript.SessionListItem] = items.copy()
+      for current in dev.sessions {
+        if failed_workspaces.contains(current.workspace) &&
+          !merged.any(item => {
+            item.id == current.id && item.workspace == current.workspace
+          }) {
+          merged.push(current)
         }
       }
-      // A commit or Started broadcast can materialize a conversation before
-      // session.list tells this page which durable store owns it. Reconcile
-      // that provisional placement from the list before any later send: an
-      // empty workspace hint here would otherwise fork the same session into
-      // the default store.
-      let conversations = model.conversations.map(conv => {
-        if conv.device == channel {
-          let mut project = conv.project()
-          for item in items {
-            if item.id == conv.session_id {
-              project = item.workspace
-            }
-          }
-          {
-            ..conv,
-            workspace: dev.conversation_workspace(
-              project,
-              conv.session_id,
-              conv.workspace,
-            ),
-          }
-        } else {
-          conv
-        }
-      })
-      let mut active_project = dev.active_project
-      if channel == model.focused {
-        for item in items {
-          if item.id == model.active_session {
-            active_project = Some(item.workspace)
-          }
-        }
-      }
-      let mut next = {
-        ..model.replace_device({ ..dev, sessions: items, active_project, }),
-        conversations,
-      }
-      let commands : Array[@cmd.Cmd] = []
-      // A client can miss session.changed while disconnected. A live row from
-      // this connection is then the first proof that a cached read-only record
-      // was restored elsewhere. Reclassify it before the archived-list reply:
-      // the override admits new commits immediately, and the new transcript
-      // generation fences the archived request started by BridgeReady.
-      for conv in next.conversations {
-        let key : ArchiveRecordKey = {
-          session: conv.session_id,
-          workspace: conv.project(),
-        }
-        if conv.device == channel &&
-          conv.is_archived_read_only() &&
-          items.any(item => key.matches(item)) {
-          let foreground = channel == next.focused &&
-            next.active_session == conv.session_id
-          next = next.with_archive_override(channel, key, ArchiveLive)
-          let (updated, generation) = next.begin_transcript_reload({
-            ..conv,
-            record: LiveRecord,
-            sync: Synced,
-          })
-          next = if foreground {
-            {
-              ..updated,
-              loading_conversation: Some({ channel, session: conv.session_id, }),
-            }
-          } else {
-            updated
-          }
-          if generation is Some(generation) {
-            commands.push(
-              session_snapshot_command(
-                dispatch,
-                channel,
-                next,
-                conv.session_id,
-                generation,
-                foreground,
-              ),
-            )
-          }
-        }
-      }
-      // A start or a goal may have been accepted just before the connection
-      // vanished, while the first BridgeReady load raced persistence and
-      // returned empty. The session list is later durable proof that a record
-      // now exists: use that edge to retry exactly the unresolved recoveries.
-      for conv in next.conversations {
-        if conv.device == channel &&
-          conv.awaits_durable_proof() &&
-          !(conv.sync is Reloading(..)) &&
-          items.any(item => item.id == conv.session_id) {
-          let (updated, generation) = next.begin_transcript_reload(conv)
-          next = updated
-          if generation is Some(generation) {
-            commands.push(
-              session_snapshot_command(
-                dispatch,
-                channel,
-                next,
-                conv.session_id,
-                generation,
-                false,
-              ),
-            )
-          }
-        }
-      }
-      let pr_urls = collect_session_pull_requests(
-        items,
-        dev.session_pull_requests,
+      let (loaded_cmd, loaded_model) = apply_sessions_loaded(
+        dispatch, channel, model, dev, merged,
       )
-      let (pr_cmd, next) = batch_lookup_pull_requests(
+      let (notice_cmd, notified) = loaded_model.notify_notice(
         dispatch,
-        channel,
-        pr_urls,
-        force=false,
-        next,
+        ListSessions(message),
       )
-      commands.push(pr_cmd)
-      (@cmd.batch(commands), next)
+      (@cmd.batch([loaded_cmd, notice_cmd]), notified)
     }
     ProjectsLoaded(
       paths,
@@ -9847,6 +9735,155 @@ test "Started places a foreign conversation from its host session root" {
 }
 
 ///|
+fn apply_sessions_loaded(
+  dispatch : @cmd.Emit[Msg],
+  channel : @interop.ChannelId,
+  model : Model,
+  dev : DeviceState,
+  items : Array[@transcript.SessionListItem],
+) -> (@cmd.Cmd, Model) {
+  // Whole-list replies have no store revision. An identity notification
+  // delivered after this request was issued wins for its session: remove
+  // newly archived rows and retain newly unarchived rows from the current
+  // model when the stale reply omitted them.
+  let items = items.filter(item => {
+    let disposition = dev.archive_override({
+      session: item.id,
+      workspace: item.workspace,
+    })
+    !dev.is_chat_workspace(item.workspace) &&
+    disposition != Some(ArchiveStored) &&
+    disposition != Some(ArchiveDeleted)
+  })
+  for fact in dev.archive_overrides {
+    if fact.disposition is ArchiveLive &&
+      !items.any(item => fact.key.matches(item)) {
+      for current in dev.sessions {
+        if fact.key.matches(current) {
+          items.push(current)
+        }
+      }
+    }
+  }
+  // A commit or Started broadcast can materialize a conversation before
+  // session.list tells this page which durable store owns it. Reconcile
+  // that provisional placement from the list before any later send: an
+  // empty workspace hint here would otherwise fork the same session into
+  // the default store.
+  let conversations = model.conversations.map(conv => {
+    if conv.device == channel {
+      let mut project = conv.project()
+      for item in items {
+        if item.id == conv.session_id {
+          project = item.workspace
+        }
+      }
+      {
+        ..conv,
+        workspace: dev.conversation_workspace(
+          project,
+          conv.session_id,
+          conv.workspace,
+        ),
+      }
+    } else {
+      conv
+    }
+  })
+  let mut active_project = dev.active_project
+  if channel == model.focused {
+    for item in items {
+      if item.id == model.active_session {
+        active_project = Some(item.workspace)
+      }
+    }
+  }
+  let mut next = {
+    ..model.replace_device({ ..dev, sessions: items, active_project, }),
+    conversations,
+  }
+  let commands : Array[@cmd.Cmd] = []
+  // A client can miss session.changed while disconnected. A live row from
+  // this connection is then the first proof that a cached read-only record
+  // was restored elsewhere. Reclassify it before the archived-list reply:
+  // the override admits new commits immediately, and the new transcript
+  // generation fences the archived request started by BridgeReady.
+  for conv in next.conversations {
+    let key : ArchiveRecordKey = {
+      session: conv.session_id,
+      workspace: conv.project(),
+    }
+    if conv.device == channel &&
+      conv.is_archived_read_only() &&
+      items.any(item => key.matches(item)) {
+      let foreground = channel == next.focused &&
+        next.active_session == conv.session_id
+      next = next.with_archive_override(channel, key, ArchiveLive)
+      let (updated, generation) = next.begin_transcript_reload({
+        ..conv,
+        record: LiveRecord,
+        sync: Synced,
+      })
+      next = if foreground {
+        {
+          ..updated,
+          loading_conversation: Some({ channel, session: conv.session_id, }),
+        }
+      } else {
+        updated
+      }
+      if generation is Some(generation) {
+        commands.push(
+          session_snapshot_command(
+            dispatch,
+            channel,
+            next,
+            conv.session_id,
+            generation,
+            foreground,
+          ),
+        )
+      }
+    }
+  }
+  // A start or a goal may have been accepted just before the connection
+  // vanished, while the first BridgeReady load raced persistence and
+  // returned empty. The session list is later durable proof that a record
+  // now exists: use that edge to retry exactly the unresolved recoveries.
+  for conv in next.conversations {
+    if conv.device == channel &&
+      conv.awaits_durable_proof() &&
+      !(conv.sync is Reloading(..)) &&
+      items.any(item => item.id == conv.session_id) {
+      let (updated, generation) = next.begin_transcript_reload(conv)
+      next = updated
+      if generation is Some(generation) {
+        commands.push(
+          session_snapshot_command(
+            dispatch,
+            channel,
+            next,
+            conv.session_id,
+            generation,
+            false,
+          ),
+        )
+      }
+    }
+  }
+  let pr_urls = collect_session_pull_requests(items, dev.session_pull_requests)
+  let (pr_cmd, next) = batch_lookup_pull_requests(
+    dispatch,
+    channel,
+    pr_urls,
+    force=false,
+    next,
+  )
+  commands.push(pr_cmd)
+  (@cmd.batch(commands), next)
+}
+
+///|
 test "sessions failure pops a toast without touching the transcript" {
   let dispatch = test_dispatch()
   let model = test_model().replace_conversation({
@@ -9870,6 +9907,68 @@ test "sessions failure pops a toast without touching the transcript" {
     content="Session list unavailable: engine exploded",
   )
   inspect(next.active().messages.length(), content="1")
+}
+
+///|
+test "partial session listing loads healthy workspaces and retains failed ones" {
+  let dispatch = test_dispatch()
+  let failed_ws = @resource.of_path(
+    @interop.ChannelId::Local,
+    "/Users/test/Documents/OpenSeek",
+  ).unwrap()
+  let healthy_ws = @resource.of_path(
+    @interop.ChannelId::Local,
+    "/Users/test/AgentWorkspace",
+  ).unwrap()
+  let retained : @transcript.SessionListItem = {
+    id: "docs-1",
+    title: Some("Old doc chat"),
+    workspace: failed_ws,
+    workspace_name: "OpenSeek",
+    updated_at_ms: Some(1000.0),
+    model_settings: None,
+    pull_requests: [],
+  }
+  let healthy_old : @transcript.SessionListItem = {
+    id: "agent-old",
+    title: Some("Stale chat"),
+    workspace: healthy_ws,
+    workspace_name: "AgentWorkspace",
+    updated_at_ms: Some(1000.0),
+    model_settings: None,
+    pull_requests: [],
+  }
+  let healthy_new : @transcript.SessionListItem = {
+    id: "agent-new",
+    title: Some("Hangzhou trip"),
+    workspace: healthy_ws,
+    workspace_name: "AgentWorkspace",
+    updated_at_ms: Some(2000.0),
+    model_settings: None,
+    pull_requests: [],
+  }
+  let base = test_model()
+  let model = base.replace_device({
+    ..base.dev(),
+    sessions: [retained, healthy_old],
+  })
+  let (_, next) = update_dev(
+    dispatch,
+    SessionsPartiallyLoaded(
+      [healthy_new],
+      failed_workspaces=[failed_ws],
+      message="/Users/test/Documents/OpenSeek: Operation not permitted",
+      connection_generation=model.dev().connection_generation,
+      request_generation=model.dev().sessions_request_generation,
+    ),
+    model,
+  )
+  assert_eq(next.dev().sessions.map(item => item.id), ["agent-new", "docs-1"])
+  inspect(next.notifications.length(), content="1")
+  inspect(
+    next.notifications[0].message.text(English),
+    content="Session list unavailable: /Users/test/Documents/OpenSeek: Operation not permitted",
+  )
 }
 
 ///|
