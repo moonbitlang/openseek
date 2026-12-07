@@ -1979,19 +1979,18 @@ fn update_msg(
         !@interop.is_native_ssh(model.focused) &&
         next.device_state(model.focused) is Some(dev) &&
         dev.bridge is Connected {
-        let status_gen = dev.openai_oauth_status_generation + 1
-        let next = next.replace_device({
-          ..dev,
-          openai_oauth_status_generation: status_gen,
-        })
+        let gen = dev.openai_oauth_generation + 1
+        let next = next.replace_device({ ..dev, openai_oauth_generation: gen, })
         (
           @cmd.batch([
             push,
-            fetch_openai_oauth_status(
+            openai_oauth_rpc(
               dispatch,
               model.focused,
-              dev.connection_generation,
-              status_gen,
+              @commands.openai_auth_status,
+              @protocol.EmptyPayload::NoPayload,
+              connection_generation=dev.connection_generation,
+              request_generation=gen,
             ),
           ]),
           next,
@@ -2009,28 +2008,23 @@ fn update_msg(
       guard !@interop.is_native_ssh(model.focused) &&
         model.device_state(model.focused) is Some(dev) &&
         dev.bridge is Connected &&
-        !dev.openai_oauth.is_busy() else {
+        !dev.openai_oauth.busy else {
         return (@cmd.none, model)
       }
-      let status_gen = dev.openai_oauth_status_generation + 1
-      let action_gen = dev.openai_oauth_action_generation + 1
+      let gen = dev.openai_oauth_generation + 1
       let next = model.replace_device({
         ..dev,
-        openai_oauth_status_generation: status_gen,
-        openai_oauth_action_generation: action_gen,
-        openai_oauth: {
-          ..dev.openai_oauth,
-          pending_action: Some(StartingSignIn),
-          last_error: None,
-        },
+        openai_oauth_generation: gen,
+        openai_oauth: { ..dev.openai_oauth, busy: true, last_error: None, },
       })
       (
-        start_openai_oauth_login(
+        openai_oauth_rpc(
           dispatch,
           model.focused,
-          dev.connection_generation,
-          status_gen,
-          action_gen,
+          @commands.openai_auth_login_start,
+          @protocol.EmptyPayload::NoPayload,
+          connection_generation=dev.connection_generation,
+          request_generation=gen,
         ),
         next,
       )
@@ -2039,30 +2033,26 @@ fn update_msg(
       guard !@interop.is_native_ssh(model.focused) &&
         model.device_state(model.focused) is Some(dev) &&
         dev.bridge is Connected &&
-        dev.openai_oauth.can_cancel() else {
+        dev.openai_oauth.login_in_progress else {
         return (@cmd.none, model)
       }
-      let status_gen = dev.openai_oauth_status_generation + 1
-      let action_gen = dev.openai_oauth_action_generation + 1
+      let gen = dev.openai_oauth_generation + 1
       let next = {
         ..model.replace_device({
           ..dev,
-          openai_oauth_status_generation: status_gen,
-          openai_oauth_action_generation: action_gen,
-          openai_oauth: {
-            ..dev.openai_oauth,
-            pending_action: Some(CancellingSignIn),
-          },
+          openai_oauth_generation: gen,
+          openai_oauth: { ..dev.openai_oauth, busy: true, },
         }),
         openai_oauth_callback_input: "",
       }
       (
-        cancel_openai_oauth_login(
+        openai_oauth_rpc(
           dispatch,
           model.focused,
-          dev.connection_generation,
-          status_gen,
-          action_gen,
+          @commands.openai_auth_login_cancel,
+          @protocol.EmptyPayload::NoPayload,
+          connection_generation=dev.connection_generation,
+          request_generation=gen,
         ),
         next,
       )
@@ -2075,29 +2065,23 @@ fn update_msg(
         !@interop.is_native_ssh(model.focused) &&
         model.device_state(model.focused) is Some(dev) &&
         dev.bridge is Connected &&
-        !dev.openai_oauth.is_busy() else {
+        !dev.openai_oauth.busy else {
         return (@cmd.none, model)
       }
-      let status_gen = dev.openai_oauth_status_generation + 1
-      let action_gen = dev.openai_oauth_action_generation + 1
+      let gen = dev.openai_oauth_generation + 1
       let next = model.replace_device({
         ..dev,
-        openai_oauth_status_generation: status_gen,
-        openai_oauth_action_generation: action_gen,
-        openai_oauth: {
-          ..dev.openai_oauth,
-          pending_action: Some(SubmittingCallback),
-          last_error: None,
-        },
+        openai_oauth_generation: gen,
+        openai_oauth: { ..dev.openai_oauth, busy: true, last_error: None, },
       })
       (
-        submit_openai_oauth_callback(
+        openai_oauth_rpc(
           dispatch,
           model.focused,
-          input,
-          dev.connection_generation,
-          status_gen,
-          action_gen,
+          @commands.openai_auth_login_submit_callback,
+          { input, },
+          connection_generation=dev.connection_generation,
+          request_generation=gen,
         ),
         next,
       )
@@ -2106,31 +2090,26 @@ fn update_msg(
       guard !@interop.is_native_ssh(model.focused) &&
         model.device_state(model.focused) is Some(dev) &&
         dev.bridge is Connected &&
-        !dev.openai_oauth.is_busy() else {
+        !dev.openai_oauth.busy else {
         return (@cmd.none, model)
       }
-      let status_gen = dev.openai_oauth_status_generation + 1
-      let action_gen = dev.openai_oauth_action_generation + 1
+      let gen = dev.openai_oauth_generation + 1
       let next = {
         ..model.replace_device({
           ..dev,
-          openai_oauth_status_generation: status_gen,
-          openai_oauth_action_generation: action_gen,
-          openai_oauth: {
-            ..dev.openai_oauth,
-            pending_action: Some(SigningOut),
-            last_error: None,
-          },
+          openai_oauth_generation: gen,
+          openai_oauth: { ..dev.openai_oauth, busy: true, last_error: None, },
         }),
         openai_oauth_callback_input: "",
       }
       (
-        logout_openai_oauth(
+        openai_oauth_rpc(
           dispatch,
           model.focused,
-          dev.connection_generation,
-          status_gen,
-          action_gen,
+          @commands.openai_auth_logout,
+          @protocol.EmptyPayload::NoPayload,
+          connection_generation=dev.connection_generation,
+          request_generation=gen,
         ),
         next,
       )
@@ -2139,29 +2118,28 @@ fn update_msg(
       guard !@interop.is_native_ssh(model.focused) &&
         model.device_state(model.focused) is Some(dev) &&
         dev.bridge is Connected &&
-        !dev.openai_oauth.is_busy() else {
+        !dev.openai_oauth.busy else {
         return (@cmd.none, model)
       }
-      let status_gen = dev.openai_oauth_status_generation + 1
-      let action_gen = dev.openai_oauth_action_generation + 1
+      let gen = dev.openai_oauth_generation + 1
       let next = model.replace_device({
         ..dev,
-        openai_oauth_status_generation: status_gen,
-        openai_oauth_action_generation: action_gen,
+        openai_oauth_generation: gen,
         openai_oauth: {
           ..dev.openai_oauth,
-          pending_action: Some(RefreshingModels),
+          busy: true,
           models_error: None,
           last_error: None,
         },
       })
       (
-        refresh_openai_oauth_models(
+        openai_oauth_rpc(
           dispatch,
           model.focused,
-          dev.connection_generation,
-          status_gen,
-          action_gen,
+          @commands.openai_auth_models_refresh,
+          @protocol.EmptyPayload::NoPayload,
+          connection_generation=dev.connection_generation,
+          request_generation=gen,
         ),
         next,
       )
@@ -4722,14 +4700,16 @@ fn update_device_msg(
         ),
         fetch_host_settings(dispatch, channel, connection_generation),
       ]
-      let openai_oauth_status_generation = dev.openai_oauth_status_generation +
-        1
-      let openai_oauth_action_generation = dev.openai_oauth_action_generation +
-        1
+      let openai_oauth_generation = dev.openai_oauth_generation + 1
       if !@interop.is_native_ssh(channel) {
         commands.push(
-          fetch_openai_oauth_status(
-            dispatch, channel, connection_generation, openai_oauth_status_generation,
+          openai_oauth_rpc(
+            dispatch,
+            channel,
+            @commands.openai_auth_status,
+            @protocol.EmptyPayload::NoPayload,
+            connection_generation~,
+            request_generation=openai_oauth_generation,
           ),
         )
       }
@@ -4816,8 +4796,7 @@ fn update_device_msg(
         // starts a fresh monotonic round.
         host_settings: HostSettingsMirror::loading(),
         openai_oauth: OpenAIOAuthState::empty(),
-        openai_oauth_status_generation,
-        openai_oauth_action_generation,
+        openai_oauth_generation,
       })
       let model = if channel == model.focused {
         { ..model.reset_api_setup(), conversations, }
@@ -5052,61 +5031,27 @@ fn update_device_msg(
     }
     ApiBalanceLoaded(reply, request~) =>
       (@cmd.none, model.receive_api_balance(channel, reply, request))
-    OpenAIOAuthStatusLoaded(
-      status,
-      connection_generation~,
-      status_generation~,
-      action_generation~,
-    ) => {
+    OpenAIOAuthStatusLoaded(status, connection_generation~, request_generation~) => {
       if connection_generation is Some(gen) && gen != dev.connection_generation {
         return (@cmd.none, model)
       }
-      let (next_oauth, next_status_gen) : (OpenAIOAuthState, Int32) = match
-        (status_generation, action_generation) {
-        // Live `openai_auth.changed` broadcast: advance status generation so
-        // older passive reads cannot clobber it, but preserve any in-flight
-        // user mutation (`pending_action`) and its `action_generation`.
-        (None, None) =>
-          (
-            OpenAIOAuthState::from_status(
-              status,
-              pending_action=dev.openai_oauth.pending_action,
-            ),
-            dev.openai_oauth_status_generation + 1,
-          )
-        // Passive `openai_auth.status` reply: ignore if superseded; keep any
-        // active user mutation intact.
-        (Some(sg), None) => {
-          guard sg == dev.openai_oauth_status_generation else {
-            return (@cmd.none, model)
-          }
-          (
-            OpenAIOAuthState::from_status(
-              status,
-              pending_action=dev.openai_oauth.pending_action,
-            ),
-            dev.openai_oauth_status_generation,
-          )
-        }
-        // User mutation RPC reply: clear `pending_action` for the active action;
-        // apply snapshot only if no newer broadcast already superseded it.
-        (Some(sg), Some(ag)) => {
-          guard ag == dev.openai_oauth_action_generation else {
-            return (@cmd.none, model)
-          }
-          let applied = if sg == dev.openai_oauth_status_generation {
-            OpenAIOAuthState::from_status(status, pending_action=None)
-          } else {
-            { ..dev.openai_oauth, pending_action: None, }
-          }
-          (applied, dev.openai_oauth_status_generation)
-        }
-        (None, Some(_)) => return (@cmd.none, model)
+      if request_generation is Some(gen) && gen != dev.openai_oauth_generation {
+        return (@cmd.none, model)
       }
+      let next_busy = request_generation is None &&
+        dev.openai_oauth.busy &&
+        status.login_in_progress &&
+        !status.signed_in
+      let next_gen = if request_generation is None && !dev.openai_oauth.busy {
+        dev.openai_oauth_generation + 1
+      } else {
+        dev.openai_oauth_generation
+      }
+      let next_oauth = OpenAIOAuthState::from_status(status, busy=next_busy)
       let next = model.replace_device({
         ..dev,
         openai_oauth: next_oauth,
-        openai_oauth_status_generation: next_status_gen,
+        openai_oauth_generation: next_gen,
       })
       let next = if (next_oauth.signed_in || !next_oauth.login_in_progress) &&
         channel == next.focused {
@@ -5128,32 +5073,20 @@ fn update_device_msg(
     OpenAIOAuthActionFailed(
       message,
       connection_generation~,
-      status_generation~,
-      action_generation~,
+      request_generation~,
     ) => {
-      guard connection_generation == dev.connection_generation else {
+      guard connection_generation == dev.connection_generation &&
+        request_generation == dev.openai_oauth_generation else {
         return (@cmd.none, model)
       }
-      let next_oauth = match (status_generation, action_generation) {
-        (None, Some(ag)) => {
-          guard ag == dev.openai_oauth_action_generation else {
-            return (@cmd.none, model)
-          }
-          {
-            ..dev.openai_oauth,
-            pending_action: None,
-            last_error: Some(message),
-          }
-        }
-        (Some(sg), None) => {
-          guard sg == dev.openai_oauth_status_generation else {
-            return (@cmd.none, model)
-          }
-          { ..dev.openai_oauth, last_error: Some(message), }
-        }
-        _ => return (@cmd.none, model)
-      }
-      let next = model.replace_device({ ..dev, openai_oauth: next_oauth, })
+      let next = model.replace_device({
+        ..dev,
+        openai_oauth: {
+          ..dev.openai_oauth,
+          busy: false,
+          last_error: Some(message),
+        },
+      })
       (@cmd.none, next)
     }
     HostSettingsSaveFailed(message, connection_generation~) => {

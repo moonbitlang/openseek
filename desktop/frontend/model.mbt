@@ -1125,8 +1125,7 @@ priv struct DeviceState {
   host_settings : HostSettingsMirror
   // This host's ChatGPT Plus/Pro OAuth sign-in state and live model catalog.
   openai_oauth : OpenAIOAuthState
-  openai_oauth_status_generation : Int32
-  openai_oauth_action_generation : Int32
+  openai_oauth_generation : Int32
   // The project the user last selected — where "New chat" lands. `None`
   // means nothing has been selected on this device yet, not that a chat has
   // nowhere to go: see `target_project`. A placement always retains its
@@ -1162,8 +1161,7 @@ fn empty_device_state(channel : @interop.ChannelId) -> DeviceState {
     workspace_settings: [],
     host_settings: HostSettingsMirror::loading(),
     openai_oauth: OpenAIOAuthState::empty(),
-    openai_oauth_status_generation: 0,
-    openai_oauth_action_generation: 0,
+    openai_oauth_generation: 0,
     active_project: None,
   }
 }
@@ -2268,18 +2266,16 @@ priv enum DeviceMsg {
   // A `settings.set` this client sent failed; the message pops as a toast.
   HostSettingsSaveFailed(String, connection_generation~ : Int32)
   // Authoritative OpenAI OAuth status from `openai_auth.*` RPCs or
-  // `openai_auth.changed` broadcasts (`status_generation=None, action_generation=None`).
+  // `openai_auth.changed` broadcasts (`request_generation=None`).
   OpenAIOAuthStatusLoaded(
     @protocol.OpenAIOAuthStatusPayload,
     connection_generation~ : Int32?,
-    status_generation~ : Int32?,
-    action_generation~ : Int32?,
+    request_generation~ : Int32?,
   )
   OpenAIOAuthActionFailed(
     String,
     connection_generation~ : Int32,
-    status_generation~ : Int32?,
-    action_generation~ : Int32?,
+    request_generation~ : Int32,
   )
   // A `settings.balance` reply (or its transport failure, folded into
   // `BalanceFailed`); only the newest request's reply is applied.

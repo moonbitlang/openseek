@@ -1,26 +1,10 @@
 ///|
 priv struct ResponsesToolCall {
   mut item_id : String
-  mut output_index : Int32?
   mut call_id : String
   mut name : String
   arguments : StringBuilder
   mut final_arguments : String?
-}
-
-///|
-fn ResponsesToolCall::new(
-  item_id~ : String,
-  output_index~ : Int32?,
-) -> ResponsesToolCall {
-  {
-    item_id,
-    output_index,
-    call_id: "",
-    name: "",
-    arguments: StringBuilder(),
-    final_arguments: None,
-  }
 }
 
 ///|
@@ -53,9 +37,6 @@ priv struct ResponsesStreamAccumulator {
   content : StringBuilder
   reasoning_content : StringBuilder
   tool_calls : Array[ResponsesToolCall]
-  streamed_text_keys : Map[String, Bool]
-  message_item_ids : Map[Int32, String]
-  mut unkeyed_text_streamed : Bool
   mut last_reasoning_key : String?
   mut usage : Json?
 }
@@ -66,9 +47,6 @@ fn ResponsesStreamAccumulator::new() -> ResponsesStreamAccumulator {
     content: StringBuilder(),
     reasoning_content: StringBuilder(),
     tool_calls: [],
-    streamed_text_keys: Map([]),
-    message_item_ids: Map([]),
-    unkeyed_text_streamed: false,
     last_reasoning_key: None,
     usage: None,
   }
@@ -79,25 +57,6 @@ fn ResponsesStreamAccumulator::response(
   self : ResponsesStreamAccumulator,
 ) -> @deepseek.ChatResponse raise {
   let reasoning_content = self.reasoning_content.to_string()
-  let ordered_calls : Array[(Int32, ResponsesToolCall)] = []
-  for arrival, call in self.tool_calls {
-    ordered_calls.push((arrival, call))
-  }
-  ordered_calls.sort_by((a, b) => {
-    match (a.1.output_index, b.1.output_index) {
-      (Some(ia), Some(ib)) => {
-        let cmp = ia.compare(ib)
-        if cmp != 0 {
-          cmp
-        } else {
-          a.0.compare(b.0)
-        }
-      }
-      (Some(_), None) => -1
-      (None, Some(_)) => 1
-      (None, None) => a.0.compare(b.0)
-    }
-  })
   let message = Json(
     Map(
       [
@@ -105,11 +64,11 @@ fn ResponsesStreamAccumulator::response(
         ..if reasoning_content != "" {
           [("reasoning_content", Json(reasoning_content))]
         },
-        ..if ordered_calls.length() > 0 {
+        ..if self.tool_calls.length() > 0 {
           [
             (
               "tool_calls",
-              ([ for entry in ordered_calls => entry.1.to_json() ] : Json),
+              ([ for call in self.tool_calls => call.to_json() ] : Json),
             ),
           ]
         },
@@ -133,15 +92,11 @@ fn ResponsesStreamAccumulator::response(
 fn ResponsesStreamAccumulator::find_or_create_tool_call(
   self : ResponsesStreamAccumulator,
   item_id~ : String,
-  output_index~ : Int32?,
   call_id~ : String = "",
 ) -> ResponsesToolCall {
   if !item_id.is_empty() {
     for call in self.tool_calls {
       if call.item_id == item_id {
-        if call.output_index is None && output_index is Some(_) {
-          call.output_index = output_index
-        }
         return call
       }
     }
@@ -152,39 +107,25 @@ fn ResponsesStreamAccumulator::find_or_create_tool_call(
         if call.item_id.is_empty() && !item_id.is_empty() {
           call.item_id = item_id
         }
-        if call.output_index is None && output_index is Some(_) {
-          call.output_index = output_index
-        }
         return call
       }
     }
   }
-  if output_index is Some(idx) {
-    for call in self.tool_calls {
-      let id_compatible = call.item_id.is_empty() ||
-        item_id.is_empty() ||
-        call.item_id == item_id
-      let call_id_compatible = call.call_id.is_empty() ||
-        call_id.is_empty() ||
-        call.call_id == call_id
-      if call.output_index == Some(idx) && id_compatible && call_id_compatible {
-        if call.item_id.is_empty() && !item_id.is_empty() {
-          call.item_id = item_id
-        }
-        return call
-      }
-    }
+  let created : ResponsesToolCall = {
+    item_id,
+    call_id,
+    name: "",
+    arguments: StringBuilder(),
+    final_arguments: None,
   }
-  let created = ResponsesToolCall::new(item_id~, output_index~)
   self.tool_calls.push(created)
   created
 }
 
 ///|
-fn ResponsesStreamAccumulator::upsert_function_call_item(
+fn ResponsesStreamAccumulator::upsert_function_call(
   self : ResponsesStreamAccumulator,
   item : Json,
-  output_index~ : Int32?,
   is_done~ : Bool,
 ) -> Bool {
   guard item is { "type": String("function_call"), .. } else { return false }
@@ -196,7 +137,7 @@ fn ResponsesStreamAccumulator::upsert_function_call_item(
     { "call_id": String(cid), .. } => cid
     _ => ""
   }
-  let call = self.find_or_create_tool_call(item_id~, output_index~, call_id~)
+  let call = self.find_or_create_tool_call(item_id~, call_id~)
   if !call_id.is_empty() {
     call.call_id = call_id
   }
@@ -214,169 +155,30 @@ fn ResponsesStreamAccumulator::upsert_function_call_item(
 }
 
 ///|
-fn text_part_key(
-  item_id~ : String,
-  output_index~ : Int32?,
-  content_index~ : Int32?,
-) -> String? {
-  let item_part = if !item_id.is_empty() {
-    Some("id:\{item_id}")
-  } else if output_index is Some(idx) {
-    Some("out:\{idx}")
-  } else {
-    None
-  }
-  match item_part {
-    Some(base) =>
-      match content_index {
-        Some(cidx) => Some("\{base}:part:\{cidx}")
-        None => Some(base)
-      }
-    None => None
-  }
-}
-
-///|
-fn ResponsesStreamAccumulator::item_has_streamed_text(
-  self : ResponsesStreamAccumulator,
-  item_id~ : String,
-  output_index~ : Int32?,
-  part_index~ : Int32,
-) -> Bool {
-  if self.unkeyed_text_streamed {
-    return true
-  }
-  let resolved_id = if !item_id.is_empty() {
-    item_id
-  } else if output_index is Some(idx) {
-    self.message_item_ids.get(idx).unwrap_or("")
-  } else {
-    ""
-  }
-  if !resolved_id.is_empty() {
-    let prefix = "id:\{resolved_id}"
-    if self.streamed_text_keys.contains(prefix) ||
-      self.streamed_text_keys.contains("\{prefix}:part:\{part_index}") {
-      return true
-    }
-  }
-  if output_index is Some(idx) {
-    let idx_compatible = resolved_id.is_empty() ||
-      (match self.message_item_ids.get(idx) {
-        None => true
-        Some(recorded_id) => recorded_id == resolved_id
-      })
-    if idx_compatible {
-      let prefix = "out:\{idx}"
-      if self.streamed_text_keys.contains(prefix) ||
-        self.streamed_text_keys.contains("\{prefix}:part:\{part_index}") {
-        return true
-      }
-    }
-  }
-  false
-}
-
-///|
-fn ResponsesStreamAccumulator::mark_streamed_text(
-  self : ResponsesStreamAccumulator,
-  item_id~ : String,
-  output_index~ : Int32?,
-  content_index~ : Int32?,
-) -> Unit {
-  let resolved_id = if !item_id.is_empty() {
-    item_id
-  } else if output_index is Some(idx) {
-    self.message_item_ids.get(idx).unwrap_or("")
-  } else {
-    ""
-  }
-  if resolved_id.is_empty() && output_index is None {
-    self.unkeyed_text_streamed = true
-    return
-  }
-  if !resolved_id.is_empty() && output_index is Some(idx) {
-    self.message_item_ids[idx] = resolved_id
-  }
-  if text_part_key(item_id=resolved_id, output_index~, content_index~)
-    is Some(key) {
-    self.streamed_text_keys[key] = true
-  }
-  if !resolved_id.is_empty() && output_index is Some(idx) {
-    if text_part_key(item_id="", output_index=Some(idx), content_index~)
-      is Some(idx_key) {
-      self.streamed_text_keys[idx_key] = true
-    }
-  }
-}
-
-///|
-async fn ResponsesStreamAccumulator::reconcile_message_item(
-  self : ResponsesStreamAccumulator,
-  item : Json,
-  output_index~ : Int32?,
-  on_output_emitted~ : () -> Unit,
-  on_content_delta~ : async (String) -> Unit,
-) -> Unit {
-  guard item is { "type": String("message"), "content": Array(parts), .. } else {
-    return
-  }
-  let item_id = match item {
-    { "id": String(id), .. } => id
-    _ => ""
-  }
-  for part_index, part in parts {
-    if self.item_has_streamed_text(item_id~, output_index~, part_index~) {
-      continue
-    }
-    let text : String? = match part {
-      { "type": String("output_text"), "text": String(text), .. } if !text.is_empty() =>
-        Some(text)
-      { "type": String("refusal"), "refusal": String(refusal), .. } if !refusal.is_empty() =>
-        Some(refusal)
-      _ => None
-    }
-    if text is Some(text) {
-      self.mark_streamed_text(
-        item_id~,
-        output_index~,
-        content_index=Some(part_index),
-      )
-      self.content.write_string(text)
-      on_output_emitted()
-      on_content_delta(text)
-    }
-  }
-}
-
-///|
-fn json_int_field(obj : Map[String, Json], key : String) -> Int32? {
-  match obj.get(key) {
-    Some(Number(value, ..)) => Some(value.to_int())
-    _ => None
-  }
-}
-
-///|
 fn decode_responses_usage_json(json : Json) -> Json? {
   guard json is Object(fields) else { return None }
-  let prompt_tokens = json_int_field(fields, "input_tokens").unwrap_or(0)
-  let completion_tokens = json_int_field(fields, "output_tokens").unwrap_or(0)
-  let total_tokens = json_int_field(fields, "total_tokens").unwrap_or(
-    prompt_tokens + completion_tokens,
-  )
+  fn int_field(key : String) -> Int32 {
+    match fields.get(key) {
+      Some(Number(v, ..)) => v.to_int()
+      _ => 0
+    }
+  }
+  let prompt_tokens = int_field("input_tokens")
+  let completion_tokens = int_field("output_tokens")
+  let total_tokens = match fields.get("total_tokens") {
+    Some(Number(v, ..)) => v.to_int()
+    _ => prompt_tokens + completion_tokens
+  }
   let cached_tokens = match fields.get("input_tokens_details") {
-    Some(Object(details)) =>
-      json_int_field(details, "cached_tokens").unwrap_or(0)
+    Some(Object({ "cached_tokens": Number(v, ..), .. })) => v.to_int()
     _ => 0
   }
-  let miss_tokens = (prompt_tokens - cached_tokens).max(0)
   Some({
     "prompt_tokens": Json(prompt_tokens),
     "completion_tokens": Json(completion_tokens),
     "total_tokens": Json(total_tokens),
     "prompt_cache_hit_tokens": Json(cached_tokens),
-    "prompt_cache_miss_tokens": Json(miss_tokens),
+    "prompt_cache_miss_tokens": Json((prompt_tokens - cached_tokens).max(0)),
   })
 }
 
@@ -395,16 +197,13 @@ fn responses_error_status_and_message(json : Json) -> (Int32?, String) {
     { "type": String(t), .. } if !t.is_blank() => Some(t)
     _ => None
   }
-  let kind = match code {
-    Some(_) => code
-    None => err_type
-  }
   let message = match err_obj {
     { "message": String(m), .. } if !m.is_blank() => m
     _ =>
-      match kind {
-        Some(k) => k
-        None => json.stringify()
+      match (code, err_type) {
+        (Some(c), _) => c
+        (None, Some(t)) => t
+        (None, None) => json.stringify()
       }
   }
   let retry_status : Int32? = match (code, err_type) {
@@ -414,17 +213,6 @@ fn responses_error_status_and_message(json : Json) -> (Int32?, String) {
     _ => None
   }
   (retry_status, message)
-}
-
-///|
-fn sse_event_name(line : String) -> String? {
-  guard line.has_prefix("event:") else { return None }
-  let name = line[6:].trim().to_owned()
-  if name.is_empty() {
-    None
-  } else {
-    Some(name)
-  }
 }
 
 ///|
@@ -453,14 +241,6 @@ async fn apply_responses_event(
           }
       }
   }
-  let output_index : Int32? = match json {
-    { "output_index": Number(idx, ..), .. } => Some(idx.to_int())
-    _ => None
-  }
-  let content_index : Int32? = match json {
-    { "content_index": Number(idx, ..), .. } => Some(idx.to_int())
-    _ => None
-  }
   let item_id = match json {
     { "item_id": String(id), .. } => id
     _ => ""
@@ -468,49 +248,20 @@ async fn apply_responses_event(
   match event_type {
     "response.output_text.delta" | "response.refusal.delta" => {
       if json is { "delta": String(delta), .. } && !delta.is_empty() {
-        acc.mark_streamed_text(item_id~, output_index~, content_index~)
         acc.content.write_string(delta)
         on_output_emitted()
         on_content_delta(delta)
       }
       false
     }
-    "response.output_text.done" | "response.refusal.done" => {
-      let part_index = content_index.unwrap_or(0)
-      if !acc.item_has_streamed_text(item_id~, output_index~, part_index~) {
-        let text : String? = match json {
-          { "text": String(t), .. } if !t.is_empty() => Some(t)
-          { "refusal": String(r), .. } if !r.is_empty() => Some(r)
-          _ => None
-        }
-        if text is Some(text) {
-          acc.mark_streamed_text(
-            item_id~,
-            output_index~,
-            content_index=Some(part_index),
-          )
-          acc.content.write_string(text)
-          on_output_emitted()
-          on_content_delta(text)
-        }
-      }
-      false
-    }
     "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
       if json is { "delta": String(delta), .. } && !delta.is_empty() {
-        let summary_index = match json {
-          { "summary_index": Number(idx, ..), .. } => "\{idx.to_int()}"
+        let part_idx = match json {
+          { "summary_index": Number(idx, ..), .. } => "s:\{idx.to_int()}"
+          { "content_index": Number(idx, ..), .. } => "c:\{idx.to_int()}"
           _ => ""
         }
-        let out_key = match output_index {
-          Some(idx) => "\{idx}"
-          None => ""
-        }
-        let content_key = match content_index {
-          Some(idx) => "\{idx}"
-          None => ""
-        }
-        let key = "\{event_type}:\{item_id}:\{out_key}:\{summary_index}:\{content_key}"
+        let key = "\{event_type}:\{item_id}:\{part_idx}"
         if acc.last_reasoning_key is Some(prev) &&
           prev != key &&
           !acc.reasoning_content.is_empty() {
@@ -526,21 +277,15 @@ async fn apply_responses_event(
       false
     }
     "response.output_item.added" => {
-      if json is { "item": item, .. } {
-        if item is { "type": String("message"), "id": String(id), .. } &&
-          !id.is_empty() &&
-          output_index is Some(idx) {
-          acc.message_item_ids[idx] = id
-        }
-        if acc.upsert_function_call_item(item, output_index~, is_done=false) {
-          on_output_emitted()
-        }
+      if json is { "item": item, .. } &&
+        acc.upsert_function_call(item, is_done=false) {
+        on_output_emitted()
       }
       false
     }
     "response.function_call_arguments.delta" => {
       if json is { "delta": String(delta), .. } && !delta.is_empty() {
-        let call = acc.find_or_create_tool_call(item_id~, output_index~)
+        let call = acc.find_or_create_tool_call(item_id~)
         call.arguments.write_string(delta)
         on_output_emitted()
       }
@@ -548,7 +293,7 @@ async fn apply_responses_event(
     }
     "response.function_call_arguments.done" => {
       if json is { "arguments": String(arguments), .. } {
-        let call = acc.find_or_create_tool_call(item_id~, output_index~)
+        let call = acc.find_or_create_tool_call(item_id~)
         if json is { "name": String(name), .. } && !name.is_empty() {
           call.name = name
         }
@@ -558,16 +303,9 @@ async fn apply_responses_event(
       false
     }
     "response.output_item.done" => {
-      if json is { "item": item, .. } {
-        if acc.upsert_function_call_item(item, output_index~, is_done=true) {
-          on_output_emitted()
-        }
-        acc.reconcile_message_item(
-          item,
-          output_index~,
-          on_output_emitted~,
-          on_content_delta~,
-        )
+      if json is { "item": item, .. } &&
+        acc.upsert_function_call(item, is_done=true) {
+        on_output_emitted()
       }
       false
     }
@@ -584,8 +322,8 @@ async fn apply_responses_event(
             }
             "incomplete" => {
               let reason = match resp_json {
-                { "incomplete_details": { "reason": String(reason), .. }, .. } if !reason.is_blank() =>
-                  reason
+                { "incomplete_details": { "reason": String(r), .. }, .. } if !r.is_blank() =>
+                  r
                 _ => "unknown"
               }
               fail("OpenAI Responses incomplete: \{reason}")
@@ -599,20 +337,28 @@ async fn apply_responses_event(
           acc.usage = Some(usage)
         }
         if resp_json is { "output": Array(items), .. } {
-          for idx, item in items {
-            if acc.upsert_function_call_item(
-                item,
-                output_index=Some(idx),
-                is_done=true,
-              ) {
+          let fill_text = acc.content.is_empty()
+          for item in items {
+            if acc.upsert_function_call(item, is_done=true) {
               on_output_emitted()
             }
-            acc.reconcile_message_item(
-              item,
-              output_index=Some(idx),
-              on_output_emitted~,
-              on_content_delta~,
-            )
+            if fill_text &&
+              item is { "type": String("message"), "content": Array(parts), .. } {
+              for part in parts {
+                let text = match part {
+                  { "type": String("output_text"), "text": String(t), .. } if !t.is_empty() =>
+                    Some(t)
+                  { "type": String("refusal"), "refusal": String(r), .. } if !r.is_empty() =>
+                    Some(r)
+                  _ => None
+                }
+                if text is Some(text) {
+                  acc.content.write_string(text)
+                  on_output_emitted()
+                  on_content_delta(text)
+                }
+              }
+            }
           }
         }
       }
@@ -621,12 +367,9 @@ async fn apply_responses_event(
     "response.incomplete" => {
       let reason = match json {
         {
-          "response": {
-            "incomplete_details": { "reason": String(reason), .. },
-            ..
-          },
+          "response": { "incomplete_details": { "reason": String(r), .. }, .. },
           ..
-        } if !reason.is_blank() => reason
+        } if !r.is_blank() => r
         _ => "unknown"
       }
       fail("OpenAI Responses incomplete: \{reason}")
@@ -640,39 +383,6 @@ async fn apply_responses_event(
     }
     _ => false
   }
-}
-
-///|
-async fn flush_responses_sse_event(
-  acc : ResponsesStreamAccumulator,
-  data_lines : Array[String],
-  sse_event~ : String?,
-  on_stream_event~ : () -> Unit,
-  on_output_emitted~ : () -> Unit,
-  on_content_delta~ : async (String) -> Unit,
-  on_reasoning_delta~ : async (String) -> Unit,
-) -> Bool {
-  if data_lines.length() == 0 {
-    return false
-  }
-  let data = "\{data_lines.join("\n").trim()}"
-  data_lines.clear()
-  on_stream_event()
-  if data == "[DONE]" {
-    return true
-  }
-  let parsed = @json.parse(data) catch {
-    error =>
-      fail("OpenAI Responses stream decode error: \{error}; data: \{data}")
-  }
-  apply_responses_event(
-    acc,
-    parsed,
-    sse_event~,
-    on_output_emitted~,
-    on_content_delta~,
-    on_reasoning_delta~,
-  )
 }
 
 ///|
@@ -690,10 +400,6 @@ async fn read_responses_stream(
     buffered_data: false,
   }
   progress.phase = Sse(sse)
-  let on_stream_event = () => {
-    sse.event_count += 1
-    sse.last_event_at = Some(@async.now())
-  }
   let on_output_emitted = () => output_emitted.val = true
   let acc = ResponsesStreamAccumulator::new()
   let data_lines : Array[String] = []
@@ -702,11 +408,24 @@ async fn read_responses_stream(
     sse.buffered_data = false
     let ev = current_event
     current_event = None
-    flush_responses_sse_event(
+    if data_lines.is_empty() {
+      return false
+    }
+    let data = "\{data_lines.join("\n").trim()}"
+    data_lines.clear()
+    sse.event_count += 1
+    sse.last_event_at = Some(@async.now())
+    if data == "[DONE]" {
+      return true
+    }
+    let parsed = @json.parse(data) catch {
+      error =>
+        fail("OpenAI Responses stream decode error: \{error}; data: \{data}")
+    }
+    apply_responses_event(
       acc,
-      data_lines,
+      parsed,
       sse_event=ev,
-      on_stream_event~,
       on_output_emitted~,
       on_content_delta~,
       on_reasoning_delta~,
@@ -722,7 +441,8 @@ async fn read_responses_stream(
             break
           }
         } else if raw.has_prefix("event:") {
-          current_event = sse_event_name(raw)
+          let name = raw[6:].trim().to_owned()
+          current_event = if name.is_empty() { None } else { Some(name) }
         } else if sse_data_fragment(raw) is Some(data) {
           data_lines.push(data)
           sse.buffered_data = true

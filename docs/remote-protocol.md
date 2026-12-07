@@ -905,7 +905,6 @@ Notification:
       "supports_images": true
     }
   ],
-  "models_loading": false,
   "models_error": null,                  // optional string
   "last_error": null                     // optional string
 }

@@ -30,7 +30,7 @@ async test "openai_auth controller guards unattached group, cancels cleanly, and
     "{not valid json",
     create_mode=CreateOrTruncate,
   )
-  let broken = openai_auth_status_payload(state, schedule_refresh=false)
+  let broken = openai_auth_status_payload(state, fetch_if_missing=false)
   assert_true(broken.signed_in)
   assert_true(broken.models_error is Some(_))
   assert_true(state.openai_auth.models_error is None)
@@ -52,7 +52,7 @@ async test "openai_auth controller guards unattached group, cancels cleanly, and
     valid_catalog.stringify(),
     create_mode=CreateOrTruncate,
   )
-  let recovered = openai_auth_status_payload(state, schedule_refresh=false)
+  let recovered = openai_auth_status_payload(state, fetch_if_missing=false)
   assert_true(recovered.models_error is None)
   assert_eq(recovered.models.length(), 1)
   assert_eq(recovered.models[0].slug, "gpt-6.2-sol")
@@ -61,7 +61,7 @@ async test "openai_auth controller guards unattached group, cancels cleanly, and
   state.openai_auth.models_error = Some("temporary refresh failure")
   let with_refresh_err = openai_auth_status_payload(
     state,
-    schedule_refresh=false,
+    fetch_if_missing=false,
   )
   assert_eq(with_refresh_err.models_error, Some("temporary refresh failure"))
   assert_eq(with_refresh_err.models.length(), 1)

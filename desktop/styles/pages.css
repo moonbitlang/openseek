@@ -261,7 +261,8 @@ h2 {
   --rui-control-font-size: var(--font-size-sm);
 }
 
-.settings-tab-panel a.button.secondary {
+.settings-tab-panel a.button.secondary,
+.setup-modal-form a.button.secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;

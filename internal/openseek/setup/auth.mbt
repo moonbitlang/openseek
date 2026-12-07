@@ -53,14 +53,6 @@ pub fn ResolvedChatRuntime::session_model(
 }
 
 ///|
-fn is_builtin_non_openai_model(slug : String) -> Bool {
-  match (@deepseek.Model::parse(slug) catch { _ => return false }) {
-    Deepseek(_) | Kimi(_) | Glm(_) => true
-    Custom(_, ..) => false
-  }
-}
-
-///|
 /// Resolve the active chat provider, credentials, and model for `run` / `serve`.
 ///
 /// For API-key providers this preserves the existing behavior byte-for-byte.
@@ -79,7 +71,9 @@ pub async fn resolve_chat_runtime(
     matches.sources.get("api-key") is Some(Argv) ||
     (
       matches.sources.get("model") is Some(Argv) &&
-      raw_model_value(matches).map(is_builtin_non_openai_model).unwrap_or(false)
+      raw_model_value(matches)
+      .map(@cli.is_builtin_non_openai_model)
+      .unwrap_or(false)
     )
   let effective_provider : @cli.ChatProvider = if matches.sources.get(
       "provider",
@@ -143,7 +137,7 @@ pub async fn resolve_chat_runtime(
         Some(Argv) => true
         Some(Env) =>
           match raw_model_value(matches) {
-            Some(slug) => !is_builtin_non_openai_model(slug)
+            Some(slug) => !@cli.is_builtin_non_openai_model(slug)
             None => false
           }
         _ => false
@@ -170,7 +164,7 @@ pub async fn resolve_chat_runtime(
           fail("a model needs a name")
         }
         if matches.sources.get("model") is Some(Argv) &&
-          is_builtin_non_openai_model(slug) {
+          @cli.is_builtin_non_openai_model(slug) {
           fail("model \{slug} does not belong to provider openai-oauth")
         }
         let info_window = @openai_oauth.find_model(cached_models, slug).bind(info => {

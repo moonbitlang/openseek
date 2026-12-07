@@ -12,6 +12,8 @@ pub fn agent_shared_options(global? : Bool) -> Array[@argparse.OptionArg]
 
 pub fn failure_message(StringView) -> StringView
 
+pub fn is_builtin_non_openai_model(String) -> Bool
+
 pub fn parse_positive_int(String, String) -> Int32 raise
 
 pub fn resolve_api_key(@deepseek.Model, @argparse.Matches) -> String?

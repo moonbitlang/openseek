@@ -204,28 +204,13 @@ fn parse_query_params(query : StringView) -> Map[String, String] {
 }
 
 ///|
-fn constant_time_equal(a : String, b : String) -> Bool {
-  let a_bytes = @utf8.encode(a)
-  let b_bytes = @utf8.encode(b)
-  if a_bytes.length() != b_bytes.length() {
-    return false
-  }
-  let mut diff : Byte = 0
-  for i in 0..<a_bytes.length() {
-    diff = diff | (a_bytes[i] ^ b_bytes[i])
-  }
-  diff == 0
-}
-
-///|
 fn parse_callback_query(
   query : String,
   expected_state~ : String,
   missing_code_message~ : String,
 ) -> CallbackParse {
   let params = parse_query_params(query)
-  guard params.get("state") is Some(state) &&
-    constant_time_equal(state, expected_state) else {
+  guard params.get("state") is Some(state) && state == expected_state else {
     return Invalid("OAuth state mismatch")
   }
   if params.get("error") is Some(error_) && !error_.is_blank() {
@@ -301,8 +286,7 @@ pub fn parse_manual_input(
   }
   // `code#state` form.
   if trimmed.split_once("#") is Some((code, state)) {
-    if state.is_empty() ||
-      !constant_time_equal(state.to_owned(), expected_state) {
+    if state.is_empty() || state.to_owned() != expected_state {
       return Invalid("OAuth state mismatch")
     }
     let code = code.trim().to_owned()

@@ -520,7 +520,7 @@ pub fn endpoints(
     Endpoint(@commands.auth_disconnect, _ => auth_disconnect(state)),
     Endpoint(@commands.auth_cancel, _ => auth_cancel(state)),
     Endpoint(@commands.openai_auth_status, _ => {
-      openai_auth_status_payload(state, schedule_refresh=true)
+      openai_auth_status_payload(state, fetch_if_missing=true)
     }),
     Endpoint(@commands.openai_auth_login_start, _ => {
       openai_auth_login_start(state, local_browser~)

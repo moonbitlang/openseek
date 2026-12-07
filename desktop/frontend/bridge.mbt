@@ -230,8 +230,7 @@ fn device_msg(
         OpenAIOAuthStatusLoaded(
           payload,
           connection_generation=None,
-          status_generation=None,
-          action_generation=None,
+          request_generation=None,
         ),
       )
     // The payload is intentionally empty: the installed library is the

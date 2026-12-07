@@ -287,6 +287,10 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
           )
           conn.write(
             "event: response.output_item.added\n" +
+            "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"first_tool\",\"arguments\":\"{\\\"n\\\":1}\"}}\n\n",
+          )
+          conn.write(
+            "event: response.output_item.added\n" +
             "data: {\"type\":\"response.output_item.added\",\"output_index\":2,\"item\":{\"id\":\"fc_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"second_tool\",\"arguments\":\"\"}}\n\n",
           )
           conn.write(
@@ -298,14 +302,11 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
             "event: response.output_item.done\n" +
             "data: {\"type\":\"response.output_item.done\",\"output_index\":2,\"item\":{\"id\":\"fc_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"second_tool\",\"arguments\":\"\"}}\n\n",
           )
-          // Unkeyed text delta followed by completed output must NOT duplicate text.
+          // Streamed text followed by completed output must NOT duplicate text.
           conn.write(
             "event: response.output_text.delta\n" +
             "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Done.\"}\n\n",
           )
-          // Completed output has fc_1 at idx=0 and fc_2 at idx=1 (shifted from
-          // streaming output_index=2); fc_2 must match fc_2 by id/call_id and
-          // fc_1 at idx=0 must NOT clobber or collide with any other tool call.
           conn.write(
             "event: response.completed\n" +
             "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"msg_0\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Done.\"}]},{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"first_tool\",\"arguments\":\"{\\\"n\\\":1}\"},{\"id\":\"fc_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"second_tool\",\"arguments\":\"\"}]}}\n\n",
@@ -327,8 +328,7 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
             "data: {\"type\":\"invalid_request_error\",\"message\":\"Invalid tool schema\"}\n\n",
           )
         } else if call_num.val == 5 {
-          // Shifted message indices in response.completed must NOT drop msg_2,
-          // and reasoning_text parts with distinct content_index must separate with \n\n.
+          // reasoning_text parts with distinct content_index separate with \n\n.
           conn.write(
             "event: response.reasoning_text.delta\n" +
             "data: {\"type\":\"response.reasoning_text.delta\",\"item_id\":\"rs_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"Step A\"}\n\n",
@@ -338,12 +338,8 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
             "data: {\"type\":\"response.reasoning_text.delta\",\"item_id\":\"rs_0\",\"output_index\":0,\"content_index\":1,\"delta\":\"Step B\"}\n\n",
           )
           conn.write(
-            "event: response.output_text.delta\n" +
-            "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"output_index\":1,\"content_index\":0,\"delta\":\"First.\"}\n\n",
-          )
-          conn.write(
             "event: response.completed\n" +
-            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"First.\"}]},{\"id\":\"msg_2\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\" Second.\"}]}]}}\n\n",
+            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Final.\"}]}]}}\n\n",
           )
         } else {
           conn.write(
@@ -409,13 +405,13 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
     assert_true(flat_err is Err(_))
     assert_eq(call_num.val, calls_before_flat_err + 1)
 
-    // 4. Shifted completed message indices preserve non-streamed msg_2 and separate reasoning_text parts.
-    let shifted_resp = reasoner.chat(
-      [ChatMessage(User, content=[Text("shifted")])],
+    // 4. reasoning_text parts separate with \n\n and non-streamed completed text is filled.
+    let reasoning_resp = reasoner.chat(
+      [ChatMessage(User, content=[Text("reasoning parts")])],
       stream=StreamHandler(on_content_delta=_ => ()),
     )
-    assert_eq(shifted_resp.content, "First. Second.")
-    assert_eq(shifted_resp.reasoning_content, "Step A\n\nStep B")
+    assert_eq(reasoning_resp.content, "Final.")
+    assert_eq(reasoning_resp.reasoning_content, "Step A\n\nStep B")
 
     // 5. Text-only non-reasoning model rejects images and omits `reasoning`.
     let basic = @client.Client(

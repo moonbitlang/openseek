@@ -149,21 +149,6 @@ fn generated_session_id(now_ms : Int64) -> @agent_session.SessionId {
 }
 
 ///|
-fn is_builtin_non_openai_model(slug : String) -> Bool {
-  let trimmed = slug.trim().to_owned()
-  if trimmed.is_empty() {
-    return false
-  }
-  match
-    (@deepseek.Model::parse(trimmed) catch {
-      _ => Custom(trimmed, context_window=400_000)
-    }) {
-    Deepseek(_) | Kimi(_) | Glm(_) => true
-    Custom(_, ..) => false
-  }
-}
-
-///|
 fn parse_config(
   matches : @argparse.Matches,
   recorded? : @store.SessionModel,
@@ -232,7 +217,7 @@ fn parse_config(
     matches.sources.get("api-key") is Some(Argv) ||
     (
       matches.sources.get("model") is Some(Argv) &&
-      is_builtin_non_openai_model(model_input)
+      @cli.is_builtin_non_openai_model(model_input)
     )
   let provider : @cli.ChatProvider = if matches.sources.get("provider")
     is Some(Argv | Env) {
@@ -272,7 +257,7 @@ fn parse_config(
         Some(Argv) => true
         Some(Env) =>
           !model_input.trim().is_empty() &&
-          !is_builtin_non_openai_model(model_input)
+          !@cli.is_builtin_non_openai_model(model_input)
         _ => false
       }
       let model : @deepseek.Model = if use_supplied_model {
@@ -281,7 +266,7 @@ fn parse_config(
           fail("a model needs a name")
         }
         if matches.sources.get("model") is Some(Argv) &&
-          is_builtin_non_openai_model(slug) {
+          @cli.is_builtin_non_openai_model(slug) {
           fail("model \{slug} does not belong to provider openai-oauth")
         }
         Custom(slug, context_window=400_000)

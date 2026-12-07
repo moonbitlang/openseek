@@ -1246,7 +1246,12 @@ fn api_settings_rows(
           stack=true,
         )
       } else if model.provider is OpenAIOAuth {
-        openai_oauth_account_row(dispatch, model, settings_loaded~, secondary_variant~)
+        openai_oauth_account_row(
+          dispatch,
+          model,
+          settings_loaded~,
+          secondary_variant~,
+        )
       } else {
         @ui.form_row(
           @settings.text(model.locale, Account),
@@ -1343,17 +1348,16 @@ fn openai_oauth_account_row(
       )
     }
     action_buttons.push(
-      @ui.button(
-        variant=Secondary,
-        disabled=!oauth.can_cancel(),
+      @rui.button(
+        variant=secondary_variant,
         on_click=dispatch(OpenAIOAuthCancelSignIn),
         @settings.text(model.locale, CancelSignIn),
       ),
     )
     controls.push(@html.div(class="api-key-buttons", action_buttons))
     controls.push(
-      @html.input(
-        class="setting-input field-surface",
+      @rui.input(
+        class="setting-input",
         input_type=@html.InputType::Text,
         value=model.openai_oauth_callback_input,
         placeholder=@settings.text(model.locale, OpenAIOAuthCallbackPlaceholder),
@@ -1372,15 +1376,14 @@ fn openai_oauth_account_row(
               @cmd.none
             }
           })
-          .disabled(oauth.is_busy()),
+          .disabled(oauth.busy),
       ),
     )
     controls.push(
       @html.div(class="api-key-buttons", [
-        @ui.button(
-          variant=Primary,
-          disabled=oauth.is_busy() ||
-            model.openai_oauth_callback_input.is_blank(),
+        @rui.button(
+          variant=Default,
+          disabled=oauth.busy || model.openai_oauth_callback_input.is_blank(),
           on_click=dispatch(OpenAIOAuthSubmitCallback),
           attrs=@html.Attrs::build().data_set(
             "openai-oauth-action", "submit-callback",
@@ -1404,9 +1407,7 @@ fn openai_oauth_account_row(
         identity,
       ),
     )
-    let models_missing = oauth.loaded &&
-      !oauth.models_loading &&
-      oauth.models.is_empty()
+    let models_missing = oauth.loaded && oauth.models.is_empty()
     if models_missing && oauth.models_error is None {
       controls.push(
         @html.span(
@@ -1420,9 +1421,9 @@ fn openai_oauth_account_row(
       oauth.models_error is Some(_) ||
       oauth.status_unavailable() {
       buttons.push(
-        @ui.button(
-          variant=Secondary,
-          disabled=!settings_loaded || oauth.is_busy(),
+        @rui.button(
+          variant=secondary_variant,
+          disabled=!settings_loaded || oauth.busy,
           on_click=dispatch(OpenAIOAuthRefreshModels),
           attrs=@html.Attrs::build().data_set(
             "openai-oauth-action", "retry-models",
@@ -1437,13 +1438,13 @@ fn openai_oauth_account_row(
         model,
         compact=false,
         secondary_variant~,
-        disabled=oauth.is_busy(),
+        disabled=oauth.busy,
       ),
     )
     buttons.push(
-      @ui.button(
-        variant=Secondary,
-        disabled=!settings_loaded || oauth.is_busy(),
+      @rui.button(
+        variant=secondary_variant,
+        disabled=!settings_loaded || oauth.busy,
         on_click=dispatch(OpenAIOAuthSignOut),
         attrs=@html.Attrs::build().data_set("openai-oauth-action", "sign-out"),
         @settings.text(model.locale, SignOut),
@@ -1464,9 +1465,9 @@ fn openai_oauth_account_row(
     )
     controls.push(
       @html.div(class="api-key-buttons", [
-        @ui.button(
-          variant=Primary,
-          disabled=!settings_loaded || oauth.is_busy(),
+        @rui.button(
+          variant=Default,
+          disabled=!settings_loaded || oauth.busy,
           on_click=dispatch(OpenAIOAuthStartSignIn),
           attrs=@html.Attrs::build().data_set("openai-oauth-action", "sign-in"),
           @settings.text(model.locale, SignInChatGPT),
@@ -2597,13 +2598,7 @@ fn view(
   } else {
     content
   }
-  let page_content = [
-    @html.div(
-      class="topbar",
-      header,
-    ),
-    ..content,
-  ]
+  let page_content = [@html.div(class="topbar", header), ..content]
   let panel_available = !model.cloud_selected() ||
     file_ctx(model).cloud_files is Some(_)
   let panel_toggle_visible = if model.cloud_selected() {

@@ -1,7 +1,4 @@
-// Host-owned OpenAI (ChatGPT) OAuth PKCE login, logout, and model catalog sync.
-
-///|
-const OpenAIOAuthModelsRefreshTtlMs : Int64 = 300_000L
+// Host-owned OpenAI (ChatGPT) OAuth PKCE login, logout, and live model sync.
 
 ///|
 const OpenAIOAuthCallbackWaitMs : Int32 = 35_000
@@ -18,10 +15,6 @@ priv struct OpenAIOAuthController {
   mut active_done : @async.Queue[Result[Unit, String]]?
   mut last_error : String?
   mut models_error : String?
-  mut models_refresh_task : @async.Task[Unit]?
-  mut models_refresh_epoch : Int64
-  mut models_last_refreshed_ms : Int64
-  mut logging_out : Bool
 }
 
 ///|
@@ -37,10 +30,6 @@ fn OpenAIOAuthController::new() -> OpenAIOAuthController {
     active_done: None,
     last_error: None,
     models_error: None,
-    models_refresh_task: None,
-    models_refresh_epoch: 0L,
-    models_last_refreshed_ms: 0L,
-    logging_out: false,
   }
 }
 
@@ -54,101 +43,23 @@ fn OpenAIOAuthController::attach(
 
 ///|
 fn to_protocol_model(
-  model : @openai_oauth.ModelInfo,
+  info : @openai_oauth.ModelInfo,
 ) -> @protocol.OpenAIOAuthModelInfo {
   {
-    slug: model.slug,
-    display_name: model.display_name,
-    description: model.description,
-    context_window: model.context_window,
-    default_reasoning_level: model.default_reasoning_level,
-    supported_reasoning_levels: model.supported_reasoning_levels,
-    supports_images: model.supports_images,
+    slug: info.slug,
+    display_name: info.display_name,
+    description: info.description,
+    context_window: info.context_window,
+    default_reasoning_level: info.default_reasoning_level,
+    supported_reasoning_levels: info.supported_reasoning_levels,
+    supports_images: info.supports_images,
   }
-}
-
-///|
-fn maybe_schedule_background_models_refresh(
-  state : ApiState,
-  store_path : String,
-  has_cached_models~ : Bool,
-) -> Unit {
-  let ctrl = state.openai_auth
-  guard !ctrl.logging_out &&
-    ctrl.group is Some(group) &&
-    ctrl.models_refresh_task is None else {
-    return
-  }
-  let now = @async.now()
-  let stale = !has_cached_models ||
-    ctrl.models_last_refreshed_ms == 0L ||
-    now - ctrl.models_last_refreshed_ms >= OpenAIOAuthModelsRefreshTtlMs
-  guard stale else { return }
-  let epoch = ctrl.auth_epoch
-  ctrl.models_refresh_epoch = epoch
-  let task = group.spawn(no_wait=true, allow_failure=true, () => {
-    defer (if ctrl.models_refresh_epoch == epoch {
-      ctrl.models_refresh_task = None
-    })
-    let previous = @openai_oauth.load_cached_models(path=store_path) catch {
-      _ => []
-    }
-    let had_error = ctrl.models_error is Some(_)
-    try {
-      let fresh = @openai_oauth.fetch_models(path=store_path)
-      guard ctrl.auth_epoch == epoch else { return }
-      if ctrl.models_refresh_epoch == epoch {
-        ctrl.models_refresh_task = None
-      }
-      ctrl.models_last_refreshed_ms = @async.now()
-      ctrl.models_error = None
-      if fresh != previous || had_error || !has_cached_models {
-        ignore(publish_openai_auth_changed(state))
-      }
-    } catch {
-      err => {
-        guard ctrl.auth_epoch == epoch else { return }
-        if ctrl.models_refresh_epoch == epoch {
-          ctrl.models_refresh_task = None
-        }
-        // Keep cached models quietly usable on transient offline failures;
-        // surface an error only when no models are available yet.
-        if previous.is_empty() {
-          ctrl.models_error = Some("\{err}")
-          ignore(publish_openai_auth_changed(state))
-        }
-      }
-    }
-  })
-  ctrl.models_refresh_task = Some(task)
-}
-
-///|
-fn schedule_startup_openai_models_refresh(state : ApiState) -> Unit {
-  let ctrl = state.openai_auth
-  guard ctrl.group is Some(group) else { return }
-  group.spawn_bg(no_wait=true, allow_failure=true, () => {
-    let store_path = state.manager.openai_oauth_store_path() catch {
-      _ => return
-    }
-    let account = @openai_oauth.status(path=store_path) catch { _ => return }
-    if account.signed_in {
-      let cached = @openai_oauth.load_cached_models(path=store_path) catch {
-        _ => []
-      }
-      maybe_schedule_background_models_refresh(
-        state,
-        store_path,
-        has_cached_models=!cached.is_empty(),
-      )
-    }
-  })
 }
 
 ///|
 async fn openai_auth_status_payload(
   state : ApiState,
-  schedule_refresh~ : Bool = false,
+  fetch_if_missing~ : Bool = false,
 ) -> @protocol.OpenAIOAuthStatusPayload {
   let ctrl = state.openai_auth
   let store_path = state.manager.openai_oauth_store_path() catch {
@@ -162,7 +73,6 @@ async fn openai_auth_status_payload(
         authorize_url: ctrl.active_authorize_url,
         loopback_listening: ctrl.loopback_listening,
         models: [],
-        models_loading: false,
         models_error: None,
         last_error: Some("\{err}"),
       }
@@ -176,18 +86,31 @@ async fn openai_auth_status_payload(
   }
   let mut cache_error : String? = None
   let models : Array[@protocol.OpenAIOAuthModelInfo] = if account.signed_in {
-    let cached = @openai_oauth.load_cached_models(path=store_path) catch {
+    let mut cached = @openai_oauth.load_cached_models(path=store_path) catch {
       err => {
         cache_error = Some("\{err}")
         []
       }
     }
-    if schedule_refresh {
-      maybe_schedule_background_models_refresh(
-        state,
-        store_path,
-        has_cached_models=!cached.is_empty(),
-      )
+    if fetch_if_missing && cached.is_empty() && cache_error is None {
+      let epoch = ctrl.auth_epoch
+      let fetched : Result[Array[@openai_oauth.ModelInfo], Error] = Ok(
+        @openai_oauth.fetch_models(path=store_path),
+      ) catch {
+        err => Err(err)
+      }
+      match fetched {
+        Ok(fresh) => {
+          if ctrl.auth_epoch == epoch {
+            ctrl.models_error = None
+          }
+          cached = fresh
+        }
+        Err(err) =>
+          if ctrl.auth_epoch == epoch {
+            ctrl.models_error = Some("\{err}")
+          }
+      }
     }
     cached.map(to_protocol_model)
   } else {
@@ -210,9 +133,6 @@ async fn openai_auth_status_payload(
     authorize_url: ctrl.active_authorize_url,
     loopback_listening: ctrl.loopback_listening,
     models,
-    models_loading: account.signed_in &&
-    models.is_empty() &&
-    ctrl.models_refresh_task is Some(_),
     models_error,
     last_error: match status_error {
       Some(_) => status_error
@@ -259,11 +179,6 @@ async fn openai_auth_login_start(
   let session = @openai_oauth.LoginSession::new(store_path~) catch {
     err => raise @host.HostError("could not start OpenAI sign-in: \{err}")
   }
-  let stale_refresh = ctrl.models_refresh_task
-  ctrl.models_refresh_task = None
-  if stale_refresh is Some(task) {
-    task.cancel()
-  }
   let done : @async.Queue[Result[Unit, String]] = Queue(kind=Blocking(2))
   ctrl.auth_epoch += 1L
   let epoch = ctrl.auth_epoch
@@ -273,8 +188,6 @@ async fn openai_auth_login_start(
   ctrl.active_done = Some(done)
   ctrl.last_error = None
   ctrl.models_error = None
-  // Spawn the login task synchronously before any `await` so cancellation,
-  // logout, or a disconnect cannot leave `active_session` wedged.
   let task = group.spawn(no_wait=true, allow_failure=true, () => {
     let mut settled : Result[Unit, String] = Ok(())
     try {
@@ -299,6 +212,15 @@ async fn openai_auth_login_start(
     } catch {
       err => settled = Err("\{err}")
     }
+    let mut fetched_models_error : String? = None
+    if settled is Ok(_) && ctrl.auth_epoch == epoch {
+      let _ = @openai_oauth.fetch_models(path=store_path) catch {
+        err => {
+          fetched_models_error = Some("\{err}")
+          []
+        }
+      }
+    }
     let still_current = ctrl.auth_epoch == epoch &&
       ctrl.active_session is Some(current) &&
       physical_equal(current, session)
@@ -311,21 +233,10 @@ async fn openai_auth_login_start(
       match settled {
         Ok(_) => {
           ctrl.last_error = None
-          ctrl.models_error = None
-          ctrl.models_last_refreshed_ms = 0L
+          ctrl.models_error = fetched_models_error
         }
         Err(msg) => ctrl.last_error = Some(msg)
       }
-    }
-    // Schedule model sync before resolving `done` and publishing so the first
-    // signed-in snapshot already reports `models_loading: true` and never
-    // flashes an empty-models error while fetching.
-    if still_current && settled is Ok(_) {
-      maybe_schedule_background_models_refresh(
-        state,
-        store_path,
-        has_cached_models=false,
-      )
     }
     ignore(done.try_put(settled) catch { _ => false })
     if still_current {
@@ -415,26 +326,13 @@ async fn openai_auth_logout(
   let store_path = state.manager.openai_oauth_store_path() catch {
     err => raise @host.HostError("could not resolve OpenAI OAuth store: \{err}")
   }
-  ctrl.logging_out = true
-  defer {
-    ctrl.logging_out = false
-  }
   ctrl.auth_epoch += 1L
-  let refresh_task = ctrl.models_refresh_task
-  ctrl.models_refresh_task = None
   cancel_active_login_and_wait(ctrl)
-  if refresh_task is Some(task) {
-    task.cancel()
-    task.wait() catch {
-      _ => ()
-    }
-  }
   @openai_oauth.clear_credentials(path=store_path) catch {
     err => raise @host.HostError("could not remove OpenAI credentials: \{err}")
   }
   ctrl.last_error = None
   ctrl.models_error = None
-  ctrl.models_last_refreshed_ms = 0L
   publish_openai_auth_changed(state, include_settings=true)
 }
 
@@ -447,14 +345,16 @@ async fn openai_auth_models_refresh(
     err => raise @host.HostError("could not resolve OpenAI OAuth store: \{err}")
   }
   let epoch = ctrl.auth_epoch
-  try {
-    ignore(@openai_oauth.fetch_models(path=store_path))
-    if ctrl.auth_epoch == epoch {
-      ctrl.models_last_refreshed_ms = @async.now()
-      ctrl.models_error = None
+  let _ = @openai_oauth.fetch_models(path=store_path) catch {
+    err => {
+      if ctrl.auth_epoch == epoch {
+        ctrl.models_error = Some("\{err}")
+      }
+      raise @host.HostError("\{err}")
     }
-  } catch {
-    err => if ctrl.auth_epoch == epoch { ctrl.models_error = Some("\{err}") }
+  }
+  if ctrl.auth_epoch == epoch {
+    ctrl.models_error = None
   }
   publish_openai_auth_changed(state)
 }

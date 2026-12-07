@@ -1319,7 +1319,6 @@ pub(all) struct OpenAIOAuthStatusPayload {
   authorize_url : String?
   loopback_listening : Bool
   models : Array[OpenAIOAuthModelInfo]
-  models_loading : Bool
   models_error : String?
   last_error : String?
 }

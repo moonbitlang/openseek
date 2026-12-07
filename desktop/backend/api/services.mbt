@@ -15,7 +15,6 @@ pub async fn ApiState::start_services(
   prepare_workspaces()
   self.connectors.attach(group)
   self.openai_auth.attach(group)
-  schedule_startup_openai_models_refresh(self)
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
     self.actions_monitor.start(notify=notice => {
       self.deliver_actions_notice(notice)

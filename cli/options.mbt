@@ -31,6 +31,23 @@ pub fn resolve_chat_provider(matches : @argparse.Matches) -> ChatProvider raise 
 }
 
 ///|
+/// Return whether `slug` parses as one of OpenSeek's built-in non-OpenAI models
+/// (`Deepseek`, `Kimi`, or `Glm`) rather than a custom/OpenAI model slug.
+pub fn is_builtin_non_openai_model(slug : String) -> Bool {
+  let trimmed = slug.trim().to_owned()
+  if trimmed.is_empty() {
+    return false
+  }
+  match
+    (@deepseek.Model::parse(trimmed) catch {
+      _ => Custom(trimmed, context_window=400_000)
+    }) {
+    Deepseek(_) | Kimi(_) | Glm(_) => true
+    Custom(_, ..) => false
+  }
+}
+
+///|
 /// Resolve a nonblank chat key from the parsed options. An explicit
 /// `--api-key` wins, followed by the selected provider's option or environment
 /// variable, then `OPENSEEK_API_KEY`.

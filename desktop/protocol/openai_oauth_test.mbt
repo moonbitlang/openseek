@@ -19,7 +19,6 @@ test "openai oauth protocol payloads and notifications round-trip" {
         supports_images: true,
       },
     ],
-    models_loading: false,
     models_error: None,
     last_error: None,
   }
