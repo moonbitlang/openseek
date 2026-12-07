@@ -198,6 +198,9 @@ fn Model::transcript_content(self : Model) -> TranscriptContent {
 
 ///|
 fn Model::transcript_input(self : Model) -> @transcript_component.Input {
+  let font_size = self.display.app_font_size
+    .map(size => size.base_pixels())
+    .unwrap_or(AppFontSizeDefaultPixels)
   if self.cloud_draft_identity() is Some(owner) {
     let conversation = self.cloud.conversations.get(owner.session())
     let items = conversation.map_or([], conversation => {
@@ -206,6 +209,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
     return @transcript_component.Input(
       locale=self.locale,
       dark_mode=self.display.theme.is_dark(self.system_dark),
+      font_size~,
       minimal=self.minimal_transcript_effective(),
       source=OpenSeek,
       identity=owner.key(),
@@ -233,6 +237,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
     return @transcript_component.Input(
       locale=self.locale,
       dark_mode=self.display.theme.is_dark(self.system_dark),
+      font_size~,
       minimal=self.minimal_transcript_effective(),
       source=OpenSeek,
       identity=owner.key(),
@@ -269,6 +274,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
   @transcript_component.Input(
     locale=self.locale,
     dark_mode=self.display.theme.is_dark(self.system_dark),
+    font_size~,
     minimal=self.minimal_transcript_effective(),
     source=content.source,
     focused=self.focused,

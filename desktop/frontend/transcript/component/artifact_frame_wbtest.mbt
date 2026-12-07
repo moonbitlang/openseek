@@ -88,7 +88,9 @@ test "artifact_srcdoc keeps doctype first for standards mode" {
     followup_enabled=false,
     theme="dark",
     locale="en",
+    font_size=20,
   )
   assert_true(fragment.has_prefix("<!doctype html><meta "))
+  assert_true(fragment.contains("const initialFontSize = 20;"))
   assert_true(fragment.contains("<div>Hello</div>"))
 }

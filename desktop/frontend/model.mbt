@@ -284,6 +284,10 @@ priv struct AppFontSize(Int32)
 const AppFontSizeMinPixels : Int32 = 12
 
 ///|
+/// Keep in sync with `--font-size-base` in `desktop/styles/tokens.css`.
+const AppFontSizeDefaultPixels : Int32 = 15
+
+///|
 const AppFontSizeMaxPixels : Int32 = 22
 
 ///|
