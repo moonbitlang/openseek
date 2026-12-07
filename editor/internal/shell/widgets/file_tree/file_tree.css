@@ -28,28 +28,6 @@
   white-space: nowrap;
 }
 
-.sidebar-action {
-  width: 22px;
-  height: 22px;
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--vscode-icon-foreground);
-  cursor: pointer;
-}
-
-.sidebar-action:hover {
-  background: var(--vscode-list-hoverBackground);
-}
-
-.sidebar-action:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder);
-  outline-offset: -1px;
-}
-
 .icon {
   display: block;
 }
