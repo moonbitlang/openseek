@@ -234,8 +234,8 @@ Use workspace skills for customizations that should survive automatic updates.
 Standalone CLI/TUI processes consume the shared library; the desktop backend
 owns automatic synchronization.
 
-The panel also lists what is already in the library. Hand-written skills are
-shown and can be enabled or disabled, including flat `.md` files. Installs
+The panel also lists what is already in the library. Hand-written
+`<name>/SKILL.md` skills are shown and can be enabled or disabled. Installs
 refuse to overwrite a same-named entry that has no provenance marker, and
 only entries the app itself installed can be updated or uninstalled.
 

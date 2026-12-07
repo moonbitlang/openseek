@@ -65,8 +65,8 @@ pub async fn start_mcp(
   let host_env = @env.get_env_vars()
   let skill_servers : Array[@mcpconfig.McpServer] = []
   for skill in skills {
-    // Only directory skills carry MCP configuration. Use the already-merged
-    // library so a shadowed skill cannot contribute servers.
+    // Extract each skill's directory. Use the already-merged library so a
+    // shadowed skill cannot contribute servers.
     guard skill.path().rev_split_once("/") is Some((dir, "SKILL.md")) else {
       continue
     }
