@@ -85,6 +85,7 @@ pub async fn compact_session(
   session : @agent_session.Session,
   append_item? : async (@agent_session.SessionItem) -> @agent_session.Session,
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   api_url? : String,
   retry_attempts? : Int32,
@@ -98,6 +99,7 @@ pub async fn compact_session(
   @emit.emit(CompactionStarted(from_sequence~, to_sequence~))
   let client = @client.Client(
     api_key~,
+    auth?,
     model~,
     api_url?,
     thinking=No,

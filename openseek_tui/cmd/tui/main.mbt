@@ -149,7 +149,10 @@ fn generated_session_id(now_ms : Int64) -> @agent_session.SessionId {
 }
 
 ///|
-fn parse_config(matches : @argparse.Matches) -> AppConfig raise {
+fn parse_config(
+  matches : @argparse.Matches,
+  recorded? : @store.SessionModel,
+) -> AppConfig raise {
   let (
     api_url_input,
     session_input,
@@ -210,16 +213,77 @@ fn parse_config(matches : @argparse.Matches) -> AppConfig raise {
     Some(engine_input)
   }
   // Enforced here rather than via argparse `required`: see `@cli.agent_shared_options`.
-  let model = @deepseek.Model::parse(model_input)
-  let api_url = match api_url_input.trim() {
+  let explicit_api_key_override = matches.sources.get("api-url") is Some(Argv) ||
+    matches.sources.get("api-key") is Some(Argv) ||
+    (
+      matches.sources.get("model") is Some(Argv) &&
+      @cli.is_builtin_non_openai_model(model_input)
+    )
+  let provider : @cli.ChatProvider = if matches.sources.get("provider")
+    is Some(Argv | Env) {
+    @cli.resolve_chat_provider(matches)
+  } else if !explicit_api_key_override &&
+    recorded is Some({ provider: Some("openai_oauth"), .. }) {
+    OpenAIOAuth
+  } else {
+    @cli.resolve_chat_provider(matches)
+  }
+  let raw_model_explicit = matches.sources.get("model") is Some(Argv | Env)
+  let raw_api_url = match api_url_input.trim() {
     "" => None
     url => Some("\{url}")
   }
-  if model is Custom(_, ..) && api_url is None {
-    fail("an --api-url is required for custom model \{model}")
-  }
-  guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
-    fail("an API key is required for \{model}: pass --api-key")
+  let (model, model_explicit, api_url, api_key) : (
+    @deepseek.Model,
+    Bool,
+    String?,
+    String,
+  ) = match provider {
+    ApiKey => {
+      let model = @deepseek.Model::parse(model_input)
+      if model is Custom(_, ..) && raw_api_url is None {
+        fail("an --api-url is required for custom model \{model}")
+      }
+      guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
+        fail("an API key is required for \{model}: pass --api-key")
+      }
+      (model, raw_model_explicit, raw_api_url, api_key)
+    }
+    OpenAIOAuth => {
+      if matches.sources.get("api-url") is Some(Argv) {
+        fail("--api-url is not supported with --provider openai-oauth")
+      }
+      let use_supplied_model = match matches.sources.get("model") {
+        Some(Argv) => true
+        Some(Env) =>
+          !model_input.trim().is_empty() &&
+          !@cli.is_builtin_non_openai_model(model_input)
+        _ => false
+      }
+      let model : @deepseek.Model = if use_supplied_model {
+        let slug = model_input.trim().to_owned()
+        if slug.is_empty() {
+          fail("a model needs a name")
+        }
+        if matches.sources.get("model") is Some(Argv) &&
+          @cli.is_builtin_non_openai_model(slug) {
+          fail("model \{slug} does not belong to provider openai-oauth")
+        }
+        Custom(slug, context_window=400_000)
+      } else if recorded
+        is Some(
+          {
+            model: Custom(slug, context_window~),
+            provider: Some("openai_oauth"),
+            ..
+          },
+        ) {
+        Custom(slug, context_window~)
+      } else {
+        Custom("openai-oauth", context_window=400_000)
+      }
+      (model, use_supplied_model, None, "")
+    }
   }
   let (engine, engine_args_prefix, engine_version) = match explicit_engine {
     Some(engine) => (engine, [], None)
@@ -229,6 +293,8 @@ fn parse_config(matches : @argparse.Matches) -> AppConfig raise {
     }
   }
   {
+    provider,
+    model_explicit,
     api_key,
     api_url,
     model,
@@ -406,7 +472,6 @@ fn resolve_skills_dir(cwd : String, path : String) -> String {
 async fn run_app(config : AppConfig, initial : String?, ui : @ui.Ui) -> Unit {
   let state = State::State(config)
   let messages = @async.Queue(kind=Unbounded)
-  let builtins = @skill_library.BuiltinSkills()
   let library_dir = @skill_library.global_library_dir().map(dir => {
     resolve_skills_dir(config.cwd, dir)
   })
@@ -418,15 +483,6 @@ async fn run_app(config : AppConfig, initial : String?, ui : @ui.Ui) -> Unit {
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true) <| () => { read_ui_events(ui, messages) }
     group.spawn_bg(no_wait=true) <| () => { tick_ui(messages) }
-    state.skills_syncing = true
-    group.spawn_bg(allow_failure=true, no_wait=true) <| () => {
-      let installed = builtins.sync(library_dir?)
-      ignore(
-        messages.try_put(SkillsSynced(installed~, errors=builtins.errors())) catch {
-          _ => false
-        },
-      )
-    }
     match initial {
       Some(task) => messages.put(UiInput(Steer(Prompt(task))))
       None => ()
@@ -634,10 +690,48 @@ async fn probe_engine_version(
 }
 
 ///|
+async fn preflight_recorded_model(
+  matches : @argparse.Matches,
+) -> @store.SessionModel? {
+  let want_continue = continue_requested(matches)
+  let explicit_session : @agent_session.SessionId? = match matches {
+    { values: { "session"? : Some([s, ..]), .. }, .. } if !s.trim().is_empty() =>
+      Some(SessionId("\{s.trim()}"))
+    _ => None
+  }
+  guard want_continue || explicit_session is Some(_) else { return None }
+  let raw_root = match matches {
+    { values: { "session-root": [r, ..], .. }, .. } if !r.trim().is_empty() =>
+      r.trim().to_owned()
+    _ => ".openseek"
+  }
+  let session_root = match matches {
+    { values: { "change-directory": [dir, ..], .. }, .. } => {
+      let cwd = @fs.realpath(dir) catch { _ => return None }
+      resolve_in(cwd, raw_root)
+    }
+    _ => raw_root
+  }
+  let store = @store.SessionStore(session_root)
+  let target_id = if want_continue {
+    store.latest() catch {
+      _ => None
+    }
+  } else {
+    explicit_session
+  }
+  match target_id {
+    Some(id) => store.model(id) catch { _ => None }
+    None => None
+  }
+}
+
+///|
 /// Run the interactive UI from already-parsed argparse `matches` — the
 /// `openseek_tui` command at the module root owns parsing and calls here.
 pub async fn run(matches : @argparse.Matches) -> Unit {
-  let mut config = parse_config(matches)
+  let recorded = preflight_recorded_model(matches)
+  let mut config = parse_config(matches, recorded?)
   if matches is { values: { "change-directory": [dir, ..], .. }, .. } {
     config = in_directory(config, dir)
   }
@@ -648,6 +742,26 @@ pub async fn run(matches : @argparse.Matches) -> Unit {
     config = with_latest_session(config)
   }
   reject_prompt_for_existing_session(config)
+  if config.provider is OpenAIOAuth {
+    let store_path = @openai_oauth.default_store_path()
+    let status = @openai_oauth.status(path=store_path) catch {
+      err => fail("failed to read OpenAI OAuth status: \{err}")
+    }
+    guard status.signed_in else {
+      fail("OpenAI OAuth sign-in is required: run `openseek auth login openai`")
+    }
+    if !config.model_explicit && config.model.to_string() == "openai-oauth" {
+      let cached = @openai_oauth.load_cached_models(path=store_path) catch {
+        _ => []
+      }
+      if @openai_oauth.default_model_slug(cached) is Some(slug) {
+        let window = @openai_oauth.find_model(cached, slug)
+          .bind(info => info.context_window)
+          .unwrap_or(400_000)
+        config = { ..config, model: Custom(slug, context_window=window), }
+      }
+    }
+  }
   // Fail before the terminal UI takes over the screen if the engine is unusable,
   // rather than dropping the user into a UI that dies on the first task.
   let probe = probe_engine_with_notice(config)
@@ -1098,4 +1212,37 @@ test "cli forwards system prompt files to the engine" {
     "--session-root=.openseek",
     "--dir=.",
   ])
+}
+
+///|
+test "cli openai-oauth strips ambient OPENSEEK_MODEL and OPENSEEK_API_URL and resumes recorded sessions" {
+  // Without --model, engine_env removes inherited OPENSEEK_MODEL and OPENSEEK_API_URL
+  // rather than setting empty strings that break argparse model parsing.
+  let parsed = cli_command().parse(argv=["--provider", "openai-oauth"], env={
+    "OPENSEEK_MODEL": "deepseek-flash",
+    "OPENSEEK_API_URL": "https://proxy.example/v1",
+  })
+  let config = parse_config(parsed)
+  assert_true(config.provider is OpenAIOAuth)
+  assert_false(config.model_explicit)
+  assert_eq(config.api_url, None)
+  let child_env = engine_env(config, {
+    "OPENSEEK_MODEL": "deepseek-flash",
+    "OPENSEEK_API_URL": "https://proxy.example/v1",
+  })
+  assert_eq(child_env.get("OPENSEEK_PROVIDER"), Some("openai_oauth"))
+  assert_eq(child_env.get("OPENSEEK_MODEL"), None)
+  assert_eq(child_env.get("OPENSEEK_API_URL"), None)
+
+  // Resuming a recorded openai_oauth session without --provider inherits OpenAIOAuth
+  // even without DEEPSEEK set and keeps the recorded model for status display.
+  let resume_parsed = cli_command().parse(argv=["--session", "s-oauth"], env={})
+  let resumed = parse_config(resume_parsed, recorded={
+    model: Custom("gpt-6.1-terra", context_window=350_000),
+    thinking: High,
+    provider: Some("openai_oauth"),
+  })
+  assert_true(resumed.provider is OpenAIOAuth)
+  assert_false(resumed.model_explicit)
+  assert_eq(resumed.model, Custom("gpt-6.1-terra", context_window=350_000))
 }

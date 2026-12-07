@@ -101,39 +101,6 @@ fn notification_msg(
       } else {
         None
       }
-    // The Desktop process owns one Codex app-server. The shell wraps these
-    // notifications, while the Codex package decodes and applies their state.
-    CodexStatusChanged(payload) =>
-      Some(Codex(channel~, @codex.Msg::status_changed(payload)))
-    CodexNotification(payload) =>
-      if payload is Object(fields) &&
-        @jsonx.json_text(fields, "method") is Some(method_) &&
-        fields.get("params") is Some(params) &&
-        @jsonx.json_int(fields, "generation") is Some(generation) {
-        Some(
-          Codex(channel~, @codex.Msg::notification(method_, params, generation)),
-        )
-      } else {
-        None
-      }
-    CodexServerRequest(payload) =>
-      if payload is Object(fields) &&
-        @jsonx.json_text(fields, "response_token") is Some(response_token) &&
-        fields.get("request_id") is Some(request_id) &&
-        @jsonx.json_text(fields, "method") is Some(method_) &&
-        fields.get("params") is Some(params) &&
-        @jsonx.json_int(fields, "generation") is Some(generation) {
-        Some(
-          Codex(
-            channel~,
-            @codex.Msg::server_request(
-              response_token, request_id, method_, params, generation,
-            ),
-          ),
-        )
-      } else {
-        None
-      }
     // A long semantic scan streams partial hits while the final reply is
     // still running. The Search reducer fences the stream by
     // session_key/generation and the final reply replaces these rows, so a
@@ -258,6 +225,14 @@ fn device_msg(
           connection_generation=None,
         ),
       )
+    OpenAIOAuthChanged(payload) =>
+      Some(
+        OpenAIOAuthStatusLoaded(
+          payload,
+          connection_generation=None,
+          request_generation=None,
+        ),
+      )
     // The payload is intentionally empty: the installed library is the
     // source of truth, so every client re-reads it instead of applying a
     // requester-specific install/uninstall guess.
@@ -375,21 +350,6 @@ fn Model::bridge_subscriptions(
     self.devices
     .filter(dev => !@interop.is_native_ssh(dev.channel))
     .map(dev => dev.bridge_subscription(dispatch, self.account)),
-  )
-}
-
-///|
-test "Codex app-server notifications route to Codex state" {
-  assert_true(
-    notification_msg(
-      Local,
-      @protocol.Notification::CodexNotification({
-        "method": "turn/completed",
-        "params": { "threadId": "t1" },
-        "generation": 1,
-      }),
-    )
-    is Some(Codex(channel=Local, _)),
   )
 }
 
@@ -951,14 +911,20 @@ fn start_payload(
   approval~ : @protocol.OpenSeekApproval,
   system_prompt? : String,
   images~ : Array[String] = [],
+  supports_reasoning? : Bool,
 ) -> @protocol.StartPayload {
   let session = session.trim().to_owned()
+  let thinking = match supports_reasoning {
+    Some(true) => Some(reasoning)
+    Some(false) => None
+    None => selected_model.thinking(reasoning)
+  }
   {
     task,
     images,
     submission_id: Some(submission_id),
     model: Some(selected_model.to_string()),
-    thinking: selected_model.thinking(reasoning),
+    thinking,
     approval: Some(approval),
     system_prompt,
     max_steps: parsed_max_steps(max_steps),
@@ -1493,45 +1459,6 @@ fn close_window() -> @cmd.Cmd {
       "close",
       ([] : FixedArray[@js.Value]),
     )
-  })
-}
-
-///|
-/// Ask the host to ensure and open the Codex home's `config.toml` with the
-/// platform opener. Success needs no reply handling; a failure surfaces as
-/// an error toast.
-fn open_codex_config(
-  locale~ : @i18n.Locale = English,
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let _ : @protocol.EmptyReply = @interop.codex_request(
-        channel,
-        @commands.codex_config_open,
-        @protocol.EmptyPayload::NoPayload,
-      ) catch {
-        error => {
-          scheduler.add(
-            dispatch(
-              CodexConfigOpenFailed(
-                (match locale {
-                  SimplifiedChinese => "Codex 配置："
-                  TraditionalChinese => "Codex 配置："
-                  Japanese => "Codex 設定："
-                  English => "Codex config: "
-                  Spanish => "Configuración de Codex: "
-                }) +
-                @interop.bridge_error_text(error),
-              ),
-            ),
-          )
-          return
-        }
-      }
-    })
-    |> ignore
   })
 }
 

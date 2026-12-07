@@ -180,7 +180,7 @@ pub fn session_agent_settings(
 struct SessionWriter {
   store : @store.SessionStore
   id : @agent_session.SessionId
-  model : @store.SessionModel
+  mut model : @store.SessionModel
   mut model_pending : Bool
 }
 
@@ -193,6 +193,16 @@ pub fn SessionWriter::SessionWriter(
   recorded : @store.SessionModel?,
 ) -> SessionWriter {
   { store, id, model, model_pending: recorded != Some(model), }
+}
+
+///|
+/// Update the session model before the first append records `model.json`.
+pub fn SessionWriter::set_model(
+  self : SessionWriter,
+  model : @store.SessionModel,
+) -> Unit {
+  self.model = model
+  self.model_pending = true
 }
 
 ///|

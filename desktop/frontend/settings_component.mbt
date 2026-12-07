@@ -150,51 +150,24 @@ fn settings_section_component(
           )
         },
       )
-      let codex = state
-        .map(m => m.codex)
-        .map(c => c.account_status())
-        .view4(
-          locale,
-          state.map(m => m.focused),
-          state.map(Model::codex_project_adoption_pending),
-          (status, locale, channel, adopting) => {
-            @ui.form_section(
-              "Codex",
-              codex_account_rows(dispatch, status, locale, channel, adopting),
-            )
-          },
-        )
       let endpoint = api.map(api => {
-        let subtitle : @settings.Message? = if !api.loaded {
-          Some(@settings.LoadingSettings)
-        } else if api.ready {
-          None
-        } else {
-          Some(
-            match api.provider {
-              Deepseek => @settings.DeepseekKey
-              MoonBit365 => @settings.MoonBit365AccountSignIn
-              Glm => @settings.GlmKey
-              OpenRouter => @settings.OpenRouterKey
-              Custom => @settings.CustomEndpoint
-            },
-          )
-        }
         @html.fragment([
-          subtitle.map_or(@html.nothing, message => {
+          if !api.loaded {
             @html.div(
               class="page-subtitle",
-              @settings.text(api.locale, message),
+              @settings.text(api.locale, @settings.LoadingSettings),
             )
-          }),
+          } else {
+            @html.nothing
+          },
           @ui.form_section(
             @settings.text(api.locale, ApiModels),
             api_settings_rows(dispatch, api, id_prefix="settings-api"),
           ),
         ])
       })
-      endpoint.view3(preferences, codex, (endpoint, preferences, codex) => {
-        @html.fragment([endpoint, preferences, codex])
+      endpoint.view2(preferences, (endpoint, preferences) => {
+        @html.fragment([endpoint, preferences])
       })
     }
     Remote => {

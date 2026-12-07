@@ -125,6 +125,7 @@ fn PlanCadence::record_plan_success(
 /// it, which is what best-of-N runs did.
 pub async fn run_turn_with_append(
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   session~ : @agent_session.Session,
   task~ : String,
@@ -143,6 +144,7 @@ pub async fn run_turn_with_append(
       runtime=AgentRuntime(workspace_root~, approval?),
       scope=AgentTaskScope(group),
       api_key~,
+      auth?,
       model~,
       session~,
       content=Content([Text(task)]),
@@ -252,6 +254,7 @@ pub async fn run_turn_in_scope(
   runtime~ : @agent_runtime.AgentRuntime,
   scope~ : @agent_runtime.AgentTaskScope,
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   session~ : @agent_session.Session,
   content~ : @agent_session.Content,
@@ -275,6 +278,7 @@ pub async fn run_turn_in_scope(
   }
   let client = @client.Client(
     api_key~,
+    auth?,
     model~,
     thinking~,
     api_url?,
@@ -287,6 +291,7 @@ pub async fn run_turn_in_scope(
   )
   let summary_client = @client.Client(
     api_key~,
+    auth?,
     model~,
     api_url?,
     thinking=No,

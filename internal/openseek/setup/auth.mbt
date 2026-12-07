@@ -1,0 +1,241 @@
+///|
+/// Resolved model, thinking mode, endpoint override, and authentication source
+/// for running an OpenSeek agent turn or serve loop.
+pub struct ResolvedChatRuntime {
+  model : @deepseek.Model
+  thinking : @deepseek.ThinkingMode
+  api_url : String?
+  api_key : String
+  auth : @client.AuthSource?
+}
+
+///|
+const OpenAIOAuthFallbackContextWindow : Int32 = 400_000
+
+///|
+fn resolve_window(
+  explicit : Int32?,
+  from_catalog : Int32?,
+  fallback : Int32,
+) -> Int32 {
+  match explicit {
+    Some(window) => window
+    None =>
+      match from_catalog {
+        Some(window) => window
+        None => fallback
+      }
+  }
+}
+
+///|
+fn raw_model_value(matches : @argparse.Matches) -> String? {
+  match matches.values.get("model") {
+    Some([raw, ..]) if !raw.is_blank() => Some(raw.trim().to_owned())
+    _ => None
+  }
+}
+
+///|
+/// Build the `SessionModel` record matching a resolved runtime.
+pub fn ResolvedChatRuntime::session_model(
+  self : ResolvedChatRuntime,
+) -> @store.SessionModel {
+  {
+    model: self.model,
+    thinking: self.thinking,
+    provider: if self.auth is Some(OpenAIOAuth(..)) {
+      Some("openai_oauth")
+    } else {
+      None
+    },
+  }
+}
+
+///|
+/// Resolve the active chat provider, credentials, and model for `run` / `serve`.
+///
+/// For API-key providers this preserves the existing behavior byte-for-byte.
+/// For `openai-oauth`, credentials are validated against the local OAuth store
+/// and models are never hardcoded: an explicit `--model` (or non-built-in
+/// `OPENSEEK_MODEL`) is passed through as an opaque `Custom` model (enriching
+/// its context window from the live cached catalog when available), and omitting
+/// `--model` selects the first visible model from the live ChatGPT Codex catalog.
+/// `--api-url` and ambient `OPENSEEK_API_URL` are never honored for `openai-oauth`
+/// so ChatGPT OAuth Bearer tokens are never sent to arbitrary endpoints.
+pub async fn resolve_chat_runtime(
+  matches : @argparse.Matches,
+  recorded : @store.SessionModel?,
+) -> ResolvedChatRuntime {
+  let explicit_api_key_override = matches.sources.get("api-url") is Some(Argv) ||
+    matches.sources.get("api-key") is Some(Argv) ||
+    (
+      matches.sources.get("model") is Some(Argv) &&
+      raw_model_value(matches)
+      .map(@cli.is_builtin_non_openai_model)
+      .unwrap_or(false)
+    )
+  let effective_provider : @cli.ChatProvider = if matches.sources.get(
+      "provider",
+    )
+    is Some(Argv | Env) {
+    @cli.resolve_chat_provider(matches)
+  } else if !explicit_api_key_override &&
+    recorded is Some({ provider: Some("openai_oauth"), .. }) {
+    OpenAIOAuth
+  } else {
+    @cli.resolve_chat_provider(matches)
+  }
+  match effective_provider {
+    ApiKey => {
+      let api_key_recorded : @store.SessionModel? = match recorded {
+        Some(saved) if saved.provider == Some("openai_oauth") => None
+        other => other
+      }
+      let (model, parsed_thinking, api_url) = session_agent_settings(
+        matches, api_key_recorded,
+      )
+      let thinking = if recorded is Some(saved) &&
+        !(matches.sources.get("thinking") is Some(Argv | Env)) {
+        saved.thinking
+      } else {
+        parsed_thinking
+      }
+      if model is Custom(_, ..) && api_url is None {
+        fail("an --api-url is required for custom model \{model}")
+      }
+      guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
+        fail("an API key is required for \{model}: pass --api-key")
+      }
+      { model, thinking, api_url, api_key, auth: None, }
+    }
+    OpenAIOAuth => {
+      if matches.sources.get("api-url") is Some(Argv) {
+        fail("--api-url is not supported with --provider openai-oauth")
+      }
+      let store_path = @openai_oauth.default_store_path()
+      let status = @openai_oauth.status(path=store_path) catch {
+        err => fail("failed to read OpenAI OAuth status: \{err}")
+      }
+      guard status.signed_in else {
+        fail(
+          "OpenAI OAuth sign-in is required: run `openseek auth login openai`",
+        )
+      }
+      let parsed_thinking = @options.thinking_mode(matches)
+      let thinking = if recorded is Some(saved) &&
+        !(matches.sources.get("thinking") is Some(Argv | Env)) {
+        saved.thinking
+      } else {
+        parsed_thinking
+      }
+      let cached_models = @openai_oauth.load_cached_models(path=store_path) catch {
+        _ => []
+      }
+      let explicit_window = @options.context_window()
+      let use_supplied_model = match matches.sources.get("model") {
+        Some(Argv) => true
+        Some(Env) =>
+          match raw_model_value(matches) {
+            Some(slug) => !@cli.is_builtin_non_openai_model(slug)
+            None => false
+          }
+        _ => false
+      }
+      let recorded_openai : (String, Int32)? = match recorded {
+        Some(
+          {
+            model: Custom(slug, context_window~),
+            provider: Some("openai_oauth"),
+            ..
+          },
+        ) => Some((slug, context_window))
+        Some({ model: Custom(slug, context_window~), provider: None, .. }) if @openai_oauth.find_model(
+            cached_models, slug,
+          )
+          is Some(_) => Some((slug, context_window))
+        _ => None
+      }
+      let (model, catalog_models) : (
+        @deepseek.Model,
+        Array[@openai_oauth.ModelInfo],
+      ) = if use_supplied_model {
+        guard raw_model_value(matches) is Some(slug) else {
+          fail("a model needs a name")
+        }
+        if matches.sources.get("model") is Some(Argv) &&
+          @cli.is_builtin_non_openai_model(slug) {
+          fail("model \{slug} does not belong to provider openai-oauth")
+        }
+        let info_window = @openai_oauth.find_model(cached_models, slug).bind(info => {
+          info.context_window
+        })
+        let saved_window = match recorded_openai {
+          Some((saved_slug, w)) if saved_slug == slug => w
+          _ => OpenAIOAuthFallbackContextWindow
+        }
+        let context_window = resolve_window(
+          explicit_window, info_window, saved_window,
+        )
+        (Custom(slug, context_window~), cached_models)
+      } else if recorded_openai is Some((slug, context_window)) {
+        let info_window = @openai_oauth.find_model(cached_models, slug).bind(info => {
+          info.context_window
+        })
+        (
+          Custom(
+            slug,
+            context_window=resolve_window(
+              explicit_window, info_window, context_window,
+            ),
+          ),
+          cached_models,
+        )
+      } else {
+        let live_models = if cached_models.is_empty() {
+          @openai_oauth.fetch_models(path=store_path) catch {
+            err => fail("failed to fetch OpenAI models: \{err}")
+          }
+        } else {
+          cached_models
+        }
+        match @openai_oauth.default_model_slug(live_models) {
+          Some(slug) => {
+            let info_window = @openai_oauth.find_model(live_models, slug).bind(info => {
+              info.context_window
+            })
+            let context_window = resolve_window(
+              explicit_window,
+              info_window,
+              OpenAIOAuthFallbackContextWindow,
+            )
+            (Custom(slug, context_window~), live_models)
+          }
+          None =>
+            fail(
+              "no OpenAI models are available yet; run `openseek auth models` or pass --model <slug>",
+            )
+        }
+      }
+      let supports_images = @openai_oauth.find_model(
+          catalog_models,
+          model.to_string(),
+        )
+        .map(info => info.supports_images)
+        .unwrap_or(false)
+      {
+        model,
+        thinking,
+        api_url: None,
+        api_key: "",
+        auth: Some(
+          OpenAIOAuth(
+            store_path~,
+            config=@openai_oauth.Config::default(),
+            supports_images~,
+          ),
+        ),
+      }
+    }
+  }
+}

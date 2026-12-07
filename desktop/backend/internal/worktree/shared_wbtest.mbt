@@ -205,22 +205,22 @@ async test "a bound conversation holds a checkout only once it starts" {
 async test "deleting one member's placement keeps the row for the others" {
   with_recovery_fixture((repo, host) => {
     let shared = create(host, repo, WorktreeOwner::openseek("first"), _ => ())
-    let codex = create(host, repo, WorktreeOwner::codex("thread"), _ => ())
+    let sibling = create(host, repo, WorktreeOwner::openseek("other"), _ => ())
     bind_shared_fixture(repo, shared.name, ["first", "second"])
     guard drop_placements(repo, ["first"]) is Some([kept, other]) else {
       fail("a row with a remaining member must stay")
     }
     assert_eq(kept.name, shared.name)
     assert_eq(kept.sessions, ["second"])
-    assert_eq(other.name, codex.name)
+    assert_eq(other.name, sibling.name)
     // Nothing left to drop is reported as no registry change at all.
     assert_true(drop_placements(repo, ["first"]) is None)
     // The row goes with its last member; unrelated rows are untouched.
     guard drop_placements(repo, ["second"]) is Some([remaining]) else {
       fail("the row must go with its last member")
     }
-    assert_eq(remaining.name, codex.name)
-    assert_eq(remaining.codex_thread, Some("thread"))
+    assert_eq(remaining.name, sibling.name)
+    assert_eq(remaining.sessions, ["other"])
   })
 }
 
@@ -349,13 +349,6 @@ async test "single-member registry rows read as member lists and are rewritten a
         "branch": "openseek/shared",
         "base": "def",
         "sessions": ["s2", "", "s3", "s2", 7],
-      },
-      {
-        "name": "ambiguous",
-        "branch": "openseek/ambiguous",
-        "base": "ghi",
-        "sessions": ["s4"],
-        "codex_thread": "thread-1",
       },
     ],
   }

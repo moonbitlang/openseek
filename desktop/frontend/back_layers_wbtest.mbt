@@ -34,6 +34,6 @@ test "Back's overlay dismissals close and never reopen" {
 ///|
 test "the overview is a layer only where a conversation page shows it" {
   let model = { ..test_model(), overview_open: true, }
-  assert_false({ ..model, screen: Codex, }.overview_shown())
+  assert_true(model.overview_shown())
   assert_false({ ..model, overview_open: false, }.overview_shown())
 }

@@ -9,14 +9,22 @@ async test "a recorded session model is read back and carried into forks" {
     .append(Terminal(Finished("one"))),
   )
   assert_eq(store.model(id), None)
-  let pro : @store.SessionModel = { model: Deepseek(V4Pro), thinking: Max, }
+  let pro : @store.SessionModel = {
+    model: Deepseek(V4Pro),
+    thinking: Max,
+    provider: None,
+  }
   store.save_model(id, pro)
   assert_eq(store.model(id), Some(pro))
   assert_eq(
     @fs.read_text("\{store.root()}/sessions/origin/model.json"),
     "{\"model\":\"deepseek-v4-pro\",\"thinking\":\"max\"}",
   )
-  let flash : @store.SessionModel = { model: Deepseek(V4Flash), thinking: No, }
+  let flash : @store.SessionModel = {
+    model: Deepseek(V4Flash),
+    thinking: No,
+    provider: None,
+  }
   store.save_model(id, flash)
   assert_eq(store.model(id), Some(flash))
   ignore(store.fork(id, SessionId("fork"), system_prompt="system"))
@@ -42,9 +50,14 @@ async test "a session model keeps its custom id and window" {
   let recorded : @store.SessionModel = {
     model: Custom("gpt-9", context_window=1_000_000),
     thinking: High,
+    provider: None,
   }
   assert_eq(store.model(id), Some(recorded))
-  let updated = { ..recorded, model: Custom("gpt-9", context_window=131_072), }
+  let updated = {
+    ..recorded,
+    model: Custom("gpt-9", context_window=131_072),
+    provider: Some("openai_oauth"),
+  }
   store.save_model(id, updated)
   assert_eq(store.model(id), Some(updated))
   let fork = @agent_session.SessionId("fork")

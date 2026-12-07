@@ -3,7 +3,10 @@ import {
   "moonbitlang/openseek/agent_session",
   "moonbitlang/core/argparse",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/stdio",
   "moonbitlang/openseek/cli",
+  "moonbitlang/openseek/openai_oauth",
+  "bobzhang/open_in_browser",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/json",
   "moonbitlang/openseek/mcp/config" @mcpconfig,
@@ -30,5 +33,6 @@ options(
   "allow-experimental-packages": [
     "moonbitlang/core/async",
     "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/stdio",
   ],
 )

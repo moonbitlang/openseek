@@ -101,7 +101,7 @@ Request `id`s are client-assigned and client-scoped (a monotonic counter is
 fine). Responses may arrive out of order relative to other requests — the
 `id` is the correlation. Batch requests are not supported. A request frame
 larger than 128 MiB is closed with WebSocket code 1009. This accommodates four
-20 MiB Codex image attachments after base64 encoding plus the prompt and JSON
+20 MiB image attachments after base64 encoding plus the prompt and JSON
 envelope. The reader grows incrementally and stops at the first excess byte;
 small requests do not allocate the full image allowance.
 
@@ -508,9 +508,11 @@ its next start.
 
 `provider` is the chat endpoint selection: `deepseek` (the official
 endpoint with the user's key), `glm` (the official Z.AI GLM endpoint
-with its own key), or `custom` (any OpenAI-compatible
-chat-completions URL; key optional). SeekMoon runs are
-bring-your-own-key only — the hosted proxy is retired, and the retired
+with its own key), `openrouter` (OpenRouter with its own key), `openai_oauth`
+(local ChatGPT Plus/Pro PKCE OAuth routed directly by the OpenSeek engine;
+never forwarded over SSH), `moonbit365` (SeekMoon account endpoint), or
+`custom` (any OpenAI-compatible chat-completions URL; key optional). SeekMoon
+runs are bring-your-own-key only — the hosted proxy is retired, and the retired
 names `openseek` / `openseek-staging` are accepted aliases that resolve
 to `deepseek`. The update channel is always `production` and remote
 access always targets the SeekMoon relay origin: both live on the
@@ -528,13 +530,14 @@ The status shape, also the params of every `settings.changed` notification:
 ```jsonc
 {
   "revision": 7,                    // host-process monotonic revision
-  "provider": "deepseek" | "glm" | "openrouter" | "custom",
+  "provider": "deepseek" | "glm" | "openrouter" | "openai_oauth" | "moonbit365" | "custom",
   "providers": {
     "deepseek": { "has_api_key": false },
     "glm": { "has_api_key": false },
     "openrouter": { "has_api_key": false },
+    "openai_oauth": { "has_api_key": false },
     "custom": { "api_url": "https://…", "has_api_key": false }
-  } // api_url is absent when unset; key text never leaves the host
+  } // api_url is absent when unset; key text and OAuth tokens never leave the host
 }
 ```
 
@@ -589,7 +592,7 @@ same checkout. Durable history stays in the workspace's own store.
 
 | method | params | result |
 |---|---|---|
-| `worktree.list` | `{workspace}` | `{worktrees: [{name, branch?, base, sessions, codex_thread?, path, present}]}` — read-only; `sessions` lists every bound OpenSeek conversation (always present, empty for a worktree owned by a Codex thread, which names `codex_thread` instead); a checkout deleted outside the app reports `present: false` |
+| `worktree.list` | `{workspace}` | `{worktrees: [{name, branch?, base, sessions, path, present}]}` — read-only; `sessions` lists every bound OpenSeek conversation; a checkout deleted outside the app reports `present: false` |
 | `worktree.create` | `{workspace, session}` | `{name, worktrees: […]}` — creation IS the binding: the worktree belongs to `session` from birth, and the session doubles as the idempotency key, so retrying a lost reply returns the existing binding instead of a second checkout. The session must be genuinely NEW — durable history in any store, a binding in any workspace's registry, or an in-flight first turn all refuse. The workspace must be the repository's toplevel — a repository-subdirectory workspace refuses worktrees. The host generates the name (`wt-N`, the smallest free across the registry, the `.worktrees` directory, and `openseek/*` branches); clients never name worktrees. Serialized with workspace detachment |
 | `worktree.remove` | `{workspace, name, force?}` | the updated list — refused while any bound conversation's operation or run is active, and on uncommitted changes unless `force`; the branch always survives. A registry entry whose checkout is already gone is pruned. The bundled UI never calls this — archiving the conversation is how a worktree ends — but the op remains for protocol clients and orphan cleanup |
 
@@ -733,7 +736,7 @@ Notification:
 All three methods accept the owning `session`, an absolute editor `root`, and a
 source `path` relative to that root. Definition and References additionally
 accept positive, one-based `line` and `column` numbers. The root is the actual
-main checkout, linked worktree, or Codex cwd displayed by the editor; it need
+main checkout or linked worktree displayed by the editor; it need
 not be an attached OpenSeek workspace. The host runs the bundled `moon` from
 that root (`moon` on `PATH` only for a bare development host without a packaged
 toolchain seed). Result paths are canonicalized for physical containment, then
@@ -825,6 +828,12 @@ Cloud history, drafts, and browser host connections before loading replacements.
 | `auth.connect` | `{}` | account sign-in through the fixed issuer; returns status without registering a device or enabling a tunnel. An existing account is reused |
 | `auth.disconnect` | `{}` | retires this desktop client's account and ordinary remote registration; the environment-managed debug connector is unaffected |
 | `auth.cancel` | `{}` | aborts this window's pending account sign-in; no-op otherwise |
+| `openai_auth.status` | `{}` | public ChatGPT Plus/Pro OAuth status, active authorize URL, and cached live models (tokens never cross this boundary) |
+| `openai_auth.login_start` | `{}` | starts an OpenAI OAuth PKCE sign-in flow (`localhost:1455/auth/callback` + manual paste fallback), broadcasts `openai_auth.changed` |
+| `openai_auth.login_submit_callback` | `{input}` | completes an in-flight OpenAI OAuth login from a pasted redirect URL or authorization code, broadcasts `openai_auth.changed` and `settings.changed`, and schedules live model sync |
+| `openai_auth.login_cancel` | `{}` | cancels an in-flight OpenAI OAuth login; no-op otherwise |
+| `openai_auth.logout` | `{}` | removes stored OpenAI OAuth credentials and cached models; broadcasts `openai_auth.changed` and `settings.changed` |
+| `openai_auth.models_refresh` | `{}` | fetches the live visible OpenAI models catalog for the signed-in account and broadcasts `openai_auth.changed` |
 | `remote.access_set` | `{enabled}` | enables or revokes this host's device permission while keeping its account; ordinary UI is desktop-only, environment override refuses this operation |
 | `session.share` | `{generation,source:{session,workspace,title,archived},idempotency_key,authorization}` | native publication of the owning host's capture; window-only `{kind:"local_account",user_id}` or remote `{kind:"upload_grant",upload_token}` authority, with progress returned only to this connection |
 | `session.snapshot` | `{session,workspace,title,archived}` | `{html,json}` captured together by the owning host, with the existing workspace validation and record lock; usable over a device channel |
@@ -872,6 +881,34 @@ Notification:
 | method | params |
 |---|---|
 | `auth.changed` | the status shape — pushed whenever registration state moves (connector registered, dropped, token revoked, signed out) |
+| `openai_auth.changed` | the `OpenAIOAuthStatusPayload` shape below — pushed whenever ChatGPT OAuth login, logout, or background model catalog state changes |
+
+`openai_auth.changed` and `openai_auth.*` status shape (OAuth tokens never cross this boundary):
+
+```jsonc
+{
+  "signed_in": true,
+  "account_id": "acct_…",                // optional
+  "email": "user@example.com",           // optional
+  "plan_type": "pro",                    // optional
+  "login_in_progress": false,
+  "authorize_url": "https://auth.openai.com/…", // present while login_in_progress
+  "loopback_listening": false,
+  "models": [
+    {
+      "slug": "…",
+      "display_name": "…",
+      "description": "…",                // optional
+      "context_window": 400000,          // optional
+      "default_reasoning_level": "high", // optional
+      "supported_reasoning_levels": ["low", "medium", "high"],
+      "supports_images": true
+    }
+  ],
+  "models_error": null,                  // optional string
+  "last_error": null                     // optional string
+}
+```
 
 ### update.*
 

@@ -19,7 +19,6 @@ priv enum DynamicMessage {
   DFileCount(String)
   DOnBranch(String)
   DFromBranch(String)
-  DRule(String)
 }
 
 ///|
@@ -164,10 +163,5 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (SimplifiedChinese, DFromBranch(p0)) => "来自 \{p0}"
     (TraditionalChinese, DFromBranch(p0)) => "來自 \{p0}"
     (Japanese, DFromBranch(p0)) => "分岐元：\{p0}"
-    (English, DRule(p0)) => "Allow by rule: \{p0}"
-    (Spanish, DRule(p0)) => "Permitir mediante regla: \{p0}"
-    (SimplifiedChinese, DRule(p0)) => "按规则允许：\{p0}"
-    (TraditionalChinese, DRule(p0)) => "按規則允許：\{p0}"
-    (Japanese, DRule(p0)) => "ルールに従って許可：\{p0}"
   }
 }

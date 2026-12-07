@@ -127,13 +127,12 @@ priv enum KindOutcome {
 /// caller's per-request step ceiling, when its request carried one.
 priv struct KindLaunch {
   matches : @argparse.Matches
-  model : @deepseek.Model
   thinking : @deepseek.ThinkingMode
-  api_url : String?
   workspace_root : String
   requested_max_steps : Int32?
   session_id : String
   append_item : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session
+  record_model : (@store.SessionModel) -> Unit
   /// What arrived in this run's inbox since the last call, as steering
   /// input, when the kind takes instructions and the run has a session to
   /// keep an inbox in.
@@ -165,20 +164,21 @@ async fn Kind::run(
   if self.check_input(input) is Some(reason) {
     return Rejected(reason)
   }
-  let { matches, model, thinking, api_url, workspace_root, .. } = launch
+  let { matches, thinking, workspace_root, .. } = launch
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
-  fn api_key() raise {
-    if model is Custom(_, ..) && api_url is None {
-      fail("an --api-url is required for custom model \{model}")
-    }
-    guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
-      fail("an API key is required for \{model}: pass --api-key")
-    }
-    api_key
+  async fn resolve_runtime() -> (
+    @deepseek.Model,
+    String,
+    @client.AuthSource?,
+    String?,
+  ) {
+    let resolved = @setup.resolve_chat_runtime(matches, None)
+    (launch.record_model)(resolved.session_model())
+    (resolved.model, resolved.api_key, resolved.auth, resolved.api_url)
   }
   match self {
     Explore => {
-      let api_key = api_key()
+      let (model, api_key, auth, api_url) = resolve_runtime()
       let scratch_dir = @setup.new_scratch_lab("openseek-explore-lab-")
       defer @async.protect_from_cancel(() => {
         @setup.remove_scratch_lab(scratch_dir)
@@ -186,6 +186,7 @@ async fn Kind::run(
       let report = @agent_explore.run_child(
         input,
         api_key~,
+        auth?,
         model~,
         max_steps=step_ceiling(
           matches,
@@ -209,7 +210,7 @@ async fn Kind::run(
         Ok(target) => target
         Err(reason) => return Rejected(reason)
       }
-      let api_key = api_key()
+      let (model, api_key, auth, api_url) = resolve_runtime()
       let scratch_dir = @setup.new_scratch_lab("openseek-review-lab-")
       defer @async.protect_from_cancel(() => {
         @setup.remove_scratch_lab(scratch_dir)
@@ -220,6 +221,7 @@ async fn Kind::run(
             goal~,
             baseline~,
             api_key~,
+            auth?,
             model~,
             max_steps=step_ceiling(
               matches,
@@ -239,6 +241,7 @@ async fn Kind::run(
           @agent_review.run_review(
             base~,
             api_key~,
+            auth?,
             model~,
             max_steps=step_ceiling(
               matches,
@@ -262,13 +265,14 @@ async fn Kind::run(
         Ok(request) => request
         Err(reason) => return Rejected(reason)
       }
-      let api_key = api_key()
+      let (model, api_key, auth, api_url) = resolve_runtime()
       // No scratch lab: the one experiment a reviewer might want — running
       // the operation under review — is the harm the review exists to
       // prevent.
       let verdict = @agent_approval.run_approval_review(
         request~,
         api_key~,
+        auth?,
         model~,
         max_steps=step_ceiling(
           matches,
@@ -286,7 +290,7 @@ async fn Kind::run(
       Ran(report=verdict.map(verdict => Json(verdict)))
     }
     Worker => {
-      let api_key = api_key()
+      let (model, api_key, auth, api_url) = resolve_runtime()
       // No scratch lab: the worker's whole worktree is writable, and its
       // geometry (worktree, denied roots, allowed paths) arrives in the
       // input from the worker controller — the child enforces with what it
@@ -295,6 +299,7 @@ async fn Kind::run(
         @agent_worker.run_child(
           input,
           api_key~,
+          auth?,
           model~,
           max_steps=step_ceiling(
             matches,
@@ -321,11 +326,12 @@ async fn Kind::run(
         } else {
         return Rejected("pattern-repair requires pattern and instruction")
       }
-      let api_key = api_key()
+      let (model, api_key, auth, api_url) = resolve_runtime()
       let report = @agent_pattern_repair.run(
         pattern,
         instruction,
         api_key~,
+        auth?,
         model~,
         // Pattern repair is bounded by its host's wall timeout. Keep the
         // agent loop unbounded by default so a repair can validate, inspect

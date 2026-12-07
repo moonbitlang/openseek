@@ -124,6 +124,7 @@ pub(all) enum EngineEvent {
 }
 
 type EngineManager
+pub fn EngineManager::openai_oauth_store_path(Self) -> String raise
 pub fn EngineManager::worktree_host(Self) -> @worktree.WorktreeHost
 
 pub(all) struct EventSink((EngineEvent) -> Unit)

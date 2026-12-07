@@ -96,7 +96,11 @@ fn Model::edit_user_message(
     task: draft.prompt(),
     images: draft.images.map(image => image.url),
     attachment_paths: paths,
-    thinking: conv.engine_model.thinking(self.conversation_reasoning(conv)),
+    thinking: self.thinking_for(
+      conv.device,
+      conv.engine_model,
+      self.conversation_reasoning(conv),
+    ),
     approval: Some(self.approval_for(conv.device, conv.session_id)),
     max_steps: parsed_max_steps(self.max_steps),
   }

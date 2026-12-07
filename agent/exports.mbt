@@ -39,6 +39,7 @@ pub let plan_reminder_after_steps : Int32 = 50
 /// turns.
 pub async fn run(
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   task~ : String,
   system_prompt_text~ : String,
@@ -56,6 +57,7 @@ pub async fn run(
   ignore(
     run_turn_with_append(
       api_key~,
+      auth?,
       model~,
       session~,
       task~,

@@ -4,7 +4,6 @@ priv enum NavigationMsg {
   Link(@url.UrlRequest)
   Retry
   SessionReady(@interop.ConversationKey, revision~ : Int32)
-  CodexDraftReady(cwd~ : String, id~ : String, revision~ : Int32)
 }
 
 ///|
@@ -60,7 +59,6 @@ fn Model::at_blank_new_page(self : Model) -> Bool {
   guard self.navigation.phase is Active else { return false }
   match self.navigation_location() {
     Some({ target: ChatNew, .. }) => self.active_conversation() is Some(_)
-    Some({ target: CodexNew, .. }) => self.codex.composing_draft()
     _ => false
   }
 }

@@ -63,3 +63,66 @@ async test "SSH custom keys follow the model family without forwarding endpoint 
     assert_true(ssh_model_credentials(manager).is_empty())
   })
 }
+
+///|
+async test "SSH never forwards OpenAI OAuth tokens and local OpenAI OAuth resolves dynamic models" {
+  with_settings_dir((dir, manager) => {
+    let store_path = manager.openai_oauth_store_path()
+    @openai_oauth.save_credentials(path=store_path, {
+      access_token: "secret-oauth-access",
+      refresh_token: "secret-oauth-refresh",
+      expires_at_ms: 9_999_999_999_999L,
+      account_id: "acct-ssh-test",
+      email: Some("dev@example.com"),
+      plan_type: Some("pro"),
+    })
+    let catalog : Json = {
+      "models": [
+        {
+          "slug": "gpt-6.2-sol",
+          "display_name": "GPT-6.2-Sol",
+          "context_window": 500000,
+          "visibility": "list",
+          "input_modalities": ["text", "image"],
+        },
+      ],
+    }
+    @fsx.write_text(Path("\{store_path}.models.json"), catalog.stringify())
+    let status = update_settings(manager, {
+      provider: Some("openai_oauth"),
+      providers: None,
+    })
+    assert_eq(status.provider, "openai_oauth")
+    assert_eq(
+      status.providers.get("openai_oauth"),
+      Some({ api_url: None, has_api_key: true, }),
+    )
+    // OpenAI OAuth credentials must NEVER be forwarded over SSH.
+    assert_true(ssh_model_credentials(manager).is_empty())
+
+    // Local run_config picks live cached model & propagates OPENSEEK_PROVIDER + store path.
+    let workspace = attach_run_workspace(dir)
+    let config = run_config(manager, {
+      system_prompt: None,
+      images: [],
+      task: "hello",
+      submission_id: None,
+      model: None,
+      thinking: None,
+      approval: None,
+      max_steps: None,
+      session: "s-openai-oauth",
+      workspace: Some(workspace),
+    })
+    assert_eq(config.model, "gpt-6.2-sol")
+    assert_eq(config.context_window, Some(500_000))
+    assert_eq(config.openai_oauth_store_path, Some(store_path))
+    assert_true(config.supports_images())
+    let env = engine_process_env(config, Some(dir))
+    assert_eq(env.get("OPENSEEK_PROVIDER"), Some("openai_oauth"))
+    assert_eq(env.get(@openai_oauth.StoreFileEnv), Some(store_path))
+    assert_eq(env.get("OPENSEEK_MODEL"), Some("gpt-6.2-sol"))
+    assert_eq(env.get("OPENSEEK_CONTEXT_WINDOW"), Some("500000"))
+    assert_eq(env.get("OPENSEEK_API_KEY"), None)
+  })
+}

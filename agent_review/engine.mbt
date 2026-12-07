@@ -21,6 +21,7 @@ pub let default_review_max_steps : Int32 = 120
 pub async fn run_review(
   base~ : String,
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   max_steps~ : Int32,
   thinking~ : @deepseek.ThinkingMode = Max,
@@ -45,6 +46,7 @@ pub async fn run_review(
     },
     max_steps~,
     api_key~,
+    auth?,
     model~,
     thinking~,
     api_url?,

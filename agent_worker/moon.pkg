@@ -8,6 +8,7 @@ import {
   "moonbitlang/openseek/agent_tool/write",
   "moonbitlang/openseek/agent_tool/write_scope",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/deepseek/client",
   "moonbitlang/core/json",
   "moonbitlang/core/path",
 }

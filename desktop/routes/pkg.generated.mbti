@@ -37,10 +37,6 @@ pub(all) enum Target {
   Cloud
   CloudSession(account~ : String?, session~ : String)
   CloudDraft(account~ : String?, id~ : String)
-  Codex
-  CodexNew
-  Thread(String)
-  CodexDraft(String)
 }
 pub fn Target::is_cloud(Self) -> Bool
 

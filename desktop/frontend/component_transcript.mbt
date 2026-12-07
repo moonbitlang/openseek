@@ -115,20 +115,9 @@ fn Model::chat_column(self : Model) -> ChatColumn {
 ///|
 fn Model::transcript_slot(self : Model) -> TranscriptSlot? {
   guard self.cloud_selected() || !self.is_console_gated() else { return None }
-  match self.screen {
-    Codex =>
-      Some(
-        HostTranscript(
-          source=Codex,
-          channel=self.focused,
-          session=self.codex.active_id(),
-        ),
-      )
-    Chat =>
-      match self.chat_column() {
-        Transcript(slot~, ..) | CloudTranscript(slot~) => Some(slot)
-        LoadFailed(..) | Loading | Onboarding | CloudHome => None
-      }
+  match self.chat_column() {
+    Transcript(slot~, ..) | CloudTranscript(slot~) => Some(slot)
+    LoadFailed(..) | Loading | Onboarding | CloudHome => None
   }
 }
 
@@ -177,25 +166,7 @@ priv struct TranscriptContent {
 
 ///|
 fn Model::transcript_content(self : Model) -> TranscriptContent {
-  if self.screen is Codex {
-    let placement = self.codex.active_placement(self.focused)
-    {
-      source: Codex,
-      session: self.codex.active_id().unwrap_or("none"),
-      project: match self.new_chat_project() {
-        Ok(Some(project)) => Some(project)
-        Ok(None) => placement.bind(value => value.project_root())
-        // The root page renders this error beside the transcript.
-        Err(_) => None
-      },
-      root: placement.bind(value => value.checkout_root()),
-      items: self.codex.transcript_rows(locale=self.locale),
-      streaming_response: None,
-      streaming_reasoning: None,
-      reasoning_complete: false,
-      streaming_identity: "idle",
-    }
-  } else if self.active_conversation() is Some(conversation) {
+  if self.active_conversation() is Some(conversation) {
     let (streaming_reasoning, reasoning_complete) = conversation.reasoning_for_render()
     {
       source: OpenSeek,
@@ -294,11 +265,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
   }
   let content = self.transcript_content()
   let can_choose_project = self.can_choose_new_chat_project()
-  let conversation = if self.screen is Chat {
-    self.active_conversation()
-  } else {
-    None
-  }
+  let conversation = self.active_conversation()
   @transcript_component.Input(
     locale=self.locale,
     dark_mode=self.display.theme.is_dark(self.system_dark),
@@ -349,18 +316,13 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
         }
       })
     }),
-    run?=if content.source is Codex {
-      self.codex.run_heartbeat()
-    } else {
-      conversation.bind(conv => {
-        if conv.is_archived_read_only() ||
-          self.scheduled_session_read_only(conv) {
-          None
-        } else {
-          self.local_transcript_run(conv)
-        }
-      })
-    },
+    run?=conversation.bind(conv => {
+      if conv.is_archived_read_only() || self.scheduled_session_read_only(conv) {
+        None
+      } else {
+        self.local_transcript_run(conv)
+      }
+    }),
     streaming_response=content.streaming_response,
     streaming_reasoning?=content.streaming_reasoning,
     reasoning_complete=content.reasoning_complete,

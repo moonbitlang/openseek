@@ -57,6 +57,7 @@ pub fn build_approval_reviewer(
   self_exe~ : String,
   model~ : @deepseek.Model,
   api_key~ : String,
+  auth? : @client.AuthSource,
   api_url~ : String?,
   workspace_root~ : String,
   intent~ : () -> Array[String],
@@ -93,7 +94,7 @@ pub fn build_approval_reviewer(
       kind~,
       label=@agent_tool.brief_line("\{ask.tool_name}: \{ask.detail}", limit=48),
       cwd=workspace_root,
-      extra_env=child_model_env(model, api_key~),
+      extra_env=child_model_env(model, api_key~, auth?),
       child_session?,
     )
     result.value().map(verdict => verdict.decision()).unwrap_or(Escalate)

@@ -12,6 +12,8 @@ priv struct ApiSettingsInput {
   custom_url : String
   key_saved : Bool
   setup_api_key : String
+  openai_oauth : OpenAIOAuthState
+  openai_oauth_callback_input : String
   custom_model : CustomModelDraft?
   models : Array[@protocol.CustomModel]
   can_probe : Bool
@@ -26,11 +28,13 @@ fn api_settings_value(
   device : @rabbita.Val[DeviceState?],
 ) -> @rabbita.Val[ApiSettingsInput] {
   let host = device.map(dev => {
-    dev.map(d => (d.host_settings, d.bridge, d.connection_generation))
+    dev.map(d => {
+      (d.host_settings, d.bridge, d.connection_generation, d.openai_oauth)
+    })
   })
   host.map8(
     state.map(m => m.focused),
-    state.map(m => m.setup_api_key),
+    state.map(m => (m.setup_api_key, m.openai_oauth_callback_input)),
     state.map(m => (m.api_connection_probe, m.api_balance)),
     state.map(m => m.custom_model),
     state.map(m => m.select_menu),
@@ -39,16 +43,18 @@ fn api_settings_value(
     (
       host,
       focused,
-      key,
+      key_and_callback,
       probe_and_balance,
       custom_model,
       select_menu,
       locale,
       desktop_remote,
     ) => {
+      let (key, openai_oauth_callback_input) = key_and_callback
       let (probe, balance) = probe_and_balance
       let (is_desktop, remote_connecting) = desktop_remote
       let settings = host.bind(h => h.0.current)
+      let openai_oauth = host.map_or(OpenAIOAuthState::empty(), h => h.3)
       {
         focused,
         locale,
@@ -63,19 +69,21 @@ fn api_settings_value(
         .unwrap_or(""),
         key_saved: settings is Some(s) && s.endpoint.key_saved(),
         setup_api_key: key,
+        openai_oauth,
+        openai_oauth_callback_input,
         custom_model,
         models: settings.map_or([], s => s.models),
-        can_probe: host is Some((mirror, bridge, _)) &&
+        can_probe: host is Some((mirror, bridge, _, _)) &&
         mirror.probe_payload(bridge, key) is Some(_),
         probe: probe.filter(p => {
-          host is Some((mirror, bridge, generation)) &&
+          host is Some((mirror, bridge, generation, _)) &&
           p.matches(
             focused,
             generation,
             mirror.probe_payload(bridge, key, model_id=p.payload.model),
           )
         }),
-        balance_queryable: host is Some((mirror, bridge, _)) &&
+        balance_queryable: host is Some((mirror, bridge, _, _)) &&
         api_balance_queryable_for(focused, bridge, mirror.current),
         balance,
       }

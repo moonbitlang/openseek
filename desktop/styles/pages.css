@@ -233,7 +233,7 @@ h2 {
 
 .settings-tab-panel .form-row:not(.stack) .setting-select-button {
   --setting-select-font-size: var(--font-size-sm);
-  width: 13.5rem;
+  width: 15.5rem;
 }
 
 .settings-tab-panel .form-row:not(.stack) input.setting-input {
@@ -318,9 +318,11 @@ h2 {
   }
 }
 
-.form-section-body .setup-guide:not([hidden]) + .form-row,
-.setup-modal-form .setup-guide:not([hidden]) + .form-row {
-  border-top: 1px solid var(--color-divider);
+.form-section-body .form-row + .setup-guide:not([hidden]),
+.setup-modal-form .form-row + .setup-guide:not([hidden]),
+.form-section-body .setup-guide + .form-row,
+.setup-modal-form .setup-guide + .form-row {
+  border-top: 1px solid color-mix(in srgb, var(--color-divider) 42%, transparent);
 }
 
 .account-sign-in {

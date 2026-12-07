@@ -149,10 +149,23 @@ fn engine_exit_without_result(
 
 ///|
 fn engine_extra_env(config : AppConfig) -> Map[String, String] {
-  let env = {
-    "OPENSEEK_API_URL": config.api_url.unwrap_or(""),
-    "OPENSEEK_MODEL": config.model.to_string(),
+  let env : Map[String, String] = {
     "OPENSEEK_THINKING": config.thinking.to_string(),
+  }
+  match config.provider {
+    ApiKey => {
+      env["OPENSEEK_PROVIDER"] = "api_key"
+      env["OPENSEEK_API_URL"] = config.api_url.unwrap_or("")
+      env["OPENSEEK_MODEL"] = config.model.to_string()
+      let api_key_env = config.model.api_key_env()
+      env[api_key_env] = config.api_key
+    }
+    OpenAIOAuth => {
+      env["OPENSEEK_PROVIDER"] = "openai_oauth"
+      if config.model_explicit {
+        env["OPENSEEK_MODEL"] = config.model.to_string()
+      }
+    }
   }
   // Absent means context-bounded turns: the variable must be OMITTED, not
   // set to "" — the engine treats an empty value as a parse error.
@@ -166,8 +179,6 @@ fn engine_extra_env(config : AppConfig) -> Map[String, String] {
   if config.retry_backoff_ms is Some(backoff_ms) {
     env["OPENSEEK_RETRY_BACKOFF_MS"] = backoff_ms.to_string()
   }
-  let api_key_env = config.model.api_key_env()
-  env[api_key_env] = config.api_key
   env
 }
 
@@ -177,6 +188,15 @@ fn engine_env(
   inherited : Map[String, String],
 ) -> Map[String, String] {
   let env = inherited.copy()
+  match config.provider {
+    ApiKey => env.remove(@openai_oauth.StoreFileEnv)
+    OpenAIOAuth => {
+      env.remove("OPENSEEK_API_URL")
+      if !config.model_explicit {
+        env.remove("OPENSEEK_MODEL")
+      }
+    }
+  }
   env.merge_in_place(engine_extra_env(config))
   env
 }
@@ -850,20 +870,6 @@ fn update(state : State, message : Msg) -> Array[Cmd] {
       )
     BrowserOpened(outcome) =>
       cmds.push(AppendItem(Input(Notice(browser_notice(outcome)))))
-    SkillsSynced(installed~, errors~) => {
-      state.skills_syncing = false
-      state.builtin_skill_errors = errors
-      if installed > 0 {
-        let suffix = if state.session_created {
-          " (applies to new sessions)"
-        } else {
-          ""
-        }
-        cmds.push(
-          AppendItem(Input(Notice("Built-in skills installed\{suffix}."))),
-        )
-      }
-    }
     SkillsListed(Ok(summary)) =>
       cmds.push(
         AppendItem(
@@ -952,12 +958,7 @@ async fn run_message_loop(
     for cmd in cmds {
       match cmd {
         AppendItem(item) => ui.append_item(item)
-        StartAgent(run_id~, task) => {
-          engine.prompt(group, run_id, task)
-          if engine.is_live() {
-            state.session_created = true
-          }
-        }
+        StartAgent(run_id~, task) => engine.prompt(group, run_id, task)
         RunCommand(id~, command) =>
           command_tasks[id] = group.spawn(no_wait=true) <| () => {
             run_shell_command(command, messages, id~, cwd=state.config.cwd)
@@ -971,12 +972,7 @@ async fn run_message_loop(
         SteerAgent(text) => engine.steer(text)
         SteerOutput(submission_id~, envelope) =>
           engine.steer(envelope, submission_id~)
-        UpdateGoal(goal) => {
-          engine.goal(group, goal)
-          if engine.is_live() {
-            state.session_created = true
-          }
-        }
+        UpdateGoal(goal) => engine.goal(group, goal)
         OpenViewer => {
           let session_root = state.config.session_root
           let session = state.config.session_id.value()
@@ -996,17 +992,8 @@ async fn run_message_loop(
         }
         ListSkills => {
           let cwd = state.config.cwd
-          let syncing = state.skills_syncing
-          let builtin_errors = state.builtin_skill_errors.copy()
           group.spawn_bg(no_wait=true) <| () => {
-            let result = try
-              format_skills_summary(
-                cwd~,
-                library_dir~,
-                syncing~,
-                builtin_errors~,
-              )
-            catch {
+            let result = try format_skills_summary(cwd~, library_dir?) catch {
               error => Err("\{error}")
             } noraise {
               summary => Ok(summary)
@@ -1014,12 +1001,7 @@ async fn run_message_loop(
             messages.put(SkillsListed(result))
           }
         }
-        CompactSession(run_id~) => {
-          engine.compact(group, run_id)
-          if engine.is_live() {
-            state.session_created = true
-          }
-        }
+        CompactSession(run_id~) => engine.compact(group, run_id)
         CancelAgent => engine.cancel_turn()
         KillEngine => engine.kill()
         Quit => {
@@ -1054,6 +1036,8 @@ async fn run_message_loop(
 ///|
 fn drain_test_state() -> State {
   State({
+    provider: ApiKey,
+    model_explicit: true,
     api_key: "k",
     api_url: Some("https://proxy.example/v1/chat/completions"),
     model: Deepseek(V4Pro),

@@ -50,6 +50,8 @@ pub async fn ssh_model_credentials(
     // Never forward a MoonBit 365 account session token into a remote SSH
     // host's ambient DEEPSEEK variable.
     MoonBit365 => ("DEEPSEEK", None)
+    // OpenAI (ChatGPT OAuth) is local-only: never forward OAuth tokens over SSH.
+    OpenAIOAuth => ("", None)
     Glm => {
       let key = match settings.provider_config(Glm).api_key {
         Some(_) as key => key

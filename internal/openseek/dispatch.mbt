@@ -26,6 +26,7 @@ pub async fn dispatch() -> Unit {
     "run" => @run.run_task_command(m)
     "serve" => @serve.run_serve_command(m)
     "mcp" => @commands.run_mcp_command(m)
+    "auth" => @commands.run_auth_command(m)
     "sessions" => @commands.run_sessions_command(m)
     name => fail("unhandled subcommand: \{name}")
   }

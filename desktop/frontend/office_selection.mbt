@@ -7,17 +7,10 @@ fn owns_office_selection(
     return model.screen is Chat && model.cloud_identity() == Some(owner)
   }
   guard owner is @interop.Host(owner) else { return false }
-  if model.screen is Codex {
-    owner.channel == model.focused &&
-    model.codex.active_id() == Some(owner.session)
-  } else {
-    model
-    .active_conversation()
-    .map(conv => {
-      conv.device == owner.channel && conv.session_id == owner.session
-    })
-    .unwrap_or(false)
-  }
+  model
+  .active_conversation()
+  .map(conv => conv.device == owner.channel && conv.session_id == owner.session)
+  .unwrap_or(false)
 }
 
 ///|
@@ -77,12 +70,6 @@ fn confirm_office_selection(
     ctx, preview,
   )
   let model = { ..model, file_panel, }
-  if model.screen is Codex {
-    return (
-      clear,
-      { ..model, codex: model.codex.with_office_selection(Some(materialized)), },
-    )
-  }
   guard model.active_conversation() is Some(conv) else {
     return (@cmd.none, model)
   }

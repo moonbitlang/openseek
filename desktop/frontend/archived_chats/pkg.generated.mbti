@@ -49,7 +49,6 @@ pub(all) enum Message {
   Restore
   Delete
   CloudBadge
-  CodexBadge
 }
 
 // Type aliases
