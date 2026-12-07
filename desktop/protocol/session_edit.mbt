@@ -12,6 +12,7 @@ pub(all) struct SessionEditPayload {
   images : Array[String]
   attachment_paths : Array[String]
   thinking : Thinking?
+  reasoning_effort : String?
   // Who answers the engine's permission questions; absent means ask.
   approval : OpenSeekApproval?
   max_steps : Int32?
@@ -41,6 +42,7 @@ pub impl FromJson for SessionEditPayload with fn from_json(json, path) {
     thinking: object
     .optional_json("thinking")
     .map(value => @json.from_json(value, path=path.add_key("thinking"))),
+    reasoning_effort: object.optional_string("reasoning_effort"),
     approval: object
     .optional_json("approval")
     .map(value => @json.from_json(value, path=path.add_key("approval"))),
@@ -67,6 +69,9 @@ pub impl ToJson for SessionEditPayload with fn to_json(self) {
   }
   if self.thinking is Some(value) {
     fields["thinking"] = Json(value)
+  }
+  if self.reasoning_effort is Some(value) {
+    fields["reasoning_effort"] = Json(value)
   }
   if self.approval is Some(value) {
     fields["approval"] = Json(value)

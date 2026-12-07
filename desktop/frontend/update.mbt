@@ -1732,6 +1732,7 @@ fn update_msg(
       agent~,
       openseek_effort~,
       glm_effort~,
+      openai_oauth_effort~,
     ) => {
       let theme = theme
         .map(value => Theme::parse(value, model.display.theme))
@@ -1755,6 +1756,11 @@ fn update_msg(
       let glm_reasoning = glm_effort
         .bind(@protocol.Thinking::parse)
         .unwrap_or(model.glm_reasoning)
+      let openai_oauth_reasoning = match openai_oauth_effort {
+        Some(value) if !value.is_blank() =>
+          Some(value.trim().to_lower().to_owned())
+        _ => model.openai_oauth_reasoning
+      }
       let next = {
         ..model,
         display: {
@@ -1777,6 +1783,7 @@ fn update_msg(
         .unwrap_or([]),
         openseek_reasoning,
         glm_reasoning,
+        openai_oauth_reasoning,
       }
       // The localStorage read and the host settings request start together.
       // If the host won that race, reconcile the just-loaded model preference
@@ -1883,7 +1890,20 @@ fn update_msg(
       guard model.active_conversation() is Some(conv) else {
         return (@cmd.none, model)
       }
-      let next = model.replace_conversation({ ..conv, engine_model, })
+      let reasoning_effort = match conv.reasoning_effort {
+        Some(effort) =>
+          match model.openai_oauth_model_for(conv.device, engine_model) {
+            Some(entry) if entry.supported_reasoning_levels.contains(effort) =>
+              Some(effort)
+            _ => None
+          }
+        None => None
+      }
+      let next = model.replace_conversation({
+        ..conv,
+        engine_model,
+        reasoning_effort,
+      })
       if model.conversation_is_new_chat(conv) {
         (
           @cmd.batch([
@@ -13294,6 +13314,7 @@ test "loaded UI preferences parse their wire names" {
       agent=Some("openseek"),
       openseek_effort=Some("high"),
       glm_effort=Some("max"),
+      openai_oauth_effort=Some("medium"),
     ),
     test_model(),
   )
@@ -13327,6 +13348,7 @@ test "loaded UI preferences parse their wire names" {
       agent=Some("broken"),
       openseek_effort=Some("broken"),
       glm_effort=Some("broken"),
+      openai_oauth_effort=Some("   "),
     ),
     test_model(),
   )
@@ -13860,6 +13882,7 @@ test "the GLM provider aligns only a fresh chat to its model family" {
       agent=None,
       openseek_effort=None,
       glm_effort=None,
+      openai_oauth_effort=None,
     ),
     restored,
   )

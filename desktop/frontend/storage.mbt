@@ -32,6 +32,7 @@ fn load_saved_settings(
           agent=load_setting(AgentStorageKey),
           openseek_effort=load_setting(OpenSeekReasoningStorageKey),
           glm_effort=load_setting(GlmReasoningStorageKey),
+          openai_oauth_effort=load_setting(OpenAIOAuthReasoningStorageKey),
         ),
       ),
     )
@@ -137,6 +138,13 @@ fn @protocol.Thinking::save(self : @protocol.Thinking) -> @cmd.Cmd {
 /// long forced-thinking run.
 fn @protocol.Thinking::save_for_glm(self : @protocol.Thinking) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => save_setting(GlmReasoningStorageKey, self.wire()))
+}
+
+///|
+/// Persist the user's preferred OpenAI OAuth reasoning effort independently
+/// from DeepSeek and GLM.
+fn save_openai_oauth_reasoning(effort : String) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => save_setting(OpenAIOAuthReasoningStorageKey, effort))
 }
 
 ///|

@@ -4,6 +4,7 @@
 pub struct ResolvedChatRuntime {
   model : @deepseek.Model
   thinking : @deepseek.ThinkingMode
+  reasoning_effort : String?
   api_url : String?
   api_key : String
   auth : @client.AuthSource?
@@ -107,7 +108,7 @@ pub async fn resolve_chat_runtime(
       guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
         fail("an API key is required for \{model}: pass --api-key")
       }
-      { model, thinking, api_url, api_key, auth: None, }
+      { model, thinking, reasoning_effort: None, api_url, api_key, auth: None, }
     }
     OpenAIOAuth => {
       if matches.sources.get("api-url") is Some(Argv) {
@@ -217,15 +218,33 @@ pub async fn resolve_chat_runtime(
             )
         }
       }
-      let supports_images = @openai_oauth.find_model(
-          catalog_models,
-          model.to_string(),
+      let model_info = @openai_oauth.find_model(
+        catalog_models,
+        model.to_string(),
+      )
+      let supports_images = model_info.map(info => info.supports_images)
+      let reasoning_effort : String? = if matches.sources.get(
+          "reasoning-effort",
         )
-        .map(info => info.supports_images)
-        .unwrap_or(false)
+        is Some(Argv) {
+        @options.reasoning_effort(matches)
+      } else if matches.sources.get("thinking") is Some(Argv) {
+        None
+      } else {
+        match @options.reasoning_effort(matches) {
+          Some(effort) => Some(effort)
+          None =>
+            if matches.sources.get("thinking") is Some(Env) {
+              None
+            } else {
+              model_info.bind(info => info.default_reasoning_level)
+            }
+        }
+      }
       {
         model,
         thinking,
+        reasoning_effort,
         api_url: None,
         api_key: "",
         auth: Some(

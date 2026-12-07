@@ -1475,6 +1475,10 @@ async fn engine_process_env(
   }
   env["OPENSEEK_MODEL"] = config.model
   env["OPENSEEK_THINKING"] = config.thinking.wire()
+  match config.reasoning_effort {
+    Some(effort) => env["OPENSEEK_REASONING_EFFORT"] = effort
+    None => env.remove("OPENSEEK_REASONING_EFFORT")
+  }
   env["OPENSEEK_MAX_STEPS"] = config.max_steps.to_string()
   // The desktop host owns the Skills panel's library writes, so every serve
   // engine gets the same resolved global library instead of falling back to
@@ -3076,6 +3080,7 @@ async test "native engine env has one authoritative bundled moon path" {
     model: "m",
     context_window: None,
     thinking: ThinkingHigh,
+    reasoning_effort: None,
     approval: ApprovalAsk,
     max_steps: 1,
     engine: engine.to_string(),
@@ -3311,6 +3316,7 @@ async test "engine startup rolls back follower on pre-spawn failure" {
     model: "test",
     context_window: None,
     thinking: ThinkingMax,
+    reasoning_effort: None,
     approval: ApprovalAsk,
     max_steps: 1,
     engine: dir + "/missing/openseek",
@@ -3434,6 +3440,7 @@ fn pump_test_config(session : String) -> RunConfig raise @pathx.ResolveError {
     model: "test",
     context_window: None,
     thinking: ThinkingMax,
+    reasoning_effort: None,
     approval: ApprovalAsk,
     max_steps: 1,
     engine: "unused",

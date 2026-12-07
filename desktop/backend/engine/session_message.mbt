@@ -123,6 +123,7 @@ pub async fn submit_session_message(
     workspace: None,
     model: None,
     thinking: None,
+    reasoning_effort: None,
     approval: None,
     max_steps: None,
   })

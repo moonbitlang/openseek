@@ -11,6 +11,7 @@ test "single edit payload preserves the message and optional fork boundary" {
     images: ["data:image/png;base64,aW1hZ2U="],
     attachment_paths: [".openseek/attachments/upload/report.pdf"],
     thinking: None,
+    reasoning_effort: None,
     approval: None,
     max_steps: None,
   }
@@ -18,11 +19,13 @@ test "single edit payload preserves the message and optional fork boundary" {
   assert_true(
     first.to_json() is Object(fields) &&
     fields.get("through") is None &&
+    fields.get("reasoning_effort") is None &&
     fields.get("approval") is None,
   )
   let later = {
     ..first,
     through: Some(3),
+    reasoning_effort: Some("low"),
     approval: Some(ApprovalReview),
     max_steps: Some(100),
   }

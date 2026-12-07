@@ -61,9 +61,7 @@ async fn build_api_connection_probe_client(
     let context_window = model_info
       .bind(m => m.context_window)
       .unwrap_or(400_000)
-    let supports_images = model_info
-      .map(m => m.supports_images)
-      .unwrap_or(false)
+    let supports_images = model_info.map(m => m.supports_images)
     return Client(
       auth=OpenAIOAuth(
         store_path~,

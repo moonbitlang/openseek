@@ -41,6 +41,9 @@ priv struct RunConfig {
   // None leaves the engine's built-in table in charge.
   context_window : Int32?
   thinking : @protocol.Thinking
+  // Model-native OpenAI OAuth reasoning effort (e.g. "low", "medium", "high",
+  // "xhigh", "max", "ultra"). None for API-key providers.
+  reasoning_effort : String?
   // Complete base system prompt used only when creating a new session.
   system_prompt : String?
   // Who answers the engine's permission questions: its `--approval`.
@@ -71,6 +74,46 @@ fn RunConfig::configured_thinking(
     return thinking
   }
   ThinkingHigh
+}
+
+///|
+/// Resolve the OpenAI OAuth reasoning effort for one run: an explicit request
+/// value wins over an inherited `OPENSEEK_REASONING_EFFORT`, validated against
+/// the live model's advertised `supported_reasoning_levels`, falling back to
+/// the model's `default_reasoning_level` (or first supported level).
+fn resolve_openai_reasoning_effort(
+  requested : String?,
+  model_info : @openai_oauth.ModelInfo?,
+) -> String? {
+  let candidate : String? = match requested {
+    Some(value) if !value.is_blank() => Some(value.trim().to_lower().to_owned())
+    _ =>
+      match @env.get("OPENSEEK_REASONING_EFFORT") {
+        Some(value) if !value.is_blank() =>
+          Some(value.trim().to_lower().to_owned())
+        _ => None
+      }
+  }
+  match model_info {
+    Some(info) => {
+      let supported = info.supported_reasoning_levels
+      if supported.is_empty() {
+        return None
+      }
+      match candidate {
+        Some(effort) if supported.contains(effort) => Some(effort)
+        _ =>
+          if info.default_reasoning_level is Some(def) &&
+            !def.is_blank() &&
+            supported.contains(def) {
+            Some(def)
+          } else {
+            Some(supported[0])
+          }
+      }
+    }
+    None => candidate
+  }
 }
 
 ///|
@@ -232,6 +275,7 @@ async fn run_config(
     manager,
     model?=payload.model,
     thinking?=payload.thinking,
+    reasoning_effort?=payload.reasoning_effort,
     system_prompt?=payload.system_prompt,
     approval?=payload.approval,
     max_steps?=payload.max_steps,
@@ -262,6 +306,7 @@ async fn session_command_config(
     manager,
     model?=settings.model,
     thinking?=settings.thinking,
+    reasoning_effort?=settings.reasoning_effort,
     system_prompt?=settings.system_prompt,
     approval?=settings.approval,
     max_steps?=settings.max_steps,
@@ -285,6 +330,7 @@ async fn serve_config(
   manager : EngineManager,
   model? : String,
   thinking? : @protocol.Thinking,
+  reasoning_effort? : String,
   system_prompt? : String,
   approval? : @protocol.OpenSeekApproval,
   max_steps? : Int32,
@@ -326,8 +372,12 @@ async fn serve_config(
       "this conversation has no workspace; attach a project first",
     )
   }
-  let (model, context_window, openai_supports_images) : (String, Int32?, Bool) = match
-    endpoint.openai_oauth_store_path {
+  let (model, context_window, openai_supports_images, resolved_reasoning_effort) : (
+    String,
+    Int32?,
+    Bool,
+    String?,
+  ) = match endpoint.openai_oauth_store_path {
     Some(store_path) => {
       let cached = @openai_oauth.load_cached_models(path=store_path) catch {
         _ => []
@@ -366,6 +416,7 @@ async fn serve_config(
         resolved_model,
         info.bind(m => m.context_window),
         info.map(m => m.supports_images).unwrap_or(false),
+        resolve_openai_reasoning_effort(reasoning_effort, info),
       )
     }
     None => {
@@ -383,6 +434,7 @@ async fn serve_config(
         resolved_model,
         configured_context_window(settings, resolved_model),
         false,
+        None,
       )
     }
   }
@@ -398,6 +450,7 @@ async fn serve_config(
     model,
     context_window,
     thinking: RunConfig::configured_thinking(thinking),
+    reasoning_effort: resolved_reasoning_effort,
     system_prompt,
     // Absent is ask: what every request meant before the field existed.
     approval: approval.unwrap_or(ApprovalAsk),
@@ -434,6 +487,7 @@ fn engine_fingerprint(config : RunConfig) -> String {
     config.model,
     config.context_window.map(w => w.to_string()).unwrap_or(""),
     config.thinking.wire(),
+    config.reasoning_effort.unwrap_or(""),
     // `--approval` is fixed for the process's lifetime.
     config.approval.wire(),
     config.max_steps.to_string(),
@@ -461,6 +515,7 @@ test "a different endpoint cannot reuse a live engine process" {
     model: "deepseek-v4-pro",
     context_window: None,
     thinking: ThinkingMax,
+    reasoning_effort: None,
     approval: ApprovalAsk,
     max_steps: 1000,
     engine: "openseek",
@@ -619,6 +674,7 @@ async test "run config ignores OPENSEEK_API_URL in favor of the settings" {
     submission_id: None,
     model: None,
     thinking: None,
+    reasoning_effort: None,
     approval: None,
     max_steps: None,
     session: "s-default",
@@ -636,6 +692,7 @@ async test "run config ignores OPENSEEK_API_URL in favor of the settings" {
     submission_id: None,
     model: None,
     thinking: None,
+    reasoning_effort: None,
     approval: Some(ApprovalReview),
     max_steps: None,
     session: "s-default",
@@ -658,6 +715,7 @@ async test "run config rejects a blank session" {
           submission_id: None,
           model: None,
           thinking: None,
+          reasoning_effort: None,
           approval: None,
           max_steps: None,
           session,
@@ -717,6 +775,7 @@ async test "host chooses durable placement from workspace state" {
     submission_id: None,
     model: None,
     thinking: None,
+    reasoning_effort: None,
     approval: None,
     max_steps: None,
     session: "s-workspace",
@@ -739,6 +798,7 @@ async test "host chooses durable placement from workspace state" {
         submission_id: None,
         model: None,
         thinking: None,
+        reasoning_effort: None,
         approval: None,
         max_steps: None,
         session: "s-unclaimed",
@@ -758,6 +818,7 @@ async test "host chooses durable placement from workspace state" {
     submission_id: None,
     model: None,
     thinking: None,
+    reasoning_effort: None,
     approval: None,
     max_steps: None,
     session: "s-attached",
