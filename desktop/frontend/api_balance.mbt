@@ -457,26 +457,33 @@ fn api_balance_row(
     label,
     [
       @html.span(
-        class=if warning { "form-row-status danger" } else { "form-row-status" },
+        class=if warning {
+          "form-row-description danger"
+        } else {
+          "form-row-description"
+        },
         attrs=@html.Attrs::build().role("status"),
         text,
       ),
-      @rui.button(
-        variant=secondary_variant,
-        disabled=state.loading(),
-        on_click=dispatch(RefreshApiBalance),
-        if state.loading() {
-          @settings.text(locale, CheckingBalance)
-        } else {
-          shell_text(locale, RefreshLabel)
-        },
-      ),
+      @html.div(class="api-key-buttons", [
+        @rui.button(
+          variant=secondary_variant,
+          disabled=state.loading(),
+          on_click=dispatch(RefreshApiBalance),
+          if state.loading() {
+            @settings.text(locale, CheckingBalance)
+          } else {
+            shell_text(locale, RefreshLabel)
+          },
+        ),
+      ]),
     ],
     desc?=if model.provider is OpenRouter {
       Some(@settings.text(locale, OpenRouterBalanceDescription))
     } else {
       None
     },
+    stack=true,
     hidden=!model.balance_queryable,
   )
 }
