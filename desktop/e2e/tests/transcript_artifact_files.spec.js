@@ -112,3 +112,40 @@ test('non-HTML and oversized artifact cards resolve their owning file without ex
   expect(open.params.path).toBe('.openseek/sessions/session-1/scratch/artifact/revenue.csv');
   expect(open.params.cwd).toBe('/workspace');
 });
+
+test('tall interactive artifacts expand beyond 2000px without an inner scrollbar and shrink back on toggle', async ({ page }) => {
+  const tallSample = `<!doctype html><html><head><style>
+    body{margin:0;background:transparent}
+    #panel{height:2600px;background:#eee}
+    #panel.compact{height:240px}
+  </style></head><body>
+    <button id="toggle" type="button">Compact</button>
+    <div id="panel"></div>
+    <script>
+      const btn = document.getElementById('toggle');
+      const panel = document.getElementById('panel');
+      btn.onclick = () => {
+        const compact = panel.classList.toggle('compact');
+        btn.textContent = compact ? 'Expand' : 'Compact';
+      };
+    </script>
+  </body></html>`;
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = history(fence('planner.html'));
+  app.onRpc('fs.read_file', request => ({
+    kind: 'content',
+    absolute: request.params.root + '/' + request.params.path,
+    content: tallSample,
+    sig: 'fixture',
+  }));
+  await app.install(); await app.goto(); await app.openSession();
+  const element = page.locator('#transcript .chat-artifact-frame');
+  const frame = page.frameLocator('#transcript .chat-artifact-frame');
+  await expect(frame.locator('#toggle')).toBeVisible();
+  expect(await frame.locator('body').evaluate(() => document.compatMode)).toBe('CSS1Compat');
+  await expect.poll(async () => (await element.boundingBox())?.height ?? 0).toBeGreaterThan(2500);
+  expect(await frame.locator('body').evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1)).toBe(true);
+  await frame.locator('#toggle').click();
+  await expect(frame.locator('#toggle')).toHaveText('Expand');
+  await expect.poll(async () => (await element.boundingBox())?.height ?? 9999).toBeLessThan(500);
+});
