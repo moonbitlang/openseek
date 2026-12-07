@@ -82,7 +82,15 @@ async test "openai oauth responses stream decodes text, reasoning, tool calls, u
             req.headers.get("openai-beta"),
             Some("responses=experimental"),
           )
-          assert_eq(req.headers.get("originator"), Some("openseek"))
+          assert_eq(req.headers.get("originator"), Some("codex_cli_rs"))
+          assert_eq(
+            req.headers.get("user-agent"),
+            Some("codex_cli_rs/\{@openai_oauth.DefaultClientVersion}"),
+          )
+          assert_eq(
+            req.headers.get("version"),
+            Some(@openai_oauth.DefaultClientVersion),
+          )
           assert_eq(req.headers.get("accept"), Some("text/event-stream"))
           if req_text.contains("\"input_image\"") {
             saw_image.val = true

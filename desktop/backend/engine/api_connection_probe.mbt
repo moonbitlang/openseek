@@ -53,7 +53,7 @@ async fn build_api_connection_probe_client(
           Some(slug) => slug
           None =>
             raise EngineError(
-              "No OpenAI models are available to test. Sign in or retry in Settings.",
+              "No OpenAI models are available for this account.",
             )
         }
     }

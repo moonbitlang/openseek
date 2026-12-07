@@ -615,6 +615,8 @@ fn responses_request_headers(
   headers["chatgpt-account-id"] = creds.account_id
   headers["OpenAI-Beta"] = "responses=experimental"
   headers["originator"] = config.originator
+  headers["User-Agent"] = config.user_agent()
+  headers["version"] = config.client_version
   headers["Accept"] = "text/event-stream"
   headers["Accept-Encoding"] = "identity"
   headers
