@@ -447,6 +447,7 @@
   max-block-size: min(28rem, calc(100% - 4px));
 }
 .empty-project-menu > input {
+  --rui-control-font-size: 1em;
   flex: none;
 }
 .empty-project-options {
