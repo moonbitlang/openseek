@@ -88,7 +88,7 @@ pub(all) struct ModelHost {
   provider : String
   model : String
 }
-pub async fn ModelHost::post(Self, String, @json.Json, repair~ : Bool) -> @protocol.CloudModelReply
+pub async fn ModelHost::post(Self, String, @json.Json, String, repair~ : Bool) -> @protocol.CloudModelReply
 
 pub struct SseParser {
   mut event : String

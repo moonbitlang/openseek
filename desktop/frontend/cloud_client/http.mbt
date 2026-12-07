@@ -61,9 +61,10 @@ pub async fn ModelHost::post(
   self : ModelHost,
   session : String,
   body : Json,
+  token : String,
   repair~ : Bool,
 ) -> @protocol.CloudModelReply {
-  @interop.bridge_request(self.channel, @commands.cloud_model_request, {
+  let payload : @protocol.CloudModelRequest = {
     account: self.account,
     session,
     domestic: is_domestic_site(),
@@ -71,5 +72,21 @@ pub async fn ModelHost::post(
     provider: self.provider,
     model: self.model,
     body,
-  })
+  }
+  let url = loopback_model_url()
+  if self.channel is Remote("host") && !url.is_empty() {
+    let (response, data) = @http.request(
+      url,
+      Post,
+      { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+      ToJson::to_json(payload).stringify(),
+    )
+    return { status: response.code, body: data.text(), }
+  }
+  @interop.bridge_request(self.channel, @commands.cloud_model_request, payload)
 }
+
+///|
+/// Only the loopback console that completed browser sign-in receives its bearer.
+extern "js" fn loopback_model_url() -> String =
+  #| () => globalThis.location?.hostname === "127.0.0.1" && globalThis.document?.querySelector("meta[name='seekmoon-local-console']") ? location.origin + "/v2/cloud/model-request" : ""

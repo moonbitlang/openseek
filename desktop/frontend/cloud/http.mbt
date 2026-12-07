@@ -135,7 +135,12 @@ async fn send_command(
   }
   let (status, text) = match host {
     Some(host) => {
-      let response = host.post(session, ToJson::to_json(body), repair=false) catch {
+      let response = host.post(
+        session,
+        ToJson::to_json(body),
+        token,
+        repair=false,
+      ) catch {
         _ => raise @cloud_client.RequestError(Unreachable)
       }
       (response.status, response.body)

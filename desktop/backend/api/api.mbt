@@ -107,6 +107,15 @@ pub fn ApiState::auth_store(self : ApiState) -> @auth.AuthStore {
 }
 
 ///|
+pub async fn ApiState::send_cloud_model_request(
+  self : ApiState,
+  payload : @protocol.CloudModelRequest,
+  token : String,
+) -> @protocol.CloudModelReply {
+  @engine.send_cloud_model_request(self.manager, payload, token)
+}
+
+///|
 /// The engine event sink: fan out to every subscriber, and hand finished
 /// runs to the notification hook.
 fn ApiState::sink(self : ApiState) -> @engine.EventSink {
@@ -394,7 +403,7 @@ pub fn endpoints(
         account.user.user_id == payload.account else {
         return { status: 401, body: "Sign in to the Cloud session account.", }
       }
-      @engine.send_cloud_model_request(state.manager, payload, account.token)
+      state.send_cloud_model_request(payload, account.token)
     }),
     Endpoint(@commands.settings_balance, _ => @engine.api_balance(state.manager)),
     @endpoint.Endpoint::sync(@commands.app_info, _ => {

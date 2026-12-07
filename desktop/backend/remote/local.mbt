@@ -49,6 +49,7 @@ priv enum Route {
   AccountLogin
   AccountCallback
   AccountLogout
+  CloudModelRequest
   Devices
   // Compatibility routes for the shared console's account controls.
   Login
@@ -71,6 +72,7 @@ fn route(meth : @http.RequestMethod, path : String, entry~ : String) -> Route {
     (Get, "/v2/auth/login") => AccountLogin
     (Get, "/cb") => AccountCallback
     (Post, "/v2/auth/logout") => AccountLogout
+    (Post, "/v2/cloud/model-request") => CloudModelRequest
     (Get, "/v1/devices") => Devices
     (Get, "/v1/auth/login") => Login
     (Post, "/v1/auth/logout") => Logout
@@ -155,6 +157,29 @@ async fn LocalConsole::handle(
         }
       }
       respond_account_page(conn, body.text(), code=response.code, html=false)
+    }
+    CloudModelRequest => {
+      guard request.headers.get("authorization") is Some(value) &&
+        value.strip_prefix("Bearer ") is Some(token) &&
+        !token.is_empty() else {
+        respond_status(conn, 401, "Unauthorized")
+        return
+      }
+      let payload : @protocol.CloudModelRequest = @json.from_json(
+        @json.parse(conn.text.read_all()),
+      ) catch {
+        _ => {
+          respond_status(conn, 400, "Invalid Cloud request")
+          return
+        }
+      }
+      let reply = state.send_cloud_model_request(payload, token.to_owned()) catch {
+        _ => {
+          respond_status(conn, 502, "Bad Gateway")
+          return
+        }
+      }
+      respond_account_page(conn, reply.body, code=reply.status, html=false)
     }
     Devices =>
       respond_json(conn, {

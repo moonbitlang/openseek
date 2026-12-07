@@ -57,7 +57,12 @@ fn pattern_repair_request_loader(
               }
               let json : Json = match model_host {
                 Some(host) => {
-                  let reply = host.post(owner.session(), body, repair=true)
+                  let reply = host.post(
+                    owner.session(),
+                    body,
+                    access.token,
+                    repair=true,
+                  )
                   if reply.status != 200 {
                     {
                       "validation_status": "failed",
