@@ -153,7 +153,6 @@ fn EmptyProjectControl::render(
       rows.push(
         @rui.button(
           variant=Ghost,
-          size=Sm,
           title=project.root.path,
           on_click=@cmd.batch([
             (self.choose)(project.root),
@@ -220,7 +219,6 @@ fn EmptyProjectControl::render(
           @rui.separator(),
           @rui.button(
             variant=Ghost,
-            size=Sm,
             style=["justify-content:flex-start"],
             on_click=@cmd.batch([self.dismiss, self.new_project]),
             attrs=@html.Attrs::build().on_blur(on_blur),

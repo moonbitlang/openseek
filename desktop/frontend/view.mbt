@@ -1269,14 +1269,7 @@ fn api_settings_rows(
               @html.div(
                 class="api-key-buttons",
                 if model.key_saved {
-                  [
-                    connection_test_button(
-                      dispatch,
-                      model,
-                      compact=false,
-                      secondary_variant~,
-                    ),
-                  ]
+                  [connection_test_button(dispatch, model, secondary_variant~)]
                 } else {
                   [
                     @rui.button(
@@ -1436,7 +1429,6 @@ fn openai_oauth_account_row(
       connection_test_button(
         dispatch,
         model,
-        compact=false,
         secondary_variant~,
         disabled=oauth.busy,
       ),

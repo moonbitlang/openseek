@@ -34,7 +34,6 @@ fn custom_model_rows(
       @ui.form_row("", [
         @rui.button(
           variant=secondary_variant,
-          size=Sm,
           on_click=dispatch(CustomModel(Add)),
           @settings.text(locale, AddModel),
         ),
@@ -64,13 +63,11 @@ fn custom_model_entry_row(
       ),
       @rui.button(
         variant=secondary_variant,
-        size=Sm,
         on_click=dispatch(CustomModel(Edit(entry.id))),
         @settings.text(locale, EditModel),
       ),
       @rui.button(
         variant=Destructive,
-        size=Sm,
         on_click=dispatch(CustomModel(Delete(entry.id))),
         @settings.text(locale, DeleteModel),
       ),
@@ -161,14 +158,12 @@ fn custom_model_editor_rows(
     @html.div(class="form-row custom-model-save-row", [
       @rui.button(
         variant=Default,
-        size=Sm,
         disabled=!draft.can_submit(existing),
         on_click=dispatch(CustomModel(Submit)),
         @settings.text(locale, SaveModel),
       ),
       @rui.button(
         variant=secondary_variant,
-        size=Sm,
         on_click=dispatch(CustomModel(Cancel)),
         @settings.text(locale, Cancel),
       ),

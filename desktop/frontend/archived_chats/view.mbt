@@ -109,7 +109,6 @@ fn row_view(
         buttons.push(
           @rui.button(
             variant=Outline,
-            size=Sm,
             title~,
             disabled=!enabled,
             on_click=(actions.restore)(row.id),
@@ -120,7 +119,6 @@ fn row_view(
         buttons.push(
           @rui.button(
             variant=Destructive,
-            size=Sm,
             title~,
             disabled=!enabled,
             on_click=(actions.delete)(row.id),
