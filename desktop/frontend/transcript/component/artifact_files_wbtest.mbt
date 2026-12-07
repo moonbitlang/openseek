@@ -93,3 +93,30 @@ test "one artifact read supplies all repeated references without replacing settl
     ready,
   )
 }
+
+///|
+test "artifact failures localize across locales while preserving raw read errors" {
+  let owner = {
+    ..base_input(),
+    current_project: @resource.of_path(Local, "/work"),
+  }.artifact_owner()
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let reference = "scratch/artifact/large.html"
+  let (loading, _) = ArtifactFileCache::empty().begin_read(
+    owner, reference, emit,
+  )
+  let oversized = loading.settle(reference, Ok(@protocol.Oversized))
+  assert_true(oversized.0.get(reference) is Some(FailedArtifact(Oversized)))
+  assert_eq(
+    ArtifactFailure::Oversized.message(English),
+    "File exceeds the 8 MiB preview limit",
+  )
+  assert_eq(
+    ArtifactFailure::Oversized.message(SimplifiedChinese),
+    "文件超过 8 MiB 预览限制",
+  )
+  assert_eq(
+    ArtifactFailure::ReadError("disk error").message(Japanese),
+    "disk error",
+  )
+}

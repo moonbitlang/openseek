@@ -133,14 +133,37 @@ fn set_display(element : @dom.Element, display : String) -> Unit {
 }
 
 ///|
+fn sync_artifact_frame_errors(
+  files : ArtifactFileCache,
+  owner : String,
+  locale : @i18n.Locale,
+) -> Unit {
+  for node in @dom.document().query_selector_all("[data-transcript-artifact]") {
+    guard node.get_attribute("data-artifact-owner") == Some(owner) &&
+      node.get_attribute("data-transcript-artifact") is Some(reference) &&
+      files.0.get(reference) is Some(FailedArtifact(failure)) else {
+      continue
+    }
+    let error = failure.message(locale)
+    if node.get_attribute("title") != Some(error) {
+      node.set_attribute("title", error)
+    }
+    if node.query_selector("[data-artifact-error]") is Some(note) {
+      set_text_content(note, error)
+    }
+  }
+}
+
+///|
 fn settle_artifact_frames(
   reference : String,
   state : ArtifactFileState,
   owner : String,
   followup_enabled~ : Bool,
   theme~ : String,
-  locale~ : String,
+  locale~ : @i18n.Locale,
 ) -> Unit {
+  let locale_tag = locale.tag()
   for node in @dom.document().query_selector_all("[data-transcript-artifact]") {
     guard node.get_attribute("data-transcript-artifact") == Some(reference) &&
       node.get_attribute("data-artifact-owner") == Some(owner) &&
@@ -149,7 +172,7 @@ fn settle_artifact_frames(
     }
     if frame.get_attribute("data-artifact-loaded") == Some(owner) &&
       frame.get_attribute("data-artifact-reference") == Some(reference) {
-      sync_artifact_frame_context(frame, theme, locale)
+      sync_artifact_frame_context(frame, theme, locale_tag)
       continue
     }
     let button = node.query_selector(".chat-artifact-context")
@@ -173,11 +196,17 @@ fn settle_artifact_frames(
     let fallback = node.query_selector("[data-artifact-fallback]")
     let error_note = node.query_selector("[data-artifact-error]")
     let hide_fallback = () => {
+      if node.has_attribute("title") {
+        node.remove_attribute("title")
+      }
       if fallback is Some(fallback) && !is_hidden(fallback) {
         set_display(fallback, "none")
       }
-      if error_note is Some(note) && !is_hidden(note) {
-        set_display(note, "none")
+      if error_note is Some(note) {
+        set_text_content(note, "")
+        if !is_hidden(note) {
+          set_display(note, "none")
+        }
       }
     }
     match state {
@@ -185,7 +214,7 @@ fn settle_artifact_frames(
         let token = @uuid.mint()
         frame.set_attribute("data-artifact-token", token)
         frame.set_attribute("data-artifact-theme", theme)
-        frame.set_attribute("data-artifact-locale", locale)
+        frame.set_attribute("data-artifact-locale", locale_tag)
         if button is Some(button) {
           set_display(button, "none")
         }
@@ -196,14 +225,21 @@ fn settle_artifact_frames(
         }
         frame.set_attribute(
           "srcdoc",
-          artifact_srcdoc(content, token, followup_enabled~, theme~, locale~),
+          artifact_srcdoc(
+            content,
+            token,
+            followup_enabled~,
+            theme~,
+            locale=locale_tag,
+          ),
         )
         frame.set_attribute("data-artifact-loaded", owner)
         frame.set_attribute("data-artifact-reference", reference)
         set_display(frame, "block")
         hide_fallback()
       }
-      FailedArtifact(error) => {
+      FailedArtifact(failure) => {
+        let error = failure.message(locale)
         if node.get_attribute("title") != Some(error) {
           node.set_attribute("title", error)
         }
@@ -405,11 +441,22 @@ fn artifact_frame_listener(
     }
     interact(owner, AttachState(snapshot))
   }
+  let load : @dom.Listener = event => {
+    guard event.target().to_element() is Some(frame) &&
+      frame.get_attribute("data-artifact-token") is Some(token) &&
+      frame.closest("#transcript") is Some(_) else {
+      return
+    }
+    schedule_frame_reveal_failsafe(frame, token, changed)
+  }
+  let doc_target = @dom.document().as_event_target()
   @dom.window().add_event_listener("message", message)
   @dom.document().add_event_listener("click", click)
+  doc_target.add_event_listener_with_options("load", load, capture=true)
   () => {
     @dom.window().remove_event_listener("message", message)
-    @dom.document().as_event_target().remove_event_listener("click", click)
+    doc_target.remove_event_listener("click", click)
+    doc_target.remove_event_listener_with_options("load", load, capture=true)
   }
 }
 
@@ -448,4 +495,27 @@ extern "js" fn post_context_to_frame(
 extern "js" fn set_text_content(element : @dom.Element, text : String) -> Unit =
   #|(element, text) => {
   #|  if (element.textContent !== text) element.textContent = text;
+  #|}
+
+///|
+/// If an artifact replaces its own document or never posts a height, reveal
+/// the frame at the default height two animation frames after `load` so it
+/// never remains stuck invisible at `1px; opacity: 0`.
+extern "js" fn schedule_frame_reveal_failsafe(
+  frame : @dom.Element,
+  token : String,
+  changed : () -> Unit,
+) -> Unit =
+  #|(frame, token, changed) => {
+  #|  requestAnimationFrame(() => requestAnimationFrame(() => {
+  #|    if (!frame.isConnected) return;
+  #|    if (frame.getAttribute("data-artifact-token") !== token) return;
+  #|    if (frame.style.display === "none" || frame.style.opacity === "1") return;
+  #|    const prevHeight = frame.style.height;
+  #|    if (!prevHeight || prevHeight === "1px") {
+  #|      frame.style.height = "420px";
+  #|    }
+  #|    frame.style.opacity = "1";
+  #|    if (frame.style.height !== prevHeight) changed();
+  #|  }));
   #|}

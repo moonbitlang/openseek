@@ -15,9 +15,10 @@ const ARTIFACT_FRAME_POLICY : String = "default-src 'none'; script-src 'unsafe-i
 const ARTIFACT_FRAME_THEME_STYLE : String = "<style>:root{color-scheme:light dark;--host-bg:transparent;--host-canvas:light-dark(#ffffff,#191919);--host-surface:light-dark(#fafafa,#1f1f1f);--host-surface-subtle:light-dark(#f2f2f2,#252525);--host-fg:light-dark(#191919,#f1f1f1);--host-fg-secondary:light-dark(#3f444d,#a3a3a3);--host-muted:light-dark(#565d68,#969daa);--host-border:light-dark(#e5e5e5,#303030);--host-accent:light-dark(#315fe5,#257ddf);--host-accent-soft:light-dark(#eef2fe,#1e2740);--host-accent-border:light-dark(#d6e0fd,#2f3e63);--host-on-accent:#ffffff;--host-success:light-dark(#176b46,#3fd089);--host-danger:light-dark(#c0453b,#ff8a80);--host-warning:light-dark(#875a16,#e3b341);--host-radius:12px;--host-radius-sm:8px;--host-font-sans:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",\"Segoe UI\",sans-serif;--host-font-mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,\"Liberation Mono\",\"Courier New\",monospace}:root[data-theme=\"light\"]{color-scheme:light}:root[data-theme=\"dark\"]{color-scheme:dark}html{height:auto!important;min-height:0!important;background:transparent}body{background:transparent;color:var(--host-fg);font-family:var(--host-font-sans)}</style>"
 
 ///|
-/// Runs inside the frame after the artifact to report natural flow height
-/// (growing and shrinking with dynamic content) and surface uncaught script
-/// errors instead of failing silently.
+/// Runs inside the frame before the artifact to capture `window.parent`, report
+/// natural flow height (growing and shrinking with dynamic content), and
+/// surface uncaught boot-time and runtime script errors instead of failing
+/// silently.
 let artifact_frame_resize : String =
   #|const MAX_HEIGHT = 16000;
   #|const measure = () => {
@@ -47,6 +48,7 @@ let artifact_frame_resize : String =
   #|};
   #|let lastSent = 0;
   #|let pending = 0;
+  #|let pendingError = null;
   #|const sendNow = () => {
   #|  pending = 0;
   #|  const height = measure();
@@ -60,9 +62,9 @@ let artifact_frame_resize : String =
   #|const schedule = () => {
   #|  if (!pending) pending = requestAnimationFrame(sendNow);
   #|};
-  #|const showRuntimeError = message => {
+  #|const renderError = message => {
   #|  const body = document.body;
-  #|  if (!body || !message) return;
+  #|  if (!body || !message) return false;
   #|  let bar = document.getElementById("__openseek_artifact_error");
   #|  if (!bar) {
   #|    bar = document.createElement("div");
@@ -72,7 +74,16 @@ let artifact_frame_resize : String =
   #|    body.appendChild(bar);
   #|  }
   #|  bar.textContent = "Script error: " + String(message);
-  #|  schedule();
+  #|  return true;
+  #|};
+  #|const showRuntimeError = message => {
+  #|  if (!message) return;
+  #|  if (renderError(message)) {
+  #|    pendingError = null;
+  #|    schedule();
+  #|  } else {
+  #|    pendingError = String(message);
+  #|  }
   #|};
   #|addEventListener("error", event => {
   #|  showRuntimeError(event.message || event.error?.message || "Unexpected error");
@@ -83,6 +94,10 @@ let artifact_frame_resize : String =
   #|});
   #|const start = () => {
   #|  if (!document.body) return;
+  #|  if (pendingError) {
+  #|    renderError(pendingError);
+  #|    pendingError = null;
+  #|  }
   #|  if (typeof ResizeObserver === "function") {
   #|    const observer = new ResizeObserver(schedule);
   #|    observer.observe(document.body);
@@ -108,14 +123,74 @@ let artifact_frame_resize : String =
   #|addEventListener("load", schedule);
 
 ///|
-/// Strip an optional leading `<!doctype ...>` so the host's `<!doctype html>`
-/// stays first and keeps every embedded document in Standards Mode.
+fn has_ascii_prefix_ignore_case(text : StringView, prefix : String) -> Bool {
+  if text.length() < prefix.length() {
+    return false
+  }
+  for i in 0..<prefix.length() {
+    let actual = text.code_unit_at(i).to_int()
+    let expected = prefix.code_unit_at(i).to_int()
+    let lower = if actual >= 0x41 && actual <= 0x5A {
+      actual + 32
+    } else {
+      actual
+    }
+    if lower != expected {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Scan past a `<!doctype ...>` declaration, respecting quoted strings and
+/// internal DTD subsets (`[ ... ]`) common in standalone SVG files.
+fn find_doctype_end(text : StringView, start : Int32) -> Int32? {
+  let mut quote = 0
+  let mut brackets = 0
+  for i in start..<text.length() {
+    let unit = text.code_unit_at(i).to_int()
+    if quote != 0 {
+      if unit == quote {
+        quote = 0
+      }
+      continue
+    }
+    if unit == 0x22 || unit == 0x27 {
+      quote = unit
+    } else if unit == 0x5B {
+      brackets += 1
+    } else if unit == 0x5D {
+      if brackets > 0 {
+        brackets -= 1
+      }
+    } else if unit == 0x3E && brackets == 0 {
+      return Some(i)
+    }
+  }
+  None
+}
+
+///|
+/// Strip an optional leading XML declaration and `<!doctype ...>` so the host's
+/// `<!doctype html>` stays first and keeps every embedded document in Standards
+/// Mode without lowercasing or copying large payloads unnecessarily.
 fn strip_leading_doctype(content : String) -> String {
   let without_bom = content.strip_prefix("\u{FEFF}").unwrap_or(content)
-  let trimmed = without_bom.trim_start()
-  if trimmed.to_lower().has_prefix("<!doctype") &&
-    trimmed.find(">") is Some(end) {
-    trimmed[end + 1:].to_owned()
+  let mut view = without_bom.trim_start()
+  let mut stripped = false
+  if has_ascii_prefix_ignore_case(view, "<?xml") &&
+    view.length() > 5 &&
+    view.code_unit_at(5).to_int() is (0x20 | 0x09 | 0x0A | 0x0D | 0x3F) &&
+    view.find("?>") is Some(end) {
+    view = view[end + 2:].trim_start()
+    stripped = true
+  }
+  if has_ascii_prefix_ignore_case(view, "<!doctype") &&
+    find_doctype_end(view, 9) is Some(end) {
+    view[end + 1:].to_owned()
+  } else if stripped {
+    view.to_owned()
   } else {
     without_bom.to_owned()
   }
@@ -129,7 +204,6 @@ pub fn artifact_srcdoc(content : String, bridge_script~ : String) -> String {
   "<!doctype html>" +
   "<meta http-equiv=\"Content-Security-Policy\" content=\"\{ARTIFACT_FRAME_POLICY}\"><meta name=\"referrer\" content=\"no-referrer\">" +
   ARTIFACT_FRAME_THEME_STYLE +
-  "<script>(() => {\n\{bridge_script}\n})();</script>" +
-  strip_leading_doctype(content) +
-  "<script>(() => {\n\{artifact_frame_resize}\n})();</script>"
+  "<script>(() => {\nconst parent = window.parent;\n{\n\{artifact_frame_resize}\n}\n{\n\{bridge_script}\n}\n})();</script>" +
+  strip_leading_doctype(content)
 }

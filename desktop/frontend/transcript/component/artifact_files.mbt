@@ -46,10 +46,32 @@ fn ArtifactOwner::key(self : ArtifactOwner) -> String {
 
 ///|
 #derive(Eq)
+priv enum ArtifactFailure {
+  Unavailable
+  Oversized
+  PreviewUnavailable
+  ReadError(String)
+}
+
+///|
+fn ArtifactFailure::message(
+  self : ArtifactFailure,
+  locale : @i18n.Locale,
+) -> String {
+  match self {
+    Unavailable => ui(locale, ArtifactUnavailable)
+    Oversized => ui(locale, ArtifactOversized)
+    PreviewUnavailable => ui(locale, ArtifactPreviewUnavailable)
+    ReadError(error) => error
+  }
+}
+
+///|
+#derive(Eq)
 priv enum ArtifactFileState {
   LoadingArtifact
   ReadyArtifact(String)
-  FailedArtifact(String)
+  FailedArtifact(ArtifactFailure)
 }
 
 ///|
@@ -154,7 +176,7 @@ fn ArtifactFileCache::begin_read(
     )
     is Some((root, path)) &&
     @resource.path_for(root, channel) is Some(root) else {
-    files[reference] = FailedArtifact("Artifact unavailable")
+    files[reference] = FailedArtifact(Unavailable)
     return (ArtifactFileCache(files), @cmd.none)
   }
   files[reference] = LoadingArtifact
@@ -186,10 +208,9 @@ fn ArtifactFileCache::settle(
   let files = self.0.copy()
   files[reference] = match result {
     Ok(@protocol.Content(content~, ..)) => ReadyArtifact(content)
-    Ok(@protocol.Oversized) =>
-      FailedArtifact("File exceeds the 8 MiB preview limit")
-    Ok(_) => FailedArtifact("Artifact preview unavailable")
-    Err(error) => FailedArtifact(error)
+    Ok(@protocol.Oversized) => FailedArtifact(Oversized)
+    Ok(_) => FailedArtifact(PreviewUnavailable)
+    Err(error) => FailedArtifact(ReadError(error))
   }
   ArtifactFileCache(files)
 }
@@ -199,7 +220,7 @@ fn ArtifactFileCache::apply_after_render(
   self : ArtifactFileCache,
   owner : ArtifactOwner,
   theme~ : String,
-  locale~ : String,
+  locale~ : @i18n.Locale,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {

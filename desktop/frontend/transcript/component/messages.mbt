@@ -48,6 +48,9 @@ priv enum UiMessage {
   ShellStopped
   ShellTruncated
   AskWithCurrentSettings
+  ArtifactUnavailable
+  ArtifactOversized
+  ArtifactPreviewUnavailable
 }
 
 ///|
@@ -300,5 +303,24 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, AskWithCurrentSettings) => "使用当前设置提问"
     (TraditionalChinese, AskWithCurrentSettings) => "帶著目前設定提問"
     (Japanese, AskWithCurrentSettings) => "現在の設定で質問する"
+    (English, ArtifactUnavailable) => "Artifact unavailable"
+    (Spanish, ArtifactUnavailable) => "Artefacto no disponible"
+    (SimplifiedChinese, ArtifactUnavailable) => "交互内容不可用"
+    (TraditionalChinese, ArtifactUnavailable) => "互動內容無法使用"
+    (Japanese, ArtifactUnavailable) =>
+      "インタラクティブコンテンツを利用できません"
+    (English, ArtifactOversized) => "File exceeds the 8 MiB preview limit"
+    (Spanish, ArtifactOversized) =>
+      "El archivo supera el límite de vista previa de 8 MiB"
+    (SimplifiedChinese, ArtifactOversized) => "文件超过 8 MiB 预览限制"
+    (TraditionalChinese, ArtifactOversized) => "檔案超過 8 MiB 預覽上限"
+    (Japanese, ArtifactOversized) =>
+      "ファイルが 8 MiB のプレビュー上限を超えています"
+    (English, ArtifactPreviewUnavailable) => "Artifact preview unavailable"
+    (Spanish, ArtifactPreviewUnavailable) => "Vista previa no disponible"
+    (SimplifiedChinese, ArtifactPreviewUnavailable) => "无法预览此文件"
+    (TraditionalChinese, ArtifactPreviewUnavailable) => "無法預覽此檔案"
+    (Japanese, ArtifactPreviewUnavailable) =>
+      "このファイルをプレビューできません"
   }
 }

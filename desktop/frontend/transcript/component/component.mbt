@@ -243,7 +243,6 @@ fn Model::update(
   let image_owner = input.image_owner()
   let artifact_owner = input.artifact_owner()
   let current_artifact_theme = artifact_theme(input.dark_mode)
-  let current_artifact_locale = input.locale.tag()
   let self = if self.artifact_owner == artifact_owner {
     self
   } else {
@@ -284,7 +283,7 @@ fn Model::update(
         self.artifact_files.apply_after_render(
           artifact_owner,
           theme=current_artifact_theme,
-          locale=current_artifact_locale,
+          locale=input.locale,
         ),
       )
       (self, @cmd.batch(commands))
@@ -309,7 +308,7 @@ fn Model::update(
           artifact_files.apply_after_render(
             artifact_owner,
             theme=current_artifact_theme,
-            locale=current_artifact_locale,
+            locale=input.locale,
           ),
         ]),
       )
@@ -322,7 +321,7 @@ fn Model::update(
         artifact_files.apply_after_render(
           artifact_owner,
           theme=current_artifact_theme,
-          locale=current_artifact_locale,
+          locale=input.locale,
         ),
       )
     }
@@ -510,6 +509,11 @@ pub fn component(
       sync_artifact_frames_context(
         next_artifact_context.0,
         next_artifact_context.1,
+      )
+      sync_artifact_frame_errors(
+        state.artifact_files,
+        input.artifact_owner().key(),
+        input.locale,
       )
     }
     transcript_view(

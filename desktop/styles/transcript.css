@@ -1105,6 +1105,11 @@
   background: transparent;
   transition: opacity 120ms ease;
 }
+@media (prefers-reduced-motion: reduce) {
+  .msg-content.markdown .chat-artifact-frame {
+    transition: none;
+  }
+}
 .msg-content.markdown .chat-artifact-error {
   margin: 4px 0 0;
   font-size: var(--font-size-xs);
@@ -1131,7 +1136,7 @@
   background-image: var(--hover-layer);
 }
 .msg-content.markdown .chat-artifact-context:focus-visible {
-  box-shadow: 0 0 0 2px var(--color-focus-ring);
+  background-color: var(--color-bg-subtle);
 }
 .msg-content.markdown .chat-artifact-context:disabled {
   opacity: 0.5;

@@ -150,22 +150,55 @@ test('tall interactive artifacts expand beyond 2000px without an inner scrollbar
   await expect.poll(async () => (await element.boundingBox())?.height ?? 9999).toBeLessThan(500);
 });
 
-test('uncaught script errors inside an inline artifact surface visibly instead of failing silently', { tag: '@allow-pageerror' }, async ({ page }) => {
-  const broken = `<!doctype html><html><body><button id="boom" type="button">Break</button><script>
-    document.getElementById('boom').onclick = () => { throw new Error('boom from click'); };
-  </script></body></html>`;
+test('boot-time and runtime script errors inside an inline artifact surface visibly even when parent is shadowed', { tag: '@allow-pageerror' }, async ({ page }) => {
+  const bootBroken = `<!doctype html><html><head><script>
+    throw new Error('boot failed in head');
+  </script></head><body>
+    <button id="boom" type="button">Break</button>
+    <script>
+      const parent = null;
+      document.getElementById('boom').onclick = () => { throw new Error('boom from click'); };
+    </script>
+  </body></html>`;
   const app = new DesktopBrowserHarness(page);
   app.sessionEvents = history(fence('broken.html'));
   app.onRpc('fs.read_file', request => ({
     kind: 'content',
     absolute: request.params.root + '/' + request.params.path,
-    content: broken,
+    content: bootBroken,
     sig: 'fixture',
   }));
   await app.install(); await app.goto(); await app.openSession();
+  const element = page.locator('#transcript .chat-artifact-frame');
   const frame = page.frameLocator('#transcript .chat-artifact-frame');
   await expect(frame.locator('#boom')).toBeVisible();
-  await expect(frame.getByRole('alert')).toHaveCount(0);
+  await expect(frame.getByRole('alert')).toContainText('boot failed in head');
+  await expect.poll(() => element.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
   await frame.locator('#boom').click();
   await expect(frame.getByRole('alert')).toContainText('boom from click');
+});
+
+test('inline artifact frame still reveals via host failsafe when the frame never posts a height', async ({ page }) => {
+  const silent = `<!doctype html><html><body><script>
+    window.requestAnimationFrame = () => 0;
+    document.body.remove();
+    const p = document.createElement('p');
+    p.id = 'bodyless';
+    p.textContent = 'Rendered without height message';
+    document.documentElement.appendChild(p);
+  </script></body></html>`;
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = history(fence('silent.html'));
+  app.onRpc('fs.read_file', request => ({
+    kind: 'content',
+    absolute: request.params.root + '/' + request.params.path,
+    content: silent,
+    sig: 'fixture',
+  }));
+  await app.install(); await app.goto(); await app.openSession();
+  const element = page.locator('#transcript .chat-artifact-frame');
+  const frame = page.frameLocator('#transcript .chat-artifact-frame');
+  await expect(frame.locator('#bodyless')).toBeVisible();
+  await expect.poll(() => element.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
+  await expect.poll(async () => (await element.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(400);
 });
