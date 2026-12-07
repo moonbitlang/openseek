@@ -67,6 +67,28 @@
   }
 }
 
+/* Align anchor button links (`@ui.button_link`) with `@rui.button` default
+   geometry and secondary surface until RUI provides a link button primitive. */
+a.button:not(.compact) {
+  --icon-size: 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.625rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: var(--font-weight-control);
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:where(.secondary) {
+    --button-border-color: transparent;
+    --button-background: var(--color-bg-subtle);
+  }
+}
+
 /* Compact inline ghost control shared by toolbar triggers and status chips.
    Interactive elements (`button`, `a`) get pointer and hover feedback while
    non-interactive chips (such as a locked worktree label) share the geometry. */
