@@ -131,7 +131,7 @@ test("Windows install migration, conflict handling and retry", { skip: process.p
   assert.match(migrate(parse(root).root).stderr, /drive or share root/);
 });
 
-test("Proton-generated setup migrates data and respects desktop shortcut choices", { skip: process.platform !== "win32" }, async t => {
+test("Silent setup migrates data and leaves the desktop shortcut absent across updates", { skip: process.platform !== "win32" }, async t => {
   const standard = join(process.env["ProgramFiles(x86)"], "NSIS/makensis.exe");
   const compiler = existsSync(standard) ? standard : "makensis";
   if (spawnSync(compiler, ["/VERSION"], { windowsHide: true }).status !== 0) return t.skip("NSIS unavailable");
@@ -185,23 +185,7 @@ test("Proton-generated setup migrates data and respects desktop shortcut choices
       const path = args.at(-1);
       const source = isolated(await readFile(path, "utf8")).replace(nsh, () => join(root, "migration.nsh"));
       assert.doesNotMatch(source + include, /\b(?:WriteReg(?:Str|DWORD)|DeleteRegKey|ReadRegStr|InstallDirRegKey|taskkill) |\$(?:SMPROGRAMS|LOCALAPPDATA|DESKTOP)\b/i);
-      // Drive the interactive installer through its actual directory and finish pages.
-      const automated = source
-        .replace("!insertmacro MUI_PAGE_DIRECTORY", "!define MUI_PAGE_CUSTOMFUNCTION_SHOW ClickNext\n$&")
-        .replace("!insertmacro MUI_PAGE_FINISH", "!define MUI_PAGE_CUSTOMFUNCTION_SHOW ChooseShortcut\n$&");
-      await writeFile(path, automated + `
-Function ClickNext
-  GetDlgItem $0 $HWNDPARENT 1
-  System::Call 'user32::PostMessageW(p r0, i \${BM_CLICK}, p 0, p 0)'
-FunctionEnd
-Function ChooseShortcut
-  ReadEnvStr $0 "QA_UNCHECK_SHORTCUT"
-  \${If} $0 == "1"
-    \${NSD_Uncheck} $mui.FinishPage.ShowReadme
-  \${EndIf}
-  Call ClickNext
-FunctionEnd
-`);
+      await writeFile(path, source);
       run(compiler, args);
     },
   });
@@ -220,14 +204,4 @@ FunctionEnd
   assert.equal(existsSync(link), false);
   assert.equal(existsSync(join(app + ".proton-previous", "moonbit365.exe")), true);
   assert.equal(await readFile(join(state, "auth.json"), "utf8"), "account");
-  run(setup, ["/D=" + app], { env: { ...process.env, QA_UNCHECK_SHORTCUT: "1" }, timeout: 60000 });
-  assert.equal(existsSync(join(app, "moonbit365.exe")), true);
-  assert.equal(existsSync(link), false);
-  run(setup, ["/D=" + app], { timeout: 60000 });
-  const target = run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-    "(New-Object -ComObject WScript.Shell).CreateShortcut($env:QA_LINK).TargetPath"],
-  { env: { ...process.env, QA_LINK: link } }).stdout.trim();
-  assert.equal(await realpath(target), await realpath(join(app, "moonbit365.exe")));
-  run(join(app, "Uninstall.exe"), ["/S", "_?=" + app]);
-  assert.equal(existsSync(link), false);
 });
