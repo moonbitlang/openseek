@@ -221,6 +221,7 @@ fn ArtifactFileCache::apply_after_render(
   owner : ArtifactOwner,
   theme~ : String,
   locale~ : @i18n.Locale,
+  font_size~ : Int32,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
@@ -233,6 +234,7 @@ fn ArtifactFileCache::apply_after_render(
           followup_enabled=owner.followup_enabled,
           theme~,
           locale~,
+          font_size~,
         )
       }
     },

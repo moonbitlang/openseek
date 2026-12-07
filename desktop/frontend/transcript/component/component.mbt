@@ -60,6 +60,7 @@ pub(all) struct ProjectChoice {
 struct Input {
   locale : @i18n.Locale
   dark_mode : Bool
+  font_size : Int32
   minimal : Bool
   source : Source
   focused : @interop.ChannelId?
@@ -112,6 +113,7 @@ struct Input {
 pub fn Input::Input(
   locale~ : @i18n.Locale = English,
   dark_mode~ : Bool = false,
+  font_size~ : Int32 = ARTIFACT_DEFAULT_FONT_SIZE,
   minimal~ : Bool = false,
   source~ : Source,
   focused? : @interop.ChannelId,
@@ -143,6 +145,7 @@ pub fn Input::Input(
   {
     locale,
     dark_mode,
+    font_size,
     minimal,
     source,
     focused,
@@ -284,6 +287,7 @@ fn Model::update(
           artifact_owner,
           theme=current_artifact_theme,
           locale=input.locale,
+          font_size=input.font_size,
         ),
       )
       (self, @cmd.batch(commands))
@@ -309,6 +313,7 @@ fn Model::update(
             artifact_owner,
             theme=current_artifact_theme,
             locale=input.locale,
+            font_size=input.font_size,
           ),
         ]),
       )
@@ -322,6 +327,7 @@ fn Model::update(
           artifact_owner,
           theme=current_artifact_theme,
           locale=input.locale,
+          font_size=input.font_size,
         ),
       )
     }
@@ -365,7 +371,7 @@ pub fn component(
   actions : Actions,
 ) -> @rabbita.Val[@html.Html] {
   let localization = @localization.Localization()
-  let synced_artifact_context = Ref(("", ""))
+  let synced_artifact_context = Ref(("", "", 0))
   let (state, emit) = @rabbita.create_state_with_input(
     input~,
     init=(emit, input) => {
@@ -503,12 +509,14 @@ pub fn component(
     let next_artifact_context = (
       artifact_theme(input.dark_mode),
       input.locale.tag(),
+      input.font_size,
     )
     if synced_artifact_context.val != next_artifact_context {
       synced_artifact_context.val = next_artifact_context
       sync_artifact_frames_context(
         next_artifact_context.0,
         next_artifact_context.1,
+        next_artifact_context.2,
       )
       sync_artifact_frame_errors(
         state.artifact_files,

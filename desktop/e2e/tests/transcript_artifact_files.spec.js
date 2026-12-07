@@ -202,3 +202,65 @@ test('inline artifact frame still reveals via host failsafe when the frame never
   await expect.poll(() => element.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
   await expect.poll(async () => (await element.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(400);
 });
+
+test('inline artifacts scale proportionally and re-measure height when app font size changes', async ({ page }) => {
+  const scalable = `<!doctype html><html><head><style>
+    body{margin:0;padding:12px;font:14px/1.5 system-ui}
+    #copy{font-size:14px;height:140px}
+    svg{width:100%;height:auto;display:block}
+    [role=tooltip]{position:absolute;top:8px;left:8px;background:white}
+  </style></head><body>
+    <div id="copy">Scaled text</div>
+    <svg viewBox="0 0 600 180"><polyline stroke="#2563eb" fill="none" points="60,140 300,90 540,40"/></svg>
+    <div role="tooltip" hidden>19</div>
+    <script>
+      window.__contextUpdates = [];
+      window.openseekArtifact?.onHostContextChange(ctx => window.__contextUpdates.push(ctx));
+      const svg = document.querySelector('svg'), tip = document.querySelector('[role=tooltip]');
+      svg.onpointermove = () => tip.hidden = false;
+      svg.onpointerleave = () => tip.hidden = true;
+    </script>
+  </body></html>`;
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = history(fence('scalable.html'));
+  app.onRpc('fs.read_file', request => ({
+    kind: 'content',
+    absolute: request.params.root + '/' + request.params.path,
+    content: scalable,
+    sig: 'fixture',
+  }));
+  await app.install(); await app.goto(); await app.openSession();
+  const element = page.locator('#transcript .chat-artifact-frame');
+  const frame = page.frameLocator('#transcript .chat-artifact-frame');
+  await expect(frame.locator('#copy')).toBeVisible();
+  await expect.poll(() => element.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
+
+  const initialHeight = (await element.boundingBox()).height;
+  const initialCopyHeight = (await frame.locator('#copy').boundingBox()).height;
+  expect(await frame.locator('html').evaluate(root => root.currentCSSZoom)).toBeCloseTo(1, 2);
+  expect(await frame.locator('body').evaluate(() => window.openseekArtifact.hostContext.fontSize)).toBe(15);
+
+  const mod = await page.evaluate(() =>
+    /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform || '') ? 'Meta' : 'Control',
+  );
+  await page.locator('#task').focus();
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press(`${mod}+Equal`);
+  }
+  await expect.poll(() => frame.locator('body').evaluate(() => window.openseekArtifact.hostContext.fontSize)).toBe(21);
+  await expect.poll(() => frame.locator('html').evaluate(root => root.currentCSSZoom)).toBeCloseTo(21 / 15, 2);
+  await expect.poll(async () => (await frame.locator('#copy').boundingBox()).height).toBeGreaterThan(initialCopyHeight * 1.3);
+  await expect.poll(async () => (await element.boundingBox()).height).toBeGreaterThan(initialHeight + 40);
+  await expect.poll(() => frame.locator('html').evaluate(root => root.scrollWidth <= root.clientWidth + 1)).toBe(true);
+  await expect.poll(() => frame.locator('html').evaluate(root => root.scrollHeight <= window.innerHeight + 1)).toBe(true);
+  expect(await frame.locator('body').evaluate(() => window.__contextUpdates.at(-1)?.fontSize)).toBe(21);
+  await element.scrollIntoViewIfNeeded();
+  await hoverSample(page, element, frame);
+
+  for (let i = 0; i < 9; i++) {
+    await page.keyboard.press(`${mod}+Minus`);
+  }
+  await expect.poll(() => frame.locator('body').evaluate(() => window.openseekArtifact.hostContext.fontSize)).toBe(12);
+  await expect.poll(() => frame.locator('html').evaluate(root => root.currentCSSZoom)).toBeCloseTo(12 / 15, 2);
+  await expect.poll(async () => (await element.boundingBox()).height).toBeLessThan(initialHeight - 15);
+});

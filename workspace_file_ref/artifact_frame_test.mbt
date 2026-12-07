@@ -12,6 +12,7 @@ test "artifact_srcdoc preserves standards mode, CSP, host tokens, and leading re
   assert_true(doc.contains("const parent = window.parent;"))
   assert_true(doc.contains("window.openseekArtifact = {};"))
   assert_true(doc.contains("openseek-artifact-height"))
+  assert_true(doc.contains("currentCSSZoom"))
   assert_true(doc.contains("__openseek_artifact_error"))
   let content_pos = doc
     .find("<html lang=\"zh-CN\"><body><p>Hi</p></body></html>")

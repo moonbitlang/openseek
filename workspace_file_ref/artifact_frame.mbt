@@ -25,10 +25,14 @@ let artifact_frame_resize : String =
   #|  const root = document.documentElement;
   #|  const body = document.body;
   #|  if (!root || !body) return 420;
+  #|  const rawZoom = typeof root.currentCSSZoom === "number"
+  #|    ? root.currentCSSZoom
+  #|    : parseFloat(getComputedStyle(root).zoom);
+  #|  const zoom = Number.isFinite(rawZoom) && rawZoom > 0 ? rawZoom : 1;
   #|  const bodyStyle = getComputedStyle(body);
-  #|  const padBottom = parseFloat(bodyStyle.paddingBottom) || 0;
-  #|  const borderBottom = parseFloat(bodyStyle.borderBottomWidth) || 0;
-  #|  const marginBottom = parseFloat(bodyStyle.marginBottom) || 0;
+  #|  const padBottom = (parseFloat(bodyStyle.paddingBottom) || 0) * zoom;
+  #|  const borderBottom = (parseFloat(bodyStyle.borderBottomWidth) || 0) * zoom;
+  #|  const marginBottom = (parseFloat(bodyStyle.marginBottom) || 0) * zoom;
   #|  const rootRect = root.getBoundingClientRect();
   #|  let maxBottom = 0;
   #|  for (const child of body.children) {
@@ -37,7 +41,7 @@ let artifact_frame_resize : String =
   #|    if (style.display === "none") continue;
   #|    const rect = child.getBoundingClientRect();
   #|    if (rect.height <= 0 && rect.width <= 0) continue;
-  #|    const childMb = parseFloat(style.marginBottom) || 0;
+  #|    const childMb = (parseFloat(style.marginBottom) || 0) * zoom;
   #|    maxBottom = Math.max(maxBottom, rect.bottom + childMb);
   #|  }
   #|  const childrenHeight = maxBottom > 0
