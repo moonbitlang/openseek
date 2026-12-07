@@ -14,6 +14,7 @@ priv struct ConversationFork {
   engine_model : @deepseek.Model
   // The source's reasoning, which the fork keeps like its tier.
   reasoning : @protocol.Thinking
+  reasoning_effort : String?
   // The source's approval choice, which the fork keeps like its tier.
   approval : @protocol.OpenSeekApproval
   connection_generation : Int32
@@ -52,6 +53,7 @@ fn Model::request_fork(
     kind: AfterAnswer(through~),
     engine_model: conv.engine_model,
     reasoning: self.conversation_reasoning(conv),
+    reasoning_effort: self.conversation_openai_reasoning(conv),
     approval: self.approval_for(conv.device, conv.session_id),
     connection_generation: self.focused_connection_generation(),
   }
@@ -123,6 +125,7 @@ fn Model::finish_fork(
               pending.source.workspace,
               model=pending.engine_model,
               reasoning=pending.reasoning,
+              reasoning_effort?=pending.reasoning_effort,
             )
           })
         model = model.replace_conversation({

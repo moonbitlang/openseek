@@ -211,6 +211,12 @@ const OpenSeekReasoningStorageKey : String = "openseek.reasoning_effort"
 const GlmReasoningStorageKey : String = "openseek.glm_reasoning_effort"
 
 ///|
+/// OpenAI OAuth models advertise their own per-model reasoning levels (e.g.
+/// `low`, `medium`, `high`, `xhigh`, `max`, `ultra`) and defaults, so their
+/// preference is stored separately from DeepSeek/GLM's 3-tier Thinking setting.
+const OpenAIOAuthReasoningStorageKey : String = "openseek.openai_oauth_reasoning_effort"
+
+///|
 /// The sidebar list (Chat or Work) this page last showed.
 const SidebarModeStorageKey : String = "openseek.sidebar_mode"
 
@@ -691,6 +697,9 @@ priv struct Conversation {
   // is submitted, and when the chip picks one for a started conversation —
   // a later pick in some new chat must not change this one.
   reasoning : @protocol.Thinking?
+  // Model-native OpenAI OAuth reasoning effort pinned to this conversation once
+  // chosen or submitted. `None` follows the page preference or model default.
+  reasoning_effort : String?
   // Complete base prompt captured for this draft; stored chats keep their prompt.
   // None while a new draft awaits its host's first settings snapshot.
   system_prompt : String?
@@ -1372,6 +1381,7 @@ priv struct Model {
   // its own `Conversation::reasoning` once it has one.
   openseek_reasoning : @protocol.Thinking
   glm_reasoning : @protocol.Thinking
+  openai_oauth_reasoning : String?
   max_steps : String
   // Device-less Cloud's follow-up behavior, kept in the browser (see
   // `CloudFollowupBehaviorStorageKey`); a page with a host uses its settings.
@@ -1770,6 +1780,7 @@ priv enum Msg {
     agent~ : String?,
     openseek_effort~ : String?,
     glm_effort~ : String?,
+    openai_oauth_effort~ : String?,
   )
   WorkSidebarLayoutLoaded(WorkSidebarLayout)
   CloudFollowupLoaded(String?)
@@ -2671,6 +2682,7 @@ fn empty_conversation(
   project : @common.Uri,
   model~ : @deepseek.Model = Deepseek(V4Pro),
   reasoning? : @protocol.Thinking,
+  reasoning_effort? : String,
   system_prompt? : String,
 ) -> Conversation {
   {
@@ -2681,6 +2693,7 @@ fn empty_conversation(
     worktree_mode: false,
     engine_model: model,
     reasoning,
+    reasoning_effort,
     system_prompt,
     task: "",
     images: [],
@@ -2808,6 +2821,7 @@ fn initial_model(
     conversation_approval_modes: [],
     openseek_reasoning: ThinkingHigh,
     glm_reasoning: ThinkingOff,
+    openai_oauth_reasoning: None,
     max_steps: DefaultMaxSteps,
     cloud_followup_behavior: FollowupSteer,
     api_connection_probe: None,
@@ -3407,6 +3421,62 @@ fn Model::reasoning_for(
     Glm(_) => self.glm_reasoning
     Deepseek(_) | Kimi(_) | Custom(_, ..) => self.openseek_reasoning
   }
+}
+
+///|
+fn Model::provider_for(
+  self : Model,
+  channel : @interop.ChannelId,
+) -> ApiProvider {
+  self
+  .device_state(channel)
+  .bind(dev => dev.host_settings.current)
+  .map_or(Deepseek, settings => settings.endpoint.provider)
+}
+
+///|
+fn Model::openai_oauth_model_for(
+  self : Model,
+  channel : @interop.ChannelId,
+  engine_model : @deepseek.Model,
+) -> @protocol.OpenAIOAuthModelInfo? {
+  guard self.provider_for(channel) is OpenAIOAuth else { return None }
+  let models = match self.device_state(channel) {
+    Some(dev) => dev.openai_oauth.models
+    None => []
+  }
+  find_openai_oauth_model(models, engine_model)
+}
+
+///|
+/// Resolve the active OpenAI OAuth reasoning effort for `conv` from the live
+/// model's `supported_reasoning_levels`, preferring the conversation's pinned
+/// choice, then the saved OpenAI OAuth preference, then the model's advertised
+/// `default_reasoning_level`, then the first supported level.
+fn Model::conversation_openai_reasoning(
+  self : Model,
+  conv : Conversation,
+) -> String? {
+  guard self.openai_oauth_model_for(conv.device, conv.engine_model)
+    is Some(entry) else {
+    return None
+  }
+  let supported = entry.supported_reasoning_levels
+  if supported.is_empty() {
+    return None
+  }
+  if conv.reasoning_effort is Some(effort) && supported.contains(effort) {
+    return Some(effort)
+  }
+  if self.openai_oauth_reasoning is Some(effort) && supported.contains(effort) {
+    return Some(effort)
+  }
+  if entry.default_reasoning_level is Some(def) &&
+    !def.is_blank() &&
+    supported.contains(def) {
+    return Some(def)
+  }
+  Some(supported[0])
 }
 
 ///|

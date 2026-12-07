@@ -152,12 +152,12 @@ pub fn encode_responses_request(
           ]
         },
         ..if effort is Some(effort) {
-          [
-            (
-              "reasoning",
-              ({ "effort": Json(effort), "summary": "auto" } : Json),
-            ),
-          ]
+          let reasoning_json : Json = if effort == "none" {
+            { "effort": "none" }
+          } else {
+            { "effort": Json(effort), "summary": "auto" }
+          }
+          [("reasoning", reasoning_json)]
         },
       ],
     ),

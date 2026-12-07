@@ -71,7 +71,7 @@ async fn run_serve(
     None => (None, None)
   }
   let resolved = @setup.resolve_chat_runtime(matches, recorded)
-  let { model, thinking, api_url, api_key, auth, } = resolved
+  let { model, thinking, reasoning_effort, api_url, api_key, auth, } = resolved
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
   let max_steps = @options.max_steps(matches)
   let review_deadline_ms = @options.review_deadline_ms(matches)
@@ -340,6 +340,7 @@ async fn run_serve(
       model~,
       api_url?,
       thinking~,
+      reasoning_effort?,
       retry_attempts=1,
       telemetry_headers={ "X-MoonBit-Session-Id": initial_session.id().value() },
     )
@@ -560,6 +561,7 @@ async fn run_serve(
           append_item=(_, item) => append_session_item(item),
           max_steps?,
           thinking~,
+          reasoning_effort?,
           api_url?,
           retry_attempts?,
           retry_backoff_ms?,

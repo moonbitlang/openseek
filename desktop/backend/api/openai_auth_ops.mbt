@@ -211,15 +211,6 @@ async fn openai_auth_login_start(
     } catch {
       err => settled = Err("\{err}")
     }
-    let mut fetched_models_error : String? = None
-    if settled is Ok(_) && ctrl.auth_epoch == epoch {
-      let _ = @openai_oauth.fetch_models(path=store_path) catch {
-        err => {
-          fetched_models_error = Some("\{err}")
-          []
-        }
-      }
-    }
     let still_current = ctrl.auth_epoch == epoch &&
       ctrl.active_session is Some(current) &&
       physical_equal(current, session)
@@ -232,7 +223,7 @@ async fn openai_auth_login_start(
       match settled {
         Ok(_) => {
           ctrl.last_error = None
-          ctrl.models_error = fetched_models_error
+          ctrl.models_error = None
         }
         Err(msg) => ctrl.last_error = Some(msg)
       }
@@ -242,6 +233,22 @@ async fn openai_auth_login_start(
       ignore(
         publish_openai_auth_changed(state, include_settings=settled is Ok(_)),
       )
+      if settled is Ok(_) {
+        group.spawn_bg(no_wait=true, allow_failure=true, () => {
+          let fetched : Result[Array[@openai_oauth.ModelInfo], Error] = Ok(
+            @openai_oauth.fetch_models(path=store_path),
+          ) catch {
+            err => Err(err)
+          }
+          if ctrl.auth_epoch == epoch {
+            match fetched {
+              Ok(_) => ctrl.models_error = None
+              Err(err) => ctrl.models_error = Some("\{err}")
+            }
+            ignore(publish_openai_auth_changed(state, include_settings=true))
+          }
+        })
+      }
     }
   })
   ctrl.active_task = Some(task)

@@ -25,6 +25,21 @@ export function customizeInstaller(script) {
   replace(`    nsExec::Exec 'taskkill /F /T /IM "moonbit365.exe"'\n    Pop $0\n    Sleep 500`,
     '    ; OpenSeekPrepareInstall checked the running application identity.');
   insert('  CreateShortCut "$SMPROGRAMS', '  !insertmacro OpenSeekRetireLegacy');
+  insert("!insertmacro MUI_PAGE_INSTFILES", "!define MUI_COMPONENTSPAGE_NODESC\n!insertmacro MUI_PAGE_COMPONENTS");
+  replace('Section "Install"', [
+    '!insertmacro MUI_LANGUAGE "SimpChinese"',
+    'LangString DesktopShortcut ${LANG_ENGLISH} "Add a desktop shortcut"',
+    'LangString DesktopShortcut ${LANG_SIMPCHINESE} "添加快捷方式到桌面"',
+    'Section "-Install"',
+  ].join("\n"));
+  insert('Section "Uninstall"', [
+    'Section "$(DesktopShortcut)"',
+    '  ${If} $ProtonUpdate != "1"',
+    '    CreateShortCut "$DESKTOP\\MoonBit365.lnk" "$INSTDIR\\moonbit365.exe"',
+    '  ${EndIf}',
+    'SectionEnd',
+  ].join("\n"));
+  insert('  Delete "$SMPROGRAMS', '  Delete "$DESKTOP\\MoonBit365.lnk"');
   return script;
 }
 

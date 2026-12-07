@@ -208,6 +208,7 @@ async test "single edit waits for the submitted message before deleting its sour
     images: [],
     attachment_paths: [],
     thinking: None,
+    reasoning_effort: None,
     approval: None,
     max_steps: None,
   }

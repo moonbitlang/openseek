@@ -82,7 +82,15 @@ async test "openai oauth responses stream decodes text, reasoning, tool calls, u
             req.headers.get("openai-beta"),
             Some("responses=experimental"),
           )
-          assert_eq(req.headers.get("originator"), Some("openseek"))
+          assert_eq(req.headers.get("originator"), Some("codex_cli_rs"))
+          assert_eq(
+            req.headers.get("user-agent"),
+            Some("codex_cli_rs/\{@openai_oauth.DefaultClientVersion}"),
+          )
+          assert_eq(
+            req.headers.get("version"),
+            Some(@openai_oauth.DefaultClientVersion),
+          )
           assert_eq(req.headers.get("accept"), Some("text/event-stream"))
           if req_text.contains("\"input_image\"") {
             saw_image.val = true
@@ -148,7 +156,7 @@ async test "openai oauth responses stream decodes text, reasoning, tool calls, u
       models_url: "\{base_url}/backend-api/codex/models",
     }
     let client = @client.Client(
-      auth=OpenAIOAuth(store_path~, config~, supports_images=true),
+      auth=OpenAIOAuth(store_path~, config~, supports_images=Some(true)),
       model=Custom("gpt-6.2-sol", context_window=500_000),
       api_url="\{base_url}/backend-api/codex/responses",
       thinking=High,
@@ -287,10 +295,6 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
           )
           conn.write(
             "event: response.output_item.added\n" +
-            "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"first_tool\",\"arguments\":\"{\\\"n\\\":1}\"}}\n\n",
-          )
-          conn.write(
-            "event: response.output_item.added\n" +
             "data: {\"type\":\"response.output_item.added\",\"output_index\":2,\"item\":{\"id\":\"fc_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"second_tool\",\"arguments\":\"\"}}\n\n",
           )
           conn.write(
@@ -328,7 +332,8 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
             "data: {\"type\":\"invalid_request_error\",\"message\":\"Invalid tool schema\"}\n\n",
           )
         } else if call_num.val == 5 {
-          // reasoning_text parts with distinct content_index separate with \n\n.
+          // Mixed delta + snapshot: msg_1 streams "First.", msg_2 only appears
+          // in response.completed (" Second."); reasoning_text parts separate with \n\n.
           conn.write(
             "event: response.reasoning_text.delta\n" +
             "data: {\"type\":\"response.reasoning_text.delta\",\"item_id\":\"rs_0\",\"output_index\":0,\"content_index\":0,\"delta\":\"Step A\"}\n\n",
@@ -338,8 +343,12 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
             "data: {\"type\":\"response.reasoning_text.delta\",\"item_id\":\"rs_0\",\"output_index\":0,\"content_index\":1,\"delta\":\"Step B\"}\n\n",
           )
           conn.write(
+            "event: response.output_text.delta\n" +
+            "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"output_index\":1,\"content_index\":0,\"delta\":\"First.\"}\n\n",
+          )
+          conn.write(
             "event: response.completed\n" +
-            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Final.\"}]}]}}\n\n",
+            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"First.\"}]},{\"id\":\"msg_2\",\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\" Second.\"}]}]}}\n\n",
           )
         } else {
           conn.write(
@@ -360,7 +369,7 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
 
     // 1. SSE 429 after response.created retries automatically; tool calls sorted & preserved.
     let reasoner = @client.Client(
-      auth=OpenAIOAuth(store_path~, config~, supports_images=true),
+      auth=OpenAIOAuth(store_path~, config~, supports_images=Some(true)),
       model=Custom("reasoner-pro", context_window=200_000),
       api_url="\{base_url}/backend-api/codex/responses",
       thinking=No,
@@ -405,20 +414,24 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
     assert_true(flat_err is Err(_))
     assert_eq(call_num.val, calls_before_flat_err + 1)
 
-    // 4. reasoning_text parts separate with \n\n and non-streamed completed text is filled.
+    // 4. Mixed delta + snapshot reconciles msg_2 without replaying msg_1's delta.
+    let mixed_deltas : Array[String] = []
     let reasoning_resp = reasoner.chat(
       [ChatMessage(User, content=[Text("reasoning parts")])],
-      stream=StreamHandler(on_content_delta=_ => ()),
+      stream=StreamHandler(on_content_delta=delta => mixed_deltas.push(delta)),
     )
-    assert_eq(reasoning_resp.content, "Final.")
+    assert_eq(reasoning_resp.content, "First. Second.")
+    assert_eq(mixed_deltas, ["First.", " Second."])
     assert_eq(reasoning_resp.reasoning_content, "Step A\n\nStep B")
 
-    // 5. Text-only non-reasoning model rejects images and omits `reasoning`.
+    // 5. Text-only non-reasoning model rejects images and omits `reasoning`;
+    //    unknown image capability (`None`) does not pre-reject image history.
     let basic = @client.Client(
-      auth=OpenAIOAuth(store_path~, config~, supports_images=false),
+      auth=OpenAIOAuth(store_path~, config~, supports_images=Some(false)),
       model=Custom("text-only-basic", context_window=128_000),
       api_url="\{base_url}/backend-api/codex/responses",
       thinking=High,
+      reasoning_effort="low",
       retry_attempts=1,
     )
     assert_false(basic.supports_image_input())
@@ -430,10 +443,149 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
       err => Err(err)
     }
     assert_true(img_rejected is Err(@client.UnsupportedProvider))
+    let unknown_cap = @client.Client(
+      auth=OpenAIOAuth(store_path~, config~, supports_images=None),
+      model=Custom("uncached-model", context_window=128_000),
+      api_url="\{base_url}/backend-api/codex/responses",
+      thinking=No,
+      retry_attempts=1,
+    )
+    assert_false(unknown_cap.supports_image_input())
+    let unknown_resp = unknown_cap.chat([
+      ChatMessage(User, content=[ImageUrl(url="data:image/png;base64,AA==")]),
+      ChatMessage(User, content=[Text("follow-up")]),
+    ])
+    assert_eq(unknown_resp.content, "ok")
     let basic_resp = basic.chat([ChatMessage(User, content=[Text("plain")])])
     assert_eq(basic_resp.content, "ok")
     assert_false(
       seen_bodies[seen_bodies.length() - 1].contains("\"reasoning\""),
     )
+  })
+}
+
+///|
+async test "openai oauth sends explicit reasoning_effort, falls back to default, and maps Max to max" {
+  guard bind_test_server(
+      "local TCP bind unavailable; skipping responses reasoning_effort test",
+    )
+    is Some(server) else {
+    return
+  }
+  let tmp_dir = @fs.tmpdir(prefix="openseek-responses-effort-")
+  defer (@fs.rmdir(tmp_dir, recursive=true) catch { _ => () })
+  let store_path = @path.Path(tmp_dir).join("openai-oauth.json").to_string()
+  let jwt = make_oauth_test_jwt("acct-effort-1", plan="pro")
+  @openai_oauth.save_credentials(path=store_path, {
+    access_token: jwt,
+    refresh_token: "rt-effort",
+    expires_at_ms: @env.now().reinterpret_as_int64() + 3_600_000L,
+    account_id: "acct-effort-1",
+    email: Some("dev@example.com"),
+    plan_type: Some("pro"),
+  })
+  let cache_json : Json = {
+    "version": 1,
+    "models": [
+      {
+        "slug": "gpt-6.2-sol",
+        "display_name": "GPT-6.2-Sol",
+        "default_reasoning_level": "low",
+        "supported_reasoning_levels": [
+          "low", "medium", "high", "xhigh", "max", "ultra",
+        ],
+        "supports_images": true,
+      },
+    ],
+  }
+  @fs.write_file(
+    store_path + ".models.json",
+    cache_json.stringify(),
+    create_mode=CreateOrTruncate,
+  )
+  let seen_efforts : Array[String] = []
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => {
+      server.run_forever((req, body, conn) => {
+        ignore(req)
+        let text = body.read_all().text()
+        let parsed = @json.parse(text) catch { _ => Json::null() }
+        let effort = match parsed {
+          { "reasoning": { "effort": String(e), .. }, .. } => e
+          _ => ""
+        }
+        seen_efforts.push(effort)
+        conn.send_response(200, "OK", extra_headers={
+          "Content-Type": "text/event-stream",
+        })
+        let completed : Json = {
+          "type": "response.completed",
+          "response": {
+            "status": "completed",
+            "output": [
+              {
+                "type": "message",
+                "content": [{ "type": "output_text", "text": "ok" }],
+              },
+            ],
+            "usage": {
+              "input_tokens": 1,
+              "output_tokens": 1,
+              "total_tokens": 2,
+            },
+          },
+        }
+        conn.write("data: \{completed.stringify()}\n\n")
+        conn.end_response()
+      })
+    })
+    let base_url = "http://127.0.0.1:\{server.addr.port()}"
+    let config : @openai_oauth.Config = {
+      ..@openai_oauth.Config::default(),
+      token_url: "\{base_url}/oauth/token",
+      models_url: "\{base_url}/backend-api/codex/models",
+    }
+    let model = @deepseek.Model::Custom("gpt-6.2-sol", context_window=500_000)
+    let auth = @client.AuthSource::OpenAIOAuth(
+      store_path~,
+      config~,
+      supports_images=Some(true),
+    )
+    let low_client = @client.Client(
+      auth~,
+      model~,
+      api_url="\{base_url}/backend-api/codex/responses",
+      thinking=High,
+      reasoning_effort="low",
+      retry_attempts=1,
+    )
+    ignore(low_client.chat([ChatMessage(User, content=[Text("a")])]))
+    let ultra_client = @client.Client(
+      auth~,
+      model~,
+      api_url="\{base_url}/backend-api/codex/responses",
+      thinking=High,
+      reasoning_effort="ultra",
+      retry_attempts=1,
+    )
+    ignore(ultra_client.chat([ChatMessage(User, content=[Text("b")])]))
+    let fallback_client = @client.Client(
+      auth~,
+      model~,
+      api_url="\{base_url}/backend-api/codex/responses",
+      thinking=High,
+      reasoning_effort="bogus",
+      retry_attempts=1,
+    )
+    ignore(fallback_client.chat([ChatMessage(User, content=[Text("c")])]))
+    let max_client = @client.Client(
+      auth~,
+      model~,
+      api_url="\{base_url}/backend-api/codex/responses",
+      thinking=Max,
+      retry_attempts=1,
+    )
+    ignore(max_client.chat([ChatMessage(User, content=[Text("d")])]))
+    assert_eq(seen_efforts, ["low", "ultra", "low", "max"])
   })
 }

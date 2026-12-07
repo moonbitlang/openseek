@@ -912,12 +912,17 @@ fn start_payload(
   system_prompt? : String,
   images~ : Array[String] = [],
   supports_reasoning? : Bool,
+  reasoning_effort? : String,
 ) -> @protocol.StartPayload {
   let session = session.trim().to_owned()
-  let thinking = match supports_reasoning {
-    Some(true) => Some(reasoning)
-    Some(false) => None
-    None => selected_model.thinking(reasoning)
+  let thinking = match reasoning_effort {
+    Some(_) => None
+    None =>
+      match supports_reasoning {
+        Some(true) => Some(reasoning)
+        Some(false) => None
+        None => selected_model.thinking(reasoning)
+      }
   }
   {
     task,
@@ -925,6 +930,7 @@ fn start_payload(
     submission_id: Some(submission_id),
     model: Some(selected_model.to_string()),
     thinking,
+    reasoning_effort,
     approval: Some(approval),
     system_prompt,
     max_steps: parsed_max_steps(max_steps),

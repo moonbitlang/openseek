@@ -64,25 +64,29 @@ test('OpenAI (ChatGPT OAuth) signs in via manual callback, auto-syncs live model
   const modelPicker = page.getByRole('button', { name: 'Model', exact: true });
   await expect(modelPicker).toContainText('GPT-6.2-Sol');
 
-  // Verify reasoning effort selection on an OpenAI OAuth model is forwarded on agent.start.
+  // Verify per-model OpenAI reasoning effort options and forwarding on agent.start.
   const reasoningPicker = page.getByRole('button', { name: 'Reasoning effort', exact: true });
   await expect(reasoningPicker).toBeVisible();
+  await expect(reasoningPicker).toContainText('High');
   await reasoningPicker.click();
-  await page.getByRole('option', { name: 'Max' }).click();
+  await expect(page.getByRole('option', { name: 'Low' })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Medium' })).toBeVisible();
+  await page.getByRole('option', { name: 'Extra High' }).click();
 
   await page.locator('#task').fill('Check reasoning effort');
   await page.locator('#task').press('Enter');
   await expect.poll(() =>
     app.requests.find(r => r.method === 'agent.start')?.params,
-  ).toMatchObject({ model: 'gpt-6.2-sol', thinking: 'max' });
+  ).toMatchObject({ model: 'gpt-6.2-sol', reasoning_effort: 'xhigh' });
 
-  // Switch to the second live model and verify switching preserves reasoning control.
+  // Switch to the second live model (which has no xhigh) and verify reasoning falls back cleanly.
   await modelPicker.click();
   await expect(page.getByRole('option', { name: 'GPT-6.2-Sol' })).toBeVisible();
   await expect(page.getByRole('option', { name: 'GPT-6.1-Terra' })).toBeVisible();
   await page.getByRole('option', { name: 'GPT-6.1-Terra' }).click();
   await expect(modelPicker).toContainText('GPT-6.1-Terra');
   await expect(reasoningPicker).toBeVisible();
+  await expect(reasoningPicker).toContainText('Low');
 
   // Background host sync broadcasts newly available models with no manual user refresh button.
   app.openAIOAuthStatus = {

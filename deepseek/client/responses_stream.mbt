@@ -34,7 +34,7 @@ fn ResponsesToolCall::to_json(self : ResponsesToolCall) -> Json {
 
 ///|
 priv struct ResponsesStreamAccumulator {
-  content : StringBuilder
+  mut content : StringBuilder
   reasoning_content : StringBuilder
   tool_calls : Array[ResponsesToolCall]
   mut last_reasoning_key : String?
@@ -127,8 +127,8 @@ fn ResponsesStreamAccumulator::upsert_function_call(
   self : ResponsesStreamAccumulator,
   item : Json,
   is_done~ : Bool,
-) -> Bool {
-  guard item is { "type": String("function_call"), .. } else { return false }
+) -> ResponsesToolCall? {
+  guard item is { "type": String("function_call"), .. } else { return None }
   let item_id = match item {
     { "id": String(id), .. } => id
     _ => ""
@@ -151,7 +151,7 @@ fn ResponsesStreamAccumulator::upsert_function_call(
       call.arguments.write_string(arguments)
     }
   }
-  true
+  Some(call)
 }
 
 ///|
@@ -278,7 +278,7 @@ async fn apply_responses_event(
     }
     "response.output_item.added" => {
       if json is { "item": item, .. } &&
-        acc.upsert_function_call(item, is_done=false) {
+        acc.upsert_function_call(item, is_done=false) is Some(_) {
         on_output_emitted()
       }
       false
@@ -304,7 +304,7 @@ async fn apply_responses_event(
     }
     "response.output_item.done" => {
       if json is { "item": item, .. } &&
-        acc.upsert_function_call(item, is_done=true) {
+        acc.upsert_function_call(item, is_done=true) is Some(_) {
         on_output_emitted()
       }
       false
@@ -337,26 +337,53 @@ async fn apply_responses_event(
           acc.usage = Some(usage)
         }
         if resp_json is { "output": Array(items), .. } {
-          let fill_text = acc.content.is_empty()
+          let ordered_calls : Array[ResponsesToolCall] = []
+          let snapshot_text = StringBuilder()
           for item in items {
-            if acc.upsert_function_call(item, is_done=true) {
+            if acc.upsert_function_call(item, is_done=true) is Some(call) {
               on_output_emitted()
+              if !ordered_calls.any(existing => physical_equal(existing, call)) {
+                ordered_calls.push(call)
+              }
             }
-            if fill_text &&
-              item is { "type": String("message"), "content": Array(parts), .. } {
+            if item
+              is { "type": String("message"), "content": Array(parts), .. } {
               for part in parts {
-                let text = match part {
+                match part {
                   { "type": String("output_text"), "text": String(t), .. } if !t.is_empty() =>
-                    Some(t)
+                    snapshot_text.write_string(t)
                   { "type": String("refusal"), "refusal": String(r), .. } if !r.is_empty() =>
-                    Some(r)
-                  _ => None
+                    snapshot_text.write_string(r)
+                  _ => ()
                 }
-                if text is Some(text) {
-                  acc.content.write_string(text)
+              }
+            }
+          }
+          if !ordered_calls.is_empty() {
+            for call in acc.tool_calls {
+              if !ordered_calls.any(existing => physical_equal(existing, call)) {
+                ordered_calls.push(call)
+              }
+            }
+            acc.tool_calls.clear()
+            acc.tool_calls.append(ordered_calls)
+          }
+          let final_text = snapshot_text.to_string()
+          if !final_text.is_empty() {
+            let streamed = acc.content.to_string()
+            if final_text != streamed {
+              if final_text.strip_prefix(streamed) is Some(suffix) {
+                let tail = suffix.to_owned()
+                if !tail.is_empty() {
+                  acc.content.write_string(tail)
                   on_output_emitted()
-                  on_content_delta(text)
+                  on_content_delta(tail)
                 }
+              } else {
+                let replacement = StringBuilder()
+                replacement.write_string(final_text)
+                acc.content = replacement
+                on_output_emitted()
               }
             }
           }

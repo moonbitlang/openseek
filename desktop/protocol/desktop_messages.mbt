@@ -92,6 +92,9 @@ pub(all) struct StartPayload {
   // Optional keeps older clients compatible; a present value is decoded into
   // the closed protocol type before the command reaches the host operation.
   thinking : Thinking?
+  // Model-native OpenAI OAuth reasoning effort (e.g. "low", "medium", "high",
+  // "xhigh", "max", "ultra"). Omitted for API-key providers.
+  reasoning_effort : String?
   // Who answers the engine's permission questions; absent means ask.
   approval : OpenSeekApproval?
   max_steps : Int32?
@@ -180,6 +183,7 @@ pub(all) struct SessionCommandSettings {
   // A resumed conversation may need a new engine process with these settings.
   model : String?
   thinking : Thinking?
+  reasoning_effort : String?
   // Who answers the engine's permission questions; absent means ask.
   approval : OpenSeekApproval?
   max_steps : Int32?

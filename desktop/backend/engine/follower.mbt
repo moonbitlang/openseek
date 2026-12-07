@@ -660,6 +660,7 @@ fn follower_test_config(
     model: "test",
     context_window: None,
     thinking: ThinkingMax,
+    reasoning_effort: None,
     approval: ApprovalAsk,
     max_steps: 1,
     engine,

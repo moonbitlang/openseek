@@ -23,8 +23,8 @@ pub const DefaultCallbackPort : Int32 = 1455
 pub const DefaultScope : String = "openid profile email offline_access"
 
 ///|
-/// Client originator identifier sent during authorization and Responses requests.
-pub const DefaultOriginator : String = "openseek"
+/// Client originator identifier sent during authorization, model catalog, and Responses requests.
+pub const DefaultOriginator : String = "codex_cli_rs"
 
 ///|
 /// Default ChatGPT backend Codex Responses API endpoint.
@@ -35,8 +35,8 @@ pub const DefaultResponsesUrl : String = "https://chatgpt.com/backend-api/codex/
 pub const DefaultModelsUrl : String = "https://chatgpt.com/backend-api/codex/models"
 
 ///|
-/// Default client version query parameter sent when listing Codex models.
-pub const DefaultClientVersion : String = "0.100.0"
+/// Default client version sent when listing Codex models and calling Responses.
+pub const DefaultClientVersion : String = "0.173.0"
 
 ///|
 /// Environment variable specifying the locked OpenAI OAuth credentials file path.
@@ -71,6 +71,12 @@ pub fn Config::default() -> Config {
     models_url: DefaultModelsUrl,
     client_version: DefaultClientVersion,
   }
+}
+
+///|
+/// User-Agent header matching the Codex client identity and version.
+pub fn Config::user_agent(self : Config) -> String {
+  "\{self.originator}/\{self.client_version}"
 }
 
 ///|

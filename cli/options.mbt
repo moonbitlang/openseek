@@ -166,6 +166,14 @@ pub fn agent_shared_options(
       about="Model thinking mode: no, high, or max; GLM maps no to low effort.",
     ),
     OptionArg(
+      "reasoning-effort",
+      long="reasoning-effort",
+      env="OPENSEEK_REASONING_EFFORT",
+      default_values=[""],
+      global~,
+      about="Explicit model-native reasoning effort for OpenAI OAuth models (e.g. low, medium, high, xhigh, max, ultra).",
+    ),
+    OptionArg(
       "session",
       long="session",
       global~,

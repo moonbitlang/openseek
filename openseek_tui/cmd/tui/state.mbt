@@ -12,6 +12,7 @@ priv struct AppConfig {
   retry_attempts : Int32?
   retry_backoff_ms : Int32?
   thinking : @deepseek.ThinkingMode
+  reasoning_effort : String?
   // The durable session every prompt of this TUI run converses in. The engine
   // process may exit between prompts (and is respawned on the next one), so
   // context only survives through the session store. `--session` picks (or

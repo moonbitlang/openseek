@@ -422,6 +422,30 @@ fn update_host_composer_action(
     @composer.ModelSelected(value~, ..) if is_active =>
       update_msg(dispatch, ModelPicked(value), model)
     @composer.ReasoningSelected(value~, ..) if is_active => {
+      if model.provider_for(conv.device) is OpenAIOAuth {
+        let effort = value.trim().to_lower().to_owned()
+        guard model.openai_oauth_model_for(conv.device, conv.engine_model)
+          is Some(entry) &&
+          entry.supported_reasoning_levels.contains(effort) else {
+          return (@cmd.none, model)
+        }
+        if !model.conversation_is_new_chat(conv) {
+          return (
+            @cmd.none,
+            {
+              ..model.replace_conversation({
+                ..conv,
+                reasoning_effort: Some(effort),
+              }),
+              select_menu: None,
+            },
+          )
+        }
+        return (
+          save_openai_oauth_reasoning(effort),
+          { ..model, openai_oauth_reasoning: Some(effort), select_menu: None, },
+        )
+      }
       guard @protocol.Thinking::parse(value) is Some(reasoning) else {
         return (@cmd.none, model)
       }
@@ -1000,6 +1024,7 @@ fn start_new_turn(
 ) -> (@cmd.Cmd, Model) {
   let (model, submission_id) = model.allocate_submission_id()
   let fresh_worktree = conv.wants_fresh_worktree()
+  let openai_effort = model.conversation_openai_reasoning(conv)
   let next = {
     ..conv,
     pending_prompt: Some({
@@ -1016,6 +1041,7 @@ fn start_new_turn(
     turn: RunState::for_run(conv.durable_frontier()),
     run_started_ms: Some(@interop.now_ms()),
     reasoning: Some(model.conversation_reasoning(conv)),
+    reasoning_effort: openai_effort,
   }
   let payload = start_payload(
     task,
@@ -1028,10 +1054,9 @@ fn start_new_turn(
     approval=model.approval_for(conv.device, conv.session_id),
     system_prompt?=conv.system_prompt,
     images=conv.images.map(image => image.url),
-    supports_reasoning=model.supports_reasoning_for(
-      conv.device,
-      conv.engine_model,
-    ),
+    supports_reasoning=!(model.provider_for(conv.device) is OpenAIOAuth) &&
+      model.supports_reasoning_for(conv.device, conv.engine_model),
+    reasoning_effort?=openai_effort,
   )
   let start_cmd = if fresh_worktree && conv.workspace is Project(root=workspace) {
     start_in_new_worktree(

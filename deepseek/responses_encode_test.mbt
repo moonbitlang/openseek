@@ -108,4 +108,22 @@ test "encode_responses_request provides fallback instructions and rejects File p
     err => Err(err)
   }
   assert_true(rejected is Err(@deepseek.FileContentNotAllowed(User)))
+  let none_effort = @deepseek.encode_responses_request(
+    model~,
+    reasoning_effort="none",
+    [ChatMessage(User, content=[Text("hi")])],
+  )
+  assert_true(
+    none_effort is { "reasoning": { "effort": "none", .. } as reasoning, .. } &&
+    !(reasoning is { "summary": _, .. }),
+  )
+  let low_effort = @deepseek.encode_responses_request(
+    model~,
+    reasoning_effort="low",
+    [ChatMessage(User, content=[Text("hi")])],
+  )
+  assert_true(
+    low_effort
+    is { "reasoning": { "effort": "low", "summary": "auto", .. }, .. },
+  )
 }
