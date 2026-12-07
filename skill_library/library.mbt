@@ -284,18 +284,9 @@ async fn SkillLibrary::list_entries(
   let entries = @fs.readdir(self.root.to_string()) catch { _ => return [] }
   let skills : Array[InstalledSkill] = []
   for entry in entries {
-    let path = self.root.join(Path(entry))
-    guard try_read_text(path.join(Path(SkillFile)).to_string()) is Some(text) else {
-      continue
-    }
+    guard try_read_text(self.skill_file(entry)) is Some(text) else { continue }
     let (name, description) = @agent_skill.parse_frontmatter(text, entry)
-    let installed_source = {
-      guard try_read_text(path.join(Path(SidecarFile)).to_string())
-        is Some(sidecar) else {
-        None
-      }
-      decode_sidecar(sidecar)
-    }
+    let installed_source = read_installed_source(self.target(entry))
     skills.push({
       id: entry,
       name,
