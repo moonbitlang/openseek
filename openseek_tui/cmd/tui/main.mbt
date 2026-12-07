@@ -406,7 +406,6 @@ fn resolve_skills_dir(cwd : String, path : String) -> String {
 async fn run_app(config : AppConfig, initial : String?, ui : @ui.Ui) -> Unit {
   let state = State::State(config)
   let messages = @async.Queue(kind=Unbounded)
-  let builtins = @skill_library.BuiltinSkills()
   let library_dir = @skill_library.global_library_dir().map(dir => {
     resolve_skills_dir(config.cwd, dir)
   })
@@ -418,15 +417,6 @@ async fn run_app(config : AppConfig, initial : String?, ui : @ui.Ui) -> Unit {
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true) <| () => { read_ui_events(ui, messages) }
     group.spawn_bg(no_wait=true) <| () => { tick_ui(messages) }
-    state.skills_syncing = true
-    group.spawn_bg(allow_failure=true, no_wait=true) <| () => {
-      let installed = builtins.sync(library_dir?)
-      ignore(
-        messages.try_put(SkillsSynced(installed~, errors=builtins.errors())) catch {
-          _ => false
-        },
-      )
-    }
     match initial {
       Some(task) => messages.put(UiInput(Steer(Prompt(task))))
       None => ()

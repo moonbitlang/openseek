@@ -72,11 +72,6 @@ fn EngineClient::EngineClient(
 }
 
 ///|
-fn EngineClient::is_live(self : EngineClient) -> Bool {
-  self.live is Some(_)
-}
-
-///|
 /// Spawn the serve-mode engine and its stream readers inside `group`.
 ///
 /// The stdout reader runs for the engine's lifetime, decoding events and
