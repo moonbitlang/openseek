@@ -1011,6 +1011,9 @@ async test "set_skill_enabled only moves discoverable skill entries" {
 
 ///|
 async test "unreadable skill directories surface inspection errors instead of misrouting or hiding upgrades" {
+  // TODO: Once `SkillsError` is refactored into structured variants, match the
+  // corresponding suberror variants directly instead of asserting on error
+  // message substrings.
   // Plain file at the target path is still refused as already existing.
   @async.with_task_group() <| group => {
     guard fake_registry(group) is Some(base) else { return }
