@@ -165,6 +165,21 @@
   }
 }
 
+/* Conversation pane padding shrinks when the pane narrows (narrow viewports
+   or open sidebar/file panels). Kept after transcript.css and composer.css so
+   `.stream` padding-inline overrides the default desktop gutter. */
+@container main-pane (max-width: 720px) {
+  .transcript,
+  .composer,
+  .user-question-region {
+    --conversation-padding-inline: var(--space-5);
+  }
+
+  .stream {
+    padding-inline: var(--space-2);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --drawer-duration: 0ms;
