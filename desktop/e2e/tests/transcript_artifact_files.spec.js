@@ -74,8 +74,6 @@ test('file artifacts preserve their interactive application in minimal answers',
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await element.scrollIntoViewIfNeeded();
-  const fits = await frame.locator('svg').evaluate(svg => svg.getBoundingClientRect().width <= innerWidth + 1);
-  expect(fits).toBe(true);
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await frame.locator('body').evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);

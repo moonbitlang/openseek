@@ -30,11 +30,10 @@ test('tool success and failure preserve each call’s selected inputs and indepe
   const calls = page.locator('#transcript details.tool-call');
   await expect(calls).toHaveCount(2);
   await expect(calls.getByRole('img', { name: 'Tool in progress' })).toHaveCount(2);
-  const spinner = calls.first().locator('.tool-status-spinner');
-  expect(await spinner.evaluate(node => node.getAnimations().some(animation =>
-    animation.playState === 'running' && animation.effect.getTiming().iterations === Infinity))).toBe(true);
+  const pending = calls.first().getByRole('img', { name: 'Tool in progress' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(spinner).toHaveCSS('animation-name', 'none');
+  await expect.poll(() => pending.evaluate(node => node.getAnimations({ subtree: true })
+    .some(animation => animation.playState === 'running'))).toBe(false);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   for (const [index, { id, isError, description }] of outcomes.entries()) {

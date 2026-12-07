@@ -57,18 +57,12 @@ pub fn annotation_button(
       ja="注釈モードに入る",
     )
   }
-  @html.button(
-    class=if active {
-      "browser-nav-button browser-annotate active"
-    } else {
-      "browser-nav-button browser-annotate"
-    },
-    title=label,
-    attrs=@html.Attrs::build()
-      .aria_label(label)
-      .aria_pressed(active.to_string()),
-    on_click=emit(if active { Cancel } else { Start }),
+  @ui.icon_button(
+    label,
     @icons.icon(@icons.icon_comment),
+    class="browser-nav-button",
+    attrs=@html.Attrs::build().aria_pressed(active.to_string()),
+    on_click=emit(if active { Cancel } else { Start }),
   )
 }
 

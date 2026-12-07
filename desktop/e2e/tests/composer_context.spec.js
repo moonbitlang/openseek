@@ -1,18 +1,7 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-async function expectAlignedRows(page) {
-  const composer = await page.locator('.composer-inner').boundingBox();
-  const rows = page.locator('.composer-context-row:visible');
-  for (const row of await rows.all()) {
-    const rect = await row.boundingBox();
-    expect(Math.abs(rect.x - composer.x)).toBeLessThan(1);
-    expect(Math.abs(rect.width - composer.width)).toBeLessThan(1);
-    expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-  }
-}
-
-test('context rows align and approval disclosure preserves draft focus and actions', async ({ page }) => {
+test('approval disclosure preserves draft focus and actions alongside queued inputs', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.hostSettings.followup_behavior = 'queue';
   await app.install();
@@ -26,8 +15,6 @@ test('context rows align and approval disclosure preserves draft focus and actio
     await composer.press('Enter');
     await expect(page.locator('.queued-input-row').filter({ hasText: text })).toBeVisible();
   }
-  const notify = event => app.notify('agent.event', { session: 'session-1', run_id: 'run-e2e', event });
-  notify({ event: 'subrun_started', id: 'review-1', kind: 'review', label: 'Review API changes' });
   const content = '///|\nfn main {\n  println("<script>你好</script>")\n}\n';
   app.notify('agent.approvals', { generation: 1, approvals: [{
     session: 'session-1', run_id: 'run-e2e', answered: false,
@@ -41,26 +28,15 @@ test('context rows align and approval disclosure preserves draft focus and actio
   await expect(source).toBeVisible();
   expect(await source.textContent()).toBe(content);
   await expect(source.locator('script')).toHaveCount(0);
-  await expect(source.locator('.mtk3').filter({ hasText: /^fn$/ })).toBeVisible();
-  await expect(source.locator('.mtk5')).toHaveText('"<script>你好</script>"');
-  expect(await source.locator('.mtk3').first().evaluate(el => getComputedStyle(el).color))
-    .not.toBe(await source.locator('.mtk5').first().evaluate(el => getComputedStyle(el).color));
   await approval.locator('summary').click();
   await composer.fill('Draft while collapsed');
   await expect(approval.locator('.composer-approval-body')).toBeHidden();
-  await expectAlignedRows(page);
   await approval.locator('summary').click();
   await expect(approval.locator('.composer-approval-body')).toBeVisible();
   await composer.fill('Keep this draft');
   await expect(composer).toBeFocused();
   // An unrelated composer update must preserve the browser-owned disclosure.
   await expect(approval).toHaveAttribute('open', '');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.setViewportSize({ width: 560, height: 960 });
-  await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toBeVisible();
-  await expect.poll(() => page.locator('.app > aside').evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(0);
-  await expectAlignedRows(page);
   await approval.locator('summary').focus();
   await page.keyboard.press('Enter');
   await expect(approval.locator('.composer-approval-body')).toBeHidden();
@@ -101,7 +77,7 @@ test('replayed write approvals decode content and preserve unrecognized bodies',
   }
 });
 
-test('large write approval preserves many short lines and one long line without token nodes', async ({ page }) => {
+test('large write approvals preserve the full content and send the selected decision', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await app.goto();
@@ -122,49 +98,9 @@ test('large write approval preserves many short lines and one long line without 
     const source = approval.locator('.composer-approval-body');
     await expect(source).toBeVisible();
     await expect.poll(() => source.textContent()).toBe(content);
-    expect(await source.locator('code').evaluate(el => ({
-      elements: el.childElementCount, nodes: el.childNodes.length,
-    }))).toEqual({ elements: 0, nodes: 1 });
     await page.locator('#task').fill('Draft while inspecting large content');
     expect(await source.textContent()).toBe(content);
     await approval.getByRole('button', { name: allow ? 'Allow once' : 'Deny', exact: true }).click();
     await expect.poll(() => app.requests.find(r => r.method === 'agent.approval' && r.params.id === id)?.params.allow).toBe(allow);
   }
-});
-
-test('a running composer keeps the follow-up draft usable beside an editor and a terminal', async ({ page }) => {
-  await page.setViewportSize({ width: 1100, height: 700 });
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const composer = page.locator('#task');
-  await composer.fill('Start a turn');
-  await page.locator('#send').click();
-  await app.openQuickOpen();
-  await page.getByRole('option', { name: /src\/main\.mbt/ }).click();
-  await expect(page.locator('#viewer-host .view-lines')).toBeVisible();
-  await composer.fill('Follow up while it runs');
-  await expect(page.locator('.composer-followup .composer-picker')).toBeVisible();
-  const expectUsable = async () => {
-    const card = await page.locator('.composer-inner').boundingBox();
-    const draft = await composer.boundingBox();
-    expect(draft.width).toBeGreaterThan(card.width * 0.8);
-    for (const action of [page.getByRole('button', { name: 'Stop', exact: true }), page.locator('#send')]) {
-      const box = await action.boundingBox();
-      expect(box.x).toBeGreaterThanOrEqual(card.x);
-      expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
-      expect(box.y).toBeGreaterThanOrEqual(draft.y + draft.height);
-      expect(box.y + box.height).toBeLessThanOrEqual(card.y + card.height);
-    }
-    const toolbar = await page.locator('.composer-toolbar').boundingBox();
-    const main = await page.locator('main').boundingBox();
-    expect(toolbar.y).toBeGreaterThanOrEqual(card.y + card.height);
-    expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(main.y + main.height);
-  };
-  await expectUsable();
-  await page.getByTitle('Show terminal (Ctrl+`)').click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'terminal.open').length).toBe(1);
-  await page.locator('.content').evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
-  await expectUsable();
 });

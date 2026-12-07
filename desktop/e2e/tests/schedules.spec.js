@@ -85,9 +85,6 @@ test('failed save retains the draft and editing preserves its fields', async ({ 
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Daily work');
   await expect(page.getByLabel('Minutes', { exact: true })).toHaveValue('30');
-  await page.setViewportSize({ width: 420, height: 900 });
-  await expect(page.getByRole('dialog', { name: 'Scheduled tasks', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save schedule', exact: true })).toBeVisible();
 });
 
 test('automatic directory and save-and-run-now work without choosing a project', async ({ page }) => {

@@ -16,6 +16,10 @@
 @import url("./styles/ssh.css");
 @import url("./styles/terminal.css");
 @import url("./styles/file_panel.css");
+@import url("./styles/review.css");
+@import url("./styles/workspace_search.css");
+@import url("./styles/github.css");
+@import url("./styles/background_jobs.css");
 @import url("./styles/sidebar.css");
 @import url("./styles/main_header.css");
 @import url("./styles/conversation_overview.css");

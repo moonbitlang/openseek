@@ -125,7 +125,8 @@ main > .composer .composer-inner::before {
     padding: 4px 12px 8px !important; gap: 4px !important;
 }
 #settings-dialog .settings-tab-list .settings-tab { min-height: 44px !important; border-radius: 14px; }
-#settings-dialog .settings-tab[aria-selected="true"] {
+:is(#settings-dialog .settings-tab-list, #skills-dialog .skills-toolbar)
+    :where([data-slot="tabs-trigger"])[aria-selected="true"] {
     background: var(--ios-glass) !important; box-shadow: inset 0 0 0 1px var(--ios-edge), var(--ios-shadow);
 }
 #settings-dialog .settings-tab-panel { padding: 10px 14px 18px; }
@@ -143,9 +144,6 @@ main > .composer .composer-inner::before {
 }
 #skills-dialog .skills-toolbar .skills-tab {
     flex: 1 !important; justify-content: center; border-radius: 13px;
-}
-#skills-dialog .skills-tab[aria-selected="true"] {
-    background: var(--ios-glass) !important; box-shadow: inset 0 0 0 1px var(--ios-edge), var(--ios-shadow);
 }
 #skills-dialog .skills-toolbar .skills-tab::after { display: none; }
 #skills-dialog :is(.skill-summary, .skills-tab, .skills-library-select button) { min-height: 44px; }

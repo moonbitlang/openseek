@@ -94,13 +94,12 @@ fn schedules_overview_page(
     @html.div(class="schedules-bar-inner", [
       @html.div(class="schedules-bar-summary", summary),
       @html.div(class="schedules-bar-actions", [
-        @rui.button(variant=Ghost, size=Sm, on_click=emit(Poll), [
+        @rui.button(variant=Ghost, on_click=emit(Poll), [
           @icons.icon(@icons.icon_sync),
           @html.span(ui(locale, RefreshLabel)),
         ]),
         @rui.button(
           variant=Default,
-          size=Sm,
           disabled=page.changing(),
           on_click=emit(New),
           [@icons.icon(@icons.icon_add), @html.span(ui(locale, NewSchedule))],
@@ -271,7 +270,6 @@ fn schedule_entry_row(
     @html.div(class="schedule-row-actions", [
       @rui.button(
         variant=Outline,
-        size=Sm,
         disabled=page.changing() || running || entry.run_requested,
         on_click=emit(Action(entry.id, Run)),
         [@icons.icon(@icons.icon_play), @html.span(ui(locale, RunNow))],
@@ -279,7 +277,6 @@ fn schedule_entry_row(
       if entry.enabled {
         @rui.button(
           variant=Ghost,
-          size=Sm,
           disabled=page.changing(),
           on_click=emit(Action(entry.id, Pause)),
           ui(locale, PauseLabel),
@@ -290,7 +287,6 @@ fn schedule_entry_row(
       } else {
         @rui.button(
           variant=Ghost,
-          size=Sm,
           disabled=page.changing(),
           on_click=emit(Action(entry.id, Resume)),
           ui(locale, ResumeLabel),
@@ -298,7 +294,6 @@ fn schedule_entry_row(
       },
       @rui.button(
         variant=Ghost,
-        size=Sm,
         disabled=page.changing(),
         on_click=emit(Edit(entry.id)),
         ui(locale, EditLabel),
@@ -306,7 +301,6 @@ fn schedule_entry_row(
       if running {
         @rui.button(
           variant=Destructive,
-          size=Sm,
           disabled=page.changing(),
           on_click=emit(Action(entry.id, Stop)),
           ui(locale, StopRun),
@@ -314,7 +308,6 @@ fn schedule_entry_row(
       } else {
         @rui.button(
           variant=Ghost,
-          size=Sm,
           class="schedule-delete-button",
           disabled=page.changing(),
           on_click=emit(AskDelete(entry.id)),
@@ -332,13 +325,11 @@ fn schedule_entry_row(
       @html.div(class="schedule-row-actions", [
         @rui.button(
           variant=Outline,
-          size=Sm,
           on_click=emit(CancelDelete),
           ui(locale, CancelLabel),
         ),
         @rui.button(
           variant=Destructive,
-          size=Sm,
           disabled=page.changing(),
           on_click=emit(Action(entry.id, Delete)),
           ui(locale, DeleteLabel),
@@ -395,7 +386,6 @@ fn schedule_run_row(
         if run.status is Running {
           @rui.button(
             variant=Destructive,
-            size=Sm,
             disabled=page.changing(),
             on_click=emit(Action(run.schedule_id, Stop)),
             ui(locale, StopRun),
@@ -405,21 +395,18 @@ fn schedule_run_row(
         },
         @rui.button(
           variant=Outline,
-          size=Sm,
           on_click=emit(Open(run)),
           ui(locale, OpenSession),
         ),
         if log is Some(_) {
           @rui.button(
             variant=Ghost,
-            size=Sm,
             on_click=emit(CloseLog),
             ui(locale, CloseLog),
           )
         } else {
           @rui.button(
             variant=Ghost,
-            size=Sm,
             on_click=emit(Log(run.log_path)),
             ui(locale, ViewLog),
           )

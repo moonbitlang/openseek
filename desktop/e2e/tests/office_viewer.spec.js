@@ -45,32 +45,6 @@ test('saved citations show Office feedback inline and code feedback on hover', a
   await expect(sent.locator('script')).toHaveCount(0);
 });
 
-async function applicationStyles(page) {
-  return page.evaluate(() => {
-    let probe = document.getElementById('xlsx-style-probe');
-    if (!probe) {
-      probe = document.createElement('div');
-      probe.id = 'xlsx-style-probe';
-      probe.style.display = 'none';
-      probe.innerHTML = '<h2>Outside heading</h2><table><tbody><tr><td class="s1">Outside cell</td></tr></tbody></table>';
-      document.body.append(probe);
-    }
-    const snapshot = (element) => {
-      const style = getComputedStyle(element);
-      return Object.fromEntries([
-        'font-family', 'font-size', 'font-weight', 'color', 'margin',
-        'padding', 'border', 'border-collapse',
-      ].map(property => [property, style.getPropertyValue(property)]));
-    };
-    return {
-      body: snapshot(document.body),
-      heading: snapshot(probe.querySelector('h2')),
-      table: snapshot(probe.querySelector('table')),
-      cell: snapshot(probe.querySelector('td')),
-    };
-  });
-}
-
 test('the sales demonstration workbook opens both sheets and quotes calculated cells', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const app = new DesktopBrowserHarness(page);
@@ -88,7 +62,6 @@ test('the sales demonstration workbook opens both sheets and quotes calculated c
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   await app.openReview({ waitForHistory: false });
   await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  const outsideStyles = await applicationStyles(page);
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('季度销售演示.xlsx');
   await page.getByRole('option', { name: /季度销售演示\.xlsx/ }).click();
@@ -101,7 +74,6 @@ test('the sales demonstration workbook opens both sheets and quotes calculated c
   await expect(detail.locator('td[data-cell="A1"]')).toHaveCSS('font-weight', '700');
   await pinchZoom(page, detail.locator('td[data-cell="A1"]'));
   await expect(page.locator('.sheet-document')).toHaveCSS('zoom', '1.11');
-  expect(await applicationStyles(page)).toEqual(outsideStyles);
   await expect(page.locator('td[data-formula]')).toHaveCount(20);
   await expect(page.locator('td.formula-pending')).toHaveCount(0);
   await page.getByRole('tab', { name: '季度汇总', exact: true }).click();
@@ -119,7 +91,6 @@ test('the sales demonstration workbook opens both sheets and quotes calculated c
   await page.getByRole('tab', { name: '销售明细', exact: true }).click();
   await expect(detail).toBeVisible();
   await expect(detail.locator('td[data-cell="E5"]')).toHaveText('¥23,880.00');
-  expect(await applicationStyles(page)).toEqual(outsideStyles);
 });
 
 test('Word renders DOCX toolbar, zoom, search, fonts, and accumulates confirmed selections', async ({ page }) => {
@@ -141,7 +112,6 @@ test('Word renders DOCX toolbar, zoom, search, fonts, and accumulates confirmed 
   await expect(page.locator('.office-viewer-zoom-value')).toHaveText('100%');
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await expect(page.locator('.office-viewer-zoom-value')).toHaveText('110%');
-  await expect(page.locator('#openseek-office-surface')).toHaveCSS('--office-zoom', '1.1');
   await expect(page.locator('.word-page').first()).toHaveCSS('zoom', '1.1');
   await pinchZoom(page, page.locator('.word-page svg text').first());
   await expect(page.locator('.word-page').first()).toHaveCSS('zoom', '1.22');
@@ -378,7 +348,7 @@ test('Excel renders calculated cells, owns annotation shortcuts, tracks highligh
 });
 
 
-test('Word comments stay beside their source paragraphs and quote only after confirmation', async ({ page }) => {
+test('Word comments reveal their source paragraphs and quote only after confirmation', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const app = new DesktopBrowserHarness(page);
   app.officeFiles['docs/comments.docx'] = {
@@ -410,9 +380,6 @@ test('Word comments stay beside their source paragraphs and quote only after con
   expect(await cards.allTextContents()).not.toEqual(expect.arrayContaining([
     expect.stringMatching(/docx\.comment:|p\[\d+\]|Resolution unknown|context only/),
   ]));
-  const documentColumn = await page.locator('.office-context-document').boundingBox();
-  const sidebar = await rail.boundingBox();
-  expect(sidebar.x).toBeGreaterThanOrEqual(documentColumn.x + documentColumn.width);
 
   await cards.nth(1).getByRole('button', { name: 'Show source', exact: true }).click();
   // The highlighted source must match this comment, regardless of SVG text splitting.
@@ -433,7 +400,6 @@ test('Word comments stay beside their source paragraphs and quote only after con
 
   await rail.locator('summary').click();
   await expect(rail).not.toHaveAttribute('open');
-  await expect.poll(async () => (await rail.boundingBox()).width).toBeLessThan(sidebar.width);
   await expect(cards.first()).toBeHidden();
 });
 

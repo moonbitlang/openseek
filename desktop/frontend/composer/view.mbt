@@ -496,7 +496,10 @@ fn ContextComponent::render(
                 class="pending-steer-icon",
                 @icons.icon(@icons.icon_indent),
               ),
-              @html.span(class="pending-steer-text", item.content),
+              @html.span(
+                class="composer-preview-text ellipsis-label pending-steer-text",
+                item.content,
+              ),
               @html.span(class="pending-steer-state", ui(locale, SteerLabel)),
             ]),
             @html.div(
@@ -597,7 +600,10 @@ fn ContextComponent::render(
                   class="queued-input-icon",
                   @icons.icon(@icons.icon_indent),
                 ),
-                @html.span(class="queued-input-text", item.content),
+                @html.span(
+                  class="composer-preview-text ellipsis-label queued-input-text",
+                  item.content,
+                ),
                 ..trailing,
               ],
             ),

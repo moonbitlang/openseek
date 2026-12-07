@@ -48,13 +48,11 @@ fn office_pages_view(
             new=pages.map(value => value.to_string()).unwrap_or("…"),
           ),
         ),
-        @html.button(
-          type_="button",
-          class="office-viewer-control",
-          title=ui(locale, OfficeClosePages),
-          attrs=@html.Attrs::build().aria_label(ui(locale, OfficeClosePages)),
-          on_click=dispatch(OfficePagesToggled),
+        @ui.icon_button(
+          ui(locale, OfficeClosePages),
           @icons.icon(@icons.icon_layout_sidebar_left),
+          class="office-viewer-control",
+          on_click=dispatch(OfficePagesToggled),
         ),
       ]),
       @ui.segmented_control(

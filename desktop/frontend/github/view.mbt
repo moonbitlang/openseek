@@ -43,7 +43,9 @@ fn list_view(
           attrs=@html.Attrs::build().role("alert"),
           [
             @html.div(error),
-            @html.button(
+            @ui.button(
+              variant=Secondary,
+              compact=true,
               class="github-more",
               disabled=group.loading,
               on_click=emit(Retry(kind)),
@@ -93,7 +95,7 @@ fn list_view(
                 } else {
                   @html.nothing
                 },
-                @html.span(class="github-item-title", item.title),
+                @html.span(class="github-item-title ellipsis-label", item.title),
               ],
             ),
             if kind is Issues {
@@ -119,7 +121,9 @@ fn list_view(
     }
     if reply.has_more && !group.loading {
       children.push(
-        @html.button(
+        @ui.button(
+          variant=Secondary,
+          compact=true,
           class="github-more",
           on_click=if reply.items.length() < 1000 {
             emit(More(kind))
@@ -154,7 +158,9 @@ fn list_view(
         attrs=@html.Attrs::build().role("alert"),
         [
           @html.div(error),
-          @html.button(
+          @ui.button(
+            variant=Secondary,
+            compact=true,
             class="github-more",
             on_click=emit(Retry(kind)),
             ui(locale, RetryLabel),
@@ -281,17 +287,16 @@ fn inventory(
   @html.div(class="github-inventory", [
     @html.div(class="github-toolbar", [
       @html.span(
-        class="github-repository",
+        class="github-repository ellipsis-label",
         title=state.scope.map(owner => owner.cwd).unwrap_or("GitHub"),
         repository.map(reply => reply.repository).unwrap_or("GitHub"),
       ),
-      @html.button(
+      @ui.icon_button(
+        ui(locale, RefreshGithub),
+        @icons.icon(@icons.icon_sync),
         class="tab-action",
-        title=ui(locale, RefreshGithub),
-        attrs=@html.Attrs::build().aria_label(ui(locale, RefreshGithub)),
         disabled=!state.active || state.scope is None,
         on_click=emit(Refresh),
-        @icons.icon(@icons.icon_sync),
       ),
     ]),
     if state.scope is None {

@@ -92,8 +92,8 @@ fn mbtx_card(
       (
         ui(locale, SaveRun),
         @html.div([
-          @html.pre(class="tool-card-original-json", filename),
-          @html.pre(class="moonbit-source", [
+          @html.pre(class="tool-panel tool-card-original-json", filename),
+          @html.pre(class="tool-panel moonbit-source", [
             @syntax_html.moonbit_numbered_source(source),
           ]),
         ]),
@@ -101,19 +101,22 @@ fn mbtx_card(
     Source(source) =>
       (
         ui(locale, SourceLabel),
-        @html.pre(class="moonbit-source", [
+        @html.pre(class="tool-panel moonbit-source", [
           @syntax_html.moonbit_numbered_source(source),
         ]),
       )
     Filename(filename) =>
       (
         ui(locale, FilenameLabel),
-        @html.pre(class="tool-card-original-json", filename),
+        @html.pre(class="tool-panel tool-card-original-json", filename),
       )
   }
   let args = match call.args {
     Some(args) =>
-      @html.pre(class="tool-card-original-json", args.stringify(indent=2))
+      @html.pre(
+        class="tool-panel tool-card-original-json",
+        args.stringify(indent=2),
+      )
     None => @html.nothing
   }
   Some(

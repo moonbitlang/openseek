@@ -159,13 +159,16 @@
     transparent
   );
   --hover-layer: linear-gradient(var(--color-hover-subtle), var(--color-hover-subtle));
-  --select-hover-weight: 8%;
-  --color-select-hover-subtle: color-mix(
+  --control-highlight-weight: 8%;
+  --color-control-highlight-overlay: color-mix(
     in srgb,
-    var(--color-text-primary) var(--select-hover-weight),
+    var(--color-text-primary) var(--control-highlight-weight),
     transparent
   );
-  --select-hover-layer: linear-gradient(var(--color-select-hover-subtle), var(--color-select-hover-subtle));
+  --control-highlight-layer: linear-gradient(
+    var(--color-control-highlight-overlay),
+    var(--color-control-highlight-overlay)
+  );
   --color-backdrop: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.5));
 
   /* dom_helpers.mbt sets the occupied scrollbar width. Zero covers overlay

@@ -154,13 +154,11 @@ fn connection_test_button(
   dispatch : @cmd.Emit[Msg],
   model : ApiSettingsInput,
   model_id~ : String? = None,
-  compact~ : Bool = true,
   secondary_variant~ : @rui.ButtonVariant,
   disabled~ : Bool = false,
 ) -> @html.Html {
   @rui.button(
     variant=secondary_variant,
-    size=if compact { Sm } else { Default },
     disabled=disabled ||
       !model.can_probe ||
       model.probe is Some({ reply: None, .. }),
@@ -179,9 +177,7 @@ fn api_key_actions(
   let locale = model.locale
   let buttons : Array[@html.Html] = []
   if !(model.provider is Custom) {
-    buttons.push(
-      connection_test_button(dispatch, model, compact=false, secondary_variant~),
-    )
+    buttons.push(connection_test_button(dispatch, model, secondary_variant~))
   }
   buttons.push(
     @rui.button(

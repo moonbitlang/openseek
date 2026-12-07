@@ -41,27 +41,27 @@ pub fn toolbar_view(
   actions : ToolbarActions,
 ) -> @html.Html {
   let children : Array[@html.Html] = [
-    @html.button(
-      class="browser-nav-button",
-      title=ui(locale, BackLabel),
-      on_click=actions.back,
+    @ui.icon_button(
+      ui(locale, BackLabel),
       icon(@icons.icon_arrow_up, rotate="left"),
-    ),
-    @html.button(
       class="browser-nav-button",
-      title=ui(locale, ForwardLabel),
-      on_click=actions.forward,
-      icon(@icons.icon_arrow_up, rotate="right"),
+      on_click=actions.back,
     ),
-    @html.button(
+    @ui.icon_button(
+      ui(locale, ForwardLabel),
+      icon(@icons.icon_arrow_up, rotate="right"),
+      class="browser-nav-button",
+      on_click=actions.forward,
+    ),
+    @ui.icon_button(
+      ui(locale, ReloadLabel),
+      icon(@icons.icon_sync),
       class=if page.loading {
         "browser-nav-button loading"
       } else {
         "browser-nav-button"
       },
-      title=ui(locale, ReloadLabel),
       on_click=actions.reload,
-      icon(@icons.icon_sync),
     ),
     @rui.input(
       input_type=@html.InputType::Text,
@@ -79,9 +79,8 @@ pub fn toolbar_view(
           }
         }),
     ),
-    @html.button(
-      class="browser-nav-button",
-      title=ui(
+    @ui.icon_button(
+      ui(
         locale,
         if page.url is Some(url) && @uri.is_file_url(url) {
           OpenApplication
@@ -89,8 +88,9 @@ pub fn toolbar_view(
           OpenBrowser
         },
       ),
-      on_click=actions.open_external,
       icon(@icons.icon_link_external),
+      class="browser-nav-button",
+      on_click=actions.open_external,
     ),
   ]
   children.push(actions.annotate)

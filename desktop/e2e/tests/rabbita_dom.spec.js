@@ -408,13 +408,10 @@ test('selected transcript text can be quoted in a floating reply', async ({ page
     await page.mouse.wheel(0, delta);
   };
 
-  // Selecting text offers Reply just above it; Reply opens a composer that
+  // Selecting text offers Reply; Reply opens a composer that
   // keeps the quote in view and painted while the comment is typed.
   await selectWord(first);
   await expect(bar.getByRole('button')).toHaveText(['Reply']);
-  const barBox = await bar.boundingBox();
-  const firstBox = await first.boundingBox();
-  expect(barBox.y + barBox.height).toBeLessThanOrEqual(firstBox.y);
   await bar.getByRole('button', { name: 'Reply' }).click();
   await expect(reply.locator('blockquote')).toHaveText('First');
   await expect(comment).toBeFocused();

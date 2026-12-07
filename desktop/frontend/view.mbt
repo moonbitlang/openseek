@@ -1269,14 +1269,7 @@ fn api_settings_rows(
               @html.div(
                 class="api-key-buttons",
                 if model.key_saved {
-                  [
-                    connection_test_button(
-                      dispatch,
-                      model,
-                      compact=false,
-                      secondary_variant~,
-                    ),
-                  ]
+                  [connection_test_button(dispatch, model, secondary_variant~)]
                 } else {
                   [
                     @rui.button(
@@ -1436,7 +1429,6 @@ fn openai_oauth_account_row(
       connection_test_button(
         dispatch,
         model,
-        compact=false,
         secondary_variant~,
         disabled=oauth.busy,
       ),
@@ -2073,7 +2065,9 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
         card.push(@html.p(shell_text(model.locale, ConnectingDevice)))
       }
   }
-  @html.section(class="onboarding", [@html.div(class="onboarding-card", card)])
+  @html.section(class="onboarding", [
+    @html.div(class="onboarding-card gate-card", card),
+  ])
 }
 
 ///|
@@ -2209,7 +2203,7 @@ fn console_gate_view(
     [
       @html.div(class="portal-inner", [
         @html.header(class="portal-header", [@html.h1("MoonBit 365")]),
-        @html.div(class="portal-card", card),
+        @html.div(class="portal-card gate-card", card),
       ]),
     ],
   )

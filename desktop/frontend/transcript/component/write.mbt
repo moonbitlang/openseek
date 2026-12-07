@@ -35,7 +35,7 @@ fn write_card(
       ui(locale, ContentLabel),
       @html.div(class="write-args", [
         chip_row(chips),
-        @html.pre(class="moonbit-source", [
+        @html.pre(class="tool-panel moonbit-source", [
           @syntax_html.numbered_source(content, tokenizer?=path_tokenizer(path)),
         ]),
       ]),

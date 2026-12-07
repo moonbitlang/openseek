@@ -91,7 +91,6 @@ pub fn Model::view(
   let actions = @html.div(class="user-question-actions", [
     @rui.button(
       variant=Outline,
-      size=Sm,
       disabled=action_disabled,
       on_click=action,
       label(locale, if sending { Sending } else if last { Send } else { Next }),

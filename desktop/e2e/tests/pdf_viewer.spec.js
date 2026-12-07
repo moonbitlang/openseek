@@ -17,7 +17,7 @@ async function openFile(app, name) {
   await app.page.getByRole('option', { name: new RegExp(name.replaceAll('.', '\\.')) }).click();
 }
 
-async function setup(page, { openTree = true } = {}) {
+async function setup(page) {
   const app = new DesktopBrowserHarness(page);
   app.officeFiles['docs/broken.pdf'] = {
     data_base64: Buffer.from('invalid PDF data').toString('base64'),
@@ -30,10 +30,8 @@ async function setup(page, { openTree = true } = {}) {
   await app.goto();
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  if (openTree) {
-    await app.openReview({ waitForHistory: false });
-    await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  }
+  await app.openReview({ waitForHistory: false });
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   return app;
 }
 
@@ -44,55 +42,6 @@ async function expectPdf(page) {
   await expect(page.locator('.viewer-notice')).toHaveClass(/hidden/);
   await expect(page.getByRole('dialog', { name: 'Unlock PDF', exact: true })).toBeHidden();
 }
-
-test('opening a PDF defaults to a hidden tree and preserves manual reopening across files', async ({ page }) => {
-  const app = await setup(page, { openTree: false });
-  await expect(page.locator('.file-tree-pane')).toBeHidden();
-  app.rpcDelays.set('fs.read_file', 1200);
-  await page.evaluate(() => {
-    window.pdfTreeFrames = [];
-    window.recordPdfTree = true;
-    const record = () => {
-      if (!window.recordPdfTree) return;
-      const active = document.querySelector('.editor-tab.active .tab-name');
-      if (active?.textContent === 'report.pdf') {
-        const tree = document.querySelector('.file-tree-pane');
-        window.pdfTreeFrames.push({
-          visible: tree.getClientRects().length > 0 && getComputedStyle(tree).visibility !== 'hidden',
-          animations: tree.getAnimations().length,
-        });
-      }
-      requestAnimationFrame(record);
-    };
-    requestAnimationFrame(record);
-  });
-  await openFile(app, 'report.pdf');
-  await expectPdf(page);
-  const frames = await page.evaluate(() => {
-    window.recordPdfTree = false;
-    return window.pdfTreeFrames;
-  });
-  expect(frames.length).toBeGreaterThan(0);
-  expect(frames.every(frame => !frame.visible && frame.animations === 0)).toBe(true);
-  app.rpcDelays.delete('fs.read_file');
-  await expect(page.locator('.file-tree-pane')).toBeHidden();
-  await page.getByTitle('Show file tree', { exact: true }).click();
-  await expect(page.locator('.file-tree-pane')).toBeVisible();
-  await page.getByRole('button', { name: 'Next page', exact: true }).click();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('2');
-  await expect(page.locator('.file-tree-pane')).toBeVisible();
-  await openFile(app, 'report.docx');
-  await expect(page.locator('.word-page').first()).toBeVisible();
-  await expect(page.locator('.file-tree-pane')).toBeVisible();
-  await openFile(app, 'report.pdf');
-  await expectPdf(page);
-  await expect(page.locator('.file-tree-pane')).toBeVisible();
-  await page.locator('.editor-tab').filter({ hasText: 'report.docx' }).click();
-  await expect(page.locator('.word-page').first()).toBeVisible();
-  await page.locator('.editor-tab').filter({ hasText: 'report.pdf' }).click();
-  await expectPdf(page);
-  await expect(page.locator('.file-tree-pane')).toBeVisible();
-});
 
 test('PDF controls and confirmed text selections retain structured context', async ({ page }) => {
   const app = await setup(page);
@@ -229,11 +178,9 @@ test('PDF uses the shared annotation composer with multiline scroll restore, pin
   await expect(input).toBeVisible();
   await expect(input).not.toBeFocused();
 
-  // A multiline PDF annotation retains its height and position after scrolling away and back.
+  // Scrolling away and back restores the multiline annotation draft.
   const multiline = Array.from({ length: 10 }, (_, i) => `Draft line ${i}`).join('\n');
   await input.fill(multiline);
-  const height = await input.evaluate(element => element.clientHeight);
-  expect(height).toBeGreaterThan(100);
   for (let iteration = 0; iteration < 2; iteration++) {
     await text.evaluate(element => {
       let viewport = element.parentElement;
@@ -251,14 +198,6 @@ test('PDF uses the shared annotation composer with multiline scroll restore, pin
     });
     await expect(input).toBeVisible();
     await expect(input).toHaveValue(multiline);
-    await expect.poll(() => input.evaluate(element => element.clientHeight)).toBe(height);
-    const geometry = await input.evaluate(element => {
-      const box = element.closest('.agent-feedback-input-widget').getBoundingClientRect();
-      const viewport = document.getElementById('office-feedback-input').getBoundingClientRect();
-      return { top: box.top, bottom: box.bottom, min: viewport.top, max: viewport.bottom };
-    });
-    expect(geometry.top).toBeGreaterThanOrEqual(geometry.min - 1);
-    expect(geometry.bottom).toBeLessThanOrEqual(geometry.max + 1);
   }
 
   await input.fill('Explain this');

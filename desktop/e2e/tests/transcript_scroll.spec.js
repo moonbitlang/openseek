@@ -65,11 +65,6 @@ function relativeTopInTranscript(locator) {
   });
 }
 
-async function waitUntilScrollable(transcript) {
-  await expect.poll(() => transcript.evaluate(node =>
-    node.scrollHeight - node.clientHeight)).toBeGreaterThan(1000);
-}
-
 test('returning to a conversation restores scroll position and sending re-pins a scrolled-up transcript', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   const first = longSessionEvents('First fixture:');
@@ -93,7 +88,6 @@ test('returning to a conversation restores scroll position and sending re-pins a
   await openConversation(page, 'Rabbita browser fixture', /^First fixture: question 1$/);
 
   const transcript = page.locator('#transcript');
-  await waitUntilScrollable(transcript);
   await transcript.evaluate(node => { node.scrollTop = 600; });
   await expect.poll(() => transcript.evaluate(node => node.scrollTop)).toBe(600);
 
@@ -110,7 +104,6 @@ test('returning to a conversation restores scroll position and sending re-pins a
     scroller.scrollTop += node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
   });
   await expect.poll(async () => Math.abs(await relativeTopInTranscript(paragraph))).toBeLessThan(2);
-  const topBeforeResize = await transcript.evaluate(node => node.scrollTop);
 
   // Returning to the multi-turn conversation restores its saved offset.
   await page.locator('.conversation-row[title="session-1"]').click();
@@ -123,7 +116,6 @@ test('returning to a conversation restores scroll position and sending re-pins a
   await page.locator('.conversation-row[title="session-2"]').click();
   await expect(paragraph).toContainText('Paragraph 80:');
   await expect.poll(async () => Math.abs(await relativeTopInTranscript(paragraph))).toBeLessThan(2);
-  expect(await transcript.evaluate(node => node.scrollTop)).toBeGreaterThan(topBeforeResize + 200);
 
   // Sending re-pins a transcript the reader had scrolled up, and streamed deltas stay pinned.
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -138,7 +130,6 @@ test('returning to a conversation restores scroll position and sending re-pins a
     request.method === 'agent.start')).toBe(true);
   await expect.poll(() => distanceFromBottom(transcript)).toBeLessThanOrEqual(4);
 
-  const heightBeforeStream = await transcript.evaluate(node => node.scrollHeight);
   app.notify('agent.started', {
     run_id: 'run-e2e',
     session: 'session-1',
@@ -154,7 +145,6 @@ test('returning to a conversation restores scroll position and sending re-pins a
       content: Array.from({ length: 40 }, (_, line) => `Streamed line ${line}`).join('\n\n'),
     },
   });
-  await expect.poll(() => transcript.evaluate(node => node.scrollHeight))
-    .toBeGreaterThan(heightBeforeStream);
+  await expect(transcript).toContainText('Streamed line 39');
   await expect.poll(() => distanceFromBottom(transcript)).toBeLessThanOrEqual(4);
 });

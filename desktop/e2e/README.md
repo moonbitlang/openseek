@@ -10,10 +10,6 @@ client paths. Its repository snapshot also covers changed-file review,
 review progress and navigation, Git Graph keyboard interaction, commit
 expansion, and immutable historical diffs.
 
-Two question-card layout flows also run in WebKit to cover Safari's grid
-sizing, clipping, and narrow-viewport interaction. Shared question state and
-protocol cases run in Chromium and model tests.
-
 `mobile_browser.spec.js` covers the phone layout that browsers and the Android
 client share; it needs no Android build. Its `@webkit-layout` cases also run in
 WebKit.
@@ -93,8 +89,9 @@ variants share the same implementation. Keep extra variants when they exercise
 a distinct integration path or reproduce a browser-specific regression.
 
 Avoid checks that only memorialize a removed control or feature, or pin icon
-paths, decorative pixel dimensions, alignment, and theme colors. Keep layout
-checks tied to observable behavior such as clipping, reachability, or scrolling.
+paths, decorative pixel dimensions, alignment, and theme colors. Do not add
+standalone layout or control-reachability checks. When exercising a user
+workflow, use the control and verify the resulting action instead.
 
 ## Offline interactive answers
 

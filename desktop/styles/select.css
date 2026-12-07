@@ -10,7 +10,7 @@
 
 .custom-select,
 .setting-select-button {
-  --hover-layer: var(--select-hover-layer);
+  --hover-layer: var(--control-highlight-layer);
 }
 
 .custom-select-button.ghost-control.open {
@@ -20,7 +20,6 @@
 .custom-select-button {
   anchor-name: --custom-select-trigger;
   margin: 0;
-  font: inherit;
   cursor: pointer;
 }
 

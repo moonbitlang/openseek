@@ -309,16 +309,12 @@
   flex-wrap: wrap;
   max-width: 100%;
 }
-.office-viewer-toolbar input:is(.pdf-page-input, .office-slide-input) {
+.office-viewer-toolbar input.office-page-number-input {
   flex: none;
   min-width: 0;
   background-color: var(--color-bg-canvas);
   text-align: center;
-}
-.pdf-page-input { width: 54px; }
-.office-viewer-toolbar input.office-slide-input {
   box-sizing: border-box;
-  width: 44px;
   height: 24px;
   padding: 0 4px;
   border: 1px solid var(--color-border);
@@ -328,6 +324,11 @@
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
 }
+.office-viewer-toolbar input.office-page-number-input:disabled {
+  color: var(--color-text-muted);
+}
+.office-viewer-toolbar input.pdf-page-input { width: 54px; }
+.office-viewer-toolbar input.office-slide-input { width: 44px; }
 .office-slide-total {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
@@ -382,10 +383,8 @@
   flex-wrap: wrap;
   max-width: 100%;
 }
-.excel-copy-controls .office-viewer-control {
-  width: auto;
-  padding-inline: var(--space-4);
-  white-space: nowrap;
+.excel-copy-controls .ghost-control {
+  --ghost-control-height: 2em;
 }
 .excel-copy-feedback {
   font-size: var(--font-size-caption);
