@@ -572,9 +572,11 @@ fn resolve_responses_reasoning_effort(
   if explicit_effort is Some(raw) && !raw.is_blank() {
     let effort = raw.trim().to_lower().to_owned()
     return match model_info {
-      Some(info) if !info.supported_reasoning_levels.is_empty() => {
+      Some(info) => {
         let supported = info.supported_reasoning_levels
-        if supported.contains(effort) {
+        if supported.is_empty() {
+          None
+        } else if supported.contains(effort) {
           Some(effort)
         } else if info.default_reasoning_level is Some(def) &&
           !def.is_blank() &&
@@ -584,7 +586,7 @@ fn resolve_responses_reasoning_effort(
           Some(supported[0])
         }
       }
-      _ => Some(effort)
+      None => Some(effort)
     }
   }
   match model_info {

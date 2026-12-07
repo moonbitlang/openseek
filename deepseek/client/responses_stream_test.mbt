@@ -431,6 +431,7 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
       model=Custom("text-only-basic", context_window=128_000),
       api_url="\{base_url}/backend-api/codex/responses",
       thinking=High,
+      reasoning_effort="low",
       retry_attempts=1,
     )
     assert_false(basic.supports_image_input())
