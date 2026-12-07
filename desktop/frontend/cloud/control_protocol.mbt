@@ -229,7 +229,6 @@ pub enum ControlOperation {
 priv struct CommandRequest {
   command : @wire.Command
   task_id : String?
-  api_key : String?
 }
 
 ///|
@@ -237,9 +236,6 @@ impl ToJson for CommandRequest with fn to_json(self) {
   let fields : Map[String, Json] = { "command": self.command.to_json() }
   if self.task_id is Some(task) {
     fields["task_id"] = Json(task)
-  }
-  if self.api_key is Some(key) {
-    fields["api_key"] = Json(key)
   }
   Json(fields)
 }
