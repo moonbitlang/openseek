@@ -8,7 +8,6 @@ import { dirname, join, parse, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { packageWindowsInstaller } from "./installer.mjs";
-import { protonVersion } from "../proton-version.mjs";
 
 const script = fileURLToPath(new URL("migration.ps1", import.meta.url));
 
@@ -176,7 +175,10 @@ test("Proton-generated setup migrates data and respects desktop shortcut choices
     async build(project, formats) {
       const spec = JSON.parse(await readFile(join(root, project), "utf8"));
       const env = { ...process.env, PATH: dirname(compiler) + ";" + process.env.PATH };
-      run("moonx", [`moonbit-community/proton_package@${await protonVersion()}`, "--executable", join(process.env.SystemRoot, "System32/whoami.exe"),
+      const manifest = await readFile(new URL("../../app/moon.mod", import.meta.url), "utf8");
+      const version = manifest.match(/"moonbit-community\/proton@([^"]+)"/)?.[1];
+      assert.ok(version, "desktop/app/moon.mod must pin proton");
+      run("moonx", [`moonbit-community/proton_package@${version}`, "--executable", join(process.env.SystemRoot, "System32/whoami.exe"),
         "--product-name", "MoonBit365", "--identifier", "example.invalid.migration-test", "--version", "1.2.3",
         ...formats.flatMap(f => ["--format", f]), "--output", resolve(root, spec.package.output)], { env });
     },
