@@ -123,10 +123,9 @@ async fn send_command(
   session : String,
   command : @wire.Command,
   task_id? : String,
-  api_key? : String,
   host? : @cloud_client.ModelHost,
 ) -> ControlResult {
-  let body : CommandRequest = { command, task_id, api_key, }
+  let body : CommandRequest = { command, task_id, }
   // Older Cloud hosts ignore the capability query and still accept the prompt.
   let query = if command is @wire.Prompt(..) {
     "?session_questions=true"

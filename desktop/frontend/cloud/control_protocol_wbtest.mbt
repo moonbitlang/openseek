@@ -376,8 +376,7 @@ async fn check_native_command_requests() -> Unit {
     defer restore()
     assert_true(send_command("token", "session/?", command) is Accepted)
     assert_true(
-      send_command("token", "session/?", command, task_id="task", api_key="key")
-      is Accepted,
+      send_command("token", "session/?", command, task_id="task") is Accepted,
     )
     assert_eq(requests.length(), 2)
     for request in requests {
@@ -397,7 +396,6 @@ async fn check_native_command_requests() -> Unit {
     assert_eq(@json.parse(requests[1].3), {
       "command": command.to_json(),
       "task_id": "task",
-      "api_key": "key",
     })
   }
 }
