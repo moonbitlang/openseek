@@ -26,9 +26,6 @@ pub(all) struct Account {
   login : String
   avatar : String
 }
-pub fn Account::equal(Self, Self) -> Bool
-pub fn Account::not_equal(Self, Self) -> Bool
-pub fn Account::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum AccountAction {
@@ -36,9 +33,6 @@ pub(all) enum AccountAction {
   CancelSignIn(disabled~ : Bool)
   OpenSettings
 }
-pub fn AccountAction::equal(Self, Self) -> Bool
-pub fn AccountAction::not_equal(Self, Self) -> Bool
-pub fn AccountAction::to_repr(Self) -> @debug.Repr
 
 pub(all) struct Actions {
   update : @cmd.Cmd
@@ -73,20 +67,14 @@ pub(all) struct Input {
   account : Account?
   account_action : AccountAction
 }
-pub fn Input::equal(Self, Self) -> Bool
 pub fn Input::filtered(Self) -> Self
-pub fn Input::not_equal(Self, Self) -> Bool
 pub fn Input::search_results(Self) -> Array[@conversation.Id]
-pub fn Input::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Mode {
   ChatMode
   WorkMode
 }
-pub fn Mode::equal(Self, Self) -> Bool
-pub fn Mode::not_equal(Self, Self) -> Bool
-pub fn Mode::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SearchState {

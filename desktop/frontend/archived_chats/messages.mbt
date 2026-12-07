@@ -14,27 +14,26 @@ pub(all) enum Message {
   Restore
   Delete
   CloudBadge
-  CodexBadge
 }
 
 ///|
 pub fn text(locale : @i18n.Locale, message : Message) -> String {
   match (locale, message) {
-    (English, Title) => "Archive"
-    (Spanish, Title) => "Archivo"
-    (SimplifiedChinese, Title) => "归档"
-    (TraditionalChinese, Title) => "歸檔"
-    (Japanese, Title) => "アーカイブ"
+    (English, Title) => "Archived conversations"
+    (Spanish, Title) => "Conversaciones archivadas"
+    (SimplifiedChinese, Title) => "已归档对话"
+    (TraditionalChinese, Title) => "已歸檔對話"
+    (Japanese, Title) => "アーカイブ済みの会話"
     (English, Description) =>
-      "Archived conversations stay out of the sidebar. Restore one to continue it, or delete it permanently."
+      "Hidden from the sidebar. Restore a conversation anytime, or delete it permanently."
     (Spanish, Description) =>
-      "Las conversaciones archivadas no aparecen en la barra lateral. Restaura una para continuarla o elimínala definitivamente."
+      "Ocultas en la barra lateral. Restaura una conversación cuando quieras o elimínala definitivamente."
     (SimplifiedChinese, Description) =>
-      "已归档的对话不会出现在侧边栏中。恢复后可以继续对话，也可以永久删除。"
+      "已归档的对话会从侧边栏隐藏，可随时恢复继续，或永久删除。"
     (TraditionalChinese, Description) =>
-      "已歸檔的對話不會出現在側邊欄中。還原後可以繼續對話，也可以永久刪除。"
+      "已歸檔的對話會從側邊欄隱藏，可隨時還原繼續，或永久刪除。"
     (Japanese, Description) =>
-      "アーカイブ済みの会話はサイドバーに表示されません。復元すると続きができ、完全に削除することもできます。"
+      "サイドバーには表示されません。会話はいつでも復元でき、完全に削除することもできます。"
     (English, ArchivedCount(count)) =>
       if count == 1 {
         "1 archived conversation"
@@ -50,7 +49,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, ArchivedCount(count)) => "\{count} 个已归档对话"
     (TraditionalChinese, ArchivedCount(count)) => "\{count} 個已歸檔對話"
     (Japanese, ArchivedCount(count)) =>
-      "アーカイブ済みの会話 \{count} 件"
+      "アーカイブ済みのチャット \{count} 件"
     (English, Filter) => "Filter archived chats"
     (Spanish, Filter) => "Filtrar conversaciones archivadas"
     (SimplifiedChinese, Filter) => "筛选已归档对话"
@@ -89,6 +88,5 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, Delete) => "刪除"
     (Japanese, Delete) => "削除"
     (_, CloudBadge) => "Cloud"
-    (_, CodexBadge) => "Codex"
   }
 }

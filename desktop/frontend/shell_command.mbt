@@ -290,15 +290,7 @@ fn send_shell_result(
   }
   // Only the conversation on screen is re-pinned to its newest message.
   let visible = model.screen is Chat && model.active_session == conv.session_id
-  let (cmd, sent) = update_msg(
-    dispatch,
-    if visible {
-      Send
-    } else {
-      SendInBackground
-    },
-    target,
-  )
+  let (cmd, sent) = send_active_conversation(dispatch, target, scroll=visible)
   let sent = { ..sent, active_session: model.active_session, }
   guard sent.find_conversation(conv.device, conv.session_id) is Some(after) else {
     return (cmd, sent)

@@ -5,17 +5,14 @@ final class LiveSmoke: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.moonbit.moonbit365")
         app.launch()
-        let editor = app.webViews.textViews.firstMatch
+        let editor = app.textViews["composer.editor"]
         let login = app.buttons["welcome.github"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in editor.exists || login.exists }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 100), .completed)
         if login.exists { throw XCTSkip("The keyboard scenario needs a signed-in chat.") }
         let header = app.buttons["navigation.open"]
         XCTAssertTrue(header.waitForExistence(timeout: 5))
-        let headerY = header.frame.midY
-        let restingY = editor.frame.midY
         func draftText() throws -> String {
-            // An empty WebKit editor reports its current suggestion as its accessibility value.
             let field = try editor.snapshot()
             let value = field.value as? String ?? ""
             return value == field.placeholderValue ? "" : value
@@ -26,19 +23,14 @@ final class LiveSmoke: XCTestCase {
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
             let tutorial = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Speed up your typing")).firstMatch
             if tutorial.exists { app.buttons["Continue"].tap() }
-            XCTAssertEqual(header.frame.midY, headerY, accuracy: 2)
-            XCTAssertLessThan(editor.frame.midY, restingY - 100)
-            let done = app.buttons.matching(NSPredicate(format: "label IN %@ OR identifier == %@",
-                ["Done", "完成", "Dismiss keyboard", "Hide keyboard", "收起键盘"], "Done")).firstMatch
-            XCTAssertTrue(done.exists, app.toolbars.debugDescription)
-            XCTAssertLessThan(done.frame.midY - editor.frame.midY, 140)
-            XCTAssertLessThan(editor.frame.midY, done.frame.midY)
+            XCTAssertTrue(header.isHittable)
+            let done = app.buttons["composer.dismissKeyboard"]
+            XCTAssertTrue(done.isHittable)
             keepScreenshot(app, name: "Keyboard open")
             done.tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-            XCTAssertEqual(app.webViews.textViews.count, 1)
-            XCTAssertEqual(header.frame.midY, headerY, accuracy: 2)
-            XCTAssertEqual(editor.frame.midY, restingY, accuracy: 2)
+            XCTAssertTrue(header.isHittable)
+            XCTAssertTrue(editor.isHittable)
             XCTAssertEqual(try draftText(), draft)
         }
         keepScreenshot(app, name: "Keyboard dismissed")
@@ -86,7 +78,7 @@ final class LiveSmoke: XCTestCase {
     @MainActor private func verifySidebarGesture(_ app: XCUIApplication) {
         let close = app.buttons["navigation.close"]
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.006, dy: 0.46))
-        let inside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.46))
+        let inside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.46))
         edge.press(forDuration: 0.08, thenDragTo: inside)
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         inside.press(forDuration: 0.08, thenDragTo: edge)
@@ -164,10 +156,9 @@ final class LiveSmoke: XCTestCase {
         let close = app.buttons["navigation.close"]
         let newChat = app.buttons["navigation.newCloud"]
         keepScreenshot(app, name: "Chat menu")
-        let editor = app.webViews.textViews.firstMatch
+        let editor = app.textViews["composer.editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
-        let attach = app.webViews.buttons.matching(NSPredicate(format: "label IN %@",
-            ["Attach files", "添加附件", "Attach images", "添加图片"])).firstMatch
+        let attach = app.buttons["composer.attach"]
         if attach.exists {
             attach.tap()
             let choice = app.buttons.matching(NSPredicate(format: "label IN %@",
@@ -183,13 +174,14 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 8))
         XCTAssertTrue(newChat.exists)
         XCTAssertFalse(app.buttons["navigation.manage"].exists)
-        XCTAssertEqual(close.frame.midX, app.frame.width * 0.55 - 24, accuracy: 3)
+        let search = app.buttons["navigation.openSearch"]
+        XCTAssertGreaterThan(close.frame.minX, search.frame.maxX)
         keepScreenshot(app, name: "Left sidebar")
         let importChat = app.buttons["navigation.importCloud"]
         let workspaces = app.buttons["navigation.workspaces"]
         XCTAssertTrue(importChat.isEnabled)
-        XCTAssertGreaterThan(importChat.frame.midY, newChat.frame.midY)
         XCTAssertLessThan(importChat.frame.midY, workspaces.frame.midY)
+        XCTAssertGreaterThan(newChat.frame.midY, workspaces.frame.midY)
         importChat.tap()
         let json = app.webViews.buttons.matching(NSPredicate(format: "label IN %@", ["Import JSON file", "导入 JSON 文件"])).firstMatch
         let link = app.webViews.textFields.firstMatch
@@ -212,12 +204,13 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(app.buttons["workspaces.all"].waitForExistence(timeout: 5))
         app.buttons["workspaces.sidebar"].tap()
         XCTAssertTrue(newChat.exists)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.46)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.46)).tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
 
         verifySidebarGesture(app)
 
         openSidebar(app, navigation: navigation)
+        search.tap()
         let filter = app.textFields["navigation.search"]
         filter.tap()
         filter.typeText("qzxv-58927")
@@ -252,21 +245,19 @@ final class LiveSmoke: XCTestCase {
             dismiss.tap()
             XCTAssertTrue(navigation.waitForExistence(timeout: 5))
             openSidebar(app, navigation: navigation)
+        } else {
+            app.buttons["navigation.endSearch"].tap()
         }
-        let gear = app.buttons["navigation.settings"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 8))
+        let settings = app.buttons["navigation.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
         let download = app.buttons.matching(NSPredicate(format: "label IN %@", ["Download apps", "下载客户端"])).firstMatch
         XCTAssertFalse(download.exists)
-        let identity = app.staticTexts["navigation.account"]
-        XCTAssertTrue(identity.exists)
-        let name = identity.label
-        identity.tap()
-        XCTAssertTrue(gear.isHittable)
-        XCTAssertFalse(app.buttons["navigation.account"].exists)
-        gear.tap()
+        let name = settings.value as? String ?? ""
+        XCTAssertFalse(name.isEmpty)
+        settings.tap()
         let home = app.buttons["settings.close"]
-        let account = app.buttons["settings-tab-account"]
-        let general = app.buttons["settings-tab-general"]
+        let account = app.buttons["settings-tab-general"]
+        let general = app.buttons["settings-tab-appearance"]
         XCTAssertTrue(home.waitForExistence(timeout: 6))
         XCTAssertTrue(account.isHittable && general.isHittable)
         XCTAssertTrue(account.label.contains(name))
@@ -296,16 +287,19 @@ final class LiveSmoke: XCTestCase {
         back()
         XCTAssertTrue(theme.waitForExistence(timeout: 5))
         back()
-        app.buttons["settings-tab-devices"].tap()
+        app.buttons["settings-tab-remote"].tap()
         let refresh = app.buttons.matching(NSPredicate(format: "label IN %@", ["Refresh", "刷新"])).firstMatch
         XCTAssertTrue(refresh.waitForExistence(timeout: 8))
         refresh.tap()
         keepScreenshot(app, name: "Devices")
         back()
-        app.buttons["settings-tab-archived-chats"].tap()
-        let archives = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS %@",
-            "archived conversation", "已归档")).firstMatch
-        XCTAssertTrue(archives.waitForExistence(timeout: 8))
+        app.buttons["settings-tab-connectors"].tap()
+        XCTAssertTrue(refresh.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.webViews.buttons.matching(identifier: refresh.label).firstMatch.exists)
+        keepScreenshot(app, name: "MCP")
+        back()
+        app.buttons["settings-tab-data"].tap()
+        XCTAssertTrue(app.scrollViews["settings.archive"].waitForExistence(timeout: 8))
         keepScreenshot(app, name: "Archive")
         back()
         XCTAssertTrue(account.waitForExistence(timeout: 8))

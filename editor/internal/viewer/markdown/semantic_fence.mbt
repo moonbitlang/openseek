@@ -30,9 +30,3 @@ fn markdown_info_string_is_moonbit_check(info_string : String) -> Bool {
   guard tokens is [first, second, ..] else { return false }
   (first == "mbt" || first == "moonbit") && second == "check"
 }
-
-///|
-pub extend MarkdownResourceKind with Debug::{to_repr}
-
-///|
-pub extend MarkdownResourceKind with Eq::{equal, not_equal}

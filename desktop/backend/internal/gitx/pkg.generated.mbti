@@ -3,7 +3,7 @@ package "openseek_desktop/backend/internal/gitx"
 
 import {
   "moonbitlang/core/debug",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
 }
 
 // Values
@@ -32,7 +32,6 @@ pub async fn run(@pathx.Absolute, Array[String]) -> String
 pub suberror GitError {
   GitError(String)
 }
-pub fn GitError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 

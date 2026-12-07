@@ -55,12 +55,15 @@ reviewing it. The host already provides everything the script needs:
 - `--scouts N`: how many scouts run in parallel (default and maximum 16).
 - `--max-prs N`: at most this many packages are attempted per round, one PR each (default
   and maximum 16).
-- A leading width sets both `--scouts` and `--max-prs`.
+- A leading width (1-16) sets both limits. An explicit `--scouts` or
+  `--max-prs` overrides its own limit.
 - `--rounds N`: consume the ranked queue for up to N rounds (default and maximum 4).
 - `--pr`: publish accepted changes (default).
 - `--no-pr`: stop after review; accepted changes stay on their local branches
   and are listed. Nothing is pushed.
+- `-h` or `--help` displays the workflow options before repository preflight.
 - `FOCUS`: free text joined with spaces, e.g. `pattern matching in parsers`.
+  Put `--` before a literal leading number or an option name used as focus.
   Scouts and workers get it as an extra emphasis, never as a license to break
   the safety rules.
 
@@ -258,6 +261,9 @@ Never trade an invariant for fewer lines.
   [k, _, ..]`, and string patterns such as `s is [.. "prefix", .. rest]`. Only
   do this where the body then indexes the same container; a bare
   `xs.is_empty()` stays.
+- **CLI parsing.** Consider `moonbitlang/core/argparse` for manual option loops
+  when help, errors, defaults, repeated options and literal arguments after
+  `--` can keep their existing behavior.
 - **Range loops** for C-style index loops with step ±1 and no reassignment of
   the loop variable: `for i in 0..<n`, `for i, x in xs`. Descending forms bind
   the start and include the end: `n>=..m`, `n>..m`.
@@ -341,11 +347,13 @@ when a child failure remains unresolved after the run, or when a push
 or `gh pr create` failed. The lines above are printed first either way. A sweep that finds nothing worth changing,
 or whose changes were all rejected, exits 0.
 
-## Desktop
+## Desktop and TUI
 
-`/simplify` is a prompt command, like `/ultrareview`: the composer keeps
-`/simplify [focus]`, and sending expands it into a prompt. The prompt asks the
-agent to call `mbtx` with `ptc: true`, `filename: "@builtin/simplify.mbtx"` and the supplied width and workflow options followed by optional `["--", <focus>]`, to wait with `job_wait`,
+Both composers expand `/simplify` into the same prompt. For example,
+`/simplify 4 --path "core libs" --no-pr -- pattern matching` asks the agent to
+call `mbtx` with `ptc: true`, `filename: "@builtin/simplify.mbtx"` and
+`args: ["4", "--path", "core libs", "--no-pr", "--", "pattern matching"]`.
+For a sweep, the prompt asks the agent to wait with `job_wait`,
 read with `job_output`, and report the PRs, rejected changes, skipped packages,
 and validation issues, including any retries.
 

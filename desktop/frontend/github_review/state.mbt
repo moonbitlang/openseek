@@ -550,6 +550,3 @@ pub fn update(
     }
   }
 }
-
-///|
-pub extend State with Eq::{equal, not_equal}

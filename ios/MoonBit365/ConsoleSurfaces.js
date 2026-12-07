@@ -1,5 +1,4 @@
-// Loaded in the isolated console world. UIKit provides the glass behind the
-// editor, while WebKit retains the caret, selection, IME and attachment actions.
+// Loaded in the isolated console world alongside the native composer bridge.
 function consoleViewportFits() {
     // WebKit can still report scale > 1 after dismissing skill search even
     // when the full layout fits. Match native controls to the visible width.
@@ -148,43 +147,8 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
     installOutgoingPreview();
     const media = matchMedia('(prefers-color-scheme: dark)');
     media.addEventListener('change', scheduleUpdate);
-    let composer, lastComposer, lastPanel, panelMode, panelFrame, panelMessage;
-    const resize = new ResizeObserver(scheduleUpdate);
-    function updateComposer() {
-        if (!mobile.glassMenu) return;
-        const card = document.querySelector('#app main > .composer .composer-inner:has(textarea#task)');
-        if (composer !== card) {
-            if (composer) resize.unobserve(composer);
-            composer = card;
-            if (card) resize.observe(card);
-        }
-        const r = card?.getBoundingClientRect();
-        const covered = root.hasAttribute('data-ios-chat-dialog');
-        const active = r?.width > 0 && r.height > 0 && (covered || !document.querySelector('dialog[open]')) &&
-            consoleViewportFits();
-        // Use the hosted canvas color in the safe areas and under the material.
-        // This probe still resolves the theme after the web canvas is transparent.
-        let data = null;
-        if (active) {
-            const color = consoleColorChannels(getComputedStyle(card, '::before').color);
-            if (color) {
-                const theme = ['light', 'dark'].includes(root.dataset.theme) ? root.dataset.theme :
-                    media.matches ? 'dark' : 'light';
-                // The keyboard changes the viewport height. Its bottom gap stays
-                // the same even while UIKit and WebKit are on different frames.
-                const gap = card.closest('#app').getBoundingClientRect().bottom - r.bottom;
-                data = {x: r.x, bottom: gap,
-                    width: r.width, height: r.height, color, theme,
-                    dialogDim: covered ? parseFloat(getComputedStyle(root).getPropertyValue('--ios-dialog-dim')) / 100 : null};
-            }
-        }
-        root.toggleAttribute('data-ios-glass-composer', !!data);
-        const key = JSON.stringify(data);
-        if (lastComposer !== key) {
-            lastComposer = key;
-            bridge.postMessage({event: 'composer', data});
-        }
-    }
+    let lastPanel, panelMode, panelFrame, panelMessage;
+    const updateComposer = mobile.nativeComposer ? installConsoleComposer(bridge, scheduleUpdate) : null;
 
     // Only represent recognized settings forms. Retain the live elements for
     // actions so an item which disappears or becomes disabled cannot be invoked.
@@ -202,34 +166,35 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
     const buttonData = b => ({
         id: controlID(b), sourceID: b.id, label: b.title && b.matches('[role=option]') ? b.title :
             label(b) || b.getAttribute('aria-label') || b.title || '',
-        kind: b.matches('[role=switch]') ? 'toggle' : b.matches('[aria-haspopup=listbox]') ? 'picker' :
+        kind: b.matches('a[href]') ? 'link' : b.matches('[role=switch]') ? 'toggle' : b.matches('[aria-haspopup=listbox]') ? 'picker' :
             b.hasAttribute('aria-pressed') ? 'segment' : 'button',
         selected: ['aria-selected','aria-checked','aria-pressed'].some(attr => b.getAttribute(attr) === 'true'),
-        disabled: b.disabled, danger: b.classList.contains('danger')
+        disabled: b.disabled === true, danger: b.matches('.danger,[data-variant="destructive"]')
     });
     let overview = false;
-    let selectAccount = false;
+    let selectGeneral = false;
     window.consoleSettingsOverview = () => {
         overview = true;
-        selectAccount = true;
+        selectGeneral = true;
         scheduleUpdate();
     };
     document.addEventListener('close', event => {
-        if (event.target.id === 'management-dialog' && !event.target.open) {
+        if (event.target.id === 'settings-dialog' && !event.target.open) {
             overview = false;
-            selectAccount = false;
+            selectGeneral = false;
             scheduleUpdate();
         }
     }, true);
 
+    const authorizationLink = '#settings-panel-connectors .form-row-controls a.button[href][target="_blank"]';
     function settings() {
-        const dialog = document.querySelector('#management-dialog[open]');
-        if (!dialog || document.querySelector('dialog[open]:not(#management-dialog)')) return null;
-        if (selectAccount) {
-            selectAccount = false;
-            // The account panel owns the live preference values, including pending changes.
-            const account = dialog.querySelector('#settings-tab-account:enabled');
-            if (account && account.getAttribute('aria-selected') !== 'true') account.click();
+        const dialog = document.querySelector('#settings-dialog[open]');
+        if (!dialog) return null;
+        if (document.querySelector('dialog[open]:not(#settings-dialog)')) return null;
+        if (selectGeneral) {
+            selectGeneral = false;
+            const general = dialog.querySelector('#settings-tab-general:enabled');
+            if (general && general.getAttribute('aria-selected') !== 'true') general.click();
         }
         const tab = dialog.querySelector('.settings-tab[aria-selected="true"]');
         const panel = tab && document.getElementById(tab.getAttribute('aria-controls'));
@@ -241,15 +206,19 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
             overview, identity: accountIdentity(), title: label(tab), section: panel.id, close: controlID(close), theme: root.dataset.theme || 'system',
             sections: Array.from(dialog.querySelectorAll('.settings-tab'), buttonData)
         };
-        if (!['settings-panel-general','settings-panel-account','settings-panel-devices'].includes(panel.id) ||
-            !section || panel.querySelectorAll('.form-section').length !== 1 || panel.querySelector('input,textarea,select,a[href]')) {
+        const connectors = panel.id === 'settings-panel-connectors';
+        // General and Appearance own cards outside this row projection; Data also owns privacy.
+        if ((!connectors && panel.id !== 'settings-panel-remote') ||
+            !section || panel.querySelectorAll('.form-section').length !== 1 || panel.querySelector('input,textarea,select') ||
+            Array.from(panel.querySelectorAll('a[href]')).some(a => !a.matches(authorizationLink))) {
             return {...page, hosted: true, canvas: consoleColorChannels(getComputedStyle(dialog).backgroundColor),
                 actions: [], rows: [], alerts: [], picker: null};
         }
         const rows = Array.from(section.querySelectorAll('.form-row:not([hidden])'), row => {
             const controls = row.querySelector('.form-row-controls');
             const texts = Array.from(controls?.children || [])
-                .filter(el => !el.matches('button,img') && !el.querySelector('button'))
+                .filter(el => !el.matches('button,img,a') && !el.querySelector('button') &&
+                    !(connectors && el.matches('.form-row-status')))
                 .map(label).filter(Boolean);
             const img = controls?.querySelector('img.console-avatar');
             const src = img && URL.canParse(img.src) ? new URL(img.src) : null;
@@ -257,13 +226,17 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
                 id: controlID(row), title: label(row.querySelector('.form-row-label')),
                 detail: label(row.querySelector('.form-row-description:not(.form-row-controls *)')),
                 values: texts, avatar: src?.protocol === 'https:' && !src.username && !src.password ? src.href : null,
-                controls: Array.from(controls?.querySelectorAll('button:not([role=option])') || [], buttonData)
+                statuses: connectors ? Array.from(controls?.querySelectorAll('.form-row-status') || [], el => ({
+                    text: label(el), kind: el.matches('code') ? 'code' : el.matches('.danger') ? 'error' :
+                        el.matches('.success') ? 'success' : 'status'
+                })) : [],
+                controls: Array.from(controls?.querySelectorAll('button:not([role=option]),a.button[href]') || [], buttonData)
             };
         });
         const trigger = panel.querySelector('button[aria-haspopup=listbox][aria-expanded=true]');
         const list = trigger && document.getElementById(trigger.getAttribute('aria-controls'));
         return {
-            ...page, hosted: false,
+            ...page, hosted: false, heading: connectors ? label(section.querySelector('.form-section-header h2')) : null,
             actions: Array.from(section.querySelectorAll('.form-section-actions button'), buttonData),
             rows, alerts: Array.from(section.querySelectorAll('[role=alert]')).filter(el => !el.closest('.form-row')).map(label),
             picker: list ? {title: trigger.getAttribute('aria-label') || label(trigger), close: controlID(trigger),
@@ -272,9 +245,11 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
     }
     window.consoleSettingsAction = id => {
         const node = actions.get(id);
-        if (!(node instanceof HTMLButtonElement) || !node.isConnected || node.disabled ||
-            (!node.getClientRects().length && !node.matches('.settings-tab,[data-slot="dialog-close"]')) ||
-            !node.closest('#management-dialog[open]') || document.querySelector('dialog[open]:not(#management-dialog)')) return false;
+        if (!node?.isConnected || node.disabled ||
+            !(node instanceof HTMLButtonElement || (node.matches(authorizationLink) && ['https:', 'http:'].includes(node.protocol))) ||
+            (!node.getClientRects().length && !node.matches('.settings-tab,[data-slot="dialog-close"]'))) return false;
+        if (document.querySelector('dialog[open]:not(#settings-dialog)') ||
+            !node.closest('#settings-dialog[open]')) return false;
         if (node.matches('.settings-tab')) overview = false;
         node.click();
         scheduleUpdate();
@@ -282,10 +257,10 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
     };
 
     function skillsDialog() {
-        if (!mobile.nativeMenu || document.querySelector('dialog[open]:not(#management-dialog, #skill-detail-dialog)')) return null;
+        if (!mobile.nativeMenu || document.querySelector('dialog[open]:not(#skills-dialog, #skill-detail-dialog)')) return null;
         const detail = document.querySelector('#skill-detail-dialog:modal');
         if (detail) return detail;
-        const list = document.querySelector('#management-dialog:modal');
+        const list = document.querySelector('#skills-dialog:modal');
         return list?.querySelector('.skills-page')?.getClientRects().length ? list : null;
     }
 
@@ -313,7 +288,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         return true;
     };
     return () => {
-        updateComposer();
+        updateComposer?.();
         hostedGlass?.();
         actions.clear();
         const dialog = skillsDialog();

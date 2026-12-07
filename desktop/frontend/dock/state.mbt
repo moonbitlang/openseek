@@ -103,15 +103,3 @@ pub fn active_browser(state : DockState) -> Int32? {
     _ => None
   }
 }
-
-///|
-pub extend DockTab with Eq::{equal, not_equal}
-
-///|
-pub extend DockState with Eq::{equal, not_equal}
-
-///|
-pub extend GitHistoryDiff with Debug::{to_repr}
-
-///|
-pub extend GitHistoryDiff with Eq::{equal, not_equal}

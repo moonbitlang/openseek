@@ -14,15 +14,11 @@ pub async fn search(query? : String, server? : String, limit? : Int32, offset? :
 pub suberror SearchError {
   SearchError(String)
 }
-pub fn SearchError::output(Self, &Logger) -> Unit
-pub fn SearchError::to_string(Self) -> String
 pub impl Show for SearchError
 
 pub suberror TransportError {
   TransportError(String)
 }
-pub fn TransportError::output(Self, &Logger) -> Unit
-pub fn TransportError::to_string(Self) -> String
 pub impl Show for TransportError
 
 // Types and methods

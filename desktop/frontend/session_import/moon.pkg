@@ -6,7 +6,6 @@ import {
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/commands",
   "openseek_desktop/protocol",
-  "moonbitlang/core/debug",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/dialog",
   "moonbit-community/rabbita/dom",

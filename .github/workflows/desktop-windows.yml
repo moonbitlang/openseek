@@ -7,6 +7,7 @@ on:
     paths:
       - "desktop/**"
       - "github_workspace/**"
+      - "moon_workspace/**"
       - "connectors/**"
       - "editor/**"
       - "protocol/**"
@@ -17,6 +18,8 @@ on:
       - "viz_export/**"
       - "moon.mod"
       - "moon.work"
+      - ".github/actions/setup-moonbit/**"
+      - ".github/actions/setup-proton/**"
       - ".github/workflows/desktop-windows.yml"
       - ".github/workflows/desktop-release.yml"
 
@@ -36,7 +39,9 @@ jobs:
         shell: pwsh
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -48,45 +53,45 @@ jobs:
         with:
           arch: x64
 
-      - name: Test release and packaging scripts
-        run: node --test desktop/scripts/release.test.mjs desktop/package/notarization.test.mjs
-
       - name: Set up MoonBit
-        run: |
-          $env:MOONBIT_INSTALL_VERSION = (Get-Content desktop/.moonbit-version -Raw).Trim()
-          Invoke-RestMethod https://cli.moonbitlang.com/install/powershell.ps1 | Invoke-Expression
-          "$env:USERPROFILE\.moon\bin" >> $env:GITHUB_PATH
+        uses: ./.github/actions/setup-moonbit
 
-      - name: Update MoonBit dependencies
-        run: moon update
+      - name: Install NSIS for installer tests
+        run: choco install nsis --version=3.12.0 --yes --no-progress
 
-      - name: Cache Proton runtime
-        uses: actions/cache@v4
+      - name: Test release and packaging scripts
+        run: node --test desktop/scripts/release.test.mjs desktop/package/notarization.test.mjs desktop/package/windows/installer.test.mjs
+
+      - name: Set up Proton runtime
+        uses: ./.github/actions/setup-proton
         with:
-          path: |
-            ~/.proton/store
-            ~/.proton/helpers
-          key: proton-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/app/moon.mod') }}
-
-      - name: Cache MoonBit toolchain seed
-        uses: actions/cache@v4
-        with:
-          path: desktop/target/moonbit/cache
-          key: moonbit-seed-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/.moonbit-version') }}
-
-      - name: Assemble Proton CEF runtime
-        working-directory: desktop
-        run: |
-          $manifest = Get-Content app/moon.mod -Raw
-          if ($manifest -notmatch '"moonbit-community/proton@([^"]+)"') {
-            throw 'desktop/app/moon.mod does not pin Proton'
-          }
-          moonx "moonbit-community/proton_cli@$($Matches[1])" setup
+          cache-moonbit-seed: "true"
 
       - name: Build Windows app
         env:
           CL: /bigobj
         run: moon run ./desktop/package/windows --target native -- --release --target app
+
+      - name: Verify the packaged GUI host opens a window
+        run: |
+          $exe = (Resolve-Path desktop/dist/moonbit365/moonbit365.exe).Path
+          $headers = dumpbin /headers $exe
+          if ($LASTEXITCODE -ne 0 -or !($headers -match '^\s*2 subsystem \(Windows GUI\)')) {
+            throw 'Expected the packaged host to use the Windows GUI subsystem'
+          }
+          $hostProcess = Start-Process -FilePath $exe -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            while ([DateTime]::UtcNow -lt $deadline) {
+              $hostProcess.Refresh()
+              if ($hostProcess.HasExited) { throw "Desktop exited before opening a window ($($hostProcess.ExitCode))" }
+              if ($hostProcess.MainWindowHandle -ne [IntPtr]::Zero) { break }
+              Start-Sleep -Milliseconds 250
+            }
+            if ($hostProcess.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Desktop did not open a window' }
+          } finally {
+            if (!$hostProcess.HasExited) { $hostProcess.Kill($true) }
+          }
 
       - name: Test Windows background job paths and retained reads
         env:

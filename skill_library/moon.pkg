@@ -8,7 +8,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/openseek/agent_skill",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
 }
 
 import {

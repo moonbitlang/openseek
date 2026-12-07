@@ -183,12 +183,3 @@ fn OfficeRegionPreview::materialized_selection(
   }
   Json::object(payload).stringify()
 }
-
-///|
-pub extend OfficeRegionRequest with Eq::{equal, not_equal}
-
-///|
-pub extend OfficeRegionPreview with Eq::{equal, not_equal}
-
-///|
-pub extend OfficeRegionDraft with Eq::{equal, not_equal}

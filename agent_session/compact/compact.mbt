@@ -83,7 +83,9 @@ async fn append_compaction_summary(
 pub async fn compact_session(
   store? : @store.SessionStore,
   session : @agent_session.Session,
+  append_item? : async (@agent_session.SessionItem) -> @agent_session.Session,
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   api_url? : String,
   retry_attempts? : Int32,
@@ -97,6 +99,7 @@ pub async fn compact_session(
   @emit.emit(CompactionStarted(from_sequence~, to_sequence~))
   let client = @client.Client(
     api_key~,
+    auth?,
     model~,
     api_url?,
     thinking=No,
@@ -108,13 +111,22 @@ pub async fn compact_session(
     },
   )
   let summary = generate_compaction_summary(client~, session)
-  let next = append_compaction_summary(
-    store?,
-    session,
-    summary~,
-    from_sequence~,
-    to_sequence~,
-  )
+  // The serve loop can receive question activity while this model call runs.
+  // Its writer appends the summary of the original range to the latest log.
+  let next = match append_item {
+    Some(append) =>
+      append(
+        session.summary_item(content=summary, from_sequence~, to_sequence~),
+      )
+    None =>
+      append_compaction_summary(
+        store?,
+        session,
+        summary~,
+        from_sequence~,
+        to_sequence~,
+      )
+  }
   @emit.emit(CompactionFinished(from_sequence~, to_sequence~, summary~))
   next
 }

@@ -30,9 +30,6 @@ pub(all) struct HoverResolvedObservation {
   ok : Bool
   revision : String
 }
-pub fn HoverResolvedObservation::equal(Self, Self) -> Bool
-pub fn HoverResolvedObservation::not_equal(Self, Self) -> Bool
-pub fn HoverResolvedObservation::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct ModelRenderedObservation {
@@ -42,7 +39,6 @@ pub(all) struct ModelRenderedObservation {
   patch_ms : Double
   fresh : Bool
 }
-pub fn ModelRenderedObservation::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct ViewModelBuiltObservation {
@@ -52,7 +48,6 @@ pub(all) struct ViewModelBuiltObservation {
   tokenize_ms : Double
   build_ms : Double
 }
-pub fn ViewModelBuiltObservation::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

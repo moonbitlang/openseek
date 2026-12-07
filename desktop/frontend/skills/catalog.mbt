@@ -29,9 +29,6 @@ pub(all) struct MarketItem {
 }
 
 ///|
-pub extend MarketItem with Debug::{to_repr}
-
-///|
 /// One entry of the local skills library.
 #derive(Debug, Eq)
 pub(all) struct InstalledItem {
@@ -48,9 +45,6 @@ pub(all) struct InstalledItem {
   enabled : Bool
   builtin : Bool
 }
-
-///|
-pub extend InstalledItem with Debug::{to_repr}
 
 ///|
 /// The source label a catalog entry would carry once installed — the link
@@ -118,12 +112,6 @@ pub fn installed_from_reply(
   }
   items
 }
-
-///|
-pub extend InstalledItem with Eq::{equal, not_equal}
-
-///|
-pub extend MarketItem with Eq::{equal, not_equal}
 
 ///|
 fn MarketItem::identity(self : MarketItem) -> String {

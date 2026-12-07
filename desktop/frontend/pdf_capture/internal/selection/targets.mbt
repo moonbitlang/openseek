@@ -246,21 +246,3 @@ pub fn hit_target(targets : Array[Target], point : Point) -> Target? {
   }
   best
 }
-
-///|
-pub extend TextRun with Eq::{equal, not_equal}
-
-///|
-pub extend Structure with Eq::{equal, not_equal}
-
-///|
-pub extend Target with Eq::{equal, not_equal}
-
-///|
-pub extend TextRun with @debug.Debug::{to_repr}
-
-///|
-pub extend Structure with @debug.Debug::{to_repr}
-
-///|
-pub extend Target with @debug.Debug::{to_repr}

@@ -2,7 +2,7 @@
 /// Which provider owns the visible completion token.
 #derive(Eq)
 priv enum CompletionKind {
-  SlashCommands
+  SlashCommands(Trigger)
   SkillMentions
   Symbols
   Files
@@ -13,12 +13,32 @@ priv enum CompletionKind {
 #derive(Eq)
 priv struct CompletionItem {
   label : String
-  detail : String
-  command : String
-  insert : String
-  prompt : String?
-  path : String?
-  range : @common.Range?
+  choice : CompletionChoice
+}
+
+///|
+#derive(Eq)
+priv enum CompletionChoice {
+  PrepareCommand(String)
+  RunCommand(String, detail~ : String)
+  OpenModel(ModelSelect)
+  OpenEffort(ReasoningSelect)
+  OpenApproval(ApprovalSelect)
+  AddMention(Mention, detail~ : String)
+}
+
+///|
+fn CompletionChoice::detail(
+  self : CompletionChoice,
+  locale : @i18n.Locale,
+) -> String {
+  match self {
+    PrepareCommand(detail) | RunCommand(_, detail~) | AddMention(_, detail~) =>
+      detail
+    OpenModel(_) => ui(locale, ModelLabel)
+    OpenEffort(_) => ui(locale, ReasoningEffort)
+    OpenApproval(_) => ui(locale, ApprovalMode)
+  }
 }
 
 ///|
@@ -51,19 +71,53 @@ fn CompletionItem::slash_commands(
 ) -> Array[CompletionItem] {
   commands.map(command => {
     label: command.label,
-    detail: command.detail,
-    command: command.command,
-    insert: "",
-    prompt: command.prompt,
-    path: None,
-    range: None,
+    choice: if command.prompt is Some(_) || command.command == "feedback" {
+      PrepareCommand(command.detail)
+    } else {
+      RunCommand(command.command, detail=command.detail)
+    },
   })
+}
+
+///|
+fn Entry::slash_completion(
+  self : Entry,
+  input : Input,
+  trigger : Trigger,
+  selected? : String,
+) -> Completion {
+  let items = CompletionItem::slash_commands(input.slash_commands)
+  if input.toolbar_commands {
+    for status in input.presentation.status {
+      items.push(
+        match self.effective_status(status) {
+          ModelStatus(control) if !control.disabled =>
+            { label: "/model", choice: OpenModel(control), }
+          ReasoningStatus(control) if !control.disabled =>
+            { label: "/effort", choice: OpenEffort(control), }
+          ApprovalStatus(control) if control.enabled =>
+            { label: "/permissions", choice: OpenApproval(control), }
+          _ => continue
+        },
+      )
+    }
+  }
+  let items = items.filter(item => trigger.matches([item.label]))
+  let menu = Menu(
+    items,
+    loading=false,
+    draft_without_token=trigger.draft_without_token(),
+  )
+  let index = selected
+    .bind(label => items.search_by(item => item.label == label))
+    .unwrap_or(0)
+  { kind: SlashCommands(trigger), menu: { ..menu, selected: index, }, }
 }
 
 ///|
 fn CompletionKind::of_trigger(trigger : Trigger) -> CompletionKind? {
   match trigger.marker() {
-    "/" => Some(SlashCommands)
+    "/" => Some(SlashCommands(trigger))
     "$" => Some(SkillMentions)
     "#" => Some(Symbols)
     "@" => Some(Files)
@@ -89,24 +143,25 @@ fn CompletionItem::from_symbol(symbol : @symbols.Symbol) -> CompletionItem {
   }
   {
     label: symbol.name,
-    detail,
-    command: "",
-    insert: if location.is_empty() {
-      "`\{symbol.name}` "
-    } else {
-      "`\{symbol.name}` — \{location} "
-    },
-    prompt: None,
-    path: if symbol.path.is_empty() {
-      None
-    } else {
-      Some(symbol.path)
-    },
-    range: if symbol.path.is_empty() {
-      None
-    } else {
-      Some(symbol.range)
-    },
+    choice: AddMention(
+      {
+        ref_: @mention_context.Symbol(
+          name=symbol.name,
+          file=symbol.path,
+          line=if symbol.path.is_empty() {
+            0
+          } else {
+            symbol.range.start_line_number
+          },
+        ),
+        range: if symbol.path.is_empty() {
+          None
+        } else {
+          Some(symbol.range)
+        },
+      },
+      detail~,
+    ),
   }
 }
 
@@ -308,11 +363,11 @@ fn Input::completion_files(
 
 ///|
 /// Build the completion menu from the local draft and root-supplied providers.
-fn Input::completion(
-  self : Input,
+fn Entry::completion_for(
+  self : Entry,
+  input : Input,
   text : String,
   symbols : SymbolCache,
-  owner : @interop.ConversationIdentity,
   files~ : Array[@files.Match] = [],
   files_loading~ : Bool = false,
 ) -> Completion? {
@@ -321,27 +376,23 @@ fn Input::completion(
     return None
   }
   match kind {
-    SlashCommands | SkillMentions => {
-      let items = if kind is SlashCommands {
-        CompletionItem::slash_commands(self.slash_commands).filter(item => {
-          trigger.matches([item.label])
-        })
-      } else {
-        [
-          for skill in self.installed_skills if skill.enabled &&
-          trigger.matches([skill.name, skill.description]) => {
-            CompletionItem::{
-              label: "$\{skill.name}",
-              detail: skill.description,
-              command: "",
-              insert: "\{skill.name} ",
-              prompt: None,
-              path: None,
-              range: None,
-            }
+    SlashCommands(trigger) => Some(self.slash_completion(input, trigger))
+    SkillMentions => {
+      let items = [
+        for skill in input.installed_skills if skill.enabled &&
+        trigger.matches([skill.name, skill.description]) => {
+          CompletionItem::{
+            label: "$\{skill.name}",
+            choice: AddMention(
+              {
+                ref_: @mention_context.Skill(name=skill.name.trim().to_owned()),
+                range: None,
+              },
+              detail=skill.description,
+            ),
           }
-        ]
-      }
+        }
+      ]
       if items.is_empty() {
         None
       } else {
@@ -356,34 +407,33 @@ fn Input::completion(
       }
     }
     Symbols => {
-      guard self.root is Some(_) &&
-        (owner is Host(_) || self.cloud_access is Some(_)) else {
+      guard input.root is Some(_) &&
+        (self.owner is Host(_) || input.cloud_access is Some(_)) else {
         return None
       }
       let items = symbols.items.filter(item => {
-        trigger.matches([item.label, item.detail])
+        item.choice is AddMention(_, detail~) &&
+        trigger.matches([item.label, detail])
       })
       Some({
         kind: Symbols,
         menu: Menu(
           items,
-          loading=symbols.owner != Some(owner) ||
-            symbols.root != self.root ||
+          loading=symbols.owner != Some(self.owner) ||
+            symbols.root != input.root ||
             symbols.query != trigger.query(),
           draft_without_token=trigger.draft_without_token(),
         ),
       })
     }
     Files => {
-      guard self.root is Some(_) else { return None }
+      guard input.root is Some(_) else { return None }
       let items = files.map(file => CompletionItem::{
         label: file.name,
-        detail: file.path.0,
-        command: "",
-        insert: file.path.0,
-        prompt: None,
-        path: Some(file.path.0),
-        range: None,
+        choice: AddMention(
+          { ref_: @mention_context.File(path=file.path.0), range: None, },
+          detail=file.path.0,
+        ),
       })
       Some({
         kind: Files,

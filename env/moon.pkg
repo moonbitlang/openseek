@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/x/path",
+  "moonbitlang/core/path",
 }
 
 import {

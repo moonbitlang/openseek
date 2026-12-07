@@ -6,6 +6,7 @@ test "agent start preserves all engine settings" {
     "submission_id": "submission-1",
     "model": "deepseek-v4-pro",
     "thinking": "max",
+    "reasoning_effort": "medium",
     "approval": "review",
     "system_prompt": "  Custom instructions\n中文\n",
     "max_steps": 42,
@@ -14,6 +15,7 @@ test "agent start preserves all engine settings" {
     "future_field": true,
   })
   assert_eq(payload.thinking, Some(ThinkingMax))
+  assert_eq(payload.reasoning_effort, Some("medium"))
   assert_eq(payload.approval, Some(ApprovalReview))
   assert_eq(payload.system_prompt, Some("  Custom instructions\n中文\n"))
   @debug.assert_eq(payload.to_json(), {
@@ -22,6 +24,7 @@ test "agent start preserves all engine settings" {
     "submission_id": "submission-1",
     "model": "deepseek-v4-pro",
     "thinking": "max",
+    "reasoning_effort": "medium",
     "approval": "review",
     "system_prompt": "  Custom instructions\n中文\n",
     "max_steps": 42,
@@ -459,7 +462,7 @@ test "agent payload codecs reject unsupported approval values" {
   let ask : @protocol.OpenSeekApproval = @json.from_json(Json("ask"))
   assert_eq(ask, ApprovalAsk)
   @debug.assert_eq(@protocol.ApprovalReview.to_json(), Json("review"))
-  for value in [Json("always"), Json("Review"), Json(true)] {
+  for value in [Json("never"), Json("Review"), Json(true)] {
     let start : @protocol.StartPayload? = Some(
       @json.from_json({
         "task": "inspect",

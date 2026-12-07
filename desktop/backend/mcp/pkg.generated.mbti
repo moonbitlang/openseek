@@ -2,7 +2,6 @@
 package "openseek_desktop/backend/mcp"
 
 import {
-  "moonbitlang/core/async/io",
   "moonbitlang/core/json",
 }
 
@@ -15,15 +14,11 @@ pub const UrlEnv : String = "OPENSEEK_DESKTOP_TOOLS_URL"
 pub suberror ServerError {
   ServerError(String)
 }
-pub fn ServerError::output(Self, &Logger) -> Unit
-pub fn ServerError::to_string(Self) -> String
 pub impl Show for ServerError
 
 pub(all) suberror ToolError {
   ToolError(String)
 }
-pub fn ToolError::output(Self, &Logger) -> Unit
-pub fn ToolError::to_string(Self) -> String
 pub impl Show for ToolError
 
 // Types and methods
@@ -34,14 +29,11 @@ pub(all) enum Content {
 
 type Dispatcher
 pub fn Dispatcher::Dispatcher(Array[Tool], version~ : String) -> Self
-pub fn Dispatcher::add_tools(Self, Array[Tool]) -> Unit raise ServerError
 pub async fn Dispatcher::dispatch(Self, @json.Json, session~ : String, groups? : Array[String]) -> @json.Json?
-pub async fn Dispatcher::serve_stdio(Self, &@io.BinaryReader, &@io.BinaryWriter, session~ : String, groups? : Array[String]) -> Unit
 
 type Server
 pub async fn Server::Server(Array[Tool], version~ : String) -> Self
 pub fn Server::add_tools(Self, Array[Tool]) -> Unit raise ServerError
-pub fn Server::dispatcher(Self) -> Dispatcher
 pub fn Server::grant(Self, String) -> Map[String, String] raise ServerError
 pub async fn Server::run(Self) -> Unit
 pub fn Server::url(Self) -> String

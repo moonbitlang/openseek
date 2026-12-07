@@ -1,0 +1,255 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moon_workspace/types"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct FsEventPayload {
+  kind_ : String
+  path : String
+  old_path : String?
+}
+pub fn FsEventPayload::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LspDiagnostic {
+  range : LspRange
+  message : String
+  severity : Int32?
+  tags : Array[Int32]?
+}
+pub fn LspDiagnostic::to_json(Self) -> @json.Json
+pub impl @json.FromJson for LspDiagnostic
+pub impl @json.ToJson for LspDiagnostic
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LspDiagnosticsReply {
+  diagnostics : Array[LspDiagnostic]?
+}
+pub fn LspDiagnosticsReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for LspDiagnosticsReply
+pub impl @json.ToJson for LspDiagnosticsReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LspHoverPayload {
+  session : String
+  root : String
+  path : String
+  line : Int32
+  character : Int32
+}
+pub fn LspHoverPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for LspHoverPayload
+pub impl @json.ToJson for LspHoverPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LspHoverReply {
+  value : String
+  markdown : Bool
+  has_range : Bool
+  start_line : Int32
+  start_character : Int32
+  end_line : Int32
+  end_character : Int32
+}
+pub fn LspHoverReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for LspHoverReply
+pub impl @json.ToJson for LspHoverReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LspOpenPayload {
+  session : String
+  root : String
+  path : String
+}
+pub fn LspOpenPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for LspOpenPayload
+pub impl @json.ToJson for LspOpenPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LspPosition {
+  line : Int32
+  character : Int32
+}
+pub fn LspPosition::to_json(Self) -> @json.Json
+pub impl @json.FromJson for LspPosition
+pub impl @json.ToJson for LspPosition
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LspRange {
+  start : LspPosition
+  end : LspPosition
+}
+pub fn LspRange::to_json(Self) -> @json.Json
+pub impl @json.FromJson for LspRange
+pub impl @json.ToJson for LspRange
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoonIdeCodeLens {
+  range : LspRange
+  title : String
+  action : MoonIdeCodeLensAction
+}
+pub fn MoonIdeCodeLens::to_json(Self) -> @json.Json
+pub impl @json.FromJson for MoonIdeCodeLens
+pub impl @json.ToJson for MoonIdeCodeLens
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoonIdeCodeLensAction {
+  Local(position~ : LspPosition, locations~ : Array[MoonIdeLocation])
+  Outside(position~ : LspPosition)
+}
+pub fn MoonIdeCodeLensAction::to_json(Self) -> @json.Json
+pub impl @json.FromJson for MoonIdeCodeLensAction
+pub impl @json.ToJson for MoonIdeCodeLensAction
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoonIdeCodeLensPayload {
+  session : String
+  root : String
+  path : String
+}
+pub fn MoonIdeCodeLensPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for MoonIdeCodeLensPayload
+pub impl @json.ToJson for MoonIdeCodeLensPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoonIdeCodeLensReply {
+  lenses : Array[MoonIdeCodeLens]
+}
+pub fn MoonIdeCodeLensReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for MoonIdeCodeLensReply
+pub impl @json.ToJson for MoonIdeCodeLensReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoonIdeLocation {
+  path : String
+  start_line : Int32
+  start_column : Int32
+  end_line : Int32
+  end_column : Int32
+  is_test : Bool?
+}
+pub fn MoonIdeLocation::to_json(Self) -> @json.Json
+pub impl @json.FromJson for MoonIdeLocation
+pub impl @json.ToJson for MoonIdeLocation
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoonIdeLocationsReply {
+  locations : Array[MoonIdeLocation]
+}
+pub fn MoonIdeLocationsReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for MoonIdeLocationsReply
+pub impl @json.ToJson for MoonIdeLocationsReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoonIdeNavigationPayload {
+  session : String
+  root : String
+  path : String
+  line : Int32
+  column : Int32
+}
+pub fn MoonIdeNavigationPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for MoonIdeNavigationPayload
+pub impl @json.ToJson for MoonIdeNavigationPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoonIdeNavigationReply {
+  NavigationLocations(MoonIdeLocationsReply)
+  NavigationError(String)
+}
+pub fn MoonIdeNavigationReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for MoonIdeNavigationReply
+pub impl @json.ToJson for MoonIdeNavigationReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoonPackageGraphPayload {
+  session : String
+  root : String
+  path : String
+}
+pub fn MoonPackageGraphPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for MoonPackageGraphPayload
+pub impl @json.ToJson for MoonPackageGraphPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoonPackageGraphReply {
+  PackageGraphSource(source~ : String)
+  PackageGraphError(message~ : String)
+}
+pub fn MoonPackageGraphReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for MoonPackageGraphReply
+pub impl @json.ToJson for MoonPackageGraphReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SymbolItem {
+  name : String
+  kind : Int32?
+  container : String?
+  path : String
+  range : SymbolRange
+}
+pub fn SymbolItem::to_json(Self) -> @json.Json
+pub impl @json.FromJson for SymbolItem
+pub impl @json.ToJson for SymbolItem
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SymbolPosition {
+  line : Int32
+  col : Int32
+}
+pub fn SymbolPosition::to_json(Self) -> @json.Json
+pub impl @json.FromJson for SymbolPosition
+pub impl @json.ToJson for SymbolPosition
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SymbolRange {
+  start : SymbolPosition
+  end : SymbolPosition
+}
+pub fn SymbolRange::to_json(Self) -> @json.Json
+pub impl @json.FromJson for SymbolRange
+pub impl @json.ToJson for SymbolRange
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WatchWorkspacePayload {
+  path : String
+  files : Array[String]
+  directories : Array[String]
+  recursive : Bool?
+  generation : String
+}
+pub fn WatchWorkspacePayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WatchWorkspacePayload
+pub impl @json.ToJson for WatchWorkspacePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WorkspaceSymbolsPayload {
+  session : String
+  root : String
+  query : String
+}
+pub fn WorkspaceSymbolsPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WorkspaceSymbolsPayload
+pub impl @json.ToJson for WorkspaceSymbolsPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WorkspaceSymbolsReply {
+  symbols : Array[SymbolItem]
+}
+pub fn WorkspaceSymbolsReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WorkspaceSymbolsReply
+pub impl @json.ToJson for WorkspaceSymbolsReply
+
+// Type aliases
+
+// Traits

@@ -1,5 +1,10 @@
 ///|
+// Reference the native object so MSVC includes its host-only linker directives.
+extern "C" fn link_host_subsystem() = "moonbit365_link_host_subsystem"
+
+///|
 fn main {
+  link_host_subsystem()
   if @env.get_env_var("SEEKMOON_ASKPASS") == Some("1") {
     @ssh.askpass_main()
     return
@@ -89,13 +94,6 @@ fn main {
   if @xlog.info() is Some(event) {
     event
     ..write_object_begin()
-    ..write_object_field("message", "codex")
-    ..write_object_field("path", @codex.command())
-    .write_object_end()
-  }
-  if @xlog.info() is Some(event) {
-    event
-    ..write_object_begin()
     ..write_object_field("message", "app version")
     ..write_object_field("version", app_version)
     .write_object_end()
@@ -106,28 +104,6 @@ fn main {
   // through PROTON_PROJECT_CONFIG, so this call picks it up either way.
   let development = is_development(app)
   let runtime_dir = @host.prepared_runtime_dir(executable)
-  let codex_home = match runtime_dir {
-    Some(dir) => Some(@codex.home_dir(dir))
-    None => None
-  }
-  // Keep isolation failure local to Codex and retry preparation on its next request.
-  let codex = @codex.CodexSettings(
-    command=@codex.command(),
-    home=codex_home,
-    require_home=true,
-  )
-  if @xlog.info() is Some(event) {
-    event
-    ..write_object_begin()
-    ..write_object_field("message", "codex home")
-    ..write_object_field(
-      "path",
-      codex_home
-      .map(p => p.to_string())
-      .unwrap_or("(unavailable: no isolated home)"),
-    )
-    .write_object_end()
-  }
   // Account state and optional remote permission. Dev deliberately starts
   // signed out on each launch: its runtime directory is shared with the
   // shipped application, so it must not restore or overwrite that auth.json.
@@ -161,7 +137,6 @@ fn main {
   )
   let state = @api.ApiState(
     engine~,
-    codex~,
     runtime_dir?,
     executable~,
     auth~,
@@ -304,7 +279,7 @@ fn main {
   // directory starts here and nowhere earlier: the hook runs only in the
   // process that kept the launch, and before its window opens. A launch
   // handed to another host returns from `app.run()` without ever reaching
-  // it, so it neither spawns a Codex app-server or engine of its own, nor
+  // it, so it neither spawns an engine of its own, nor
   // registers with the relay under the running host's device identity.
   //
   // The actors run in Proton's application task group — they feed every

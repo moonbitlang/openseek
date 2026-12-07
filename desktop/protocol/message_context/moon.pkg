@@ -1,4 +1,4 @@
 import {
+  "moonbitlang/openseek_protocol" @wire,
   "openseek_desktop/protocol",
-  "moonbitlang/core/debug",
 }

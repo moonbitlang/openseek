@@ -10,12 +10,6 @@ pub(all) enum Language {
 }
 
 ///|
-pub extend Language with Eq::{equal, not_equal}
-
-///|
-pub extend Language with Debug::{to_repr}
-
-///|
 /// A host-owned language source. Share it between related viewers, or create
 /// separate sources for independent embeds. No process-wide language is used.
 struct Localization {

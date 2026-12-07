@@ -8,8 +8,6 @@ priv enum NoticeMessage {
   ArchiveFailure(String)
   DeleteFailure(String)
   ListSessions(String)
-  UpdateServer(String)
-  UpdateReply(String)
   LanguageStorageFailure(String)
   RenameFailure(ConversationRenameFailure)
   ReviewSelectionUnavailable
@@ -72,7 +70,7 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (SimplifiedChinese, ReviewSelectionUnavailable) =>
       "此选择所属的审阅已不可用。已保存的上下文保持不变。"
     (TraditionalChinese, ReviewSelectionUnavailable) =>
-      "此選取範圍所屬的審閱已無法使用。已儲存的內容脈絡保持不變。"
+      "此選取範圍所屬的審閱已無法使用。已儲存的上下文保持不變。"
     (Japanese, ReviewSelectionUnavailable) =>
       "この選択範囲のレビューは利用できなくなりました。保存済みのコンテキストは変更されていません。"
     (English, ReviewSelectionMismatch) =>
@@ -82,7 +80,7 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (SimplifiedChinese, ReviewSelectionMismatch) =>
       "这些已保存的更改已不匹配当前审阅，或被其筛选条件隐藏。已保存的上下文保持不变。"
     (TraditionalChinese, ReviewSelectionMismatch) =>
-      "這些已儲存的變更已不符合目前的審閱，或已被篩選條件隱藏。已儲存的內容脈絡保持不變。"
+      "這些已儲存的變更已不符合目前的審閱，或已被篩選條件隱藏。已儲存的上下文保持不變。"
     (Japanese, ReviewSelectionMismatch) =>
       "保存済みの変更は現在のレビューと一致しないか、フィルターで非表示になっています。保存済みのコンテキストは変更されていません。"
     (English, ReviewLoadFailed(detail)) =>
@@ -143,23 +141,5 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (TraditionalChinese, ListSessions(p0)) => "無法獲取會話列表：\{p0}"
     (Japanese, ListSessions(p0)) =>
       "セッション一覧を取得できません：\{p0}"
-    (English, UpdateServer(p0)) => "Could not reach the update server: \{p0}"
-    (Spanish, UpdateServer(p0)) =>
-      "No se pudo conectar con el servidor de actualizaciones: \{p0}"
-    (SimplifiedChinese, UpdateServer(p0)) =>
-      "无法连接更新服务器：\{p0}"
-    (TraditionalChinese, UpdateServer(p0)) =>
-      "無法連線更新伺服器：\{p0}"
-    (Japanese, UpdateServer(p0)) =>
-      "更新サーバーに接続できません：\{p0}"
-    (English, UpdateReply(p0)) => "The update server answered unusably: \{p0}"
-    (Spanish, UpdateReply(p0)) =>
-      "El servidor de actualizaciones devolvió una respuesta no válida: \{p0}"
-    (SimplifiedChinese, UpdateReply(p0)) =>
-      "更新服务器返回了无效响应：\{p0}"
-    (TraditionalChinese, UpdateReply(p0)) =>
-      "更新伺服器返回了無效響應：\{p0}"
-    (Japanese, UpdateReply(p0)) =>
-      "更新サーバーが無効な応答を返しました：\{p0}"
   }
 }

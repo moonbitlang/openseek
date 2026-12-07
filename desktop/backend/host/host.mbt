@@ -108,7 +108,7 @@ pub fn new_host_state(
   {
     engine,
     runtime_dir,
-    moon: MoonCliState(engine, runtime_dir?, source=resources.moonbit),
+    moon: @language.new_state(engine, runtime_dir?, source=resources.moonbit),
     updates: SelfUpdate(runtime_dir, executable, app_version~),
     resources,
     skills: BuiltinSkills(),
@@ -405,9 +405,3 @@ pub fn endpoints(
     Endpoint(@commands.host_reveal_path, payload => @opener.reveal_path(payload)),
   ]
 }
-
-///|
-pub extend HostError with Debug::{to_repr}
-
-///|
-pub extend PayloadError with Debug::{to_repr}

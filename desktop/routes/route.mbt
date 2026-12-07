@@ -83,10 +83,8 @@ pub fn parse(path : String) -> Result[Location, RouteError] {
     ["chat", "new"] => ChatNew
     ["chat", "session", id] => Session(id)
     ["chat", "draft", id] => ChatDraft(id)
-    ["codex"] => Codex
-    ["codex", "new"] => CodexNew
-    ["codex", "thread", id] => Thread(id)
-    ["codex", "draft", id] => CodexDraft(id)
+    // Legacy Codex URLs from older sessions fall back to Chat.
+    ["codex", ..] => Chat
     _ => return Err(InvalidRoute)
   }
   Ok({ device: Some(device), target, })
@@ -115,13 +113,6 @@ pub fn Location::path(self : Location) -> String? {
     ChatNew => "chat/new"
     Session(id) => "chat/session/\{@percent.encode(id)}"
     ChatDraft(id) => "chat/draft/\{@percent.encode(id)}"
-    Codex => "codex"
-    CodexNew => "codex/new"
-    Thread(id) => "codex/thread/\{@percent.encode(id)}"
-    CodexDraft(id) => "codex/draft/\{@percent.encode(id)}"
   }
   Some("/device/\{@percent.encode(device)}/\{suffix}")
 }
-
-///|
-pub extend RouteError with Eq::{equal, not_equal}

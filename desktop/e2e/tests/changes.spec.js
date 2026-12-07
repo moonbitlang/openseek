@@ -83,8 +83,8 @@ test('the changes card lists the checkout and what the agent attached, and remov
   await expect(rows.nth(1).getByText('#2119', { exact: true })).toBeVisible();
   await expect(rows.nth(1).getByText('Show session artifacts with the current checkout', { exact: true })).toBeVisible();
   await expect(rows.nth(1).getByRole('link')).toHaveAttribute('href', `${repo}/pull/2119`);
-  await expect(rows.nth(1).locator('.conv-changes-icon')).toHaveClass(/\bclosed\b/);
-  await expect(current.locator('.conv-changes-icon')).toHaveClass(/\bopen\b/);
+  await expect(rows.nth(1).getByRole('link')).toHaveAttribute('title', /\bClosed\b/);
+  await expect(current.getByRole('link')).toHaveAttribute('title', /\bOpen\b/);
   await expect(rows.nth(2).getByText('codex/session-artifacts-ui', { exact: true })).toBeVisible();
   await expect(rows.nth(2).getByRole('link')).toHaveAttribute('href', `${repo}/tree/codex/session-artifacts-ui`);
   expect(requests(app, 'session.artifacts_list').map(request => request.params)).toEqual([{ session: 'session-1' }]);
@@ -115,17 +115,10 @@ test('the changes card appears when the agent attaches something to a conversati
   await app.install();
   await app.goto();
   await app.openSession();
-  const composer = page.locator('.composer').first();
-  const before = await composer.boundingBox();
   const panel = await showOverview(page);
-  // An empty overview keeps the conversation's full width.
+  // Without a checkout or attachments there is no overview to show.
   await expect.poll(() => requests(app, 'session.artifacts_list').length).toBe(1);
   await expect(panel).toHaveCount(0);
-  await expect.poll(async () => (await composer.boundingBox()).width).toBeCloseTo(before.width);
-
-  await page.setViewportSize({ width: 390, height: 800 });
-  await expect(panel).toHaveCount(0);
-  await page.setViewportSize({ width: 1440, height: 900 });
 
   // The host announces a saved change; the page reads the list again.
   app.sessionArtifacts['session-1'] = [{ type: 'pull_request', url: `${repo}/pull/2030` }];
@@ -134,38 +127,12 @@ test('the changes card appears when the agent attaches something to a conversati
   // GitHub has nothing to say about it, so it reads as its address.
   await expect(card.getByText('#2030', { exact: true })).toBeVisible();
   await expect(card.getByText('moonbitlang/openseek', { exact: true })).toBeVisible();
-  await expect.poll(async () => (await composer.boundingBox()).width).toBeLessThan(before.width);
   expect(requests(app, 'session.artifacts_list')).toHaveLength(2);
-
-  await page.setViewportSize({ width: 390, height: 800 });
-  await expect(card).toBeVisible();
-  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Another session's change is not this card's business.
   app.notify('session.artifacts_changed', { session: 'another-session' });
   await page.waitForTimeout(200);
   expect(requests(app, 'session.artifacts_list')).toHaveLength(2);
-});
-
-test('a checkout without a pull request reads as its branch and local diff, marked when the count stopped short', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  app.gitBranch = {
-    branch: 'haoxiang/unpublished',
-    diffstat: { added: 42, removed: 3, files: 4, partial: true },
-  };
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const panel = await showOverview(page);
-  const current = changesCard(panel).locator('.conv-changes-row').first();
-  await expect(current.getByText('haoxiang/unpublished', { exact: true })).toBeVisible();
-  await expect(current.getByText('+42', { exact: true })).toBeVisible();
-  await expect(current.getByText('−3', { exact: true })).toBeVisible();
-  // Untracked files past the host's limits were not counted: the totals are a
-  // floor, and the row says so instead of presenting them as the whole size.
-  await expect(current.locator('.conv-changes-diff')).toHaveAttribute('title', 'Some untracked files were not counted');
-  await expect(current.getByRole('link')).toHaveCount(0);
 });
 
 test('merged attached pull requests fold into one row that unfolds them', async ({ page }) => {

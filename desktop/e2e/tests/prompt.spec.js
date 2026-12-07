@@ -49,7 +49,7 @@ async function send(page, app, text) {
   return requests().at(-1).params;
 }
 
-test('custom prompt persists and both sources send complete system prompts', async ({ page }) => {
+test('custom prompt persists, reaches native /goal, and can be cleared in Settings', async ({ page }) => {
   const app = new PromptHarness(page);
   await app.install();
   await app.goto();
@@ -84,40 +84,11 @@ test('custom prompt persists and both sources send complete system prompts', asy
   await expect(editor).toHaveValue('Saved by another client');
   await newChat(page);
   expect((await send(page, app, 'Use the shared host setting')).system_prompt.endsWith('\n\nSaved by another client')).toBe(true);
-});
 
-test('the host custom prompt can be cleared in narrow dark Settings', async ({ page }) => {
-  const app = new PromptHarness(page);
-  app.hostSettings.prompt_source = 'custom';
-  app.hostSettings.custom_prompt = 'Text to clear';
-  await app.install();
-  await app.goto();
-  const control = await settings(page);
-  await expect(control).toContainText('Custom prompt');
-  const editor = page.getByRole('textbox', { name: 'Custom prompt', exact: true });
-  await expect(editor).toHaveValue('Text to clear');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await expect.poll(() => page.locator('.app > aside').evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(0);
-  await saveCustom(page, app, '');
-  const bounds = await editor.boundingBox();
-  expect(bounds.x).toBeGreaterThanOrEqual(0);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await newChat(page);
-  const complete = (await send(page, app, 'Create without additional instructions')).system_prompt;
-  expect(typeof complete).toBe('string');
-  expect(complete.length).toBeGreaterThan(0);
-});
-
-test('the first native goal carries the same custom prompt as a first message', async ({ page }) => {
-  const app = new PromptHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  await choose(page, 'Custom prompt');
-  const custom = '  Goal instructions\n中文\n';
-  await saveCustom(page, app, custom);
+  // The first native goal carries the same custom prompt as a first message.
+  await settings(page);
+  const goalCustom = '  Goal instructions\n中文\n';
+  await saveCustom(page, app, goalCustom);
   await newChat(page);
   const task = page.locator('#task');
   await task.fill('/goal');
@@ -127,9 +98,18 @@ test('the first native goal carries the same custom prompt as a first message', 
   await task.fill('Complete the requested work');
   await expect(page.locator('#goal-set')).toBeVisible();
   await page.locator('#goal-set').click();
-  const requests = () => app.requests.filter(request => request.method === 'agent.command');
-  await expect.poll(() => requests().length).toBe(1);
-  const complete = requests()[0].params.system_prompt;
-  expect(complete).not.toBe(custom);
-  expect(complete.endsWith('\n\n' + custom)).toBe(true);
+  const goalRequests = () => app.requests.filter(request => request.method === 'agent.command');
+  await expect.poll(() => goalRequests().length).toBe(1);
+  const goalPrompt = goalRequests()[0].params.system_prompt;
+  expect(goalPrompt).not.toBe(goalCustom);
+  expect(goalPrompt.endsWith('\n\n' + goalCustom)).toBe(true);
+
+  const control = await settings(page);
+  await expect(control).toContainText('Custom prompt');
+  await expect(editor).toHaveValue(goalCustom);
+  await saveCustom(page, app, '');
+  await newChat(page);
+  const cleared = (await send(page, app, 'Create without additional instructions')).system_prompt;
+  expect(typeof cleared).toBe('string');
+  expect(cleared.length).toBeGreaterThan(0);
 });

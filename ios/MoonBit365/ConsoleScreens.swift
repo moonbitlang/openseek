@@ -20,11 +20,11 @@ struct WelcomeScreen: View {
                         Button { signIn(.email) } label: {
                             Text("Continue with email").frame(maxWidth: .infinity, minHeight: 36)
                         }
-                        .loginButton(prominent: true).accessibilityIdentifier("welcome.email")
+                        .consoleButton(prominent: true).accessibilityIdentifier("welcome.email")
                         Button { signIn(.github) } label: {
                             Text("Continue with GitHub").frame(maxWidth: .infinity, minHeight: 36)
                         }
-                        .loginButton(prominent: false).accessibilityIdentifier("welcome.github")
+                        .consoleButton(prominent: false).accessibilityIdentifier("welcome.github")
                     }
                     .controlSize(.large).font(.headline)
                 }
@@ -105,135 +105,159 @@ struct ConsoleNavigator: View {
     @ObservedObject var model: NavigationModel
     let perform: (String, String?) -> Void
     let openWorkspaces: () -> Void
-    let close: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var query = ""
-    @FocusState private var searching: Bool
+    @State private var showsSearch = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ViewThatFits(in: .horizontal) {
-                    Text(verbatim: "MoonBit 365").font(.headline).fixedSize()
-                    Image("WelcomeMark").resizable().frame(width: 24, height: 24)
-                        .clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityLabel("MoonBit 365")
-                }.accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                Button(action: close) {
-                    Image(systemName: "sidebar.left").frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .consoleGlass(in: Circle(), interactive: true)
-                .accessibilityLabel("Close sidebar").accessibilityIdentifier("navigation.close")
-            }
-            .padding(.leading, 12).padding(.trailing, 2)
-
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search", text: $query)
-                    .accessibilityLabel("Search recent chats")
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .focused($searching).submitLabel(.search).onSubmit { searching = false }
-                    .accessibilityIdentifier("navigation.search")
-                if !query.isEmpty {
-                    Button { query = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(minWidth: 44, minHeight: 44)
-                    }
-                        .accessibilityLabel("Clear search")
-                }
-            }
-            .padding(.leading, 9).padding(.trailing, query.isEmpty ? 8 : 0).frame(minHeight: 44)
-            .consoleGlass(in: Capsule())
-            .padding(.horizontal, 8).padding(.vertical, 6)
-
+            header.padding(.top, 4).padding(.bottom, 8)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    if query.isEmpty {
-                        Button { perform("newCloud", nil) } label: { actionLabel("New chat", icon: "square.and.pencil") }
-                            .disabled(!model.catalog.canCreate).accessibilityHint("Start a cloud conversation").accessibilityIdentifier("navigation.newCloud")
-                        Button { perform("importCloud", nil) } label: {
-                            actionLabel("Import conversation", icon: "square.and.arrow.down")
-                        }
-                        .disabled(!model.catalog.canImport).accessibilityHint("Import into Cloud chats")
-                        .accessibilityIdentifier("navigation.importCloud")
-                        Button(action: openWorkspaces) {
-                            HStack {
-                                actionLabel("Workspaces", icon: "folder")
-                                Image(systemName: "chevron.right").font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary).padding(.trailing, 7).accessibilityHidden(true)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityIdentifier("navigation.workspaces")
-                        ForEach(model.catalog.tools.filter { $0.id != "settings" }) { tool in
-                            Button { perform("tool", tool.id) } label: {
-                                HStack(spacing: 7) {
-                                    Image(systemName: tool.symbol).frame(width: 18)
-                                    Text(verbatim: tool.title)
-                                }.padding(.horizontal, 7).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }.disabled(!tool.enabled).accessibilityIdentifier("navigation." + tool.id)
-                        }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if !showsSearch {
+                        shortcuts
+                        Divider().padding(.horizontal, 16).padding(.vertical, 12)
                     }
-                    Text("Recent chats").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                        .padding(.top, 17).padding(.bottom, 4).padding(.horizontal, 11)
+                    Text("Recent chats").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 16).padding(.vertical, 6)
                         .accessibilityAddTraits(.isHeader)
                     let recent = model.catalog.chats.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
-                    chatRows(recent, identifier: "navigation.recentChat")
+                    ForEach(recent) { chat in
+                        Button { perform("chat", chat.id) } label: {
+                            Text(verbatim: chat.title)
+                                .font(.body.weight(chat.current ? .medium : .regular))
+                                .lineLimit(1).truncationMode(.tail)
+                                .padding(.horizontal, 16).padding(.vertical, 6)
+                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                                .background(chat.current ? Color(uiColor: .tertiarySystemFill) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 14))
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityAddTraits(chat.current ? .isSelected : [])
+                        .accessibilityIdentifier("navigation.recentChat")
+                    }
                     if !model.catalog.notice.isEmpty {
-                        Text(verbatim: model.catalog.notice).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 11)
-                        if model.catalog.canRetry { Button("Retry") { perform("retry", nil) }.padding(11) }
+                        Text(verbatim: model.catalog.notice).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 16)
+                        if model.catalog.canRetry { Button("Retry") { perform("retry", nil) }.padding(.horizontal, 16).frame(minHeight: 44) }
                     } else if recent.isEmpty {
-                        note(query.isEmpty ? "No cloud conversations yet." : "No matching conversations.")
+                        Text(query.isEmpty ? "No cloud conversations yet." : "No matching conversations.")
+                            .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 8)
                     }
                 }
-                .padding(.horizontal, 4).padding(.bottom, 12)
+                .padding(.horizontal, 16).padding(.bottom, 12)
             }
             .scrollDismissesKeyboard(.interactively)
-
-            HStack(spacing: 4) {
-                if !model.catalog.account.isEmpty {
-                    AccountAvatar(name: model.catalog.account, url: model.catalog.avatar)
-                    Text(verbatim: model.catalog.account).font(.subheadline.weight(.semibold))
-                        .lineLimit(1).truncationMode(.tail)
-                        .accessibilityIdentifier("navigation.account")
-                }
-                Spacer(minLength: 0)
-                if let settings = model.catalog.tools.first(where: { $0.id == "settings" }) {
-                    Button { perform("tool", settings.id) } label: {
-                        Image(systemName: "gearshape").frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .disabled(!settings.enabled).accessibilityLabel(Text(verbatim: settings.title))
-                    .accessibilityIdentifier("navigation.settings")
+            .mask {
+                VStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 12)
                 }
             }
-            .padding(.leading, 7).padding(.trailing, 2)
-            .consoleGlass(in: Capsule())
-            .padding(.horizontal, 6).padding(.vertical, 5)
+            .id(showsSearch)
+            if !showsSearch { footer }
         }
         .foregroundStyle(.primary).buttonStyle(.plain)
     }
 
-    private func actionLabel(_ title: LocalizedStringKey, icon: String) -> some View {
-        HStack(spacing: 7) {
-            Image(systemName: icon).frame(width: 18)
-            Text(title).fontWeight(.medium)
-        }.padding(.horizontal, 7).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-    }
-
-    private func note(_ text: LocalizedStringKey) -> some View {
-        Text(text).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 11).padding(.vertical, 6)
-    }
-
-    private func chatRows(_ chats: [ConsoleCatalog.Chat], identifier: String) -> some View {
-        ForEach(chats) { chat in
-            Button { perform("chat", chat.id) } label: {
-                Text(verbatim: chat.title).lineLimit(2).multilineTextAlignment(.leading)
-                    .padding(.horizontal, 11).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .background(chat.current ? Color(uiColor: .secondarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                    .contentShape(Rectangle())
-            }
-            .accessibilityAddTraits(chat.current ? .isSelected : [])
-            .accessibilityIdentifier(identifier)
+    @ViewBuilder private var header: some View {
+        if showsSearch {
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
+                    TextField("Search", text: $query)
+                        .accessibilityLabel("Search recent chats").accessibilityIdentifier("navigation.search")
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .focused($searchFocused).submitLabel(.search).onSubmit { searchFocused = false }
+                        .onAppear { searchFocused = true }
+                    if !query.isEmpty {
+                        Button { query = ""; searchFocused = true } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 44, height: 44)
+                        }.accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.leading, 14).padding(.trailing, query.isEmpty ? 12 : 0)
+                .frame(minHeight: 44).consoleGlass(in: Capsule())
+                Button { searchFocused = false; query = ""; showsSearch = false } label: {
+                    Label("Done", systemImage: "checkmark").labelStyle(.iconOnly)
+                        .font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .frame(width: 44, height: 44).contentShape(Circle())
+                }
+                .consoleGlass(in: Circle(), interactive: true).accessibilityIdentifier("navigation.endSearch")
+            }.padding(.horizontal, 16)
+        } else {
+            HStack {
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: "MoonBit 365").font(.title2.weight(.semibold)).fixedSize()
+                    Image("WelcomeMark").resizable().frame(width: 32, height: 32)
+                        .clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityLabel("MoonBit 365")
+                }.accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button { showsSearch = true } label: {
+                    Image(systemName: "magnifyingglass").font(.title3.weight(.medium))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 44, height: 44).contentShape(Circle())
+                }
+                .consoleGlass(in: Circle(), interactive: true)
+                .accessibilityLabel("Search recent chats").accessibilityIdentifier("navigation.openSearch")
+            }.padding(.leading, 32).padding(.trailing, 24)
         }
+    }
+
+    @ViewBuilder private var shortcuts: some View {
+        Button { perform("importCloud", nil) } label: {
+            shortcutLabel(Text("Import conversation"), icon: "square.and.arrow.down")
+        }
+        .disabled(!model.catalog.canImport).accessibilityHint("Import into Cloud chats")
+        .accessibilityIdentifier("navigation.importCloud")
+        Button(action: openWorkspaces) { shortcutLabel(Text("Workspaces"), icon: "folder") }
+            .accessibilityIdentifier("navigation.workspaces")
+        ForEach(model.catalog.tools.filter { $0.id != "settings" }) { tool in
+            Button { perform("tool", tool.id) } label: {
+                shortcutLabel(Text(verbatim: tool.title), icon: tool.symbol)
+            }.disabled(!tool.enabled).accessibilityIdentifier("navigation." + tool.id)
+        }
+    }
+
+    private func shortcutLabel(_ title: Text, icon: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.title3.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 24).accessibilityHidden(true)
+            title.font(.body.weight(.medium))
+        }
+        .padding(.horizontal, 16).padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var footer: some View {
+        HStack(spacing: 12) {
+            Button { perform("newCloud", nil) } label: {
+                Label("New chat", systemImage: "square.and.pencil").font(.headline)
+                    .foregroundStyle(.white)
+            }
+            .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.indigo)
+            .disabled(!model.catalog.canCreate).accessibilityHint("Start a cloud conversation")
+            .accessibilityIdentifier("navigation.newCloud")
+            Spacer(minLength: 0)
+            if let settings = model.catalog.tools.first(where: { $0.id == "settings" }) {
+                Button { perform("tool", settings.id) } label: {
+                    Group {
+                        if model.catalog.account.isEmpty { Image(systemName: "gearshape").font(.title3) }
+                        else { AccountAvatar(name: model.catalog.account, url: model.catalog.avatar) }
+                    }.frame(width: 48, height: 48).contentShape(Circle())
+                }
+                .consoleGlass(in: Circle(), interactive: true).disabled(!settings.enabled)
+                .accessibilityLabel(Text(verbatim: settings.title)).accessibilityValue(Text(verbatim: model.catalog.account))
+                .accessibilityIdentifier("navigation.settings")
+            } else if !model.catalog.account.isEmpty {
+                Text(verbatim: model.catalog.account).font(.subheadline.weight(.medium)).lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 24).padding(.vertical, 8)
     }
 }
 

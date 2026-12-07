@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/openai_oauth",
 }
 
 // Values
@@ -31,9 +32,6 @@ pub(all) suberror FileUploadError {
   InvalidExpiresAt(Double)
   MissingExpiresAt
 }
-pub fn FileUploadError::equal(Self, Self) -> Bool
-pub fn FileUploadError::not_equal(Self, Self) -> Bool
-pub fn FileUploadError::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror HttpError {
@@ -44,21 +42,27 @@ pub(all) suberror HttpError {
 pub(all) suberror ImageRequestError {
   UnsupportedProvider
 }
-pub fn ImageRequestError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
+#derive(@debug.Debug)
+pub(all) enum AuthSource {
+  StaticApiKey(String)
+  OpenAIOAuth(store_path~ : String, config~ : @openai_oauth.Config, supports_images~ : Bool?)
+}
+
 #derive(@debug.Debug)
 pub struct Client {
   model : @deepseek.Model
   api_url : String
   thinking : @deepseek.ThinkingMode
+  reasoning_effort : String?
   retry_attempts : Int32
   retry_backoff_ms : Int32
   idle_timeout_ms : Int32
   telemetry_headers : Map[@http.CaseInsensitiveString, String]
   // private fields
 }
-pub fn Client::Client(api_key~ : String, model? : @deepseek.Model, api_url? : String, thinking? : @deepseek.ThinkingMode, retry_attempts? : Int32, retry_backoff_ms? : Int32, idle_timeout_ms? : Int32, telemetry_headers? : Map[@http.CaseInsensitiveString, String]) -> Self
+pub fn Client::Client(api_key? : String, auth? : AuthSource, model? : @deepseek.Model, api_url? : String, thinking? : @deepseek.ThinkingMode, reasoning_effort? : String, retry_attempts? : Int32, retry_backoff_ms? : Int32, idle_timeout_ms? : Int32, telemetry_headers? : Map[@http.CaseInsensitiveString, String]) -> Self
 pub async fn Client::chat(Self, Array[@deepseek.ChatMessage], tools? : Array[@deepseek.ToolDefinition], response_format? : @deepseek.ResponseFormat, max_tokens? : Int32, stream? : StreamHandler) -> @deepseek.ChatResponse
 pub fn Client::context_window(Self) -> Int32
 pub fn Client::supports_image_input(Self) -> Bool
@@ -75,7 +79,6 @@ pub struct UploadedFile {
   filename : String
   expires_at : Int64?
 }
-pub fn UploadedFile::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

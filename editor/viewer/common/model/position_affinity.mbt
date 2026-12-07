@@ -16,9 +16,3 @@ pub(all) enum PositionAffinity {
   /// it.
   RightOfInjectedText
 }
-
-///|
-pub extend PositionAffinity with Debug::{to_repr}
-
-///|
-pub extend PositionAffinity with Eq::{equal, not_equal}

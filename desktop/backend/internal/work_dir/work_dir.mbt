@@ -2,8 +2,8 @@
 // runs in.
 
 ///|
-/// Exact session-to-directory bindings learned from a host-owned source such
-/// as Codex app-server. Unlike the persisted OpenSeek workspace registry,
+/// Exact session-to-directory bindings learned from a host-owned source.
+/// Unlike the persisted OpenSeek workspace registry,
 /// these grants live only for this process and authorize only one session id;
 /// a web client cannot turn an arbitrary workspace hint into filesystem access.
 priv struct HostWorkspaceAuthorizations {
@@ -178,7 +178,7 @@ pub async fn resolve_in_workspace(
       // A session bound to a worktree still roots in that checkout.
       @worktree.tree_dir(dir, session).map(root => root.to_path())
     } else {
-      // Codex can supply an exact process-local cwd authorized by app-server.
+      // Process-local cwd authorized by a host-owned subsystem.
       host_workspace_authorizations.resolve(session, workspace)
     }
   } else {

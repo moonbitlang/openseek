@@ -6,6 +6,8 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/transcript",
+  "openseek_desktop/protocol",
 }
 
 // Values
@@ -20,6 +22,8 @@ pub fn entry(Array[Run], Entry) -> Array[Run]
 pub fn opened(Array[Run], id~ : String, session~ : String, first_child~ : Int32, child_count~ : Int32) -> Array[Run]
 
 pub fn panel(locale? : @i18n.Locale, Array[Run], Actions) -> @html.Html
+
+pub fn script_runs(String, Array[@transcript.TranscriptItem], Array[@protocol.JobView]) -> Array[Run]
 
 // Errors
 
@@ -45,9 +49,6 @@ pub(all) struct Entry {
   started_at : Double?
   finished_at : Double?
 }
-pub fn Entry::equal(Self, Self) -> Bool
-pub fn Entry::not_equal(Self, Self) -> Bool
-pub fn Entry::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct Row {
@@ -64,13 +65,12 @@ pub struct Row {
   started_at : Double?
   finished_at : Double?
 }
-pub fn Row::equal(Self, Self) -> Bool
-pub fn Row::not_equal(Self, Self) -> Bool
-pub fn Row::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct Run {
   id : String
+  title : String?
+  parent_running : Bool
   session : String
   first_child : Int32
   child_count : Int32
@@ -78,11 +78,8 @@ pub struct Run {
   rows : Array[Row]
 }
 pub fn Run::cost_usd(Self) -> Double?
-pub fn Run::equal(Self, Self) -> Bool
-pub fn Run::not_equal(Self, Self) -> Bool
 pub fn Run::ordered_rows(Self) -> Array[Row]
 pub fn Run::running(Self) -> Int32
-pub fn Run::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

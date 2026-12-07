@@ -1,26 +1,30 @@
-/* Development entrypoint for the application stylesheet.
- *
- * The verified standalone esbuild follows these imports into packaged
- * app.css; development serves them in place so CSS edits need only a refresh.
- */
-@import url('https://fonts.googleapis.com/css2?family=Google+Sans:wght@400..700&family=Noto+Sans+SC:wght@400..700&display=swap');
 @import url("./styles/palette-light.css");
 @import url("./styles/palette-dark.css");
 @import url("./styles/tokens.css");
 @import url("./styles/base.css");
-@import url("./styles/ssh.css");
+@import url("./styles/katex-tune.css");
+
+/* Shared UI primitives (@rui + desktop/frontend/ui) */
 @import url("./styles/rui.css");
+@import url("./styles/buttons.css");
+@import url("./styles/menu.css");
+@import url("./styles/select.css");
+@import url("./styles/forms.css");
+@import url("./styles/dialog.css");
+
+/* Feature surfaces */
+@import url("./styles/ssh.css");
 @import url("./styles/terminal.css");
 @import url("./styles/file_panel.css");
+@import url("./styles/review.css");
+@import url("./styles/workspace_search.css");
+@import url("./styles/github.css");
+@import url("./styles/background_jobs.css");
 @import url("./styles/sidebar.css");
 @import url("./styles/main_header.css");
 @import url("./styles/conversation_overview.css");
 @import url("./styles/transcript.css");
 @import url("./styles/composer.css");
-@import url("./styles/codex.css");
-@import url("./styles/dialog.css");
-@import url("./styles/forms.css");
-@import url("./styles/buttons.css");
 @import url("./styles/pages.css");
 @import url("./styles/overlays.css");
 @import url("./styles/composer_context.css");

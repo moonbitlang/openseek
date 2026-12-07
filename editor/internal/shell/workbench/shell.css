@@ -92,10 +92,9 @@ body {
   gap: 8px;
 }
 
-.topbar-action {
+.shell-action {
   width: 22px;
   height: 22px;
-  flex: 0 0 22px;
   display: inline-grid;
   place-items: center;
   padding: 0;
@@ -106,13 +105,17 @@ body {
   cursor: pointer;
 }
 
-.topbar-action:hover {
+.shell-action:hover {
   background: var(--vscode-list-hoverBackground);
 }
 
-.topbar-action:focus-visible {
+.shell-action:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: -1px;
+}
+
+.topbar-action {
+  flex: 0 0 22px;
 }
 
 .source-title strong {

@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/core/async/process" @child,
+}
+
+supported_targets = "+native+wasm"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/async/process" ],
+)

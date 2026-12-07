@@ -5,7 +5,12 @@ on:
     paths:
       - "desktop/.moonbit-version"
       - "tools_sdk/**"
+      - ".github/actions/setup-moonbit/**"
       - ".github/workflows/tools-sdk.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -14,14 +19,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
-      - name: Install MoonBit
-        run: |
-          version="$(cat "$GITHUB_WORKSPACE/desktop/.moonbit-version")"
-          test -n "$version"
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-      - run: moon update
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up MoonBit
+        uses: ./.github/actions/setup-moonbit
       - run: moon -C tools_sdk check --target native --deny-warn
       - run: moon -C tools_sdk test --target native
       - run: moon -C tools_sdk test --target wasm

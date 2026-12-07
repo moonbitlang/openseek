@@ -9,13 +9,12 @@
 ///|
 /// One registry row of `worktree.list` / `worktree.changed`, reduced to
 /// what the sidebar and file root projection read: the name (the glyph's
-/// tooltip), the OpenSeek conversations bound to it or its Codex owner, its
-/// concrete checkout path, and whether that checkout still exists on disk.
+/// tooltip), the OpenSeek conversations bound to it, its concrete checkout
+/// path, and whether that checkout still exists on disk.
 #derive(Eq)
 priv struct WorktreeRow {
   name : String
   sessions : Array[String]
-  codex_thread : String?
   // The host's concrete checkout root, already bound to its device channel.
   path : @common.Uri?
   present : Bool
@@ -132,11 +131,7 @@ fn start_in_new_worktree(
           let result : @protocol.WorktreeCreateResult = @interop.bridge_request(
             channel,
             @commands.worktree_create,
-            {
-              workspace: workspace.path,
-              session: Some(session),
-              codex_thread: None,
-            },
+            { workspace: workspace.path, session, },
           ) catch {
             _ => {
               // Nothing started: reject the submission so the draft restores.
@@ -147,15 +142,15 @@ fn start_in_new_worktree(
                     submission_id~,
                     message=match locale {
                       SimplifiedChinese =>
-                        "桌面主机未响应，无法创建工作树。请重试，或将此对话切换为本地模式。"
+                        "主机无响应，无法创建工作树。请重试或切回本地。"
                       TraditionalChinese =>
-                        "桌面主機未響應，無法建立工作樹。請重試，或將此對話切換為本地模式。"
+                        "主機無回應，無法建立工作樹。請重試或切回本地。"
                       Japanese =>
-                        "デスクトップホストが応答しないため、ワークツリーを作成できません。再試行するか、このチャットをローカルに切り替えてください。"
+                        "ホスト無応答のためワークツリーを作成できません。再試行するかローカルへ切替えてください。"
                       English =>
-                        "Couldn’t create the worktree because the desktop host did not respond. Retry, or switch this chat to Local."
+                        "Host unresponsive; worktree not created. Retry or switch to Local."
                       Spanish =>
-                        "No se pudo crear el worktree porque el host de escritorio no respondió. Reintenta o cambia esta conversación al modo Local."
+                        "El host no respondió; no se creó el worktree. Reintenta o cambia a Local."
                     },
                   ),
                 ),
@@ -172,10 +167,10 @@ fn start_in_new_worktree(
                     session~,
                     submission_id~,
                     message=(match locale {
-                        SimplifiedChinese => "无法创建工作树。"
-                        TraditionalChinese => "無法建立工作樹。"
+                        SimplifiedChinese => "无法创建工作树："
+                        TraditionalChinese => "無法建立工作樹："
                         Japanese =>
-                          "ワークツリーを作成できません。"
+                          "ワークツリーを作成できません："
                         English => "Couldn’t create the worktree. "
                         Spanish => "No se pudo crear el worktree. "
                       }) +
@@ -196,15 +191,15 @@ fn start_in_new_worktree(
                   submission_id~,
                   message=match locale {
                     SimplifiedChinese =>
-                      "主机返回了不完整的响应，无法创建工作树。请重试，或将此对话切换为本地模式。"
+                      "主机响应不完整，无法创建工作树。请重试或切回本地。"
                     TraditionalChinese =>
-                      "主機返回了不完整的響應，無法建立工作樹。請重試，或將此對話切換為本地模式。"
+                      "主機回覆不完整，無法建立工作樹。請重試或切回本地。"
                     Japanese =>
-                      "ホストからの応答が不完全なため、ワークツリーを作成できません。再試行するか、このチャットをローカルに切り替えてください。"
+                      "ホスト応答が不完全なためワークツリーを作成できません。再試行するかローカルへ切替えてください。"
                     English =>
-                      "Couldn’t create the worktree because the host returned an incomplete reply. Retry, or switch this chat to Local."
+                      "Incomplete host reply; worktree not created. Retry or switch to Local."
                     Spanish =>
-                      "No se pudo crear el worktree porque el host devolvió una respuesta incompleta. Reintenta o cambia esta conversación al modo Local."
+                      "Respuesta incompleta del host; no se creó el worktree. Reintenta o cambia a Local."
                   },
                 ),
               ),
@@ -290,11 +285,7 @@ fn send_command_in_new_worktree(
           let result : @protocol.WorktreeCreateResult = @interop.bridge_request(
             channel,
             @commands.worktree_create,
-            {
-              workspace: workspace.path,
-              session: Some(session),
-              codex_thread: None,
-            },
+            { workspace: workspace.path, session, },
           ) catch {
             _ => {
               // The goal itself definitely never went out, so its draft comes
@@ -314,15 +305,15 @@ fn send_command_in_new_worktree(
                     message=Some(
                       match locale {
                         SimplifiedChinese =>
-                          "桌面主机未响应，无法确认工作树是否已创建。此对话可能已绑定到新工作树；目标尚未发送。"
+                          "主机无响应，工作树创建未确认（可能已绑定）；目标未发送。"
                         TraditionalChinese =>
-                          "桌面主機未響應，無法確認工作樹是否已建立。此對話可能已繫結到新工作樹；目標尚未傳送。"
+                          "主機無回應，工作樹建立未確認（可能已繫結）；目標未傳送。"
                         Japanese =>
-                          "デスクトップホストが応答しないため、ワークツリーの作成を確認できません。このチャットはすでに新しいワークツリーに関連付けられている可能性があります。目標は送信されていません。"
+                          "ホスト無応答のためワークツリー作成を確認できません（関連付け済みの可能性あり）。目標は未送信です。"
                         English =>
-                          "Couldn’t confirm worktree creation because the desktop host did not respond. This chat may already be bound to the new worktree; the goal was not sent."
+                          "Host unresponsive; worktree unconfirmed (may already be bound). Goal not sent."
                         Spanish =>
-                          "No se pudo confirmar la creación del worktree porque el host de escritorio no respondió. Es posible que esta conversación ya esté asociada al nuevo worktree; el objetivo no se envió."
+                          "El host no respondió; worktree sin confirmar (pudo asociarse). Objetivo no enviado."
                       },
                     ),
                   ),
@@ -343,10 +334,10 @@ fn send_command_in_new_worktree(
                     delivery=@engine_session.Rejected,
                     message=Some(
                       (match locale {
-                        SimplifiedChinese => "无法创建工作树。"
-                        TraditionalChinese => "無法建立工作樹。"
+                        SimplifiedChinese => "无法创建工作树："
+                        TraditionalChinese => "無法建立工作樹："
                         Japanese =>
-                          "ワークツリーを作成できません。"
+                          "ワークツリーを作成できません："
                         English => "Couldn’t create the worktree. "
                         Spanish => "No se pudo crear el worktree. "
                       }) +
@@ -369,15 +360,15 @@ fn send_command_in_new_worktree(
                   message=Some(
                     match locale {
                       SimplifiedChinese =>
-                        "主机返回了不完整的响应，无法创建工作树。目标尚未发送。"
+                        "主机响应不完整，无法创建工作树；目标未发送。"
                       TraditionalChinese =>
-                        "主機返回了不完整的響應，無法建立工作樹。目標尚未傳送。"
+                        "主機回覆不完整，無法建立工作樹；目標未傳送。"
                       Japanese =>
-                        "ホストからの応答が不完全なため、ワークツリーを作成できません。目標は送信されていません。"
+                        "ホスト応答が不完全なためワークツリーを作成できません。目標は未送信です。"
                       English =>
-                        "Couldn’t create the worktree because the host returned an incomplete reply. The goal was not sent."
+                        "Incomplete host reply; worktree not created. Goal not sent."
                       Spanish =>
-                        "No se pudo crear el worktree porque el host devolvió una respuesta incompleta. El objetivo no se envió."
+                        "Respuesta incompleta del host; no se creó el worktree. Objetivo no enviado."
                     },
                   ),
                 ),
@@ -435,8 +426,7 @@ fn run_shell_in_new_worktree(
           match
             @interop.bridge_request(channel, @commands.worktree_create, {
               workspace: workspace.path,
-              session: Some(session),
-              codex_thread: None,
+              session,
             }) {
             @protocol.WorktreeCreatedReply(reply) if !reply.name.is_empty() =>
               Ok(reply.name)
@@ -497,7 +487,7 @@ fn repair_worktree_cmd(
       let result : @protocol.WorktreeCreateResult = @interop.bridge_request(
         channel,
         @commands.worktree_create,
-        { workspace, session: Some(session), codex_thread: None, },
+        { workspace, session, },
       ) catch {
         _ => {
           scheduler.add(
@@ -505,15 +495,15 @@ fn repair_worktree_cmd(
               WorktreeFailed(
                 match locale {
                   SimplifiedChinese =>
-                    "桌面主机未响应，无法修复工作树。请重试，或归档此对话。"
+                    "主机无响应，无法修复工作树。请重试或归档对话。"
                   TraditionalChinese =>
-                    "桌面主機未響應，無法修復工作樹。請重試，或歸檔此對話。"
+                    "主機無回應，無法修復工作樹。請重試或歸檔對話。"
                   Japanese =>
-                    "デスクトップホストが応答しないため、ワークツリーを修復できません。再試行するか、このチャットをアーカイブしてください。"
+                    "ホスト無応答のためワークツリーを修復できません。再試行するかチャットをアーカイブしてください。"
                   English =>
-                    "Couldn’t repair the worktree because the desktop host did not respond. Retry, or archive this chat."
+                    "Host unresponsive; worktree not repaired. Retry or archive chat."
                   Spanish =>
-                    "No se pudo reparar el worktree porque el host de escritorio no respondió. Reintenta o archiva esta conversación."
+                    "El host no respondió; no se reparó el worktree. Reintenta o archiva el chat."
                 },
               ),
             ),
@@ -526,9 +516,9 @@ fn repair_worktree_cmd(
           dispatch(
             WorktreeFailed(
               (match locale {
-                SimplifiedChinese => "无法修复工作树。"
-                TraditionalChinese => "無法修復工作樹。"
-                Japanese => "ワークツリーを修復できません。"
+                SimplifiedChinese => "无法修复工作树："
+                TraditionalChinese => "無法修復工作樹："
+                Japanese => "ワークツリーを修復できません："
                 English => "Couldn’t repair the worktree. "
                 Spanish => "No se pudo reparar el worktree. "
               }) +
@@ -556,7 +546,6 @@ fn worktree_rows(
         name: info.name,
         sessions: info.sessions.filter(id => !id.is_empty()),
         path: @resource.of_path(channel, info.path),
-        codex_thread: info.codex_thread.filter(id => !id.is_empty()),
         present: info.present,
       }
     }
@@ -782,15 +771,7 @@ fn Model::worktree_control(
 
 ///|
 fn test_worktree_rows() -> Array[WorktreeRow] {
-  [
-    {
-      name: "wt",
-      sessions: ["desktop-wt"],
-      codex_thread: None,
-      path: None,
-      present: true,
-    },
-  ]
+  [{ name: "wt", sessions: ["desktop-wt"], path: None, present: true, }]
 }
 
 ///|
@@ -843,16 +824,25 @@ test "the launch mode toggles only before the conversation begins" {
     ..test_conversation(),
     workspace: Project(root=workspace),
   })
-  let (_, on) = update(dispatch, ToggleWorktreeMode, model)
+  let toggle = fn(m : Model) {
+    update(
+      dispatch,
+      ComposerAction(
+        @composer.WorktreeModeToggled(identity=m.composer_input().identity),
+      ),
+      m,
+    )
+  }
+  let (_, on) = toggle(model)
   assert_true(on.active().worktree_mode)
   // The chip decides only this conversation. The workspace's own default
   // for future chats is a durable setting edited on its settings page, and
   // the chip must not silently rewrite it.
   assert_true(on.dev().workspace_settings.is_empty())
   // Replaying the same event from the same model is pure.
-  let (_, replayed) = update(dispatch, ToggleWorktreeMode, model)
+  let (_, replayed) = toggle(model)
   assert_true(replayed.active().worktree_mode)
-  let (_, off) = update(dispatch, ToggleWorktreeMode, on)
+  let (_, off) = toggle(on)
   assert_false(off.active().worktree_mode)
   // A begun conversation keeps its environment; the toggle is inert.
   let begun = test_model().replace_conversation({
@@ -862,14 +852,14 @@ test "the launch mode toggles only before the conversation begins" {
       { kind: User(content=Content([Text("hi")])), ts: None, sequence: None, },
     ],
   })
-  let (_, still) = update(dispatch, ToggleWorktreeMode, begun)
+  let (_, still) = toggle(begun)
   assert_false(still.active().worktree_mode)
   // A conversation already bound to a worktree has nothing left to choose.
   let bound = test_model().replace_conversation({
     ..test_conversation(),
     workspace: Worktree(project=workspace, name="wt"),
   })
-  let (_, still_bound) = update(dispatch, ToggleWorktreeMode, bound)
+  let (_, still_bound) = toggle(bound)
   assert_false(still_bound.active().worktree_mode)
 }
 
@@ -962,10 +952,15 @@ test "the launch mode stops being a choice once a placement is in flight" {
       },
       { ..composing, run: Starting(submission_id="s-1"), },
     ] {
+    let pinned_model = test_model().replace_conversation(pinned)
     let (_, kept) = update(
       dispatch,
-      ToggleWorktreeMode,
-      test_model().replace_conversation(pinned),
+      ComposerAction(
+        @composer.WorktreeModeToggled(
+          identity=pinned_model.composer_input().identity,
+        ),
+      ),
+      pinned_model,
     )
     assert_true(kept.active().worktree_mode)
     // And the typed component state says which mode is being established
@@ -977,10 +972,15 @@ test "the launch mode stops being a choice once a placement is in flight" {
     assert_false(control.enabled)
   }
   // Still a choice while nothing is out.
+  let composing_model = test_model().replace_conversation(composing)
   let (_, free) = update(
     dispatch,
-    ToggleWorktreeMode,
-    test_model().replace_conversation(composing),
+    ComposerAction(
+      @composer.WorktreeModeToggled(
+        identity=composing_model.composer_input().identity,
+      ),
+    ),
+    composing_model,
   )
   assert_false(free.active().worktree_mode)
   guard test_model().worktree_control(composing) is Some(offered) else {
@@ -1015,7 +1015,6 @@ test "a worktree the registry says is bound closes the choice" {
                 name: "wt-1",
                 sessions: ["desktop-test"],
                 path: None,
-                codex_thread: None,
                 present: true,
               },
             ],
@@ -1025,7 +1024,13 @@ test "a worktree the registry says is bound closes the choice" {
     ],
   }
   assert_false(bound.can_choose_launch_mode(composing))
-  let (_, kept) = update(dispatch, ToggleWorktreeMode, bound)
+  let (_, kept) = update(
+    dispatch,
+    ComposerAction(
+      @composer.WorktreeModeToggled(identity=bound.composer_input().identity),
+    ),
+    bound,
+  )
   assert_true(kept.active().worktree_mode)
   // An unloaded registry is not evidence of binding: the mode is a local
   // preference the create path re-reads when it sends.
@@ -1088,7 +1093,6 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
               name: "wt",
               sessions: ["desktop-test"],
               path: Some(worktree_root),
-              codex_thread: None,
               present: true,
             },
           ],
@@ -1156,15 +1160,7 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
   let (_, gone) = update_dev(
     dispatch,
     WorktreesChanged(
-      [
-        {
-          name: "wt",
-          sessions: ["desktop-test"],
-          path: None,
-          codex_thread: None,
-          present: false,
-        },
-      ],
+      [{ name: "wt", sessions: ["desktop-test"], path: None, present: false, }],
       workspace~,
     ),
     bound,
@@ -1196,7 +1192,6 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
         {
           name: "wt",
           sessions: ["desktop-test"],
-          codex_thread: None,
           path: Some(worktree_root),
           present: true,
         },
@@ -1234,7 +1229,15 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
   assert_true(gone.active().worktree_name() is Some("wt"))
   // Repair does not mutate optimistically: the registry broadcast is the
   // authority for the restored checkout.
-  let (_, repairing) = update(dispatch, RepairWorktree, gone)
+  let (_, repairing) = update(
+    dispatch,
+    ComposerAction(
+      @composer.MissingWorktreeRebuildRequested(
+        identity=gone.composer_input().identity,
+      ),
+    ),
+    gone,
+  )
   assert_true(
     repairing.conversation_placement(repairing.active())
     is Some(@interop.MissingWorktree(name="wt", ..)),
@@ -1267,7 +1270,15 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
   )
   // Repair is inert for a healthy conversation, so a stale click cannot
   // rebuild a worktree that is fine.
-  let (_, noop) = update(dispatch, RepairWorktree, bound)
+  let (_, noop) = update(
+    dispatch,
+    ComposerAction(
+      @composer.MissingWorktreeRebuildRequested(
+        identity=bound.composer_input().identity,
+      ),
+    ),
+    bound,
+  )
   assert_true(noop.active().worktree_name() is Some("wt"))
   assert_true(
     noop.conversation_placement(noop.active())
@@ -1292,7 +1303,15 @@ test "a restored workspace conversation waits for placement before using root" {
   // open review state survive while every host-backed action remains parked.
   assert_eq(file_ctx(unresolved).owner.session(), "desktop-test")
   let generation = unresolved.dev().worktrees_request_generation
-  let (_, retrying) = update(dispatch, RetryWorktreePlacement, unresolved)
+  let (_, retrying) = update(
+    dispatch,
+    ComposerAction(
+      @composer.WorktreePlacementRetried(
+        identity=unresolved.composer_input().identity,
+      ),
+    ),
+    unresolved,
+  )
   assert_eq(retrying.dev().worktrees_request_generation, generation + 1)
   assert_true(retrying.conversation_placement(retrying.active()) is None)
   let (_, loaded) = update_dev(
@@ -1434,15 +1453,7 @@ test "a broadcast for one workspace never fences a sibling's reply" {
   let (_, changed) = update_dev(
     dispatch,
     WorktreesChanged(
-      [
-        {
-          name: "wt-a",
-          sessions: ["s-a"],
-          codex_thread: None,
-          path: None,
-          present: true,
-        },
-      ],
+      [{ name: "wt-a", sessions: ["s-a"], path: None, present: true, }],
       workspace=a,
     ),
     model,
@@ -1450,15 +1461,7 @@ test "a broadcast for one workspace never fences a sibling's reply" {
   let (_, both) = update_dev(
     dispatch,
     WorktreesLoaded(
-      [
-        {
-          name: "wt-b",
-          sessions: ["s-b"],
-          codex_thread: None,
-          path: None,
-          present: true,
-        },
-      ],
+      [{ name: "wt-b", sessions: ["s-b"], path: None, present: true, }],
       workspace=b,
       connection_generation=0,
       request_generation=1,
@@ -1594,7 +1597,13 @@ test "a failed worktree setup is an actionable toast and keeps retry eligible" {
   )
   // And the escape hatch stays open: the toggle still switches the chat back
   // to Local without touching the workspace's own default.
-  let (_, switched) = update(dispatch, ToggleWorktreeMode, rejected)
+  let (_, switched) = update(
+    dispatch,
+    ComposerAction(
+      @composer.WorktreeModeToggled(identity=rejected.composer_input().identity),
+    ),
+    rejected,
+  )
   assert_false(switched.active().worktree_mode)
   assert_true(switched.default_worktree_mode(Local, workspace))
 }
@@ -1647,7 +1656,6 @@ test "every conversation bound to a shared worktree is placed in it" {
   let shared : WorktreeRow = {
     name: "wt",
     sessions: ["desktop-test", "desktop-else"],
-    codex_thread: None,
     path: None,
     present: true,
   }
@@ -1676,79 +1684,6 @@ test "every conversation bound to a shared worktree is placed in it" {
   assert_true(left.active().workspace is Project(_))
   assert_true(
     worktree_name_for(left.dev(), workspace, "desktop-else") is Some("wt"),
-  )
-}
-
-///|
-test "worktree broadcasts and reconnect snapshots update an open Codex task" {
-  let dispatch = test_dispatch()
-  let workspace = @interop.ChannelId::Local.test_resource("/work/project")
-  let worktree = @interop.ChannelId::Local.test_resource(
-    "/work/project/.worktrees/wt-1",
-  )
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-1",
-      "cwd": "/work/project",
-      "projectRoot": "/work/project",
-      "turns": [],
-    },
-  })
-  let model = { ..test_model(), codex, screen: Codex, }
-  let rows = [
-    {
-      name: "wt-1",
-      sessions: [],
-      codex_thread: Some("codex-thread-1"),
-      path: Some(worktree),
-      present: true,
-    },
-  ]
-  let broadcast = WorktreesChanged(rows, workspace~)
-  let (_, once) = update_dev(dispatch, broadcast, model)
-  let (_, twice) = update_dev(dispatch, broadcast, model)
-  assert_true(once.codex == twice.codex)
-  assert_true(once.dev() == twice.dev())
-  assert_true(once.conversations == twice.conversations)
-  assert_true(once.archive_confirm == twice.archive_confirm)
-  assert_true(
-    once.codex.active_placement(@interop.ChannelId::Local)
-    is Some(@interop.Worktree(name="wt-1", ..)),
-  )
-  assert_eq(
-    once.codex
-    .active_placement(@interop.ChannelId::Local)
-    .bind(placement => placement.checkout_root())
-    .map(root => root.path),
-    Some("/work/project/.worktrees/wt-1"),
-  )
-  // A client reconnecting after this broadcast was emitted cannot replay it.
-  // Its accepted `worktree.list` snapshot must produce the same Codex state.
-  let reconnect = WorktreesLoaded(
-    rows,
-    workspace~,
-    connection_generation=0,
-    request_generation=1,
-  )
-  let (_, reconnected_once) = update_dev(dispatch, reconnect, model)
-  let (_, reconnected_twice) = update_dev(dispatch, reconnect, model)
-  assert_true(reconnected_once.codex == reconnected_twice.codex)
-  assert_true(reconnected_once.dev() == reconnected_twice.dev())
-  assert_true(reconnected_once.conversations == reconnected_twice.conversations)
-  assert_true(
-    reconnected_once.archive_confirm == reconnected_twice.archive_confirm,
-  )
-  assert_true(reconnected_once.codex == once.codex)
-  assert_true(
-    reconnected_once.codex.active_placement(@interop.ChannelId::Local)
-    is Some(@interop.Worktree(name="wt-1", ..)),
-  )
-  assert_eq(
-    reconnected_once.codex
-    .active_placement(@interop.ChannelId::Local)
-    .bind(placement => placement.checkout_root())
-    .map(root => root.path),
-    Some("/work/project/.worktrees/wt-1"),
   )
 }
 

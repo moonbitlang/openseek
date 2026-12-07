@@ -2,6 +2,7 @@
 package "openseek_desktop/backend/internal/files"
 
 import {
+  "moonbitlang/moon_workspace/types",
   "openseek_desktop/protocol",
 }
 
@@ -37,7 +38,7 @@ type Watcher
 pub fn Watcher::Watcher() -> Self
 pub async fn Watcher::run(Self, async (@protocol.Notification) -> Unit) -> Unit
 pub async fn Watcher::unwatch(Self) -> Unit
-pub async fn Watcher::watch(Self, @protocol.WatchWorkspacePayload) -> Unit
+pub async fn Watcher::watch(Self, @types.WatchWorkspacePayload) -> Unit
 
 // Type aliases
 

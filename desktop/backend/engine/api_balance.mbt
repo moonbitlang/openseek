@@ -41,7 +41,7 @@ pub async fn api_balance(manager : EngineManager) -> @protocol.ApiBalanceReply {
           Some(MoonBit365Quota(url=moonbit365_status_url(server_url), token~))
         _ => None
       }
-    Glm | Custom => None
+    Glm | Custom | OpenAIOAuth => None
   }
   guard target is Some(target) else { return BalanceUnsupported }
   query_balance(target)
@@ -141,9 +141,11 @@ fn parse_cny_string_field(
   key : String,
 ) -> Double raise MalformedBalance {
   guard fields.get(key) is Some(String(text)) else { raise MalformedBalance }
-  @string.parse_double(text) catch {
-    _ => raise MalformedBalance
+  let value = @string.parse_double(text) catch { _ => raise MalformedBalance }
+  if value.is_nan() || value.is_inf() || value < 0.0 {
+    raise MalformedBalance
   }
+  value
 }
 
 ///|
@@ -159,8 +161,21 @@ fn parse_optional_limit_field(
 }
 
 ///|
-/// `GET /v1/deepseek/status`: per-user proxy enablement and CNY usage/limits
-/// across the rolling 5-hour, weekly, monthly, and total windows.
+fn parse_optional_expiry_field(
+  fields : Map[String, Json],
+  key : String,
+) -> String? raise MalformedBalance {
+  match fields.get(key) {
+    None | Some(Null) => None
+    Some(String(text)) if !text.trim().is_empty() => Some(text)
+    Some(_) => raise MalformedBalance
+  }
+}
+
+///|
+/// `GET /v1/deepseek/status`: per-user proxy enablement, optional credit grant
+/// balance, and CNY usage/limits across the rolling 5-hour, weekly, monthly,
+/// and total windows.
 fn parse_moonbit365_quota(
   json : Json,
 ) -> @protocol.ApiBalanceReply raise MalformedBalance {
@@ -171,7 +186,7 @@ fn parse_moonbit365_quota(
     _ => raise MalformedBalance
   }
   if !enabled {
-    return QuotaReported({ enabled: false, windows: [], })
+    return QuotaReported({ enabled: false, credits: None, windows: [], })
   }
   let configured = match fields.get("configured") {
     Some(True) => true
@@ -184,6 +199,19 @@ fn parse_moonbit365_quota(
       _ => "MoonBit 365 proxy is not configured"
     }
     return BalanceFailed(reason)
+  }
+  let credits_enabled = match fields.get("credits_enabled") {
+    None | Some(False) => false
+    Some(True) => true
+    Some(_) => raise MalformedBalance
+  }
+  let credits : @protocol.ApiCreditBalance? = if credits_enabled {
+    Some({
+      available_cny: parse_cny_string_field(fields, "available_credits_cny"),
+      next_expires_at: parse_optional_expiry_field(fields, "next_expires_at"),
+    })
+  } else {
+    None
   }
   let five_hour_used = parse_cny_string_field(fields, "five_hour_used_cny")
   let five_hour_limit = parse_optional_limit_field(
@@ -208,8 +236,11 @@ fn parse_moonbit365_quota(
       windows.push({ period, used, limit, })
     }
   }
+  // Keep the uncapped monthly window on the wire so revision-19 frontends that
+  // ignore `credits` still render a non-empty summary; credit-aware frontends
+  // hide uncapped fallback windows when `credits` is present.
   if windows.is_empty() {
     windows.push({ period: Monthly, used: monthly_used, limit: None, })
   }
-  QuotaReported({ enabled: true, windows, })
+  QuotaReported({ enabled: true, credits, windows, })
 }

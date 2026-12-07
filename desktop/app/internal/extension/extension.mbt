@@ -15,11 +15,6 @@ let preview_open_event : @proton_contract.Event[@protocol.PreviewOpenRequest] = 
 )
 
 ///|
-let cloud_mcp_event : @proton_contract.Event[@protocol.CloudMcpEvent] = @commands.extension_contract.event(
-  @protocol.NotificationKind::CloudMcp.wire_name(),
-)
-
-///|
 let user_questions_event : @proton_contract.Event[
   @protocol.UserQuestionSnapshot,
 ] = @commands.extension_contract.event(
@@ -157,18 +152,10 @@ let auth_changed_event : @proton_contract.Event[@protocol.AuthStatusPayload] = @
 )
 
 ///|
-let codex_status_changed_event : @proton_contract.Event[Json] = @commands.extension_contract.event(
-  @protocol.NotificationKind::CodexStatusChanged.wire_name(),
-)
-
-///|
-let codex_notification_event : @proton_contract.Event[Json] = @commands.extension_contract.event(
-  @protocol.NotificationKind::CodexNotification.wire_name(),
-)
-
-///|
-let codex_server_request_event : @proton_contract.Event[Json] = @commands.extension_contract.event(
-  @protocol.NotificationKind::CodexServerRequest.wire_name(),
+let openai_auth_changed_event : @proton_contract.Event[
+  @protocol.OpenAIOAuthStatusPayload,
+] = @commands.extension_contract.event(
+  @protocol.NotificationKind::OpenAIOAuthChanged.wire_name(),
 )
 
 ///|
@@ -276,7 +263,6 @@ async fn PageEventTarget::emit(
   match notification {
     Ssh(payload) => self.events.emit(ssh_event, payload)
     Hub(PreviewOpen(payload)) => self.events.emit(preview_open_event, payload)
-    Hub(CloudMcp(payload)) => self.events.emit(cloud_mcp_event, payload)
     Hub(UserQuestions(payload)) =>
       self.events.emit(user_questions_event, payload)
     Hub(AgentApprovals(payload)) => self.events.emit(approvals_event, payload)
@@ -309,12 +295,8 @@ async fn PageEventTarget::emit(
     Hub(UpdateDownloadFailed(payload)) =>
       self.events.emit(update_failed_event, payload)
     Hub(AuthChanged(payload)) => self.events.emit(auth_changed_event, payload)
-    Hub(CodexStatusChanged(payload)) =>
-      self.events.emit(codex_status_changed_event, payload)
-    Hub(CodexNotification(payload)) =>
-      self.events.emit(codex_notification_event, payload)
-    Hub(CodexServerRequest(payload)) =>
-      self.events.emit(codex_server_request_event, payload)
+    Hub(OpenAIOAuthChanged(payload)) =>
+      self.events.emit(openai_auth_changed_event, payload)
     Hub(LspDiagnostics(payload)) => self.events.emit(diagnostics_event, payload)
     Hub(FsChanged(payload)) => self.events.emit(fs_changed_event, payload)
     Hub(FsWatchFailed(payload)) =>
@@ -418,6 +400,7 @@ pub fn openseek_capability(
     bridge.host_connection,
     local_share=true,
     local_feedback=true,
+    local_browser=true,
     on_share_progress=payload => {
       bridge.inbox.put(Deliver(Hub(SessionShareProgress(payload))))
     },

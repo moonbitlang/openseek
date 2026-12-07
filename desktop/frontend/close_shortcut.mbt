@@ -7,9 +7,11 @@ fn focused_close_message() -> Msg? {
   guard @dom.document().get_active_element() is Some(element) else {
     return None
   }
-  // Transient controls keep Close from reaching the content beneath them.
+  // Transient controls keep Close from reaching the content beneath them. A
+  // popup trigger stays focused while its popup is open, so match the
+  // `aria-haspopup`/`aria-expanded` contract as well as the popup itself.
   if element.closest(
-      "dialog, [role=menu], [role=dialog], [role=listbox], .dock-menu",
+      "dialog, [role=menu], [role=dialog], [role=listbox], .dock-menu, [aria-haspopup][aria-expanded=true]",
     )
     is Some(_) {
     None
@@ -18,7 +20,7 @@ fn focused_close_message() -> Msg? {
   } else if element.closest(".editor") is Some(_) {
     Some(CloseActiveDockTab)
   } else {
-    Some(AppCloseWindowRequested)
+    Some(Window(Close))
   }
 }
 

@@ -12,9 +12,6 @@ enum TreeReveal {
 }
 
 ///|
-pub extend TreeReveal with Eq::{equal, not_equal}
-
-///|
 fn TreeReveal::settle(self : TreeReveal) -> TreeReveal {
   match self {
     TreeRevealPending(path) => TreeRevealSettled(path)

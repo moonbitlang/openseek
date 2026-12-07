@@ -6,5 +6,5 @@ preferred_target = "js"
 
 import {
   "moonbit-community/moonplot@0.19.0",
-  "moonbit-community/rabbita@0.17.0",
+  "moonbit-community/rabbita@0.18.0",
 }

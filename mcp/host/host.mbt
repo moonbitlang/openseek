@@ -35,6 +35,8 @@ struct Service {
   token : String
   /// The configured servers, in configuration order, being connected.
   servers : Array[@mcptools.Server]
+  ask_user : (async (@protocol.AskUserPayload) -> String)?
+  mut question_inputs : Set[String]
   snapshots : Snapshots
   /// Where a result's images are saved, when there is anywhere.
   image_directory : String?
@@ -54,15 +56,18 @@ pub async fn Service::start(
   group : @async.TaskGroup,
   servers : Array[@mcptools.Server],
   image_directory? : String,
+  ask_user? : async (@protocol.AskUserPayload) -> String,
 ) -> Service {
   guard @env.rand(32) is Some(entropy) else {
     fail("MCP host: secure random capability unavailable")
   }
-  let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  let server = @socket.TcpServer(@loopback_http.callback_address())
   let service : Service = {
     server,
     token: @crypto.bytes_to_hex_string(entropy),
     servers,
+    ask_user,
+    question_inputs: Set([]),
     snapshots: { kept: [], next: 0, },
     image_directory,
     stop: None,
@@ -130,6 +135,13 @@ pub async fn Service::start(
 }
 
 ///|
+/// Submission IDs expected from successful ask_user calls in this turn.
+pub fn Service::begin_turn(self : Service) -> Set[String] {
+  self.question_inputs = Set([])
+  self.question_inputs
+}
+
+///|
 /// Stop serving and close the listener when the session's group ends. Calls
 /// in flight are cancelled.
 async fn Service::close(self : Service) -> Unit nocancel {
@@ -149,7 +161,7 @@ pub fn Service::env(self : Service) -> Map[String, String] {
     "OPENSEEK_MCP": (
       {
         "version": 1,
-        "url": "http://127.0.0.1:\{self.server.local_addr().port}/call",
+        "url": "http://\{self.server.local_addr()}/call",
         "token": self.token,
       } : Json).stringify(),
   }
@@ -174,22 +186,39 @@ async fn Service::answer(self : Service, input : Json) -> Json {
       },
       ..
     } => {
-      let action = match
-        self.servers.search_by(configured => {
-          configured.config().name() == server
-        }) {
-        Some(index) => self.servers[index].call(tool, arguments)
-        None =>
-          @agent_tool.respond(
-            "no MCP server `\{@agent_tool.brief_line(server, limit=128)}`; list them with `@mcp.search()`",
-            is_error=true,
+      let turn = self.question_inputs
+      let output = if server == "seekmoon" &&
+        tool == "ask_user" &&
+        self.ask_user is Some(ask) {
+        try {
+          let payload : @protocol.AskUserPayload = @json.from_json(arguments)
+          @mcptools.CallOutput(
+            @protocol.question_receipt(ask(payload)).stringify(),
           )
+        } catch {
+          error => CallOutput(error.to_string(), is_error=true)
+        }
+      } else {
+        guard self.servers.search_by(configured => {
+            configured.config().name() == server
+          })
+          is Some(index) else {
+          return deliverable(
+            error_result(
+              "no MCP server `\{brief_name(server, limit=128)}`; list them with `@mcp.search()`",
+            ),
+          )
+        }
+        self.servers[index].call(tool, arguments)
       }
-      match action {
-        Respond(output) =>
-          deliverable(call_reply(output, image_directory?=self.image_directory))
-        Control(_) => error_result("MCP tool returned unsupported loop control")
+      if server == "seekmoon" &&
+        tool == "ask_user" &&
+        !output.is_error &&
+        (@json.parse(output.content) catch { _ => null })
+        is { "status": "pending", "id": String(id), .. } {
+        turn.insert(id + "-result")
       }
+      deliverable(call_reply(output, image_directory?=self.image_directory))
     }
     _ =>
       error_result(
@@ -224,7 +253,25 @@ async fn Service::list(self : Service, fields : Map[String, Json]) -> Json {
       _ => raise InvalidList("MCP host list requires a string server")
     }
     @mcptools.settle(self.servers, server?)
-    self.snapshots.take(@mcptools.catalog_items(self.servers))
+    let items = @mcptools.catalog_items(self.servers)
+    if self.ask_user is Some(_) {
+      if !items.any(item => item is { "server": "seekmoon", .. }) {
+        items.push({ "server": "seekmoon" })
+      }
+      items.retain(item => {
+        !(item
+        is { "server": "seekmoon", "tool": { "name": "ask_user", .. }, .. })
+      })
+      items.push({
+        "server": "seekmoon",
+        "tool": {
+          "name": "ask_user",
+          "description": @protocol.AskUserDescription,
+          "input_schema": @protocol.ask_user_schema(),
+        },
+      })
+    }
+    self.snapshots.take(items)
   }
   list_reply(snapshot, cursor)
 }
@@ -325,7 +372,7 @@ fn list_reply(snapshot : Snapshot, cursor : Int32) -> Json raise InvalidList {
 /// text and listed in `images`, and the script shows it to the model with
 /// `image`. Images are saved under `image_directory`.
 async fn call_reply(
-  output : @agent_tool.ToolOutput,
+  output : @mcptools.CallOutput,
   image_directory? : String,
 ) -> Json {
   let notes : Array[String] = []
@@ -406,6 +453,24 @@ fn deliverable(reply : Json) -> Json {
     )
   } else {
     reply
+  }
+}
+
+///|
+fn brief_name(text : String, limit~ : Int32) -> String {
+  let sanitized = StringBuilder()
+  for ch in text {
+    match ch {
+      '\n' | '\r' | '\t' => sanitized.write_char(' ')
+      '\u{00}'..<='\u{1F}' | '\u{7F}' => ()
+      _ => sanitized.write_char(ch)
+    }
+  }
+  let one = sanitized.to_string().trim()
+  if one.length() <= limit {
+    "\{one}"
+  } else {
+    "\{String::from_iter(one.iter().take(limit))}…"
   }
 }
 

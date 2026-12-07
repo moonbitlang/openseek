@@ -40,7 +40,9 @@ fn detail_view(
               attrs=@html.Attrs::build().role("alert"),
               [
                 @html.div(error),
-                @html.button(
+                @ui.button(
+                  variant=Secondary,
+                  compact=true,
                   class="github-more",
                   disabled=!state.active,
                   on_click=emit(RefreshDetail),
@@ -109,7 +111,9 @@ fn detail_actions(
   open_link : (String) -> @cmd.Cmd,
 ) -> @html.Html {
   @html.div(class="github-detail-actions", [
-    @html.button(
+    @ui.button(
+      variant=Secondary,
+      compact=true,
       class="github-action-button",
       on_click=open_link(detail.item.url),
       [
@@ -117,7 +121,9 @@ fn detail_actions(
         @html.text(ui(locale, OpenOnGithub)),
       ],
     ),
-    @html.button(
+    @ui.button(
+      variant=Secondary,
+      compact=true,
       class="github-action-button",
       attrs=@html.Attrs::build().aria_label(ui(locale, RefreshPullRequest)),
       disabled=!active || detail.loading,
@@ -138,12 +144,11 @@ fn detail_actions(
         ),
       ],
     ),
-    @html.button(
-      class="tab-action github-detail-dismiss",
-      title=ui(locale, CloseDetails),
-      attrs=@html.Attrs::build().aria_label(ui(locale, CloseDetails)),
-      on_click=emit(CloseDetail),
+    @ui.icon_button(
+      ui(locale, CloseDetails),
       @icons.icon(@icons.icon_close),
+      class="tab-action github-detail-dismiss",
+      on_click=emit(CloseDetail),
     ),
   ])
 }
@@ -227,10 +232,10 @@ fn comment_card(
   open_link : (String) -> @cmd.Cmd,
 ) -> @html.Html {
   @html.article(
-    class="github-comment" +
+    class="github-card github-comment" +
       (if description { " github-description" } else { "" }),
     [
-      @html.header(class="github-comment-header", [
+      @html.header(class="github-card-header github-comment-header", [
         avatar_view(avatar),
         @html.div(class="github-comment-meta", [
           @html.strong(author.unwrap_or(ui(locale, DeletedUser))),
@@ -405,11 +410,11 @@ fn checks_view(
     }
   }
   @html.section(
-    class="github-checks-card",
+    class="github-card",
     attrs=@html.Attrs::build().aria_label(ui(locale, ChecksLabel)),
     [
       if pr.checks.is_empty() {
-        @html.div(class="github-checks-summary", [
+        @html.div(class="github-card-header github-checks-summary", [
           check_icon("other", ui(locale, NoChecks)),
           @html.span(class="github-check-summary", summary),
         ])
@@ -418,10 +423,10 @@ fn checks_view(
           class="github-checks-details",
           open=style == "failed" || style == "pending",
           [
-            @html.summary(class="github-checks-summary", [
+            @html.summary(class="github-card-header github-checks-summary", [
               check_icon(style, ui(locale, CheckStatus)),
               @html.span(class="github-check-summary", summary),
-              @html.span(class="github-check-toggle", [
+              @html.span(class="button secondary compact github-check-toggle", [
                 @html.span(class="github-check-show", ui(locale, ShowLabel)),
                 @html.span(class="github-check-hide", ui(locale, HideLabel)),
               ]),
@@ -489,10 +494,9 @@ fn checks_summary(
   (
     phrases.join(
       match locale {
-        English => " and "
+        English | Spanish => ", "
         SimplifiedChinese | TraditionalChinese => "，"
         Japanese => "、"
-        Spanish => " y "
       },
     ),
     style,

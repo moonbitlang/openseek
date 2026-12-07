@@ -1,5 +1,4 @@
 import {
-  "moonbitlang/openseek/agent_tool",
   "moonbitlang/openseek/mcp/tools" @mcptools,
   "moonbitlang/openseek/internal/loopback_http",
   "moonbitlang/openseek_protocol" @protocol,
@@ -8,12 +7,9 @@ import {
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
   "moonbitlang/x/crypto",
 }
-
-import {
-  "moonbitlang/core/json",
-} for "wbtest"
 
 supported_targets = "+wasm+native"
 

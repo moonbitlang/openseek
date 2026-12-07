@@ -259,23 +259,7 @@ fn Model::search_host_label(
 }
 
 ///|
-fn section_has_codex_rows(sections : Array[@section.Input]) -> Bool {
-  sections.any(section => {
-    section.entries.any(entry => {
-      entry
-      .conversations()
-      .any(row => row.id().source() is @conversation.CodexLive)
-    })
-  })
-}
-
-///|
-/// Project the active mode's host body-search matches, excerpts, loading/error
-/// status, and source coverage into `@sidebar.SearchState`.
-fn Model::sidebar_search_state(
-  self : Model,
-  work_sections : Array[@section.Input],
-) -> @sidebar.SearchState {
+fn Model::sidebar_search_state(self : Model) -> @sidebar.SearchState {
   if self.session_search.query().trim().is_empty() {
     return @sidebar.SearchState::empty()
   }
@@ -345,12 +329,14 @@ fn Model::sidebar_search_state(
       }
     }
   }
-  let coverage_note = if section_has_codex_rows(work_sections) {
-    Some(@sidebar_messages.text(self.locale, SearchCoverageCodexTitlesOnly))
-  } else {
-    None
+  {
+    searching_bodies,
+    body_matches,
+    excerpts,
+    errors,
+    has_more,
+    coverage_note: None,
   }
-  { searching_bodies, body_matches, excerpts, errors, has_more, coverage_note, }
 }
 
 ///|

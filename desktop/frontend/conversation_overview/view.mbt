@@ -158,14 +158,10 @@ fn background_card(
           ])
         }),
         if tasks.finished > 0 {
-          row(@icons.icon_check, [
-            @html.span(class="conv-overview-row-text", [
-              @html.span(
-                class="conv-overview-row-sub",
-                finished_text(locale, tasks.finished, tasks.more_finished),
-              ),
-            ]),
-          ])
+          @html.span(
+            class="conv-overview-row-sub",
+            finished_text(locale, tasks.finished, tasks.more_finished),
+          )
         } else {
           @html.nothing
         },

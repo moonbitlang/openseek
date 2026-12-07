@@ -299,7 +299,7 @@ fn view_repo_picker(
       @html.span(class="repo-picker-title", "Open Repository"),
       @html.button(
         type_="button",
-        class="sidebar-action",
+        class="shell-action",
         title="Close",
         on_click=emit(CloseRepoPicker),
         attrs=@html.Attrs::build()

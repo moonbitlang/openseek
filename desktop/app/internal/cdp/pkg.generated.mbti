@@ -20,7 +20,6 @@ pub suberror CDPError {
   MissingValue
   ConcurrentRead
 }
-pub fn CDPError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 #derive(Eq, @debug.Debug)
@@ -34,23 +33,12 @@ pub struct AxNode {
   children : Array[AxNodeId]
   dom_node : BackendNodeId?
 }
-pub fn AxNode::equal(Self, Self) -> Bool
-pub fn AxNode::not_equal(Self, Self) -> Bool
-pub fn AxNode::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, Hash, @debug.Debug)
 pub struct AxNodeId(String)
-pub fn AxNodeId::equal(Self, Self) -> Bool
-pub fn AxNodeId::hash(Self) -> Int32
-pub fn AxNodeId::hash_combine(Self, Hasher) -> Unit
-pub fn AxNodeId::not_equal(Self, Self) -> Bool
-pub fn AxNodeId::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct BackendNodeId(Int32)
-pub fn BackendNodeId::equal(Self, Self) -> Bool
-pub fn BackendNodeId::not_equal(Self, Self) -> Bool
-pub fn BackendNodeId::to_repr(Self) -> @debug.Repr
 
 pub(all) struct BoxStyle {
   hatch_color : Color
@@ -103,9 +91,6 @@ pub struct Evaluation {
   exception : String?
 }
 pub fn[T : @json.FromJson] Evaluation::decode_value(Self) -> T raise
-pub fn Evaluation::equal(Self, Self) -> Bool
-pub fn Evaluation::not_equal(Self, Self) -> Bool
-pub fn Evaluation::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Event {
@@ -113,9 +98,6 @@ pub(all) enum Event {
   InspectModeCanceled
   BindingCalled(name~ : String, payload~ : String, execution_context_id~ : Int32)
 }
-pub fn Event::equal(Self, Self) -> Bool
-pub fn Event::not_equal(Self, Self) -> Bool
-pub fn Event::to_repr(Self) -> @debug.Repr
 
 pub(all) struct FlexContainerHighlightConfig {
   container_border : LineStyle
@@ -208,24 +190,15 @@ pub(all) struct Point {
   x : Double
   y : Double
 }
-pub fn Point::equal(Self, Self) -> Bool
-pub fn Point::not_equal(Self, Self) -> Bool
-pub fn Point::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct RemoteObject {
   object_id : RemoteObjectId?
   value : @json.Json?
 }
-pub fn RemoteObject::equal(Self, Self) -> Bool
-pub fn RemoteObject::not_equal(Self, Self) -> Bool
-pub fn RemoteObject::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct RemoteObjectId(String)
-pub fn RemoteObjectId::equal(Self, Self) -> Bool
-pub fn RemoteObjectId::not_equal(Self, Self) -> Bool
-pub fn RemoteObjectId::to_repr(Self) -> @debug.Repr
 
 pub struct Target {
   kind : String

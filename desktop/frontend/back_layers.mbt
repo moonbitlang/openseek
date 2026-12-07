@@ -20,7 +20,7 @@ fn back_layers(model : Model, emit : @cmd.Emit[Msg]) -> Array[@sub.Sub] {
   // files panel cover the conversation. Their places follow the stylesheet:
   // the drawer over the files panel over the overview.
   if model.narrow {
-    if model.sidebar_open {
+    if model.sidebar.drawer_open {
       layer_at(Panel(2), "back-sidebar", CloseSidebar)
     }
     if model.overview_shown() {
@@ -41,14 +41,7 @@ fn back_layers(model : Model, emit : @cmd.Emit[Msg]) -> Array[@sub.Sub] {
   if model.select_menu is Some(_) {
     layer_at(TopLayer, "back-select-menu", CloseSelectMenu)
   }
-  if model.screen is Codex {
-    if model.codex.git_details_open() {
-      layer(
-        "back-git-details",
-        Codex(channel=model.focused, @codex.Msg::close_git_details()),
-      )
-    }
-  } else if model.screen is Chat && model.git_details_open {
+  if model.git_details_open {
     layer("back-git-details", CloseGitDetails)
   }
   layers

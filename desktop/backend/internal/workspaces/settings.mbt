@@ -134,6 +134,23 @@ pub async fn update_settings(
   guard registered_dir(absolute) is Some(dir) else {
     raise WorkspaceError("\{workspace} is not a registered workspace")
   }
+  update_registered_settings(
+    dir,
+    on_committed,
+    worktree_mode?,
+    checkout_submodules?,
+    submodule_checkout_timeout_seconds?,
+  )
+}
+
+///|
+async fn update_registered_settings(
+  dir : @pathx.Absolute,
+  on_committed : (@protocol.WorkspaceSettingsPayload) -> Unit,
+  worktree_mode? : Bool,
+  checkout_submodules? : Bool,
+  submodule_checkout_timeout_seconds? : Int32,
+) -> @protocol.WorkspaceSettingsPayload {
   settings_lock.acquire()
   defer settings_lock.release()
   let fields = read_settings_unlocked(dir)
@@ -164,31 +181,12 @@ pub async fn update_settings(
 // use and is covered by the live app.
 
 ///|
-test "workspace settings parse tolerantly and keep unknown fields" {
-  assert_true(worktree_mode_of(parse_settings("{\"worktree_mode\": true}")))
-  // Only an explicit `true` opts in; anything else is the Local default.
+test "workspace settings tolerate malformed input" {
+  assert_eq(parse_settings("not json").length(), 0)
   assert_false(worktree_mode_of(parse_settings("{\"worktree_mode\": \"yes\"}")))
-  assert_false(worktree_mode_of(parse_settings("not json")))
-  assert_false(worktree_mode_of(parse_settings("")))
-  let fields = parse_settings("{\"future\": 1}")
-  fields["worktree_mode"] = Json(true)
-  assert_true(worktree_mode_of(fields))
-  assert_true(fields.get("future") is Some(_))
-  let workspace = @pathx.Absolute::parse_resource_path("/repo")
-  let payload = settings_payload(workspace, fields)
-  assert_true(payload.checkout_submodules)
-  assert_eq(payload.submodule_checkout_timeout_seconds, 30)
-  fields["checkout_submodules"] = Json(false)
-  assert_false(settings_payload(workspace, fields).checkout_submodules)
-  fields["submodule_checkout_timeout_seconds"] = Json(30)
-  assert_eq(
-    settings_payload(workspace, fields).submodule_checkout_timeout_seconds,
-    30,
-  )
   for invalid in [Json(0), Json(15), Json(1.5), Json("ten")] {
-    fields["submodule_checkout_timeout_seconds"] = invalid
     assert_eq(
-      settings_payload(workspace, fields).submodule_checkout_timeout_seconds,
+      submodule_timeout_of({ "submodule_checkout_timeout_seconds": invalid }),
       DefaultSubmoduleCheckoutTimeoutSeconds,
     )
   }
@@ -201,16 +199,23 @@ async test "workspace settings survive a write/read round trip independently" {
     fail("expected an absolute temporary workspace path")
   }
   let sibling = workspace.join("sibling")
-  assert_false(worktree_mode_of(read_settings_unlocked(workspace)))
-  let fields = read_settings_unlocked(workspace)
-  fields["worktree_mode"] = Json(true)
-  fields["checkout_submodules"] = Json(false)
-  fields["submodule_checkout_timeout_seconds"] = Json(30)
-  write_settings(workspace, fields)
+  let future : Json = { "enabled": true }
+  write_settings(workspace, { "future": future })
+  ignore(
+    update_registered_settings(
+      workspace,
+      _ => (),
+      worktree_mode=true,
+      checkout_submodules=false,
+      submodule_checkout_timeout_seconds=60,
+    ),
+  )
   let reread = read_settings_unlocked(workspace)
-  assert_true(worktree_mode_of(reread))
-  assert_eq(reread.get("checkout_submodules"), Some(Json(false)))
-  assert_eq(reread.get("submodule_checkout_timeout_seconds"), Some(Json(30)))
+  let payload = settings_payload(workspace, reread)
+  assert_true(payload.worktree_mode)
+  assert_false(payload.checkout_submodules)
+  assert_eq(payload.submodule_checkout_timeout_seconds, 60)
+  assert_eq(reread.get("future"), Some(future))
   // The file lives below one workspace root, so an adjacent workspace keeps
   // both defaults when only this workspace is edited.
   let sibling_payload = settings_payload(

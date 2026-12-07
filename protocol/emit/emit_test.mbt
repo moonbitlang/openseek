@@ -108,6 +108,22 @@ fn all_events() -> Array[@protocol.Event] {
       detail="run without the sandbox policy",
       body=None,
     ),
+    QuestionSnapshot({
+      generation: 2,
+      requests: [
+        {
+          id: "req",
+          session: "s",
+          questions: [{ id: "q", title: "Which?", options: None, }],
+        },
+      ],
+    }),
+    QuestionResolved({ id: "req", session: "s", answers: None, }, input=None),
+    QuestionResolved(
+      { id: "req", session: "s", answers: None, },
+      input=Some({ submission_id: "req-result", text: "skipped", }),
+    ),
+    QuestionAnswerRejected(id="req", error="conflict"),
     ApprovalResolved(id="ap-1", outcome="allowed_once"),
     ApprovalResolved(id="ap-2", outcome="rejected"),
     ApprovalResolved(id="ap-3", outcome="cancelled"),

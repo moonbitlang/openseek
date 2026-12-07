@@ -1,5 +1,7 @@
 ///|
-#cfg(not(platform="windows"))
+const WAIT_FOR_STDIN_EOF : String = "process.stdin.resume();"
+
+///|
 async test "wait_any ignores unrelated completions and validates all ids" {
   @async.with_timeout(5000, () => {
     @async.with_task_group(group => {
@@ -8,8 +10,8 @@ async test "wait_any ignores unrelated completions and validates all ids" {
       defer input.close()
       defer release.close()
       let first = jobs.start(
-        program="/bin/cat",
-        args=[],
+        program="node",
+        args=["-e", WAIT_FOR_STDIN_EOF],
         command="first",
         stdin=Shared(input),
       )
@@ -17,8 +19,8 @@ async test "wait_any ignores unrelated completions and validates all ids" {
       defer other_input.close()
       defer other_release.close()
       let other = jobs.start(
-        program="/bin/cat",
-        args=[],
+        program="node",
+        args=["-e", WAIT_FOR_STDIN_EOF],
         command="other",
         stdin=Shared(other_input),
       )
@@ -47,7 +49,6 @@ async test "wait_any ignores unrelated completions and validates all ids" {
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "pending covers terminal cleanup and notice publication" {
   @async.with_timeout(5000, () => {
     @async.with_task_group(group => {
@@ -59,8 +60,8 @@ async test "pending covers terminal cleanup and notice publication" {
       })
       let exec = @shell_exec.ShellExecution::start(
         AgentTaskScope(group),
-        program="/usr/bin/true",
-        args=[],
+        program="node",
+        args=["-e", "process.exit(0)"],
       )
       let id = jobs.adopt(exec, command="cleanup gate", on_terminal=() => {
         entered.put(())
@@ -83,7 +84,6 @@ async test "pending covers terminal cleanup and notice publication" {
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "cancelled wait does not cancel a job or consume later completion" {
   @async.with_timeout(5000, () => {
     @async.with_task_group(group => {
@@ -92,8 +92,8 @@ async test "cancelled wait does not cancel a job or consume later completion" {
       defer input.close()
       defer release.close()
       let id = jobs.start(
-        program="/bin/cat",
-        args=[],
+        program="node",
+        args=["-e", WAIT_FOR_STDIN_EOF],
         command="alive",
         stdin=Shared(input),
       )
@@ -112,7 +112,6 @@ async test "cancelled wait does not cancel a job or consume later completion" {
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "terminal jobs freeze metadata and release the live supplier" {
   @async.with_task_group(group => {
     let live = Ref(1)
@@ -120,8 +119,8 @@ async test "terminal jobs freeze metadata and release the live supplier" {
     let jobs = BgJobRuntime(AgentTaskScope(group))
     let exec = @shell_exec.ShellExecution::start(
       AgentTaskScope(group),
-      program="/usr/bin/true",
-      args=[],
+      program="node",
+      args=["-e", "process.exit(0)"],
     )
     let id = jobs.adopt(exec, command="metadata snapshot", data=() => {
       reads.val += 1
@@ -141,7 +140,6 @@ async test "terminal jobs freeze metadata and release the live supplier" {
 ///|
 /// A live job's metadata publication that cannot be persisted must reach the
 /// caller: the PTC program retains it as a trace error and fails the job.
-#cfg(not(platform="windows"))
 async test "metadata_changed reports a publication that could not be persisted" {
   @async.with_timeout(5000, () => {
     @async.with_task_group(group => {
@@ -160,8 +158,8 @@ async test "metadata_changed reports a publication that could not be persisted" 
       defer input.close()
       defer release.close()
       let id = jobs.start(
-        program="/bin/cat",
-        args=[],
+        program="node",
+        args=["-e", WAIT_FOR_STDIN_EOF],
         command="metadata",
         stdin=Shared(input),
       )
@@ -184,8 +182,7 @@ async test "metadata_changed reports a publication that could not be persisted" 
 }
 
 ///|
-#cfg(not(platform="windows"))
-async test "stalled persistence reports failure and releases publication for other jobs" {
+async test "stalled persistence reports failure without blocking the next publication" {
   @async.with_timeout(1000, () => {
     @async.with_task_group(group => {
       let errors : Array[String] = []
@@ -198,8 +195,8 @@ async test "stalled persistence reports failure and releases publication for oth
       defer input.close()
       defer release.close()
       let id = jobs.start(
-        program="/bin/cat",
-        args=[],
+        program="node",
+        args=["-e", WAIT_FOR_STDIN_EOF],
         command="persistence test",
         stdin=Shared(input),
       )
@@ -227,7 +224,6 @@ async test "stalled persistence reports failure and releases publication for oth
 /// Only the frequent Started/Updated writes are bounded. The terminal record
 /// is written once and read back after a restart, so a slow disk delays it
 /// rather than losing it.
-#cfg(not(platform="windows"))
 async test "terminal publication waits out a slow persistence write" {
   assert_eq(persistence_deadline_ms(Started), Some(5000))
   assert_eq(persistence_deadline_ms(Updated), Some(5000))
@@ -239,7 +235,11 @@ async test "terminal publication waits out a slow persistence write" {
       let jobs = BgJobRuntime(AgentTaskScope(group), on_job_event=(kind, record) => {
         events.push((kind, record.persistence_error))
       })
-      let id = jobs.start(program="/usr/bin/true", args=[], command="terminal")
+      let id = jobs.start(
+        program="node",
+        args=["-e", "process.exit(0)"],
+        command="terminal",
+      )
       jobs.wait_any([id])
       let written : Array[Unit] = []
       let entered : @async.Queue[Unit] = Queue(kind=Unbounded)

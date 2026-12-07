@@ -49,10 +49,6 @@ test "work targets roundtrip without interpreting encoded separators" {
     ChatNew,
     Session("s?x#%/中文"),
     ChatDraft("draft-1"),
-    Codex,
-    CodexNew,
-    Thread("t-1"),
-    CodexDraft("draft-2"),
   ]
   for target in targets {
     let location : @routes.Location = { device: Some("d_1"), target, }

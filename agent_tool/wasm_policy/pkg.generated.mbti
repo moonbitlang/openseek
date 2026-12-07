@@ -1,0 +1,22 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek/agent_tool/wasm_policy"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+type Policy
+pub fn Policy::Policy(workspace_write? : Bool, guest_network? : Bool, commands? : Array[(String, Array[String])], notes? : Map[String, String]) -> Self
+pub fn Policy::guest_network(Self) -> Bool
+pub fn Policy::spawn_list_markdown(Self) -> String
+pub fn Policy::to_document(Self, tmp_dir~ : String, extra_roots? : Array[String], workspace? : String, extra_env? : Map[String, String]) -> @json.Json
+pub fn Policy::workspace_write(Self) -> Bool
+
+// Type aliases
+
+// Traits

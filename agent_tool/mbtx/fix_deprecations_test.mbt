@@ -42,10 +42,8 @@ async test "fix-deprecations fixes deprecation sites through guarded edits" {
       ]).write_to(ws)
       let state = @agent_tool.FileStateMap()
       let definitions = [
-        state.serialize(@edit.definition(workspace_root=ws, file_state=state)),
-        state.serialize(
-          @multi_edit.definition(workspace_root=ws, file_state=state),
-        ),
+        state.serialize(@edit.definition(workspace_root=ws)),
+        state.serialize(@multi_edit.definition(workspace_root=ws)),
       ]
       let service = @ptc.Service::start(group, Tools(definitions))
       let tool = @mbtx.definition(
@@ -197,9 +195,7 @@ async test "fix-deprecations handles qualified calls and methods across packages
         ("b/b.mbt", b),
       ]).write_to(ws)
       let state = @agent_tool.FileStateMap()
-      let definitions = [
-        state.serialize(@edit.definition(workspace_root=ws, file_state=state)),
-      ]
+      let definitions = [state.serialize(@edit.definition(workspace_root=ws))]
       let service = @ptc.Service::start(group, Tools(definitions))
       let tool = @mbtx.definition(
         workspace_root=ws,

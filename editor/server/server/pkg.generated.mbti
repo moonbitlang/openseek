@@ -24,14 +24,12 @@ pub(all) enum RemoteDirectoryResult {
   ParsedRemoteDirectory(String, String)
   RemoteDirectoryError(@remote_protocol.ProtocolError)
 }
-pub fn RemoteDirectoryResult::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) enum RemotePathResult {
   ParsedRemotePath(@workspace.SourcePath)
   RemotePathError(@remote_protocol.ProtocolError)
 }
-pub fn RemotePathResult::to_repr(Self) -> @debug.Repr
 
 type RemoteServer
 pub fn RemoteServer::current_workspace_root(Self) -> String
@@ -54,14 +52,12 @@ pub(all) enum ServerHostReadResult {
   ServerHostReadOk(@workspace.DocumentContent)
   ServerHostReadError(@workspace.FileSystemProviderErrorCode, String)
 }
-pub fn ServerHostReadResult::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) enum ServerHostResolveResult {
   ServerHostResolveOk(Array[@workspace.WorkspaceStat])
   ServerHostResolveError(@workspace.FileSystemProviderErrorCode, String)
 }
-pub fn ServerHostResolveResult::to_repr(Self) -> @debug.Repr
 
 type ServerWatch
 pub fn ServerWatch::ServerWatch(() -> Unit) -> Self

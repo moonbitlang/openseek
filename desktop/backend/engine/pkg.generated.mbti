@@ -3,11 +3,11 @@ package "openseek_desktop/backend/engine"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/moon_workspace/pathx",
   "moonbitlang/openseek/viz_export",
   "openseek_desktop/backend/internal/worktree",
   "openseek_desktop/backend/mcp",
   "openseek_desktop/backend/moonbit",
-  "openseek_desktop/backend/pathx",
   "openseek_desktop/backend/resources",
   "openseek_desktop/protocol",
 }
@@ -50,8 +50,6 @@ pub async fn list_workspaces() -> @protocol.WorkspacesReply
 pub async fn load_archived_session(EngineManager, @protocol.LoadSessionPayload) -> @protocol.LoadSessionReply
 
 pub async fn load_session(EngineManager, @protocol.LoadSessionPayload) -> @protocol.LoadSessionReply
-
-pub fn mcp_status(EngineManager, @protocol.McpStatusPayload) -> @protocol.McpStatusReply
 
 pub async fn migrate_global_store() -> Int32
 
@@ -98,7 +96,6 @@ pub async fn update_settings(EngineManager, SettingsPatch, followup_behavior? : 
 pub(all) suberror EngineError {
   EngineError(String)
 }
-pub fn EngineError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 pub struct ConversationExport {
@@ -127,6 +124,7 @@ pub(all) enum EngineEvent {
 }
 
 type EngineManager
+pub fn EngineManager::openai_oauth_store_path(Self) -> String raise
 pub fn EngineManager::worktree_host(Self) -> @worktree.WorktreeHost
 
 pub(all) struct EventSink((EngineEvent) -> Unit)
@@ -151,7 +149,6 @@ pub enum PatternRepairEnvironment {
   Configuration(String)
   Unavailable
 }
-pub fn PatternRepairEnvironment::to_repr(Self) -> @debug.Repr
 
 pub(all) struct ProxyAccount {
   server_url : String

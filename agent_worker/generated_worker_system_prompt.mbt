@@ -38,8 +38,7 @@ fn worker_system_prompt() -> String {
     #|  YOUR regression until proven otherwise.
     #|- Change existing source with the line-anchored `edit` (or `multi_edit`
     #|  for several fixes in one file — the efficient path when the compiler
-    #|  names many known locations); `write` creates new files. Rewriting source
-    #|  from a command or a snippet is blocked.
+    #|  names many known locations); `write` creates new files.
     #|- For compiler-feedback repairs across many sites, prefer one `multi_edit`
     #|  batch per file over many single edits.
     #|- `moon ide doc "<query>"` answers API questions authoritatively; to
@@ -117,8 +116,8 @@ fn worker_system_prompt() -> String {
     #|`>`, `&&`, `$()`, and `*` receive no shell interpretation — so run dependent
     #|commands as ordinary MoonBit statements and branch on their exit codes. Bulky
     #|output goes to a file under `@fs.tmpdir(prefix="run-")` through
-    #|`stdout=ToFile(...)` (the label is required; that directory is the one place a
-    #|snippet may write — `/tmp` itself is refused) and is read back in part.
+    #|`stdout=ToFile(...)` (the label is required; `/tmp` itself is refused) and is
+    #|read back in part.
     #|
     #|Shell utilities such as `ls`, `cat`, and `sh` are refused; each is a line of
     #|MoonBit here, which also works on Windows, where the binaries do not exist:
@@ -135,7 +134,7 @@ fn worker_system_prompt() -> String {
     #|| mkdir -p    | @fs.mkdir(d, recursive=true) |
     #|| test -f     | @fs.exists(p); test -d → @fs.kind(p) is Directory |
     #|| echo/printf | println |
-    #|| rm/mv/cp    | the `remove` and `write` tools; `remove` requests approval when automatic deletion is not allowed; do not bypass a refusal |
+    #|| rm/mv/cp    | `@fs.remove(p)`, `@fs.rename(src, dst)`, `@fs.write_binary(dst, @fs.read_binary(src))`, or the `write` tool |
     #|| sh -c, xargs, make | write the logic as MoonBit statements |
     #|
     #|Two narrowings are yours, per the confinement above:
@@ -158,10 +157,6 @@ fn worker_system_prompt() -> String {
     #|before requesting more. Relative paths use cwd (default workspace).
     #|Use `--literal`, then the path, for filenames ending in numeric colon suffixes.
     #|There is no standalone `read` tool.
-    #|
-    #|Your worker has no approval channel. `remove` can automatically delete only
-    #|unchanged files it recorded as created this session. If another deletion needs
-    #|approval, report the path and reason to the parent; do not bypass the refusal.
     #|
   )
 }

@@ -146,8 +146,7 @@ fn ssh_text(locale : @i18n.Locale, message : SshMessage) -> String {
     (Japanese, AddHost) => "SSH ホストを追加"
     (English, ConnectionsLocal) => "Connections stay on this computer."
     (Spanish, ConnectionsLocal) => "Las conexiones permanecen en este equipo."
-    (SimplifiedChinese, ConnectionsLocal) =>
-      "连接仅保留在此计算机上。"
+    (SimplifiedChinese, ConnectionsLocal) => "连接仅保留在此电脑上。"
     (TraditionalChinese, ConnectionsLocal) =>
       "連線僅保留在此電腦上。"
     (Japanese, ConnectionsLocal) =>
@@ -243,15 +242,15 @@ fn ssh_text(locale : @i18n.Locale, message : SshMessage) -> String {
     (TraditionalChinese, RemoveHostQuestion) => "移除 SSH 主機？"
     (Japanese, RemoveHostQuestion) => "SSH ホストを削除しますか？"
     (English, RemoveHostHelp) =>
-      "Remove this host from this computer. Its connection and running tasks will stop. Remote files, projects and conversation history will remain on the host."
+      "Removes host and stops active connections/tasks here. Remote files, projects, and chats stay on the host."
     (Spanish, RemoveHostHelp) =>
-      "Quita este host de este equipo. Se detendrán su conexión y las tareas en ejecución. Los archivos remotos, los proyectos y el historial de conversaciones permanecerán en el host."
+      "Quita el host y detiene conexiones y tareas aquí. Los archivos, proyectos e historial remotos se conservan."
     (SimplifiedChinese, RemoveHostHelp) =>
-      "从此计算机移除此主机。其连接和正在运行的任务将停止。远程文件、项目和对话历史将保留在主机上。"
+      "从此电脑移除主机并停止其连接与任务；远程文件、项目和对话记录保留在主机上。"
     (TraditionalChinese, RemoveHostHelp) =>
-      "從此電腦移除此主機。其連線和執行中的工作將停止。遠端檔案、專案和對話記錄將保留在主機上。"
+      "從此電腦移除主機並停止其連線與工作；遠端檔案、專案和對話記錄保留在主機上。"
     (Japanese, RemoveHostHelp) =>
-      "このコンピュータからこのホストを削除します。接続と実行中のタスクは停止します。リモートのファイル、プロジェクト、会話履歴はホストに残ります。"
+      "この PC からホストを削除し、接続とタスクを停止します。リモートのファイル、プロジェクト、履歴は残ります。"
     (English, Removing) => "Removing…"
     (Spanish, Removing) => "Quitando…"
     (SimplifiedChinese, Removing) => "正在移除…"
@@ -346,34 +345,34 @@ fn ssh_text(locale : @i18n.Locale, message : SshMessage) -> String {
     (TraditionalChinese, AuthKeys) => "按 Enter 繼續 · 按 Esc 取消"
     (Japanese, AuthKeys) => "Enter で続行 · Esc でキャンセル"
     (English, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "Cannot connect to SSH host “\{host}”: the local MoonBit 365 and remote openseek-app-server use incompatible protocol versions. Local requires: \{expected}; remote reported: \{remote}. Update MoonBit 365 on this computer to a version compatible with the remote server, then reconnect."
+      "Incompatible protocol with “\{host}” (local needs \{expected}, remote \{remote}). Update local MoonBit 365 and reconnect."
     (Spanish, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "No se puede conectar al host SSH «\{host}»: MoonBit 365 local y openseek-app-server remoto usan versiones de protocolo incompatibles. Versión requerida localmente: \{expected}; indicada por el servidor: \{remote}. Actualiza MoonBit 365 en este equipo a una versión compatible con el servidor remoto y vuelve a conectar."
+      "Protocolo incompatible con «\{host}» (local requiere \{expected}, remoto \{remote}). Actualiza MoonBit 365 local y reconecta."
     (SimplifiedChinese, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "无法连接 SSH 主机“\{host}”：本机 MoonBit 365 与远端 openseek-app-server 的通信协议不兼容。本机需要协议版本：\{expected}；远端报告：\{remote}。请将本机 MoonBit 365 更新到与远端服务兼容的版本，然后重新连接。"
+      "无法连接“\{host}”：协议不兼容（本机需 \{expected}，远端为 \{remote}）。请更新本机 MoonBit 365 后重连。"
     (TraditionalChinese, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "無法連線 SSH 主機「\{host}」：本機 MoonBit 365 與遠端 openseek-app-server 的通訊協定不相容。本機需要協定版本：\{expected}；遠端回報：\{remote}。請將本機 MoonBit 365 更新至與遠端服務相容的版本，然後重新連線。"
+      "無法連線「\{host}」：協定不相容（本機需 \{expected}，遠端為 \{remote}）。請更新本機 MoonBit 365 後重連。"
     (Japanese, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "SSH ホスト「\{host}」に接続できません。ローカルの MoonBit 365 とリモートの openseek-app-server の通信プロトコルに互換性がありません。ローカルが必要とするバージョン：\{expected}、リモートの報告：\{remote}。このコンピュータの MoonBit 365 をリモートサーバーと互換性のあるバージョンに更新して、再接続してください。"
+      "「\{host}」とプロトコル非互換です（ローカル要 \{expected}、リモート \{remote}）。ローカルの MoonBit 365 を更新して再接続してください。"
     (English, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "Cannot connect to SSH host “\{host}”: the local MoonBit 365 and remote openseek-app-server use incompatible protocol versions. Local requires: \{expected}; remote reported: \{remote}. Update the remote openseek-app-server to a version compatible with this MoonBit 365 build, then reconnect. If using a custom remote command, check which executable it starts."
+      "Incompatible protocol with “\{host}” (local needs \{expected}, remote \{remote}). Update remote openseek-app-server (or check custom SSH command) and reconnect."
     (Spanish, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "No se puede conectar al host SSH «\{host}»: MoonBit 365 local y openseek-app-server remoto usan versiones de protocolo incompatibles. Versión requerida localmente: \{expected}; indicada por el servidor: \{remote}. Actualiza openseek-app-server remoto a una versión compatible con esta compilación de MoonBit 365 y vuelve a conectar. Si usas un comando remoto personalizado, comprueba qué ejecutable inicia."
+      "Protocolo incompatible con «\{host}» (local requiere \{expected}, remoto \{remote}). Actualiza openseek-app-server remoto (o revisa el comando SSH) y reconecta."
     (SimplifiedChinese, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "无法连接 SSH 主机“\{host}”：本机 MoonBit 365 与远端 openseek-app-server 的通信协议不兼容。本机需要协议版本：\{expected}；远端报告：\{remote}。请将远端 openseek-app-server 更新到与本机 MoonBit 365 兼容的版本，然后重新连接。如果配置了自定义远端启动命令，请检查它实际启动的程序。"
+      "无法连接“\{host}”：协议不兼容（本机需 \{expected}，远端为 \{remote}）。请更新远端 openseek-app-server（或检查自定义启动命令）后重连。"
     (TraditionalChinese, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "無法連線 SSH 主機「\{host}」：本機 MoonBit 365 與遠端 openseek-app-server 的通訊協定不相容。本機需要協定版本：\{expected}；遠端回報：\{remote}。請將遠端 openseek-app-server 更新至與本機 MoonBit 365 相容的版本，然後重新連線。如果設定了自訂遠端啟動命令，請檢查它實際啟動的程式。"
+      "無法連線「\{host}」：協定不相容（本機需 \{expected}，遠端為 \{remote}）。請更新遠端 openseek-app-server（或檢查自訂啟動命令）後重連。"
     (Japanese, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "SSH ホスト「\{host}」に接続できません。ローカルの MoonBit 365 とリモートの openseek-app-server の通信プロトコルに互換性がありません。ローカルが必要とするバージョン：\{expected}、リモートの報告：\{remote}。リモートの openseek-app-server をこの MoonBit 365 と互換性のあるバージョンに更新して、再接続してください。カスタムのリモート起動コマンドを使用している場合は、実際に起動する実行ファイルを確認してください。"
+      "「\{host}」とプロトコル非互換です（ローカル要 \{expected}、リモート \{remote}）。リモートの openseek-app-server を更新（またはカスタム起動コマンドを確認）して再接続してください。"
     (English, ProtocolVersionMissing(host, expected)) =>
-      "Cannot connect to SSH host “\{host}”: the local MoonBit 365 and remote openseek-app-server use incompatible protocol versions. Local requires: \{expected}; remote reported: not provided or invalid. Update the remote openseek-app-server to a version compatible with this MoonBit 365 build, then reconnect. If using a custom remote command, check which executable it starts."
+      "Incompatible protocol with “\{host}” (local needs \{expected}, remote version missing/invalid). Update remote openseek-app-server (or check custom SSH command) and reconnect."
     (Spanish, ProtocolVersionMissing(host, expected)) =>
-      "No se puede conectar al host SSH «\{host}»: MoonBit 365 local y openseek-app-server remoto usan versiones de protocolo incompatibles. Versión requerida localmente: \{expected}; indicada por el servidor: ausente o no válido. Actualiza openseek-app-server remoto a una versión compatible con esta compilación de MoonBit 365 y vuelve a conectar. Si usas un comando remoto personalizado, comprueba qué ejecutable inicia."
+      "Protocolo incompatible con «\{host}» (local requiere \{expected}, versión remota ausente o inválida). Actualiza openseek-app-server remoto (o revisa el comando SSH) y reconecta."
     (SimplifiedChinese, ProtocolVersionMissing(host, expected)) =>
-      "无法连接 SSH 主机“\{host}”：本机 MoonBit 365 与远端 openseek-app-server 的通信协议不兼容。本机需要协议版本：\{expected}；远端报告：未提供有效协议版本。请将远端 openseek-app-server 更新到与本机 MoonBit 365 兼容的版本，然后重新连接。如果配置了自定义远端启动命令，请检查它实际启动的程序。"
+      "无法连接“\{host}”：协议不兼容（本机需 \{expected}，远端未提供有效版本）。请更新远端 openseek-app-server（或检查自定义启动命令）后重连。"
     (TraditionalChinese, ProtocolVersionMissing(host, expected)) =>
-      "無法連線 SSH 主機「\{host}」：本機 MoonBit 365 與遠端 openseek-app-server 的通訊協定不相容。本機需要協定版本：\{expected}；遠端回報：未提供有效協定版本。請將遠端 openseek-app-server 更新至與本機 MoonBit 365 相容的版本，然後重新連線。如果設定了自訂遠端啟動命令，請檢查它實際啟動的程式。"
+      "無法連線「\{host}」：協定不相容（本機需 \{expected}，遠端未提供有效版本）。請更新遠端 openseek-app-server（或檢查自訂啟動命令）後重連。"
     (Japanese, ProtocolVersionMissing(host, expected)) =>
-      "SSH ホスト「\{host}」に接続できません。ローカルの MoonBit 365 とリモートの openseek-app-server の通信プロトコルに互換性がありません。ローカルが必要とするバージョン：\{expected}、リモートの報告：有効なバージョンがありません。リモートの openseek-app-server をこの MoonBit 365 と互換性のあるバージョンに更新して、再接続してください。カスタムのリモート起動コマンドを使用している場合は、実際に起動する実行ファイルを確認してください。"
+      "「\{host}」とプロトコル非互換です（ローカル要 \{expected}、リモート版数不明）。リモートの openseek-app-server を更新（またはカスタム起動コマンドを確認）して再接続してください。"
   }
 }

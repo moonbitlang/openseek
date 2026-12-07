@@ -57,6 +57,8 @@ fn apply_goal_update(state : State, goal : String?, cmds : Array[Cmd]) -> Unit {
 ///|
 fn goal_test_state() -> State {
   State({
+    provider: ApiKey,
+    model_explicit: true,
     api_key: "k",
     api_url: Some("https://proxy.example/v1/chat/completions"),
     model: Deepseek(V4Pro),
@@ -65,6 +67,7 @@ fn goal_test_state() -> State {
     retry_attempts: None,
     retry_backoff_ms: None,
     thinking: Max,
+    reasoning_effort: None,
     session_id: SessionId("goal-test"),
     session_root: ".openseek",
     system_prompt_file: None,

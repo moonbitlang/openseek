@@ -546,21 +546,3 @@ fn compute_managed_alignment_spacers(
   }
   { original: original_spacers, modified: modified_spacers, }
 }
-
-///|
-pub extend ManagedAlignmentSpacer with Debug::{to_repr}
-
-///|
-pub extend ManagedAlignmentSpacer with Eq::{equal, not_equal}
-
-///|
-pub extend PaneForeignZoneHeight with Debug::{to_repr}
-
-///|
-pub extend PaneForeignZoneHeight with Eq::{equal, not_equal}
-
-///|
-pub extend PaneModelLineHeight with Debug::{to_repr}
-
-///|
-pub extend PaneModelLineHeight with Eq::{equal, not_equal}

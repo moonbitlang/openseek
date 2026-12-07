@@ -553,16 +553,6 @@ async test "install never overwrites a hand-written skill" {
     let message = install_failure(base, lib, "acme/widget")
     assert_true(message.contains("already exists"))
     assert_eq(@fs.read_text("\{lib}/acme-widget/SKILL.md"), "my own playbook")
-    let flat_lib = @fs.tmpdir(prefix="skillmarket-")
-    @fs.write_text(
-      "\{flat_lib}/acme-widget.md",
-      "my flat skill",
-      create_mode=CreateOrTruncate,
-    )
-    let message = install_failure(base, flat_lib, "acme/widget")
-    assert_true(message.contains("already exists"))
-    assert_eq(@fs.read_text("\{flat_lib}/acme-widget.md"), "my flat skill")
-    assert_false(@fs.exists("\{flat_lib}/acme-widget"))
   }
 }
 
@@ -729,7 +719,7 @@ async test "install refuses every bad fixture and leaves no library directory" {
 /// must be name-sorted like the engine's own discovery.
 async test "listing is name-sorted regardless of creation order" {
   let lib = @fs.tmpdir(prefix="skillmarket-")
-  for name in ["ddd", "aaa", "eee", "ccc"] {
+  for name in ["ddd", "aaa", "eee", "bbb", "ccc"] {
     @fs.mkdir("\{lib}/\{name}", recursive=true)
     @fs.write_text(
       "\{lib}/\{name}/SKILL.md",
@@ -737,11 +727,6 @@ async test "listing is name-sorted regardless of creation order" {
       create_mode=CreateOrTruncate,
     )
   }
-  @fs.write_text(
-    "\{lib}/bbb.md",
-    "---\nname: bbb\ndescription: d\n---\nbody",
-    create_mode=CreateOrTruncate,
-  )
   let ids = installed_skills(library_dir=lib).map(skill => skill.id)
   assert_eq(ids, ["aaa", "bbb", "ccc", "ddd", "eee"])
 }
@@ -749,11 +734,6 @@ async test "listing is name-sorted regardless of creation order" {
 ///|
 async test "listing mirrors the engine's discovery for hand-written skills" {
   let lib = @fs.tmpdir(prefix="skillmarket-")
-  @fs.write_text(
-    "\{lib}/notes.md",
-    "---\nname: notes\ndescription: My notes.\n---\nbody",
-    create_mode=CreateOrTruncate,
-  )
   @fs.mkdir("\{lib}/local", recursive=true)
   @fs.write_text(
     "\{lib}/local/SKILL.md",
@@ -761,13 +741,9 @@ async test "listing mirrors the engine's discovery for hand-written skills" {
     create_mode=CreateOrTruncate,
   )
   let skills = installed_skills(library_dir=lib)
-  guard skills is [dir_skill, flat_skill] else {
-    fail("expected two library entries, got \{skills.length()}")
+  guard skills is [dir_skill] else {
+    fail("expected one library entry, got \{skills.length()}")
   }
-  assert_eq(flat_skill.id, "notes")
-  assert_eq(flat_skill.name, "notes")
-  assert_eq(flat_skill.description, "My notes.")
-  assert_eq(flat_skill.source, None)
   assert_eq(dir_skill.id, "local")
   assert_eq(dir_skill.name, "local")
   assert_eq(dir_skill.source, None)
@@ -834,7 +810,7 @@ async test "disabled registry skills retain their content, update state and unin
 }
 
 ///|
-async test "hand-written directory and flat skills can move without rewriting their files" {
+async test "hand-written directory skills can move without rewriting their files" {
   let lib = @fs.tmpdir(prefix="skillmarket-handwritten-")
   @fs.mkdir("\{lib}/node.js/reference", recursive=true)
   @fs.write_text(
@@ -847,12 +823,14 @@ async test "hand-written directory and flat skills can move without rewriting th
     "Companion",
     create_mode=CreateOrTruncate,
   )
+  @fs.mkdir("\{lib}/My notes", recursive=true)
   @fs.write_text(
-    "\{lib}/My notes.md",
-    "Flat skill",
+    "\{lib}/My notes/SKILL.md",
+    "Spaced skill",
     create_mode=CreateOrTruncate,
   )
-  for (id, text) in [("node.js", "Directory skill"), ("My notes", "Flat skill")] {
+  for
+    (id, text) in [("node.js", "Directory skill"), ("My notes", "Spaced skill")] {
     set_skill_enabled(id, enabled=false, library_dir=lib)
     assert_eq(read_skill_content(id, library_dir=lib), text)
   }
@@ -868,7 +846,7 @@ async test "hand-written directory and flat skills can move without rewriting th
   for id in ["node.js", "My notes"] {
     set_skill_enabled(id, enabled=true, library_dir=lib)
   }
-  assert_eq(@fs.read_text("\{lib}/My notes.md"), "Flat skill")
+  assert_eq(@fs.read_text("\{lib}/My notes/SKILL.md"), "Spaced skill")
   assert_eq(@fs.read_text("\{lib}/node.js/SKILL.md"), "Directory skill")
 }
 
@@ -1011,18 +989,6 @@ test "sidecar decoding renders the install source" {
 async test "set_skill_enabled only moves discoverable skill entries" {
   let lib = @fs.tmpdir(prefix="skillmarket-toggle-filter-")
   defer @fs.remove(lib, recursive=true)
-  // Flat skill lint.md plus a companion directory lint/ without SKILL.md.
-  @fs.write_text(
-    "\{lib}/lint.md",
-    "---\nname: lint\ndescription: Run lint\n---\nbody",
-    create_mode=CreateOrTruncate,
-  )
-  @fs.mkdir("\{lib}/lint", recursive=true)
-  @fs.write_text(
-    "\{lib}/lint/helper.sh",
-    "#!/bin/sh\n",
-    create_mode=CreateOrTruncate,
-  )
   // Unrelated directory with no SKILL.md.
   @fs.mkdir("\{lib}/scripts", recursive=true)
   @fs.write_text(
@@ -1030,11 +996,6 @@ async test "set_skill_enabled only moves discoverable skill entries" {
     "#!/bin/sh\n",
     create_mode=CreateOrTruncate,
   )
-  // Disabling `lint` must move `lint.md`, not the companion `lint/` directory.
-  set_skill_enabled("lint", enabled=false, library_dir=lib)
-  assert_true(@fs.exists("\{lib}/lint/helper.sh"))
-  assert_false(@fs.exists("\{lib}/lint.md"))
-  assert_true(@fs.exists("\{lib}/.disabled/lint.md"))
   // Unrelated directories and reserved control directories are rejected.
   for bad in ["scripts", ".staging", ".lock"] {
     let failed = try {
@@ -1046,4 +1007,101 @@ async test "set_skill_enabled only moves discoverable skill entries" {
     assert_true(failed)
   }
   assert_true(@fs.exists("\{lib}/scripts/run.sh"))
+}
+
+///|
+async test "unreadable skill directories surface inspection errors instead of misrouting or hiding upgrades" {
+  // TODO: Once `SkillsError` is refactored into structured variants, match the
+  // corresponding suberror variants directly instead of asserting on error
+  // message substrings.
+  // Plain file at the target path is still refused as already existing.
+  @async.with_task_group() <| group => {
+    guard fake_registry(group) is Some(base) else { return }
+    let file_lib = @fs.tmpdir(prefix="skillmarket-plain-file-")
+    defer @fs.remove(file_lib, recursive=true)
+    @fs.write_text(
+      "\{file_lib}/acme-widget",
+      "not a directory",
+      create_mode=CreateOrTruncate,
+    )
+    let file_message = install_failure(base, file_lib, "acme/widget")
+    assert_true(file_message.contains("already exists"), msg=file_message)
+
+    // POSIX directory traversal permissions are not enforced by chmod on Windows.
+    if @async.platform is Windows {
+      return
+    }
+    let disabled_lib = @fs.tmpdir(prefix="skillmarket-disabled-perm-")
+    defer @fs.remove(disabled_lib, recursive=true)
+    let locked_disabled = "\{disabled_lib}/.disabled/acme-widget"
+    @fs.mkdir(locked_disabled, recursive=true)
+    @fs.write_text(
+      "\{locked_disabled}/SKILL.md",
+      "disabled skill",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.chmod(locked_disabled, 0o000)
+    defer @async.protect_from_cancel(() => {
+      @fs.chmod(locked_disabled, 0o700) catch {
+        _ => ()
+      }
+    })
+    // Skip when running with privileges (e.g. root) that bypass mode 0000.
+    let denied = try {
+      ignore(@fs.exists("\{locked_disabled}/SKILL.md"))
+      false
+    } catch {
+      @os_error.OsError(AccessDenied, ..) => true
+      _ => false
+    }
+    guard denied else { return }
+    let disabled_message = install_failure(base, disabled_lib, "acme/widget")
+    assert_true(
+      disabled_message.contains("cannot inspect skill acme-widget"),
+      msg=disabled_message,
+    )
+    assert_false(@fs.exists("\{disabled_lib}/acme-widget"))
+
+    let upgrade_lib = @fs.tmpdir(prefix="skillmarket-upgrade-perm-")
+    defer @fs.remove(upgrade_lib, recursive=true)
+    ignore(
+      install_skill(
+        module_name="acme/widget",
+        version="1.0.0",
+        registry=base,
+        library_dir=upgrade_lib,
+      ),
+    )
+    let locked_live = "\{upgrade_lib}/acme-widget"
+    @fs.chmod(locked_live, 0o000)
+    defer @async.protect_from_cancel(() => {
+      @fs.chmod(locked_live, 0o700) catch {
+        _ => ()
+      }
+    })
+    let upgrade_message = install_failure(base, upgrade_lib, "acme/widget")
+    assert_true(
+      upgrade_message.contains("cannot inspect skill acme-widget"),
+      msg=upgrade_message,
+    )
+    assert_false(
+      upgrade_message.contains("already exists"),
+      msg=upgrade_message,
+    )
+    let preview_message = try {
+      ignore(read_skill_content("acme-widget", library_dir=upgrade_lib))
+      ""
+    } catch {
+      SkillsError(message) => message
+      error => "\{error}"
+    }
+    assert_true(
+      preview_message.contains("cannot read SKILL.md for acme-widget"),
+      msg=preview_message,
+    )
+    assert_false(
+      preview_message.contains("has no readable SKILL.md"),
+      msg=preview_message,
+    )
+  }
 }

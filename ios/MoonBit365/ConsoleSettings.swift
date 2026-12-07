@@ -10,9 +10,15 @@ struct ConsoleSettings: Decodable {
         let selected, disabled, danger: Bool
     }
     struct Row: Decodable, Identifiable {
+        struct Status: Decodable {
+            enum Kind: String, Decodable { case status, success, error, code }
+            let text: String
+            let kind: Kind
+        }
         let id, title, detail: String
         let values: [String]
         let avatar: URL?
+        let statuses: [Status]
         let controls: [Control]
     }
     struct Choices: Decodable {
@@ -27,11 +33,13 @@ struct ConsoleSettings: Decodable {
     let rows: [Row]
     let alerts: [String]
     let picker: Choices?
+    let heading: String?
+    let archive: Archive?
 
     var showsWebContent: Bool { hosted && !overview }
 
     var accountPreferences: [Row] {
-        guard section == "settings-panel-account", let account = sections.first(where: { $0.sourceID == "settings-tab-account" }),
+        guard !hosted, section == "settings-panel-general", let account = sections.first(where: { $0.sourceID == "settings-tab-general" }),
               rows.first?.title == account.label else { return [] }
         return rows.dropFirst().filter { row in
             row.controls.contains { $0.kind == "toggle" } ||
@@ -44,6 +52,7 @@ struct ConsoleSettingsScreen: View {
     let page: ConsoleSettings
     let overview: () -> Void
     let perform: (String) -> Void
+    let filterArchive: (String, String) -> Void
 
     private enum Level: Hashable { case section, choices }
 
@@ -82,6 +91,8 @@ struct ConsoleSettingsScreen: View {
                                     .toolbarBackground(hostedBackground, for: .navigationBar)
                                     .toolbarBackground(.visible, for: .navigationBar)
                             }
+                        } else if let archive = page.archive {
+                            ConsoleArchiveSettings(archive: archive, perform: perform, setFilter: filterArchive)
                         } else {
                             form(choices: level == .choices ? page.picker : nil)
                         }
@@ -95,11 +106,11 @@ struct ConsoleSettingsScreen: View {
     private var settingsHome: some View {
         ScrollView {
             VStack(spacing: 24) {
-                if let account = page.sections.first(where: { $0.sourceID == "settings-tab-account" }) {
+                if let account = page.sections.first(where: { $0.sourceID == "settings-tab-general" }) {
                     sectionButton(account, account: true)
                         .consoleGlass(in: RoundedRectangle(cornerRadius: 23))
                 }
-                let others = page.sections.filter { $0.sourceID != "settings-tab-account" }
+                let others = page.sections.filter { $0.sourceID != "settings-tab-general" }
                 if !others.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(others) { section in
@@ -158,11 +169,12 @@ struct ConsoleSettingsScreen: View {
 
     private func symbol(for id: String) -> String {
         switch id {
-        case "settings-tab-account": "person.crop.circle"
-        case "settings-tab-general": "slider.horizontal.3"
-        case "settings-tab-devices": "desktopcomputer"
-        case "settings-tab-archived-chats": "archivebox"
+        case "settings-tab-general": "gearshape"
+        case "settings-tab-appearance": "paintpalette"
         case "settings-tab-engine": "cpu"
+        case "settings-tab-connectors": "powerplug"
+        case "settings-tab-remote": "server.rack"
+        case "settings-tab-data": "archivebox"
         default: "gearshape"
         }
     }
@@ -186,7 +198,19 @@ struct ConsoleSettingsScreen: View {
                         }
                     }.consoleGlass(in: RoundedRectangle(cornerRadius: 20))
                 } else {
-                    if !page.actions.isEmpty {
+                    if let title = page.heading {
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                Text(verbatim: title).font(.headline).fixedSize()
+                                Spacer()
+                                actions(page.actions)
+                            }
+                            VStack(alignment: .leading) {
+                                Text(verbatim: title).font(.headline)
+                                actions(page.actions)
+                            }
+                        }
+                    } else if !page.actions.isEmpty {
                         ViewThatFits(in: .horizontal) {
                             HStack { actions(page.actions) }
                             VStack(alignment: .leading) { actions(page.actions) }
@@ -209,11 +233,32 @@ struct ConsoleSettingsScreen: View {
                                     }
                                 }
                             }
+                            ForEach(Array(row.statuses.enumerated()), id: \.offset) { _, status in
+                                switch status.kind {
+                                case .code:
+                                    Text(verbatim: status.text).font(.body.monospaced().weight(.medium))
+                                        .textSelection(.enabled).accessibilityIdentifier("settings.mcp.code")
+                                case .error, .success:
+                                    Label {
+                                        Text(verbatim: status.text)
+                                    } icon: {
+                                        Image(systemName: status.kind == .error ? "exclamationmark.circle" : "checkmark.circle")
+                                    }
+                                    .font(.subheadline).foregroundStyle(status.kind == .error ? Color.red : Color.green)
+                                case .status:
+                                    Text(verbatim: status.text).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
                             if !row.controls.isEmpty && row.controls.allSatisfy({ $0.kind == "segment" }) {
                                 Picker(row.title, selection: Binding(
                                     get: { row.controls.first { $0.selected }?.id ?? "" }, set: perform)) {
                                     ForEach(row.controls) { c in Text(verbatim: c.label).tag(c.id) }
                                 }.pickerStyle(.segmented)
+                            } else if page.heading != nil && !row.controls.isEmpty {
+                                ViewThatFits(in: .horizontal) {
+                                    HStack { actions(row.controls) }.fixedSize(horizontal: true, vertical: false)
+                                    VStack(alignment: .leading) { actions(row.controls) }
+                                }
                             } else {
                                 actions(row.controls)
                             }
@@ -241,10 +286,11 @@ struct ConsoleSettingsScreen: View {
                     HStack(spacing: 8) {
                         Text(verbatim: control.label)
                         if control.kind == "picker" { Image(systemName: "chevron.up.chevron.down").font(.caption) }
+                        if control.kind == "link" { Image(systemName: "arrow.up.right").font(.caption) }
                     }.padding(.horizontal, 4).frame(minHeight: 32)
                     .foregroundStyle(control.danger ? Color.red : Color.primary)
                 }
-                .loginButton(prominent: false).disabled(control.disabled)
+                .consoleButton(prominent: false).disabled(control.disabled)
                 .accessibilityIdentifier(control.sourceID.isEmpty ? "" : "settings.control." + control.sourceID)
             }
         }

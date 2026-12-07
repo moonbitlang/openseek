@@ -117,6 +117,7 @@ pub struct ControlState {
   steers : Array[SteerReceipt]
   compact_queued : Bool
   compacting : Bool
+  questions : @protocol.UserQuestionSnapshot?
   approval : ControlApproval?
 }
 
@@ -165,6 +166,11 @@ pub impl FromJson for ControlState with fn from_json(json, path) {
       Object(fields) =>
         @json.from_json(fields["compacting"], path=path.add_key("compacting"))
       _ => false
+    },
+    questions: match json {
+      { "questions": value, .. } if value != null =>
+        Some(@json.from_json(value, path=path.add_key("questions")))
+      _ => None
     },
     approval: match json {
       { "approval": Null, .. } => None
@@ -223,7 +229,6 @@ pub enum ControlOperation {
 priv struct CommandRequest {
   command : @wire.Command
   task_id : String?
-  api_key : String?
 }
 
 ///|
@@ -231,9 +236,6 @@ impl ToJson for CommandRequest with fn to_json(self) {
   let fields : Map[String, Json] = { "command": self.command.to_json() }
   if self.task_id is Some(task) {
     fields["task_id"] = Json(task)
-  }
-  if self.api_key is Some(key) {
-    fields["api_key"] = Json(key)
   }
   Json(fields)
 }
@@ -386,57 +388,3 @@ fn decode_control_event(
     EngineEvent(decode_event(json))
   }
 }
-
-///|
-pub extend ControlRunStatus with Eq::{equal, not_equal}
-
-///|
-pub extend ControlRunStatus with FromJson::{from_json}
-
-///|
-pub extend SteerStatus with Eq::{equal, not_equal}
-
-///|
-pub extend SteerStatus with FromJson::{from_json}
-
-///|
-pub extend QueueEntry with Eq::{equal, not_equal}
-
-///|
-pub extend QueueEntry with FromJson::{from_json}
-
-///|
-pub extend SteerReceipt with Eq::{equal, not_equal}
-
-///|
-pub extend SteerReceipt with FromJson::{from_json}
-
-///|
-pub extend ControlApproval with Eq::{equal, not_equal}
-
-///|
-pub extend ControlApproval with FromJson::{from_json}
-
-///|
-pub extend ControlState with Eq::{equal, not_equal}
-
-///|
-pub extend ControlState with FromJson::{from_json}
-
-///|
-pub extend ControlSnapshot with Eq::{equal, not_equal}
-
-///|
-pub extend ControlSnapshot with FromJson::{from_json}
-
-///|
-pub extend ControlOperation with Eq::{equal, not_equal}
-
-///|
-pub extend ControlResult with Eq::{equal, not_equal}
-
-///|
-pub extend ControlStreamEvent with Eq::{equal, not_equal}
-
-///|
-pub extend EngineFrame with Eq::{equal, not_equal}

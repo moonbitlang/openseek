@@ -43,13 +43,11 @@ fn UserEditAction::render(
     type_="button",
     title=if self.disabled && !self.sending {
       match locale {
-        SimplifiedChinese => "任务运行时无法编辑消息"
-        TraditionalChinese => "任務執行時無法編輯訊息"
-        English => "Messages cannot be edited while a task is running"
-        Japanese =>
-          "タスクの実行中はメッセージを編集できません"
-        Spanish =>
-          "No se pueden editar mensajes mientras hay una tarea en curso"
+        SimplifiedChinese => "任务运行中无法编辑"
+        TraditionalChinese => "任務執行中無法編輯"
+        English => "Cannot edit while running"
+        Japanese => "実行中は編集できません"
+        Spanish => "No se puede editar en ejecución"
       }
     } else {
       label
@@ -294,16 +292,14 @@ fn MessageEditor::view(
         ),
         @html.div(class="message-edit-attachments", attachments),
         @html.div(class="message-edit-actions", [
-          @html.button(
-            type_="button",
-            class="button secondary",
+          @rui.button(
+            variant=Outline,
             disabled=action.sending,
             on_click=emit(CancelEdit),
             cancel_label,
           ),
-          @html.button(
-            type_="button",
-            class="button primary",
+          @rui.button(
+            variant=Default,
             disabled=action.disabled || draft.is_blank(),
             on_click=emit(SendEdit),
             if action.sending {

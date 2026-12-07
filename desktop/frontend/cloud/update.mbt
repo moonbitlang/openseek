@@ -450,68 +450,6 @@ pub fn update(
       }
       (next, command, None)
     }
-    QuestionInput(account~, session~, text~, id~) => {
-      guard state.user_id == Some(account) &&
-        token is Some(token) &&
-        !state.retired.contains(session) else {
-        return (state, @cmd.none, None)
-      }
-      (
-        state,
-        run(emit, () => {
-          try deliver_question_input(token, session, text, id) catch {
-            @cloud_client.RequestError(failure) =>
-              QuestionInputFailed(
-                state.epoch,
-                session,
-                QuestionAnswerFailed(failure),
-              )
-            error =>
-              QuestionInputFailed(
-                state.epoch,
-                session,
-                QuestionAnswerDetail("\{error}"),
-              )
-          } noraise {
-            Accepted => QuestionInputDelivered(state.epoch, session)
-            Rejected(reason) =>
-              QuestionInputFailed(
-                state.epoch,
-                session,
-                QuestionAnswerDetail(reason),
-              )
-          }
-        }),
-        None,
-      )
-    }
-    QuestionInputDelivered(epoch, id) => {
-      guard epoch == state.epoch &&
-        state.conversations.get(id) is Some(conversation) else {
-        return (state, @cmd.none, None)
-      }
-      (
-        state.replace(id, {
-          ..conversation,
-          generating: true,
-          watch_status: Watching,
-          history_required: true,
-        }),
-        @cmd.none,
-        None,
-      )
-    }
-    QuestionInputFailed(epoch, id, error) => {
-      guard epoch == state.epoch &&
-        state.conversations.get(id) is Some(conversation) else {
-        return (state, @cmd.none, None)
-      }
-      (
-        state.replace(id, { ..conversation, notice: Some(error), }),
-        @cmd.none,
-        None,
-      )
-    }
     AccountChanged(user_id) => {
       let cache_catalog = user_id is Some(_) && token is Some(_)
       let next = {
@@ -567,7 +505,7 @@ pub fn update(
           metadata_saves.remove(id)
         }
       }
-      let history : Array[@cmd.Cmd] = []
+      let history : Array[@cmd.Cmd] = [next.cache_titles(token, sessions)]
       for session in sessions {
         if session.archived && !state.is_archived(session.id) {
           let (archived, command) = next.fence_archived_history(
@@ -614,12 +552,7 @@ pub fn update(
         } else {
           Some({
             id: entry.session,
-            // Older cache entries use their session ID for a missing label.
-            title: if entry.label == entry.session {
-              None
-            } else {
-              Some(entry.label)
-            },
+            title: entry.title,
             updated_at: None,
             pull_requests: [],
             generating: false,
@@ -842,7 +775,12 @@ pub fn update(
         (next, @cmd.none)
       }
       let (next, command) = next.list(token, emit)
-      (next, @cmd.batch([history, command]), None)
+      let titles = if save.edit is Rename(_) {
+        next.cache_titles(token, sessions)
+      } else {
+        @cmd.none
+      }
+      (next, @cmd.batch([history, titles, command]), None)
     }
     EditFailed(epoch, id, request, error) => {
       guard epoch == state.epoch &&
@@ -1706,30 +1644,16 @@ pub fn update(
         conversation.pending is Some(_) else {
         return (state, @cmd.none, None)
       }
-      let configuration = error is ServiceNotConfigured
-      let conversation = if configuration {
-        conversation.fence_history(state.sequence + 1)
-      } else {
-        conversation
-      }
       let next = state.replace(id, {
         ..conversation.clear_progress(),
         sending: false,
         notice: Some(Notice::Failure(error)),
-        history_required: if configuration {
-          false
-        } else {
-          conversation.history_required
-        },
-        pending: if configuration || error is Busy {
+        pending: if error is Busy {
           None
         } else {
           conversation.pending
         },
       })
-      if configuration {
-        return ({ ..next, sequence: state.sequence + 1, }, @cmd.none, None)
-      }
       let (next, command) = if error is Unauthorized {
         ({ ..next, needs_sign_in: true, }, @cmd.none)
       } else {

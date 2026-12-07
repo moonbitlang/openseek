@@ -149,11 +149,12 @@ from a snippet (`@shell.Cmd("moon", ["test", ...])`).
 The wasm run carries a moonrun policy on every platform. Unsupported FFI is
 reported by the wasm compiler through normal build diagnostics. The snippet
 may read anywhere. It may write inside its own `@fs.tmpdir()`, any
-caller-provided scratch lab, and — for the main agent only — anywhere inside
-the workspace. Inside the workspace, prompts and tool descriptions guide the
-main agent to prefer `edit`/`multi_edit`, `write`, and `remove` for MoonBit
-source files, manifests, and deletions rather than blocking workspace source
-writes in the policy. Read-only and worker roles get no workspace grant.
+caller-provided scratch lab, and — for writable roles (the main agent and
+workers) — anywhere inside the workspace root. Inside the workspace, prompts
+and tool descriptions guide agents to prefer `edit`/`multi_edit` and `write`
+for MoonBit source files and manifests rather than
+blocking workspace source writes in the policy. Read-only roles get no
+workspace grant.
 Process spawning is checked against the
 implementation's allowlist; the
 live tool description summarizes the command surface the model should use.
@@ -181,13 +182,13 @@ nested sandbox; it is defense in depth, not the cross-platform policy. A denied
 write is surfaced as a tool error with guidance instead of being mistaken for a
 filesystem fault.
 
-## YOLO mode
+## Always approve
 
-Select YOLO in a local Desktop conversation's approval menu, or pass
-`--approval yolo` to `openseek run` or `openseek serve`. The engine grants
+Select **Always approve** in a local Desktop conversation’s approval menu, or pass
+`--approval always` to `openseek run` or `openseek serve`. The engine grants
 tool permission requests immediately. Ordinary snippets use the standard
 sandbox. A snippet requesting `escalated: true` receives a one-call grant
-and runs without the moonrun policy.
+and runs without the snippet’s own moonrun policy. Host restrictions still apply.
 
 ## Escalation
 

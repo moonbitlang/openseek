@@ -6,11 +6,15 @@ import {
 }
 
 // Values
+pub const LegacyProtocolVersion : String = "2025-11-25"
+
 pub const ModernVersion : String = "2026-07-28"
 
 pub fn decode_header(String) -> String raise
 
 pub fn encode_header(String) -> String
+
+pub fn is_supported_legacy_version(String) -> Bool
 
 pub fn modern_error(Int32) -> Bool
 

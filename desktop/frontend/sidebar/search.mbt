@@ -5,8 +5,7 @@ fn matching_rows(
   body_matches : Set[@conversation.Id],
 ) -> Array[@conversation.Input] {
   rows.filter_map(row => {
-    if row.id().source() != @conversation.CodexDraft &&
-      (row.label.to_lower().contains(query) || body_matches.contains(row.id())) {
+    if row.label.to_lower().contains(query) || body_matches.contains(row.id()) {
       Some(row)
     } else {
       None

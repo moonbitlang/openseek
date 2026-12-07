@@ -1,16 +1,6 @@
 import { test, expect, sidebarMode } from './support/test.js';
-import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 import { CloudHarness } from './support/cloud_harness.js';
-
-const root = '/Users/test/Library/Application Support/SeekMoon/workspaces';
-
-function localHistory(app) {
-  app.workspaces = ['/workspace', `${root}/history`];
-  app.liveSessions = [{ id: 'legacy-chat', title: 'Legacy local chat', updated_at_ms: 100 }];
-  app.sessionGroups = sessions => ({ groups: [{
-    workspace: `${root}/history`, name: 'Unnamed workspace', session_root: `${root}/history/.openseek`, error: '', sessions,
-  }] });
-}
+import { openAccountSettings } from './support/settings.js';
 
 test('an empty Chat list starts a draft without creating a session', async ({ page }) => {
   const cloud = new CloudHarness(page, { desktop: true });
@@ -35,9 +25,8 @@ test('a project draft survives Chat navigation and account sign-out', async ({ p
   await page.locator('#task').fill('Keep this project draft');
   await sidebarMode(page, 'Chat').click();
   await cloud.open();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Account', exact: true }).click();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const account = await openAccountSettings(page);
+  await account.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('dialog', { name: 'Settings', exact: true })
     .getByRole('button', { name: 'Dismiss', exact: true }).click();
   await sidebarMode(page, 'Work').click();
@@ -46,40 +35,4 @@ test('a project draft survives Chat navigation and account sign-out', async ({ p
   await page.locator('#send').click();
   await expect.poll(() => cloud.hostRequests.find(request => request.method === 'agent.start')?.params.task).toBe('Keep this project draft');
   expect(cloud.requests.some(request => request.method === 'POST' && request.path.endsWith('/commands'))).toBe(false);
-});
-
-test('retired standalone history cannot be reopened through its old URL', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  localHistory(app);
-  app.rpcDelays.set('workspace.list', 300);
-  await app.install();
-  await page.goto('/device/device-a/chat/session/legacy-chat');
-  await expect(page.locator('.navigation-notice')).toContainText('no longer exists');
-  expect(app.requests.some(request => request.method === 'session.load' && request.params.session === 'legacy-chat')).toBe(false);
-});
-
-test('a user project named Unnamed workspace remains a project', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.workspaces = ['/Users/test/Projects/Unnamed workspace'];
-  await app.install();
-  await app.goto();
-  await expect(page.getByRole('button', { name: 'Unnamed workspace', exact: true })).toBeVisible();
-  const launchMode = page.locator('button.composer-worktree');
-  await expect(launchMode).toHaveText('Local');
-  await launchMode.click();
-  await expect(launchMode).toHaveText('Worktree');
-});
-
-test('project history retries a failed directory snapshot without losing its destination', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.rpcErrors.set('workspace.list', 'Directory unavailable');
-  await app.install();
-  await page.goto('/device/device-a/chat/session/session-1');
-  const notice = page.locator('.navigation-notice');
-  await expect(notice).toContainText('Directory unavailable');
-  expect(app.requests.some(request => request.method === 'session.load')).toBe(false);
-  app.rpcErrors.delete('workspace.list');
-  await notice.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(page.locator('#transcript')).toContainText('Browser result');
-  await expect(page).toHaveURL(/chat\/session\/session-1$/);
 });

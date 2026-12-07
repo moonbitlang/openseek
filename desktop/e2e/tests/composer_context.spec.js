@@ -1,18 +1,7 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-async function expectAlignedRows(page) {
-  const composer = await page.locator('.composer-inner').boundingBox();
-  const rows = page.locator('.composer-context-row:visible');
-  for (const row of await rows.all()) {
-    const rect = await row.boundingBox();
-    expect(Math.abs(rect.x - composer.x)).toBeLessThan(1);
-    expect(Math.abs(rect.width - composer.width)).toBeLessThan(1);
-    expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-  }
-}
-
-test('context rows align and approval disclosure preserves draft focus and actions', async ({ page }) => {
+test('approval disclosure preserves draft focus and actions alongside queued inputs', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.hostSettings.followup_behavior = 'queue';
   await app.install();
@@ -26,8 +15,6 @@ test('context rows align and approval disclosure preserves draft focus and actio
     await composer.press('Enter');
     await expect(page.locator('.queued-input-row').filter({ hasText: text })).toBeVisible();
   }
-  const notify = event => app.notify('agent.event', { session: 'session-1', run_id: 'run-e2e', event });
-  notify({ event: 'subrun_started', id: 'review-1', kind: 'review', label: 'Review API changes' });
   const content = '///|\nfn main {\n  println("<script>你好</script>")\n}\n';
   app.notify('agent.approvals', { generation: 1, approvals: [{
     session: 'session-1', run_id: 'run-e2e', answered: false,
@@ -41,26 +28,15 @@ test('context rows align and approval disclosure preserves draft focus and actio
   await expect(source).toBeVisible();
   expect(await source.textContent()).toBe(content);
   await expect(source.locator('script')).toHaveCount(0);
-  await expect(source.locator('.mtk3').filter({ hasText: /^fn$/ })).toBeVisible();
-  await expect(source.locator('.mtk5')).toHaveText('"<script>你好</script>"');
-  expect(await source.locator('.mtk3').first().evaluate(el => getComputedStyle(el).color))
-    .not.toBe(await source.locator('.mtk5').first().evaluate(el => getComputedStyle(el).color));
   await approval.locator('summary').click();
   await composer.fill('Draft while collapsed');
   await expect(approval.locator('.composer-approval-body')).toBeHidden();
-  await expectAlignedRows(page);
   await approval.locator('summary').click();
   await expect(approval.locator('.composer-approval-body')).toBeVisible();
   await composer.fill('Keep this draft');
   await expect(composer).toBeFocused();
   // An unrelated composer update must preserve the browser-owned disclosure.
   await expect(approval).toHaveAttribute('open', '');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.setViewportSize({ width: 560, height: 960 });
-  await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toBeVisible();
-  await expect.poll(() => page.locator('.app > aside').evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(0);
-  await expectAlignedRows(page);
   await approval.locator('summary').focus();
   await page.keyboard.press('Enter');
   await expect(approval.locator('.composer-approval-body')).toBeHidden();
@@ -101,156 +77,30 @@ test('replayed write approvals decode content and preserve unrecognized bodies',
   }
 });
 
-for (const [name, content, allow] of [
-  ['many short lines', 'x\n'.repeat(10_000) + '<script>你好</script>\n', false],
-  ['one long line', 'x '.repeat(20_000) + '<script>你好</script>', true],
-]) {
-  test(`large write approval preserves ${name} without token nodes`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    await app.install();
-    await app.goto();
-    await app.openSession();
-    await page.locator('#task').fill('Start a turn');
-    await page.locator('#send').click();
-    app.notify('agent.approvals', { generation: 1, approvals: [{
-      session: 'session-1', run_id: 'run-e2e', answered: false, id: 'approval-large', tool_name: 'write',
+test('large write approvals preserve the full content and send the selected decision', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  await app.goto();
+  await app.openSession();
+  await page.locator('#task').fill('Start a turn');
+  await page.locator('#send').click();
+  let generation = 0;
+  for (const [id, content, allow] of [
+    ['approval-large-lines', 'x\n'.repeat(10_000) + '<script>你好</script>\n', false],
+    ['approval-large-long', 'x '.repeat(20_000) + '<script>你好</script>', true],
+  ]) {
+    app.notify('agent.approvals', { generation: ++generation, approvals: [{
+      session: 'session-1', run_id: 'run-e2e', answered: false, id, tool_name: 'write',
       detail: '/workspace/generated.mbt (overwrite existing source file)',
       body: JSON.stringify({ path: '/workspace/generated.mbt', content }),
     }] });
     const approval = page.locator('.composer-approval');
     const source = approval.locator('.composer-approval-body');
     await expect(source).toBeVisible();
-    expect(await source.textContent()).toBe(content);
-    expect(await source.locator('code').evaluate(el => ({
-      elements: el.childElementCount, nodes: el.childNodes.length,
-    }))).toEqual({ elements: 0, nodes: 1 });
+    await expect.poll(() => source.textContent()).toBe(content);
     await page.locator('#task').fill('Draft while inspecting large content');
     expect(await source.textContent()).toBe(content);
     await approval.getByRole('button', { name: allow ? 'Allow once' : 'Deny', exact: true }).click();
-    await expect.poll(() => app.requests.find(r => r.method === 'agent.approval')?.params.allow).toBe(allow);
-  });
-}
-
-test('Codex shares the question card while approvals retain their disclosure', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.codexModels = [{ id: 'gpt-5.4-codex', displayName: 'GPT-5.4 Codex', isDefault: true,
-    defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: 'Balanced' }] }];
-  await app.install();
-  await app.goto();
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
-  await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
-  await expect(page.locator('#task')).toHaveAttribute('placeholder', /Ask Codex/);
-  await expect(page.locator('#task')).toBeEnabled();
-  await page.locator('#task').fill('Review this project');
-  await page.getByTitle('Send', { exact: true }).click();
-  await expect.poll(() => app.requests.some(r => r.method === 'codex.turn.start')).toBe(true);
-  let generation = 1;
-  const request = (id, method, params) => app.notify('codex.server_request', {
-    response_token: id, request_id: id, method, generation: ++generation,
-    params: { threadId: 'codex-thread-e2e', ...params },
-  });
-  request('question-1', 'item/tool/requestUserInput', { questions: [{
-    id: 'scope', header: 'Scope', question: 'Which tests should run?', options: [
-      { label: 'All tests', description: 'Run the complete suite' },
-      { label: 'Parser tests', description: 'Run only the parser suite' },
-    ],
-  }] });
-  const question = page.locator('.user-question-card');
-  await expect(question).toBeVisible();
-  await expect(question.locator('.user-question-option-description').first()).toHaveText('Run the complete suite');
-  await question.getByRole('button', { name: /All tests/ }).click();
-  await expect(question.getByRole('button', { name: /All tests/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(question.locator('textarea')).toHaveValue('');
-  await question.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => app.requests.find(r => r.method === 'codex.server_request.respond')?.params)
-    .toMatchObject({ response_token: 'question-1', result: { answers: { scope: { answers: ['All tests'] } } } });
-  request('approval-2', 'item/commandExecution/requestApproval', { command: 'moon test', cwd: '/workspace', reason: 'Run the project tests' });
-  const approval = page.locator('.codex-request').filter({ hasText: 'Command approval' });
-  await expect(approval).toBeVisible();
-  await approval.locator('summary').first().click();
-  await expect(approval.locator('.codex-request-command')).toHaveText('moon test');
-  await expectAlignedRows(page);
-  await approval.getByRole('button', { name: 'Approve once', exact: true }).click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'codex.server_request.respond').length).toBe(2);
-});
-
-for (const expanded of [false, true]) {
-  test(`Codex request retains its ${expanded ? 'expanded' : 'collapsed'} state when an earlier request resolves`, async ({ page }) => {
-    const app = new DesktopBrowserHarness(page);
-    app.codexModels = [{ id: 'gpt-5.4-codex', displayName: 'GPT-5.4 Codex', isDefault: true,
-      defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: 'Balanced' }] }];
-    await app.install();
-    await app.goto();
-    await page.getByRole('button', { name: 'Model', exact: true }).click();
-    await page.getByRole('option', { name: 'GPT-5.4 Codex' }).click();
-    await expect(page.locator('#task')).toHaveAttribute('placeholder', /Ask Codex/);
-    await expect(page.locator('#task')).toBeEnabled();
-    await page.locator('#task').fill('Review this project');
-    await page.getByTitle('Send', { exact: true }).click();
-    await expect.poll(() => app.requests.some(r => r.method === 'codex.turn.start')).toBe(true);
-    for (const [index, command] of ['first-command', 'second-command'].entries()) {
-      app.notify('codex.server_request', {
-        response_token: command, request_id: command, generation: index + 2,
-        method: 'item/commandExecution/requestApproval',
-        params: { threadId: 'codex-thread-e2e', command, cwd: '/workspace' },
-      });
-    }
-    const first = page.locator('.codex-request').filter({ hasText: 'first-command' });
-    const second = page.locator('.codex-request').filter({ hasText: 'second-command' });
-    await expect(first).toBeVisible();
-    await expect(second).toBeVisible();
-    const opened = expanded ? second : first;
-    await opened.locator('summary').first().focus();
-    await page.keyboard.press('Enter');
-    await expect(opened).toHaveAttribute('open', '');
-    app.notify('codex.notification', {
-      generation: 4, method: 'serverRequest/resolved',
-      params: { requestId: 'first-command' },
-    });
-    await expect(first).toHaveCount(0);
-    await expect(second).toHaveCount(1);
-    if (expanded) await expect(second).toHaveAttribute('open', '');
-    else await expect(second).not.toHaveAttribute('open');
-    await second.locator('summary').first().focus();
-    await page.keyboard.press('Space');
-    if (expanded) await expect(second).not.toHaveAttribute('open');
-    else await expect(second).toHaveAttribute('open', '');
-  });
-}
-
-test('a running composer keeps the follow-up draft usable beside an editor and a terminal', async ({ page }) => {
-  await page.setViewportSize({ width: 1100, height: 700 });
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const composer = page.locator('#task');
-  await composer.fill('Start a turn');
-  await page.locator('#send').click();
-  await app.openQuickOpen();
-  await page.getByRole('option', { name: /src\/main\.mbt/ }).click();
-  await expect(page.locator('#viewer-host .view-lines')).toBeVisible();
-  await composer.fill('Follow up while it runs');
-  await expect(page.locator('.composer-followup .composer-picker')).toBeVisible();
-  const expectUsable = async () => {
-    const card = await page.locator('.composer-inner').boundingBox();
-    const draft = await composer.boundingBox();
-    expect(draft.width).toBeGreaterThan(card.width * 0.8);
-    for (const action of [page.getByRole('button', { name: 'Stop', exact: true }), page.locator('#send')]) {
-      const box = await action.boundingBox();
-      expect(box.x).toBeGreaterThanOrEqual(card.x);
-      expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
-      expect(box.y).toBeGreaterThanOrEqual(draft.y + draft.height);
-      expect(box.y + box.height).toBeLessThanOrEqual(card.y + card.height);
-    }
-    const toolbar = await page.locator('.composer-toolbar').boundingBox();
-    const main = await page.locator('main').boundingBox();
-    expect(toolbar.y).toBeGreaterThanOrEqual(card.y + card.height);
-    expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(main.y + main.height);
-  };
-  await expectUsable();
-  await page.getByTitle('Show terminal (Ctrl+`)').click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'terminal.open').length).toBe(1);
-  await page.locator('.content').evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
-  await expectUsable();
+    await expect.poll(() => app.requests.find(r => r.method === 'agent.approval' && r.params.id === id)?.params.allow).toBe(allow);
+  }
 });

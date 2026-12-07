@@ -148,7 +148,7 @@ test "Cloud compaction rejection and lost response preserve their distinct outco
 }
 
 ///|
-test "Cloud missing model credentials reject compact without retaining a queued command" {
+test "Cloud admission errors reject compact without retaining a queued command" {
   let base = controls_fixture()
   let idle = base.replace("session", {
     ..base.conversations["session"],
@@ -158,14 +158,14 @@ test "Cloud missing model credentials reject compact without retaining a queued 
   let request = requested.conversations["session"].controls.compact_request.unwrap()
   let refused = metadata_update(
     requested,
-    CommandFailed(1, "session", request, @wire.Compact, ServiceNotConfigured),
+    CommandFailed(1, "session", request, @wire.Compact, Http(400)),
   )
   assert_false(refused.conversations["session"].controls.is_compact_queued())
   assert_true(refused.conversations["session"].controls.compact_request is None)
   assert_true(refused.can_send("session"))
   assert_true(
     refused.conversations["session"].notice
-    is Some(Notice::Failure(Failure::ServiceNotConfigured)),
+    is Some(Notice::Failure(Failure::Http(400))),
   )
   for failure in ([Unreachable, Http(503), Malformed] : Array[Failure]) {
     let unknown = metadata_update(

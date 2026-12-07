@@ -1117,11 +1117,11 @@ fn reference_accessible_label(
 ) -> String {
   match localization.language() {
     SimplifiedChinese =>
-      return "\{display}，位于 \{@base_common.basename_or_authority(reference.uri)} 的第 \{reference.range.start_line_number} 行、第 \{reference.range.start_column} 列"
+      return "\{display}，\{@base_common.basename_or_authority(reference.uri)} 第 \{reference.range.start_line_number} 行第 \{reference.range.start_column} 列"
     TraditionalChinese =>
-      return "\{display}，位於 \{@base_common.basename_or_authority(reference.uri)} 的第 \{reference.range.start_line_number} 行、第 \{reference.range.start_column} 列"
+      return "\{display}，\{@base_common.basename_or_authority(reference.uri)} 第 \{reference.range.start_line_number} 行第 \{reference.range.start_column} 列"
     Japanese =>
-      return "\{display}、\{@base_common.basename_or_authority(reference.uri)} の \{reference.range.start_line_number} 行、\{reference.range.start_column} 列"
+      return "\{display}、\{@base_common.basename_or_authority(reference.uri)} の \{reference.range.start_line_number} 行目、\{reference.range.start_column} 列目"
     Spanish =>
       return "\{display}, en \{@base_common.basename_or_authority(reference.uri)}, línea \{reference.range.start_line_number}, columna \{reference.range.start_column}"
     English => ()
@@ -1205,12 +1205,12 @@ fn reference_results_summary(
             model.groups[0].uri_string,
           )
           return if reference_count == 1 {
-            "Se encontró 1 resultado en \{path}"
+            "1 resultado en \{path}"
           } else {
-            "Se encontraron \{reference_count} resultados en \{path}"
+            "\{reference_count} resultados en \{path}"
           }
         }
-        return "Se encontraron \{reference_count} resultados en \{group_count} archivos"
+        return "\{reference_count} resultados en \{group_count} archivos"
       }
       English => ()
       SimplifiedChinese =>
@@ -1227,9 +1227,9 @@ fn reference_results_summary(
         }
       Japanese =>
         return if group_count == 1 {
-          "\{resource_path_label(model.groups[0].uri).unwrap_or(model.groups[0].uri_string)} に \{reference_count} 件の結果が見つかりました"
+          "\{resource_path_label(model.groups[0].uri).unwrap_or(model.groups[0].uri_string)} に \{reference_count} 件の結果"
         } else {
-          "\{group_count} ファイルに \{reference_count} 件の結果が見つかりました"
+          "\{group_count} ファイルに \{reference_count} 件の結果"
         }
     }
   }

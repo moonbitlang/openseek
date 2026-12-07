@@ -272,9 +272,3 @@ priv struct HorizontalRange {
   left : Int32
   width : Int32
 }
-
-///|
-pub extend HorizontalPosition with Debug::{to_repr}
-
-///|
-pub extend HorizontalPosition with Eq::{equal, not_equal}

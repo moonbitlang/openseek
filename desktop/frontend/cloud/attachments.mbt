@@ -7,9 +7,6 @@ pub struct UploadedAttachment {
 }
 
 ///|
-pub extend UploadedAttachment with Eq::{equal, not_equal}
-
-///|
 fn prompt_content(draft : @composer.Draft) -> @wire.Content raise RequestError {
   let parts : Array[@wire.ContentPart] = [Text(draft.prompt())]
   for image in draft.images {

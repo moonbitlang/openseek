@@ -34,8 +34,8 @@
   /* Typography */
   --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
-  --font-family-sans: "Google Sans", "Noto Sans SC", ui-sans-serif, system-ui,
-    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-family-sans: "Google Sans Flex Variable", "Noto Sans SC Variable", ui-sans-serif,
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   /* Keep this root default in sync with DefaultEditorFontSize in
      desktop/frontend/fileeditor/editor_panel.mbt (the pre-settings fallback). */
   --font-size-base: 15px;
@@ -61,6 +61,9 @@
   --ui-font-family: var(--font-family-sans);
   --ui-font-size: var(--font-size-sm);
   --font-weight-regular: 400;
+  --font-weight-heading: 500;
+  --font-weight-control: 500;
+  --font-weight-emphasis: 500;
   --line-height-tight: 1;
   --line-height-normal: 1.5;
   --line-height-relaxed: 1.6;
@@ -77,6 +80,11 @@
 
   /* Surfaces and text */
   --color-bg-canvas: light-dark(var(--light-bg-canvas), var(--dark-bg-canvas));
+  --color-bg-select: light-dark(var(--light-bg-select), var(--dark-bg-select));
+  --color-bg-select-option: light-dark(
+    var(--light-bg-select-option),
+    var(--dark-bg-select-option)
+  );
   --color-bg-surface: light-dark(var(--light-bg-surface), var(--dark-bg-surface));
   --color-bg-content: light-dark(var(--light-bg-content), var(--dark-bg-content));
   --color-bg-subtle: light-dark(var(--light-bg-subtle), var(--dark-bg-subtle));
@@ -97,6 +105,9 @@
   );
   --color-border: light-dark(var(--light-border), var(--dark-border));
   --color-divider: light-dark(var(--light-border), var(--dark-border));
+  --color-composer-bg: light-dark(var(--light-bg-canvas), var(--dark-composer-bg));
+  --color-composer-border: light-dark(var(--light-border), var(--dark-composer-border));
+  --color-composer-placeholder: light-dark(var(--color-text-placeholder), var(--dark-composer-placeholder));
 
   --color-seam: light-dark(var(--light-seam), var(--dark-seam));
   --color-control-surface: color-mix(
@@ -141,10 +152,22 @@
     var(--color-text-primary) 62%,
     transparent
   );
+  --hover-weight: 10%;
   --color-hover-subtle: color-mix(
     in srgb,
-    var(--color-text-primary) 10%,
+    var(--color-text-primary) var(--hover-weight),
     transparent
+  );
+  --hover-layer: linear-gradient(var(--color-hover-subtle), var(--color-hover-subtle));
+  --control-highlight-weight: 8%;
+  --color-control-highlight-overlay: color-mix(
+    in srgb,
+    var(--color-text-primary) var(--control-highlight-weight),
+    transparent
+  );
+  --control-highlight-layer: linear-gradient(
+    var(--color-control-highlight-overlay),
+    var(--color-control-highlight-overlay)
   );
   --color-backdrop: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.5));
 
@@ -160,11 +183,11 @@
 
   /* Shape and elevation */
   --radius-inline: 4px;
-  --radius-control: 6px;
-  --radius-control-lg: 9px;
-  --radius-surface: 9px;
+  --radius-control: 8px;
+  --radius-control-lg: 10px;
+  --radius-surface: 12px;
   --radius-composer: 1rem;
-  --radius-modal: 14px;
+  --radius-modal: 16px;
   --radius-pill: 999px;
   --shadow-surface:
     0 1px 2px light-dark(rgba(20, 23, 26, 0.04), rgba(0, 0, 0, 0.3)),

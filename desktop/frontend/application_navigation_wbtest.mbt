@@ -5,12 +5,12 @@ test "management dialogs preserve the work destination" {
   let (_, initial) = update(dispatch, ToggleSidebar, initial)
   let (_, settings) = update(dispatch, OpenSetup, initial)
   let (_, skills) = update(dispatch, OpenSkills, settings)
-  assert_true(settings.management_dialog is Some(Settings(General)))
-  assert_true(skills.management_dialog is Some(Skills))
+  assert_true(settings.settings_open && settings.settings_section is General)
+  assert_true(skills.skills_dialog_open)
   assert_true(skills.navigation == initial.navigation)
-  let (_, conversation) = update(dispatch, CloseManagementDialog, skills)
+  let (_, conversation) = update(dispatch, CloseSkills, skills)
   assert_true(conversation.screen is Chat)
-  assert_true(conversation.management_dialog is None)
+  assert_false(conversation.sidebar_tool_dialog_open())
   assert_eq(conversation.active_session, "desktop-test")
   let (_, home) = apply_browser_navigation(
     dispatch,
@@ -131,35 +131,6 @@ test "returning to a cached conversation fences a slower foreground read" {
 }
 
 ///|
-test "opening a thread does not promote a different Codex draft" {
-  let dispatch = test_dispatch()
-  let (_, draft) = update(
-    dispatch,
-    CodexDraftRotated(cwd="/work", id="local-draft"),
-    { ..test_model(), is_desktop: true, },
-  )
-  let (_, draft) = update(
-    dispatch,
-    CodexComposerAction(
-      @composer.DraftPresenceChanged(
-        identity={
-          owner: @interop.Host({ channel: Local, session: "local-draft", }),
-          archive_generation: 0,
-        },
-        present=true,
-        cleared_source=None,
-      ),
-    ),
-    draft,
-  )
-  let (_, thread) = update(dispatch, CodexOpenThread("existing-thread"), draft)
-  assert_true(
-    thread.navigation.location
-    is Some({ target: Thread("existing-thread"), .. }),
-  )
-}
-
-///|
 test "background rotations do not replace an explicit management destination" {
   let dispatch = test_dispatch()
   let (_, settings) = update(dispatch, OpenSetup, {
@@ -171,7 +142,7 @@ test "background rotations do not replace an explicit management destination" {
     SessionRotated({ channel: Local, session: "late", }),
     settings,
   )
-  assert_true(late.management_dialog is Some(Settings(General)))
+  assert_true(late.settings_open && late.settings_section is General)
 }
 
 ///|
@@ -196,19 +167,6 @@ test "allocated drafts cannot overtake a newer navigation intent" {
   )
   assert_true(stale.navigation == second.navigation)
   assert_true(stale.find_conversation(Local, "stale") is None)
-  let (_, settings) = update(dispatch, OpenSetup, second)
-  let (_, late) = update(
-    dispatch,
-    Navigation(
-      CodexDraftReady(
-        cwd="/work",
-        id="late",
-        revision=second.navigation.revision,
-      ),
-    ),
-    settings,
-  )
-  assert_true(late.management_dialog is Some(Settings(General)))
 }
 
 ///|
@@ -219,12 +177,6 @@ test "blank new entries gain a stable draft identity only after content" {
     is_desktop: true,
   })
   assert_true(blank.navigation.location is Some({ target: ChatNew, .. }))
-  let other_default = { ..blank, default_agent: CodexAgent, }
-  let (_, unchanged) = update(dispatch, NewChat, other_default)
-  let (_, repeated) = update(dispatch, NewChat, other_default)
-  assert_true(unchanged.navigation == other_default.navigation)
-  assert_true(repeated.navigation == unchanged.navigation)
-  assert_eq(unchanged.active_session, blank.active_session)
   let (_, duplicate) = update(dispatch, NewChat, blank)
   assert_true(duplicate.navigation == blank.navigation)
   assert_eq(duplicate.active_session, blank.active_session)
@@ -638,23 +590,19 @@ test "deleting a conversation from this page retires its shown side chat" {
 test "opening a settings entry preserves work navigation" {
   let model = { ..test_model(), is_desktop: true, }
   let (_, opened) = update(test_dispatch(), OpenSettingsAt(Engine), model)
-  assert_true(opened.management_dialog is Some(Settings(Engine)))
+  assert_true(opened.settings_open && opened.settings_section is Engine)
   assert_true(opened.screen == model.screen)
   assert_true(opened.navigation_location() == model.navigation_location())
 }
 
 ///|
-test "device-less archived chats is a management dialog" {
+test "device-less data settings is a management dialog" {
   let model = test_model()
   let model = { ..model, console: { ..model.console, page_device: None, }, }
-  let (_, opened) = update(
-    test_dispatch(),
-    OpenSettingsAt(ArchivedChats),
-    model,
-  )
-  assert_true(opened.management_dialog is Some(Settings(ArchivedChats)))
+  let (_, opened) = update(test_dispatch(), OpenSettingsAt(Data), model)
+  assert_true(opened.settings_open && opened.settings_section is Data)
   assert_true(opened.navigation_location() == model.navigation_location())
-  let (_, closed) = update(test_dispatch(), CloseManagementDialog, opened)
-  assert_true(closed.management_dialog is None)
+  let (_, closed) = update(test_dispatch(), CloseSettings, opened)
+  assert_true(!closed.settings_open)
   assert_true(closed.screen == model.screen)
 }

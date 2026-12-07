@@ -68,12 +68,15 @@ pub fn render_markdown(
   code_block_renderer_owns_source_root~ : Bool = false,
   code_block_renderer? : (MarkdownCodeBlock, String?) -> String,
   render_math? : (String, Bool) -> String,
+  render_uml_svg? : (String) -> String?,
 ) -> MarkdownRenderFact {
   let saw_code_block = Ref(false)
   let parser_input = markdown_cmark_input(markdown)
   let doc = @cmark.Doc::from_string(
     parser_input,
     strict=false,
+    cjk_friendly=true,
+    math_delimiters=Both,
     layout=true,
     locs=true,
   )
@@ -107,7 +110,7 @@ pub fn render_markdown(
           guard code_blocks_by_id.get(node.meta.id) is Some(code_block) else {
             return false
           }
-          if render_diagram_code_block(code_block) is Some(html) {
+          if render_diagram_code_block(code_block, render_uml_svg) is Some(html) {
             ctx.string(html)
             true
           } else if code_block_renderer is Some(render) {
@@ -227,15 +230,3 @@ fn markdown_conversion_result(
   }
   { html, has_code_block: saw_code_block.val, projection, }
 }
-
-///|
-pub extend MarkdownCodeBlock with Debug::{to_repr}
-
-///|
-pub extend MarkdownCodeBlock with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownRenderFact with Debug::{to_repr}
-
-///|
-pub extend MarkdownRenderFact with Eq::{equal, not_equal}

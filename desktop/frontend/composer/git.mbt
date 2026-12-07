@@ -128,16 +128,15 @@ fn GitPresentation::render(
   toggle~ : @cmd.Cmd,
 ) -> @html.Html {
   ignore(locale)
-  let opened = if open { " open" } else { "" }
   let glyph = if self.pull_request is Some(_) {
     @icons.icon_pull_request
   } else {
     @icons.icon_git_branch
   }
   let children : Array[@html.Html] = [
-    @html.button(
-      class="composer-git-button \{self.tone()}\{opened}",
-      type_="button",
+    @ui.ghost_control(
+      open~,
+      class="composer-git-button \{self.tone()}",
       title=self.summary(locale~),
       on_click=toggle,
       [
@@ -214,7 +213,7 @@ fn GitPresentation::render_details(
       }.render(locale~),
     )
   }
-  @html.div(class="composer-git-menu", rows)
+  @ui.menu_surface(class="composer-git-menu", rows)
 }
 
 ///|
@@ -244,7 +243,7 @@ fn GitChanges::render(
     Some(
       match locale {
         SimplifiedChinese => "\{counted}，其余未跟踪文件未计入"
-        TraditionalChinese => "\{counted}，其餘未跟蹤檔案未計入"
+        TraditionalChinese => "\{counted}，其餘未追蹤檔案未計入"
         Japanese => "\{counted}、残りの未追跡ファイルは未集計"
         English => "\{counted}, untracked tail uncounted"
         Spanish =>
@@ -255,7 +254,7 @@ fn GitChanges::render(
     Some(
       match locale {
         SimplifiedChinese => "其余未跟踪文件未计入"
-        TraditionalChinese => "其餘未跟蹤檔案未計入"
+        TraditionalChinese => "其餘未追蹤檔案未計入"
         Japanese => "残りの未追跡ファイルは未集計"
         English => "untracked tail uncounted"
         Spanish => "archivos restantes sin seguimiento no contados"
@@ -321,15 +320,3 @@ fn GitPopoverLink::render(
     children,
   )
 }
-
-///|
-pub extend GitChanges with Eq::{equal, not_equal}
-
-///|
-pub extend GitChecks with Eq::{equal, not_equal}
-
-///|
-pub extend GitPresentation with Eq::{equal, not_equal}
-
-///|
-pub extend GitPullRequest with Eq::{equal, not_equal}

@@ -653,10 +653,14 @@ fn follower_test_config(
     api_key: "test",
     key_env: "DEEPSEEK",
     api_url: None,
+    web_search_url: None,
     telemetry_headers: false,
+    openai_oauth_store_path: None,
+    openai_supports_images: false,
     model: "test",
     context_window: None,
     thinking: ThinkingMax,
+    reasoning_effort: None,
     approval: ApprovalAsk,
     max_steps: 1,
     engine,
@@ -1241,7 +1245,9 @@ async test "one Load control message answers a bounded request batch" {
 }
 
 ///|
-fn follower_state_fixture(session : String) -> SessionFollower {
+fn follower_state_fixture(
+  session : String,
+) -> SessionFollower raise @pathx.ResolveError {
   let root : @pathx.Absolute = @pathx.Path("/tmp/follower-state-fixture").resolve()
   {
     session,

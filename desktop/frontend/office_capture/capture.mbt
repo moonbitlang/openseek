@@ -116,12 +116,3 @@ pub fn Capture::selection_rects(
     )
   })
 }
-
-///|
-pub extend Format with Eq::{equal, not_equal}
-
-///|
-pub extend Region with Eq::{equal, not_equal}
-
-///|
-pub extend Capture with Eq::{equal, not_equal}

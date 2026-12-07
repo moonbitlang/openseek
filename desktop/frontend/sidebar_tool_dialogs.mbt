@@ -1,0 +1,195 @@
+///|
+fn Model::settings_dialog_open(self : Model) -> Bool {
+  self.settings_open
+}
+
+///|
+fn Model::sidebar_tool_dialog_open(self : Model) -> Bool {
+  self.settings_dialog_open() ||
+  self.skills_dialog_open ||
+  self.schedules_dialog_open
+}
+
+///|
+fn Model::close_sidebar_tool_dialogs(self : Model) -> Model {
+  {
+    ..self,
+    settings_open: false,
+    skills_dialog_open: false,
+    schedules_dialog_open: false,
+  }
+}
+
+///|
+fn sidebar_tool_host_gate(
+  state : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  state
+  .map(model => (model.console, model.account_controls.error))
+  .view2(locale, (input, locale) => {
+    console_gate_view(
+      locale~,
+      emit,
+      input.0,
+      account_error=input.1.map(failure => failure.text(locale)),
+      host_incompatible=true,
+    )
+  })
+}
+
+///|
+fn Model::settings_connectors_visible(self : Model) -> Bool {
+  self.settings_open &&
+  self.settings_section is Connectors &&
+  !(self.bridge_state() is HostIncompatible)
+}
+
+///|
+fn settings_dialog_view(
+  state : @rabbita.Val[Model],
+  device : @rabbita.Val[DeviceState?],
+  api : @rabbita.Val[ApiSettingsInput],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  let incompatible = device.map(dev => {
+    dev is Some({ bridge: HostIncompatible, .. })
+  })
+  let page = incompatible.switch_by(
+    incompatible => {
+      if incompatible {
+        sidebar_tool_host_gate(state, locale, emit)
+      } else {
+        settings_component(state, device, api, emit)
+      }
+    },
+    by=incompatible => incompatible.to_string(),
+  )
+  page.view4(
+    locale,
+    incompatible,
+    state.map(model => model.delete_confirm is Open(_)),
+    (content, locale, incompatible, deleting) => {
+      @rui.dialog(
+        id="settings-dialog",
+        class="dialog-surface dialog-size-large dialog-scroll-layout",
+        close_label=shell_text(locale, DismissLabel),
+        on_close=_ => emit(CloseSettings),
+        attrs=@html.Attrs::build().aria_labelledby("settings-dialog-title"),
+        on_cancel=emit(
+          if deleting {
+            CancelDeleteSession
+          } else {
+            CloseSettings
+          },
+        ),
+        [
+          @rui.dialog_header([
+            @rui.dialog_title(
+              id="settings-dialog-title",
+              @settings.text(locale, Settings),
+            ),
+          ]),
+          @html.div(
+            class=if incompatible {
+              "dialog-scroll-body dialog-content"
+            } else {
+              "dialog-scroll-body dialog-pane-container"
+            },
+            content,
+          ),
+        ],
+      )
+    },
+  )
+}
+
+///|
+fn skills_dialog_views(
+  state : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[(@html.Html, @html.Html)] {
+  let pages = @skills.component(
+    state.map(Model::skills_input),
+    state.map(model => model.skills),
+    locale,
+    emit.map(msg => Skills(msg)),
+  )
+  pages.map2(locale, (pages, locale) => {
+    let (list, detail) = pages
+    let dialog = @rui.dialog(
+      id="skills-dialog",
+      class="dialog-surface dialog-size-large dialog-scroll-layout",
+      close_label=shell_text(locale, DismissLabel),
+      on_close=_ => emit(CloseSkills),
+      on_cancel=emit(CloseSkills),
+      attrs=@html.Attrs::build().aria_labelledby("skills-dialog-title"),
+      [
+        @rui.dialog_header([
+          @rui.dialog_title(
+            id="skills-dialog-title",
+            @sidebar_messages.text(locale, Skills),
+          ),
+        ]),
+        @html.div(class="dialog-scroll-body dialog-pane-container", list),
+      ],
+    )
+    (dialog, skills_detail_dialog_view(emit, locale, detail))
+  })
+}
+
+///|
+fn schedules_dialog_view(
+  state : @rabbita.Val[Model],
+  device : @rabbita.Val[DeviceState?],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  let incompatible = device.map(dev => {
+    dev is Some({ bridge: HostIncompatible, .. })
+  })
+  let page = incompatible.switch_by(
+    incompatible => {
+      if incompatible {
+        sidebar_tool_host_gate(state, locale, emit)
+      } else {
+        let projects = device.map(dev => dev.map_or([], dev => dev.projects))
+        state
+        .map(model => model.schedules)
+        .view3(locale, projects, (page, locale, projects) => {
+          schedules_page(emit, locale, page, projects)
+        })
+      }
+    },
+    by=incompatible => incompatible.to_string(),
+  )
+  page.view3(locale, incompatible, (content, locale, incompatible) => {
+    @rui.dialog(
+      id="schedules-dialog",
+      class="dialog-surface dialog-size-medium dialog-scroll-layout schedules-dialog",
+      close_label=shell_text(locale, DismissLabel),
+      on_close=_ => emit(CloseSchedules),
+      on_cancel=emit(CloseSchedules),
+      attrs=@html.Attrs::build().aria_labelledby("schedules-dialog-title"),
+      [
+        @rui.dialog_header([
+          @rui.dialog_title(
+            id="schedules-dialog-title",
+            ui(locale, ScheduledTasks),
+          ),
+        ]),
+        @html.div(
+          class=if incompatible {
+            "dialog-scroll-body dialog-content"
+          } else {
+            "dialog-scroll-body dialog-pane-container"
+          },
+          content,
+        ),
+      ],
+    )
+  })
+}

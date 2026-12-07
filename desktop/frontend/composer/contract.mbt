@@ -166,22 +166,6 @@ pub(all) struct QueuedInput {
 }
 
 ///|
-/// One app-server reverse request shown above the Codex draft. The request is
-/// plain state: callers cannot inject DOM or commands, and every answer comes
-/// back through an identity-scoped composer Action.
-#derive(Eq)
-pub(all) struct CodexRequestInput {
-  questions : Array[@question_card.Question]
-  question_draft : @question_card.Model
-  connected : Bool
-  request_key : String
-  expanded : Bool
-  method_ : String
-  params : Json
-  answers : Map[String, String]
-}
-
-///|
 /// One typed component in the context column above the editable composer.
 /// Callers provide only canonical state; this package owns the DOM and maps
 /// every interactive affordance back to an identity-scoped `Action`.
@@ -195,7 +179,6 @@ pub(all) enum ContextComponent {
   BalanceNotice(text~ : String, button~ : String)
   MoonBit365PrivacyNotice
   ApprovalRequest(ApprovalNotice)
-  CodexRequests(requests~ : Array[CodexRequestInput])
   PendingSteerPanel(items~ : Array[PendingSteerInput])
   // `!` commands submitted from this composer that are still running on the
   // host, oldest first. Each settles when its result reaches the engine.
@@ -221,17 +204,6 @@ pub(all) struct GitControl {
 }
 
 ///|
-/// The state of Codex's approval-mode control. Confirmation remains in the
-/// Codex page because it is a page-level modal, while this compact selector
-/// is rendered and operated by the shared composer.
-#derive(Eq)
-pub(all) struct PermissionControl {
-  mode : @protocol.CodexPermissionMode
-  open : Bool
-  enabled : Bool
-}
-
-///|
 /// OpenSeek's approval mode menu: whether the person answers this
 /// conversation's permission questions or a reviewer answers them first.
 #derive(Eq)
@@ -250,7 +222,6 @@ pub(all) struct ApprovalSelect {
 pub(all) enum StatusComponent {
   ModelStatus(ModelSelect)
   ReasoningStatus(ReasoningSelect)
-  PermissionStatus(PermissionControl)
   GitStatus(GitControl)
   WorktreeStatus(WorktreeControl)
   ApprovalStatus(ApprovalSelect)
@@ -285,6 +256,7 @@ pub(all) struct Input {
   prediction_source : Int32?
   prediction : @wire.PredictionRecord?
   slash_commands : Array[SlashCommand]
+  toolbar_commands : Bool
   // Whether a draft beginning with `!` is a shell command (see
   // `Input::shell_command`). Only an OpenSeek conversation runs one.
   shell_available : Bool
@@ -372,29 +344,6 @@ pub(all) enum Action {
   ModelSelected(identity~ : Identity, value~ : String, draft~ : Draft)
   ReasoningSelected(identity~ : Identity, value~ : String)
   ApprovalAnswered(identity~ : Identity, allow~ : Bool)
-  CodexRequestToggled(identity~ : Identity, request_key~ : String)
-  CodexRequestAnswerChanged(
-    identity~ : Identity,
-    request_key~ : String,
-    question_id~ : String,
-    answer~ : String,
-  )
-  CodexQuestionChanged(
-    identity~ : Identity,
-    request_key~ : String,
-    action~ : @question_card.Action,
-  )
-  CodexRequestResponded(
-    identity~ : Identity,
-    request_key~ : String,
-    decision~ : Json,
-  )
-  PermissionMenuToggled(identity~ : Identity)
-  PermissionMenuDismissed(identity~ : Identity)
-  PermissionSelected(
-    identity~ : Identity,
-    mode~ : @protocol.CodexPermissionMode,
-  )
   GitDetailsToggled(identity~ : Identity)
   WorktreeModeToggled(identity~ : Identity)
   ApprovalMenuToggled(identity~ : Identity)
@@ -444,13 +393,6 @@ pub fn Action::identity(self : Action) -> Identity {
     | ModelSelected(identity~, ..)
     | ReasoningSelected(identity~, ..)
     | ApprovalAnswered(identity~, ..)
-    | CodexRequestToggled(identity~, ..)
-    | CodexRequestAnswerChanged(identity~, ..)
-    | CodexQuestionChanged(identity~, ..)
-    | CodexRequestResponded(identity~, ..)
-    | PermissionMenuToggled(identity~)
-    | PermissionMenuDismissed(identity~)
-    | PermissionSelected(identity~, ..)
     | GitDetailsToggled(identity~)
     | WorktreeModeToggled(identity~)
     | ApprovalMenuToggled(identity~)
@@ -466,78 +408,6 @@ pub fn Action::identity(self : Action) -> Identity {
     | MissingWorktreeArchiveRequested(identity~) => identity
   }
 }
-
-///|
-pub extend PendingSteerInput with Eq::{equal, not_equal}
-
-///|
-pub extend QueuedInputState with Eq::{equal, not_equal}
-
-///|
-pub extend QueuedInput with Eq::{equal, not_equal}
-
-///|
-pub extend Draft with Debug::{to_repr}
-
-///|
-pub extend Draft with Eq::{equal, not_equal}
-
-///|
-pub extend FileIndex with Debug::{to_repr}
-
-///|
-pub extend FileIndex with Eq::{equal, not_equal}
-
-///|
-pub extend GoalInput with Eq::{equal, not_equal}
-
-///|
-pub extend GoalPending with Debug::{to_repr}
-
-///|
-pub extend GoalPending with Eq::{equal, not_equal}
-
-///|
-pub extend Identity with Debug::{to_repr}
-
-///|
-pub extend Identity with Eq::{equal, not_equal}
-
-///|
-pub extend Input with Eq::{equal, not_equal}
-
-///|
-pub extend Mention with Debug::{to_repr}
-
-///|
-pub extend Mention with Eq::{equal, not_equal}
-
-///|
-pub extend Presentation with Eq::{equal, not_equal}
-
-///|
-pub extend PrimaryAction with Debug::{to_repr}
-
-///|
-pub extend PrimaryAction with Eq::{equal, not_equal}
-
-///|
-pub extend RunningSubmit with Debug::{to_repr}
-
-///|
-pub extend RunningSubmit with Eq::{equal, not_equal}
-
-///|
-pub extend SlashCommand with Debug::{to_repr}
-
-///|
-pub extend SlashCommand with Eq::{equal, not_equal}
-
-///|
-pub extend FollowupChoice with Eq::{equal, not_equal}
-
-///|
-pub extend FollowupChoice with @debug.Debug::{to_repr}
 
 ///|
 /// Changes to cached editor ownership, applied in order even while hidden.
@@ -560,6 +430,3 @@ pub fn EntryChange::retires(
     Move(from~, ..) => from == owner
   }
 }
-
-///|
-pub extend EntryChange with Eq::{equal, not_equal}

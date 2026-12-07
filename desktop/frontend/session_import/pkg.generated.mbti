@@ -23,8 +23,6 @@ pub(all) enum Failure {
   Diagnostic(String)
   FileTooLarge
 }
-pub fn Failure::equal(Self, Self) -> Bool
-pub fn Failure::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct HostTarget {
@@ -33,16 +31,11 @@ pub(all) struct HostTarget {
   workspace : String
   worktree_of : String?
 }
-pub fn HostTarget::equal(Self, Self) -> Bool
-pub fn HostTarget::not_equal(Self, Self) -> Bool
-pub fn HostTarget::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 type Model
 pub fn Model::Model() -> Self
-pub fn Model::equal(Self, Self) -> Bool
 pub fn Model::is_open(Self) -> Bool
-pub fn Model::not_equal(Self, Self) -> Bool
 pub fn Model::open(Self, Target) -> (@cmd.Cmd, Self)
 pub fn Model::update(Self, @cmd.Emit[Msg], Msg, account? : @protocol.AccountSession) -> (@cmd.Cmd, Self, (Target, String)?)
 pub fn Model::view(Self, @i18n.Locale, @cmd.Emit[Msg]) -> @html.Html
@@ -61,9 +54,6 @@ pub(all) enum Target {
   Host(HostTarget)
   Cloud(account~ : String)
 }
-pub fn Target::equal(Self, Self) -> Bool
-pub fn Target::not_equal(Self, Self) -> Bool
-pub fn Target::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

@@ -102,9 +102,9 @@ fn assistant_view(
     }
     lead.push(
       @html.details(class="activity", open=live, [
-        @html.summary(class="activity-summary", [
+        @html.summary(class="transcript-summary-row", [
           disclosure_icon(),
-          @html.span(class="activity-text", summary),
+          @html.span(class="ellipsis-label", summary),
         ]),
         @html.div(class="activity-body", [body]),
       ]),
@@ -348,7 +348,7 @@ fn tool_request_view(
   let label = if background_job_id is Some(_) {
     match locale {
       SimplifiedChinese => "mbtx 后台"
-      TraditionalChinese => "mbtx 後臺"
+      TraditionalChinese => "mbtx 背景"
       Japanese => "mbtx バックグラウンド"
       English => "mbtx background"
       Spanish => "mbtx segundo plano"
@@ -477,7 +477,10 @@ fn tool_request_view(
     body.push(@html.div(class="tool-call-section", nested))
   }
   if body.is_empty() {
-    @html.div(class="tool-call-label\{error_class}", line)
+    @html.div(
+      class="transcript-summary-row tool-call-label\{error_class}",
+      line,
+    )
   } else {
     line.push(disclosure_icon())
     @html.details(
@@ -487,7 +490,11 @@ fn tool_request_view(
         // is ellipsized by the stylesheet, and the body holds the arguments
         // but not the brief — hover (or opening the row, which the
         // stylesheet un-clamps) is how the whole text stays reachable.
-        @html.summary(class="tool-call-summary", title=label, line),
+        @html.summary(
+          class="transcript-summary-row tool-call-summary",
+          title=label,
+          line,
+        ),
         ..body,
       ],
     )
@@ -634,12 +641,22 @@ fn result_row_view(
     }
   }
   let result = if body.is_empty() {
-    @html.div(class="tool-result-label\{error_class}\{pending_class}", line)
+    @html.div(
+      class="transcript-summary-row tool-result-label\{error_class}\{pending_class}",
+      line,
+    )
   } else {
     line.push(disclosure_icon())
     @html.details(
       class="tool-result\{error_class}\{pending_class}",
-      [@html.summary(class="tool-result-summary", title=label, line), ..body],
+      [
+        @html.summary(
+          class="transcript-summary-row tool-result-summary",
+          title=label,
+          line,
+        ),
+        ..body,
+      ],
     )
   }
   result
@@ -1392,7 +1409,7 @@ fn transcript_view(
   // rotation has no other visible signal (`rabbita_dom.spec.js`, "new-chat
   // project title filters and switches registered projects").
   @html.section(
-    attrs=@action_menu.content_attrs("transcript")
+    attrs=@action_menu.transcript_context_attrs()
       .id("transcript")
       .class("transcript")
       // Text selected here gets the shell's floating reply.

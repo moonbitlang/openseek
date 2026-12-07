@@ -29,11 +29,13 @@ Commands:
   run       Run one task headlessly; print its answer on stdout and its progress on stderr.
   serve     Session server: read JSONL commands (prompt/steer/cancel/compact/goal) from stdin.
   mcp       List configured MCP servers and the tools they expose.
+  auth      Manage ChatGPT Plus/Pro OpenAI OAuth credentials and live models.
   sessions  Manage durable sessions.
 
 Options:
   -h, --help                             Show help information.
   -V, --version                          Show version information.
+  --provider <provider>                  Chat authentication provider: leave empty for API-key providers, or openai-oauth for ChatGPT Plus/Pro OAuth. [env: OPENSEEK_PROVIDER] [default: ]
   --api-key <api-key>                    API key for the selected chat provider. [env: OPENSEEK_API_KEY] [default: ]
   --model <model>                        Chat model: deepseek-flash, deepseek-v4-pro, kimi-k2.7-code, kimi-k2.7-code-highspeed, glm-5.3, glm-5.3-flash, or any model id configured in Settings. [env: OPENSEEK_MODEL] [default: deepseek-flash]
   --api-url <api-url>                    OpenAI-compatible chat completions endpoint. [env: OPENSEEK_API_URL] [default: ]
@@ -41,6 +43,7 @@ Options:
   --retry-backoff-ms <retry-backoff-ms>  Delay before the first model-request retry; it doubles per attempt, capped at 60s. Omit for the client default. [env: OPENSEEK_RETRY_BACKOFF_MS]
   --max-steps <max-steps>                Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next). [env: OPENSEEK_MAX_STEPS]
   --thinking <thinking>                  Model thinking mode: no, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
+  --reasoning-effort <reasoning-effort>  Explicit model-native reasoning effort for OpenAI OAuth models (e.g. low, medium, high, xhigh, max, ultra). [env: OPENSEEK_REASONING_EFFORT] [default: ]
   --session <session>                    Create or resume this durable session id.
   --session-root <session-root>          Directory containing durable OpenSeek sessions. [default: .openseek]
 ```
@@ -56,7 +59,7 @@ binary (its own repository, `moonbitlang/openseek_tui`).
 
 ```mooncram
 $ openseek.exe --version
-openseek 0.8.2
+openseek 0.8.4
 ```
 
 ## A Misspelled Subcommand Is An Error, Not A Prompt
@@ -143,6 +146,7 @@ Arguments:
 
 Options:
   -h, --help                                                   Show help information.
+  --provider <provider>                                        Chat authentication provider: leave empty for API-key providers, or openai-oauth for ChatGPT Plus/Pro OAuth. [env: OPENSEEK_PROVIDER] [default: ]
   --api-key <api-key>                                          API key for the selected chat provider. [env: OPENSEEK_API_KEY] [default: ]
   --model <model>                                              Chat model: deepseek-flash, deepseek-v4-pro, kimi-k2.7-code, kimi-k2.7-code-highspeed, glm-5.3, glm-5.3-flash, or any model id configured in Settings. [env: OPENSEEK_MODEL] [default: deepseek-flash]
   --api-url <api-url>                                          OpenAI-compatible chat completions endpoint. [env: OPENSEEK_API_URL] [default: ]
@@ -150,6 +154,7 @@ Options:
   --retry-backoff-ms <retry-backoff-ms>                        Delay before the first model-request retry; it doubles per attempt, capped at 60s. Omit for the client default. [env: OPENSEEK_RETRY_BACKOFF_MS]
   --max-steps <max-steps>                                      Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next). [env: OPENSEEK_MAX_STEPS]
   --thinking <thinking>                                        Model thinking mode: no, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
+  --reasoning-effort <reasoning-effort>                        Explicit model-native reasoning effort for OpenAI OAuth models (e.g. low, medium, high, xhigh, max, ultra). [env: OPENSEEK_REASONING_EFFORT] [default: ]
   --session <session>                                          Create or resume this durable session id.
   --session-root <session-root>                                Directory containing durable OpenSeek sessions. [default: .openseek]
   --no-session                                                 Run ephemerally: do not record this run to a durable session.
@@ -163,7 +168,7 @@ Options:
   --skills-dir <skills-dir>                                    Another skills directory, advertised alongside the user-level and workspace ones, which shadow its same-named skills. Repeat to add more; empty values are ignored. [default: ]
   --mcp-config <mcp-config>                                    Path to a JSON file of MCP servers ({"mcpServers": {"<name>": {"command", "args", "env"} | {"url", "headers"}}}); each server's tools (stdio subprocess or Streamable HTTP) are offered to the agent's scripts through the tools SDK's mcp package. A skill directory may bring servers of its own in an mcp.json beside its SKILL.md. Each server connects when a script first reaches it. Repeat to merge files in order; later servers with the same name replace earlier ones. Empty values are ignored; an empty value alone loads no file, even with OPENSEEK_MCP_CONFIG set. [env: OPENSEEK_MCP_CONFIG] [default: ]
   --review-deadline <review-deadline>                          Wall-clock deadline in milliseconds for one --review-gate audit; default 900000 (15 minutes).
-  --approval <approval>                                        What happens when a tool needs permission (sandbox escalation or file deletion): never (default; refuse without asking), ask (prompt the controller over the command stream and wait), always (grant without asking), review (a reviewer subagent decides against the user's own messages; what it cannot settle goes to the controller under serve and is refused under run), yolo (automatically grant each request without review or a prompt). [env: OPENSEEK_APPROVAL] [default: never]
+  --approval <approval>                                        What happens when a tool needs permission (sandbox escalation or out-of-scope writes): never (default; refuse without asking), ask (prompt the controller over the command stream and wait), always (grant without asking), review (a reviewer subagent decides against the user's own messages; what it cannot settle goes to the controller under serve and is refused under run). [env: OPENSEEK_APPROVAL] [default: never]
   --result-file <result-file>                                  Write how the run ended (status, answer, session, token usage) to this file as JSON once it is over; see docs/run-result.md. A missing file means the run did not finish.
   --result-root <result-root>                                  The directory --result-file must be written in: the result must be a new file inside it. A launcher pins it to decide where a run it starts may write.
   --kind <kind>                                                Run a preset instead of the general agent: explore, review, approval, worker, pattern-repair, or echo (general selects the general agent). Needs --input-format json; the request's input is the preset's input.
@@ -528,6 +533,28 @@ tag, since a line also carries the event's payload fields.
 ```mooncram
 $ printf '{"command":"reboot"}\n{"command":"cancel"}\n' | env DEEPSEEK=test-key openseek.exe serve 2>/dev/null | grep -o '"event":"command_error"'
 "event":"command_error"
+```
+
+Restarting an engine closes the previous turn's unanswered questions. A late
+skip is rejected, and repeated attempts create no user input.
+
+```mooncram
+$ sh <<'EOF'
+> set -eu
+> tmp=$(mktemp -d)
+> trap 'rm -rf "$tmp"' EXIT
+> mkdir -p "$tmp/sessions/demo"
+> cat > "$tmp/sessions/demo/openseek_session-demo.jsonl" <<'JSONL'
+> {"version":1,"id":"demo","system_prompt":"test"}
+> {"sequence":1,"ts":0,"item":{"kind":"question_requested","payload":{"id":"r","session":"demo","questions":[{"id":"q","title":"Which?"}]}}}
+> JSONL
+> serve() { OPENSEEK_SESSION_QUESTIONS=1 openseek.exe serve --session demo --session-root "$tmp" --dir "$tmp" --api-key test --mcp-config '' 2>/dev/null; }
+> printf '%s\n' '{"command":"question_answer","answer":{"id":"r","session":"demo","answers":null}}' | serve > "$tmp/first"
+> printf '%s\n' '{"command":"question_answer","answer":{"id":"r","session":"demo","answers":null}}' | serve > "$tmp/resumed"
+> for run in first resumed; do grep -o '"event":"question_answer_rejected"' "$tmp/$run"; done
+> EOF
+"event":"question_answer_rejected"
+"event":"question_answer_rejected"
 ```
 
 A steer with no turn to land in is rejected rather than converted into a prompt:

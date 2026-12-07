@@ -13,9 +13,6 @@ pub(all) enum BridgeProblem {
 }
 
 ///|
-pub extend BridgeProblem with Eq::{equal, not_equal}
-
-///|
 pub fn BridgeProblem::text(
   self : BridgeProblem,
   locale : @i18n.Locale,
@@ -50,7 +47,7 @@ pub fn BridgeProblem::text(
     (English, ConnectionDown) => "MoonBit 365 connection is down"
     (Spanish, ConnectionDown) =>
       "La conexión de MoonBit 365 no está disponible"
-    (SimplifiedChinese, ConnectionDown) => "MoonBit 365 连接已断开"
+    (SimplifiedChinese, ConnectionDown) => "MoonBit 365 连接已中断"
     (TraditionalChinese, ConnectionDown) => "MoonBit 365 連線已中斷"
     (Japanese, ConnectionDown) =>
       "MoonBit 365 接続が切断されています"
@@ -61,8 +58,8 @@ pub fn BridgeProblem::text(
     (Japanese, ConnectionClosed) => "MoonBit 365 接続が閉じられました"
     (English, ConnectionLost) => "MoonBit 365 connection lost"
     (Spanish, ConnectionLost) => "Se perdió la conexión de MoonBit 365"
-    (SimplifiedChinese, ConnectionLost) => "MoonBit 365 连接已丢失"
-    (TraditionalChinese, ConnectionLost) => "MoonBit 365 連線已中斷"
+    (SimplifiedChinese, ConnectionLost) => "MoonBit 365 连接已断开"
+    (TraditionalChinese, ConnectionLost) => "MoonBit 365 失去連線"
     (Japanese, ConnectionLost) => "MoonBit 365 接続が失われました"
     (English, RequestFailed) => "request failed"
     (Spanish, RequestFailed) => "la solicitud falló"

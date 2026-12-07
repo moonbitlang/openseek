@@ -148,21 +148,3 @@ fn line_range_mapping_from_inner_changes(
     ),
   )
 }
-
-///|
-pub extend LineRangeMapping with Debug::{to_repr}
-
-///|
-pub extend LineRangeMapping with Eq::{equal, not_equal}
-
-///|
-pub extend RangeMapping with Debug::{to_repr}
-
-///|
-pub extend RangeMapping with Eq::{equal, not_equal}
-
-///|
-pub extend DetailedLineRangeMapping with Debug::{to_repr}
-
-///|
-pub extend DetailedLineRangeMapping with Eq::{equal, not_equal}

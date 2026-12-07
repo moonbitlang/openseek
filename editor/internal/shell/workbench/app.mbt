@@ -1142,7 +1142,7 @@ fn view_topbar(
     @html.div(class="topbar-leading", [
       @html.button(
         type_="button",
-        class="topbar-action",
+        class="shell-action topbar-action",
         title=explorer_action,
         on_click=emit(ToggleExplorer),
         attrs=@html.Attrs::build()
@@ -1183,12 +1183,12 @@ fn view_sidebar(
         @html.span(class="workspace-title-actions", [
           @html.button(
             type_="button",
-            class="sidebar-action",
-            title="Editor UI language / 编辑器语言",
+            class="shell-action",
+            title="UI language / 界面语言",
             on_click=emit(ToggleUiLanguage),
             attrs=@html.Attrs::build().data_set("action", "toggle-ui-language"),
             match model.ui_language {
-              English => "中"
+              English => "简"
               SimplifiedChinese => "繁"
               TraditionalChinese => "日"
               Japanese => "ES"
@@ -1197,7 +1197,7 @@ fn view_sidebar(
           ),
           @html.button(
             type_="button",
-            class="sidebar-action",
+            class="shell-action",
             title="Open Repository...",
             on_click=emit(OpenRepoPicker),
             attrs=@html.Attrs::build()
@@ -1207,7 +1207,7 @@ fn view_sidebar(
           ),
           @html.button(
             type_="button",
-            class="sidebar-action",
+            class="shell-action",
             title="Toggle Color Theme",
             on_click=emit(ToggleTheme),
             attrs=@html.Attrs::build()

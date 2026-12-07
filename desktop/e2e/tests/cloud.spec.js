@@ -1,12 +1,14 @@
 import { test, expect } from './support/test.js';
 import { CloudHarness, authOrigin, sessionA } from './support/cloud_harness.js';
+import { openAccountSettings } from './support/settings.js';
 
 test('browser creates Cloud on first send through the existing composer and unified account', async ({ page, context }) => {
   const cloud = new CloudHarness(page, { cached: false });
   cloud.device.hostSettings.providers.deepseek.has_api_key = false;
   await context.addCookies([{ name: 'session', value: 'fixture-account', url: authOrigin }]);
   await cloud.install();
-  await cloud.goto();
+  await page.goto(authOrigin + '/cloud');
+  await cloud.row(sessionA).waitFor();
   await cloud.create();
   await expect(page.getByRole('menuitem', { name: 'Local', exact: true })).toHaveCount(0);
   expect(cloud.device.requests.some(request => request.method === 'fs.create_unnamed_workspace')).toBe(false);
@@ -69,9 +71,7 @@ test('browser account sign-out clears Cloud and never signs out the computer', a
   await cloud.install();
   await cloud.goto();
   await cloud.open();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Account', exact: true }).click();
-  const section = page.getByRole('region', { name: 'Account', exact: true });
+  const section = await openAccountSettings(page);
   await section.getByRole('button', { name: 'Sign out', exact: true }).click();
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.cloud.token.v1'))).toBeNull();
   await expect(cloud.row(sessionA)).toBeHidden();

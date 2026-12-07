@@ -7,9 +7,6 @@ pub(all) struct CloudFiles {
 }
 
 ///|
-pub extend CloudFiles with Eq::{equal, not_equal}
-
-///|
 /// Cloud document URIs use a virtual `/` root; model references use paths
 /// relative to that session's workspace. Host references keep their path.
 fn reference_file(

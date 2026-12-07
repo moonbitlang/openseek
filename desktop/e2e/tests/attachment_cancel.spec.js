@@ -13,9 +13,20 @@ async function openNative(page, pick, prepare) {
   return app;
 }
 
-test('native picker cancellation leaves draft usable (delayed)', async ({ page }) => {
+test('native picker cancellation, failure, and delayed attachment preparation preserve the draft', async ({ page }) => {
+  let mode = 'cancel';
   let cancel;
-  const app = await openNative(page, () => new Promise(resolve => { cancel = () => resolve({}); }));
+  let finish;
+  const app = await openNative(
+    page,
+    () => {
+      if (mode === 'cancel') return new Promise(resolve => { cancel = () => resolve({}); });
+      if (mode === 'error') throw new Error('picker failed');
+      return { path: '/workspace/report.pdf' };
+    },
+    () => new Promise(resolve => { finish = () => resolve({ kind: 'reference', path: 'report.pdf' }); }),
+  );
+  // Repeated picker cancellations leave the draft usable without preparing anything.
   for (let attempt = 0; attempt < 3; attempt++) {
     await page.getByRole('button', { name: 'Attach files', exact: true }).click();
     await expect.poll(() => app.requests.filter(r => r.method === 'host.pick_attachment').length).toBe(attempt + 1);
@@ -26,12 +37,18 @@ test('native picker cancellation leaves draft usable (delayed)', async ({ page }
     await expect(page.locator('#task')).toHaveValue('Keep this draft');
   }
   expect(app.requests.some(r => r.method === 'fs.prepare_attachment')).toBe(false);
-});
 
-test('native selection blocks send only while preparing the selected attachment', async ({ page }) => {
-  let finish;
-  const app = await openNative(page, () => ({ path: '/workspace/report.pdf' }),
-    () => new Promise(resolve => { finish = () => resolve({ kind: 'reference', path: 'report.pdf' }); }));
+  // Picker failure shows an error without blocking the draft.
+  mode = 'error';
+  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'picker failed' })).toBeVisible();
+  await expect(page.locator('#send')).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
+  await expect(page.getByText('Reading attachments…', { exact: true })).toBeHidden();
+  expect(app.requests.some(r => r.method === 'fs.prepare_attachment')).toBe(false);
+
+  // Selection blocks send only while preparing the selected attachment.
+  mode = 'select';
   await page.getByRole('button', { name: 'Attach files', exact: true }).click();
   await expect.poll(() => app.requests.filter(r => r.method === 'fs.prepare_attachment').length).toBe(1);
   await expect(page.locator('#send')).toBeDisabled();
@@ -42,16 +59,6 @@ test('native selection blocks send only while preparing the selected attachment'
   await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
 });
 
-test('native picker failure shows an error without blocking the draft', async ({ page }) => {
-  const app = await openNative(page, () => { throw new Error('picker failed'); });
-  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'picker failed' })).toBeVisible();
-  await expect(page.locator('#send')).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
-  await expect(page.getByText('Reading attachments…', { exact: true })).toBeHidden();
-  expect(app.requests.some(r => r.method === 'fs.prepare_attachment')).toBe(false);
-});
-
 test('a rejected native image selection leaves the draft usable after the warning expires', async ({ page }) => {
   await openNative(page, () => ({ path: '/workspace/shot.png' }),
     () => ({ kind: 'image', name: 'shot.png', url: 'data:image/png;base64,YQ==' }));
@@ -59,7 +66,7 @@ test('a rejected native image selection leaves the draft usable after the warnin
   await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
   await page.clock.install();
   await page.getByRole('button', { name: 'Attach files', exact: true }).click();
-  const warning = page.locator('.composer').getByRole('alert').filter({ hasText: 'This model does not support images' });
+  const warning = page.locator('.composer').getByRole('alert');
   await expect(warning).toBeVisible();
   await page.clock.fastForward(3100);
   await expect(warning).toBeHidden();

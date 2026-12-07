@@ -1,20 +1,27 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
+import { openNotificationSettings } from './support/settings.js';
 
 // The page registers the real /sw.js and drives the real Push API calls.
 // Headless Chromium has no push service behind PushManager and reports
 // notifications as denied whatever the context grants, so the permission and
 // subscribe/getSubscription are replaced, with a subscription whose toJSON
 // matches the browser's.
-async function stubPushService(page, { permission = 'default', answer = 'granted' } = {}) {
-  await page.addInitScript(({ permission, answer }) => {
-    const state = { subscription: null, unsubscribed: 0, options: null, permission, prompts: 0 };
-    window.__push = state;
-    Object.defineProperty(Notification, 'permission', { get: () => state.permission });
-    Notification.requestPermission = async () => {
-      state.prompts++;
-      state.permission = answer;
-      return answer;
+async function stubPushService(page, { permission = 'default', answer = 'granted', persist = false } = {}) {
+  await page.addInitScript(({ permission, answer, persist }) => {
+    const saved = persist ? JSON.parse(sessionStorage.getItem('__push_fixture') || 'null') : null;
+    const state = {
+      subscription: null,
+      unsubscribed: 0,
+      options: null,
+      permission: saved?.permission ?? permission,
+      prompts: 0,
+    };
+    const save = () => {
+      if (persist) sessionStorage.setItem('__push_fixture', JSON.stringify({
+        permission: state.permission,
+        subscribed: state.subscription !== null,
+      }));
     };
     const make = () => ({
       endpoint: 'https://fcm.googleapis.com/fcm/send/fixture',
@@ -24,18 +31,29 @@ async function stubPushService(page, { permission = 'default', answer = 'granted
       async unsubscribe() {
         state.unsubscribed++;
         state.subscription = null;
+        save();
         return true;
       },
     });
+    if (saved?.subscribed) state.subscription = make();
+    window.__push = state;
+    Object.defineProperty(Notification, 'permission', { get: () => state.permission });
+    Notification.requestPermission = async () => {
+      state.prompts++;
+      state.permission = answer;
+      save();
+      return answer;
+    };
     PushManager.prototype.subscribe = async function (options) {
       state.options = { userVisibleOnly: options.userVisibleOnly, applicationServerKey: options.applicationServerKey };
       state.subscription ??= make();
+      save();
       return state.subscription;
     };
     PushManager.prototype.getSubscription = async function () {
       return state.subscription;
     };
-  }, { permission, answer });
+  }, { permission, answer, persist });
 }
 
 async function relayPush(page, { key = 'BKEY' } = {}) {
@@ -58,20 +76,15 @@ async function relayPush(page, { key = 'BKEY' } = {}) {
   return calls;
 }
 
-const toggle = page => page.getByRole('switch', { name: 'Notifications', exact: true });
+const toggle = page => page.getByRole('switch', { name: 'Browser notifications', exact: true });
 
-async function openAccountSettings(page) {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Account', exact: true }).click();
-}
-
-test('turning notifications on registers the worker and the subscription with the relay', async ({ page }) => {
+test('turning notifications on registers the worker, re-registers on reload, and unsubscribes', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
-  await stubPushService(page);
+  await stubPushService(page, { persist: true });
   const calls = await relayPush(page);
   await page.goto('/index.html?device=device-a');
-  await openAccountSettings(page);
+  await openNotificationSettings(page);
   await expect(toggle(page)).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('button', { name: 'Send test', exact: true })).toHaveCount(0);
   // The worker is served at the root, so it controls every page route.
@@ -95,33 +108,17 @@ test('turning notifications on registers the worker and the subscription with th
   await expect(page.getByText(/^Test sent\./)).toBeVisible();
   expect(calls[1]).toMatchObject({ path: 'test', method: 'POST', body: { endpoint: 'https://fcm.googleapis.com/fcm/send/fixture' } });
 
+  // A subscribed browser registers again with the relay when the page loads.
+  await page.reload();
+  await openNotificationSettings(page);
+  await expect(toggle(page)).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => calls.length).toBe(3);
+  expect(calls[2]).toMatchObject({ path: 'subscription', method: 'PUT', body: { endpoint: 'https://fcm.googleapis.com/fcm/send/fixture' } });
+
   await toggle(page).click();
   await expect(toggle(page)).toHaveAttribute('aria-checked', 'false');
-  expect(calls[2]).toMatchObject({ path: 'subscription', method: 'DELETE', body: { endpoint: 'https://fcm.googleapis.com/fcm/send/fixture' } });
+  expect(calls[3]).toMatchObject({ path: 'subscription', method: 'DELETE', body: { endpoint: 'https://fcm.googleapis.com/fcm/send/fixture' } });
   expect(await page.evaluate(() => window.__push.unsubscribed)).toBe(1);
-});
-
-test('a relay without push shows no notifications row', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await stubPushService(page);
-  await relayPush(page, { key: null });
-  await page.goto('/index.html?device=device-a');
-  await openAccountSettings(page);
-  await expect(page.getByRole('region', { name: 'Account', exact: true })).toBeVisible();
-  await expect(toggle(page)).toHaveCount(0);
-});
-
-test('a site already denied reads as blocked', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await stubPushService(page, { permission: 'denied' });
-  await relayPush(page);
-  await page.goto('/index.html?device=device-a');
-  await openAccountSettings(page);
-  await expect(page.getByText('Notifications are blocked in browser settings', { exact: true })).toBeVisible();
-  await expect(toggle(page)).toHaveAttribute('aria-checked', 'false');
-  await expect(toggle(page)).toBeDisabled();
 });
 
 test('denying the prompt blocks without subscribing', async ({ page }) => {
@@ -130,30 +127,11 @@ test('denying the prompt blocks without subscribing', async ({ page }) => {
   await stubPushService(page, { answer: 'denied' });
   const calls = await relayPush(page);
   await page.goto('/index.html?device=device-a');
-  await openAccountSettings(page);
+  await openNotificationSettings(page);
   await toggle(page).click();
-  await expect(page.getByText('Notifications are blocked in browser settings', { exact: true })).toBeVisible();
+  await expect(toggle(page)).toBeDisabled();
   expect(await page.evaluate(() => window.__push.subscription)).toBeNull();
   expect(calls).toEqual([]);
-});
-
-test('a subscribed browser registers again with the relay when the page loads', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await stubPushService(page, { permission: 'granted' });
-  await page.addInitScript(() => {
-    window.__push.subscription = {
-      endpoint: 'https://fcm.googleapis.com/fcm/send/kept',
-      toJSON() { return { endpoint: this.endpoint, keys: { p256dh: 'BPUB', auth: 'AUTH' } }; },
-      async unsubscribe() { return true; },
-    };
-  });
-  const calls = await relayPush(page);
-  await page.goto('/index.html?device=device-a');
-  await openAccountSettings(page);
-  await expect(toggle(page)).toHaveAttribute('aria-checked', 'true');
-  await expect.poll(() => calls.length).toBe(1);
-  expect(calls[0]).toMatchObject({ method: 'PUT', body: { endpoint: 'https://fcm.googleapis.com/fcm/send/kept' } });
 });
 
 // sw.js asks an open page to show a clicked notification's link in place and

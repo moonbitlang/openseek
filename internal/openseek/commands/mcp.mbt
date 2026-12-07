@@ -15,6 +15,7 @@ pub async fn run_mcp_command(matches : @argparse.Matches) -> Unit {
   let workspace_root = @setup.prepare_workspace_root(matches, log_created=false)
   // The path is CLI input: guard it like every other displayed string (a
   // longer cap than the metadata's, so real paths stay identifiable).
+  let host_env = @env.get_env_vars()
   let configs : Array[Array[@mcpconfig.McpServer]] = []
   for path in paths {
     let shown_path = @cli.terminal_safe_line(path, limit=200)
@@ -26,7 +27,7 @@ pub async fn run_mcp_command(matches : @argparse.Matches) -> Unit {
           "cannot read \{shown_path}: \{@cli.terminal_safe_line("\{error}", limit=200)}",
         )
     }
-    let servers = @mcpconfig.decode(@json.parse(text), env=@env.get_env_vars()) catch {
+    let servers = @mcpconfig.decode(@json.parse(text), env=host_env) catch {
       error =>
         fail(
           "invalid MCP configuration in \{shown_path}: \{@cli.terminal_safe_line("\{error}", limit=200)}",
@@ -44,16 +45,14 @@ pub async fn run_mcp_command(matches : @argparse.Matches) -> Unit {
   }
   println("\{shown_path}: \{servers.length()} server(s)")
   @async.with_task_group() <| group => {
-    let scope = @agent_runtime.AgentTaskScope(group)
-    // Connect as serve/run do, all at once, but wait for every server, so what
-    // is printed is what a script's `@mcp.search` finds once they have all
-    // settled.
+    // Connect every configured server concurrently and wait for each to settle,
+    // so what is printed is what a script's `@mcp.search` finds once they settle.
     let connecting = servers.map(server => {
-      let configured = @mcptools.Server::new(
-        scope,
+      let configured = @mcptools.Server(
+        group,
         server,
         client_name="openseek",
-        client_version=@execution.McpClientVersion,
+        client_version=@version.VERSION,
         workspace_root~,
       )
       group.spawn(() => configured.settled())

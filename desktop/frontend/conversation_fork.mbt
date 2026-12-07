@@ -14,6 +14,7 @@ priv struct ConversationFork {
   engine_model : @deepseek.Model
   // The source's reasoning, which the fork keeps like its tier.
   reasoning : @protocol.Thinking
+  reasoning_effort : String?
   // The source's approval choice, which the fork keeps like its tier.
   approval : @protocol.OpenSeekApproval
   connection_generation : Int32
@@ -52,6 +53,7 @@ fn Model::request_fork(
     kind: AfterAnswer(through~),
     engine_model: conv.engine_model,
     reasoning: self.conversation_reasoning(conv),
+    reasoning_effort: self.conversation_openai_reasoning(conv),
     approval: self.approval_for(conv.device, conv.session_id),
     connection_generation: self.focused_connection_generation(),
   }
@@ -123,6 +125,7 @@ fn Model::finish_fork(
               pending.source.workspace,
               model=pending.engine_model,
               reasoning=pending.reasoning,
+              reasoning_effort?=pending.reasoning_effort,
             )
           })
         model = model.replace_conversation({
@@ -287,8 +290,8 @@ test "fork and message editing are pure and preserve navigation" {
   assert_true(invalid.conversation_fork is None)
   let (_, repeat) = requested.request_fork(emit, slot.key(), 4)
   assert_true(repeat.conversation_fork == requested.conversation_fork)
-  // E2E covers chat-to-chat navigation. Also preserve a non-chat page.
-  let away = { ..requested, screen: Codex, }
+  // E2E covers chat-to-chat navigation. Preserve another selected conversation.
+  let away = { ..requested, active_session: "desktop-other", }
   let result : Result[@protocol.SessionForkReply, String] = Ok({
     session: "desktop-fork",
     title: pending.source_title,
@@ -307,8 +310,7 @@ test "fork and message editing are pure and preserve navigation" {
   )
   assert_true(done.dev().sessions == done_again.dev().sessions)
   assert_true(away.dev().sessions == model.dev().sessions)
-  assert_true(done.screen is Codex)
-  assert_eq(done.active_session, model.active_session)
+  assert_eq(done.active_session, "desktop-other")
   assert_true(done.conversation_fork is None)
   assert_true(done.dev().sessions.any(item => item.id == "desktop-fork"))
 
@@ -369,20 +371,18 @@ test "fork and message editing are pure and preserve navigation" {
       { session: source.session_id, workspace: source.project(), },
       ArchiveDeleted,
     )
-    for screen in [Chat, Codex] {
-      let (_, retired) = { ..deleted, screen, }.finish_fork(
-        emit,
-        pending,
-        failed,
-        fresh_session="desktop-fallback",
-      )
-      assert_true(retired.screen == screen)
-      assert_true(
-        retired.find_conversation(source.device, source.session_id) is None,
-      )
-      assert_eq(retired.active_session, "desktop-fallback")
-      assert_true(retired.conversation_fork is None)
-    }
+    let (_, retired) = deleted.finish_fork(
+      emit,
+      pending,
+      failed,
+      fresh_session="desktop-fallback",
+    )
+    assert_true(retired.screen is Chat)
+    assert_true(
+      retired.find_conversation(source.device, source.session_id) is None,
+    )
+    assert_eq(retired.active_session, "desktop-fallback")
+    assert_true(retired.conversation_fork is None)
     // Only a still-current deletion fact may retire the source.
     let live = deleted.with_archive_override(
       source.device,
@@ -495,14 +495,12 @@ test "the fork of a worktree conversation opens in its own worktree" {
           {
             name: "wt-1",
             sessions: ["desktop-test"],
-            codex_thread: None,
             path: None,
             present: true,
           },
           {
             name: "wt-2",
             sessions: ["desktop-fork"],
-            codex_thread: None,
             path: None,
             present: true,
           },

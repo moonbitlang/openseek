@@ -181,9 +181,7 @@ async test "a call's reply saves its images and names their files" {
   let root = @fs.tmpdir(prefix="mcp-host-images")
   defer @fs.remove(root, recursive=true)
   let directory = "\{root}/mcp-images"
-  guard @agent_tool.respond("took it", images=[image, image]) is Respond(output) else {
-    fail("expected a respond action")
-  }
+  let output = @mcptools.CallOutput("took it", images=[image, image])
   guard call_reply(output, image_directory=directory)
     is {
       "content": String(content),
@@ -209,9 +207,7 @@ async test "a call's reply saves its images and names their files" {
     assert_eq(@fs.read_binary(path), image.bytes)
   }
   // Without a directory the image is dropped, and the text says so.
-  guard @agent_tool.respond("", images=[image]) is Respond(dropped) else {
-    fail("expected a respond action")
-  }
+  let dropped = @mcptools.CallOutput("", images=[image])
   assert_eq(call_reply(dropped), {
     "version": 1,
     "content": "[image image/png not saved: this session has no directory to save images in]",
@@ -232,4 +228,44 @@ test "an oversized reply is replaced with an error" {
   )
   let small : Json = { "version": 1, "content": "ok", "is_error": false }
   assert_eq(deliverable(small), small)
+}
+
+///|
+async test "a session with no device MCP lists and dispatches its async question tool" {
+  @async.with_task_group(group => {
+    let service = Service::start(group, [], ask_user=payload => {
+      assert_eq(payload.questions[0].title, "Which branch?")
+      "r"
+    })
+    let listed = reply(service, {
+      "version": 1,
+      "list": { "server": "seekmoon" },
+    })
+    assert_true(
+      listed
+      is {
+        "data": {
+          "items": [
+            { "server": "seekmoon", .. },
+            { "server": "seekmoon", "tool": { "name": "ask_user", .. }, .. },
+          ],
+          ..
+        },
+        ..
+      },
+    )
+    let answer = reply(service, {
+      "version": 1,
+      "call": {
+        "server": "seekmoon",
+        "tool": "ask_user",
+        "arguments": { "questions": [{ "id": "q", "title": "Which branch?" }] },
+      },
+    })
+    guard answer is { "is_error": false, "content": String(receipt), .. } else {
+      fail("expected tool receipt")
+    }
+    assert_eq(@json.parse(receipt), @protocol.question_receipt("r"))
+    service.close()
+  })
 }

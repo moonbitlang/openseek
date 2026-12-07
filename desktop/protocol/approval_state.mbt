@@ -28,12 +28,3 @@ pub impl FromJson for ApprovalSnapshot with fn from_json(json, path) {
 
 ///|
 pub extend ApprovalSnapshot with ToJson::{to_json}
-
-///|
-pub extend ApprovalSnapshot with FromJson::{from_json}
-
-///|
-pub extend ApprovalSnapshot with Debug::{to_repr}
-
-///|
-pub extend ApprovalSnapshot with Eq::{equal, not_equal}

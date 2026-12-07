@@ -31,7 +31,7 @@
 
     function loginGate() {
         const cloud = document.querySelector('.cloud-home .empty');
-        return Boolean(cloud?.querySelector(':scope > button.primary') && !cloud.querySelector('.empty-detail')) ||
+        return Boolean(cloud?.querySelector(':scope > [data-console-action="sign-in"]')) ||
             Boolean(document.querySelector('.portal-card a[href^="/v2/auth/login"]'));
     }
 
@@ -144,7 +144,7 @@
             bridge.postMessage({event: 'login', visible: gate});
         }
         // A restored device can be offline before its sidebar even mounts.
-        const portal = document.querySelector('.portal-card:has(button.secondary)');
+        const portal = document.querySelector('.portal-card:has([data-console-action="sign-out"])');
         if (portal && location.pathname.startsWith('/device/') && !portal.querySelector('a[href="/cloud"]')) {
             const home = document.createElement('a');
             home.href = '/cloud';
@@ -177,10 +177,11 @@
         }
         const dialogs = document.querySelectorAll('dialog[open]');
         const covered = !!content && dialogs.length === 1 &&
-            dialogs[0].matches(':modal:not(#management-dialog, #skill-detail-dialog)');
+            dialogs[0].matches(':modal:not(#settings-dialog, #skills-dialog, #skill-detail-dialog)');
         document.documentElement.toggleAttribute('data-ios-chat-dialog', covered);
         updateSurfaces();
-        const behindWeb = covered && document.documentElement.hasAttribute('data-ios-glass-composer');
+        const behindWeb = covered && mobile.hostedGlass;
+        document.documentElement.toggleAttribute('data-ios-covered-menu', behindWeb);
         const canSwipe = !!cloud && reachable && !button.disabled && !behindWeb;
         const viewport = window.visualViewport;
         const anchor = mobile.nativeMenu && cloud && (reachable || behindWeb) && !button.disabled &&
@@ -201,9 +202,11 @@
         const commands = reachable ? headerButtons(content).map(headerLabel) : [];
         const menu = anchor ? {x: rect.x, y: rect.y, size: rect.width, covered: behindWeb} : null;
         const theme = document.documentElement.dataset.theme || '';
-        const canvas = consoleColorChannels(getComputedStyle(document.documentElement).backgroundColor) ??
+        const canvas = (content && consoleColorChannels(getComputedStyle(content, '::before').color)) ??
+            consoleColorChannels(getComputedStyle(document.documentElement).backgroundColor) ??
             consoleColorChannels(getComputedStyle(document.body).backgroundColor);
-        const placement = JSON.stringify([menu, theme, canvas, commands, canSwipe]);
+        const dialogDim = covered ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ios-dialog-dim')) / 100 : null;
+        const placement = JSON.stringify([menu, theme, canvas, dialogDim, commands, canSwipe]);
         if (cloud === lastGroup && (!cloud || !sidebarChanged) && placement === lastPlacement) return;
         lastGroup = cloud;
         const data = catalog(cloud);
@@ -211,7 +214,7 @@
         if (serialized !== lastCatalog || placement !== lastPlacement) {
             lastCatalog = serialized;
             lastPlacement = placement;
-            bridge.postMessage({event: 'update', data, menu, theme, canvas, commands, canSwipe});
+            bridge.postMessage({event: 'update', data, menu, theme, canvas, dialogDim, commands, canSwipe});
         }
     }
 
@@ -360,7 +363,8 @@
     }).observe(document.documentElement, {
         childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ['class', 'hidden', 'aria-busy', 'data-route-unavailable', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
-            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label', 'data-remote-roster']
+            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label', 'data-remote-roster',
+            'data-draft-owner', 'data-draft-value', 'data-draft-history', 'data-draft-prediction', 'data-ios-sending', 'placeholder', 'readonly']
     });
     const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity);
     render();

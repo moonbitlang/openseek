@@ -23,12 +23,6 @@ pub(all) struct Document {
 }
 
 ///|
-pub extend Document with Eq::{equal, not_equal}
-
-///|
-pub extend Document with Debug::{to_repr}
-
-///|
 fn document_name(name : String) -> Bool {
   let name = name.to_lower()
   name.has_suffix(".pdf") ||
@@ -57,6 +51,18 @@ priv type BrowserFile
 priv struct Selection(FixedArray[BrowserFile])
 
 ///|
+pub const MaxDocumentBytes : Int32 = 20 * 1024 * 1024
+
+///|
+pub fn picker_accept(allow_images~ : Bool) -> String {
+  if allow_images {
+    "image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.xlsx,.pptx"
+  } else {
+    ".pdf,.docx,.xlsx,.pptx"
+  }
+}
+
+///|
 fn BrowserFile::name(self : BrowserFile) -> String {
   @js.Value::cast_from(self).get_with_string("name")
 }
@@ -74,14 +80,7 @@ fn Selection::pick(
 ) -> Unit {
   let input = @dom.document().create_element("input")
   input.set_attribute("type", "file")
-  input.set_attribute(
-    "accept",
-    if allow_images {
-      "image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.xlsx,.pptx"
-    } else {
-      ".pdf,.docx,.xlsx,.pptx"
-    },
-  )
+  input.set_attribute("accept", picker_accept(allow_images~))
   input.set_attribute("multiple", "")
   input.set_attribute("hidden", "")
   input.add_event_listener_with_options(
@@ -225,7 +224,7 @@ async fn Selection::load(
   for file in self.0 {
     let blob = file.blob()
     if document_name(file.name()) {
-      if blob.get_size() == 0 || blob.get_size() > 20 * 1024 * 1024 {
+      if blob.get_size() == 0 || blob.get_size() > MaxDocumentBytes {
         return Failed(InvalidDocumentSize(file.name()))
       }
       continue

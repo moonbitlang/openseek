@@ -39,17 +39,17 @@ fn text(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, BackgroundTasksTitle) => "Background tasks"
     (Spanish, BackgroundTasksTitle) => "Tareas en segundo plano"
     (SimplifiedChinese, BackgroundTasksTitle) => "后台任务"
-    (TraditionalChinese, BackgroundTasksTitle) => "後臺任務"
+    (TraditionalChinese, BackgroundTasksTitle) => "背景任務"
     (Japanese, BackgroundTasksTitle) => "バックグラウンドタスク"
     (English, OpenJobs) => "Open Jobs"
     (Spanish, OpenJobs) => "Abrir Trabajos"
     (SimplifiedChinese, OpenJobs) => "打开后台任务"
-    (TraditionalChinese, OpenJobs) => "開啟後臺任務"
+    (TraditionalChinese, OpenJobs) => "開啟背景任務"
     (Japanese, OpenJobs) => "バックグラウンドジョブを開く"
     (English, HideJobs) => "Hide Jobs"
     (Spanish, HideJobs) => "Ocultar Trabajos"
     (SimplifiedChinese, HideJobs) => "隐藏后台任务"
-    (TraditionalChinese, HideJobs) => "隱藏後臺任務"
+    (TraditionalChinese, HideJobs) => "隱藏背景任務"
     (Japanese, HideJobs) => "バックグラウンドジョブを隠す"
     (English, HideWorkflows) => "Hide Workflows"
     (Spanish, HideWorkflows) => "Ocultar Flujos de trabajo"
@@ -77,14 +77,14 @@ fn running_text(locale : @i18n.Locale, count : Int32) -> String {
 }
 
 ///|
-/// How many tasks have ended; `more` when older ones are left unlisted.
+/// Includes unsuccessful terminal outcomes; `more` means older tasks were omitted.
 fn finished_text(locale : @i18n.Locale, count : Int32, more : Bool) -> String {
   let count = if more { "\{count}+" } else { count.to_string() }
   match locale {
     English => "\{count} finished"
     Spanish => "\{count} finalizadas"
-    SimplifiedChinese => "\{count} 个已完成"
-    TraditionalChinese => "\{count} 個已完成"
-    Japanese => "\{count} 件完了"
+    SimplifiedChinese => "\{count} 项已结束"
+    TraditionalChinese => "\{count} 項已結束"
+    Japanese => "\{count} 件終了"
   }
 }

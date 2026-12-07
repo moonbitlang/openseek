@@ -471,7 +471,7 @@ fn symbol_navigation_no_result_message(
     (DefinitionQuery, Some(word)) if !word.word.is_empty() =>
       match localization.language() {
         SimplifiedChinese => "未找到“\{word.word}”的定义"
-        TraditionalChinese => "未找到“\{word.word}”的定義"
+        TraditionalChinese => "未找到「\{word.word}」的定義"
         Japanese => "「\{word.word}」の定義が見つかりません"
         English => "No definition found for '\{word.word}'"
         Spanish => "No se encontró ninguna definición de «\{word.word}»"
@@ -479,7 +479,7 @@ fn symbol_navigation_no_result_message(
     (ReferencesQuery, Some(word)) if !word.word.is_empty() =>
       match localization.language() {
         SimplifiedChinese => "未找到“\{word.word}”的引用"
-        TraditionalChinese => "未找到“\{word.word}”的引用"
+        TraditionalChinese => "未找到「\{word.word}」的引用"
         Japanese => "「\{word.word}」の参照が見つかりません"
         English => "No references found for '\{word.word}'"
         Spanish => "No se encontraron referencias de «\{word.word}»"
@@ -687,9 +687,3 @@ pub async fn ReferencesAction::run(
   guard self.begin(anchor) is Some(generation) else { return }
   self.run_reserved(anchor, config, generation)
 }
-
-///|
-pub extend SymbolNavigationCommand with Debug::{to_repr}
-
-///|
-pub extend SymbolNavigationCommand with Eq::{equal, not_equal}

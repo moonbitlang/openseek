@@ -10,6 +10,12 @@ import {
 // Values
 pub fn render_markdown(String, options? : MarkdownRenderOptions, target? : @dom.Element) -> RenderedMarkdown
 
+pub fn render_mbti_diagram_svg(String) -> String?
+
+pub fn render_package_dep_diagram_svg(String) -> String?
+
+pub fn render_uml_diagram_svg(String) -> String?
+
 pub fn set_mermaid_module_url(String) -> Unit
 
 // Errors
@@ -33,9 +39,6 @@ pub(all) enum MermaidTheme {
   Light
   Dark
 }
-pub fn MermaidTheme::equal(Self, Self) -> Bool
-pub fn MermaidTheme::not_equal(Self, Self) -> Bool
-pub fn MermaidTheme::to_repr(Self) -> @debug.Repr
 
 type MermaidView
 pub fn MermaidView::MermaidView(@dom.Element, String, dark_mode~ : Bool, on_size_changed~ : () -> Unit) -> Self

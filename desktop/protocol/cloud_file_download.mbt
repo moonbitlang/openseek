@@ -1,6 +1,6 @@
 ///|
 /// The Cloud API origin is shared by browser requests and window-only downloads.
-pub const CloudOrigin = "https://cloud.moonbitlang.com"
+pub const CloudOrigin = "https://cloud.moonbit365.com"
 
 ///|
 /// Only complete original bytes belong here, never a rendered preview.
@@ -92,37 +92,10 @@ pub impl ToJson for CloudFileDownloadReply with fn to_json(self) {
 }
 
 ///|
-pub extend CloudFileCache with Eq::{equal, not_equal}
-
-///|
-pub extend CloudFileCache with Debug::{to_repr}
-
-///|
-pub extend CloudFileCache with FromJson::{from_json}
-
-///|
 pub extend CloudFileCache with ToJson::{to_json}
 
 ///|
-pub extend CloudFileDownloadPayload with Eq::{equal, not_equal}
-
-///|
-pub extend CloudFileDownloadPayload with Debug::{to_repr}
-
-///|
-pub extend CloudFileDownloadPayload with FromJson::{from_json}
-
-///|
 pub extend CloudFileDownloadPayload with ToJson::{to_json}
-
-///|
-pub extend CloudFileDownloadReply with Eq::{equal, not_equal}
-
-///|
-pub extend CloudFileDownloadReply with Debug::{to_repr}
-
-///|
-pub extend CloudFileDownloadReply with FromJson::{from_json}
 
 ///|
 pub extend CloudFileDownloadReply with ToJson::{to_json}

@@ -145,12 +145,12 @@ pub fn Model::view(
                 ),
               ),
               if file {
-                @html.a(
+                @ui.button_link(
+                  variant=Secondary,
                   href=url,
                   target=Blank,
                   rel="noopener noreferrer",
                   escape=true,
-                  class="button secondary",
                   title=ui(locale, OpenShareLink),
                   attrs=@html.Attrs::build().aria_label(
                     ui(locale, OpenShareLink),

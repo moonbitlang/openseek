@@ -18,54 +18,6 @@ async fn run_edit_in_workspace(
 }
 
 ///|
-async test "edit records the file it changed as Modified" {
-  @vfs.with_tmpdir(dir => {
-    let state = @agent_tool.FileStateMap()
-    let path = "\{dir}/lib.mbt"
-    @vfs.FileSystem({ "lib.mbt": "pub fn f() -> Int { 1 }\n" }).write_to(dir)
-    let run = match @edit.definition(file_state=state).execute {
-      Async(execute) => execute
-      Sync(_) => fail("edit tool should be async")
-    }
-    let _ = run({
-      "path": path,
-      "old_string": "1",
-      "new_string": "2",
-      "start_line": 1,
-    })
-    assert_true(state.get(path) is Some(Modified))
-  })
-}
-
-///|
-async test "edit downgrades a Created file that was rebound before the edit" {
-  @vfs.with_tmpdir(dir => {
-    let path = "\{dir}/lib.mbt"
-    // The agent created this path with content A (recorded), but the file on disk
-    // is now different content B — as if a `git checkout` rebound it. Editing B
-    // must NOT keep `Created`: the result is mostly B, not the agent's file.
-    @vfs.FileSystem({ "lib.mbt": "pub fn b() -> Int { 2 }\n" }).write_to(dir)
-    let state = @agent_tool.FileStateMap()
-    state.record_created(
-      path,
-      @agent_tool.content_digest("pub fn a() -> Int { 1 }\n"),
-    )
-    let run = match @edit.definition(file_state=state).execute {
-      Async(execute) => execute
-      Sync(_) => fail("edit tool should be async")
-    }
-    let _ = run({
-      "path": path,
-      "old_string": "2",
-      "new_string": "3",
-      "start_line": 1,
-    })
-    // The edit read content B, not the agent's recorded A, so Created is dropped.
-    assert_true(state.get(path) is Some(Modified))
-  })
-}
-
-///|
 /// Run through the registry: filesystem faults raise out of the executor and
 /// the dispatch boundary in `@agent_tool.execute_tool_call` converts them —
 /// the same path production takes.

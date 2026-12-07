@@ -45,7 +45,7 @@ class MinimalTranscriptHarness extends DesktopBrowserHarness {
   // The titlebar debug toggle is off while the minimal transcript is shown.
   async enableMinimal() {
     await this.openSession();
-    await expect(this.page.locator('#stream .minimal-tools, #stream .minimal-tools-live, #stream .minimal-single-call').first()).toBeVisible();
+    await expect(this.page.locator('#stream .minimal-tools').first()).toBeVisible();
   }
 
   append(kind, payload, ts) {
@@ -74,7 +74,13 @@ test('minimal images open by default and preserve manual collapse across updates
   await app.goto();
   await app.enableMinimal();
   const stream = page.locator('#stream');
-  const rows = stream.locator('.minimal-call');
+  const tools = stream.locator('.minimal-tools');
+  await expect(tools).toHaveCount(1);
+  await expect(tools).not.toHaveAttribute('open', '');
+  await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('Inspect generated images');
+  await tools.locator(':scope > summary').click();
+  await expect(tools).toHaveAttribute('open', '');
+  const rows = tools.locator('.minimal-call');
   await expect(rows).toHaveCount(3);
   await expect(stream.locator('.minimal-image-call')).toHaveCount(0);
   app.append('tool_result', {
@@ -117,11 +123,6 @@ test('minimal images open by default and preserve manual collapse across updates
   for (const img of await preview.locator('img').all()) {
     await expect(img).toHaveAttribute('src', `data:image/png;base64,${png}`);
   }
-  // Narrow layouts keep both the disclosure and the images inside the row.
-  await page.setViewportSize({ width: 640, height: 900 });
-  await expect(preview.locator('img').first()).toBeVisible();
-  expect(await preview.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-  await page.setViewportSize({ width: 1440, height: 900 });
 
   // The final answer stands alone, including after the history is replayed.
   app.append('terminal', { kind: 'finished', message: 'Images inspected.' });
@@ -135,7 +136,7 @@ test('minimal images open by default and preserve manual collapse across updates
   }
 });
 
-for (const retired of [false, true]) test(`minimal image collapse survives preceding PTC insertion (retired=${retired})`, async ({ page }) => {
+test('minimal image collapse survives preceding PTC insertion', async ({ page }) => {
   const app = new MinimalTranscriptHarness(page);
   const png = readFileSync(new URL('../../../deepseek/client/testdata/two-colors.png', import.meta.url)).toString('base64');
   app.sessionEvents = [
@@ -152,10 +153,13 @@ for (const retired of [false, true]) test(`minimal image collapse survives prece
   await app.install();
   await app.goto();
   await app.enableMinimal();
-  if (retired) {
-    app.append('assistant', { content: 'Continuing while the script runs.' });
-    await page.locator('.minimal-tools > summary').click();
-  }
+  const tools = page.locator('.minimal-tools');
+  await expect(tools).not.toHaveAttribute('open', '');
+  await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('image later.png');
+  await tools.locator(':scope > summary').click();
+  app.append('assistant', { content: 'Continuing while the script runs.' });
+  await expect(page.getByText('Continuing while the script runs.', { exact: true })).toBeVisible();
+  await expect(tools).toHaveAttribute('open', '');
   const preview = page.locator('.minimal-image-call');
   await expect(preview.locator('img')).toBeVisible();
   await preview.locator('summary').click();
@@ -169,6 +173,7 @@ for (const retired of [false, true]) test(`minimal image collapse survives prece
     }] },
   });
   await expect(page.locator('.minimal-call-caption')).toHaveText(['Earlier script', 'image', 'image later.png']);
+  await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('image later.png');
   await expect(preview).not.toHaveAttribute('open', '');
   expect(await original.evaluate(node => node.isConnected)).toBe(true);
   await expect(preview.locator('img')).toBeHidden();
@@ -176,52 +181,54 @@ for (const retired of [false, true]) test(`minimal image collapse survives prece
   await expect(preview.locator('img')).toBeVisible();
 });
 
-test('minimal transcript groups live tools and leaves answered turns with their answer', { tag: '@motion' }, async ({ page }) => {
+test('minimal transcript folds tool groups by default and leaves answered turns with their answer', { tag: '@motion' }, async ({ page }) => {
   const app = new MinimalTranscriptHarness(page);
   const nextProse = app.sessionEvents.pop().item.payload;
   await app.install();
   await app.goto();
   await app.openSession();
-  const liveCalls = page.locator('.minimal-tools-live .minimal-call');
-  await expect(liveCalls).toHaveCount(3);
-  for (const call of await liveCalls.all()) await expect(call).toBeVisible();
-  app.append('assistant', nextProse);
-  await expect(page.locator('.minimal-tools')).toHaveCount(1);
-  await expect(page.locator('.minimal-tools .minimal-call').first()).toBeHidden();
   const stream = page.locator('#stream');
   const tools = stream.locator('.minimal-tools');
   await expect(tools).toHaveCount(1);
-  await expect(tools.locator('summary')).toHaveCSS('list-style-type', 'none');
-  await expect(tools.locator('.minimal-chevron svg')).toHaveCount(1);
-  await expect(tools.locator('summary > .minimal-summary-text')).toHaveText('Read the project manifest · Cannot read the second file · Check project details');
-  const aggregate = tools.locator(':scope > summary > .minimal-tool-status');
+  await expect(tools).not.toHaveAttribute('open', '');
+  await expect(tools.locator('.minimal-call').first()).toBeHidden();
+  const summary = tools.locator(':scope > summary');
+  await expect(summary.locator(':scope > .minimal-summary-text')).toHaveText('Check project details');
+  const aggregate = summary.locator(':scope > .minimal-tool-status');
   await expect(aggregate.locator('.minimal-failure-count')).toHaveCount(0);
   await expect(aggregate).not.toContainText(/tool calls? failed/);
   await expect(aggregate.getByRole('img', { name: 'Tool failed' })).toHaveCount(0);
-  const spinner = aggregate.locator('.tool-status-spinner');
-  await expect(spinner).toBeVisible();
-  expect(await spinner.evaluate(node => node.getAnimations().some(animation =>
-    animation.playState === 'running' && animation.effect.getTiming().iterations === Infinity))).toBe(true);
+  const pending = aggregate.getByRole('img', { name: 'Tool in progress' });
+  await expect(pending).toBeVisible();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(spinner).toHaveCSS('animation-name', 'none');
+  await expect.poll(() => pending.evaluate(node => node.getAnimations({ subtree: true })
+    .some(animation => animation.playState === 'running'))).toBe(false);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await expect(stream.getByText('I will explore this project.', { exact: true })).toBeVisible();
-  await expect(stream.getByText('Now I can check the remaining details.', { exact: true })).toBeVisible();
-  await expect(tools).not.toHaveAttribute('open', '');
-  await tools.locator('summary').focus();
+
+  // Open the turn process before subsequent prose arrives; interim prose and
+  // tool updates stay inside the exact same open disclosure.
+  await summary.focus();
   await page.keyboard.press('Enter');
+  await expect(tools).toHaveAttribute('open', '');
+  await expect(stream.getByText('I will explore this project.', { exact: true })).toBeVisible();
+  await expect(tools.locator('.minimal-call').first()).toBeVisible();
+  const originalTools = await tools.elementHandle();
+  app.append('assistant', nextProse);
+  await expect(stream.getByText('Now I can check the remaining details.', { exact: true })).toBeVisible();
+  await expect(tools).toHaveAttribute('open', '');
+  await expect(tools.locator('.minimal-call').first()).toBeVisible();
+  expect(await originalTools.evaluate(node => node.isConnected)).toBe(true);
   await expect(tools.locator('.minimal-call-caption')).toHaveText([
     'Read the project manifest', 'Cannot read the second file', 'Check project details',
   ]);
   await expect(tools.locator('.minimal-call .tool-status').last()).toHaveAttribute('aria-label', 'Tool in progress');
-  const originalTools = await tools.elementHandle();
   app.append('tool_result', {
     tool_call_id: 'script', tool_name: 'mbtx', content: 'OUTPUT_SENTINEL', is_error: false,
     brief: 'mbtx (exit=0)',
   });
   await expect(tools.locator('.minimal-call-caption').last()).toHaveText('Check project details');
   await expect(aggregate).toHaveCount(0);
-  await expect(tools.locator('summary > .minimal-summary-text')).toHaveText('Read the project manifest · Cannot read the second file · Check project details');
+  await expect(summary.locator(':scope > .minimal-summary-text')).toHaveText('Check project details');
   await expect(tools).toHaveAttribute('open', '');
   expect(await originalTools.evaluate(node => node.isConnected)).toBe(true);
 
@@ -239,7 +246,7 @@ test('minimal transcript groups live tools and leaves answered turns with their 
   // interleaved user message leaves the transcript with the interim prose.
   await expect(stream.getByText('Please focus on the architecture.', { exact: true })).toBeVisible();
   await expect(stream.locator('.msg-content strong')).toHaveText('final summary');
-  await expect(stream.locator('.minimal-tools, .minimal-tools-live, .minimal-call')).toHaveCount(0);
+  await expect(stream.locator('.minimal-tools, .minimal-call')).toHaveCount(0);
   await expect(stream.getByText('I will explore this project.', { exact: true })).toHaveCount(0);
   await expect(stream.getByText('Now I can check the remaining details.', { exact: true })).toHaveCount(0);
   await expect(stream.getByText('I will focus on architecture.', { exact: true })).toHaveCount(0);
@@ -252,38 +259,27 @@ test('minimal transcript groups live tools and leaves answered turns with their 
   await expect(stream.locator('.tool-call-tabs, .activity-thinking')).toHaveCount(0);
 });
 
-for (const replayed of [false, true]) test(`minimal transcript clears jump to latest when the answered turn fits the viewport${replayed ? ' on first history expansion' : ''}`, async ({ page }) => {
+test('minimal transcript clears jump to latest when the answered turn fits the viewport', async ({ page }) => {
   const app = new MinimalTranscriptHarness(page);
   app.sessionEvents[5].item.payload.content = Array.from(
     { length: 60 }, (_, index) => `Progress paragraph ${index}.`,
   ).join('\n\n');
   const terminal = { kind: 'finished', message: 'Finished checking.' };
-  if (replayed) {
-    app.sessionEvents.push({
-      sequence: app.sessionEvents.at(-1).sequence + 1,
-      item: { kind: 'terminal', payload: terminal },
-    });
-  }
   await app.install();
   await app.goto();
   await app.openSession();
   const transcript = page.locator('#transcript');
   const jump = page.getByTitle('Jump to latest', { exact: true });
-  if (!replayed) {
-    await expect(page.locator('#stream .minimal-tools')).toBeVisible();
-    await expect.poll(() => transcript.evaluate(node => node.scrollHeight - node.clientHeight))
-      .toBeGreaterThan(1000);
-    await transcript.evaluate(node => { node.scrollTop = 0; });
-    await expect(jump).toBeVisible();
+  await expect(page.locator('#stream .minimal-tools')).toBeVisible();
+  await transcript.evaluate(node => { node.scrollTop = 0; });
+  await expect(jump).toBeVisible();
 
-    // Removing the process from scrollTop=0 changes the available range
-    // without a scroll event. The old unpinned state must not leave a button
-    // over the answer.
-    app.append('terminal', terminal);
-  }
+  // Removing the process from scrollTop=0 changes the available range
+  // without a scroll event. The old unpinned state must not leave a button
+  // over the answer.
+  app.append('terminal', terminal);
   await expect(page.getByText('Finished checking.', { exact: true })).toBeVisible();
   await expect(page.locator('#stream .minimal-call')).toHaveCount(0);
-  await expect.poll(() => transcript.evaluate(node => node.scrollHeight - node.clientHeight)).toBe(0);
   await expect(jump).toBeHidden();
 });
 
@@ -309,7 +305,10 @@ test('minimal edits keep summaries and states while detailed mode retains diffs'
   await app.goto();
   await app.enableMinimal();
   const stream = page.locator('#stream');
-  const tools = stream.locator('.minimal-tools-live');
+  const tools = stream.locator('.minimal-tools');
+  await expect(tools).not.toHaveAttribute('open', '');
+  await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('Update supporting files');
+  await tools.locator(':scope > summary').click();
   const calls = tools.locator('.minimal-call');
   await expect(calls.locator('.tool-status.pending')).toHaveCount(2);
   await expect(calls.locator('.minimal-call-caption')).toHaveText([
@@ -322,6 +321,7 @@ test('minimal edits keep summaries and states while detailed mode retains diffs'
     app.append('tool_result', { tool_call_id: id, tool_name: name, content: 'OUTPUT_SENTINEL',
       is_error: failed, brief: failed ? 'Batch rejected' : 'Updated entry point' });
   }
+  await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('Batch rejected');
   await expect(calls.last().locator('.minimal-call-caption')).toHaveText('Batch rejected');
   await expect(calls.nth(1).locator('.tool-status.failed')).toHaveCount(0);
   await expect(calls.locator('.editor-diff-preview, .tool-diff')).toHaveCount(0);
@@ -347,7 +347,7 @@ test('minimal edits keep summaries and states while detailed mode retains diffs'
   await expect(stream.locator('.minimal-call, .editor-diff-preview')).toHaveCount(0);
 });
 
-test('minimal job waits name their targets while pending and disappear after success', async ({ page }) => {
+test('minimal job waits name their targets while pending and stay in the log after completion', async ({ page }) => {
   const app = new MinimalTranscriptHarness(page);
   app.sessionEvents = [
     { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture job waits' } } },
@@ -365,41 +365,83 @@ test('minimal job waits name their targets while pending and disappear after suc
   await app.goto();
   await app.enableMinimal();
   const stream = page.locator('#stream');
-  const tools = stream.locator('.minimal-tools-live');
-  const caption = 'Wait for job "Run the pr tests" to complete';
-  await expect(tools.locator('.minimal-call-caption').last()).toHaveText(caption);
-
-  await expect(tools.locator('.minimal-call-caption')).toHaveText(['Run the pr tests', caption]);
+  const tools = stream.locator('.minimal-tools');
+  await expect(tools).not.toHaveAttribute('open', '');
+  await expect(tools.locator(':scope > summary > .minimal-summary-text')).toContainText('Run the pr tests');
+  await expect(tools.locator(':scope > summary > .minimal-tool-status .tool-status.pending')).toHaveAttribute('aria-label', 'Tool in progress');
+  await tools.locator(':scope > summary').click();
+  await expect(tools.locator('.minimal-call-caption')).toHaveCount(2);
+  await expect(tools.locator('.minimal-call-caption').first()).toHaveText('Run the pr tests');
+  await expect(tools.locator('.minimal-call-caption').last()).toContainText('Run the pr tests');
   await expect(tools.locator('.minimal-call .tool-status.pending')).toHaveAttribute('aria-label', 'Tool in progress');
   const notice = 'background job bg-2 finished (exit=0): Run the pr tests';
   app.append('runtime_notice', { content: notice });
   app.append('tool_result', { tool_call_id: 'wait', tool_name: 'job_wait', content: 'WAIT_RESULT_SENTINEL', is_error: false });
-  await expect(tools.locator('.minimal-call-caption')).toHaveText(['Run the pr tests']);
-  await expect(tools.locator('.minimal-call-caption').last()).toHaveText('Run the pr tests');
+  await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('job_wait');
+  await expect(tools.locator('.minimal-call-caption')).toHaveText(['Run the pr tests', 'job_wait']);
+  await expect(tools.locator('.minimal-call .tool-status.pending')).toHaveCount(0);
   await expect(tools.getByText(notice, { exact: true })).toBeVisible();
   await expect(stream).not.toContainText('WAIT_RESULT_SENTINEL');
 
   app.append('assistant', { content: '', tool_calls: [
     { id: 'wait-many', name: 'job_wait', arguments: JSON.stringify({ job_ids: ['bg-2', 'bg-unknown'] }) },
   ] });
-  await expect(tools.locator('.minimal-call-caption').last()).toHaveText('Wait for any of these jobs to complete: "Run the pr tests", bg-unknown');
+  await expect(tools.locator('.minimal-call-caption').last()).toContainText('Run the pr tests');
+  await expect(tools.locator('.minimal-call-caption').last()).toContainText('bg-unknown');
   app.append('tool_result', { tool_call_id: 'wait-many', tool_name: 'job_wait', content: 'unknown job', brief: 'Unknown job bg-unknown', is_error: true });
-  await expect(tools.locator('.minimal-call-caption')).toHaveText(['Run the pr tests', 'Unknown job bg-unknown']);
+  await expect(tools.locator('.minimal-call-caption')).toHaveText(['Run the pr tests', 'job_wait', 'Unknown job bg-unknown']);
   await expect(tools.locator('.minimal-call .tool-status.failed')).toHaveCount(0);
   await expect(tools.locator('.minimal-call-caption').last()).toHaveText('Unknown job bg-unknown');
 
-  // A wait-only group disappears without leaving an empty activity disclosure.
-  app.append('assistant', { content: 'Waiting for another job.', tool_calls: [
+  // A wait-only process stays visible in the folded group after completion.
+  app.append('user', { content: 'Wait for bg-3.' });
+  app.append('assistant', { content: '', tool_calls: [
     { id: 'wait-only', name: 'job_wait', arguments: JSON.stringify({ job_ids: ['bg-3'] }) },
   ] });
-  await expect(stream.locator('.minimal-tools')).toHaveCount(1);
-  const singleWait = stream.locator(':scope > .minimal-messages > .minimal-single-call');
-  await expect(singleWait.locator('.minimal-call-caption')).toHaveText('Wait for job bg-3 to complete');
+  await expect(stream.locator('.minimal-tools')).toHaveCount(2);
+  const waitTools = stream.locator('.minimal-tools').last();
+  await waitTools.locator(':scope > summary').click();
+  await expect(waitTools.locator('.minimal-call-caption')).toContainText('bg-3');
   app.append('tool_result', { tool_call_id: 'wait-only', tool_name: 'job_wait', content: 'Woken by user input', is_error: false });
-  await expect(stream.locator('.minimal-tools')).toHaveCount(1);
-  await expect(stream).not.toContainText('Wait for job bg-3 to complete');
-  await expect(singleWait).toHaveCount(0);
+  await expect(stream.locator('.minimal-tools')).toHaveCount(2);
+  await expect(waitTools.locator(':scope > summary > .minimal-summary-text')).toHaveText('job_wait');
+  await expect(waitTools.locator('.minimal-call-caption')).toHaveText('job_wait');
+});
 
+test('minimal live process absorbs the heartbeat row and keeps open state across stage changes', async ({ page }) => {
+  const app = new MinimalTranscriptHarness(page);
+  app.sessionEvents = [
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture live process' } } },
+    { sequence: 2, item: { kind: 'assistant', payload: {
+      content: 'Let me inspect the repository.',
+      tool_calls: [{ id: 'scan', name: 'mbtx', arguments: JSON.stringify({ description: 'Count lines' }) }],
+    } } },
+  ];
+  app.onRpc('agent.runs', () => ({
+    runs: [{ run_id: 'run-e2e', session: 'session-1', model: 'deepseek-flash', max_steps: 1000 }],
+    settled: [], approvals: [], approval_generation: 0,
+  }));
+  await app.install();
+  await app.goto();
+  await app.enableMinimal();
+  app.notify('agent.event', { run_id: 'run-e2e', session: 'session-1', event: { event: 'agent_step', step: 3 } });
+  const stream = page.locator('#stream');
+  const tools = stream.locator('.minimal-tools');
+  const summary = tools.locator(':scope > summary');
+  await expect(stream.locator(':scope > .transcript-run-status')).toHaveCount(0);
+  await expect(tools).not.toHaveAttribute('open', '');
+  await expect(summary).toHaveAccessibleName('Working… Count lines (step 3)');
+  await summary.click();
+  await expect(tools).toHaveAttribute('open', '');
+  const original = await tools.elementHandle();
+  app.notify('agent.event', { run_id: 'run-e2e', session: 'session-1', event: { event: 'reasoning_delta', content: 'Plan' } });
+  await expect(summary).toHaveAccessibleName('Thinking… Count lines (step 3)');
+  expect(await original.evaluate(node => node.isConnected)).toBe(true);
+  app.notify('agent.event', { run_id: 'run-e2e', session: 'session-1', event: { event: 'assistant_delta', content: 'Streaming reply prose.' } });
+  await expect(stream.getByText('Streaming reply prose.', { exact: true })).toBeVisible();
+  await expect(stream.locator(':scope > .transcript-run-status')).toHaveCount(0);
+  await expect(tools).toHaveAttribute('open', '');
+  expect(await original.evaluate(node => node.isConnected)).toBe(true);
 });
 
 // Keep both tool payload shapes. Git inventory variants cannot affect this

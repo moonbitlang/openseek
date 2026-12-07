@@ -10,7 +10,6 @@ Read files through `mbtx` using `filename="@builtin/read.mbtx"` and
 - `agent_tool/edit`
 - `agent_tool/multi_edit`
 - `agent_tool/write`
-- `agent_tool/remove`
 - `agent_tool/mbtx` (with `agent_tool/job_output` and `agent_tool/job_stop` for
   background jobs, and `agent_tool/bgjobs` as their shared runtime)
 - `agent_tool/plan`

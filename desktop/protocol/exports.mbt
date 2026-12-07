@@ -79,7 +79,6 @@ pub(all) struct AppTitlebarStyleReply {
 #derive(Debug, Eq, Hash)
 pub(all) enum NotificationKind {
   PreviewOpen
-  CloudMcp
   UserQuestions
   AgentApprovals
   AgentConnected
@@ -103,9 +102,7 @@ pub(all) enum NotificationKind {
   UpdateDownloaded
   UpdateDownloadFailed
   AuthChanged
-  CodexStatusChanged
-  CodexNotification
-  CodexServerRequest
+  OpenAIOAuthChanged
   LspDiagnostics
   FsChanged
   FsWatchFailed

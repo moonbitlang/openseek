@@ -53,13 +53,12 @@ pub(all) struct TabChip {
 /// browser action hides that row (a remote console has no native views to
 /// host pages with).
 pub(all) struct LauncherActions {
-  host_tools : Bool
   browser : @cmd.Cmd?
   search : @cmd.Cmd
   files : @cmd.Cmd
   review : @cmd.Cmd
   github : @cmd.Cmd?
-  workflows : @cmd.Cmd
+  workflows : @cmd.Cmd?
   jobs : @cmd.Cmd?
 }
 
@@ -109,13 +108,13 @@ fn LauncherActions::rows(
   if self.github is Some(action) {
     entries.push(("GitHub", ui(locale, GithubHint), @icons.icon_github, action))
   }
-  if self.host_tools {
+  if self.workflows is Some(workflows) {
     entries.push(
       (
         ui(locale, WorkflowsLabel),
         ui(locale, WorkflowsHint),
         @icons.icon_organization,
-        self.workflows,
+        workflows,
       ),
     )
   }
@@ -224,29 +223,27 @@ pub fn tabs_bar(
   // appended after every stable child.
   let children : Array[@html.Html] = [
     @html.div(class="editor-tabs", tabs),
-    @html.button(
-      class="tab-action tab-close-all",
-      title=ui(locale, CloseAllTabs),
-      attrs=@html.Attrs::build()
-        .aria_label(ui(locale, CloseAllTabs))
-        .disabled(state.tabs.is_empty())
-        .on_click(_ => close_tabs(All)),
+    @ui.icon_button(
+      ui(locale, CloseAllTabs),
       @icons.icon(@icons.icon_close_all),
+      class="tab-action",
+      disabled=state.tabs.is_empty(),
+      on_click=close_tabs(All),
     ),
-    @html.button(
+    @ui.icon_button(
+      ui(locale, NewTab),
+      @icons.icon(@icons.icon_add),
       class=if chips.is_empty() {
         "tab-action tab-add hidden"
       } else {
         "tab-action tab-add"
       },
-      title=ui(locale, NewTab),
+      id="dock-new-tab",
       attrs=@html.Attrs::build()
-        .id("dock-new-tab")
         .aria_haspopup("menu")
         .aria_controls("dock-new-tab-menu")
         .aria_expanded(menu_open.to_string()),
       on_click=menu.toggle(),
-      @icons.icon(@icons.icon_add),
     ),
     @html.button(
       class="panel-toggle panel-expand",
@@ -272,8 +269,8 @@ pub fn tabs_bar(
     // No backdrop element: the frontend package installs a click-away
     // dismissal that does not consume the click that closes it.
     children.push(
-      @html.div(
-        class="menu-surface dock-menu",
+      @ui.menu_surface(
+        class="dock-menu",
         attrs=@html.Attrs::build()
           .id("dock-new-tab-menu")
           .role("menu")

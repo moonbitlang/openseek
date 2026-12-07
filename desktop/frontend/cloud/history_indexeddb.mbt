@@ -40,12 +40,16 @@ async fn BrowserHistoryCache::access(
   defer self.mutex.release()
   guard valid() && (!self.unavailable || cleanup) else { return [] }
   @async.with_timeout(1000, () => {
-    let db = @indexeddb.open("seekmoon.cloud-history.v1", 3, upgrade=(
+    let db = @indexeddb.open("seekmoon.cloud-history.v1", 4, upgrade=(
       db,
       _,
       previous,
     ) => {
-      let stores = ["catalog"]
+      let stores : Array[String] = []
+      if previous < 3 {
+        stores.push("catalog")
+      }
+      ignore(db.create_store("titles", key_path=Fields(["origin", "user"])))
       if previous == 0 {
         stores.push("pages")
       }
@@ -99,8 +103,13 @@ fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
             write=true,
             valid=() => true,
             cleanup=true,
-            stores=["pages", "minimalPages", "catalog"],
-            (_, store) => {
+            stores=["pages", "minimalPages", "catalog", "titles"],
+            (name, store) => {
+              if name == "titles" {
+                return store.delete(
+                  Array([String(@cloud_client.cloud_origin), String(user)]),
+                )
+              }
               store
               .index("account")
               .delete_all(
@@ -127,22 +136,22 @@ async fn State::indexed_history_cache(
   }
   guard current() else { return Done }
   let session = match action {
-    List => None
+    List | SaveTitles(_) => None
     Read(session~, ..) | Write(session~, ..) | Remove(session~) => Some(session)
   }
   if action is Remove(session~) {
     cache.deleted[session] = ()
   }
   let stores = match action {
-    Read(view=Minimal, ..) => ["minimalPages"]
-    Write(view=Minimal, ..) => ["minimalPages", "catalog"]
-    Read(view=Detail, ..) => ["pages"]
-    Write(view=Detail, ..) => ["pages", "catalog"]
-    List | Remove(_) => ["pages", "minimalPages", "catalog"]
+    Read(view=Minimal, ..) | Write(view=Minimal, ..) => ["minimalPages"]
+    Read(view=Detail, ..) | Write(view=Detail, ..) => ["pages"]
+    SaveTitles(_) => ["titles"]
+    List => ["pages", "minimalPages", "titles"]
+    Remove(_) => ["pages", "minimalPages", "catalog"]
   }
   let values = cache.access(
     stores~,
-    write=action is (Write(..) | Remove(_)),
+    write=action is (Write(..) | Remove(_) | SaveTitles(_)),
     cleanup=action is Remove(_),
     valid=() => {
       current() &&
@@ -163,20 +172,18 @@ async fn State::indexed_history_cache(
             String(@cloud_client.cloud_origin),
             String(user),
           ])
-          let index = store.index("account")
-          if name == "catalog" {
-            index.get_all(key=account)
+          if name == "titles" {
+            store.get(account)
           } else {
-            index.get_all_keys(account)
+            store.index("account").get_all_keys(account)
           }
         }
         Read(..) => store.get(key)
-        Write(session~, page~, ..) if name == "catalog" =>
+        SaveTitles(titles) =>
           store.put({
             "origin": @cloud_client.cloud_origin,
             "user": user,
-            "session": session,
-            "label": page.label(session),
+            "titles": Json(titles),
           })
         Write(session~, page~, ..) =>
           store.put({
@@ -193,17 +200,20 @@ async fn State::indexed_history_cache(
   }
   match action {
     List => {
+      guard values is [details, minimal, metadata] else { return Entries([]) }
+      let titles : Map[String, String] = match metadata {
+        { "titles": titles, .. } =>
+          @json.from_json(titles) catch {
+            _ => Map([])
+          }
+        _ => Map([])
+      }
       let entries : Map[String, @protocol.CloudHistoryCacheEntry] = Map([])
-      for value in values {
-        if value is Array(rows) {
+      for keys in [details, minimal] {
+        if keys is Array(rows) {
           for row in rows {
-            match row {
-              // Older caches only have page keys until the next write.
-              [_, _, String(session)] =>
-                entries[session] = { session, label: session, }
-              { "session": String(session), "label": String(label), .. } =>
-                entries[session] = { session, label, }
-              _ => ()
+            if row is [_, _, String(session)] {
+              entries[session] = { session, title: titles.get(session), }
             }
           }
         }

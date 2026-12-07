@@ -51,12 +51,12 @@ of becoming empty successful tool output. Automatic MRTR continuation is not
 implemented. Missing `resultType` is accepted as `complete`, as required for
 backward compatibility.
 
-Tool results reach the model as text plus images. Text content is passed
-through; PNG, JPEG, GIF, and WebP image content (at most 20 MiB, MIME type
-matching the bytes) is attached as image input, like `image` output. On a
-model route without image input, a result carrying images becomes a tool
-error, as for any image tool result. Other image formats, audio, and resource
-links are replaced by short text placeholders.
+Tool results reach scripts through `mcp/host` as text plus image file paths.
+Text content is passed through; PNG, JPEG, GIF, and WebP image content (at most
+20 MiB, MIME type matching the bytes) is written into the host's image
+directory and returned as paths for scripts to inspect with the `image` tool.
+Other image formats, audio, and resource links are replaced by short text
+placeholders.
 
 The desktop host serves modern discovery and tools alongside legacy clients on
 the same endpoint. It validates metadata and mirrored headers independently on

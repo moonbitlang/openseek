@@ -27,7 +27,7 @@ fn State::update_command(
         (@engine_session.Rejected, Some(OperationRejected(reason)))
       Err(failure) =>
         (
-          if failure is (ServiceNotConfigured | Unauthorized | Http(400 | 404)) {
+          if failure is (Unauthorized | Http(400 | 404)) {
             @engine_session.Rejected
           } else {
             @engine_session.Unknown

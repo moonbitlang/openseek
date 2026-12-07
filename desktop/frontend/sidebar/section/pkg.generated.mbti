@@ -24,9 +24,6 @@ pub(all) struct Action {
   disabled : Bool
   intent : Intent
 }
-pub fn Action::equal(Self, Self) -> Bool
-pub fn Action::not_equal(Self, Self) -> Bool
-pub fn Action::to_repr(Self) -> @debug.Repr
 
 pub(all) struct Actions {
   run : (Intent) -> @cmd.Cmd
@@ -41,9 +38,6 @@ pub(all) struct ConversationGroup {
   action : Action?
   conversations : Array[@conversation.Input]
 }
-pub fn ConversationGroup::equal(Self, Self) -> Bool
-pub fn ConversationGroup::not_equal(Self, Self) -> Bool
-pub fn ConversationGroup::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Entry {
@@ -53,9 +47,6 @@ pub(all) enum Entry {
   Placeholder(Placeholder)
 }
 pub fn Entry::conversations(Self) -> Array[@conversation.Input]
-pub fn Entry::equal(Self, Self) -> Bool
-pub fn Entry::not_equal(Self, Self) -> Bool
-pub fn Entry::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
@@ -65,9 +56,6 @@ pub(all) struct Input {
   secondary_actions : Array[SecondaryAction]
   entries : Array[Entry]
 }
-pub fn Input::equal(Self, Self) -> Bool
-pub fn Input::not_equal(Self, Self) -> Bool
-pub fn Input::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Intent {
@@ -79,9 +67,6 @@ pub(all) enum Intent {
   CancelCloudSignIn
   RefreshCloudConversations
 }
-pub fn Intent::equal(Self, Self) -> Bool
-pub fn Intent::not_equal(Self, Self) -> Bool
-pub fn Intent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Placeholder {
@@ -91,25 +76,17 @@ pub(all) struct Placeholder {
   nested : Bool
   action : Action?
 }
-pub fn Placeholder::equal(Self, Self) -> Bool
-pub fn Placeholder::not_equal(Self, Self) -> Bool
-pub fn Placeholder::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub(all) struct RenderedSection {
   tools : @html.Html
   row : (String, @html.Html)
 }
-pub fn RenderedSection::equal(Self, Self) -> Bool
-pub fn RenderedSection::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SecondaryAction {
   ImportConversation(disabled~ : Bool)
 }
-pub fn SecondaryAction::equal(Self, Self) -> Bool
-pub fn SecondaryAction::not_equal(Self, Self) -> Bool
-pub fn SecondaryAction::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

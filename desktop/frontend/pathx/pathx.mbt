@@ -30,7 +30,7 @@ pub fn Relative::is_root(self : Relative) -> Bool {
 /// Normalize dot segments and redundant separators with URI/POSIX rules.
 /// A backslash remains an ordinary path character.
 pub fn Relative::normalize(self : Relative) -> Relative {
-  let normalized = @posix.Path(self.0).normalize().0
+  let normalized = @common.Posix::normalize(self.0)
   if normalized == "." {
     Relative::root()
   } else {
@@ -49,15 +49,3 @@ pub fn Relative::contains(self : Relative, path : Relative) -> Bool {
   let prefix = if root.has_suffix("/") { root } else { "\{root}/" }
   path.strip_prefix(prefix) is Some(_)
 }
-
-///|
-pub extend Relative with Debug::{to_repr}
-
-///|
-pub extend Relative with Eq::{equal, not_equal}
-
-///|
-pub extend Relative with Hash::{hash, hash_combine}
-
-///|
-pub extend Relative with Show::{output, to_string}

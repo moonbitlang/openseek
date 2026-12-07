@@ -35,6 +35,7 @@ pub impl FromJson for StartPayload with fn from_json(json, path) {
     submission_id: object.optional_string("submission_id"),
     model: object.optional_string("model"),
     thinking: object.optional_thinking("thinking"),
+    reasoning_effort: object.optional_string("reasoning_effort"),
     approval: object.optional_approval("approval"),
     max_steps: object.optional_int("max_steps"),
     session: object.required_string("session"),
@@ -60,6 +61,9 @@ pub impl ToJson for StartPayload with fn to_json(self) {
   }
   if self.thinking is Some(thinking) {
     fields["thinking"] = thinking.to_json()
+  }
+  if self.reasoning_effort is Some(reasoning_effort) {
+    fields["reasoning_effort"] = Json(reasoning_effort)
   }
   if self.approval is Some(approval) {
     fields["approval"] = approval.to_json()
@@ -136,6 +140,7 @@ pub impl FromJson for SessionCommandSettings with fn from_json(json, path) {
     session: object.required_string("session"),
     model: object.optional_string("model"),
     thinking: object.optional_thinking("thinking"),
+    reasoning_effort: object.optional_string("reasoning_effort"),
     approval: object.optional_approval("approval"),
     max_steps: object.optional_int("max_steps"),
     workspace: object.optional_string("workspace"),
@@ -153,6 +158,9 @@ pub impl ToJson for SessionCommandSettings with fn to_json(self) {
   }
   if self.thinking is Some(thinking) {
     fields["thinking"] = thinking.to_json()
+  }
+  if self.reasoning_effort is Some(reasoning_effort) {
+    fields["reasoning_effort"] = Json(reasoning_effort)
   }
   if self.approval is Some(approval) {
     fields["approval"] = approval.to_json()
@@ -186,7 +194,7 @@ pub impl ToJson for Thinking with fn to_json(self) {
 pub impl FromJson for OpenSeekApproval with fn from_json(json, path) {
   guard json is String(value) &&
     OpenSeekApproval::parse(value) is Some(approval) else {
-    raise JsonDecodeError((path, "expected ask, review, or yolo"))
+    raise JsonDecodeError((path, "expected ask, review, or always"))
   }
   approval
 }

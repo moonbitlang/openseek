@@ -1,20 +1,7 @@
 ///|
-#derive(Eq)
-priv enum Outcome {
-  Pending
-  Answered(Map[String, String])
-  Skipped
-}
-
-///|
-priv struct Request {
-  pending : @protocol.PendingUserQuestion
-  mut outcome : Outcome
-}
-
-///|
 struct Service {
-  entries : Array[Request]
+  pending : Map[String, @protocol.PendingUserQuestion]
+  answered : Map[String, @protocol.UserQuestionAnswer]
   mut inputs : Array[(String, String, String)]
   mut generation : Int32
   changed : @cond_var.Cond
@@ -22,7 +9,7 @@ struct Service {
 
 ///|
 pub fn Service::Service() -> Service {
-  { entries: [], inputs: [], generation: 0, changed: Cond(), }
+  { pending: {}, answered: {}, inputs: [], generation: 0, changed: Cond(), }
 }
 
 ///|
@@ -47,31 +34,29 @@ pub fn Service::request(
   guard !session.is_blank() else {
     raise QuestionError("a conversation is required")
   }
-  let entry : Request = {
-    pending: {
-      id: "question-\{@uuid.mint()}",
-      session,
-      questions: payload.questions,
-    },
-    outcome: Pending,
-  }
-  self.entries.push(entry)
+  let id = "question-\{@uuid.mint()}"
+  self.pending[id] = { id, session, questions: payload.questions, }
   self.generation += 1
-  entry.pending.id
+  id
+}
+
+///|
+/// Expired questions produce no input. Accepted answers retain their receipts.
+pub fn Service::expire(self : Service, session : String?) -> Bool {
+  let before = self.pending.length()
+  self.pending.retain((_, request) => {
+    session is Some(owner) && request.session != owner
+  })
+  if before == self.pending.length() {
+    return false
+  }
+  self.generation += 1
+  true
 }
 
 ///|
 pub fn Service::snapshot(self : Service) -> @protocol.UserQuestionSnapshot {
-  {
-    generation: self.generation,
-    requests: self.entries.filter_map(entry => {
-      if entry.outcome is Pending {
-        Some(entry.pending)
-      } else {
-        None
-      }
-    }),
-  }
+  { generation: self.generation, requests: self.pending.values().to_array(), }
 }
 
 ///|
@@ -81,39 +66,32 @@ pub fn Service::answer(
   self : Service,
   answer : @protocol.UserQuestionAnswer,
 ) -> Unit raise QuestionError {
-  guard self.entries
-    .iter()
-    .find_first(entry => {
-      entry.pending.id == answer.id && entry.pending.session == answer.session
-    })
-    is Some(entry) else {
-    raise QuestionError("question request no longer exists")
-  }
-  let outcome = if answer.answers is Some(answers) {
-    guard answers.length() == entry.pending.questions.length() &&
-      entry.pending.questions.all(question => {
-        answers.get(question.id).map_or(false, text => !text.is_blank())
-      }) else {
-      raise QuestionError("answer every question, or skip the request")
-    }
-    Answered(answers.copy())
-  } else {
-    Skipped
-  }
-  if !(entry.outcome is Pending) {
-    guard entry.outcome == outcome else {
+  if self.answered.get(answer.id) is Some(previous) &&
+    previous.session == answer.session {
+    guard previous == answer else {
       raise QuestionError("question was already answered")
     }
     return
   }
-  entry.outcome = outcome
+  guard self.pending.get(answer.id) is Some(request) &&
+    request.session == answer.session else {
+    raise QuestionError("question request no longer exists")
+  }
+  guard request.accepts(answer) else {
+    raise QuestionError("answer every question, or skip the request")
+  }
+  self.answered[answer.id] = {
+    ..answer,
+    answers: answer.answers.map(values => values.copy()),
+  }
+  self.pending.remove(answer.id)
   self.generation += 1
   let response = @message_context.UserQuestionResponse(
-    request_id=entry.pending.id,
-    questions=entry.pending.questions,
+    request_id=answer.id,
+    questions=request.questions,
     answers=answer.answers,
   )
-  self.inputs.push((answer.session, response.encode(), answer.id + "-result"))
+  self.inputs.push((answer.session, response.encode(), answer.submission_id()))
   self.changed.broadcast()
 }
 

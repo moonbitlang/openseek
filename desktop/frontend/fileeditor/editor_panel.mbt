@@ -390,6 +390,18 @@ fn markdown_resource_kind(name : String) -> @viewer.MarkdownResourceKind {
 }
 
 ///|
+/// The language for diff-editor models. Markdown documents diff as
+/// unhighlighted source: tokenizing them as code (e.g. `.mbt.md` as MoonBit)
+/// would paint prose like source code.
+fn diff_language_id(name : String) -> String {
+  if uses_markdown_presentation(name) {
+    "markdown"
+  } else {
+    language_id(name)
+  }
+}
+
+///|
 /// Create the viewer in its host element after the next paint, once (the
 /// tokenizers and hover provider register with it). A no-op if already
 /// mounted or the host element is not in the DOM yet.
@@ -860,7 +872,7 @@ fn show_diff_comparison(
     services.feedback.clear_feedback(previous.original.uri)
   }
   let model_version = viewer_state.version
-  let language = language_id(name)
+  let language = diff_language_id(name)
   let original_model = @model.TextModel(
     original_uri,
     name,
@@ -961,7 +973,7 @@ fn show_history_diff_in_viewer(
     viewer_state.version += 1
     let version = viewer_state.version
     let name = basename(diff.path)
-    let language = language_id(name)
+    let language = diff_language_id(name)
     let original_model = @model.TextModel(
       original_uri,
       name,
@@ -1175,18 +1187,18 @@ fn show_mbti_diagram(resource : @common.Uri, source : String) -> Unit {
       )
     None => {
       let message =
-        #|<div class="mbti-diagram-error" role="status">This interface could not be rendered as a UML diagram. View the source for details.</div>
+        #|<div class="mbti-diagram-error" role="status">Cannot render UML diagram. View source for details.</div>
       host.set_inner_html(
         match viewer_locale() {
           SimplifiedChinese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">无法将此接口渲染为 UML 图，请查看源码了解详情。</div>"
+            "<div class=\"mbti-diagram-error\" role=\"status\">无法渲染 UML 图，请查看源码。</div>"
           TraditionalChinese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">無法將此介面渲染為 UML 圖，請檢視原始碼瞭解詳情。</div>"
+            "<div class=\"mbti-diagram-error\" role=\"status\">無法渲染 UML 圖，請檢視原始碼。</div>"
           Japanese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">このインターフェースを UML 図として表示できません。詳細はソースを確認してください。</div>"
+            "<div class=\"mbti-diagram-error\" role=\"status\">UML 図を表示できません。ソースを確認してください。</div>"
           English => message
           Spanish =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">No se pudo representar esta interfaz como un diagrama UML. Consulta el código fuente para más detalles.</div>"
+            "<div class=\"mbti-diagram-error\" role=\"status\">No se pudo renderizar el diagrama UML. Consulta el código fuente.</div>"
         },
       )
     }
@@ -1266,15 +1278,14 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
               host,
               match viewer_locale() {
                 SimplifiedChinese =>
-                  "无法渲染此依赖图，请查看源码了解详情。"
+                  "无法渲染依赖图，请查看源码。"
                 TraditionalChinese =>
-                  "無法渲染此依賴圖，請檢視原始碼瞭解詳情。"
+                  "無法渲染依賴圖，請檢視原始碼。"
                 Japanese =>
-                  "この依存関係グラフを表示できません。詳細はソースを確認してください。"
-                English =>
-                  "This dependency graph could not be rendered. View the source for details."
+                  "依存関係グラフを表示できません。ソースを確認してください。"
+                English => "Cannot render dependency graph. View source."
                 Spanish =>
-                  "No se pudo representar este grafo de dependencias. Consulta el código fuente para más detalles."
+                  "No se pudo renderizar el grafo de dependencias. Consulta el código fuente."
               },
             )
         }

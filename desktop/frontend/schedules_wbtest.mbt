@@ -29,7 +29,14 @@ test "scheduled session blocks direct send until the host reports completion" {
   assert_eq(sent.active().task, conv.task)
   let (_, steered) = update(
     test_dispatch(),
-    SendFollowup(@composer.SteerNow),
+    ComposerAction(
+      @composer.FollowupSubmitted(
+        identity=model.composer_input().identity,
+        draft={ task: conv.task, mentions: [], images: [], },
+        attachments=[],
+        choice=@composer.SteerNow,
+      ),
+    ),
     model,
   )
   assert_true(steered.active().run == conv.run)
@@ -55,7 +62,7 @@ test "scheduled status refresh cannot remain busy on a previous host" {
   let base = test_model()
   let model = {
     ..base,
-    management_dialog: Some(Schedules),
+    schedules_dialog_open: true,
     schedules: {
       ..SchedulePage::empty(),
       owner: Some(@interop.ChannelId::Remote("other")),
@@ -96,7 +103,7 @@ test "a schedule action during a background refresh is sent, not dropped" {
   let base = test_model()
   let model = {
     ..base,
-    management_dialog: Some(Schedules),
+    schedules_dialog_open: true,
     schedules: { ..SchedulePage::empty(), owner: Some(base.focused), },
   }
   let (_, refreshing) = update_schedules(test_dispatch(), Poll, model)
@@ -167,7 +174,7 @@ test "a declined schedule change keeps the draft and explains why" {
   let form = { ..ScheduleForm::empty(), name: "Nightly", task: "check", }
   let model = {
     ..base,
-    management_dialog: Some(Schedules),
+    schedules_dialog_open: true,
     schedules: {
       ..SchedulePage::empty(),
       owner: Some(base.focused),

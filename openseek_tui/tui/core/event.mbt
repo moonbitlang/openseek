@@ -8,9 +8,3 @@ pub(all) enum Event {
   Interrupt
   Quit
 }
-
-///|
-pub extend Event with Debug::{to_repr}
-
-///|
-pub extend Event with Eq::{equal, not_equal}

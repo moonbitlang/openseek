@@ -195,8 +195,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       } else {
         "\{count} neutral checks"
       }
-    (SimplifiedChinese, NeutralChecks(count)) => "\{count} 项检查中性"
-    (TraditionalChinese, NeutralChecks(count)) => "\{count} 項檢查中性"
+    (SimplifiedChinese, NeutralChecks(count)) => "\{count} 项中性检查"
+    (TraditionalChinese, NeutralChecks(count)) => "\{count} 項中性檢查"
     (Japanese, NeutralChecks(count)) => "中立のチェック \{count} 件"
     (Spanish, NeutralChecks(count)) =>
       if count == 1 {
@@ -222,25 +222,25 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
         "\{count} comprobaciones con otro estado"
       }
     (English, BeforeCheckout(number)) =>
-      "Choose how to handle your changes before checking out PR #\{number}. Stashed changes remain saved for later. Discard permanently removes tracked changes. Untracked files are kept."
+      "Handle local changes before checking out PR #\{number}. Stash saves them; Discard deletes tracked changes (untracked files stay)."
     (SimplifiedChinese, BeforeCheckout(number)) =>
-      "请在检出 PR #\{number} 前选择如何处理更改。暂存的更改可稍后恢复。丢弃会永久删除已跟踪文件的更改。未跟踪文件会保留。"
+      "检出 PR #\{number} 前请处理本地更改：暂存可恢复，丢弃会永久删除已跟踪更改（未跟踪文件保留）。"
     (TraditionalChinese, BeforeCheckout(number)) =>
-      "請在簽出 PR #\{number} 前選擇如何處理變更。暫存的變更可稍後還原。捨棄會永久刪除已追蹤檔案的變更。未追蹤檔案會保留。"
+      "簽出 PR #\{number} 前請處理本機變更：暫存可還原，捨棄會永久刪除已追蹤變更（未追蹤檔案保留）。"
     (Japanese, BeforeCheckout(number)) =>
-      "PR #\{number} のチェックアウト前に、変更の扱いを選択してください。スタッシュした変更は後で復元できます。破棄すると追跡対象の変更が完全に削除されます。未追跡のファイルは保持されます。"
+      "PR #\{number} チェックアウト前の変更処理：スタッシュで保存、破棄で追跡変更を完全削除（未追跡ファイルは保持）。"
     (Spanish, BeforeCheckout(number)) =>
-      "Elige cómo gestionar tus cambios antes de obtener la PR #\{number}. Los cambios guardados en stash se conservan para después. Descartar elimina permanentemente los cambios en archivos con seguimiento. Los archivos sin seguimiento se conservan."
+      "Gestiona tus cambios antes de obtener la PR #\{number}. Stash los guarda; Descartar borra cambios rastreados (los no rastreados quedan)."
     (English, BeforeUpdate(number)) =>
-      "Choose how to handle your changes before updating the checkout for PR #\{number}. Stashed changes remain saved for later. Discard permanently removes tracked changes. Untracked files are kept."
+      "Handle local changes before updating PR #\{number}. Stash saves them; Discard deletes tracked changes (untracked files stay)."
     (SimplifiedChinese, BeforeUpdate(number)) =>
-      "请在更新 PR #\{number} 的本地检出前选择如何处理更改。暂存的更改可稍后恢复。丢弃会永久删除已跟踪文件的更改。未跟踪文件会保留。"
+      "更新 PR #\{number} 前请处理本地更改：暂存可恢复，丢弃会永久删除已跟踪更改（未跟踪文件保留）。"
     (TraditionalChinese, BeforeUpdate(number)) =>
-      "請在更新 PR #\{number} 的本機簽出前選擇如何處理變更。暫存的變更可稍後還原。捨棄會永久刪除已追蹤檔案的變更。未追蹤檔案會保留。"
+      "更新 PR #\{number} 前請處理本機變更：暫存可還原，捨棄會永久刪除已追蹤變更（未追蹤檔案保留）。"
     (Japanese, BeforeUpdate(number)) =>
-      "PR #\{number} のチェックアウトを更新する前に、変更の扱いを選択してください。スタッシュした変更は後で復元できます。破棄すると追跡対象の変更が完全に削除されます。未追跡のファイルは保持されます。"
+      "PR #\{number} 更新前の変更処理：スタッシュで保存、破棄で追跡変更を完全削除（未追跡ファイルは保持）。"
     (Spanish, BeforeUpdate(number)) =>
-      "Elige cómo gestionar tus cambios antes de actualizar la copia local de la PR #\{number}. Los cambios guardados en stash se conservan para después. Descartar elimina permanentemente los cambios en archivos con seguimiento. Los archivos sin seguimiento se conservan."
+      "Gestiona tus cambios antes de actualizar la PR #\{number}. Stash los guarda; Descartar borra cambios rastreados (los no rastreados quedan)."
     (English, RetryAvatars) => "Retry avatars"
     (SimplifiedChinese, RetryAvatars) => "重新加载头像"
     (TraditionalChinese, RetryAvatars) => "重新載入頭像"
@@ -569,7 +569,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       }
     (SimplifiedChinese, ChangedFiles(count)) => "\{count} 个文件已更改"
     (TraditionalChinese, ChangedFiles(count)) => "\{count} 個檔案已變更"
-    (Japanese, ChangedFiles(count)) => "\{count} 個のファイルを変更"
+    (Japanese, ChangedFiles(count)) =>
+      "変更されたファイル \{count} 件"
     (Spanish, ChangedFiles(count)) =>
       if count == 1 {
         "1 archivo modificado"
@@ -710,23 +711,16 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "このプルリクエストはクローズされています。"
     (Spanish, PullRequestClosed) =>
       "Esta solicitud de incorporación está cerrada."
-    (English, NoConflicts) =>
-      "This branch has no conflicts with the base branch."
-    (SimplifiedChinese, NoConflicts) =>
-      "此分支与目标分支没有冲突。"
-    (TraditionalChinese, NoConflicts) =>
-      "此分支與目標分支沒有衝突。"
-    (Japanese, NoConflicts) =>
-      "このブランチとベースブランチの間に競合はありません。"
-    (Spanish, NoConflicts) => "Esta rama no tiene conflictos con la rama base."
-    (English, HasConflicts) => "This branch has conflicts with the base branch."
-    (SimplifiedChinese, HasConflicts) =>
-      "此分支与目标分支存在冲突。"
-    (TraditionalChinese, HasConflicts) =>
-      "此分支與目標分支存在衝突。"
-    (Japanese, HasConflicts) =>
-      "このブランチとベースブランチの間に競合があります。"
-    (Spanish, HasConflicts) => "Esta rama tiene conflictos con la rama base."
+    (English, NoConflicts) => "No conflicts with base branch"
+    (SimplifiedChinese, NoConflicts) => "与目标分支无冲突"
+    (TraditionalChinese, NoConflicts) => "與目標分支無衝突"
+    (Japanese, NoConflicts) => "ベースブランチとの競合なし"
+    (Spanish, NoConflicts) => "Sin conflictos con la rama base"
+    (English, HasConflicts) => "Conflicts with base branch"
+    (SimplifiedChinese, HasConflicts) => "与目标分支存在冲突"
+    (TraditionalChinese, HasConflicts) => "與目標分支存在衝突"
+    (Japanese, HasConflicts) => "ベースブランチとの競合あり"
+    (Spanish, HasConflicts) => "Hay conflictos con la rama base"
     (English, ConflictsUnavailable) =>
       "Merge conflict status is not available yet."
     (SimplifiedChinese, ConflictsUnavailable) =>

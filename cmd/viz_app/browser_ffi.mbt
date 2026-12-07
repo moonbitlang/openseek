@@ -144,7 +144,7 @@ extern "js" fn install_artifact_frame_host() -> Unit =
   #|      return;
   #|    }
   #|    if (data.type === "openseek-artifact-height" && typeof data.height === "number" && Number.isFinite(data.height)) {
-  #|      const clamped = Math.min(2000, Math.max(64, Math.ceil(data.height)));
+  #|      const clamped = Math.min(16000, Math.max(64, Math.ceil(data.height)));
   #|      const height = clamped + "px";
   #|      if (frame.style.height !== height) {
   #|        frame.style.height = height;

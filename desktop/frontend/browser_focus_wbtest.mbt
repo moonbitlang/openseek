@@ -13,17 +13,18 @@ test "returning focus preserves browser geometry, annotation, and composer draft
   )
   let (_, placed) = update(
     dispatch,
-    BrowserPaneMeasured(rect={ x: 800, y: 100, width: 400, height: 600, }),
+    Browser(PaneMeasured(rect={ x: 800, y: 100, width: 400, height: 600, })),
     opened,
   )
-  let (_, selecting) = update(dispatch, BrowserAnnotation(Start), placed)
+  let (_, selecting) = update(dispatch, Browser(Annotation(Start)), placed)
   let (_, blurred) = update(dispatch, WindowFocusChanged(false), selecting)
   let (_, focused) = update(dispatch, WindowFocusChanged(true), blurred)
   let (_, repeated) = update(dispatch, WindowFocusChanged(true), blurred)
   assert_true(focused == repeated)
   assert_true(focused.window_focused)
   assert_false(blurred.window_focused)
-  assert_true(focused.browser_pane == placed.browser_pane)
-  assert_true(focused.browser_annotation == selecting.browser_annotation)
+  assert_true(focused.browser_chrome == selecting.browser_chrome)
+  assert_true(focused.browser_chrome.shown() == placed.browser_chrome.shown())
+  assert_true(focused.browser_chrome.rect() == placed.browser_chrome.rect())
   assert_eq(focused.active().task, "Keep this draft")
 }

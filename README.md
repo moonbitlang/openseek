@@ -114,7 +114,7 @@ git submodule update --init editor/vscode     # opt-in performance suite
 | `moonbitlang/openseek/agent_tool` | Tool registry, executor, output, and control-action types; one subpackage per built-in tool. | `agent_tool/README.mbt.md` |
 | `moonbitlang/openseek/agent_skill` | Workspace skills: markdown playbooks discovered from skill libraries and listed in the system prompt. | `agent_skill/README.mbt.md` |
 | `moonbitlang/openseek/jsonrpc` | Duplex JSON-RPC 2.0 client (concurrent requests, notifications, out-of-order replies). | — |
-| `moonbitlang/openseek/mcp` (+ `config`, `stdio`, `streamhttp`, `tools`) | MCP client: `mcp.json` decoding, stdio and Streamable HTTP transports, and the bridge that namespaces server tools into the registry. | — |
+| `moonbitlang/openseek/mcp` (+ `wire`, `config`, `oauth`, `stdio`, `streamhttp`, `tools`, `host`) | MCP client: `mcp.json` decoding, OAuth, stdio and Streamable HTTP transports, lazy server lifecycle, and the loopback MCP host serving tools to `.mbtx` scripts. | `mcp/README.md` |
 | `moonbitlang/openseek/prompt` | Built-in system prompt text (generated from Markdown) and prompt-selection policy. | `prompt/README.mbt.md` |
 | `moonbitlang/openseek_protocol` | Typed engine event stream (own module): the `openseek serve` stdout wire contract (`openseek run` renders it as minimal text), decodable on every backend. | `protocol/README.mbt.md` |
 | `moonbitlang/openseek_protocol/emit` | Writer for that stream (native or wasm): owns each event's log level. | `protocol/emit/README.mbt.md` |
@@ -181,11 +181,11 @@ tree (`run`/`serve`/`mcp`/`sessions`). The interactive terminal
 UI is the separate `openseek_tui` binary, its own module in
 [`openseek_tui/`](openseek_tui/README.md). `openseek run` parses arguments and
 runs the agent package. The agent sends DeepSeek native function tools and
-supports eleven local tools: `mbtx` — both the scripting surface and the
+supports built-in local tools: `mbtx` — both the scripting surface and the
 command runner, spawning processes through the shell-free
 `moonbitlang/async/shell` API, with
 `job_output` and `job_stop` watching anything it detaches as a background job —
-plus `edit`, `multi_edit`, `write`, `remove`, `plan`, `goal`, and
+plus `edit`, `multi_edit`, `write`, `plan`, `goal`, and
 `finish`. There is no shell tool, so no command ever goes through a shell.
 
 To run it on your own project without installing anything, `moonx` fetches the
@@ -350,7 +350,7 @@ tool. This keeps the surface small; revisit if a concrete need appears.
 ## Skills
 
 Reusable markdown playbooks the agent loads on demand. A skill is a
-`<name>.md` file or a `<name>/SKILL.md` directory layout with optional
+`<name>/SKILL.md` directory layout with optional
 `name:`/`description:` frontmatter. Libraries are merged in order: any
 `--skills-dir` given, the global one (`~/.openseek/skills`, or
 `--global-skills-dir`), and the workspace one (`.openseek/skills`), each
@@ -358,7 +358,7 @@ shadowing same-named skills of the ones before it. The system prompt lists each
 skill's name, description, and file path; the agent reads the file before
 applying it. See `agent_skill/README.mbt.md`.
 
-A `<name>/SKILL.md` skill can bring MCP servers in an `mcp.json` beside it, in
+A skill can bring MCP servers in an `mcp.json` beside its `SKILL.md`, in
 the shape `--mcp-config` reads. Skill configurations have these rules:
 
 - Its entries expand variables from the engine's environment, with

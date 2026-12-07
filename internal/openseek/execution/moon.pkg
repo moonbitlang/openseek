@@ -15,6 +15,8 @@ import {
   "moonbitlang/core/argparse",
   "moonbitlang/core/async",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/deepseek/client",
+  "moonbitlang/openseek/openai_oauth",
   "moonbitlang/openseek_protocol/emit",
   "moonbitlang/openseek_protocol" @protocol,
   "moonbitlang/openseek/cli",
@@ -24,6 +26,7 @@ import {
   "moonbitlang/openseek/mcp/config" @mcpconfig,
   "moonbitlang/openseek/mcp/tools" @mcptools,
   "moonbitlang/openseek/internal/openseek/setup",
+  "moonbitlang/openseek/version",
   "moonbitlang/openseek/agent_tool/web_search",
   "moonbitlang/workflow/spawn",
 }

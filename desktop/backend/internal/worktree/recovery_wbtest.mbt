@@ -82,7 +82,7 @@ async fn with_recovery_fixture(
 #cfg(not(platform="windows"))
 async test "archive refuses to delete checkout when saving HEAD fails" {
   with_recovery_fixture((repo, host) => {
-    let owner = WorktreeOwner::codex("save-failure")
+    let owner = WorktreeOwner::openseek("save-failure")
     let created = create(host, repo, owner, _ => ())
     guard read_worktrees_unlocked(repo) is [entry] else { fail("missing row") }
     let checkout = worktree_dir(repo, created.name)
@@ -90,7 +90,7 @@ async test "archive refuses to delete checkout when saving HEAD fails" {
     let lock_path = repo.join(".git").join(entry.checkout.revision() + ".lock")
     @fsx.write_text(lock_path.to_path(), "held by another writer")
     let refused = try {
-      ignore(owner.archive_checkout(host, false))
+      ignore(owner.archive_checkout(host, false, workspace=repo))
       false
     } catch {
       _ => true
@@ -105,7 +105,7 @@ async test "archive refuses to delete checkout when saving HEAD fails" {
 #cfg(not(platform="windows"))
 async test "archiving and removing missing checkouts retain their OpenSeek save points" {
   with_recovery_fixture((repo, host) => {
-    let archived = WorktreeOwner::codex("archived")
+    let archived = WorktreeOwner::openseek("archived")
     let removed = WorktreeOwner::openseek("removed")
     let a = create(host, repo, archived, _ => ())
     let b = create(host, repo, removed, _ => ())
@@ -124,7 +124,7 @@ async test "archiving and removing missing checkouts retain their OpenSeek save 
     let b_metadata = repo.join(".git/worktrees").join(b.name).join("HEAD")
     let b_head_before = @fsx.try_read_text(b_metadata.to_path())
     assert_true(b_head_before is Some(_))
-    assert_eq(archived.archive_checkout(host, false), None)
+    assert_eq(archived.archive_checkout(host, false, workspace=repo), None)
     assert_eq(@fsx.try_read_text(b_metadata.to_path()), b_head_before)
     ignore(remove(host, repo, b.name, false, _ => ()))
     assert_eq(
@@ -145,12 +145,12 @@ async test "archiving and removing missing checkouts retain their OpenSeek save 
 #cfg(not(platform="windows"))
 async test "detached archive survives GC and later user-created branches" {
   with_recovery_fixture((repo, host) => {
-    let owner = WorktreeOwner::codex("archive")
+    let owner = WorktreeOwner::openseek("archive")
     let created = create(host, repo, owner, _ => ())
     guard created.worktrees is [info] else { fail("missing worktree") }
     let checkout = worktree_dir(repo, info.name)
     let head = commit_recovery_fixture(checkout, "detached work")
-    assert_eq(owner.archive_checkout(host, false), None)
+    assert_eq(owner.archive_checkout(host, false, workspace=repo), None)
     assert_false(@fsx.exists(checkout.to_path()))
     collect_recovery_fixture(repo)
     let restored = create(host, repo, owner, _ => ())
@@ -164,7 +164,7 @@ async test "detached archive survives GC and later user-created branches" {
     // Publishing later is an ordinary branch creation from the task's HEAD.
     ignore(@gitx.run(checkout, ["switch", "-c", "feature/publish"]))
     let published = commit_recovery_fixture(checkout, "published work")
-    assert_eq(owner.archive_checkout(host, false), None)
+    assert_eq(owner.archive_checkout(host, false, workspace=repo), None)
     assert_false(@fsx.exists(checkout.to_path()))
     collect_recovery_fixture(repo)
     ignore(create(host, repo, owner, _ => ()))
@@ -242,12 +242,11 @@ async test "legacy branch registry still archives and restores its branch" {
       name: "legacy",
       checkout: Branch("openseek/legacy"),
       base,
-      sessions: [],
-      codex_thread: Some("legacy"),
+      sessions: ["legacy"],
     }
     write_worktrees(repo, [row])
-    let owner = WorktreeOwner::codex("legacy")
-    assert_eq(owner.archive_checkout(host, false), None)
+    let owner = WorktreeOwner::openseek("legacy")
+    assert_eq(owner.archive_checkout(host, false, workspace=repo), None)
     assert_false(@fsx.exists(checkout.to_path()))
     collect_recovery_fixture(repo)
     let restored = create(host, repo, owner, _ => ())
@@ -266,12 +265,12 @@ async test "legacy branch registry still archives and restores its branch" {
 #cfg(not(platform="windows"))
 async test "repair after external prune and GC restores the last archive save point" {
   with_recovery_fixture((repo, host) => {
-    let owner = WorktreeOwner::codex("pruned")
+    let owner = WorktreeOwner::openseek("pruned")
     let created = create(host, repo, owner, _ => ())
     let checkout = worktree_dir(repo, created.name)
     let base = @gitx.run(checkout, ["rev-parse", "HEAD"])
     let saved = commit_recovery_fixture(checkout, "saved by archive")
-    assert_eq(owner.archive_checkout(host, false), None)
+    assert_eq(owner.archive_checkout(host, false, workspace=repo), None)
     ignore(create(host, repo, owner, _ => ()))
     let external = commit_recovery_fixture(
       checkout, "external commit after save",
@@ -291,7 +290,7 @@ async test "repair after external prune and GC restores the last archive save po
 async test "repair restores the OpenSeek save point without touching other worktrees" {
   with_recovery_fixture((repo, host) => {
     let first = WorktreeOwner::openseek("first")
-    let second = WorktreeOwner::codex("second")
+    let second = WorktreeOwner::openseek("second")
     let a = create(host, repo, first, _ => ())
     let b = create(host, repo, second, _ => ())
     let a_dir = worktree_dir(repo, a.name)
@@ -375,7 +374,6 @@ async test "worktree create names the holder in every refusal" {
       checkout: Branch("openseek/wt-e"),
       base: "abc",
       sessions: ["s-elsewhere"],
-      codex_thread: None,
     },
   ])
   assert_true(

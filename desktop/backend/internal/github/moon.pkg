@@ -2,7 +2,7 @@ import {
   "moonbitlang/github_workspace" @workspace,
   "openseek_desktop/backend/internal/work_dir",
   "openseek_desktop/backend/internal/fsx",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/protocol",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",

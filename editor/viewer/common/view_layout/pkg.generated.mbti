@@ -32,14 +32,11 @@ pub struct CharacterMapping {
 }
 pub fn CharacterMapping::CharacterMapping(Int32) -> Self
 pub fn CharacterMapping::column_horizontal_offset(Self, Int32, space_width~ : Double) -> Double
-pub fn CharacterMapping::equal(Self, Self) -> Bool
 pub fn CharacterMapping::get_column(Self, DomPosition, Int32) -> Int32
 pub fn CharacterMapping::get_dom_position(Self, Int32) -> DomPosition
 pub fn CharacterMapping::get_horizontal_offset(Self, Int32) -> Int32
 pub fn CharacterMapping::inflate(Self) -> Array[CharacterMappingEntry]
-pub fn CharacterMapping::not_equal(Self, Self) -> Bool
 pub fn CharacterMapping::set_column_info(Self, Int32, Int32, Int32, Int32) -> Unit
-pub fn CharacterMapping::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct CharacterMappingEntry {
@@ -47,9 +44,6 @@ pub struct CharacterMappingEntry {
   char_index : Int32
   visible_column : Int32
 }
-pub fn CharacterMappingEntry::equal(Self, Self) -> Bool
-pub fn CharacterMappingEntry::not_equal(Self, Self) -> Bool
-pub fn CharacterMappingEntry::to_repr(Self) -> @debug.Repr
 
 pub struct ConstantTimePrefixSumComputer {
   mut values : Array[Int32]
@@ -73,9 +67,6 @@ pub(all) struct ContentSizeChange {
   content_width : Double
   content_height : Double
 }
-pub fn ContentSizeChange::equal(Self, Self) -> Bool
-pub fn ContentSizeChange::not_equal(Self, Self) -> Bool
-pub fn ContentSizeChange::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct DecorationSegment {
@@ -84,18 +75,12 @@ pub(all) struct DecorationSegment {
   class_name : String
   metadata : Int32
 }
-pub fn DecorationSegment::equal(Self, Self) -> Bool
-pub fn DecorationSegment::not_equal(Self, Self) -> Bool
-pub fn DecorationSegment::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct DomPosition {
   part_index : Int32
   char_index : Int32
 }
-pub fn DomPosition::equal(Self, Self) -> Bool
-pub fn DomPosition::not_equal(Self, Self) -> Bool
-pub fn DomPosition::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct EditorScrollDimensions {
@@ -107,9 +92,6 @@ pub struct EditorScrollDimensions {
   scroll_height : Double
 }
 pub fn EditorScrollDimensions::EditorScrollDimensions(Double, Double, Double, Double) -> Self
-pub fn EditorScrollDimensions::equal(Self, Self) -> Bool
-pub fn EditorScrollDimensions::not_equal(Self, Self) -> Bool
-pub fn EditorScrollDimensions::to_repr(Self) -> @debug.Repr
 
 type EditorScrollable
 pub fn EditorScrollable::EditorScrollable(Double, (() -> Unit) -> @common.Disposable, () -> Double) -> Self
@@ -139,9 +121,6 @@ pub struct EditorWhitespace {
   mut prefix_sum : Double
 }
 pub fn EditorWhitespace::EditorWhitespace(String, Int32, Int32, Int32, Int32) -> Self
-pub fn EditorWhitespace::equal(Self, Self) -> Bool
-pub fn EditorWhitespace::not_equal(Self, Self) -> Bool
-pub fn EditorWhitespace::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ForeignElementType {
@@ -150,9 +129,6 @@ pub(all) enum ForeignElementType {
   After
   BeforeAndAfter
 }
-pub fn ForeignElementType::equal(Self, Self) -> Bool
-pub fn ForeignElementType::not_equal(Self, Self) -> Bool
-pub fn ForeignElementType::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct InlineDecoration {
@@ -161,9 +137,6 @@ pub struct InlineDecoration {
   decoration_type : InlineDecorationType
 }
 pub fn InlineDecoration::InlineDecoration(@common.OffsetRange, String, decoration_type? : InlineDecorationType) -> Self
-pub fn InlineDecoration::equal(Self, Self) -> Bool
-pub fn InlineDecoration::not_equal(Self, Self) -> Bool
-pub fn InlineDecoration::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum InlineDecorationType {
@@ -172,9 +145,6 @@ pub(all) enum InlineDecorationType {
   After
   RegularAffectingLetterSpacing
 }
-pub fn InlineDecorationType::equal(Self, Self) -> Bool
-pub fn InlineDecorationType::not_equal(Self, Self) -> Bool
-pub fn InlineDecorationType::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct LineDecoration {
@@ -185,9 +155,6 @@ pub struct LineDecoration {
 }
 pub fn LineDecoration::LineDecoration(Int32, Int32, String, decoration_type? : InlineDecorationType) -> Self
 pub fn LineDecoration::compare(Self, Self) -> Int32
-pub fn LineDecoration::equal(Self, Self) -> Bool
-pub fn LineDecoration::not_equal(Self, Self) -> Bool
-pub fn LineDecoration::to_repr(Self) -> @debug.Repr
 
 pub struct LineDecorationsNormalizer {
 }
@@ -201,21 +168,15 @@ pub struct LinePart {
   contains_rtl : Bool
 }
 pub fn LinePart::LinePart(Int32, String, metadata? : Int32, contains_rtl? : Bool) -> Self
-pub fn LinePart::equal(Self, Self) -> Bool
 pub fn LinePart::is_pseudo_after(Self) -> Bool
 pub fn LinePart::is_pseudo_before(Self) -> Bool
 pub fn LinePart::is_whitespace(Self) -> Bool
-pub fn LinePart::not_equal(Self, Self) -> Bool
-pub fn LinePart::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct LineWindow {
   start : Int32
   end : Int32
 }
-pub fn LineWindow::equal(Self, Self) -> Bool
-pub fn LineWindow::not_equal(Self, Self) -> Bool
-pub fn LineWindow::to_repr(Self) -> @debug.Repr
 
 type LinesLayout
 pub fn LinesLayout::LinesLayout(Int32, Int32, Int32, Int32) -> Self
@@ -262,9 +223,6 @@ pub struct PartialViewLinesViewportData {
   completely_visible_end_line_number : Int32
   line_height : Int32
 }
-pub fn PartialViewLinesViewportData::equal(Self, Self) -> Bool
-pub fn PartialViewLinesViewportData::not_equal(Self, Self) -> Bool
-pub fn PartialViewLinesViewportData::to_repr(Self) -> @debug.Repr
 
 pub struct PrefixSumComputer {
   mut values : Array[Int32]
@@ -285,9 +243,6 @@ pub(all) struct PrefixSumIndexOfResult {
   index : Int32
   remainder : Int32
 }
-pub fn PrefixSumIndexOfResult::equal(Self, Self) -> Bool
-pub fn PrefixSumIndexOfResult::not_equal(Self, Self) -> Bool
-pub fn PrefixSumIndexOfResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct RenderLineInput {
@@ -314,19 +269,13 @@ pub struct RenderLineInput {
   vertical_scrollbar_size : Double
   render_new_line_when_empty : Bool
 }
-pub fn RenderLineInput::equal(Self, Self) -> Bool
 pub fn RenderLineInput::from_view_line(ViewLineRenderingData, line_decorations? : Array[LineDecoration], use_monospace_optimizations? : Bool, can_use_halfwidth_rightwards_arrow? : Bool, faux_indent_length? : Int32, space_width? : Double, middot_width? : Double, wsmiddot_width? : Double, stop_rendering_line_after? : Int32, render_whitespace? : @editor_api.RenderWhitespace, render_control_characters? : Bool, font_ligatures? : Bool, selections_on_line? : Array[@common.OffsetRange], vertical_scrollbar_size? : Double, render_new_line_when_empty? : Bool) -> Self
-pub fn RenderLineInput::not_equal(Self, Self) -> Bool
-pub fn RenderLineInput::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct RenderLineOutput {
   character_mapping : CharacterMapping
   contains_foreign_elements : ForeignElementType
 }
-pub fn RenderLineOutput::equal(Self, Self) -> Bool
-pub fn RenderLineOutput::not_equal(Self, Self) -> Bool
-pub fn RenderLineOutput::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct RenderLineOutput2 {
@@ -334,9 +283,6 @@ pub struct RenderLineOutput2 {
   character_mapping : CharacterMapping
   contains_foreign_elements : ForeignElementType
 }
-pub fn RenderLineOutput2::equal(Self, Self) -> Bool
-pub fn RenderLineOutput2::not_equal(Self, Self) -> Bool
-pub fn RenderLineOutput2::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct SavedScrollState {
@@ -344,9 +290,6 @@ pub struct SavedScrollState {
   scroll_top_without_view_zones : Double
   scroll_left : Double
 }
-pub fn SavedScrollState::equal(Self, Self) -> Bool
-pub fn SavedScrollState::not_equal(Self, Self) -> Bool
-pub fn SavedScrollState::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ScrollChange {
@@ -376,9 +319,6 @@ pub(all) struct ScrollChange {
   scroll_height_changed : Bool
   scroll_top_changed : Bool
 }
-pub fn ScrollChange::equal(Self, Self) -> Bool
-pub fn ScrollChange::not_equal(Self, Self) -> Bool
-pub fn ScrollChange::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ScrollDimensions {
@@ -387,9 +327,6 @@ pub(all) struct ScrollDimensions {
   height : Double
   scroll_height : Double
 }
-pub fn ScrollDimensions::equal(Self, Self) -> Bool
-pub fn ScrollDimensions::not_equal(Self, Self) -> Bool
-pub fn ScrollDimensions::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ScrollDimensionsUpdate {
@@ -398,27 +335,18 @@ pub(all) struct ScrollDimensionsUpdate {
   height : Double?
   scroll_height : Double?
 }
-pub fn ScrollDimensionsUpdate::equal(Self, Self) -> Bool
-pub fn ScrollDimensionsUpdate::not_equal(Self, Self) -> Bool
-pub fn ScrollDimensionsUpdate::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ScrollPosition {
   scroll_left : Double
   scroll_top : Double
 }
-pub fn ScrollPosition::equal(Self, Self) -> Bool
-pub fn ScrollPosition::not_equal(Self, Self) -> Bool
-pub fn ScrollPosition::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ScrollPositionUpdate {
   scroll_left : Double?
   scroll_top : Double?
 }
-pub fn ScrollPositionUpdate::equal(Self, Self) -> Bool
-pub fn ScrollPositionUpdate::not_equal(Self, Self) -> Bool
-pub fn ScrollPositionUpdate::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ScrollState {
@@ -434,10 +362,7 @@ pub struct ScrollState {
 }
 pub fn ScrollState::ScrollState(force_integer_values~ : Bool, Double, Double, Double, Double, Double, Double) -> Self
 pub fn ScrollState::create_scroll_event(Self, Self, Bool) -> ScrollChange
-pub fn ScrollState::equal(Self, Self) -> Bool
 pub fn ScrollState::equals(Self, Self) -> Bool
-pub fn ScrollState::not_equal(Self, Self) -> Bool
-pub fn ScrollState::to_repr(Self) -> @debug.Repr
 pub fn ScrollState::with_scroll_dimensions(Self, ScrollDimensionsUpdate, Bool) -> Self
 pub fn ScrollState::with_scroll_position(Self, ScrollPositionUpdate) -> Self
 
@@ -482,9 +407,6 @@ pub(all) struct SmoothScrollPosition {
   width : Double
   height : Double
 }
-pub fn SmoothScrollPosition::equal(Self, Self) -> Bool
-pub fn SmoothScrollPosition::not_equal(Self, Self) -> Bool
-pub fn SmoothScrollPosition::to_repr(Self) -> @debug.Repr
 
 pub struct SmoothScrollingOperation {
   from : SmoothScrollPosition
@@ -509,18 +431,12 @@ pub struct SmoothScrollingUpdate {
   is_done : Bool
 }
 pub fn SmoothScrollingUpdate::SmoothScrollingUpdate(Double, Double, Bool) -> Self
-pub fn SmoothScrollingUpdate::equal(Self, Self) -> Bool
-pub fn SmoothScrollingUpdate::not_equal(Self, Self) -> Bool
-pub fn SmoothScrollingUpdate::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TextDirection {
   LTR
   RTL
 }
-pub fn TextDirection::equal(Self, Self) -> Bool
-pub fn TextDirection::not_equal(Self, Self) -> Bool
-pub fn TextDirection::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum VerticalRevealType {
@@ -532,9 +448,6 @@ pub(all) enum VerticalRevealType {
   Top
   Bottom
 }
-pub fn VerticalRevealType::equal(Self, Self) -> Bool
-pub fn VerticalRevealType::not_equal(Self, Self) -> Bool
-pub fn VerticalRevealType::to_repr(Self) -> @debug.Repr
 
 pub struct ViewLayout {
   scrollable : EditorScrollable
@@ -611,9 +524,6 @@ pub(all) struct ViewLineRenderingData {
   text_direction : TextDirection
   has_variable_fonts : Bool
 }
-pub fn ViewLineRenderingData::equal(Self, Self) -> Bool
-pub fn ViewLineRenderingData::not_equal(Self, Self) -> Bool
-pub fn ViewLineRenderingData::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ViewWhitespaceViewportData {
@@ -622,9 +532,6 @@ pub struct ViewWhitespaceViewportData {
   vertical_offset : Double
   height : Int32
 }
-pub fn ViewWhitespaceViewportData::equal(Self, Self) -> Bool
-pub fn ViewWhitespaceViewportData::not_equal(Self, Self) -> Bool
-pub fn ViewWhitespaceViewportData::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct Viewport {
@@ -633,9 +540,6 @@ pub struct Viewport {
   width : Double
   height : Double
 }
-pub fn Viewport::equal(Self, Self) -> Bool
-pub fn Viewport::not_equal(Self, Self) -> Bool
-pub fn Viewport::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ViewportData {
@@ -651,10 +555,7 @@ pub(all) struct ViewportData {
 }
 pub fn ViewportData::decorations_for_line(Self, Int32) -> Array[LineDecoration]
 pub fn ViewportData::decorations_in_viewport(Self) -> Array[LineDecoration]
-pub fn ViewportData::equal(Self, Self) -> Bool
 pub fn ViewportData::line_data(Self, Int32) -> ViewLineRenderingData?
-pub fn ViewportData::not_equal(Self, Self) -> Bool
-pub fn ViewportData::to_repr(Self) -> @debug.Repr
 
 type WhitespaceChangeAccessor
 pub fn WhitespaceChangeAccessor::change_one_whitespace(Self, String, Int32, Double, new_min_width? : Double) -> Unit

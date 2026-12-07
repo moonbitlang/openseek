@@ -41,29 +41,6 @@ priv enum UiMessage {
   ContentLabel
   ChangeLabel
   ChangesLabel
-  ReadFiles
-  EditFiles
-  WriteFiles
-  RemoveFiles
-  ExecuteMbtx
-  ExecuteCommands
-  SearchWeb
-  ViewImages
-  GenerateImages
-  ReviewCode
-  CreateSubagents
-  WaitSubagents
-  SendSubagents
-  ResumeSubagents
-  AssignSubagents
-  StopSubagents
-  CloseSubagents
-  ListSubagents
-  SubmitResults
-  SubmitReviews
-  UpdatePlan
-  UpdateGoal
-  OtherTools
   AssistantLabel
   ContextSummary
   ViewActivity
@@ -100,8 +77,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "以前のメッセージを読み込み中…"
     (English, WhatBuild) => "What should we build?"
     (Spanish, WhatBuild) => "¿Qué quieres crear?"
-    (SimplifiedChinese, WhatBuild) => "我们来构建什么？"
-    (TraditionalChinese, WhatBuild) => "我們來構建什麼？"
+    (SimplifiedChinese, WhatBuild) => "想构建什么？"
+    (TraditionalChinese, WhatBuild) => "想構建什麼？"
     (Japanese, WhatBuild) => "何を作りましょうか？"
     (English, ChooseProject) => "Choose a project"
     (Spanish, ChooseProject) => "Elegir un proyecto"
@@ -287,123 +264,6 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, ChangesLabel) => "更改"
     (TraditionalChinese, ChangesLabel) => "更改"
     (Japanese, ChangesLabel) => "変更"
-    (English, ReadFiles) => "Read files"
-    (Spanish, ReadFiles) => "Leer archivos"
-    (SimplifiedChinese, ReadFiles) => "读取文件"
-    (TraditionalChinese, ReadFiles) => "讀取檔案"
-    (Japanese, ReadFiles) => "ファイルを読み取り"
-    (English, EditFiles) => "Edit files"
-    (Spanish, EditFiles) => "Editar archivos"
-    (SimplifiedChinese, EditFiles) => "编辑文件"
-    (TraditionalChinese, EditFiles) => "編輯檔案"
-    (Japanese, EditFiles) => "ファイルを編集"
-    (English, WriteFiles) => "Write files"
-    (Spanish, WriteFiles) => "Escribir archivos"
-    (SimplifiedChinese, WriteFiles) => "写入文件"
-    (TraditionalChinese, WriteFiles) => "寫入檔案"
-    (Japanese, WriteFiles) => "ファイルに書き込み"
-    (English, RemoveFiles) => "Remove files"
-    (Spanish, RemoveFiles) => "Eliminar archivos"
-    (SimplifiedChinese, RemoveFiles) => "移除文件"
-    (TraditionalChinese, RemoveFiles) => "移除檔案"
-    (Japanese, RemoveFiles) => "ファイルを削除"
-    (English, ExecuteMbtx) => "Execute mbtx scripts"
-    (Spanish, ExecuteMbtx) => "Ejecutar scripts mbtx"
-    (SimplifiedChinese, ExecuteMbtx) => "执行 mbtx 脚本"
-    (TraditionalChinese, ExecuteMbtx) => "執行 mbtx 指令碼"
-    (Japanese, ExecuteMbtx) => "mbtx スクリプトを実行"
-    (English, ExecuteCommands) => "Execute commands"
-    (Spanish, ExecuteCommands) => "Ejecutar comandos"
-    (SimplifiedChinese, ExecuteCommands) => "执行命令"
-    (TraditionalChinese, ExecuteCommands) => "執行命令"
-    (Japanese, ExecuteCommands) => "コマンドを実行"
-    (English, SearchWeb) => "Search the web"
-    (Spanish, SearchWeb) => "Buscar en la web"
-    (SimplifiedChinese, SearchWeb) => "搜索网络"
-    (TraditionalChinese, SearchWeb) => "搜尋網路"
-    (Japanese, SearchWeb) => "ウェブを検索"
-    (English, ViewImages) => "View images"
-    (Spanish, ViewImages) => "Ver imágenes"
-    (SimplifiedChinese, ViewImages) => "查看图片"
-    (TraditionalChinese, ViewImages) => "檢視圖片"
-    (Japanese, ViewImages) => "画像を表示"
-    (English, GenerateImages) => "Generate images"
-    (Spanish, GenerateImages) => "Generar imágenes"
-    (SimplifiedChinese, GenerateImages) => "生成图片"
-    (TraditionalChinese, GenerateImages) => "生成圖片"
-    (Japanese, GenerateImages) => "画像を生成"
-    (English, ReviewCode) => "Review code"
-    (Spanish, ReviewCode) => "Revisar código"
-    (SimplifiedChinese, ReviewCode) => "审阅代码"
-    (TraditionalChinese, ReviewCode) => "審閱程式碼"
-    (Japanese, ReviewCode) => "コードをレビュー"
-    (English, CreateSubagents) => "Create subagents"
-    (Spanish, CreateSubagents) => "Crear subagentes"
-    (SimplifiedChinese, CreateSubagents) => "创建子智能体"
-    (TraditionalChinese, CreateSubagents) => "建立子代理程式"
-    (Japanese, CreateSubagents) => "サブエージェントを作成"
-    (English, WaitSubagents) => "Wait for subagents"
-    (Spanish, WaitSubagents) => "Esperar a los subagentes"
-    (SimplifiedChinese, WaitSubagents) => "等待子智能体"
-    (TraditionalChinese, WaitSubagents) => "等待子代理程式"
-    (Japanese, WaitSubagents) => "サブエージェントを待機"
-    (English, SendSubagents) => "Send messages to subagents"
-    (Spanish, SendSubagents) => "Enviar mensajes a subagentes"
-    (SimplifiedChinese, SendSubagents) => "向子智能体发送消息"
-    (TraditionalChinese, SendSubagents) => "向子代理程式傳送訊息"
-    (Japanese, SendSubagents) =>
-      "サブエージェントにメッセージを送信"
-    (English, ResumeSubagents) => "Resume subagents"
-    (Spanish, ResumeSubagents) => "Reanudar subagentes"
-    (SimplifiedChinese, ResumeSubagents) => "恢复子智能体"
-    (TraditionalChinese, ResumeSubagents) => "恢復子代理程式"
-    (Japanese, ResumeSubagents) => "サブエージェントを再開"
-    (English, AssignSubagents) => "Assign subagent tasks"
-    (Spanish, AssignSubagents) => "Asignar tareas a subagentes"
-    (SimplifiedChinese, AssignSubagents) => "分配子智能体任务"
-    (TraditionalChinese, AssignSubagents) => "分配子代理程式任務"
-    (Japanese, AssignSubagents) =>
-      "サブエージェントにタスクを割り当て"
-    (English, StopSubagents) => "Stop subagents"
-    (Spanish, StopSubagents) => "Detener subagentes"
-    (SimplifiedChinese, StopSubagents) => "停止子智能体"
-    (TraditionalChinese, StopSubagents) => "停止子代理程式"
-    (Japanese, StopSubagents) => "サブエージェントを停止"
-    (English, CloseSubagents) => "Close subagents"
-    (Spanish, CloseSubagents) => "Cerrar subagentes"
-    (SimplifiedChinese, CloseSubagents) => "关闭子智能体"
-    (TraditionalChinese, CloseSubagents) => "關閉子代理程式"
-    (Japanese, CloseSubagents) => "サブエージェントを閉じる"
-    (English, ListSubagents) => "List subagents"
-    (Spanish, ListSubagents) => "Listar subagentes"
-    (SimplifiedChinese, ListSubagents) => "列出子智能体"
-    (TraditionalChinese, ListSubagents) => "列出子代理程式"
-    (Japanese, ListSubagents) => "サブエージェント一覧"
-    (English, SubmitResults) => "Submit results"
-    (Spanish, SubmitResults) => "Enviar resultados"
-    (SimplifiedChinese, SubmitResults) => "提交结果"
-    (TraditionalChinese, SubmitResults) => "提交結果"
-    (Japanese, SubmitResults) => "結果を送信"
-    (English, SubmitReviews) => "Submit reviews"
-    (Spanish, SubmitReviews) => "Enviar revisiones"
-    (SimplifiedChinese, SubmitReviews) => "提交审阅"
-    (TraditionalChinese, SubmitReviews) => "提交審閱"
-    (Japanese, SubmitReviews) => "レビューを送信"
-    (English, UpdatePlan) => "Update plan"
-    (Spanish, UpdatePlan) => "Actualizar plan"
-    (SimplifiedChinese, UpdatePlan) => "更新计划"
-    (TraditionalChinese, UpdatePlan) => "更新計劃"
-    (Japanese, UpdatePlan) => "計画を更新"
-    (English, UpdateGoal) => "Update goal"
-    (Spanish, UpdateGoal) => "Actualizar objetivo"
-    (SimplifiedChinese, UpdateGoal) => "更新目标"
-    (TraditionalChinese, UpdateGoal) => "更新目標"
-    (Japanese, UpdateGoal) => "目標を更新"
-    (English, OtherTools) => "Other tool calls"
-    (Spanish, OtherTools) => "Otras llamadas a herramientas"
-    (SimplifiedChinese, OtherTools) => "其他工具调用"
-    (TraditionalChinese, OtherTools) => "其他工具呼叫"
-    (Japanese, OtherTools) => "その他のツール呼び出し"
     (English, AssistantLabel) => "Assistant"
     (Spanish, AssistantLabel) => "Asistente"
     (SimplifiedChinese, AssistantLabel) => "助手"

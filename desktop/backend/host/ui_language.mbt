@@ -5,8 +5,14 @@ async fn read_ui_language(
 ) -> @protocol.UiLanguagePreference {
   guard runtime_dir is Some(dir) else { return { language: None, } }
   let path : @pathx.Path = dir
-  guard @fsx.read_text_if_exists(path.join("ui-language.json")) is Some(text) else {
-    return { language: None, }
+  let preference_path = path.join("ui-language.json")
+  let text = @fs.read_text(preference_path.to_string()) catch {
+    error =>
+      if host_storage_missing(preference_path, error) {
+        return { language: None, }
+      } else {
+        raise error
+      }
   }
   let preference : @protocol.UiLanguagePreference = @json.from_json(
     @json.parse(text),

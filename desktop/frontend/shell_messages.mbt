@@ -14,9 +14,6 @@ priv enum ShellMessage {
   LoadingDevice
   NoDevices
   NoOnlineDevice
-  UpdateLabel
-  RestartingLabel
-  RestartToUpdateLabel
   ArchivedReadOnly
   RestoreBeforeContinue
   RestoreLabel
@@ -66,13 +63,11 @@ priv enum ShellMessage {
   ScheduleReadOnly
   ViewTask
   DisconnectedLabel
-  InterruptForUpdate
-  KeepWorking
-  RestartNow
   SetupDeepSeek
   SetupGlm
   SetupOpenRouter
   SetupMoonBit365
+  SetupOpenAIOAuth
   SetupEndpoint
   NotNow
   DismissLabel
@@ -83,6 +78,7 @@ priv enum ShellMessage {
   NoGlmKey
   NoOpenRouterKey
   NoMoonBit365Account
+  NoOpenAIOAuthAccount
   NoDeepSeekKey
   SubmitFeedback
   CompactContext
@@ -106,7 +102,7 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
   match (locale, message) {
     (English, SubagentTranscripts) => "Subagent transcripts"
     (SimplifiedChinese, SubagentTranscripts) => "子智能体对话记录"
-    (TraditionalChinese, SubagentTranscripts) => "子代理對話記錄"
+    (TraditionalChinese, SubagentTranscripts) => "子代理程式對話記錄"
     (Japanese, SubagentTranscripts) => "サブエージェントの会話履歴"
     (Spanish, SubagentTranscripts) => "Conversaciones de subagentes"
     (English, EmptySubagentTranscript) => "No messages yet."
@@ -131,15 +127,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Japanese, NavigationMissing) =>
       "移動先が存在しないか、ワークスペースが解除されています。"
     (English, HostIncompatibleNotice) =>
-      "This computer runs a MoonBit 365 version this page can't control. Update MoonBit 365 on that computer, then reload this page."
+      "Incompatible MoonBit 365 version on this host. Update it there and reload."
     (Spanish, HostIncompatibleNotice) =>
-      "Este equipo ejecuta una versión de MoonBit 365 que esta página no puede controlar. Actualiza MoonBit 365 en ese equipo y vuelve a cargar esta página."
+      "Versión incompatible de MoonBit 365 en ese equipo. Actualízalo allí y recarga."
     (SimplifiedChinese, HostIncompatibleNotice) =>
-      "这台电脑上的 MoonBit 365 版本无法由此页面控制。请在那台电脑上更新 MoonBit 365，然后重新加载此页面。"
+      "主机上的 MoonBit 365 版本不兼容，请在该电脑更新后刷新页面。"
     (TraditionalChinese, HostIncompatibleNotice) =>
-      "這台電腦上的 MoonBit 365 版本無法由此頁面控制。請在那台電腦上更新 MoonBit 365，然後重新載入此頁面。"
+      "主機上的 MoonBit 365 版本不相容，請在該電腦更新後重新整理。"
     (Japanese, HostIncompatibleNotice) =>
-      "このコンピュータの MoonBit 365 のバージョンは、このページから操作できません。そのコンピュータで MoonBit 365 を更新してから、このページを再読み込みしてください。"
+      "この PC の MoonBit 365 は非対応バージョンです。更新してから再読み込みしてください。"
     (English, NavigationInvalid) => "This page address is invalid."
     (Spanish, NavigationInvalid) =>
       "La dirección de esta página no es válida."
@@ -186,15 +182,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, LoadingDevice) => "正在載入裝置…"
     (Japanese, LoadingDevice) => "デバイスを読み込み中…"
     (English, NoDevices) =>
-      "No devices yet — open MoonBit 365, sign in under Settings → Account, then enable Remote control under Connections → Remote access."
+      "No devices yet · Open MoonBit 365, sign in under Settings → General, then enable Remote control under Settings → Remote."
     (Spanish, NoDevices) =>
-      "Aún no hay dispositivos; abre MoonBit 365, inicia sesión en Configuración → Cuenta y activa Control remoto en Conexiones → Acceso remoto."
+      "Aún no hay dispositivos; abre MoonBit 365, inicia sesión en Configuración → General y activa Control remoto en Configuración → Remoto."
     (SimplifiedChinese, NoDevices) =>
-      "尚无设备，请打开 MoonBit 365，在“设置 → 账户”中登录，然后在“连接 → 远程访问”中开启远程控制。"
+      "尚无设备，请打开 MoonBit 365，在「设置 → 通用」中登录，然后在「设置 → 远程」中开启远程控制。"
     (TraditionalChinese, NoDevices) =>
-      "尚無裝置，請開啟 MoonBit 365，在「設定 → 帳戶」中登入，然後在「連線 → 遠端存取」中開啟遠端控制。"
+      "尚無裝置，請開啟 MoonBit 365，在「設定 → 一般」中登入，然後在「設定 → 遠端」中開啟遠端控制。"
     (Japanese, NoDevices) =>
-      "デバイスがありません。MoonBit 365 を開き、「設定 → アカウント」でログインしてから、「接続 → リモートアクセス」でリモートコントロールを有効にしてください。"
+      "デバイスがありません。MoonBit 365 を開き、「設定 → 一般」でログインしてから、「設定 → リモート」でリモート操作を有効にしてください。"
     (English, NoOnlineDevice) => "No online device — reconnecting…"
     (Spanish, NoOnlineDevice) =>
       "No hay dispositivos en línea; reconectando…"
@@ -204,21 +200,6 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "沒有線上裝置，正在重新連線…"
     (Japanese, NoOnlineDevice) =>
       "オンラインのデバイスがありません。再接続中…"
-    (English, UpdateLabel) => "Update"
-    (Spanish, UpdateLabel) => "Actualizar"
-    (SimplifiedChinese, UpdateLabel) => "更新"
-    (TraditionalChinese, UpdateLabel) => "更新"
-    (Japanese, UpdateLabel) => "更新"
-    (English, RestartingLabel) => "Restarting…"
-    (Spanish, RestartingLabel) => "Reiniciando…"
-    (SimplifiedChinese, RestartingLabel) => "正在重启…"
-    (TraditionalChinese, RestartingLabel) => "正在重啟…"
-    (Japanese, RestartingLabel) => "再起動中…"
-    (English, RestartToUpdateLabel) => "Restart to update"
-    (Spanish, RestartToUpdateLabel) => "Reiniciar para actualizar"
-    (SimplifiedChinese, RestartToUpdateLabel) => "重启以更新"
-    (TraditionalChinese, RestartToUpdateLabel) => "重啟以更新"
-    (Japanese, RestartToUpdateLabel) => "再起動して更新"
     (English, ArchivedReadOnly) => "Archived conversation · Read only"
     (Spanish, ArchivedReadOnly) => "Conversación archivada · Solo lectura"
     (SimplifiedChinese, ArchivedReadOnly) => "已归档对话 · 只读"
@@ -355,9 +336,9 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Spanish, DeviceNotInAccount) =>
       "Este dispositivo no está disponible para la cuenta actual."
     (SimplifiedChinese, DeviceNotInAccount) =>
-      "当前登录的账户无法访问此设备。"
+      "当前登录的账号无法访问此设备。"
     (TraditionalChinese, DeviceNotInAccount) =>
-      "當前登入的帳戶無法訪問此裝置。"
+      "當前登入的帳號無法訪問此裝置。"
     (Japanese, DeviceNotInAccount) =>
       "現在のアカウントではこのデバイスにアクセスできません。"
     (English, RefreshLabel) => "Refresh"
@@ -371,15 +352,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, DeviceLinkRequired) => "需要裝置連結"
     (Japanese, DeviceLinkRequired) => "デバイスのリンクが必要です"
     (English, DeviceLinkDescription) =>
-      "Open this page from Remote access in MoonBit 365 so the URL identifies one device."
+      "Open this page from Settings → Remote in MoonBit 365 so the URL identifies one device."
     (Spanish, DeviceLinkDescription) =>
-      "Abre esta página desde Acceso remoto en MoonBit 365 para que la URL identifique un dispositivo."
+      "Abre esta página desde Configuración → Remoto en MoonBit 365 para que la URL identifique un dispositivo."
     (SimplifiedChinese, DeviceLinkDescription) =>
-      "请从 MoonBit 365 的“远程访问”中打开此页面，以便通过链接识别设备。"
+      "请从 MoonBit 365 的「设置 → 远程」中打开此页面，以便通过链接识别设备。"
     (TraditionalChinese, DeviceLinkDescription) =>
-      "請從 MoonBit 365 的“遠端存取”中開啟此頁面，以便透過連結識別裝置。"
+      "請從 MoonBit 365 的「設定 → 遠端」中開啟此頁面，以便透過連結識別裝置。"
     (Japanese, DeviceLinkDescription) =>
-      "MoonBit 365 の「リモートアクセス」からこのページを開いてください。リンクによってデバイスを識別します。"
+      "MoonBit 365 の「設定 → リモート」からこのページを開いてください。リンクによってデバイスを識別します。"
     (English, SigningOut) => "Signing out…"
     (Spanish, SigningOut) => "Cerrando sesión…"
     (SimplifiedChinese, SigningOut) => "正在退出登录…"
@@ -396,10 +377,10 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, StatusWaitingBridge) => "正在等待連線橋"
     (Japanese, StatusWaitingBridge) => "ブリッジ接続を待機中"
     (English, StatusReconnecting) => "Reconnecting…"
-    (Spanish, StatusReconnecting) => "Reconectando"
-    (SimplifiedChinese, StatusReconnecting) => "正在重连"
-    (TraditionalChinese, StatusReconnecting) => "正在重新連線"
-    (Japanese, StatusReconnecting) => "再接続中"
+    (Spanish, StatusReconnecting) => "Reconectando…"
+    (SimplifiedChinese, StatusReconnecting) => "正在重连…"
+    (TraditionalChinese, StatusReconnecting) => "正在重新連線…"
+    (Japanese, StatusReconnecting) => "再接続中…"
     (English, StatusReady) => "Ready"
     (Spanish, StatusReady) => "Listo"
     (SimplifiedChinese, StatusReady) => "就绪"
@@ -517,26 +498,6 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, DisconnectedLabel) => "已断开连接"
     (TraditionalChinese, DisconnectedLabel) => "已斷開連線"
     (Japanese, DisconnectedLabel) => "切断済み"
-    (English, InterruptForUpdate) =>
-      "A conversation is still running. Restarting the app interrupts it; the transcript so far is saved."
-    (Spanish, InterruptForUpdate) =>
-      "Hay una conversación en curso. Reiniciar la aplicación la interrumpirá; la transcripción hasta este momento está guardada."
-    (SimplifiedChinese, InterruptForUpdate) =>
-      "仍有对话正在运行。重启应用会中断运行，已有的对话记录将会保留。"
-    (TraditionalChinese, InterruptForUpdate) =>
-      "仍有對話正在執行。重啟應用會中斷執行，已有的對話記錄將會保留。"
-    (Japanese, InterruptForUpdate) =>
-      "実行中のチャットがあります。アプリを再起動すると実行が中断されますが、既存のチャット履歴は保持されます。"
-    (English, KeepWorking) => "Keep working"
-    (Spanish, KeepWorking) => "Seguir trabajando"
-    (SimplifiedChinese, KeepWorking) => "继续工作"
-    (TraditionalChinese, KeepWorking) => "繼續工作"
-    (Japanese, KeepWorking) => "作業を続行"
-    (English, RestartNow) => "Restart now"
-    (Spanish, RestartNow) => "Reiniciar ahora"
-    (SimplifiedChinese, RestartNow) => "立即重启"
-    (TraditionalChinese, RestartNow) => "立即重啟"
-    (Japanese, RestartNow) => "今すぐ再起動"
     (English, SetupDeepSeek) => "Set up your DeepSeek API key"
     (Spanish, SetupDeepSeek) => "Configura tu clave de API de DeepSeek"
     (SimplifiedChinese, SetupDeepSeek) => "设置 DeepSeek API 密钥"
@@ -557,6 +518,11 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, SetupMoonBit365) => "登录 MoonBit 365 账号"
     (TraditionalChinese, SetupMoonBit365) => "登入 MoonBit 365 帳號"
     (Japanese, SetupMoonBit365) => "MoonBit 365 にログイン"
+    (English, SetupOpenAIOAuth) => "Sign in to ChatGPT"
+    (Spanish, SetupOpenAIOAuth) => "Inicia sesión en ChatGPT"
+    (SimplifiedChinese, SetupOpenAIOAuth) => "登录 ChatGPT 账号"
+    (TraditionalChinese, SetupOpenAIOAuth) => "登入 ChatGPT 帳號"
+    (Japanese, SetupOpenAIOAuth) => "ChatGPT にログイン"
     (English, SetupEndpoint) => "Set your endpoint URL"
     (Spanish, SetupEndpoint) => "Configura la URL de tu endpoint"
     (SimplifiedChinese, SetupEndpoint) => "设置端点 URL"
@@ -627,6 +593,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "尚未登入 MoonBit 365 帳號，無法傳送。"
     (Japanese, NoMoonBit365Account) =>
       "MoonBit 365 にログインしていないため送信できません。"
+    (English, NoOpenAIOAuthAccount) =>
+      "Not signed in with ChatGPT — Send is disabled."
+    (Spanish, NoOpenAIOAuthAccount) =>
+      "No has iniciado sesión con ChatGPT; Enviar está deshabilitado."
+    (SimplifiedChinese, NoOpenAIOAuthAccount) =>
+      "尚未登录 ChatGPT，无法发送。"
+    (TraditionalChinese, NoOpenAIOAuthAccount) =>
+      "尚未登入 ChatGPT，無法傳送。"
+    (Japanese, NoOpenAIOAuthAccount) =>
+      "ChatGPT にログインしていないため送信できません。"
     (English, NoDeepSeekKey) =>
       "No DeepSeek API key configured — Send is disabled."
     (Spanish, NoDeepSeekKey) =>
@@ -658,15 +634,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Japanese, CompactContext) =>
       "このチャットのコンテキストを要約・圧縮"
     (English, ShellTerminalUnavailable) =>
-      "Couldn’t open a terminal for this command: the workspace isn’t ready yet. The command did not run."
+      "Workspace isn't ready; terminal couldn't open and command didn't run."
     (Spanish, ShellTerminalUnavailable) =>
-      "No se pudo abrir un terminal para este comando: el espacio de trabajo aún no está listo. El comando no se ejecutó."
+      "El espacio de trabajo no está listo; no se abrió el terminal ni se ejecutó el comando."
     (SimplifiedChinese, ShellTerminalUnavailable) =>
-      "无法为此命令打开终端：工作区尚未就绪。命令尚未运行。"
+      "工作区未就绪，无法打开终端，命令未运行。"
     (TraditionalChinese, ShellTerminalUnavailable) =>
-      "無法為此命令開啟終端機：工作區尚未就緒。命令尚未執行。"
+      "工作區未就緒，無法開啟終端機，命令未執行。"
     (Japanese, ShellTerminalUnavailable) =>
-      "このコマンド用のターミナルを開けません：ワークスペースの準備ができていません。コマンドは実行されていません。"
+      "ワークスペース未準備のためターミナルを開けず、コマンドは実行されませんでした。"
     (English, ShellWorktreeFailed) =>
       "Couldn’t create the worktree, so the command did not run: "
     (Spanish, ShellWorktreeFailed) =>

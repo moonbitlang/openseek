@@ -132,7 +132,7 @@ fn update_cloud(
     dispatch.map(message => CloudAction(message)),
     token?=model.account.map(account => account.token),
     navigation=model.chat_navigation_generation,
-    client_tools=true,
+    client_tools=model.is_desktop,
   )
   let completion = if model.account.map(account => account.user.user_id) ==
     before.user_id {
@@ -353,7 +353,11 @@ fn update_cloud(
         cloud.retired.contains(session) => model.delete_confirm.close()
       other => other
     },
-    api_setup_open: model.api_setup_open && !(message is @cloud.Create),
+    api_setup: if message is @cloud.Create {
+      model.api_setup.close()
+    } else {
+      model.api_setup
+    },
     conversation_rename: match model.conversation_rename {
       Some(rename) if rename.id.source() is @conversation.CloudLive &&
         (
@@ -509,7 +513,6 @@ fn update_cloud(
 
 ///|
 fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
-  guard self.screen is Chat else { return None }
   let owner = match self.cloud_draft_identity() {
     Some(owner) => Some(owner)
     None => self.cloud_identity()

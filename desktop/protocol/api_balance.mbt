@@ -37,11 +37,21 @@ pub(all) struct ApiQuotaWindow {
 }
 
 ///|
-/// Per-user MoonBit 365 proxy access and CNY quota state from
-/// `GET /v1/deepseek/status`.
+/// Available credit balance and earliest active expiry when the MoonBit 365
+/// proxy enforces per-user credit grants.
+#derive(Debug, Eq)
+pub(all) struct ApiCreditBalance {
+  available_cny : Double
+  next_expires_at : String?
+}
+
+///|
+/// Per-user MoonBit 365 proxy access, optional credit balance, and CNY spending
+/// cap windows from `GET /v1/deepseek/status`.
 #derive(Debug, Eq)
 pub(all) struct ApiQuota {
   enabled : Bool
+  credits : ApiCreditBalance?
   windows : Array[ApiQuotaWindow]
 }
 
@@ -132,6 +142,27 @@ pub impl ToJson for ApiQuotaWindow with fn to_json(self) {
 }
 
 ///|
+pub impl FromJson for ApiCreditBalance with fn from_json(json, path) {
+  let object = JsonObject::decode(json, path, "API credit balance")
+  {
+    available_cny: @json.from_json(
+      object.required_json("available_cny"),
+      path=path.add_key("available_cny"),
+    ),
+    next_expires_at: object.optional_string("next_expires_at"),
+  }
+}
+
+///|
+pub impl ToJson for ApiCreditBalance with fn to_json(self) {
+  let fields : Map[String, Json] = { "available_cny": Json(self.available_cny) }
+  if self.next_expires_at is Some(expires_at) {
+    fields["next_expires_at"] = Json(expires_at)
+  }
+  Json::object(fields)
+}
+
+///|
 pub impl FromJson for ApiBalanceReply with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "API balance reply")
   match object.required_string("status") {
@@ -143,6 +174,11 @@ pub impl FromJson for ApiBalanceReply with fn from_json(json, path) {
     "quota" =>
       QuotaReported({
         enabled: object.required_bool("enabled"),
+        credits: match object.optional_json("credits") {
+          None => None
+          Some(value) =>
+            Some(@json.from_json(value, path=path.add_key("credits")))
+        },
         windows: object.required_array_of("windows"),
       })
     "unsupported" => BalanceUnsupported
@@ -166,73 +202,33 @@ pub impl ToJson for ApiBalanceReply with fn to_json(self) {
         "available": Json(balance.available),
         "amounts": Json(balance.amounts.map(amount => amount.to_json())),
       }
-    QuotaReported(quota) =>
-      {
+    QuotaReported(quota) => {
+      let fields : Map[String, Json] = {
         "status": "quota",
         "enabled": Json(quota.enabled),
         "windows": Json(quota.windows.map(window => window.to_json())),
       }
+      if quota.credits is Some(credits) {
+        fields["credits"] = credits.to_json()
+      }
+      Json::object(fields)
+    }
     BalanceUnsupported => { "status": "unsupported" }
     BalanceFailed(message) => { "status": "failed", "message": Json(message) }
   }
 }
 
 ///|
-pub extend ApiBalanceAmount with Debug::{to_repr}
-
-///|
-pub extend ApiBalanceAmount with Eq::{equal, not_equal}
-
-///|
-pub extend ApiBalanceAmount with FromJson::{from_json}
-
-///|
 pub extend ApiBalanceAmount with ToJson::{to_json}
-
-///|
-pub extend ApiBalance with Debug::{to_repr}
-
-///|
-pub extend ApiBalance with Eq::{equal, not_equal}
-
-///|
-pub extend ApiQuotaPeriod with Debug::{to_repr}
-
-///|
-pub extend ApiQuotaPeriod with Eq::{equal, not_equal}
-
-///|
-pub extend ApiQuotaPeriod with FromJson::{from_json}
 
 ///|
 pub extend ApiQuotaPeriod with ToJson::{to_json}
 
 ///|
-pub extend ApiQuotaWindow with Debug::{to_repr}
-
-///|
-pub extend ApiQuotaWindow with Eq::{equal, not_equal}
-
-///|
-pub extend ApiQuotaWindow with FromJson::{from_json}
-
-///|
 pub extend ApiQuotaWindow with ToJson::{to_json}
 
 ///|
-pub extend ApiQuota with Debug::{to_repr}
-
-///|
-pub extend ApiQuota with Eq::{equal, not_equal}
-
-///|
-pub extend ApiBalanceReply with Debug::{to_repr}
-
-///|
-pub extend ApiBalanceReply with Eq::{equal, not_equal}
-
-///|
-pub extend ApiBalanceReply with FromJson::{from_json}
+pub extend ApiCreditBalance with ToJson::{to_json}
 
 ///|
 pub extend ApiBalanceReply with ToJson::{to_json}

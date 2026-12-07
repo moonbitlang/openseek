@@ -440,21 +440,3 @@ pub fn CodeEditorWidget::reveal_managed_view_zone_top(
   self.stabilize_active_scroll()
   true
 }
-
-///|
-pub extend CodeEditorForeignZoneHeight with Debug::{to_repr}
-
-///|
-pub extend CodeEditorForeignZoneHeight with Eq::{equal, not_equal}
-
-///|
-pub extend CodeEditorModelLineHeight with Debug::{to_repr}
-
-///|
-pub extend CodeEditorModelLineHeight with Eq::{equal, not_equal}
-
-///|
-pub extend CodeEditorScrollContentFacts with Debug::{to_repr}
-
-///|
-pub extend CodeEditorScrollContentFacts with Eq::{equal, not_equal}

@@ -104,6 +104,8 @@ pub fn icon_github() -> @html.Html
 
 pub fn icon_globe() -> @html.Html
 
+pub fn icon_image_sparkle() -> @html.Html
+
 pub fn icon_indent() -> @html.Html
 
 pub fn icon_key() -> @html.Html
@@ -126,6 +128,8 @@ pub fn icon_loading() -> @html.Html
 
 pub fn icon_logo() -> @html.Html
 
+pub fn icon_message_fork() -> @html.Html
+
 pub fn icon_more() -> @html.Html
 
 pub fn icon_new_chat() -> @html.Html
@@ -135,6 +139,8 @@ pub fn icon_newline() -> @html.Html
 pub fn icon_organization() -> @html.Html
 
 pub fn icon_package() -> @html.Html
+
+pub fn icon_palette() -> @html.Html
 
 pub fn icon_pin() -> @html.Html
 

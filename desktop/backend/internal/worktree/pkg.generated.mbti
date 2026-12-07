@@ -4,7 +4,7 @@ package "openseek_desktop/backend/internal/worktree"
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/debug",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/protocol",
 }
 
@@ -18,8 +18,6 @@ pub async fn create(WorktreeHost, @pathx.Absolute, WorktreeOwner, (Array[@protoc
 pub async fn drop_placements(@pathx.Absolute, Array[String]) -> Array[@protocol.WorktreeInfo]?
 
 pub async fn list(@pathx.Absolute) -> @protocol.WorktreesReply
-
-pub async fn list_codex_worktree_bindings() -> Array[CodexWorktreeBinding]
 
 pub async fn owner_dir(@pathx.Absolute, @pathx.Absolute) -> @pathx.Absolute
 
@@ -36,19 +34,8 @@ pub async fn tree_dir(@pathx.Absolute, String) -> @pathx.Absolute?
 pub suberror WorktreeError {
   WorktreeError(String)
 }
-pub fn WorktreeError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
-#derive(Eq, @debug.Debug)
-pub struct CodexWorktreeBinding {
-  thread_id : String
-  workspace : String
-  worktree : @protocol.WorktreeInfo
-}
-pub fn CodexWorktreeBinding::equal(Self, Self) -> Bool
-pub fn CodexWorktreeBinding::not_equal(Self, Self) -> Bool
-pub fn CodexWorktreeBinding::to_repr(Self) -> @debug.Repr
-
 pub enum ForkCheckout {
   WorkspaceRoot(@pathx.Absolute)
   NewWorktree(dir~ : @pathx.Absolute, uncommitted~ : Array[String], omitted~ : Int32)
@@ -67,11 +54,7 @@ type WorktreeOwner
 pub async fn WorktreeOwner::archive_check(Self, WorktreeHost) -> @protocol.ArchiveNeedsForceReply?
 pub async fn WorktreeOwner::archive_checkout(Self, WorktreeHost, Bool, workspace? : @pathx.Absolute, family? : Array[String], on_committed? : (String, Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.ArchiveNeedsForceReply?
 pub async fn WorktreeOwner::checkout_removal(Self, WorktreeHost, workspace? : @pathx.Absolute, family? : Array[String]) -> @protocol.CheckoutRemoval?
-pub fn WorktreeOwner::codex(String) -> Self
-pub fn WorktreeOwner::equal(Self, Self) -> Bool
-pub fn WorktreeOwner::not_equal(Self, Self) -> Bool
 pub fn WorktreeOwner::openseek(String) -> Self
-pub fn WorktreeOwner::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

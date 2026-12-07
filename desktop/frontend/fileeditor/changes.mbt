@@ -269,33 +269,28 @@ fn ChangedFile::unselectable_title(
 ) -> String {
   let reason = if self.kind is ChangeSubmodule {
     match locale {
-      SimplifiedChinese => "Git 子模块；请单独打开其检出目录"
-      TraditionalChinese => "Git 子模組；請單獨開啟其檢出目錄"
-      Japanese =>
-        "Git サブモジュールです。個別にチェックアウトを開いてください"
-      English => "Git submodule; open its nested checkout separately"
-      Spanish =>
-        "Submódulo de Git; abre su copia de trabajo anidada por separado"
+      SimplifiedChinese => "Git 子模块；请单独打开"
+      TraditionalChinese => "Git 子模組；請單獨開啟"
+      Japanese => "Git サブモジュール；個別に開いてください"
+      English => "Git submodule; open separately"
+      Spanish => "Submódulo de Git; ábrelo por separado"
     }
   } else if self.kind is ChangeSymlink {
     match locale {
       SimplifiedChinese => "Git 符号链接；无法打开其目标"
       TraditionalChinese => "Git 符號連結；無法開啟其目標"
       Japanese =>
-        "Git シンボリックリンクです。リンク先を開く操作は無効です"
-      English => "Git symlink; opening its target is disabled"
-      Spanish => "Enlace simbólico de Git; no está permitido abrir su destino"
+        "Git シンボリックリンク；リンク先を開けません"
+      English => "Git symlink; cannot open target"
+      Spanish => "Enlace simbólico de Git; no se puede abrir"
     }
   } else if self.path.0.has_suffix("/") {
     match locale {
-      SimplifiedChinese => "未跟踪的目录；请单独打开其检出目录"
-      TraditionalChinese =>
-        "未跟蹤的目錄；請單獨開啟其檢出目錄"
-      Japanese =>
-        "未追跡のディレクトリです。個別にチェックアウトを開いてください"
-      English => "untracked directory; open its nested checkout separately"
-      Spanish =>
-        "directorio sin seguimiento; abre su copia de trabajo anidada por separado"
+      SimplifiedChinese => "未跟踪目录；请单独打开"
+      TraditionalChinese => "未追蹤目錄；請單獨開啟"
+      Japanese => "未追跡ディレクトリ；個別に開いてください"
+      English => "untracked directory; open separately"
+      Spanish => "directorio sin seguimiento; ábrelo por separado"
     }
   } else {
     match locale {

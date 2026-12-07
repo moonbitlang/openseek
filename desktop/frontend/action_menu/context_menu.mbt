@@ -85,6 +85,7 @@ fn event_element(event : @dom.Event) -> @dom.Element? {
 fn element_context(
   element : @dom.Element,
   region : @dom.Element,
+  links~ : Bool,
 ) -> ContextTarget {
   if element.closest("[data-context-file]") is Some(file) &&
     region.contains(file.as_node()) &&
@@ -96,7 +97,8 @@ fn element_context(
         .filter(path => !path.is_empty()),
     )
   }
-  guard element.closest("a[href]") is Some(anchor) &&
+  guard links &&
+    element.closest("a[href]") is Some(anchor) &&
     region.contains(anchor.as_node()) &&
     !anchor.has_attribute("download") else {
     return NoTarget
@@ -322,7 +324,7 @@ fn context_definition(
 ///|
 /// Register a content region, without installing RUI's menu keyboard handler
 /// on its descendants. Nested controls and editable elements retain first refusal.
-pub fn content_attrs(region : String) -> @html.Attrs {
+fn content_attrs(region : String, links~ : Bool) -> @html.Attrs {
   let request = (event : @dom.Event, x, y, keyboard, wait_for_release) => {
     guard !event.get_default_prevented() &&
       event_element(event) is Some(element) &&
@@ -333,7 +335,7 @@ pub fn content_attrs(region : String) -> @html.Attrs {
       owner.is_same_node(container.as_node()) else {
       return @cmd.none
     }
-    let target = element_context(element, container)
+    let target = element_context(element, container, links~)
     guard target != NoTarget else { return @cmd.none }
     event.prevent_default()
     event.stop_propagation()
@@ -390,9 +392,15 @@ pub fn content_attrs(region : String) -> @html.Attrs {
 }
 
 ///|
-/// Add a trigger to content with no suitable owning element of its own.
-pub fn content_region(region : String, content : @html.Html) -> @html.Html {
-  @html.div(style=["display:contents"], attrs=content_attrs(region), content)
+/// Override the browser menu for links and file references in the transcript.
+pub fn transcript_context_attrs() -> @html.Attrs {
+  content_attrs("transcript", links=true)
+}
+
+///|
+/// Only handle explicit file references; leave ordinary links to the browser.
+pub fn file_context_attrs(region : String) -> @html.Attrs {
+  content_attrs(region, links=false)
 }
 
 ///|
@@ -546,9 +554,3 @@ pub fn context_component(
     },
   )
 }
-
-///|
-pub extend ClientPlatform with Eq::{equal, not_equal}
-
-///|
-pub extend ContextInput with Eq::{equal, not_equal}

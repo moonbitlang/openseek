@@ -1,0 +1,69 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moon_workspace/pathx"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/path/error",
+}
+
+// Values
+
+// Errors
+pub suberror InvalidResourcePath {
+  InvalidResourcePath
+}
+pub fn InvalidResourcePath::output(Self, &Logger) -> Unit
+pub fn InvalidResourcePath::to_string(Self) -> String
+pub impl Show for InvalidResourcePath
+
+pub suberror UnsupportedResourcePath {
+  UnsupportedResourcePath
+}
+pub impl Show for UnsupportedResourcePath
+
+// Types and methods
+#derive(Eq, Hash, @debug.Debug)
+pub struct Absolute(String)
+pub fn Absolute::contains(Self, Self) -> Bool
+pub fn Absolute::join(Self, Relative) -> Self
+pub fn Absolute::normalize(Self) -> Self
+pub fn Absolute::output(Self, &Logger) -> Unit
+pub fn Absolute::parse_resource_path(String) -> Self raise InvalidResourcePath
+pub fn Absolute::relative_to(Self, root~ : Self) -> Relative? raise @error.ResolveError
+pub fn Absolute::resource_path(Self) -> String raise UnsupportedResourcePath
+pub fn Absolute::to_path(Self) -> Path
+pub fn Absolute::to_string(Self) -> String
+pub fn Absolute::to_uri_path(Self) -> String?
+pub impl Show for Absolute
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Path(String)
+pub fn Path::basename(Self) -> StringView
+pub fn Path::dirname(Self) -> Self
+pub fn Path::extname(Self) -> StringView
+pub fn Path::is_host_absolute(Self) -> Bool
+pub fn Path::join(Self, Relative) -> Self
+pub fn Path::normalize(Self) -> Self
+pub fn Path::output(Self, &Logger) -> Unit
+pub fn Path::relative(Self, base~ : Self) -> Self raise @error.ResolveError
+pub fn Path::resolve(Self) -> Absolute raise @error.ResolveError
+pub fn Path::to_absolute(Self) -> Absolute?
+pub fn Path::to_relative(Self) -> Relative?
+pub fn Path::to_string(Self) -> String
+pub impl Show for Path
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) struct Relative(String)
+pub fn Relative::contains(Self, Self) -> Bool
+pub fn Relative::is_root(Self) -> Bool
+pub fn Relative::normalize(Self) -> Self
+pub fn Relative::output(Self, &Logger) -> Unit
+pub fn Relative::root() -> Self
+pub fn Relative::to_path(Self) -> Path
+pub fn Relative::to_string(Self) -> String
+pub impl Show for Relative
+
+// Type aliases
+pub using @error {type ResolveError}
+
+// Traits

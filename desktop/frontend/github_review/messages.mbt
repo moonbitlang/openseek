@@ -177,15 +177,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, LoadingComments) => "GitHub コメントを読み込み中…"
     (Spanish, LoadingComments) => "Cargando comentarios de GitHub…"
     (English, UpdateHint) =>
-      "Update this checkout to the latest PR revision to add inline comments. Local edits can also make the comparison differ."
+      "Update checkout to latest PR to comment inline. Local edits may affect the diff."
     (SimplifiedChinese, UpdateHint) =>
-      "将本地检出更新到最新 PR 版本后即可添加行内评论。本地编辑也可能导致比较内容不同。"
+      "更新至最新 PR 后可添加行内评论。本地修改可能影响差异对比。"
     (TraditionalChinese, UpdateHint) =>
-      "將本機簽出更新到最新 PR 版本後即可新增行內留言。本機編輯也可能導致比較內容不同。"
+      "更新至最新 PR 後可新增行內留言。本機修改可能影響差異對比。"
     (Japanese, UpdateHint) =>
-      "行内コメントを追加するには、チェックアウトを最新の PR リビジョンに更新してください。ローカルの編集によっても比較内容が異なる場合があります。"
+      "行内コメントには最新 PR への更新が必要です。ローカル編集で差分が変わる場合があります。"
     (Spanish, UpdateHint) =>
-      "Actualiza esta copia local a la última revisión de la PR para añadir comentarios en línea. Los cambios locales también pueden alterar la comparación."
+      "Actualiza a la última PR para comentar en línea. Los cambios locales pueden alterar el diff."
     (English, UpdatingCheckout) => "Updating checkout…"
     (SimplifiedChinese, UpdatingCheckout) => "正在更新本地检出…"
     (TraditionalChinese, UpdatingCheckout) => "正在更新本機簽出…"
@@ -286,12 +286,6 @@ pub(all) enum Failure {
   RestoreDraftsFailed(String)
   SaveDraftsFailed(String)
 }
-
-///|
-pub extend Failure with Eq::{equal, not_equal}
-
-///|
-pub extend Failure with Debug::{to_repr}
 
 ///|
 fn failure_text(locale : @i18n.Locale, failure : Failure) -> String {

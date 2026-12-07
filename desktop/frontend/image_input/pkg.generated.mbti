@@ -10,6 +10,8 @@ import {
 }
 
 // Values
+pub const MaxDocumentBytes : Int32 = 20971520
+
 pub fn dragged(@dom.DragEvent) -> @cmd.Cmd
 
 pub fn dropped(allow_images? : Bool, @dom.DragEvent, @cmd.Emit[Event]) -> @cmd.Cmd
@@ -17,6 +19,8 @@ pub fn dropped(allow_images? : Bool, @dom.DragEvent, @cmd.Emit[Event]) -> @cmd.C
 pub fn pasted(allow_images? : Bool, @dom.ClipboardEvent, @cmd.Emit[Event]) -> @cmd.Cmd
 
 pub fn pick(allow_images? : Bool, @cmd.Emit[Event]) -> @cmd.Cmd
+
+pub fn picker_accept(allow_images~ : Bool) -> String
 
 // Errors
 
@@ -27,9 +31,6 @@ pub(all) struct Document {
   data_base64 : String
   native_path : String?
 }
-pub fn Document::equal(Self, Self) -> Bool
-pub fn Document::not_equal(Self, Self) -> Bool
-pub fn Document::to_repr(Self) -> @debug.Repr
 
 pub(all) enum Event {
   Reading
@@ -49,8 +50,6 @@ pub(all) enum Failure {
   UnsupportedFormat(String)
   Bridge(@interop.BridgeProblem)
 }
-pub fn Failure::equal(Self, Self) -> Bool
-pub fn Failure::not_equal(Self, Self) -> Bool
 pub fn Failure::text(Self, @i18n.Locale) -> String
 
 // Type aliases

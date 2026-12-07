@@ -30,7 +30,15 @@ priv enum UiMessage {
   OnceIn
   MinutesLabel
   TimeoutMinutes
-  ModelDefault
+  ModelLabel
+  ModelDescription
+  ModelPlaceholder
+  DetailsSection
+  ExecutionSection
+  SchedulesSection
+  BackLabel
+  NamePlaceholder
+  TaskPlaceholder
   SaveRunNow
   SaveSchedule
   CancelLabel
@@ -49,8 +57,6 @@ priv enum UiMessage {
   StopRun
   DeleteLabel
   RunHistory
-  NoRunningTasks
-  NoFinishedRuns
   OpenSession
   ViewLog
   LogLabel
@@ -101,25 +107,25 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, ScheduleRequired) =>
       "名前とタスクを入力してください"
     (English, SessionUnavailable) =>
-      "The session record is not available yet, or it has been archived. Check the run status and log."
+      "Session unavailable or archived. Check run status and log."
     (Spanish, SessionUnavailable) =>
-      "El registro de la sesión aún no está disponible o se ha archivado. Consulta el estado de la ejecución y el registro."
+      "Sesión no disponible o archivada. Consulta el estado y registro."
     (SimplifiedChinese, SessionUnavailable) =>
-      "会话记录尚不可用，或已被归档。请检查运行状态和日志。"
+      "会话未就绪或已归档，请查看状态和日志。"
     (TraditionalChinese, SessionUnavailable) =>
-      "會話記錄尚不可用，或已被歸檔。請檢查執行狀態和日誌。"
+      "會話未就緒或已歸檔，請檢視狀態和日誌。"
     (Japanese, SessionUnavailable) =>
-      "セッションの記録はまだ利用できないか、アーカイブ済みです。実行状態とログを確認してください。"
+      "セッションが未作成かアーカイブ済みです。状態とログを確認してください。"
     (English, LogTooLarge) =>
-      "This log is too large to display. Open its saved path with an external viewer."
+      "Log too large to display. Open saved file externally."
     (Spanish, LogTooLarge) =>
-      "Este registro es demasiado grande para mostrarlo. Abre la ruta guardada con un visor externo."
+      "Registro demasiado grande. Ábrelo con un visor externo."
     (SimplifiedChinese, LogTooLarge) =>
-      "日志过大，无法显示。请使用外部查看器打开已保存的日志文件。"
+      "日志过大无法显示，请用外部查看器打开。"
     (TraditionalChinese, LogTooLarge) =>
-      "日誌過大，無法顯示。請使用外部檢視器開啟已儲存的日誌檔案。"
+      "日誌過大無法顯示，請用外部檢視器開啟。"
     (Japanese, LogTooLarge) =>
-      "ログが大きすぎて表示できません。保存されたログファイルを外部ビューアーで開いてください。"
+      "ログが大きすぎて表示できません。外部ビューアーで開いてください。"
     (English, LogNotText) => "This log is not a text file"
     (Spanish, LogNotText) => "Este registro no es un archivo de texto"
     (SimplifiedChinese, LogNotText) => "此日志不是文本文件"
@@ -235,15 +241,60 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, TimeoutMinutes) => "超时时间（分钟）"
     (TraditionalChinese, TimeoutMinutes) => "逾時時間（分鐘）"
     (Japanese, TimeoutMinutes) => "タイムアウト（分）"
-    (English, ModelDefault) => "Model (blank uses host default)"
-    (Spanish, ModelDefault) =>
-      "Modelo (vacío para usar el predeterminado del host)"
-    (SimplifiedChinese, ModelDefault) =>
-      "模型（留空使用主机默认值）"
-    (TraditionalChinese, ModelDefault) =>
-      "模型（留空使用主機預設值）"
-    (Japanese, ModelDefault) =>
-      "モデル（空欄でホストの既定値を使用）"
+    (English, ModelLabel) => "Model"
+    (Spanish, ModelLabel) => "Modelo"
+    (SimplifiedChinese, ModelLabel) => "模型"
+    (TraditionalChinese, ModelLabel) => "模型"
+    (Japanese, ModelLabel) => "モデル"
+    (English, ModelDescription) => "Leave blank to use the host default."
+    (Spanish, ModelDescription) =>
+      "Déjalo vacío para usar el predeterminado del host."
+    (SimplifiedChinese, ModelDescription) =>
+      "留空以使用主机默认模型。"
+    (TraditionalChinese, ModelDescription) =>
+      "留空以使用主機預設模型。"
+    (Japanese, ModelDescription) =>
+      "空欄にするとホストの既定値を使用します。"
+    (English, ModelPlaceholder) => "Host default"
+    (Spanish, ModelPlaceholder) => "Predeterminado del host"
+    (SimplifiedChinese, ModelPlaceholder) => "主机默认"
+    (TraditionalChinese, ModelPlaceholder) => "主機預設"
+    (Japanese, ModelPlaceholder) => "ホスト既定値"
+    (English, DetailsSection) => "Details"
+    (Spanish, DetailsSection) => "Detalles"
+    (SimplifiedChinese, DetailsSection) => "基本信息"
+    (TraditionalChinese, DetailsSection) => "基本資訊"
+    (Japanese, DetailsSection) => "基本設定"
+    (English, ExecutionSection) => "Schedule & limits"
+    (Spanish, ExecutionSection) => "Programación y límites"
+    (SimplifiedChinese, ExecutionSection) => "计划与限制"
+    (TraditionalChinese, ExecutionSection) => "計劃與限制"
+    (Japanese, ExecutionSection) => "スケジュールと制限"
+    (English, SchedulesSection) => "Schedules"
+    (Spanish, SchedulesSection) => "Programaciones"
+    (SimplifiedChinese, SchedulesSection) => "定时计划"
+    (TraditionalChinese, SchedulesSection) => "定時計劃"
+    (Japanese, SchedulesSection) => "スケジュール"
+    (English, BackLabel) => "Back"
+    (Spanish, BackLabel) => "Volver"
+    (SimplifiedChinese, BackLabel) => "返回"
+    (TraditionalChinese, BackLabel) => "返回"
+    (Japanese, BackLabel) => "戻る"
+    (English, NamePlaceholder) => "e.g. Daily repository check"
+    (Spanish, NamePlaceholder) => "p. ej., Revisión diaria del repositorio"
+    (SimplifiedChinese, NamePlaceholder) => "例如：每日仓库检查"
+    (TraditionalChinese, NamePlaceholder) => "例如：每日儲存庫檢查"
+    (Japanese, NamePlaceholder) => "例：毎日のリポジトリ確認"
+    (English, TaskPlaceholder) =>
+      "Describe what the agent should do when this schedule runs…"
+    (Spanish, TaskPlaceholder) =>
+      "Describe qué debe hacer el agente al ejecutarse…"
+    (SimplifiedChinese, TaskPlaceholder) =>
+      "描述计划触发时智能体需要执行的任务…"
+    (TraditionalChinese, TaskPlaceholder) =>
+      "描述計劃觸發時智能體需要執行的任務…"
+    (Japanese, TaskPlaceholder) =>
+      "スケジュール実行時にエージェントが行う作業を入力…"
     (English, SaveRunNow) => "Save and run now"
     (Spanish, SaveRunNow) => "Guardar y ejecutar ahora"
     (SimplifiedChinese, SaveRunNow) => "保存并立即运行"
@@ -341,17 +392,6 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, RunHistory) => "运行历史"
     (TraditionalChinese, RunHistory) => "執行歷史"
     (Japanese, RunHistory) => "実行履歴"
-    (English, NoRunningTasks) => "No tasks are running."
-    (Spanish, NoRunningTasks) => "No hay tareas en ejecución."
-    (SimplifiedChinese, NoRunningTasks) => "没有正在运行的任务。"
-    (TraditionalChinese, NoRunningTasks) => "沒有正在執行的任務。"
-    (Japanese, NoRunningTasks) => "実行中のタスクはありません。"
-    (English, NoFinishedRuns) => "No finished runs yet."
-    (Spanish, NoFinishedRuns) => "Aún no hay ejecuciones finalizadas."
-    (SimplifiedChinese, NoFinishedRuns) => "尚无已结束的运行记录。"
-    (TraditionalChinese, NoFinishedRuns) => "尚無已結束的執行記錄。"
-    (Japanese, NoFinishedRuns) =>
-      "終了した実行履歴はまだありません。"
     (English, OpenSession) => "Open session"
     (Spanish, OpenSession) => "Abrir sesión"
     (SimplifiedChinese, OpenSession) => "打开会话"
@@ -411,19 +451,19 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, SkippedAutomaticFolderUnavailable) =>
       "Omitido: el host no pudo preparar el directorio de trabajo creado automáticamente para esta tarea"
     (SimplifiedChinese, SkippedAutomaticFolderUnavailable) =>
-      "已跳过：主机无法准备此任务自动创建的工作目录"
+      "已跳过：主机无法为此任务准备自动工作目录"
     (TraditionalChinese, SkippedAutomaticFolderUnavailable) =>
-      "已略過：主機無法準備此任務自動建立的工作目錄"
+      "已略過：主機無法為此任務準備自動工作目錄"
     (Japanese, SkippedAutomaticFolderUnavailable) =>
-      "スキップ：ホストがこのタスクの自動作成された作業ディレクトリを準備できませんでした"
+      "スキップ：ホストがこのタスク用の自動作業ディレクトリを準備できませんでした"
     (English, RefusedForeignOwner) =>
       "Schedules are run by another MoonBit 365 open on this computer; change them there"
     (Spanish, RefusedForeignOwner) =>
       "Otra instancia de MoonBit 365 abierta en este equipo ejecuta las programaciones; cámbialas allí"
     (SimplifiedChinese, RefusedForeignOwner) =>
-      "计划由这台电脑上另一个打开的 MoonBit 365 运行，请在那里修改"
+      "计划由这台电脑上另一个打开的 MoonBit 365 窗口运行，请在那里修改"
     (TraditionalChinese, RefusedForeignOwner) =>
-      "計劃由這台電腦上另一個開啟的 MoonBit 365 執行，請在那裡修改"
+      "計劃由這台電腦上另一個開啟的 MoonBit 365 視窗執行，請在那裡修改"
     (Japanese, RefusedForeignOwner) =>
       "スケジュールはこのコンピューターで開いている別の MoonBit 365 が実行しています。そちらで変更してください"
     (English, RefusedMissing) => "This schedule no longer exists"
@@ -592,5 +632,29 @@ fn schedule_delete_question(locale : @i18n.Locale, name : String) -> String {
       "刪除「\{name}」？其執行記錄和工作目錄會保留。"
     Japanese =>
       "「\{name}」を削除しますか？実行履歴と作業ディレクトリは残ります。"
+  }
+}
+
+///|
+fn schedules_count_text(locale : @i18n.Locale, count : Int32) -> String {
+  match (locale, count) {
+    (English, 1) => "1 schedule"
+    (English, _) => "\{count} schedules"
+    (Spanish, 1) => "1 programación"
+    (Spanish, _) => "\{count} programaciones"
+    (SimplifiedChinese, _) => "\{count} 个计划"
+    (TraditionalChinese, _) => "\{count} 個計劃"
+    (Japanese, _) => "\{count} 件のスケジュール"
+  }
+}
+
+///|
+fn schedules_running_count_text(locale : @i18n.Locale, count : Int32) -> String {
+  match locale {
+    English => "\{count} running"
+    Spanish => "\{count} en ejecución"
+    SimplifiedChinese => "\{count} 个运行中"
+    TraditionalChinese => "\{count} 個執行中"
+    Japanese => "\{count} 件実行中"
   }
 }

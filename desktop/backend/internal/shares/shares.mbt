@@ -29,9 +29,6 @@ pub impl Show for ShareError with fn output(self, logger) {
 }
 
 ///|
-pub extend ShareError with Show::{to_string, output}
-
-///|
 /// All fields are UTF-8 multipart bodies, never interpolated into headers.
 /// The limit includes framing, matching POST /v2/shares on openseek-api.
 pub fn Snapshot::Snapshot(

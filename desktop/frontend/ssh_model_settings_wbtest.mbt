@@ -11,17 +11,18 @@ test "SSH API settings open the local host's own settings" {
     ..test_model().register_ssh(profile),
     is_desktop: true,
     focused: remote_channel,
-    management_dialog: Some(Settings(Engine)),
+    settings_open: true,
+    settings_section: Engine,
     setup_api_key: "unsaved-remote-key",
-    api_setup_open: true,
+    api_setup: Open,
   }.apply_host_settings(
     remote_channel,
     host_settings(provider="custom", has_custom_key=true),
   )
   let (_, opened) = update(test_dispatch(), OpenLocalApiSettings, remote)
   assert_eq(opened.focused, Local)
-  assert_true(opened.management_dialog is Some(Settings(Engine)))
-  assert_false(opened.api_setup_open)
+  assert_true(opened.settings_open && opened.settings_section is Engine)
+  assert_false(opened.api_setup.is_open())
   // The key typed for the remote host is dropped; the form shows the local
   // host's own snapshot, never the remote's.
   assert_eq(opened.setup_api_key, "")

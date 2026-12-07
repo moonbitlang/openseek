@@ -1,0 +1,370 @@
+import UIKit
+import UniformTypeIdentifiers
+import WebKit
+
+/// The chat's editing row. Its intrinsic height and the keyboard layout guide
+/// determine the space left for the transcript.
+@MainActor final class ConsoleComposer: UIView, UITextViewDelegate, UITextPasteDelegate {
+    struct Action: Decodable {
+        let id, label: String
+        let enabled: Bool
+    }
+    struct State: Decodable {
+        let token, text, placeholder: String
+        let revision: Int
+        let disabled, covered, sending, completion, history, prediction, goal: Bool
+        let actions: [Action]
+        let attachments: ComposerAttachmentPolicy?
+    }
+
+    weak var web: WKWebView?
+    weak var viewport: UIView?
+    let editor = ComposerTextView()
+    let attachmentPicker = ConsoleAttachmentPicker()
+    private let placeholder = UILabel()
+    private let row = UIStackView()
+    private(set) var buttons: [String: UIButton] = [:]
+    private var editorHeight: NSLayoutConstraint!
+    private var state: State?
+    private var revision = 0
+    private var readingAttachments = 0
+
+    init() {
+        super.init(frame: .zero)
+        isHidden = true
+        translatesAutoresizingMaskIntoConstraints = false
+        let surface: UIVisualEffectView
+        if #available(iOS 26.0, *) {
+            surface = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+            surface.cornerConfiguration = .uniformCorners(radius: 24)
+        } else {
+            surface = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
+            surface.layer.cornerRadius = 24
+            surface.layer.cornerCurve = .continuous
+            surface.clipsToBounds = true
+        }
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(surface)
+        row.alignment = .bottom
+        row.translatesAutoresizingMaskIntoConstraints = false
+        surface.contentView.addSubview(row)
+        func button(_ id: String, _ symbol: String, size: CGFloat) {
+            let control = UIButton(type: .system)
+            let image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium))
+            control.setImage(image, for: .normal)
+            control.tintColor = .label
+            control.accessibilityIdentifier = "composer." + id
+            control.isHidden = true
+            control.addAction(UIAction { [weak self] _ in self?.activate(id) }, for: .primaryActionTriggered)
+            row.addArrangedSubview(control)
+            let width = control.widthAnchor.constraint(equalToConstant: 44)
+            width.priority = UILayoutPriority(999)
+            width.isActive = true
+            control.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            buttons[id] = control
+        }
+        button("attach", "plus", size: 20)
+        editor.font = .preferredFont(forTextStyle: .body)
+        editor.adjustsFontForContentSizeCategory = true
+        editor.backgroundColor = .clear
+        editor.accessibilityIdentifier = "composer.editor"
+        editor.returnKeyType = .send
+        editor.textContainer.lineFragmentPadding = 0
+        editor.delegate = self
+        editor.pasteDelegate = self
+        editor.onKey = { [weak self] key in self?.key(key) }
+        editor.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        row.addArrangedSubview(editor)
+        button("dismissKeyboard", "keyboard.chevron.compact.down", size: 18)
+        buttons["dismissKeyboard"]?.accessibilityLabel = String(localized: "Dismiss keyboard")
+        buttons["dismissKeyboard"]?.tintColor = .secondaryLabel
+        button("stop", "stop.circle.fill", size: 30)
+        button("send", "arrow.up.circle.fill", size: 30)
+        button("goal", "checkmark.circle.fill", size: 30)
+
+        placeholder.isAccessibilityElement = false
+        placeholder.isUserInteractionEnabled = false
+        placeholder.textColor = .placeholderText
+        placeholder.adjustsFontForContentSizeCategory = true
+        placeholder.lineBreakMode = .byTruncatingTail
+        placeholder.translatesAutoresizingMaskIntoConstraints = false
+        placeholder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        surface.contentView.addSubview(placeholder)
+        editorHeight = editor.heightAnchor.constraint(equalToConstant: 44)
+        NSLayoutConstraint.activate([
+            surface.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            surface.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+            surface.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            surface.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            row.topAnchor.constraint(equalTo: surface.contentView.topAnchor, constant: 2),
+            row.bottomAnchor.constraint(equalTo: surface.contentView.bottomAnchor, constant: -2),
+            row.leadingAnchor.constraint(equalTo: surface.contentView.leadingAnchor, constant: 4),
+            row.trailingAnchor.constraint(equalTo: surface.contentView.trailingAnchor, constant: -4),
+            editorHeight,
+            placeholder.leadingAnchor.constraint(equalTo: editor.leadingAnchor, constant: 8),
+            placeholder.trailingAnchor.constraint(lessThanOrEqualTo: editor.trailingAnchor, constant: -6),
+            placeholder.centerYAnchor.constraint(equalTo: editor.centerYAnchor),
+        ])
+        editor.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { [weak self] (_: UITextView, _) in
+            self?.setNeedsLayout()
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    func setAppearance(_ style: UIUserInterfaceStyle) {
+        guard overrideUserInterfaceStyle != style else { return }
+        overrideUserInterfaceStyle = style
+        switch style {
+        case .dark: editor.keyboardAppearance = .dark
+        case .light: editor.keyboardAppearance = .light
+        default: editor.keyboardAppearance = .default
+        }
+        if editor.isFirstResponder { editor.reloadInputViews() }
+    }
+
+    func apply(_ next: State?) {
+        let changedOwner = next?.token != state?.token
+        let configureAttachments = changedOwner || next?.attachments != state?.attachments
+        let startedSending = next?.sending == true && state?.sending != true
+        if changedOwner {
+            state = nil
+            editor.resignFirstResponder()
+            editor.undoManager?.removeAllActions()
+            revision = next?.revision ?? 0
+            readingAttachments = 0
+        }
+        state = next
+        isHidden = next == nil || next?.covered == true
+        if configureAttachments, let button = buttons["attach"] {
+            if let next, next.attachments?.allowsImages == true {
+                let token = next.token
+                button.menu = attachmentPicker.menu { [weak self] source in self?.chooseAttachment(source, token: token) }
+                button.preferredMenuElementOrder = .fixed
+                button.showsMenuAsPrimaryAction = true
+            } else {
+                button.menu = nil
+                button.showsMenuAsPrimaryAction = false
+            }
+        }
+        guard let next else {
+            editor.text = ""
+            return
+        }
+        editor.isEditable = !next.disabled
+        if next.disabled || next.covered || startedSending { editor.resignFirstResponder() }
+        // Echoes can arrive several keystrokes behind UIKit. Leave selection,
+        // marked text and undo intact when the shared draft already agrees.
+        if changedOwner || (next.revision >= revision && next.text != editor.text && editor.markedTextRange == nil) {
+            editor.text = next.text
+            editor.selectedRange = NSRange(location: next.text.utf16.count, length: 0)
+        }
+        editor.completion = next.completion
+        editor.history = next.history
+        editor.prediction = next.prediction
+        editor.editingGoal = next.goal
+        for (id, button) in buttons where id != "dismissKeyboard" {
+            let action = next.actions.first { $0.id == id }
+            button.isHidden = action == nil
+            button.accessibilityLabel = action?.label
+        }
+        updateEnabledActions()
+        let acceptsFiles = next.actions.contains { $0.id == "attach" && $0.enabled }
+        let documents = next.attachments?.types.filter { !$0.conforms(to: .image) } ?? []
+        let types = [.plainText] + (acceptsFiles ? [.image] + documents : [])
+        let identifiers = types.map(\.identifier)
+        if editor.pasteConfiguration?.acceptableTypeIdentifiers != identifiers {
+            editor.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: identifiers)
+        }
+        updateTextLayout()
+    }
+
+    func revealEnd(token: String) {
+        guard state?.token == token, !isHidden, editor.isEditable else { return }
+        editor.becomeFirstResponder()
+        editor.selectedRange = NSRange(location: editor.text.utf16.count, length: 0)
+        editor.scrollRangeToVisible(editor.selectedRange)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateTextLayout()
+    }
+
+    func updateTextLayout() {
+        guard let state, let font = editor.font else { return }
+        let pending = state.sending && !editor.isFirstResponder
+        placeholder.font = font
+        placeholder.text = pending ? String(localized: "Sending…") : state.placeholder
+        placeholder.isHidden = !pending && !editor.text.isEmpty
+        editor.textColor = pending ? .clear : state.disabled ? .secondaryLabel : .label
+        editor.accessibilityLabel = state.placeholder
+        let inset = max(4, (44 - font.lineHeight) / 2)
+        let padding = UIEdgeInsets(top: inset, left: 8, bottom: inset, right: 6)
+        if editor.textContainerInset != padding { editor.textContainerInset = padding }
+        guard editor.bounds.width > 0 else { return }
+        let oneLine = ceil(font.lineHeight + 2 * inset)
+        let limit = max(oneLine, min(ceil(5 * font.lineHeight + 2 * inset), (viewport?.bounds.height ?? 600) / 3))
+        let fit = editor.sizeThatFits(CGSize(width: editor.bounds.width, height: .greatestFiniteMagnitude)).height
+        let height = pending ? oneLine : max(oneLine, min(limit, ceil(fit)))
+        if editorHeight.constant != height { editorHeight.constant = height }
+    }
+
+    func textViewDidBeginEditing(_ textView: UITextView) {
+        buttons["dismissKeyboard"]?.isHidden = false
+        updateTextLayout()
+    }
+    func textViewDidEndEditing(_ textView: UITextView) {
+        buttons["dismissKeyboard"]?.isHidden = true
+        updateTextLayout()
+    }
+    func textViewDidChange(_ textView: UITextView) {
+        guard let state else { return }
+        revision += 1
+        let range = editor.selectedRange
+        call(state.token, "edit", ["revision": revision, "text": editor.text ?? "", "start": range.location,
+                                   "end": NSMaxRange(range), "composing": editor.markedTextRange != nil])
+        updateTextLayout()
+    }
+
+    private func activate(_ id: String) {
+        if id == "dismissKeyboard" { editor.resignFirstResponder(); return }
+        guard let state, buttons[id]?.isEnabled == true, let action = state.actions.first(where: { $0.id == id }) else { return }
+        if id == "attach" {
+            if state.attachments?.allowsImages == false { chooseAttachment(.files, token: state.token) }
+            return
+        }
+        editor.unmarkText()
+        call(state.token, id, ["label": action.label, "text": editor.text ?? ""])
+    }
+
+    private func chooseAttachment(_ source: ConsoleAttachmentPicker.Source, token: String) {
+        guard let state, state.token == token, !isHidden, let policy = state.attachments,
+              source == .files || policy.allowsImages,
+              let button = buttons["attach"], !button.isHidden, button.isEnabled else { return }
+        attachmentPicker.present(source, policy: policy, from: button) { [weak self] files in
+            guard let self, self.state?.token == token else { return }
+            self.readingAttachments += 1
+            self.updateEnabledActions()
+            Task {
+                let batch = UUID().uuidString
+                defer { self.finishedReading(token) }
+                do {
+                    for (index, file) in files.enumerated() {
+                        guard self.state?.token == token else { return }
+                        let payload = try await file.payload(for: policy)
+                        guard let web = self.web, Console.isPage(web.url), self.state?.token == token else { return }
+                        let accepted = try await web.callAsyncJavaScript("""
+                            return await window.consoleComposerAction?.(token, 'pickFile', {batch, file, last})
+                            """, arguments: ["token": token, "batch": batch, "file": payload, "last": index == files.count - 1],
+                            in: nil, contentWorld: .defaultClient)
+                        guard accepted as? Bool == true else { return }
+                    }
+                } catch {
+                    guard self.state?.token == token, let presenter = self.attachmentPicker.presenter else { return }
+                    self.call(token, "discardFiles", ["batch": batch])
+                    let alert = UIAlertController(title: String(localized: "Couldn’t attach files"), message: error.localizedDescription, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+                    presenter.present(alert, animated: true)
+                }
+            }
+        }
+    }
+
+    private func key(_ key: String) {
+        guard let state, key != "Enter" || state.completion || readingAttachments == 0 else { return }
+        let range = editor.selectedRange
+        call(state.token, "key", ["key": key, "text": editor.text ?? "", "start": range.location, "end": NSMaxRange(range)])
+    }
+
+    private func updateEnabledActions() {
+        for action in state?.actions ?? [] {
+            buttons[action.id]?.isEnabled = action.enabled && (action.id != "send" || readingAttachments == 0)
+        }
+    }
+
+    private func finishedReading(_ token: String) {
+        guard state?.token == token else { return }
+        readingAttachments -= 1
+        updateEnabledActions()
+    }
+
+    private func call(_ token: String, _ action: String, _ payload: [String: Any], completion: (@MainActor @Sendable () -> Void)? = nil) {
+        guard let web, Console.isPage(web.url) else { completion?(); return }
+        web.callAsyncJavaScript("return window.consoleComposerAction?.(token, action, payload)",
+            arguments: ["token": token, "action": action, "payload": payload], in: nil, in: .defaultClient,
+            completionHandler: { _ in completion?() })
+    }
+
+    func textPasteConfigurationSupporting(_ supporting: UITextPasteConfigurationSupporting, transform item: UITextPasteItem) {
+        let provider = item.itemProvider
+        guard let state, let policy = state.attachments, state.actions.contains(where: { $0.id == "attach" && $0.enabled })
+        else { item.setDefaultResult(); return }
+        let offered = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+        // Let the shared loader report an unsupported image if no accepted representation exists.
+        guard let type = offered.first(where: policy.types.contains) ?? offered.first(where: { $0.conforms(to: .image) })
+        else { item.setDefaultResult(); return }
+        let token = state.token
+        let name = provider.suggestedName ?? "Attachment"
+        readingAttachments += 1
+        updateEnabledActions()
+        provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { [weak self] data, _ in
+            Task { @MainActor in
+                guard let self, self.state?.token == token else { item.setNoResult(); return }
+                guard let data else { item.setDefaultResult(); self.finishedReading(token); return }
+                item.setNoResult()
+                let file = name as NSString
+                let filename: String
+                if let ext = type.preferredFilenameExtension, UTType(filenameExtension: file.pathExtension) != type {
+                    filename = file.deletingPathExtension + "." + ext
+                } else {
+                    filename = name
+                }
+                self.call(token, "paste", ["name": filename, "type": type.preferredMIMEType ?? "",
+                                           "base64": data.base64EncodedString()]) { self.finishedReading(token) }
+            }
+        }
+    }
+}
+
+@MainActor final class ComposerTextView: UITextView {
+    private let draftUndo = UndoManager()
+    override var undoManager: UndoManager? { draftUndo }
+    var onKey: ((String) -> Void)?
+    var completion = false, prediction = false, history = false, editingGoal = false
+
+    override func insertText(_ text: String) {
+        if text == "\n", markedTextRange == nil { onKey?("Enter") }
+        else { super.insertText(text) }
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        var commands = super.keyCommands ?? []
+        guard markedTextRange == nil else { return commands }
+        func add(_ input: String, modifiers: UIKeyModifierFlags = []) {
+            let command = UIKeyCommand(input: input, modifierFlags: modifiers, action: #selector(shortcut(_:)))
+            command.wantsPriorityOverSystemBehavior = true
+            commands.append(command)
+        }
+        add("\r", modifiers: .shift)
+        if completion || prediction { add("\t") }
+        if completion || editingGoal { add(UIKeyCommand.inputEscape) }
+        if completion || history, let range = selectedTextRange, range.isEmpty {
+            let caret = caretRect(for: range.start).midY
+            if completion || caret <= caretRect(for: beginningOfDocument).midY { add(UIKeyCommand.inputUpArrow) }
+            if completion || caret >= caretRect(for: endOfDocument).midY { add(UIKeyCommand.inputDownArrow) }
+        }
+        return commands
+    }
+
+    @objc private func shortcut(_ command: UIKeyCommand) {
+        switch command.input {
+        case "\r": super.insertText("\n")
+        case "\t": onKey?("Tab")
+        case UIKeyCommand.inputEscape: onKey?("Escape")
+        case UIKeyCommand.inputUpArrow: onKey?("ArrowUp")
+        case UIKeyCommand.inputDownArrow: onKey?("ArrowDown")
+        default: break
+        }
+    }
+}

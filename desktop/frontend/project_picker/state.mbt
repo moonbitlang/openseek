@@ -38,9 +38,6 @@ struct State {
 }
 
 ///|
-pub extend State with Eq::{equal, not_equal}
-
-///|
 /// The fence expected by the current host reply. Exposed with the otherwise
 /// opaque state so black-box adapters can drive the state machine directly.
 pub fn State::request_generation(self : State) -> Int32 {
@@ -62,9 +59,6 @@ pub(all) enum Location {
   Directory(String)
   DriveList
 }
-
-///|
-pub extend Location with Eq::{equal, not_equal}
 
 ///|
 #derive(Eq)
@@ -105,9 +99,6 @@ pub(all) enum Msg {
   Confirm
   Close
 }
-
-///|
-pub extend Msg with Eq::{equal, not_equal}
 
 ///|
 /// What the shell must do about a handled message: register a confirmed

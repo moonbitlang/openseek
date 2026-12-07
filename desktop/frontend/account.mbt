@@ -24,7 +24,8 @@ fn fetch_account(
             Ok(Some(account)) => Ok(Some(account))
             Ok(None) if local_console => Ok(None)
             Ok(None) => {
-              let base = match resolve_browser_url("/v2/auth/me") {
+              let base = match
+                @browser_chrome.resolve_browser_url("/v2/auth/me") {
                 Ok((url, _)) => url
                 Err(message) => {
                   scheduler.add(
@@ -37,7 +38,8 @@ fn fetch_account(
               match me.code {
                 401 => Ok(None)
                 200 => {
-                  let url = match resolve_browser_url("/v2/auth/session") {
+                  let url = match
+                    @browser_chrome.resolve_browser_url("/v2/auth/session") {
                     Ok((url, _)) => url
                     Err(message) => {
                       scheduler.add(
@@ -305,16 +307,6 @@ fn account_loaded(
   let next = {
     ..model,
     account,
-    browser_questions: if changed && !model.is_desktop {
-      account.map(_ => BrowserCloudQuestions())
-    } else {
-      model.browser_questions
-    },
-    cloud_questions: if changed {
-      @user_questions.Model()
-    } else {
-      model.cloud_questions
-    },
     export_dialog,
     file_share_dialog,
     account_controls: {

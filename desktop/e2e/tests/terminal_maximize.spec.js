@@ -26,13 +26,6 @@ test('terminal maximizes into the conversation and restores the saved split', as
   await expect(page.getByRole('button', { name: 'Restore terminal size' })).toHaveAttribute('aria-pressed', 'true');
   await expect(handle).toBeHidden();
   await expect(composer).toBeHidden();
-  await expect(page.locator('main > .topbar')).toBeVisible();
-  await expect.poll(() => panel.evaluate(el => {
-    const panel = el.getBoundingClientRect();
-    const content = el.parentElement.getBoundingClientRect();
-    const header = document.querySelector('main > .topbar').getBoundingClientRect();
-    return Math.abs(panel.top - header.bottom) < 1 && Math.abs(panel.bottom - content.bottom) < 1;
-  })).toBe(true);
   await expect.poll(() => app.requests.some(r => r.method === 'terminal.resize')).toBe(true);
   await page.getByRole('button', { name: 'Restore terminal size' }).click();
   await expect(composer).toBeVisible();

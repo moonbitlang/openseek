@@ -6,7 +6,6 @@
 pub fn NotificationKind::wire_name(self : NotificationKind) -> String {
   match self {
     PreviewOpen => "preview.open_requested"
-    CloudMcp => "cloud.mcp.event"
     UserQuestions => "user_questions.changed"
     AgentApprovals => "agent.approvals"
     AgentConnected => "agent.connected"
@@ -30,9 +29,7 @@ pub fn NotificationKind::wire_name(self : NotificationKind) -> String {
     UpdateDownloaded => "update.downloaded"
     UpdateDownloadFailed => "update.download_failed"
     AuthChanged => "auth.changed"
-    CodexStatusChanged => "codex.status_changed"
-    CodexNotification => "codex.notification"
-    CodexServerRequest => "codex.server_request"
+    OpenAIOAuthChanged => "openai_auth.changed"
     LspDiagnostics => "lsp.diagnostics"
     FsChanged => "fs.changed"
     FsWatchFailed => "fs.watch_failed"
@@ -47,7 +44,6 @@ pub fn NotificationKind::wire_name(self : NotificationKind) -> String {
 pub fn NotificationKind::all() -> Array[NotificationKind] {
   [
     PreviewOpen,
-    CloudMcp,
     UserQuestions,
     AgentApprovals,
     AgentConnected,
@@ -71,9 +67,7 @@ pub fn NotificationKind::all() -> Array[NotificationKind] {
     UpdateDownloaded,
     UpdateDownloadFailed,
     AuthChanged,
-    CodexStatusChanged,
-    CodexNotification,
-    CodexServerRequest,
+    OpenAIOAuthChanged,
     LspDiagnostics,
     FsChanged,
     FsWatchFailed,
@@ -90,7 +84,6 @@ pub fn NotificationKind::all() -> Array[NotificationKind] {
 #derive(Debug, Eq)
 pub(all) enum Notification {
   PreviewOpen(PreviewOpenRequest)
-  CloudMcp(CloudMcpEvent)
   UserQuestions(UserQuestionSnapshot)
   AgentApprovals(ApprovalSnapshot)
   AgentConnected(ConnectedPayload)
@@ -114,12 +107,7 @@ pub(all) enum Notification {
   UpdateDownloaded(UpdateDownloadedPayload)
   UpdateDownloadFailed(UpdateDownloadFailedPayload)
   AuthChanged(AuthStatusPayload)
-  // Codex app-server owns its versioned payload schema. These three closed
-  // Desktop event identities carry JSON only across that upstream boundary;
-  // the frontend Codex package performs the method-specific decoding.
-  CodexStatusChanged(Json)
-  CodexNotification(Json)
-  CodexServerRequest(Json)
+  OpenAIOAuthChanged(OpenAIOAuthStatusPayload)
   LspDiagnostics(DiagnosticsPayload)
   FsChanged(FsChangedPayload)
   FsWatchFailed(FsWatchFailedPayload)
@@ -137,8 +125,6 @@ pub fn Notification::from_wire(name : String, params : Json) -> Notification? {
   match name {
     "preview.open_requested" =>
       Some(PreviewOpen(@json.from_json(params) catch { _ => return None }))
-    "cloud.mcp.event" =>
-      Some(CloudMcp(@json.from_json(params) catch { _ => return None }))
     "user_questions.changed" =>
       Some(UserQuestions(@json.from_json(params) catch { _ => return None }))
     "agent.approvals" =>
@@ -206,9 +192,10 @@ pub fn Notification::from_wire(name : String, params : Json) -> Notification? {
       )
     "auth.changed" =>
       Some(AuthChanged(@json.from_json(params) catch { _ => return None }))
-    "codex.status_changed" => Some(CodexStatusChanged(params))
-    "codex.notification" => Some(CodexNotification(params))
-    "codex.server_request" => Some(CodexServerRequest(params))
+    "openai_auth.changed" =>
+      Some(
+        OpenAIOAuthChanged(@json.from_json(params) catch { _ => return None }),
+      )
     "lsp.diagnostics" =>
       Some(LspDiagnostics(@json.from_json(params) catch { _ => return None }))
     "fs.changed" =>
@@ -236,7 +223,6 @@ pub fn Notification::from_wire(name : String, params : Json) -> Notification? {
 fn Notification::kind(self : Notification) -> NotificationKind {
   match self {
     PreviewOpen(_) => PreviewOpen
-    CloudMcp(_) => CloudMcp
     UserQuestions(_) => UserQuestions
     AgentApprovals(_) => AgentApprovals
     AgentConnected(_) => AgentConnected
@@ -260,9 +246,7 @@ fn Notification::kind(self : Notification) -> NotificationKind {
     UpdateDownloaded(_) => UpdateDownloaded
     UpdateDownloadFailed(_) => UpdateDownloadFailed
     AuthChanged(_) => AuthChanged
-    CodexStatusChanged(_) => CodexStatusChanged
-    CodexNotification(_) => CodexNotification
-    CodexServerRequest(_) => CodexServerRequest
+    OpenAIOAuthChanged(_) => OpenAIOAuthChanged
     LspDiagnostics(_) => LspDiagnostics
     FsChanged(_) => FsChanged
     FsWatchFailed(_) => FsWatchFailed
@@ -283,7 +267,6 @@ pub fn Notification::wire_name(self : Notification) -> String {
 pub fn Notification::params(self : Notification) -> Json {
   match self {
     PreviewOpen(payload) => ToJson::to_json(payload)
-    CloudMcp(payload) => ToJson::to_json(payload)
     UserQuestions(payload) => ToJson::to_json(payload)
     AgentApprovals(payload) => ToJson::to_json(payload)
     AgentConnected(payload) => ToJson::to_json(payload)
@@ -307,9 +290,7 @@ pub fn Notification::params(self : Notification) -> Json {
     UpdateDownloaded(payload) => ToJson::to_json(payload)
     UpdateDownloadFailed(payload) => ToJson::to_json(payload)
     AuthChanged(payload) => ToJson::to_json(payload)
-    CodexStatusChanged(payload) => payload
-    CodexNotification(payload) => payload
-    CodexServerRequest(payload) => payload
+    OpenAIOAuthChanged(payload) => ToJson::to_json(payload)
     LspDiagnostics(payload) => ToJson::to_json(payload)
     FsChanged(payload) => ToJson::to_json(payload)
     FsWatchFailed(payload) => ToJson::to_json(payload)
@@ -318,18 +299,3 @@ pub fn Notification::params(self : Notification) -> Json {
     SemanticSearchProgress(payload) => ToJson::to_json(payload)
   }
 }
-
-///|
-pub extend Notification with Debug::{to_repr}
-
-///|
-pub extend Notification with Eq::{equal, not_equal}
-
-///|
-pub extend NotificationKind with Debug::{to_repr}
-
-///|
-pub extend NotificationKind with Eq::{equal, not_equal}
-
-///|
-pub extend NotificationKind with Hash::{hash, hash_combine}

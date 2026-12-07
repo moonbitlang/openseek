@@ -1,6 +1,7 @@
 import {
   "moonbitlang/core/async/socket",
   "moonbitlang/core/json",
+  "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
 }

@@ -61,25 +61,7 @@ pub impl ToJson for SessionForkReply with fn to_json(self) {
 }
 
 ///|
-pub extend SessionForkPayload with Debug::{to_repr}
-
-///|
-pub extend SessionForkPayload with Eq::{equal, not_equal}
-
-///|
-pub extend SessionForkPayload with FromJson::{from_json}
-
-///|
 pub extend SessionForkPayload with ToJson::{to_json}
-
-///|
-pub extend SessionForkReply with Debug::{to_repr}
-
-///|
-pub extend SessionForkReply with Eq::{equal, not_equal}
-
-///|
-pub extend SessionForkReply with FromJson::{from_json}
 
 ///|
 pub extend SessionForkReply with ToJson::{to_json}

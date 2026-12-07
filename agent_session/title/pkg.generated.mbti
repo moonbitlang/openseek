@@ -1,0 +1,15 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek/agent_session/title"
+
+// Values
+pub fn from_prompt(String, has_image? : Bool) -> String
+
+pub fn preview_text(String, has_image~ : Bool) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

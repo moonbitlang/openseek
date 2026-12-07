@@ -63,13 +63,12 @@ exactly that workflow.
 
 ## Snapshots
 
-Consumers only ever see `BgJobSnapshot`, an immutable view carrying the status
-(`Running`/`Exited(code)`/`Stopped`), the inline output preview, the `size`
-counter for change detection, and the error-semantics flags
-(`had_invalid_utf8`, sandbox metadata, `killed_by_output_limit`) that let
+`BgJobSnapshot` is an immutable view carrying the status
+(`Running`/`Exited(code)`/`Stopped`), the `size` counter for change detection,
+and the error-semantics flags (`had_invalid_utf8`, sandbox metadata,
+`killed_by_output_limit`) that let
 `job_output` report a background job with exactly the foreground path's error
-behavior. The sink's own sequence number stays private and is not copied into
-the snapshot.
+behavior. To read retained text, use `read_output` or `read_output_tail`.
 
 
 Background adoption now materializes a configured output file before returning

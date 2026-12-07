@@ -34,9 +34,7 @@ async test "ptc_guarded_edit example applies a clean fix and reports a reverted 
       let state = @agent_tool.FileStateMap()
       let service = @ptc.Service::start(
         group,
-        Tools([
-          state.serialize(@edit.definition(workspace_root=ws, file_state=state)),
-        ]),
+        Tools([state.serialize(@edit.definition(workspace_root=ws))]),
       )
       let tool = @mbtx.definition(
         workspace_root=ws,
@@ -83,55 +81,6 @@ async test "ptc_guarded_edit example applies a clean fix and reports a reverted 
         msg=reverted.content,
       )
       assert_true(@fs.read_text(path).contains("len([1, 2, 3]) + length([4])"))
-    })
-  })
-}
-
-///|
-async test "ptc_search_filter example keeps the selected sources with their URLs" {
-  @vfs.with_tmpdir(ws => {
-    @async.with_task_group(group => {
-      let search = @agent_tool.AgentToolDefinition(
-        name="web_search",
-        description="offline search",
-        schema=JsonSchema({}),
-        program_callable=true,
-        concurrent_safe=true,
-        execute=Sync(_ => {
-          @agent_tool.respond("sources", data={
-            "sources": [
-              { "url": "https://docs.python.org/3/", "title": "Python docs" },
-              { "url": "https://example.com/other", "snippet": "not it" },
-            ],
-            "truncated": true,
-          })
-        }),
-      )
-      let service = @ptc.Service::start(group, Tools([search]))
-      let tool = @mbtx.definition(workspace_root=ws, program_service=service)
-      let output = @async.with_timeout(120000, () => {
-        dispatch(tool, {
-          "description": "search example",
-          "ptc": true,
-          "source": example_source("share/examples/ptc_search_filter.mbtx"),
-          "cwd": ws,
-          "args": ["python", "python.org"],
-        })
-      })
-      assert_false(output.is_error, msg=output.content)
-      assert_true(
-        output.content.contains("- Python docs — https://docs.python.org/3/"),
-        msg=output.content,
-      )
-      assert_true(
-        output.content.contains("1 of 2 source(s) shown for python"),
-        msg=output.content,
-      )
-      assert_true(
-        output.content.contains("note: the search results were truncated"),
-        msg=output.content,
-      )
-      assert_false(output.content.contains("example.com"))
     })
   })
 }

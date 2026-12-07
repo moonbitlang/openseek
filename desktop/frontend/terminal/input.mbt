@@ -192,6 +192,3 @@ fn finish_input(
   }
   (cmd, state.replace_tab(tab))
 }
-
-///|
-pub extend InputWriteFailure with Eq::{equal, not_equal}

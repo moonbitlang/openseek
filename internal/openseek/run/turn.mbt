@@ -10,10 +10,12 @@ async fn run_task_turn(
   session : @agent_session.Session,
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   task~ : String,
   max_steps? : Int32,
   thinking~ : @deepseek.ThinkingMode,
+  reasoning_effort? : String,
   api_url? : String,
   retry_attempts? : Int32,
   retry_backoff_ms? : Int32,
@@ -42,6 +44,7 @@ async fn run_task_turn(
         self_exe=exe,
         model~,
         api_key~,
+        auth?,
         api_url~,
         workspace_root~,
         intent=() => @execution.approval_intent(latest_session),
@@ -67,6 +70,7 @@ async fn run_task_turn(
       api_key~,
       deepseek_api_key?=@options.deepseek_api_key(matches),
       api_url?,
+      web_search_url?=@options.web_search_url,
     )
     // Subagents, for the model and its scripts, in a run that may delegate
     // and has a durable session for its children to record to. A delegated
@@ -79,6 +83,7 @@ async fn run_task_turn(
           self_exe=exe,
           model~,
           api_key~,
+          auth?,
           api_url~,
           workspace_root~,
           children~,
@@ -89,6 +94,7 @@ async fn run_task_turn(
     let tools = @agent.build_tools(
       runtime,
       scope,
+      mbtx_approval_guidance?=approval_policy.mbtx_guidance(),
       extra_tools~,
       mcp_service?=mcp.serve(
         scope,
@@ -103,6 +109,7 @@ async fn run_task_turn(
         @execution.build_goal_met_gate(
           self_exe=exe,
           model~,
+          auth?,
           api_url~,
           workspace_root~,
           review_deadline_ms?,
@@ -116,6 +123,7 @@ async fn run_task_turn(
       runtime~,
       scope~,
       api_key~,
+      auth?,
       model~,
       session~,
       content=Content([Text(task)]),
@@ -126,6 +134,7 @@ async fn run_task_turn(
       },
       max_steps?,
       thinking~,
+      reasoning_effort?,
       api_url?,
       retry_attempts?,
       retry_backoff_ms?,

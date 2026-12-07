@@ -6,10 +6,11 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/openseek/agent_session",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/deepseek/client",
 }
 
 // Values
-pub async fn run(String, String, api_key~ : String, model~ : @deepseek.Model, max_steps~ : Int32, thinking? : @deepseek.ThinkingMode, api_url? : String, retry_attempts? : Int32, retry_backoff_ms? : Int32, workspace_root? : String, session_id? : String, append_item? : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session) -> PatternRepairReport?
+pub async fn run(String, String, api_key~ : String, auth? : @client.AuthSource, model~ : @deepseek.Model, max_steps~ : Int32, thinking? : @deepseek.ThinkingMode, api_url? : String, retry_attempts? : Int32, retry_backoff_ms? : Int32, workspace_root? : String, session_id? : String, append_item? : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session) -> PatternRepairReport?
 
 // Errors
 
@@ -19,7 +20,6 @@ type PatternRepairReport
 
 #derive(@json.FromJson)
 type PatternRepairValidator
-pub fn PatternRepairValidator::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 
 // Type aliases
 

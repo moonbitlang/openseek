@@ -39,13 +39,4 @@ pub impl FromJson for BrowserPreviewPayload with fn from_json(json, path) {
 }
 
 ///|
-pub extend BrowserPreviewPayload with Debug::{to_repr}
-
-///|
-pub extend BrowserPreviewPayload with Eq::{equal, not_equal}
-
-///|
 pub extend BrowserPreviewPayload with ToJson::{to_json}
-
-///|
-pub extend BrowserPreviewPayload with FromJson::{from_json}

@@ -3,7 +3,7 @@ package "openseek_desktop/protocol/message_context"
 
 import {
   "moonbitlang/core/debug",
-  "openseek_desktop/protocol",
+  "moonbitlang/openseek_protocol",
 }
 
 // Values
@@ -16,12 +16,9 @@ pub fn parse(String) -> Context?
 pub(all) enum Context {
   Message(source_session~ : String, message_id~ : String, text~ : String)
   DeliveryResult(message_id~ : String, request_id~ : String, target~ : String, status~ : String, error~ : String?)
-  UserQuestionResponse(request_id~ : String, questions~ : Array[@protocol.UserQuestion], answers~ : Map[String, String]?)
+  UserQuestionResponse(request_id~ : String, questions~ : Array[@openseek_protocol.UserQuestion], answers~ : Map[String, String]?)
 }
 pub fn Context::encode(Self) -> String
-pub fn Context::equal(Self, Self) -> Bool
-pub fn Context::not_equal(Self, Self) -> Bool
-pub fn Context::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

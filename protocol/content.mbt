@@ -5,12 +5,6 @@
 pub(all) struct Content(Array[ContentPart])
 
 ///|
-pub extend Content with Debug::{to_repr}
-
-///|
-pub extend Content with Eq::{equal, not_equal}
-
-///|
 /// Preserve the string format for one text part so older readers can still
 /// read plain-text records. Other content retains its ordered array of parts.
 pub impl ToJson for Content with fn to_json(self) {
@@ -121,15 +115,3 @@ pub impl FromJson for ContentPart with fn from_json(json, path) {
 
 ///|
 pub extend Content with ToJson::{to_json}
-
-///|
-pub extend Content with FromJson::{from_json}
-
-///|
-pub extend ContentPart with Debug::{to_repr}
-
-///|
-pub extend ContentPart with Eq::{equal, not_equal}
-
-///|
-pub extend ContentPart with FromJson::{from_json}

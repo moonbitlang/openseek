@@ -35,12 +35,6 @@ pub fn Draft::user_item(self : Draft) -> @transcript.ItemKind {
 }
 
 ///|
-pub extend Image with Eq::{equal, not_equal}
-
-///|
-pub extend Image with @debug.Debug::{to_repr}
-
-///|
 /// Removing a preview edits only this draft, including while a previous model
 /// snapshot still owns the same attachment array.
 fn Draft::without_image(self : Draft, index : Int32) -> Draft {

@@ -87,61 +87,16 @@ pub(all) struct GitPullRequestReply {
 }
 
 ///|
-pub extend GitBranchReply with Debug::{to_repr}
-
-///|
-pub extend GitBranchReply with FromJson::{from_json}
-
-///|
-pub extend GitBranchReply with Eq::{equal, not_equal}
-
-///|
 pub extend GitBranchReply with ToJson::{to_json}
-
-///|
-pub extend GitChecks with Debug::{to_repr}
-
-///|
-pub extend GitChecks with FromJson::{from_json}
-
-///|
-pub extend GitChecks with Eq::{equal, not_equal}
 
 ///|
 pub extend GitChecks with ToJson::{to_json}
 
 ///|
-pub extend GitDiffStat with Debug::{to_repr}
-
-///|
-pub extend GitDiffStat with FromJson::{from_json}
-
-///|
-pub extend GitDiffStat with Eq::{equal, not_equal}
-
-///|
 pub extend GitDiffStat with ToJson::{to_json}
 
 ///|
-pub extend GitPullRequest with Debug::{to_repr}
-
-///|
-pub extend GitPullRequest with FromJson::{from_json}
-
-///|
-pub extend GitPullRequest with Eq::{equal, not_equal}
-
-///|
 pub extend GitPullRequest with ToJson::{to_json}
-
-///|
-pub extend GitPullRequestReply with Debug::{to_repr}
-
-///|
-pub extend GitPullRequestReply with FromJson::{from_json}
-
-///|
-pub extend GitPullRequestReply with Eq::{equal, not_equal}
 
 ///|
 pub extend GitPullRequestReply with ToJson::{to_json}

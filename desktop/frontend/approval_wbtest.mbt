@@ -107,7 +107,12 @@ test "answering is recorded once and does not retire the card" {
   let model = test_model().replace_conversation(asked)
   let (_, answered) = update(
     test_dispatch(),
-    ApprovalAnswered(allow=true),
+    ComposerAction(
+      @composer.ApprovalAnswered(
+        identity=model.composer_input().identity,
+        allow=true,
+      ),
+    ),
     model,
   )
   guard answered.active_conversation() is Some(conv) else {
@@ -123,7 +128,12 @@ test "answering is recorded once and does not retire the card" {
   // out to the engine.
   let (_, again) = update(
     test_dispatch(),
-    ApprovalAnswered(allow=false),
+    ComposerAction(
+      @composer.ApprovalAnswered(
+        identity=answered.composer_input().identity,
+        allow=false,
+      ),
+    ),
     answered,
   )
   guard again.active_conversation() is Some(conv) else {
@@ -259,7 +269,12 @@ test "a resync does not re-offer a question already answered here" {
   let model = test_model().replace_conversation(asked)
   let (_, answered) = update(
     test_dispatch(),
-    ApprovalAnswered(allow=true),
+    ComposerAction(
+      @composer.ApprovalAnswered(
+        identity=model.composer_input().identity,
+        allow=true,
+      ),
+    ),
     model,
   )
   // The host still lists it: our decision has not reached the engine yet.
@@ -337,7 +352,12 @@ test "a decision that never left the page restores the card" {
   let model = test_model().replace_conversation(asked)
   let (_, answered) = update(
     test_dispatch(),
-    ApprovalAnswered(allow=true),
+    ComposerAction(
+      @composer.ApprovalAnswered(
+        identity=model.composer_input().identity,
+        allow=true,
+      ),
+    ),
     model,
   )
   guard answered.active_conversation() is Some(sending) else {
@@ -366,7 +386,12 @@ test "a decision that never left the page restores the card" {
   // decision keys on the same flag.
   let (_, again) = update(
     test_dispatch(),
-    ApprovalAnswered(allow=false),
+    ComposerAction(
+      @composer.ApprovalAnswered(
+        identity=restored.composer_input().identity,
+        allow=false,
+      ),
+    ),
     restored,
   )
   guard again.active_conversation() is Some(conv) else {
@@ -387,7 +412,12 @@ test "a failure for an older question leaves the current one alone" {
   let model = test_model().replace_conversation(asked)
   let (_, answered) = update(
     test_dispatch(),
-    ApprovalAnswered(allow=true),
+    ComposerAction(
+      @composer.ApprovalAnswered(
+        identity=model.composer_input().identity,
+        allow=true,
+      ),
+    ),
     model,
   )
   let (_, unchanged) = update(

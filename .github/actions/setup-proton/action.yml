@@ -1,0 +1,105 @@
+name: Set up Proton runtime
+description: Resolve the pinned Proton version, cache its CEF runtime (and optional MoonBit seed), and optionally assemble it.
+
+inputs:
+  manifest:
+    description: Path to the MoonBit manifest pinning moonbit-community/proton (relative to the repository root).
+    required: false
+    default: desktop/app/moon.mod
+  run-setup:
+    description: Whether to run `proton_cli setup` now (requires MoonBit to already be installed). Set to "false" when a later build command runs setup itself.
+    required: false
+    default: "true"
+  install-linux-deps:
+    description: Whether to install GTK/X11 development packages required by Proton's Linux prebuild.
+    required: false
+    default: "true"
+  cache-moonbit-seed:
+    description: Whether to cache desktop/target/moonbit/cache keyed by desktop/.moonbit-version.
+    required: false
+    default: "false"
+  moonbit-version-file:
+    description: Path to the file pinning the bundled MoonBit seed version (relative to the repository root).
+    required: false
+    default: desktop/.moonbit-version
+
+outputs:
+  version:
+    description: Resolved moonbit-community/proton version from the manifest.
+    value: ${{ steps.proton.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    # Proton comes from the registry, so the version it is pinned to lives in
+    # desktop/app/moon.mod and nowhere else. Keying the cache by this version
+    # rather than hashing the whole manifest prevents release version stamping
+    # from invalidating the CEF cache.
+    - name: Resolve pinned Proton version
+      id: proton
+      shell: bash
+      env:
+        MANIFEST: ${{ inputs.manifest }}
+      run: |
+        set -euo pipefail
+        version="$(sed -n 's/.*"moonbit-community\/proton@\([^"]*\)".*/\1/p' "$GITHUB_WORKSPACE/$MANIFEST")"
+        if [[ -z "$version" ]]; then
+          echo "::error::$MANIFEST does not pin moonbit-community/proton"
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Proton runtime
+      if: inputs.run-setup != 'true'
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.proton/store
+          ~/.proton/helpers
+        key: proton-runtime-${{ runner.os }}-${{ runner.arch }}-${{ steps.proton.outputs.version }}
+
+    - name: Restore Proton runtime
+      id: cef-cache
+      if: inputs.run-setup == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.proton/store
+          ~/.proton/helpers
+        key: proton-runtime-${{ runner.os }}-${{ runner.arch }}-${{ steps.proton.outputs.version }}
+
+    - name: Cache MoonBit toolchain seed
+      if: inputs.cache-moonbit-seed == 'true'
+      uses: actions/cache@v4
+      with:
+        path: desktop/target/moonbit/cache
+        key: moonbit-seed-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(inputs.moonbit-version-file) }}
+
+    # Proton's Linux prebuild queries GTK and X11 while producing its native
+    # link configuration.
+    - name: Install Proton Linux dependencies
+      if: runner.os == 'Linux' && inputs.install-linux-deps == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes libgtk-3-dev libx11-dev
+
+    # `setup` installs the release-selected runtime and subprocess helper into
+    # Proton's user-level immutable store. Setup is idempotent after a cache hit.
+    - name: Assemble Proton CEF runtime
+      if: inputs.run-setup == 'true'
+      shell: bash
+      env:
+        PROTON_VERSION: ${{ steps.proton.outputs.version }}
+      run: moonx "moonbit-community/proton_cli@$PROTON_VERSION" setup
+
+    # Save immediately after setup so subsequent retries reuse the runtime even
+    # if a later build or test step fails.
+    - name: Save Proton runtime
+      if: inputs.run-setup == 'true' && steps.cef-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.proton/store
+          ~/.proton/helpers
+        key: ${{ steps.cef-cache.outputs.cache-primary-key }}

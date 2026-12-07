@@ -119,30 +119,20 @@ fn Model::composer_input(self : Model) -> @composer.Input {
   // A model this host cannot run is not swapped for another one behind the
   // user's back: Send stays out of reach until the entry is re-added, one of
   // the endpoint's own models is picked, or the provider changes back.
-  match self.model_availability(conv.engine_model) {
-    ModelEntryDeleted =>
-      context.push(
-        @composer.ApiSetupNotice(
-          text=@settings.text(self.locale, ModelDeletedNotice),
-        ),
-      )
-    ModelNotOnEndpoint =>
-      context.push(
-        @composer.ApiSetupNotice(
-          text=@settings.text(self.locale, ModelNotOnEndpointNotice),
-        ),
-      )
-    ModelNoneSaved =>
-      context.push(
-        @composer.ApiSetupNotice(
-          text=@settings.text(self.locale, CustomModelsMissingNotice),
-        ),
-      )
-    ModelReady => ()
-  }
   if self.api_setup_banner_visible() {
     let text = if self.api_provider() is MoonBit365 {
       shell_text(self.locale, NoMoonBit365Account)
+    } else if self.api_provider() is OpenAIOAuth {
+      let oauth = self.openai_oauth()
+      let host_signed_in = self
+        .host_settings()
+        .map_or(false, settings => settings.endpoint.key_saved())
+      if (oauth.loaded && oauth.signed_in) ||
+        (host_signed_in && oauth.status_unavailable()) {
+        @settings.text(self.locale, OpenAIOAuthModelsMissingNotice)
+      } else {
+        shell_text(self.locale, NoOpenAIOAuthAccount)
+      }
     } else if self.settings_status() is SetupRequired {
       shell_text(self.locale, NoEndpoint)
     } else if self.api_provider() is Glm {
@@ -153,6 +143,42 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       shell_text(self.locale, NoDeepSeekKey)
     }
     context.push(@composer.ApiSetupNotice(text~))
+  } else if self.bridge_state() is Connected && self.host_settings_loaded() {
+    match self.model_availability(conv.engine_model) {
+      ModelEntryDeleted =>
+        context.push(
+          @composer.ApiSetupNotice(
+            text=@settings.text(self.locale, ModelDeletedNotice),
+          ),
+        )
+      ModelNotOnEndpoint =>
+        context.push(
+          @composer.ApiSetupNotice(
+            text=if self.api_provider() is Custom {
+              @settings.text(self.locale, ModelNotOnEndpointNotice)
+            } else {
+              @settings.text(self.locale, ModelNotOnProviderNotice)
+            },
+          ),
+        )
+      ModelNoneSaved =>
+        if self.api_provider() is OpenAIOAuth {
+          if self.openai_oauth().loaded {
+            context.push(
+              @composer.ApiSetupNotice(
+                text=@settings.text(self.locale, OpenAIOAuthModelsMissingNotice),
+              ),
+            )
+          }
+        } else {
+          context.push(
+            @composer.ApiSetupNotice(
+              text=@settings.text(self.locale, CustomModelsMissingNotice),
+            ),
+          )
+        }
+      ModelReady => ()
+    }
   }
   if self.balance_notice() is Some(notice) {
     context.push(notice)
@@ -272,6 +298,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     // rendered by the composer above the draft rather than persisted into the
     // transcript.
     goal: conv.controls.input(),
+    toolbar_commands: true,
     slash_commands: self.openseek_commands(
       editing_queue=conv.queue_edit is Some(_),
     ),
@@ -313,15 +340,20 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     active_file: self.active_workspace_file(),
     file_index,
     presentation: {
-      // Custom models accept images by default; built-in tiers keep their route rule.
+      // Custom models accept images by default; OpenAI OAuth uses live model
+      // metadata; built-in tiers keep their route rule.
       images_enabled: self.conversation_model_ready(conv.engine_model) &&
-      (
+      (if self.api_provider() is OpenAIOAuth {
+        find_openai_oauth_model(self.openai_oauth().models, conv.engine_model)
+        .map(entry => entry.supports_images)
+        .unwrap_or(false)
+      } else {
         conv.engine_model is Custom(_) ||
         (
           conv.engine_model is Deepseek(V4Flash) &&
-          self.api_provider() is (Deepseek | Custom)
+          self.api_provider() is (Deepseek | MoonBit365 | Custom)
         )
-      ),
+      }),
       context,
       status,
       placeholder: if conv.controls.edit is Some(_) {
@@ -363,84 +395,6 @@ fn Model::composer_file_index(self : Model) -> @composer.FileIndex {
 }
 
 ///|
-/// Project the selected Codex task into a second instance of the same
-/// package-owned composer component used by OpenSeek conversations.
-fn Model::codex_composer_input(self : Model) -> @composer.Input {
-  // The two component instances stay mounted across page switches. Supply
-  // workspace-file facts only while Codex owns the visible, resolved checkout
-  // so its hidden draft can never offer paths indexed for an OpenSeek chat.
-  let workspace_ready = self.screen is Codex &&
-    self.codex.active_placement(self.focused) is Some(placement) &&
-    placement.checkout_root() is Some(_)
-  let search = if workspace_ready {
-    self.file_search()
-  } else {
-    @files.Search([], [], None)
-  }
-  let input = self.codex.composer_input(locale=self.locale, {
-    channel: self.focused,
-    // The model state is root-built because a cross-agent pick on a
-    // composing draft leaves the Codex package entirely. The resulting
-    // action still returns through the shared composer's typed route.
-    model_control: self.codex_model_chip(),
-    reasoning_control: self.codex.reasoning_effort_chip(
-      locale=self.locale,
-      self.select_menu is Some(CodexReasoningMenu),
-    ),
-    permission_menu_open: self.select_menu is Some(CodexPermissionMenu),
-    file_candidates: search.candidates,
-    open_files: if workspace_ready {
-      self.live_editor_files()
-    } else {
-      []
-    },
-    active_file: if workspace_ready {
-      self.active_workspace_file()
-    } else {
-      None
-    },
-    file_index: if workspace_ready {
-      self.composer_file_index()
-    } else {
-      @composer.FileIndexEmpty(epoch=self.file_panel.request_epoch)
-    },
-  })
-  let input = {
-    ..input,
-    presentation: {
-      ..input.presentation,
-      context: [self.connection_banner(), ..input.presentation.context],
-      primary_action: if self.bridge_state() is Connected {
-        input.presentation.primary_action
-      } else {
-        match input.presentation.primary_action {
-          Send(..) => @composer.Send(available=false)
-          SaveQueuedInput(..) => @composer.SaveQueuedInput(available=false)
-          Running(submit~, ..) =>
-            @composer.Running(
-              submit~,
-              steer_available=false,
-              can_stop=false,
-              queue_available=false,
-            )
-        }
-      },
-    },
-  }
-  if self.codex_project_adoption_pending() {
-    {
-      ..input,
-      presentation: {
-        ..input.presentation,
-        primary_action: @composer.Send(available=false),
-      },
-    }
-  } else {
-    input
-  }
-}
-
-///|
 /// The composer with nothing to compose in: no draft, no goal, no checkout,
 /// and no way to send. Every action it could still emit carries the owner
 /// identity below, which resolves to no conversation and is dropped.
@@ -455,6 +409,7 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     },
     draft: { images: [], task: "", mentions: [], },
     goal: { draft: None, standing: None, pending: None, },
+    toolbar_commands: false,
     slash_commands: [],
     shell_available: false,
     history: [],
@@ -536,7 +491,9 @@ const UltrareviewPrompt : String =
 const SimplifyPrompt : String =
   #|Sweep this repository for safe simplifications with the bundled simplify workflow.
   #|
-  #|1. Call the `mbtx` tool with `filename: "@builtin/simplify.mbtx"` and `ptc: true` so it can start subagents. Pass a leading width and workflow options (`--rounds N`, `--pr`, `--no-pr`, `--scouts N`, `--max-prs N`, `--path DIR`) as separate args. For example, `/simplify 16 --rounds 4 --pr` uses `["16", "--rounds", "4", "--pr"]`. Pass remaining focus text after `--`. With no flags or focus, pass no args.
+  #|1. Call `mbtx` with `filename: "@builtin/simplify.mbtx"` and `ptc: true`. For `/simplify --help`, pass `["--help"]` and show the returned usage. A bare `/simplify` takes no args.
+  #|   Pass a leading width (1-16) first. Preserve workflow options in order: `--scouts N`, `--max-prs N`, `--rounds N`, `--pr`, `--no-pr`, and each `--path DIR`. Keep each value in its own argument, including paths containing spaces. Put focus text after `--` and treat everything after an explicit `--` as focus.
+  #|   For example, `/simplify 4 --path "core libs" --no-pr -- pattern matching` uses `["4", "--path", "core libs", "--no-pr", "--", "pattern matching"]`.
   #|2. Wait for the job with `job_wait` and read it with `job_output`. Report the base branch and commit the sweep used. If preflight fails, report why and stop. Leave the session checkout as it is.
   #|3. Report the stop reason, remaining package count, pull requests it opened, rejected changes, skipped packages and their reasons. Include worker and reviewer validation issues for each affected package, even after a successful retry or an accepted review.
   #|

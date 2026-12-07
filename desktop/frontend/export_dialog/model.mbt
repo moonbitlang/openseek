@@ -256,9 +256,6 @@ pub fn Model::update(
 }
 
 ///|
-pub extend Model with Eq::{equal, not_equal}
-
-///|
 /// Native browser panels must hide while this modal owns the screen.
 pub fn Model::is_open(self : Model) -> Bool {
   self.visible
@@ -349,9 +346,3 @@ pub fn Model::open_file(self : Model, source : FileSource) -> (@cmd.Cmd, Model) 
     },
   )
 }
-
-///|
-pub extend FileSource with Eq::{equal, not_equal}
-
-///|
-pub extend FileSource with Debug::{to_repr}

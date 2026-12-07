@@ -90,7 +90,9 @@ fn artifact_file_view(
         class="chat-artifact-frame",
         title=file.name,
         sandbox="allow-scripts",
-        style=["display:none", "width:100%", "height:420px", "border:0"],
+        style=[
+          "display:none", "width:100%", "height:420px", "border:0", "background:transparent",
+        ],
         attrs=@html.Attrs::build().referrerpolicy("no-referrer"),
       ),
       @html.button(
@@ -99,7 +101,7 @@ fn artifact_file_view(
         style=["display:none"],
         disabled=owner.archived,
         match locale {
-          SimplifiedChinese => "携带当前状态提问"
+          SimplifiedChinese => "使用当前设置提问"
           TraditionalChinese => "帶著目前設定提問"
           Japanese => "現在の設定で質問する"
           Spanish => "Preguntar con estos ajustes"

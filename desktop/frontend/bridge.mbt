@@ -37,21 +37,9 @@ fn notification_msg(
       let changes : Array[@fileeditor.FileChange]? = if payload.baseline {
         None
       } else {
-        let decoded = payload.events.filter_map(item => {
-          match item.kind_ {
-            "modify" => Some(@fileeditor.Modified(@pathx.Relative(item.path)))
-            "create" => Some(@fileeditor.Created(@pathx.Relative(item.path)))
-            "remove" => Some(@fileeditor.Removed(@pathx.Relative(item.path)))
-            "rename" =>
-              item.old_path.map(old => {
-                @fileeditor.Renamed(
-                  old=@pathx.Relative(old),
-                  new=@pathx.Relative(item.path),
-                )
-              })
-            _ => None
-          }
-        })
+        let decoded = payload.events.filter_map(
+          @fileeditor.FileChange::from_event,
+        )
         Some(decoded)
       }
       Some(
@@ -86,7 +74,7 @@ fn notification_msg(
       // The host names the version it actually staged; its download-time
       // re-check may have found a newer release than the frontend's check.
       if channel is Local {
-        Some(UpdateDownloaded(version=payload.version))
+        Some(SelfUpdate(Downloaded(version=payload.version)))
       } else {
         None
       }
@@ -97,9 +85,11 @@ fn notification_msg(
           _ => None
         }
         Some(
-          UpdateDownloadProgress(
-            downloaded_bytes=payload.downloaded_bytes,
-            total_bytes~,
+          SelfUpdate(
+            DownloadProgress(
+              downloaded_bytes=payload.downloaded_bytes,
+              total_bytes~,
+            ),
           ),
         )
       } else {
@@ -107,40 +97,7 @@ fn notification_msg(
       }
     UpdateDownloadFailed(payload) =>
       if channel is Local {
-        Some(UpdateFailed(message=payload.message))
-      } else {
-        None
-      }
-    // The Desktop process owns one Codex app-server. The shell wraps these
-    // notifications, while the Codex package decodes and applies their state.
-    CodexStatusChanged(payload) =>
-      Some(Codex(channel~, @codex.Msg::status_changed(payload)))
-    CodexNotification(payload) =>
-      if payload is Object(fields) &&
-        @jsonx.json_text(fields, "method") is Some(method_) &&
-        fields.get("params") is Some(params) &&
-        @jsonx.json_int(fields, "generation") is Some(generation) {
-        Some(
-          Codex(channel~, @codex.Msg::notification(method_, params, generation)),
-        )
-      } else {
-        None
-      }
-    CodexServerRequest(payload) =>
-      if payload is Object(fields) &&
-        @jsonx.json_text(fields, "response_token") is Some(response_token) &&
-        fields.get("request_id") is Some(request_id) &&
-        @jsonx.json_text(fields, "method") is Some(method_) &&
-        fields.get("params") is Some(params) &&
-        @jsonx.json_int(fields, "generation") is Some(generation) {
-        Some(
-          Codex(
-            channel~,
-            @codex.Msg::server_request(
-              response_token, request_id, method_, params, generation,
-            ),
-          ),
-        )
+        Some(SelfUpdate(Failed(message=payload.message)))
       } else {
         None
       }
@@ -187,7 +144,6 @@ fn device_msg(
       @protocol.HostProtocolRevision => Some(BridgeReady)
     AgentConnected(_) => Some(HostMismatched)
     PreviewOpen(payload) => Some(PreviewRequested(payload))
-    CloudMcp(payload) => Some(CloudMcpEvent(payload))
     UserQuestions(payload) => Some(QuestionsChanged(payload))
     AgentApprovals(payload) =>
       Some(
@@ -269,6 +225,14 @@ fn device_msg(
           connection_generation=None,
         ),
       )
+    OpenAIOAuthChanged(payload) =>
+      Some(
+        OpenAIOAuthStatusLoaded(
+          payload,
+          connection_generation=None,
+          request_generation=None,
+        ),
+      )
     // The payload is intentionally empty: the installed library is the
     // source of truth, so every client re-reads it instead of applying a
     // requester-specific install/uninstall guess.
@@ -337,7 +301,7 @@ fn bridge_event(dispatch : @cmd.Emit[Msg], event : @bridge.Event) -> @cmd.Cmd {
       }
     @bridge.Event::MenuCommand(command_id~) =>
       if command_id == @commands.app_open_devtools.name() {
-        dispatch(AppDeveloperToolsRequested)
+        dispatch(Window(OpenDevTools))
       } else if command_id == @commands.CloseFocusedMenuCommand {
         close_focused(dispatch)
       } else {
@@ -390,21 +354,6 @@ fn Model::bridge_subscriptions(
 }
 
 ///|
-test "Codex app-server notifications route to Codex state" {
-  assert_true(
-    notification_msg(
-      Local,
-      @protocol.Notification::CodexNotification({
-        "method": "turn/completed",
-        "params": { "threadId": "t1" },
-        "generation": 1,
-      }),
-    )
-    is Some(Codex(channel=Local, _)),
-  )
-}
-
-///|
 test "skill invalidations are device-scoped catalog events" {
   assert_true(
     notification_msg(Remote("d1"), @protocol.Notification::SkillsChanged)
@@ -422,14 +371,16 @@ test "update download notifications control only the local desktop flow" {
         total_bytes: Some(100),
       }),
     )
-    is Some(UpdateDownloadProgress(downloaded_bytes=42, total_bytes=Some(100))),
+    is Some(
+      SelfUpdate(DownloadProgress(downloaded_bytes=42, total_bytes=Some(100))),
+    ),
   )
   assert_true(
     notification_msg(
       Local,
       @protocol.Notification::UpdateDownloaded({ version: "0.2.2", }),
     )
-    is Some(UpdateDownloaded(version="0.2.2")),
+    is Some(SelfUpdate(Downloaded(version="0.2.2"))),
   )
   assert_true(
     notification_msg(
@@ -438,7 +389,7 @@ test "update download notifications control only the local desktop flow" {
         message: "digest mismatch",
       }),
     )
-    is Some(UpdateFailed(message="digest mismatch")),
+    is Some(SelfUpdate(Failed(message="digest mismatch"))),
   )
   assert_true(
     notification_msg(
@@ -960,14 +911,26 @@ fn start_payload(
   approval~ : @protocol.OpenSeekApproval,
   system_prompt? : String,
   images~ : Array[String] = [],
+  supports_reasoning? : Bool,
+  reasoning_effort? : String,
 ) -> @protocol.StartPayload {
   let session = session.trim().to_owned()
+  let thinking = match reasoning_effort {
+    Some(_) => None
+    None =>
+      match supports_reasoning {
+        Some(true) => Some(reasoning)
+        Some(false) => None
+        None => selected_model.thinking(reasoning)
+      }
+  }
   {
     task,
     images,
     submission_id: Some(submission_id),
     model: Some(selected_model.to_string()),
-    thinking: selected_model.thinking(reasoning),
+    thinking,
+    reasoning_effort,
     approval: Some(approval),
     system_prompt,
     max_steps: parsed_max_steps(max_steps),
@@ -1040,30 +1003,43 @@ async fn refresh_sessions_into(
       return
     }
   }
-  // A failed store is not an empty store. Report the host's cause and keep
-  // the last successful inventory instead of replacing it with missing rows.
+  // A failed store is not an empty store: report the host's cause and preserve
+  // previously loaded rows for failed workspaces while still loading healthy
+  // workspaces so one unreadable project never hides unrelated sessions.
+  let failed_messages : Array[String] = []
+  let failed_workspaces : Array[@common.Uri] = []
+  let mut all_failed_identified = true
   for group in reply.groups {
     if !group.error.is_empty() {
-      scheduler.add(
-        dispatch(
-          SessionsFailed(
-            message="\{group.workspace}: \{group.error}",
-            connection_generation~,
-            request_generation~,
-          ),
-        ),
-      )
-      return
+      failed_messages.push("\{group.workspace}: \{group.error}")
+      match @resource.of_path(channel, group.workspace) {
+        Some(workspace) => failed_workspaces.push(workspace)
+        None => all_failed_identified = false
+      }
     }
   }
-  scheduler.add(
-    dispatch(
-      SessionsLoaded(
-        @transcript.sessions_from_reply(reply, channel),
-        connection_generation~,
-        request_generation~,
+  let items = @transcript.sessions_from_reply(reply, channel)
+  if !failed_messages.is_empty() {
+    let message = failed_messages.join("; ")
+    scheduler.add(
+      dispatch(
+        if all_failed_identified {
+          SessionsPartiallyLoaded(
+            items,
+            failed_workspaces~,
+            message~,
+            connection_generation~,
+            request_generation~,
+          )
+        } else {
+          SessionsFailed(message~, connection_generation~, request_generation~)
+        },
       ),
-    ),
+    )
+    return
+  }
+  scheduler.add(
+    dispatch(SessionsLoaded(items, connection_generation~, request_generation~)),
   )
 }
 
@@ -1477,44 +1453,16 @@ fn approve_openseek(
           dispatch(
             HostActionFailed(
               match locale {
-                SimplifiedChinese =>
-                  "该审批请求所属的任务轮次已结束，无需继续审批。"
-                TraditionalChinese =>
-                  "該審批請求所屬的任務輪次已結束，無需繼續審批。"
-                Japanese =>
-                  "この承認要求のターンは終了しているため、承認は不要です。"
-                English =>
-                  "That approval request is no longer waiting — the turn it belonged to has ended."
-                Spanish =>
-                  "Esta solicitud de aprobación ya no está pendiente: el turno al que pertenecía ha terminado."
+                SimplifiedChinese => "任务轮次已结束，无需审批。"
+                TraditionalChinese => "任務輪次已結束，無需審批。"
+                Japanese => "ターン終了のため承認不要です。"
+                English => "Turn ended; approval no longer needed."
+                Spanish => "El turno terminó; no requiere aprobación."
               },
             ),
           ),
         )
       }
-    })
-    |> ignore
-  })
-}
-
-///|
-/// Request the platform-specific restart action from the page's own host.
-fn apply_update(dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let reply = @interop.bridge_request(
-        Local,
-        @commands.update_apply,
-        @protocol.EmptyPayload::NoPayload,
-      ) catch {
-        error => {
-          scheduler.add(
-            dispatch(UpdateFailed(message=@interop.bridge_error_text(error))),
-          )
-          return
-        }
-      }
-      scheduler.add(dispatch(UpdateRestartReply(reply)))
     })
     |> ignore
   })
@@ -1530,45 +1478,6 @@ fn close_window() -> @cmd.Cmd {
       "close",
       ([] : FixedArray[@js.Value]),
     )
-  })
-}
-
-///|
-/// Ask the host to ensure and open the Codex home's `config.toml` with the
-/// platform opener. Success needs no reply handling; a failure surfaces as
-/// an error toast.
-fn open_codex_config(
-  locale~ : @i18n.Locale = English,
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let _ : @protocol.EmptyReply = @interop.codex_request(
-        channel,
-        @commands.codex_config_open,
-        @protocol.EmptyPayload::NoPayload,
-      ) catch {
-        error => {
-          scheduler.add(
-            dispatch(
-              CodexConfigOpenFailed(
-                (match locale {
-                  SimplifiedChinese => "Codex 配置："
-                  TraditionalChinese => "Codex 配置："
-                  Japanese => "Codex 設定："
-                  English => "Codex config: "
-                  Spanish => "Configuración de Codex: "
-                }) +
-                @interop.bridge_error_text(error),
-              ),
-            ),
-          )
-          return
-        }
-      }
-    })
-    |> ignore
   })
 }
 

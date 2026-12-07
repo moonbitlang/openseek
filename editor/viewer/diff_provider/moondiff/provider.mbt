@@ -416,9 +416,3 @@ fn fragment_document_diff(
   }
   @diff.normalize_and_validate_document_diff(candidate, original, modified)
 }
-
-///|
-pub extend MoonDiffMode with Eq::{equal, not_equal}
-
-///|
-pub extend MoonDiffMode with Debug::{to_repr}

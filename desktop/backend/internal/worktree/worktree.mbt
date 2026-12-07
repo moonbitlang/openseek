@@ -79,13 +79,10 @@ priv struct WorktreeEntry {
   name : String
   checkout : WorktreeCheckout
   base : String
-  // OpenSeek conversations are the members of `sessions`; a Codex-owned
-  // worktree names its one `codex_thread` instead. A valid app-created row
-  // has members or a thread, never both. Neither is tolerated for a registry
-  // edited outside the app; such a row serves nobody and is cleaned up only
-  // by explicit removal.
+  // OpenSeek conversations are the members of `sessions`. An empty list is
+  // tolerated for a legacy or hand-edited registry; such a row serves nobody
+  // and is cleaned up only by explicit removal.
   sessions : Array[String]
-  codex_thread : String?
 }
 
 ///|
@@ -104,21 +101,14 @@ impl ToJson for WorktreeEntry with fn to_json(self) {
   if !self.sessions.is_empty() {
     fields["sessions"] = Json(self.sessions)
   }
-  if self.codex_thread is Some(thread_id) {
-    fields["codex_thread"] = Json(thread_id)
-  }
   Json(fields)
 }
 
 ///|
-/// The durable conversation identity that owns one Desktop worktree. Keeping
-/// the two namespaces distinct prevents a Codex UUID from entering OpenSeek's
-/// session-store, engine-drain, archive, or history checks merely because both
-/// products happen to call their durable identity a conversation id.
+/// The durable conversation identity that owns one Desktop worktree.
 #derive(Debug, Eq)
 enum WorktreeOwner {
   OpenSeekSession(String)
-  CodexThread(String)
 }
 
 ///|
@@ -127,14 +117,9 @@ pub fn WorktreeOwner::openseek(session : String) -> WorktreeOwner {
 }
 
 ///|
-pub fn WorktreeOwner::codex(thread_id : String) -> WorktreeOwner {
-  CodexThread(thread_id.trim().to_owned())
-}
-
-///|
 fn WorktreeOwner::id(self : WorktreeOwner) -> String {
   match self {
-    OpenSeekSession(id) | CodexThread(id) => id
+    OpenSeekSession(id) => id
   }
 }
 
@@ -143,15 +128,6 @@ fn WorktreeOwner::id(self : WorktreeOwner) -> String {
 fn WorktreeOwner::sessions(self : WorktreeOwner) -> Array[String] {
   match self {
     OpenSeekSession(id) => [id]
-    CodexThread(_) => []
-  }
-}
-
-///|
-fn WorktreeOwner::codex_thread(self : WorktreeOwner) -> String? {
-  match self {
-    OpenSeekSession(_) => None
-    CodexThread(id) => Some(id)
   }
 }
 
@@ -162,28 +138,13 @@ fn WorktreeEntry::belongs_to(
 ) -> Bool {
   match owner {
     OpenSeekSession(id) => self.sessions.contains(id)
-    CodexThread(id) => self.codex_thread is Some(matched) && matched == id
   }
 }
 
 ///|
 /// Files, Terminal, and language requests carry the owning conversation id.
-/// The two products store that id in distinct registry fields, but checkout
-/// resolution must recognize either field without merging their lifecycles.
 fn WorktreeEntry::serves_id(self : WorktreeEntry, id : String) -> Bool {
-  self.sessions.contains(id) ||
-  (self.codex_thread is Some(codex_thread) && codex_thread == id)
-}
-
-///|
-/// One Codex thread's Desktop-owned placement. The API uses this snapshot to
-/// annotate app-server thread replies; it never infers ownership from a cwd,
-/// so worktrees created by Codex App or another Git client remain external.
-#derive(Debug, Eq)
-pub struct CodexWorktreeBinding {
-  thread_id : String
-  workspace : String
-  worktree : @protocol.WorktreeInfo
+  self.sessions.contains(id)
 }
 
 ///|
@@ -279,11 +240,7 @@ async fn read_worktrees_unlocked(
     }
     guard fields.get("base") is Some(String(base)) else { continue }
     let sessions = session_members(fields)
-    let codex_thread = owner_field(fields, "codex_thread")
-    // A row cannot be owned by both products. Drop a malformed ambiguous row
-    // instead of letting whichever lookup happens first claim its checkout.
-    guard sessions.is_empty() || codex_thread is None else { continue }
-    entries.push({ name, checkout, base, sessions, codex_thread, })
+    entries.push({ name, checkout, base, sessions, })
   }
   entries
 }
@@ -326,7 +283,6 @@ async fn worktree_infos(
       branch: entry.checkout.branch(),
       base: entry.base,
       sessions: entry.sessions,
-      codex_thread: entry.codex_thread,
       path: path.resource_path(),
       present,
     })
@@ -423,8 +379,6 @@ fn missing_checkout_refusal(name : String) -> String {
 
 ///|
 /// Find this owner's registry row while `worktree_registry_lock` is held.
-/// OpenSeek can start from its durable session store; Codex deliberately scans
-/// only Desktop registries, never app-server or Git path conventions.
 async fn WorktreeOwner::binding_unlocked(
   self : WorktreeOwner,
   workspace? : @pathx.Absolute,
@@ -436,7 +390,6 @@ async fn WorktreeOwner::binding_unlocked(
         Some(workspace) => [workspace]
         None => []
       }
-    (None, CodexThread(_)) => @workspaces.registered()
   }
   for workspace in workspaces {
     for entry in read_worktrees_unlocked(workspace) {
@@ -554,8 +507,8 @@ async fn WorktreeEntry::held_by_another(
 /// A checkout another conversation still works in stays exactly as it is —
 /// this owner keeps its placement there, so unarchiving returns to it — and
 /// goes only with the last conversation that holds it.
-/// The caller must first fence its own backend writer (OpenSeek's slot claim or a
-/// successful Codex `thread/archive`). An owner without a worktree is a no-op.
+/// The caller must first fence its own backend writer (OpenSeek's slot claim).
+/// An owner without a worktree is a no-op.
 ///
 /// `workspace` names the one project whose registry may hold the placement.
 /// A caller that already selected a store passes it: session ids can repeat
@@ -835,7 +788,6 @@ pub async fn add_session_to_new_worktree(
     checkout: Detached(recovery_ref),
     base: source.base,
     sessions: [session],
-    codex_thread: None,
   }
   let lock_reason = "\{entry.lock_prefix()}\{salt}"
   let mut published = false
@@ -1028,30 +980,6 @@ pub async fn list(workspace : @pathx.Absolute) -> @protocol.WorktreesReply {
 }
 
 ///|
-/// Snapshot every worktree explicitly created for a Codex thread. Registry
-/// ownership, rather than a path convention, is authoritative; this is also
-/// why deleted checkouts remain discoverable for an eventual rebuild.
-pub async fn list_codex_worktree_bindings() -> Array[CodexWorktreeBinding] {
-  worktree_registry_lock.acquire()
-  defer worktree_registry_lock.release()
-  let bindings : Array[CodexWorktreeBinding] = []
-  for workspace in @workspaces.registered() {
-    let entries = read_worktrees_unlocked(workspace)
-    let infos = worktree_infos(workspace, entries)
-    for info in infos {
-      if info.codex_thread is Some(thread_id) {
-        bindings.push({
-          thread_id,
-          workspace: workspace.resource_path(),
-          worktree: info,
-        })
-      }
-    }
-  }
-  bindings
-}
-
-///|
 /// The smallest `wt-N` nobody holds: free in the registry, on disk, and as
 /// a retained reference. References survive removal, so the counter moves
 /// past history instead of pairing a reused name with an old checkout.
@@ -1113,12 +1041,9 @@ pub async fn create(
 ) -> @protocol.WorktreeCreateReply {
   let owner_id = owner.id()
   guard @session_store.safe_session_id(owner_id) else {
-    let detail = match owner {
-      OpenSeekSession(_) =>
-        "a worktree binds to a conversation; session id invalid"
-      CodexThread(_) => "a worktree binds to a conversation; thread id invalid"
-    }
-    raise WorktreeError(detail)
+    raise WorktreeError(
+      "a worktree binds to a conversation; session id invalid",
+    )
   }
   let explicit : String? = if name is Some(name) {
     let name = name.trim().to_owned()
@@ -1144,13 +1069,12 @@ pub async fn create(
   // registry row. Older Git accepts add but rejects list -z during the final
   // unlock, otherwise leaving a published, provisioning-locked checkout.
   ignore(worktree_listing(dir))
-  if owner is OpenSeekSession(session) {
-    @session_store.ensure_not_archived(session)
-    // The claim is taken under this same lifecycle lock, so the operation
-    // that holds it either has not started or is not finished.
-    guard !(host.session_is_moving)(session) else {
-      raise WorktreeError("this conversation is being archived or deleted")
-    }
+  let OpenSeekSession(session) = owner
+  @session_store.ensure_not_archived(session)
+  // The claim is taken under this same lifecycle lock, so the operation
+  // that holds it either has not started or is not finished.
+  guard !(host.session_is_moving)(session) else {
+    raise WorktreeError("this conversation is being archived or deleted")
   }
   // Snapshot this workspace's setting once for the lifecycle operation. A
   // concurrent page edit applies to the next create or repair instead of
@@ -1198,32 +1122,28 @@ pub async fn create(
     return { name: entry.name, worktrees: infos, }
   }
   // OpenSeek owns its session store and in-flight engine slots, so it can
-  // prove that placement is chosen before any durable history. Codex owns its
-  // thread store in app-server; its thread already exists here, and the caller
-  // chooses placement before the first `turn/start` instead.
-  if owner is OpenSeekSession(session) {
-    if (host.session_is_live)(session) {
-      raise WorktreeError(
-        "this conversation is already starting; a worktree binds before its first prompt",
-      )
+  // prove that placement is chosen before any durable history.
+  if (host.session_is_live)(session) {
+    raise WorktreeError(
+      "this conversation is already starting; a worktree binds before its first prompt",
+    )
+  }
+  let global_record : @pathx.Absolute? = @workspaces.global_store_root().map(root => {
+    root.join("sessions").join(session)
+  })
+  let has_history = if @session_store.workspace_of(session) is Some(_) {
+    true
+  } else if global_record is Some(record) {
+    @fsx.is_dir(record.to_path()) catch {
+      _ => false
     }
-    let global_record : @pathx.Absolute? = @workspaces.global_store_root().map(root => {
-      root.join("sessions").join(session)
-    })
-    let has_history = if @session_store.workspace_of(session) is Some(_) {
-      true
-    } else if global_record is Some(record) {
-      @fsx.is_dir(record.to_path()) catch {
-        _ => false
-      }
-    } else {
-      false
-    }
-    if has_history {
-      raise WorktreeError(
-        "this conversation already has history; a worktree binds a new one",
-      )
-    }
+  } else {
+    false
+  }
+  if has_history {
+    raise WorktreeError(
+      "this conversation already has history; a worktree binds a new one",
+    )
   }
   for path in @workspaces.registered() {
     guard path.0 != dir.to_string() else { continue }
@@ -1268,7 +1188,6 @@ pub async fn create(
     checkout: Detached(recovery_ref),
     base,
     sessions: owner.sessions(),
-    codex_thread: owner.codex_thread(),
   }
   let lock_reason = "\{entry.lock_prefix()}\{salt}"
   let mut infos : Array[@protocol.WorktreeInfo] = []
@@ -1454,11 +1373,6 @@ pub async fn remove(
   guard entry is Some(entry) else {
     raise WorktreeError("no worktree named \{name} in this workspace")
   }
-  if entry.codex_thread is Some(_) {
-    raise WorktreeError(
-      "this worktree belongs to a Codex task; archive that task before removing its checkout",
-    )
-  }
   (host.drain_sessions)(entry.sessions)
   // Serialize saving and removal with archive and repair.
   worktree_registry_lock.acquire()
@@ -1515,6 +1429,7 @@ async fn worktree_test_root(prefix : String) -> @pathx.Absolute {
 ///|
 /// Tests that redirect HOME or USERPROFILE share the process environment,
 /// so they run one at a time.
+#cfg(not(platform="windows"))
 let worktree_env_test_lock : @async.Mutex = Mutex()
 
 ///|
@@ -1573,17 +1488,9 @@ async test "worktree registry decode drops malformed entries" {
     "worktrees": [
       { "name": "ok", "branch": "openseek/ok", "base": "abc", "session": "s1" },
       {
-        "name": "codex",
-        "branch": "openseek/codex",
+        "name": "legacy-unowned",
+        "branch": "openseek/legacy-unowned",
         "base": "def",
-        "codex_thread": "thread-1",
-      },
-      {
-        "name": "ambiguous",
-        "branch": "openseek/ambiguous",
-        "base": "ghi",
-        "session": "s2",
-        "codex_thread": "thread-2",
       },
       {
         "name": "blank",
@@ -1618,14 +1525,11 @@ async test "worktree registry decode drops malformed entries" {
   assert_eq(entries[0].checkout, Branch("openseek/ok"))
   assert_eq(entries[0].base, "abc")
   assert_eq(entries[0].sessions, ["s1"])
-  assert_eq(entries[0].codex_thread, None)
-  assert_eq(entries[1].name, "codex")
+  assert_eq(entries[1].name, "legacy-unowned")
   assert_eq(entries[1].sessions, [])
-  assert_eq(entries[1].codex_thread, Some("thread-1"))
   // A blank session self-heals to unbound rather than a phantom id.
   assert_eq(entries[2].name, "blank")
   assert_eq(entries[2].sessions, [])
-  assert_true(entries[2].codex_thread is None)
   assert_eq(
     entries[3].checkout,
     Detached("\{WorktreeRecoveryPrefix}detached-\{"a".repeat(32)}"),
@@ -1643,7 +1547,6 @@ async test "failed worktree registry staging preserves every live row" {
     checkout: Branch("openseek/retained"),
     base: "abc",
     sessions: ["other-session"],
-    codex_thread: None,
   }
   write_worktrees(root, [retained])
   // A store that refuses new files makes the staging write fail before
@@ -1849,20 +1752,15 @@ async test "worktree names are host-generated and skip surviving references" {
   // branches is history too: the counter moves past it instead of pairing
   // the directory with a lookalike salted branch.
   ignore(@gitx.run(repo, ["branch", "openseek/wt-4"]))
-  // Codex uses the same registry, name allocator, and idempotency contract,
-  // but its owner remains in a distinct field from OpenSeek sessions.
-  let codex = create(host, repo, WorktreeOwner::codex("thread-1"), _ => ())
-  assert_eq(codex.name, "wt-5")
-  let codex_replay = create(host, repo, WorktreeOwner::codex("thread-1"), _ => {
-    ()
-  })
-  assert_eq(codex_replay.name, "wt-5")
-  guard codex_replay.worktrees.iter().find_first(info => info.name == "wt-5")
-    is Some(codex_info) else {
-    fail("expected Codex-owned worktree row")
+  let next = create(host, repo, WorktreeOwner::openseek("s-5"), _ => ())
+  assert_eq(next.name, "wt-5")
+  let replay = create(host, repo, WorktreeOwner::openseek("s-5"), _ => ())
+  assert_eq(replay.name, "wt-5")
+  guard replay.worktrees.iter().find_first(info => info.name == "wt-5")
+    is Some(info) else {
+    fail("expected worktree row")
   }
-  assert_eq(codex_info.sessions, [])
-  assert_eq(codex_info.codex_thread, Some("thread-1"))
+  assert_eq(info.sessions, ["s-5"])
 }
 
 ///|
@@ -1895,21 +1793,6 @@ async test "worktree remove prunes an externally deleted checkout" {
     ),
   )
 }
-
-///|
-pub extend CodexWorktreeBinding with Debug::{to_repr}
-
-///|
-pub extend CodexWorktreeBinding with Eq::{equal, not_equal}
-
-///|
-pub extend WorktreeError with Debug::{to_repr}
-
-///|
-pub extend WorktreeOwner with Debug::{to_repr}
-
-///|
-pub extend WorktreeOwner with Eq::{equal, not_equal}
 
 ///|
 /// Mark the platform-gated import alias as used: this binding is `_`-prefixed

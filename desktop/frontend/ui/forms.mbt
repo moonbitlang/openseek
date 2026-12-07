@@ -1,4 +1,11 @@
 ///|
+/// Visual track and thumb for any `role="switch"` button whose outer element
+/// carries `aria-checked` (e.g. a labeled toolbar toggle or `switch_control`).
+pub fn switch_track() -> @html.Html {
+  @html.span(class="switch-control-track", "")
+}
+
+///|
 /// A controlled switch; the caller supplies its state and handles activation.
 pub fn switch_control(
   enabled~ : Bool,
@@ -17,7 +24,7 @@ pub fn switch_control(
       .role("switch")
       .aria_label(label)
       .aria_checked(enabled.to_string()),
-    @html.span(class="switch-control-track", ""),
+    switch_track(),
   )
 }
 
@@ -63,27 +70,37 @@ pub fn form_row(
 }
 
 ///|
-/// A titled section whose content shares a card surface.
-pub fn form_section(
-  icon_image : () -> @html.Html,
+pub fn[C : @html.IsChildren] form_section(
+  icon? : () -> @html.Html,
   title : String,
-  rows : Array[@html.Html],
+  rows : C,
   actions~ : Array[@html.Html] = [],
+  card~ : Bool = false,
 ) -> @html.Html {
   @html.section(
     class="form-section",
     attrs=@html.Attrs::build().aria_label(title),
     [
-      @html.div(class="form-section-header", [
-        @icons.icon(icon_image),
-        @html.h2(title),
-        if actions.is_empty() {
-          @html.nothing
+      @html.div(
+        class="form-section-header",
+        [
+          ..icon.map_or([], image => [@icons.icon(image)]),
+          @html.h2(title),
+          if actions.is_empty() {
+            @html.nothing
+          } else {
+            @html.div(class="form-section-actions", actions)
+          },
+        ],
+      ),
+      @html.div(
+        class=if card {
+          "form-section-body form-section-card card-surface"
         } else {
-          @html.div(class="form-section-actions", actions)
+          "form-section-body"
         },
-      ]),
-      @html.div(class="form-section-body card-surface", rows),
+        rows,
+      ),
     ],
   )
 }

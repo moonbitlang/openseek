@@ -40,7 +40,7 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, RelayUnreachable(detail)) =>
       "无法连接中继服务：\{detail}"
     (TraditionalChinese, RelayUnreachable(detail)) =>
-      "無法連線至轉送服務：\{detail}"
+      "無法連線至中繼服務：\{detail}"
     (Japanese, RelayUnreachable(detail)) =>
       "リレーに接続できません：\{detail}"
     (English, RelayHttp(status)) => "the relay answered HTTP \{status}"
@@ -48,7 +48,7 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, RelayHttp(status)) =>
       "中继服务返回 HTTP \{status}"
     (TraditionalChinese, RelayHttp(status)) =>
-      "轉送服務回傳 HTTP \{status}"
+      "中繼服務回傳 HTTP \{status}"
     (Japanese, RelayHttp(status)) =>
       "リレーが HTTP \{status} を返しました"
     (English, DeviceListHttp(status)) =>

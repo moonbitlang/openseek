@@ -5,6 +5,7 @@
 /// A live completion token at the end of a composer draft. The marker is `/`
 /// for a whole-draft command or one of the inline markers accepted by the
 /// caller. The text before an inline token is retained verbatim for insertion.
+#derive(Eq)
 priv struct Trigger {
   marker : String
   query : String

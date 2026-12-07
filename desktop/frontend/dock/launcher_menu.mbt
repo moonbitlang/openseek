@@ -7,7 +7,7 @@ priv struct LauncherMenu {
 }
 
 ///|
-/// Like select_control, open in the browser's top layer after rendering.
+/// Like ui/select, open in the browser's top layer after rendering.
 /// CSS anchors handle fitting around the trigger; no panel-width arithmetic
 /// or application-owned geometry is needed.
 fn LauncherMenu::toggle(self : LauncherMenu) -> @cmd.Cmd {

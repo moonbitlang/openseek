@@ -50,6 +50,33 @@ pub fn parse(line : Json) -> Event? {
   guard line is Object(fields) else { return None }
   guard text(fields, "event") is Some(name) else { return None }
   match name {
+    "question_snapshot" => {
+      guard fields.get("snapshot") is Some(value) else { return None }
+      Some(QuestionSnapshot(@json.from_json(value) catch { _ => return None }))
+    }
+    "question_resolved" => {
+      guard fields.get("answer") is Some(value) else { return None }
+      let input : QuestionInput? = match fields.get("input") {
+        Some(Null) => None
+        Some(value) => Some(@json.from_json(value) catch { _ => return None })
+        None => return None
+      }
+      Some(
+        QuestionResolved(
+          @json.from_json(value) catch {
+            _ => return None
+          },
+          input~,
+        ),
+      )
+    }
+    "question_answer_rejected" => {
+      guard fields.get("id") is Some(String(id)) &&
+        fields.get("error") is Some(String(error)) else {
+        return None
+      }
+      Some(QuestionAnswerRejected(id~, error~))
+    }
     "job_changed" => {
       let kind : JobEventKind = match fields.get("kind") {
         Some(value) => @json.from_json(value) catch { _ => return None }

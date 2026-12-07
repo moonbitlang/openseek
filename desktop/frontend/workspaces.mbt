@@ -207,27 +207,39 @@ test "the new-chat project menu changes only to a registered project" {
     projects: [current, other],
     active_project: Some(current),
   })
-  let (_, opened) = update(dispatch, ToggleSelectMenu(ProjectMenu), base)
-  assert_true(opened.select_menu == Some(ProjectMenu))
+  let (_, opened) = update(
+    dispatch,
+    ToggleSelectMenu(ProjectMenu(query="")),
+    base,
+  )
+  assert_true(opened.select_menu == Some(ProjectMenu(query="")))
   let (_, filtered) = update(dispatch, ProjectMenuQueryChanged("oth"), opened)
-  assert_eq(filtered.project_menu_query, "oth")
+  assert_eq(filtered.project_menu_query(), "oth")
 
   // Picking the already-current row dismisses and clears the filter without
   // changing the draft's project. Browser coverage observes the effect queue
   // as well, proving that this branch does not rotate the session.
   let (_, same) = update(dispatch, ProjectMenuProjectChosen(current), filtered)
   assert_true(same.select_menu is None)
-  assert_eq(same.project_menu_query, "")
+  assert_eq(same.project_menu_query(), "")
   assert_eq(same.active_session, base.active_session)
   assert_eq(same.dev().active_project, Some(current))
 
-  let (_, reopened) = update(dispatch, ToggleSelectMenu(ProjectMenu), same)
+  let (_, reopened) = update(
+    dispatch,
+    ToggleSelectMenu(ProjectMenu(query="")),
+    same,
+  )
   let (_, chosen) = update(dispatch, ProjectMenuProjectChosen(other), reopened)
   assert_true(chosen.select_menu is None)
   assert_eq(chosen.dev().active_project, Some(other))
 
   // A row removed after the menu opened cannot be selected from the stale DOM.
-  let (_, stale_open) = update(dispatch, ToggleSelectMenu(ProjectMenu), base)
+  let (_, stale_open) = update(
+    dispatch,
+    ToggleSelectMenu(ProjectMenu(query="")),
+    base,
+  )
   let removed = stale_open.with_dev(dev => { ..dev, projects: [current], })
   let (_, ignored) = update(dispatch, ProjectMenuProjectChosen(other), removed)
   assert_true(ignored.select_menu is None)
@@ -236,7 +248,11 @@ test "the new-chat project menu changes only to a registered project" {
 
   // If a registry refresh removes the active project without a session
   // identity change, the root invariant still retires the now-hidden menu.
-  let (_, current_open) = update(dispatch, ToggleSelectMenu(ProjectMenu), base)
+  let (_, current_open) = update(
+    dispatch,
+    ToggleSelectMenu(ProjectMenu(query="")),
+    base,
+  )
   let detached = current_open.with_dev(dev => { ..dev, projects: [other], })
   let (_, reconciled) = update(
     dispatch,
@@ -244,7 +260,7 @@ test "the new-chat project menu changes only to a registered project" {
     detached,
   )
   assert_true(reconciled.select_menu is None)
-  assert_eq(reconciled.project_menu_query, "")
+  assert_eq(reconciled.project_menu_query(), "")
 }
 
 ///|
@@ -616,15 +632,7 @@ test "opening a stored session joins its project and loaded worktree" {
   let bound = model.with_dev(dev => {
     dev.with_worktrees(
       workspace,
-      [
-        {
-          name: "feature",
-          sessions: ["desktop-w"],
-          codex_thread: None,
-          path: None,
-          present: true,
-        },
-      ],
+      [{ name: "feature", sessions: ["desktop-w"], path: None, present: true, }],
       generation=1,
     )
   })
@@ -937,173 +945,6 @@ test "a confirmed add keeps the raw host path for reply correlation" {
     resolved,
   )
   assert_eq(focused.dev().active_project, Some(picked))
-}
-
-///|
-test "a Codex project add preserves its draft in either reply order" {
-  let dispatch = test_dispatch()
-  let channel = @interop.ChannelId::Local
-  let picked = channel.test_resource("/home/u/proj")
-  for detach_previous in [false, true] {
-    for broadcast_first in [false, true] {
-      let (_, started) = update(
-        dispatch,
-        Codex(channel~, @codex.Msg::start_draft("codex-add-project", "")),
-        { ..test_model(), screen: Codex, default_agent: CodexAgent, },
-      )
-      for
-        initial_dialog in [
-          None,
-          Some(Settings(General)),
-          Some(Skills),
-          Some(Schedules),
-        ] {
-        let (_, confirmed) = adopt_picked_directory(
-          dispatch,
-          channel,
-          picked.path,
-          { ..started, management_dialog: initial_dialog, },
-        )
-        let (_, repeated) = adopt_picked_directory(
-          dispatch,
-          channel,
-          picked.path,
-          { ..started, management_dialog: initial_dialog, },
-        )
-        assert_true(confirmed.codex_project_adoption_pending())
-        assert_true(repeated.codex_project_adoption_pending())
-        assert_true(confirmed.codex == repeated.codex)
-        assert_true(confirmed.management_dialog == initial_dialog)
-        if initial_dialog is None {
-          assert_true(confirmed.codex_model_chip().disabled)
-          let switch_agent = ModelPicked("openseek:deepseek-v4-pro", draft={
-            task: "Keep this draft",
-            mentions: [],
-            images: [],
-          })
-          let (_, unchanged) = update(dispatch, switch_agent, confirmed)
-          let (_, repeated) = update(dispatch, switch_agent, confirmed)
-          assert_true(unchanged.screen is Codex && repeated.screen is Codex)
-          assert_true(unchanged.codex == confirmed.codex)
-          assert_true(repeated.codex == confirmed.codex)
-          assert_true(unchanged.codex_project_adoption_pending())
-        }
-        for
-          management_dialog in [
-            None,
-            Some(Settings(General)),
-            Some(Skills),
-            Some(Schedules),
-          ] {
-          let confirmed = { ..confirmed, management_dialog, }
-          for
-            action in [
-              @codex.Msg::login(),
-              @codex.Msg::logout(),
-              @codex.Msg::cancel_login(),
-            ] {
-            let (_, blocked) = update(
-              dispatch,
-              Codex(channel~, action),
-              confirmed,
-            )
-            let (_, repeated) = update(
-              dispatch,
-              Codex(channel~, action),
-              confirmed,
-            )
-            assert_true(blocked.codex == confirmed.codex)
-            assert_true(repeated.codex == confirmed.codex)
-          }
-          let paths = if detach_previous {
-            [picked]
-          } else {
-            [channel.test_project(), picked]
-          }
-          let reply = ProjectAddCommitted(added=picked.path, paths~)
-          let broadcast = ProjectsChanged(paths, chat_root=None)
-          let (_, first) = update_dev(
-            dispatch,
-            if broadcast_first {
-              broadcast
-            } else {
-              reply
-            },
-            confirmed,
-          )
-          let (_, focused) = update_dev(
-            dispatch,
-            if broadcast_first {
-              reply
-            } else {
-              broadcast
-            },
-            first,
-          )
-          if detach_previous {
-            assert_true(focused.conversation_selection() is None)
-          }
-          assert_true(focused.management_dialog == management_dialog)
-          assert_eq(focused.codex.active_id(), Some("codex-add-project"))
-          assert_eq(focused.codex.new_thread_cwd(), picked.path)
-          assert_eq(focused.dev().active_project, Some(picked))
-          assert_true(focused.pending_project_adoption is None)
-        }
-      }
-    }
-  }
-}
-
-///|
-test "OpenSeek selection supersedes retained Codex project ownership" {
-  let dispatch = test_dispatch()
-  let channel = @interop.ChannelId::Local
-  let picked = channel.test_resource("/other")
-  let (_, started) = update(
-    dispatch,
-    Codex(channel~, @codex.Msg::start_draft("hidden-codex", "/workspace")),
-    { ..test_model(), screen: Codex, },
-  )
-  assert_false(started.can_pick_project(channel))
-  for
-    management_dialog in [
-      None,
-      Some(Settings(General)),
-      Some(Skills),
-      Some(Schedules),
-    ] {
-    let selected = { ..started, screen: Chat, management_dialog, }
-    assert_true(selected.can_pick_project(channel))
-    let (_, focused) = focus_added_project(
-      dispatch,
-      channel,
-      picked,
-      Some("hidden-codex"),
-      selected,
-    )
-    let (_, repeated) = focus_added_project(
-      dispatch,
-      channel,
-      picked,
-      Some("hidden-codex"),
-      selected,
-    )
-    assert_true(focused.screen == selected.screen)
-    assert_eq(focused.dev().active_project, selected.dev().active_project)
-    assert_true(focused.codex == selected.codex)
-    assert_true(repeated.codex == focused.codex)
-    assert_eq(repeated.dev().active_project, focused.dev().active_project)
-    let (_, confirmed) = adopt_picked_directory(
-      dispatch,
-      channel,
-      picked.path,
-      selected,
-    )
-    assert_true(
-      confirmed.pending_project_adoption is Some({ codex_draft: None, .. }),
-    )
-    assert_false(confirmed.codex_project_adoption_pending())
-  }
 }
 
 ///|
@@ -1448,24 +1289,12 @@ fn is_chat_workspace(
 }
 
 ///|
-fn Model::can_pick_project(self : Model, channel : @interop.ChannelId) -> Bool {
-  channel != self.focused ||
-  !self.codex_work_selected() ||
-  self.codex.can_add_project()
-}
-
-///|
 fn adopt_picked_directory(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   path : String,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  guard model.can_pick_project(channel) else {
-    return model.notify_error(
-      dispatch, "Finish or leave the current Codex draft before adding a project.",
-    )
-  }
   guard @resource.of_path(channel, path) is Some(picked) else {
     return model.notify_error(
       dispatch, "The selected folder returned an invalid path.",
@@ -1484,13 +1313,6 @@ fn adopt_picked_directory(
         picked,
         known: dev.projects.copy(),
         resolved: None,
-        codex_draft: if channel == model.focused &&
-          model.codex_work_selected() &&
-          model.codex.composing_draft() {
-          model.codex.active_id()
-        } else {
-          None
-        },
       }),
     },
   )

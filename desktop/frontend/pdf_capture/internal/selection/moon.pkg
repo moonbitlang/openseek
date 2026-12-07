@@ -1,5 +1,4 @@
 import {
   "openseek_desktop/protocol",
-  "moonbitlang/core/debug",
   "moonbitlang/core/math",
 }

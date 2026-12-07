@@ -9,7 +9,7 @@ pub fn localized_menu(language : String) -> @proton.MenuBar {
         label=match language {
           "zh-Hans" => "隐藏 MoonBit 365"
           "zh-Hant" => "隱藏 MoonBit 365"
-          "ja" => "MoonBit 365 を隠す"
+          "ja" => "MoonBit 365 を非表示"
           "es" => "Ocultar MoonBit 365"
           _ => "Hide MoonBit 365"
         },
@@ -19,7 +19,7 @@ pub fn localized_menu(language : String) -> @proton.MenuBar {
         label=match language {
           "zh-Hans" => "隐藏其他应用"
           "zh-Hant" => "隱藏其他應用程式"
-          "ja" => "ほかを隠す"
+          "ja" => "ほかを非表示"
           "es" => "Ocultar otros"
           _ => "Hide Others"
         },
@@ -165,7 +165,7 @@ pub fn localized_menu(language : String) -> @proton.MenuBar {
           label=match language {
             "zh-Hans" => "缩放"
             "zh-Hant" => "縮放"
-            "ja" => "ズーム"
+            "ja" => "拡大/縮小"
             "es" => "Zoom"
             _ => "Zoom"
           },

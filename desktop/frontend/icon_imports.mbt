@@ -5,12 +5,9 @@
 using @icons {
   icon,
   icon_chat_export,
-  icon_extensions,
   icon_folder,
-  icon_key,
   icon_layout_sidebar_left,
   icon_layout_sidebar_right,
   icon_link_external,
-  icon_sync,
   icon_terminal,
 }

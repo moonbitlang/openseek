@@ -16,9 +16,6 @@ pub enum Model {
 }
 
 ///|
-pub extend Model with Eq::{equal, not_equal}
-
-///|
 /// The operating system an artifact installs on; the view marks each row
 /// with its logo.
 #derive(Eq, Debug)
@@ -28,12 +25,6 @@ pub(all) enum Os {
   Linux
   Android
 }
-
-///|
-pub extend Os with Eq::{equal, not_equal}
-
-///|
-pub extend Os with Debug::{to_repr}
 
 ///|
 /// Whether an app installed here can be added as a device. The Android app
@@ -51,9 +42,6 @@ pub struct Target {
   url : String
   size : Int64?
 }
-
-///|
-pub extend Target with Eq::{equal, not_equal}
 
 ///|
 /// The reply to the `fetch` command the caller passes to `load` and `open`:

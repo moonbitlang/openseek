@@ -74,8 +74,28 @@ pub struct ServerEntry {
 }
 
 ///|
+/// What calling one MCP tool came to.
+pub struct CallOutput {
+  content : String
+  images : Array[@protocol.Image]
+  is_error : Bool
+  data : Json?
+}
+
+///|
+/// Construct a tool call output.
+pub fn CallOutput::CallOutput(
+  content : String,
+  images~ : Array[@protocol.Image] = [],
+  is_error~ : Bool = false,
+  data? : Json,
+) -> CallOutput {
+  { content, images, is_error, data, }
+}
+
+///|
 /// One configured server and the task that connects it in the background (see
-/// `Server::new`), whose result is what connecting came to. It has no task until a
+/// `Server::Server`), whose result is what connecting came to. It has no task until a
 /// script first reaches it.
 struct Server {
   config : @config.McpServer
@@ -94,16 +114,16 @@ pub fn Server::config(self : Server) -> @config.McpServer {
 }
 
 ///|
-/// `config`, to connect in a task of its own on `scope`'s group once a script
+/// `config`, to connect in a task of its own on `group` once a script
 /// first reaches it (see `settle` and `Server::call`); nothing connects here.
 /// A server that never settles (a stuck headers helper, say) holds back only
 /// its own task, which ends with the group. A failure the task returns is also
 /// reported as the event it always was. The connection's reader/writer tasks
-/// run on `scope`'s group and live until it ends. `on_change` runs each time
+/// run on `group` and live until it ends. `on_change` runs each time
 /// what `try_wait` reads may have changed — the server started connecting or
 /// settled, or its connection closed — and must not block.
-pub fn Server::new(
-  scope : @agent_runtime.AgentTaskScope,
+pub fn Server::Server(
+  group : @async.TaskGroup,
   config : @config.McpServer,
   client_name~ : String,
   client_version~ : String,
@@ -113,17 +133,15 @@ pub fn Server::new(
 ) -> Server {
   {
     config,
-    group: scope.group(),
+    group,
     on_change,
     credential: Ok(None),
     checking: None,
     connecting: None,
     connect: credential => {
-      scope
-      .group()
-      .spawn(no_wait=true, () => {
+      group.spawn(no_wait=true, () => {
         let entry = connect_server(
-          scope,
+          group,
           config,
           credential,
           client_name~,
@@ -266,14 +284,14 @@ pub async fn Server::call(
   tool : String,
   arguments : Json,
   wait_ms~ : Int32 = ConnectWaitMs,
-) -> @agent_tool.ToolAction {
+) -> CallOutput {
   let started = @async.now()
   guard self.wait(timeout_ms=wait_ms) is Some(entry) else {
     let (message, _) = cap_serialized(
       "MCP server `\{self.config.name()}` is still connecting after \{wait_ms / 1000}s; try again later",
       MaxToolOutputChars,
     )
-    @agent_tool.respond(message, is_error=true)
+    return CallOutput(message, is_error=true)
   }
   let waited = (@async.now() - started).to_int()
   entry.call(tool, arguments, timeout_ms=CallTimeoutMs - waited)
@@ -289,7 +307,7 @@ pub async fn ServerEntry::call(
   tool : String,
   arguments : Json,
   timeout_ms~ : Int32 = CallTimeoutMs,
-) -> @agent_tool.ToolAction {
+) -> CallOutput {
   let server = self.server.name()
   match self.connection {
     Live(client) if self.tools.iter().any(offered => offered.name == tool) =>
@@ -299,19 +317,16 @@ pub async fn ServerEntry::call(
         "MCP server `\{server}` has no tool `\{tool}`; find its tools with `@mcp.search(server=\{Json(server).stringify()})`",
         MaxToolOutputChars,
       )
-      @agent_tool.respond(message, is_error=true)
+      CallOutput(message, is_error=true)
     }
     NoTools =>
-      @agent_tool.respond(
-        "MCP server `\{server}` offers no tools",
-        is_error=true,
-      )
+      CallOutput("MCP server `\{server}` offers no tools", is_error=true)
     Failed(error) => {
       let (message, _) = cap_serialized(
         "MCP server `\{server}` is unavailable: \{error}",
         MaxToolOutputChars,
       )
-      @agent_tool.respond(message, is_error=true)
+      CallOutput(message, is_error=true)
     }
   }
 }
@@ -346,13 +361,12 @@ pub fn catalog_items(servers : Array[Server]) -> Array[Json] {
       Some(_) => None
     }
     match error {
-      Some(error) =>
-        fields["error"] = Json(cut(error, MaxServerTextChars, marked=true))
+      Some(error) => fields["error"] = Json(cut(error, MaxServerTextChars))
       None =>
         if settled is Some({ instructions: Some(instructions), .. }) &&
           !instructions.is_blank() {
           fields["instructions"] = Json(
-            cut(instructions.trim().to_owned(), MaxServerTextChars, marked=true),
+            cut(instructions.trim().to_owned(), MaxServerTextChars),
           )
         }
     }
@@ -361,9 +375,7 @@ pub fn catalog_items(servers : Array[Server]) -> Array[Json] {
     for tool in entry.tools {
       let record : Map[String, Json] = {
         "name": Json(tool.name),
-        "description": Json(
-          cut(tool.description, MaxDescriptionChars, marked=true),
-        ),
+        "description": Json(cut(tool.description, MaxDescriptionChars)),
         "input_schema": if tool.input_schema is Object(_) &&
           tool.input_schema.stringify().length() <= MaxSchemaChars {
           tool.input_schema
@@ -382,11 +394,11 @@ pub fn catalog_items(servers : Array[Server]) -> Array[Json] {
 }
 
 ///|
-/// `text` cut to `limit` whole characters, ending in `…` when `marked` and
-/// anything was dropped.
-fn cut(text : String, limit : Int32, marked~ : Bool) -> String {
+/// `text` cut to `limit` whole characters, ending in `…` when anything was
+/// dropped.
+fn cut(text : String, limit : Int32) -> String {
   let (kept, truncated) = cap_chars(text, limit)
-  if truncated && marked {
+  if truncated {
     "\{kept}…"
   } else {
     kept
@@ -401,7 +413,7 @@ fn cut(text : String, limit : Int32, marked~ : Bool) -> String {
 /// for it.
 /// Cancellation propagates.
 async fn connect_server(
-  scope : @agent_runtime.AgentTaskScope,
+  group : @async.TaskGroup,
   server : @config.McpServer,
   credential : Result[String?, Error],
   client_name~ : String,
@@ -424,7 +436,7 @@ async fn connect_server(
       // tree the built-in tools do.
       Stdio(command~, args~, env~, ..) => {
         let connection = @stdio.connect(
-          scope.group(),
+          group,
           command~,
           args~,
           env~,
@@ -442,7 +454,7 @@ async fn connect_server(
           resolved[name.to_lower()] = value
         }
         if headers_helper is Some(helper) {
-          for name, value in @headers_helper.run(helper, cwd?=workspace_root) {
+          for name, value in run_headers_helper(helper, cwd?=workspace_root) {
             resolved[name.to_lower()] = value
           }
         }
@@ -456,7 +468,7 @@ async fn connect_server(
           resolved["authorization"] = "Bearer \{token}"
         }
         let connection = @streamhttp.connect(
-          scope.group(),
+          group,
           url~,
           headers=resolved,
           client_name~,
@@ -523,18 +535,18 @@ pub async fn discover(
 }
 
 ///|
-/// Proxy a tool call to the MCP server and map the result into a tool action:
-/// the rendered text as content, image content as image input (the same way
-/// `image` returns it), and any `structuredContent` as data.
+/// Proxy a tool call to the MCP server and map the result into a `CallOutput`:
+/// the rendered text as content, image content as images, and any
+/// `structuredContent` as data.
 /// A JSON-RPC / transport failure, and a call the server does not answer
-/// within `timeout_ms`, becomes an error response; a tool-level failure is
+/// within `timeout_ms`, becomes an error result; a tool-level failure is
 /// surfaced via `is_error`.
 pub async fn call_tool(
   client : @mcp.McpClient,
   tool : String,
   args : Json,
   timeout_ms~ : Int32 = CallTimeoutMs,
-) -> @agent_tool.ToolAction {
+) -> CallOutput {
   let outcome = @async.with_timeout_opt(timeout_ms, () => {
     client.call_tool(name=tool, arguments=args)
   }) catch {
@@ -546,7 +558,7 @@ pub async fn call_tool(
         "MCP tool `\{tool}` call failed: \{error}",
         MaxToolOutputChars,
       )
-      return @agent_tool.respond(message, is_error=true)
+      return CallOutput(message, is_error=true)
     }
   }
   guard outcome is Some(result) else {
@@ -554,7 +566,7 @@ pub async fn call_tool(
       "MCP tool `\{tool}` timed out after \{timeout_ms / 1000}s",
       MaxToolOutputChars,
     )
-    return @agent_tool.respond(message, is_error=true)
+    return CallOutput(message, is_error=true)
   }
   // Render the server's content blocks as text and images. Structured output
   // travels separately as `data` when it fits whole beside the text.
@@ -569,13 +581,7 @@ pub async fn call_tool(
     Json(text).stringify().length() + value.stringify().length() <=
     MaxToolOutputChars
   })
-  @agent_tool.respond(
-    text,
-    images=rendered.images,
-    is_error=result.is_error,
-    brief=@agent_tool.brief_line(text),
-    data?,
-  )
+  CallOutput(text, images=rendered.images, is_error=result.is_error, data?)
 }
 
 ///|

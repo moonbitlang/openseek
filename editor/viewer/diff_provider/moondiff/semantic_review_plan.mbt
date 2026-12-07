@@ -458,39 +458,3 @@ pub fn compute_sectioned_semantic_review_plan(
     }
   }
 }
-
-///|
-pub extend SemanticReviewStatus with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticReviewStatus with Debug::{to_repr}
-
-///|
-pub extend SemanticReviewSourceRange with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticReviewSourceRange with Debug::{to_repr}
-
-///|
-pub extend SemanticReviewSectionKind with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticReviewSectionKind with Debug::{to_repr}
-
-///|
-pub extend SemanticReviewDiff with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticReviewDiff with Debug::{to_repr}
-
-///|
-pub extend SemanticReviewSection with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticReviewSection with Debug::{to_repr}
-
-///|
-pub extend SectionedSemanticReviewPlan with Eq::{equal, not_equal}
-
-///|
-pub extend SectionedSemanticReviewPlan with Debug::{to_repr}

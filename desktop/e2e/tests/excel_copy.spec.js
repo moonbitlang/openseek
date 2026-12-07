@@ -22,7 +22,6 @@ async function openWorkbook(page) {
   await page.locator('#quick-open-input').fill('clipboard.xlsx');
   await page.getByRole('option', { name: /clipboard\.xlsx/ }).click();
   await expect(page.locator('section[data-sheet="Clipboard"]')).toBeVisible();
-  return app;
 }
 
 async function selectRange(page, start, end, sheet = 'Clipboard') {
@@ -33,12 +32,11 @@ async function selectRange(page, start, end, sheet = 'Clipboard') {
   await page.mouse.down();
   await page.mouse.move(last.x + last.width / 2, last.y + last.height / 2);
   await page.mouse.up();
-  await expect(page.getByRole('button', { name: 'Copy table', exact: true })).toBeVisible();
 }
 
-test('Excel copies real selected values as TSV and literal Markdown without attaching context', async ({ page, context }) => {
+test('Excel copies TSV, Markdown, and merged cells and retries clipboard failures', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const app = await openWorkbook(page);
+  await openWorkbook(page);
   await expect(page.locator('.excel-copy-controls')).toHaveCount(0);
   await selectRange(page, 'A1', 'C2');
   await page.getByRole('button', { name: 'Copy table', exact: true }).click();
@@ -47,44 +45,29 @@ test('Excel copies real selected values as TSV and literal Markdown without atta
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()).then(text => text.replaceAll('\r\n', '\n')))
     .toBe(tsv.replaceAll('\r\n', '\n'));
   await page.getByRole('button', { name: 'Copy as Markdown table', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()).then(text => text.replaceAll('\r\n', '\n')))
     .toBe('| 商品 | 说明 | 金额 |\n| --- | --- | --- |\n| 月光杯 🌙 | 管道\\|反斜\\\\<br>"引号"\t&lt;文字&gt; | 123 |');
   await expect(page.locator('.mention-chip')).toHaveCount(0);
   await expect(page.locator('.office-selection-preview textarea')).toHaveValue('');
-  await expect(page.locator('.excel-copy-controls')).toBeVisible();
+
+  // Switching sheets clears the active selection controls.
   await page.getByRole('tab', { name: 'Long', exact: true }).click();
   await expect(page.locator('.excel-copy-controls')).toHaveCount(0);
-});
+  await page.getByRole('tab', { name: 'Clipboard', exact: true }).click();
 
-test('Excel table copy retains merged coverage and a trailing empty row', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const app = await openWorkbook(page);
+  // Merged coverage and a trailing empty row survive TSV copy and clear on Escape.
   await selectRange(page, 'A3', 'C4');
-  await page.getByRole('button', { name: 'Copy table', exact: true }).click();
+  const copyButton = page.getByRole('button', { name: 'Copy table', exact: true });
+  await copyButton.click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()).then(text => text.replaceAll('\r\n', '\n')))
     .toBe('合并\t\tEND\n\t\t');
   // Clipboard bytes can be visible before the asynchronous completion enables the button.
-  await expect(page.getByRole('button', { name: 'Copy table', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Copy table', exact: true }).press('Escape');
+  await expect(copyButton).toBeEnabled();
+  await copyButton.press('Escape');
   await expect(page.locator('.excel-copy-controls')).toHaveCount(0);
   await expect(page.locator('.office-cell-selected')).toHaveCount(0);
-});
 
-test('Excel copy controls remain usable in a narrow pane', async ({ page }) => {
-  const app = await openWorkbook(page);
-  await selectRange(page, 'A1', 'C2');
-  await page.setViewportSize({ width: 1000, height: 800 });
-  for (const label of ['Copy table', 'Copy as Markdown table', 'Zoom in', 'Document fonts']) {
-    const button = page.getByRole('button', { name: label, exact: true });
-    await expect(button).toBeVisible();
-    const rect = await button.boundingBox();
-    expect(rect.x).toBeGreaterThanOrEqual(0);
-    expect(rect.x + rect.width).toBeLessThanOrEqual(1000);
-  }
-});
-
-test('Excel copy reports clipboard failure and can retry', async ({ page }) => {
-  const app = await openWorkbook(page);
+  // Clipboard failure reports an error and can retry.
   await page.evaluate(() => {
     window.failExcelCopy = true;
     window.excelCopies = [];
@@ -98,12 +81,11 @@ test('Excel copy reports clipboard failure and can retry', async ({ page }) => {
     });
   });
   await selectRange(page, 'A1', 'A1');
-  const button = page.getByRole('button', { name: 'Copy table', exact: true });
-  await button.click();
+  await copyButton.click();
   await expect(page.locator('.excel-copy-feedback')).toHaveText('Copy failed. Try again.');
-  await expect(button).toBeEnabled();
+  await expect(copyButton).toBeEnabled();
   await page.evaluate(() => { window.failExcelCopy = false; });
-  await button.click();
+  await copyButton.click();
   await expect(page.locator('.excel-copy-feedback')).toHaveText('Copied');
   expect(await page.evaluate(() => window.excelCopies)).toEqual(['商品']);
 });

@@ -68,29 +68,6 @@ fn update_navigation(
       )
       (@cmd.batch([command, navigation]), next)
     }
-    CodexDraftReady(cwd~, id~, revision~) => {
-      guard revision == model.navigation.revision else {
-        return (@cmd.none, model)
-      }
-      let message = CodexDraftRotated(cwd~, id~)
-      let (command, next) = update_msg(dispatch, message, model)
-      let next = if model.navigation.phase is PreparingNew {
-        {
-          ..next,
-          navigation: {
-            ..next.navigation,
-            phase: Active,
-            new_chat_requested: false,
-          },
-        }
-      } else {
-        next
-      }
-      let (navigation, next) = reconcile_navigation(
-        dispatch, message, model, next,
-      )
-      (@cmd.batch([command, navigation]), next)
-    }
     Browser(snapshot) => apply_browser_navigation(dispatch, snapshot, model)
     Link(request) => follow_navigation_link(dispatch, request, model)
     Retry => {

@@ -69,6 +69,8 @@ pub(all) struct ToolCall {
   name : String
   arguments : String?
   outcome : ToolOutcome
+  /// Retained script trace used to group its subagents in Workflows.
+  trace : Json?
   /// Programmatic calls recorded beneath this model-issued call.
   children : Array[ToolCall]
 }
@@ -140,21 +142,6 @@ pub(all) struct SessionListItem {
   // Attached pull request URLs from `artifacts.json`, in insertion order.
   pull_requests : Array[String]
 }
-
-///|
-pub extend ItemKind with Eq::{equal, not_equal}
-
-///|
-pub extend ToolCall with Eq::{equal, not_equal}
-
-///|
-pub extend ToolOutcome with Eq::{equal, not_equal}
-
-///|
-pub extend SessionListItem with Eq::{equal, not_equal}
-
-///|
-pub extend TranscriptItem with Eq::{equal, not_equal}
 
 ///|
 /// Only durable successful turn boundaries can back a Fork action.

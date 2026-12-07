@@ -22,19 +22,13 @@ pub(all) struct ClientCoordinates {
   client_x : Double
   client_y : Double
 }
-pub fn ClientCoordinates::equal(Self, Self) -> Bool
-pub fn ClientCoordinates::not_equal(Self, Self) -> Bool
 pub fn ClientCoordinates::to_page_coordinates(Self) -> PageCoordinates
-pub fn ClientCoordinates::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct CoordinatesRelativeToEditor {
   x : Double
   y : Double
 }
-pub fn CoordinatesRelativeToEditor::equal(Self, Self) -> Bool
-pub fn CoordinatesRelativeToEditor::not_equal(Self, Self) -> Bool
-pub fn CoordinatesRelativeToEditor::to_repr(Self) -> @debug.Repr
 
 pub struct EditorDomMouseEvent {
   browser_event : @dom.MouseEvent
@@ -84,9 +78,6 @@ pub struct EditorPagePosition {
   width : Double
   height : Double
 }
-pub fn EditorPagePosition::equal(Self, Self) -> Bool
-pub fn EditorPagePosition::not_equal(Self, Self) -> Bool
-pub fn EditorPagePosition::to_repr(Self) -> @debug.Repr
 
 type GlobalEditorPointerMoveMonitor
 pub fn GlobalEditorPointerMoveMonitor::GlobalEditorPointerMoveMonitor(@dom.Element) -> Self
@@ -116,9 +107,6 @@ pub(all) struct MouseTargetContentEmptyData {
   is_after_lines : Bool
   horizontal_distance_to_text : Double?
 }
-pub fn MouseTargetContentEmptyData::equal(Self, Self) -> Bool
-pub fn MouseTargetContentEmptyData::not_equal(Self, Self) -> Bool
-pub fn MouseTargetContentEmptyData::to_repr(Self) -> @debug.Repr
 
 pub(all) struct MouseTargetContentTextData {
   might_be_foreign_element : Bool
@@ -133,9 +121,6 @@ pub(all) struct MouseTargetMarginData {
   line_numbers_width : Double
   offset_x : Double
 }
-pub fn MouseTargetMarginData::equal(Self, Self) -> Bool
-pub fn MouseTargetMarginData::not_equal(Self, Self) -> Bool
-pub fn MouseTargetMarginData::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MouseTargetType {
@@ -166,9 +151,6 @@ pub(all) struct MouseTargetViewZoneData {
   position : @common.Position
   after_line_number : Int32
 }
-pub fn MouseTargetViewZoneData::equal(Self, Self) -> Bool
-pub fn MouseTargetViewZoneData::not_equal(Self, Self) -> Bool
-pub fn MouseTargetViewZoneData::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum OutsidePosition {
@@ -177,9 +159,6 @@ pub(all) enum OutsidePosition {
   Left
   Right
 }
-pub fn OutsidePosition::equal(Self, Self) -> Bool
-pub fn OutsidePosition::not_equal(Self, Self) -> Bool
-pub fn OutsidePosition::to_repr(Self) -> @debug.Repr
 
 type OverlayWidget
 pub fn OverlayWidget::get_dom_node(Self) -> @dom.Element
@@ -191,10 +170,7 @@ pub(all) struct PageCoordinates {
   x : Double
   y : Double
 }
-pub fn PageCoordinates::equal(Self, Self) -> Bool
-pub fn PageCoordinates::not_equal(Self, Self) -> Bool
 pub fn PageCoordinates::to_client_coordinates(Self) -> ClientCoordinates
-pub fn PageCoordinates::to_repr(Self) -> @debug.Repr
 
 pub(all) struct PartialEditorMouseEvent {
   event : EditorDomMouseEvent

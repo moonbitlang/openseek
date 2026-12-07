@@ -31,14 +31,12 @@ test('copy feedback restarts its timer and restores accessible labels', async ({
   const title = await button.getAttribute('title');
   const label = await button.getAttribute('aria-label');
   await button.click();
-  await expect(button).toHaveAttribute('data-copy-state', 'copied');
   await expect(button).toHaveAttribute('aria-label', 'Copied');
   await page.clock.runFor(1200);
   await button.click();
   await page.clock.runFor(1200);
-  await expect(button).toHaveAttribute('data-copy-state', 'copied');
+  await expect(button).toHaveAttribute('aria-label', 'Copied');
   await page.clock.runFor(900);
-  await expect(button).not.toHaveAttribute('data-copy-state');
   await expect(button).toHaveAttribute('title', title);
   await expect(button).toHaveAttribute('aria-label', label);
   expect(await page.evaluate(() => window.copiedText.length)).toBe(2);
@@ -47,15 +45,15 @@ test('copy feedback restarts its timer and restores accessible labels', async ({
 test('copy failure is temporary and removing the button leaves no exception', async ({ page }) => {
   const { app, button } = await openCode(page);
   await page.clock.install();
+  const label = await button.getAttribute('aria-label');
   await page.evaluate(() => { window.failCopy = true; });
   await button.click();
-  await expect(button).toHaveAttribute('data-copy-state', 'failed');
   await expect(button).toHaveAttribute('aria-label', 'Copy failed. Try again.');
   await page.clock.runFor(2100);
-  await expect(button).not.toHaveAttribute('data-copy-state');
+  await expect(button).toHaveAttribute('aria-label', label);
   await page.evaluate(() => { window.failCopy = false; });
   await button.click();
-  await expect(button).toHaveAttribute('data-copy-state', 'copied');
+  await expect(button).toHaveAttribute('aria-label', 'Copied');
   await button.evaluate(element => element.remove());
   await page.clock.runFor(2100);
 });

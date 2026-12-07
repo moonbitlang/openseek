@@ -173,7 +173,8 @@ moon run inspect -- --bundle _build/js/debug/build/moonbitlang/openseek-viz-app/
 
 ## Publishing
 
-Bump `version` in `moon.mod`, then dispatch the `publish-inspect` workflow. It
+Bump `version` in `moon.mod`, then dispatch the `Publish Mooncakes` workflow
+(`.github/workflows/publish-mooncakes.yml`) with `module=inspect`. It
 runs `node scripts/publish.mjs inspect`, which builds the release frontend
 (`moon build --target js --release cmd/viz_app`), stages this package, and
 overwrites the staged `generated_assets.mbt` with `web/index.html` and that

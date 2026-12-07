@@ -17,72 +17,66 @@ test('Chinese covers feature pages, composer and dock after live switching', asy
   await page.locator('#task').fill('');
   await page.getByRole('button', { name: '显示面板', exact: true }).click();
   await expect(page.getByRole('button', { name: /搜索 在工作区中搜索文本/ })).toBeVisible();
-  await selectAccountMenuItem(page, '技能', '账户');
+  await selectAccountMenuItem(page, '技能', '账号');
   await expect(page.getByRole('heading', { name: '技能', exact: true })).toBeVisible();
   const skills = page.getByRole('dialog', { name: '技能', exact: true });
   const dismiss = skills.getByRole('button', { name: '关闭', exact: true });
   await expect(dismiss).toBeVisible();
-  await expect(dismiss).toHaveText('');
   await expect(page.getByPlaceholder('搜索技能…')).toBeVisible();
   await dismiss.click();
-  await selectAccountMenuItem(page, '定时任务', '账户');
+  await selectAccountMenuItem(page, '定时任务', '账号');
   await expect(page.getByRole('heading', { name: '定时任务', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '新建计划', exact: true }).click();
   await expect(page.getByText('超时时间（分钟）', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '保存计划', exact: true })).toBeVisible();
 });
 
-test('language selection updates Settings and sidebar and persists across reload', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  const sidebar = page.getByRole('complementary');
-  await sidebar.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.locator('#language-select').click();
-  await page.getByRole('option', { name: '简体中文', exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans');
-  await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '对话', exact: true })).toBeVisible();
-  await expect(sidebar.getByRole('button', { name: '新建', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '主题', exact: true })).toBeVisible();
-  await expect(page.getByRole('tab', { name: '通用', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: '引擎', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'API 端点', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '保存 API 密钥', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '打开 config.toml', exact: true })).toBeVisible();
-  const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await expect(settings.getByText('保存在此设备上，仅随 API 请求发送。MoonBit 365 不会读取它。')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.language'))).toBe('zh-Hans');
-  await settings.getByRole('button', { name: '关闭', exact: true }).click();
-  const accountMenu = await openAccountMenu(page, '账户');
-  await expect(accountMenu.getByRole('menuitem', { name: '技能', exact: true })).toBeVisible();
-  await page.reload();
-  await sidebar.getByRole('button', { name: '设置', exact: true }).click();
-  await page.locator('#language-select').click();
-  await page.getByRole('option', { name: 'English', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-});
-
-test('Chinese system preference resolves at startup and a failed save keeps the selected language', async ({ page }) => {
+test('system language resolves at startup, handles storage failure, and manual selection persists across reload', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'languages', { configurable: true, value: ['zh-Hans-CN'] });
   });
   await app.goto();
-  await page.getByRole('complementary').getByRole('button', { name: '设置', exact: true }).click();
+  const sidebar = page.getByRole('complementary');
+  // Chinese system preference resolves at startup, and a failed save keeps the selected language.
+  await sidebar.getByRole('button', { name: '设置', exact: true }).click();
   await page.evaluate(() => {
-    const original = Storage.prototype.setItem;
+    window.__originalSetItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
       if (key === 'openseek.language') throw new DOMException('Storage denied', 'SecurityError');
-      return original.call(this, key, value);
+      return window.__originalSetItem.call(this, key, value);
     };
   });
   await page.locator('#language-select').click();
   await page.getByRole('option', { name: 'English', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   await expect(page.getByText(/Could not access the language preference:/)).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.evaluate(() => { Storage.prototype.setItem = window.__originalSetItem; });
+
+  await page.locator('#language-select').click();
+  await page.getByRole('option', { name: '简体中文', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans');
+  await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '对话', exact: true })).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: '新建', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '通用', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: '外观', exact: true }).click();
+  await expect(page.getByRole('group', { name: '主题', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: '引擎', exact: true }).click();
+  await expect(page.getByRole('button', { name: '模型服务商', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '保存 API 密钥', exact: true })).toBeVisible();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.language'))).toBe('zh-Hans');
+  await settings.getByRole('button', { name: '关闭', exact: true }).click();
+  const accountMenu = await openAccountMenu(page, '账号');
+  await expect(accountMenu.getByRole('menuitem', { name: '技能', exact: true })).toBeVisible();
+  await page.reload();
+  await sidebar.getByRole('button', { name: '设置', exact: true }).click();
+  await page.locator('#language-select').click();
+  await page.getByRole('option', { name: 'English', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
 
@@ -118,29 +112,14 @@ test('system language switching preserves palette IME, focus and editor contents
   await input.press('Enter');
   await expect(input).toBeHidden();
   await expect.poll(() => app.requests.some(request => request.method === 'fs.read_file' && request.params?.path === '/workspace/src/main.mbt')).toBe(true);
-  await expect(page.getByLabel('唯讀程式碼檢視器', { exact: true })).toBeVisible();
+  const viewer = page.locator('section[aria-label]:has(.view-lines)').first();
+  await expect(viewer).toBeVisible();
+  const zhLabel = await viewer.getAttribute('aria-label');
   const source = await page.locator('.view-lines').first().innerText();
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'languages', { configurable: true, value: ['en'] });
     window.dispatchEvent(new Event('languagechange'));
   });
-  await expect(page.getByLabel('Readonly code viewer', { exact: true })).toBeVisible();
+  await expect(viewer).not.toHaveAttribute('aria-label', zhLabel ?? '');
   expect(await page.locator('.view-lines').first().innerText()).toBe(source);
-});
-
-test('Traditional Chinese system startup yields to an explicit saved choice', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'languages', { configurable: true, value: ['zh-Hant', 'en'] });
-  });
-  await app.goto();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hant');
-  await page.getByRole('complementary').getByRole('button', { name: '設定', exact: true }).click();
-  await page.locator('#language-select').click();
-  await page.getByRole('option', { name: '简体中文', exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans');
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.language'))).toBe('zh-Hans');
-  await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans');
 });

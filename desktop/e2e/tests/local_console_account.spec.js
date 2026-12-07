@@ -37,7 +37,7 @@ test('local Console shows account storage failures and retries without reconnect
   expect(local.localSockets).toHaveLength(1);
 });
 
-test('local Console signs in independently and keeps its account across reload and Desktop auth changes', async ({ page, baseURL }) => {
+test('local Console signs in independently, keeps its account across reload, and logs out without losing local work', async ({ page, baseURL }) => {
   const local = new LocalConsoleHarness(page, baseURL);
   await local.install();
   await local.goto();
@@ -66,14 +66,8 @@ test('local Console signs in independently and keeps its account across reload a
   expect(local.localRequests.filter(request => request.path.startsWith('/v1/')).every(request => !request.headers.authorization)).toBe(true);
   expect(local.localSockets.every(url => new URL(url).search === '')).toBe(true);
   expect(local.device.ticketRequests).toEqual([]);
-});
 
-test('local Console logout clears only Cloud account state and preserves local work', async ({ page, baseURL }) => {
-  const local = new LocalConsoleHarness(page, baseURL);
-  await local.install();
-  await local.goto();
-  await page.locator('.cloud-home').getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(local.row(sessionA)).toBeVisible();
+  // Logout clears only Cloud account state and preserves local work.
   await openLocalWork(page, local);
   await page.locator('#task').fill('Keep this local draft');
   const sockets = local.localSockets.length;

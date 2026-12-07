@@ -21,12 +21,6 @@ pub(all) enum Context {
 }
 
 ///|
-pub extend Context with Eq::{equal, not_equal}
-
-///|
-pub extend Context with @debug.Debug::{to_repr}
-
-///|
 fn attribute(text : String) -> String {
   let output = StringBuilder()
   for char in text {
@@ -79,7 +73,7 @@ pub fn Context::encode(self : Context) -> String {
         $|</session_message_result>
       )
     UserQuestionResponse(request_id~, questions~, answers~) =>
-      encode_question_response(request_id, questions, answers)
+      @wire.encode_question_response(request_id, questions, answers)
   }
 }
 

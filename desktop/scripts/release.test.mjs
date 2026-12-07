@@ -87,8 +87,10 @@ const browserPage = '<div id="app"></div><script type="module" src="/assets/fron
 test("verify checks the current Browser bundle the API serves", async t => {
   const release = new Release();
   t.mock.method(release, "verifyPublicWindowsUpdate", async () => {});
-  release.dist = await fs.mkdtemp(join(tmpdir(), "openseek-release-"));
-  t.after(() => fs.rm(release.dist, { recursive: true, force: true }));
+  release.desktop = await fs.mkdtemp(join(tmpdir(), "openseek-release-"));
+  release.dist = join(release.desktop, "dist");
+  await fs.mkdir(release.dist, { recursive: true });
+  t.after(() => fs.rm(release.desktop, { recursive: true, force: true }));
   t.mock.method(release, "moduleVersion", async () => "0.1.9");
   const files = {
     "macos-arm64": "MoonBit365.app.zip",
@@ -267,8 +269,10 @@ function asset(name, bytes) {
 // against an in-memory GitHub repository that `gh` reads and writes.
 async function githubFixture(t, { published = false } = {}) {
   const release = new Release();
-  release.dist = await fs.mkdtemp(join(tmpdir(), "openseek-release-github-"));
-  t.after(() => fs.rm(release.dist, { recursive: true, force: true }));
+  release.desktop = await fs.mkdtemp(join(tmpdir(), "openseek-release-github-"));
+  release.dist = join(release.desktop, "dist");
+  await fs.mkdir(release.dist, { recursive: true });
+  t.after(() => fs.rm(release.desktop, { recursive: true, force: true }));
   for (const file of Object.values(ReleaseFiles)) await fs.writeFile(join(release.dist, file), `built ${file}`);
   t.mock.method(release, "moduleVersion", async () => "0.1.9");
   t.mock.method(release, "repository", () => "owner/repo");
@@ -281,9 +285,16 @@ async function githubFixture(t, { published = false } = {}) {
   });
   await signFixture(release);
   const releases = new Map();
+  const policies = new Map();
   const github = args => {
     const [command, subcommand, tag] = args;
     if (command === "api") {
+      const endpoint = args.find(arg => typeof arg === "string" && arg.startsWith("repos/"));
+      if (endpoint?.includes("/contents/desktop/release-policy.json?ref=")) {
+        const ref = endpoint.split("?ref=")[1];
+        if (!policies.has(ref)) throw new Error("gh api failed: HTTP 404 Not Found");
+        return JSON.stringify(policies.get(ref));
+      }
       const wanted = JSON.parse(args.at(-1).match(/== (".*")\)$/)[1]);
       return [...releases.values()].filter(release => release.tag_name === wanted)
         .map(release => `${JSON.stringify(release)}\n`).join("");
@@ -327,7 +338,7 @@ async function githubFixture(t, { published = false } = {}) {
     }
   };
   const gh = t.mock.method(release, "gh", github);
-  return { release, releases, gh, github };
+  return { release, releases, policies, gh, github };
 }
 
 function publicRelease(tag, bytesFor = file => Buffer.from(`canonical ${file}`), files = ReleaseFiles) {
@@ -711,4 +722,116 @@ test("browser releases dist/'s archive to the console alone, and a retry publish
   assert.equal(requests.filter(line => line.startsWith("POST ")).length, 1);
 
   await assert.rejects(release.publishBrowser("v0.1.9"), /never a Desktop version/);
+});
+
+test("releasePolicy validates thresholds and trims messages", async t => {
+  const release = new Release();
+  release.desktop = await fs.mkdtemp(join(tmpdir(), "openseek-release-policy-"));
+  t.after(() => fs.rm(release.desktop, { recursive: true, force: true }));
+  await fs.writeFile(
+    join(release.desktop, "release-policy.json"),
+    JSON.stringify({
+      platforms: {
+        "macos-arm64": {
+          min_autoupdate_version: "0.3.0",
+          message: "  Download the new installer.  ",
+        },
+        "windows-x64": {
+          message: "   ",
+        },
+      },
+    }),
+  );
+  assert.deepEqual(await release.releasePolicy(), {
+    "macos-arm64": {
+      min_autoupdate_version: "0.3.0",
+      message: "Download the new installer.",
+    },
+    "windows-x64": {},
+  });
+  for (const [bad, pattern] of [
+    [{ platform: {} }, /unknown key: platform/],
+    [{ platforms: { "macos-arm6": { min_autoupdate_version: "0.3.0" } } }, /unknown platform: macos-arm6/],
+    [{ platforms: { "macos-arm64": { min_auto_update_version: "0.3.0" } } }, /unknown key: min_auto_update_version/],
+    [{ platforms: { "windows-x64": { min_autoupdate_version: "0.3.0" } } }, /only supported for macos-arm64/],
+    [{ platforms: { "macos-arm64": { min_autoupdate_version: "v0.3.0" } } }, /invalid min_autoupdate_version/],
+    [{ platforms: { "macos-arm64": { min_autoupdate_version: "2147483648.0.0" } } }, /invalid min_autoupdate_version/],
+  ]) {
+    assert.throws(() => release.parseReleasePolicy(bad), pattern);
+  }
+});
+
+test("rollback preserves the target tag's policy and publish rejects invalid policy before promoting", async t => {
+  const { release, releases, policies, gh } = await githubFixture(t);
+  releases.set("v0.1.8", publicRelease("v0.1.8"));
+  policies.set("v0.1.8", {
+    platforms: {
+      "macos-arm64": {
+        min_autoupdate_version: "0.1.8",
+        message: "Reinstall MoonBit 365.",
+      },
+    },
+  });
+  t.mock.method(release, "localArtifact", async () => assert.fail("rollback reads no local archives"));
+  let platforms, published;
+  t.mock.method(release, "fetchJson", async (path, options) => {
+    if (path === "/desktop/releases/v0.1.8/publish") {
+      platforms = JSON.parse(options.body).platforms;
+      published = {
+        version: "0.1.8",
+        platforms: Object.fromEntries(Object.entries(platforms).map(([platform, entry]) => [
+          platform,
+          { ...entry, url: `https://github.com/owner/repo/releases/download/v0.1.8/${entry.file}` },
+        ])),
+      };
+      return { published };
+    }
+    return published;
+  });
+  await release.run("rollback", "v0.1.8");
+  assert.equal(platforms["macos-arm64"].min_autoupdate_version, "0.1.8");
+  assert.equal(platforms["macos-arm64"].message, "Reinstall MoonBit 365.");
+
+  // Invalid policy fails before `gh release edit --latest`.
+  const badDraft = { ...publicRelease("v0.1.9", file => readFileSync(join(release.dist, file)), GithubFiles), draft: true };
+  releases.set("v0.1.9", badDraft);
+  await fs.writeFile(
+    join(release.desktop, "release-policy.json"),
+    JSON.stringify({ platforms: { "macos-arm64": { min_autoupdate_version: "v0.1.9" } } }),
+  );
+  const editCountBefore = ghCalls(gh, "edit").length;
+  await assert.rejects(release.publish("v0.1.9", { fromCheckout: true }), /invalid min_autoupdate_version/);
+  assert.equal(ghCalls(gh, "edit").length, editCountBefore);
+});
+
+test("verify checks checkout release policy against the live manifest", async t => {
+  const release = new Release();
+  release.desktop = await fs.mkdtemp(join(tmpdir(), "openseek-release-verify-policy-"));
+  release.dist = join(release.desktop, "dist");
+  await fs.mkdir(release.dist, { recursive: true });
+  t.after(() => fs.rm(release.desktop, { recursive: true, force: true }));
+  t.mock.method(release, "moduleVersion", async () => "0.1.9");
+  const bytes = Buffer.from("artifact");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  for (const file of Object.values(ReleaseFiles)) await fs.writeFile(join(release.dist, file), bytes);
+  await fs.writeFile(
+    join(release.desktop, "release-policy.json"),
+    JSON.stringify({ platforms: { "macos-arm64": { min_autoupdate_version: "0.1.9" } } }),
+  );
+  const manifest = {
+    version: "0.1.9",
+    platforms: Object.fromEntries(Object.entries(ReleaseFiles).map(([platform, file]) => [
+      platform,
+      { url: `https://example.com/v0.1.9/${file}`, sha256, size: bytes.length },
+    ])),
+  };
+  t.mock.method(release, "fetchJson", async () => manifest);
+  await assert.rejects(release.verify("v0.1.9"), /manifest min_autoupdate_version for macos-arm64 is absent, expected 0\.1\.9/);
+  // Clearing the checkout policy must also catch stale thresholds left in the live manifest.
+  await fs.writeFile(join(release.desktop, "release-policy.json"), "{}\n");
+  manifest.platforms["macos-arm64"].min_autoupdate_version = "0.1.9";
+  await assert.rejects(release.verify("v0.1.9"), /manifest min_autoupdate_version for macos-arm64 is 0\.1\.9, expected absent/);
+  delete manifest.platforms["macos-arm64"].min_autoupdate_version;
+  manifest.platforms["macos-arm64"].message = "stale notice";
+  await assert.rejects(release.verify("v0.1.9"), /manifest message for macos-arm64 is stale notice, expected absent/);
 });

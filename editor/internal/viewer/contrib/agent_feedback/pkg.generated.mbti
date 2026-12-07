@@ -35,7 +35,6 @@ pub struct SessionEditorComment {
   replies : Array[String]
   state : @agent_feedback_api.AgentFeedbackState
 }
-pub fn SessionEditorComment::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

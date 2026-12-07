@@ -15,9 +15,6 @@ struct PatternRepairValidator {
 }
 
 ///|
-pub extend PatternRepairValidator with FromJson::{from_json}
-
-///|
 /// Raised when the Host-provided validator cannot run or rejects the candidate
 /// pattern. `Unavailable` means the validator could not be resolved or spawned;
 /// `Invalid` carries the parser diagnostic the Agent can use to repair the

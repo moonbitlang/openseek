@@ -143,33 +143,3 @@ pub fn with_review_changes(
   }
   result
 }
-
-///|
-pub extend ReviewSource with Eq::{equal, not_equal}
-
-///|
-pub extend ReviewSource with Debug::{to_repr}
-
-///|
-pub extend ChangeLine with Eq::{equal, not_equal}
-
-///|
-pub extend ChangeLine with Debug::{to_repr}
-
-///|
-pub extend ChangeExcerpt with Eq::{equal, not_equal}
-
-///|
-pub extend ChangeExcerpt with Debug::{to_repr}
-
-///|
-pub extend ReviewChanges with Eq::{equal, not_equal}
-
-///|
-pub extend ReviewChanges with Debug::{to_repr}
-
-///|
-pub extend ContextCoverage with Eq::{equal, not_equal}
-
-///|
-pub extend ContextCoverage with Debug::{to_repr}

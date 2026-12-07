@@ -18,6 +18,3 @@ pub impl Show for GithubError with fn output(self, logger) {
     | GitFailed(message) => logger.write_string(message)
   }
 }
-
-///|
-pub extend GithubError with Show::{output, to_string}

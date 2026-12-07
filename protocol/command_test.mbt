@@ -31,6 +31,8 @@ fn all_commands() -> Array[@openseek_protocol.Command] {
     // a value `to_json` writes and `parse` rejects.
     GoalSet(text="   ", auto=false),
     GoalClear,
+    AnswerQuestion({ id: "req", session: "s", answers: Some({ "q": "A" }), }),
+    AnswerQuestion({ id: "req", session: "s", answers: None, }),
     ApprovalDecision(id="ap-1", allow=true),
     ApprovalDecision(id="ap-1", allow=false),
   ]

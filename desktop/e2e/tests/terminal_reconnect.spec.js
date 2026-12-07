@@ -12,7 +12,7 @@ async function openTerminal(page, app) {
   return input;
 }
 
-test('socket loss reconnects the terminal without replaying active or queued input', async ({ page }) => {
+test('socket loss reconnects without replaying input, and host write rejection pauses input without reconnecting', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   let held = false;
   app.onRpc('terminal.input', (_request, next) => {
@@ -44,20 +44,16 @@ test('socket loss reconnects the terminal without replaying active or queued inp
     { id: 'terminal-2', data: 'fresh-input' },
   ]);
   await expect(page.locator('.terminal-status')).toHaveCount(0);
-});
 
-test('a host write rejection pauses input without reconnecting or blocking output', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
   // Error text must not be used to classify a transport failure.
   app.rpcErrors.set('terminal.input', 'connection lost while writing PTY');
-  await openTerminal(page, app);
   const socket = app.socket;
   await page.keyboard.insertText('rejected');
   await expect(page.locator('.terminal-status')).toContainText('input is paused');
   await page.keyboard.insertText('must-not-send');
-  app.notify('terminal.output', { id: 'terminal-1', sequence: 1, data: Buffer.from('OUTPUT_STILL_WORKS\r\n').toString('base64') });
+  app.notify('terminal.output', { id: 'terminal-2', sequence: 1, data: Buffer.from('OUTPUT_STILL_WORKS\r\n').toString('base64') });
   await expect(page.locator('.terminal-instance:visible .xterm-rows')).toContainText('OUTPUT_STILL_WORKS');
-  expect(app.requests.filter(r => r.method === 'terminal.input')).toHaveLength(1);
-  expect(app.requests.filter(r => r.method === 'terminal.open')).toHaveLength(1);
+  expect(app.requests.filter(r => r.method === 'terminal.input')).toHaveLength(3);
+  expect(app.requests.filter(r => r.method === 'terminal.open')).toHaveLength(2);
   expect(app.socket).toBe(socket);
 });

@@ -200,19 +200,8 @@ const ModelStorageKey : String = "openseek.model"
 const AgentStorageKey : String = "openseek.agent"
 
 ///|
-/// The Codex model id the next Codex thread or turn starts with. Codex's own
-/// catalog default applies when this is absent or no longer listed.
-const CodexModelStorageKey : String = "openseek.codex_model"
-
-///|
-/// The Codex reasoning effort the next ordinary turn starts with. The fetched
-/// model catalog validates it before the frontend sends it to app-server.
-const CodexReasoningEffortStorageKey : String = "openseek.codex_reasoning_effort"
-
-///|
 /// The OpenSeek reasoning choice used by the next start, compaction, or goal
-/// request. It is page-local like the model choice and separate from Codex's
-/// catalog-backed setting because their supported wire values differ.
+/// request.
 const OpenSeekReasoningStorageKey : String = "openseek.reasoning_effort"
 
 ///|
@@ -220,6 +209,12 @@ const OpenSeekReasoningStorageKey : String = "openseek.reasoning_effort"
 /// kept apart from DeepSeek's reasoning preference. A user who wants Max for
 /// DeepSeek should not inherit it merely by switching the endpoint to GLM.
 const GlmReasoningStorageKey : String = "openseek.glm_reasoning_effort"
+
+///|
+/// OpenAI OAuth models advertise their own per-model reasoning levels (e.g.
+/// `low`, `medium`, `high`, `xhigh`, `max`, `ultra`) and defaults, so their
+/// preference is stored separately from DeepSeek/GLM's 3-tier Thinking setting.
+const OpenAIOAuthReasoningStorageKey : String = "openseek.openai_oauth_reasoning_effort"
 
 ///|
 /// The sidebar list (Chat or Work) this page last showed.
@@ -328,6 +323,7 @@ fn AppFontSize::base_pixels(self : AppFontSize) -> Int32 {
 priv enum ApiProvider {
   Deepseek
   MoonBit365
+  OpenAIOAuth
   Glm
   OpenRouter
   Custom
@@ -373,6 +369,7 @@ fn ApiProvider::wire(self : ApiProvider) -> String {
   match self {
     Deepseek => "deepseek"
     MoonBit365 => "moonbit365"
+    OpenAIOAuth => "openai_oauth"
     Glm => "glm"
     OpenRouter => "openrouter"
     Custom => "custom"
@@ -387,6 +384,7 @@ fn ApiProvider::parse(value : String) -> ApiProvider {
   match value.trim() {
     "openseek" | "openseek-staging" | "deepseek" => Deepseek
     "moonbit365" => MoonBit365
+    "openai_oauth" | "openai-oauth" => OpenAIOAuth
     "glm" => Glm
     "openrouter" => OpenRouter
     "custom" => Custom
@@ -399,7 +397,8 @@ fn ApiProvider::parse(value : String) -> ApiProvider {
 /// the page's last model choice belong to different known model families.
 fn ApiProvider::default_model(self : ApiProvider) -> @deepseek.Model {
   match self {
-    Deepseek | MoonBit365 | OpenRouter | Custom => Deepseek(V4Flash)
+    Deepseek | MoonBit365 | OpenAIOAuth | OpenRouter | Custom =>
+      Deepseek(V4Flash)
     Glm => Glm(G53)
   }
 }
@@ -415,7 +414,7 @@ fn @deepseek.Model::matches_provider(
   provider : ApiProvider,
 ) -> Bool {
   match (provider, self) {
-    (Custom, Custom(_)) => true
+    (Custom | OpenAIOAuth, Custom(_)) => true
     (_, Kimi(_)) => true
     (Deepseek | MoonBit365 | OpenRouter, Deepseek(_)) | (Glm, Glm(_)) => true
     _ => false
@@ -426,11 +425,17 @@ fn @deepseek.Model::matches_provider(
 fn provider_default_model_for(
   provider : ApiProvider,
   models : Array[@protocol.CustomModel],
+  openai_models~ : Array[@protocol.OpenAIOAuthModelInfo] = [],
 ) -> @deepseek.Model {
   match provider {
     Custom =>
       match models {
         [first, ..] => custom_model_engine_model(first)
+        [] => provider.default_model()
+      }
+    OpenAIOAuth =>
+      match openai_models {
+        [first, ..] => openai_oauth_engine_model(first)
         [] => provider.default_model()
       }
     _ => provider.default_model()
@@ -692,6 +697,9 @@ priv struct Conversation {
   // is submitted, and when the chip picks one for a started conversation —
   // a later pick in some new chat must not change this one.
   reasoning : @protocol.Thinking?
+  // Model-native OpenAI OAuth reasoning effort pinned to this conversation once
+  // chosen or submitted. `None` follows the page preference or model default.
+  reasoning_effort : String?
   // Complete base prompt captured for this draft; stored chats keep their prompt.
   // None while a new draft awaits its host's first settings snapshot.
   system_prompt : String?
@@ -941,15 +949,6 @@ priv struct BufferedCommit {
 #derive(Eq)
 priv enum Screen {
   Chat
-  Codex
-}
-
-///|
-#derive(Eq)
-priv enum ManagementDialog {
-  Skills
-  Schedules
-  Settings(SettingsSection)
 }
 
 ///|
@@ -1133,6 +1132,9 @@ priv struct DeviceState {
   // kept fresh by `settings.changed`), mirrored per device so one host's
   // replies and broadcasts can only ever land on its own entry.
   host_settings : HostSettingsMirror
+  // This host's ChatGPT Plus/Pro OAuth sign-in state and live model catalog.
+  openai_oauth : OpenAIOAuthState
+  openai_oauth_generation : Int32
   // The project the user last selected — where "New chat" lands. `None`
   // means nothing has been selected on this device yet, not that a chat has
   // nowhere to go: see `target_project`. A placement always retains its
@@ -1167,6 +1169,8 @@ fn empty_device_state(channel : @interop.ChannelId) -> DeviceState {
     worktrees: [],
     workspace_settings: [],
     host_settings: HostSettingsMirror::loading(),
+    openai_oauth: OpenAIOAuthState::empty(),
+    openai_oauth_generation: 0,
     active_project: None,
   }
 }
@@ -1186,19 +1190,57 @@ priv enum SelectMenu {
   OpenSeekModelMenu
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
-  CodexModelMenu
-  CodexReasoningMenu
-  CodexPermissionMenu
   ApiProviderMenu
   PromptMenu
-  FollowupBehaviorMenu
-  ThemeMenu
   FontSizeMenu
   LanguageMenu
   NotificationCornerMenu
-  TreeLayoutMenu
-  WorkSidebarLayoutMenu
-  ProjectMenu
+  ProjectMenu(query~ : String)
+}
+
+///|
+fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
+  match (self, other) {
+    (ProjectMenu(..), ProjectMenu(..)) => true
+    _ => self == other
+  }
+}
+
+///|
+/// Lifecycle of the bring-your-own-key setup modal:
+/// - `Armed`: eligible to open when a settled host snapshot lacks a usable endpoint.
+/// - `Open`: modal is visible over the page.
+/// - `Dismissed`: the user answered "Not now" for this session; stays quiet
+///   across reconnects and focus switches until a usable endpoint re-arms it
+///   or the user explicitly opens setup.
+#derive(Eq)
+priv enum ApiSetupState {
+  Armed
+  Open
+  Dismissed
+}
+
+///|
+fn ApiSetupState::is_open(self : ApiSetupState) -> Bool {
+  self is Open
+}
+
+///|
+fn ApiSetupState::close(self : ApiSetupState) -> ApiSetupState {
+  match self {
+    Open => Armed
+    Armed | Dismissed => self
+  }
+}
+
+///|
+/// Wide-column visibility and narrow-drawer visibility are stored separately so
+/// drawer interactions never disturb the desktop sidebar preference and viewport
+/// flips across `NarrowBreakpoint` need no save/restore snapshot.
+#derive(Eq)
+priv struct SidebarState {
+  desktop_open : Bool
+  drawer_open : Bool
 }
 
 ///|
@@ -1303,8 +1345,6 @@ priv struct Model {
     @interop.ConversationIdentity,
     Array[@protocol.PreviewOpenRequest],
   ]
-  browser_questions : BrowserCloudQuestions?
-  cloud_questions : @user_questions.Model
   cloud : @cloud.State
   chat_navigation_generation : Int32
   ssh_ui : SshUi
@@ -1341,6 +1381,7 @@ priv struct Model {
   // its own `Conversation::reasoning` once it has one.
   openseek_reasoning : @protocol.Thinking
   glm_reasoning : @protocol.Thinking
+  openai_oauth_reasoning : String?
   max_steps : String
   // Device-less Cloud's follow-up behavior, kept in the browser (see
   // `CloudFollowupBehaviorStorageKey`); a page with a host uses its settings.
@@ -1349,6 +1390,8 @@ priv struct Model {
   // saved through `settings.set`. The host settings themselves live on each
   // `DeviceState`.
   setup_api_key : String
+  // Manual redirect URL or authorization code input while signing in via OpenAI OAuth.
+  openai_oauth_callback_input : String
   api_connection_probe : ApiConnectionProbe?
   // What the focused host's provider says the configured credential or
   // MoonBit 365 account can still spend, read through `settings.balance`.
@@ -1356,10 +1399,10 @@ priv struct Model {
   // The custom-model editor, open while `Some`. Its draft lives here rather
   // than in the settings page so navigating cannot lose typed fields.
   custom_model : CustomModelDraft?
-  // Whether the API-setup modal is up. Every settled settings snapshot
-  // decides it through `settle_api_setup` — the one place that opens it —
-  // and it closes the moment a usable endpoint arrives.
-  api_setup_open : Bool
+  // Lifecycle of the API-setup modal (`Armed`, `Open`, or `Dismissed`). Every
+  // settled settings snapshot decides it through `settle_api_setup`, and
+  // `sync_native_dialogs` keeps the `<dialog>` element synchronized with it.
+  api_setup : ApiSetupState
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
   session_import_dialog : @session_import.Model
@@ -1369,12 +1412,6 @@ priv struct Model {
   file_share_dialog : @export_dialog.Model
   downloads : @downloads.Model
   workspace_settings_dialog : WorkspaceSettingsDialog?
-  // The user answered "Not now" to the setup modal. Held until a usable
-  // endpoint re-arms the announcement, and deliberately not part of the
-  // host-settings mirror: a reconnect or focus switch clears the mirror but
-  // must not turn a dismissal back into a fresh popup. Session-local — the
-  // next cold start without a key prompts again.
-  api_setup_dismissed : Bool
   // Whether this page is the desktop window (the proton webview) rather than
   // a browser reached through a relay. Probed once at startup. Gates the
   // self-update flow: applying an update swaps the
@@ -1418,13 +1455,8 @@ priv struct Model {
   // query, so layout-dependent behavior (the sidebar drawer, the file
   // panel's drill-down) flips exactly where the CSS does.
   narrow : Bool
-  // Whether the left sidebar (chat list + navigation) is shown. Collapsing it
-  // hands the full width to the conversation; the topbar toggle brings it back.
-  // On the narrow layout the sidebar is a full-screen drawer instead of a
-  // column, and starts closed.
-  sidebar_open : Bool
-  // Snapshot on entry to the narrow layout; drawer actions must not change it.
-  sidebar_open_before_drawer : Bool
+  // Wide-column and narrow-drawer visibility for the left sidebar.
+  sidebar : SidebarState
   // Which list the sidebar shows. The switch in its header sets this, and it
   // follows the conversation on screen: `sidebar_revealed` is the activation
   // the mode last followed, so only a different one moves it again and a
@@ -1519,15 +1551,15 @@ priv struct Model {
   // A confirmed add waiting for its registry snapshot; None otherwise.
   pending_project_adoption : ProjectAdoption?
   screen : Screen
-  management_dialog : ManagementDialog?
+  settings_open : Bool
+  settings_section : SettingsSection
+  archived_chats_query : String
+  skills_dialog_open : Bool
+  schedules_dialog_open : Bool
   artifact_followup : ArtifactFollowup?
   // Destination identities and history; page data stays in its owning state.
   navigation : AppNavigation
   navigation_initial : String?
-  // Codex app-server has an independent durable thread/turn/item model. Keep
-  // its page state beside the screen selector instead of folding it into an
-  // OpenSeek Conversation, whose persistence and event protocol are different.
-  codex : @codex.State
   // The Skills page's own state — the registry catalog, the search filter,
   // in-flight actions, the last failure — which only that page can see.
   schedules : SchedulePage
@@ -1546,13 +1578,10 @@ priv struct Model {
   // each conversation's unsent draft; textarea edits never touch this field or
   // any other part of the root Model.
   composer_context_generation : Int32
-  // Transient presentation for the visible select or project menu. It closes
-  // on context changes, selection, and click-away dismissal.
+  // Transient presentation for the visible select or project menu (including
+  // the project menu's live search query). Closes on context changes,
+  // selection, and click-away dismissal.
   select_menu : SelectMenu?
-  // Search text inside the default page's registered-project menu. This stays
-  // beside `select_menu` so the shell can hide native Browser views beneath
-  // the complete top-layer surface.
-  project_menu_query : String
   // The composer consumes ownership moves and retirements in order, including
   // for hidden entries. Archived sessions cannot regain an old local draft
   // when later unarchived.
@@ -1592,23 +1621,19 @@ priv struct Model {
   // state, keyed by page-global ids that only grow. The pages themselves
   // are native web contents views the desktop host owns.
   preview : @preview.State
-  // What the host has been told about the active page's native view: which
-  // view is visible, at which bounds, and the geometry signature the last
-  // measurement was requested for (see `sync_browser_view`).
-  browser_pane : BrowserPane
-  browser_annotation : BrowserAnnotationSession?
-  browser_annotation_generation : Int32
+  // What the host has been told about the active page's native view (shown
+  // id, bounds, geometry signature) and any active element-annotation capture.
+  // Owned by the `browser_chrome` subpackage.
+  browser_chrome : @browser_chrome.State
   // Transient error toasts, oldest first, and the id the next toast will
   // take. Ids only ever grow, so a toast's auto-dismiss timer can never
   // collide with a later toast.
   notifications : Array[Notification]
   notification_seq : Int32
   // Where the self-update flow stands, from "never checked" through the
-  // download to the restart. One enum, so "checking", "downloading" and
-  // "confirming" cannot overlap. The channel is always production: the
-  // update manifest lives on the SeekMoon origin and no longer derives
-  // from the chat provider.
-  update_ux : UpdateUx
+  // download to the restart. Owned by the `self_update` subpackage so
+  // "checking", "downloading" and "confirming" cannot overlap.
+  self_update : @self_update.State
   // The host's relay sign-in mirror (`auth.status` reply / `auth.changed`
   // broadcast), None until the first reply. Desktop-window-only UI.
   account : @protocol.AccountSession?
@@ -1618,7 +1643,7 @@ priv struct Model {
   // Whether an account read has settled since the page started, so the Cloud
   // home can tell an account it has not heard about from a signed-out one.
   account_checked : Bool
-  // The last failure of the Remote access switch, shown in Connections.
+  // The last failure of the Remote access switch, shown in Remote.
   remote_access_error : String?
 }
 
@@ -1661,35 +1686,6 @@ priv enum AccountLogin {
 }
 
 ///|
-/// The host-side presentation of the active Browser tab's native view, as
-/// last commanded: `shown`/`rect` echo the `browser.set_visible`/
-/// `browser.set_bounds` already sent, and `geo` is the model-geometry
-/// signature the last pane measurement was requested under — the damping
-/// that keeps the per-dispatch sync pass from measuring forever.
-#derive(Eq)
-priv struct BrowserPane {
-  shown : Int32?
-  rect : @preview.Rect?
-  geo : BrowserGeometry?
-}
-
-///|
-/// Every model-driven input of the browser pane's placement. When any of
-/// these change while a view should be on screen, the pane is re-measured;
-/// sizes that change without the model (window resize, the width drag) are
-/// caught by the pane element's ResizeObserver instead.
-#derive(Eq)
-priv struct BrowserGeometry {
-  // Which view should be visible (`desired_browser_view`), or none.
-  desired : Int32?
-  sidebar_open : Bool
-  narrow : Bool
-  terminal_open : Bool
-  right_panel_expanded : Bool
-  tree_layout : @fileeditor.TreeLayout
-}
-
-///|
 /// Set when the picker's confirm sends `workspace.add`, then settled in two
 /// phases because focusing needs two facts that arrive on two channels in
 /// either order. The add's own reply is the causal answer to *which*
@@ -1707,8 +1703,6 @@ priv struct ProjectAdoption {
   picked : @common.Uri
   known : Array[@common.Uri]
   resolved : @common.Uri?
-  // Retarget only the unsent Codex draft that initiated this add.
-  codex_draft : String?
 }
 
 ///|
@@ -1784,10 +1778,9 @@ priv enum Msg {
     model~ : String?,
     conversation_approvals~ : String?,
     agent~ : String?,
-    codex_model~ : String?,
-    codex_effort~ : String?,
     openseek_effort~ : String?,
     glm_effort~ : String?,
+    openai_oauth_effort~ : String?,
   )
   WorkSidebarLayoutLoaded(WorkSidebarLayout)
   CloudFollowupLoaded(String?)
@@ -1810,14 +1803,6 @@ priv enum Msg {
   )
   ArtifactFollowupConfirmed
   ArtifactFollowupDismissed
-  // Codex renders a second instance of the same composer component. Keep its
-  // action route distinct so an identical thread/session-shaped id can never
-  // be mistaken for an OpenSeek conversation owned by the root store.
-  CodexComposerAction(@composer.Action)
-  // Jump the editor side-panel to a mention chip's resolved location, by
-  // index. A no-op for a chip with no `path` (a skill, or an unresolved
-  // symbol).
-  JumpToMention(Int32)
   // Jump the editor side-panel to a transcript chip's resolved location — a
   // sent message's mention, parsed back out of its `<user_mentions>` envelope,
   // so it carries the location itself rather than a draft index. The path is
@@ -1847,14 +1832,7 @@ priv enum Msg {
   // model; on a composing conversation a cross-agent pick hands the fresh
   // chat to the other agent instead. Either way the pick becomes the default
   // agent and model for new conversations.
-  ModelPicked(String, draft~ : @composer.Draft)
-  // The Codex-only reasoning chip applies to the next ordinary turn. It is a
-  // separate setting because the catalog exposes model and effort as two
-  // independent fields.
-  CodexEffortPicked(String)
-  // OpenSeek's fixed `no`/`high`/`max` choice. It shares the composer control
-  // with Codex but remains a separate typed value at the request boundary.
-  OpenSeekEffortPicked(String)
+  ModelPicked(String)
   Prompt(@prompt.Msg)
   RetryHostSettings
   // Re-read the focused host's provider balance or MoonBit 365 quota.
@@ -1862,6 +1840,12 @@ priv enum Msg {
   MaxStepsChanged(String)
   SetupApiKeyChanged(String)
   ProviderChanged(String)
+  OpenAIOAuthStartSignIn
+  OpenAIOAuthCancelSignIn
+  OpenAIOAuthCallbackInputChanged(String)
+  OpenAIOAuthSubmitCallback
+  OpenAIOAuthSignOut
+  OpenAIOAuthRefreshModels
   FollowupBehaviorChanged(String)
   CustomApiUrlChanged(String)
   // The Settings choice of which window corner error toasts pop up in.
@@ -1873,8 +1857,9 @@ priv enum Msg {
   NotificationExpired(Int32)
   // A toast was clicked: dismiss it now.
   DismissNotification(Int32)
-  // The Settings "Check for updates" button.
-  CheckForUpdates
+  // Self-update subsystem messages (startup/Settings check, download progress,
+  // restart confirmation, and host apply reply).
+  SelfUpdate(@self_update.Msg)
   // An `auth.status` reply or `auth.changed` broadcast: the host's relay
   // sign-in state moved.
   AccountLoaded(
@@ -1913,57 +1898,14 @@ priv enum Msg {
   RemoteAccessSetFailed(String)
   // Proton package metadata returned by the native host.
   AppInfoLoaded(version~ : String, console_url~ : String?)
-  // A `check_update` reply (or its failure, folded into `Unreachable`).
-  // `explicit` says a user asked, which is what decides how loudly each
-  // outcome shows; an installable release starts downloading from here.
-  UpdateCheckFinished(result~ : UpdateCheck, explicit~ : Bool)
-  // The accent update button (sidebar or Settings row): from a restored
-  // offer it retries the download; from a staged release it restarts,
-  // confirming first while a conversation runs.
-  UpdateClicked
-  // The interrupt-confirmation modal's two exits.
-  ConfirmUpdateRestart
-  CancelUpdateRestart
-  // The actor-owned download reports throttled byte progress independently
-  // of the short request that accepted it.
-  UpdateDownloadProgress(downloaded_bytes~ : Int64, total_bytes~ : Int64?)
-  // The host's `update.downloaded` event says the bundle is staged and
-  // verified. It names the version actually staged — the host re-checks
-  // the manifest before downloading, so this can be newer than the one the
-  // frontend's check announced.
-  UpdateDownloaded(version~ : String)
-  // The download or the swap failed; back to Available with a toast.
-  UpdateFailed(message~ : String)
-  // The host swapped the bundle; close the window so `main` can relaunch.
-  UpdateRestartReply(@protocol.ApplyUpdateReply)
   OpenSetup
   OpenSettingsAt(SettingsSection)
-  CloseManagementDialog
+  CloseSettings
+  ArchivedChatsQueryChanged(String)
   OpenLocalApiSettings
   Navigation(NavigationMsg)
   // The API-setup modal's "Not now" button and its backdrop click.
   DismissApiSetup
-  // The composer's BYOK notice reopens the modal a dismissal closed.
-  OpenApiSetup
-  // Open the app-server-backed Codex page and refresh its authoritative
-  // account, model, and thread catalogs.
-  OpenCodex
-  // The Settings page's "Open config.toml" button: the host ensures and
-  // opens the Codex home's configuration with the platform opener. A
-  // failure comes back as the toast message below.
-  OpenCodexConfig
-  CodexConfigOpenFailed(String)
-  // The add button creates only a browser-local draft. The generated id owns
-  // Files and Terminal until the first prompt creates an app-server thread.
-  CodexDraftRotated(cwd~ : String, id~ : String)
-  CodexOpenThread(String)
-  CodexArchiveThread(String)
-  CodexUnarchiveThread(String)
-  // Codex owns every app-server-local transition; the root only wraps the
-  // package message so Rabbita still has one application Msg type.
-  // Every async Codex request and host event retains its source device. The
-  // root rejects it after focus moves instead of applying it to another host.
-  Codex(channel~ : @interop.ChannelId, @codex.Msg)
   ToggleSidebar
   // The sidebar header's Chat/Work switch, and the stored pick read back at
   // startup.
@@ -1992,30 +1934,21 @@ priv enum Msg {
   SaveApiKey
   CustomModel(CustomModelMsg)
   OpenSchedules
+  CloseSchedules
   SchedulePage(SchedulePageMsg)
   OpenSkills
+  CloseSkills
   // Everything the Skills page does with itself once it is open.
   Connectors(@connectors.Msg)
   RefreshConnectors
   CloudConnectors(Int32, @connectors.Msg)
   Skills(@skills.Msg)
   Send
-  SendFollowup(@composer.FollowupChoice)
-  SendArtifactFollowup
-  // `Send` for a conversation that is not the one on screen (a `!` command
-  // finishing in the background): the same submission, without scrolling the
-  // transcript the user is reading.
-  SendInBackground
-  Stop
   UserQuestions(
     channel~ : @interop.ChannelId,
     connection_generation~ : Int32,
     @user_questions.Msg,
   )
-  // The user answered the active conversation's permission question. `allow`
-  // grants the one action it asked about; the card stays until the engine's
-  // settlement retires it.
-  ApprovalAnswered(allow~ : Bool)
   // A decision that never reached the engine: the bridge call failed, or the
   // host had no live engine to hand it to. Restores the card's buttons, since
   // nothing else will — a settlement only follows a decision that arrived, and
@@ -2141,18 +2074,6 @@ priv enum Msg {
   // Start a fresh conversation in a device's project, selecting its explicit
   // channel first if needed. `None` leaves the device's own selection alone.
   NewChatIn(@interop.ChannelId, @common.Uri?)
-  // Flip the composer's launch mode for a conversation that has not begun:
-  // workspace root, or a fresh host-named worktree (its execution
-  // environment, bound 1:1 at creation).
-  ToggleWorktreeMode
-  // Retry the active workspace's placement list after its first request
-  // failed or remained unanswered. The conversation stays blocked until a
-  // real list reply or worktree commit broadcast identifies its placement.
-  RetryWorktreePlacement
-  // Rebuild the active conversation's missing worktree checkout on its
-  // saved commits. The other safe exit is the ordinary ArchiveSession:
-  // a bound conversation never migrates into the workspace root.
-  RepairWorktree
   // The archive-discard dialog's two exits: retry the archive with force
   // (discarding the worktree's uncommitted changes), or stand down.
   ConfirmArchiveDiscard
@@ -2199,9 +2120,7 @@ priv enum Msg {
   RevealFile(String)
   // The host chooses the viewer; the frontend retains the navigation context.
   OpenPathResolved(FileOpenContext, @protocol.OpenPathReply)
-  // Open or close the composer git chip's details popover.
   CloudGitLoaded(Int32, @composer.GitPresentation?)
-  ToggleGitDetails
   // Show or hide the conversation overview, and the stored choice read back
   // at startup.
   ToggleOverview
@@ -2233,17 +2152,6 @@ priv enum Msg {
   DockTabMenuChanged(Bool)
   // Close a selection through ordinary teardown; All keeps the launcher open.
   CloseDockTabs(@dock.CloseSelection)
-  // The composer's goal-editing mode over the active conversation: open
-  // (prefilled with the mirrored standing goal), edit its draft, send a
-  // set/clear to the engine, or dismiss. Each acts on the conversation on
-  // screen, which is the one that owns the edit. Set and Clear both leave
-  // goal mode optimistically; the row only shows a new goal once the durable
-  // `[goal]` marker commits.
-  OpenGoalEditor
-  GoalDraftEdited(String)
-  SubmitGoal
-  ClearGoal
-  CloseGoalEditor
   // The right panel's strip messages (panel toggle, tab activate/close),
   // routed to the `dock` package's pure strip machine; this update then
   // drives the content subsystems from the transition (see the `Dock` arm).
@@ -2251,17 +2159,26 @@ priv enum Msg {
   // The browser subsystem's pure messages: address drafts and the host's
   // `browser.event` view events, routed to the `preview` package.
   Preview(@preview.Msg)
+  // Native browser toolbar, pane placement, and element annotation messages,
+  // routed to the `browser_chrome` subpackage.
+  Browser(@browser_chrome.Msg)
+  // Native desktop window controls (maximize/restore, DevTools, close),
+  // routed to `browser_chrome`'s ordered local command lane.
+  Window(@browser_chrome.WindowMsg)
   // The dock launcher's rows: open a blank Browser tab, or open the shared
   // Explorer picker on Files, Changes, or Search. Every row closes the `+`
   // menu; all inventories share this one shell transition.
-  BrowserAnnotation(@preview.AnnotationMsg)
   BrowserTabRequested
   // The host asks for a Browser tab in one conversation's strip, on behalf
   // of that conversation's agent (`browser.event` kind `open_requested`).
   // The page allocates the tab, as it does every tab, and names `request`
   // in the `browser.open` that creates the view.
-  CloudMcpNotification(@protocol.CloudMcpEvent)
-  CloudQuestions(account~ : String, @user_questions.Msg)
+  CloudQuestions(
+    account~ : String,
+    session~ : String,
+    task~ : String,
+    @user_questions.Msg,
+  )
   CloudBrowserOpenRequested(
     account~ : String,
     request~ : String,
@@ -2277,25 +2194,7 @@ priv enum Msg {
   Github(@github.Msg)
   Jobs(@jobs.Msg)
   Changes(@session_changes.Msg)
-  // The browser toolbar, acting on whatever Browser tab is active — the
-  // messages carry no id so a stale click cannot outlive a tab switch.
-  BrowserAddressEdited(String)
-  BrowserNavigateSubmitted
-  BrowserBack
-  BrowserForward
-  BrowserReload
-  BrowserOpenExternal
-  // A double-click on non-interactive top chrome asks the native window to
-  // maximize, or to restore when it is already maximized.
-  AppToggleMaximizedRequested
-  // The native Developer menu always inspects the SeekMoon frontend page.
-  // Embedded Browser views can receive their own explicit action later.
-  AppDeveloperToolsRequested
-  AppCloseWindowRequested
   CloseActiveDockTab
-  // The browser pane's on-screen rectangle, reported after a render by the
-  // measurer or the pane's ResizeObserver; drives view bounds/visibility.
-  BrowserPaneMeasured(rect~ : @preview.Rect)
   // The file subsystem's own messages (tree, viewer, diagnostics,
   // comments), normally routed to the `fileeditor` package's update. The root
   // intercepts messages that cross package ownership: comments become
@@ -2349,7 +2248,6 @@ priv enum Msg {
 /// focused-scoped state stay on `Msg` itself.
 priv enum DeviceMsg {
   PreviewRequested(@protocol.PreviewOpenRequest)
-  CloudMcpEvent(@protocol.CloudMcpEvent)
   QuestionsChanged(@protocol.UserQuestionSnapshot)
   ApprovalsChanged(ApprovalMirror)
   BridgeReady
@@ -2378,6 +2276,18 @@ priv enum DeviceMsg {
   HostSettingsApplied(HostSettings, connection_generation~ : Int32)
   // A `settings.set` this client sent failed; the message pops as a toast.
   HostSettingsSaveFailed(String, connection_generation~ : Int32)
+  // Authoritative OpenAI OAuth status from `openai_auth.*` RPCs or
+  // `openai_auth.changed` broadcasts (`request_generation=None`).
+  OpenAIOAuthStatusLoaded(
+    @protocol.OpenAIOAuthStatusPayload,
+    connection_generation~ : Int32?,
+    request_generation~ : Int32?,
+  )
+  OpenAIOAuthActionFailed(
+    String,
+    connection_generation~ : Int32,
+    request_generation~ : Int32,
+  )
   // A `settings.balance` reply (or its transport failure, folded into
   // `BalanceFailed`); only the newest request's reply is applied.
   ApiBalanceLoaded(@protocol.ApiBalanceReply, request~ : Int32)
@@ -2435,6 +2345,13 @@ priv enum DeviceMsg {
   CancelFailed(run_id~ : String, message~ : String)
   SessionsLoaded(
     Array[@transcript.SessionListItem],
+    connection_generation~ : Int32,
+    request_generation~ : Int32,
+  )
+  SessionsPartiallyLoaded(
+    Array[@transcript.SessionListItem],
+    failed_workspaces~ : Array[@common.Uri],
+    message~ : String,
     connection_generation~ : Int32,
     request_generation~ : Int32,
   )
@@ -2772,6 +2689,7 @@ fn empty_conversation(
   project : @common.Uri,
   model~ : @deepseek.Model = Deepseek(V4Pro),
   reasoning? : @protocol.Thinking,
+  reasoning_effort? : String,
   system_prompt? : String,
 ) -> Conversation {
   {
@@ -2782,6 +2700,7 @@ fn empty_conversation(
     worktree_mode: false,
     engine_model: model,
     reasoning,
+    reasoning_effort,
     system_prompt,
     task: "",
     images: [],
@@ -2888,8 +2807,6 @@ fn initial_model(
     // place from the start; a browser page starts empty and fills `devices`
     // from the fetched roster (`apply_roster`).
     pending_previews: Map([]),
-    browser_questions: None,
-    cloud_questions: @user_questions.Model(),
     cloud: @cloud.State::empty(),
     chat_navigation_generation: 0,
     devices: if desktop {
@@ -2911,11 +2828,13 @@ fn initial_model(
     conversation_approval_modes: [],
     openseek_reasoning: ThinkingHigh,
     glm_reasoning: ThinkingOff,
+    openai_oauth_reasoning: None,
     max_steps: DefaultMaxSteps,
     cloud_followup_behavior: FollowupSteer,
     api_connection_probe: None,
     api_balance: ApiBalanceState::empty(),
     setup_api_key: "",
+    openai_oauth_callback_input: "",
     custom_model: None,
     is_desktop: desktop,
     is_android_app: android,
@@ -2947,8 +2866,7 @@ fn initial_model(
     fps_overlay_enabled: false,
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
-    sidebar_open: !native_sidebar && !narrow,
-    sidebar_open_before_drawer: !native_sidebar,
+    sidebar: { desktop_open: !native_sidebar, drawer_open: false, },
     sidebar_mode: if !desktop && page_device is None {
       ChatMode
     } else {
@@ -2985,7 +2903,11 @@ fn initial_model(
     selected_conversation: None,
     conversation_load_failure: None,
     screen: Chat,
-    management_dialog: None,
+    settings_open: false,
+    settings_section: General,
+    archived_chats_query: "",
+    skills_dialog_open: false,
+    schedules_dialog_open: false,
     artifact_followup: None,
     navigation: AppNavigation::empty(),
     navigation_initial: if desktop {
@@ -2993,7 +2915,6 @@ fn initial_model(
     } else {
       Some(navigation_initial_path(login_return_to, page_device))
     },
-    codex: @codex.State(),
     schedules: SchedulePage::empty(),
     connectors: @connectors.State::empty(),
     cloud_connectors: @connectors.State::empty(),
@@ -3002,7 +2923,6 @@ fn initial_model(
     cloud_skills: [],
     composer_context_generation: 0,
     select_menu: None,
-    project_menu_query: "",
     composer_entry_changes: [],
     quick_open: @quick_open.State::empty(),
     cloud_git: None,
@@ -3013,13 +2933,11 @@ fn initial_model(
     file_panel: @fileeditor.State::empty(),
     pending_review_context: None,
     preview: @preview.State::empty(),
-    browser_pane: { shown: None, rect: None, geo: None, },
-    browser_annotation: None,
-    browser_annotation_generation: 0,
+    browser_chrome: @browser_chrome.State(),
     notifications: [],
     notification_seq: 0,
-    update_ux: UpdateUnknown,
-    api_setup_open: false,
+    self_update: @self_update.State(),
+    api_setup: Armed,
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
     session_import_dialog: @session_import.Model(),
@@ -3029,7 +2947,6 @@ fn initial_model(
     file_share_dialog: @export_dialog.Model(id_prefix="file-share"),
     downloads: @downloads.Model(),
     workspace_settings_dialog: None,
-    api_setup_dismissed: false,
     account: None,
     account_epoch: 0,
     account_controls: AccountControls::initial(),
@@ -3037,6 +2954,56 @@ fn initial_model(
     account_checked: false,
     remote_access_error: None,
   }
+}
+
+///|
+fn Model::sidebar_open(self : Model) -> Bool {
+  if self.narrow {
+    self.sidebar.drawer_open
+  } else {
+    self.sidebar.desktop_open
+  }
+}
+
+///|
+fn Model::with_sidebar_open(self : Model, open : Bool) -> Model {
+  let sidebar = if self.narrow {
+    { ..self.sidebar, drawer_open: open, }
+  } else {
+    { ..self.sidebar, desktop_open: open, }
+  }
+  { ..self, sidebar, }
+}
+
+///|
+fn Model::with_drawer_closed(self : Model) -> Model {
+  if self.sidebar.drawer_open {
+    { ..self, sidebar: { ..self.sidebar, drawer_open: false, }, }
+  } else {
+    self
+  }
+}
+
+///|
+fn Model::project_menu_query(self : Model) -> String {
+  match self.select_menu {
+    Some(ProjectMenu(query~)) => query
+    _ => ""
+  }
+}
+
+///|
+fn Model::toggle_select_menu(self : Model, menu : SelectMenu) -> Model {
+  if menu is ProjectMenu(..) && !self.can_choose_new_chat_project() {
+    return self
+  }
+  let select_menu = if self.select_menu is Some(open_menu) &&
+    open_menu.same_menu(menu) {
+    None
+  } else {
+    Some(menu)
+  }
+  { ..self, select_menu, git_details_open: false, }
 }
 
 ///|
@@ -3264,8 +3231,9 @@ fn Model::map_host_settings(
 fn Model::reset_api_setup(self : Model) -> Model {
   {
     ..self,
-    api_setup_open: false,
+    api_setup: self.api_setup.close(),
     setup_api_key: "",
+    openai_oauth_callback_input: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
   }
@@ -3289,23 +3257,6 @@ fn Model::receive_default_prompt(self : Model) -> Model {
 /// Why the focused host's last settings read failed, until a status lands.
 fn Model::host_settings_error(self : Model) -> String? {
   self.focused_device().bind(dev => dev.host_settings.error)
-}
-
-///|
-/// Apply the focused host's setup decision after a settings change.
-fn Model::api_setup_dialog(
-  self : Model,
-  channel : @interop.ChannelId,
-  was_open~ : Bool,
-) -> @cmd.Cmd {
-  guard channel == self.focused && self.api_setup_open != was_open else {
-    return @cmd.none
-  }
-  if self.api_setup_open {
-    @dialog.show("api-setup-dialog")
-  } else {
-    @dialog.close("api-setup-dialog")
-  }
 }
 
 ///|
@@ -3415,15 +3366,25 @@ fn Model::align_new_chats_with_provider(
     is Some({ endpoint: { provider, .. }, models, .. }) else {
     return self
   }
+  if provider is OpenAIOAuth &&
+    (!dev.openai_oauth.loaded || dev.openai_oauth.models.is_empty()) {
+    return self
+  }
   let model_aligned = (model : @deepseek.Model) => {
     match provider {
       // On a custom endpoint, only models configured in its saved entries are
       // served; removed or unconfigured ones fall forward to a saved entry.
       Custom => find_custom_model(models, model) is Some(_)
+      OpenAIOAuth =>
+        find_openai_oauth_model(dev.openai_oauth.models, model) is Some(_)
       _ => model.matches_provider(provider)
     }
   }
-  let fallback = provider_default_model_for(provider, models)
+  let fallback = provider_default_model_for(
+    provider,
+    models,
+    openai_models=dev.openai_oauth.models,
+  )
   let next = if channel == self.focused && !model_aligned(self.default_model) {
     { ..self, default_model: fallback, }
   } else {
@@ -3467,6 +3428,62 @@ fn Model::reasoning_for(
     Glm(_) => self.glm_reasoning
     Deepseek(_) | Kimi(_) | Custom(_, ..) => self.openseek_reasoning
   }
+}
+
+///|
+fn Model::provider_for(
+  self : Model,
+  channel : @interop.ChannelId,
+) -> ApiProvider {
+  self
+  .device_state(channel)
+  .bind(dev => dev.host_settings.current)
+  .map_or(Deepseek, settings => settings.endpoint.provider)
+}
+
+///|
+fn Model::openai_oauth_model_for(
+  self : Model,
+  channel : @interop.ChannelId,
+  engine_model : @deepseek.Model,
+) -> @protocol.OpenAIOAuthModelInfo? {
+  guard self.provider_for(channel) is OpenAIOAuth else { return None }
+  let models = match self.device_state(channel) {
+    Some(dev) => dev.openai_oauth.models
+    None => []
+  }
+  find_openai_oauth_model(models, engine_model)
+}
+
+///|
+/// Resolve the active OpenAI OAuth reasoning effort for `conv` from the live
+/// model's `supported_reasoning_levels`, preferring the conversation's pinned
+/// choice, then the saved OpenAI OAuth preference, then the model's advertised
+/// `default_reasoning_level`, then the first supported level.
+fn Model::conversation_openai_reasoning(
+  self : Model,
+  conv : Conversation,
+) -> String? {
+  guard self.openai_oauth_model_for(conv.device, conv.engine_model)
+    is Some(entry) else {
+    return None
+  }
+  let supported = entry.supported_reasoning_levels
+  if supported.is_empty() {
+    return None
+  }
+  if conv.reasoning_effort is Some(effort) && supported.contains(effort) {
+    return Some(effort)
+  }
+  if self.openai_oauth_reasoning is Some(effort) && supported.contains(effort) {
+    return Some(effort)
+  }
+  if entry.default_reasoning_level is Some(def) &&
+    !def.is_blank() &&
+    supported.contains(def) {
+    return Some(def)
+  }
+  Some(supported[0])
 }
 
 ///|
@@ -3532,31 +3549,55 @@ fn Model::settle_api_setup(self : Model) -> Model {
   // A menu rendered inside the modal cannot outlive that modal. Preserve a
   // Settings-page menu when no modal is being retired; both surfaces reuse
   // the same select component and global menu identity.
-  let select_menu = if self.api_setup_open { None } else { self.select_menu }
-  if self.api_ready() {
-    { ..self, api_setup_open: false, api_setup_dismissed: false, select_menu, }
-  } else if self.api_setup_dismissed ||
-    self.management_dialog is Some(Settings(_)) ||
-    self.cloud_selected() {
-    { ..self, api_setup_open: false, select_menu, }
+  let select_menu = if self.api_setup.is_open() {
+    None
   } else {
-    { ..self, api_setup_open: true, }
+    self.select_menu
+  }
+  if self.api_ready() {
+    { ..self, api_setup: Armed, select_menu, }
+  } else if self.api_setup is Dismissed ||
+    self.settings_dialog_open() ||
+    self.cloud_selected() {
+    { ..self, api_setup: self.api_setup.close(), select_menu, }
+  } else {
+    { ..self, api_setup: Open, }
   }
 }
 
 ///|
 /// Whether the configured endpoint is usable as it stands: keyed providers
-/// need their own credential, and a custom endpoint needs a plausible URL.
-/// OpenRouter uses the same model selector as the official DeepSeek endpoint.
-/// The credentials themselves live on the host; a start carries none.
+/// need their own credential, OpenAI OAuth additionally needs at least one
+/// live model once OAuth status has loaded, and a custom endpoint needs a
+/// plausible URL. OpenRouter uses the same model selector as the official
+/// DeepSeek endpoint. The credentials themselves live on the host; a start
+/// carries none.
 fn Model::api_ready(self : Model) -> Bool {
-  self.host_settings() is Some(settings) && settings.endpoint.ready()
+  guard self.host_settings() is Some(settings) else { return false }
+  match settings.endpoint.provider {
+    OpenAIOAuth => {
+      let oauth = self.openai_oauth()
+      settings.endpoint.ready() &&
+      (
+        (!oauth.loaded && !oauth.status_unavailable()) ||
+        (oauth.signed_in && !oauth.models.is_empty())
+      )
+    }
+    _ => settings.endpoint.ready()
+  }
+}
+
+///|
+fn Model::openai_oauth(self : Model) -> OpenAIOAuthState {
+  self
+  .focused_device()
+  .map_or(OpenAIOAuthState::empty(), dev => dev.openai_oauth)
 }
 
 ///|
 fn HostEndpoint::ready(self : HostEndpoint) -> Bool {
   match self.provider {
-    Deepseek | MoonBit365 | Glm | OpenRouter => self.key_saved()
+    Deepseek | MoonBit365 | OpenAIOAuth | Glm | OpenRouter => self.key_saved()
     Custom => plausible_endpoint_url(self.config(Custom).api_url.unwrap_or(""))
   }
 }
@@ -4084,27 +4125,10 @@ fn Model::composing_new_chat(self : Model) -> Bool {
 }
 
 ///|
-fn Model::codex_project_adoption_pending(self : Model) -> Bool {
-  self.codex_work_selected() &&
-  self.pending_project_adoption is Some(pending) &&
-  pending.channel == self.focused &&
-  pending.codex_draft is Some(id) &&
-  self.codex.active_id() == Some(id)
-}
-
-///|
 /// The title switcher exists only while the visible draft still
 /// belongs to a registered project. Keeping this predicate at the root lets
 /// rendering, event admission, and post-update menu cleanup share one rule.
 fn Model::can_choose_new_chat_project(self : Model) -> Bool {
-  if self.screen is Codex && self.codex.is_busy() {
-    return false
-  }
-  // The add reply and registry broadcast together own the next project.
-  // Keep this draft from starting another retarget before both have landed.
-  if self.screen is Codex && self.codex_project_adoption_pending() {
-    return false
-  }
   guard self.new_chat_project() is Ok(Some(project)) &&
     self.focused_device() is Some(dev) else {
     return false
@@ -4113,14 +4137,12 @@ fn Model::can_choose_new_chat_project(self : Model) -> Bool {
 }
 
 ///|
-/// The visible unsent draft's project, independent of its execution engine.
+/// The visible unsent draft's project.
 fn Model::new_chat_project(self : Model) -> Result[@common.Uri?, String] {
-  match self.screen {
-    Chat if self.composing_new_chat() =>
-      Ok(self.active_conversation().map(conv => conv.project()))
-    Codex if self.codex.composing_draft() =>
-      self.codex.draft_project(self.focused)
-    _ => Ok(None)
+  if self.composing_new_chat() {
+    Ok(self.active_conversation().map(conv => conv.project()))
+  } else {
+    Ok(None)
   }
 }
 
@@ -4223,21 +4245,13 @@ fn Model::conversation_by_pending_steer(
 /// Rendering and read acknowledgment must agree on whether it covers a chat.
 fn Model::file_panel_visible(self : Model) -> Bool {
   (!self.cloud_selected() || file_ctx(self).cloud_files is Some(_)) &&
-  self.right_panel_open &&
-  (
-    self.screen is Chat ||
-    (
-      self.screen is Codex &&
-      file_ctx(self).placement is Some(placement) &&
-      placement.checkout_root() is Some(_)
-    )
-  )
+  self.right_panel_open
 }
 
 ///|
 fn Model::transcript_is_visible(self : Model) -> Bool {
   self.window_focused &&
-  self.management_dialog is None &&
+  !self.sidebar_tool_dialog_open() &&
   !(self.terminal_panel_visible() && self.terminal.is_maximized()) &&
   !(self.file_panel_visible() && (self.right_panel_expanded || self.narrow))
 }
@@ -4282,9 +4296,7 @@ fn Model::mark_conversation_read(
 /// returns to the transcript.
 fn Model::mark_visible_conversation_read(self : Model) -> Model {
   guard self.transcript_is_visible() else { return self }
-  if self.screen is Codex {
-    { ..self, codex: self.codex.mark_visible_read(), }
-  } else if self.cloud_selected() {
+  if self.cloud_selected() {
     if self.cloud_identity() is Some(@interop.Cloud(account~, session~)) &&
       self.cloud.user_id == Some(account) {
       { ..self, cloud: self.cloud.mark_read(session), }

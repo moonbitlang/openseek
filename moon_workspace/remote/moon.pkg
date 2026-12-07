@@ -1,0 +1,25 @@
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/moon_workspace/language",
+  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moon_workspace/types",
+}
+
+supported_targets = "+native"
+
+import {
+  "moonbitlang/core/async",
+} for "wbtest"
+
+import {
+  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "test"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+  ],
+)

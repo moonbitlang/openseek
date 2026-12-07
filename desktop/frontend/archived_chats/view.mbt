@@ -11,8 +11,7 @@ pub(all) enum GroupKind {
   // The project's name, prefixed with its host's when the desktop window
   // lists a remote project beside local ones.
   Project(String)
-  // Rows whose project could not be resolved, such as a Codex task whose
-  // worktree is gone.
+  // Rows whose project could not be resolved.
   Other
 }
 
@@ -80,7 +79,6 @@ fn row_view(
 ) -> @html.Html {
   let badge = match row.id.source() {
     CloudArchived => Some(text(locale, CloudBadge))
-    CodexArchived => Some(text(locale, CodexBadge))
     _ => None
   }
   let name : Array[@html.Html] = [
@@ -111,7 +109,6 @@ fn row_view(
         buttons.push(
           @rui.button(
             variant=Outline,
-            size=Sm,
             title~,
             disabled=!enabled,
             on_click=(actions.restore)(row.id),
@@ -122,7 +119,6 @@ fn row_view(
         buttons.push(
           @rui.button(
             variant=Destructive,
-            size=Sm,
             title~,
             disabled=!enabled,
             on_click=(actions.delete)(row.id),
@@ -139,25 +135,29 @@ fn row_view(
 }
 
 ///|
-/// The filter and grouped conversation cards within Settings' archived tab.
 fn view(
   locale : @i18n.Locale,
   groups : Array[Group],
-  state : State,
-  emit : @cmd.Emit[Msg],
+  query : String,
+  on_query_change : @cmd.Emit[String],
   actions : Actions,
 ) -> @html.Html {
   let content : Array[@html.Html] = [
-    @html.div(class="page-header", [
-      @html.div(
-        class="page-subtitle",
-        text(locale, ArchivedCount(count(groups))),
-      ),
-      @html.div(class="page-subtitle", text(locale, Description)),
+    @html.div(class="archived-chats-header", [
+      @html.div(class="form-section-header", [
+        @html.h2(text(locale, Title)),
+        @html.span(
+          class="archived-chats-count",
+          text(locale, ArchivedCount(count(groups))),
+        ),
+      ]),
+      @html.div(class="form-row-description", text(locale, Description)),
     ]),
   ]
   if groups.is_empty() {
-    content.push(@html.div(class="archived-chats-empty", text(locale, Empty)))
+    content.push(
+      @html.div(class="archived-chats-empty-card", text(locale, Empty)),
+    )
     return @ui.dialog_page(class="archived-chats-page", content)
   }
   content.push(
@@ -169,45 +169,30 @@ fn view(
       @rui.input_group_input(
         id="archived-chats-filter",
         input_type=@html.InputType::Search,
-        value=state.query,
+        value=query,
         placeholder=text(locale, Filter),
-        on_input=emit.map(query => QueryChanged(query)),
+        on_input=on_query_change,
         attrs=@html.Attrs::build()
           .aria_label(text(locale, Filter))
           .data_set("focus-target", ""),
       ),
     ]),
   )
-  let shown = filtered(locale, groups, state.query)
+  let shown = filtered(locale, groups, query)
   if shown.is_empty() {
     content.push(
-      @html.div(class="archived-chats-empty", text(locale, NoMatches)),
+      @html.div(class="archived-chats-empty-card", text(locale, NoMatches)),
     )
   }
   for group in shown {
-    let icon = match group.kind {
-      Project(_) => @icons.icon_folder
-      Chats | Other => @icons.icon_archive
-    }
     content.push(
       @ui.form_section(
-        icon,
         group_label(locale, group.kind),
-        group.rows.map(row => row_view(locale, row, actions)),
+        Map::from_array(
+          group.rows.map(row => (row.id.key(), row_view(locale, row, actions))),
+        ),
       ),
     )
   }
   @ui.dialog_page(class="archived-chats-page", content)
 }
-
-///|
-pub extend GroupKind with Debug::{to_repr}
-
-///|
-pub extend GroupKind with Eq::{equal, not_equal}
-
-///|
-pub extend Group with Debug::{to_repr}
-
-///|
-pub extend Group with Eq::{equal, not_equal}

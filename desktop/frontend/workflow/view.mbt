@@ -1,13 +1,4 @@
-// The workflows panel: every run this conversation announced, each with one
-// row per subagent, the way a reader follows a fan-out — launch order, what
-// each child is, whether it is still running, what it cost, and a click that
-// opens the child's own transcript.
-//
-// It is a dock tab, not a dock lane. The lane dock above the composer is the
-// glance surface for what is running RIGHT NOW and drops a lane the moment
-// its child ends; a run is something to look back over, so its rows stay
-// until the conversation is dropped. Both are fed by the same brackets, and a
-// row here and a lane there for the same child agree by construction.
+// Workflows share one panel across live jobs and recorded sessions.
 
 ///|
 /// What the panel can do: open a child's transcript. Root-owned, since
@@ -34,7 +25,6 @@ pub fn panel(
   ordered.rev_in_place()
   @html.div(
     class="workflow-panel",
-    attrs=@action_menu.content_attrs("workflow"),
     ordered.map(run => run_view(locale~, run, actions)),
   )
 }
@@ -46,23 +36,23 @@ fn run_view(
   actions : Actions,
 ) -> @html.Html {
   let rows = run.ordered_rows()
-  let running = run.running()
+  let running = run.running() > 0 || run.parent_running
   let state = if run.closed {
     "finished"
-  } else if running > 0 {
+  } else if running {
     "running"
   } else {
     "open"
   }
   let summary : Array[@html.Html] = [
-    @html.span(class="workflow-run-id", run.id),
+    @html.span(class="workflow-run-id", run.title.unwrap_or(run.id)),
     @html.span(
       class="workflow-run-state workflow-run-state-\{state}",
       match locale {
         SimplifiedChinese =>
           if run.closed {
             "已结束"
-          } else if running > 0 {
+          } else if running {
             "运行中"
           } else {
             "未结束"
@@ -70,7 +60,7 @@ fn run_view(
         TraditionalChinese =>
           if run.closed {
             "已結束"
-          } else if running > 0 {
+          } else if running {
             "執行中"
           } else {
             "未結束"
@@ -78,7 +68,7 @@ fn run_view(
         Japanese =>
           if run.closed {
             "終了済み"
-          } else if running > 0 {
+          } else if running {
             "実行中"
           } else {
             "未終了"
@@ -87,7 +77,7 @@ fn run_view(
         Spanish =>
           if run.closed {
             "finalizado"
-          } else if running > 0 {
+          } else if running {
             "en ejecución"
           } else {
             "abierto"
@@ -96,20 +86,31 @@ fn run_view(
     ),
     @html.span(
       class="workflow-run-count",
-      match locale {
-        SimplifiedChinese => "子智能体 \{rows.length()}/\{run.child_count}"
-        TraditionalChinese =>
-          "子代理程式 \{rows.length()}/\{run.child_count}"
-        Japanese =>
-          "サブエージェント \{rows.length()}/\{run.child_count}"
-        English =>
-          "\{rows.length()} of \{run.child_count} subagent\{plural(rows.length())}"
-        Spanish =>
-          if run.child_count == 1 {
-            "\{rows.length()} de \{run.child_count} subagente"
-          } else {
-            "\{rows.length()} de \{run.child_count} subagentes"
-          }
+      if run.title is Some(_) {
+        match locale {
+          English => "\{rows.length()} subagent\{plural(rows.length())}"
+          Spanish => "\{rows.length()} subagente\{plural(rows.length())}"
+          SimplifiedChinese => "\{rows.length()} 个子智能体"
+          TraditionalChinese => "\{rows.length()} 個子代理程式"
+          Japanese => "サブエージェント \{rows.length()}"
+        }
+      } else {
+        match locale {
+          SimplifiedChinese =>
+            "子智能体 \{rows.length()}/\{run.child_count}"
+          TraditionalChinese =>
+            "子代理程式 \{rows.length()}/\{run.child_count}"
+          Japanese =>
+            "サブエージェント \{rows.length()}/\{run.child_count}"
+          English =>
+            "\{rows.length()} of \{run.child_count} subagent\{plural(run.child_count)}"
+          Spanish =>
+            if run.child_count == 1 {
+              "\{rows.length()} de \{run.child_count} subagente"
+            } else {
+              "\{rows.length()} de \{run.child_count} subagentes"
+            }
+        }
       },
     ),
   ]

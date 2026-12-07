@@ -6,13 +6,15 @@ fn Completion::view(
 ) -> @html.Html {
   ignore(locale)
   let hint = match self.kind {
-    SlashCommands => ui(locale, CommandsLabel)
+    SlashCommands(_) => ui(locale, CommandsLabel)
     SkillMentions => ui(locale, SkillsLabel)
     Symbols => ui(locale, SymbolsLabel)
     Files => ui(locale, FilesLabel)
   }
   let rows : Array[CompletionRow] = [
-    for _, item in self.menu => { label: item.label, detail: item.detail, }
+    for _, item in self.menu => {
+      { label: item.label, detail: item.choice.detail(locale), }
+    }
   ]
   CompletionView::{
     rows,
@@ -126,7 +128,10 @@ fn GoalInput::view(
           class="composer-notice-icon",
           @icons.icon(@icons.icon_target),
         ),
-        @html.span(class="composer-goal-text", ui(locale, EditingGoal)),
+        @html.span(
+          class="composer-preview-text ellipsis-label",
+          ui(locale, EditingGoal),
+        ),
         @html.button(
           id="goal-cancel",
           class="composer-goal-action",
@@ -197,7 +202,7 @@ fn GoalInput::view(
           class="composer-notice-icon",
           @icons.icon(@icons.icon_target),
         ),
-        @html.span(class="composer-goal-text", title~, text),
+        @html.span(class="composer-preview-text ellipsis-label", title~, text),
         ..edit,
         @html.button(
           class="composer-goal-action",
@@ -225,7 +230,7 @@ fn Entry::action_buttons(
     return [
       {
         id: "goal-set",
-        class_name: "icon-button send-button",
+        class_name: "send-button",
         title: ui(locale, SetGoal),
         disabled: self.goal_draft.unwrap_or("").is_blank(),
         command: emit(SubmitRequested),
@@ -237,7 +242,7 @@ fn Entry::action_buttons(
     .feedback_submission(input)
     .map(submission => {
       id: "send",
-      class_name: "icon-button send-button",
+      class_name: "send-button",
       title: ui(locale, SendLabel),
       disabled: submission is Disabled,
       command: emit(SubmitRequested),
@@ -260,7 +265,7 @@ fn Entry::action_buttons(
       [
         {
           id: "send",
-          class_name: "icon-button send-button",
+          class_name: "send-button",
           title: ui(locale, label),
           disabled: !available ||
           self.image_reads > 0 ||
@@ -282,7 +287,7 @@ fn Entry::action_buttons(
       let actions : Array[ActionButton] = [
         {
           id: "stop",
-          class_name: "icon-button stop-button",
+          class_name: "stop-button",
           title: ui(locale, StopLabel),
           disabled: !can_stop,
           command: action_emit(StopRequested(identity=self.identity())),
@@ -309,7 +314,7 @@ fn Entry::action_buttons(
         }
         actions.push({
           id: "send",
-          class_name: "icon-button send-button",
+          class_name: "send-button",
           title: ui(locale, label),
           disabled: !self.can_send(input),
           command: emit(SubmitRequested),
@@ -318,6 +323,21 @@ fn Entry::action_buttons(
       }
       actions
     }
+  }
+}
+
+///|
+fn Entry::effective_status(
+  self : Entry,
+  component : StatusComponent,
+) -> StatusComponent {
+  // A transfer snapshots completed content. Let attachment reads/uploads
+  // finish before the user can move their owner to another agent.
+  match component {
+    ModelStatus(control) if self.image_reads > 0 ||
+      !self.attachment_requests.is_empty() =>
+      ModelStatus({ ..control, disabled: true, })
+    other => other
   }
 }
 
@@ -331,6 +351,13 @@ fn Entry::view(
 ) -> @html.Html {
   ignore(locale)
   let goal_mode = input.goal.draft is Some(_)
+  // An unmatched slash query can gain options as controls become available.
+  // It owns neither the overlay nor Enter until it actually has a row.
+  let completion = match self.completion {
+    Some(_) if goal_mode => None
+    Some({ kind: SlashCommands(_), menu, }) if menu.items.is_empty() => None
+    other => other
+  }
   let shell_command = input.shell_command(self.draft)
   let actions = self.action_buttons(locale~, emit, action_emit, input)
   // Notices can appear ahead of open disclosures. Key their parent panels as
@@ -344,7 +371,6 @@ fn Entry::view(
       BalanceNotice(..) => "balance"
       MoonBit365PrivacyNotice => "moonbit365-privacy"
       ApprovalRequest(_) => "approval"
-      CodexRequests(..) => "codex-requests"
       PendingSteerPanel(..) => "steers"
       ShellCommandsRunning(..) => "shell-commands"
       QueuedInputPanel(..) => "queue"
@@ -382,13 +408,12 @@ fn Entry::view(
     class="composer-add",
     if can_attach {
       [
-        @html.button(
-          class="composer-attach",
-          type_="button",
+        @ui.icon_button(
+          ui(locale, AttachImages),
+          @icons.icon(@icons.icon_add),
+          id="composer-attach",
           title=ui(locale, AttachHint),
           on_click=pick_attachments(input, image_emit),
-          attrs=@html.Attrs::build().aria_label(ui(locale, AttachImages)),
-          @icons.icon(@icons.icon_add),
         ),
       ]
     } else {
@@ -399,14 +424,7 @@ fn Entry::view(
   let leading : Array[@html.Html] = []
   let trailing : Array[@html.Html] = []
   for component in input.presentation.status {
-    // A transfer snapshots completed content. Let attachment reads/uploads
-    // finish before the user can move their owner to another agent.
-    let component = match component {
-      ModelStatus(control) if self.image_reads > 0 ||
-        !self.attachment_requests.is_empty() =>
-        ModelStatus({ ..control, disabled: true, })
-      other => other
-    }
+    let component = self.effective_status(component)
     let rendered = component.render(
       locale~,
       self.identity(),
@@ -438,9 +456,8 @@ fn Entry::view(
     match status {
       Failed(SignInRequired, held~) =>
         content.push(
-          @html.button(
-            type_="button",
-            class="button composer-context-action",
+          @rui.button(
+            variant=Outline,
             on_click=action_emit(
               FeedbackSignIn(
                 identity=self.identity(),
@@ -453,9 +470,8 @@ fn Entry::view(
         )
       Failed(Diagnostic(_), held=Some(retry)) | RetryReady(retry) =>
         content.push(
-          @html.button(
-            type_="button",
-            class="button composer-context-action",
+          @rui.button(
+            variant=Outline,
             disabled=input.presentation.disabled ||
               input.feedback_message({ ..self.draft, task: retry, }) is None,
             on_click=emit(RetryFeedback),
@@ -513,11 +529,8 @@ fn Entry::view(
     } else {
       self.draft.task
     },
-    empty_message_owner: if !goal_mode && self.draft.task.is_empty() {
-      Some(self.identity().message_owner_key())
-    } else {
-      None
-    },
+    owner: self.identity().message_owner_key(),
+    goal_mode,
     shell: shell_command is Some(_),
     placeholder: if self.prediction_text(input) is Some(text) {
       text
@@ -537,7 +550,7 @@ fn Entry::view(
       self.history_label(locale, input)
     },
     keyboard: {
-      menu_open: !goal_mode && self.completion is Some(_),
+      menu_open: completion is Some(_),
       prediction: self.prediction_text(input).map(_ => emit(PredictionAccepted)),
       history: if !goal_mode && self.can_recall_history(input) {
         Some(delta => emit(HistoryMoved(delta)))
@@ -545,6 +558,13 @@ fn Entry::view(
         None
       },
       navigate: delta => emit(CompletionMove(delta)),
+      complete: if completion is Some({ kind: SlashCommands(_), menu, }) &&
+        menu.current() is Some(item) &&
+        !(item.choice is PrepareCommand(_)) {
+        emit(TextChanged(item.label))
+      } else {
+        emit(CompletionAccept)
+      },
       accept: emit(CompletionAccept),
       dismiss: emit(CompletionDismiss),
       submit: emit(SubmitRequested),
@@ -565,11 +585,7 @@ fn Entry::view(
     } else {
       self.followup_menu(locale~, input, emit)
     },
-    overlay: if goal_mode {
-      None
-    } else {
-      self.completion.map(completion => completion.view(locale~, emit))
-    },
+    overlay: completion.map(completion => completion.view(locale~, emit)),
   }.render(locale~)
 }
 
@@ -614,20 +630,14 @@ fn Entry::followup_menu(
     return None
   }
   Some(
-    @select_control.Control(
+    @select.Control(
       id="composer-followup-select",
       groups=[
         {
           label: ui(locale, ThisMessage),
           options: [
-            @select_control.ViewOption(
-              value="steer",
-              label=ui(locale, SteerNowLabel),
-            ),
-            @select_control.ViewOption(
-              value="queue",
-              label=ui(locale, QueueNextLabel),
-            ),
+            @select.ViewOption(value="steer", label=ui(locale, SteerNowLabel)),
+            @select.ViewOption(value="queue", label=ui(locale, QueueNextLabel)),
           ],
         },
       ],

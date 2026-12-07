@@ -445,6 +445,8 @@ pub(all) enum SessionItem {
   /// User-authored model input, including the initial task and any steering
   /// text. JSON tag: `user`. Projection replays it as a user-role message.
   User(UserMessage)
+  QuestionRequested(@protocol.PendingUserQuestion)
+  QuestionResolved(@protocol.UserQuestionAnswer)
   /// Model output for one response. JSON tag: `assistant`. Projection preserves
   /// visible content, optional reasoning content, and native DeepSeek tool calls;
   /// those tool calls open pending ids that later `Tool` events may answer.
@@ -761,10 +763,12 @@ pub fn Session::fork(
         in_turn = false
         settled = copied.length()
       }
-      Assistant(_) | Tool(_) | Runtime(_) | Summary(_) =>
-        if !in_turn {
-          settled = copied.length()
-        }
+      Assistant(_)
+      | Tool(_)
+      | Runtime(_)
+      | Summary(_)
+      | QuestionRequested(_)
+      | QuestionResolved(_) => if !in_turn { settled = copied.length() }
     }
   }
   if through is Some(sequence) {

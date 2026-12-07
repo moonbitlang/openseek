@@ -587,7 +587,7 @@ test "a worker's worktree state reads as words" {
   assert_eq(worktree_state(Working).0, "Worktree: in progress")
   assert_eq(
     worktree_state(ended=true, Working).0,
-    "Worktree: no result recorded (its engine stopped); handed over when a worker next starts",
+    "Worktree: no result (engine stopped); resumes on next worker start",
   )
 }
 

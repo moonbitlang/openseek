@@ -1115,7 +1115,15 @@ fn MarkdownDocumentView::refresh_localized_labels(
   )
   let count = self.toc_list.get_children().length()
   let (label, title) = match self.localization.language() {
-    English => ("Contents, \{count} sections", "Contents · \{count}")
+    English =>
+      (
+        if count == 1 {
+          "Contents, 1 section"
+        } else {
+          "Contents, \{count} sections"
+        },
+        "Contents · \{count}",
+      )
     Spanish =>
       (
         if count == 1 {
@@ -1151,15 +1159,3 @@ fn MarkdownDocumentView::refresh_localized_labels(
     }
   }
 }
-
-///|
-pub extend MarkdownSectionFoldControl with Debug::{to_repr}
-
-///|
-pub extend MarkdownSectionFoldControl with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownTocBarEntry with Debug::{to_repr}
-
-///|
-pub extend MarkdownTocBarEntry with Eq::{equal, not_equal}

@@ -366,24 +366,20 @@ test "SSH rejects incompatible readiness and retires the attempt before resync" 
   let payloads : Array[(Json, String, String)] = [
     (
       { "protocol": @protocol.HostProtocolRevision + 1 },
-      (@protocol.HostProtocolRevision + 1).to_string(),
-      "请将本机 MoonBit 365 更新",
+      "远端为 \{@protocol.HostProtocolRevision + 1}",
+      "请更新本机 MoonBit 365",
     ),
-    ({ "protocol": 0 }, "0", "请将远端 openseek-app-server 更新"),
-    (
-      {},
-      "未提供有效协议版本",
-      "请将远端 openseek-app-server 更新",
-    ),
+    ({ "protocol": 0 }, "远端为 0", "请更新远端 openseek-app-server"),
+    ({}, "远端未提供有效版本", "请更新远端 openseek-app-server"),
     (
       { "protocol": Json::null() },
-      "未提供有效协议版本",
-      "请将远端 openseek-app-server 更新",
+      "远端未提供有效版本",
+      "请更新远端 openseek-app-server",
     ),
     (
       { "protocol": "invalid" },
-      "未提供有效协议版本",
-      "请将远端 openseek-app-server 更新",
+      "远端未提供有效版本",
+      "请更新远端 openseek-app-server",
     ),
   ]
   for (params, reported, action) in payloads {
@@ -429,13 +425,9 @@ test "SSH rejects incompatible readiness and retires the attempt before resync" 
       assert_false(rejected.ssh_ui.attempts.contains(id))
       assert_false(rejected.ssh_ui.connecting.contains(id))
       let error = rejected.ssh_ui.host_errors.get(id).unwrap()
-      assert_true(error.contains("无法连接 SSH 主机“demo”"))
-      assert_true(
-        error.contains(
-          "本机需要协议版本：\{@protocol.HostProtocolRevision}",
-        ),
-      )
-      assert_true(error.contains("远端报告：\{reported}"))
+      assert_true(error.contains("无法连接“demo”"))
+      assert_true(error.contains("本机需 \{@protocol.HostProtocolRevision}"))
+      assert_true(error.contains(reported))
       assert_true(error.contains(action))
       assert_eq(rejected.ssh_ui.error, Some(error))
       assert_true(
@@ -849,7 +841,7 @@ test "opening an offline SSH conversation defers its read and never steals later
     assert_true(ready.ssh_online(id))
     assert_true(ready.ssh_ui.pending_open is None)
     if leave {
-      assert_true(ready.management_dialog is Some(Settings(General)))
+      assert_true(ready.settings_open && ready.settings_section is General)
       assert_true(ready.loading_conversation is Some({ session: "saved", .. }))
     } else {
       assert_eq(ready.active_session, "saved")

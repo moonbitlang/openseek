@@ -7,7 +7,6 @@ async fn save_script(
   filename : String,
   source : String,
   read_only~ : Bool,
-  file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
   scratch_dir? : String,
 ) -> String {
@@ -46,9 +45,10 @@ async fn save_script(
     }
     return path
   }
-  file_state.create_parent_directories(path)
+  if @workspace_path.parent_dir(path) is Some(dir) && dir != "." {
+    @fs.mkdir(dir, recursive=true, allow_existing=true)
+  }
   check_scope()
   @fs.write_text(path, source, create_mode=CreateNew)
-  file_state.record_created(path, @agent_tool.content_digest(source))
   path
 }

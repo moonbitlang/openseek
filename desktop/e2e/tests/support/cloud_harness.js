@@ -5,7 +5,7 @@ import { DesktopBrowserHarness } from './desktop_browser_harness.js';
 import { installNativeBridge } from './native_bridge.js';
 
 export const authOrigin = 'https://moonbit365.com';
-export const cloudOrigin = 'https://cloud.moonbitlang.com';
+export const cloudOrigin = 'https://cloud.moonbit365.com';
 export const sessionA = '11111111-1111-4111-8111-111111111111';
 export const sessionB = '22222222-2222-4222-8222-222222222222';
 export const sessionC = '33333333-3333-4333-8333-333333333333';
@@ -103,9 +103,9 @@ export class CloudHarness {
         }
       };
       window.cloudFileStreams = new Map();
-      window.cloudInvalidateFiles = session => {
+      window.cloudInvalidateFiles = (session, events) => {
         for (const controller of window.cloudFileStreams.get(session) || []) {
-          controller.enqueue(new TextEncoder().encode('event: workspace_invalidated\ndata: {}\n\n'));
+          controller.enqueue(new TextEncoder().encode(`event: workspace_invalidated\ndata: ${JSON.stringify(events ? { events } : {})}\n\n`));
         }
       };
       window.cloudCloseFileEvents = session => {
@@ -215,7 +215,7 @@ export class CloudHarness {
       throw new Error(`Unexpected account request: ${path}`);
     });
     await this.page.route(`${cloudOrigin}/**`, route => this.cloudRequest(route));
-    await this.page.routeWebSocket('wss://cloud.moonbitlang.com/v1/sessions/*/mcp', socket => {
+    await this.page.routeWebSocket('wss://cloud.moonbit365.com/v1/sessions/*/mcp', socket => {
       const session = new URL(socket.url()).pathname.split('/')[3];
       this.mcpSockets.set(session, socket);
       socket.onMessage(async raw => {
@@ -279,6 +279,13 @@ export class CloudHarness {
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     this.requests.push({ side: 'cloud', path, method: request.method(), body: request.postData(), headers: await request.allHeaders() });
     const json = (data, status = 200) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
+    if (path.endsWith('/questions/answer') && request.method() === 'POST') {
+      const {session, id} = request.postDataJSON();
+      const previous = this.controlState(session).data.questions;
+      const questions = {generation: previous.generation + 1, requests: previous.requests.filter(q => q.id !== id)};
+      await this.publishControl(session, {questions});
+      return json(questions);
+    }
     const github = path.match(/^\/v1\/sessions\/([^/]+)\/github\/([^/]+)$/);
     if (github && request.method() === 'POST') {
       return json(await this.device.dispatchRpc({ method: github[2], params: request.postDataJSON() }));

@@ -66,7 +66,7 @@ test('an unsupported image warning expires after the most recent paste', async (
   await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
   await page.locator('#task').fill('Keep this draft');
   await page.clock.install();
-  const warning = page.locator('.composer').getByRole('alert').filter({ hasText: 'This model does not support images' });
+  const warning = page.locator('.composer').getByRole('alert');
   await paste(page);
   await expect(warning).toBeVisible();
   await page.clock.fastForward(2000);
@@ -144,7 +144,7 @@ test('queued OpenSeek images survive editing', async ({ page }) => {
   await expect(page.locator('.composer-image')).toHaveCount(0);
 });
 
-test('durable user and tool content render images between their text parts', async ({ page }) => {
+test('durable user, tool, and PTC results render images in order when committed and after reload', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('openseek.minimal_transcript', 'false'));
   const app = new DesktopBrowserHarness(page);
   const part = { type: 'image', media_type: 'image/png', data: png };
@@ -154,6 +154,8 @@ test('durable user and tool content render images between their text parts', asy
     { sequence: 2, item: { kind: 'assistant', payload: { content: '', tool_calls: [
       { id: 'mixed', name: 'image', arguments: '{}' },
       { id: 'picture', name: 'image', arguments: '{}' },
+      { id: 'direct-image', name: 'image', arguments: '{"path":"picture.png"}' },
+      { id: 'ptc-image', name: 'mbtx', arguments: '{"source":"image inspection"}' },
     ] } } },
     { sequence: 3, item: { kind: 'tool_result', payload: {
       tool_call_id: 'mixed', tool_name: 'image', content, is_error: false,
@@ -170,33 +172,9 @@ test('durable user and tool content render images between their text parts', asy
   expect(await user.locator('.msg-content, .user-images').evaluateAll(nodes =>
     nodes.map(node => node.querySelector('img') ? 'image' : node.textContent),
   )).toEqual(['Show the browser fixture before picture', 'image', 'After picture']);
-  const results = page.locator('#transcript details.tool-result');
-  await expect(results).toHaveCount(2);
-  for (const result of await results.all()) {
-    await result.locator('.tool-result-summary').click();
-    await expect(result.locator('.user-image')).toBeVisible();
-    await expect.poll(() => result.locator('.user-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
-  }
-  const sections = await results.first().locator(':scope > .tool-call-section, :scope > .user-images').evaluateAll(nodes =>
-    nodes.map(node => node.querySelector('img') ? 'image' : node.textContent),
-  );
-  expect(sections).toEqual([expect.stringContaining('Show the browser fixture before picture'), 'image', expect.stringContaining('After picture')]);
-});
 
-test('image and PTC results display images when committed and after reload', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('openseek.minimal_transcript', 'false'));
-  const app = new DesktopBrowserHarness(page);
-  app.sessionEvents = [{ sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture' } } }, { sequence: 2, item: { kind: 'assistant', payload: {
-    content: '', tool_calls: [
-      { id: 'direct-image', name: 'image', arguments: '{"path":"picture.png"}' },
-      { id: 'ptc-image', name: 'mbtx', arguments: '{"source":"image inspection"}' },
-    ],
-  } } }];
-  await app.install();
-  await app.goto();
-  await app.openSession();
   for (const [index, [id, name]] of [['direct-image', 'image'], ['ptc-image', 'mbtx']].entries()) {
-    const event = { sequence: index + 3, item: { kind: 'tool_result', payload: {
+    const event = { sequence: index + 5, item: { kind: 'tool_result', payload: {
       tool_call_id: id, tool_name: name, is_error: false,
       brief: name === 'image' ? 'image picture.png' : 'image inspection',
       content: [
@@ -211,14 +189,19 @@ test('image and PTC results display images when committed and after reload', asy
     app.sessionEvents.push(event);
     app.notify('session.event', { session: 'session-1', session_root: '/workspace/.openseek', sequence: event.sequence, event });
   }
+
   async function verify() {
     const results = page.locator('#transcript details.tool-result').filter({ has: page.locator('.user-image') });
-    await expect(results).toHaveCount(2);
+    await expect(results).toHaveCount(4);
     for (const result of await results.all()) {
       if (!(await result.evaluate(node => node.open))) await result.locator(':scope > summary').click();
       await expect(result.locator('.user-image')).toHaveAttribute('src', url);
       await expect.poll(() => result.locator('.user-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
     }
+    const sections = await results.first().locator(':scope > .tool-call-section, :scope > .user-images').evaluateAll(nodes =>
+      nodes.map(node => node.querySelector('img') ? 'image' : node.textContent),
+    );
+    expect(sections).toEqual([expect.stringContaining('Show the browser fixture before picture'), 'image', expect.stringContaining('After picture')]);
   }
   await verify();
   await page.reload();

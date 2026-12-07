@@ -6,9 +6,6 @@ pub enum ExcelCopyFormat {
 }
 
 ///|
-pub extend ExcelCopyFormat with Eq::{equal, not_equal}
-
-///|
 /// Keep the complete cell contents separately from the bounded Agent preview.
 /// Coordinates retain empty rows/columns and the covered area of merged cells.
 #derive(Eq)
@@ -21,18 +18,12 @@ pub struct ExcelSelectionTable {
 }
 
 ///|
-pub extend ExcelSelectionTable with Eq::{equal, not_equal}
-
-///|
 #derive(Eq)
 pub enum ExcelCopyStatus {
   Copying
   Copied
   Failed
 }
-
-///|
-pub extend ExcelCopyStatus with Eq::{equal, not_equal}
 
 ///|
 #derive(Eq)
@@ -42,9 +33,6 @@ pub struct ExcelCopyFeedback {
   format : ExcelCopyFormat
   status : ExcelCopyStatus
 }
-
-///|
-pub extend ExcelCopyFeedback with Eq::{equal, not_equal}
 
 ///|
 /// Clipboard selection survives closing the optional Agent feedback draft.
@@ -269,18 +257,14 @@ fn excel_copy_controls(
         class="excel-copy-range",
         preview.summary.location.unwrap_or(""),
       ),
-      @html.button(
-        type_="button",
-        class="office-viewer-control excel-copy-table",
+      @ui.ghost_control(
         title=ui(locale, ExcelCopyTableHint),
         disabled=copying,
         attrs=@html.Attrs::build().aria_label(ui(locale, ExcelCopyTable)),
         on_click=dispatch(ExcelSelectionCopyRequested(preview, Tsv)),
         ui(locale, ExcelCopyTable),
       ),
-      @html.button(
-        type_="button",
-        class="office-viewer-control excel-copy-markdown",
+      @ui.ghost_control(
         title=ui(locale, ExcelCopyMarkdownHint),
         disabled=copying,
         attrs=@html.Attrs::build().aria_label(ui(locale, ExcelCopyMarkdown)),

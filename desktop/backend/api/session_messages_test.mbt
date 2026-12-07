@@ -1,5 +1,4 @@
 ///|
-#cfg(not(platform="windows"))
 async test "host MCP offers one session tool per action" {
   home_env_test_lock.acquire()
   defer home_env_test_lock.release()
@@ -7,15 +6,9 @@ async test "host MCP offers one session tool per action" {
     @fs.realpath(@fs.tmpdir(prefix="seekmoon-session-tools-")),
   ).resolve()
   defer @fs.remove(root.to_string(), recursive=true)
-  let previous = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.to_string())
-  defer (match previous {
-    Some(value) => @sys.set_env_var("HOME", value)
-    None => @sys.unset_env_var("HOME")
-  })
-  let workspace = root.join("project")
-  @fs.mkdir(workspace.to_string())
-  ignore(@workspaces.add(workspace.to_string(), _ => ()))
+  let restore_env = override_host_tools_env(root)
+  defer restore_env()
+  let workspace = host_tools_test_workspace(root)
   // `blank` has a record but no saved history.
   for session in ["sender", "target", "blank"] {
     let dir = workspace.join(".openseek/sessions").join(session)
@@ -31,7 +24,7 @@ async test "host MCP offers one session tool per action" {
     )
   }
   let server = @mcp.Server([], version="test")
-  let state = @api.ApiState(engine="unused", host_mcp=server)
+  let state = host_tools_test_state(server)
   let approvals : @async.Queue[@protocol.ApprovalSnapshot] = Queue(
     kind=Blocking(16),
   )

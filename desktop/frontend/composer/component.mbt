@@ -341,12 +341,20 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
     root_changed ||
     skills_changed ||
     visible_files_changed {
-    input.completion(
+    self.completion_for(
+      input,
       draft.task,
       symbol_cache,
-      self.owner,
       files=file_completion.files(),
       files_loading=file_completion.loading(),
+    )
+  } else if self.completion is Some({ kind: SlashCommands(trigger), menu, }) {
+    Some(
+      self.slash_completion(
+        input,
+        trigger,
+        selected?=menu.current().map(item => item.label),
+      ),
     )
   } else {
     self.completion
@@ -616,10 +624,10 @@ fn Entry::edited(
     loading=files_loading,
     epoch=input.file_index.epoch(),
   )
-  let completion = input.completion(
+  let completion = self.completion_for(
+    input,
     value,
     self.symbol_cache,
-    self.owner,
     files~,
     files_loading~,
   )
@@ -648,68 +656,30 @@ fn Entry::pending_prompt(self : Entry) -> PendingSubmission? {
 fn Entry::accept_completion(
   self : Entry,
   item : CompletionItem,
+  locale : @i18n.Locale,
   action_emit : @cmd.Emit[Action],
 ) -> (Entry, @cmd.Cmd) {
   guard self.completion is Some(completion) else {
     return ({ ..self, completion: None, }, @cmd.none)
   }
-  let mention : Mention? = match completion.kind {
-    SlashCommands if item.prompt is Some(_) || item.command == "feedback" =>
+  let draft = { ..self.draft, task: completion.menu.draft_without_token(), }
+  let next = { ..self, draft, completion: None, }
+  let identity = self.identity()
+  let picker = match item.choice {
+    PrepareCommand(_) =>
       return (
-        {
-          ..self,
-          draft: { ..self.draft, task: "\{item.label} ", },
-          completion: None,
-        },
+        { ..next, draft: { ..draft, task: "\{item.label} ", }, },
         @cmd.none,
       )
-    SlashCommands =>
-      return (
-        {
-          ..self,
-          draft: { ..self.draft, task: completion.menu.draft_without_token(), },
-          completion: None,
-        },
-        action_emit(
-          SlashCommand(identity=self.identity(), command=item.command),
-        ),
-      )
-    SkillMentions =>
-      Some({
-        ref_: @mention_context.Skill(name=item.insert.trim().to_owned()),
-        range: None,
-      })
-    Symbols => {
-      let (file, line) = if item.path is Some(path) && item.range is Some(range) {
-        (path, range.start_line_number)
-      } else {
-        ("", 0)
-      }
-      Some({
-        ref_: @mention_context.Symbol(name=item.label, file~, line~),
-        range: item.range,
-      })
-    }
-    Files =>
-      item.path.map(path => Mention::{
-        ref_: @mention_context.File(path~),
-        range: None,
-      })
+    AddMention(mention, ..) =>
+      return ({ ..next, draft: draft.with_mention(mention), }, @cmd.none)
+    RunCommand(command, ..) =>
+      return (next, action_emit(SlashCommand(identity~, command~)))
+    OpenModel(control) => control.picker(locale~, identity, draft, action_emit)
+    OpenEffort(control) => control.picker(locale~, identity, action_emit)
+    OpenApproval(control) => control.picker(locale~, identity, action_emit)
   }
-  guard mention is Some(mention) else {
-    return ({ ..self, completion: None, }, @cmd.none)
-  }
-  (
-    {
-      ..self,
-      draft: {
-        ..self.draft.with_mention(mention),
-        task: completion.menu.draft_without_token(),
-      },
-      completion: None,
-    },
-    @cmd.none,
-  )
+  (next, picker.open_picker())
 }
 
 ///|
@@ -747,10 +717,10 @@ fn Entry::settled_file_completion(
   Some({
     ..self,
     file_completion,
-    completion: input.completion(
+    completion: self.completion_for(
+      input,
       self.draft.task,
       self.symbol_cache,
-      owner,
       files~,
       files_loading=false,
     ),
@@ -856,6 +826,7 @@ fn Model::update(
   msg : Msg,
   emit : @cmd.Emit[Msg],
   action_emit : @cmd.Emit[Action],
+  locale~ : @i18n.Locale = English,
 ) -> (Model, @cmd.Cmd) {
   let self = self.with_entry_changes_applied(input)
   let entry = self.active(input)
@@ -1167,7 +1138,7 @@ fn Model::update(
         completion.menu.current() is Some(item) else {
         return (self.with_entry({ ..entry, completion: None, }), @cmd.none)
       }
-      let (next, command) = entry.accept_completion(item, action_emit)
+      let (next, command) = entry.accept_completion(item, locale, action_emit)
       self.commit_entry_change(entry, next, command, action_emit)
     }
     CompletionPick(index) => {
@@ -1175,7 +1146,7 @@ fn Model::update(
         completion.menu.get(index) is Some(item) else {
         return (self.with_entry({ ..entry, completion: None, }), @cmd.none)
       }
-      let (next, command) = entry.accept_completion(item, action_emit)
+      let (next, command) = entry.accept_completion(item, locale, action_emit)
       self.commit_entry_change(entry, next, command, action_emit)
     }
     EntriesChanged => (self, @cmd.none)
@@ -1429,10 +1400,10 @@ fn Model::update(
         self.with_entry({
           ..entry,
           symbol_cache,
-          completion: input.completion(
+          completion: entry.completion_for(
+            input,
             entry.draft.task,
             symbol_cache,
-            owner,
             files=entry.file_completion.files(),
             files_loading=entry.file_completion.loading(),
           ),
@@ -1571,7 +1542,7 @@ fn Model::editing_subscriptions(
           ),
         )
       }
-    SlashCommands | SkillMentions => ()
+    SlashCommands(_) | SkillMentions => ()
   }
   @sub.batch(subs)
 }
@@ -1585,10 +1556,11 @@ pub fn component(
   action_emit : @cmd.Emit[Action],
 ) -> (@rabbita.Val[@html.Html], @cmd.Emit[QuoteReply], @cmd.Emit[CommandResult]) {
   let (state, emit) = @rabbita.create_state_with_input(
-    input~,
-    init=(_, input) => (Model(input), @cmd.none),
-    update=(state, input, msg, emit) => {
-      let (next, command) = state.update(input, msg, emit, action_emit)
+    input=input.map2(locale, (input, locale) => (input, locale)),
+    init=(_, context) => (Model(context.0), @cmd.none),
+    update=(state, context, msg, emit) => {
+      let (input, locale) = context
+      let (next, command) = state.update(input, msg, emit, action_emit, locale~)
       let entry = next.active(input)
       let snapshot = if entry.owner is @interop.Cloud(..) {
         Some((entry.owner, entry.review_changes()))
@@ -1608,7 +1580,7 @@ pub fn component(
         @cmd.batch([command, context]),
       )
     },
-    subscriptions=(state, input, emit) => state.subscriptions(input, emit),
+    subscriptions=(state, context, emit) => state.subscriptions(context.0, emit),
   )
   let html = state.view3(input, locale, (state, input, locale) => {
     state.active(input).view(locale~, emit, action_emit, input)

@@ -42,13 +42,4 @@ pub fn GithubReview::can_comment(
 }
 
 ///|
-pub extend GithubCommentableFile with Eq::{equal, not_equal}
-
-///|
-pub extend GithubCommentableFile with Debug::{to_repr}
-
-///|
 pub extend GithubCommentableFile with ToJson::{to_json}
-
-///|
-pub extend GithubCommentableFile with FromJson::{from_json}

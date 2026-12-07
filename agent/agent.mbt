@@ -125,12 +125,14 @@ fn PlanCadence::record_plan_success(
 /// it, which is what best-of-N runs did.
 pub async fn run_turn_with_append(
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   session~ : @agent_session.Session,
   task~ : String,
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   max_steps~ : Int32 = unbounded_max_steps,
   thinking~ : @deepseek.ThinkingMode = Max,
+  reasoning_effort? : String,
   api_url? : String,
   retry_attempts? : Int32,
   retry_backoff_ms? : Int32,
@@ -143,12 +145,14 @@ pub async fn run_turn_with_append(
       runtime=AgentRuntime(workspace_root~, approval?),
       scope=AgentTaskScope(group),
       api_key~,
+      auth?,
       model~,
       session~,
       content=Content([Text(task)]),
       append_item~,
       max_steps~,
       thinking~,
+      reasoning_effort?,
       api_url?,
       retry_attempts?,
       retry_backoff_ms?,
@@ -247,10 +251,12 @@ async test "run_turn_with_append closes failed persisted turns" {
 /// The caller owns the lifetime of `runtime`, `scope`, and any shared
 /// `tools` registry passed here. Provider reasoning fragments always join the
 /// transient event stream; consumers choose whether and how to present them.
+/// `question_inputs` holds the submission IDs expected from this turn’s question cards.
 pub async fn run_turn_in_scope(
   runtime~ : @agent_runtime.AgentRuntime,
   scope~ : @agent_runtime.AgentTaskScope,
   api_key~ : String,
+  auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   session~ : @agent_session.Session,
   content~ : @agent_session.Content,
@@ -258,10 +264,12 @@ pub async fn run_turn_in_scope(
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   max_steps~ : Int32 = unbounded_max_steps,
   thinking~ : @deepseek.ThinkingMode = Max,
+  reasoning_effort? : String,
   api_url? : String,
   retry_attempts? : Int32,
   retry_backoff_ms? : Int32,
   tools? : @agent_tool.Tools,
+  question_inputs? : Set[String],
   on_goal_met? : async (String, @agent_session.GoalBaseline?) -> String?,
 ) -> @agent_session.Session {
   let session = session
@@ -273,8 +281,10 @@ pub async fn run_turn_in_scope(
   }
   let client = @client.Client(
     api_key~,
+    auth?,
     model~,
     thinking~,
+    reasoning_effort?,
     api_url?,
     retry_attempts?,
     retry_backoff_ms?,
@@ -285,6 +295,7 @@ pub async fn run_turn_in_scope(
   )
   let summary_client = @client.Client(
     api_key~,
+    auth?,
     model~,
     api_url?,
     thinking=No,
@@ -316,7 +327,7 @@ pub async fn run_turn_in_scope(
     append_item~,
     session~,
     on_goal_met?,
-  ).run(session, max_steps)
+  ).run(session, max_steps, question_inputs?)
 }
 
 ///|

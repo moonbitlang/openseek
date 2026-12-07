@@ -72,14 +72,7 @@ fn open_cloud_subagent(
     |> ignore
   })
   (
-    @cmd.batch([
-      if model.cloud_subagents is None {
-        @dialog.show(CloudSubagentsDialog)
-      } else {
-        @cmd.none
-      },
-      read,
-    ]),
+    read,
     {
       ..model,
       cloud_subagents_generation: generation,
@@ -115,8 +108,8 @@ fn cloud_subagents_dialog(
       Some(Err(error)) => {
         body.push(@html.p(error.text(locale)))
         body.push(
-          @html.button(
-            class="button secondary",
+          @rui.button(
+            variant=Outline,
             on_click=dispatch(OpenCloudTranscriptChild(page.owner, page.child)),
             shell_text(locale, RetryLabel),
           ),

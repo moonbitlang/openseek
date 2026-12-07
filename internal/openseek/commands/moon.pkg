@@ -1,17 +1,19 @@
 import {
   "moonbitlang/core/env",
-  "moonbitlang/openseek/agent_runtime",
   "moonbitlang/openseek/agent_session",
   "moonbitlang/core/argparse",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/stdio",
   "moonbitlang/openseek/cli",
-  "moonbitlang/openseek/internal/openseek/execution",
+  "moonbitlang/openseek/openai_oauth",
+  "bobzhang/open_in_browser",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/json",
   "moonbitlang/openseek/mcp/config" @mcpconfig,
   "moonbitlang/openseek/mcp/tools" @mcptools,
   "moonbitlang/openseek/internal/openseek/options",
   "moonbitlang/openseek/internal/openseek/setup",
+  "moonbitlang/openseek/version",
   "moonbitlang/openseek/agent_session/store",
   "moonbitlang/openseek_protocol/command_context",
   "moonbitlang/x/time",
@@ -31,5 +33,6 @@ options(
   "allow-experimental-packages": [
     "moonbitlang/core/async",
     "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/stdio",
   ],
 )

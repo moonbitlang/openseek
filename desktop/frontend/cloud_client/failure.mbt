@@ -7,14 +7,10 @@ pub(all) enum Failure {
   Unreachable
   Malformed
   ExportUnavailable
-  ServiceNotConfigured
   SignInFailed(String)
   RemoteMessage(String)
   InvalidImage
 }
-
-///|
-pub extend Failure with Eq::{equal, not_equal}
 
 ///|
 pub(all) suberror RequestError {

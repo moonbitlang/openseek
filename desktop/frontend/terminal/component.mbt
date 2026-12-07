@@ -116,6 +116,3 @@ test "terminal visibility distinguishes disconnect from device removal" {
   let signed_out = open.close_without_devices(false)
   assert_false(signed_out.open)
 }
-
-///|
-pub extend Input with Eq::{equal, not_equal}

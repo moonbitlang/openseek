@@ -3,6 +3,7 @@ members = [
   "../..",
   "../../protocol",
   "../../github_workspace",
+  "../../moon_workspace",
   "../../connectors",
   "../../editor",
   "..",

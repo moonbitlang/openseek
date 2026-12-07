@@ -1,0 +1,155 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek/openai_oauth"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const DefaultAuthorizeUrl : String = "https://auth.openai.com/oauth/authorize"
+
+pub const DefaultCallbackPort : Int32 = 1455
+
+pub const DefaultClientId : String = "app_EMoamEEZ73f0CkXaXp7hrann"
+
+pub const DefaultClientVersion : String = "0.173.0"
+
+pub const DefaultModelsUrl : String = "https://chatgpt.com/backend-api/codex/models"
+
+pub const DefaultOriginator : String = "codex_cli_rs"
+
+pub const DefaultRedirectUri : String = "http://localhost:1455/auth/callback"
+
+pub const DefaultResponsesUrl : String = "https://chatgpt.com/backend-api/codex/responses"
+
+pub const DefaultScope : String = "openid profile email offline_access"
+
+pub const DefaultTokenUrl : String = "https://auth.openai.com/oauth/token"
+
+pub const StoreFileEnv : String = "OPENSEEK_OPENAI_OAUTH_FILE"
+
+pub fn build_authorize_url(config? : Config, challenge~ : String, state~ : String) -> String
+
+pub async fn clear_credentials(path~ : String) -> Unit
+
+pub fn default_model_slug(Array[ModelInfo]) -> String?
+
+pub fn default_store_path() -> String raise OAuthError
+
+pub async fn exchange_code(config? : Config, code~ : String, verifier~ : String) -> Credentials
+
+pub async fn fetch_models(path~ : String, config? : Config) -> Array[ModelInfo]
+
+pub fn find_model(Array[ModelInfo], String) -> ModelInfo?
+
+pub fn generate_pkce() -> (String, String, String) raise OAuthError
+
+pub async fn load_cached_models(path~ : String) -> Array[ModelInfo]
+
+pub async fn load_credentials(path~ : String) -> Credentials?
+
+pub fn parse_callback_target(String, expected_state~ : String) -> CallbackParse
+
+pub fn parse_jwt_claims(String) -> JwtClaims raise OAuthError
+
+pub fn parse_manual_input(String, expected_state~ : String) -> CallbackParse
+
+pub fn parse_models_catalog(@json.Json) -> Array[ModelInfo]
+
+pub fn pkce_challenge(String) -> String
+
+pub async fn refresh_tokens(config? : Config, refresh_token~ : String, fallback_account_id? : String, fallback_email? : String, fallback_plan_type? : String) -> Credentials
+
+pub async fn resolve_valid_credentials(path~ : String, config? : Config, force_refresh? : Bool, failed_access_token? : String) -> Credentials
+
+pub async fn save_credentials(path~ : String, Credentials) -> Unit
+
+pub async fn status(path~ : String) -> AccountStatus
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror OAuthError {
+  OAuthError(String)
+  OAuthTransientError(String)
+}
+pub impl Show for OAuthError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AccountStatus {
+  signed_in : Bool
+  account_id : String?
+  email : String?
+  plan_type : String?
+}
+pub fn AccountStatus::signed_out() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CallbackParse {
+  Granted(String)
+  Denied(String)
+  Invalid(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Config {
+  client_id : String
+  authorize_url : String
+  token_url : String
+  redirect_uri : String
+  callback_port : Int32
+  scope : String
+  originator : String
+  models_url : String
+  client_version : String
+}
+pub fn Config::default() -> Self
+pub fn Config::user_agent(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Credentials {
+  access_token : String
+  refresh_token : String
+  expires_at_ms : Int64
+  account_id : String
+  email : String?
+  plan_type : String?
+}
+pub fn Credentials::status(Self) -> AccountStatus
+
+#derive(Eq, @debug.Debug)
+pub(all) struct JwtClaims {
+  account_id : String
+  email : String?
+  plan_type : String?
+}
+
+pub struct LoginSession {
+  config : Config
+  store_path : String
+  state : String
+  authorize_url : String
+  // private fields
+}
+pub fn LoginSession::authorize_url(Self) -> String
+pub fn LoginSession::cancel(Self) -> Unit
+pub async fn LoginSession::complete_with_code(Self, String) -> Credentials
+pub fn LoginSession::new(config? : Config, store_path~ : String) -> Self raise OAuthError
+pub fn LoginSession::submit_manual(Self, String) -> Unit raise OAuthError
+pub async fn LoginSession::wait_and_complete(Self, bind_loopback? : Bool, timeout_ms? : Int32, on_ready? : (String, Bool) -> Unit) -> Credentials
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ModelInfo {
+  slug : String
+  display_name : String
+  description : String?
+  context_window : Int32?
+  default_reasoning_level : String?
+  supported_reasoning_levels : Array[String]
+  supports_images : Bool
+}
+
+// Type aliases
+
+// Traits

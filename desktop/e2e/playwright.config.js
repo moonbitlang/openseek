@@ -30,14 +30,15 @@ export default defineConfig({
     { name: 'chromium', use: { browserName: 'chromium' } },
     { name: 'webkit-indexeddb', testMatch: '**/indexeddb.spec.js', use: { browserName: 'webkit' } },
     // WebKit covers the phone layout; transport and keyboard behavior is engine-neutral.
-    { name: 'webkit-mobile', testMatch: '**/mobile_browser.spec.js', grep: /@webkit-layout/, use: { browserName: 'webkit' } },
-    // Safari's grid sizing can hide question cards even when Chromium passes.
+    // Run sequentially on one worker so headless Linux WebKit software rendering
+    // (including iPhone backdrop-filter surfaces) does not starve requestAnimationFrame
+    // across four cold-started workers on 4-core CI runners.
     {
-      name: 'webkit-questions',
-      testMatch: '**/user_questions.spec.js',
-      // Keep WebKit coverage at the engine-specific layout boundary. Shared
-      // question state and protocol behavior are covered in Chromium and model tests.
+      name: 'webkit-mobile',
+      testMatch: '**/mobile_browser.spec.js',
       grep: /@webkit-layout/,
+      fullyParallel: false,
+      expect: { timeout: 10_000 },
       use: { browserName: 'webkit' },
     },
   ],

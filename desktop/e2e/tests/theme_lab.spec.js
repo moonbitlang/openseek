@@ -35,17 +35,8 @@ test('Theme Lab applies palettes to the real app without remounting its draft or
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByRole('button', { name: 'Copy CSS', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('--light-bg-canvas: #ffffff;');
-  await page.getByRole('button', { name: 'Dark', exact: true }).click();
-  await expect(preview.locator('#viewer-host [data-theme]').first()).toHaveAttribute('data-theme', 'dark');
-  await expect(composer).toHaveValue('Keep this unsent draft');
-  await preview.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(preview.getByRole('button', { name: 'Theme', exact: true })).toBeVisible();
-});
 
-test('palette edits recolor an existing real terminal without losing output', async ({ page }) => {
-  const app = await openThemeLab(page);
-  const preview = page.frameLocator('#preview');
-  await page.getByRole('button', { name: 'Light', exact: true }).click();
+  // Palette edits recolor an existing real terminal without losing output.
   await preview.getByTitle('Show terminal (Ctrl+`)').click();
   await expect.poll(() => app.requests.filter(r => r.method === 'terminal.open').length).toBe(1);
   app.notify('terminal.output', { id: 'terminal-1', sequence: 1, data: Buffer.from('PALETTE_PREVIEW\r\n').toString('base64') });
@@ -56,6 +47,13 @@ test('palette edits recolor an existing real terminal without losing output', as
   await expect(terminal.locator('.xterm-viewport')).toHaveCSS('background-color', 'rgb(240, 228, 208)');
   await expect(terminal.locator('.xterm-rows')).toContainText('PALETTE_PREVIEW');
   expect(await emulator.evaluate(el => el.isConnected)).toBe(true);
+
+  await page.getByRole('button', { name: 'Dark', exact: true }).click();
+  await expect(preview.locator('#viewer-host [data-theme]').first()).toHaveAttribute('data-theme', 'dark');
+  await expect(composer).toHaveValue('Keep this unsent draft');
+  await preview.getByRole('button', { name: 'Settings', exact: true }).click();
+  await preview.getByRole('tab', { name: 'Appearance', exact: true }).click();
+  await expect(preview.getByRole('group', { name: 'Theme', exact: true })).toBeVisible();
 });
 
 test('opening the HTML directly explains how to launch the real preview', async ({ page }) => {

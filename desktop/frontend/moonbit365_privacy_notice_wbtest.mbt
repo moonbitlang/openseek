@@ -97,7 +97,9 @@ test "MoonBit 365 privacy notice opens Engine settings without dismissing and di
     ComposerAction(@composer.MoonBit365PrivacySettingsRequested(identity~)),
     shown,
   )
-  assert_true(opened_settings.management_dialog == Some(Settings(Engine)))
+  assert_true(
+    opened_settings.settings_open && opened_settings.settings_section is Engine,
+  )
   assert_true(has_moonbit365_privacy_notice(opened_settings))
   // "Got it" dismisses the notice and stays dismissed idempotently.
   let (_, dismissed) = update(
@@ -131,15 +133,12 @@ test "MoonBit 365 privacy copy is populated across all built-in locales" {
     Japanese,
   ]
   for locale in locales {
-    assert_false(
-      @settings.text(locale, MoonBit365ProviderDescription).is_blank(),
-    )
     assert_false(@settings.text(locale, MoonBit365Hint).is_blank())
     assert_false(
       @settings.text(locale, ContentImprovementDescription).is_blank(),
     )
     assert_true(
-      @settings.text(locale, MoonBit365ProviderDescription) !=
+      @settings.text(locale, MoonBit365Hint) !=
       @settings.text(locale, OwnProviderDescription),
     )
   }

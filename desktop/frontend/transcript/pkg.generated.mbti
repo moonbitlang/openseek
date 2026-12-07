@@ -83,16 +83,12 @@ pub(all) enum GoalMarker {
   GoalBlocked(String)
   GoalUnblocked
 }
-pub fn GoalMarker::equal(Self, Self) -> Bool
-pub fn GoalMarker::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct GoalStanding {
   text : String
   blocked : String?
 }
-pub fn GoalStanding::equal(Self, Self) -> Bool
-pub fn GoalStanding::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum ItemKind {
@@ -105,8 +101,6 @@ pub(all) enum ItemKind {
   Notice(label~ : String, brief~ : String?, is_error~ : Bool, body~ : String?)
   Summary(String)
 }
-pub fn ItemKind::equal(Self, Self) -> Bool
-pub fn ItemKind::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RunHeartbeat {
@@ -138,8 +132,6 @@ pub(all) struct SessionListItem {
   model_settings : @protocol.SessionModelSettings?
   pull_requests : Array[String]
 }
-pub fn SessionListItem::equal(Self, Self) -> Bool
-pub fn SessionListItem::not_equal(Self, Self) -> Bool
 
 pub struct SessionLoadView {
   prediction : @openseek_protocol.PredictionRecord?
@@ -154,8 +146,6 @@ pub struct SessionTreeRow {
   item : SessionListItem
   children : Array[SessionListItem]
 }
-pub fn SessionTreeRow::equal(Self, Self) -> Bool
-pub fn SessionTreeRow::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct ToolCall {
@@ -163,10 +153,9 @@ pub(all) struct ToolCall {
   name : String
   arguments : String?
   outcome : ToolOutcome
+  trace : @json.Json?
   children : Array[ToolCall]
 }
-pub fn ToolCall::equal(Self, Self) -> Bool
-pub fn ToolCall::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) enum ToolOutcome {
@@ -174,8 +163,6 @@ pub(all) enum ToolOutcome {
   Pending(output~ : String?)
   Done(content~ : @deepseek.Content, is_error~ : Bool, brief~ : String?)
 }
-pub fn ToolOutcome::equal(Self, Self) -> Bool
-pub fn ToolOutcome::not_equal(Self, Self) -> Bool
 
 pub(all) enum TraceOrigin {
   Live
@@ -189,9 +176,7 @@ pub(all) struct TranscriptItem {
   ts : Double?
   sequence : Int32?
 }
-pub fn TranscriptItem::equal(Self, Self) -> Bool
 pub fn TranscriptItem::fork_through(Self) -> Int32?
-pub fn TranscriptItem::not_equal(Self, Self) -> Bool
 pub fn TranscriptItem::text(Self) -> String?
 
 // Type aliases

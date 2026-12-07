@@ -60,6 +60,7 @@ test "Cloud subscription uses its first snapshot as baseline and fences replaced
     steers: [],
     compact_queued: false,
     compacting: false,
+    questions: None,
     approval: None,
   }
   let before = watch_event(state, stream, "task", 3, "assistant_delta", {
@@ -165,6 +166,7 @@ test "Cloud observer failure retains the confirmed queue as read-only" {
     steers: [],
     compact_queued: false,
     compacting: false,
+    questions: None,
     approval: None,
   }
   let state = watch_snapshot(state, stream, Some("task"), 2, control)

@@ -9,7 +9,11 @@ test "frame messages decode heights within bounds and only current-version state
   )
   assert_true(
     decode("{\"type\":\"openseek-artifact-height\",\"height\":9000}")
-    is Some(ArtifactHeight(2000)),
+    is Some(ArtifactHeight(9000)),
+  )
+  assert_true(
+    decode("{\"type\":\"openseek-artifact-height\",\"height\":25000}")
+    is Some(ArtifactHeight(16000)),
   )
   assert_true(
     decode("{\"type\":\"openseek-artifact-height\",\"height\":1}")
@@ -62,4 +66,29 @@ test "frame follow-ups decode the question and optional dialog title" {
     )
     is None,
   )
+}
+
+///|
+test "artifact_srcdoc keeps doctype first for standards mode" {
+  let doc = artifact_srcdoc(
+    "  <!DOCTYPE html>\n<html lang=\"zh-CN\"><body><p>Hi</p></body></html>",
+    "tok",
+    followup_enabled=false,
+    theme="light",
+    locale="zh-CN",
+  )
+  assert_true(doc.has_prefix("<!doctype html><meta "))
+  assert_false(doc.contains("<!DOCTYPE html>"))
+  assert_true(
+    doc.contains("<html lang=\"zh-CN\"><body><p>Hi</p></body></html>"),
+  )
+  let fragment = artifact_srcdoc(
+    "<div>Hello</div>",
+    "tok",
+    followup_enabled=false,
+    theme="dark",
+    locale="en",
+  )
+  assert_true(fragment.has_prefix("<!doctype html><meta "))
+  assert_true(fragment.contains("<div>Hello</div>"))
 }

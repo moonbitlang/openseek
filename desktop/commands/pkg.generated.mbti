@@ -4,6 +4,7 @@ package "openseek_desktop/commands"
 import {
   "moonbit-community/proton_contract",
   "moonbitlang/core/json",
+  "moonbitlang/openseek_protocol",
   "openseek_desktop/protocol",
 }
 
@@ -84,58 +85,6 @@ pub let cloud_history_cache : Command[@protocol.CloudHistoryCacheRequest, @proto
 
 pub let cloud_mcp : Command[@protocol.CloudMcpRequest, @json.Json]
 
-pub let codex_account_login_cancel : Command[@protocol.CodexAccountLoginCancelPayload, @protocol.CodexCommandReply[@protocol.EmptyReply]]
-
-pub let codex_account_login_start : Command[@protocol.CodexAccountLoginStartPayload, @protocol.CodexCommandReply[@protocol.CodexLoginStartReply]]
-
-pub let codex_account_logout : Command[@protocol.EmptyPayload, @protocol.CodexCommandReply[@protocol.EmptyReply]]
-
-pub let codex_account_read : Command[@protocol.CodexAccountReadPayload, @protocol.CodexCommandReply[@protocol.CodexAccountReply]]
-
-pub let codex_config_open : Command[@protocol.EmptyPayload, @protocol.CodexCommandReply[@protocol.EmptyReply]]
-
-pub let codex_draft_close : Command[@protocol.CodexDraftClosePayload, @protocol.CodexCommandReply[@protocol.EmptyReply]]
-
-pub let codex_draft_open : Command[@protocol.CodexDraftOpenPayload, @protocol.CodexCommandReply[@protocol.CodexDraftOpenReply]]
-
-pub let codex_file_search : Command[@protocol.CodexFileSearchPayload, @protocol.CodexCommandReply[@protocol.CodexFileSearchReply]]
-
-pub let codex_model_list : Command[@protocol.CodexModelListPayload, @protocol.CodexCommandReply[@protocol.CodexDataReply]]
-
-pub let codex_review_start : Command[@protocol.CodexReviewStartPayload, @protocol.CodexCommandReply[@protocol.EmptyReply]]
-
-pub let codex_server_request_list : Command[@protocol.EmptyPayload, @protocol.CodexCommandReply[@protocol.CodexServerRequestsReply]]
-
-pub let codex_server_request_respond : Command[@protocol.CodexServerRequestRespondPayload, @protocol.CodexCommandReply[@protocol.EmptyReply]]
-
-pub let codex_skills_list : Command[@protocol.CodexSkillsListPayload, @protocol.CodexCommandReply[@protocol.CodexDataReply]]
-
-pub let codex_status : Command[@protocol.EmptyPayload, @protocol.CodexCommandReply[@protocol.CodexStatusReply]]
-
-pub let codex_thread_archive : Command[@protocol.CodexThreadArchivePayload, @protocol.CodexCommandReply[@protocol.CodexArchiveReply]]
-
-pub let codex_thread_compact : Command[@protocol.CodexThreadPayload, @protocol.CodexCommandReply[@protocol.EmptyReply]]
-
-pub let codex_thread_history_read : Command[@protocol.CodexThreadPayload, @protocol.CodexCommandReply[@protocol.CodexThreadReply]]
-
-pub let codex_thread_list : Command[@protocol.CodexThreadListPayload, @protocol.CodexCommandReply[@protocol.CodexDataReply]]
-
-pub let codex_thread_read : Command[@protocol.CodexThreadReadPayload, @protocol.CodexCommandReply[@protocol.CodexThreadReply]]
-
-pub let codex_thread_rename : Command[@protocol.CodexThreadRenamePayload, @protocol.CodexCommandReply[@protocol.EmptyReply]]
-
-pub let codex_thread_resume : Command[@protocol.CodexThreadResumePayload, @protocol.CodexCommandReply[@protocol.CodexThreadReply]]
-
-pub let codex_thread_start : Command[@protocol.CodexThreadStartPayload, @protocol.CodexCommandReply[@protocol.CodexThreadReply]]
-
-pub let codex_thread_unarchive : Command[@protocol.CodexThreadPayload, @protocol.CodexCommandReply[@protocol.EmptyReply]]
-
-pub let codex_turn_interrupt : Command[@protocol.CodexTurnInterruptPayload, @protocol.CodexCommandReply[@protocol.EmptyReply]]
-
-pub let codex_turn_start : Command[@protocol.CodexTurnStartPayload, @protocol.CodexCommandReply[@protocol.CodexTurnReply]]
-
-pub let codex_turn_steer : Command[@protocol.CodexTurnSteerPayload, @protocol.CodexCommandReply[@protocol.CodexTurnReply]]
-
 pub let connectors_cancel : Command[@moonbitlang/openseek_connectors/types.ConnectorRequest, @moonbitlang/openseek_connectors/types.ConnectorReply]
 
 pub let connectors_connect : Command[@moonbitlang/openseek_connectors/types.ConnectorRequest, @moonbitlang/openseek_connectors/types.ConnectorReply]
@@ -184,7 +133,7 @@ pub let fs_stat_files : Command[@protocol.StatFilesPayload, @protocol.StatFilesR
 
 pub let fs_unwatch : Command[@protocol.EmptyPayload, @protocol.EmptyReply]
 
-pub let fs_watch : Command[@protocol.WatchWorkspacePayload, @protocol.EmptyReply]
+pub let fs_watch : Command[@moonbitlang/moon_workspace/types.WatchWorkspacePayload, @protocol.EmptyReply]
 
 pub let git_branch : Command[@protocol.GitBranchPayload, @moonbitlang/github_workspace/types.GitBranchReply]
 
@@ -236,21 +185,31 @@ pub let jobs_read : Command[@protocol.JobReadPayload, @protocol.JobReadReply]
 
 pub let jobs_stop : Command[@protocol.JobTarget, @protocol.JobStopReply]
 
-pub let lsp_hover : Command[@protocol.LspHoverPayload, @protocol.LspHoverReply]
+pub let lsp_hover : Command[@moonbitlang/moon_workspace/types.LspHoverPayload, @moonbitlang/moon_workspace/types.LspHoverReply]
 
-pub let lsp_open : Command[@protocol.LspOpenPayload, @protocol.LspDiagnosticsReply]
+pub let lsp_open : Command[@moonbitlang/moon_workspace/types.LspOpenPayload, @moonbitlang/moon_workspace/types.LspDiagnosticsReply]
 
-pub let lsp_workspace_symbols : Command[@protocol.WorkspaceSymbolsPayload, @protocol.WorkspaceSymbolsReply]
+pub let lsp_workspace_symbols : Command[@moonbitlang/moon_workspace/types.WorkspaceSymbolsPayload, @moonbitlang/moon_workspace/types.WorkspaceSymbolsReply]
 
-pub let mcp_status : Command[@protocol.McpStatusPayload, @protocol.McpStatusReply]
+pub let moon_package_graph : Command[@moonbitlang/moon_workspace/types.MoonPackageGraphPayload, @moonbitlang/moon_workspace/types.MoonPackageGraphReply]
 
-pub let moon_package_graph : Command[@protocol.MoonPackageGraphPayload, @protocol.MoonPackageGraphReply]
+pub let moonide_codelens : Command[@moonbitlang/moon_workspace/types.MoonIdeCodeLensPayload, @moonbitlang/moon_workspace/types.MoonIdeCodeLensReply]
 
-pub let moonide_codelens : Command[@protocol.MoonIdeCodeLensPayload, @protocol.MoonIdeCodeLensReply]
+pub let moonide_definition : Command[@moonbitlang/moon_workspace/types.MoonIdeNavigationPayload, @moonbitlang/moon_workspace/types.MoonIdeNavigationReply]
 
-pub let moonide_definition : Command[@protocol.MoonIdeNavigationPayload, @protocol.MoonIdeNavigationReply]
+pub let moonide_references : Command[@moonbitlang/moon_workspace/types.MoonIdeNavigationPayload, @moonbitlang/moon_workspace/types.MoonIdeNavigationReply]
 
-pub let moonide_references : Command[@protocol.MoonIdeNavigationPayload, @protocol.MoonIdeNavigationReply]
+pub let openai_auth_login_cancel : Command[@protocol.EmptyPayload, @protocol.OpenAIOAuthStatusPayload]
+
+pub let openai_auth_login_start : Command[@protocol.EmptyPayload, @protocol.OpenAIOAuthStatusPayload]
+
+pub let openai_auth_login_submit_callback : Command[@protocol.OpenAIOAuthSubmitCallbackPayload, @protocol.OpenAIOAuthStatusPayload]
+
+pub let openai_auth_logout : Command[@protocol.EmptyPayload, @protocol.OpenAIOAuthStatusPayload]
+
+pub let openai_auth_models_refresh : Command[@protocol.EmptyPayload, @protocol.OpenAIOAuthStatusPayload]
+
+pub let openai_auth_status : Command[@protocol.EmptyPayload, @protocol.OpenAIOAuthStatusPayload]
 
 pub let pattern_repair : Command[@protocol.PatternRepairPayload, @protocol.PatternRepairReply]
 
@@ -362,9 +321,9 @@ pub let update_check : Command[@protocol.EmptyPayload, @protocol.CheckUpdateRepl
 
 pub let update_download : Command[@protocol.EmptyPayload, @protocol.DownloadUpdateAcceptedReply]
 
-pub let user_questions_answer : Command[@protocol.UserQuestionAnswer, @protocol.UserQuestionSnapshot]
+pub let user_questions_answer : Command[@openseek_protocol.UserQuestionAnswer, @openseek_protocol.UserQuestionSnapshot]
 
-pub let user_questions_list : Command[@protocol.EmptyPayload, @protocol.UserQuestionSnapshot]
+pub let user_questions_list : Command[@protocol.EmptyPayload, @openseek_protocol.UserQuestionSnapshot]
 
 pub let workspace_add : Command[@protocol.WorkspacePayload, @protocol.WorkspacesReply]
 

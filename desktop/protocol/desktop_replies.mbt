@@ -1023,10 +1023,7 @@ pub impl FromJson for WorkspacesReply with fn from_json(json, path) {
 ///|
 /// One worktree as ops report it: the registry entry plus its derived checkout
 /// path and whether that directory still exists on disk. `sessions` are the
-/// OpenSeek conversations bound to it; a Codex-owned worktree names its one
-/// `codex_thread` instead and has no members. A row with neither is tolerated
-/// only for hand-edited registries and is never claimed by either
-/// conversation source.
+/// OpenSeek conversations bound to it.
 #derive(Debug, Eq)
 pub(all) struct WorktreeInfo {
   name : String
@@ -1035,7 +1032,6 @@ pub(all) struct WorktreeInfo {
   branch : String?
   base : String
   sessions : Array[String]
-  codex_thread : String?
   path : String
   present : Bool
 }
@@ -1053,16 +1049,9 @@ pub impl FromJson for WorktreeInfo with fn from_json(json, path) {
   }
   let base = object.required_string("base")
   let sessions = object.required_string_array("sessions")
-  let codex_thread = object.optional_string("codex_thread")
-  if !sessions.is_empty() && codex_thread is Some(_) {
-    raise JsonDecodeError(
-      (path, "worktree cannot belong to both sessions and codex_thread"),
-    )
-  }
-  let object = JsonObject::of(fields, path)
   let checkout_path = object.required_string("path")
   let present = object.required_bool("present")
-  { name, branch, base, sessions, codex_thread, path: checkout_path, present, }
+  { name, branch, base, sessions, path: checkout_path, present, }
 }
 
 ///|
@@ -1076,9 +1065,6 @@ pub impl ToJson for WorktreeInfo with fn to_json(self) {
   }
   if self.branch is Some(branch) {
     fields["branch"] = Json(branch)
-  }
-  if self.codex_thread is Some(thread_id) {
-    fields["codex_thread"] = Json(thread_id)
   }
   Json(fields)
 }
@@ -1632,12 +1618,6 @@ pub(all) enum PatternRepairStatus {
 }
 
 ///|
-pub extend PatternRepairStatus with Debug::{to_repr}
-
-///|
-pub extend PatternRepairStatus with Eq::{equal, not_equal}
-
-///|
 /// Candidate produced by one Pattern Repair request. The Host marks it `Passed`
 /// after validation; the one-click code-search UI applies a current, validated
 /// candidate immediately and starts a new semantic search.
@@ -1653,12 +1633,6 @@ pub(all) struct PatternRepairReply {
   /// Bounded, content-filtered progress retained for failure diagnosis.
   trace : Array[String]
 }
-
-///|
-pub extend PatternRepairReply with Debug::{to_repr}
-
-///|
-pub extend PatternRepairReply with Eq::{equal, not_equal}
 
 ///|
 pub impl FromJson for ReadFileReply with fn from_json(json, path) {
@@ -1871,315 +1845,6 @@ pub impl ToJson for TerminalOpenReply with fn to_json(self) {
 }
 
 ///|
-/// One Moon IDE navigation result. The host validates the CLI path against the
-/// physical root, then maps it back under the supplied root's lexical
-/// spelling. Its compact range becomes explicit numeric fields while
-/// line and column values retain the coordinates emitted by Moon IDE.
-#derive(Debug, Eq)
-pub(all) struct MoonIdeLocation {
-  path : String
-  start_line : Int32
-  start_column : Int32
-  end_line : Int32
-  end_column : Int32
-  // Definition results and unclassified providers omit this annotation.
-  is_test : Bool?
-}
-
-///|
-// Required coordinates reject missing/null/malformed values; unknown fields
-// are ignored. Classification may be absent, but a present value must be bool.
-pub impl FromJson for MoonIdeLocation with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected Moon IDE location"))
-  }
-  let is_test = match fields.get("is_test") {
-    None => None
-    Some(True) => Some(true)
-    Some(False) => Some(false)
-    _ => raise JsonDecodeError((path.add_key("is_test"), "expected boolean"))
-  }
-  {
-    path: @json.from_json(
-      fields.get("path").unwrap_or(null),
-      path=path.add_key("path"),
-    ),
-    start_line: @json.from_json(
-      fields.get("start_line").unwrap_or(null),
-      path=path.add_key("start_line"),
-    ),
-    start_column: @json.from_json(
-      fields.get("start_column").unwrap_or(null),
-      path=path.add_key("start_column"),
-    ),
-    end_line: @json.from_json(
-      fields.get("end_line").unwrap_or(null),
-      path=path.add_key("end_line"),
-    ),
-    end_column: @json.from_json(
-      fields.get("end_column").unwrap_or(null),
-      path=path.add_key("end_column"),
-    ),
-    is_test,
-  }
-}
-
-///|
-pub impl ToJson for MoonIdeLocation with fn to_json(self) {
-  let fields : Map[String, Json] = {
-    "path": Json(self.path),
-    "start_line": Json(self.start_line),
-    "start_column": Json(self.start_column),
-    "end_line": Json(self.end_line),
-    "end_column": Json(self.end_column),
-  }
-  if self.is_test is Some(value) {
-    fields["is_test"] = Json(value)
-  }
-  Json(fields)
-}
-
-///|
-/// Shared reply shape for `moonide.definition` and `moonide.references`.
-#derive(Debug, Eq)
-pub(all) struct MoonIdeLocationsReply {
-  locations : Array[MoonIdeLocation]
-}
-
-///|
-/// The result of asking the Host to run `moon tree --package --json` for an
-/// opened module manifest. Operational failures stay in-band so the local
-/// Proton bridge cannot replace the useful Moon error with a generic rejected
-/// command message, and the already-loaded manifest source remains usable.
-#derive(Debug, Eq)
-pub(all) enum MoonPackageGraphReply {
-  PackageGraphSource(source~ : String)
-  PackageGraphError(message~ : String)
-}
-
-///|
-pub impl ToJson for MoonPackageGraphReply with fn to_json(self) {
-  match self {
-    PackageGraphSource(source~) => { "kind": "source", "source": source }
-    PackageGraphError(message~) => { "kind": "error", "message": message }
-  }
-}
-
-///|
-pub impl FromJson for MoonPackageGraphReply with fn from_json(json, path) {
-  guard json is Object(fields) && fields.get("kind") is Some(String(kind_)) else {
-    raise JsonDecodeError((path, "expected Moon package-graph reply"))
-  }
-  match kind_ {
-    "source" => {
-      guard fields.get("source") is Some(String(source)) else {
-        raise JsonDecodeError(
-          (path.add_key("source"), "package-graph source must be a string"),
-        )
-      }
-      PackageGraphSource(source~)
-    }
-    "error" => {
-      guard fields.get("message") is Some(String(message)) else {
-        raise JsonDecodeError(
-          (path.add_key("message"), "package-graph error must be a string"),
-        )
-      }
-      PackageGraphError(message~)
-    }
-    _ =>
-      raise JsonDecodeError(
-        (path.add_key("kind"), "unknown Moon package-graph reply kind"),
-      )
-  }
-}
-
-///|
-#derive(Debug, Eq)
-pub(all) struct LspPosition {
-  line : Int32
-  character : Int32
-}
-
-///|
-#derive(Debug, Eq)
-pub(all) struct LspRange {
-  start : LspPosition
-  end : LspPosition
-}
-
-///|
-/// The two reference actions emitted by the supported Moon IDE CodeLens
-/// command. The host converts `position` to zero-based LSP coordinates. Local locations
-/// have already been canonicalized by the host and carry the navigation
-/// protocol's one-based numeric ranges.
-#derive(Debug, Eq)
-pub(all) enum MoonIdeCodeLensAction {
-  Local(position~ : LspPosition, locations~ : Array[MoonIdeLocation])
-  Outside(position~ : LspPosition)
-}
-
-///|
-pub impl ToJson for MoonIdeCodeLensAction with fn to_json(self) {
-  match self {
-    Local(position~, locations~) =>
-      { "kind": "local", "position": position, "locations": locations }
-    Outside(position~) => { "kind": "outside", "position": position }
-  }
-}
-
-///|
-pub impl FromJson for MoonIdeCodeLensAction with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "Moon IDE CodeLens action")
-  let position : LspPosition = @json.from_json(
-    object.required_json("position"),
-    path=path.add_key("position"),
-  )
-  match object.required_string("kind") {
-    "local" => {
-      let locations : Array[MoonIdeLocation] = @json.from_json(
-        object.required_json("locations"),
-        path=path.add_key("locations"),
-      )
-      Local(position~, locations~)
-    }
-    "outside" => Outside(position~)
-    _ =>
-      raise JsonDecodeError(
-        (path.add_key("kind"), "unknown Moon IDE CodeLens action kind"),
-      )
-  }
-}
-
-///|
-/// One source CodeLens. Its anchor range and action position retain Moon
-/// IDE's ranges converted to zero-based LSP coordinates by the host.
-#derive(Debug, Eq)
-pub(all) struct MoonIdeCodeLens {
-  range : LspRange
-  title : String
-  action : MoonIdeCodeLensAction
-}
-
-///|
-pub impl FromJson for MoonIdeCodeLens with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "Moon IDE CodeLens")
-  {
-    range: @json.from_json(
-      object.required_json("range"),
-      path=path.add_key("range"),
-    ),
-    title: object.required_string("title"),
-    action: @json.from_json(
-      object.required_json("action"),
-      path=path.add_key("action"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for MoonIdeCodeLens with fn to_json(self) {
-  { "range": self.range, "title": self.title, "action": self.action }
-}
-
-///|
-/// Host-normalized Moon IDE reference CodeLens rows.
-#derive(Debug, Eq)
-pub(all) struct MoonIdeCodeLensReply {
-  lenses : Array[MoonIdeCodeLens]
-}
-
-///|
-pub impl FromJson for MoonIdeCodeLensReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "Moon IDE CodeLens reply")
-  {
-    lenses: @json.from_json(
-      object.required_json("lenses"),
-      path=path.add_key("lenses"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for MoonIdeCodeLensReply with fn to_json(self) {
-  { "lenses": self.lenses }
-}
-
-///|
-#derive(Debug, Eq)
-pub(all) struct LspDiagnostic {
-  range : LspRange
-  message : String
-  severity : Int32?
-  tags : Array[Int32]?
-}
-
-///|
-/// Reply to `lsp_open`: the file's current diagnostics (an LSP-shaped
-/// `diagnostics` array, 0-based ranges), empty when the check reported none.
-/// The field is absent when the check itself could not run — "no data", which
-/// the client answers by keeping the markers it has, distinct from the empty
-/// array's "no problems", which clears them.
-#derive(Debug, Eq)
-pub(all) struct LspDiagnosticsReply {
-  diagnostics : Array[LspDiagnostic]?
-}
-
-///|
-/// Reply to `hover`. An empty `value` means "no hover here". `range` (the four
-/// position fields) marks the symbol the tooltip describes, valid only when
-/// `has_range` is set; the front-end maps it back to a document offset.
-#derive(Debug, Eq)
-pub(all) struct LspHoverReply {
-  value : String
-  markdown : Bool
-  has_range : Bool
-  start_line : Int32
-  start_character : Int32
-  end_line : Int32
-  end_character : Int32
-}
-
-///|
-#derive(Debug, Eq)
-pub(all) struct SymbolPosition {
-  line : Int32
-  col : Int32
-}
-
-///|
-/// A symbol's location range on the wire, mirroring the LSP shape with
-/// zero-based positions.
-#derive(Debug, Eq)
-pub(all) struct SymbolRange {
-  start : SymbolPosition
-  end : SymbolPosition
-}
-
-///|
-/// One row of a `workspace_symbols` reply. `path` is root-relative and
-/// `range` is the symbol's zero-based range (the front-end shows it
-/// one-based) — all zeros when the row carried none; `kind` is the raw LSP
-/// `SymbolKind` number, forwarded for the front-end to label or icon as it
-/// likes, and omitted when unknown. `container` is the enclosing symbol's
-/// name, omitted when the symbol has none.
-#derive(Debug, Eq)
-pub(all) struct SymbolItem {
-  name : String
-  kind : Int32?
-  container : String?
-  path : String
-  range : SymbolRange
-}
-
-///|
-/// Reply to `workspace_symbols`: the matching symbols, capped host-side.
-#derive(Debug, Eq)
-pub(all) struct WorkspaceSymbolsReply {
-  symbols : Array[SymbolItem]
-}
-
-///|
 /// Reply to `check_update`, discriminated on the wire by a `kind` field.
 /// Every outcome is data — the op only rejects on cancellation — because
 /// each kind is worth a different amount of noise: `broken` can only be the
@@ -2195,6 +1860,7 @@ pub(all) enum CheckUpdateReply {
     installable~ : Bool,
     unavailable_reason~ : String?,
   )
+  ManualUpdate(version~ : String, download_url~ : String, message~ : String?)
   Unreachable(reason~ : String)
   Malformed(reason~ : String)
   Broken(version~ : String, reason~ : String)
@@ -2215,6 +1881,18 @@ pub impl ToJson for CheckUpdateReply with fn to_json(self) {
         fields["unavailable_reason"] = Json(reason)
       } else {
         fields["unavailable_reason"] = null
+      }
+      Json(fields)
+    }
+    ManualUpdate(version~, download_url~, message~) => {
+      let fields : Map[String, Json] = Map::from_array([
+        ("kind", Json("manual_update")),
+        ("version", Json(version)),
+        ("download_url", Json(download_url)),
+      ])
+      fields["message"] = match message {
+        Some(message) => Json(message)
+        None => null
       }
       Json(fields)
     }
@@ -2257,6 +1935,17 @@ pub impl FromJson for CheckUpdateReply with fn from_json(json, path) {
       }
       InstallInterrupted(version~)
     }
+    "manual_update" => {
+      guard fields.get("version") is Some(String(version)) &&
+        fields.get("download_url") is Some(String(download_url)) else {
+        raise JsonDecodeError((path, "malformed manual update"))
+      }
+      let message = match fields.get("message") {
+        Some(String(message)) => Some(message)
+        _ => None
+      }
+      ManualUpdate(version~, download_url~, message~)
+    }
     "unreachable" => {
       guard fields.get("reason") is Some(String(reason)) else {
         raise JsonDecodeError((path, "malformed unreachable update"))
@@ -2290,1099 +1979,229 @@ pub(all) struct DownloadUpdateAcceptedReply {
 }
 
 ///|
-pub extend ApplyUpdateReply with Debug::{to_repr}
-
-///|
-pub extend ApplyUpdateReply with FromJson::{from_json}
-
-///|
-pub extend ApplyUpdateReply with Eq::{equal, not_equal}
-
-///|
 pub extend ApplyUpdateReply with ToJson::{to_json}
-
-///|
-pub extend ApprovalReply with Debug::{to_repr}
-
-///|
-pub extend ApprovalReply with FromJson::{from_json}
-
-///|
-pub extend ApprovalReply with Eq::{equal, not_equal}
 
 ///|
 pub extend ApprovalReply with ToJson::{to_json}
 
 ///|
-pub extend ArchiveNeedsForceReply with Debug::{to_repr}
-
-///|
-pub extend ArchiveNeedsForceReply with FromJson::{from_json}
-
-///|
-pub extend ArchiveNeedsForceReply with Eq::{equal, not_equal}
-
-///|
 pub extend ArchiveNeedsForceReply with ToJson::{to_json}
-
-///|
-pub extend ArchiveReply with Debug::{to_repr}
-
-///|
-pub extend ArchiveReply with FromJson::{from_json}
-
-///|
-pub extend ArchiveReply with Eq::{equal, not_equal}
 
 ///|
 pub extend ArchiveReply with ToJson::{to_json}
 
 ///|
-pub extend CheckoutRemoval with Debug::{to_repr}
-
-///|
-pub extend CheckoutRemoval with FromJson::{from_json}
-
-///|
-pub extend CheckoutRemoval with Eq::{equal, not_equal}
-
-///|
 pub extend CheckoutRemoval with ToJson::{to_json}
-
-///|
-pub extend SessionDeleteCheckReply with Debug::{to_repr}
-
-///|
-pub extend SessionDeleteCheckReply with FromJson::{from_json}
-
-///|
-pub extend SessionDeleteCheckReply with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionDeleteCheckReply with ToJson::{to_json}
 
 ///|
-pub extend SessionDeleteReply with Debug::{to_repr}
-
-///|
-pub extend SessionDeleteReply with FromJson::{from_json}
-
-///|
-pub extend SessionDeleteReply with Eq::{equal, not_equal}
-
-///|
 pub extend SessionDeleteReply with ToJson::{to_json}
-
-///|
-pub extend BrowseDirectoryReply with Debug::{to_repr}
-
-///|
-pub extend BrowseDirectoryReply with FromJson::{from_json}
-
-///|
-pub extend BrowseDirectoryReply with Eq::{equal, not_equal}
 
 ///|
 pub extend BrowseDirectoryReply with ToJson::{to_json}
 
 ///|
-pub extend CancelReply with Debug::{to_repr}
-
-///|
-pub extend CancelReply with FromJson::{from_json}
-
-///|
-pub extend CancelReply with Eq::{equal, not_equal}
-
-///|
 pub extend CancelReply with ToJson::{to_json}
-
-///|
-pub extend CheckUpdateReply with Debug::{to_repr}
-
-///|
-pub extend CheckUpdateReply with FromJson::{from_json}
-
-///|
-pub extend CheckUpdateReply with Eq::{equal, not_equal}
 
 ///|
 pub extend CheckUpdateReply with ToJson::{to_json}
 
 ///|
-pub extend DirEntry with Debug::{to_repr}
-
-///|
-pub extend DirEntry with FromJson::{from_json}
-
-///|
-pub extend DirEntry with Eq::{equal, not_equal}
-
-///|
 pub extend DirEntry with ToJson::{to_json}
-
-///|
-pub extend DownloadUpdateAcceptedReply with Debug::{to_repr}
-
-///|
-pub extend DownloadUpdateAcceptedReply with FromJson::{from_json}
-
-///|
-pub extend DownloadUpdateAcceptedReply with Eq::{equal, not_equal}
 
 ///|
 pub extend DownloadUpdateAcceptedReply with ToJson::{to_json}
 
 ///|
-pub extend EmptyPayload with Debug::{to_repr}
-
-///|
-pub extend EmptyPayload with FromJson::{from_json}
-
-///|
-pub extend EmptyPayload with Eq::{equal, not_equal}
-
-///|
 pub extend EmptyPayload with ToJson::{to_json}
-
-///|
-pub extend EmptyReply with Debug::{to_repr}
-
-///|
-pub extend EmptyReply with FromJson::{from_json}
-
-///|
-pub extend EmptyReply with Eq::{equal, not_equal}
 
 ///|
 pub extend EmptyReply with ToJson::{to_json}
 
 ///|
-pub extend FileSignature with Debug::{to_repr}
-
-///|
-pub extend FileSignature with FromJson::{from_json}
-
-///|
-pub extend FileSignature with Eq::{equal, not_equal}
-
-///|
 pub extend FileSignature with ToJson::{to_json}
-
-///|
-pub extend FileStat with Debug::{to_repr}
-
-///|
-pub extend FileStat with FromJson::{from_json}
-
-///|
-pub extend FileStat with Eq::{equal, not_equal}
 
 ///|
 pub extend FileStat with ToJson::{to_json}
 
 ///|
-pub extend GitChange with Debug::{to_repr}
-
-///|
-pub extend GitChange with FromJson::{from_json}
-
-///|
-pub extend GitChange with Eq::{equal, not_equal}
-
-///|
 pub extend GitChange with ToJson::{to_json}
-
-///|
-pub extend GitChangesReply with Debug::{to_repr}
-
-///|
-pub extend GitChangesReply with FromJson::{from_json}
-
-///|
-pub extend GitChangesReply with Eq::{equal, not_equal}
 
 ///|
 pub extend GitChangesReply with ToJson::{to_json}
 
 ///|
-pub extend GitCommitChangesReply with Debug::{to_repr}
-
-///|
-pub extend GitCommitChangesReply with FromJson::{from_json}
-
-///|
-pub extend GitCommitChangesReply with Eq::{equal, not_equal}
-
-///|
 pub extend GitCommitChangesReply with ToJson::{to_json}
-
-///|
-pub extend GitHistoricalChange with Debug::{to_repr}
-
-///|
-pub extend GitHistoricalChange with FromJson::{from_json}
-
-///|
-pub extend GitHistoricalChange with Eq::{equal, not_equal}
 
 ///|
 pub extend GitHistoricalChange with ToJson::{to_json}
 
 ///|
-pub extend GitHistoryCommit with Debug::{to_repr}
-
-///|
-pub extend GitHistoryCommit with FromJson::{from_json}
-
-///|
-pub extend GitHistoryCommit with Eq::{equal, not_equal}
-
-///|
 pub extend GitHistoryCommit with ToJson::{to_json}
-
-///|
-pub extend GitHistoryRef with Debug::{to_repr}
-
-///|
-pub extend GitHistoryRef with FromJson::{from_json}
-
-///|
-pub extend GitHistoryRef with Eq::{equal, not_equal}
 
 ///|
 pub extend GitHistoryRef with ToJson::{to_json}
 
 ///|
-pub extend GitHistoryReply with Debug::{to_repr}
-
-///|
-pub extend GitHistoryReply with FromJson::{from_json}
-
-///|
-pub extend GitHistoryReply with Eq::{equal, not_equal}
-
-///|
 pub extend GitHistoryReply with ToJson::{to_json}
-
-///|
-pub extend GitHistorySnapshot with Debug::{to_repr}
-
-///|
-pub extend GitHistorySnapshot with FromJson::{from_json}
-
-///|
-pub extend GitHistorySnapshot with Eq::{equal, not_equal}
 
 ///|
 pub extend GitHistorySnapshot with ToJson::{to_json}
 
 ///|
-pub extend GitOriginalFileReply with Debug::{to_repr}
-
-///|
-pub extend GitOriginalFileReply with FromJson::{from_json}
-
-///|
-pub extend GitOriginalFileReply with Eq::{equal, not_equal}
-
-///|
 pub extend GitOriginalFileReply with ToJson::{to_json}
-
-///|
-pub extend InstallSkillReply with Debug::{to_repr}
-
-///|
-pub extend InstallSkillReply with FromJson::{from_json}
-
-///|
-pub extend InstallSkillReply with Eq::{equal, not_equal}
 
 ///|
 pub extend InstallSkillReply with ToJson::{to_json}
 
 ///|
-pub extend InstalledSkill with Debug::{to_repr}
-
-///|
-pub extend InstalledSkill with FromJson::{from_json}
-
-///|
-pub extend InstalledSkill with Eq::{equal, not_equal}
-
-///|
 pub extend InstalledSkill with ToJson::{to_json}
-
-///|
-pub extend InstalledSkillsReply with Debug::{to_repr}
-
-///|
-pub extend InstalledSkillsReply with FromJson::{from_json}
-
-///|
-pub extend InstalledSkillsReply with Eq::{equal, not_equal}
 
 ///|
 pub extend InstalledSkillsReply with ToJson::{to_json}
 
 ///|
-pub extend LoadSessionReply with Debug::{to_repr}
-
-///|
-pub extend LoadSessionReply with FromJson::{from_json}
-
-///|
-pub extend LoadSessionReply with Eq::{equal, not_equal}
-
-///|
 pub extend LoadSessionReply with ToJson::{to_json}
-
-///|
-pub extend SessionExportReply with Debug::{to_repr}
-
-///|
-pub extend SessionExportReply with FromJson::{from_json}
-
-///|
-pub extend SessionExportReply with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionExportReply with ToJson::{to_json}
 
 ///|
-pub extend LspDiagnostic with Debug::{to_repr}
-
-///|
-pub extend LspDiagnostic with FromJson::{from_json}
-
-///|
-pub extend LspDiagnostic with Eq::{equal, not_equal}
-
-///|
-pub extend LspDiagnostic with ToJson::{to_json}
-
-///|
-pub extend LspDiagnosticsReply with Debug::{to_repr}
-
-///|
-pub extend LspDiagnosticsReply with FromJson::{from_json}
-
-///|
-pub extend LspDiagnosticsReply with Eq::{equal, not_equal}
-
-///|
-pub extend LspDiagnosticsReply with ToJson::{to_json}
-
-///|
-pub extend LspHoverReply with Debug::{to_repr}
-
-///|
-pub extend LspHoverReply with FromJson::{from_json}
-
-///|
-pub extend LspHoverReply with Eq::{equal, not_equal}
-
-///|
-pub extend LspHoverReply with ToJson::{to_json}
-
-///|
-pub extend LspPosition with Debug::{to_repr}
-
-///|
-pub extend LspPosition with FromJson::{from_json}
-
-///|
-pub extend LspPosition with Eq::{equal, not_equal}
-
-///|
-pub extend LspPosition with ToJson::{to_json}
-
-///|
-pub extend LspRange with Debug::{to_repr}
-
-///|
-pub extend LspRange with FromJson::{from_json}
-
-///|
-pub extend LspRange with Eq::{equal, not_equal}
-
-///|
-pub extend LspRange with ToJson::{to_json}
-
-///|
-pub extend MarketSkill with Debug::{to_repr}
-
-///|
-pub extend MarketSkill with FromJson::{from_json}
-
-///|
-pub extend MarketSkill with Eq::{equal, not_equal}
-
-///|
 pub extend MarketSkill with ToJson::{to_json}
-
-///|
-pub extend MoonIdeLocation with Debug::{to_repr}
-
-///|
-pub extend MoonIdeLocation with FromJson::{from_json}
-
-///|
-pub extend MoonIdeLocation with Eq::{equal, not_equal}
-
-///|
-pub extend MoonIdeLocation with ToJson::{to_json}
-
-///|
-pub extend MoonIdeLocationsReply with Debug::{to_repr}
-
-///|
-pub extend MoonIdeLocationsReply with FromJson::{from_json}
-
-///|
-pub extend MoonIdeLocationsReply with Eq::{equal, not_equal}
-
-///|
-pub extend MoonIdeLocationsReply with ToJson::{to_json}
-
-///|
-pub extend MoonPackageGraphReply with Debug::{to_repr}
-
-///|
-pub extend MoonPackageGraphReply with FromJson::{from_json}
-
-///|
-pub extend MoonPackageGraphReply with Eq::{equal, not_equal}
-
-///|
-pub extend MoonPackageGraphReply with ToJson::{to_json}
-
-///|
-pub extend MoonIdeCodeLensAction with Debug::{to_repr}
-
-///|
-pub extend MoonIdeCodeLensAction with FromJson::{from_json}
-
-///|
-pub extend MoonIdeCodeLensAction with Eq::{equal, not_equal}
-
-///|
-pub extend MoonIdeCodeLensAction with ToJson::{to_json}
-
-///|
-pub extend MoonIdeCodeLens with Debug::{to_repr}
-
-///|
-pub extend MoonIdeCodeLens with FromJson::{from_json}
-
-///|
-pub extend MoonIdeCodeLens with Eq::{equal, not_equal}
-
-///|
-pub extend MoonIdeCodeLens with ToJson::{to_json}
-
-///|
-pub extend MoonIdeCodeLensReply with Debug::{to_repr}
-
-///|
-pub extend MoonIdeCodeLensReply with FromJson::{from_json}
-
-///|
-pub extend MoonIdeCodeLensReply with Eq::{equal, not_equal}
-
-///|
-pub extend MoonIdeCodeLensReply with ToJson::{to_json}
-
-///|
-pub extend OpenExternalReply with Debug::{to_repr}
-
-///|
-pub extend OpenExternalReply with FromJson::{from_json}
-
-///|
-pub extend OpenExternalReply with Eq::{equal, not_equal}
 
 ///|
 pub extend OpenExternalReply with ToJson::{to_json}
 
 ///|
-pub extend OpenPathDirectoryTarget with Debug::{to_repr}
-
-///|
-pub extend OpenPathDirectoryTarget with FromJson::{from_json}
-
-///|
-pub extend OpenPathDirectoryTarget with Eq::{equal, not_equal}
-
-///|
 pub extend OpenPathDirectoryTarget with ToJson::{to_json}
-
-///|
-pub extend OpenPathEditorTarget with Debug::{to_repr}
-
-///|
-pub extend OpenPathEditorTarget with FromJson::{from_json}
-
-///|
-pub extend OpenPathEditorTarget with Eq::{equal, not_equal}
 
 ///|
 pub extend OpenPathEditorTarget with ToJson::{to_json}
 
 ///|
-pub extend OpenPathReply with Debug::{to_repr}
-
-///|
-pub extend OpenPathReply with FromJson::{from_json}
-
-///|
-pub extend OpenPathReply with Eq::{equal, not_equal}
-
-///|
 pub extend OpenPathReply with ToJson::{to_json}
-
-///|
-pub extend ReadDirReply with Debug::{to_repr}
-
-///|
-pub extend ReadDirReply with FromJson::{from_json}
-
-///|
-pub extend ReadDirReply with Eq::{equal, not_equal}
 
 ///|
 pub extend ReadDirReply with ToJson::{to_json}
 
 ///|
-pub extend ReadFileReply with Debug::{to_repr}
-
-///|
-pub extend ReadFileReply with FromJson::{from_json}
-
-///|
-pub extend ReadFileReply with Eq::{equal, not_equal}
-
-///|
 pub extend ReadFileReply with ToJson::{to_json}
-
-///|
-pub extend MaterializeSemanticSelectionReply with Debug::{to_repr}
-
-///|
-pub extend MaterializeSemanticSelectionReply with Eq::{equal, not_equal}
-
-///|
-pub extend MaterializeSemanticSelectionReply with FromJson::{from_json}
 
 ///|
 pub extend MaterializeSemanticSelectionReply with ToJson::{to_json}
 
 ///|
-pub extend RunSettlementPayload with Debug::{to_repr}
-
-///|
-pub extend RunSettlementPayload with FromJson::{from_json}
-
-///|
-pub extend RunSettlementPayload with Eq::{equal, not_equal}
-
-///|
 pub extend RunSettlementPayload with ToJson::{to_json}
-
-///|
-pub extend PendingApprovalPayload with Debug::{to_repr}
-
-///|
-pub extend PendingApprovalPayload with FromJson::{from_json}
-
-///|
-pub extend PendingApprovalPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend PendingApprovalPayload with ToJson::{to_json}
 
 ///|
-pub extend RunsReply with Debug::{to_repr}
-
-///|
-pub extend RunsReply with FromJson::{from_json}
-
-///|
-pub extend RunsReply with Eq::{equal, not_equal}
-
-///|
 pub extend RunsReply with ToJson::{to_json}
-
-///|
-pub extend SearchFilesReply with Debug::{to_repr}
-
-///|
-pub extend SearchFilesReply with FromJson::{from_json}
-
-///|
-pub extend SearchFilesReply with Eq::{equal, not_equal}
 
 ///|
 pub extend SearchFilesReply with ToJson::{to_json}
 
 ///|
-pub extend SearchTextReply with Debug::{to_repr}
-
-///|
-pub extend SearchTextReply with FromJson::{from_json}
-
-///|
-pub extend SearchTextReply with Eq::{equal, not_equal}
-
-///|
 pub extend SearchTextReply with ToJson::{to_json}
-
-///|
-pub extend SessionAssistantMessage with Debug::{to_repr}
-
-///|
-pub extend SessionAssistantMessage with FromJson::{from_json}
-
-///|
-pub extend SessionAssistantMessage with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionAssistantMessage with ToJson::{to_json}
 
 ///|
-pub extend SessionDocument with Debug::{to_repr}
-
-///|
-pub extend SessionDocument with FromJson::{from_json}
-
-///|
-pub extend SessionDocument with Eq::{equal, not_equal}
-
-///|
 pub extend SessionDocument with ToJson::{to_json}
-
-///|
-pub extend SessionEvent with Debug::{to_repr}
-
-///|
-pub extend SessionEvent with FromJson::{from_json}
-
-///|
-pub extend SessionEvent with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionEvent with ToJson::{to_json}
 
 ///|
-pub extend SessionGroup with Debug::{to_repr}
-
-///|
-pub extend SessionGroup with FromJson::{from_json}
-
-///|
-pub extend SessionGroup with Eq::{equal, not_equal}
-
-///|
 pub extend SessionGroup with ToJson::{to_json}
-
-///|
-pub extend SessionItem with Debug::{to_repr}
-
-///|
-pub extend SessionItem with FromJson::{from_json}
-
-///|
-pub extend SessionItem with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionItem with ToJson::{to_json}
 
 ///|
-pub extend SessionListEntry with Debug::{to_repr}
-
-///|
-pub extend SessionListEntry with FromJson::{from_json}
-
-///|
-pub extend SessionListEntry with Eq::{equal, not_equal}
-
-///|
 pub extend SessionListEntry with ToJson::{to_json}
-
-///|
-pub extend SessionModelSettings with Debug::{to_repr}
-
-///|
-pub extend SessionModelSettings with FromJson::{from_json}
-
-///|
-pub extend SessionModelSettings with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionModelSettings with ToJson::{to_json}
 
 ///|
-pub extend SessionRuntimeNotice with Debug::{to_repr}
-
-///|
-pub extend SessionRuntimeNotice with FromJson::{from_json}
-
-///|
-pub extend SessionRuntimeNotice with Eq::{equal, not_equal}
-
-///|
 pub extend SessionRuntimeNotice with ToJson::{to_json}
-
-///|
-pub extend SessionSummary with Debug::{to_repr}
-
-///|
-pub extend SessionSummary with FromJson::{from_json}
-
-///|
-pub extend SessionSummary with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionSummary with ToJson::{to_json}
 
 ///|
-pub extend SessionTerminal with Debug::{to_repr}
-
-///|
-pub extend SessionTerminal with FromJson::{from_json}
-
-///|
-pub extend SessionTerminal with Eq::{equal, not_equal}
-
-///|
 pub extend SessionTerminal with ToJson::{to_json}
-
-///|
-pub extend SessionToolCall with Debug::{to_repr}
-
-///|
-pub extend SessionToolCall with FromJson::{from_json}
-
-///|
-pub extend SessionToolCall with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionToolCall with ToJson::{to_json}
 
 ///|
-pub extend SessionToolResult with Debug::{to_repr}
-
-///|
-pub extend SessionToolResult with FromJson::{from_json}
-
-///|
-pub extend SessionToolResult with Eq::{equal, not_equal}
-
-///|
 pub extend SessionToolResult with ToJson::{to_json}
-
-///|
-pub extend SessionUserMessage with Debug::{to_repr}
-
-///|
-pub extend SessionUserMessage with FromJson::{from_json}
-
-///|
-pub extend SessionUserMessage with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionUserMessage with ToJson::{to_json}
 
 ///|
-pub extend SessionsReply with Debug::{to_repr}
-
-///|
-pub extend SessionsReply with FromJson::{from_json}
-
-///|
-pub extend SessionsReply with Eq::{equal, not_equal}
-
-///|
 pub extend SessionsReply with ToJson::{to_json}
-
-///|
-pub extend SkillsCatalogReply with Debug::{to_repr}
-
-///|
-pub extend SkillsCatalogReply with FromJson::{from_json}
-
-///|
-pub extend SkillsCatalogReply with Eq::{equal, not_equal}
 
 ///|
 pub extend SkillsCatalogReply with ToJson::{to_json}
 
 ///|
-pub extend StartReply with Debug::{to_repr}
-
-///|
-pub extend StartReply with FromJson::{from_json}
-
-///|
-pub extend StartReply with Eq::{equal, not_equal}
-
-///|
 pub extend StartReply with ToJson::{to_json}
-
-///|
-pub extend StatFilesReply with Debug::{to_repr}
-
-///|
-pub extend StatFilesReply with FromJson::{from_json}
-
-///|
-pub extend StatFilesReply with Eq::{equal, not_equal}
 
 ///|
 pub extend StatFilesReply with ToJson::{to_json}
 
 ///|
-pub extend SteerReply with Debug::{to_repr}
-
-///|
-pub extend SteerReply with FromJson::{from_json}
-
-///|
-pub extend SteerReply with Eq::{equal, not_equal}
-
-///|
 pub extend SteerReply with ToJson::{to_json}
-
-///|
-pub extend QueueReply with Debug::{to_repr}
-
-///|
-pub extend QueueReply with FromJson::{from_json}
-
-///|
-pub extend QueueReply with Eq::{equal, not_equal}
 
 ///|
 pub extend QueueReply with ToJson::{to_json}
 
 ///|
-pub extend SymbolItem with Debug::{to_repr}
-
-///|
-pub extend SymbolItem with FromJson::{from_json}
-
-///|
-pub extend SymbolItem with Eq::{equal, not_equal}
-
-///|
-pub extend SymbolItem with ToJson::{to_json}
-
-///|
-pub extend SymbolPosition with Debug::{to_repr}
-
-///|
-pub extend SymbolPosition with FromJson::{from_json}
-
-///|
-pub extend SymbolPosition with Eq::{equal, not_equal}
-
-///|
-pub extend SymbolPosition with ToJson::{to_json}
-
-///|
-pub extend SymbolRange with Debug::{to_repr}
-
-///|
-pub extend SymbolRange with FromJson::{from_json}
-
-///|
-pub extend SymbolRange with Eq::{equal, not_equal}
-
-///|
-pub extend SymbolRange with ToJson::{to_json}
-
-///|
-pub extend TerminalOpenReply with Debug::{to_repr}
-
-///|
-pub extend TerminalOpenReply with FromJson::{from_json}
-
-///|
-pub extend TerminalOpenReply with Eq::{equal, not_equal}
-
-///|
 pub extend TerminalOpenReply with ToJson::{to_json}
-
-///|
-pub extend TextSearchError with Debug::{to_repr}
-
-///|
-pub extend TextSearchError with Eq::{equal, not_equal}
-
-///|
-pub extend TextSearchMatch with Debug::{to_repr}
-
-///|
-pub extend TextSearchMatch with FromJson::{from_json}
-
-///|
-pub extend TextSearchMatch with Eq::{equal, not_equal}
 
 ///|
 pub extend TextSearchMatch with ToJson::{to_json}
 
 ///|
-pub extend TextSearchRange with Debug::{to_repr}
-
-///|
-pub extend TextSearchRange with FromJson::{from_json}
-
-///|
-pub extend TextSearchRange with Eq::{equal, not_equal}
-
-///|
 pub extend TextSearchRange with ToJson::{to_json}
-
-///|
-pub extend UninstallSkillReply with Debug::{to_repr}
-
-///|
-pub extend UninstallSkillReply with FromJson::{from_json}
-
-///|
-pub extend UninstallSkillReply with Eq::{equal, not_equal}
 
 ///|
 pub extend UninstallSkillReply with ToJson::{to_json}
 
 ///|
-pub extend WorkspaceSymbolsReply with Debug::{to_repr}
-
-///|
-pub extend WorkspaceSymbolsReply with FromJson::{from_json}
-
-///|
-pub extend WorkspaceSymbolsReply with Eq::{equal, not_equal}
-
-///|
-pub extend WorkspaceSymbolsReply with ToJson::{to_json}
-
-///|
-pub extend WorkspacesReply with Debug::{to_repr}
-
-///|
-pub extend WorkspacesReply with FromJson::{from_json}
-
-///|
-pub extend WorkspacesReply with Eq::{equal, not_equal}
-
-///|
 pub extend WorkspacesReply with ToJson::{to_json}
-
-///|
-pub extend WorktreeCreateReply with Debug::{to_repr}
-
-///|
-pub extend WorktreeCreateReply with FromJson::{from_json}
-
-///|
-pub extend WorktreeCreateReply with Eq::{equal, not_equal}
 
 ///|
 pub extend WorktreeCreateReply with ToJson::{to_json}
 
 ///|
-pub extend WorktreeCreateResult with Debug::{to_repr}
-
-///|
-pub extend WorktreeCreateResult with FromJson::{from_json}
-
-///|
-pub extend WorktreeCreateResult with Eq::{equal, not_equal}
-
-///|
 pub extend WorktreeCreateResult with ToJson::{to_json}
-
-///|
-pub extend WorktreeInfo with Debug::{to_repr}
-
-///|
-pub extend WorktreeInfo with FromJson::{from_json}
-
-///|
-pub extend WorktreeInfo with Eq::{equal, not_equal}
 
 ///|
 pub extend WorktreeInfo with ToJson::{to_json}
 
 ///|
-pub extend WorktreesReply with Debug::{to_repr}
-
-///|
-pub extend WorktreesReply with FromJson::{from_json}
-
-///|
-pub extend WorktreesReply with Eq::{equal, not_equal}
-
-///|
 pub extend WorktreesReply with ToJson::{to_json}
-
-///|
-pub extend SearchSemanticReply with Debug::{to_repr}
-
-///|
-pub extend SearchSemanticReply with FromJson::{from_json}
-
-///|
-pub extend SearchSemanticReply with Eq::{equal, not_equal}
 
 ///|
 pub extend SearchSemanticReply with ToJson::{to_json}
 
 ///|
-pub extend SemanticContextLine with Debug::{to_repr}
-
-///|
-pub extend SemanticContextLine with FromJson::{from_json}
-
-///|
-pub extend SemanticContextLine with Eq::{equal, not_equal}
-
-///|
 pub extend SemanticContextLine with ToJson::{to_json}
-
-///|
-pub extend SemanticSearchError with Debug::{to_repr}
-
-///|
-pub extend SemanticSearchError with FromJson::{from_json}
-
-///|
-pub extend SemanticSearchError with Eq::{equal, not_equal}
 
 ///|
 pub extend SemanticSearchError with ToJson::{to_json}
 
 ///|
-pub extend SemanticSearchHit with Debug::{to_repr}
-
-///|
-pub extend SemanticSearchHit with FromJson::{from_json}
-
-///|
-pub extend SemanticSearchHit with Eq::{equal, not_equal}
-
-///|
 pub extend SemanticSearchHit with ToJson::{to_json}
-
-///|
-pub extend RevealPathReply with Debug::{to_repr}
-
-///|
-pub extend RevealPathReply with FromJson::{from_json}
-
-///|
-pub extend RevealPathReply with Eq::{equal, not_equal}
 
 ///|
 pub extend RevealPathReply with ToJson::{to_json}
@@ -4041,258 +2860,6 @@ pub impl ToJson for MaterializeSemanticSelectionReply with fn to_json(self) {
     "match_count": Json(self.match_count),
     "file_count": Json(self.file_count),
   }
-}
-
-///|
-pub impl FromJson for MoonIdeLocationsReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "MoonIdeLocationsReply")
-  {
-    locations: @json.from_json(
-      object.required_json("locations"),
-      path=path.add_key("locations"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for MoonIdeLocationsReply with fn to_json(self) {
-  { "locations": Json(self.locations) }
-}
-
-///|
-pub impl FromJson for LspPosition with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "LspPosition")
-  {
-    line: @json.from_json(
-      object.required_json("line"),
-      path=path.add_key("line"),
-    ),
-    character: @json.from_json(
-      object.required_json("character"),
-      path=path.add_key("character"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for LspPosition with fn to_json(self) {
-  { "line": Json(self.line), "character": Json(self.character) }
-}
-
-///|
-pub impl FromJson for LspRange with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "LspRange")
-  {
-    start: @json.from_json(
-      object.required_json("start"),
-      path=path.add_key("start"),
-    ),
-    end: @json.from_json(object.required_json("end"), path=path.add_key("end")),
-  }
-}
-
-///|
-pub impl ToJson for LspRange with fn to_json(self) {
-  { "start": self.start.to_json(), "end": self.end.to_json() }
-}
-
-///|
-pub impl FromJson for LspDiagnostic with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "LspDiagnostic")
-  {
-    range: @json.from_json(
-      object.required_json("range"),
-      path=path.add_key("range"),
-    ),
-    message: @json.from_json(
-      object.required_json("message"),
-      path=path.add_key("message"),
-    ),
-    severity: match object.optional_json("severity") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("severity")))
-    },
-    tags: match object.optional_json("tags") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("tags")))
-    },
-  }
-}
-
-///|
-pub impl ToJson for LspDiagnostic with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["range"] = self.range.to_json()
-  fields["message"] = Json(self.message)
-  if self.severity is Some(value) {
-    fields["severity"] = Json(value)
-  }
-  if self.tags is Some(value) {
-    fields["tags"] = Json(value)
-  }
-  Json(fields)
-}
-
-///|
-pub impl FromJson for LspDiagnosticsReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "LspDiagnosticsReply")
-  {
-    diagnostics: match object.optional_json("diagnostics") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("diagnostics")))
-    },
-  }
-}
-
-///|
-pub impl ToJson for LspDiagnosticsReply with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  if self.diagnostics is Some(value) {
-    fields["diagnostics"] = Json(value)
-  }
-  Json(fields)
-}
-
-///|
-pub impl FromJson for LspHoverReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "LspHoverReply")
-  {
-    value: @json.from_json(
-      object.required_json("value"),
-      path=path.add_key("value"),
-    ),
-    markdown: @json.from_json(
-      object.required_json("markdown"),
-      path=path.add_key("markdown"),
-    ),
-    has_range: @json.from_json(
-      object.required_json("has_range"),
-      path=path.add_key("has_range"),
-    ),
-    start_line: @json.from_json(
-      object.required_json("start_line"),
-      path=path.add_key("start_line"),
-    ),
-    start_character: @json.from_json(
-      object.required_json("start_character"),
-      path=path.add_key("start_character"),
-    ),
-    end_line: @json.from_json(
-      object.required_json("end_line"),
-      path=path.add_key("end_line"),
-    ),
-    end_character: @json.from_json(
-      object.required_json("end_character"),
-      path=path.add_key("end_character"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for LspHoverReply with fn to_json(self) {
-  {
-    "value": Json(self.value),
-    "markdown": Json(self.markdown),
-    "has_range": Json(self.has_range),
-    "start_line": Json(self.start_line),
-    "start_character": Json(self.start_character),
-    "end_line": Json(self.end_line),
-    "end_character": Json(self.end_character),
-  }
-}
-
-///|
-pub impl FromJson for SymbolPosition with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "SymbolPosition")
-  {
-    line: @json.from_json(
-      object.required_json("line"),
-      path=path.add_key("line"),
-    ),
-    col: @json.from_json(object.required_json("col"), path=path.add_key("col")),
-  }
-}
-
-///|
-pub impl ToJson for SymbolPosition with fn to_json(self) {
-  { "line": Json(self.line), "col": Json(self.col) }
-}
-
-///|
-pub impl FromJson for SymbolRange with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "SymbolRange")
-  {
-    start: @json.from_json(
-      object.required_json("start"),
-      path=path.add_key("start"),
-    ),
-    end: @json.from_json(object.required_json("end"), path=path.add_key("end")),
-  }
-}
-
-///|
-pub impl ToJson for SymbolRange with fn to_json(self) {
-  { "start": self.start.to_json(), "end": self.end.to_json() }
-}
-
-///|
-pub impl FromJson for SymbolItem with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "SymbolItem")
-  {
-    name: @json.from_json(
-      object.required_json("name"),
-      path=path.add_key("name"),
-    ),
-    kind: match object.optional_json("kind") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("kind")))
-    },
-    container: match object.optional_json("container") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("container")))
-    },
-    path: @json.from_json(
-      object.required_json("path"),
-      path=path.add_key("path"),
-    ),
-    range: @json.from_json(
-      object.required_json("range"),
-      path=path.add_key("range"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for SymbolItem with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["name"] = Json(self.name)
-  if self.kind is Some(value) {
-    fields["kind"] = Json(value)
-  }
-  if self.container is Some(value) {
-    fields["container"] = Json(value)
-  }
-  fields["path"] = Json(self.path)
-  fields["range"] = self.range.to_json()
-  Json(fields)
-}
-
-///|
-pub impl FromJson for WorkspaceSymbolsReply with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "WorkspaceSymbolsReply")
-  {
-    symbols: @json.from_json(
-      object.required_json("symbols"),
-      path=path.add_key("symbols"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for WorkspaceSymbolsReply with fn to_json(self) {
-  { "symbols": Json(self.symbols) }
 }
 
 ///|

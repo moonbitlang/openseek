@@ -9,26 +9,29 @@ fn tool_display_label(
 ) -> String {
   if name == "goal" {
     for
-      (en, zh, ja, es) in [
+      (en, zh, tw, ja, es) in [
         (
-          "Goal set", "已设定目标", "目標を設定しました", "Objetivo establecido",
+          "Goal set", "已设定目标", "已設定目標", "目標を設定しました",
+          "Objetivo establecido",
         ),
         (
-          "Goal cleared", "已清除目标", "目標をクリアしました", "Objetivo borrado",
+          "Goal cleared", "已清除目标", "已清除目標", "目標をクリアしました",
+          "Objetivo borrado",
         ),
         (
-          "Goal blocked", "目标受阻", "目標がブロックされました",
+          "Goal blocked", "目标受阻", "目標受阻", "目標がブロックされました",
           "Objetivo bloqueado",
         ),
         (
-          "Goal resumed", "已恢复目标", "目標を再開しました", "Objetivo reanudado",
+          "Goal resumed", "已恢复目标", "已恢復目標", "目標を再開しました",
+          "Objetivo reanudado",
         ),
       ] {
       let (localized, separator) = match locale {
         English => (en, ": ")
         Spanish => (es, ": ")
         SimplifiedChinese => (zh, "：")
-        TraditionalChinese => (zh, "：")
+        TraditionalChinese => (tw, "：")
         Japanese => (ja, "：")
       }
       if label == en {

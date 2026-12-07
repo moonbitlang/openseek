@@ -383,27 +383,3 @@ fn markdown_code_line_from_source_facts(
     displayed_boundary_to_source_offset: boundary_map,
   }
 }
-
-///|
-pub extend MarkdownBlockAnchor with Debug::{to_repr}
-
-///|
-pub extend MarkdownBlockAnchor with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownCodeLine with Debug::{to_repr}
-
-///|
-pub extend MarkdownCodeLine with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownDocumentProjection with Debug::{to_repr}
-
-///|
-pub extend MarkdownDocumentProjection with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownProjectedCodeRange with Debug::{to_repr}
-
-///|
-pub extend MarkdownProjectedCodeRange with Eq::{equal, not_equal}

@@ -21,6 +21,8 @@ pub fn max_steps(@argparse.Matches) -> Int32? raise
 
 pub fn mcp_config_paths(@argparse.Matches) -> Array[String]
 
+pub fn reasoning_effort(@argparse.Matches) -> String?
+
 pub fn reject_session_contradiction(@argparse.Matches) -> Unit raise
 
 pub fn retry_overrides(@argparse.Matches) -> (Int32?, Int32?) raise
@@ -34,6 +36,10 @@ pub fn root_command() -> @argparse.Command
 pub fn skills_dirs(@argparse.Matches) -> Array[String]
 
 pub fn task_text(@argparse.Matches) -> String raise
+
+pub fn thinking_mode(@argparse.Matches) -> @deepseek.ThinkingMode raise
+
+pub let web_search_url : String?
 
 // Errors
 

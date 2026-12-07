@@ -29,10 +29,11 @@
   --rui-input-background: var(--color-bg-canvas) !important;
   --rui-outline-background: var(--color-bg-canvas) !important;
   --rui-outline-border: var(--color-border) !important;
-  --rui-outline-hover-bg: var(--color-bg-subtle) !important;
-  --rui-ghost-hover-bg: var(--color-bg-subtle) !important;
-  --rui-select-hover-bg: var(--color-bg-subtle) !important;
-  --rui-ring: var(--color-focus-ring) !important;
+  --rui-outline-hover-bg: var(--hover-layer) var(--rui-outline-background) !important;
+  --rui-ghost-hover-bg: var(--color-hover-subtle) !important;
+  --rui-select-hover-bg: var(--hover-layer) var(--rui-input-background) !important;
+  /* Suppress RUI focus rings without clearing menu highlights or validation. */
+  --rui-ring: transparent !important;
   --rui-switch-unchecked: var(--color-control-surface) !important;
   --rui-switch-thumb-checked: var(--color-on-accent) !important;
   --rui-switch-thumb-unchecked: var(--color-on-accent) !important;
@@ -43,7 +44,68 @@
   --rui-sidebar-accent: var(--color-bg-subtle) !important;
   --rui-sidebar-accent-foreground: var(--color-text-primary) !important;
   --rui-sidebar-border: var(--color-seam) !important;
-  --rui-sidebar-ring: var(--color-focus-ring) !important;
+  --rui-sidebar-ring: var(--rui-ring) !important;
+}
+
+/* These focus recipes also paint colors independent of the ring token. */
+:is([data-slot="dialog-close"], [data-slot="sheet-close"])[data-rui-close-icon]:focus-visible {
+  --rui-close-shadow: none !important;
+}
+
+:where(button, a)[data-variant="destructive"][data-size]:not([aria-invalid="true"]):focus-visible {
+  --rui-button-border: var(--rui-button-base-border) !important;
+  --rui-button-shadow: var(--rui-button-base-shadow) !important;
+}
+
+/* The thumb uses the ring color for its ordinary border and hover as well. */
+[data-slot="slider-thumb"] {
+  --rui-ring: var(--color-focus-ring);
+}
+
+[data-slot="slider-thumb"]:has(+ [data-slot="slider-control"]:focus-visible) {
+  --rui-slider-thumb-shadow: var(--rui-slider-thumb-base-shadow) !important;
+}
+
+/* RUI owns the native nodes and state recipes. Override its inline base
+   surface, not the focus/invalid channels; grouped controls stay unpainted. */
+:where([data-slot="input"], [data-slot="textarea"], [data-slot="input-group"], [data-slot="native-select"], [data-slot="select-trigger"]) {
+  --rui-radius: var(--radius-control);
+  --rui-input-background: var(--color-bg-select);
+  --rui-select-hover-bg: var(--hover-layer) var(--rui-input-background);
+  --rui-control-base-border: transparent !important;
+}
+
+/* Size hooks bridge RUI's inline geometry to responsive application layouts. */
+:where([data-slot="input"], [data-slot="textarea"], [data-slot="input-group-control"]) {
+  --rui-control-font-size: var(--font-size-md);
+  --rui-control-line-height: var(--line-height-normal);
+  width: var(--app-input-width, 100%) !important;
+}
+
+:where(input[data-slot="input"]) {
+  padding: var(--app-input-padding, 0.25rem 0.625rem) !important;
+}
+
+:where(textarea[data-slot="textarea"], textarea[data-slot="input-group-control"]) {
+  padding: var(--app-input-padding, 0.75em) !important;
+  height: var(--app-input-height, auto);
+  min-height: var(--app-input-min-height, 4rem) !important;
+}
+
+[data-slot="native-select"] {
+  font-size: var(--font-size-md) !important;
+  line-height: var(--line-height-normal) !important;
+}
+
+/* A disabled action does not disable the editable group; when the field is
+   disabled, only its shell fades, rather than multiplying both opacities. */
+[data-slot="input-group"]:has(:disabled):not([data-disabled]):not(:has([data-slot="input-group-control"]:disabled)) {
+  --rui-control-bg: var(--rui-control-base-bg);
+  opacity: 1;
+}
+
+[data-slot="input-group"]:is([data-disabled], :has([data-slot="input-group-control"]:disabled)) > [data-slot="input-group-control"]:disabled {
+  opacity: 1 !important;
 }
 
 /* These RUI slots calculate their radius inline from a single scale. Map
@@ -57,8 +119,9 @@
 
 /* Opt-in to the shared menu styles without changing RUI's popup or navigation. */
 .menu-surface[data-slot="select-content"] {
+  --rui-radius: calc(var(--radius-control) + var(--menu-surface-padding));
   --rui-border: var(--color-border);
-  --rui-popover: var(--color-bg-surface);
+  --rui-popover: var(--color-bg-select-option);
   box-shadow: var(--shadow-surface) !important;
 }
 
@@ -75,16 +138,12 @@
   overflow-wrap: anywhere;
 }
 
-.menu-option[data-slot="select-item"][aria-selected="true"]:not(:disabled) {
-  --rui-menu-item-bg: var(--color-bg-subtle);
-}
-
 .menu-option[data-slot="select-item"] > [data-slot="select-item-indicator"] {
   position: static !important;
   color: var(--color-accent);
 }
 
-.source-selector :is([data-slot="select-trigger"], [data-slot="select-item"]) {
+.source-selector [data-slot="select-item"] {
   padding-block: var(--space-2) !important;
 }
 
@@ -112,9 +171,13 @@
   --rui-button-fg: var(--color-text-primary);
 }
 
-/* RUI's inline background reads different tokens for hover and expanded states. */
+@media (hover: hover) {
+  :where([data-slot="dialog-close"], [data-slot="sheet-close"]):not(:disabled):not([aria-disabled="true"]):hover {
+    --rui-close-bg: var(--rui-ghost-hover-bg);
+  }
+}
+
 [data-slot="dropdown-menu-trigger"][data-variant="ghost"] {
-  --rui-ghost-hover-bg: var(--color-hover-subtle);
   --rui-muted: var(--color-hover-subtle);
 }
 
@@ -126,21 +189,20 @@
 }
 
 [data-slot="button-group"] > [data-slot="button"][aria-pressed="true"] {
-  --rui-button-bg: var(--color-bg-subtle);
+  --rui-button-base-bg: var(--color-bg-subtle) !important;
+  --rui-ghost-hover-bg: var(--hover-layer) var(--rui-button-base-bg);
   --rui-button-fg: var(--color-text-primary);
   --rui-button-border: transparent;
 }
 
 [data-slot="tabs-trigger"] {
   --rui-tabs-bg: transparent;
-  --rui-tabs-fg: var(--color-text-secondary);
   --rui-tabs-border: transparent;
   --rui-tabs-shadow: none;
   border-radius: var(--radius-control) !important;
 }
 
-[data-slot="tabs-trigger"][data-state="active"],
-[data-slot="tabs-trigger"]:not(:disabled):not([aria-disabled="true"]):hover {
+[data-slot="tabs-trigger"][data-state="active"] {
   --rui-tabs-bg: var(--color-bg-subtle);
   --rui-tabs-fg: var(--color-text-primary);
 }

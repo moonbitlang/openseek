@@ -3,7 +3,7 @@ package "openseek_desktop/backend/internal/session_store"
 
 import {
   "moonbitlang/core/debug",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/protocol",
 }
 
@@ -37,7 +37,6 @@ pub async fn workspace_of(String) -> @pathx.Absolute?
 pub suberror StoreError {
   StoreError(String)
 }
-pub fn StoreError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 pub struct ArchivedStore {

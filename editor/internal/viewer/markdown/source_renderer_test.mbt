@@ -188,15 +188,16 @@ test "an owned code renderer writes source boundaries on its existing root" {
 }
 
 ///|
-test "built-in diagrams retain their original source-bearing root" {
-  for
-    (language, code) in [
-      ("d2", "a -> b"),
-      ("uml", "@startuml\nparticipant Alice\nAlice -> Bob : hello\n@enduml"),
-    ] {
+test "diagram wrappers retain their original source-bearing root" {
+  for (language, code) in [("d2", "a -> b"), ("uml", "Alice -> Bob")] {
     let source = "```\{language}\n\{code}\n```"
-    let ordinary = @markdown.render_markdown(source)
-    let mapped = @markdown.render_markdown(source, source_mapping=true)
+    let render_uml_svg = (_ : String) => Some("<svg/>")
+    let ordinary = @markdown.render_markdown(source, render_uml_svg~)
+    let mapped = @markdown.render_markdown(
+      source,
+      source_mapping=true,
+      render_uml_svg~,
+    )
     guard mapped.projection.block_anchors is [anchor] else {
       fail("expected one diagram block")
     }

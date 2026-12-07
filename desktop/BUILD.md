@@ -59,9 +59,9 @@ moon run ./desktop/package/browser -- --release
 moon run ./desktop/package/dev
 ```
 
-Windows installer builds require NSIS (`makensis.exe` on `PATH`). Only the
-release workflow installs NSIS 3.12.0 through Chocolatey; ordinary Windows CI
-builds and uploads the unpacked app. Both jobs set `CL=/bigobj` for MSVC.
+Windows installer builds require NSIS (`makensis.exe` on `PATH`). The release
+workflow and Windows CI install NSIS 3.12.0 through Chocolatey. Windows CI
+tests the installer and uploads the unpacked app. Both jobs set `CL=/bigobj` for MSVC.
 The release workflow builds the installer and publishes
 `MoonBit365-windows-x64-setup.exe`; `--target zip` remains available for local
 portable builds.
@@ -101,9 +101,9 @@ to enable it:
 
 Package commands perform these steps:
 
-1. download and verify pinned Mermaid/xterm and standalone esbuild archives, then build the browser assets;
-2. Moon frontend, viz, host, and engine builds;
-3. Proton CEF setup;
+1. compile the frontend, prepare the browser assets, and compile viz;
+2. set up the Proton CEF runtime;
+3. compile the engine (on Linux, compile the window host first);
 4. MoonBit seed download and `moonc -v` verification;
 5. staging of the fixed `seekmoon/` tree;
 6. one `proton_cli package` invocation for the requested formats.
@@ -147,10 +147,9 @@ directories remain Proton details:
 - Linux: `usr/Resources/seekmoon/`
 - Windows: `Resources/seekmoon/`
 
-On macOS, native package objects use `target/moonbuild/macos-12.0` (engine)
-and `target/moonbuild/macos-12.0-app` (window host, which builds in its own
-`app/moon.work`) so `MACOSX_DEPLOYMENT_TARGET=12.0` cannot reuse an
-incompatible Moon cache entry.
+On macOS, the engine uses `target/moonbuild/macos-12.0` to isolate its
+build cache. Proton builds the window host in `app/moon.work` when it packages
+the app. Both builds receive `MACOSX_DEPLOYMENT_TARGET=12.0`.
 On Windows, only the staged engine copy has its PE subsystem changed to GUI.
 
 Downloaded archives stay under `desktop/target/`. Generated browser assets are

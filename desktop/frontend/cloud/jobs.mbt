@@ -7,9 +7,6 @@ pub struct JobConnection {
 }
 
 ///|
-pub extend JobConnection with Eq::{equal, not_equal}
-
-///|
 pub fn Conversation::job_connection(
   self : Conversation,
   token : String,

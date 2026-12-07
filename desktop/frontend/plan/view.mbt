@@ -163,7 +163,7 @@ fn status_cell(locale~ : @i18n.Locale = English, status : Status) -> @html.Html 
           SimplifiedChinese => "进行中"
           TraditionalChinese => "進行中"
           Japanese => "進行中"
-          English => "in_progress"
+          English => "in progress"
           Spanish => "en curso"
         },
         @icons.icon_loading,

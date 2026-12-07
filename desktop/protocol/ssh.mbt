@@ -36,9 +36,6 @@ pub impl ToJson for SshProfile with fn to_json(self) {
 }
 
 ///|
-pub extend SshProfile with Eq::{equal, not_equal}
-
-///|
 pub(all) struct SshProjects {
   id : String
   projects : Array[String]
@@ -75,9 +72,6 @@ pub impl ToJson for SshProfileTarget with fn to_json(self) {
 }
 
 ///|
-pub extend SshProfileTarget with FromJson::{from_json}
-
-///|
 pub extend SshProfileTarget with ToJson::{to_json}
 
 ///|
@@ -95,9 +89,6 @@ pub impl FromJson for SshProfiles with fn from_json(json, path) {
 pub impl ToJson for SshProfiles with fn to_json(self) {
   { "hosts": Json(self.hosts) }
 }
-
-///|
-pub extend SshProfiles with FromJson::{from_json}
 
 ///|
 pub extend SshProfiles with ToJson::{to_json}
@@ -130,9 +121,6 @@ pub impl ToJson for SshRequest with fn to_json(self) {
     "params": self.params,
   }
 }
-
-///|
-pub extend SshRequest with FromJson::{from_json}
 
 ///|
 pub extend SshRequest with ToJson::{to_json}
@@ -171,12 +159,6 @@ pub impl FromJson for SshReply with fn from_json(json, path) {
 
 ///|
 pub extend SshReply with ToJson::{to_json}
-
-///|
-pub extend SshReply with FromJson::{from_json}
-
-///|
-pub extend SshProfile with FromJson::{from_json}
 
 ///|
 pub extend SshProfile with ToJson::{to_json}
@@ -332,37 +314,16 @@ pub impl ToJson for SshAuthResponse with fn to_json(self) {
 pub extend SshConnect with ToJson::{to_json}
 
 ///|
-pub extend SshConnect with FromJson::{from_json}
-
-///|
 pub extend SshAuthKind with ToJson::{to_json}
-
-///|
-pub extend SshAuthKind with FromJson::{from_json}
 
 ///|
 pub extend SshAuthRequest with ToJson::{to_json}
 
 ///|
-pub extend SshAuthRequest with FromJson::{from_json}
-
-///|
 pub extend SshAuthAnswer with ToJson::{to_json}
 
 ///|
-pub extend SshAuthAnswer with FromJson::{from_json}
-
-///|
 pub extend SshAuthResponse with ToJson::{to_json}
-
-///|
-pub extend SshAuthResponse with FromJson::{from_json}
-
-///|
-pub extend SshAuthKind with Eq::{equal, not_equal}
-
-///|
-pub extend SshAuthRequest with Eq::{equal, not_equal}
 
 ///|
 pub impl FromJson for SshEvent with fn from_json(json, path) {
@@ -386,13 +347,7 @@ pub impl ToJson for SshEvent with fn to_json(self) {
 }
 
 ///|
-pub extend SshEvent with FromJson::{from_json}
-
-///|
 pub extend SshEvent with ToJson::{to_json}
-
-///|
-pub extend SshProjects with FromJson::{from_json}
 
 ///|
 pub extend SshProjects with ToJson::{to_json}

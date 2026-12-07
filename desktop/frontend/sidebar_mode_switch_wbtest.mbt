@@ -65,7 +65,7 @@ test "Work layout selection is a display preference, not navigation" {
   let (_, changed) = update(
     test_dispatch(),
     WorkSidebarLayoutChanged("recent"),
-    { ..work, select_menu: Some(WorkSidebarLayoutMenu), },
+    { ..work, select_menu: Some(LanguageMenu), },
   )
   assert_true(changed.display.work_sidebar_layout is RecentConversations)
   assert_true(changed.select_menu is None)
@@ -74,13 +74,13 @@ test "Work layout selection is a display preference, not navigation" {
 
 ///|
 test "the narrow drawer stays open across a mode switch" {
-  let work = { ..work_after_cloud(), narrow: true, sidebar_open: true, }
+  let work = { ..work_after_cloud(), narrow: true, }.with_sidebar_open(true)
   let (_, chat) = update(test_dispatch(), SidebarModeSelected(ChatMode), work)
   assert_true(chat.cloud_selected())
-  assert_true(chat.sidebar_open)
+  assert_true(chat.sidebar_open())
   let (_, back) = update(test_dispatch(), SidebarModeSelected(WorkMode), chat)
   assert_false(back.cloud_selected())
-  assert_true(back.sidebar_open)
+  assert_true(back.sidebar_open())
 }
 
 ///|
@@ -100,37 +100,4 @@ test "a page without a host stays in Chat without navigating" {
   assert_true(picked.sidebar_mode is ChatMode)
   assert_true(picked.navigation.location == cloud.navigation.location)
   assert_eq(picked.chat_navigation_generation, cloud.chat_navigation_generation)
-}
-
-///|
-test "signed-out Cloud home keeps Chat over the Codex thread it replaced" {
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-1",
-      "cwd": "/work",
-      "projectRoot": "/work",
-      "preview": "Codex task",
-      "updatedAt": 2000,
-      "turns": [],
-    },
-  })
-  let model = test_model().with_active_project(
-    Some(@interop.ChannelId::Local.test_project()),
-  )
-  let thread = {
-    ..model,
-    codex,
-    screen: Codex,
-    navigation: {
-      ..model.navigation,
-      location: Some({
-        device: model.console.page_device,
-        target: Thread("codex-thread-1"),
-      }),
-    },
-    sidebar_revealed: Some((WorkMode, "codex-thread-1")),
-  }
-  let (_, chat) = update(test_dispatch(), SidebarModeSelected(ChatMode), thread)
-  assert_true(chat.navigation.location is Some({ target: Cloud, .. }))
-  assert_true(chat.sidebar_mode is ChatMode)
 }

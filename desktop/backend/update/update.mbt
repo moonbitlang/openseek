@@ -15,13 +15,15 @@
 const ManifestUrl : String = "https://moonbit365.com/desktop/releases/latest.json"
 
 ///|
-/// A newer hosted release: the version to announce, and — when the manifest
-/// carries one for this platform — the package the app can install by
-/// itself. Without a package the announcement is informational only.
+/// A newer hosted release: the version to announce, an optional self-update
+/// package when eligible to install in place, and an optional HTTPS download
+/// URL + migration message for manual installation.
 #derive(Eq, Debug)
 pub struct UpdateInfo {
   version : String
   artifact : PackageInfo?
+  download_url : String?
+  message : String?
 }
 
 ///|
@@ -70,6 +72,21 @@ fn manifest_platform_key() -> String? {
 }
 
 ///|
+/// The manifest `platforms` key that carries a standalone installer when
+/// in-place self-update is unavailable or blocked by `min_autoupdate_version`.
+fn download_platform_key() -> String? {
+  if @async.platform is MacOS {
+    Some("macos-arm64-dmg")
+  } else if @async.platform is Windows {
+    Some("windows-x64")
+  } else if @async.platform is Linux {
+    Some("linux-x64")
+  } else {
+    None
+  }
+}
+
+///|
 /// Fetch the manifest and report a release newer than `current`; None means
 /// the check succeeded and there is nothing newer. Every failure is typed
 /// rather than swallowed: `Unreachable` when the server could not answer,
@@ -85,7 +102,12 @@ pub async fn check_for_update(current~ : String) -> UpdateInfo? {
   let json = body.json() catch {
     _ => raise MalformedManifest(reason="the manifest is not valid JSON")
   }
-  newer_update(json, current~, platform_key=manifest_platform_key())
+  newer_update(
+    json,
+    current~,
+    platform_key=manifest_platform_key(),
+    download_platform_key=download_platform_key(),
+  )
 }
 
 ///|
@@ -129,14 +151,15 @@ pub async fn self_update_unavailable_reason(bundle_path~ : String) -> String? {
 
 ///|
 /// Decode a manifest and keep it only when it names a strictly newer
-/// version. The manifest's top-level page `url` is ignored: older builds
-/// required it, so the server still publishes one, but nothing here opens
-/// it anymore. Pure, so tests can cover the manifest contract without a
-/// server.
+/// version. Respects optional `min_autoupdate_version` and `message` on
+/// platform entries so breaking changes direct older clients to download the
+/// standalone installer instead of attempting an unsafe in-place swap. Pure,
+/// so tests can cover the manifest contract without a server.
 fn newer_update(
   json : Json,
   current~ : String,
   platform_key~ : String?,
+  download_platform_key~ : String? = None,
 ) -> UpdateInfo? raise ManifestError {
   guard json is { "version": String(version), .. } else {
     raise MalformedManifest(reason="the manifest carries no version")
@@ -146,11 +169,68 @@ fn newer_update(
       reason="the manifest version is not semver: \{version}",
     )
   }
-  if is_newer(version, than=current) {
-    Some({ version, artifact: manifest_artifact(json, platform_key, version~), })
-  } else {
-    None
+  guard is_newer(version, than=current) else { return None }
+  let entry = platform_entry(json, platform_key)
+  let autoupdate_blocked = match
+    entry.bind(fields => fields.get("min_autoupdate_version")) {
+    None | Some(Null) => false
+    Some(String(minimum)) =>
+      match parse_version(minimum) {
+        Some(_) => is_newer(minimum, than=current)
+        None =>
+          raise MalformedArtifact(
+            version~,
+            reason="the platform min_autoupdate_version is not semver: \{minimum}",
+          )
+      }
+    Some(_) =>
+      raise MalformedArtifact(
+        version~,
+        reason="the platform min_autoupdate_version is not a string",
+      )
   }
+  let artifact = if autoupdate_blocked {
+    None
+  } else {
+    manifest_artifact(json, platform_key, version~)
+  }
+  let download_entry = platform_entry(json, download_platform_key)
+  let download_url = match download_entry.bind(fields => fields.get("url")) {
+    Some(String(url)) if url.has_prefix("https://") => Some(url)
+    _ =>
+      match json {
+        { "url": String(url), .. } if url.has_prefix("https://") => Some(url)
+        _ => None
+      }
+  }
+  let message = match entry_message(entry) {
+    Some(_) as msg => msg
+    None => entry_message(download_entry)
+  }
+  Some({ version, artifact, download_url, message, })
+}
+
+///|
+fn entry_message(entry : Map[String, Json]?) -> String? {
+  match entry.bind(fields => fields.get("message")) {
+    Some(String(text)) => {
+      let trimmed = text.trim().to_owned()
+      if trimmed.is_empty() {
+        None
+      } else {
+        Some(trimmed)
+      }
+    }
+    _ => None
+  }
+}
+
+///|
+fn platform_entry(json : Json, key : String?) -> Map[String, Json]? {
+  guard key is Some(key) else { return None }
+  guard json is { "platforms": Object(platforms), .. } else { return None }
+  guard platforms.get(key) is Some(Object(entry)) else { return None }
+  Some(entry)
 }
 
 ///|
@@ -270,17 +350,26 @@ test "manifest decode demands a strictly newer version" {
   }
   @debug.assert_eq(
     newer_update(manifest, current="0.1.0", platform_key=None),
-    Some({ version: "0.2.0", artifact: None, }),
+    Some({
+      version: "0.2.0",
+      artifact: None,
+      download_url: Some("https://github.com/moonbitlang/openseek/releases"),
+      message: None,
+    }),
   )
   @debug.assert_eq(
     newer_update(manifest, current="0.2.0", platform_key=None),
     None,
   )
-  // The legacy top-level page url is ignored, present or not.
   let missing_url : Json = { "version": "0.2.0" }
   @debug.assert_eq(
     newer_update(missing_url, current="0.1.0", platform_key=None),
-    Some({ version: "0.2.0", artifact: None, }),
+    Some({
+      version: "0.2.0",
+      artifact: None,
+      download_url: None,
+      message: None,
+    }),
   )
 }
 
@@ -297,6 +386,10 @@ test "a well-formed platforms entry becomes the artifact" {
         "url": "https://example.com/OpenSeek-0.2.0-macos-arm64.zip",
         "sha256": TestSha,
       },
+      "windows-x64": {
+        "url": "https://example.com/MoonBit365-windows-x64-setup.exe",
+        "sha256": TestSha,
+      },
     },
   }
   @debug.assert_eq(
@@ -307,18 +400,146 @@ test "a well-formed platforms entry becomes the artifact" {
         url: "https://example.com/OpenSeek-0.2.0-macos-arm64.zip",
         sha256: TestSha,
       }),
+      download_url: Some("https://example.com/releases"),
+      message: None,
+    }),
+  )
+  // Windows has no self-update artifact but resolves its standalone installer.
+  @debug.assert_eq(
+    newer_update(
+      manifest,
+      current="0.1.0",
+      platform_key=None,
+      download_platform_key=Some("windows-x64"),
+    ),
+    Some({
+      version: "0.2.0",
+      artifact: None,
+      download_url: Some("https://example.com/MoonBit365-windows-x64-setup.exe"),
+      message: None,
     }),
   )
   // Another platform's key, or no key at all, is the normal package-less
   // shape, not an error.
   @debug.assert_eq(
-    newer_update(manifest, current="0.1.0", platform_key=Some("windows-x64")).unwrap().artifact,
+    newer_update(manifest, current="0.1.0", platform_key=Some("linux-x64")).unwrap().artifact,
     None,
   )
   @debug.assert_eq(
     newer_update(manifest, current="0.1.0", platform_key=None).unwrap().artifact,
     None,
   )
+}
+
+///|
+test "min_autoupdate_version switches older clients to manual download" {
+  let manifest : Json = {
+    "version": "0.3.0",
+    "url": "https://moonbit365.com/download",
+    "platforms": {
+      "macos-arm64": {
+        "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.app.zip",
+        "sha256": TestSha,
+        "min_autoupdate_version": "0.2.80",
+        "message": "Download the new MoonBit 365 installer.",
+      },
+      "macos-arm64-dmg": {
+        "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
+        "sha256": TestSha,
+      },
+    },
+  }
+  @debug.assert_eq(
+    newer_update(
+      manifest,
+      current="0.2.60",
+      platform_key=Some("macos-arm64"),
+      download_platform_key=Some("macos-arm64-dmg"),
+    ),
+    Some({
+      version: "0.3.0",
+      artifact: None,
+      download_url: Some(
+        "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
+      ),
+      message: Some("Download the new MoonBit 365 installer."),
+    }),
+  )
+  assert_true(
+    newer_update(manifest, current="0.2.80", platform_key=Some("macos-arm64")).unwrap().artifact
+    is Some(_),
+  )
+  // Platforms without an updater entry (e.g. portable Windows) or with a notice
+  // attached to the installer entry still surface the installer's message.
+  let installer_message_manifest : Json = {
+    "version": "0.3.0",
+    "platforms": {
+      "macos-arm64": {
+        "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.app.zip",
+        "sha256": TestSha,
+        "min_autoupdate_version": "0.3.0",
+      },
+      "macos-arm64-dmg": {
+        "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.dmg",
+        "sha256": TestSha,
+        "message": "Install from DMG.",
+      },
+      "windows-x64": {
+        "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365-windows-x64-setup.exe",
+        "sha256": TestSha,
+        "message": "Run the new Windows installer.",
+      },
+    },
+  }
+  @debug.assert_eq(
+    newer_update(
+      installer_message_manifest,
+      current="0.2.60",
+      platform_key=None,
+      download_platform_key=Some("windows-x64"),
+    ),
+    Some({
+      version: "0.3.0",
+      artifact: None,
+      download_url: Some(
+        "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365-windows-x64-setup.exe",
+      ),
+      message: Some("Run the new Windows installer."),
+    }),
+  )
+  @debug.assert_eq(
+    newer_update(
+      installer_message_manifest,
+      current="0.2.60",
+      platform_key=Some("macos-arm64"),
+      download_platform_key=Some("macos-arm64-dmg"),
+    ).unwrap().message,
+    Some("Install from DMG."),
+  )
+  // A malformed minimum fails closed as a broken platform entry instead of
+  // silently allowing in-place self-update.
+  for bad in [Json("0.3"), Json(3)] {
+    let broken : Json = {
+      "version": "0.3.0",
+      "platforms": {
+        "macos-arm64": {
+          "url": "https://moonbit365.com/desktop/releases/v0.3.0/MoonBit365.app.zip",
+          "sha256": TestSha,
+          "min_autoupdate_version": bad,
+        },
+      },
+    }
+    let failed = try {
+      ignore(
+        newer_update(broken, current="0.2.60", platform_key=Some("macos-arm64")),
+      )
+      false
+    } catch {
+      MalformedArtifact(version="0.3.0", ..) => true
+      _ => false
+    }
+    assert_true(failed)
+  }
 }
 
 ///|
@@ -331,15 +552,3 @@ test "manifest digests normalize to bare lowercase hex" {
   @debug.assert_eq(normalized_sha256("zz\{TestSha}"), None)
   @debug.assert_eq(normalized_sha256("deadbeef"), None)
 }
-
-///|
-pub extend PackageInfo with Debug::{to_repr}
-
-///|
-pub extend PackageInfo with Eq::{equal, not_equal}
-
-///|
-pub extend UpdateInfo with Debug::{to_repr}
-
-///|
-pub extend UpdateInfo with Eq::{equal, not_equal}

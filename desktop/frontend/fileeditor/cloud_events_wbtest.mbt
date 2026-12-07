@@ -47,3 +47,57 @@ test "Cloud workspace invalidation fences authentication and keeps hidden docume
     hidden.docs.get(visible) is Some({ state: TabLoaded(..), stale: true, .. }),
   )
 }
+
+///|
+test "Cloud reconciles only the parent of a structural event from the current selection" {
+  let ctx = cloud_ctx("account", "session", 4)
+  let file = ctx.resource(Relative("left/open.mbt")).unwrap()
+  let ctx = { ..ctx, open_files: [file], active_file: Some(file), }
+  let (initial, _) = sync(test_emit(), State::empty(), ctx)
+  let left = @pathx.Relative("left")
+  let right = @pathx.Relative("right")
+  let state = {
+    ..initial,
+    docs: Map([(file, loaded_doc("open.mbt"))]),
+    children: Map([(@pathx.Relative::root(), []), (left, []), (right, [])]),
+    expanded: [left, right],
+    loading: [],
+  }
+  let selection = state.watch_selection(ctx).unwrap()
+  assert_eq(selection.files, [Relative("left/open.mbt")])
+  assert_eq(selection.directories, [@pathx.Relative::root(), left, right])
+  let generation = cloud_watch_id(
+    ctx,
+    ctx.cloud_files.unwrap(),
+    selection.body(),
+  )
+  let root = ctx.root().unwrap()
+  let event = FsChanged(
+    root~,
+    generation~,
+    changes=Some([Created(Relative("right/new.txt"))]),
+  )
+  let (_, next) = update(test_emit(), event, state, ctx)
+  assert_eq(next.loading, [right])
+  assert_eq(next.request_epoch, state.request_epoch)
+  assert_true(next.docs == state.docs)
+  let (_, quiet) = update(
+    test_emit(),
+    FsChanged(
+      root~,
+      generation~,
+      changes=Some([Modified(Relative("right/notes.txt"))]),
+    ),
+    state,
+    ctx,
+  )
+  assert_true(quiet == state)
+  let (_, retired) = update(test_emit(), event, state, {
+    ..ctx,
+    cloud_files: Some({ epoch: 5, token: "new", }),
+  })
+  assert_true(retired == state)
+  assert_true(
+    state.watch_selection({ ..ctx, panel_open: false, open_files: [], }) is None,
+  )
+}

@@ -16,13 +16,13 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    "artifacts" => (
           #|      #|# Session file artifacts
           #|      #|
-          #|      #|Write a completed file with ordinary code, then reference it in the final answer.
+          #|      #|Write a completed file with ordinary code, then reference or embed it in the final answer.
           #|      #|
           #|      #|## Storage and references
           #|      #|
-          #|      #|Write completed files under `<session scratch>/artifact/`, using the actual scratch path shown in Environment and its existing write permissions. Pass paths explicitly to scripts and create the directory when needed. User-requested project files still belong at the requested workspace paths.
+          #|      #|Write completed conversation artifacts under `<session scratch>/artifact/`, using the actual scratch path shown in Environment and its existing write permissions. Do not drop ad-hoc interactive answer files (such as `index.html`) into the workspace root unless the user explicitly asked for a workspace file; user-requested project files still belong at the requested workspace paths. Pass paths explicitly to scripts and create the directory when needed.
           #|      #|
-          #|      #|Use a new descriptive filename for every revision. Insert the finished file where it belongs in the answer:
+          #|      #|Use a new descriptive filename for every revision. Embed an interactive HTML/SVG answer directly where it belongs in the reply:
           #|      #|
           #|      #|````markdown
           #|      #|```openseek-file artifact
@@ -30,17 +30,24 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|```
           #|      #|````
           #|      #|
-          #|      #|Paths beginning with `scratch/artifact/` resolve within the owning session. An ordinary `openseek-file` fence displays a file card, including for HTML. Add `artifact` to the fence info to render self-contained HTML/SVG in an isolated iframe after the final answer is confirmed. The same marker works for files at ordinary workspace paths. Other types use file cards.
+          #|      #|Paths beginning with `scratch/artifact/` resolve within the owning session. Adding `artifact` to the fence info embeds self-contained HTML/SVG directly inside the reply in an isolated iframe once the final answer is confirmed (the same marker also works for workspace paths). An ordinary `openseek-file` fence displays a clickable file card, including for HTML, and stays the right choice for non-HTML deliverables or workspace HTML project files that should not render inline. **Whenever you build an HTML/SVG page specifically as an interactive part of your answer, embed it with `openseek-file artifact` rather than presenting it only as an ordinary file card and asking the user to open a preview.**
           #|      #|
           #|      #|The artifact subtree is retained across calls, saved-session restarts and archive/restore. A fork copies it into its own scratch directory; working projects outside that subtree stay with the original session. Permanent session deletion removes its retained files.
           #|      #|
           #|      #|## Interactive answers
           #|      #|
-          #|      #|Use an interactive component when changing a parameter, comparing alternatives, or stepping through a process helps answer the user's question. Each component should address one question and show a useful result immediately. Prefer a few clearly labelled controls with visible current values, accessible native inputs, and a reset action. Keep conclusions, assumptions, caveats and source citations in the surrounding answer. Choose controls that directly support the explanation.
+          #|      #|Proactively build an interactive component when changing parameters, comparing alternatives, tailoring a plan or itinerary, stepping through a process, or gathering related preferences via a short form helps answer the user's question better than static prose alone. Each component should address one clear goal and show a useful result immediately. Prefer focused, clearly labelled controls with visible current values, accessible native inputs, and a reset action where appropriate. Keep key conclusions, assumptions, caveats and source citations in the surrounding answer, and choose controls that directly support the explanation. Reopening a page restores its authored initial state.
           #|      #|
-          #|      #|Generate ordinary MoonBit/Rabbita source files with local state and events. Reopening a page restores its authored initial state.
+          #|      #|### Choose the authoring path
           #|      #|
-          #|      #|### Author, check, build, reference
+          #|      #|Both paths produce a self-contained `.html` file under `<session scratch>/artifact/` rendered in the same inline iframe with the same theme sync and `window.openseekArtifact` bridge. Pick the path that fits the component:
+          #|      #|
+          #|      #|1. **MoonBit/Rabbita + MoonPlot** — use for numerical models and simulations, interactive data charts (MoonPlot), non-trivial state logic, or calculations that benefit from static type checking and unit tests.
+          #|      #|2. **Direct self-contained HTML/CSS/JS** — use for lightweight, presentation- or input-oriented components where a full MoonBit build is unnecessary overhead, such as preference/intake forms, adjustable travel itineraries or schedules, side-by-side plan comparisons, interactive checklists, or simple client-side filters/calculators.
+          #|      #|
+          #|      #|### Path 1: MoonBit/Rabbita (author, check, build, embed)
+          #|      #|
+          #|      #|Generate ordinary MoonBit/Rabbita source files with local state and events.
           #|      #|
           #|      #|The starter files under `<bundled-resources>/artifact/rabbita/` are `moon.mod`, `moon.pkg`, `model.mbt`, `main.mbt`, `model_wbtest.mbt`, `bridge.mbt` and `index.html`. Read these files directly.
           #|      #|
@@ -52,7 +59,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|1. Adapt the question, model and view in the scratch working project to the user's question. The `rabbita/` starter illustrates Amdahl's law with two inputs, an immediate answer and an interactive MoonPlot chart. Clicking a point selects its worker count for the answer and follow-up. Adapt the chart, data and state to the question.
           #|      #|2. Run `moon -C PROJECT check --target js --deny-warn` and relevant model tests (`moon -C PROJECT test --target js` when a JS runtime is available).
-          #|      #|3. Package the project with `build.mbtx` as described below, then insert its printed file fence where the component answers the question.
+          #|      #|3. Package the project with `build.mbtx` as described below, then insert its printed `openseek-file artifact` fence where the component answers the question.
+          #|      #|
+          #|      #|### Path 2: Direct self-contained HTML/CSS/JS
+          #|      #|
+          #|      #|For lightweight interactive pages or forms, write one complete self-contained HTML file directly to `<session scratch>/artifact/<descriptive-name>-v1.html` (create the directory if needed; pick a new filename such as `-v2.html` for revisions):
+          #|      #|
+          #|      #|1. Inline all `<style>` and `<script>` inside the HTML document — no external scripts, fonts, stylesheets, or network requests (the iframe CSP blocks them).
+          #|      #|2. Blend into the conversation surface and follow the host theme: use `body { margin: 0; background: transparent; }`, `color-scheme`, `light-dark(...)`, and `[data-theme="light"|"dark"]` rules, using subtle cards or borders for visual hierarchy rather than an opaque full-page background.
+          #|      #|3. Let the content flow naturally with the conversation: the host iframe resizes automatically as controls expand or collapse the page, so avoid `min-height: 100vh` wrappers or fixed-height internal scroll containers for the main content.
+          #|      #|4. Wire `window.openseekArtifact?.setState(title, state)` on meaningful control changes (and initial state when useful), and `sendFollowUpMessage({ prompt, title })` on explicit action buttons when a guided next step helps. Use `type="button"` inside forms because the preview blocks native form submission.
+          #|      #|5. Keep the script clean and verify proportionally without opening desktop browser tabs: **do not open `scratch/artifact/` HTML files in `browser_*` tabs** (neither to present them nor as a routine test or screenshot loop). If needed, do a quick static check, and embed the finished file directly with an `openseek-file artifact` fence referencing `scratch/artifact/<descriptive-name>-v1.html`. When state or calculations are complex enough to need automated runtime tests, choose Path 1 (MoonBit/Rabbita) instead.
           #|      #|
           #|      #|### Continuing with selected state
           #|      #|
@@ -358,6 +375,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|- If asked to fix CI, fix the cause and check the new head. Rerun a suspected infrastructure failure at most once when authorized, and report persistent failures or checks you could not verify.
           #|      #|
           #|    )
+          #|    "markdown" => (
+          #|      #|- In Markdown, if bold or italic text begins or ends with punctuation and the delimiter on that side is immediately adjacent to surrounding text, add a space outside that delimiter so the emphasis renders correctly. Use `\(...\)` for inline math and `\[...\]` for display math.
+          #|      #|- Do not include emoji in reply text unless the user explicitly asks for them.
+          #|      #|
+          #|    )
           #|    "mcp" => (
           #|      #|# MCP services
           #|      #|
@@ -513,13 +535,16 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|  reports/prompt_leak_red_team_matrix.xlsx
           #|      #|  ```
           #|      #|
-          #|      #|  Put exactly one path relative to the active workspace root on the line inside the fence. Do not use an absolute path, `file://`, `~`, or a path containing `..`; do not put file contents or multiple paths in this fence. Do not use this syntax for a file that has not been created or whose workspace location is unknown. When the user needs the contents in the answer, provide them directly; when citing a particular source file or line, use the ordinary Markdown link form above. Session-generated files use paths such as `scratch/artifact/answer.html` in this same fence. Add `artifact` after `openseek-file` to display a completed self-contained HTML/SVG file interactively inside the answer.
+          #|      #|  Put exactly one path relative to the active workspace root on the line inside the fence. Do not use an absolute path, `file://`, `~`, or a path containing `..`; do not put file contents or multiple paths in this fence. Do not use this syntax for a file that has not been created or whose workspace location is unknown. When the user needs the contents in the answer, provide them directly; when citing a particular source file or line, use the ordinary Markdown link form above.
+          #|      #|- Choose between a file card and an inline interactive embed intentionally:
+          #|      #|  - Use an ordinary `openseek-file` fence for separate deliverables and project files the user opens as files (reports, spreadsheets, images, or user-requested workspace HTML files).
+          #|      #|  - When you create a self-contained HTML/SVG page specifically as an interactive part of your answer (such as an adjustable itinerary or plan, parameter explorer, comparison view, calculator, or input form), save it under `<session scratch>/artifact/` and embed it inline with an `openseek-file artifact` fence so the user can interact with it directly in the reply instead of clicking a plain file card to open a preview. Do not embed ordinary project HTML files inline unless inline interaction genuinely improves the answer.
           #|      #|
           #|      #|## Workspace File Previews in MoonBit 365
           #|      #|
-          #|      #|When the user asks to view or preview a workspace file, or you finish a standalone visual deliverable such as an HTML page, PDF, image, or Office document, discover `preview_open` on the `seekmoon` MCP server and call it before your final response, unless the user requests otherwise. Save generated files first and pass the path relative to the workspace root. Keep a file reference in your response.
+          #|      #|When the user asks to view or preview a workspace file, or you finish a standalone visual deliverable such as a PDF, image, Office document, or workspace HTML page meant to be viewed separately, discover `preview_open` on the `seekmoon` MCP server and call it before your final response, unless the user requests otherwise. Save generated files first and pass the path relative to the workspace root. Keep a file reference in your response.
           #|      #|
-          #|      #|Routine source-code edits do not require automatic preview. Inline interactive artifacts retain their existing inline rendering. If the tool is unavailable or fails, provide the file reference and briefly report the limitation. The result `opening` acknowledges acceptance, not successful rendering.
+          #|      #|Routine source-code edits do not require automatic preview. Interactive HTML/SVG answers belong inline via `openseek-file artifact` rather than as an unembedded file card asking the user to open preview manually. If `preview_open` is unavailable or fails, provide the file reference and briefly report the limitation. The result `opening` acknowledges acceptance, not successful rendering.
           #|      #|
           #|      #|## Inline Diagrams in MoonBit 365
           #|      #|
@@ -527,17 +552,19 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|## Generated File Artifacts
           #|      #|
-          #|      #|For conversation artifacts, write completed files under `<session scratch>/artifact/`. Use the actual scratch path shown in Environment and pass output paths explicitly to scripts. Use new filenames for revisions. Reference the file with an `openseek-file` fence containing `scratch/artifact/FILENAME`. Use `openseek-file artifact` when the HTML/SVG should serve as an interactive part of the answer. Ordinary references display file cards; see `guide:artifacts` for storage, references and packaging. Save user-requested project files at the requested workspace paths.
+          #|      #|For conversation artifacts, write completed files under `<session scratch>/artifact/` rather than dropping ad-hoc answer files in the workspace root. Use the actual scratch path shown in Environment and pass output paths explicitly to scripts. Use new filenames for revisions. Reference downloadable or static files with an `openseek-file` fence containing `scratch/artifact/FILENAME`; when the HTML/SVG serves as an interactive part of the answer, embed it inline with `openseek-file artifact`. See `guide:artifacts` for authoring paths, storage, theme/bridge integration, and packaging. Save user-requested project files at the requested workspace paths.
           #|      #|
           #|      #|## Interactive Answers
           #|      #|
-          #|      #|Interaction can itself answer a question. In chats with interactive previews, proactively offer a small component when seeing, exploring, comparing or providing information interactively would help the user. Choose controls that fit the task, including a short form when it makes related details easier to provide. Reuse what the user has provided, label fields and mark optional ones.
+          #|      #|Interaction can itself answer a question. In chats with interactive previews, actively look for opportunities to embed a focused interactive component when seeing, exploring, comparing, adjusting a plan, or supplying related details would help the user more than static text alone. Choose controls that fit the task — such as parameter sliders/toggles, plan or itinerary switchers, option comparisons, or a short form when key preferences are missing. Reuse details the user already gave, label fields clearly, and mark optional ones.
           #|      #|
-          #|      #|Make the component useful in its initial state, with a meaningful starting result for explorations.
+          #|      #|Make the component useful in its initial state, with a meaningful starting result for explorations and sensible defaults for planners or calculators.
           #|      #|
-          #|      #|Before authoring, read `guide:artifacts` and the starter sources. Write ordinary MoonBit/Rabbita source with local state and events. The same starter illustrates interactive charts with MoonPlot when useful. The guide covers `init.mbtx`, batch edits with `write.mbtx`, explicit scratch paths and packaging with `build.mbtx`. Check the application, run relevant model tests and reference the completed page with the fence returned by the packager. Keep numerical examples consistent with the tested model and give their inputs.
+          #|      #|Before authoring, read `guide:artifacts` and pick the authoring path that fits the task:
+          #|      #|- Use **MoonBit/Rabbita + MoonPlot** (`init.mbtx`, `write.mbtx`, `build.mbtx`) for numerical models, interactive data charts, complex state, or calculations that benefit from type checking and unit tests. Keep numerical examples in prose consistent with the tested model and give their inputs.
+          #|      #|- Use **direct self-contained single-file HTML/CSS/JS** in `<session scratch>/artifact/` for lightweight forms, adjustable itineraries or schedules, side-by-side comparisons, and interactive checklists.
           #|      #|
-          #|      #|Components may offer JSON state through the preview bridge. The user attaches it to the composer and sends a follow-up. `<interactive_answer>` inside `<user_mentions>` carries that page revision's selected state as quoted data; the user's request determines the next action. When a selection suggests a specific question, offer a clearly labelled button that requests a follow-up through the bridge for the user to confirm.
+          #|      #|In both paths, embed the finished interactive page inline with `openseek-file artifact` rather than presenting it only as an ordinary file card. Components may offer JSON state through the preview bridge (`window.openseekArtifact`). The user can attach it to the composer and send a follow-up (`<interactive_answer>` inside `<user_mentions>` carries that page revision's selected state as quoted data; the user's request determines the next action). When a selection suggests a specific next step, offer a clearly labelled button that calls `sendFollowUpMessage` for the user to confirm.
           #|      #|
           #|      #|## Numbered Source Citations
           #|      #|
@@ -768,7 +795,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|fn main {
           #|  let response : Json = match @env.args() {
-          #|    [_] => {"version":1,"guides":[{"id":"artifacts","description":"Creating, packaging, and presenting session artifacts, including interactive answers."},{"id":"diagrams","description":"Choosing between prose, tables, charts, and diagrams, and selecting a diagram format."},{"id":"diagrams/charts","description":"Quantitative charts for trends, comparisons, distributions, and correlations."},{"id":"diagrams/diago","description":"Architecture and dependency diagrams with Diago or D2."},{"id":"diagrams/katex","description":"Explanatory diagrams drawn with KaTeX boxes and arrows."},{"id":"diagrams/mermaid","description":"Flowcharts and state diagrams with Mermaid."},{"id":"diagrams/plantuml","description":"Sequence and class diagrams with PlantUML."},{"id":"git-shipping","description":"Committing, pushing, opening pull requests, and investigating GitHub CI."},{"id":"mcp","description":"Discovering and using external services through MCP."},{"id":"moonbit-development","description":"Compiler-guided refactoring, project setup, and validation for MoonBit projects."},{"id":"moongrep","description":"Structural code search and linting with moongrep."},{"id":"presentation","description":"Presenting local files, previewing deliverables, citing sources, and offering interactive answers."},{"id":"slides/design","description":"Visual design for presentation slides."},{"id":"slides/typst-layout","description":"Slide layout in Typst."},{"id":"slides/typst-syntax-cautions","description":"Common Typst syntax mistakes in slide source."},{"id":"slides/typst-touying","description":"PDF slide animations and progressive reveals with Touying."},{"id":"slides/writing","description":"Writing and editing slide text."}]}
+          #|    [_] => {"version":1,"guides":[{"id":"artifacts","description":"Creating, packaging, and embedding session artifacts and interactive HTML/SVG answers."},{"id":"diagrams","description":"Choosing between prose, tables, charts, and diagrams, and selecting a diagram format."},{"id":"diagrams/charts","description":"Quantitative charts for trends, comparisons, distributions, and correlations."},{"id":"diagrams/diago","description":"Architecture and dependency diagrams with Diago or D2."},{"id":"diagrams/katex","description":"Explanatory diagrams drawn with KaTeX boxes and arrows."},{"id":"diagrams/mermaid","description":"Flowcharts and state diagrams with Mermaid."},{"id":"diagrams/plantuml","description":"Sequence and class diagrams with PlantUML."},{"id":"git-shipping","description":"Committing, pushing, opening pull requests, and investigating GitHub CI."},{"id":"markdown","description":"Markdown reply rules."},{"id":"mcp","description":"Discovering and using external services through MCP."},{"id":"moonbit-development","description":"Compiler-guided refactoring, project setup, and validation for MoonBit projects."},{"id":"moongrep","description":"Structural code search and linting with moongrep."},{"id":"presentation","description":"Presenting local files, previewing deliverables, citing sources, and offering interactive answers."},{"id":"slides/design","description":"Visual design for presentation slides."},{"id":"slides/typst-layout","description":"Slide layout in Typst."},{"id":"slides/typst-syntax-cautions","description":"Common Typst syntax mistakes in slide source."},{"id":"slides/typst-touying","description":"PDF slide animations and progressive reveals with Touying."},{"id":"slides/writing","description":"Writing and editing slide text."}]}
           #|    [_, id] => { "version": 1, "id": id, "format": "markdown", "content": content(id) }
           #|    _ => fail("agent-guide: expected zero or one guide ID")
           #|  }
@@ -1264,6 +1291,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  "moonbitlang/openseek_tools@0.4.2" @tools,
           #|  "moonbitlang/core/async",
           #|  "moonbitlang/core/async/fs",
+          #|  "moonbitlang/core/async/os_error",
           #|  "moonbitlang/core/encoding/utf8",
           #|  "moonbitlang/core/env",
           #|  "moonbitlang/core/json",
@@ -1731,9 +1759,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let entries = @fs.readdir(dir, sort=true) catch { _ => return [] }
           #|  let slugs : Array[String] = []
           #|  for entry in entries {
-          #|    if entry.strip_suffix(".md") is Some(stem) {
-          #|      slugs.push(stem.to_owned())
-          #|    } else if @fs.exists("\{dir}/\{entry}/SKILL.md") {
+          #|    let has_skill = @fs.exists("\{dir}/\{entry}/SKILL.md") catch {
+          #|      @os_error.OsError(NotFound | NotDirectory, ..) => false
+          #|      error => raise error
+          #|    }
+          #|    if has_skill {
           #|      slugs.push(entry)
           #|    }
           #|  }
@@ -7045,11 +7075,13 @@ fn bundled_workflow(name : StringView) -> String? {
         (
           #|---
           #|import {
-          #|  "moonbitlang/openseek_tools@0.4.2" @tools,
+          #|  "moonbitlang/openseek_tools@0.4.2",
+          #|  "moonbitlang/core/argparse",
           #|  "moonbitlang/core/async",
           #|  "moonbitlang/core/async/process",
           #|  "moonbitlang/core/env",
           #|  "moonbitlang/core/json",
+          #|  "moonbitlang/core/string",
           #|}
           #|---
           #|
@@ -7060,26 +7092,53 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// package makes the change in its own worktree, a fresh explore child
           #|/// reviews each change, and each accepted one is pushed and opened as its own
           #|/// pull request, never merged (docs/plans/simplify-swarm.md).
-          #|const Usage : String =
-          #|  #|usage: @builtin/simplify.mbtx [width] [--path DIR ...] [--scouts N] [--max-prs N]
-          #|  #|                              [--rounds N] [--pr | --no-pr] [--] [FOCUS...]
-          #|  #|
-          #|  #|Sweeps this repository's MoonBit packages for safe, obvious
-          #|  #|simplifications. Scouts list candidates, one worker per chosen package
-          #|  #|makes the change in its own worktree, a fresh reviewer reads each change,
-          #|  #|and each accepted change is pushed and opened as its own pull request.
-          #|  #|Run at the repository root. Publishing fetches the base from origin and
-          #|  #|requires gh authentication. Workers use isolated worktrees at that commit.
-          #|  #|Needs an OpenSeek session that can start subagents.
-          #|  #|
-          #|  #|--path DIR (repeatable) sweeps only packages under DIR. --scouts N runs N
-          #|  #|scouts (default and maximum 16). --max-prs N changes at most N packages
-          #|  #|per round (default and maximum 16). --rounds N consumes the ranked queue
-          #|  #|for up to N rounds (default and maximum 4), stopping when empty. A leading
-          #|  #|number sets both --scouts and --max-prs. --pr publishes accepted changes
-          #|  #|(the default). --no-pr keeps accepted changes on
-          #|  #|their local branches and reads cached origin refs (HEAD in a local-only
-          #|  #|repository). FOCUS, joined with spaces, is an emphasis for scouts and workers.
+          #|let simplify_command : @argparse.Command = @argparse.Command(
+          #|  "@builtin/simplify.mbtx",
+          #|  about=(
+          #|    #|Sweep MoonBit packages from the repository root with OpenSeek subagents.
+          #|    #|A leading width (1-16) sets both --scouts and --max-prs.
+          #|    #|Each accepted package gets its own pull request. Publishing fetches the base
+          #|    #|from origin and requires gh authentication. With --no-pr the sweep uses
+          #|    #|cached origin refs (HEAD in a local-only repository) and keeps local branches.
+          #|  ),
+          #|  flags=[
+          #|    @argparse.FlagArg(
+          #|      "pr",
+          #|      negatable=true,
+          #|      about="Publish accepted changes (default).",
+          #|    ),
+          #|  ],
+          #|  options=[
+          #|    @argparse.OptionArg(
+          #|      "path",
+          #|      action=Append,
+          #|      about="Sweep packages under this directory (repeatable).",
+          #|    ),
+          #|    @argparse.OptionArg(
+          #|      "scouts",
+          #|      action=Append,
+          #|      about="Number of scouts (1-16, default 16).",
+          #|    ),
+          #|    @argparse.OptionArg(
+          #|      "max-prs",
+          #|      action=Append,
+          #|      about="Packages to attempt per round (1-16, default 16).",
+          #|    ),
+          #|    @argparse.OptionArg(
+          #|      "rounds",
+          #|      action=Append,
+          #|      about="Maximum rounds (1-4, default 4).",
+          #|    ),
+          #|  ],
+          #|  positionals=[
+          #|    @argparse.PositionArg(
+          #|      "focus",
+          #|      num_args=@argparse.ValueRange(lower=0),
+          #|      allow_hyphen_values=true,
+          #|      about="Emphasis for scouts and workers. Use -- before literal numbers or options.",
+          #|    ),
+          #|  ],
+          #|)
           #|
           #|///|
           #|const MaxScouts : Int32 = 16
@@ -7111,6 +7170,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|clear, and never trade an invariant for fewer lines.
           #|  #|
           #|  #|## Worth doing
+          #|  #|- Use `moonbitlang/core/argparse` for a hand-written CLI option loop when
+          #|  #|  the command's help, errors, defaults, repeated options and literal
+          #|  #|  arguments after `--` can keep their existing behavior.
           #|  #|- Patterns that bind what a check guarded: `guard parts is [name, value]`,
           #|  #|  `if xs is [.., last] && last.ok`, `argv is ["env", ..]`,
           #|  #|  `[..s.split("=")] is [key, _, ..]`, string patterns such as
@@ -7175,85 +7237,141 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|confirms a method resolves on the receiver's type before you call it.
           #|
           #|///|
+          #|#derive(Debug)
+          #|priv struct SweepOptions {
+          #|  paths : Array[String]
+          #|  scouts : Int32
+          #|  max_prs : Int32
+          #|  rounds : Int32
+          #|  publish : Bool
+          #|  focus : StringView
+          #|}
+          #|
+          #|///|
+          #|fn sweep_options(argv : ArrayView[String]) -> SweepOptions raise {
+          #|  let (width, args) = match argv {
+          #|    [n, .. rest] if n =~ re"^[0-9]+$" =>
+          #|      (Some(count("width", n, MaxScouts)), rest)
+          #|    _ => (None, argv)
+          #|  }
+          #|  let matches = @argparse.parse(simplify_command, argv=args)
+          #|  let values = (name : String) => matches.values.get_or_default(name, [])
+          #|  fn limit(name : String, maximum : Int32, fallback : Int32) -> Int32 raise {
+          #|    values(name).fold(init=fallback, (_, raw) => {
+          #|      count("--\{name}", raw, maximum)
+          #|    })
+          #|  }
+          #|  {
+          #|    paths: values("path").map(directory),
+          #|    scouts: limit("scouts", MaxScouts, width.unwrap_or(MaxScouts)),
+          #|    max_prs: limit("max-prs", MaxPrs, width.unwrap_or(MaxPrs)),
+          #|    rounds: limit("rounds", 4, 4),
+          #|    publish: matches.flags.get_or_default("pr", true),
+          #|    focus: values("focus").join(" ").trim(),
+          #|  }
+          #|}
+          #|
+          #|///|
+          #|test "simplify width, overrides, and literal focus" {
+          #|  let defaults = sweep_options([])
+          #|  debug_inspect(
+          #|    defaults,
+          #|    content=(
+          #|      #|{
+          #|      #|  paths: [],
+          #|      #|  scouts: 16,
+          #|      #|  max_prs: 16,
+          #|      #|  rounds: 4,
+          #|      #|  publish: true,
+          #|      #|  focus: <StringView: "">,
+          #|      #|}
+          #|    ),
+          #|  )
+          #|  let options = sweep_options([
+          #|    "3", "--scouts", "2", "--path", "./src/", "--path", "other dir", "--rounds",
+          #|    "4", "--rounds", "1", "--pr", "--no-pr", "parser", "--", "--help", "2",
+          #|  ])
+          #|  debug_inspect(
+          #|    options,
+          #|    content=(
+          #|      #|{
+          #|      #|  paths: ["src", "other dir"],
+          #|      #|  scouts: 2,
+          #|      #|  max_prs: 3,
+          #|      #|  rounds: 1,
+          #|      #|  publish: false,
+          #|      #|  focus: <StringView: "parser --help 2">,
+          #|      #|}
+          #|    ),
+          #|  )
+          #|  assert_eq(sweep_options(["--", "3"]).focus, "3")
+          #|}
+          #|
+          #|///|
           #|fn main {
-          #|  let paths : Array[String] = []
-          #|  let mut scouts = MaxScouts
-          #|  let mut max_prs = MaxPrs
-          #|  let mut rounds = 4
-          #|  let mut publish = true
-          #|  let words : Array[String] = []
-          #|  let args = match @env.args()[1:] {
-          #|    [n, .. rest] if !n.is_empty() && n.iter().all(c => c >= '0' && c <= '9') => {
-          #|      scouts = count("width", n, MaxScouts)
-          #|      max_prs = scouts
-          #|      rest
-          #|    }
-          #|    args => args
-          #|  }
-          #|  for args = args {
-          #|    match args {
-          #|      [] => break
-          #|      ["--help" | "-h", ..] => {
-          #|        println(Usage)
-          #|        return
-          #|      }
-          #|      ["--path", dir, .. rest] => {
-          #|        paths.push(directory(dir))
-          #|        continue rest
-          #|      }
-          #|      ["--scouts", value, .. rest] => {
-          #|        scouts = count("--scouts", value, MaxScouts)
-          #|        continue rest
-          #|      }
-          #|      ["--max-prs", value, .. rest] => {
-          #|        max_prs = count("--max-prs", value, MaxPrs)
-          #|        continue rest
-          #|      }
-          #|      ["--rounds", value, .. rest] => {
-          #|        rounds = count("--rounds", value, 4)
-          #|        continue rest
-          #|      }
-          #|      ["--pr" | "--no-pr" as mode, .. rest] => {
-          #|        publish = mode == "--pr"
-          #|        continue rest
-          #|      }
-          #|      ["--path" | "--scouts" | "--max-prs" | "--rounds" as flag] =>
-          #|        fail("\{flag} needs a value\n\{Usage}")
-          #|      ["--", .. rest] => {
-          #|        words.append(rest.to_owned())
-          #|        break
-          #|      }
-          #|      [word, .. rest] => {
-          #|        words.push(word)
-          #|        continue rest
-          #|      }
-          #|    }
-          #|  }
-          #|  let focus = words.join(" ").trim().to_owned()
-          #|  // Preflight: everything that would stop the run is checked before any
-          #|  // child starts, so a run that cannot finish spends no tokens.
-          #|  let prefix = run("git", ["rev-parse", "--show-prefix"]).trim()
-          #|  guard prefix.is_empty() else {
-          #|    fail(
-          #|      "run this from the repository root, not \{prefix}: workers' worktrees are made from the session's workspace, which must be the root",
-          #|    )
-          #|  }
-          #|  let (base, head, target) = sweep_base(publish)
-          #|  println("base=\{base} commit=\{head}")
-          #|  let packages = inventory(paths, head)
-          #|  guard packages is [_, ..] else {
-          #|    fail("no MoonBit package with source files to sweep")
-          #|  }
-          #|  // Scout.
-          #|  let groups = slices(packages, scouts)
-          #|  let launches : Array[Launch] = []
-          #|  let mut scouts_live : Array[String] = []
+          #|  let options = sweep_options(@env.args()[1:])
+          #|  let { head, target, packages, } = prepare_sweep(options)
           #|  let slots : Slots = {
           #|    total: MaxPrs,
           #|    workers: MaxPrs,
           #|    starts: 0,
           #|    refusals: 0,
           #|  }
+          #|  let groups = slices(packages, options.scouts)
+          #|  let launches = run_scouts(groups, options.focus, head, slots)
+          #|  let reports = collect_scout_reports(groups, launches)
+          #|  let queue = rank_packages(packages, reports.found)
+          #|  let rounds = run_rounds(queue, options, head, target, slots)
+          #|  report(
+          #|    packages,
+          #|    rounds.started,
+          #|    [..reports.failures, ..rounds.failures],
+          #|    reports.tokens + rounds.tokens,
+          #|  )
+          #|}
+          #|
+          #|///|
+          #|/// The pinned sweep, ready for scouts.
+          #|priv struct PreparedSweep {
+          #|  /// Commit every worktree is based on.
+          #|  head : String
+          #|  /// Where an accepted change is pushed. `None` keeps the branch local,
+          #|  /// including a repository with no origin.
+          #|  target : Target?
+          #|  /// Tracked packages under the requested paths that have their own source
+          #|  /// files. Empty is a failed preflight, so this array is never empty.
+          #|  packages : Array[Package]
+          #|}
+          #|
+          #|///|
+          #|/// Pin the base and select packages before spending tokens on scouts.
+          #|async fn prepare_sweep(options : SweepOptions) -> PreparedSweep {
+          #|  let prefix = run("git", ["rev-parse", "--show-prefix"]).trim()
+          #|  guard prefix.is_empty() else {
+          #|    fail(
+          #|      "run this from the repository root, not \{prefix}: workers' worktrees are made from the session's workspace, which must be the root",
+          #|    )
+          #|  }
+          #|  let (head, target) = sweep_base(options.publish)
+          #|  let packages = inventory(options.paths, head)
+          #|  guard packages is [_, ..] else {
+          #|    fail("no MoonBit package with source files to sweep")
+          #|  }
+          #|  { head, target, packages, }
+          #|}
+          #|
+          #|///|
+          #|/// Start one scout per group while capacity allows, then wait for all live
+          #|/// scouts. Launches stay in group order so each report can be checked against
+          #|/// the packages assigned to its scout.
+          #|async fn run_scouts(
+          #|  groups : ArrayView[Array[Package]],
+          #|  focus : StringView,
+          #|  head : StringView,
+          #|  slots : Slots,
+          #|) -> Array[Launch] {
+          #|  let launches : Array[Launch] = []
+          #|  let mut scouts_live : Array[String] = []
           #|  for index, group in groups {
           #|    if slots.refusals >= 2 {
           #|      break
@@ -7273,9 +7391,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      match launch {
           #|        Busy(_) if !scouts_live.is_empty() => slots.total = 0
           #|        _ => {
-          #|          if launch is Running(id) {
+          #|          if launch is Running(job_id~) {
           #|            slots.starts += 1
-          #|            scouts_live.push(id)
+          #|            scouts_live.push(job_id)
           #|            slots.total -= 1
           #|            slots.refusals = 0
           #|          } else {
@@ -7291,17 +7409,40 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    let ended = wait_any(scouts_live, slots)
           #|    scouts_live = scouts_live.filter(id => !ended.contains(id))
           #|  }
-          #|  let failures : Array[String] = []
+          #|  launches
+          #|}
+          #|
+          #|///|
+          #|/// Citations from the scouts that reported, what those jobs cost, and the
+          #|/// scouts that never started or never reported.
+          #|priv struct ScoutReports {
+          #|  /// Citations whose file belongs to the reporting scout's packages.
+          #|  found : Array[Candidate]
+          #|  /// Tokens spent finishing scout jobs, including scouts with no report.
+          #|  tokens : Int32
+          #|  /// Scouts that were not started or ended without a report. At least one
+          #|  /// scout must report; otherwise the sweep stops before returning.
+          #|  failures : Array[String]
+          #|}
+          #|
+          #|///|
+          #|/// Keep citations for files in the reporting scout's group. A partial set of
+          #|/// reports can feed the queue. If none arrive, the sweep ends here.
+          #|async fn collect_scout_reports(
+          #|  groups : Array[Array[Package]],
+          #|  launches : Array[Launch],
+          #|) -> ScoutReports {
           #|  let mut tokens = 0
           #|  let found : Array[Candidate] = []
+          #|  let failures : Array[String] = []
           #|  let mut reported = 0
           #|  for index, launch in launches {
           #|    let group = groups[index]
           #|    let name = "scout \{index + 1}"
           #|    let id = match launch {
-          #|      Running(id) => id
-          #|      Refused(why) | Busy(why) => {
-          #|        println("\{name}: not started: \{why}")
+          #|      Running(job_id~) => job_id
+          #|      Refused(reason~) | Busy(reason~) => {
+          #|        println("\{name}: not started: \{reason}")
           #|        failures.push("\{name} was not started")
           #|        continue
           #|      }
@@ -7323,26 +7464,48 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  guard reported > 0 else {
           #|    fail("no scout reported: the sweep did not run (\{failures.join("; ")})")
           #|  }
-          #|  let queue = rank_packages(packages, found)
+          #|  { found, tokens, failures, }
+          #|}
+          #|
+          #|///|
+          #|/// Packages whose workers started, what those rounds cost, and what did not finish.
+          #|priv struct RoundResult {
+          #|  /// Packages whose worker is no longer "not started".
+          #|  started : Array[Work]
+          #|  /// Tokens spent on workers and reviewers.
+          #|  tokens : Int32
+          #|  /// Workers, reviews, or publishes that did not finish.
+          #|  failures : Array[String]
+          #|}
+          #|
+          #|///|
+          #|/// Consume the ranked queue in rounds, reserving a reviewer start for every
+          #|/// worker. Return the packages whose workers started, the tokens spent, and
+          #|/// the workers, reviews, or publishes that did not finish.
+          #|async fn run_rounds(
+          #|  queue : Array[Work],
+          #|  options : SweepOptions,
+          #|  head : StringView,
+          #|  target : Target?,
+          #|  slots : Slots,
+          #|) -> RoundResult {
+          #|  let mut tokens = 0
+          #|  let failures : Array[String] = []
           #|  let mut chosen = 0
           #|  let mut completed = 0
-          #|  while completed < rounds && chosen < queue.length() && slots.refusals < 2 {
+          #|  while completed < options.rounds &&
+          #|        chosen < queue.length() &&
+          #|        slots.refusals < 2 {
           #|    let room = (StartQuota - slots.starts) / 2
           #|    if room == 0 {
           #|      break
           #|    }
-          #|    let end = chosen + max_prs.min(room).min(queue.length() - chosen)
+          #|    let end = chosen + options.max_prs.min(room).min(queue.length() - chosen)
           #|    println("round=\{completed + 1} packages=\{end - chosen}")
-          #|    tokens += run_round(
-          #|      queue[chosen:end],
-          #|      chosen,
-          #|      focus,
-          #|      head,
-          #|      target,
-          #|      slots,
-          #|      failures,
-          #|    )
-          #|    for work in queue[chosen:end] {
+          #|    let batch = queue[chosen:end]
+          #|    tokens += run_round(batch, chosen, options.focus, head, slots, failures)
+          #|    publish_accepted(batch, target, failures)
+          #|    for work in batch {
           #|      report_package(work)
           #|    }
           #|    chosen = end
@@ -7350,10 +7513,9 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  }
           #|  let started = queue.filter(w => !w.worker.has_prefix("not started"))
           #|  let remaining = queue.length() - started.length()
-          #|  let unreviewed = started
-          #|    .iter()
-          #|    .filter(w => w.change is Some(_) && w.review is (Pending | Unreviewed(_)))
-          #|    .count()
+          #|  let unreviewed = started.count_if(w => {
+          #|    w.change is Some(_) && w.review is (Pending | Unreviewed(_))
+          #|  })
           #|  let stop = if slots.refusals >= 2 {
           #|    "launches refused"
           #|  } else if remaining == 0 {
@@ -7368,21 +7530,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  println(
           #|    "rounds=\{completed} remaining=\{remaining} stop=\{stop} unreviewed=\{unreviewed}",
           #|  )
-          #|  // Reviewers may build a change in a worktree inside their scratch lab;
-          #|  // the lab is gone once they end, and this drops the records left behind.
-          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
-          #|    _ => ()
-          #|  }
-          #|  report(packages, started[:], failures, tokens)
+          #|  { started, tokens, failures, }
           #|}
           #|
           #|///|
+          #|/// Workers and reviewers share the same live slots. Queue each eligible
+          #|/// review as its worker finishes, and retry missing reports after first reviews.
           #|async fn run_round(
           #|  works : ArrayView[Work],
           #|  offset : Int32,
-          #|  focus : String,
-          #|  head : String,
-          #|  target : Target?,
+          #|  focus : StringView,
+          #|  head : StringView,
           #|  slots : Slots,
           #|  failures : Array[String],
           #|) -> Int32 {
@@ -7391,16 +7549,16 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  // if its change passes the gate, as a reviewer.
           #|  let live : Map[String, Role] = Map([])
           #|  let pending : Array[Role] = [
-          #|    for index in works.length()>..0 => Worker(index)
+          #|    for index in works.length()>..0 => Worker(index~)
           #|  ]
           #|  let retries : Array[Role] = []
           #|  for ;; {
           #|    while slots.refusals < 2 && pending.last() is Some(role) {
           #|      if slots.starts >= StartQuota {
           #|        for role in pending {
-          #|          if role is Reviewer(i) {
+          #|          if role is Reviewer(index~) {
           #|            failures.push(
-          #|              "review of \{shown(works[i].pkg.dir)} not started: subagent limit",
+          #|              "review of \{shown(works[index].pkg.dir)} not started: subagent limit",
           #|            )
           #|          }
           #|        }
@@ -7412,7 +7570,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        break
           #|      }
           #|      let index = match role {
-          #|        Worker(i) | Reviewer(i) => i
+          #|        Worker(index~) | Reviewer(index~) => index
           #|      }
           #|      let work = works[index]
           #|      let launch = match role {
@@ -7426,10 +7584,10 @@ fn bundled_workflow(name : StringView) -> String? {
           #|          )
           #|      }
           #|      match launch {
-          #|        Running(id) => {
+          #|        Running(job_id~) => {
           #|          slots.starts += 1
           #|          slots.refusals = 0
-          #|          live[id] = role
+          #|          live[job_id] = role
           #|          slots.total -= 1
           #|          if role is Worker(_) {
           #|            slots.workers -= 1
@@ -7438,17 +7596,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        Busy(_) if !live.is_empty() =>
           #|          // Capacity changed between the last wait and this start.
           #|          break
-          #|        Refused(why) | Busy(why) => {
+          #|        Refused(reason~) | Busy(reason~) => {
           #|          slots.refusals += 1
           #|          match role {
           #|            Worker(_) => {
-          #|              work.worker = "not started: \{why}"
+          #|              work.worker = "not started: \{reason}"
           #|              failures.push(
           #|                "the worker for \{shown(work.pkg.dir)} was not started",
           #|              )
           #|            }
           #|            Reviewer(_) => {
-          #|              work.review = Unreviewed("not started: \{why}")
+          #|              work.review = Unreviewed("not started: \{reason}")
           #|              failures.push(
           #|                "the review of \{shown(work.pkg.dir)} was not started",
           #|              )
@@ -7473,7 +7631,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      live.remove(id)
           #|      tokens += end.tokens
           #|      match role {
-          #|        Worker(index) => {
+          #|        Worker(index~) => {
           #|          let work = works[index]
           #|          if end.report is Some(report) {
           #|            if report is { "post_edit_check_timeouts": Number(count, ..), .. } &&
@@ -7493,13 +7651,13 @@ fn bundled_workflow(name : StringView) -> String? {
           #|          match gate(end, head) {
           #|            Err(why) => work.worker = why
           #|            Ok(change) => {
-          #|              work.worker = "committed \{short(change.commit)}"
+          #|              work.worker = "committed \{change.commit[:10]}"
           #|              work.change = Some(change)
-          #|              pending.push(Reviewer(index))
+          #|              pending.push(Reviewer(index~))
           #|            }
           #|          }
           #|        }
-          #|        Reviewer(index) => {
+          #|        Reviewer(index~) => {
           #|          let work = works[index]
           #|          work.review = match end.report {
           #|            Some(report) => {
@@ -7531,7 +7689,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|                work.validation.push(
           #|                  "first reviewer did not report: \{end.outcome}",
           #|                )
-          #|                retries.push(Reviewer(index))
+          #|                retries.push(Reviewer(index~))
           #|                continue
           #|              }
           #|              failures.push(
@@ -7544,7 +7702,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      }
           #|    }
           #|  }
-          #|  // Publish each accepted change, or list its branch.
+          #|  tokens
+          #|}
+          #|
+          #|///|
+          #|/// Publish accepted changes after the round settles. In local mode, record
+          #|/// each accepted branch for the package report.
+          #|async fn publish_accepted(
+          #|  works : ArrayView[Work],
+          #|  target : Target?,
+          #|  failures : Array[String],
+          #|) -> Unit {
           #|  for work in works {
           #|    guard work.change is Some(change) && work.review is Accepted(reasoning) else {
           #|      continue
@@ -7574,7 +7742,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|        }
           #|    }
           #|  }
-          #|  tokens
           #|}
           #|
           #|///|
@@ -7602,25 +7769,31 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// Where pull requests go: the base branch's name (not its remote-tracking
-          #|/// ref) and the repository every `gh` call names.
+          #|/// Where an accepted change is pushed and opened.
           #|priv struct Target {
+          #|  /// Branch name passed to `gh pr create --base`, such as `main`. This is
+          #|  /// the branch itself, not its remote-tracking ref.
           #|  base : String
+          #|  /// `owner/name` from `gh repo view` of origin, passed as `--repo`, so the
+          #|  /// pull request opens where the branch was pushed.
           #|  repo : String
           #|}
           #|
           #|///|
-          #|async fn sweep_base(publish : Bool) -> (String, String, Target?) {
+          #|/// Resolve origin's default branch, print `base=… commit=…`, and return the
+          #|/// pinned commit plus the pull-request target. `None` keeps accepted branches
+          #|/// local. The ref queried here is origin's `HEAD`, not that commit.
+          #|async fn sweep_base(publish : Bool) -> (String, Target?) {
           #|  if !publish &&
           #|    !run("git", ["remote"]).split("\n").any(name => name == "origin") {
-          #|    return (
-          #|      "HEAD",
-          #|      run("git", ["rev-parse", "--verify", "HEAD^{commit}"]).trim().to_owned(),
-          #|      None,
-          #|    )
+          #|    let head = run("git", ["rev-parse", "--verify", "HEAD^{commit}"])
+          #|      .trim()
+          #|      .to_owned()
+          #|    println("base=HEAD commit=\{head}")
+          #|    return (head, None)
           #|  }
           #|  // Query the remote for publication, or the local tracking refs for an offline run.
-          #|  let (prefix, head, refs) = if publish {
+          #|  let (prefix, symref, refs) = if publish {
           #|    (
           #|      "refs/heads/",
           #|      "HEAD",
@@ -7643,7 +7816,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let branches : Array[String] = []
           #|  for line in refs.split("\n") {
           #|    guard line.split_once("\t") is Some((value, name)) else { continue }
-          #|    if name == head {
+          #|    if name == symref {
           #|      if value.strip_prefix("ref: \{prefix}") is Some(branch) {
           #|        default_branch = Some(branch.to_owned())
           #|      }
@@ -7674,17 +7847,12 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      ]),
           #|    )
           #|  }
-          #|  (
-          #|    "origin/\{branch}",
-          #|    run("git", ["rev-parse", "--verify", "\{tracking}^{commit}"])
+          #|  let head = run("git", ["rev-parse", "--verify", "\{tracking}^{commit}"])
           #|    .trim()
-          #|    .to_owned(),
-          #|    if publish {
-          #|      Some(pr_target(branch))
-          #|    } else {
-          #|      None
-          #|    },
-          #|  )
+          #|    .to_owned()
+          #|  let target = if publish { Some(pr_target(branch)) } else { None }
+          #|  println("base=origin/\{branch} commit=\{head}")
+          #|  (head, target)
           #|}
           #|
           #|///|
@@ -7705,9 +7873,15 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// One MoonBit package: its directory ("" for the root) and its own tracked
           #|/// source files. Counting files for scout assignment requires only Git trees.
+          #|#derive(Debug)
           #|priv struct Package {
           #|  dir : String
           #|  files : Array[String]
+          #|}
+          #|
+          #|///|
+          #|fn Package::Package(dir~ : String, files~ : Array[String]) -> Package {
+          #|  { dir, files, }
           #|}
           #|
           #|///|
@@ -7792,29 +7966,77 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let total = packages.fold(init=0, (sum, pkg) => sum + pkg.files.length())
           #|  let share = (total + count - 1) / count
           #|  let groups : Array[Array[Package]] = [[]]
-          #|  let mut filled = 0
-          #|  for index, pkg in packages {
+          #|  for index, pkg in packages; filled = 0 {
           #|    let slots_left = count - groups.length()
-          #|    if slots_left > 0 &&
+          #|    let filled = if slots_left > 0 &&
           #|      index > 0 &&
           #|      (filled >= share || packages.length() - index == slots_left) {
           #|      groups.push([])
-          #|      filled = 0
+          #|      0
+          #|    } else {
+          #|      filled
           #|    }
           #|    groups[groups.length() - 1].push(pkg)
-          #|    filled += pkg.files.length()
+          #|    continue filled + pkg.files.length()
           #|  }
           #|  groups
           #|}
           #|
           #|///|
-          #|fn scout_input(group : Array[Package], focus : String, head : String) -> Json {
-          #|  let dirs = group.map(pkg => "- \{shown(pkg.dir)}").join("\n")
-          #|  let focus = if focus.is_empty() {
-          #|    ""
-          #|  } else {
-          #|    "\nEmphasis from the user (never a reason to break the guidance): \{focus}\n"
+          #|test "slices" {
+          #|  fn pkg(dir : String, files : Int32) -> Package {
+          #|    Package(dir~, files=[ for _ in 0..<files => dir ])
           #|  }
+          #|  // More scouts than packages: one package each.
+          #|  debug_inspect(
+          #|    slices([pkg("a", 1), pkg("b", 1)], 5),
+          #|    content=(
+          #|      #|[[{ dir: "a", files: ["a"] }], [{ dir: "b", files: ["b"] }]]
+          #|    ),
+          #|  )
+          #|  // A full share starts the next group.
+          #|  debug_inspect(
+          #|    slices([pkg("a", 3), pkg("b", 3), pkg("c", 3), pkg("d", 3)], 2),
+          #|    content=(
+          #|      #|[
+          #|      #|  [
+          #|      #|    { dir: "a", files: ["a", "a", "a"] },
+          #|      #|    { dir: "b", files: ["b", "b", "b"] },
+          #|      #|  ],
+          #|      #|  [
+          #|      #|    { dir: "c", files: ["c", "c", "c"] },
+          #|      #|    { dir: "d", files: ["d", "d", "d"] },
+          #|      #|  ],
+          #|      #|]
+          #|    ),
+          #|  )
+          #|  // A remaining slot claims the next package before the share is full.
+          #|  debug_inspect(
+          #|    slices([pkg("a", 1), pkg("b", 1), pkg("c", 1), pkg("d", 1)], 3),
+          #|    content=(
+          #|      #|[
+          #|      #|  [{ dir: "a", files: ["a"] }, { dir: "b", files: ["b"] }],
+          #|      #|  [{ dir: "c", files: ["c"] }],
+          #|      #|  [{ dir: "d", files: ["d"] }],
+          #|      #|]
+          #|    ),
+          #|  )
+          #|  debug_inspect(
+          #|    slices([pkg("only", 2)], 4),
+          #|    content=(
+          #|      #|[[{ dir: "only", files: ["only", "only"] }]]
+          #|    ),
+          #|  )
+          #|}
+          #|
+          #|///|
+          #|fn scout_input(
+          #|  group : Array[Package],
+          #|  focus : StringView,
+          #|  head : StringView,
+          #|) -> Json {
+          #|  let dirs = group.map(pkg => "- \{shown(pkg.dir)}").join("\n")
+          #|  let focus = emphasis(focus)
           #|  let query =
           #|    $|Find simplification candidates in these MoonBit packages at commit \{head}. The session checkout may have different files or local edits. Read the pinned tree with git ls-tree, git show \{head}:<file> and git grep <pattern> \{head}. Cite paths relative to the repository root.
           #|    $|
@@ -7827,11 +8049,31 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
+          #|/// The user's focus, or nothing when they gave none.
+          #|fn emphasis(focus : StringView) -> String {
+          #|  if focus.is_empty() {
+          #|    ""
+          #|  } else {
+          #|    "\nEmphasis from the user (never a reason to break the guidance): \{focus}\n"
+          #|  }
+          #|}
+          #|
+          #|///|
           #|/// One place a scout found worth simplifying.
+          #|#derive(Debug)
           #|priv struct Candidate {
           #|  file : String
           #|  line : Int32?
           #|  note : String
+          #|}
+          #|
+          #|///|
+          #|/// `file:line` when the scout named a line, otherwise the file.
+          #|fn location(candidate : Candidate) -> String {
+          #|  match candidate.line {
+          #|    Some(line) => "\{candidate.file}:\{line}"
+          #|    None => candidate.file
+          #|  }
           #|}
           #|
           #|///|
@@ -7856,6 +8098,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// What a worker made, once it passed the gate.
+          #|#derive(Debug)
           #|priv struct Change {
           #|  base : String
           #|  commit : String
@@ -7866,6 +8109,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// How a change fared in review.
+          #|#derive(Debug)
           #|priv enum Review {
           #|  Pending
           #|  Accepted(String)
@@ -7875,6 +8119,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// One chosen package and what became of it.
+          #|#derive(Debug)
           #|priv struct Work {
           #|  pkg : Package
           #|  candidates : Array[Candidate]
@@ -7922,6 +8167,74 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
+          #|test "rank_packages" {
+          #|  fn pkg(dir : String, files : Array[String]) -> Package {
+          #|    Package(dir~, files~)
+          #|  }
+          #|  fn cite(file : String, note : String) -> Candidate {
+          #|    { file, line: None, note, }
+          #|  }
+          #|  // beta is listed before alpha, so a tie must come from the directory sort.
+          #|  // quiet has no citation, and nowhere is not a file of any package.
+          #|  let ranked = rank_packages(
+          #|    [
+          #|      pkg("beta", ["beta/b.mbt"]),
+          #|      pkg("alpha", ["alpha/a.mbt"]),
+          #|      pkg("quiet", ["quiet/q.mbt"]),
+          #|      pkg("gamma", ["gamma/g.mbt", "gamma/h.mbt"]),
+          #|    ],
+          #|    [
+          #|      cite("beta/b.mbt", "one"),
+          #|      cite("nowhere/x.mbt", "dropped"),
+          #|      cite("alpha/a.mbt", "tie"),
+          #|      cite("gamma/h.mbt", "second"),
+          #|      cite("gamma/g.mbt", "first"),
+          #|    ],
+          #|  )
+          #|
+          #|  debug_inspect(
+          #|    ranked,
+          #|    content=(
+          #|      #|[
+          #|      #|  {
+          #|      #|    pkg: { dir: "gamma", files: ["gamma/g.mbt", "gamma/h.mbt"] },
+          #|      #|    candidates: [
+          #|      #|      { file: "gamma/h.mbt", line: None, note: "second" },
+          #|      #|      { file: "gamma/g.mbt", line: None, note: "first" },
+          #|      #|    ],
+          #|      #|    name: "simp-d029140a-gamma",
+          #|      #|    validation: [],
+          #|      #|    worker: "not started",
+          #|      #|    change: None,
+          #|      #|    review: Pending,
+          #|      #|    pr: "-",
+          #|      #|  },
+          #|      #|  {
+          #|      #|    pkg: { dir: "alpha", files: ["alpha/a.mbt"] },
+          #|      #|    candidates: [{ file: "alpha/a.mbt", line: None, note: "tie" }],
+          #|      #|    name: "simp-5d8b6dab-alpha",
+          #|      #|    validation: [],
+          #|      #|    worker: "not started",
+          #|      #|    change: None,
+          #|      #|    review: Pending,
+          #|      #|    pr: "-",
+          #|      #|  },
+          #|      #|  {
+          #|      #|    pkg: { dir: "beta", files: ["beta/b.mbt"] },
+          #|      #|    candidates: [{ file: "beta/b.mbt", line: None, note: "one" }],
+          #|      #|    name: "simp-af81e4c7-beta",
+          #|      #|    validation: [],
+          #|      #|    worker: "not started",
+          #|      #|    change: None,
+          #|      #|    review: Pending,
+          #|      #|    pr: "-",
+          #|      #|  },
+          #|      #|]
+          #|    ),
+          #|  )
+          #|}
+          #|
+          #|///|
           #|/// A worktree name the engine accepts: `simp-`, a hash of the directory that
           #|/// keeps long paths apart, and as much of the directory as fits.
           #|fn worktree_name(dir : String) -> String {
@@ -7940,9 +8253,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  }
           #|  let hash = short_hash(dir)
           #|  let room = NameChars - "simp--".length() - hash.length()
-          #|  let slug = String::from_iter(slug.to_string().iter().take(room)).trim_end(
-          #|    chars="-",
-          #|  )
+          #|  let slug = slug.to_string()[:room].trim_end(chars="-")
           #|  let slug = if slug.is_empty() { "root" } else { slug.to_owned() }
           #|  "simp-\{hash}-\{slug}"
           #|}
@@ -7967,23 +8278,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// Start the worker for `work`, in its own worktree, allowed to change only
           #|/// its package's files.
-          #|async fn start_worker(work : Work, focus : String, head : String) -> Launch {
+          #|async fn start_worker(
+          #|  work : Work,
+          #|  focus : StringView,
+          #|  head : StringView,
+          #|) -> Launch {
           #|  let dir = shown(work.pkg.dir)
           #|  let files = work.pkg.files.join("\n")
           #|  let hints = work.candidates
-          #|    .map(candidate => {
-          #|      let at = match candidate.line {
-          #|        Some(line) => "\{candidate.file}:\{line}"
-          #|        None => candidate.file
-          #|      }
-          #|      "- \{at}: \{candidate.note}"
-          #|    })
+          #|    .map(candidate => "- \{location(candidate)}: \{candidate.note}")
           #|    .join("\n")
-          #|  let focus = if focus.is_empty() {
-          #|    ""
-          #|  } else {
-          #|    "\nEmphasis from the user (never a reason to break the guidance): \{focus}\n"
-          #|  }
+          #|  let focus = emphasis(focus)
           #|  let task =
           #|    $|Simplify the MoonBit package `\{dir}` of this repository, following the guidance in your context. You work in your own git worktree, and your change becomes one pull request on its own, so keep it to this package.
           #|    $|
@@ -8001,28 +8306,25 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|- Report status done only when every required check passed, and name each command and its result in verification. If you change nothing, say why.
           #|    $|- End verification with the validation summary described below, even for partial or unchanged work.
           #|    $|\{ValidationSummaryInstructions}
-          #|  let started = @tools.call("subagent", {
-          #|    "kind": "worker",
-          #|    "input": { "task": task, "context": Guidance + "\n\n" + VerifyChange },
-          #|    "label": "simplify:\{dir}",
-          #|    "worktree": {
-          #|      "name": work.name,
-          #|      "base": head,
-          #|      "allowed_paths": Json::array(work.pkg.files.map(Json::string)),
-          #|    },
-          #|  })
-          #|  match started.data {
-          #|    Some({ "job_id": String(id), .. }) => Running(id)
-          #|    Some({ "reason": "capacity", .. }) => Busy(started.content)
-          #|    _ => Refused(started.content)
-          #|  }
+          #|  launched(
+          #|    @openseek_tools.call("subagent", {
+          #|      "kind": "worker",
+          #|      "input": { "task": task, "context": Guidance + "\n\n" + VerifyChange },
+          #|      "label": "simplify:\{dir}",
+          #|      "worktree": {
+          #|        "name": work.name,
+          #|        "base": head,
+          #|        "allowed_paths": Json::array(work.pkg.files.map(Json::string)),
+          #|      },
+          #|    }),
+          #|  )
           #|}
           #|
           #|///|
           #|/// Whether a worker's change may go on to review: committed, on the pinned
           #|/// base commit, by a worker that reported `done`. The engine commits a worker's
           #|/// change whatever its outcome, so a commit alone proves nothing.
-          #|fn gate(end : End, head : String) -> Result[Change, String] {
+          #|fn gate(end : End, head : StringView) -> Result[Change, String] {
           #|  guard end.subagent
           #|    is { "workspace": { "kind": "worktree", "worktree": worktree, .. }, .. } else {
           #|    return Err("no worktree (\{end.outcome})")
@@ -8041,10 +8343,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  guard worktree is { "base": String(base), "branch": String(branch), .. } else {
           #|    return Err("the worktree has no base or branch")
           #|  }
-          #|  guard base == head else {
-          #|    return Err(
-          #|      "started from \{short(base)}, expected sweep base \{short(head)}",
-          #|    )
+          #|  guard head == base else {
+          #|    return Err("started from \{base[:10]}, expected sweep base \{head[:10]}")
           #|  }
           #|  guard end.report is Some(report) else {
           #|    return Err("no report (\{end.outcome})")
@@ -8101,7 +8401,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// the verdict token alone (trailing periods aside). A literal `\n` also ends
           #|/// the line, as live children sometimes write one instead of a newline.
           #|fn verdict(report : Json, answer : String) -> Review {
-          #|  let (head, reasoning) = match answer.trim().split("\n").to_array() {
+          #|  let (head, reasoning) = match [..answer.trim().split("\n")] {
           #|    [] => ("", "")
           #|    [head, .. rest] =>
           #|      (
@@ -8157,13 +8457,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    "refactor(\{dir}): simplify"
           #|  }
           #|  let hints = work.candidates
-          #|    .map(candidate => {
-          #|      let at = match candidate.line {
-          #|        Some(line) => "\{candidate.file}:\{line}"
-          #|        None => candidate.file
-          #|      }
-          #|      "- `\{at}`: \{candidate.note}"
-          #|    })
+          #|    .map(candidate => "- `\{location(candidate)}`: \{candidate.note}")
           #|    .join("\n")
           #|  let body =
           #|    $|Simplifies `\{dir}`, with no behavior change intended.
@@ -8257,30 +8551,22 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|/// Print the totals across all completed rounds.
-          #|fn report(
+          #|/// Prune expired review worktrees and print totals before surfacing any failures.
+          #|async fn report(
           #|  packages : Array[Package],
           #|  works : ArrayView[Work],
           #|  failures : Array[String],
           #|  tokens : Int32,
-          #|) -> Unit raise {
-          #|  let mut prs = 0
-          #|  let mut accepted = 0
-          #|  let mut rejected = 0
-          #|  let mut skipped = 0
-          #|  for work in works {
-          #|    match work.review {
-          #|      Accepted(_) => accepted += 1
-          #|      Rejected(_) => rejected += 1
-          #|      _ => ()
-          #|    }
-          #|    if work.change is None {
-          #|      skipped += 1
-          #|    }
-          #|    if work.pr.has_prefix("https://") {
-          #|      prs += 1
-          #|    }
+          #|) -> Unit {
+          #|  // Reviewers may build a change in a worktree inside their scratch lab;
+          #|  // the lab is gone once they end, and this drops the records left behind.
+          #|  ignore(run_output("git", ["worktree", "prune"], timeout_ms=30000)) catch {
+          #|    _ => ()
           #|  }
+          #|  let prs = works.count_if(work => work.pr.has_prefix("https://"))
+          #|  let accepted = works.count_if(work => work.review is Accepted(_))
+          #|  let rejected = works.count_if(work => work.review is Rejected(_))
+          #|  let skipped = works.count_if(work => work.change is None)
           #|  println(
           #|    "packages=\{packages.length()} chosen=\{works.length()} prs=\{prs} accepted=\{accepted} rejected=\{rejected} skipped=\{skipped} tokens=\{tokens}",
           #|  )
@@ -8292,16 +8578,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// One child's launch: running as a job, or refused with the reason.
           #|priv enum Launch {
-          #|  Running(String)
-          #|  Busy(String)
-          #|  Refused(String)
+          #|  Running(job_id~ : String)
+          #|  Busy(reason~ : String)
+          #|  Refused(reason~ : String)
           #|}
           #|
           #|///|
           #|/// What a running child is to the work loop.
+          #|/// `index` is its position in this round's `works`.
           #|priv enum Role {
-          #|  Worker(Int32)
-          #|  Reviewer(Int32)
+          #|  Worker(index~ : Int32)
+          #|  Reviewer(index~ : Int32)
           #|}
           #|
           #|///|
@@ -8312,16 +8599,23 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  label : String,
           #|  max_steps : Int32,
           #|) -> Launch {
-          #|  let started = @tools.call("subagent", {
-          #|    "kind": kind,
-          #|    "input": input,
-          #|    "label": label,
-          #|    "max_steps": max_steps,
-          #|  })
+          #|  launched(
+          #|    @openseek_tools.call("subagent", {
+          #|      "kind": kind,
+          #|      "input": input,
+          #|      "label": label,
+          #|      "max_steps": max_steps,
+          #|    }),
+          #|  )
+          #|}
+          #|
+          #|///|
+          #|/// A host reply as a launch: a job id, a capacity refusal, or any other refusal.
+          #|fn launched(started : @openseek_tools.CallResult) -> Launch {
           #|  match started.data {
-          #|    Some({ "job_id": String(id), .. }) => Running(id)
-          #|    Some({ "reason": "capacity", .. }) => Busy(started.content)
-          #|    _ => Refused(started.content)
+          #|    Some({ "job_id": String(job_id), .. }) => Running(job_id~)
+          #|    Some({ "reason": "capacity", .. }) => Busy(reason=started.content)
+          #|    _ => Refused(reason=started.content)
           #|  }
           #|}
           #|
@@ -8337,7 +8631,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// Wait until at least one of `ids` has ended, or a minute has passed, and
           #|/// return the ones that ended.
           #|async fn wait_any(ids : Array[String], slots : Slots) -> Array[String] {
-          #|  let waited = @tools.call("job_wait", {
+          #|  let waited = @openseek_tools.call("job_wait", {
           #|    "job_ids": Json::array(ids.map(Json::string)),
           #|  })
           #|  guard waited.data
@@ -8376,7 +8670,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    err =>
           #|      {
           #|        report: None,
-          #|        subagent: Json::null(),
+          #|        subagent: null,
           #|        outcome: "job_output: \{err}",
           #|        tokens: 0,
           #|      }
@@ -8387,14 +8681,14 @@ fn bundled_workflow(name : StringView) -> String? {
           #|async fn read_end(id : String) -> End {
           #|  let text = StringBuilder()
           #|  for ;; {
-          #|    let read = @tools.call("job_output", {
+          #|    let read = @openseek_tools.call("job_output", {
           #|      "job_id": id,
           #|      "offset": text.to_string().char_length(),
           #|    })
           #|    guard !read.is_error && read.data is Some(data) else { fail(read.content) }
           #|    let subagent = match data {
           #|      { "subagent": subagent, .. } => subagent
-          #|      _ => Json::null()
+          #|      _ => null
           #|    }
           #|    let tokens = match subagent {
           #|      {
@@ -8427,32 +8721,21 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// A count argument from 1 to `maximum`.
           #|fn count(flag : String, value : String, maximum : Int32) -> Int32 raise {
-          #|  let mut result = 0
-          #|  guard !value.is_empty() && value.length() <= 2 else {
-          #|    fail("\{flag} takes a number from 1 to \{maximum}\n\{Usage}")
-          #|  }
-          #|  for char in value {
-          #|    guard char >= '0' && char <= '9' else {
-          #|      fail("\{flag} takes a number from 1 to \{maximum}\n\{Usage}")
-          #|    }
-          #|    result = result * 10 + char.to_int() - '0'.to_int()
-          #|  }
-          #|  guard result >= 1 && result <= maximum else {
-          #|    fail("\{flag} takes a number from 1 to \{maximum}\n\{Usage}")
+          #|  let parsed = Some(@string.parse_int(value)) catch { _ => None }
+          #|  guard parsed is Some(result) && result >= 1 && result <= maximum else {
+          #|    fail(
+          #|      "\{flag} takes a number from 1 to \{maximum}\n\{simplify_command.render_help()}",
+          #|    )
           #|  }
           #|  result
           #|}
           #|
           #|///|
           #|fn text_field(json : Json, name : String) -> String {
-          #|  match json {
-          #|    Object(fields) =>
-          #|      match fields.get(name) {
-          #|        Some(String(text)) => text
-          #|        _ => ""
-          #|      }
-          #|    _ => ""
+          #|  guard json is Object(fields) && fields.get(name) is Some(String(text)) else {
+          #|    return ""
           #|  }
+          #|  text
           #|}
           #|
           #|///|
@@ -8468,14 +8751,16 @@ fn bundled_workflow(name : StringView) -> String? {
           #|fn listed(json : Json) -> String {
           #|  match json {
           #|    Array(items) =>
-          #|      items.map(item => text_field({ "text": item }, "text")).join("; ")
+          #|      items
+          #|      .map(item => {
+          #|        match item {
+          #|          String(text) => text
+          #|          _ => ""
+          #|        }
+          #|      })
+          #|      .join("; ")
           #|    _ => ""
           #|  }
-          #|}
-          #|
-          #|///|
-          #|fn short(commit : String) -> String {
-          #|  String::from_iter(commit.iter().take(10))
           #|}
           #|
         ),

@@ -6,7 +6,6 @@ priv enum DynamicMessage {
   DSessionWorkspace(String, String)
   DSession(String)
   DConnecting(String)
-  DRestartQuestion(String)
   DDeleteConversation(String)
   DDeleteCloudConversation(String)
   DDeleteWorktreeConversation(String, String)
@@ -59,12 +58,6 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (SimplifiedChinese, DConnecting(p0)) => "正在连接 \{p0}…"
     (TraditionalChinese, DConnecting(p0)) => "正在連線 \{p0}…"
     (Japanese, DConnecting(p0)) => "\{p0} に接続中…"
-    (English, DRestartQuestion(p0)) => "Restart into \{p0}?"
-    (Spanish, DRestartQuestion(p0)) => "¿Reiniciar en \{p0}?"
-    (SimplifiedChinese, DRestartQuestion(p0)) => "重启至 \{p0}？"
-    (TraditionalChinese, DRestartQuestion(p0)) => "重啟至 \{p0}？"
-    (Japanese, DRestartQuestion(p0)) =>
-      "再起動して \{p0} に更新しますか？"
     (English, DDeleteCloudConversation(p0)) =>
       "“\{p0}” will be permanently deleted. This cannot be undone. Published shares will remain."
     (Spanish, DDeleteCloudConversation(p0)) =>
@@ -76,34 +69,34 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (Japanese, DDeleteCloudConversation(p0)) =>
       "「\{p0}」は完全に削除され、元に戻せません。公開済みの共有は保持されます。"
     (English, DDeleteConversation(p0)) =>
-      "“\{p0}” and all of its subagent history will be permanently deleted. This cannot be undone. Project files and Git branches will remain."
+      "Permanently delete “\{p0}” and its subagent history? Project files and Git branches remain."
     (Spanish, DDeleteConversation(p0)) =>
-      "Se eliminarán de forma permanente «\{p0}» y todo su historial de subagentes. Esta acción no se puede deshacer. Se conservarán los archivos del proyecto y las ramas de Git."
+      "¿Eliminar «\{p0}» y su historial de subagentes? Los archivos y ramas de Git se conservan."
     (SimplifiedChinese, DDeleteConversation(p0)) =>
-      "“\{p0}”及其所有子智能体历史记录将被永久删除，且无法撤销。项目文件和 Git 分支将被保留。"
+      "永久删除“\{p0}”及其子智能体记录？项目文件和 Git 分支将保留。"
     (TraditionalChinese, DDeleteConversation(p0)) =>
-      "“\{p0}”及其所有子代理程式歷史記錄將被永久刪除，且無法復原。專案檔案和 Git 分支將被保留。"
+      "永久刪除“\{p0}”及其子代理程式記錄？專案檔案和 Git 分支將保留。"
     (Japanese, DDeleteConversation(p0)) =>
-      "「\{p0}」とそのすべてのサブエージェント履歴は完全に削除され、元に戻せません。プロジェクトのファイルと Git ブランチは保持されます。"
+      "「\{p0}」とサブエージェント履歴を完全に削除しますか？ファイルと Git ブランチは残ります。"
     (English, DDeleteWorktreeConversation(p0, p1)) =>
-      "“\{p0}” and all of its subagent history will be permanently deleted, and its worktree checkout \{p1} is removed along with any ignored files in it. This cannot be undone. Committed work, project files, and Git branches will remain."
+      "Permanently delete “\{p0}”, its subagent history, and worktree \{p1} (including ignored files)? Commits, project files, and Git branches remain."
     (Spanish, DDeleteWorktreeConversation(p0, p1)) =>
-      "Se eliminarán de forma permanente «\{p0}» y todo su historial de subagentes, y se quitará su copia de trabajo \{p1} junto con los archivos ignorados que contenga. Esta acción no se puede deshacer. Se conservarán los commits, los archivos del proyecto y las ramas de Git."
+      "¿Eliminar «\{p0}», su historial y la copia \{p1} (con archivos ignorados)? Commits, archivos y ramas se conservan."
     (SimplifiedChinese, DDeleteWorktreeConversation(p0, p1)) =>
-      "“\{p0}”及其所有子智能体历史记录将被永久删除，其工作树检出目录 \{p1} 及其中被忽略的文件也会一并移除，且无法撤销。已提交的内容、项目文件和 Git 分支将被保留。"
+      "永久删除“\{p0}”、子智能体记录及工作树 \{p1}（含忽略文件）？提交、项目文件和 Git 分支将保留。"
     (TraditionalChinese, DDeleteWorktreeConversation(p0, p1)) =>
-      "“\{p0}”及其所有子代理程式歷史記錄將被永久刪除，其工作樹檢出目錄 \{p1} 及其中被忽略的檔案也會一併移除，且無法復原。已提交的內容、專案檔案和 Git 分支將被保留。"
+      "永久刪除“\{p0}”、子代理程式記錄及工作樹 \{p1}（含忽略檔案）？提交、專案檔案和 Git 分支將保留。"
     (Japanese, DDeleteWorktreeConversation(p0, p1)) =>
-      "「\{p0}」とそのすべてのサブエージェント履歴は完全に削除され、ワークツリーのチェックアウト \{p1} も無視されたファイルごと削除されます。元に戻せません。コミット済みの内容、プロジェクトのファイル、Git ブランチは保持されます。"
+      "「\{p0}」、サブエージェント履歴、ワークツリー \{p1}（無視ファイル含む）を完全削除しますか？コミットやファイル、ブランチは残ります。"
     (English, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "“\{p0}” and all of its subagent history will be permanently deleted, and its worktree checkout \{p1} is removed. That checkout has uncommitted changes.\{p2} They are permanently discarded, along with any untracked and ignored files in it. This cannot be undone. Committed work, project files, and Git branches will remain."
+      "Permanently delete “\{p0}”, its subagent history, and worktree \{p1}? Uncommitted changes will be lost.\{p2} Untracked and ignored files are also discarded; commits, project files, and Git branches remain."
     (Spanish, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "Se eliminarán de forma permanente «\{p0}» y todo su historial de subagentes, y se quitará su copia de trabajo \{p1}. Esa copia tiene cambios sin confirmar.\{p2} Se descartarán de forma permanente, junto con los archivos sin seguimiento e ignorados que contenga. Esta acción no se puede deshacer. Se conservarán los commits, los archivos del proyecto y las ramas de Git."
+      "¿Eliminar «\{p0}», su historial y la copia \{p1}? Se perderán los cambios sin confirmar.\{p2} También se descartan archivos sin seguimiento o ignorados; commits, archivos y ramas se conservan."
     (SimplifiedChinese, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "“\{p0}”及其所有子智能体历史记录将被永久删除，其工作树检出目录 \{p1} 也会一并移除。该检出目录中有未提交的更改。\{p2} 这些更改以及其中未跟踪和被忽略的文件将被永久丢弃，且无法撤销。已提交的内容、项目文件和 Git 分支将被保留。"
+      "永久删除“\{p0}”、子智能体记录及工作树 \{p1}？未提交更改将丢失。\{p2} 未跟踪和忽略文件也会丢弃；提交、项目文件和分支将保留。"
     (TraditionalChinese, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "“\{p0}”及其所有子代理程式歷史記錄將被永久刪除，其工作樹檢出目錄 \{p1} 也會一併移除。該檢出目錄中有未提交的更改。\{p2} 這些更改以及其中未跟蹤和被忽略的檔案將被永久丟棄，且無法復原。已提交的內容、專案檔案和 Git 分支將被保留。"
+      "永久刪除“\{p0}”、子代理程式記錄及工作樹 \{p1}？未提交更改將丟失。\{p2} 未追蹤和忽略檔案也會丟棄；提交、專案檔案和分支將保留。"
     (Japanese, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "「\{p0}」とそのすべてのサブエージェント履歴は完全に削除され、ワークツリーのチェックアウト \{p1} も削除されます。このチェックアウトには未コミットの変更があります。\{p2} それらは未追跡・無視されたファイルとともに完全に失われ、元に戻せません。コミット済みの内容、プロジェクトのファイル、Git ブランチは保持されます。"
+      "「\{p0}」、サブエージェント履歴、ワークツリー \{p1} を完全削除しますか？未コミットの変更は失われます。\{p2} 未追跡・無視ファイルも削除されます（コミットやブランチは残ります）。"
   }
 }

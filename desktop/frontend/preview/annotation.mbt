@@ -16,12 +16,18 @@ pub(all) enum AnnotationMsg {
 ///|
 fn annotation_text(
   locale : @i18n.Locale,
-  english : String,
-  chinese : String,
+  en~ : String,
+  es~ : String,
+  zh~ : String,
+  tw~ : String,
+  ja~ : String,
 ) -> String {
   match locale {
-    SimplifiedChinese | TraditionalChinese => chinese
-    _ => english
+    English => en
+    Spanish => es
+    SimplifiedChinese => zh
+    TraditionalChinese => tw
+    Japanese => ja
   }
 }
 
@@ -34,23 +40,29 @@ pub fn annotation_button(
   let active = state is Selecting
   let label = if active {
     annotation_text(
-      locale, "Exit annotation mode (Esc)", "退出标注模式（Esc）",
+      locale,
+      en="Exit annotation mode (Esc)",
+      es="Salir del modo de anotación (Esc)",
+      zh="退出标注模式（Esc）",
+      tw="退出標註模式（Esc）",
+      ja="注釈モードを終了（Esc）",
     )
   } else {
-    annotation_text(locale, "Enter annotation mode", "进入标注模式")
+    annotation_text(
+      locale,
+      en="Enter annotation mode",
+      es="Entrar en modo de anotación",
+      zh="进入标注模式",
+      tw="進入標註模式",
+      ja="注釈モードに入る",
+    )
   }
-  @html.button(
-    class=if active {
-      "browser-nav-button browser-annotate active"
-    } else {
-      "browser-nav-button browser-annotate"
-    },
-    title=label,
-    attrs=@html.Attrs::build()
-      .aria_label(label)
-      .aria_pressed(active.to_string()),
-    on_click=emit(if active { Cancel } else { Start }),
+  @ui.icon_button(
+    label,
     @icons.icon(@icons.icon_comment),
+    class="browser-nav-button",
+    attrs=@html.Attrs::build().aria_pressed(active.to_string()),
+    on_click=emit(if active { Cancel } else { Start }),
   )
 }
 
@@ -67,11 +79,25 @@ pub fn annotation_view(
         @html.span(message),
         @html.button(
           on_click=emit(Start),
-          annotation_text(locale, "Try again", "重试"),
+          annotation_text(
+            locale,
+            en="Try again",
+            es="Reintentar",
+            zh="重试",
+            tw="重試",
+            ja="再試行",
+          ),
         ),
         @html.button(
           on_click=emit(Cancel),
-          annotation_text(locale, "Dismiss", "关闭"),
+          annotation_text(
+            locale,
+            en="Dismiss",
+            es="Cerrar",
+            zh="关闭",
+            tw="關閉",
+            ja="閉じる",
+          ),
         ),
       ]
   }
@@ -84,6 +110,3 @@ pub fn annotation_view(
     children,
   )
 }
-
-///|
-pub extend Annotation with Eq::{equal, not_equal}

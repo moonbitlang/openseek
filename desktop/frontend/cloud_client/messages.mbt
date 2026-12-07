@@ -15,9 +15,9 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
     (English, Busy) =>
       "This conversation is already generating. Loading its history…"
     (SimplifiedChinese, Busy) =>
-      "此对话正在生成回复。正在加载对话历史…"
+      "此对话正在生成回复，历史记录加载中…"
     (TraditionalChinese, Busy) =>
-      "此對話正在產生回覆。正在載入對話歷史…"
+      "此對話正在產生回覆，歷史記錄載入中…"
     (Japanese, Busy) =>
       "この会話はすでに生成中です。履歴を読み込み中…"
     (Spanish, Busy) =>
@@ -60,16 +60,6 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
       "この会話にはエクスポートできる完全な元のログがありません。"
     (Spanish, ExportUnavailable) =>
       "Esta conversación no tiene un registro original completo para exportar."
-    (English, ServiceNotConfigured) =>
-      "Cloud model credentials are not configured. Contact the service administrator."
-    (SimplifiedChinese, ServiceNotConfigured) =>
-      "尚未配置云端模型凭据。请联系服务管理员。"
-    (TraditionalChinese, ServiceNotConfigured) =>
-      "尚未設定雲端模型憑證。請聯絡服務管理員。"
-    (Japanese, ServiceNotConfigured) =>
-      "クラウドモデルの認証情報が設定されていません。サービス管理者にお問い合わせください。"
-    (Spanish, ServiceNotConfigured) =>
-      "Las credenciales del modelo de Cloud no están configuradas. Contacta con el administrador del servicio."
     (_, SignInFailed(detail)) | (_, RemoteMessage(detail)) => detail
     (English, InvalidImage) =>
       "Choose a valid PNG, JPEG, GIF or WebP image up to \{max_image_mib} MiB."

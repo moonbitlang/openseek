@@ -193,7 +193,7 @@ test "Cloud blank selection survives a trip to Work and Settings" {
   assert_true(repeated.cloud_selected())
   assert_eq(repeated.composer_input().identity.owner, identity)
   let (_, settings) = update(test_dispatch(), OpenSetup, browsed)
-  let (_, back) = update(test_dispatch(), CloseManagementDialog, settings)
+  let (_, back) = update(test_dispatch(), CloseSettings, settings)
   assert_true(back.screen is Chat && back.cloud_selected())
   assert_eq(back.composer_input().identity.owner, identity)
   let (_, repeated) = update(test_dispatch(), NewChatRequested, settings)
@@ -221,8 +221,8 @@ test "Cloud creation behind Settings promotes its navigation without leaving Set
     ),
     settings,
   )
-  assert_true(created.management_dialog is Some(Settings(General)))
-  let (_, back) = update(test_dispatch(), CloseManagementDialog, created)
+  assert_true(created.settings_open && created.settings_section is General)
+  let (_, back) = update(test_dispatch(), CloseSettings, created)
   assert_true(
     back.cloud_identity() is Some(@interop.Cloud(session="new-cloud", ..)),
   )

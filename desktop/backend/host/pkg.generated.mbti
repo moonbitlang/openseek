@@ -4,10 +4,10 @@ package "openseek_desktop/backend/host"
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/debug",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/backend/endpoint",
   "openseek_desktop/backend/engine",
   "openseek_desktop/backend/moonbit",
-  "openseek_desktop/backend/pathx",
   "openseek_desktop/backend/resources",
   "openseek_desktop/protocol",
 }
@@ -25,8 +25,6 @@ pub async fn frontend_entry_path(@resources.Resources) -> String
 
 pub fn new_host_state(String, runtime_dir? : @pathx.Path, executable? : String, app_version? : String, resources? : HostResources) -> HostState
 
-pub async fn open_codex_config(@pathx.Path?) -> Unit
-
 pub async fn open_path_preview(@protocol.OpenPathPayload) -> @protocol.OpenPathReply
 
 pub async fn prepared_runtime_dir(String) -> @pathx.Path?
@@ -38,13 +36,11 @@ pub fn spawn_host_pumps(@async.TaskGroup, HostState, async (@protocol.Notificati
 pub(all) suberror HostError {
   HostError(String)
 }
-pub fn HostError::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) suberror PayloadError {
   PayloadError(String)
 }
-pub fn PayloadError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 type HostConnection

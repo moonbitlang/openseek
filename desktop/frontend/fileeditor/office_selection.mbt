@@ -12,9 +12,6 @@ pub(all) struct OfficeSelectionPreview {
 }
 
 ///|
-pub extend OfficeSelectionPreview with Eq::{equal, not_equal}
-
-///|
 pub fn OfficeSelectionPreview::materialized_selection(
   self : OfficeSelectionPreview,
   comment : String,

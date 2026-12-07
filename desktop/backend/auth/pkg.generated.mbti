@@ -3,7 +3,7 @@ package "openseek_desktop/backend/auth"
 
 import {
   "moonbitlang/core/async/aqueue",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/protocol",
 }
 
@@ -14,8 +14,6 @@ pub const AccountOrigin : String = "https://moonbit365.com"
 pub suberror AuthError {
   AuthError(String)
 }
-pub fn AuthError::output(Self, &Logger) -> Unit
-pub fn AuthError::to_string(Self) -> String
 pub impl Show for AuthError
 
 // Types and methods
@@ -44,8 +42,6 @@ pub(all) struct ConnectorConfig {
   device_token : String
   device_name : String
 }
-pub fn ConnectorConfig::equal(Self, Self) -> Bool
-pub fn ConnectorConfig::not_equal(Self, Self) -> Bool
 
 // Type aliases
 

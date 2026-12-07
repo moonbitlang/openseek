@@ -1,14 +1,11 @@
 import { historyCacheRows } from './support/cloud_history_cache.js';
 import { test, expect } from './support/test.js';
-import { readFileSync } from 'node:fs';
 import { CloudHarness, settledResponse, authOrigin, sessionA, sessionB } from './support/cloud_harness.js';
 
-const png = readFileSync(new URL('../../../deepseek/client/testdata/two-colors.png', import.meta.url)).toString('base64');
-const image = { type: 'image', media_type: 'image/png', data: png };
 const sessionURL = `${authOrigin}/cloud/session/${sessionA}`;
 const user = (task, content, created_at) => ({ task_id: task, kind: 'user', data: { content }, created_at });
 
-test('Cloud reads one turn at a time, preserves the viewport, and revalidates only the latest page', async ({ page }) => {
+test('Cloud keeps the current turn anchored when paging back and revalidates only the latest turn', async ({ page }) => {
   const cloud = new CloudHarness(page);
   const makeTurn = (index, label) => {
     const sequence = index * 3 + 1;
@@ -40,7 +37,6 @@ test('Cloud reads one turn at a time, preserves the viewport, and revalidates on
     await page.goto(sessionURL);
     await expect(rowStatus).toHaveCount(1);
     await expect(rowStatus).toHaveAccessibleName('Loading messages');
-    await expect(rowStatus).toHaveClass(/sidebar-run-status running/);
   } finally {
     cloud.pauseHistory = null;
     release();
@@ -64,7 +60,6 @@ test('Cloud reads one turn at a time, preserves the viewport, and revalidates on
     await expect.poll(() => transcript.evaluate(element => element.scrollTop)).toBeGreaterThan(4);
     await transcript.evaluate(element => { element.scrollTop = 0; });
     await expect.poll(() => requests.length).toBe(2);
-    await expect(loadingOlder).toBeInViewport();
     await expect(rowStatus).toHaveCount(0);
     before = (await third.boundingBox()).y;
     await transcript.hover();
@@ -148,7 +143,6 @@ test('Cloud can page upward when the latest turn fits without a scrollbar', asyn
   const transcript = page.locator('#transcript');
   const bubbles = transcript.locator('.msg.user .msg-content');
   await expect(bubbles).toHaveText(['Latest question']);
-  expect(await transcript.evaluate(element => element.scrollHeight === element.clientHeight)).toBe(true);
   expect(queries).toEqual(['?view=minimal&limit=1']);
   let release;
   cloud.pauseHistory = new Promise(resolve => { release = resolve; });
@@ -157,10 +151,8 @@ test('Cloud can page upward when the latest turn fits without a scrollbar', asyn
     await transcript.hover();
     await page.mouse.wheel(0, -200);
     await expect.poll(() => queries.length).toBe(2);
-    await expect(transcript.getByRole('status').filter({ hasText: '正在加载更早的消息…' })).toBeInViewport();
     await cloud.row(sessionB).click();
     await expect(cloud.row(sessionB)).toHaveAttribute('aria-current', 'true');
-    await expect(cloud.rowContainer(sessionB)).toHaveClass(/loading/);
     await expect(cloud.rowContainer(sessionB).getByRole('status')).toHaveAccessibleName('运行中');
   } finally {
     cloud.pauseHistory = null;
@@ -221,60 +213,16 @@ test('Cloud uses the displayed history view across resize, pagination and reload
   await expect.poll(async () => (await historyCacheRows(page, 'pages'))[0]?.page.etag).toBe('"detail-1"');
   expect((await historyCacheRows(page))[0].page.etag).toBe('"minimal-1"');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Minimal', exact: true }).click();
+  await page.getByRole('tab', { name: 'Appearance', exact: true }).click();
+  const view = page.getByRole('group', { name: 'Conversation view', exact: true });
+  await view.getByRole('button', { name: 'Minimal', exact: true }).click();
+  await expect(view.getByRole('button', { name: 'Minimal', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => requests.at(-1)).toEqual(['minimal', null, '"minimal-1"']);
-  await page.getByRole('button', { name: 'Detail', exact: true }).click();
+  await view.getByRole('button', { name: 'Detail', exact: true }).click();
+  await expect(view.getByRole('button', { name: 'Detail', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => requests.at(-1)).toEqual(['detail', null, '"detail-1"']);
   const beforeReload = requests.length;
   await page.reload();
   await expect(questions).toHaveText(['Question 1']);
   await expect.poll(() => requests.slice(beforeReload)).toEqual([['detail', null, '"detail-1"']]);
-});
-
-test('Cloud minimal history names a pending job even when its launch is off-page', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('openseek.language', 'zh-Hans'));
-  const cloud = new CloudHarness(page);
-  const wait = {
-    id: 'wait', name: 'job_wait',
-    arguments: JSON.stringify({ job_ids: ['bg-2', 'bg-1'], job_descriptions: { 'bg-1': 'Build docs' } }),
-  };
-  cloud.historyTurns.set(sessionA, [{
-    messages: [], events: [{ sequence: 1, item: { kind: 'assistant', payload: {
-      content: '', tool_calls: [{ id: 'start', name: 'mbtx', arguments: '{"description":"Build docs"}' }],
-    } } }, { sequence: 2, item: { kind: 'tool_result', payload: {
-      tool_call_id: 'start', tool_name: 'mbtx', brief: 'mbtx → bg bg-1', content: '', is_error: false,
-    } } }],
-  }, {
-    messages: [], events: [{ sequence: 3, item: { kind: 'assistant', payload: { content: '', tool_calls: [wait] } } }],
-  }]);
-  await cloud.install();
-  await page.goto(sessionURL);
-  await expect(page.locator('#transcript .minimal-call-caption')).toHaveText('等待以下任一任务完成：bg-2、"Build docs"');
-});
-
-test('reopening an interrupted Cloud task keeps the engine reply and its process visible', async ({ page }) => {
-  const cloud = new CloudHarness(page);
-  const native = (sequence, kind, payload) => ({ sequence, item: { kind, payload } });
-  const recovered = {
-    messages: [
-      { ...user('recovered', '', 1), engine_sequence: 1 },
-      { task_id: 'recovered', kind: 'task_finished', data: { status: 'interrupted', reason: 'Service restarted' }, created_at: 2 },
-    ],
-    events: [
-      native(1, 'user', { content: 'Inspect the file' }),
-      native(2, 'assistant', { content: 'Checking the file' }),
-      native(3, 'assistant', { content: 'Found the entry' }),
-      native(4, 'terminal', { kind: 'finished', message: 'Found the entry' }),
-    ],
-  };
-  cloud.historyTurns.set(sessionA, [recovered]);
-  await cloud.install();
-  await page.goto(sessionURL);
-  const transcript = page.locator('#transcript');
-  await expect(transcript.getByText('stopped', { exact: true })).toBeVisible();
-  await expect(transcript.getByText('Checking the file', { exact: true })).toBeVisible();
-  await expect(transcript.getByText('Found the entry', { exact: true })).toHaveCount(1);
-  await page.reload();
-  await expect(transcript.getByText('stopped', { exact: true })).toBeVisible();
-  await expect(transcript.getByText('Checking the file', { exact: true })).toBeVisible();
 });

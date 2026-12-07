@@ -220,7 +220,10 @@ pub fn decode_engine_event(event : @protocol.Event) -> EngineEvent? {
     // `session_started`/`workspace_created` describe a headless
     // run's setup; the remaining MCP events are registry bookkeeping for
     // tools that did register, or a server that has none to offer.
-    GoalUpdated(..)
+    QuestionSnapshot(_)
+    | QuestionResolved(_, ..)
+    | QuestionAnswerRejected(..)
+    | GoalUpdated(..)
     | GoalBlocked(..)
     | GoalUnblocked
     | GoalCheck(..)

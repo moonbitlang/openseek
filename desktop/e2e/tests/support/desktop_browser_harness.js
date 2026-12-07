@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 19;
+    this.hostProtocol = 24;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -123,6 +123,8 @@ export class DesktopBrowserHarness {
       provider: 'deepseek',
       providers: {
         deepseek: { has_api_key: true },
+        moonbit365: { has_api_key: false },
+        openai_oauth: { has_api_key: false },
         glm: { has_api_key: false },
         openrouter: { has_api_key: false },
         custom: { has_api_key: false },
@@ -131,6 +133,32 @@ export class DesktopBrowserHarness {
       prompt_source: 'builtin_moonbit_guide',
       custom_prompt: '',
     };
+    this.openAIOAuthStatus = {
+      signed_in: false,
+      login_in_progress: false,
+      loopback_listening: false,
+      models: [],
+    };
+    this.openAIOAuthModelsAfterLogin = [
+      {
+        slug: 'gpt-6.2-sol',
+        display_name: 'GPT-6.2-Sol',
+        description: 'Flagship coding model',
+        context_window: 500000,
+        default_reasoning_level: 'high',
+        supported_reasoning_levels: ['low', 'medium', 'high', 'xhigh'],
+        supports_images: true,
+      },
+      {
+        slug: 'gpt-6.1-terra',
+        display_name: 'GPT-6.1-Terra',
+        description: 'Fast coding model',
+        context_window: 350000,
+        supported_reasoning_levels: ['low', 'medium', 'high'],
+        supports_images: false,
+      },
+    ];
+    this.openAIOAuthModelsAfterRefresh = null;
     this.builtinSkillErrors = [];
     this.installedSkills = [
       {
@@ -142,8 +170,6 @@ export class DesktopBrowserHarness {
         builtin: false,
       },
     ];
-    this.codexRequiresAuth = false;
-    this.codexModels = [];
     // Review and Git Graph share these immutable commit identities. Keeping
     // the file snapshots beside the graph data makes every fixture response
     // describe one coherent repository instead of isolated RPC examples.
@@ -556,9 +582,6 @@ export class DesktopBrowserHarness {
 
   async install({ offlineAssets = process.env.OPENSEEK_DESKTOP_OFFLINE_ASSETS } = {}) {
     this.page.on('pageerror', error => this.pageErrors.push(error.message));
-    // Keep the shared UI stylesheet independent of the font CDN so the
-    // asset and comment fixtures observe only the resources they exercise.
-    await this.page.route(url => url.origin === 'https://fonts.googleapis.com' && url.pathname === '/css2', route => route.abort());
     if (offlineAssets) {
       const root = resolve(offlineAssets);
       const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.wasm': 'application/wasm' };
@@ -582,7 +605,7 @@ export class DesktopBrowserHarness {
     });
 
 
-    await this.page.route('https://cloud.moonbitlang.com/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) }));
+    await this.page.route('https://cloud.moonbit365.com/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) }));
     await this.page.route('**/v2/devices/*/connect-ticket', async route => {
       const request = { url: route.request().url(), headers: await route.request().allHeaders() };
       this.ticketRequests.push(request);
@@ -631,17 +654,28 @@ export class DesktopBrowserHarness {
           return;
         }
         const errorMessage = this.rpcErrors.get(request.method);
-        const response = errorMessage === undefined
-          ? {
+        let response;
+        if (errorMessage !== undefined) {
+          response = {
+            jsonrpc: '2.0',
+            id: request.id,
+            error: { code: -32000, message: errorMessage },
+          };
+        } else {
+          try {
+            response = {
               jsonrpc: '2.0',
               id: request.id,
               result: await this.dispatchRpc(request),
-            }
-          : {
+            };
+          } catch (error) {
+            response = {
               jsonrpc: '2.0',
               id: request.id,
-              error: { code: -32000, message: errorMessage },
+              error: { code: -32000, message: error?.message || String(error) },
             };
+          }
+        }
         const delay = this.rpcDelays.get(request.method) || 0;
         if (delay > 0) {
           setTimeout(() => socket.send(JSON.stringify(response)), delay);
@@ -836,6 +870,73 @@ export class DesktopBrowserHarness {
       }
       case 'settings.balance':
         return { status: 'unsupported' };
+      case 'openai_auth.status':
+        return { ...this.openAIOAuthStatus };
+      case 'openai_auth.login_start':
+        this.openAIOAuthStatus = {
+          signed_in: false,
+          login_in_progress: true,
+          authorize_url: 'https://auth.openai.com/oauth/authorize?client_id=app_EMoamEEZ73f0CkXaXp7hrann&state=fixture-state',
+          loopback_listening: true,
+          models: [],
+        };
+        if (this.socket) this.notify('openai_auth.changed', this.openAIOAuthStatus);
+        return { ...this.openAIOAuthStatus };
+      case 'openai_auth.login_submit_callback': {
+        const input = (request.params?.input || '').trim();
+        if (!input || input.includes('bad-state')) {
+          throw new Error('OAuth state mismatch');
+        }
+        this.openAIOAuthStatus = {
+          signed_in: true,
+          account_id: 'acct-e2e-1',
+          email: 'dev@example.com',
+          plan_type: 'pro',
+          login_in_progress: false,
+          loopback_listening: false,
+          models: [...this.openAIOAuthModelsAfterLogin],
+        };
+        this.hostSettings.providers.openai_oauth = { has_api_key: true };
+        this.hostSettings.revision += 1;
+        if (this.socket) {
+          this.notify('openai_auth.changed', this.openAIOAuthStatus);
+          this.notify('settings.changed', this.hostSettings);
+        }
+        return { ...this.openAIOAuthStatus };
+      }
+      case 'openai_auth.login_cancel':
+        this.openAIOAuthStatus = {
+          signed_in: false,
+          login_in_progress: false,
+          loopback_listening: false,
+          models: [],
+        };
+        if (this.socket) this.notify('openai_auth.changed', this.openAIOAuthStatus);
+        return { ...this.openAIOAuthStatus };
+      case 'openai_auth.logout':
+        this.openAIOAuthStatus = {
+          signed_in: false,
+          login_in_progress: false,
+          loopback_listening: false,
+          models: [],
+        };
+        this.hostSettings.providers.openai_oauth = { has_api_key: false };
+        this.hostSettings.revision += 1;
+        if (this.socket) {
+          this.notify('openai_auth.changed', this.openAIOAuthStatus);
+          this.notify('settings.changed', this.hostSettings);
+        }
+        return { ...this.openAIOAuthStatus };
+      case 'openai_auth.models_refresh':
+        if (this.openAIOAuthModelsAfterRefresh) {
+          this.openAIOAuthStatus = {
+            ...this.openAIOAuthStatus,
+            models: [...this.openAIOAuthModelsAfterRefresh],
+            models_error: null,
+          };
+        }
+        if (this.socket) this.notify('openai_auth.changed', this.openAIOAuthStatus);
+        return { ...this.openAIOAuthStatus };
       case 'skills.installed':
         return { skills: this.installedSkills, builtin_errors: this.builtinSkillErrors };
       case 'skills.catalog':
@@ -981,53 +1082,6 @@ export class DesktopBrowserHarness {
         });
         return { kind: 'deleted' };
       }
-      case 'codex.status':
-        return { status: 'ready' };
-      case 'codex.account.read':
-        return { requiresOpenaiAuth: this.codexRequiresAuth };
-      case 'codex.account.login.start':
-        return {
-          loginId: 'login-e2e',
-          authUrl: 'https://example.test/codex-login',
-        };
-      case 'codex.account.login.cancel':
-      case 'codex.config.open':
-        return {};
-      case 'codex.server_request.list':
-        return { data: [], generation: 1 };
-      case 'codex.model.list':
-        return { data: this.codexModels };
-      case 'codex.thread.list':
-        return { data: [] };
-      case 'codex.draft.open':
-        return {
-          draftId: request.params?.draft_id,
-          cwd: request.params?.cwd,
-          projectRoot: request.params?.cwd,
-        };
-      case 'codex.draft.close':
-        return {};
-      case 'codex.thread.start':
-        return {
-          thread: {
-            id: 'codex-thread-e2e',
-            cwd: request.params?.cwd,
-            projectRoot: request.params?.cwd,
-            preview: 'Codex browser fixture',
-            updatedAt: 2,
-            turns: [],
-          },
-        };
-      case 'codex.turn.start':
-        return {
-          turn: {
-            id: 'codex-turn-e2e',
-            status: 'inProgress',
-            items: [],
-          },
-        };
-      case 'codex.turn.interrupt':
-        return {};
       case 'worktree.list':
         return { worktrees: [] };
       case 'workspace.settings_get':

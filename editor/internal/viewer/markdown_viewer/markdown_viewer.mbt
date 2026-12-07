@@ -138,7 +138,7 @@ fn next_markdown_viewer_id() -> Int32 {
 ///|
 priv struct MarkdownViewerWidgetPlaceholder {
   root : @rdom.Element
-  text : @rdom.Element
+  text : @rdom.Text
 }
 
 ///|
@@ -823,24 +823,3 @@ pub fn MarkdownViewerWidget::dispose(self : MarkdownViewerWidget) -> Unit {
     self.services.dispose()
   }
 }
-
-///|
-pub extend MarkdownResourceKind with Debug::{to_repr}
-
-///|
-pub extend MarkdownResourceKind with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownViewerWidgetModel with Debug::{to_repr}
-
-///|
-pub extend MarkdownViewerWidgetOptions with Debug::{to_repr}
-
-///|
-pub extend MarkdownViewerWidgetOptions with Eq::{equal, not_equal}
-
-///|
-pub extend MarkdownViewerWidgetViewState with Debug::{to_repr}
-
-///|
-pub extend MarkdownViewerWidgetViewState with Eq::{equal, not_equal}

@@ -132,6 +132,7 @@ pub fn definition(
   foreground_timeout_ms~ : Int32 = ForegroundTimeoutMs,
   build_timeout_ms~ : Int32 = BuildTimeoutMs,
   approval? : @agent_runtime.ApprovalChannel,
+  approval_guidance? : String,
   subagents~ : Bool = false,
   program_service? : @ptc.Service,
   on_program_trace? : (Json) -> Unit,
@@ -141,11 +142,7 @@ pub fn definition(
   // Per cache key, the generation a stopped build retired (see
   // `open_generation`). Session memory, deliberately: see there.
   let generations : Map[String, Int32] = Map([])
-  let workspace_writes = if read_only || worker_sandbox is Some(_) {
-    Denied
-  } else {
-    Allowed
-  }
+  let workspace_writes = if read_only { Denied } else { Allowed }
   // Deliberately NOT `concurrent_safe`: wasm builds for one session share
   // build directories (see `build_cache_root`), and a call copies its program
   // out of the shared directory only after its own build returns. Two calls
@@ -156,6 +153,7 @@ pub fn definition(
     description=description(
       background=bg_runtime is Some(_),
       escalation=approval is Some(_),
+      approval_guidance?,
       delegation=subagents,
       auto_background_after_ms~,
       foreground_timeout_ms~,
@@ -383,7 +381,6 @@ async fn execute(
           filename,
           source,
           read_only~,
-          file_state~,
           write_scope?,
           scratch_dir?,
         )
@@ -651,22 +648,33 @@ async fn execute(
         },
       )
   }
-  let injected : Map[String, String] = Map([])
+  // The guest copies the host's environment (`from_host: ["*"]`), and this
+  // process may itself be a child of an older hosted snippet whose handoff it
+  // inherited. Always clear `WORKFLOW_HOST` to `""` (which fails the legacy
+  // reader closed so a snippet never mints child ids from a grandparent's
+  // block), and default absent PTC/MCP handoffs to unavailable so a run never
+  // reaches another session's tools or MCP servers.
+  let unavailable_handoff = ({ "version": 1, "available": false } : Json).stringify()
+  let extra_env : Map[String, String] = {
+    "WORKFLOW_HOST": "",
+    "OPENSEEK_PTC": unavailable_handoff,
+    "OPENSEEK_MCP": unavailable_handoff,
+  }
   if mcp_service is Some(service) {
-    injected.merge_in_place(service.env())
+    extra_env.merge_in_place(service.env())
   }
   if program is Some(program) {
-    injected.merge_in_place(program.env())
+    extra_env.merge_in_place(program.env())
   }
   let extra_roots = match scratch_dir {
     Some(lab) => [@fs.realpath(lab) catch { _ => lab }]
     None => []
   }
-  let policy = wasm_policy_document(
+  let policy = default_wasm_policy.to_document(
     tmp_dir=snippet_tmp,
     extra_roots~,
     workspace?=workspace_grant,
-    inject=injected,
+    extra_env~,
   )
   @fs.write_text(policy_path, policy.stringify(), create_mode=CreateOrTruncate)
   // Wrap each phase's command in sandbox-exec for the roles that need a rule
@@ -1061,10 +1069,10 @@ async fn execute(
 ///|
 /// What a snippet may write in the workspace, decided once per role.
 priv enum WorkspaceWrites {
-  /// Read-only roles, and workers (a whole-tree grant would ignore their write
-  /// scope's allowed paths).
+  /// Read-only roles: snippets cannot write workspace files.
   Denied
-  /// The main agent: the workspace root is writable.
+  /// Writable roles (the main agent and workers): the workspace root is
+  /// writable.
   Allowed
 }
 
@@ -1638,7 +1646,7 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
                 "ptc",
                 Json({
                   "type": "boolean",
-                  "description": "Enable @tools.call(name, arguments) for edit, multi_edit, write, remove, and web_search through an explicit \"moonbitlang/openseek_tools@0.4.2\" import. Each arguments value is the same JSON object as for the direct tool. Uses registered host tools and structured results. Defaults to true for runs without escalated; false opts out. Normal foreground/background timing is unchanged. Explicit true cannot combine with escalated.",
+                  "description": "Enable @tools.call(name, arguments) for edit, multi_edit, write, and web_search through an explicit \"moonbitlang/openseek_tools@0.4.2\" import. Each arguments value is the same JSON object as for the direct tool. Uses registered host tools and structured results. Defaults to true for runs without escalated; false opts out. Normal foreground/background timing is unchanged. Explicit true cannot combine with escalated.",
                 }),
               ),
             ]
@@ -1671,12 +1679,8 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
                 Json({
                   "type": "boolean",
                   "description": (
-                    #|Ask the user to run this snippet with NO sandbox policy — any program may
-                    #|be spawned and the snippet may write anywhere. The call blocks on a
-                    #|person's answer, and a refusal or an unanswered request means nothing ran.
-                    #|Use it only when the allowed programs genuinely cannot do the job, and say
-                    #|in the snippet's own code what it needs the extra reach for: the user is
-                    #|shown this program, and decides on it.
+                    #|Request approval to run this snippet once without the default mbtx policy.
+                    #|Host restrictions still apply.
                   ),
                 }),
               ),
@@ -1716,6 +1720,7 @@ fn schema(escalation~ : Bool, programmatic~ : Bool) -> Json {
 fn description(
   background~ : Bool,
   escalation~ : Bool,
+  approval_guidance? : String,
   delegation~ : Bool,
   auto_background_after_ms~ : Int32,
   foreground_timeout_ms~ : Int32,
@@ -1746,15 +1751,15 @@ fn description(
     #|For network lookups you expect to finish quickly, set a timeout to avoid
     #|waiting indefinitely. A good default is 10 seconds.
   sb <+ "\n\n"
-  // Rendered from `spawnable_commands`, the table that also builds the
+  // Rendered from `default_wasm_policy`, the policy that also builds the
   // moonrun policy: the list the model reads and the list moonrun enforces
   // cannot disagree, because there is only one.
   sb <+
     $|## Which programs a snippet may start
     $|
-    $|These, and nothing else:
+    $|The default mbtx policy allows the following commands:
     $|
-    $|\{spawn_list_markdown()}
+    $|\{default_wasm_policy.spawn_list_markdown()}
   sb <+ "\n\n"
   // The one sentence here that depends on what this build can actually do.
   //
@@ -1771,12 +1776,13 @@ fn description(
   // "find the replacement" and "give up".
   if escalation {
     sb <+
-      #|Anything else is REFUSED, including the obvious ones. When a refused command
-      #|is genuinely what the task needs, two answers are legitimate: reach for the
-      #|MoonBit replacement, or — when no replacement is faithful and the
-      #|refused program IS the task — retry that one snippet with escalated=true and
-      #|let the user decide. Reconstructing the refused command out of allowed parts
-      #|without saying so is the answer that is not.
+      #|For other commands, use a MoonBit equivalent when it fulfills the user's request.
+      #|If the task requires the command itself, set escalated=true for that call.
+      #|Approval covers one snippet and lifts its default mbtx policy. Host restrictions still apply.
+      #|Keep the snippet scoped to the requested operation. If approval is denied, respect the decision.
+    if approval_guidance is Some(guidance) {
+      sb <+ "\n\{guidance}"
+    }
   } else {
     sb <+
       #|Anything else is REFUSED, including the obvious ones; if a refused command is
@@ -1800,11 +1806,11 @@ fn description(
         #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
         #|  Environment. Use the actual scratch path for cross-call files, binary
         #|  data, and command output. Temporary files must be consumed before the
-        #|  execution ends. Prefer `edit`/`multi_edit`, `write`, and `remove` for
-        #|  MoonBit source files, manifests, and deletions so changes stay
-        #|  line-anchored, syntax-checked, and reviewable; commands such as `moon fmt`
-        #|  and `git checkout` run normally. Writing outside these roots is refused by
-        #|  policy — not a filesystem fault to debug or route around.
+        #|  execution ends. Prefer `edit`/`multi_edit` and `write` for MoonBit
+        #|  source files and manifests so changes stay line-anchored, syntax-checked,
+        #|  and reviewable; commands such as `moon fmt` and `git checkout` run
+        #|  normally. Writing outside these roots is refused by policy — not a
+        #|  filesystem fault to debug or route around.
     Denied =>
       sb <+
         #|- Direct filesystem IO READS anywhere and WRITES only its own `@fs.tmpdir()`
@@ -1825,22 +1831,6 @@ fn description(
     #|- For independent commands or probes, emit SEVERAL `mbtx` calls in the SAME
     #|  assistant turn — they run and come back together, saving a model round-trip
     #|  each.
-  // The escalation paragraph goes BEFORE the execution-time one so it sits
-  // next to the refusal rules it qualifies.
-  if escalation {
-    sb <+ "\n\n"
-    sb <+
-      #|## When the allowlist genuinely is not enough
-      #|
-      #|Set escalated=true to ask the user to run one snippet with NO policy: any
-      #|program, and writes anywhere. The call then BLOCKS until a person answers, so
-      #|it costs their attention — spend it only when the allowed programs cannot do
-      #|the job, never as a first attempt or to skip reading a refusal. A refusal is
-      #|final for the task; a withdrawn request decided nothing and ran nothing. Either way
-      #|the snippet did not run, and the reply says which happened. The user sees this
-      #|program and decides on it, so write it to be read: no extra reach beyond what
-      #|the task needs, and the reason evident in the code itself.
-  }
   // The staged-execution paragraph is shared by both execution-time variants:
   // the build/run split and its failure labels hold with or without a job
   // runtime; only what happens to a long RUN differs.

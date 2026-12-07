@@ -140,6 +140,41 @@ pub async fn read_moonide_source(
 }
 
 ///|
+/// Return the same validator stored by a file read, without its body.
+pub async fn file_signature(
+  token : String,
+  session : String,
+  path : String,
+  cached? : String,
+) -> @protocol.FileSignature {
+  let headers : Map[@http.CaseInsensitiveString, String] = {
+    "Authorization": "Bearer " + token,
+  }
+  if cached is Some(sig) {
+    headers["If-None-Match"] = sig
+  }
+  let (response, _) = @http.request(
+    cloud_origin + file_content_path(session, path, true),
+    Head,
+    headers,
+    "",
+  ) catch {
+    _ => raise RequestError(Unreachable)
+  }
+  if response.code == 304 && cached is Some(sig) {
+    return Present(sig)
+  }
+  if response.code == 404 {
+    return Missing
+  }
+  check_status(response.code)
+  guard response.headers.get("ETag") is Some(sig) else {
+    raise RequestError(Malformed)
+  }
+  Present(sig)
+}
+
+///|
 /// Validate the complete representation without downloading its body. A
 /// changed file must still be read through the default preview size limit.
 pub async fn file_unchanged(
@@ -148,19 +183,11 @@ pub async fn file_unchanged(
   path : String,
   etag : String,
 ) -> Bool {
-  let (response, _) = @http.request(
-    cloud_origin + file_content_path(session, path, true),
-    Head,
-    { "Authorization": "Bearer " + token, "If-None-Match": etag },
-    "",
-  ) catch {
-    _ => raise RequestError(Unreachable)
+  match file_signature(token, session, path, cached=etag) {
+    Present(sig) => sig == etag
+    Missing => raise RequestError(Http(404))
+    Failed(_) => raise RequestError(Malformed)
   }
-  if response.code == 304 {
-    return true
-  }
-  check_status(response.code)
-  false
 }
 
 ///|

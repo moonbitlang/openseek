@@ -43,7 +43,7 @@ let workspace_registry_lock : @async.Mutex = Mutex()
 /// The registry file: `<global session root>/workspaces.json`. That root
 /// holds no conversations of its own — every durable record lives in the
 /// store of the workspace this file registers.
-fn workspaces_file() -> @pathx.Absolute? {
+fn workspaces_file() -> @pathx.Absolute? raise WorkspaceError {
   global_store_root().map(root => root.join(WorkspacesFile))
 }
 
@@ -364,7 +364,12 @@ pub fn expanded_path(path : String) -> @pathx.Absolute raise WorkspaceError {
   }
   // `resolve` establishes the absolute-path guarantee; normalization keeps
   // that classification while cleaning the final workspace spelling.
-  expanded.resolve().normalize()
+  expanded.resolve().normalize() catch {
+    CurrentDirectoryUnavailable =>
+      raise WorkspaceError(
+        "could not resolve workspace path: current directory is unavailable",
+      )
+  }
 }
 
 ///|
@@ -452,9 +457,6 @@ async test "workspace identity follows symlinks and survives deletion" {
   assert_eq(linked, canonical)
   assert_eq(vanished.0, missing.to_string())
 }
-
-///|
-pub extend WorkspaceError with Debug::{to_repr}
 
 ///|
 /// Index a host-created task folder for session discovery. This is a plain

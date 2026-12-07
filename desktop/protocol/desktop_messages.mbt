@@ -41,8 +41,8 @@ pub fn Thinking::parse(value : String) -> Thinking? {
 }
 
 ///|
-/// Who answers an OpenSeek engine's permission questions (sandbox escalation,
-/// deletion, writes outside the allowed scope). The host passes it to the
+/// Who answers an OpenSeek engine's permission questions (sandbox escalation
+/// or writes outside the allowed scope). The host passes it to the
 /// engine as `--approval`; an absent request field means `ApprovalAsk`, the
 /// behavior every host had before the field existed.
 #derive(Debug, Eq)
@@ -53,7 +53,7 @@ pub(all) enum OpenSeekApproval {
   /// cannot settle comes to the person as an ordinary question.
   ApprovalReview
   /// Automatically grant each tool permission request.
-  ApprovalYolo
+  ApprovalAlways
 }
 
 ///|
@@ -62,7 +62,7 @@ pub fn OpenSeekApproval::wire(self : OpenSeekApproval) -> String {
   match self {
     ApprovalAsk => "ask"
     ApprovalReview => "review"
-    ApprovalYolo => "yolo"
+    ApprovalAlways => "always"
   }
 }
 
@@ -71,7 +71,7 @@ pub fn OpenSeekApproval::parse(value : String) -> OpenSeekApproval? {
   match value {
     "ask" => Some(ApprovalAsk)
     "review" => Some(ApprovalReview)
-    "yolo" => Some(ApprovalYolo)
+    "always" | "yolo" => Some(ApprovalAlways)
     _ => None
   }
 }
@@ -92,6 +92,9 @@ pub(all) struct StartPayload {
   // Optional keeps older clients compatible; a present value is decoded into
   // the closed protocol type before the command reaches the host operation.
   thinking : Thinking?
+  // Model-native OpenAI OAuth reasoning effort (e.g. "low", "medium", "high",
+  // "xhigh", "max", "ultra"). Omitted for API-key providers.
+  reasoning_effort : String?
   // Who answers the engine's permission questions; absent means ask.
   approval : OpenSeekApproval?
   max_steps : Int32?
@@ -180,6 +183,7 @@ pub(all) struct SessionCommandSettings {
   // A resumed conversation may need a new engine process with these settings.
   model : String?
   thinking : Thinking?
+  reasoning_effort : String?
   // Who answers the engine's permission questions; absent means ask.
   approval : OpenSeekApproval?
   max_steps : Int32?
@@ -372,15 +376,14 @@ pub(all) struct WorktreeListPayload {
 }
 
 ///|
-/// `worktree.create` names the workspace and exactly one conversation owner.
-/// Existing clients send `session`; Codex sends `codex_thread`. Creation is
-/// the binding, and that owner id doubles as the idempotency key for retries.
-/// The host generates the worktree's name and returns it in the reply.
+/// `worktree.create` names the workspace and the OpenSeek conversation session
+/// that owns it. Creation is the binding, and `session` doubles as the
+/// idempotency key for retries. The host generates the worktree's name and
+/// returns it in the reply.
 #derive(Debug, Eq)
 pub(all) struct WorktreeCreatePayload {
   workspace : String
-  session : String?
-  codex_thread : String?
+  session : String
 }
 
 ///|
@@ -390,29 +393,13 @@ pub impl FromJson for WorktreeCreatePayload with fn from_json(json, path) {
   }
   let object = JsonObject::of(fields, path)
   let workspace = object.required_string("workspace")
-  let session = object.optional_string("session")
-  let codex_thread = object.optional_string("codex_thread")
-  // Unknown fields remain forward-compatible, but ownership is deliberately
-  // closed: a worktree is created for one OpenSeek session or one Codex
-  // thread.
-  if (session is Some(_)) == (codex_thread is Some(_)) {
-    raise JsonDecodeError(
-      (path, "expected exactly one of session or codex_thread"),
-    )
-  }
-  { workspace, session, codex_thread, }
+  let session = object.required_string("session")
+  { workspace, session, }
 }
 
 ///|
 pub impl ToJson for WorktreeCreatePayload with fn to_json(self) {
-  let fields : Map[String, Json] = { "workspace": Json(self.workspace) }
-  if self.session is Some(session) {
-    fields["session"] = Json(session)
-  }
-  if self.codex_thread is Some(codex_thread) {
-    fields["codex_thread"] = Json(codex_thread)
-  }
-  Json(fields)
+  { "workspace": Json(self.workspace), "session": Json(self.session) }
 }
 
 ///|
@@ -475,9 +462,8 @@ pub(all) struct GitBranchPayload {
 ///
 /// Address the same working directory as `git.branch` — the pull request is
 /// looked up for whatever branch that directory has checked out, so the two
-/// chips can never describe different branches. Codex-managed worktrees are
-/// commonly detached; `branch_hint` is app-server's creation-time branch and
-/// is accepted only when that local branch still points at the current HEAD.
+/// chips can never describe different branches. When a checkout is detached,
+/// `branch_hint` is accepted only if that local branch still points at HEAD.
 #derive(Debug, Eq)
 pub(all) struct GitPullRequestPayload {
   session : String
@@ -665,12 +651,6 @@ pub(all) struct PatternRepairPayload {
 }
 
 ///|
-pub extend PatternRepairPayload with Debug::{to_repr}
-
-///|
-pub extend PatternRepairPayload with Eq::{equal, not_equal}
-
-///|
 /// One batch of an in-flight semantic search, pushed as a connection
 /// notification so the client can render hits before the final reply arrives.
 /// The reply remains authoritative: `matches` are the Host's partial
@@ -742,24 +722,6 @@ pub(all) struct MaterializeSemanticSelectionPayload {
 #derive(Debug, Eq)
 pub(all) struct StatFilesPayload {
   paths : Array[String]
-}
-
-///|
-/// `fs.watch` points this client connection's watcher at the absolute root in
-/// `path`. Other desktop or remote connections keep their own watchers.
-/// Stopping is its own method, `fs.unwatch`.
-#derive(Debug, Eq)
-pub(all) struct WatchWorkspacePayload {
-  path : String
-  files : Array[String]
-  directories : Array[String]
-  // Keep every non-ignored descendant observable while a workspace-wide file
-  // index is live. Shallow mode remains sufficient for open files and the
-  // explorer's explicitly listed directories.
-  recursive : Bool?
-  // Concrete watcher/failure identity. Clients change it for every desired
-  // configuration so a replaced watcher's delayed failure is stale.
-  generation : String
 }
 
 ///|
@@ -951,198 +913,6 @@ pub impl FromJson for TerminalClosePayload with fn from_json(json, path) {
 ///|
 pub impl ToJson for TerminalClosePayload with fn to_json(self) {
   { "id": self.id }
-}
-
-///|
-/// Request the package dependency graph for one concrete `moon.mod` shown by
-/// the file editor. `root` is the owning conversation checkout and `path` is
-/// relative to it; the Host revalidates both before invoking Moon.
-#derive(Debug, Eq)
-pub(all) struct MoonPackageGraphPayload {
-  session : String
-  root : String
-  path : String
-}
-
-///|
-pub impl FromJson for MoonPackageGraphPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected Moon package-graph payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  {
-    session: object.required_string("session"),
-    root: object.required_string("root"),
-    path: object.required_string("path"),
-  }
-}
-
-///|
-pub impl ToJson for MoonPackageGraphPayload with fn to_json(self) {
-  { "session": self.session, "root": self.root, "path": self.path }
-}
-
-///|
-/// `lsp_open` checks a source in the project named by the explicit `root`.
-/// `path` is workspace-relative or an absolute standard-library resource path.
-/// Workspace files check their module; standard-library files keep project cwd.
-/// The reply carries the file's diagnostics from that run; other files'
-/// changes from the same run — and later runs — arrive as `diagnostics`
-/// events.
-#derive(Debug, Eq)
-pub(all) struct LspOpenPayload {
-  session : String
-  root : String
-  path : String
-}
-
-///|
-pub impl FromJson for LspOpenPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected LSP open payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  let session = object.required_string("session")
-  let root = object.required_string("root")
-  let file_path = object.required_string("path")
-  { session, root, path: file_path, }
-}
-
-///|
-pub impl ToJson for LspOpenPayload with fn to_json(self) {
-  { "session": self.session, "root": self.root, "path": self.path }
-}
-
-///|
-/// `hover` asks for hover at a zero-based `line`/`character` in `path`, which
-/// is workspace-relative or an absolute standard-library resource path. The
-/// explicit `root` remains the owning project context.
-#derive(Debug, Eq)
-pub(all) struct LspHoverPayload {
-  session : String
-  root : String
-  path : String
-  line : Int32
-  character : Int32
-}
-
-///|
-pub impl FromJson for LspHoverPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected LSP hover payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  let session = object.required_string("session")
-  let root = object.required_string("root")
-  let file_path = object.required_string("path")
-  let line = object.required_int("line")
-  let character = object.required_int("character")
-  { session, root, path: file_path, line, character, }
-}
-
-///|
-pub impl ToJson for LspHoverPayload with fn to_json(self) {
-  {
-    "session": self.session,
-    "root": self.root,
-    "path": self.path,
-    "line": self.line,
-    "character": self.character,
-  }
-}
-
-///|
-/// `workspace_symbols` searches the explicit absolute `root` for `query`
-/// (fuzzy-matched by `moon ide workspace-symbols`).
-#derive(Debug, Eq)
-pub(all) struct WorkspaceSymbolsPayload {
-  session : String
-  root : String
-  query : String
-}
-
-///|
-pub impl FromJson for WorkspaceSymbolsPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected workspace-symbol payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  let session = object.required_string("session")
-  let root = object.required_string("root")
-  let query = object.required_string("query")
-  { session, root, query, }
-}
-
-///|
-pub impl ToJson for WorkspaceSymbolsPayload with fn to_json(self) {
-  { "session": self.session, "root": self.root, "query": self.query }
-}
-
-///|
-/// A source position for Moon IDE navigation. `line` and `column` are positive,
-/// one-based numbers which the host passes to `moon ide --loc` unchanged.
-/// `path` is workspace-relative, or an absolute standard-library resource path.
-#derive(Debug, Eq)
-pub(all) struct MoonIdeNavigationPayload {
-  session : String
-  root : String
-  path : String
-  line : Int32
-  column : Int32
-}
-
-///|
-pub impl FromJson for MoonIdeNavigationPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected Moon IDE navigation payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  let session = object.required_string("session")
-  let root = object.required_string("root")
-  let file_path = object.required_string("path")
-  let line = object.required_int("line")
-  let column = object.required_int("column")
-  { session, root, path: file_path, line, column, }
-}
-
-///|
-pub impl ToJson for MoonIdeNavigationPayload with fn to_json(self) {
-  {
-    "session": self.session,
-    "root": self.root,
-    "path": self.path,
-    "line": self.line,
-    "column": self.column,
-  }
-}
-
-///|
-/// Request reference CodeLens rows for a workspace or standard-library source.
-/// Unlike navigation, no cursor position is needed: Moon IDE scans the whole
-/// authorized file and returns zero-based LSP ranges for every lens.
-#derive(Debug, Eq)
-pub(all) struct MoonIdeCodeLensPayload {
-  session : String
-  root : String
-  path : String
-}
-
-///|
-pub impl FromJson for MoonIdeCodeLensPayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected Moon IDE CodeLens payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  {
-    session: object.required_string("session"),
-    root: object.required_string("root"),
-    path: object.required_string("path"),
-  }
-}
-
-///|
-pub impl ToJson for MoonIdeCodeLensPayload with fn to_json(self) {
-  { "session": self.session, "root": self.root, "path": self.path }
 }
 
 ///|
@@ -1754,7 +1524,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 19
+pub const HostProtocolRevision : Int32 = 24
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads
@@ -1841,14 +1611,6 @@ pub(all) struct DiagnosticsPayload {
 }
 
 ///|
-#derive(Debug, Eq, FromJson(fields(kind_(rename="kind"))), ToJson(fields(kind_(rename="kind"))))
-pub(all) struct FsEventPayload {
-  kind_ : String
-  path : String
-  old_path : String?
-}
-
-///|
 #derive(Debug, Eq)
 pub(all) struct FsChangedPayload {
   root : String
@@ -1909,1087 +1671,247 @@ pub impl ToJson for TerminalExitPayload with fn to_json(self) {
 }
 
 ///|
-pub extend AgentErrorPayload with Debug::{to_repr}
-
-///|
-pub extend AgentErrorPayload with FromJson::{from_json}
-
-///|
-pub extend AgentErrorPayload with Eq::{equal, not_equal}
-
-///|
 pub extend AgentErrorPayload with ToJson::{to_json}
-
-///|
-pub extend AgentEventPayload with Debug::{to_repr}
-
-///|
-pub extend AgentEventPayload with FromJson::{from_json}
-
-///|
-pub extend AgentEventPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend AgentEventPayload with ToJson::{to_json}
 
 ///|
-pub extend AppInfoReply with Debug::{to_repr}
-
-///|
-pub extend AppInfoReply with FromJson::{from_json}
-
-///|
-pub extend AppInfoReply with Eq::{equal, not_equal}
-
-///|
 pub extend AppInfoReply with ToJson::{to_json}
-
-///|
-pub extend ApprovalPayload with Debug::{to_repr}
-
-///|
-pub extend ApprovalPayload with FromJson::{from_json}
-
-///|
-pub extend ApprovalPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend ApprovalPayload with ToJson::{to_json}
 
 ///|
-pub extend ArchivedSessionPayload with Debug::{to_repr}
-
-///|
-pub extend ArchivedSessionPayload with FromJson::{from_json}
-
-///|
-pub extend ArchivedSessionPayload with Eq::{equal, not_equal}
-
-///|
 pub extend ArchivedSessionPayload with ToJson::{to_json}
-
-///|
-pub extend AuthDevicePayload with Debug::{to_repr}
-
-///|
-pub extend AuthDevicePayload with FromJson::{from_json}
-
-///|
-pub extend AuthDevicePayload with Eq::{equal, not_equal}
 
 ///|
 pub extend AuthDevicePayload with ToJson::{to_json}
 
 ///|
-pub extend AuthStatusPayload with Debug::{to_repr}
-
-///|
-pub extend AuthStatusPayload with FromJson::{from_json}
-
-///|
-pub extend AuthStatusPayload with Eq::{equal, not_equal}
-
-///|
 pub extend AuthStatusPayload with ToJson::{to_json}
-
-///|
-pub extend AuthUserPayload with Debug::{to_repr}
-
-///|
-pub extend AuthUserPayload with FromJson::{from_json}
-
-///|
-pub extend AuthUserPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend AuthUserPayload with ToJson::{to_json}
 
 ///|
-pub extend BrowseDirectoryPayload with Debug::{to_repr}
-
-///|
-pub extend BrowseDirectoryPayload with FromJson::{from_json}
-
-///|
-pub extend BrowseDirectoryPayload with Eq::{equal, not_equal}
-
-///|
 pub extend BrowseDirectoryPayload with ToJson::{to_json}
-
-///|
-pub extend BrowserBoundsPayload with Debug::{to_repr}
-
-///|
-pub extend BrowserBoundsPayload with FromJson::{from_json}
-
-///|
-pub extend BrowserBoundsPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend BrowserBoundsPayload with ToJson::{to_json}
 
 ///|
-pub extend BrowserIdPayload with Debug::{to_repr}
-
-///|
-pub extend BrowserIdPayload with FromJson::{from_json}
-
-///|
-pub extend BrowserIdPayload with Eq::{equal, not_equal}
-
-///|
 pub extend BrowserIdPayload with ToJson::{to_json}
-
-///|
-pub extend BrowserOpenPayload with Debug::{to_repr}
-
-///|
-pub extend BrowserOpenPayload with FromJson::{from_json}
-
-///|
-pub extend BrowserOpenPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend BrowserOpenPayload with ToJson::{to_json}
 
 ///|
-pub extend BrowserVisiblePayload with Debug::{to_repr}
-
-///|
-pub extend BrowserVisiblePayload with FromJson::{from_json}
-
-///|
-pub extend BrowserVisiblePayload with Eq::{equal, not_equal}
-
-///|
 pub extend BrowserVisiblePayload with ToJson::{to_json}
-
-///|
-pub extend CancelPayload with Debug::{to_repr}
-
-///|
-pub extend CancelPayload with FromJson::{from_json}
-
-///|
-pub extend CancelPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend CancelPayload with ToJson::{to_json}
 
 ///|
-pub extend CancelSearchFilesPayload with Debug::{to_repr}
-
-///|
-pub extend CancelSearchFilesPayload with FromJson::{from_json}
-
-///|
-pub extend CancelSearchFilesPayload with Eq::{equal, not_equal}
-
-///|
 pub extend CancelSearchFilesPayload with ToJson::{to_json}
-
-///|
-pub extend CancelSearchTextPayload with Debug::{to_repr}
-
-///|
-pub extend CancelSearchTextPayload with FromJson::{from_json}
-
-///|
-pub extend CancelSearchTextPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend CancelSearchTextPayload with ToJson::{to_json}
 
 ///|
-pub extend ClearFileSearchCachePayload with Debug::{to_repr}
-
-///|
-pub extend ClearFileSearchCachePayload with FromJson::{from_json}
-
-///|
-pub extend ClearFileSearchCachePayload with Eq::{equal, not_equal}
-
-///|
 pub extend ClearFileSearchCachePayload with ToJson::{to_json}
-
-///|
-pub extend SessionCommandSettings with Debug::{to_repr}
-
-///|
-pub extend SessionCommandSettings with FromJson::{from_json}
-
-///|
-pub extend SessionCommandSettings with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionCommandSettings with ToJson::{to_json}
 
 ///|
-pub extend ConnectedPayload with Debug::{to_repr}
-
-///|
-pub extend ConnectedPayload with FromJson::{from_json}
-
-///|
-pub extend ConnectedPayload with Eq::{equal, not_equal}
-
-///|
 pub extend ConnectedPayload with ToJson::{to_json}
-
-///|
-pub extend DiagnosticsPayload with Debug::{to_repr}
-
-///|
-pub extend DiagnosticsPayload with FromJson::{from_json}
-
-///|
-pub extend DiagnosticsPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend DiagnosticsPayload with ToJson::{to_json}
 
 ///|
-pub extend ExternalLinkPayload with Debug::{to_repr}
-
-///|
-pub extend ExternalLinkPayload with FromJson::{from_json}
-
-///|
-pub extend ExternalLinkPayload with Eq::{equal, not_equal}
-
-///|
 pub extend ExternalLinkPayload with ToJson::{to_json}
-
-///|
-pub extend FinishedPayload with Debug::{to_repr}
-
-///|
-pub extend FinishedPayload with FromJson::{from_json}
-
-///|
-pub extend FinishedPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend FinishedPayload with ToJson::{to_json}
 
 ///|
-pub extend FsChangedPayload with Debug::{to_repr}
-
-///|
-pub extend FsChangedPayload with FromJson::{from_json}
-
-///|
-pub extend FsChangedPayload with Eq::{equal, not_equal}
-
-///|
 pub extend FsChangedPayload with ToJson::{to_json}
-
-///|
-pub extend FsEventPayload with Debug::{to_repr}
-
-///|
-pub extend FsEventPayload with FromJson::{from_json}
-
-///|
-pub extend FsEventPayload with Eq::{equal, not_equal}
-
-///|
-pub extend FsEventPayload with ToJson::{to_json}
-
-///|
-pub extend FsWatchFailedPayload with Debug::{to_repr}
-
-///|
-pub extend FsWatchFailedPayload with FromJson::{from_json}
-
-///|
-pub extend FsWatchFailedPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend FsWatchFailedPayload with ToJson::{to_json}
 
 ///|
-pub extend GitBranchPayload with Debug::{to_repr}
-
-///|
-pub extend GitBranchPayload with FromJson::{from_json}
-
-///|
-pub extend GitBranchPayload with Eq::{equal, not_equal}
-
-///|
 pub extend GitBranchPayload with ToJson::{to_json}
-
-///|
-pub extend GitChangesPayload with Debug::{to_repr}
-
-///|
-pub extend GitChangesPayload with FromJson::{from_json}
-
-///|
-pub extend GitChangesPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend GitChangesPayload with ToJson::{to_json}
 
 ///|
-pub extend GitCommitChangesPayload with Debug::{to_repr}
-
-///|
-pub extend GitCommitChangesPayload with FromJson::{from_json}
-
-///|
-pub extend GitCommitChangesPayload with Eq::{equal, not_equal}
-
-///|
 pub extend GitCommitChangesPayload with ToJson::{to_json}
-
-///|
-pub extend GitHistoryPayload with Debug::{to_repr}
-
-///|
-pub extend GitHistoryPayload with FromJson::{from_json}
-
-///|
-pub extend GitHistoryPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend GitHistoryPayload with ToJson::{to_json}
 
 ///|
-pub extend GitOriginalFilePayload with Debug::{to_repr}
-
-///|
-pub extend GitOriginalFilePayload with FromJson::{from_json}
-
-///|
-pub extend GitOriginalFilePayload with Eq::{equal, not_equal}
-
-///|
 pub extend GitOriginalFilePayload with ToJson::{to_json}
-
-///|
-pub extend GitPullRequestPayload with Debug::{to_repr}
-
-///|
-pub extend GitPullRequestPayload with FromJson::{from_json}
-
-///|
-pub extend GitPullRequestPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend GitPullRequestPayload with ToJson::{to_json}
 
 ///|
-pub extend InstallSkillPayload with Debug::{to_repr}
-
-///|
-pub extend InstallSkillPayload with FromJson::{from_json}
-
-///|
-pub extend InstallSkillPayload with Eq::{equal, not_equal}
-
-///|
 pub extend InstallSkillPayload with ToJson::{to_json}
-
-///|
-pub extend KnownRunPayload with Debug::{to_repr}
-
-///|
-pub extend KnownRunPayload with FromJson::{from_json}
-
-///|
-pub extend KnownRunPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend KnownRunPayload with ToJson::{to_json}
 
 ///|
-pub extend LoadSessionPayload with Debug::{to_repr}
-
-///|
-pub extend LoadSessionPayload with FromJson::{from_json}
-
-///|
-pub extend LoadSessionPayload with Eq::{equal, not_equal}
-
-///|
 pub extend LoadSessionPayload with ToJson::{to_json}
-
-///|
-pub extend SessionExportPayload with Debug::{to_repr}
-
-///|
-pub extend SessionExportPayload with FromJson::{from_json}
-
-///|
-pub extend SessionExportPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionExportPayload with ToJson::{to_json}
 
 ///|
-pub extend LspHoverPayload with Debug::{to_repr}
-
-///|
-pub extend LspHoverPayload with FromJson::{from_json}
-
-///|
-pub extend LspHoverPayload with Eq::{equal, not_equal}
-
-///|
-pub extend LspHoverPayload with ToJson::{to_json}
-
-///|
-pub extend LspOpenPayload with Debug::{to_repr}
-
-///|
-pub extend LspOpenPayload with FromJson::{from_json}
-
-///|
-pub extend LspOpenPayload with Eq::{equal, not_equal}
-
-///|
-pub extend LspOpenPayload with ToJson::{to_json}
-
-///|
-pub extend MoonIdeNavigationPayload with Debug::{to_repr}
-
-///|
-pub extend MoonIdeNavigationPayload with FromJson::{from_json}
-
-///|
-pub extend MoonIdeNavigationPayload with Eq::{equal, not_equal}
-
-///|
-pub extend MoonIdeNavigationPayload with ToJson::{to_json}
-
-///|
-pub extend MoonPackageGraphPayload with Debug::{to_repr}
-
-///|
-pub extend MoonPackageGraphPayload with FromJson::{from_json}
-
-///|
-pub extend MoonPackageGraphPayload with Eq::{equal, not_equal}
-
-///|
-pub extend MoonPackageGraphPayload with ToJson::{to_json}
-
-///|
-pub extend MoonIdeCodeLensPayload with Debug::{to_repr}
-
-///|
-pub extend MoonIdeCodeLensPayload with FromJson::{from_json}
-
-///|
-pub extend MoonIdeCodeLensPayload with Eq::{equal, not_equal}
-
-///|
-pub extend MoonIdeCodeLensPayload with ToJson::{to_json}
-
-///|
-pub extend OpenSeekApproval with Debug::{to_repr}
-
-///|
-pub extend OpenSeekApproval with FromJson::{from_json}
-
-///|
-pub extend OpenSeekApproval with Eq::{equal, not_equal}
-
-///|
 pub extend OpenSeekApproval with ToJson::{to_json}
-
-///|
-pub extend Thinking with Debug::{to_repr}
-
-///|
-pub extend Thinking with FromJson::{from_json}
-
-///|
-pub extend Thinking with Eq::{equal, not_equal}
 
 ///|
 pub extend Thinking with ToJson::{to_json}
 
 ///|
-pub extend OpenPathPayload with Debug::{to_repr}
-
-///|
-pub extend OpenPathPayload with FromJson::{from_json}
-
-///|
-pub extend OpenPathPayload with Eq::{equal, not_equal}
-
-///|
 pub extend OpenPathPayload with ToJson::{to_json}
-
-///|
-pub extend ReadDirPayload with Debug::{to_repr}
-
-///|
-pub extend ReadDirPayload with FromJson::{from_json}
-
-///|
-pub extend ReadDirPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend ReadDirPayload with ToJson::{to_json}
 
 ///|
-pub extend ReadFilePayload with Debug::{to_repr}
-
-///|
-pub extend ReadFilePayload with FromJson::{from_json}
-
-///|
-pub extend ReadFilePayload with Eq::{equal, not_equal}
-
-///|
 pub extend ReadFilePayload with ToJson::{to_json}
-
-///|
-pub extend SemanticSelectionMatch with Debug::{to_repr}
-
-///|
-pub extend SemanticSelectionMatch with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticSelectionMatch with FromJson::{from_json}
 
 ///|
 pub extend SemanticSelectionMatch with ToJson::{to_json}
 
 ///|
-pub extend MaterializeSemanticSelectionPayload with Debug::{to_repr}
-
-///|
-pub extend MaterializeSemanticSelectionPayload with Eq::{equal, not_equal}
-
-///|
-pub extend MaterializeSemanticSelectionPayload with FromJson::{from_json}
-
-///|
 pub extend MaterializeSemanticSelectionPayload with ToJson::{to_json}
-
-///|
-pub extend RunsPayload with Debug::{to_repr}
-
-///|
-pub extend RunsPayload with FromJson::{from_json}
-
-///|
-pub extend RunsPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend RunsPayload with ToJson::{to_json}
 
 ///|
-pub extend SearchFilesPayload with Debug::{to_repr}
-
-///|
-pub extend SearchFilesPayload with FromJson::{from_json}
-
-///|
-pub extend SearchFilesPayload with Eq::{equal, not_equal}
-
-///|
 pub extend SearchFilesPayload with ToJson::{to_json}
-
-///|
-pub extend SearchTextPayload with Debug::{to_repr}
-
-///|
-pub extend SearchTextPayload with FromJson::{from_json}
-
-///|
-pub extend SearchTextPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend SearchTextPayload with ToJson::{to_json}
 
 ///|
-pub extend SessionChangedPayload with Debug::{to_repr}
-
-///|
-pub extend SessionChangedPayload with FromJson::{from_json}
-
-///|
-pub extend SessionChangedPayload with Eq::{equal, not_equal}
-
-///|
 pub extend SessionChangedPayload with ToJson::{to_json}
-
-///|
-pub extend SessionCommitPayload with Debug::{to_repr}
-
-///|
-pub extend SessionCommitPayload with FromJson::{from_json}
-
-///|
-pub extend SessionCommitPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionCommitPayload with ToJson::{to_json}
 
 ///|
-pub extend SessionDeleteCheckPayload with Debug::{to_repr}
-
-///|
-pub extend SessionDeleteCheckPayload with FromJson::{from_json}
-
-///|
-pub extend SessionDeleteCheckPayload with Eq::{equal, not_equal}
-
-///|
 pub extend SessionDeleteCheckPayload with ToJson::{to_json}
-
-///|
-pub extend SessionDeletePayload with Debug::{to_repr}
-
-///|
-pub extend SessionDeletePayload with FromJson::{from_json}
-
-///|
-pub extend SessionDeletePayload with Eq::{equal, not_equal}
 
 ///|
 pub extend SessionDeletePayload with ToJson::{to_json}
 
 ///|
-pub extend SessionPayload with Debug::{to_repr}
-
-///|
-pub extend SessionPayload with FromJson::{from_json}
-
-///|
-pub extend SessionPayload with Eq::{equal, not_equal}
-
-///|
 pub extend SessionPayload with ToJson::{to_json}
-
-///|
-pub extend SettingsSetPayload with Debug::{to_repr}
-
-///|
-pub extend SettingsSetPayload with FromJson::{from_json}
-
-///|
-pub extend SettingsSetPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend SettingsSetPayload with ToJson::{to_json}
 
 ///|
-pub extend SettingsStatusPayload with Debug::{to_repr}
-
-///|
-pub extend SettingsStatusPayload with FromJson::{from_json}
-
-///|
-pub extend SettingsStatusPayload with Eq::{equal, not_equal}
-
-///|
 pub extend SettingsStatusPayload with ToJson::{to_json}
-
-///|
-pub extend StartPayload with Debug::{to_repr}
-
-///|
-pub extend StartPayload with FromJson::{from_json}
-
-///|
-pub extend StartPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend StartPayload with ToJson::{to_json}
 
 ///|
-pub extend StartedPayload with Debug::{to_repr}
-
-///|
-pub extend StartedPayload with FromJson::{from_json}
-
-///|
-pub extend StartedPayload with Eq::{equal, not_equal}
-
-///|
 pub extend StartedPayload with ToJson::{to_json}
-
-///|
-pub extend StatFilesPayload with Debug::{to_repr}
-
-///|
-pub extend StatFilesPayload with FromJson::{from_json}
-
-///|
-pub extend StatFilesPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend StatFilesPayload with ToJson::{to_json}
 
 ///|
-pub extend SteerPayload with Debug::{to_repr}
-
-///|
-pub extend SteerPayload with FromJson::{from_json}
-
-///|
-pub extend SteerPayload with Eq::{equal, not_equal}
-
-///|
 pub extend SteerPayload with ToJson::{to_json}
-
-///|
-pub extend QueuePayload with Debug::{to_repr}
-
-///|
-pub extend QueuePayload with FromJson::{from_json}
-
-///|
-pub extend QueuePayload with Eq::{equal, not_equal}
 
 ///|
 pub extend QueuePayload with ToJson::{to_json}
 
 ///|
-pub extend QueueAction with Debug::{to_repr}
-
-///|
-pub extend QueueAction with Eq::{equal, not_equal}
-
-///|
-pub extend SubrunProgressPayload with Debug::{to_repr}
-
-///|
-pub extend SubrunProgressPayload with FromJson::{from_json}
-
-///|
-pub extend SubrunProgressPayload with Eq::{equal, not_equal}
-
-///|
 pub extend SubrunProgressPayload with ToJson::{to_json}
-
-///|
-pub extend WorkflowEntryPayload with Debug::{to_repr}
-
-///|
-pub extend WorkflowEntryPayload with FromJson::{from_json}
-
-///|
-pub extend WorkflowEntryPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend WorkflowEntryPayload with ToJson::{to_json}
 
 ///|
-pub extend TerminalAckPayload with Debug::{to_repr}
-
-///|
-pub extend TerminalAckPayload with FromJson::{from_json}
-
-///|
-pub extend TerminalAckPayload with Eq::{equal, not_equal}
-
-///|
 pub extend TerminalAckPayload with ToJson::{to_json}
-
-///|
-pub extend TerminalClosePayload with Debug::{to_repr}
-
-///|
-pub extend TerminalClosePayload with FromJson::{from_json}
-
-///|
-pub extend TerminalClosePayload with Eq::{equal, not_equal}
 
 ///|
 pub extend TerminalClosePayload with ToJson::{to_json}
 
 ///|
-pub extend TerminalExitPayload with Debug::{to_repr}
-
-///|
-pub extend TerminalExitPayload with FromJson::{from_json}
-
-///|
-pub extend TerminalExitPayload with Eq::{equal, not_equal}
-
-///|
 pub extend TerminalExitPayload with ToJson::{to_json}
-
-///|
-pub extend TerminalInputPayload with Debug::{to_repr}
-
-///|
-pub extend TerminalInputPayload with FromJson::{from_json}
-
-///|
-pub extend TerminalInputPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend TerminalInputPayload with ToJson::{to_json}
 
 ///|
-pub extend TerminalOpenPayload with Debug::{to_repr}
-
-///|
-pub extend TerminalOpenPayload with FromJson::{from_json}
-
-///|
-pub extend TerminalOpenPayload with Eq::{equal, not_equal}
-
-///|
 pub extend TerminalOpenPayload with ToJson::{to_json}
-
-///|
-pub extend TerminalOutputPayload with Debug::{to_repr}
-
-///|
-pub extend TerminalOutputPayload with FromJson::{from_json}
-
-///|
-pub extend TerminalOutputPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend TerminalOutputPayload with ToJson::{to_json}
 
 ///|
-pub extend TerminalResizePayload with Debug::{to_repr}
-
-///|
-pub extend TerminalResizePayload with FromJson::{from_json}
-
-///|
-pub extend TerminalResizePayload with Eq::{equal, not_equal}
-
-///|
 pub extend TerminalResizePayload with ToJson::{to_json}
-
-///|
-pub extend UninstallSkillPayload with Debug::{to_repr}
-
-///|
-pub extend UninstallSkillPayload with FromJson::{from_json}
-
-///|
-pub extend UninstallSkillPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend UninstallSkillPayload with ToJson::{to_json}
 
 ///|
-pub extend UpdateDownloadFailedPayload with Debug::{to_repr}
-
-///|
-pub extend UpdateDownloadFailedPayload with FromJson::{from_json}
-
-///|
-pub extend UpdateDownloadFailedPayload with Eq::{equal, not_equal}
-
-///|
 pub extend UpdateDownloadFailedPayload with ToJson::{to_json}
-
-///|
-pub extend UpdateDownloadProgressPayload with Debug::{to_repr}
-
-///|
-pub extend UpdateDownloadProgressPayload with FromJson::{from_json}
-
-///|
-pub extend UpdateDownloadProgressPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend UpdateDownloadProgressPayload with ToJson::{to_json}
 
 ///|
-pub extend UpdateDownloadedPayload with Debug::{to_repr}
-
-///|
-pub extend UpdateDownloadedPayload with FromJson::{from_json}
-
-///|
-pub extend UpdateDownloadedPayload with Eq::{equal, not_equal}
-
-///|
 pub extend UpdateDownloadedPayload with ToJson::{to_json}
-
-///|
-pub extend WatchWorkspacePayload with Debug::{to_repr}
-
-///|
-pub extend WatchWorkspacePayload with FromJson::{from_json}
-
-///|
-pub extend WatchWorkspacePayload with Eq::{equal, not_equal}
-
-///|
-pub extend WatchWorkspacePayload with ToJson::{to_json}
-
-///|
-pub extend WorkspacePayload with Debug::{to_repr}
-
-///|
-pub extend WorkspacePayload with FromJson::{from_json}
-
-///|
-pub extend WorkspacePayload with Eq::{equal, not_equal}
 
 ///|
 pub extend WorkspacePayload with ToJson::{to_json}
 
 ///|
-pub extend WorkspaceSettingsGetPayload with Debug::{to_repr}
-
-///|
-pub extend WorkspaceSettingsGetPayload with FromJson::{from_json}
-
-///|
-pub extend WorkspaceSettingsGetPayload with Eq::{equal, not_equal}
-
-///|
 pub extend WorkspaceSettingsGetPayload with ToJson::{to_json}
-
-///|
-pub extend WorkspaceSettingsPayload with Debug::{to_repr}
-
-///|
-pub extend WorkspaceSettingsPayload with FromJson::{from_json}
-
-///|
-pub extend WorkspaceSettingsPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend WorkspaceSettingsPayload with ToJson::{to_json}
 
 ///|
-pub extend WorkspaceSettingsSetPayload with Debug::{to_repr}
-
-///|
-pub extend WorkspaceSettingsSetPayload with FromJson::{from_json}
-
-///|
-pub extend WorkspaceSettingsSetPayload with Eq::{equal, not_equal}
-
-///|
 pub extend WorkspaceSettingsSetPayload with ToJson::{to_json}
-
-///|
-pub extend WorkspaceSymbolsPayload with Debug::{to_repr}
-
-///|
-pub extend WorkspaceSymbolsPayload with FromJson::{from_json}
-
-///|
-pub extend WorkspaceSymbolsPayload with Eq::{equal, not_equal}
-
-///|
-pub extend WorkspaceSymbolsPayload with ToJson::{to_json}
-
-///|
-pub extend WorkspacesChangedPayload with Debug::{to_repr}
-
-///|
-pub extend WorkspacesChangedPayload with FromJson::{from_json}
-
-///|
-pub extend WorkspacesChangedPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend WorkspacesChangedPayload with ToJson::{to_json}
 
 ///|
-pub extend WorktreeChangedPayload with Debug::{to_repr}
-
-///|
-pub extend WorktreeChangedPayload with FromJson::{from_json}
-
-///|
-pub extend WorktreeChangedPayload with Eq::{equal, not_equal}
-
-///|
 pub extend WorktreeChangedPayload with ToJson::{to_json}
-
-///|
-pub extend WorktreeCreatePayload with Debug::{to_repr}
-
-///|
-pub extend WorktreeCreatePayload with FromJson::{from_json}
-
-///|
-pub extend WorktreeCreatePayload with Eq::{equal, not_equal}
 
 ///|
 pub extend WorktreeCreatePayload with ToJson::{to_json}
 
 ///|
-pub extend WorktreeListPayload with Debug::{to_repr}
-
-///|
-pub extend WorktreeListPayload with FromJson::{from_json}
-
-///|
-pub extend WorktreeListPayload with Eq::{equal, not_equal}
-
-///|
 pub extend WorktreeListPayload with ToJson::{to_json}
-
-///|
-pub extend WorktreeRemovePayload with Debug::{to_repr}
-
-///|
-pub extend WorktreeRemovePayload with FromJson::{from_json}
-
-///|
-pub extend WorktreeRemovePayload with Eq::{equal, not_equal}
 
 ///|
 pub extend WorktreeRemovePayload with ToJson::{to_json}
 
 ///|
-pub extend BrowserThemePayload with Debug::{to_repr}
-
-///|
-pub extend BrowserThemePayload with FromJson::{from_json}
-
-///|
-pub extend BrowserThemePayload with Eq::{equal, not_equal}
-
-///|
 pub extend BrowserThemePayload with ToJson::{to_json}
-
-///|
-pub extend CancelSearchSemanticPayload with Debug::{to_repr}
-
-///|
-pub extend CancelSearchSemanticPayload with FromJson::{from_json}
-
-///|
-pub extend CancelSearchSemanticPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend CancelSearchSemanticPayload with ToJson::{to_json}
 
 ///|
-pub extend CreateDirectoryPayload with Debug::{to_repr}
-
-///|
-pub extend CreateDirectoryPayload with FromJson::{from_json}
-
-///|
-pub extend CreateDirectoryPayload with Eq::{equal, not_equal}
-
-///|
 pub extend CreateDirectoryPayload with ToJson::{to_json}
-
-///|
-pub extend SearchSemanticPayload with Debug::{to_repr}
-
-///|
-pub extend SearchSemanticPayload with FromJson::{from_json}
-
-///|
-pub extend SearchSemanticPayload with Eq::{equal, not_equal}
 
 ///|
 pub extend SearchSemanticPayload with ToJson::{to_json}
@@ -3641,47 +2563,6 @@ pub impl FromJson for StatFilesPayload with fn from_json(json, path) {
 ///|
 pub impl ToJson for StatFilesPayload with fn to_json(self) {
   { "paths": Json(self.paths) }
-}
-
-///|
-pub impl FromJson for WatchWorkspacePayload with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "WatchWorkspacePayload")
-  {
-    path: @json.from_json(
-      object.required_json("path"),
-      path=path.add_key("path"),
-    ),
-    files: @json.from_json(
-      object.required_json("files"),
-      path=path.add_key("files"),
-    ),
-    directories: @json.from_json(
-      object.required_json("directories"),
-      path=path.add_key("directories"),
-    ),
-    recursive: match object.optional_json("recursive") {
-      None => None
-      Some(value) =>
-        Some(@json.from_json(value, path=path.add_key("recursive")))
-    },
-    generation: @json.from_json(
-      object.required_json("generation"),
-      path=path.add_key("generation"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for WatchWorkspacePayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["path"] = Json(self.path)
-  fields["files"] = Json(self.files)
-  fields["directories"] = Json(self.directories)
-  if self.recursive is Some(value) {
-    fields["recursive"] = Json(value)
-  }
-  fields["generation"] = Json(self.generation)
-  Json(fields)
 }
 
 ///|
@@ -4448,25 +3329,7 @@ pub impl ToJson for FsWatchFailedPayload with fn to_json(self) {
 }
 
 ///|
-pub extend ProviderPatch with Debug::{to_repr}
-
-///|
-pub extend ProviderPatch with Eq::{equal, not_equal}
-
-///|
-pub extend ProviderPatch with FromJson::{from_json}
-
-///|
 pub extend ProviderPatch with ToJson::{to_json}
-
-///|
-pub extend ProviderStatus with Debug::{to_repr}
-
-///|
-pub extend ProviderStatus with Eq::{equal, not_equal}
-
-///|
-pub extend ProviderStatus with FromJson::{from_json}
 
 ///|
 pub extend ProviderStatus with ToJson::{to_json}

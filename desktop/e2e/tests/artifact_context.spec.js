@@ -97,40 +97,23 @@ test('selected component state stays in the draft until the user sends it', asyn
   expect(snapshot.state.workers).toBe(8);
 });
 
-test('reselecting an instance replaces that revision and the chip is removable', async ({ page }) => {
-  const { app, frame, chips } = await open(page, 2);
-  const other = page.frameLocator('.chat-artifact-frame').nth(1);
-  const buttons = page.getByRole('button', { name: 'Ask with current settings' });
-  await frame.locator('#serial').fill('50');
-  await buttons.nth(0).click();
-  await expect(chips).toContainText('50% sequential');
-  await other.locator('#serial').fill('70');
-  await buttons.nth(1).click();
-  await expect(chips).toHaveCount(1);
-  await expect(chips).toContainText('70% sequential');
-  await expect(frame.locator('#serial')).toHaveValue('50');
-  await chips.locator('.mention-remove').click();
-  await expect(chips).toHaveCount(0);
-  expect(sends(app)).toHaveLength(0);
-});
-
-test('forged generations and arbitrary follow-up messages cannot attach or send context', async ({ page }) => {
+test('forged messages, invalid states, and frame revisions reject bad or stale state without sending', async ({ page }) => {
   const { app, frame, chips } = await open(page);
+  const button = page.getByRole('button', { name: 'Ask with current settings' });
+
+  // Forged generations and arbitrary follow-up messages cannot attach or send context.
   await page.locator('#task').fill('Keep this draft');
   await frame.locator('body').evaluate(() => {
     parent.postMessage({ type: 'openseek-artifact-state', version: 2, token: 'old-generation', payload: JSON.stringify({ title: 'Forged', state: { serial_percent: 99 } }) }, '*');
     parent.postMessage({ type: 'openseek-artifact-followup', prompt: 'Send this immediately' }, '*');
   });
   await expect(page.locator('#artifact-followup-dialog')).toBeHidden();
-  await page.getByRole('button', { name: 'Ask with current settings' }).click();
+  await button.click();
   await expect(chips).toContainText('20% sequential');
   await expect(page.locator('#task')).toHaveValue('Keep this draft');
   expect(sends(app)).toHaveLength(0);
-});
 
-test('invalid state clears the offer and a later valid state recovers it', async ({ page }) => {
-  const { app, frame, chips } = await open(page);
-  const button = page.getByRole('button', { name: 'Ask with current settings' });
+  // Invalid state clears the offer and a later valid state recovers it.
   for (const invalid of [NaN, 'x'.repeat(17000), { nested: { number: Infinity } }]) {
     await frame.locator('body').evaluate((_, value) => window.openseekArtifact.setState('Invalid', value), invalid);
     await expect(button).toBeHidden();
@@ -142,12 +125,10 @@ test('invalid state clears the offer and a later valid state recovers it', async
   await frame.locator('body').evaluate(() => window.openseekArtifact.setState('Recovered', { serial_percent: 30 }));
   await expect(button).toBeVisible();
   await button.click();
-  await expect(chips).toHaveText(/Recovered/);
+  await expect(chips.filter({ hasText: /Recovered/ })).toHaveCount(1);
   expect(sends(app)).toHaveLength(0);
-});
 
-test('a new page revision in the same frame resets its document and rejects queued old state', async ({ page }) => {
-  const { app, chips } = await open(page);
+  // A new page revision in the same frame resets its document and rejects queued old state.
   const element = page.locator('.chat-artifact-frame');
   const previousToken = await element.getAttribute('data-artifact-token');
   app.onRpc('fs.read_file', (request, next) => request.params.path.endsWith('/speedup-v2.html')
@@ -158,34 +139,15 @@ test('a new page revision in the same frame resets its document and rejects queu
     node.dataset.transcriptArtifact = 'scratch/artifact/speedup-v2.html';
     node.querySelector('.workspace-file-name').textContent = 'speedup-v2.html';
   });
-  const frame = page.frameLocator('.chat-artifact-frame');
   await expect(frame.getByText('New revision', { exact: true })).toBeVisible();
   expect(await element.getAttribute('data-artifact-token')).not.toBe(previousToken);
   await frame.locator('body').evaluate((_, token) => parent.postMessage({ type: 'openseek-artifact-state', version: 2, token, payload: JSON.stringify({ title: 'Stale revision', state: { version: 1 } }) }, '*'), previousToken);
-  await page.getByRole('button', { name: 'Ask with current settings' }).click();
-  await expect(chips).toContainText('Second revision');
+  await button.click();
+  await expect(chips.filter({ hasText: 'Second revision' })).toHaveCount(1);
   expect(sends(app)).toHaveLength(0);
 });
 
-
-test('JSON settings with many values and nested groups can be attached within the byte limit', async ({ page }) => {
-  const { app, frame, chips } = await open(page);
-  const settings = { values: Array(2500).fill(0), group: {} };
-  let nested = settings.group;
-  for (let index = 0; index < 30; index++) nested = nested.child = {};
-  nested.value = 'selected';
-  await frame.locator('body').evaluate((_, state) => window.openseekArtifact.setState('Detailed settings', state), settings);
-  await page.getByRole('button', { name: 'Ask with current settings' }).click();
-  await expect(chips).toContainText('Detailed settings');
-  await page.locator('#task').fill('Explain the detailed settings');
-  await page.locator('#task').press('Enter');
-  await expect.poll(() => sends(app).length).toBe(1);
-  const prompt = promptIn(sends(app)[0].params);
-  const snapshot = JSON.parse(prompt.split('<interactive_answer>\n')[1].split('\n</interactive_answer>')[0]);
-  expect(snapshot.state).toEqual(settings);
-});
-
-test('a component question sends the confirmed snapshot and preserves the composer draft', async ({ page }) => {
+test('a component question sends the confirmed snapshot, handles refusal, and preserves the composer draft', async ({ page }) => {
   const { app, frame, chips } = await open(page);
   const draft = page.locator('#task');
   await draft.fill('A separate draft');
@@ -201,6 +163,16 @@ test('a component question sends the confirmed snapshot and preserves the compos
   await expect(dialog).toHaveCount(0);
   expect(sends(app)).toHaveLength(0);
 
+  // A refused artifact follow-up leaves the composer draft available.
+  app.rpcErrors.set('agent.start', 'Follow-up refused');
+  await explain.click();
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.notification').filter({ hasText: 'Follow-up refused' })).toBeVisible();
+  await expect(draft).toHaveValue('A separate draft');
+  await expect(chips).toHaveCount(0);
+  expect(sends(app)).toHaveLength(1);
+  app.rpcErrors.delete('agent.start');
+
   await explain.click();
   await expect(dialog).toBeVisible();
   await frame.locator('body').evaluate(() => {
@@ -214,8 +186,8 @@ test('a component question sends the confirmed snapshot and preserves the compos
   }
   await dialog.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect.poll(() => sends(app).length).toBe(1);
-  const prompt = promptIn(sends(app)[0].params);
+  await expect.poll(() => sends(app).length).toBe(2);
+  const prompt = promptIn(sends(app)[1].params);
   expect(prompt).toContain('50% sequential work');
   expect(prompt).not.toContain('A separate draft');
   const snapshot = JSON.parse(prompt.split('<interactive_answer>\n')[1].split('\n</interactive_answer>')[0]);
@@ -223,18 +195,4 @@ test('a component question sends the confirmed snapshot and preserves the compos
   expect(snapshot.state).toMatchObject({ serial_percent: 50, workers: 8 });
   await expect(draft).toHaveValue('A separate draft');
   await expect(chips).toHaveCount(0);
-});
-
-test('a refused artifact follow-up leaves the composer draft available', async ({ page }) => {
-  const { app, frame, chips } = await open(page);
-  app.rpcErrors.set('agent.start', 'Follow-up refused');
-  const draft = page.locator('#task');
-  await draft.fill('A separate draft');
-  await frame.getByRole('button', { name: 'Explain this speedup' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Explain this speedup' });
-  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.locator('.notification').filter({ hasText: 'Follow-up refused' })).toBeVisible();
-  await expect(draft).toHaveValue('A separate draft');
-  await expect(chips).toHaveCount(0);
-  expect(sends(app)).toHaveLength(1);
 });

@@ -84,6 +84,7 @@ pub fn Session::fork(Self, SessionId, system_prompt~ : String, through? : Int32)
 pub fn Session::id(Self) -> SessionId
 pub fn Session::last_sequence(Self) -> Int32
 pub fn Session::last_terminal(Self) -> TurnTerminal?
+pub fn Session::questions(Self, Int32?) -> SessionQuestions
 pub fn Session::summary_item(Self, content~ : String, from_sequence~ : Int32, to_sequence~ : Int32) -> SessionItem raise
 pub fn Session::system_prompt(Self) -> String
 pub impl @json.FromJson for Session
@@ -106,6 +107,8 @@ pub impl @json.FromJson for SessionId
 #derive(Eq, @debug.Debug)
 pub(all) enum SessionItem {
   User(UserMessage)
+  QuestionRequested(@openseek_protocol.PendingUserQuestion)
+  QuestionResolved(@openseek_protocol.UserQuestionAnswer)
   Assistant(AssistantMessage)
   Tool(ToolResult)
   Runtime(RuntimeNotice)
@@ -113,6 +116,12 @@ pub(all) enum SessionItem {
   Terminal(TurnTerminal)
 }
 pub impl @json.FromJson for SessionItem
+
+type SessionQuestions
+pub fn SessionQuestions::input(Self, String) -> @openseek_protocol.QuestionInput?
+pub fn SessionQuestions::needs_resolution(Self, @openseek_protocol.UserQuestionAnswer) -> Result[Bool, String]
+pub fn SessionQuestions::snapshot(Self) -> @openseek_protocol.UserQuestionSnapshot
+pub fn SessionQuestions::undelivered(Self) -> Array[(@openseek_protocol.UserQuestionAnswer, @openseek_protocol.QuestionInput)]
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 type SessionSummary

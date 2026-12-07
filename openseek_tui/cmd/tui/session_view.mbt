@@ -42,6 +42,7 @@ fn session_items(
 ) -> Array[@ui.TranscriptItem] {
   let items : Array[@ui.TranscriptItem] = []
   match item {
+    QuestionRequested(_) | QuestionResolved(_) => ()
     User(message) =>
       match command_text_item(message.content().text()) {
         Some(item) => items.push(item)
@@ -115,7 +116,6 @@ async fn append_session_history(state : State, ui : @ui.Ui) -> Unit {
       return
     }
   }
-  state.session_created = true
   for item in session_transcript_items(session) {
     ui.append_item(item)
   }

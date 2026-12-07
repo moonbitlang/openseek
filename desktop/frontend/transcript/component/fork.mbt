@@ -36,11 +36,11 @@ fn ForkAction::render(
   }
   let tooltip = if self.disabled {
     match locale {
-      SimplifiedChinese => "正在分叉，请稍候"
-      TraditionalChinese => "正在分叉，請稍候"
-      English => "Forking, please wait"
-      Japanese => "分岐を作成中です。しばらくお待ちください"
-      Spanish => "Creando bifurcación, espera un momento"
+      SimplifiedChinese => "正在分叉…"
+      TraditionalChinese => "正在分叉…"
+      English => "Forking…"
+      Japanese => "分岐中…"
+      Spanish => "Bifurcando…"
     }
   } else {
     label
@@ -55,7 +55,7 @@ fn ForkAction::render(
     if self.pending {
       @html.span(class="message-fork-spinner", @icons.icon(@icons.icon_loading))
     } else {
-      @icons.icon(@icons.icon_worktree)
+      @icons.icon(@icons.icon_message_fork)
     },
   )
 }

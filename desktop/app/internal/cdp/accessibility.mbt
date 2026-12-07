@@ -126,18 +126,3 @@ pub async fn Connection::accessibility_tree(self : Connection) -> Array[AxNode] 
     self.request("Accessibility.getFullAXTree", {}, max_bytes=MaxTreeBytes),
   )
 }
-
-///|
-pub extend AxNodeId with Debug::{to_repr}
-
-///|
-pub extend AxNodeId with Eq::{equal, not_equal}
-
-///|
-pub extend AxNodeId with Hash::{hash, hash_combine}
-
-///|
-pub extend AxNode with Debug::{to_repr}
-
-///|
-pub extend AxNode with Eq::{equal, not_equal}

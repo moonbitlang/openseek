@@ -41,6 +41,7 @@ pub(all) struct CloudHistoryCachePage {
 ///|
 pub(all) enum CloudHistoryCacheAction {
   List
+  SaveTitles(Map[String, String])
   Read(session~ : String, view~ : CloudHistoryView)
   Write(
     session~ : String,
@@ -59,7 +60,7 @@ pub(all) struct CloudHistoryCacheRequest {
 ///|
 pub(all) struct CloudHistoryCacheEntry {
   session : String
-  label : String
+  title : String?
 }
 
 ///|
@@ -113,6 +114,13 @@ pub impl ToJson for CloudHistoryCachePage with fn to_json(self) {
 pub impl FromJson for CloudHistoryCacheRequest with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "Cloud history cache request")
   let action = match object.required_string("action") {
+    "save_titles" =>
+      SaveTitles(
+        @json.from_json(
+          object.required_json("titles"),
+          path=path.add_key("titles"),
+        ),
+      )
     "list" => List
     "read" =>
       Read(
@@ -139,6 +147,10 @@ pub impl FromJson for CloudHistoryCacheRequest with fn from_json(json, path) {
 pub impl ToJson for CloudHistoryCacheRequest with fn to_json(self) {
   let fields : Map[String, Json] = { "token": Json(self.token) }
   match self.action {
+    SaveTitles(titles) => {
+      fields["action"] = Json("save_titles")
+      fields["titles"] = Json(titles)
+    }
     List => fields["action"] = Json("list")
     Read(session~, view~) => {
       fields["view"] = Json(view.wire_name())
@@ -164,13 +176,16 @@ pub impl FromJson for CloudHistoryCacheEntry with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "Cloud history cache entry")
   {
     session: object.required_string("session"),
-    label: object.required_string("label"),
+    title: object.optional_string("title"),
   }
 }
 
 ///|
 pub impl ToJson for CloudHistoryCacheEntry with fn to_json(self) {
-  { "session": self.session, "label": self.label }
+  {
+    "session": self.session,
+    "title": self.title.map_or(Json::null(), value => Json(value)),
+  }
 }
 
 ///|
@@ -209,69 +224,13 @@ pub impl ToJson for CloudHistoryCacheReply with fn to_json(self) {
 }
 
 ///|
-pub extend CloudHistoryCachePage with FromJson::{from_json}
-
-///|
 pub extend CloudHistoryCachePage with ToJson::{to_json}
-
-///|
-pub extend CloudHistoryCacheRequest with FromJson::{from_json}
 
 ///|
 pub extend CloudHistoryCacheRequest with ToJson::{to_json}
 
 ///|
-pub extend CloudHistoryCacheEntry with FromJson::{from_json}
-
-///|
 pub extend CloudHistoryCacheEntry with ToJson::{to_json}
 
 ///|
-pub extend CloudHistoryCacheReply with FromJson::{from_json}
-
-///|
 pub extend CloudHistoryCacheReply with ToJson::{to_json}
-
-///|
-pub fn CloudHistoryCachePage::label(
-  page : CloudHistoryCachePage,
-  session : String,
-) -> String {
-  for message in page.messages {
-    guard message is { "kind": "user", .. } else { continue }
-    let text = match message {
-      { "engine_sequence": Number(sequence, ..), .. } if sequence > 0 &&
-        sequence == sequence.to_int().to_double() =>
-        page.session.events
-        .unwrap_or([])
-        .iter()
-        .find_first(event => {
-          event.sequence == sequence.to_int() && event.item is User(_)
-        })
-        .map_or("", event => {
-          match event.item {
-            User(user) => user.content.text()
-            _ => ""
-          }
-        })
-      { "data": { "content": String(text), .. }, .. } => text
-      { "data": { "content": Array(parts), .. }, .. } =>
-        parts
-        .iter()
-        .filter_map(part => {
-          match part {
-            { "type": "text", "text": String(text), .. } => Some(text)
-            _ => None
-          }
-        })
-        .head()
-        .unwrap_or("")
-      _ => ""
-    }
-    if !text.is_blank() {
-      let line = text.trim().to_owned().split("\n").head().unwrap_or("")
-      return String::from_iter(line.iter().take(80))
-    }
-  }
-  session
-}

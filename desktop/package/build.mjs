@@ -133,6 +133,15 @@ const WebArchives = {
   },
 };
 
+const UiFontArchives = [
+  ["google-sans-flex", "5.3.2", "375b7ad901e7d73317ffe6943644aa59b1123d2a45334c4ef6b1fb2acfd39d0b"],
+  ["noto-sans-sc", "5.3.1", "95a11c5bbacd9995d94fc8cf964ee687307aacf20957ca6a4a16077519388163"],
+].map(([name, version, sha]) => {
+  const path = `@fontsource-variable/${name}`;
+  const filename = `${name}-${version}.tgz`;
+  return { name, path, filename, sha, url: `https://registry.npmjs.org/${path}/-/${filename}` };
+});
+
 class Build {
   constructor(command, argv) {
     this.command = command;
@@ -260,7 +269,7 @@ class Build {
     await rm(output, { recursive: true, force: true });
     await mkdir(work, { recursive: true });
     await mkdir(output, { recursive: true });
-    for (const archive of Object.values(WebArchives)) {
+    for (const archive of [...Object.values(WebArchives), ...UiFontArchives]) {
       const cached = join(vendor, "cache", archive.filename);
       await this.download(archive.url, cached, archive.sha);
       const extracted = join(work, archive.path);
@@ -283,18 +292,26 @@ class Build {
     // web() minifies the browser bundle with the same verified binary.
     this.esbuildBinary = esbuildBinary;
 
-    // esbuild remains the authority for CSS imports, URL handling, the xterm
-    // module graph, and the minification of the browser bundle in web(). It is
-    // a verified standalone tool, not an npm install.
+    // Keep package imports out of app.css so dev can load its source directly;
+    // both hosts use this font bundle with Fontsource's weights and Unicode ranges.
+    const uiFontsEntry = join(work, "ui-fonts.css");
+    await writeFile(uiFontsEntry, UiFontArchives.map(({ path }) =>
+      `@import "./${path}/index.css";`).join("\n"));
     for (const [entry, name] of [
+      [uiFontsEntry, "ui-fonts.css"],
       [join(this.desktop, "app.css"), "app.css"],
       [join(this.desktop, "frontend/build/viewer.css"), "viewer.css"],
     ]) {
       await this.commandRun(esbuildBinary, [entry, "--bundle", "--external:*.ttf",
-        "--external:*.woff2", "--loader:.png=dataurl", `--outfile=${join(output, name)}`]);
+        "--loader:.woff2=file", "--asset-names=fonts/ui/[name]-[hash]",
+        "--loader:.png=dataurl", `--outfile=${join(output, name)}`]);
+    }
+    const fontLicenses = join(output, "fonts", "LICENSES");
+    await mkdir(fontLicenses, { recursive: true });
+    for (const { name, path } of UiFontArchives) {
+      await cp(join(work, path, "LICENSE"), join(fontLicenses, `${name}-OFL.txt`));
     }
     const officeFonts = this.officeFontSource();
-    await mkdir(join(output, "fonts", "LICENSES"), { recursive: true });
     for (const name of OfficeFontFiles) {
       await cp(join(officeFonts, name), join(output, "fonts", name));
     }
@@ -303,7 +320,9 @@ class Build {
     }
     await cp(join(this.officeViewerSource(), "public", "licenses"),
       join(output, "licenses/office-viewer"), { recursive: true });
-    await cp(join(this.desktop, "vendor/katex"), join(output, "vendor/katex"), { recursive: true });
+    await mkdir(join(output, "vendor/katex"), { recursive: true });
+    await cp(join(work, "katex/dist/katex.min.css"), join(output, "vendor/katex/katex.min.css"));
+    await cp(join(work, "katex/LICENSE"), join(output, "vendor/katex/LICENSE"));
     const katexFonts = join(work, "katex/dist/fonts");
     await cp(katexFonts, join(output, "vendor/katex/fonts"), {
       recursive: true,
@@ -401,15 +420,15 @@ class Build {
 
   async sharedWeb(output) {
     const generated = join(this.webTarget, "web");
-    for (const name of ["app.css", "viewer.css", "xterm.js", "xterm.css", "relative-time.js", "relative-time.LICENSE", "snapdom.js", "snapdom.LICENSE", "page-thumbnails.js", "page-thumbnails.css"]) {
+    for (const name of ["app.css", "ui-fonts.css", "viewer.css", "xterm.js", "xterm.css", "relative-time.js", "relative-time.LICENSE", "snapdom.js", "snapdom.LICENSE", "page-thumbnails.js", "page-thumbnails.css"]) {
       await cp(join(generated, name), join(output, name));
     }
     await cp(join(this.repo, "editor/viewer/browser/view/codicon/codicon.ttf"), join(output, "codicon.ttf"));
-    const officeFonts = join(generated, "fonts");
-    if (!OfficeFontFiles.every(name => existsSync(join(officeFonts, name)))) {
-      throw new Error(`generated Office font assets are missing under ${officeFonts}`);
+    const fonts = join(generated, "fonts");
+    if (!OfficeFontFiles.every(name => existsSync(join(fonts, name)))) {
+      throw new Error(`generated Office font assets are missing under ${fonts}`);
     }
-    await cp(officeFonts, join(output, "fonts"), { recursive: true });
+    await cp(fonts, join(output, "fonts"), { recursive: true });
     await cp(join(generated, "licenses/office-viewer"), join(output, "licenses/office-viewer"), { recursive: true });
     await cp(join(generated, "pdf-runtime.js"), join(output, "pdf-runtime.js"));
     await cp(join(generated, "vendor/pdfjs"), join(output, "vendor/pdfjs"), { recursive: true });
@@ -422,14 +441,7 @@ class Build {
     const env = this.command === "macos" ? { MACOSX_DEPLOYMENT_TARGET: "12.0" } : {};
     await this.proton(["setup"], env);
     if (this.command === "macos") {
-      // The window host has its own workspace (desktop/app/moon.work), so it
-      // gets its own target directory rather than sharing the engine's.
-      await this.commandRun("moon", ["build", ".", "--target", "native", "--target-dir", join(this.desktop, "target/moonbuild/macos-12.0-app"), ...release], { cwd: this.app, env });
       await this.commandRun("moon", ["build", ".", "--target", "native", "--target-dir", "desktop/target/moonbuild/macos-12.0", ...release], { cwd: this.repo, env });
-      const host = join(this.desktop, `target/moonbuild/macos-12.0-app/native/${profile}/build/openseek_desktop/app/app.exe`);
-      const expected = join(this.app, `_build/native/${profile}/build/openseek_desktop/app/app.exe`);
-      await mkdir(dirname(expected), { recursive: true });
-      await cp(host, expected);
       return join(this.desktop, `target/moonbuild/macos-12.0/native/${profile}/build/moonbitlang/openseek/openseek.exe`);
     }
     // Proton package builds the Windows app with its icon resources below.

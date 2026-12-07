@@ -34,6 +34,7 @@ fn controls_fixture() -> State {
           steers: [],
           compact_queued: false,
           compacting: false,
+          questions: None,
           approval: None,
         }),
       },
@@ -209,6 +210,7 @@ test "Cloud paused queue permits edit and withdrawal but not addition or steerin
       steers: [],
       compact_queued: false,
       compacting: false,
+      questions: None,
       approval: None,
     }),
   }
@@ -319,6 +321,7 @@ test "Cloud HTTP reconciliation settles inputs without replacing SSE state" {
       steers: [],
       compact_queued: false,
       compacting: false,
+      questions: None,
       approval: None,
     },
   }
@@ -714,4 +717,56 @@ test "only a question a live snapshot newly publishes is reported" {
   assert_true(after.published_approval({ ..before, last_seq: None, }) is None)
   let answered = approval_answer(asked, true).conversations["session"]
   assert_true(answered.published_approval(before) is None)
+}
+
+///|
+test "partial or older Cloud control snapshots cannot revive or lose questions" {
+  let conversation = controls_fixture().conversations["session"]
+  let control = {
+    ..conversation.control.unwrap(),
+    status: Running,
+    active_task_id: Some("asking"),
+  }
+  let pending : @protocol.UserQuestionSnapshot = {
+    generation: 4,
+    requests: [
+      {
+        id: "request",
+        session: "session",
+        questions: [{ id: "q", title: "Which?", options: None, }],
+      },
+    ],
+  }
+  let with_question = conversation.control_snapshot(None, {
+    ..control,
+    questions: Some(pending),
+  })
+  assert_true(with_question.questions.awaits_answer("session"))
+  assert_true(
+    with_question.control_snapshot(None, control).questions.awaits_answer(
+      "session",
+    ),
+  )
+  for status in [Stopping, Idle] {
+    let ended = with_question.control_snapshot(None, {
+      ..control,
+      status,
+      questions: Some(pending),
+    })
+    assert_false(ended.questions.awaits_answer("session"))
+  }
+  let other = with_question.control_snapshot(None, {
+    ..control,
+    active_task_id: Some("next"),
+  })
+  assert_false(other.questions.awaits_answer("session"))
+  let answered = with_question.control_snapshot(None, {
+    ..control,
+    questions: Some({ generation: 5, requests: [], }),
+  })
+  assert_false(
+    answered.control_snapshot(None, { ..control, questions: Some(pending), }).questions.awaits_answer(
+      "session",
+    ),
+  )
 }

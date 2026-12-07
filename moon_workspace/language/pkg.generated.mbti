@@ -1,0 +1,55 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moon_workspace/language"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moon_workspace/types",
+}
+
+// Values
+pub async fn lsp_hover(MoonCliState, @types.LspHoverPayload) -> @types.LspHoverReply
+
+pub async fn lsp_open(MoonCliState, @types.LspOpenPayload, publish? : async (DiagnosticsPush) -> Unit) -> @types.LspDiagnosticsReply
+
+pub async fn moon_package_graph(MoonCliState, @types.MoonPackageGraphPayload) -> @types.MoonPackageGraphReply
+
+pub async fn moonide_codelens(MoonCliState, @types.MoonIdeCodeLensPayload) -> @types.MoonIdeCodeLensReply
+
+pub async fn moonide_definition(MoonCliState, @types.MoonIdeNavigationPayload) -> @types.MoonIdeNavigationReply
+
+pub async fn moonide_references(MoonCliState, @types.MoonIdeNavigationPayload) -> @types.MoonIdeNavigationReply
+
+pub async fn workspace_symbols(MoonCliState, @types.WorkspaceSymbolsPayload, timeout_ms? : Int32, accept_path? : async (String) -> Bool) -> @types.WorkspaceSymbolsReply
+
+// Errors
+#derive(@debug.Debug)
+pub suberror LanguageError {
+  InvalidRequest(String)
+  RootNotOwned
+  RootMismatch
+  PathOutsideRoot
+  Unavailable(String)
+  MoonIdeFailed(String)
+}
+
+// Types and methods
+pub struct DiagnosticsPush {
+  root : String
+  path : String
+  diagnostics : Array[@types.LspDiagnostic]
+}
+
+type MoonCliState
+pub fn MoonCliState::MoonCliState(lookup~ : async (String, String) -> @pathx.Absolute?, toolchain~ : async () -> ToolSpawnConfig) -> Self
+pub async fn MoonCliState::forward_diagnostics(Self, async (DiagnosticsPush) -> Unit) -> Unit
+
+pub(all) struct ToolSpawnConfig {
+  command : String
+  env : Map[String, String]?
+  stdlib_root : @pathx.Absolute?
+}
+
+// Type aliases
+
+// Traits

@@ -3,7 +3,7 @@ package "openseek_desktop/backend/internal/workspaces"
 
 import {
   "moonbitlang/core/debug",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/protocol",
 }
 
@@ -16,7 +16,7 @@ pub async fn exclude_from_git(@pathx.Absolute, String) -> Unit
 
 pub fn expanded_path(String) -> @pathx.Absolute raise WorkspaceError
 
-pub fn global_store_root(payload_root? : @pathx.Path) -> @pathx.Absolute?
+pub fn global_store_root() -> @pathx.Absolute? raise WorkspaceError
 
 pub async fn initialize() -> @pathx.Absolute?
 
@@ -39,7 +39,6 @@ pub async fn update_settings(String, (@protocol.WorkspaceSettingsPayload) -> Uni
 pub suberror WorkspaceError {
   WorkspaceError(String)
 }
-pub fn WorkspaceError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 

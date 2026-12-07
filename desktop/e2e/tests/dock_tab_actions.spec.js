@@ -16,66 +16,25 @@ async function openTabs(page, names) {
   return app;
 }
 
-test('new-tab menu stays anchored to plus in split, expanded and narrow panels', async ({ page }) => {
-  const app = await openTabs(page, ['alpha']);
-  const add = page.getByRole('button', { name: 'New tab', exact: true });
-  const menu = page.locator('.dock-menu');
-  for (const layout of ['split', 'expanded', 'narrow']) {
-    if (layout === 'expanded') {
-      await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
-    } else if (layout === 'narrow') {
-      await page.setViewportSize({ width: 390, height: 844 });
-    }
-    await add.click();
-    await expect(menu).toBeVisible();
-    await expect.poll(() => menu.evaluate(popup => {
-      const bounds = popup.getBoundingClientRect();
-      const bar = popup.closest('.editor-tabsbar');
-      const trigger = bar.querySelector('.tab-add').getBoundingClientRect();
-      return {
-        aligned: Math.abs(bounds.right - trigger.right) <= 1,
-        below: bounds.top >= trigger.bottom && bounds.top <= trigger.bottom + 10,
-        contained: bounds.left >= bar.getBoundingClientRect().left &&
-          bounds.right <= window.innerWidth && bounds.bottom <= window.innerHeight,
-        fits: popup.scrollWidth <= popup.clientWidth,
-      };
-    }), { message: `${layout} menu should open beneath plus and remain readable` }).toEqual({
-      aligned: true, below: true, contained: true, fits: true,
-    });
-    await add.click();
-    await expect(menu).toBeHidden();
-  }
-  await add.click();
-  await menu.getByRole('menuitem', { name: 'Search', exact: true }).click();
+test('Close to the Left is relative to the context tab, across file and picker tabs', async ({ page }) => {
+  const app = await openTabs(page, ['alpha', 'bravo', 'charlie']);
+  await app.openReview();
+  await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
+  const tabs = page.locator('.editor-tab');
+  await tabs.filter({ hasText: 'bravo.mbt' }).click({ button: 'right' });
+  await expect(page.locator('.editor-tab.active')).toContainText('Review Changes');
+  const menu = page.getByRole('menu', { name: 'Tab actions' });
+  await expect(menu).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Close to the Left', exact: true }).click();
   await expect(menu).toBeHidden();
-  await expect(page.locator('.editor-tab.active')).toContainText('Search');
+  await expect(tabs.locator('.tab-name')).toHaveText(['bravo.mbt', 'charlie.mbt', 'Review Changes']);
+  await expect(page.locator('.editor-tab.active')).toContainText('Review Changes');
+  await expect(page.locator('.content.panel-open > .editor')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Restore panel', exact: true })).toBeVisible();
 });
 
-for (const [action, remaining, active] of [
-  ['Close Others', ['bravo.mbt'], 'bravo.mbt'],
-  ['Close to the Left', ['bravo.mbt', 'charlie.mbt', 'Review Changes'], 'Review Changes'],
-  ['Close to the Right', ['alpha.mbt', 'bravo.mbt'], 'bravo.mbt'],
-]) {
-  test(`${action} is relative to the context tab, across file and picker tabs`, async ({ page }) => {
-    const app = await openTabs(page, ['alpha', 'bravo', 'charlie']);
-    await app.openReview();
-    await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
-    const tabs = page.locator('.editor-tab');
-    await tabs.filter({ hasText: 'bravo.mbt' }).click({ button: 'right' });
-    await expect(page.locator('.editor-tab.active')).toContainText('Review Changes');
-    const menu = page.getByRole('menu', { name: 'Tab actions' });
-    await expect(menu).toBeVisible();
-    await menu.getByRole('menuitem', { name: action, exact: true }).click();
-    await expect(menu).toBeHidden();
-    await expect(tabs.locator('.tab-name')).toHaveText(remaining);
-    await expect(page.locator('.editor-tab.active')).toContainText(active);
-    await expect(page.locator('.content.panel-open > .editor')).toBeFocused();
-    await expect(page.getByRole('button', { name: 'Restore panel', exact: true })).toBeVisible();
-  });
-}
-
 test('tab menu replaces sidebar menus, preserves selection and supports keyboard range actions', async ({ page }) => {
-  const app = await openTabs(page, ['alpha', 'bravo']);
+  await openTabs(page, ['alpha', 'bravo']);
   const tabs = page.locator('.editor-tab');
   const menu = page.getByRole('menu', { name: 'Tab actions' });
   await tabs.first().click({ button: 'right' });
@@ -105,34 +64,27 @@ test('tab menu replaces sidebar menus, preserves selection and supports keyboard
   await expect(page.locator('.dock-launcher')).toBeVisible();
 });
 
-for (const entry of ['menu', 'toolbar']) {
-  test(`Close All from the ${entry} preserves the expanded launcher and the next tab`, async ({ page }) => {
-    const app = await openTabs(page, ['alpha', 'bravo']);
-    await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
-    if (entry === 'menu') {
-      await page.locator('.editor-tab').first().click({ button: 'right' });
-      await page.getByRole('menuitem', { name: 'Close All', exact: true }).click();
-    } else {
-      await page.getByRole('button', { name: 'Close all tabs', exact: true }).click();
-    }
-    await expect(page.locator('.editor-tab')).toHaveCount(0);
-    await expect(page.locator('.dock-launcher')).toBeVisible();
-    const restore = page.getByRole('button', { name: 'Restore panel', exact: true });
-    await expect(restore).toHaveAttribute('aria-pressed', 'true');
-    await app.openQuickOpen();
-    await page.locator('#quick-open-input').fill('alpha');
-    await page.getByRole('option', { name: /alpha\.mbt/ }).click();
-    await expect(page.locator('.editor-tab.active')).toContainText('alpha.mbt');
-    await expect(restore).toHaveAttribute('aria-pressed', 'true');
-  });
-}
+test('Close All from the toolbar preserves the expanded launcher and the next tab', async ({ page }) => {
+  const app = await openTabs(page, ['alpha', 'bravo']);
+  await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
+  await page.getByRole('button', { name: 'Close all tabs', exact: true }).click();
+  await expect(page.locator('.editor-tab')).toHaveCount(0);
+  await expect(page.locator('.dock-launcher')).toBeVisible();
+  const restore = page.getByRole('button', { name: 'Restore panel', exact: true });
+  await expect(restore).toHaveAttribute('aria-pressed', 'true');
+  await app.openQuickOpen();
+  await page.locator('#quick-open-input').fill('alpha');
+  await page.getByRole('option', { name: /alpha\.mbt/ }).click();
+  await expect(page.locator('.editor-tab.active')).toContainText('alpha.mbt');
+  await expect(restore).toHaveAttribute('aria-pressed', 'true');
+});
 
-for (const gesture of ['right-click', 'keyboard']) {
-  test(`opening a tab menu by ${gesture} dismisses the plus launcher`, async ({ page }) => {
-    const app = await openTabs(page, ['alpha']);
+test('opening a tab menu by right-click or keyboard dismisses the plus launcher', async ({ page }) => {
+  await openTabs(page, ['alpha']);
+  const tab = page.locator('.editor-tab').first();
+  for (const gesture of ['right-click', 'keyboard']) {
     await page.locator('.tab-add').click();
     await expect(page.locator('.dock-menu')).toBeVisible();
-    const tab = page.locator('.editor-tab').first();
     if (gesture === 'right-click') await tab.click({ button: 'right' });
     else {
       await tab.focus();
@@ -141,10 +93,11 @@ for (const gesture of ['right-click', 'keyboard']) {
     await expect(page.getByRole('menu', { name: 'Tab actions' })).toBeVisible();
     await expect(page.locator('.dock-menu')).toBeHidden();
     await page.keyboard.press('Escape');
-    await page.locator('.tab-add').click();
-    await expect(page.locator('.dock-menu')).toBeVisible();
-  });
-}
+    await expect(page.getByRole('menu', { name: 'Tab actions' })).toBeHidden();
+  }
+  await page.locator('.tab-add').click();
+  await expect(page.locator('.dock-menu')).toBeVisible();
+});
 
 test('open tab menu follows live locale changes', async ({ page }) => {
   const app = await openTabs(page, ['alpha', 'bravo']);

@@ -22,8 +22,6 @@ pub(all) struct Capture {
   rotation : Int32
   text : String?
 }
-pub fn Capture::equal(Self, Self) -> Bool
-pub fn Capture::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct Region {
@@ -33,8 +31,6 @@ pub(all) struct Region {
   width : Double
   height : Double
 }
-pub fn Region::equal(Self, Self) -> Bool
-pub fn Region::not_equal(Self, Self) -> Bool
 pub fn Region::rotated(Self, Int32) -> Self
 
 // Type aliases

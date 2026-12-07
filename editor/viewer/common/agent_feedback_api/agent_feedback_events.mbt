@@ -14,12 +14,3 @@ pub(all) struct AgentFeedbackNavigationBearing {
   active_idx : Int32
   total_count : Int32
 }
-
-///|
-pub extend AgentFeedbackChangeEvent with Debug::{to_repr}
-
-///|
-pub extend AgentFeedbackNavigationBearing with Debug::{to_repr}
-
-///|
-pub extend AgentFeedbackNavigationBearing with Eq::{equal, not_equal}

@@ -8,9 +8,6 @@ pub(all) enum PdfStatus {
 }
 
 ///|
-pub extend PdfStatus with Eq::{equal, not_equal}
-
-///|
 /// A tab owns its bytes and reading position; one generation owns the mounted
 /// PDF.js session. Password input is cleared after submission and every load.
 #derive(Eq)
@@ -25,9 +22,6 @@ pub(all) struct PdfDocument {
   outline : Array[PdfOutlineItem]
   password : String
 }
-
-///|
-pub extend PdfDocument with Eq::{equal, not_equal}
 
 ///|
 fn decode_pdf_document(

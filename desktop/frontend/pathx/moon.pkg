@@ -1,5 +1,5 @@
 import {
-  "moonbitlang/x/path/posix",
+  "moonbitlang/editor/base/common",
 }
 
 supported_targets = "js"

@@ -53,9 +53,6 @@ pub impl FromJson for PatternRepairPayload with fn from_json(json, path) {
 }
 
 ///|
-pub extend PatternRepairPayload with FromJson::{from_json}
-
-///|
 pub impl ToJson for PatternRepairPayload with fn to_json(self) {
   let fields : Map[String, Json] = {
     "model": Json(self.model),
@@ -89,9 +86,6 @@ pub impl FromJson for PatternRepairReply with fn from_json(json, path) {
     trace: object.required_string_array("trace"),
   }
 }
-
-///|
-pub extend PatternRepairReply with FromJson::{from_json}
 
 ///|
 pub impl ToJson for PatternRepairReply with fn to_json(self) {

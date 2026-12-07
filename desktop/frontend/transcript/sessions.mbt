@@ -359,6 +359,7 @@ pub fn apply_session_item(
       for call in payload.tool_calls.unwrap_or([]) {
         calls.push({
           call_id: call.id,
+          trace: None,
           children: [],
           name: if call.name.is_blank() {
             "tool"
@@ -418,6 +419,9 @@ pub fn apply_session_item(
           } else {
             payload.tool_name
           },
+          trace: payload.data.filter(data => {
+            data is { "ptc_calls": Array(_), .. }
+          }),
           children: program_calls(payload.data, call.call_id, origin=Recorded),
           outcome: Done(
             content=model_content(payload.content),
@@ -704,9 +708,6 @@ fn goal_body(text : String) -> String? {
 
 // Tests for decoding the host's session replies: the sidebar list and the
 // durable-session-to-transcript mapping.
-
-///|
-pub extend SessionTreeRow with Eq::{equal, not_equal}
 
 ///|
 /// Project durable image bytes to inline URLs once, when building the transcript.

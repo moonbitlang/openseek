@@ -1,21 +1,21 @@
 import { test, expect } from './support/test.js';
 import { historyCacheRows } from './support/cloud_history_cache.js';
+import { openAccountSettings } from './support/settings.js';
 import { CloudHarness, cloudOrigin, sessionA, sessionB, settledResponse } from './support/cloud_harness.js';
 
 for (const desktop of [true, false]) {
   test(`${desktop ? 'desktop files' : 'browser IndexedDB'} reopen cached Cloud turns offline and revalidate them after restart`, async ({ page }) => {
     const cloud = new CloudHarness(page, { desktop });
     const files = new Map();
-    cloud.historyCache = ({ action, session, page: history }) => {
+    let titles = {};
+    cloud.historyCache = ({ action, session, page: history, titles: updated }) => {
+      if (action === 'save_titles') titles = updated;
       if (action === 'write') files.set(session, history);
       if (action === 'remove') files.delete(session);
       if (action === 'read') return { kind: 'page', page: files.get(session) ?? null };
       if (action === 'list') return {
         kind: 'entries',
-        // The desktop cache returns the session ID when its label file is missing.
-        entries: Array.from(files, ([session, page]) => ({
-          session, label: session === sessionB ? session : page.messages[0].data.content,
-        })),
+        entries: Array.from(files.keys(), session => ({ session, title: titles[session] ?? null })),
       };
       return { kind: 'done' };
     };
@@ -35,15 +35,23 @@ for (const desktop of [true, false]) {
     await cloud.open(sessionB);
     await expect.poll(async () => (await cache()).size).toBe(2);
     const etag = (await cache()).get(sessionA).etag;
-    if (!desktop) {
+    if (desktop) {
+      delete titles[sessionB];
+    } else {
       // An upgraded cache can have a page with no catalog row yet.
       await page.evaluate(([origin, session]) => new Promise((resolve, reject) => {
         const open = indexedDB.open('seekmoon.cloud-history.v1');
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const db = open.result;
-          const tx = db.transaction('catalog', 'readwrite');
-          tx.objectStore('catalog').delete([origin, '123', session]);
+          const tx = db.transaction(['titles', 'catalog'], 'readwrite');
+          const store = tx.objectStore('titles');
+          store.get([origin, '123']).onsuccess = event => {
+            const row = event.target.result;
+            delete row.titles[session];
+            store.put(row);
+          };
+          tx.objectStore('catalog').put({ origin, user: '123', session, label: session });
           tx.oncomplete = () => { db.close(); resolve(); };
           tx.onabort = () => reject(tx.error);
         };
@@ -70,7 +78,7 @@ for (const desktop of [true, false]) {
       }
     });
     await cloud.goto();
-    await expect(cloud.row(sessionA)).toHaveText('Cached question A');
+    await expect(cloud.row(sessionA)).toHaveText('Cloud fixture A');
     await expect(cloud.row(sessionB)).toHaveText('New chat');
     if (!desktop) {
       expect(await page.evaluate(() => window.historyPageReads)).toEqual([]);
@@ -81,6 +89,7 @@ for (const desktop of [true, false]) {
     const read = page.waitForRequest(request => new URL(request.url()).pathname === historyPath && request.method() === 'GET');
     await cloud.row(sessionA).click();
     const firstRead = await read;
+    await expect(page.locator('main h1')).toHaveText('Cloud fixture A');
     expect(await firstRead.headerValue('if-none-match')).toBe(etag);
     const transcript = page.locator('#transcript');
     await expect(transcript.getByText('Saved reply A')).toBeVisible();
@@ -165,9 +174,7 @@ test('logout clears only its account and fences a delayed history response befor
   const delayed = page.waitForRequest(request => new URL(request.url()).pathname.endsWith(`${sessionA}/messages`));
   await cloud.open(sessionA);
   await delayed;
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Account', exact: true }).click();
-  const account = page.getByRole('region', { name: 'Account', exact: true });
+  const account = await openAccountSettings(page);
   await account.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(account.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await expect.poll(async () => (await historyCacheRows(page)).filter(row => row.origin === cloudOrigin && row.user === '123').length).toBe(0);

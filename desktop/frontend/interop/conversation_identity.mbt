@@ -33,12 +33,3 @@ pub fn ConversationIdentity::key(self : ConversationIdentity) -> String {
       "cloud:\{account.length()}:\{account}:\{session}"
   }
 }
-
-///|
-pub extend ConversationIdentity with Eq::{equal, not_equal}
-
-///|
-pub extend ConversationIdentity with Hash::{hash, hash_combine}
-
-///|
-pub extend ConversationIdentity with Debug::{to_repr}

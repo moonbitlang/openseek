@@ -27,17 +27,11 @@ pub fn markdown_table_of_contents(MarkdownDocumentProjection) -> Array[MarkdownT
 
 pub fn render_diago_svg(String) -> String?
 
-pub fn render_markdown(String, language_id? : String, source_mapping? : Bool, code_block_renderer_owns_source_root? : Bool, code_block_renderer? : (MarkdownCodeBlock, String?) -> String, render_math? : (String, Bool) -> String) -> MarkdownRenderFact
-
-pub fn render_mbti_diagram_svg(String) -> String?
-
-pub fn render_package_dep_diagram_svg(String) -> String?
+pub fn render_markdown(String, language_id? : String, source_mapping? : Bool, code_block_renderer_owns_source_root? : Bool, code_block_renderer? : (MarkdownCodeBlock, String?) -> String, render_math? : (String, Bool) -> String, render_uml_svg? : (String) -> String?) -> MarkdownRenderFact
 
 pub fn render_tokenized_code_block(MarkdownCodeBlock, String?) -> String
 
 pub fn render_tokenized_code_lines(MarkdownCodeBlock, String?, (Int32, MarkdownCodeLine, String) -> String) -> String
-
-pub fn render_uml_diagram_svg(String) -> String?
 
 // Errors
 
@@ -49,9 +43,6 @@ pub struct MarkdownBlockAnchor {
   is_root_element : Bool
   // private fields
 }
-pub fn MarkdownBlockAnchor::equal(Self, Self) -> Bool
-pub fn MarkdownBlockAnchor::not_equal(Self, Self) -> Bool
-pub fn MarkdownBlockAnchor::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MarkdownCodeBlock {
@@ -63,11 +54,8 @@ pub struct MarkdownCodeBlock {
   // private fields
 }
 pub fn MarkdownCodeBlock::MarkdownCodeBlock(Int32, String, String?, String?, String?, @common.OffsetRange, Array[MarkdownCodeLine], node_id? : Int32) -> Self
-pub fn MarkdownCodeBlock::equal(Self, Self) -> Bool
 pub fn MarkdownCodeBlock::is_moonbit_check_fence(Self, MarkdownResourceKind) -> Bool
-pub fn MarkdownCodeBlock::not_equal(Self, Self) -> Bool
 pub fn MarkdownCodeBlock::project_source_range(Self, @common.OffsetRange) -> Array[MarkdownProjectedCodeRange]
-pub fn MarkdownCodeBlock::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MarkdownCodeLine {
@@ -76,28 +64,19 @@ pub struct MarkdownCodeLine {
   source_range : @common.OffsetRange
   // private fields
 }
-pub fn MarkdownCodeLine::equal(Self, Self) -> Bool
-pub fn MarkdownCodeLine::not_equal(Self, Self) -> Bool
 pub fn MarkdownCodeLine::source_offset_at_displayed_boundary(Self, Int32) -> Int32?
-pub fn MarkdownCodeLine::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MarkdownDocumentProjection {
   block_anchors : Array[MarkdownBlockAnchor]
   code_blocks : Array[MarkdownCodeBlock]
 }
-pub fn MarkdownDocumentProjection::equal(Self, Self) -> Bool
-pub fn MarkdownDocumentProjection::not_equal(Self, Self) -> Bool
-pub fn MarkdownDocumentProjection::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MarkdownProjectedCodeRange {
   line_index : Int32
   displayed_range : @common.OffsetRange
 }
-pub fn MarkdownProjectedCodeRange::equal(Self, Self) -> Bool
-pub fn MarkdownProjectedCodeRange::not_equal(Self, Self) -> Bool
-pub fn MarkdownProjectedCodeRange::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MarkdownRenderFact {
@@ -105,18 +84,12 @@ pub struct MarkdownRenderFact {
   has_code_block : Bool
   projection : MarkdownDocumentProjection
 }
-pub fn MarkdownRenderFact::equal(Self, Self) -> Bool
-pub fn MarkdownRenderFact::not_equal(Self, Self) -> Bool
-pub fn MarkdownRenderFact::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MarkdownResourceKind {
   OrdinaryMarkdown
   MoonBitMarkdown
 }
-pub fn MarkdownResourceKind::equal(Self, Self) -> Bool
-pub fn MarkdownResourceKind::not_equal(Self, Self) -> Bool
-pub fn MarkdownResourceKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MarkdownSection {
@@ -126,10 +99,7 @@ pub struct MarkdownSection {
   // private fields
 }
 pub fn MarkdownSection::body_source_ranges(Self, MarkdownDocumentProjection) -> Array[@common.OffsetRange]
-pub fn MarkdownSection::equal(Self, Self) -> Bool
 pub fn MarkdownSection::is_foldable(Self, MarkdownDocumentProjection) -> Bool
-pub fn MarkdownSection::not_equal(Self, Self) -> Bool
-pub fn MarkdownSection::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MarkdownTocEntry {
@@ -138,9 +108,6 @@ pub struct MarkdownTocEntry {
   source_offset : Int32
   // private fields
 }
-pub fn MarkdownTocEntry::equal(Self, Self) -> Bool
-pub fn MarkdownTocEntry::not_equal(Self, Self) -> Bool
-pub fn MarkdownTocEntry::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

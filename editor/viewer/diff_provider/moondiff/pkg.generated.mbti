@@ -20,9 +20,6 @@ pub(all) enum MoonDiffMode {
   Token
   Tree
 }
-pub fn MoonDiffMode::equal(Self, Self) -> Bool
-pub fn MoonDiffMode::not_equal(Self, Self) -> Bool
-pub fn MoonDiffMode::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct MoonFragmentDiffProvider {
@@ -40,18 +37,12 @@ pub(all) struct SectionedSemanticReviewPlan {
   main_sections : Array[SemanticReviewSection]
   deleted_sections : Array[SemanticReviewSection]
 }
-pub fn SectionedSemanticReviewPlan::equal(Self, Self) -> Bool
-pub fn SectionedSemanticReviewPlan::not_equal(Self, Self) -> Bool
-pub fn SectionedSemanticReviewPlan::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SemanticReviewDiff {
   Line
   Fragment(@diff.DocumentDiff)
 }
-pub fn SemanticReviewDiff::equal(Self, Self) -> Bool
-pub fn SemanticReviewDiff::not_equal(Self, Self) -> Bool
-pub fn SemanticReviewDiff::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SemanticReviewSection {
@@ -67,9 +58,6 @@ pub(all) struct SemanticReviewSection {
   modified_source : String
   diff : SemanticReviewDiff
 }
-pub fn SemanticReviewSection::equal(Self, Self) -> Bool
-pub fn SemanticReviewSection::not_equal(Self, Self) -> Bool
-pub fn SemanticReviewSection::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SemanticReviewSectionKind {
@@ -78,18 +66,12 @@ pub(all) enum SemanticReviewSectionKind {
   Deleted
   Inserted
 }
-pub fn SemanticReviewSectionKind::equal(Self, Self) -> Bool
-pub fn SemanticReviewSectionKind::not_equal(Self, Self) -> Bool
-pub fn SemanticReviewSectionKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SemanticReviewSourceRange {
   start_line_number : Int32
   line_count : Int32
 }
-pub fn SemanticReviewSourceRange::equal(Self, Self) -> Bool
-pub fn SemanticReviewSourceRange::not_equal(Self, Self) -> Bool
-pub fn SemanticReviewSourceRange::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SemanticReviewStatus {
@@ -99,9 +81,6 @@ pub(all) enum SemanticReviewStatus {
   NoStructuralChanges
   IgnoredOnly
 }
-pub fn SemanticReviewStatus::equal(Self, Self) -> Bool
-pub fn SemanticReviewStatus::not_equal(Self, Self) -> Bool
-pub fn SemanticReviewStatus::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

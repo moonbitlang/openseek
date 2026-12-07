@@ -1,8 +1,9 @@
 ///|
 test "a workspace's session store is the engine's in-project default" {
+  let workspace = @pathx.Path("proj").resolve()
   assert_eq(
-    @workspaces.store_root(@pathx.Path("/home/u/proj").resolve()).to_string(),
-    "/home/u/proj/.openseek",
+    @workspaces.store_root(workspace).relative_to(root=workspace),
+    Some(Relative(".openseek")),
   )
 }
 
@@ -12,13 +13,14 @@ test "workspace paths expand ~ against the home directory" {
     // No home in this environment; nothing to expand against.
     return
   }
-  assert_eq(@workspaces.expanded_path("~").0, home.to_string())
-  assert_eq(
-    @workspaces.expanded_path("~/proj").0,
-    home.join("proj").normalize().to_string(),
-  )
+  let home = home.resolve().normalize()
+  assert_eq(@workspaces.expanded_path("~"), home)
+  assert_eq(@workspaces.expanded_path("~/proj"), home.join("proj").normalize())
   // Absolute paths pass through (normalized), and surrounding blanks drop.
-  assert_eq(@workspaces.expanded_path("  /srv/code//app  ").0, "/srv/code/app")
+  assert_eq(
+    @workspaces.expanded_path("  \{home}/code//app  "),
+    home.join("code/app").normalize(),
+  )
 }
 
 ///|

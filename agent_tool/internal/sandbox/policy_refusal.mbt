@@ -66,10 +66,8 @@ pub let policy_refusal_feedback : String =
 /// job that worked for minutes before tripping over one — telling that job's
 /// reader to "retry this exact snippet" misdescribes the state of the world.
 let policy_refusal_escalation : String =
-  #|If no MoonBit replacement is faithful — the refused program IS the task — you
-  #|may retry this exact snippet ONCE with `escalated: true`, which asks the user to
-  #|run it with no policy and blocks until they answer. That is the only sanctioned
-  #|way past this refusal; do not go looking for a third one.
+  #|If the user's task requires the refused operation, you may retry this exact snippet ONCE
+  #|with `escalated: true`. The session's approval mode applies. Host restrictions still apply.
 
 ///|
 /// The same guidance for a caller that can offer the sanctioned retry.

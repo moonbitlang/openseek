@@ -43,15 +43,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, WorktreeLabel) => "工作樹"
     (Japanese, WorktreeLabel) => "ワークツリー"
     (English, NewChatsDescription) =>
-      "Where a new chat starts: the workspace itself, or a fresh git worktree bound to that chat. The composer's chip still changes a single chat."
+      "Default location for new chats: workspace or a new git worktree (overridable per chat)."
     (Spanish, NewChatsDescription) =>
-      "Dónde empieza una nueva conversación: en el propio espacio de trabajo o en un nuevo worktree de Git asociado a ella. El selector del cuadro de redacción permite cambiarlo para una sola conversación."
+      "Ubicación predeterminada para nuevos chats: espacio de trabajo o un nuevo worktree de Git (ajustable por chat)."
     (SimplifiedChinese, NewChatsDescription) =>
-      "新对话的运行位置：当前工作区，或专属于此对话的新 Git 工作树。仍可通过输入框旁的按钮更改单个对话的设置。"
+      "新对话默认运行位置：当前工作区或新建 Git 工作树（可在输入框按对话切换）。"
     (TraditionalChinese, NewChatsDescription) =>
-      "新對話的執行位置：當前工作區，或專屬於此對話的新 Git 工作樹。仍可透過輸入框旁的按鈕更改單個對話的設定。"
+      "新對話預設執行位置：當前工作區或新建 Git 工作樹（可在輸入框依對話切換）。"
     (Japanese, NewChatsDescription) =>
-      "新しいチャットを現在のワークスペース、または専用の新しい Git ワークツリーで実行します。入力欄の隣のボタンでチャットごとに変更できます。"
+      "新規チャットの既定の実行場所：ワークスペースまたは新しい Git ワークツリー（チャットごとに変更可）。"
     (English, SubmodulesLabel) => "Submodules"
     (Spanish, SubmodulesLabel) => "Submódulos"
     (SimplifiedChinese, SubmodulesLabel) => "子模块"
@@ -74,15 +74,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, WorktreeSubmodules) =>
       "ワークツリーのサブモジュール"
     (English, SubmodulesDescription) =>
-      "For new or repaired worktrees in this workspace, mirror the top-level submodules already initialized in its main checkout."
+      "Mirror initialized top-level submodules into new or repaired worktrees."
     (Spanish, SubmodulesDescription) =>
-      "Para los worktrees nuevos o reparados de este espacio de trabajo, replicar los submódulos de nivel superior ya inicializados en su copia de trabajo principal."
+      "Replicar submódulos principales ya inicializados en worktrees nuevos o reparados."
     (SimplifiedChinese, SubmodulesDescription) =>
-      "为此工作区新建或修复工作树时，同步主检出目录中已初始化的顶层子模块。"
+      "新建或修复工作树时，同步主目录中已初始化的顶层子模块。"
     (TraditionalChinese, SubmodulesDescription) =>
-      "為此工作區新建或修復工作樹時，同步主檢出目錄中已初始化的頂層子模組。"
+      "新建或修復工作樹時，同步主目錄中已初始化的頂層子模組。"
     (Japanese, SubmodulesDescription) =>
-      "このワークスペースでワークツリーを作成・修復する際、メインのチェックアウトで初期化済みの最上位サブモジュールを同期します。"
+      "ワークツリーの作成・修復時、メインで初期化済みの最上位サブモジュールを同期します。"
     (English, CheckoutTimeout) => "Checkout timeout"
     (Spanish, CheckoutTimeout) => "Tiempo de espera de la copia de trabajo"
     (SimplifiedChinese, CheckoutTimeout) => "检出超时"

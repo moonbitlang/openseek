@@ -26,9 +26,6 @@ pub(all) struct ChildFinished {
   tokens : Int32
   unaccounted : String?
 }
-pub fn ChildFinished::equal(Self, Self) -> Bool
-pub fn ChildFinished::not_equal(Self, Self) -> Bool
-pub fn ChildFinished::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ChildStarted {
@@ -36,9 +33,6 @@ pub(all) struct ChildStarted {
   kind : String
   label : String
 }
-pub fn ChildStarted::equal(Self, Self) -> Bool
-pub fn ChildStarted::not_equal(Self, Self) -> Bool
-pub fn ChildStarted::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

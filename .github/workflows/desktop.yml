@@ -7,6 +7,7 @@ on:
     paths:
       - "desktop/**"
       - "github_workspace/**"
+      - "moon_workspace/**"
       - "connectors/**"
       - "editor/**"
       - "indexeddb/**"
@@ -18,6 +19,8 @@ on:
       - "viz_export/**"
       - "moon.mod"
       - "moon.work"
+      - ".github/actions/setup-moonbit/**"
+      - ".github/actions/setup-proton/**"
       - ".github/workflows/desktop.yml"
       - ".github/workflows/desktop-release.yml"
 
@@ -40,75 +43,27 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up MoonBit
-        run: |
-          version="$(cat "$GITHUB_WORKSPACE/desktop/.moonbit-version")"
-          test -n "$version"
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-
-      - name: Update MoonBit dependencies
-        working-directory: desktop/app
-        run: moon update
-
-      # Proton comes from the registry, so the version it is pinned to lives in
-      # desktop/app/moon.mod and nowhere else. Read it back here rather than
-      # repeating it, and reuse it for both the CEF cache key and the CLI.
-      - name: Resolve pinned Proton version
-        id: proton
-        run: |
-          version="$(sed -n 's/.*"moonbit-community\/proton@\([^"]*\)".*/\1/p' desktop/app/moon.mod)"
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      # Restore an existing default-branch cache or this PR's merge-ref cache.
-      - name: Restore Proton runtime
-        id: cef-cache
-        uses: actions/cache/restore@v4
+        uses: ./.github/actions/setup-moonbit
         with:
-          path: |
-            ~/.proton/store
-            ~/.proton/helpers
-          key: proton-runtime-${{ runner.os }}-${{ runner.arch }}-${{ steps.proton.outputs.version }}
+          working-directory: desktop/app
 
-      # Proton's Linux prebuild queries GTK and X11 while producing its native
-      # link configuration. The shared libraries are on the runner image, but
-      # their pkg-config metadata and headers come from the development packages.
-      - name: Install Proton Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes libgtk-3-dev libx11-dev
-
-      # `setup` installs the release-selected runtime and subprocess helper
-      # into Proton's user-level immutable store. Setup is idempotent after a
-      # cache hit.
-      - name: Assemble Proton CEF runtime
-        run: >-
-          moonx "moonbit-community/proton_cli@${{ steps.proton.outputs.version }}"
-          setup
-
-      # A cache miss is saved for subsequent runs of this PR. Merge-ref caches
-      # are isolated from main and other pull requests.
-      - name: Save Proton runtime
-        if: steps.cef-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.proton/store
-            ~/.proton/helpers
-          key: ${{ steps.cef-cache.outputs.cache-primary-key }}
+      - name: Set up Proton runtime
+        uses: ./.github/actions/setup-proton
 
       # Moon path arguments select single packages, so list the host's own;
       # keep this list in step with `app_packages` in desktop/justfile.
       - name: Check, format, and test the window host
         working-directory: desktop/app
         run: |
-          packages=". internal/cdp internal/extension"
-          moon check $packages --target native --deny-warn
-          moon fmt --check $packages
-          moon info $packages
+          packages=(. internal/cdp internal/extension)
+          moon check "${packages[@]}" --target native --deny-warn
+          moon fmt --check "${packages[@]}"
+          moon info "${packages[@]}"
           untracked_mbti="$(git ls-files --others --exclude-standard -- '*.mbti')"
           if [ -n "$untracked_mbti" ] ||
             ! git diff --quiet --ignore-blank-lines -- '*.mbti'; then
@@ -116,7 +71,7 @@ jobs:
             git diff --ignore-blank-lines -- '*.mbti'
             exit 1
           fi
-          moon test $packages --target native
+          moon test "${packages[@]}" --target native
 
   # Run E2E for the workflow's full path scope, including shared packages and
   # dependency pins, so their integration is checked before merging.
@@ -131,14 +86,14 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.60.0-noble
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up MoonBit
-        run: |
-          version="$(cat "$GITHUB_WORKSPACE/desktop/.moonbit-version")"
-          test -n "$version"
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/setup-moonbit
+        with:
+          working-directory: desktop
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -147,9 +102,19 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/e2e/package-lock.json
 
-      - name: Update MoonBit dependencies
+      - name: Check and test Desktop build and release scripts
         working-directory: desktop
-        run: moon update
+        run: |
+          node --check package/build.mjs
+          node --check scripts/release.mjs
+          node --test \
+            pwa/sw.test.mjs \
+            package/resources.test.mjs \
+            package/notarization.test.mjs \
+            package/office_fonts.test.mjs \
+            package/office_pdf.test.mjs \
+            package/precompress.test.mjs \
+            scripts/release.test.mjs
 
       - name: Install E2E dependencies
         working-directory: desktop/e2e

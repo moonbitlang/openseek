@@ -490,6 +490,7 @@ fn event_card(
         step_label~,
         session_id=subrun.parent,
       )
+    QuestionRequested(_) | QuestionResolved(_) => @html.text("")
     Tool(result) => tool_card(seq, time, result, escalated, tags, subrun)
     Runtime(notice) => runtime_card(seq, time, notice.content())
     Summary(summary) => summary_card(seq, time, summary)
@@ -1896,6 +1897,7 @@ fn terminal_projects_model_message(
 fn item_projects_model_message(item : @agent_session.SessionItem) -> Bool {
   match item {
     User(_) | Runtime(_) | Summary(_) | Assistant(_) | Tool(_) => true
+    QuestionRequested(_) | QuestionResolved(_) => false
     Terminal(terminal) => terminal_projects_model_message(terminal)
   }
 }
@@ -1964,7 +1966,11 @@ fn model_message_origins(
       Runtime(_) => FromRuntime
       Summary(summary) =>
         FromSummary(from=summary.from_sequence(), to=summary.to_sequence())
-      Assistant(_) | Tool(_) | Terminal(_) => Other
+      Assistant(_)
+      | Tool(_)
+      | Terminal(_)
+      | QuestionRequested(_)
+      | QuestionResolved(_) => Other
     }
   }
   model_message_labels(
@@ -2024,8 +2030,8 @@ fn[T] model_message_labels(
       continue
     }
     match event.item() {
-      // Labeled above at the start of its covered range.
-      Summary(_) => ()
+      // Summaries are labeled above; question state has no model message.
+      Summary(_) | QuestionRequested(_) | QuestionResolved(_) => ()
       Assistant(message) => {
         flush_pending_tool_labels(pending_tool_calls, out, unbacked~)
         out.push(label_of(event))
@@ -2436,7 +2442,7 @@ fn tool_result_anchor(n : Int32) -> String {
 /// that jumps to its partner (`href`), so clicking the chip on a call scrolls to
 /// its result card and vice versa; `title` states the direction.
 fn pair_link(n : Int32, href~ : String, title~ : String) -> @html.Html {
-  @html.a(class="tool-link", href~, title~) <| "call \{n}"
+  @html.a(class="chip-link tool-link", href~, title~) <| "call \{n}"
 }
 
 ///|
@@ -2488,7 +2494,7 @@ fn model_content_view(content : @agent_session.Content) -> Array[@html.Html] {
 const ARTIFACT_FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
 
 ///|
-const ARTIFACT_FRAME_THEME_STYLE = "<style>:root[data-theme=\"light\"]{color-scheme:light}:root[data-theme=\"dark\"]{color-scheme:dark}</style>"
+const ARTIFACT_FRAME_THEME_STYLE = "<style>:root[data-theme=\"light\"]{color-scheme:light}:root[data-theme=\"dark\"]{color-scheme:dark}html{height:auto!important;min-height:0!important;background:transparent}body{background:transparent}</style>"
 
 ///|
 /// Read-only host context bridge for standalone/viewer artifact iframes.
@@ -2551,23 +2557,92 @@ let artifact_frame_bridge : String =
 /// Reports the rendered artifact height so the viewer can size the frame
 /// without hardcoding a fixed height or clobbering it on re-render.
 let artifact_frame_resize : String =
-  #|const send = () => parent.postMessage({
-  #|  type: "openseek-artifact-height",
-  #|  height: Math.ceil(document.body?.scrollHeight || 420),
-  #|}, "*");
-  #|addEventListener("load", () => {
-  #|  if (document.body && typeof ResizeObserver === "function") {
-  #|    new ResizeObserver(send).observe(document.body);
+  #|const MAX_HEIGHT = 16000;
+  #|const measure = () => {
+  #|  const root = document.documentElement;
+  #|  const body = document.body;
+  #|  if (!root || !body) return 420;
+  #|  const bodyStyle = getComputedStyle(body);
+  #|  const padBottom = parseFloat(bodyStyle.paddingBottom) || 0;
+  #|  const borderBottom = parseFloat(bodyStyle.borderBottomWidth) || 0;
+  #|  const marginBottom = parseFloat(bodyStyle.marginBottom) || 0;
+  #|  const rootRect = root.getBoundingClientRect();
+  #|  let maxBottom = 0;
+  #|  for (const child of body.children) {
+  #|    if (child.tagName === "SCRIPT" || child.tagName === "STYLE") continue;
+  #|    const style = getComputedStyle(child);
+  #|    if (style.display === "none") continue;
+  #|    const rect = child.getBoundingClientRect();
+  #|    if (rect.height <= 0 && rect.width <= 0) continue;
+  #|    const childMb = parseFloat(style.marginBottom) || 0;
+  #|    maxBottom = Math.max(maxBottom, rect.bottom + childMb);
   #|  }
-  #|  send();
-  #|});
+  #|  const childrenHeight = maxBottom > 0
+  #|    ? maxBottom - rootRect.top + padBottom + borderBottom + marginBottom
+  #|    : 0;
+  #|  const height = Math.max(rootRect.height, childrenHeight);
+  #|  return Number.isFinite(height) && height > 0 ? Math.ceil(height) : 420;
+  #|};
+  #|let lastSent = 0;
+  #|let pending = 0;
+  #|const sendNow = () => {
+  #|  pending = 0;
+  #|  const height = measure();
+  #|  if (document.documentElement) {
+  #|    document.documentElement.style.overflowY = height > MAX_HEIGHT ? "auto" : "hidden";
+  #|  }
+  #|  if (height === lastSent) return;
+  #|  lastSent = height;
+  #|  parent.postMessage({ type: "openseek-artifact-height", height }, "*");
+  #|};
+  #|const schedule = () => {
+  #|  if (!pending) pending = requestAnimationFrame(sendNow);
+  #|};
+  #|const start = () => {
+  #|  if (!document.body) return;
+  #|  if (typeof ResizeObserver === "function") {
+  #|    const observer = new ResizeObserver(schedule);
+  #|    observer.observe(document.body);
+  #|    if (document.documentElement) observer.observe(document.documentElement);
+  #|  }
+  #|  if (typeof MutationObserver === "function") {
+  #|    new MutationObserver(schedule).observe(document.body, {
+  #|      childList: true,
+  #|      subtree: true,
+  #|      attributes: true,
+  #|      characterData: true,
+  #|    });
+  #|  }
+  #|  addEventListener("resize", schedule);
+  #|  document.fonts?.ready?.then(schedule).catch(() => {});
+  #|  sendNow();
+  #|};
+  #|if (document.readyState === "loading") {
+  #|  addEventListener("DOMContentLoaded", start, { once: true });
+  #|} else {
+  #|  start();
+  #|}
+  #|addEventListener("load", schedule);
+
+///|
+fn strip_leading_doctype(content : String) -> String {
+  let without_bom = content.strip_prefix("\u{FEFF}").unwrap_or(content)
+  let trimmed = without_bom.trim_start()
+  if trimmed.to_lower().has_prefix("<!doctype") &&
+    trimmed.find(">") is Some(end) {
+    trimmed[end + 1:].to_owned()
+  } else {
+    without_bom.to_owned()
+  }
+}
 
 ///|
 fn artifact_srcdoc(content : String) -> String {
+  "<!doctype html>" +
   "<meta http-equiv=\"Content-Security-Policy\" content=\"\{ARTIFACT_FRAME_POLICY}\"><meta name=\"referrer\" content=\"no-referrer\">" +
   ARTIFACT_FRAME_THEME_STYLE +
   "<script>(() => {\n\{artifact_frame_bridge}\n})();</script>" +
-  content +
+  strip_leading_doctype(content) +
   "<script>(() => {\n\{artifact_frame_resize}\n})();</script>"
 }
 
@@ -3247,7 +3322,7 @@ fn subrun_child_id(
 /// not found" rather than hiding that a transcript could have existed.
 fn subrun_chip(child_id : String) -> @html.Html {
   @html.a(
-    class="subrun-link",
+    class="chip-link",
     href="#s=\{encode_hash_component(child_id)}",
     title="Open the subagent's own transcript",
   ) <| "↳ subagent"

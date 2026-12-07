@@ -1,6 +1,5 @@
-/* The base owns ordinary labeled-action geometry. Intent classes only paint a
-   recognized action, so an icon control may use `danger` without inheriting
-   this component's dimensions. */
+/* Legacy button links, PDF actions and code-copy controls retain this recipe.
+   RUI buttons do not carry .button, keeping their state and size recipes isolated. */
 .button {
   --button-color: var(--color-text-primary);
   --button-border-color: transparent;
@@ -19,14 +18,17 @@
   line-height: var(--line-height-normal);
   cursor: pointer;
 
+  &:where(:not(.secondary, .primary, .danger, .compact, .ghost-control, .icon-button)) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 2rem;
+    padding-block: 0;
+  }
+
   &:where(.compact) {
     min-height: 2.25em;
     padding: 0.25em 0.75em;
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-focus-ring);
-    outline-offset: 2px;
   }
 
   &:not(:disabled):hover {
@@ -40,10 +42,13 @@
     opacity: var(--button-disabled-opacity);
   }
 
+  &:where(.secondary, .primary, .danger) {
+    --button-hover-background: var(--hover-layer) var(--button-background);
+  }
+
   &:where(.secondary) {
     --button-border-color: var(--color-border);
     --button-background: var(--color-bg-surface);
-    --button-hover-background: var(--color-bg-subtle);
   }
 
   &:where(.primary) {
@@ -52,7 +57,6 @@
     --button-background: var(--color-accent);
     --button-hover-color: var(--color-on-accent);
     --button-hover-border-color: var(--color-accent);
-    --button-hover-background: var(--color-accent);
     --button-disabled-opacity: 0.7;
   }
 
@@ -60,10 +64,182 @@
     --button-color: var(--color-danger);
     --button-border-color: var(--color-danger-border);
     --button-background: var(--color-danger-soft);
-    --button-hover-background: color-mix(
-      in srgb,
-      var(--color-danger-soft) 75%,
-      var(--color-bg-surface)
-    );
+  }
+}
+
+/* Align anchor button links (`@ui.button_link`) with `@rui.button` default
+   geometry and secondary surface until RUI provides a link button primitive. */
+a.button:not(.compact) {
+  --icon-size: 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.625rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: var(--font-weight-control);
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:where(.secondary) {
+    --button-border-color: transparent;
+    --button-background: var(--color-bg-subtle);
+  }
+}
+
+/* Compact inline ghost control shared by toolbar triggers and status chips.
+   Interactive elements (`button`, `a`) get pointer and hover feedback while
+   non-interactive chips (such as a locked worktree label) share the geometry. */
+.ghost-control {
+  --icon-size: var(--icon-sm);
+  --ghost-control-height: 1.8em;
+  --ghost-control-padding-inline: var(--space-4);
+  --ghost-control-gap: var(--space-3);
+
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ghost-control-gap);
+  height: var(--ghost-control-height);
+  margin: 0;
+  padding: 0 var(--ghost-control-padding-inline);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  white-space: nowrap;
+
+  &:where(button, a) {
+    cursor: pointer;
+
+    &:not(:disabled):hover {
+      background-image: var(--hover-layer);
+      color: var(--ghost-control-hover-color, var(--color-text-primary));
+    }
+  }
+
+  &:where(.open) {
+    background-color: var(--color-bg-subtle);
+    color: var(--color-text-primary);
+  }
+
+  &:where(.on, [aria-pressed="true"]) {
+    --ghost-control-hover-color: var(--color-accent);
+    border-color: var(--color-accent-border);
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+}
+
+/* Square icon-only action button (`@ui.icon_button`). */
+.icon-button {
+  --icon-button-size: calc(var(--font-size-base) * 30 / 14);
+  display: grid;
+  place-items: center;
+  width: var(--icon-button-size);
+  min-width: var(--icon-button-size);
+  height: var(--icon-button-size);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  padding: 0;
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+  cursor: pointer;
+
+  &:not(:disabled):hover {
+    background-image: var(--hover-layer);
+  }
+
+  &.icon-button-compact {
+    --icon-button-size: calc(var(--font-size-base) * 24 / 14);
+  }
+}
+
+/* Compact dismiss button (`@ui.close_button`). */
+.tab-close {
+  --icon-size: var(--icon-sm);
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+
+  &:enabled:hover {
+    background-image: var(--hover-layer);
+    color: var(--color-text-primary);
+  }
+}
+
+/* Compact segmented toggle group (`@ui.segmented_control` + `@ui.segmented_option`).
+   Default (`Surface`) renders a subtle pill track with a raised surface active item;
+   `.segmented-tinted` renders a bordered track with an accent-tinted active item. */
+.segmented-control {
+  --segmented-padding: 2px;
+  --segmented-gap: 2px;
+  --segmented-item-radius: var(--radius-control);
+
+  display: inline-flex;
+  align-items: center;
+  gap: var(--segmented-gap);
+  padding: var(--segmented-padding);
+  border-radius: calc(var(--segmented-item-radius) + var(--segmented-padding));
+  background: var(--color-bg-subtle);
+
+  &.segmented-tinted {
+    border: 1px solid var(--color-border);
+    background: var(--color-control-surface);
+  }
+}
+
+.segmented-option {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--segmented-item-radius);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+
+  &:where(:enabled):hover {
+    color: var(--color-text-primary);
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+
+  &:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    box-shadow: 0 0 0 1px var(--color-seam);
+  }
+}
+
+.segmented-control.segmented-tinted .segmented-option {
+  &:where(:enabled):hover {
+    background-image: var(--hover-layer);
+  }
+
+  &:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent);
+    font-weight: var(--font-weight-control);
+    box-shadow: none;
   }
 }
