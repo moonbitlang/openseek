@@ -33,20 +33,33 @@ pub async fn SessionStore::create(
 ///|
 /// List known session ids under `root/sessions`, sorted by directory name.
 ///
-/// This is a directory listing only. It does not open session files, parse
-/// logs, or check loadability. A missing `root/sessions` directory returns an
-/// empty array. Other filesystem errors raise. Returned ids are raw directory
-/// names wrapped as `SessionId`.
+/// This lists session directories only — stray non-directory entries such as
+/// macOS `.DS_Store` or Windows `Thumbs.db` are ignored. It does not open
+/// session files, parse logs, or check loadability. A missing `root/sessions`
+/// directory returns an empty array. Other filesystem errors raise. Returned
+/// ids are raw directory names wrapped as `SessionId`.
 pub async fn SessionStore::list(
   self : SessionStore,
 ) -> Array[@agent_session.SessionId] {
-  let names = @fs.readdir(self.sessions_dir(), sort=true) catch {
+  let dir = self.sessions_dir()
+  let names = @fs.readdir(dir, sort=true) catch {
     @os_error.OsError(NotFound, ..) => []
     error => raise error
   }
-  [
-    for name in names if name != "." && name != ".." => SessionId(name)
-  ]
+  let ids : Array[@agent_session.SessionId] = []
+  for name in names {
+    if name == "." || name == ".." {
+      continue
+    }
+    let is_dir = (@fs.kind("\{dir}/\{name}") is Directory) catch {
+      @os_error.OsError(NotFound, ..) => false
+      error => raise error
+    }
+    if is_dir {
+      ids.push(SessionId(name))
+    }
+  }
+  ids
 }
 
 ///|
