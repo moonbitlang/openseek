@@ -143,7 +143,6 @@ test("Proton-generated setup migrates data and respects desktop shortcut choices
   const shortcut = join(root, "shortcuts");
   const desktop = join(root, "desktop");
   const link = join(desktop, "MoonBit365.lnk");
-  const uncheckedSetup = join(root, "unchecked-setup.exe");
   const nsh = fileURLToPath(new URL("migration.nsh", import.meta.url));
   // Redirect every OS-owned registry/shortcut/data path before executing the
   // installer fixture. Only the fixture's old host may be considered running.
@@ -186,12 +185,23 @@ test("Proton-generated setup migrates data and respects desktop shortcut choices
       const path = args.at(-1);
       const source = isolated(await readFile(path, "utf8")).replace(nsh, () => join(root, "migration.nsh"));
       assert.doesNotMatch(source + include, /\b(?:WriteReg(?:Str|DWORD)|DeleteRegKey|ReadRegStr|InstallDirRegKey|taskkill) |\$(?:SMPROGRAMS|LOCALAPPDATA|DESKTOP)\b/i);
-      await writeFile(path, source);
-      run(compiler, args);
-      // Exercise the unchecked component in silent CI using the same sections.
-      const unchecked = source.replace('Section "$(DesktopShortcut)"', 'Section /o "$(DesktopShortcut)"')
-        .replace(/^OutFile .+$/m, () => `OutFile "${uncheckedSetup}"`);
-      await writeFile(path, unchecked);
+      // Drive the interactive installer through its actual directory and finish pages.
+      const automated = source
+        .replace("!insertmacro MUI_PAGE_DIRECTORY", "!define MUI_PAGE_CUSTOMFUNCTION_SHOW ClickNext\n$&")
+        .replace("!insertmacro MUI_PAGE_FINISH", "!define MUI_PAGE_CUSTOMFUNCTION_SHOW ChooseShortcut\n$&");
+      await writeFile(path, automated + `
+Function ClickNext
+  GetDlgItem $0 $HWNDPARENT 1
+  System::Call 'user32::PostMessageW(p r0, i \${BM_CLICK}, p 0, p 0)'
+FunctionEnd
+Function ChooseShortcut
+  ReadEnvStr $0 "QA_UNCHECK_SHORTCUT"
+  \${If} $0 == "1"
+    \${NSD_Uncheck} $mui.FinishPage.ShowReadme
+  \${EndIf}
+  Call ClickNext
+FunctionEnd
+`);
       run(compiler, args);
     },
   });
@@ -199,14 +209,10 @@ test("Proton-generated setup migrates data and respects desktop shortcut choices
   run(setup, ["/S", "/D=" + state]);
   const app = join(local, "Programs/MoonBit365");
   assert.equal(existsSync(join(app, "moonbit365.exe")), true);
-  const target = run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-    "(New-Object -ComObject WScript.Shell).CreateShortcut($env:QA_LINK).TargetPath"],
-  { env: { ...process.env, QA_LINK: link } }).stdout.trim();
-  assert.equal(await realpath(target), await realpath(join(app, "moonbit365.exe")));
+  assert.equal(existsSync(link), false);
   assert.equal(await readFile(join(state, "auth.json"), "utf8"), "account");
   assert.equal(existsSync(join(state, "Uninstall.exe")), false);
   assert.equal(await readFile(join(previous, "auth.json"), "utf8"), "account");
-  await rm(link);
   const update = join(root, "update.exe");
   await copyFile(setup, update);
   const exited = run("whoami.exe", []);
@@ -214,11 +220,14 @@ test("Proton-generated setup migrates data and respects desktop shortcut choices
   assert.equal(existsSync(link), false);
   assert.equal(existsSync(join(app + ".proton-previous", "moonbit365.exe")), true);
   assert.equal(await readFile(join(state, "auth.json"), "utf8"), "account");
-  run(uncheckedSetup, ["/S", "/D=" + app]);
+  run(setup, ["/D=" + app], { env: { ...process.env, QA_UNCHECK_SHORTCUT: "1" }, timeout: 60000 });
   assert.equal(existsSync(join(app, "moonbit365.exe")), true);
   assert.equal(existsSync(link), false);
-  run(setup, ["/S", "/D=" + app]);
-  assert.equal(existsSync(link), true);
+  run(setup, ["/D=" + app], { timeout: 60000 });
+  const target = run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    "(New-Object -ComObject WScript.Shell).CreateShortcut($env:QA_LINK).TargetPath"],
+  { env: { ...process.env, QA_LINK: link } }).stdout.trim();
+  assert.equal(await realpath(target), await realpath(join(app, "moonbit365.exe")));
   run(join(app, "Uninstall.exe"), ["/S", "_?=" + app]);
   assert.equal(existsSync(link), false);
 });
