@@ -578,6 +578,7 @@ pub(all) struct State {
   // Complete may come from the file control or full hunk coverage.
   review_context_reveal : @mention_context.ReviewChanges?
   review_context : Array[@mention_context.ReviewChanges]
+  review_context_menu_open : Bool
   review_progress : Array[ChangedFileReview]
   // Monotonic identity of the visible hunk surface. Mode, filter, collapse,
   // source/diff, and document transitions advance it so a callback queued by
@@ -756,6 +757,7 @@ pub fn State::empty() -> State {
     history_generation: 0,
     review_context_reveal: None,
     review_context: [],
+    review_context_menu_open: false,
     review_progress: [],
     review_hunk_surface_generation: 0,
     review_active_hunk: None,
@@ -1021,6 +1023,8 @@ pub(all) enum Msg {
     selection~ : @mention_context.ReviewChanges,
     adding~ : Bool,
   )
+  ReviewContextMenuOpened
+  ReviewContextMenuClosed
   GithubReview(@github_review.Msg)
   UpdatePullRequest
   PullRequestUpdated

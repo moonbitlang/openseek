@@ -262,6 +262,13 @@ test('review context survives regrouping and a partial group changes only on exp
   await expect(contextButtons(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('menuitem', { name: 'Add remaining changes' })).toBeVisible();
   const menu = page.getByRole('menu');
+  const back = () => page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', { cancelable: true })));
+  await expect.poll(back).toBe(true);
+  await expect(menu).toBeHidden();
+  await expect(contextButtons(page)).toBeFocused();
+  await expect(page.locator('.moonbit-diff-editor')).toBeVisible();
+  await clickHunkContext(page, contextButtons(page));
+  await expect(page.getByRole('menuitem', { name: 'Add remaining changes' })).toBeVisible();
   const editorBounds = await contextButtons(page).evaluate(button =>
     button.closest('.moonbit-diff-editor').getBoundingClientRect().toJSON());
   const menuBounds = await menu.boundingBox();

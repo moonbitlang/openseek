@@ -269,16 +269,40 @@ fn append_review_context_action(
   menu.set_attribute("class", "menu-surface review-hunk-context-menu")
   menu.set_attribute("role", "menu")
   menu.set_attribute("hidden", "")
+  let set_open = fn(open : Bool, restore_focus : Bool) {
+    let changed = if open {
+      menu.has_attribute("hidden")
+    } else {
+      !menu.has_attribute("hidden")
+    }
+    if !changed {
+      return
+    }
+    if open {
+      menu.remove_attribute("hidden")
+    } else {
+      menu.set_attribute("hidden", "")
+    }
+    button.set_attribute("aria-expanded", if open { "true" } else { "false" })
+    (target.dispatch)(
+      if open {
+        ReviewContextMenuOpened
+      } else {
+        ReviewContextMenuClosed
+      },
+    )
+    if !open && restore_focus {
+      @base_browser.focus_prevent_scroll(button)
+    }
+  }
   button.add_event_listener("click", event => {
     event.stop_propagation()
     if coverage.val != @mention_context.PartlyIncluded {
       send(coverage.val is @mention_context.NotIncluded)
     } else if menu.has_attribute("hidden") {
-      menu.remove_attribute("hidden")
-      button.set_attribute("aria-expanded", "true")
+      set_open(true, false)
     } else {
-      menu.set_attribute("hidden", "")
-      button.set_attribute("aria-expanded", "false")
+      set_open(false, false)
     }
   })
   control.add_event_listener("keydown", event => {
@@ -289,14 +313,11 @@ fn append_review_context_action(
     if key.key() == "Escape" {
       event.prevent_default()
       event.stop_propagation()
-      menu.set_attribute("hidden", "")
-      button.set_attribute("aria-expanded", "false")
-      @base_browser.focus_prevent_scroll(button)
+      set_open(false, true)
     } else if key.key() == "ArrowDown" || key.key() == "ArrowUp" {
       event.prevent_default()
       event.stop_propagation()
-      menu.remove_attribute("hidden")
-      button.set_attribute("aria-expanded", "true")
+      set_open(true, false)
       let items = [ for item in menu.query_selector_all("button") => item ]
       guard !items.is_empty() else { return }
       let current = items.search_by(item => {
@@ -325,7 +346,7 @@ fn append_review_context_action(
     item.append_child(@dom.document().create_text_node(label).as_node())
     item.add_event_listener("click", event => {
       event.stop_propagation()
-      @base_browser.focus_prevent_scroll(button)
+      set_open(false, true)
       send(adding)
     })
     menu.append_child(item.as_node())
@@ -387,7 +408,7 @@ fn append_review_context_action(
         },
       )
     } else {
-      menu.set_attribute("hidden", "")
+      set_open(false, false)
       button.remove_attribute("aria-haspopup")
       button.remove_attribute("aria-expanded")
     }
@@ -409,15 +430,43 @@ fn append_review_context_action(
 }
 
 ///|
+fn close_review_context_menus(
+  emit : @cmd.Emit[Msg],
+  restore_focus~ : Bool = false,
+) -> Unit {
+  let mut closed = false
+  for control in @dom.document().query_selector_all(".review-hunk-context") {
+    if control.query_selector(".review-hunk-context-menu") is Some(menu) &&
+      !menu.has_attribute("hidden") {
+      menu.set_attribute("hidden", "")
+      if control.query_selector(".review-hunk-context-button") is Some(button) {
+        button.set_attribute("aria-expanded", "false")
+        if restore_focus {
+          @base_browser.focus_prevent_scroll(button)
+        }
+      }
+      closed = true
+    }
+  }
+  if closed {
+    ignore(emit(ReviewContextMenuClosed))
+  }
+}
+
+///|
 priv suberror ReviewContextDismiss {
-  ReviewContextDismiss
+  ReviewContextDismiss(@cmd.Emit[Msg])
 }
 
 ///|
 fn review_context_dismiss_loader(
-  _payload : Error,
+  payload : Error,
   _scheduler : &@cmd.Scheduler,
 ) -> @sub.RunningSub? {
+  let emit = match payload {
+    ReviewContextDismiss(emit) => emit
+    _ => return None
+  }
   let target = @dom.document().as_event_target()
   let listener : @dom.Listener = event => {
     for control in @dom.document().query_selector_all(".review-hunk-context") {
@@ -426,10 +475,8 @@ fn review_context_dismiss_loader(
         ) &&
         control.query_selector(".review-hunk-context-menu") is Some(menu) &&
         !menu.has_attribute("hidden") {
-        menu.set_attribute("hidden", "")
-        if control.query_selector(".review-hunk-context-button") is Some(button) {
-          button.set_attribute("aria-expanded", "false")
-        }
+        close_review_context_menus(emit)
+        return
       }
     }
   }
@@ -453,11 +500,11 @@ fn review_context_dismiss_loader(
 }
 
 ///|
-fn review_context_dismiss_subscription() -> @sub.Sub {
+fn review_context_dismiss_subscription(dispatch : @cmd.Emit[Msg]) -> @sub.Sub {
   @sub.custom_sub(
     "review-context-dismiss",
     @sub.Local,
-    ReviewContextDismiss,
+    ReviewContextDismiss(dispatch),
     review_context_dismiss_loader,
   )
 }

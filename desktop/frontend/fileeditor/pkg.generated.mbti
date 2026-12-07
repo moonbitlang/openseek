@@ -353,6 +353,8 @@ pub(all) enum Msg {
   OfficeCitationLaidOut(OfficeCitationNavigation)
   ReviewContextRevealFinished(source~ : @mention_context.ReviewSource, found~ : Bool)
   ReviewContextChanged(owner~ : @interop.ConversationIdentity, selection~ : @mention_context.ReviewChanges, adding~ : Bool)
+  ReviewContextMenuOpened
+  ReviewContextMenuClosed
   GithubReview(@github_review.Msg)
   UpdatePullRequest
   PullRequestUpdated
@@ -776,6 +778,7 @@ pub(all) struct State {
   history_generation : Int32
   review_context_reveal : @mention_context.ReviewChanges?
   review_context : Array[@mention_context.ReviewChanges]
+  review_context_menu_open : Bool
   review_progress : Array[ChangedFileReview]
   review_hunk_surface_generation : Int32
   review_active_hunk : ReviewActiveHunk?

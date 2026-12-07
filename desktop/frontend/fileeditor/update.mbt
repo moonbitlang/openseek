@@ -1772,7 +1772,15 @@ pub fn subscriptions(
     changes_poll_subscription(state, ctx, dispatch),
     cloud_files_subscription(state, ctx, dispatch),
     review_diff_navigation_subscription(state, ctx, dispatch),
-    review_context_dismiss_subscription(),
+    review_context_dismiss_subscription(dispatch),
+    if state.review_context_menu_open {
+      @dismiss.on_back("review-hunk-context-back", level=TopLayer, _ => {
+        close_review_context_menus(dispatch, restore_focus=true)
+        @cmd.none
+      })
+    } else {
+      @sub.none
+    },
     match ctx.search_input() {
       Some(input) =>
         state.search.subscription(input, dispatch.map(msg => Search(msg)))
@@ -2582,6 +2590,12 @@ pub fn update(
   let had_focus = tree_has_dom_focus()
   let had_change_focus = change_tree_has_dom_focus()
   let (cmd, next) = update_inner(dispatch, msg, state, ctx)
+  let next = if next.review_hunk_surface_generation !=
+    state.review_hunk_surface_generation {
+    { ..next, review_context_menu_open: false, }
+  } else {
+    next
+  }
   let focus = tree_focus_target(next)
   let restore = if had_focus &&
     (
@@ -3453,6 +3467,10 @@ fn update_inner(
           state
         },
       )
+    ReviewContextMenuOpened =>
+      (@cmd.none, { ..state, review_context_menu_open: true, })
+    ReviewContextMenuClosed =>
+      (@cmd.none, { ..state, review_context_menu_open: false, })
     ToggleActiveReviewHunk => (@cmd.none, state.toggle_active_review_hunk(ctx))
     Search(msg) => {
       guard ctx.search_input() is Some(input) else { return (@cmd.none, state) }
