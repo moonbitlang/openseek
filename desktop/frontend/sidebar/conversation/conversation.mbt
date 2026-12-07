@@ -6,9 +6,6 @@ pub(all) enum ConversationSource {
   CloudLive
   CloudArchived
   OpenSeekArchived
-  CodexLive
-  CodexArchived
-  CodexDraft
 }
 
 ///|
@@ -18,9 +15,6 @@ fn ConversationSource::key(self : ConversationSource) -> String {
     CloudArchived => "cloud.archived"
     OpenSeekLive => "openseek.live"
     OpenSeekArchived => "openseek.archived"
-    CodexLive => "codex.live"
-    CodexArchived => "codex.archived"
-    CodexDraft => "codex.draft"
   }
 }
 
@@ -295,7 +289,6 @@ fn Actions::command(
 priv enum MenuKind {
   LiveMenu
   OpenSeekArchivedMenu
-  CodexArchivedMenu
 }
 
 ///|
@@ -304,10 +297,8 @@ fn Input::menu_kind(self : Input) -> MenuKind? {
     return None
   }
   match self.id.source() {
-    OpenSeekLive | CodexLive | CloudLive => Some(LiveMenu)
+    OpenSeekLive | CloudLive => Some(LiveMenu)
     OpenSeekArchived | CloudArchived => Some(OpenSeekArchivedMenu)
-    CodexArchived => Some(CodexArchivedMenu)
-    CodexDraft => None
   }
 }
 
@@ -387,17 +378,6 @@ fn Input::menu_entries_for_kind(
           enabled: delete_enabled,
           destructive: true,
           command: (actions.delete)(self.id),
-        }),
-      ]
-    CodexArchivedMenu =>
-      [
-        Action({
-          label: ui(locale, RestoreLabel),
-          title: ui(locale, RestoreConversation),
-          icon: Some(@icons.icon(@icons.icon_unarchive)),
-          enabled: true,
-          destructive: false,
-          command: (actions.restore)(self.id),
         }),
       ]
   }

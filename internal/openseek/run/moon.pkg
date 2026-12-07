@@ -13,6 +13,7 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/openseek/cli",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/deepseek/client",
   "moonbitlang/openseek_protocol",
   "moonbitlang/openseek_protocol/emit",
   "moonbitlang/core/env",

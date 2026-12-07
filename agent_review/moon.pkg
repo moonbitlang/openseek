@@ -4,6 +4,7 @@ import {
   "moonbitlang/openseek/agent_tool",
   "moonbitlang/openseek/agent_tool/mbtx",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/deepseek/client",
   "moonbitlang/core/json",
 }
 

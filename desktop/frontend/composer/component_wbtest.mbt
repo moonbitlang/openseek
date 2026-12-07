@@ -611,7 +611,7 @@ test "queue default can be overridden but queue editing and steer-only hosts can
     entry.action_buttons(Msg::test_emit(), Action::test_emit(), editing)[1].title,
     "Save queued message",
   )
-  let codex = {
+  let steer_only = {
     ..input,
     presentation: {
       ..input.presentation,
@@ -623,14 +623,14 @@ test "queue default can be overridden but queue editing and steer-only hosts can
       ),
     },
   }
-  let (unchanged, _) = Model(codex).update(
-    codex,
+  let (unchanged, _) = Model(steer_only).update(
+    steer_only,
     FollowupSelected("queue"),
     Msg::test_emit(),
     Action::test_emit(),
   )
-  assert_eq(unchanged.active(codex).followup_choice, None)
-  assert_eq(unchanged.active(codex).submission_choice(codex), None)
+  assert_eq(unchanged.active(steer_only).followup_choice, None)
+  assert_eq(unchanged.active(steer_only).submission_choice(steer_only), None)
 }
 
 ///|

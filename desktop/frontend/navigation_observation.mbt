@@ -16,14 +16,11 @@ priv struct NavigationObservation {
 fn Msg::is_navigation_visit(self : Msg) -> Bool {
   match self {
     Ssh(Open)
-    | OpenCodex
     | OpenCloudConversation(..)
     | CloudAction(@cloud.Create)
     | OpenSession(_, _)
     | OpenSessionHere(_)
     | OpenArchivedSession(_, ..)
-    | CodexOpenThread(_)
-    | CodexDraftRotated(..)
     | NotificationClicked(..)
     | QuickOpen(_)
     | SchedulePage(_)
@@ -74,17 +71,8 @@ fn observe_navigation(
   previous : Model,
   next : Model,
 ) -> NavigationObservation {
-  let old_codex = previous.codex.navigation_target()
-  let new_codex = next.codex.navigation_target()
   let promotion : (@routes.Location, @routes.Location)? = if message
-    is (ModelPicked(_, ..)
-    | ComposerAction(@composer.ModelSelected(..))
-    | CodexComposerAction(@composer.ModelSelected(..))) &&
-    previous.screen != next.screen &&
-    previous.navigation_location() is Some(old) &&
-    next.navigation_location() is Some(promoted) {
-    Some((old, promoted))
-  } else if message is CloudAction(@cloud.Created(epoch, request, session)) &&
+    is CloudAction(@cloud.Created(epoch, request, session)) &&
     epoch == previous.cloud.epoch &&
     previous.cloud.creation is Some(creation) &&
     creation.request == request &&
@@ -97,16 +85,6 @@ fn observe_navigation(
           target: CloudDraft(account=Some(account), id=creation.id),
         },
         { device: None, target: CloudSession(account=Some(account), session~), },
-      ),
-    )
-  } else if message is Codex(_, ..) &&
-    old_codex is CodexDraft(_) &&
-    new_codex is Thread(_) &&
-    next.console.page_device is Some(device) {
-    Some(
-      (
-        { device: Some(device), target: old_codex, },
-        { device: Some(device), target: new_codex, },
       ),
     )
   } else {
@@ -178,12 +156,7 @@ fn observe_navigation(
     session_rotated: message is SessionRotated(_),
     explicit,
     repeat_visit: message
-    is (Ssh(Open)
-    | OpenCodex
-    | OpenSession(_, _)
-    | OpenSessionHere(_)
-    | CodexDraftRotated(..)
-    | CodexOpenThread(_)),
+    is (Ssh(Open) | OpenSession(_, _) | OpenSessionHere(_)),
     retired,
     promotion,
     durable,

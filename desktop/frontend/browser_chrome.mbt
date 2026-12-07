@@ -84,7 +84,6 @@ fn attach_browser_annotation(
   dispatch : @cmd.Emit[Msg],
   model : Model,
   owner~ : @interop.ConversationIdentity,
-  codex~ : Bool,
   element~ : @protocol.BrowserElement,
 ) -> (@cmd.Cmd, Model) {
   let mention : @composer.Mention = {
@@ -110,9 +109,7 @@ fn attach_browser_annotation(
       model,
     )
   }
-  let model = if codex {
-    { ..model, codex: model.codex.with_browser_annotation(mention), }
-  } else if model.active_conversation() is Some(conv) {
+  let model = if model.active_conversation() is Some(conv) {
     let draft : @composer.Draft = {
       task: conv.task,
       mentions: conv.mentions,
@@ -173,7 +170,6 @@ fn apply_browser_chrome(
     is_desktop=model.is_desktop,
     dark=model.display.theme.is_dark(model.system_dark),
     owner?,
-    codex=model.screen is Codex,
     can_compose~,
   )
   let next = if physical_equal(browser_chrome, model.browser_chrome) &&
@@ -189,12 +185,11 @@ fn apply_browser_chrome(
       (@cmd.batch([cmd, notify_cmd]), notified)
     }
     Some(BeginEditorNavigation) => (cmd, next.begin_editor_navigation())
-    Some(AttachAnnotation(owner~, codex~, element~)) => {
+    Some(AttachAnnotation(owner~, element~)) => {
       let (attach_cmd, attached) = attach_browser_annotation(
         dispatch,
         next,
         owner~,
-        codex~,
         element~,
       )
       (@cmd.batch([cmd, attach_cmd]), attached)

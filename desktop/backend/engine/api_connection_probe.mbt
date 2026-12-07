@@ -2,10 +2,16 @@
 const ApiConnectionProbeTimeoutMs : Int32 = 15_000
 
 ///|
-async fn resolve_api_connection_probe(
+priv struct ProbeTarget {
+  settings : EngineSettings
+  endpoint : ResolvedEndpoint
+}
+
+///|
+async fn read_api_connection_probe_target(
   manager : EngineManager,
   payload : @protocol.ApiConnectionProbePayload,
-) -> @client.Client {
+) -> ProbeTarget {
   manager.settings_lock.acquire()
   defer manager.settings_lock.release()
   guard payload.revision == manager.settings_revision else {
@@ -14,8 +20,60 @@ async fn resolve_api_connection_probe(
   let settings = load_engine_settings(manager.runtime_dir)
   let endpoint = resolved_endpoint(
     settings,
+    runtime_dir=manager.runtime_dir,
     account_session=manager.account_session,
   )
+  { settings, endpoint, }
+}
+
+///|
+async fn build_api_connection_probe_client(
+  target : ProbeTarget,
+  payload : @protocol.ApiConnectionProbePayload,
+) -> @client.Client {
+  let { settings, endpoint, } = target
+  if endpoint.openai_oauth_store_path is Some(store_path) {
+    let cached = @openai_oauth.load_cached_models(path=store_path) catch {
+      _ => []
+    }
+    let models = if cached.is_empty() {
+      @openai_oauth.fetch_models(path=store_path) catch {
+        err =>
+          raise EngineError(
+            "Could not load OpenAI models before testing: \{err}",
+          )
+      }
+    } else {
+      cached
+    }
+    let slug = match payload.model {
+      Some(id) if !id.is_blank() => id.trim().to_owned()
+      _ =>
+        match @openai_oauth.default_model_slug(models) {
+          Some(slug) => slug
+          None =>
+            raise EngineError(
+              "No OpenAI models are available to test. Sign in or retry in Settings.",
+            )
+        }
+    }
+    let model_info = @openai_oauth.find_model(models, slug)
+    let context_window = model_info
+      .bind(m => m.context_window)
+      .unwrap_or(400_000)
+    let supports_images = model_info
+      .map(m => m.supports_images)
+      .unwrap_or(false)
+    return Client(
+      auth=OpenAIOAuth(
+        store_path~,
+        config=@openai_oauth.Config::default(),
+        supports_images~,
+      ),
+      model=Custom(slug, context_window~),
+      retry_attempts=1,
+    )
+  }
   let model = match payload.model {
     None => @deepseek.Model::parse(settings.provider.default_model())
     Some(id) => {
@@ -39,6 +97,15 @@ async fn resolve_api_connection_probe(
     model~,
     retry_attempts=1,
   )
+}
+
+///|
+async fn resolve_api_connection_probe(
+  manager : EngineManager,
+  payload : @protocol.ApiConnectionProbePayload,
+) -> @client.Client {
+  let target = read_api_connection_probe_target(manager, payload)
+  build_api_connection_probe_client(target, payload)
 }
 
 ///|
@@ -92,17 +159,27 @@ pub async fn test_api_connection(
   manager : EngineManager,
   payload : @protocol.ApiConnectionProbePayload,
 ) -> @protocol.ApiConnectionProbeReply {
-  let client = resolve_api_connection_probe(manager, payload) catch {
+  let target = read_api_connection_probe_target(manager, payload) catch {
     EngineError(message) => return { error: Some(message), }
     error => raise error
   }
   let response = @async.with_timeout(ApiConnectionProbeTimeoutMs, () => {
+    let client = build_api_connection_probe_client(target, payload)
     let messages : Array[@deepseek.ChatMessage] = [
       ChatMessage(User, content=[Text("Reply with OK.")]),
     ]
     let stream = @client.StreamHandler(on_content_delta=_ => ())
     client.chat(messages, stream~)
   }) catch {
+    EngineError(message) => return { error: Some(message), }
+    @openai_oauth.OAuthError(message) => {
+      log_probe_failure(message)
+      return { error: Some(message), }
+    }
+    @openai_oauth.OAuthTransientError(message) => {
+      log_probe_failure(message)
+      return { error: Some(message), }
+    }
     @async.TimeoutError =>
       return { error: Some("The connection test timed out."), }
     @client.HttpError(status~, body~, detail~) => {

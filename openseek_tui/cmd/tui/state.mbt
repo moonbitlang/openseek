@@ -1,5 +1,7 @@
 ///|
 priv struct AppConfig {
+  provider : @cli.ChatProvider
+  model_explicit : Bool
   api_key : String
   api_url : String?
   model : @deepseek.Model

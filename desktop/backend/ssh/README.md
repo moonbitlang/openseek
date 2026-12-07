@@ -72,9 +72,9 @@ files without a display name continue to load. The sidebar combines local and re
 identities. Chat, history, approvals, attachments, worktrees, file browsing,
 file watching, search, Git changes/history/review, language navigation/hover,
 and PTYs reuse the existing backend API and frontend components. MoonBit tools,
-`rg`, Git and Codex must be available on the remote host. Remote Codex uses that
-host's normal `~/.codex` credentials; sign in with `codex login --device-auth`
-in the remote terminal, then refresh the account in settings.
+`rg`, and Git must be available on the remote host. Local OpenAI (ChatGPT)
+OAuth credentials are never forwarded over SSH; configure an API-key provider
+for remote SSH hosts.
 
 ## Lifetime and scope
 

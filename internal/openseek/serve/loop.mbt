@@ -70,21 +70,14 @@ async fn run_serve(
     }
     None => (None, None)
   }
-  let (model, thinking, api_url) = @setup.session_agent_settings(
-    matches, recorded,
-  )
-  if model is Custom(_, ..) && api_url is None {
-    fail("an --api-url is required for custom model \{model}")
-  }
-  guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
-    fail("an API key is required for \{model}: pass --api-key")
-  }
+  let resolved = @setup.resolve_chat_runtime(matches, recorded)
+  let { model, thinking, api_url, api_key, auth, } = resolved
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
   let max_steps = @options.max_steps(matches)
   let review_deadline_ms = @options.review_deadline_ms(matches)
   let writer = match durable {
     Some((store, id)) =>
-      Some(@setup.SessionWriter(store, id, { model, thinking, }, recorded))
+      Some(@setup.SessionWriter(store, id, resolved.session_model(), recorded))
     None => None
   }
   let ephemeral_scratch = if session_id is None {
@@ -174,6 +167,7 @@ async fn run_serve(
         self_exe=exe,
         model~,
         api_key~,
+        auth?,
         api_url~,
         workspace_root~,
         intent=() => @execution.approval_intent(session),
@@ -266,6 +260,7 @@ async fn run_serve(
         @execution.build_goal_met_gate(
           self_exe=exe,
           model~,
+          auth?,
           api_url~,
           workspace_root~,
           review_deadline_ms?,
@@ -289,6 +284,7 @@ async fn run_serve(
             self_exe=exe,
             model~,
             api_key~,
+            auth?,
             api_url~,
             workspace_root~,
             children~,
@@ -340,6 +336,7 @@ async fn run_serve(
     // cached prefix even when the message array and tool schemas are identical.
     let prediction_client = @client.Client(
       api_key~,
+      auth?,
       model~,
       api_url?,
       thinking~,
@@ -397,6 +394,7 @@ async fn run_serve(
           append_item=append_session_item,
           current,
           api_key~,
+          auth?,
           model~,
           api_url?,
           retry_attempts?,
@@ -552,6 +550,7 @@ async fn run_serve(
           runtime~,
           scope~,
           api_key~,
+          auth?,
           model~,
           session~,
           content~,

@@ -242,7 +242,7 @@ h2 {
 
 .settings-tab-panel .form-row:not(.stack) .setting-select-button {
   --setting-select-font-size: var(--font-size-sm);
-  width: 13.5rem;
+  width: 15.5rem;
 }
 
 .settings-tab-panel .form-row:not(.stack) input.setting-input {
@@ -261,12 +261,16 @@ h2 {
   --rui-control-font-size: var(--font-size-sm);
 }
 
-.settings-tab-panel a.button.secondary {
+.settings-tab-panel a.button.secondary,
+.setup-modal-form a.button.secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 2.25rem;
   padding: 0 var(--space-4);
+  line-height: 1;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   font-weight: var(--font-weight-control);
   --button-border-color: transparent;
   --button-background: var(--color-bg-subtle);
@@ -338,9 +342,11 @@ h2 {
   }
 }
 
-.form-section-body .setup-guide:not([hidden]) + .form-row,
-.setup-modal-form .setup-guide:not([hidden]) + .form-row {
-  border-top: 1px solid var(--color-divider);
+.form-section-body .form-row + .setup-guide:not([hidden]),
+.setup-modal-form .form-row + .setup-guide:not([hidden]),
+.form-section-body .setup-guide + .form-row,
+.setup-modal-form .setup-guide + .form-row {
+  border-top: 1px solid color-mix(in srgb, var(--color-divider) 42%, transparent);
 }
 
 .account-sign-in {

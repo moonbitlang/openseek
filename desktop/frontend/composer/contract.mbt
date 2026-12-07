@@ -166,22 +166,6 @@ pub(all) struct QueuedInput {
 }
 
 ///|
-/// One app-server reverse request shown above the Codex draft. The request is
-/// plain state: callers cannot inject DOM or commands, and every answer comes
-/// back through an identity-scoped composer Action.
-#derive(Eq)
-pub(all) struct CodexRequestInput {
-  questions : Array[@question_card.Question]
-  question_draft : @question_card.Model
-  connected : Bool
-  request_key : String
-  expanded : Bool
-  method_ : String
-  params : Json
-  answers : Map[String, String]
-}
-
-///|
 /// One typed component in the context column above the editable composer.
 /// Callers provide only canonical state; this package owns the DOM and maps
 /// every interactive affordance back to an identity-scoped `Action`.
@@ -195,7 +179,6 @@ pub(all) enum ContextComponent {
   BalanceNotice(text~ : String, button~ : String)
   MoonBit365PrivacyNotice
   ApprovalRequest(ApprovalNotice)
-  CodexRequests(requests~ : Array[CodexRequestInput])
   PendingSteerPanel(items~ : Array[PendingSteerInput])
   // `!` commands submitted from this composer that are still running on the
   // host, oldest first. Each settles when its result reaches the engine.
@@ -221,17 +204,6 @@ pub(all) struct GitControl {
 }
 
 ///|
-/// The state of Codex's approval-mode control. Confirmation remains in the
-/// Codex page because it is a page-level modal, while this compact selector
-/// is rendered and operated by the shared composer.
-#derive(Eq)
-pub(all) struct PermissionControl {
-  mode : @protocol.CodexPermissionMode
-  open : Bool
-  enabled : Bool
-}
-
-///|
 /// OpenSeek's approval mode menu: whether the person answers this
 /// conversation's permission questions or a reviewer answers them first.
 #derive(Eq)
@@ -250,7 +222,6 @@ pub(all) struct ApprovalSelect {
 pub(all) enum StatusComponent {
   ModelStatus(ModelSelect)
   ReasoningStatus(ReasoningSelect)
-  PermissionStatus(PermissionControl)
   GitStatus(GitControl)
   WorktreeStatus(WorktreeControl)
   ApprovalStatus(ApprovalSelect)
@@ -373,29 +344,6 @@ pub(all) enum Action {
   ModelSelected(identity~ : Identity, value~ : String, draft~ : Draft)
   ReasoningSelected(identity~ : Identity, value~ : String)
   ApprovalAnswered(identity~ : Identity, allow~ : Bool)
-  CodexRequestToggled(identity~ : Identity, request_key~ : String)
-  CodexRequestAnswerChanged(
-    identity~ : Identity,
-    request_key~ : String,
-    question_id~ : String,
-    answer~ : String,
-  )
-  CodexQuestionChanged(
-    identity~ : Identity,
-    request_key~ : String,
-    action~ : @question_card.Action,
-  )
-  CodexRequestResponded(
-    identity~ : Identity,
-    request_key~ : String,
-    decision~ : Json,
-  )
-  PermissionMenuToggled(identity~ : Identity)
-  PermissionMenuDismissed(identity~ : Identity)
-  PermissionSelected(
-    identity~ : Identity,
-    mode~ : @protocol.CodexPermissionMode,
-  )
   GitDetailsToggled(identity~ : Identity)
   WorktreeModeToggled(identity~ : Identity)
   ApprovalMenuToggled(identity~ : Identity)
@@ -445,13 +393,6 @@ pub fn Action::identity(self : Action) -> Identity {
     | ModelSelected(identity~, ..)
     | ReasoningSelected(identity~, ..)
     | ApprovalAnswered(identity~, ..)
-    | CodexRequestToggled(identity~, ..)
-    | CodexRequestAnswerChanged(identity~, ..)
-    | CodexQuestionChanged(identity~, ..)
-    | CodexRequestResponded(identity~, ..)
-    | PermissionMenuToggled(identity~)
-    | PermissionMenuDismissed(identity~)
-    | PermissionSelected(identity~, ..)
     | GitDetailsToggled(identity~)
     | WorktreeModeToggled(identity~)
     | ApprovalMenuToggled(identity~)

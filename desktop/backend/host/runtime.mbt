@@ -44,7 +44,7 @@ fn state_dir_name(executable : String) -> String {
   // copied aside for local verification is usually `MoonBit365-dev.app`. Keep
   // recognizing legacy `SeekMoon*.app` bundles. The Windows installer moves
   // a colliding program away from this stable data root: stored workspace
-  // paths, Git worktrees and Codex rollout paths can all be absolute.
+  // paths and Git worktrees can all be absolute.
   if executable.contains("MoonBit365Dev.app") ||
     executable.contains("MoonBit365-dev.app") ||
     executable.contains("MoonBit365 Dev.app") ||

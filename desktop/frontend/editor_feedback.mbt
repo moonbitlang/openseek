@@ -34,7 +34,7 @@ fn Model::cloud_feedback_reply(
 
 ///|
 /// Route one editor/diff annotation to whichever composer owns the document:
-/// Cloud (via `ComposerReply`), Codex, or the active Host OpenSeek chat.
+/// Cloud (via `ComposerReply`) or the active Host OpenSeek chat.
 fn route_editor_annotation(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -66,21 +66,6 @@ fn route_editor_annotation(
       .map_or(@cmd.none, reply => dispatch(ComposerReply(reply)))
     return (command, model)
   }
-  if model.screen is Codex {
-    return (
-      clear,
-      {
-        ..model,
-        codex: model.codex.with_editor_comment(
-          file.0,
-          range,
-          comment,
-          quote,
-          side~,
-        ),
-      },
-    )
-  }
   guard model.active_conversation() is Some(conv) else {
     return (miss_cmd, model)
   }
@@ -97,17 +82,7 @@ fn apply_all_editor_feedback(
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  match model.screen {
-    Chat => send_active_conversation(dispatch, model)
-    Codex => {
-      let input = model.codex_composer_input()
-      update_codex_composer_action(
-        dispatch,
-        @composer.DraftSubmitted(identity=input.identity, draft=input.draft),
-        model,
-      )
-    }
-  }
+  send_active_conversation(dispatch, model)
 }
 
 ///|

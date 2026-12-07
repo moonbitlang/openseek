@@ -101,36 +101,3 @@ test "a page without a host stays in Chat without navigating" {
   assert_true(picked.navigation.location == cloud.navigation.location)
   assert_eq(picked.chat_navigation_generation, cloud.chat_navigation_generation)
 }
-
-///|
-test "signed-out Cloud home keeps Chat over the Codex thread it replaced" {
-  let codex = @codex.State::from_thread_snapshot({
-    "thread": {
-      "id": "codex-thread-1",
-      "cwd": "/work",
-      "projectRoot": "/work",
-      "preview": "Codex task",
-      "updatedAt": 2000,
-      "turns": [],
-    },
-  })
-  let model = test_model().with_active_project(
-    Some(@interop.ChannelId::Local.test_project()),
-  )
-  let thread = {
-    ..model,
-    codex,
-    screen: Codex,
-    navigation: {
-      ..model.navigation,
-      location: Some({
-        device: model.console.page_device,
-        target: Thread("codex-thread-1"),
-      }),
-    },
-    sidebar_revealed: Some((WorkMode, "codex-thread-1")),
-  }
-  let (_, chat) = update(test_dispatch(), SidebarModeSelected(ChatMode), thread)
-  assert_true(chat.navigation.location is Some({ target: Cloud, .. }))
-  assert_true(chat.sidebar_mode is ChatMode)
-}

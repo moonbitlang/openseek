@@ -11,8 +11,7 @@ pub(all) enum GroupKind {
   // The project's name, prefixed with its host's when the desktop window
   // lists a remote project beside local ones.
   Project(String)
-  // Rows whose project could not be resolved, such as a Codex task whose
-  // worktree is gone.
+  // Rows whose project could not be resolved.
   Other
 }
 
@@ -80,7 +79,6 @@ fn row_view(
 ) -> @html.Html {
   let badge = match row.id.source() {
     CloudArchived => Some(text(locale, CloudBadge))
-    CodexArchived => Some(text(locale, CodexBadge))
     _ => None
   }
   let name : Array[@html.Html] = [

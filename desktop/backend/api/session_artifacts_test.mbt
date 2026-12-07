@@ -44,11 +44,7 @@ async fn host_tools_test_workspace(root : @pathx.Absolute) -> @pathx.Absolute {
 
 ///|
 fn host_tools_test_state(host_mcp : @mcp.Server) -> @api.ApiState {
-  ApiState(
-    engine="unused",
-    codex=CodexSettings(command="unused", home=None, require_home=true),
-    host_mcp~,
-  )
+  ApiState(engine="unused", host_mcp~)
 }
 
 ///|

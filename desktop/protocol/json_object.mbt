@@ -1,5 +1,5 @@
 // The shared field reader behind every explicit Desktop codec in this package.
-// Each boundary (agent payloads, Codex commands, Git history, text search) used
+// Each boundary (agent payloads, OAuth commands, Git history, text search) used
 // to carry its own byte-identical copy of this wrapper; one copy keeps the
 // decode error strings — which are part of the wire contract — from drifting
 // apart per boundary.

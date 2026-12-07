@@ -137,7 +137,7 @@ only to this message, and resets to that default after submission. Enter and
 the send button use the same selection. Queue keeps the follow-up editable
 and deletable above the composer until its turn starts; its Steer button can
 apply it to the current turn instead. Editing a queued message exposes Save
-and hides the selector. Codex mode currently retains its steer-only action.
+and hides the selector.
 
 Steer adds input to the current turn instead of starting a new prompt: the
 text rides the serve engine's lossless steering queue and is folded into the
@@ -274,8 +274,7 @@ list its tools, or to fit under the tool limit, raise an error toast naming
 the cause; the conversation continues without those tools. A broken file is
 reported once, however many conversations start engines on it. MCP tool calls
 are not gated by the approval prompt, which only covers the built-in tools'
-sandbox escalations. Codex conversations do not
-read this file — Codex takes its MCP servers from its own `config.toml`.
+sandbox escalations.
 
 ### The app's own tools
 
@@ -341,8 +340,7 @@ clear, or replace the list. Unpublished local branches cannot be attached by nam
 
 Artifacts are stored in `artifacts.json` beside the transcript, survive
 restart, and follow the conversation through archive and restore. This
-feature applies to OpenSeek conversations; the Codex MCP configuration is
-unchanged. Authenticated frontend clients can list and remove artifacts
+feature applies to OpenSeek conversations. Authenticated frontend clients can list and remove artifacts
 through the separate
 [session protocol commands](../docs/remote-protocol.md#session-artifacts).
 
@@ -646,8 +644,8 @@ text unless the user names it as part of the contract.
 `just test-browser` from `desktop/` builds the browser-console bundle and
 mounts the Desktop Rabbita application in Playwright Chromium. It checks
 rendered DOM, keyboard and focus behavior, composer send/stop, conversation
-creation/archive/restore, settings persistence, skill installation, Codex
-login controls and first-turn start/stop, approval decisions, and
+creation/archive/restore, settings persistence, skill installation, OpenAI
+(ChatGPT OAuth) sign-in and live model selection, approval decisions, and
 narrow-viewport layout without requiring a packaged Desktop host. The
 repository root also exposes `just desktop-test-browser` as an alias.
 
@@ -657,20 +655,13 @@ only one part of the contract: runtime lookup, child-process and integrated
 terminal `PATH`, licensing, signing, platform dependencies, and installed
 package smoke tests must move together.
 
-Codex conversations appear beside OpenSeek conversations in the Desktop's
-global left sidebar; selecting one uses the same main transcript/composer area,
-backed by Codex's `app-server` mode and an isolated `CODEX_HOME` under the
-app's per-user runtime directory (`~/Library/Application Support/SeekMoon/codex`
-on macOS, `%LOCALAPPDATA%\SeekMoon\codex` on Windows,
-`$XDG_DATA_HOME/SeekMoon/codex` on Linux). The Desktop never touches the
-CLI's `~/.codex`: Codex account, config, threads, and worktrees in the Desktop
-are separate from the CLI, and the first run requires a Desktop-side sign-in.
-OpenSeek does not bundle the Codex CLI or store its credentials.
-Both packaged and unbundled hosts resolve `codex` from the login-shell `PATH`;
-when it is unavailable, the Codex section reports that status without affecting
-OpenSeek conversations. See
-[`docs/codex-app-server.md`](../docs/codex-app-server.md) for the process,
-protocol, approval, and packaging contract.
+**OpenAI (ChatGPT OAuth)** authenticates with your ChatGPT Plus or Pro
+subscription using OAuth 2.0 PKCE (`localhost:1455/auth/callback` with manual
+redirect-URL paste fallback). Credentials live exclusively on the host under
+0600 permissions (`openai-oauth.json` beside `engine-settings.json`), never
+cross to browser clients or SSH hosts, and requests run directly through
+OpenSeek's own harness against OpenAI's Codex Responses API with live models
+fetched dynamically from the account's catalog.
 
 ## Package (Windows)
 
@@ -723,8 +714,7 @@ just desktop-package
 moon run ./desktop/package/macos
 ```
 
-The app-only output is ad-hoc signed by Proton for local use. Codex is not part
-of the application bundle.
+The app-only output is ad-hoc signed by Proton for local use.
 
 To build a distribution artifact, select `dmg` or `zip`:
 

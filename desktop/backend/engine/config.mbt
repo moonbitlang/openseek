@@ -31,6 +31,11 @@ priv struct RunConfig {
   // OPENSEEK_TELEMETRY_HEADERS so BYOK providers never receive local session
   // identifiers.
   telemetry_headers : Bool
+  // Locked credential store path when running against OpenAI (ChatGPT OAuth);
+  // None for API-key providers.
+  openai_oauth_store_path : String?
+  // Whether the selected OpenAI OAuth live model advertises image input.
+  openai_supports_images : Bool
   model : String
   // The window the run plans against when the model is a saved custom entry;
   // None leaves the engine's built-in table in charge.
@@ -128,6 +133,7 @@ fn apply_model_env(
 fn ApiProvider::default_model(self : ApiProvider) -> String {
   match self {
     Glm => "glm-5.3"
+    OpenAIOAuth => ""
     Deepseek | MoonBit365 | OpenRouter | Custom => DefaultModel
   }
 }
@@ -173,6 +179,19 @@ fn key_env_for(
       "GLM"
     }
     OpenRouter | Custom => model_key
+    OpenAIOAuth => {
+      guard !model.is_blank() else { raise EngineError("a model needs a name") }
+      match
+        (@deepseek.Model::parse(model) catch {
+          _ => Custom(model, context_window=400_000)
+        }) {
+        Deepseek(_) | Kimi(_) | Glm(_) =>
+          raise EngineError(
+            "model \{model} does not belong to the configured OpenAI provider",
+          )
+        Custom(_, ..) => ""
+      }
+    }
   }
 }
 
@@ -277,6 +296,7 @@ async fn serve_config(
   let settings = manager.settings_snapshot()
   let endpoint = resolved_endpoint(
     settings,
+    runtime_dir=manager.runtime_dir,
     account_session=manager.account_session,
   )
   // A workspace run happens in the project directory itself, with the
@@ -306,13 +326,65 @@ async fn serve_config(
       "this conversation has no workspace; attach a project first",
     )
   }
-  let model = match model {
-    Some(model) => model
-    // The engine takes its model from OPENSEEK_MODEL (DEEPSEEK_MODEL is
-    // deliberately ignored — see `serve_engine_env`), so the host's
-    // fallback must read the same variable.
-    None =>
-      @env.get("OPENSEEK_MODEL").unwrap_or(settings.provider.default_model())
+  let (model, context_window, openai_supports_images) : (String, Int32?, Bool) = match
+    endpoint.openai_oauth_store_path {
+    Some(store_path) => {
+      let cached = @openai_oauth.load_cached_models(path=store_path) catch {
+        _ => []
+      }
+      let resolved_model = match model {
+        Some(m) if !m.is_blank() => m.trim().to_owned()
+        _ => {
+          let env_model : String? = match @env.get("OPENSEEK_MODEL") {
+            Some(m) if !m.is_blank() => {
+              let trimmed = m.trim().to_owned()
+              match
+                (@deepseek.Model::parse(trimmed) catch {
+                  _ => Custom(trimmed, context_window=400_000)
+                }) {
+                Deepseek(_) | Kimi(_) | Glm(_) => None
+                Custom(_, ..) => Some(trimmed)
+              }
+            }
+            _ => None
+          }
+          match env_model {
+            Some(slug) => slug
+            None =>
+              match @openai_oauth.default_model_slug(cached) {
+                Some(slug) => slug
+                None =>
+                  raise EngineError(
+                    "No OpenAI models are loaded yet; open Settings to sign in or retry",
+                  )
+              }
+          }
+        }
+      }
+      let info = @openai_oauth.find_model(cached, resolved_model)
+      (
+        resolved_model,
+        info.bind(m => m.context_window),
+        info.map(m => m.supports_images).unwrap_or(false),
+      )
+    }
+    None => {
+      let resolved_model = match model {
+        Some(model) => model
+        // The engine takes its model from OPENSEEK_MODEL (DEEPSEEK_MODEL is
+        // deliberately ignored — see `serve_engine_env`), so the host's
+        // fallback must read the same variable.
+        None =>
+          @env.get("OPENSEEK_MODEL").unwrap_or(
+            settings.provider.default_model(),
+          )
+      }
+      (
+        resolved_model,
+        configured_context_window(settings, resolved_model),
+        false,
+      )
+    }
   }
   {
     content: Content([Text(task)]),
@@ -321,8 +393,10 @@ async fn serve_config(
     api_url: endpoint.api_url,
     web_search_url: endpoint.web_search_url,
     telemetry_headers: settings.provider is MoonBit365,
+    openai_oauth_store_path: endpoint.openai_oauth_store_path,
+    openai_supports_images,
     model,
-    context_window: configured_context_window(settings, model),
+    context_window,
     thinking: RunConfig::configured_thinking(thinking),
     system_prompt,
     // Absent is ask: what every request meant before the field existed.
@@ -355,6 +429,8 @@ fn engine_fingerprint(config : RunConfig) -> String {
     config.api_url.unwrap_or(""),
     config.web_search_url.unwrap_or(""),
     config.telemetry_headers.to_string(),
+    config.openai_oauth_store_path.unwrap_or(""),
+    config.openai_supports_images.to_string(),
     config.model,
     config.context_window.map(w => w.to_string()).unwrap_or(""),
     config.thinking.wire(),
@@ -380,6 +456,8 @@ test "a different endpoint cannot reuse a live engine process" {
     api_url: None,
     web_search_url: None,
     telemetry_headers: false,
+    openai_oauth_store_path: None,
+    openai_supports_images: false,
     model: "deepseek-v4-pro",
     context_window: None,
     thinking: ThinkingMax,
@@ -407,6 +485,15 @@ test "a different endpoint cannot reuse a live engine process" {
     engine_fingerprint(base) !=
     engine_fingerprint({ ..base, thinking: ThinkingHigh, }),
   )
+  assert_true(
+    engine_fingerprint(base) !=
+    engine_fingerprint({ ..base, openai_supports_images: true, }),
+  )
+  assert_true(
+    (Ok(key_env_for(OpenAIOAuth, "deepseek-flash")) catch { err => Err(err) })
+    is Err(_),
+  )
+  assert_eq(key_env_for(OpenAIOAuth, "gpt-6.2-sol"), "")
   // `--approval` is fixed when the process starts, so switching a
   // conversation to the reviewer takes a new one.
   assert_true(
@@ -700,6 +787,9 @@ fn prompt_content(
 
 ///|
 fn RunConfig::supports_images(self : RunConfig) -> Bool {
+  if self.openai_oauth_store_path is Some(_) {
+    return self.openai_supports_images
+  }
   match parse_model_opt(self.model) {
     Some(Custom(_)) => true
     _ =>

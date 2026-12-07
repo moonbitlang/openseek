@@ -133,12 +133,6 @@ test('iPhone remote projects keep device identities, project history and actions
   cloud.device.liveSessions = Array.from({ length: 9 }, (_, index) => ({
     id: 'session-' + (index + 1), title: 'First Mac chat ' + (index + 1), updated_at_ms: 10 - index,
   }));
-  const thread = { id: 'project-codex-thread', cwd: '/workspace', projectRoot: '/workspace',
-    preview: 'Codex project chat', updatedAt: 2, turns: [] };
-  cloud.device.mockRpc({
-    'codex.thread.list': request => ({ data: request.params?.archived ? [] : [thread] }),
-    'codex.thread.history.read': () => ({ thread }),
-  });
   const other = new DesktopBrowserHarness(page);
   other.liveSessions = [{ id: 'session-1', title: 'Other Mac chat', updated_at_ms: 1 }];
   await page.routeWebSocket('**/v2/devices/device-b/ws?*', socket => {
@@ -184,13 +178,6 @@ test('iPhone remote projects keep device identities, project history and actions
   expect(await act('newWork', first.id)).toBe(true);
   await expect(page).toHaveURL(/\/device\/device-a\/chat(?!\/session)/);
   await expect(page.locator('#task')).toBeEditable();
-  await page.goto(authOrigin + '/device/device-a/codex/new');
-  const projectThread = async () => (await remote())?.projects
-    .find(project => project.channel === 'remote.device-a')?.chats
-    .find(chat => chat.title === thread.preview);
-  await expect.poll(projectThread).toMatchObject({ channel: 'remote.device-a' });
-  expect(await act('chat', (await projectThread()).id)).toBe(true);
-  await expect(page).toHaveURL(/project-codex-thread/);
 
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect.poll(async () => (await remote())?.projects.length).toBe(2);
@@ -304,67 +291,6 @@ test('iPhone workspace refresh picks up a restarted computer and rechecks a reje
   await expect.poll(remote).toMatchObject({error: null, devices: [{projectNotice: null}]});
   expect(cloud.device.socketTickets).toHaveLength(connections);
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionA);
-});
-
-test('iPhone Codex chats keep the navigation button without a title or connection bar', { tag: '@webkit-layout' }, async ({ page }) => {
-  const cloud = await installIPhoneConsole(page);
-  const thread = {
-    id: 'phone-thread', name: 'Hello', cwd: '/workspace', projectRoot: '/workspace', updatedAt: 2,
-    turns: [{ id: 'turn-1', status: 'completed', items: [
-      { id: 'user-1', type: 'userMessage', content: [{ type: 'text', text: 'Hello' }] },
-      { id: 'reply-1', type: 'agentMessage', text: 'Hi! What can I help you with?' },
-    ] }],
-  };
-  cloud.device.mockRpc({
-    'codex.thread.list': request => ({ data: request.params?.archived ? [] : [thread] }),
-    'codex.thread.history.read': () => ({ thread }),
-  });
-  const topbar = page.locator('main > .codex-topbar');
-  for (const path of ['new', 'thread/phone-thread']) {
-    await page.goto(authOrigin + '/device/device-a/codex/' + path);
-    await expect(page.locator('#task')).toBeEditable();
-    await expect(topbar).toBeAttached();
-    await expect(topbar).toBeHidden();
-    await page.locator('.sidebar-toggle[data-ios-native-menu]').click();
-    await expect.poll(() => page.evaluate(() => window.iphone.open?.data?.inWorkspace)).toBe(true);
-  }
-  await expect(topbar.locator('.topbar-title')).toHaveText('Hello');
-  const transcript = page.locator('#transcript');
-  await expect(transcript.getByText('Hello', { exact: true })).toBeVisible();
-  await expect(transcript.getByText('Hi! What can I help you with?', { exact: true })).toBeVisible();
-  await page.setViewportSize({ width: 851, height: 393 });
-  await page.evaluate(() => document.documentElement.setAttribute('data-ios-opaque', ''));
-  await expect(topbar).toBeHidden();
-  await expect.poll(() => page.evaluate(() => window.iphone.update?.commands)).toContain('Show files');
-  expect(await page.evaluate(() => window.consoleNavigationAction('header', 'Show files'))).toBe(true);
-  await expect(page.locator('.content.panel-open .editor')).toBeVisible();
-  await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
-  await expect(topbar).toBeHidden();
-  await expect(page.locator('#task')).toBeEditable();
-});
-
-test('iPhone system pickers keep model groups and commit choices to the active composer', { tag: '@webkit-layout' }, async ({ page }) => {
-  const cloud = await installIPhoneConsole(page);
-  cloud.device.codexModels = [{ id: 'gpt-test', displayName: 'Codex fixture', isDefault: true }];
-  await page.goto(authOrigin + '/device/device-a/chat');
-  const model = page.getByRole('combobox', {name: 'Model', exact: true});
-  await expect(model).toBeVisible();
-  await expect(model.locator('optgroup[label="Codex"] option')).toHaveText('Codex fixture');
-  await model.selectOption({label: 'Codex fixture'});
-  await expect(page.locator('#task')).toHaveAttribute('placeholder', /Ask Codex/);
-  const approval = page.getByRole('combobox', {name: 'Approval mode'});
-  const choice = await approval.locator('option').filter({hasText: /Request approval/}).getAttribute('value');
-  await approval.selectOption(choice);
-  await expect(approval.locator('option:checked')).toHaveText(/Request approval/);
-  await expect(approval.locator('..').locator('.composer-model-label')).toHaveText('Request approval');
-  const full = await approval.locator('option').filter({hasText: /Full access/}).getAttribute('value');
-  await approval.selectOption(full);
-  const confirm = page.getByRole('dialog', {name: 'Enable full Codex access'});
-  await expect(confirm).toBeVisible();
-  await expect(approval).toHaveValue(choice);
-  await confirm.getByRole('button', {name: 'Enable full access'}).click();
-  await expect(approval).toHaveValue(full);
-  await expect(page.locator('.composer [popover]:popover-open')).toHaveCount(0);
 });
 
 test('iPhone glass leaves the real import form and file toolbar interactive', { tag: '@webkit-layout' }, async ({ page }) => {

@@ -26,7 +26,6 @@ pub(all) enum Message {
   Status
   Account
   SignOut
-  SignOutDescription
   Devices
   DeviceOffline
   RemoveDevice
@@ -37,17 +36,9 @@ pub(all) enum Message {
   LoadingDevices
   SignIn
   SignInChatGPT
-  CodexAccountDescription
-  SignInPage
   Open
   CancelSignIn
   FinishSignIn
-  Configuration
-  OpenConfig
-  ConfigDescription
-  RemoteCodex
-  RefreshAccount
-  RemoteCodexDescription
   LocalApiFallback
   OpenLocalApiSettings
   LocalApiFallbackDescription
@@ -80,12 +71,20 @@ pub(all) enum Message {
   UpToDate
   DeepseekHint
   MoonBit365Hint
+  OpenAIOAuthHint
   GlmHint
   OpenRouterHint
   CustomHint
   DeepseekStepOne
   MoonBit365StepOne
   MoonBit365StepTwo
+  OpenAIOAuthAccountDescription
+  OpenAIOAuthSignedOut
+  OpenAIOAuthCallbackPlaceholder
+  OpenAIOAuthSubmitCallback
+  OpenAIOAuthNoModels
+  OpenAIOAuthRetryModels
+  OpenAIOAuthModelsMissingNotice
   CreateKey
   DeepseekPasteKey
   GlmStepOne
@@ -223,6 +222,7 @@ pub(all) enum Message {
   DeleteModel
   ModelDeletedNotice
   ModelNotOnEndpointNotice
+  ModelNotOnProviderNotice
   ModelNotOnEndpointLabel
   CustomModelsMissingNotice
 }

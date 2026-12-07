@@ -485,20 +485,6 @@ fn ContextComponent::render(
       )
     ApprovalRequest(approval) =>
       Some(approval.render(locale~, identity, action_emit))
-    CodexRequests(requests~) => {
-      // A resolved sibling must not replace a surviving request's focused
-      // control. The response token identifies one request lifetime, even
-      // when app-server later reuses its JSON-RPC request id.
-      let rendered : Map[String, @html.Html] = Map([])
-      for request in requests {
-        rendered[request.request_key] = request.render(
-          locale~,
-          identity,
-          action_emit,
-        )
-      }
-      Some(@html.div(class="codex-pending", rendered))
-    }
     PendingSteerPanel(items~) => {
       let rows : Map[String, @html.Html] = Map([])
       for item in items {
@@ -717,108 +703,6 @@ fn ContextComponent::render(
 }
 
 ///|
-fn @protocol.CodexPermissionMode::title(
-  locale~ : @i18n.Locale = English,
-  self : @protocol.CodexPermissionMode,
-) -> String {
-  match self {
-    @protocol.RequestApproval => ui(locale, RequestApproval)
-    @protocol.AutoReview => ui(locale, ApproveForMe)
-    @protocol.FullAccess => ui(locale, FullAccess)
-  }
-}
-
-///|
-fn @protocol.CodexPermissionMode::description(
-  locale~ : @i18n.Locale = English,
-  self : @protocol.CodexPermissionMode,
-) -> String {
-  match self {
-    @protocol.RequestApproval => ui(locale, AskDescription)
-    @protocol.AutoReview => ui(locale, ReviewDescription)
-    @protocol.FullAccess => ui(locale, FullAccessDescription)
-  }
-}
-
-///|
-/// Codex's approval mode menu, the same headed select as OpenSeek's. Full
-/// access is the last row and keeps its danger tone; choosing it still goes
-/// through the owner's confirmation before it takes effect.
-fn PermissionControl::picker(
-  locale~ : @i18n.Locale,
-  self : PermissionControl,
-  identity : Identity,
-  action_emit : @cmd.Emit[Action],
-) -> @select.Control {
-  let modes : Array[@protocol.CodexPermissionMode] = [
-    @protocol.RequestApproval,
-    @protocol.AutoReview,
-    @protocol.FullAccess,
-  ]
-  let wire = (mode : @protocol.CodexPermissionMode) => {
-    match mode {
-      @protocol.RequestApproval => "requestApproval"
-      @protocol.AutoReview => "autoReview"
-      @protocol.FullAccess => "fullAccess"
-    }
-  }
-  @select.Control(
-    id="codex-permission-picker",
-    groups=[
-      {
-        label: ui(locale, PermissionQuestion),
-        options: modes.map(mode => {
-          @select.ViewOption(
-            value=wire(mode),
-            label=mode.title(locale~),
-            description=mode.description(locale~),
-          )
-        }),
-      },
-    ],
-    selected=wire(self.mode),
-    disabled=!self.enabled,
-    open=self.open,
-    toggle=action_emit(PermissionMenuToggled(identity~)),
-    dismiss=action_emit(PermissionMenuDismissed(identity~)),
-    // The menu offers exactly the wire values above.
-    change=action_emit.map(value => {
-      let mode = match value {
-        "requestApproval" => @protocol.RequestApproval
-        "autoReview" => @protocol.AutoReview
-        _ => @protocol.FullAccess
-      }
-      PermissionSelected(identity~, mode~)
-    }),
-    title=if self.enabled {
-      ui(locale, PermissionHint)
-    } else {
-      ui(locale, PermissionLocked)
-    },
-    aria_label=ui(locale, ApprovalMode),
-    heading=ui(locale, PermissionQuestion),
-    presentation=Composer(@html.text(""), false),
-  )
-}
-
-///|
-fn PermissionControl::render(
-  locale~ : @i18n.Locale,
-  self : PermissionControl,
-  identity : Identity,
-  action_emit : @cmd.Emit[Action],
-) -> @html.Html {
-  @html.div(
-    class=if self.mode is @protocol.FullAccess {
-      "codex-permission-control danger"
-    } else {
-      "codex-permission-control"
-    },
-    [self.picker(locale~, identity, action_emit).render()],
-  )
-}
-
-///|
 fn StatusComponent::render(
   locale~ : @i18n.Locale = English,
   self : StatusComponent,
@@ -832,7 +716,6 @@ fn StatusComponent::render(
       control.picker(locale~, identity, draft, action_emit).render()
     ReasoningStatus(control) =>
       control.picker(locale~, identity, action_emit).render()
-    PermissionStatus(control) => control.render(locale~, identity, action_emit)
     GitStatus(control) =>
       control.presentation.render(
         locale~,

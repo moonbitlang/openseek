@@ -4,14 +4,12 @@
 #derive(Eq)
 pub(all) enum Source {
   OpenSeek
-  Codex
 }
 
 ///|
 pub fn Source::wire(self : Source) -> String {
   match self {
     OpenSeek => "openseek"
-    Codex => "codex"
   }
 }
 

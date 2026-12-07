@@ -13,7 +13,6 @@ priv enum SshOpenTarget {
   Project(@common.Uri?)
   Session(String)
   Archived(String, @common.Uri)
-  CodexThread(String)
 }
 
 ///|
@@ -32,7 +31,6 @@ fn SshPendingOpen::message(self : SshPendingOpen) -> Msg {
     Session(id) => OpenSession(channel, id)
     Archived(id, workspace) =>
       OpenArchivedSession(channel, session=id, workspace~)
-    CodexThread(id) => CodexOpenThread(id)
   }
 }
 
@@ -46,7 +44,6 @@ fn ssh_open_target(msg : Msg, model : Model) -> SshPendingOpen? {
     OpenSession(channel, id) => (channel, Session(id))
     OpenArchivedSession(channel, session~, workspace~) =>
       (channel, Archived(session, workspace))
-    CodexOpenThread(id) => (model.focused, CodexThread(id))
     _ => return None
   }
   guard channel is Remote(id) &&

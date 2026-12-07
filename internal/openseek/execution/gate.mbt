@@ -50,6 +50,7 @@ fn review_subrun_input(
 pub fn build_goal_met_gate(
   self_exe~ : String,
   model~ : @deepseek.Model,
+  auth? : @client.AuthSource,
   api_url~ : String?,
   workspace_root~ : String,
   review_deadline_ms~ : Int32 = GateDeadlineMs,
@@ -89,7 +90,7 @@ pub fn build_goal_met_gate(
       kind="review",
       label=@agent_tool.brief_line(goal, limit=48),
       cwd=workspace_root,
-      extra_env=child_model_env(model),
+      extra_env=child_model_env(model, auth?),
       child_session?,
     )
     match result.value() {

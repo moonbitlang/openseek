@@ -6,6 +6,48 @@ let provider_api_key_options : Map[String, String] = {
 }
 
 ///|
+/// Chat authentication provider selected via `--provider` / `OPENSEEK_PROVIDER`.
+#derive(Eq, Debug)
+pub(all) enum ChatProvider {
+  ApiKey
+  OpenAIOAuth
+}
+
+///|
+/// Resolve the configured chat authentication provider from parsed CLI options.
+pub fn resolve_chat_provider(matches : @argparse.Matches) -> ChatProvider raise {
+  match matches.values.get("provider") {
+    Some([raw, ..]) =>
+      match raw.trim().to_lower() {
+        "" | "api-key" | "api_key" => ApiKey
+        "openai-oauth" | "openai_oauth" => OpenAIOAuth
+        other =>
+          fail(
+            "unknown provider: \{other} (leave empty for API-key providers or use openai-oauth)",
+          )
+      }
+    _ => ApiKey
+  }
+}
+
+///|
+/// Return whether `slug` parses as one of OpenSeek's built-in non-OpenAI models
+/// (`Deepseek`, `Kimi`, or `Glm`) rather than a custom/OpenAI model slug.
+pub fn is_builtin_non_openai_model(slug : String) -> Bool {
+  let trimmed = slug.trim().to_owned()
+  if trimmed.is_empty() {
+    return false
+  }
+  match
+    (@deepseek.Model::parse(trimmed) catch {
+      _ => Custom(trimmed, context_window=400_000)
+    }) {
+    Deepseek(_) | Kimi(_) | Glm(_) => true
+    Custom(_, ..) => false
+  }
+}
+
+///|
 /// Resolve a nonblank chat key from the parsed options. An explicit
 /// `--api-key` wins, followed by the selected provider's option or environment
 /// variable, then `OPENSEEK_API_KEY`.
@@ -50,6 +92,14 @@ pub fn agent_shared_options(
   global~ : Bool = false,
 ) -> Array[@argparse.OptionArg] {
   [
+    OptionArg(
+      "provider",
+      long="provider",
+      env="OPENSEEK_PROVIDER",
+      default_values=[""],
+      global~,
+      about="Chat authentication provider: leave empty for API-key providers, or openai-oauth for ChatGPT Plus/Pro OAuth.",
+    ),
     OptionArg(
       "api-key",
       long="api-key",

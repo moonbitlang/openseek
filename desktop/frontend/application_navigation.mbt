@@ -95,28 +95,9 @@ fn reconcile_navigation(
       _ => ()
     }
   }
-  if next.navigation.phase is Active &&
-    next.navigation.location is Some({ target: CodexNew, .. }) &&
-    !next.codex.composing_draft() &&
-    next.codex.can_start_thread() {
-    next = { ..next, navigation: { ..next.navigation, phase: Waiting, }, }
-  }
   let (activate, next) = activate_navigation(dispatch, next)
   commands.push(activate)
-  let next = if previous.screen is Codex && next.screen is Chat {
-    let (close, codex) = next.codex.leave_confirmations()
-    commands.push(close)
-    { ..next, codex, }
-  } else {
-    next
-  }
-  let host_project = match next.screen {
-    Chat => next.host_selection().map(selection => selection.workspace)
-    Codex =>
-      next.codex
-      .active_placement(next.focused)
-      .bind(placement => placement.project_root())
-  }
+  let host_project = next.host_selection().map(selection => selection.workspace)
   let next = if host_project is Some(project) &&
     next.focused_device().map_or(false, dev => dev.is_chat_workspace(project)) {
     { ..next, navigation: { ..next.navigation, phase: Missing, }, }

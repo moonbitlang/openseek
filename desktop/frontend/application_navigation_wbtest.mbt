@@ -131,35 +131,6 @@ test "returning to a cached conversation fences a slower foreground read" {
 }
 
 ///|
-test "opening a thread does not promote a different Codex draft" {
-  let dispatch = test_dispatch()
-  let (_, draft) = update(
-    dispatch,
-    CodexDraftRotated(cwd="/work", id="local-draft"),
-    { ..test_model(), is_desktop: true, },
-  )
-  let (_, draft) = update(
-    dispatch,
-    CodexComposerAction(
-      @composer.DraftPresenceChanged(
-        identity={
-          owner: @interop.Host({ channel: Local, session: "local-draft", }),
-          archive_generation: 0,
-        },
-        present=true,
-        cleared_source=None,
-      ),
-    ),
-    draft,
-  )
-  let (_, thread) = update(dispatch, CodexOpenThread("existing-thread"), draft)
-  assert_true(
-    thread.navigation.location
-    is Some({ target: Thread("existing-thread"), .. }),
-  )
-}
-
-///|
 test "background rotations do not replace an explicit management destination" {
   let dispatch = test_dispatch()
   let (_, settings) = update(dispatch, OpenSetup, {
@@ -196,19 +167,6 @@ test "allocated drafts cannot overtake a newer navigation intent" {
   )
   assert_true(stale.navigation == second.navigation)
   assert_true(stale.find_conversation(Local, "stale") is None)
-  let (_, settings) = update(dispatch, OpenSetup, second)
-  let (_, late) = update(
-    dispatch,
-    Navigation(
-      CodexDraftReady(
-        cwd="/work",
-        id="late",
-        revision=second.navigation.revision,
-      ),
-    ),
-    settings,
-  )
-  assert_true(late.settings_open && late.settings_section is General)
 }
 
 ///|
@@ -219,12 +177,6 @@ test "blank new entries gain a stable draft identity only after content" {
     is_desktop: true,
   })
   assert_true(blank.navigation.location is Some({ target: ChatNew, .. }))
-  let other_default = { ..blank, default_agent: CodexAgent, }
-  let (_, unchanged) = update(dispatch, NewChat, other_default)
-  let (_, repeated) = update(dispatch, NewChat, other_default)
-  assert_true(unchanged.navigation == other_default.navigation)
-  assert_true(repeated.navigation == unchanged.navigation)
-  assert_eq(unchanged.active_session, blank.active_session)
   let (_, duplicate) = update(dispatch, NewChat, blank)
   assert_true(duplicate.navigation == blank.navigation)
   assert_eq(duplicate.active_session, blank.active_session)

@@ -34,18 +34,12 @@ fn covering_overlay(model : Model) -> Bool {
 /// custom select, the composer's Git popover, and every `covering_overlay` —
 /// must hide the view rather than fight it.
 fn desired_browser_view(model : Model) -> Int32? {
-  let conversation_screen = model.screen is Chat || model.screen is Codex
-  let git_details_open = match model.screen {
-    Chat => model.git_details_open
-    Codex => model.codex.git_details_open()
-  }
   guard model.is_desktop &&
-    conversation_screen &&
     model.right_panel_open &&
     !model.right_panel_menu_open &&
     !model.dock_tab_menu_open &&
     model.select_menu is None &&
-    !git_details_open &&
+    !model.git_details_open &&
     !covering_overlay(model) else {
     return None
   }
@@ -100,8 +94,6 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
     | NewChat
     | NewChatIn(_, _)
     | CloudAction(@cloud.Create)
-    | CodexOpenThread(_)
-    | OpenCodex
     | NewChatRequested
     | ExplorerRequested(_)
     | NotificationLinkOpened(_) => true
@@ -422,14 +414,6 @@ fn reconcile_transient_overlays(
   } else {
     model
   }
-  // Codex owns its Git popover flag, while the shell owns screen selection.
-  // Leaving Codex closes the surface here so returning later cannot reopen a
-  // popover for a task that is no longer the visible conversation.
-  let model = if !(model.screen is Codex) && model.codex.git_details_open() {
-    { ..model, codex: model.codex.with_git_details_closed(), }
-  } else {
-    model
-  }
   let model = if model.cloud.epoch != previous.cloud.epoch {
     { ..model, cloud_connectors: @connectors.State::empty(), }
   } else {
@@ -732,7 +716,6 @@ fn reconcile_browser_and_preview(
   } else {
     model.browser_chrome.reconcile_annotation(
       owner=model.dock_owner(),
-      codex=model.screen is Codex,
       desired?,
     )
   }

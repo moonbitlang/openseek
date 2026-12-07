@@ -9,6 +9,7 @@ import {
   "moonbitlang/openseek/agent_session",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek/deepseek/client",
+  "moonbitlang/openseek/openai_oauth",
   "moonbitlang/openseek/agent_session/log" @session_log,
   "moonbitlang/openseek/workspace_file_ref",
   "moonbitlang/openseek/agent_session/store",

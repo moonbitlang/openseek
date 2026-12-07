@@ -368,7 +368,6 @@ fn Entry::view(
       BalanceNotice(..) => "balance"
       MoonBit365PrivacyNotice => "moonbit365-privacy"
       ApprovalRequest(_) => "approval"
-      CodexRequests(..) => "codex-requests"
       PendingSteerPanel(..) => "steers"
       ShellCommandsRunning(..) => "shell-commands"
       QueuedInputPanel(..) => "queue"

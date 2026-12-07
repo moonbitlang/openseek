@@ -677,7 +677,6 @@ fn Entry::accept_completion(
       return (next, action_emit(SlashCommand(identity~, command~)))
     OpenModel(control) => control.picker(locale~, identity, draft, action_emit)
     OpenEffort(control) => control.picker(locale~, identity, action_emit)
-    OpenPermission(control) => control.picker(locale~, identity, action_emit)
     OpenApproval(control) => control.picker(locale~, identity, action_emit)
   }
   (next, picker.open_picker())

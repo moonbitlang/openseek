@@ -4,11 +4,12 @@
 let model_file_name : String = "model.json"
 
 ///|
-/// The chat model and thinking mode one session runs on.
+/// The chat model, thinking mode, and optional provider one session runs on.
 #derive(Eq, Debug)
 pub(all) struct SessionModel {
   model : @deepseek.Model
   thinking : @deepseek.ThinkingMode
+  provider : String?
 }
 
 ///|
@@ -21,6 +22,9 @@ pub impl ToJson for SessionModel with fn to_json(self) {
   }
   if self.model is Custom(_, context_window~) {
     fields["context_window"] = Json(context_window)
+  }
+  if self.provider is Some(provider) && !provider.is_blank() {
+    fields["provider"] = Json(provider)
   }
   Json::object(fields)
 }
@@ -47,9 +51,15 @@ fn parse_session_model(text : String) -> SessionModel raise {
       Some(window)
     }
   }
+  let provider = match fields.get("provider") {
+    None | Some(Null) => None
+    Some(String(p)) if !p.is_blank() => Some(p.trim().to_owned())
+    Some(_) => fail("session model provider must be a non-empty string")
+  }
   {
     model: @deepseek.Model::parse(model, context_window?),
     thinking: @deepseek.ThinkingMode::parse(thinking),
+    provider,
   }
 }
 
