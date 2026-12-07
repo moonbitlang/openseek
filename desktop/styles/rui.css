@@ -32,7 +32,8 @@
   --rui-outline-hover-bg: var(--hover-layer) var(--rui-outline-background) !important;
   --rui-ghost-hover-bg: var(--color-hover-subtle) !important;
   --rui-select-hover-bg: var(--hover-layer) var(--rui-input-background) !important;
-  --rui-ring: var(--color-focus-ring) !important;
+  /* Suppress RUI focus rings without clearing menu highlights or validation. */
+  --rui-ring: transparent !important;
   --rui-switch-unchecked: var(--color-control-surface) !important;
   --rui-switch-thumb-checked: var(--color-on-accent) !important;
   --rui-switch-thumb-unchecked: var(--color-on-accent) !important;
@@ -43,7 +44,26 @@
   --rui-sidebar-accent: var(--color-bg-subtle) !important;
   --rui-sidebar-accent-foreground: var(--color-text-primary) !important;
   --rui-sidebar-border: var(--color-seam) !important;
-  --rui-sidebar-ring: var(--color-focus-ring) !important;
+  --rui-sidebar-ring: var(--rui-ring) !important;
+}
+
+/* These focus recipes also paint colors independent of the ring token. */
+:is([data-slot="dialog-close"], [data-slot="sheet-close"])[data-rui-close-icon]:focus-visible {
+  --rui-close-shadow: none !important;
+}
+
+:where(button, a)[data-variant="destructive"][data-size]:not([aria-invalid="true"]):focus-visible {
+  --rui-button-border: var(--rui-button-base-border) !important;
+  --rui-button-shadow: var(--rui-button-base-shadow) !important;
+}
+
+/* The thumb uses the ring color for its ordinary border and hover as well. */
+[data-slot="slider-thumb"] {
+  --rui-ring: var(--color-focus-ring);
+}
+
+[data-slot="slider-thumb"]:has(+ [data-slot="slider-control"]:focus-visible) {
+  --rui-slider-thumb-shadow: var(--rui-slider-thumb-base-shadow) !important;
 }
 
 /* RUI owns the native nodes and state recipes. Override its inline base
