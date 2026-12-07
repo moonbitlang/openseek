@@ -952,6 +952,7 @@
 
 .sidebar-account-menu {
   --rui-menu-min-width: 14rem;
+  --rui-popover: var(--color-bg-select-option);
   border-color: var(--color-border) !important;
   padding: var(--space-2) !important;
   box-shadow: var(--shadow-surface) !important;
