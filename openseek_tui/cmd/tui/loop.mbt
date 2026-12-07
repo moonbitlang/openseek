@@ -556,6 +556,8 @@ fn handle_slash_command(
       handle_prompt_command(state, command, SimplifyPrompt, arguments, cmds)
     "shrink" as command =>
       handle_prompt_command(state, command, ShrinkPrompt, arguments, cmds)
+    "dream" as command =>
+      handle_prompt_command(state, command, DreamPrompt, arguments, cmds)
     "inspect" =>
       if arguments.is_blank() {
         cmds.push(AppendItem(Input(Notice("starting the session viewer…"))))

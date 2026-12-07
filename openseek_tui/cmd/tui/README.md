@@ -113,6 +113,12 @@ public API and opens one stacked pull request per accepted round. For example,
 `/shrink focus on the parser` passes that focus to the workers. If the run
 stops with a continuation, the agent shows it so you can decide whether to resume.
 
+`/dream [focus]` starts a turn when the TUI is idle. It sends the same prompt
+as Desktop's `/dream`: the bundled `@builtin/dream.mbtx` workflow consolidates
+recent sessions into `.openseek/memory/` (`MEMORY.md`, topics, and skills), and
+the agent reports what it added, updated, or pruned. Focus text narrows what
+the run looks at.
+
 `/inspect` shows the session live in the browser. It starts (or reuses) the
 session viewer for `--session-root`, `moonx moonbitlang/inspect@0.1.0 --ensure
 --watch`, in the background, and adds its link to the transcript on a line of
