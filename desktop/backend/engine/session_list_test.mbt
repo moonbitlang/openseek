@@ -52,6 +52,11 @@ async test "live and archived listings read stores without an engine executable"
     ),
   )
   @fs.mkdir(workspace + "/.openseek/sessions/husk", recursive=true)
+  @fs.write_text(
+    workspace + "/.openseek/sessions/.DS_Store",
+    "finder metadata",
+    create_mode=CreateOrTruncate,
+  )
   // Only POSIX permits a backslash within a directory name.
   if !(@async.platform is Windows) {
     @fs.mkdir(workspace + "/.openseek/sessions/bad\\name", recursive=true)
@@ -59,6 +64,11 @@ async test "live and archived listings read stores without an engine executable"
   let archive = @store.SessionStore(workspace + "/.openseek/archived")
   archive.create(Session(SessionId("archived"), system_prompt=""))
   archive.set_title(SessionId("archived"), "Archived title")
+  @fs.write_text(
+    workspace + "/.openseek/archived/sessions/.DS_Store",
+    "finder metadata",
+    create_mode=CreateOrTruncate,
+  )
   let corrupt = @store.SessionStore(broken + "/.openseek")
   corrupt.create(Session(SessionId("bad"), system_prompt=""))
   @fs.write_text(

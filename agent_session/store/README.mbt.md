@@ -361,8 +361,10 @@ async test "list sessions by id" {
 }
 ```
 
-`listings` keeps damaged session directories visible so users can find and clean
-them up. `latest` uses loadability as the resume gate.
+`list` ignores non-directory entries under `sessions/` (such as stray metadata
+files or symbolic links). `listings` keeps damaged session directories visible
+so users can find and clean them up. `latest` uses loadability as the resume
+gate.
 
 ## File Path Helpers
 

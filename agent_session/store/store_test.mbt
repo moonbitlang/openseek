@@ -121,6 +121,40 @@ async test "store lists known sessions" {
 }
 
 ///|
+async test "store list and listings ignore stray non-directory files such as .DS_Store" {
+  let store = new_store()
+  defer @fs.remove(store.root(), recursive=true)
+  store.create(
+    @agent_session.Session(SessionId("valid"), system_prompt="system").append(
+      User(UserMessage(Content([Text("hello")]))),
+    ),
+  )
+  @fs.write_text(
+    "\{store.root()}/sessions/.DS_Store",
+    "finder metadata",
+    create_mode=CreateOrTruncate,
+  )
+  @fs.write_text(
+    "\{store.root()}/sessions/Thumbs.db",
+    "explorer metadata",
+    create_mode=CreateOrTruncate,
+  )
+  if !(@async.platform is Windows) {
+    @fs.symlink("\{store.root()}/sessions/link-file", target=".DS_Store")
+    @fs.symlink("\{store.root()}/sessions/link-notdir", target=".DS_Store/x")
+    @fs.symlink("\{store.root()}/sessions/link-loop", target="link-loop")
+    @fs.symlink("\{store.root()}/sessions/link-dir", target="valid")
+  }
+  assert_eq(store.list().map(id => id.value()), ["valid"])
+  let listings = store.listings()
+  assert_eq(listings.length(), 1)
+  assert_eq(listings[0].id().value(), "valid")
+  assert_eq(listings[0].title(), Some("hello"))
+  guard store.latest() is Some(latest) else { fail("expected latest session") }
+  assert_eq(latest.value(), "valid")
+}
+
+///|
 async test "store picks the most recently active session as latest" {
   let store = new_store()
   defer @fs.remove(store.root(), recursive=true)
