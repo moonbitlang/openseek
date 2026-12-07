@@ -54,7 +54,6 @@
   margin: var(--markdown-block-margin, 1em 0);
   padding: var(--markdown-quote-padding, 12px);
   border-inline-start: 3px solid var(--markdown-quote-border, var(--vscode-focusBorder, currentColor));
-  border-radius: var(--markdown-quote-radius, 6px);
   background: var(--markdown-quote-background, color-mix(in srgb, currentColor 6%, transparent));
   color: var(--markdown-quote-color, inherit);
 }

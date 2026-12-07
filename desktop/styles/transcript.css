@@ -782,7 +782,6 @@
   --markdown-list-margin: 0.45em 0;
   --markdown-quote-padding: 2px 12px;
   --markdown-quote-border: var(--color-border);
-  --markdown-quote-radius: 0;
   --markdown-quote-background: transparent;
   --markdown-quote-color: var(--color-text-secondary);
   --markdown-code-padding: 10px 13px;
