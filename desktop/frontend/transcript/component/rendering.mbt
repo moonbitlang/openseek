@@ -123,24 +123,20 @@ fn EmptyProjectControl::render(
   projects : Array[ProjectChoice],
 ) -> @html.Html {
   let (prefix, suffix) = build_in_parts(locale)
-  let trigger = @html.button(
-    class=if self.open {
-      "empty-project-trigger open"
-    } else {
-      "empty-project-trigger"
-    },
-    type_="button",
+  let on_blur = event => self.dismiss_on_blur(event)
+  let trigger = @rui.popover_trigger(
+    id=EmptyProjectTriggerId,
+    class="empty-project-trigger",
+    target_id=EmptyProjectMenuId,
+    open=self.open,
+    variant=Link,
+    style=["font:inherit;height:auto;padding:0;vertical-align:baseline"],
     title=ui(locale, ChooseProject),
     on_click=self.toggle,
     attrs=@html.Attrs::build()
-      .id(EmptyProjectTriggerId)
-      .aria_label(dynamic_text(locale, DChooseProject(label.to_string())))
-      .aria_haspopup("dialog")
-      .aria_controls(EmptyProjectMenuId)
-      .aria_expanded(self.open.to_string())
-      .on_blur(event => self.dismiss_on_blur(event))
-      .on_keydown(event => self.keydown(event)),
-    @html.span(class="empty-project-trigger-label", label),
+      .aria_label(dynamic_text(locale, DChooseProject(label)))
+      .on_blur(on_blur),
+    @html.span(class="ellipsis-label", label),
   )
   let children : Array[@html.Html] = [
     @html.h2(class="empty-title", [
@@ -155,13 +151,9 @@ fn EmptyProjectControl::render(
     for project in visible {
       let selected = project.root == current
       rows.push(
-        @html.button(
-          class=if selected {
-            "empty-project-option selected"
-          } else {
-            "empty-project-option"
-          },
-          type_="button",
+        @rui.button(
+          variant=Ghost,
+          size=Sm,
           title=project.root.path,
           on_click=@cmd.batch([
             (self.choose)(project.root),
@@ -176,23 +168,15 @@ fn EmptyProjectControl::render(
               },
             )
             .aria_current(if selected { "true" } else { "false" })
-            .on_blur(event => self.dismiss_on_blur(event))
-            .on_keydown(event => self.keydown(event)),
+            .on_blur(on_blur),
           [
-            @html.span(
-              class="empty-project-option-icon",
-              @icons.icon(@icons.icon_folder),
-            ),
-            @html.span(class="empty-project-option-label", project.label),
-            @html.span(
-              class="empty-project-option-check",
-              attrs=@html.Attrs::build().aria_hidden("true"),
-              if selected {
-                @icons.icon(@icons.icon_check)
-              } else {
-                @html.nothing
-              },
-            ),
+            @icons.icon(@icons.icon_folder),
+            @html.span(class="ellipsis-label", project.label),
+            if selected {
+              @icons.icon(@icons.icon_check)
+            } else {
+              @html.nothing
+            },
           ],
         ),
       )
@@ -200,43 +184,31 @@ fn EmptyProjectControl::render(
     if rows.is_empty() {
       rows.push(
         @html.div(
-          class="empty-project-no-results",
           attrs=@html.Attrs::build().role("status"),
           ui(locale, NoProjects),
         ),
       )
     }
     children.push(
-      @ui.menu_surface(
+      @rui.popover_content(
+        id=EmptyProjectMenuId,
+        trigger_id=EmptyProjectTriggerId,
         class="empty-project-menu",
+        open=self.open,
+        align=End,
         attrs=@html.Attrs::build()
-          .id(EmptyProjectMenuId)
-          .role("dialog")
           .aria_label(ui(locale, ChooseProject))
-          .popover("manual"),
+          .on_blur(on_blur),
         [
-          @rui.input_group(
-            class="empty-project-search",
-            attrs=@html.Attrs::build().data_set("focus-owner", ""),
-            [
-              @rui.input_group_addon(
-                for_=EmptyProjectSearchId,
-                @icons.icon(@icons.icon_search),
-              ),
-              @rui.input_group_input(
-                input_type=@html.InputType::Text,
-                value=self.query,
-                autofocus=true,
-                placeholder=ui(locale, SearchProjects),
-                on_input=self.query_changed,
-                attrs=@html.Attrs::build()
-                  .id(EmptyProjectSearchId)
-                  .aria_label(ui(locale, SearchProjects))
-                  .data_set("focus-target", "")
-                  .on_blur(event => self.dismiss_on_blur(event))
-                  .on_keydown(event => self.keydown(event)),
-              ),
-            ],
+          @rui.input(
+            id=EmptyProjectSearchId,
+            value=self.query,
+            autofocus=true,
+            placeholder=ui(locale, SearchProjects),
+            on_input=self.query_changed,
+            attrs=@html.Attrs::build()
+              .aria_label(ui(locale, SearchProjects))
+              .on_blur(on_blur),
           ),
           @html.div(
             class="empty-project-options",
@@ -245,13 +217,13 @@ fn EmptyProjectControl::render(
               .aria_label(ui(locale, ProjectsLabel)),
             rows,
           ),
-          @html.button(
-            class="empty-project-new",
-            type_="button",
+          @rui.separator(),
+          @rui.button(
+            variant=Ghost,
+            size=Sm,
+            style=["justify-content:flex-start"],
             on_click=@cmd.batch([self.dismiss, self.new_project]),
-            attrs=@html.Attrs::build()
-              .on_blur(event => self.dismiss_on_blur(event))
-              .on_keydown(event => self.keydown(event)),
+            attrs=@html.Attrs::build().on_blur(on_blur),
             [@icons.icon(@icons.icon_add), @html.span(ui(locale, NewProject))],
           ),
         ],
@@ -260,7 +232,9 @@ fn EmptyProjectControl::render(
   }
   @html.div(
     class="empty-project-control",
-    attrs=@html.Attrs::build().id(EmptyProjectControlId),
+    attrs=@html.Attrs::build()
+      .id(EmptyProjectControlId)
+      .on_keydown(event => self.keydown(event)),
     children,
   )
 }
