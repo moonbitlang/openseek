@@ -234,8 +234,13 @@ async fn install_skill_impl(
     }
     // Check ownership after acquiring the library lock:
     // another request may have installed this slug while the network fetch ran.
-    let has_sidecar = @fs.exists(sidecar) catch { _ => false }
-    guard !@fs.exists(target) || has_sidecar else {
+    let target_exists = path_exists_under(target, id=slug)
+    let has_sidecar = if target_exists {
+      path_exists_under(sidecar, id=slug)
+    } else {
+      false
+    }
+    guard !target_exists || has_sidecar else {
       raise SkillsError(
         "a skill named \{slug} already exists in your library; not overwriting it",
       )

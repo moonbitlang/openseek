@@ -152,10 +152,16 @@ fn SkillLibrary::skill_file(self : SkillLibrary, id : String) -> String {
 }
 
 ///|
-async fn SkillLibrary::has_skill(self : SkillLibrary, id : String) -> Bool {
-  @fs.exists(self.skill_file(id)) catch {
-    _ => false
+async fn path_exists_under(path : String, id~ : String) -> Bool {
+  @fs.exists(path) catch {
+    @os_error.OsError(NotFound | NotDirectory, ..) => false
+    error => raise SkillsError("cannot inspect skill \{id}: \{error}")
   }
+}
+
+///|
+async fn SkillLibrary::has_skill(self : SkillLibrary, id : String) -> Bool {
+  path_exists_under(self.skill_file(id), id~)
 }
 
 ///|

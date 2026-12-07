@@ -1053,3 +1053,82 @@ async test "set_skill_enabled only moves discoverable skill entries" {
   assert_false(@fs.exists("\{lib}/.disabled/lint.md"))
   assert_true(@fs.exists("\{lib}/scripts/run.sh"))
 }
+
+///|
+async test "unreadable skill directories surface inspection errors instead of misrouting or hiding upgrades" {
+  // Plain file at the target path is still refused as already existing.
+  @async.with_task_group() <| group => {
+    guard fake_registry(group) is Some(base) else { return }
+    let file_lib = @fs.tmpdir(prefix="skillmarket-plain-file-")
+    defer @fs.remove(file_lib, recursive=true)
+    @fs.write_text(
+      "\{file_lib}/acme-widget",
+      "not a directory",
+      create_mode=CreateOrTruncate,
+    )
+    let file_message = install_failure(base, file_lib, "acme/widget")
+    assert_true(file_message.contains("already exists"), msg=file_message)
+
+    // POSIX directory traversal permissions are not enforced by chmod on Windows.
+    if @async.platform is Windows {
+      return
+    }
+    let disabled_lib = @fs.tmpdir(prefix="skillmarket-disabled-perm-")
+    defer @fs.remove(disabled_lib, recursive=true)
+    let locked_disabled = "\{disabled_lib}/.disabled/acme-widget"
+    @fs.mkdir(locked_disabled, recursive=true)
+    @fs.write_text(
+      "\{locked_disabled}/SKILL.md",
+      "disabled skill",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.chmod(locked_disabled, 0o000)
+    defer @async.protect_from_cancel(() => {
+      @fs.chmod(locked_disabled, 0o700) catch {
+        _ => ()
+      }
+    })
+    // Skip when running with privileges (e.g. root) that bypass mode 0000.
+    let denied = try {
+      ignore(@fs.exists("\{locked_disabled}/SKILL.md"))
+      false
+    } catch {
+      @os_error.OsError(AccessDenied, ..) => true
+      _ => false
+    }
+    guard denied else { return }
+    let disabled_message = install_failure(base, disabled_lib, "acme/widget")
+    assert_true(
+      disabled_message.contains("cannot inspect skill acme-widget"),
+      msg=disabled_message,
+    )
+    assert_false(@fs.exists("\{disabled_lib}/acme-widget"))
+
+    let upgrade_lib = @fs.tmpdir(prefix="skillmarket-upgrade-perm-")
+    defer @fs.remove(upgrade_lib, recursive=true)
+    ignore(
+      install_skill(
+        module_name="acme/widget",
+        version="1.0.0",
+        registry=base,
+        library_dir=upgrade_lib,
+      ),
+    )
+    let locked_live = "\{upgrade_lib}/acme-widget"
+    @fs.chmod(locked_live, 0o000)
+    defer @async.protect_from_cancel(() => {
+      @fs.chmod(locked_live, 0o700) catch {
+        _ => ()
+      }
+    })
+    let upgrade_message = install_failure(base, upgrade_lib, "acme/widget")
+    assert_true(
+      upgrade_message.contains("cannot inspect skill acme-widget"),
+      msg=upgrade_message,
+    )
+    assert_false(
+      upgrade_message.contains("already exists"),
+      msg=upgrade_message,
+    )
+  }
+}

@@ -1550,8 +1550,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let selected : Array[SessionDigest] = [ for d in filtered[:cap] => d ]
           #|  let existing_index = read_optional(MemoryIndexPath)
           #|  let existing_topics = list_topic_slugs()
-          #|  let existing_skills = list_skill_slugs_in(SkillsDir)
-          #|  let user_skills = list_user_skill_slugs()
+          #|  let existing_skills = list_skill_slugs_in(SkillsDir, warnings)
+          #|  let user_skills = list_user_skill_slugs(warnings)
           #|  if no_llm {
           #|    output_no_llm(
           #|      resolved_roots,
@@ -1729,14 +1729,44 @@ fn bundled_workflow(name : StringView) -> String? {
           #|}
           #|
           #|///|
-          #|async fn list_skill_slugs_in(dir : String) -> Array[String] {
-          #|  if !@fs.exists(dir) {
+          #|async fn list_skill_slugs_in(
+          #|  dir : String,
+          #|  warnings : Array[String],
+          #|) -> Array[String] {
+          #|  let exists = @fs.exists(dir) catch {
+          #|    error => {
+          #|      warnings.push("could not inspect skills directory \{dir}: \{error}")
+          #|      return []
+          #|    }
+          #|  }
+          #|  if !exists {
           #|    return []
           #|  }
-          #|  let entries = @fs.readdir(dir, sort=true) catch { _ => return [] }
+          #|  let entries = @fs.readdir(dir, sort=true) catch {
+          #|    error => {
+          #|      warnings.push("could not list skills directory \{dir}: \{error}")
+          #|      return []
+          #|    }
+          #|  }
           #|  let slugs : Array[String] = []
           #|  for entry in entries {
-          #|    let has_skill = @fs.exists("\{dir}/\{entry}/SKILL.md") catch { _ => false }
+          #|    let entry_path = "\{dir}/\{entry}"
+          #|    let kind = @fs.kind(entry_path) catch {
+          #|      error => {
+          #|        warnings.push("could not inspect skill entry \{entry_path}: \{error}")
+          #|        continue
+          #|      }
+          #|    }
+          #|    if !(kind is Directory) {
+          #|      continue
+          #|    }
+          #|    let skill_path = "\{entry_path}/SKILL.md"
+          #|    let has_skill = @fs.exists(skill_path) catch {
+          #|      error => {
+          #|        warnings.push("could not inspect skill \{skill_path}: \{error}")
+          #|        continue
+          #|      }
+          #|    }
           #|    if has_skill {
           #|      slugs.push(entry)
           #|    }
@@ -1747,7 +1777,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// List user-installed global and workspace skills (read-only) so consolidation
           #|/// avoids duplicating playbooks the user already has.
-          #|async fn list_user_skill_slugs() -> Array[String] {
+          #|async fn list_user_skill_slugs(warnings : Array[String]) -> Array[String] {
           #|  let dirs : Array[String] = [UserWorkspaceSkillsDir]
           #|  let home = match @env.get_env_var("HOME") {
           #|    Some(value) if !value.trim().is_empty() => Some(value)
@@ -1763,7 +1793,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let seen : Map[String, Unit] = Map([])
           #|  let slugs : Array[String] = []
           #|  for dir in dirs {
-          #|    for slug in list_skill_slugs_in(dir) {
+          #|    for slug in list_skill_slugs_in(dir, warnings) {
           #|      if !seen.contains(slug) {
           #|        seen[slug] = ()
           #|        slugs.push(slug)
