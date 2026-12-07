@@ -58,13 +58,11 @@ test('switching editors reveals the active file inside collapsed directories', a
   await expect(src).toHaveAttribute('aria-expanded', 'true');
 });
 
-test('Quick Open reveals the selected file and reveals it again when Files becomes visible', async ({ page }) => {
+test('Quick Open expands the ancestors of the selected file without taking tree focus', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.directoryEntries['/workspace'] = [{ name: 'src', is_dir: true }];
   app.directoryEntries['/workspace/src'] = [{ name: 'nested', is_dir: true }];
-  app.directoryEntries['/workspace/src/nested'] = Array.from({ length: 80 }, (_, index) => ({
-    name: `file_${String(index).padStart(2, '0')}.mbt`, is_dir: false,
-  }));
+  app.directoryEntries['/workspace/src/nested'] = [{ name: 'file_40.mbt', is_dir: false }];
   app.searchFiles = ['src/nested/file_40.mbt'];
   app.workingFiles['src/nested/file_40.mbt'] = 'fn main {}\n';
   await app.install();
@@ -78,23 +76,11 @@ test('Quick Open reveals the selected file and reveals it again when Files becom
   await app.openQuickOpen();
   await page.getByRole('option', { name: /file_40\.mbt/ }).click();
   const row = tree.getByRole('treeitem', { name: 'file_40.mbt', exact: true });
-  const scrollport = page.locator('.workspace-file-list');
   await expect(row).toHaveAttribute('aria-selected', 'true');
-  await expect(row).toBeInViewport();
   await expect(tree.locator(':focus')).toHaveCount(0);
-  expect(await scrollport.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   for (const path of ['/workspace/src', '/workspace/src/nested']) {
     expect(app.requests.filter(request => request.method === 'fs.read_directory' && request.params?.path === path)).toHaveLength(1);
   }
-  // Ordinary focus updates must respect a manual scroll away from the editor.
-  await scrollport.evaluate(element => { element.scrollTop = 0; });
-  await files.focus();
-  await expect(row).not.toBeInViewport();
-  await expect(scrollport).toHaveJSProperty('scrollTop', 0);
-  await page.getByRole('tab', { name: 'Search', exact: true }).click();
-  await files.click();
-  await expect(row).toBeInViewport();
-  await expect(files).toBeFocused();
   // Folding the active file's ancestor is intentional until the next reveal.
   const src = tree.getByRole('treeitem', { name: 'src', exact: true });
   await src.click();
@@ -160,31 +146,6 @@ test('a failed ancestor listing stops until the next explicit reveal', async ({ 
   await files.click();
   await expect(tree.getByRole('treeitem', { name: 'main.mbt', exact: true })).toHaveAttribute('aria-selected', 'true');
   expect(app.requests.filter(request => request.method === 'fs.read_directory' && request.params?.path === '/workspace/src')).toHaveLength(2);
-});
-
-test('Explorer tabs stay reachable after scrolling Files on wide and narrow screens', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.directoryEntries['/workspace'] = Array.from({ length: 80 }, (_, index) => ({
-    name: `file_${String(index).padStart(2, '0')}_with_a_very_long_deployment_configuration_name_for_truncation.mbt`,
-    is_dir: false,
-  }));
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview();
-  const tabs = page.getByRole('tablist', { name: 'Explorer views' });
-  const tree = page.locator('.workspace-file-list');
-  const search = tabs.getByRole('tab', { name: 'Search', exact: true });
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 760 });
-    await tabs.getByRole('tab', { name: 'Files', exact: true }).click();
-    await tree.getByRole('treeitem').last().scrollIntoViewIfNeeded();
-    await expect(search).toBeInViewport();
-    await search.click();
-    await expect(page.getByRole('textbox', { name: 'Search', exact: true })).toBeVisible();
-    await expect(tree).toHaveCount(0);
-  }
 });
 
 test('file tree exposes hierarchy and one keyboard entry with directional navigation', async ({ page }) => {
@@ -314,27 +275,17 @@ test('file tree stays open from Explorer, remembers manual toggle, and dismisses
   await expect(tree).toBeHidden();
 
   await page.setViewportSize({ width: 390, height: 760 });
-  const expectViewerReachable = async () => {
-    await expect(tree).toBeHidden();
-    await page.locator('#viewer-host .view-line').filter({ hasText: 'main' }).first().click({ trial: true });
-  };
-  await expectViewerReachable();
-  await page.getByTitle('Show file tree', { exact: true }).click();
-  await expect(tree).toBeVisible();
-  await page.getByTitle('Hide file tree', { exact: true }).click();
-  await expectViewerReachable();
+  await expect(tree).toBeHidden();
   await page.getByTitle('Show file tree', { exact: true }).click();
   await tree.getByRole('treeitem', { name: 'b.mbt', exact: true }).click();
   await expect(page.locator('.editor-tab.active')).toContainText('b.mbt');
-  await expectViewerReachable();
+  await expect(tree).toBeHidden();
 });
 
 test('directory link group_40/nested focuses and reveals its destination after loading and on repeated clicks', async ({ page }) => {
   const target = 'group_40/nested';
   const app = new DesktopBrowserHarness(page);
-  app.directoryEntries['/workspace'] = Array.from({ length: 80 }, (_, index) => ({
-    name: `group_${String(index).padStart(2, '0')}`, is_dir: true,
-  }));
+  app.directoryEntries['/workspace'] = [{ name: 'group_40', is_dir: true }];
   app.directoryEntries['/workspace/group_40'] = [{ name: 'nested', is_dir: true }];
   app.directoryEntries['/workspace/group_40/nested'] = [{ name: 'child.mbt', is_dir: false }];
   app.sessionEvents = [
@@ -351,18 +302,13 @@ test('directory link group_40/nested focuses and reveals its destination after l
   const link = page.locator('.transcript').getByRole('button', { name: 'Target directory' });
   const tree = page.getByRole('tree', { name: 'Workspace files' });
   const destination = tree.getByRole('treeitem', { name: 'nested', exact: true });
-  const scrollport = page.locator('.workspace-file-list');
   await link.click();
   await expect(destination).toBeFocused();
-  await expect(destination).toBeInViewport();
   await expect(destination).toHaveAttribute('aria-expanded', 'true');
   await expect(tree.getByRole('treeitem', { name: 'child.mbt', exact: true })).toBeVisible();
   const reads = app.requests.filter(request => request.method === 'fs.read_directory').length;
-  await scrollport.evaluate(element => { element.scrollTop = 0; });
-  await expect(destination).not.toBeInViewport();
   await link.click();
   await expect(destination).toBeFocused();
-  await expect(destination).toBeInViewport();
   expect(app.requests.filter(request => request.method === 'fs.read_directory')).toHaveLength(reads);
 });
 

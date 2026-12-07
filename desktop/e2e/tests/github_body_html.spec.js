@@ -18,7 +18,6 @@ test('PR descriptions and comments use GitHub HTML with native code highlighting
   const comments = page.locator('.github-comment:not(.github-description) .markdown');
   const attributes = comments.first();
   await expect(attributes.locator('#user-content-box')).toHaveAttribute('dir', 'rtl');
-  await expect(attributes.locator('table')).toHaveAttribute('cellpadding', '3');
   await expect(attributes.locator('th')).toHaveAttribute('rowspan', '3');
   await expect(attributes.locator('details')).toHaveAttribute('name', 'user-content-group');
   await expect(attributes.locator('#user-content-link')).toHaveAttribute('href', `${prURL}#box`);
@@ -76,11 +75,8 @@ test('GitHub media keeps proxy URLs, themed image sources and native playback', 
   });
   const { app, body } = await openHTMLPR(page, fixture('media'));
   const image = body.getByRole('img', { name: 'HTML image', exact: true });
-  await expect(image).toHaveClass('js-gh-image-fallback');
   await expect(image).toHaveAttribute('data-canonical-src', 'https://example.com/html.png');
   await expect(image).toHaveAttribute('src', /^https:\/\/camo\.githubusercontent\.com\//);
-  await expect(image).toHaveAttribute('style', /aspect-ratio: 320 \/ 180/);
-  await expect(body.locator('themed-picture')).toHaveAttribute('data-catalyst-inline', 'true');
   const pictureSource = await body.locator('picture source').getAttribute('srcset');
   await expect.poll(() => body.locator('picture img').evaluate(el => el.currentSrc)).toBe(pictureSource);
   await expect.poll(() => body.locator('img').evaluateAll(images => images.every(el => el.naturalWidth === 80))).toBe(true);

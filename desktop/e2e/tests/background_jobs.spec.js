@@ -54,7 +54,6 @@ test('real background output follows, pauses, resumes, copies its file and stops
   await expandHistory(page);
   await expect(page.getByRole('button', { name: /Earlier failing test run/ })).toBeVisible();
 
-  await page.emulateMedia({ colorScheme: 'dark' });
   await page.getByRole('button', { name: 'Stop job', exact: true }).click();
   await expect(page.locator('.jobs-detail-title')).toContainText('Stopped');
   await expect(page.getByRole('button', { name: 'Stop job', exact: true })).toHaveCount(0);
@@ -65,7 +64,7 @@ test('real background output follows, pauses, resumes, copies its file and stops
   expect(app.requests.filter(r => r.method === 'jobs.read').every(r => r.params.limit <= 65536)).toBe(true);
 });
 
-test('historical selection rejects late reads, reports errors and fits a narrow panel', async ({ page }) => {
+test('historical selection rejects late reads and recovers after a read error', async ({ page }) => {
   await mount(page);
   app.rpcDelays.set('jobs.read', 1200);
   app.write('must stay with the live job\n');
@@ -86,8 +85,6 @@ test('historical selection rejects late reads, reports errors and fits a narrow 
   app.rpcErrors.delete('jobs.read');
   await page.getByRole('button', { name: 'Reload tail', exact: true }).click();
   await expect(output).toContainText('old failed job output');
-  await page.setViewportSize({ width: 1000, height: 850 });
-  await expect(page.getByRole('button', { name: 'Copy tail command', exact: true })).toBeInViewport();
 });
 
 test('a controllable job without a log still exposes Stop and its full ID', async ({ page, context }) => {
@@ -121,8 +118,6 @@ test('UUID suffix collisions expand labels while selection and copying retain fu
   await page.getByRole('button', { name: 'Copy job ID', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(otherId);
   expect(app.requests.some(r => r.method === 'jobs.read' && r.params.target.job_id === otherId)).toBe(true);
-  await page.setViewportSize({ width: 1000, height: 850 });
-  await expect(page.getByRole('button', { name: 'Copy job ID', exact: true })).toBeInViewport();
 });
 
 test('groups lifecycle states and defaults to an active job even after newer history', async ({ page }) => {
@@ -167,10 +162,6 @@ test('groups lifecycle states and defaults to an active job even after newer his
       }
     }
   }
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.setViewportSize({ width: 1000, height: 850 });
-  await page.getByRole('button', { name: /Lifecycle limited/ }).click();
-  await expect(page.locator('.jobs-detail-title')).toContainText('Stopped · time limit reached');
   expect(app.requests.filter(r => r.method === 'jobs.stop')).toHaveLength(0);
 });
 

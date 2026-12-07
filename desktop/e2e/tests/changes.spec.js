@@ -120,10 +120,6 @@ test('the changes card appears when the agent attaches something to a conversati
   await expect.poll(() => requests(app, 'session.artifacts_list').length).toBe(1);
   await expect(panel).toHaveCount(0);
 
-  await page.setViewportSize({ width: 390, height: 800 });
-  await expect(panel).toHaveCount(0);
-  await page.setViewportSize({ width: 1440, height: 900 });
-
   // The host announces a saved change; the page reads the list again.
   app.sessionArtifacts['session-1'] = [{ type: 'pull_request', url: `${repo}/pull/2030` }];
   app.notify('session.artifacts_changed', { session: 'session-1' });
@@ -132,10 +128,6 @@ test('the changes card appears when the agent attaches something to a conversati
   await expect(card.getByText('#2030', { exact: true })).toBeVisible();
   await expect(card.getByText('moonbitlang/openseek', { exact: true })).toBeVisible();
   expect(requests(app, 'session.artifacts_list')).toHaveLength(2);
-
-  await page.setViewportSize({ width: 390, height: 800 });
-  await expect(card).toBeVisible();
-  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Another session's change is not this card's business.
   app.notify('session.artifacts_changed', { session: 'another-session' });

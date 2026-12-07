@@ -52,17 +52,6 @@ test('PDF thumbnails paint real pages, navigate, follow scrolling, and rotate', 
   await page.getByRole('button', { name: 'Rotate clockwise', exact: true }).click();
   await expect(thumbnail(page, 2)).toHaveAttribute('data-painted', 'true');
   await expect.poll(() => thumbnail(page, 2).locator('canvas').evaluate(canvas => canvas.width > canvas.height)).toBe(true);
-
-  // Thumbnails still navigate the live document in a narrow preview.
-  await page.getByRole('button', { name: 'Hide page thumbnails', exact: true }).click();
-  await expect(page.locator('#openseek-office-pages')).toBeHidden();
-  await page.evaluate(() => { document.querySelector('.viewer-stack').style.maxWidth = '460px'; });
-  await page.getByRole('button', { name: 'Page thumbnails', exact: true }).click();
-  await thumbnail(page, 3).click();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('3');
-  await page.getByRole('button', { name: 'Hide page thumbnails', exact: true }).click();
-  await expect(page.locator('#openseek-office-pages')).toBeHidden();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('3');
 });
 
 test('Word thumbnails preserve SVG content and the live surface while navigating by click and keyboard', async ({ page }) => {

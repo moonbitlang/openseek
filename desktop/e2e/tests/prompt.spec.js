@@ -49,7 +49,7 @@ async function send(page, app, text) {
   return requests().at(-1).params;
 }
 
-test('custom prompt persists, reaches native /goal, and clears cleanly in narrow dark Settings', async ({ page }) => {
+test('custom prompt persists, reaches native /goal, and can be cleared in Settings', async ({ page }) => {
   const app = new PromptHarness(page);
   await app.install();
   await app.goto();
@@ -104,14 +104,10 @@ test('custom prompt persists, reaches native /goal, and clears cleanly in narrow
   expect(goalPrompt).not.toBe(goalCustom);
   expect(goalPrompt.endsWith('\n\n' + goalCustom)).toBe(true);
 
-  // The host custom prompt can be cleared in narrow dark Settings.
   const control = await settings(page);
   await expect(control).toContainText('Custom prompt');
   await expect(editor).toHaveValue(goalCustom);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ colorScheme: 'dark' });
   await saveCustom(page, app, '');
-  await page.setViewportSize({ width: 1440, height: 900 });
   await newChat(page);
   const cleared = (await send(page, app, 'Create without additional instructions')).system_prompt;
   expect(typeof cleared).toBe('string');

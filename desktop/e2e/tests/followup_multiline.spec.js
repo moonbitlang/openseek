@@ -1,8 +1,7 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-// The disclosure content is shared; cover both delivery modes and both widths in one session.
-test('queue at 1440px and steer at 700px expand multiline follow-ups and survive approval updates', async ({ page }) => {
+test('queued and steered multiline follow-ups stay expanded across approval updates', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.hostSettings.followup_behavior = 'queue';
   await app.install();
@@ -46,7 +45,6 @@ test('queue at 1440px and steer at 700px expand multiline follow-ups and survive
     return row;
   }
 
-  await page.setViewportSize({ width: 1440, height: 1000 });
   await composer.fill(content);
   await composer.press('Enter');
   const queued = await verifyDisclosure('queue');
@@ -55,9 +53,7 @@ test('queue at 1440px and steer at 700px expand multiline follow-ups and survive
   await expect(composer).toHaveValue(content);
   await expect(queued).toHaveAttribute('open', '');
 
-  // Promote the queued item to steer and verify the same disclosure at 700px.
   await page.getByTitle('Save queued message', { exact: true }).click();
-  await page.setViewportSize({ width: 700, height: 1000 });
   await queued.getByTitle('Steer', { exact: true }).click();
   await verifyDisclosure('steer');
 });

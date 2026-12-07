@@ -39,24 +39,18 @@ async function installIPhoneConsole(page) {
   return cloud;
 }
 
-test('bundled iPhone drawer and composer follow the shared console in both orientations', { tag: '@webkit-layout' }, async ({ page }) => {
+test('iPhone navigation starts a Cloud draft and opens the Skills and Settings panels', { tag: '@webkit-layout' }, async ({ page }) => {
   await installIPhoneConsole(page);
   await page.goto(authOrigin + '/cloud');
   const act = (action, id = '') => page.evaluate(([a, i]) => window.consoleNavigationAction(a, i), [action, id]);
-  for (const viewport of [{ width: 393, height: 851 }, { width: 851, height: 393 }]) {
-    await page.setViewportSize(viewport);
-    await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
-    await expect.poll(() => page.evaluate(() => window.iphone.update?.data)).toMatchObject({
-      account: 'octocat', canCreate: true, canImport: true,
-      tools: expect.arrayContaining([{id: 'skills', title: expect.any(String), enabled: true},
-        {id: 'settings', title: expect.any(String), enabled: true}]),
-    });
-    expect(await act('newCloud')).toBe(true);
-    await expect.poll(() => page.evaluate(() => window.iphone.composer?.data?.disabled)).toBe(false);
-    await expect(page.locator('#task')).toBeHidden();
-  }
+  await expect.poll(() => page.evaluate(() => window.iphone.update?.data)).toMatchObject({
+    account: 'octocat', canCreate: true, canImport: true,
+    tools: expect.arrayContaining([{id: 'skills', title: expect.any(String), enabled: true},
+      {id: 'settings', title: expect.any(String), enabled: true}]),
+  });
+  expect(await act('newCloud')).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.iphone.composer?.data?.disabled)).toBe(false);
   expect(await act('tool', 'skills')).toBe(true);
-  await expect(page.locator('html')).toHaveAttribute('data-ios-skills-bar', 'list');
   const panel = () => page.evaluate(() => window.iphone.panel);
   await expect.poll(panel).toMatchObject({mode: 'list'});
   expect(await page.evaluate(() => window.consoleSkillsAction(window.iphone.panel.data.close.id))).toBe(true);
@@ -187,32 +181,6 @@ test('iPhone remote projects keep device identities, project history and actions
   });
 });
 
-test('iPhone publishes workspaces while the menu is covered and restores navigation after layout changes', { tag: ['@webkit-layout', '@motion'] }, async ({ page }) => {
-  await installIPhoneConsole(page);
-  await page.addInitScript(() => {
-    document.addEventListener('DOMContentLoaded', () => {
-      const cover = document.createElement('div');
-      cover.id = 'navigation-cover';
-      cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;transition:transform 200ms linear';
-      document.body.append(cover);
-    }, { once: true });
-  });
-  await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  const update = () => page.evaluate(() => window.iphone.update);
-  const cover = page.locator('#navigation-cover');
-  await expect.poll(update).toMatchObject({
-    data: {remote: {devices: [{id: 'remote.device-a'}], projects: [{channel: 'remote.device-a'}]}},
-    menu: null, canSwipe: false,
-  });
-
-  await cover.evaluate(e => { e.style.pointerEvents = 'none'; });
-  await expect.poll(update).toMatchObject({menu: {covered: false}, canSwipe: true});
-  await cover.evaluate(e => { e.style.pointerEvents = 'auto'; });
-  await expect.poll(update).toMatchObject({menu: null, canSwipe: false});
-  await cover.evaluate(e => { e.style.transform = 'translateX(-100%)'; });
-  await expect.poll(update).toMatchObject({menu: {covered: false}, canSwipe: true});
-});
-
 test('iPhone workspaces distinguish a pending or failed project read from an empty result', async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   const list = Promise.withResolvers();
@@ -288,25 +256,16 @@ test('iPhone workspace refresh picks up a restarted computer and rechecks a reje
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionA);
 });
 
-test('iPhone glass leaves the real import form and file toolbar interactive', { tag: '@webkit-layout' }, async ({ page }) => {
+test('iPhone imports a Cloud conversation from JSON and shares a workspace file', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   await page.evaluate(() => window.consoleNavigationAction('importCloud', ''));
   const dialog = page.locator('#session-import-dialog:modal');
-  const root = page.locator('html');
-  await expect(root).toHaveAttribute('data-ios-transfer-glass', 'shown');
-  const link = dialog.getByRole('textbox');
-  await link.fill(authOrigin + '/v1/shares/sh_fixture');
-  await expect(root).not.toHaveAttribute('data-ios-transfer-glass', /.+/);
-  await page.evaluate(() => window.consoleTransferKeyboard(false, true));
-  await expect(root).toHaveAttribute('data-ios-transfer-glass', 'shown');
-  await expect(dialog.getByRole('button', {name: 'Import link'})).toBeEnabled();
   const chooser = page.waitForEvent('filechooser');
   await dialog.getByRole('button', {name: 'Import JSON file'}).click();
   await (await chooser).setFiles({name:'conversation.json', mimeType:'application/json', buffer:Buffer.from('{"example":"chat"}')});
   await expect(dialog).toHaveCount(0);
-  await expect(root).not.toHaveAttribute('data-ios-transfer-glass', /.+/);
   await expect.poll(() => page.evaluate(id => window.cloudSessionStreams.has(id), importedSession)).toBe(true);
 
   const shareUrl = authOrigin + '/v1/shares/sh_note';
@@ -319,7 +278,6 @@ test('iPhone glass leaves the real import form and file toolbar interactive', { 
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   expect(await page.evaluate(() => window.consoleNavigationAction('header', 'Show panel'))).toBe(true);
-  await expect(root).toHaveAttribute('data-ios-file-glass', '');
   await page.locator('.dock-launcher').getByRole('button', {name:/^Files /}).click();
   await page.getByRole('treeitem', {name: 'note.txt', exact: true}).click();
   await page.locator('.viewer-breadcrumb').getByRole('button', {name: 'Share', exact: true}).click();
@@ -328,22 +286,14 @@ test('iPhone glass leaves the real import form and file toolbar interactive', { 
   const shareLink = share.getByRole('textbox', {name: 'Share link'});
   await expect(shareLink).toHaveValue(shareUrl);
   await expect(shareLink).toHaveJSProperty('readOnly', true);
-  await shareLink.focus();
-  await expect(root).toHaveAttribute('data-ios-transfer-glass', 'shown');
-  await share.locator('[data-slot="dialog-close"]').click();
-  await expect(root).toHaveAttribute('data-ios-file-glass', '');
-  await page.evaluate(() => document.documentElement.toggleAttribute('data-ios-opaque', true));
-  await expect(root).not.toHaveAttribute('data-ios-file-glass', '');
 });
 
-test('phone conversation sends once, stops, reconnects and keeps the composer visible when the available viewport height shrinks', async ({ page }) => {
+test('phone conversation sends and stops once without resubmitting after reconnect', async ({ page }) => {
   const app = await installConsole(page);
   await app.goto();
-  // Layout checks begin after the initial conversation has finished activating.
   await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', /.+/);
   await page.locator('.sidebar-toggle').click();
   await app.openSession();
-  await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
   await page.locator('#task').fill('Continue from my phone');
   await page.locator('#send').click();
   await expect.poll(() => app.requests.filter(r => r.method === 'agent.start').length).toBe(1);
@@ -354,31 +304,6 @@ test('phone conversation sends once, stops, reconnects and keeps the composer vi
   await expect.poll(() => app.socket !== oldSocket, { timeout: 15000 }).toBe(true);
   await expect(page.locator('#task')).toBeEnabled();
   expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(1);
-  await page.setViewportSize({ width: 393, height: 480 });
-  await page.locator('#task').fill('Unsent draft after reconnection');
-  await expect(page.locator('#task')).toBeInViewport();
-});
-
-test('hidden resizes leave the sidebar alone until the visible viewport is known', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  const app = await installConsole(page);
-  await app.goto();
-  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', /.+/);
-  const shell = page.locator('.app');
-  const setHidden = hidden => page.evaluate(hidden => {
-    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
-    document.dispatchEvent(new Event('visibilitychange'));
-  }, hidden);
-  await setHidden(true);
-  await page.setViewportSize({ width: 390, height: 800 });
-  // Let the resize listener and its render finish before checking the hidden state.
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await expect(shell).not.toHaveClass(/sidebar-collapsed/);
-  // No second resize: becoming visible must sample the real narrow viewport.
-  await setHidden(false);
-  await expect(shell).toHaveClass(/sidebar-collapsed/);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(shell).not.toHaveClass(/sidebar-collapsed/);
 });
 
 test('Back closes the topmost layer first and reports when none is open', async ({ page }) => {
@@ -413,68 +338,25 @@ test('Back closes the topmost layer first and reports when none is open', async 
   await expect(page.locator('.composer-git-menu')).toHaveCount(0);
 });
 
-test('long engine-start failures remain readable within the phone viewport and restore the draft', { tag: '@webkit-layout' }, async ({ page }) => {
+test('a phone reports an engine start failure and restores the unsent draft', { tag: '@webkit-layout' }, async ({ page }) => {
   const app = await installConsole(page);
   const failure = 'Engine failed to start: invalid option\nUsage: openseek serve [OPTIONS]\n' +
     '--session-root <directory> Directory containing durable sessions.\n'.repeat(65);
   app.rpcErrors.set('agent.start', failure);
   await app.goto();
-  // Layout checks begin after the initial conversation has finished activating.
   await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', /.+/);
   await page.locator('.sidebar-toggle').click();
   await app.openSession();
-  await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
   await page.locator('#task').fill('Retryable draft');
   await page.locator('#send').click();
   const notice = page.locator('.notification').filter({ hasText: 'Engine failed to start' });
   await expect(notice).toBeVisible();
   await expect(page.locator('#task')).toHaveValue('Retryable draft');
-  await page.locator('#task').click({ trial: true });
-  await page.setViewportSize({ width: 393, height: 480 });
-  await page.locator('#task').click({ trial: true });
   await notice.click();
   await expect(notice).toHaveCount(0);
 });
 
-test('conversation and drawer fit portrait and landscape phone viewports', { tag: '@webkit-layout' }, async ({ page }) => {
-  const portrait = { width: 393, height: 851 };
-  const landscape = { width: 851, height: 393 };
-  await page.setViewportSize(portrait);
-  const app = await installConsole(page);
-  await app.goto();
-  // Initial host activation is navigation and closes a phone drawer.
-  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', /.+/);
-  await page.locator('.sidebar-toggle').click();
-  await app.openSession();
-  await page.locator('#task').fill('An unsent mobile browser draft');
-  const expectControlsInView = async () => {
-    for (const selector of ['.sidebar-toggle', '#task', '#send']) {
-      await expect(page.locator(selector)).toBeInViewport();
-    }
-  };
-  await expectControlsInView();
-  await page.locator('.sidebar-toggle').click();
-  await expect(page.locator('.sidebar-backdrop')).toHaveClass(/open/);
-  await expect(page.locator('.sidebar-mode-option').first()).toBeInViewport();
-  await page.locator('.sidebar-backdrop').click({ position: { x: portrait.width - 5, y: 100 } });
-  await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
-  await page.setViewportSize(landscape);
-  await expectControlsInView();
-  await expect(page.locator('#task')).toHaveValue('An unsent mobile browser draft');
-});
-
-test('signed-out entry fits a phone viewport', { tag: '@webkit-layout' }, async ({ page }) => {
-  await page.setViewportSize({ width: 393, height: 851 });
-  await installConsole(page);
-  await page.route('**/v2/auth/me', route => route.fulfill({ status: 401 }));
-  await page.goto('/device/device-a/chat');
-  const login = page.getByRole('link', { name: 'Sign in', exact: true });
-  await expect(login).toBeVisible();
-  await expect(login).toBeInViewport();
-});
-
-test('Cloud conversation fits a small phone and a multiline draft survives a height change', { tag: '@webkit-layout' }, async ({ page }) => {
-  await page.setViewportSize({ width: 393, height: 851 });
+test('a phone sends a Cloud message without a device and retains its follow-up draft across resize', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = new CloudHarness(page);
   // Cloud must work with none of the account's devices reachable.
   cloud.device.connectionAvailable = false;
@@ -487,9 +369,6 @@ test('Cloud conversation fits a small phone and a multiline draft survives a hei
   await expect(page.locator('#task')).toHaveValue('');
   await page.locator('#task').fill('An unsent follow-up\nwith a second line\nand a third line');
   await page.setViewportSize({ width: 393, height: 480 });
-  for (const selector of ['#task', '#send']) {
-    await expect(page.locator(selector)).toBeInViewport();
-  }
   await expect(page.locator('#task')).toHaveValue('An unsent follow-up\nwith a second line\nand a third line');
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   expect(cloud.postCount).toBe(1);

@@ -3,10 +3,9 @@ import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 // Replace only Proton's transport. The real shell, DOM focus, and xterm run
 // in Chromium; macOS menu key-equivalent handling still needs a native test.
-async function installDesktop(page, systemDark = false, customTitlebar = false) {
+async function installDesktop(page, systemDark = false) {
   const app = new DesktopBrowserHarness(page);
   app.systemDark = systemDark;
-  app.onRpc('app.set_titlebar_style', () => ({ custom_overlay: customTitlebar }));
   await app.install();
   await app.installNative();
   await page.goto('/index.html');
@@ -72,62 +71,6 @@ test('native browser notifications cross the local bridge with navigation and fa
   await page.locator('.editor-tab.active .tab-close').click();
   await expect(page.locator('.editor-tab')).toHaveCount(0);
   await expect.poll(() => app.requests.filter(request => request.method === 'browser.close').map(request => request.params.id)).toEqual([id]);
-});
-
-test('fixed sidebar toggle respects native geometry across pages and fullscreen', async ({ page }) => {
-  const app = await installDesktop(page);
-  const toggle = page.getByRole('button', { name: /^(Hide|Show) sidebar$/ });
-  const desktopToggle = await toggle.boundingBox();
-  await page.evaluate(() => {
-    // The configured macOS buttons sit at y=16 with a 14pt height. Proton
-    // reserves equal space above and below them: 16 + 14 + 16 = 46.
-    window.titlebarArea = { x: 88, y: 0, width: innerWidth - 88, height: 46 };
-    window.desktopEvent('openseek.window.chrome_changed', {});
-  });
-  await expect.poll(async () => (await toggle.boundingBox()).x).toBe(88);
-  const original = await toggle.elementHandle();
-  for (const name of ['Hide sidebar', 'Show sidebar']) {
-    await expect(toggle).toHaveAccessibleName(name);
-    const frames = await toggle.evaluate(button => new Promise(resolve => {
-      const positions = [button.getBoundingClientRect().x];
-      const start = performance.now();
-      button.click();
-      const sample = now => {
-        positions.push(button.getBoundingClientRect().x);
-        if (now - start < 250) requestAnimationFrame(sample);
-        else resolve(positions);
-      };
-      requestAnimationFrame(sample);
-    }));
-    expect(frames.every(x => x === 88)).toBe(true);
-  }
-  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
-  await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
-  await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveAccessibleName('Show sidebar');
-  await expect(page.locator('.app > aside')).toBeHidden();
-  await expect.poll(async () => (await toggle.boundingBox()).x).toBe(88);
-  await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
-  await toggle.click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  await expect(toggle).toHaveCount(1);
-  expect(await original.evaluate(button => button.isConnected)).toBe(true);
-  await page.setViewportSize({ width: 640, height: 850 });
-  await expect.poll(async () => (await toggle.boundingBox()).x).toBe(88);
-  await page.evaluate(() => {
-    window.titlebarArea = null;
-    window.desktopEvent('openseek.window.chrome_changed', {});
-  });
-  // Clearing native chrome restores the default inset.
-  await expect.poll(async () => (await toggle.boundingBox()).x).toBe(desktopToggle.x);
-  await page.getByRole('dialog', { name: 'Settings', exact: true })
-    .getByRole('button', { name: 'Dismiss', exact: true }).click();
-  // A real click must reach the fixed control above the narrow drawer.
-  await toggle.click();
-  await expect(toggle).toHaveAccessibleName('Hide sidebar');
-  await toggle.click();
-  await expect(toggle).toHaveAccessibleName('Show sidebar');
 });
 
 test('Launcher and dock tabs receive focus out of the composer and Close never closes the window', async ({ page }) => {
@@ -222,89 +165,6 @@ test('Close follows terminal focus and keeps the remaining terminal usable', asy
   await page.locator('#task').click();
   await closeFocused(page);
   await expect.poll(() => requests('app.close_window').length).toBe(1);
-});
-
-test('Windows caption row follows the app font and theme and clears in fullscreen', async ({ page }) => {
-  const app = await installDesktop(page, false, true);
-  const root = page.locator('html');
-  const lastStyle = () => app.requests.filter(r => r.method === 'app.set_titlebar_style').at(-1)?.params;
-  const geometry = () => page.evaluate(() => ({
-    preferredHeight: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-header-height')),
-    nativeHeight: window.customTitlebarHeight,
-    rowHeight: document.querySelector('.topbar').getBoundingClientRect().height,
-  }));
-  await expect(root).toHaveClass(/native-titlebar-custom/);
-  const initial = await geometry();
-  expect(initial.rowHeight).toBe(initial.nativeHeight);
-  const underBackdrop = color => '#' + color.slice(1).match(/../g)
-    .map(hex => Math.round(parseInt(hex, 16) * 127 / 255).toString(16).padStart(2, '0')).join('');
-  const undimmed = lastStyle();
-
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect.poll(lastStyle).toMatchObject({
-    background_color: underBackdrop(undimmed.background_color),
-    symbol_color: underBackdrop(undimmed.symbol_color),
-  });
-
-  // Nested SSH editor dims the caption further and restores the outer dialog color on close.
-  const settingsDialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settingsDialog.getByRole('tab', { name: 'Remote', exact: true }).click();
-  await expect.poll(() => lastStyle()?.background_color).toBe('#7f7f7f');
-  await page.locator('#ssh-settings-add-host').click();
-  await expect.poll(() => lastStyle()?.background_color).toBe('#3f3f3f');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#ssh-modal')).toBeHidden();
-  await expect(page.locator('#settings-dialog:modal')).toBeVisible();
-  await expect.poll(() => lastStyle()?.background_color).toBe('#7f7f7f');
-  await settingsDialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
-
-  await page.getByRole('button', { name: 'Font size', exact: true }).click();
-  await page.getByRole('option', { name: '22px', exact: true }).click();
-  await expect.poll(async () => (await geometry()).rowHeight).toBeGreaterThan(initial.rowHeight);
-  const resized = await geometry();
-  expect(resized.rowHeight).toBe(resized.nativeHeight);
-  expect(lastStyle().height).toBeCloseTo(resized.preferredHeight);
-  const lightBackground = lastStyle().background_color;
-
-  const theme = settingsDialog.getByRole('group', { name: 'Theme', exact: true });
-  await theme.getByRole('button', { name: 'Dark', exact: true }).click();
-  await expect.poll(() => lastStyle()?.dark).toBe(true);
-  const darkBackdrop = lastStyle().background_color;
-  expect(darkBackdrop).not.toBe(lightBackground);
-
-  await page.getByRole('dialog', { name: 'Settings', exact: true })
-    .getByRole('button', { name: 'Dismiss', exact: true }).click();
-  const toggle = page.getByRole('button', { name: 'Show panel', exact: true });
-  await toggle.click();
-  await expect.poll(() => underBackdrop(lastStyle().background_color)).toBe(darkBackdrop);
-  const rows = await page.evaluate(() => {
-    const rows = ['.sidebar-header', '.topbar', '.editor-tabsbar'].map(selector => document.querySelector(selector));
-    const [, ...canvasRows] = rows;
-    return {
-      heights: rows.map(row => row.getBoundingClientRect().height),
-      backgrounds: canvasRows.map(row => getComputedStyle(row).backgroundColor),
-      nativeBoundary: innerWidth - 138,
-    };
-  });
-  expect(rows.heights).toEqual(Array(3).fill(resized.nativeHeight));
-  const rgb = `rgb(${lastStyle().background_color.slice(1).match(/../g).map(v => parseInt(v, 16)).join(', ')})`;
-  expect(rows.backgrounds).toEqual([rgb, rgb]);
-  const { x, width } = await page.getByRole('button', { name: 'Hide panel', exact: true }).boundingBox();
-  expect(x + width).toBeLessThanOrEqual(rows.nativeBoundary);
-
-  await page.evaluate(() => {
-    window.titlebarFullscreen = true;
-    window.desktopEvent('openseek.window.chrome_changed', {});
-  });
-  await expect(root).not.toHaveClass(/native-titlebar-(overlay|custom)/);
-  await expect.poll(() => root.evaluate(element => element.style.getPropertyValue('--native-titlebar-right'))).toBe('');
-  expect((await geometry()).rowHeight).toBeCloseTo(resized.preferredHeight, 1);
-  await page.evaluate(() => {
-    window.titlebarFullscreen = false;
-    window.desktopEvent('openseek.window.chrome_changed', {});
-  });
-  await expect(root).toHaveClass(/native-titlebar-custom/);
-  expect((await geometry()).rowHeight).toBe(resized.nativeHeight);
 });
 
 // A native dialog can change CEF's media query without changing OS appearance.

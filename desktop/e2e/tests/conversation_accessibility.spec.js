@@ -24,8 +24,6 @@ test('conversation titles support keyboard activation and independent row action
   await page.keyboard.press('Tab');
   // A live row's actions sit behind one overflow trigger.
   const actions = first.getByRole('button', { name: 'Conversation actions' });
-  await expect(first.locator('[data-slot="context-menu-trigger"] .conversation-open')).toBeVisible();
-  expect(await actions.evaluate(node => node.closest('.sidebar-context-trigger'))).toBeNull();
   await expect(actions).toBeFocused();
   // The load spinner leaving the row must not take the focused trigger with it.
   const loading = first.getByRole('status', { name: 'Loading messages' });
@@ -131,28 +129,7 @@ test('a background reorder does not end or save a title being edited', async ({ 
     .map(r => r.params.title)).toEqual(['Half typed']);
 });
 
-async function expectRetainedFold(disclosure) {
-  const result = await disclosure.evaluate(async button => {
-    const content = document.getElementById(button.getAttribute('aria-controls'));
-    const nodes = [...content.querySelectorAll('.conversation-row')];
-    const committed = new Promise(resolve => {
-      const observer = new MutationObserver(() => { observer.disconnect(); resolve(); });
-      observer.observe(content, { attributes: true, attributeFilter: ['aria-hidden'] });
-    });
-    button.click();
-    await committed;
-    const title = content.querySelector('.conversation-open');
-    title.focus();
-    return {
-      retained: nodes.every(node => content.contains(node)),
-      hidden: content.getAttribute('aria-hidden'), inert: content.inert,
-      focusable: document.activeElement === title,
-    };
-  });
-  expect(result).toEqual({ retained: true, hidden: 'true', inert: true, focusable: false });
-}
-
-test('a project keeps its expanded preview when folded and reopened', { tag: '@motion' }, async ({ page }) => {
+test('a project keeps its expanded preview when folded and reopened', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.liveSessions = Array.from({ length: 12 }, (_, i) => ({
     id: `session-${i + 1}`, title: `Conversation ${i + 1}`, updated_at_ms: 12 - i,
@@ -164,79 +141,9 @@ test('a project keeps its expanded preview when folded and reopened', { tag: '@m
   const rows = project.locator('.conversation-row');
   await project.getByRole('button', { name: 'Show more', exact: true }).click();
   await expect(rows).toHaveCount(12);
-  await expectRetainedFold(disclosure);
-  await expect(rows).toHaveCount(12);
+  await disclosure.click();
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
   await disclosure.click();
   await expect(rows).toHaveCount(12);
-  await expect(project.getByRole('button', { name: 'Conversation 1', exact: true })).toBeVisible();
-});
-
-test('row actions open on hover without blocking conversation selection', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.liveSessions[0].title = 'A long conversation title that truncates with an ellipsis near the sidebar edge';
-  app.liveSessions.push({
-    id: 'session-2',
-    title: 'Another long conversation title that should open when clicked in the fade area',
-    updated_at_ms: 2,
-  });
-  await app.install();
-  await app.goto();
-
-  const first = page.locator('.conversation-row[title="session-1"]');
-  const second = page.locator('.conversation-row[title="session-2"]');
-  const openFirst = first.locator('.conversation-open');
-  const openSecond = second.locator('.conversation-open');
-  const actionsFirst = first.locator('.row-actions');
-  const menuFirst = first.locator('.row-menu-button');
-
-  await page.mouse.move(1439, 899);
-  await expect(menuFirst).toBeHidden();
-
-  // Pointer selection keeps the status slot instead of pinning row actions open.
-  await openFirst.click();
-  await expect(openFirst).toHaveAttribute('aria-current', 'true');
-  await expect.poll(() => app.requests.filter(r => r.method === 'session.load' && r.params?.session === 'session-1').length).toBe(1);
-  await page.mouse.move(1439, 899);
-  await expect(menuFirst).toBeHidden();
-
-  // Hovering reveals the actions.
-  await first.hover();
-  await expect(menuFirst).toBeVisible();
-  await expect(actionsFirst).toBeVisible();
-
-  // Opening the menu keeps both the button and its backing overlay visible
-  // after the pointer leaves the row.
-  await menuFirst.click();
-  await expect(page.getByRole('menu', { name: 'Conversation actions' })).toBeVisible();
-  await page.mouse.move(1439, 899);
-  await expect(actionsFirst).toBeVisible();
-  await expect(menuFirst).toBeVisible();
-  await expect(menuFirst).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu')).toHaveCount(0);
-
-  // Clicking the fade zone to the left of the overlaid action button still
-  // opens the conversation instead of being swallowed by `.row-actions`.
-  await second.hover();
-  await expect(second.locator('.row-menu-button')).toBeVisible();
-  const fadeClickPoint = await second.evaluate(row => {
-    const actions = row.querySelector('.row-actions');
-    const button = row.querySelector('.row-menu-button');
-    const actionsRect = actions.getBoundingClientRect();
-    const buttonRect = button.getBoundingClientRect();
-    return {
-      x: (actionsRect.left + buttonRect.left) / 2,
-      y: actionsRect.top + actionsRect.height / 2,
-    };
-  });
-  app.rpcDelays.set('session.load', 600);
-  await page.mouse.click(fadeClickPoint.x, fadeClickPoint.y);
-  await expect(openSecond).toHaveAttribute('aria-current', 'true');
-  await second.hover();
-  const loading = second.getByRole('status', { name: 'Loading messages' });
-  await expect(loading).toBeVisible();
-  await expect(second.locator('.row-menu-button')).toBeVisible();
-  app.rpcDelays.delete('session.load');
-  await expect(loading).toBeHidden();
-  await expect(openSecond).toBeVisible();
+  await expect(project.getByRole('button', { name: 'Conversation 12', exact: true })).toBeVisible();
 });

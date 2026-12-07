@@ -89,8 +89,9 @@ variants share the same implementation. Keep extra variants when they exercise
 a distinct integration path or reproduce a browser-specific regression.
 
 Avoid checks that only memorialize a removed control or feature, or pin icon
-paths, decorative pixel dimensions, alignment, and theme colors. Keep layout
-checks tied to observable behavior such as clipping, reachability, or scrolling.
+paths, decorative pixel dimensions, alignment, and theme colors. Do not add
+standalone layout or control-reachability checks. When exercising a user
+workflow, use the control and verify the resulting action instead.
 
 ## Offline interactive answers
 

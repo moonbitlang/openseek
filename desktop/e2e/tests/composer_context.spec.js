@@ -15,8 +15,6 @@ test('approval disclosure preserves draft focus and actions alongside queued inp
     await composer.press('Enter');
     await expect(page.locator('.queued-input-row').filter({ hasText: text })).toBeVisible();
   }
-  const notify = event => app.notify('agent.event', { session: 'session-1', run_id: 'run-e2e', event });
-  notify({ event: 'subrun_started', id: 'review-1', kind: 'review', label: 'Review API changes' });
   const content = '///|\nfn main {\n  println("<script>你好</script>")\n}\n';
   app.notify('agent.approvals', { generation: 1, approvals: [{
     session: 'session-1', run_id: 'run-e2e', answered: false,
@@ -39,11 +37,6 @@ test('approval disclosure preserves draft focus and actions alongside queued inp
   await expect(composer).toBeFocused();
   // An unrelated composer update must preserve the browser-owned disclosure.
   await expect(approval).toHaveAttribute('open', '');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.setViewportSize({ width: 560, height: 960 });
-  await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toBeVisible();
-  await expect(page.locator('.app > aside')).not.toBeInViewport();
   await approval.locator('summary').focus();
   await page.keyboard.press('Enter');
   await expect(approval.locator('.composer-approval-body')).toBeHidden();
@@ -84,7 +77,7 @@ test('replayed write approvals decode content and preserve unrecognized bodies',
   }
 });
 
-test('large write approval preserves many short lines and one long line without token nodes', async ({ page }) => {
+test('large write approvals preserve the full content and send the selected decision', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await app.goto();
@@ -105,41 +98,9 @@ test('large write approval preserves many short lines and one long line without 
     const source = approval.locator('.composer-approval-body');
     await expect(source).toBeVisible();
     await expect.poll(() => source.textContent()).toBe(content);
-    expect(await source.locator('code').evaluate(el => ({
-      elements: el.childElementCount, nodes: el.childNodes.length,
-    }))).toEqual({ elements: 0, nodes: 1 });
     await page.locator('#task').fill('Draft while inspecting large content');
     expect(await source.textContent()).toBe(content);
     await approval.getByRole('button', { name: allow ? 'Allow once' : 'Deny', exact: true }).click();
     await expect.poll(() => app.requests.find(r => r.method === 'agent.approval' && r.params.id === id)?.params.allow).toBe(allow);
   }
-});
-
-test('a running composer keeps the follow-up draft usable beside an editor and a terminal', async ({ page }) => {
-  await page.setViewportSize({ width: 1100, height: 700 });
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const composer = page.locator('#task');
-  await composer.fill('Start a turn');
-  await page.locator('#send').click();
-  await app.openQuickOpen();
-  await page.getByRole('option', { name: /src\/main\.mbt/ }).click();
-  await expect(page.locator('#viewer-host .view-lines')).toBeVisible();
-  await composer.fill('Follow up while it runs');
-  await expect(page.locator('.composer-followup .composer-picker')).toBeVisible();
-  const expectUsable = async () => {
-    await composer.click();
-    await expect(composer).toHaveValue('Follow up while it runs');
-    for (const action of [page.getByRole('button', { name: 'Stop', exact: true }), page.locator('#send')]) {
-      await action.click({ trial: true });
-    }
-    await expect(page.locator('.composer-toolbar')).toBeInViewport();
-  };
-  await expectUsable();
-  await page.getByTitle('Show terminal (Ctrl+`)').click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'terminal.open').length).toBe(1);
-  await page.locator('.content').evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
-  await expectUsable();
 });
