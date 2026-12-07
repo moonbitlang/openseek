@@ -672,7 +672,8 @@ fn reconcile_overview_terminal_jobs(
   } else if model.file_panel_visible() &&
     model.dock_state().active is Some(Jobs) {
     Panel
-  } else if model.overview_conversation() is Some(_) {
+  } else if model.overview_conversation() is Some(_) ||
+    model.workflows_visible() {
     Summary
   } else {
     Unwatched

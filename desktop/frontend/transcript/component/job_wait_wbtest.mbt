@@ -2,6 +2,7 @@
 test "pending job wait labels expose targets and clear on result" {
   let call : @transcript.ToolCall = {
     call_id: "wait",
+    trace: None,
     children: [],
     name: "job_wait",
     arguments: Some("{\"job_ids\":[\"bg-1\",\"bg-2\",\"bg-1\"]}"),
@@ -27,6 +28,7 @@ test "pending waits prefer projected job descriptions per ID in request order" {
   }
   let wait : @transcript.ToolCall = {
     call_id: "wait",
+    trace: None,
     children: [],
     name: "job_wait",
     arguments: Some(args.stringify()),
@@ -45,6 +47,7 @@ test "pending waits prefer projected job descriptions per ID in request order" {
 test "waiting labels reuse recorded job descriptions and keep unknown IDs" {
   let start : @transcript.ToolCall = {
     call_id: "start",
+    trace: None,
     children: [],
     name: "mbtx",
     arguments: Some("{\"description\":\"Watch CI on rebased PR 27\"}"),
@@ -56,6 +59,7 @@ test "waiting labels reuse recorded job descriptions and keep unknown IDs" {
   }
   let wait : @transcript.ToolCall = {
     call_id: "wait",
+    trace: None,
     children: [],
     name: "job_wait",
     arguments: Some("{\"job_ids\":[\"bg-10\",\"bg-11\",\"bg-10\"]}"),
@@ -81,6 +85,7 @@ test "waiting labels reuse recorded job descriptions and keep unknown IDs" {
   assert_eq(pending_job_wait_label(wait), Some("Wait for any: bg-10, bg-11"))
   let output : @transcript.ToolCall = {
     call_id: "output",
+    trace: None,
     children: [],
     name: "job_output",
     arguments: Some("{\"job_id\":\"bg-11\"}"),
@@ -132,6 +137,7 @@ test "waiting labels reuse recorded job descriptions and keep unknown IDs" {
 test "waiting labels distinguish duplicate call IDs by position" {
   let first : @transcript.ToolCall = {
     call_id: "duplicate",
+    trace: None,
     children: [],
     name: "job_wait",
     arguments: Some("{\"job_ids\":[\"bg-1\"]}"),

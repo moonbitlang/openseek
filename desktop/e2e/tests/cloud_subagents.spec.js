@@ -79,3 +79,46 @@ test('retry a saved child transcript from an archived Cloud parent', async ({ pa
   await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(dialog).toContainText('Archived child');
 });
+
+test('Workflows restores a script run and opens its child from a Cloud chat', async ({ page }) => {
+  const app = new CloudHarness(page);
+  await app.install();
+  const child = sessionA + '-sr-1';
+  const base = cloudOrigin + '/v1/sessions/' + sessionA;
+  const trace = { ptc_job_id: 'script-job', ptc_calls: [{
+    name: 'subagent', arguments: { kind: 'explore', label: 'Map architecture' },
+    status: 'done', result: { data: { job_id: 'child-job', session: child } },
+  }] };
+  const items = [
+    { kind: 'assistant', payload: { content: '', tool_calls: [
+      { id: 'call', name: 'mbtx', arguments: JSON.stringify({ filename: '@builtin/repo-map.mbtx' }) },
+    ] } },
+    { kind: 'tool_result', payload: { tool_call_id: 'call', tool_name: 'mbtx', content: 'Background job', is_error: false, data: trace } },
+    { kind: 'runtime_notice', payload: { content: 'background job script-job finished (exit=0): repo-map' } },
+  ];
+  await page.addInitScript(() => localStorage.setItem('openseek.minimal_transcript', 'false'));
+  let reads = 0;
+  await page.route(base + '/messages**', route => {
+    reads++;
+    expect(new URL(route.request().url()).searchParams.get('view')).toBe('detail');
+    return route.fulfill({ json: {
+      page: { offset: 0 }, messages: [], generating: false,
+      session: { events: items.map((item, index) => ({ sequence: index + 1, item })) },
+    } });
+  });
+  await page.route(base + '/subagents/' + child, route => route.fulfill({
+    json: history(child, 'Identify the entry point'),
+  }));
+  await app.goto();
+  await app.open();
+  await expect(page.locator('#transcript')).toContainText('repo-map');
+  const chatReads = reads;
+  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
+  await page.getByRole('button', { name: /^Workflows / }).click();
+  const panel = page.locator('.workflow-panel');
+  await expect(panel).toContainText('@builtin/repo-map.mbtx');
+  await expect(panel).toContainText('finished');
+  expect(reads).toBe(chatReads);
+  await panel.getByRole('button', { name: /Map architecture/ }).click();
+  await expect(page.getByRole('dialog', { name: /Subagent transcripts/ })).toContainText('Identify the entry point');
+});

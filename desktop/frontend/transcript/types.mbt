@@ -69,6 +69,8 @@ pub(all) struct ToolCall {
   name : String
   arguments : String?
   outcome : ToolOutcome
+  /// Retained script trace used to group its subagents in Workflows.
+  trace : Json?
   /// Programmatic calls recorded beneath this model-issued call.
   children : Array[ToolCall]
 }
