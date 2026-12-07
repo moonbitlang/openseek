@@ -10,7 +10,7 @@
 
 .custom-select,
 .setting-select-button {
-  --hover-layer: var(--select-hover-layer);
+  --hover-layer: var(--control-highlight-layer);
 }
 
 .custom-select-button.ghost-control.open {
