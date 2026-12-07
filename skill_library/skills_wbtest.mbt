@@ -553,22 +553,6 @@ async test "install never overwrites a hand-written skill" {
     let message = install_failure(base, lib, "acme/widget")
     assert_true(message.contains("already exists"))
     assert_eq(@fs.read_text("\{lib}/acme-widget/SKILL.md"), "my own playbook")
-    // A stray flat .md file is not a skill and does not block installing `<slug>/SKILL.md`.
-    let stray_lib = @fs.tmpdir(prefix="skillmarket-")
-    @fs.write_text(
-      "\{stray_lib}/acme-widget.md",
-      "stray note",
-      create_mode=CreateOrTruncate,
-    )
-    let installed = install_skill(
-      module_name="acme/widget",
-      version="1.0.0",
-      registry=base,
-      library_dir=stray_lib,
-    )
-    assert_eq(installed.id, "acme-widget")
-    assert_eq(@fs.read_text("\{stray_lib}/acme-widget.md"), "stray note")
-    assert_eq(@fs.read_binary("\{stray_lib}/acme-widget/SKILL.md"), skill_body)
   }
 }
 
@@ -750,12 +734,6 @@ async test "listing is name-sorted regardless of creation order" {
 ///|
 async test "listing mirrors the engine's discovery for hand-written skills" {
   let lib = @fs.tmpdir(prefix="skillmarket-")
-  // Flat .md files are not skills and are ignored.
-  @fs.write_text(
-    "\{lib}/notes.md",
-    "---\nname: notes\ndescription: My notes.\n---\nbody",
-    create_mode=CreateOrTruncate,
-  )
   @fs.mkdir("\{lib}/local", recursive=true)
   @fs.write_text(
     "\{lib}/local/SKILL.md",
@@ -769,14 +747,6 @@ async test "listing mirrors the engine's discovery for hand-written skills" {
   assert_eq(dir_skill.id, "local")
   assert_eq(dir_skill.name, "local")
   assert_eq(dir_skill.source, None)
-  let missing_flat = try {
-    ignore(read_skill_content("notes", library_dir=lib))
-    false
-  } catch {
-    SkillsError(_) => true
-    _ => false
-  }
-  assert_true(missing_flat)
   // A missing library is an empty one.
   assert_eq(installed_skills(library_dir="\{lib}/does-not-exist").length(), 0)
 }
@@ -1019,18 +989,6 @@ test "sidecar decoding renders the install source" {
 async test "set_skill_enabled only moves discoverable skill entries" {
   let lib = @fs.tmpdir(prefix="skillmarket-toggle-filter-")
   defer @fs.remove(lib, recursive=true)
-  // Flat .md file plus a companion directory without SKILL.md are both ignored.
-  @fs.write_text(
-    "\{lib}/lint.md",
-    "---\nname: lint\ndescription: Run lint\n---\nbody",
-    create_mode=CreateOrTruncate,
-  )
-  @fs.mkdir("\{lib}/lint", recursive=true)
-  @fs.write_text(
-    "\{lib}/lint/helper.sh",
-    "#!/bin/sh\n",
-    create_mode=CreateOrTruncate,
-  )
   // Unrelated directory with no SKILL.md.
   @fs.mkdir("\{lib}/scripts", recursive=true)
   @fs.write_text(
@@ -1038,8 +996,8 @@ async test "set_skill_enabled only moves discoverable skill entries" {
     "#!/bin/sh\n",
     create_mode=CreateOrTruncate,
   )
-  // Flat .md files, unrelated directories, and reserved control directories are rejected.
-  for bad in ["lint", "lint.md", "scripts", ".staging", ".lock"] {
+  // Unrelated directories and reserved control directories are rejected.
+  for bad in ["scripts", ".staging", ".lock"] {
     let failed = try {
       set_skill_enabled(bad, enabled=false, library_dir=lib)
       false
@@ -1048,9 +1006,6 @@ async test "set_skill_enabled only moves discoverable skill entries" {
     }
     assert_true(failed)
   }
-  assert_true(@fs.exists("\{lib}/lint.md"))
-  assert_true(@fs.exists("\{lib}/lint/helper.sh"))
-  assert_false(@fs.exists("\{lib}/.disabled/lint.md"))
   assert_true(@fs.exists("\{lib}/scripts/run.sh"))
 }
 

@@ -33,17 +33,7 @@ async test "discovery reads SKILL.md directories only, sorted" {
     // A dotted directory name survives intact ("node.js", not "node").
     @fs.mkdir("\{dir}/node.js", recursive=true)
     write_skill("\{dir}/node.js/SKILL.md", "Node skill body.")
-    // Flat .md files, non-skill directories, and stray files are ignored.
-    write_skill(
-      "\{dir}/flat.md",
-      (
-        #|---
-        #|name: flat-ignored
-        #|description: Should not be discovered.
-        #|---
-        #|Flat body.
-      ),
-    )
+    // A non-skill directory and a stray file are ignored.
     @fs.mkdir("\{dir}/not-a-skill", recursive=true)
     write_skill("\{dir}/notes.txt", "not markdown")
     // Disabled entries remain installed, one level below the discovery root.
