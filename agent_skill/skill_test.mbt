@@ -185,3 +185,47 @@ async test "a missing skills directory is an empty library" {
   assert_eq(skills.length(), 0)
   assert_true(@agent_skill.skills_prompt_section(skills) is None)
 }
+
+///|
+async test "load_skill_file uses explicit fallback name and namespace prefix" {
+  @vfs.with_tmpdir(prefix="openseek-skill-file-", dir => {
+    @fs.mkdir("\{dir}/0.2.0", recursive=true)
+    write_skill("\{dir}/0.2.0/README.md", "---\nname: readme\n---\nignored")
+    write_skill(
+      "\{dir}/0.2.0/SKILL.md",
+      "---\ndescription: Typeset documents.\n---\nbody",
+    )
+    guard @agent_skill.load_skill_file(
+        "\{dir}/0.2.0/SKILL.md",
+        fallback_name="typst",
+        namespace_prefix="moonbitlang/typst",
+      )
+      is Some(skill) else {
+      fail("expected skill to load")
+    }
+    assert_eq(skill.name(), "moonbitlang/typst:typst")
+    assert_eq(skill.description(), "Typeset documents.")
+    assert_eq(skill.path(), "\{dir}/0.2.0/SKILL.md")
+    assert_true(
+      @agent_skill.load_skill_file(
+        "\{dir}/0.2.0/missing.md",
+        fallback_name="typst",
+      )
+      is None,
+    )
+  })
+}
+
+///|
+async test "directory SKILL.md deterministically wins over flat .md with same stem" {
+  @vfs.with_tmpdir(prefix="openseek-skill-dup-", dir => {
+    write_skill("\{dir}/foo.md", "---\ndescription: Flat.\n---\nflat")
+    @fs.mkdir("\{dir}/foo", recursive=true)
+    write_skill("\{dir}/foo/SKILL.md", "---\ndescription: Dir.\n---\ndir")
+    let skills = @agent_skill.discover_skills(dir)
+    assert_eq(skills.length(), 1)
+    assert_eq(skills[0].name(), "foo")
+    assert_eq(skills[0].description(), "Dir.")
+    assert_eq(skills[0].path(), "\{dir}/foo/SKILL.md")
+  })
+}

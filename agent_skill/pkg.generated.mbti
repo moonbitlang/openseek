@@ -8,6 +8,8 @@ import {
 // Values
 pub async fn discover_skills(String) -> Array[Skill]
 
+pub async fn load_skill_file(String, fallback_name~ : String, namespace_prefix? : String) -> Skill?
+
 pub fn merge_skills(ArrayView[Skill], overrides~ : ArrayView[Skill]) -> Array[Skill]
 
 pub fn parse_frontmatter(String, String) -> (String, String)

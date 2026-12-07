@@ -61,67 +61,65 @@ pub fn parse_frontmatter(
 }
 
 ///|
-/// The markdown file's stem (`foo` for `dir/foo.md`), used as the fallback
-/// skill name.
-fn file_stem(path : String) -> String {
-  let base = match path.rev_split_once("/") {
-    Some((_, base)) => base
-    None => path
+/// Load one explicit skill markdown document at `path`, falling back to
+/// `fallback_name` when frontmatter omits `name`. When `namespace_prefix` is
+/// non-empty, the resolved skill name is always qualified as
+/// `<namespace_prefix>:<name>`. Returns `None` when the file cannot be read.
+pub async fn load_skill_file(
+  path : String,
+  fallback_name~ : String,
+  namespace_prefix? : String,
+) -> Skill? {
+  let text = @fs.read_text(path) catch { _ => return None }
+  let (raw_name, description) = parse_frontmatter(text, fallback_name)
+  let name = match namespace_prefix {
+    Some(prefix) if !prefix.is_empty() => "\{prefix}:\{raw_name}"
+    _ => raw_name
   }
-  match base.rev_split_once(".") {
-    Some((stem, _)) => "\{stem}"
-    None => "\{base}"
-  }
+  Some({ name, description, path, })
 }
 
 ///|
 /// Discover the skills under `dir`: every `<dir>/<name>.md`, plus every
-/// `<dir>/<name>/SKILL.md` for skills that ship companion files. A missing
-/// or unreadable directory is an empty library, never an error — most
-/// workspaces define no skills. Results are sorted by name (MoonBit's
-/// String order: length first, then code units) so the prompt listing is
-/// deterministic — and therefore prefix-cache stable — across runs.
+/// `<dir>/<name>/SKILL.md` for skills that ship companion files. When both
+/// `<name>/SKILL.md` and `<name>.md` exist in the same directory, the directory
+/// skill wins deterministically. A missing or unreadable directory is an empty
+/// library, never an error — most workspaces define no skills. Results are
+/// sorted by name (MoonBit's String order: length first, then code units) so
+/// the prompt listing is deterministic — and therefore prefix-cache stable —
+/// across runs.
 pub async fn discover_skills(dir : String) -> Array[Skill] {
   let skills : Array[Skill] = []
   let entries = @fs.readdir(dir) catch { _ => return skills }
+  let directory_ids : Set[String] = Set([])
+  let flat_entries : Array[(String, String)] = []
   for entry in entries {
     let entry_path = "\{dir}/\{entry}"
-    if entry.has_suffix(".md") {
-      add_skill_file(skills, entry_path)
+    if entry is [.. stem, .. ".md"] {
+      flat_entries.push((stem.to_owned(), entry_path))
     } else {
       let nested = "\{entry_path}/SKILL.md"
       // exists() raises ENOTDIR when entry_path is a plain file; either way
       // there is no nested skill here.
       let has_nested = @fs.exists(nested) catch { _ => false }
-      if has_nested {
-        add_skill_file(skills, nested)
+      if has_nested &&
+        load_skill_file(nested, fallback_name=entry) is Some(skill) {
+        directory_ids.insert(entry)
+        skills.push(skill)
       }
+    }
+  }
+  for flat in flat_entries {
+    let (stem, entry_path) = flat
+    if directory_ids.contains(stem) {
+      continue
+    }
+    if load_skill_file(entry_path, fallback_name=stem) is Some(skill) {
+      skills.push(skill)
     }
   }
   skills.sort_by((a, b) => a.name.compare(b.name))
   skills
-}
-
-///|
-async fn add_skill_file(skills : Array[Skill], path : String) -> Unit {
-  let text = @fs.read_text(path) catch { _ => return }
-  let fallback = match file_stem(path) {
-    "SKILL" => {
-      // For <name>/SKILL.md layouts the directory carries the name — its
-      // full basename, dots included ("node.js" stays "node.js").
-      let parent = match path.rev_split_once("/") {
-        Some((parent, _)) => parent
-        None => path
-      }
-      match parent.rev_split_once("/") {
-        Some((_, name)) => "\{name}"
-        None => "\{parent}"
-      }
-    }
-    stem => stem
-  }
-  let (name, description) = parse_frontmatter(text, fallback)
-  skills.push({ name, description, path, })
 }
 
 ///|
