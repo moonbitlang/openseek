@@ -5042,7 +5042,7 @@ fn update_device_msg(
         dev.openai_oauth.busy &&
         status.login_in_progress &&
         !status.signed_in
-      let next_gen = if request_generation is None && !dev.openai_oauth.busy {
+      let next_gen = if request_generation is None && !next_busy {
         dev.openai_oauth_generation + 1
       } else {
         dev.openai_oauth_generation

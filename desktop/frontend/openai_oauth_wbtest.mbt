@@ -263,6 +263,38 @@ test "openai oauth preserves saved model across BridgeReady, fences stale replie
   assert_false(after_err.openai_oauth().busy)
   assert_eq(after_err.openai_oauth().last_error, Some("OAuth state mismatch"))
 
+  // A terminal broadcast arriving while submitting clears busy AND advances
+  // generation so a late error from the superseded submit is ignored.
+  let (_, submitting_race) = update(
+    dispatch,
+    OpenAIOAuthSubmitCallback,
+    after_err,
+  )
+  let race_gen = submitting_race
+    .focused_device()
+    .map_or(0, dev => dev.openai_oauth_generation)
+  let (_, browser_won) = update_dev(
+    dispatch,
+    OpenAIOAuthStatusLoaded(
+      live_status,
+      connection_generation=None,
+      request_generation=None,
+    ),
+    submitting_race,
+  )
+  assert_true(browser_won.openai_oauth().signed_in)
+  assert_false(browser_won.openai_oauth().busy)
+  let (_, after_stale_submit_err) = update_dev(
+    dispatch,
+    OpenAIOAuthActionFailed(
+      "no OpenAI sign-in is currently in progress",
+      connection_generation=conn_gen,
+      request_generation=race_gen,
+    ),
+    browser_won,
+  )
+  assert_eq(after_stale_submit_err.openai_oauth().last_error, None)
+
   let (_, submitting_again) = update(
     dispatch,
     OpenAIOAuthSubmitCallback,

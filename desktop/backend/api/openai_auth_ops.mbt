@@ -1,7 +1,7 @@
 // Host-owned OpenAI (ChatGPT) OAuth PKCE login, logout, and live model sync.
 
 ///|
-const OpenAIOAuthCallbackWaitMs : Int32 = 35_000
+const OpenAIOAuthCallbackWaitMs : Int32 = 65_000
 
 ///|
 priv struct OpenAIOAuthController {
@@ -86,7 +86,7 @@ async fn openai_auth_status_payload(
   }
   let mut cache_error : String? = None
   let models : Array[@protocol.OpenAIOAuthModelInfo] = if account.signed_in {
-    let mut cached = @openai_oauth.load_cached_models(path=store_path) catch {
+    let cached = @openai_oauth.load_cached_models(path=store_path) catch {
       err => {
         cache_error = Some("\{err}")
         []
@@ -100,17 +100,16 @@ async fn openai_auth_status_payload(
         err => Err(err)
       }
       match fetched {
-        Ok(fresh) => {
-          if ctrl.auth_epoch == epoch {
-            ctrl.models_error = None
-          }
-          cached = fresh
-        }
+        Ok(_) => if ctrl.auth_epoch == epoch { ctrl.models_error = None }
         Err(err) =>
-          if ctrl.auth_epoch == epoch {
+          if ctrl.auth_epoch == epoch &&
+            (@openai_oauth.status(path=store_path) catch {
+              _ => @openai_oauth.AccountStatus::signed_out()
+            }).signed_in {
             ctrl.models_error = Some("\{err}")
           }
       }
+      return openai_auth_status_payload(state, fetch_if_missing=false)
     }
     cached.map(to_protocol_model)
   } else {
@@ -313,7 +312,7 @@ async fn openai_auth_login_cancel(
   ctrl.auth_epoch += 1L
   ctrl.last_error = None
   cancel_active_login_and_wait(ctrl)
-  publish_openai_auth_changed(state)
+  publish_openai_auth_changed(state, include_settings=true)
 }
 
 ///|
@@ -345,16 +344,16 @@ async fn openai_auth_models_refresh(
     err => raise @host.HostError("could not resolve OpenAI OAuth store: \{err}")
   }
   let epoch = ctrl.auth_epoch
-  let _ = @openai_oauth.fetch_models(path=store_path) catch {
-    err => {
-      if ctrl.auth_epoch == epoch {
-        ctrl.models_error = Some("\{err}")
-      }
-      raise @host.HostError("\{err}")
-    }
+  let fetched : Result[Array[@openai_oauth.ModelInfo], Error] = Ok(
+    @openai_oauth.fetch_models(path=store_path),
+  ) catch {
+    err => Err(err)
   }
   if ctrl.auth_epoch == epoch {
-    ctrl.models_error = None
+    match fetched {
+      Ok(_) => ctrl.models_error = None
+      Err(err) => ctrl.models_error = Some("\{err}")
+    }
   }
-  publish_openai_auth_changed(state)
+  publish_openai_auth_changed(state, include_settings=true)
 }
