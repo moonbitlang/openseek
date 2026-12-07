@@ -4115,7 +4115,6 @@ summary.github-checks-summary::-webkit-details-marker {
 }
 
 @media (prefers-reduced-motion: reduce) {
-
   .github-checkout.pending .icon,
   .github-checkout-notification.pending .icon {
     animation: none;
