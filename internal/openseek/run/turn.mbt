@@ -24,6 +24,7 @@ async fn run_task_turn(
   child_session? : @agent_subrun.ChildSession,
   job_log_dir? : String,
   session_scratch_dir~ : String,
+  skills~ : @setup.SkillSnapshot,
   delegate~ : Bool,
 ) -> Unit {
   @async.with_task_group() <| group => {
@@ -57,11 +58,7 @@ async fn run_task_turn(
     let mcp = @execution.start_mcp(
       scope,
       @options.mcp_config_paths(matches),
-      skills=if delegate {
-        @setup.skill_library(matches, workspace_root~)
-      } else {
-        []
-      },
+      skills=if delegate { skills.mcp_skills } else { [] },
       workspace_root~,
     )
     let extra_tools = @execution.build_extra_tools(

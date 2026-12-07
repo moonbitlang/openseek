@@ -7,6 +7,7 @@ pub async fn configured_system_prompt(
   base_prompt? : String,
   workspace_root~ : String = ".",
   session_scratch_dir? : String,
+  skills? : SkillSnapshot,
 ) -> String {
   let (base_path, addendum_path) = match matches {
     {
@@ -95,9 +96,11 @@ pub async fn configured_system_prompt(
   // section: like the cwd they vary per project (and change when skills are
   // edited), so they must sit after all globally shared text to keep it
   // prefix-cache hittable.
-  let skills_section = @agent_skill.skills_prompt_section(
-    skill_library(matches, workspace_root~),
-  )
+  let discovered = match skills {
+    Some(snapshot) => snapshot.prompt_skills
+    None => skill_library(matches, workspace_root~)
+  }
+  let skills_section = @agent_skill.skills_prompt_section(discovered)
   if skills_section is Some(section) {
     prompt <+ "\n\n\{section}"
   }
@@ -252,44 +255,73 @@ fn default_global_skills_dir() -> String? {
 }
 
 ///|
-/// The skills this agent has: those of each `--skills-dir`, then the
-/// user-level library (`--global-skills-dir`, defaulting to
-/// `$HOME/.openseek/skills` or `%USERPROFILE%/.openseek/skills` when empty),
-/// then the workspace library under `.openseek/skills`, listing `<name>.md`
-/// files and `<name>/SKILL.md` layouts. A later library shadows a same-named
-/// skill of an earlier one, so a project can specialize a shared playbook.
-/// Empty or absent directories hold nothing — and eval harnesses point the
-/// user-level library at a path inside the trial workspace so the developer's
-/// own library never leaks into trials. The system prompt advertises these,
-/// and the MCP servers a skill brings come from them.
-pub async fn skill_library(
+/// One consistent discovery snapshot shared by system-prompt assembly and MCP
+/// server startup for a session. `prompt_skills` is name-sorted for prefix-cache
+/// stability; `mcp_skills` holds the exact same non-shadowed skills in ascending
+/// layer precedence order (`--skills-dir` < `--global-skills-dir` <
+/// `.openseek/skills`) so MCP server name collisions follow the same precedence.
+pub struct SkillSnapshot {
+  prompt_skills : Array[@agent_skill.Skill]
+  mcp_skills : Array[@agent_skill.Skill]
+}
+
+///|
+/// Discover all active skills once in ascending precedence order:
+/// `--skills-dir` -> `--global-skills-dir` (defaulting to
+/// `$HOME/.openseek/skills` or `%USERPROFILE%/.openseek/skills` when empty) ->
+/// `.openseek/skills`. A later library shadows a same-named skill of an earlier
+/// one, so a project can specialize a shared playbook.
+pub async fn discover_skill_snapshot(
   matches : @argparse.Matches,
   workspace_root~ : String,
-) -> Array[@agent_skill.Skill] {
+) -> SkillSnapshot {
   let global_dir = match matches.values.get("global-skills-dir") {
     Some([dir, ..]) if dir != "" =>
       Some(@workspace_path.resolve(workspace_root, dir))
     _ => default_global_skills_dir()
   }
-  let mut skills : Array[@agent_skill.Skill] = []
+  let layers : Array[Array[@agent_skill.Skill]] = []
   for dir in @options.skills_dirs(matches) {
-    skills = @agent_skill.merge_skills(
-      skills,
-      overrides=@agent_skill.discover_skills(
-        @workspace_path.resolve(workspace_root, dir),
-      ),
+    layers.push(
+      @agent_skill.discover_skills(@workspace_path.resolve(workspace_root, dir)),
     )
   }
   if global_dir is Some(dir) {
-    skills = @agent_skill.merge_skills(
-      skills,
-      overrides=@agent_skill.discover_skills(dir),
-    )
+    layers.push(@agent_skill.discover_skills(dir))
   }
-  @agent_skill.merge_skills(
-    skills,
-    overrides=@agent_skill.discover_skills(
+  layers.push(
+    @agent_skill.discover_skills(
       @workspace_path.resolve(workspace_root, ".openseek/skills"),
     ),
   )
+  // Resolve skill-name shadowing from highest precedence down to lowest, then
+  // emit surviving skills in ascending precedence order for MCP merging.
+  let taken : Set[String] = Set([])
+  let reversed_layers : Array[Array[@agent_skill.Skill]] = []
+  for i = layers.length() - 1; i >= 0; i = i - 1 {
+    let kept : Array[@agent_skill.Skill] = []
+    for skill in layers[i] {
+      if !taken.contains(skill.name()) {
+        taken.insert(skill.name())
+        kept.push(skill)
+      }
+    }
+    reversed_layers.push(kept)
+  }
+  let mcp_skills : Array[@agent_skill.Skill] = []
+  for i = reversed_layers.length() - 1; i >= 0; i = i - 1 {
+    mcp_skills.append(reversed_layers[i])
+  }
+  let prompt_skills = mcp_skills.copy()
+  prompt_skills.sort_by((a, b) => a.name().compare(b.name()))
+  { prompt_skills, mcp_skills, }
+}
+
+///|
+/// The skills this agent advertises in its system prompt (name-sorted).
+pub async fn skill_library(
+  matches : @argparse.Matches,
+  workspace_root~ : String,
+) -> Array[@agent_skill.Skill] {
+  discover_skill_snapshot(matches, workspace_root~).prompt_skills
 }

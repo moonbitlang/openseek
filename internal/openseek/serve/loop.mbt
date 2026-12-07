@@ -88,11 +88,19 @@ async fn run_serve(
   defer (if ephemeral_scratch is Some(dir) {
     @async.protect_from_cancel(() => @fs.rmdir(dir, recursive=true))
   })
+  let skills = @setup.discover_skill_snapshot(matches, workspace_root~)
   let (store, initial_session) = match durable {
     Some((store, id)) =>
       (
         Some(store),
-        @setup.load_or_new_session(store, id, matches, model, workspace_root~),
+        @setup.load_or_new_session(
+          store,
+          id,
+          matches,
+          model,
+          workspace_root~,
+          skills~,
+        ),
       )
     // No durable session requested: the conversation still spans every
     // prompt of this process's lifetime, it just leaves nothing behind.
@@ -110,6 +118,7 @@ async fn run_serve(
             model,
             workspace_root~,
             session_scratch_dir?=ephemeral_scratch,
+            skills~,
           ),
         ),
       )
@@ -229,7 +238,7 @@ async fn run_serve(
     let mcp = @execution.start_mcp(
       scope,
       @options.mcp_config_paths(matches),
-      skills=@setup.skill_library(matches, workspace_root~),
+      skills=skills.mcp_skills,
       workspace_root~,
       on_change=() => ignore(steps.try_put(McpChanged) catch { _ => false }),
     )

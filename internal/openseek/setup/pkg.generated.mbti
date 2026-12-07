@@ -13,13 +13,15 @@ import {
 // Values
 pub async fn capture_goal_baseline(String) -> String
 
-pub async fn configured_system_prompt(@argparse.Matches, @deepseek.Model, base_prompt? : String, workspace_root? : String, session_scratch_dir? : String) -> String
+pub async fn configured_system_prompt(@argparse.Matches, @deepseek.Model, base_prompt? : String, workspace_root? : String, session_scratch_dir? : String, skills? : SkillSnapshot) -> String
+
+pub async fn discover_skill_snapshot(@argparse.Matches, workspace_root~ : String) -> SkillSnapshot
 
 pub async fn first_free_child_ordinal(@store.SessionStore, String) -> Int32
 
 pub async fn generated_session_id() -> @agent_session.SessionId
 
-pub async fn load_or_new_session(@store.SessionStore, @agent_session.SessionId, @argparse.Matches, @deepseek.Model, workspace_root? : String) -> @agent_session.Session
+pub async fn load_or_new_session(@store.SessionStore, @agent_session.SessionId, @argparse.Matches, @deepseek.Model, workspace_root? : String, skills? : SkillSnapshot) -> @agent_session.Session
 
 pub async fn new_scratch_lab(String) -> String
 
@@ -59,6 +61,11 @@ type SessionWriter
 pub fn SessionWriter::SessionWriter(@store.SessionStore, @agent_session.SessionId, @store.SessionModel, @store.SessionModel?) -> Self
 pub async fn SessionWriter::append(Self, @agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session
 pub fn SessionWriter::set_model(Self, @store.SessionModel) -> Unit
+
+pub struct SkillSnapshot {
+  prompt_skills : Array[@agent_skill.Skill]
+  mcp_skills : Array[@agent_skill.Skill]
+}
 
 // Type aliases
 

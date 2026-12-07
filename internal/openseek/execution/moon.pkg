@@ -23,6 +23,7 @@ import {
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/json",
+  "moonbitlang/core/path",
   "moonbitlang/openseek/mcp/config" @mcpconfig,
   "moonbitlang/openseek/mcp/tools" @mcptools,
   "moonbitlang/openseek/internal/openseek/setup",

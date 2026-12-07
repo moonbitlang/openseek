@@ -222,11 +222,13 @@ async fn run_general(
       defer @async.protect_from_cancel(() => {
         @fs.remove(session_scratch_dir, recursive=true)
       })
+      let skills = @setup.discover_skill_snapshot(matches, workspace_root~)
       let system_prompt_text = @setup.configured_system_prompt(
         matches,
         model,
         workspace_root~,
         session_scratch_dir~,
+        skills~,
       )
       let session = @agent_session.Session(
         @agent_session.SessionId::generated(
@@ -256,6 +258,7 @@ async fn run_general(
         workspace_root~,
         review_deadline_ms~,
         approval_policy~,
+        skills~,
         delegate~,
       )
     }
@@ -298,12 +301,14 @@ async fn run_general(
           id.value(),
         )
       }
+      let skills = @setup.discover_skill_snapshot(matches, workspace_root~)
       let session = @setup.load_or_new_session(
         store,
         id,
         matches,
         model,
         workspace_root~,
+        skills~,
       )
       turn.session = Some(id.value())
       turn.started_after = session.last_sequence()
@@ -330,6 +335,7 @@ async fn run_general(
           parent=id.value(),
           first_free=@setup.first_free_child_ordinal(store, id.value()),
         ),
+        skills~,
         delegate~,
       )
     }

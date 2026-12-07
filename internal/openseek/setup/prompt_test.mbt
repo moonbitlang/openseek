@@ -298,3 +298,64 @@ async test "configured system prompt injects MEMORY.md after AGENTS.md and befor
     assert_true(agents_pos < memory_pos && memory_pos < skills_pos)
   })
 }
+
+///|
+async test "discover_skill_snapshot keeps prompt_skills sorted and mcp_skills in ascending layer order" {
+  @vfs.with_tmpdir(prefix="openseek-skill-snapshot-", dir => {
+    @fs.mkdir("\{dir}/bundled/zeta", recursive=true)
+    @fs.write_text(
+      "\{dir}/bundled/zeta/SKILL.md",
+      "---\nname: zeta-host\ndescription: Bundled\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.mkdir("\{dir}/bundled/shared", recursive=true)
+    @fs.write_text(
+      "\{dir}/bundled/shared/SKILL.md",
+      "---\nname: shared\ndescription: Bundled shared\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.mkdir("\{dir}/global/mid", recursive=true)
+    @fs.write_text(
+      "\{dir}/global/mid/SKILL.md",
+      "---\nname: mid-global\ndescription: Global\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.mkdir("\{dir}/global/shared", recursive=true)
+    @fs.write_text(
+      "\{dir}/global/shared/SKILL.md",
+      "---\nname: shared\ndescription: Global wins\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.mkdir("\{dir}/.openseek/skills/a", recursive=true)
+    @fs.write_text(
+      "\{dir}/.openseek/skills/a/SKILL.md",
+      "---\nname: a-ws\ndescription: Workspace\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    let parsed = @testkit.run_matches(
+      argv=[
+        "--skills-dir",
+        "\{dir}/bundled",
+        "--global-skills-dir",
+        "\{dir}/global",
+        "write",
+        "MoonBit",
+      ],
+      env={ "DEEPSEEK": "test-key" },
+    )
+    let snapshot = @setup.discover_skill_snapshot(parsed, workspace_root=dir)
+    // prompt_skills is sorted by MoonBit String order (length first, then lexicographic)
+    assert_eq(snapshot.prompt_skills.map(s => s.name()), [
+      "a-ws", "shared", "zeta-host", "mid-global",
+    ])
+    // mcp_skills preserves ascending layer precedence: bundled -> global -> workspace
+    assert_eq(snapshot.mcp_skills.map(s => s.name()), [
+      "zeta-host", "shared", "mid-global", "a-ws",
+    ])
+    let shared = snapshot.mcp_skills
+      .iter()
+      .find_first(s => s.name() == "shared")
+      .unwrap()
+    assert_eq(shared.description(), "Global wins")
+  })
+}

@@ -66,12 +66,12 @@ pub async fn start_mcp(
   let skill_servers : Array[@mcpconfig.McpServer] = []
   for skill in skills {
     // Only directory skills carry MCP configuration. Use the already-merged
-    // library so a shadowed skill cannot contribute servers.
-    guard skill.path().rev_split_once("/") is Some((dir, "SKILL.md")) else {
-      continue
-    }
-    let dir = dir.to_owned()
-    let path = "\{dir}/mcp.json"
+    // library (in ascending layer precedence order) so a shadowed skill cannot
+    // contribute servers and higher-precedence layers override lower ones.
+    let skill_path = @path.Path(skill.path())
+    guard skill_path.basename() == "SKILL.md" else { continue }
+    let dir = skill_path.dirname().to_string()
+    let path = skill_path.dirname().join(Path("mcp.json")).to_string()
     let has_config = @fs.exists(path) catch {
       error => {
         let error = "\{error}"

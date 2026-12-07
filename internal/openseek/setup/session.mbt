@@ -107,6 +107,7 @@ pub async fn load_or_new_session(
   matches : @argparse.Matches,
   model : @deepseek.Model,
   workspace_root~ : String = ".",
+  skills? : SkillSnapshot,
 ) -> @agent_session.Session {
   // The prompt is built only when actually creating a fresh session: a
   // re-load must not read prompt files again.
@@ -118,6 +119,7 @@ pub async fn load_or_new_session(
         model,
         workspace_root~,
         session_scratch_dir=store.scratch_dir(id),
+        skills?,
       ),
     )
   }
