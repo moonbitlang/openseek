@@ -31,13 +31,9 @@
 ///   invalid arguments.
 pub fn definition(
   workspace_root~ : String = ".",
-  file_state~ : @agent_tool.FileStateMap = FileStateMap(),
   write_scope? : @write_scope.WriteScope,
-  approval? : @agent_runtime.ApprovalChannel,
 ) -> @agent_tool.AgentToolDefinition {
   AgentToolDefinition(
-    owns_file_access=true,
-    can_request_approval=write_scope is Some(_) && approval is Some(_),
     name="write",
     program_callable=true,
     description=(
@@ -46,7 +42,7 @@ pub fn definition(
       #|Overwriting an existing .mbt/.mbt.md source file is rejected.
       #|Use edit or multi_edit to change existing source.
       #|Syntax-checkable content (.mbt, .mbt.md, .mbtx, moon.mod, moon.pkg) that fails to lex/parse is rejected
-      #|BEFORE writing or approval — see revert_on_parse_errors. Do not
+      #|BEFORE writing — see revert_on_parse_errors. Do not
       #|create Markdown or README files unless the user explicitly asks for them.
     ),
     schema=JsonSchema({
@@ -61,13 +57,12 @@ pub fn definition(
             #|.mbt.md, .mbtx, moon.mod, moon.pkg) is written, its content is parsed standalone
             #|(moonc syncheck); content with lex/parse errors is REJECTED — nothing is
             #|written — and the call returns the errors with excerpts of the offending
-            #|lines. A file that does not parse is never a valid intermediate state, and
-            #|a syntax failure is not eligible for approval; retry another write with
-            #|corrected content. Type errors never trigger the gate (they may be a
-            #|legitimate transient state during multi-file work); in .mbt.md only the
-            #|checked (`mbt check` / `moonbit check`) fenced blocks are parsed. Set false
-            #|only to intentionally create a file that does not parse (e.g. a test
-            #|fixture).
+            #|lines. A file that does not parse is never a valid intermediate state; retry
+            #|another write with corrected content. Type errors never trigger the gate
+            #|(they may be a legitimate transient state during multi-file work); in .mbt.md
+            #|only the checked (`mbt check` / `moonbit check`) fenced blocks are parsed.
+            #|Set false only to intentionally create a file that does not parse (e.g. a
+            #|test fixture).
           ),
           "examples": [false],
         },
@@ -75,15 +70,7 @@ pub fn definition(
       "required": ["path", "content"],
     }),
     execute=Async(arguments => {
-      file_state.with_access(() => {
-        execute_with_workspace(
-          workspace_root,
-          file_state,
-          arguments,
-          write_scope?,
-          approval?,
-        )
-      })
+      execute_with_workspace(workspace_root, arguments, write_scope?)
     }),
   )
 }
@@ -91,10 +78,8 @@ pub fn definition(
 ///|
 async fn execute_with_workspace(
   workspace_root : String,
-  file_state : @agent_tool.FileStateMap,
   arguments : Json,
   write_scope? : @write_scope.WriteScope,
-  approval? : @agent_runtime.ApprovalChannel,
 ) -> @agent_tool.ToolAction {
   let input = @decode.decode(arguments) catch {
     error => {
@@ -106,16 +91,14 @@ async fn execute_with_workspace(
     }
   }
   let path = @workspace_path.resolve(workspace_root, input.path)
-  write_file(input, path~, file_state~, write_scope?, approval?)
+  write_file(input, path~, write_scope?)
 }
 
 ///|
 async fn write_file(
   input : @decode.WriteInput,
   path~ : String,
-  file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
-  approval? : @agent_runtime.ApprovalChannel,
 ) -> @agent_tool.ToolAction {
   fn err(message : String) -> @agent_tool.ToolAction {
     // Every failure names the file it tried to write, as `edit`/`remove` do.
@@ -163,26 +146,17 @@ async fn write_file(
       }
     }
   }
-  let write_scope = @permission.authorize(
-    Write(path),
-    tool_name="write",
-    arguments={ "path": path, "content": input.content },
-    file_state~,
-    write_scope?,
-    approval?,
-  ) catch {
-    error => return err(@tool_error.failure_message("\{error}"))
-  }
-  // Containment re-check at the moment of writing (before parent directories
-  // are created for the target): the early gate decided on filesystem state
-  // that awaits ago may have changed underneath the tool.
+  // Containment check at the moment of writing (before parent directories
+  // are created for the target).
   if write_scope is Some(scope) && scope.deny_reason(path) is Some(reason) {
     return err("write blocked: \{reason}")
   }
   if @fs.exists(path) && (@fs.realpath(path) catch { _ => path }) != target {
     return err("file target changed before writing; re-read and retry")
   }
-  file_state.create_parent_directories(path)
+  if @workspace_path.parent_dir(path) is Some(dir) && dir != "." {
+    @fs.mkdir(dir, recursive=true, allow_existing=true)
+  }
   let existed = initially_exists && @fs.exists(path)
   // Exclusive creation rejects dangling symlinks and new paths that gained a
   // file after classification.
@@ -191,17 +165,6 @@ async fn write_file(
     input.content,
     create_mode=if existed { CreateOrTruncate } else { CreateNew },
   )
-  // Record this write's provenance and content digest for the session so
-  // `remove` can later tell a file the agent created from one it merely
-  // overwrote, and confirm its content has not been rebound since. A write is
-  // a wholesale replacement, so the file now holds the agent's content
-  // regardless of what was there — no continuity check is needed.
-  let digest = @agent_tool.content_digest(input.content)
-  if existed {
-    file_state.record_modified(path, digest)
-  } else {
-    file_state.record_created(path, digest)
-  }
   let chars = input.content.length()
   // Line count matches read's `split("\n")` total, so the numbers agree across
   // tools: empty content is 0 lines, and a trailing newline counts a final

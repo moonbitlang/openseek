@@ -180,9 +180,6 @@ pub async fn run_child(
     worker_admin_dir: input.worker_admin_dir,
     git_index: input.git_index,
   }
-  // One provenance map across every file tool, as the main registry wires
-  // it, so edit's rebind detection shares the record across tools.
-  let file_state = @agent_tool.FileStateMap()
   let mut post_edit_check_timeouts = 0
   let report = @agent_kind.execute_kind(
     session_id~,
@@ -194,28 +191,14 @@ pub async fn run_child(
         @mbtx.definition(
           workspace_root=input.worker_root,
           worker_sandbox~,
-          file_state~,
           write_scope~,
         ),
-        @edit.definition(
-          workspace_root=input.worker_root,
-          file_state~,
-          write_scope~,
-          post_check={
-            project_timeout_ms: 120_000,
-            on_timeout: () => post_edit_check_timeouts += 1,
-          },
-        ),
-        @multi_edit.definition(
-          workspace_root=input.worker_root,
-          file_state~,
-          write_scope~,
-        ),
-        @write.definition(
-          workspace_root=input.worker_root,
-          file_state~,
-          write_scope~,
-        ),
+        @edit.definition(workspace_root=input.worker_root, write_scope~, post_check={
+          project_timeout_ms: 120_000,
+          on_timeout: () => post_edit_check_timeouts += 1,
+        }),
+        @multi_edit.definition(workspace_root=input.worker_root, write_scope~),
+        @write.definition(workspace_root=input.worker_root, write_scope~),
         submit_result_tool(captured),
       ])
     },

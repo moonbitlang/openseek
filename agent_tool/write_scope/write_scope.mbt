@@ -23,7 +23,6 @@ struct WriteScope {
   allowed : Array[Array[String]]
   /// Human-readable prefix list for deny messages.
   allowed_display : String
-  grants : Map[String, String]
 }
 
 ///|
@@ -67,7 +66,6 @@ pub async fn WriteScope::create(
     root: @workspace_path.strip_trailing_slash(canonical_root),
     allowed,
     allowed_display: allowed_paths.join(", "),
-    grants: Map([]),
   }
 }
 
@@ -127,33 +125,15 @@ pub async fn WriteScope::check(
       }
     None => resolved
   }
-  self.check_locations(requested, requested_form, resolved)
-}
-
-///|
-/// Check removal of an existing directory entry at its captured location.
-/// The caller resolves intermediate components and leaves the leaf intact.
-pub fn WriteScope::check_entry(
-  self : WriteScope,
-  path : String,
-  location : String,
-) -> String? raise WriteScopeError {
-  if backslash_is_hostile(path) || backslash_is_hostile(location) {
-    raise InvalidPath("confined writes refuse a backslash in a filename")
-  }
-  self.check_locations(self.absolutize(path), location, location)
+  self.check_locations(requested_form, resolved)
 }
 
 ///|
 fn WriteScope::check_locations(
   self : WriteScope,
-  requested : String,
   requested_form : String,
   resolved : String,
 ) -> String? {
-  if self.grants.get(requested) is Some(approved) && approved == resolved {
-    return None
-  }
   guard @workspace_path.is_under_workspace_root(self.root, resolved) else {
     return Some(
       "path resolves outside the writable root \{self.root} (through a symlink or ..)",
@@ -337,32 +317,4 @@ pub async fn WriteScope::deny_reason(
   self.check(path) catch {
     error => Some("\{error}")
   }
-}
-
-///|
-/// Resolve an existing or prospective target without following a dangling link.
-/// Failures are path errors, not permission denials that approval could fix.
-pub async fn WriteScope::destination(
-  self : WriteScope,
-  path : String,
-) -> String raise WriteScopeError {
-  let _ = self.check(path)
-  guard resolve_existing_prefix(self.absolutize(path)) is Some(resolved) else {
-    raise InvalidPath("cannot resolve write target")
-  }
-  resolved
-}
-
-///|
-/// A fresh scope for ONE operation; callers supply destinations captured before
-/// approval and revalidated afterwards. No subtree or session-wide grant.
-pub fn WriteScope::with_grants(
-  self : WriteScope,
-  grants : Array[(String, String)],
-) -> WriteScope {
-  let exact = self.grants.copy()
-  for (path, destination) in grants {
-    exact[self.absolutize(path)] = destination
-  }
-  { ..self, grants: exact, }
 }

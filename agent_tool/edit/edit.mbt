@@ -60,7 +60,6 @@ pub(all) struct PostEditCheck {
 ///   invalid arguments.
 pub fn definition(
   workspace_root~ : String = ".",
-  file_state~ : @agent_tool.FileStateMap = FileStateMap(),
   write_scope? : @write_scope.WriteScope,
   post_check? : PostEditCheck,
 ) -> @agent_tool.AgentToolDefinition {
@@ -182,7 +181,6 @@ pub fn definition(
     execute=Async(arguments => {
       execute_with_workspace(
         workspace_root,
-        file_state,
         arguments,
         write_scope?,
         post_check?,
@@ -194,7 +192,6 @@ pub fn definition(
 ///|
 async fn execute_with_workspace(
   workspace_root : String,
-  file_state : @agent_tool.FileStateMap,
   arguments : Json,
   write_scope? : @write_scope.WriteScope,
   post_check? : PostEditCheck,
@@ -225,7 +222,7 @@ async fn execute_with_workspace(
   }
   // A filesystem failure (a missing or unreadable file) is an outcome of
   // this tool, with data, not a raise for the dispatcher to render without.
-  edit_file(input, path~, file_state~, write_scope?, post_check?) catch {
+  edit_file(input, path~, write_scope?, post_check?) catch {
     error =>
       failure(
         path,
@@ -240,7 +237,6 @@ async fn execute_with_workspace(
 async fn edit_file(
   input : @decode.EditInput,
   path~ : String,
-  file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
   post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
@@ -313,7 +309,6 @@ async fn edit_file(
       fail_brief~,
       summary~,
       ok_brief~,
-      file_state~,
       write_scope?,
       post_check?,
     )
@@ -367,7 +362,6 @@ async fn edit_file(
     fail_brief~,
     summary~,
     ok_brief="edited \{@agent_tool.brief_basename(path)}:\{match_line} (1×)",
-    file_state~,
     write_scope?,
     post_check?,
   )
@@ -769,7 +763,6 @@ async fn commit_edit(
   fail_brief~ : String,
   summary~ : String,
   ok_brief~ : String,
-  file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
   post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
@@ -925,23 +918,6 @@ async fn commit_edit(
   } else {
     @fs.write_text(target, new_content, create_mode=CreateOrTruncate)
   }
-  // A targeted edit preserves most of the file, so provenance depends on
-  // whether the content it read (original_content) is still what the agent
-  // last wrote: record_edited keeps a stronger `Created` only then, and
-  // otherwise downgrades (the file was rebound before this edit). An
-  // unguarded write stands whatever the check says, so it is recorded now,
-  // before the check can be cancelled; a guarded one is recorded once kept.
-  fn record() -> Unit {
-    file_state.record_edited(
-      path,
-      @agent_tool.content_digest(original_content),
-      @agent_tool.content_digest(new_content),
-    )
-  }
-
-  if baseline is None {
-    record()
-  }
   let project_timeout_ms = post_check.map(settings => {
     settings.project_timeout_ms
   })
@@ -996,9 +972,6 @@ async fn commit_edit(
     check_line : String?,
     extra : Map[String, Json],
   ) -> @agent_tool.ToolAction {
-    if baseline is Some(_) {
-      record()
-    }
     let content = match check_line {
       Some(line) => "\{summary}\n\{line}"
       None => summary

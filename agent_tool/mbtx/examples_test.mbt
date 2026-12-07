@@ -34,9 +34,7 @@ async test "ptc_guarded_edit example applies a clean fix and reports a reverted 
       let state = @agent_tool.FileStateMap()
       let service = @ptc.Service::start(
         group,
-        Tools([
-          state.serialize(@edit.definition(workspace_root=ws, file_state=state)),
-        ]),
+        Tools([state.serialize(@edit.definition(workspace_root=ws))]),
       )
       let tool = @mbtx.definition(
         workspace_root=ws,
