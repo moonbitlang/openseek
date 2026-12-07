@@ -35,7 +35,9 @@ for (const desktop of [true, false]) {
     await cloud.open(sessionB);
     await expect.poll(async () => (await cache()).size).toBe(2);
     const etag = (await cache()).get(sessionA).etag;
-    if (!desktop) {
+    if (desktop) {
+      delete titles[sessionB];
+    } else {
       // An upgraded cache can have a page with no catalog row yet.
       await page.evaluate(([origin, session]) => new Promise((resolve, reject) => {
         const open = indexedDB.open('seekmoon.cloud-history.v1');
@@ -77,8 +79,8 @@ for (const desktop of [true, false]) {
     });
     await cloud.goto();
     await expect(cloud.row(sessionA)).toHaveText('Cloud fixture A');
+    await expect(cloud.row(sessionB)).toHaveText('New chat');
     if (!desktop) {
-      await expect(cloud.row(sessionB)).toHaveText('New chat');
       expect(await page.evaluate(() => window.historyPageReads)).toEqual([]);
     }
     let releaseHistory;
@@ -105,6 +107,7 @@ for (const desktop of [true, false]) {
     await page.unroute(offlineHistory, offlineRead);
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(cloud.row(sessionA)).toHaveText('Cloud fixture A');
+    await expect(cloud.row(sessionB)).toHaveText('Cloud fixture B');
     await cloud.open(sessionA);
     await expect(transcript.getByText('Saved reply A')).toBeVisible();
 
