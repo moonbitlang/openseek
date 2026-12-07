@@ -46,10 +46,32 @@ fn ArtifactOwner::key(self : ArtifactOwner) -> String {
 
 ///|
 #derive(Eq)
+priv enum ArtifactFailure {
+  Unavailable
+  Oversized
+  PreviewUnavailable
+  ReadError(String)
+}
+
+///|
+fn ArtifactFailure::message(
+  self : ArtifactFailure,
+  locale : @i18n.Locale,
+) -> String {
+  match self {
+    Unavailable => ui(locale, ArtifactUnavailable)
+    Oversized => ui(locale, ArtifactOversized)
+    PreviewUnavailable => ui(locale, ArtifactPreviewUnavailable)
+    ReadError(error) => error
+  }
+}
+
+///|
+#derive(Eq)
 priv enum ArtifactFileState {
   LoadingArtifact
   ReadyArtifact(String)
-  FailedArtifact(String)
+  FailedArtifact(ArtifactFailure)
 }
 
 ///|
@@ -83,15 +105,25 @@ fn artifact_file_view(
       .data_set("artifact-owner", owner.key()),
     [
       @html.div(
+        style=["display:none"],
         attrs=@html.Attrs::build().data_set("artifact-fallback", ""),
-        card,
+        [
+          card,
+          @html.p(
+            class="chat-artifact-error",
+            style=["display:none"],
+            attrs=@html.Attrs::build().data_set("artifact-error", ""),
+            "",
+          ),
+        ],
       ),
       @html.iframe(
         class="chat-artifact-frame",
         title=file.name,
         sandbox="allow-scripts",
         style=[
-          "display:none", "width:100%", "height:420px", "border:0", "background:transparent",
+          "display:none", "width:100%", "height:1px", "border:0", "background:transparent",
+          "opacity:0",
         ],
         attrs=@html.Attrs::build().referrerpolicy("no-referrer"),
       ),
@@ -100,13 +132,7 @@ fn artifact_file_view(
         class="chat-artifact-context",
         style=["display:none"],
         disabled=owner.archived,
-        match locale {
-          SimplifiedChinese => "使用当前设置提问"
-          TraditionalChinese => "帶著目前設定提問"
-          Japanese => "現在の設定で質問する"
-          Spanish => "Preguntar con estos ajustes"
-          _ => "Ask with current settings"
-        },
+        ui(locale, AskWithCurrentSettings),
       ),
     ],
   )
@@ -150,7 +176,7 @@ fn ArtifactFileCache::begin_read(
     )
     is Some((root, path)) &&
     @resource.path_for(root, channel) is Some(root) else {
-    files[reference] = FailedArtifact("Artifact unavailable")
+    files[reference] = FailedArtifact(Unavailable)
     return (ArtifactFileCache(files), @cmd.none)
   }
   files[reference] = LoadingArtifact
@@ -182,10 +208,9 @@ fn ArtifactFileCache::settle(
   let files = self.0.copy()
   files[reference] = match result {
     Ok(@protocol.Content(content~, ..)) => ReadyArtifact(content)
-    Ok(@protocol.Oversized) =>
-      FailedArtifact("File exceeds the 8 MiB preview limit")
-    Ok(_) => FailedArtifact("Artifact preview unavailable")
-    Err(error) => FailedArtifact(error)
+    Ok(@protocol.Oversized) => FailedArtifact(Oversized)
+    Ok(_) => FailedArtifact(PreviewUnavailable)
+    Err(error) => FailedArtifact(ReadError(error))
   }
   ArtifactFileCache(files)
 }
@@ -195,7 +220,7 @@ fn ArtifactFileCache::apply_after_render(
   self : ArtifactFileCache,
   owner : ArtifactOwner,
   theme~ : String,
-  locale~ : String,
+  locale~ : @i18n.Locale,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {

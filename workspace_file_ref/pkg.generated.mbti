@@ -8,7 +8,11 @@ import {
 // Values
 pub const ArtifactFenceLanguage : String = "openseek-file artifact"
 
+pub const ArtifactFrameMaxHeight : Int32 = 16000
+
 pub const FenceLanguage : String = "openseek-file"
+
+pub fn artifact_srcdoc(String, bridge_script~ : String) -> String
 
 pub fn file_icon_path(FileKind) -> String
 

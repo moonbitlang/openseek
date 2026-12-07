@@ -103,6 +103,7 @@ test('non-HTML and oversized artifact cards resolve their owning file without ex
     : next());
   await app.install(); await app.goto(); await app.openSession();
   await expect(page.getByRole('button', { name: 'Open large.html', exact: true })).toBeVisible();
+  await expect(page.getByText('File exceeds the 8 MiB preview limit', { exact: true })).toBeVisible();
   await expect(page.locator('.chat-artifact-frame')).toBeHidden();
   await page.getByRole('button', { name: 'Open revenue.csv', exact: true }).click();
   await expect.poll(() => app.requests.filter(request => request.method === 'host.open_path' || request.method === 'host.open_path_preview').length).toBeGreaterThan(0);
@@ -141,9 +142,63 @@ test('tall interactive artifacts expand beyond 2000px without an inner scrollbar
   const frame = page.frameLocator('#transcript .chat-artifact-frame');
   await expect(frame.locator('#toggle')).toBeVisible();
   expect(await frame.locator('body').evaluate(() => document.compatMode)).toBe('CSS1Compat');
+  expect(await frame.locator('body').evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--host-accent').trim())).not.toBe('');
   await expect.poll(async () => (await element.boundingBox())?.height ?? 0).toBeGreaterThan(2500);
   expect(await frame.locator('body').evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1)).toBe(true);
   await frame.locator('#toggle').click();
   await expect(frame.locator('#toggle')).toHaveText('Expand');
   await expect.poll(async () => (await element.boundingBox())?.height ?? 9999).toBeLessThan(500);
+});
+
+test('boot-time and runtime script errors inside an inline artifact surface visibly even when parent is shadowed', { tag: '@allow-pageerror' }, async ({ page }) => {
+  const bootBroken = `<!doctype html><html><head><script>
+    throw new Error('boot failed in head');
+  </script></head><body>
+    <button id="boom" type="button">Break</button>
+    <script>
+      const parent = null;
+      document.getElementById('boom').onclick = () => { throw new Error('boom from click'); };
+    </script>
+  </body></html>`;
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = history(fence('broken.html'));
+  app.onRpc('fs.read_file', request => ({
+    kind: 'content',
+    absolute: request.params.root + '/' + request.params.path,
+    content: bootBroken,
+    sig: 'fixture',
+  }));
+  await app.install(); await app.goto(); await app.openSession();
+  const element = page.locator('#transcript .chat-artifact-frame');
+  const frame = page.frameLocator('#transcript .chat-artifact-frame');
+  await expect(frame.locator('#boom')).toBeVisible();
+  await expect(frame.getByRole('alert')).toContainText('boot failed in head');
+  await expect.poll(() => element.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
+  await frame.locator('#boom').click();
+  await expect(frame.getByRole('alert')).toContainText('boom from click');
+});
+
+test('inline artifact frame still reveals via host failsafe when the frame never posts a height', async ({ page }) => {
+  const silent = `<!doctype html><html><body><script>
+    window.requestAnimationFrame = () => 0;
+    document.body.remove();
+    const p = document.createElement('p');
+    p.id = 'bodyless';
+    p.textContent = 'Rendered without height message';
+    document.documentElement.appendChild(p);
+  </script></body></html>`;
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = history(fence('silent.html'));
+  app.onRpc('fs.read_file', request => ({
+    kind: 'content',
+    absolute: request.params.root + '/' + request.params.path,
+    content: silent,
+    sig: 'fixture',
+  }));
+  await app.install(); await app.goto(); await app.openSession();
+  const element = page.locator('#transcript .chat-artifact-frame');
+  const frame = page.frameLocator('#transcript .chat-artifact-frame');
+  await expect(frame.locator('#bodyless')).toBeVisible();
+  await expect.poll(() => element.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
+  await expect.poll(async () => (await element.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(400);
 });
