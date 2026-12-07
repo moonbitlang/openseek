@@ -20,7 +20,6 @@
 .custom-select-button {
   anchor-name: --custom-select-trigger;
   margin: 0;
-  font: inherit;
   cursor: pointer;
 }
 
