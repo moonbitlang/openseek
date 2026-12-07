@@ -1,40 +1,59 @@
 ///|
-/// Both hosts define comma-separated font stacks with plain CSS family names.
-/// Keep only ready faces so a subsequent web-font load cannot move the text
-/// outside the bounds measured for this synchronous diagram.
-extern "js" fn diago_font_families(
-  source : String,
-  mono : Bool,
-) -> FixedArray[String] =
-  #| (source, mono) => {
-  #|   const style = getComputedStyle(document.documentElement);
-  #|   const stack = mono
-  #|     ? style.getPropertyValue("--font-family-mono") || style.getPropertyValue("--editor-font-family") || "monospace"
-  #|     : style.getPropertyValue("--font-family-sans") || style.getPropertyValue("--ui-font-family") || "system-ui, sans-serif";
-  #|   return stack.split(",").map(name => name.trim())
-  #|     .filter(name => ["", "bold ", "600 ", "italic "].every(role =>
-  #|       document.fonts.check(role + "16px " + name, source)))
-  #|     .map(name => name.replace(/^(['"])(.*)\1$/, "$2"));
-  #| }
+let diago_web_fonts : Ref[ReadOnlyArray[String]] = Ref([])
+
+///|
+let diago_mono_fonts : Ref[ReadOnlyArray[String]] = Ref([])
+
+///|
+/// The host supplies bare family names in preference order. System families
+/// remain available when a web font has not loaded for this diagram's text.
+pub fn set_diago_fonts(
+  sans_web_fonts~ : ReadOnlyArray[String],
+  monospace_fonts~ : ReadOnlyArray[String],
+) -> Unit {
+  diago_web_fonts.val = sans_web_fonts
+  diago_mono_fonts.val = monospace_fonts
+}
+
+///|
+fn css_family_name(family : String) -> String {
+  let css : @js.Value = @js.globalThis.get_with_string("CSS")
+  css.apply_with_string("escape", [family])
+}
+
+///|
+fn ready_diago_sans_fonts(source : String) -> Array[String] {
+  let font_set : @js.Value = @js.Value::cast_from(@rdom.document()).get_with_string(
+    "fonts",
+  )
+  let families : Array[String] = []
+  for name in diago_web_fonts.val {
+    let family = css_family_name(name)
+    if ["normal", "bold", "600", "italic"].every(style => {
+        font_set.apply_with_string("check", ["\{style} 16px \{family}", source])
+      }) {
+      families.push(name)
+    }
+  }
+  [..families, "system-ui", "sans-serif"]
+}
 
 ///|
 pub fn render_diago_diagram_svg(source : String) -> String? {
-  let sans = [..diago_font_families(source, false)]
-  let mono = [..diago_font_families(source, true)]
-  fn families(face : @diago_fonts.Face) -> Array[String] {
-    match face {
-      MonoRegular | MonoBold | MonoItalic => mono
-      _ => sans
-    }
-  }
+  let sans = ready_diago_sans_fonts(source)
+  let mono = [..diago_mono_fonts.val, "monospace"]
+  let sans_css = sans.map(css_family_name).join(", ")
+  let mono_css = mono.map(css_family_name).join(", ")
   let measurer = @diago_canvas.measurer(fn(face, size) {
-    let style = match face {
-      SansBold | MonoBold => "bold "
-      SansSemibold => "600 "
-      SansItalic | MonoItalic => "italic "
-      _ => ""
+    match face {
+      SansRegular => "\{size}px \{sans_css}"
+      SansBold => "bold \{size}px \{sans_css}"
+      SansSemibold => "600 \{size}px \{sans_css}"
+      SansItalic => "italic \{size}px \{sans_css}"
+      MonoRegular => "\{size}px \{mono_css}"
+      MonoBold => "bold \{size}px \{mono_css}"
+      MonoItalic => "italic \{size}px \{mono_css}"
     }
-    "\{style}\{size}px \{families(face).join(", ")}"
   })
   let diagram = @diago.compile_diagram(
     source,
@@ -71,7 +90,12 @@ pub fn render_diago_diagram_svg(source : String) -> String? {
       config.sketch,
     ),
     config.with_measurer(Some(measurer)),
-    fonts=face => Some(CssFamily(families(face))),
+    fonts=face => {
+      match face {
+        MonoRegular | MonoBold | MonoItalic => Some(CssFamily(mono))
+        _ => Some(CssFamily(sans))
+      }
+    },
   ) catch {
     _ => return None
   }

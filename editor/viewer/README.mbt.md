@@ -14,8 +14,10 @@ dependency rules that are intentionally not encoded in public signatures.
 Consumers with their own Markdown parser can use `render_diago_diagram_svg`
 for D2/Diago and `render_uml_diagram_svg` for UML/PlantUML. Both return `None`
 for invalid input so the consumer can retain the source as code.
-Browser D2 diagrams measure labels with Canvas and use the host's loaded
-sans-serif and monospace fonts in the SVG.
+Browser D2 diagrams use system fonts by default. Hosts can call
+`set_diago_fonts` at startup to supply preferred sans-serif web fonts and
+local monospace families. Canvas measurement and SVG rendering use the same
+families, including only web fonts ready for the diagram's text.
 `MermaidDiagram` owns a single diagram inside a caller-owned, childless DOM
 container. It uses the same local Mermaid assets, strict rendering policy,
 escaped source fallback, and stale-result protection as `MarkdownViewer`.

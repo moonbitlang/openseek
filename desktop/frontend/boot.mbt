@@ -520,6 +520,13 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
 ///|
 #warnings("-alert_unstable")
 fn main {
+  @editor_viewer.set_diago_fonts(
+    sans_web_fonts=["Google Sans Flex Variable", "Noto Sans SC Variable"],
+    monospace_fonts=[
+      "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Liberation Mono",
+      "Courier New",
+    ],
+  )
   // Every host serves the frontend's resources under /assets/, independent of
   // the page route (index.html names the same root-absolute directory).
   @editor_viewer.set_mermaid_module_url("/assets/mermaid/mermaid.esm.min.mjs")
