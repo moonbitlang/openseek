@@ -309,8 +309,10 @@ pub async fn read_skill_content(id : String, library_dir? : String) -> String {
       library.recover_all()
       let location = library.locate(id)
       let path = location.library.skill_file(id)
-      guard try_read_text(path) is Some(content) else {
-        raise SkillsError("skill \{id} has no readable SKILL.md")
+      let content = @fs.read_text(path) catch {
+        @os_error.OsError(NotFound | NotDirectory, ..) =>
+          raise SkillsError("skill \{id} has no readable SKILL.md")
+        error => raise SkillsError("cannot read SKILL.md for \{id}: \{error}")
       }
       guard @utf8.encode(content).length() <= MaxPreviewBytes else {
         raise SkillsError("SKILL.md is too large to preview")

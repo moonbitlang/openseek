@@ -1269,6 +1269,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  "moonbitlang/openseek_tools@0.4.2" @tools,
           #|  "moonbitlang/core/async",
           #|  "moonbitlang/core/async/fs",
+          #|  "moonbitlang/core/async/os_error",
           #|  "moonbitlang/core/encoding/utf8",
           #|  "moonbitlang/core/env",
           #|  "moonbitlang/core/json",
@@ -1736,10 +1737,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let entries = @fs.readdir(dir, sort=true) catch { _ => return [] }
           #|  let slugs : Array[String] = []
           #|  for entry in entries {
-          #|    let entry_path = "\{dir}/\{entry}"
-          #|    if @fs.exists(entry_path) &&
-          #|      @fs.kind(entry_path) is Directory &&
-          #|      @fs.exists("\{entry_path}/SKILL.md") {
+          #|    let has_skill = @fs.exists("\{dir}/\{entry}/SKILL.md") catch {
+          #|      @os_error.OsError(NotFound | NotDirectory, ..) => false
+          #|      error => raise error
+          #|    }
+          #|    if has_skill {
           #|      slugs.push(entry)
           #|    }
           #|  }

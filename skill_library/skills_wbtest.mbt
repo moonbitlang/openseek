@@ -1085,5 +1085,20 @@ async test "unreadable skill directories surface inspection errors instead of mi
       upgrade_message.contains("already exists"),
       msg=upgrade_message,
     )
+    let preview_message = try {
+      ignore(read_skill_content("acme-widget", library_dir=upgrade_lib))
+      ""
+    } catch {
+      SkillsError(message) => message
+      error => "\{error}"
+    }
+    assert_true(
+      preview_message.contains("cannot read SKILL.md for acme-widget"),
+      msg=preview_message,
+    )
+    assert_false(
+      preview_message.contains("has no readable SKILL.md"),
+      msg=preview_message,
+    )
   }
 }
