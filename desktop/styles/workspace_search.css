@@ -100,15 +100,11 @@
 
 .search-semantic-pattern {
   flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent);
   font-family: var(--font-family-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .search-semantic-pattern-results {
@@ -315,24 +311,8 @@
 
 .search-file-parent {
   flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.search-file-count {
-  flex: 0 0 auto;
-  min-width: 18px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-inline);
-  background: var(--color-bg-subtle);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: calc(18 / 12);
-  text-align: center;
 }
 
 .search-file-results {

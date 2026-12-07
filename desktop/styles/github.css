@@ -656,10 +656,6 @@ summary.github-checks-summary::-webkit-details-marker {
 
 .github-repository {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
@@ -905,10 +901,6 @@ summary.github-checks-summary::-webkit-details-marker {
 
 .github-item-title {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   font-size: var(--font-size-sm);
   line-height: calc(20 / 13);
 }

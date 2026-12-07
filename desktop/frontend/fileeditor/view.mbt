@@ -776,8 +776,8 @@ fn tree_pane(
 fn change_count(changes : ChangeList) -> @html.Html {
   match changes {
     ChangeListReady(repository=true, files~, ..) =>
-      @html.span(class="explorer-count", files.length().to_string())
-    _ => @html.span(class="explorer-count hidden", "")
+      @html.span(class="group-count", files.length().to_string())
+    _ => @html.span(class="group-count hidden", "")
   }
 }
 
@@ -875,7 +875,7 @@ fn review_git_sections(
               [
                 @html.span(class="git-graph-chevron", icon_git_chevron_right()),
                 @html.span(
-                  class="review-section-title git-graph-title",
+                  class="review-section-title git-graph-title ellipsis-label",
                   ui(locale, GraphLabel),
                 ),
               ],
@@ -890,7 +890,7 @@ fn review_git_sections(
                     icon_git_repository(),
                   ),
                   @html.span(
-                    class="git-graph-context-label",
+                    class="ellipsis-label",
                     git_graph_repository_label(locale~, ctx),
                   ),
                 ],
@@ -904,7 +904,7 @@ fn review_git_sections(
                     @icons.icon_git_branch(),
                   ),
                   @html.span(
-                    class="git-graph-context-label",
+                    class="ellipsis-label",
                     git_graph_branch_label(locale~, state),
                   ),
                 ],
@@ -1153,7 +1153,7 @@ fn git_graph_placeholder(
     }
   ]
   @html.span(
-    class="git-history-graph-placeholder",
+    class="git-graph-cell",
     attrs=@html.Attrs::build().aria_hidden("true"),
     @svg.svg(
       class="git-graph-svg",
@@ -1336,7 +1336,7 @@ fn git_commit_refs(
       ),
     ]
     if index == 0 {
-      contents.push(@html.span(class="git-ref-name", ref_.name))
+      contents.push(@html.span(class="git-ref-name ellipsis-label", ref_.name))
     }
     refs.push(
       @html.span(
@@ -1419,8 +1419,8 @@ fn git_commit_row(
       [
         git_graph_cell(layout, commit, head),
         @html.span(class="git-commit-label", [
-          @html.span(class="git-commit-subject", commit.subject),
-          @html.span(class="git-commit-author", commit.author),
+          @html.span(class="git-commit-subject ellipsis-label", commit.subject),
+          @html.span(class="git-commit-author ellipsis-label", commit.author),
         ]),
         @html.span(class="git-ref-list", refs),
         @html.span(
@@ -1520,7 +1520,7 @@ fn git_commit_files(
               active_diff == diff
             let contents : Array[@html.Html] = [
               git_graph_placeholder(columns, highlight_index),
-              @html.span(class="change-path", file.path),
+              @html.span(class="change-path ellipsis-label", file.path),
               @html.span(
                 class="git-history-file-status status-\{file.status}",
                 historical_status_label(file.status),
@@ -1852,7 +1852,7 @@ fn change_tree_row(
       } else {
         @html.nothing
       },
-      @html.span(class="change-path", row.node.label),
+      @html.span(class="change-path ellipsis-label", row.node.label),
       match item {
         ChangeFile(change) => {
           let count = state.github_review.comment_count(change.path.0)
@@ -3894,7 +3894,7 @@ fn change_extension_filter(
         .aria_controls("review-file-types")
         .attribute("popovertarget", "review-file-types"),
       [
-        @html.span(class="review-type-label", label),
+        @html.span(class="ellipsis-label", label),
         @icons.icon(@icons.icon_chevron_down),
       ],
     ),

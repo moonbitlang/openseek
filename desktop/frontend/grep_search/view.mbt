@@ -468,8 +468,8 @@ fn file_group_view(
           ),
         ),
         @html.span(class="search-file-name", name),
-        @html.span(class="search-file-parent", parent),
-        @html.span(class="search-file-count", "\{group.count}"),
+        @html.span(class="search-file-parent ellipsis-label", parent),
+        @html.span(class="group-count", "\{group.count}"),
       ],
     ),
     @html.div(class="search-file-results", rows),
@@ -779,8 +779,8 @@ fn semantic_file_group_view(
           },
         ),
         @html.span(class="search-file-name", name),
-        @html.span(class="search-file-parent", parent),
-        @html.span(class="search-file-count", "\{group.count}"),
+        @html.span(class="search-file-parent ellipsis-label", parent),
+        @html.span(class="group-count", "\{group.count}"),
         semantic_group_select_view(
           page.semantic_group_selected(pattern~, path~),
           "file",
@@ -829,8 +829,8 @@ fn semantic_pattern_group_view(
             "⌄"
           },
         ),
-        @html.span(class="search-semantic-pattern", pattern),
-        @html.span(class="search-file-count", "\{group.count}"),
+        @html.span(class="search-semantic-pattern ellipsis-label", pattern),
+        @html.span(class="group-count", "\{group.count}"),
         semantic_group_select_view(
           page.semantic_group_selected(pattern~),
           "pattern",

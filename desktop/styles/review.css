@@ -91,7 +91,7 @@ button.review-section-header:hover,
   white-space: nowrap;
 }
 
-.review-section-header>.explorer-count {
+.review-section-header>.group-count {
   margin-left: var(--space-2);
 }
 
@@ -155,11 +155,7 @@ button.review-section-header:hover,
 
 .git-graph-title {
   flex: 0 1 auto;
-  min-width: 0;
   max-width: 52px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .git-graph-toolbar {
@@ -203,13 +199,6 @@ button.review-section-header:hover,
   width: var(--icon-lg);
   height: var(--icon-lg);
   color: var(--color-text-secondary);
-}
-
-.git-graph-context-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .git-graph-refresh {
@@ -376,14 +365,6 @@ button.review-section-header:hover,
   margin-left: var(--space-2);
 }
 
-.git-commit-subject,
-.git-commit-author {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .git-commit-subject {
   flex: 0 1 auto;
 }
@@ -460,11 +441,7 @@ button.review-section-header:hover,
 }
 
 .git-ref-name {
-  min-width: 0;
   max-width: 100px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .git-commit-actions {
@@ -491,13 +468,6 @@ button.review-section-header:hover,
   width: 100%;
   margin: 0;
   border: 0;
-}
-
-.git-history-graph-placeholder {
-  display: flex;
-  flex: 0 0 auto;
-  height: var(--git-graph-row-height);
-  overflow: hidden;
 }
 
 .git-history-file {
@@ -710,10 +680,6 @@ button.git-history-file.selected {
 
 .change-path {
   flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .change-status {
@@ -1205,13 +1171,6 @@ button.git-history-file.selected {
 .review-type-trigger {
   anchor-name: --review-file-types;
   max-width: 100%;
-}
-
-.review-type-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .review-type-options {

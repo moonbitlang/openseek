@@ -95,7 +95,7 @@ fn list_view(
                 } else {
                   @html.nothing
                 },
-                @html.span(class="github-item-title", item.title),
+                @html.span(class="github-item-title ellipsis-label", item.title),
               ],
             ),
             if kind is Issues {
@@ -287,7 +287,7 @@ fn inventory(
   @html.div(class="github-inventory", [
     @html.div(class="github-toolbar", [
       @html.span(
-        class="github-repository",
+        class="github-repository ellipsis-label",
         title=state.scope.map(owner => owner.cwd).unwrap_or("GitHub"),
         repository.map(reply => reply.repository).unwrap_or("GitHub"),
       ),

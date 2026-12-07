@@ -116,6 +116,30 @@ textarea {
   border: 1px solid var(--color-border);
 }
 
+.ellipsis-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-count {
+  flex: 0 0 auto;
+  min-width: 18px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-inline);
+  background: var(--color-bg-subtle);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(18 / 12);
+  text-align: center;
+}
+
+.group-count.hidden {
+  display: none;
+}
+
 .card-surface {
   background: var(--color-bg-canvas);
   border: 1px solid var(--color-border);

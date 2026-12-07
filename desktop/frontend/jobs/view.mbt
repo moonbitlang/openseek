@@ -262,7 +262,7 @@ pub fn panel(
       })
       let label = [
         @html.span(title),
-        @html.span(class="jobs-group-count", group.length().to_string()),
+        @html.span(class="group-count", group.length().to_string()),
       ]
       let content : Array[@html.Html] = [@html.div(class="jobs-cards", cards)]
       if terminal && state.next_offset is Some(_) {

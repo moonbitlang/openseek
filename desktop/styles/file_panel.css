@@ -687,21 +687,6 @@
   background-color: var(--color-accent-soft);
 }
 
-.explorer-count {
-  min-width: 16px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-inline);
-  color: var(--color-text-secondary);
-  background: color-mix(in srgb, var(--color-text-primary) 9%, transparent);
-  font-size: var(--font-size-xs);
-  line-height: calc(16 / 12);
-  text-align: center;
-}
-
-.explorer-count.hidden {
-  display: none;
-}
-
 .file-tree {
   flex: 1 1 auto;
   min-height: 0;
