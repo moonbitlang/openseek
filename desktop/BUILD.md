@@ -81,9 +81,11 @@ invalid archive and stops immediately.
 ## Cloud browser releases
 
 Versioned Browser archives include a dedicated `cloud.html` for the hosted
-`/cloud` routes. It starts fetching the selected release's frontend from ESA
-while the browser parses the head. An error or a four-second delay starts the
-same release's module from the application origin. Older archives continue
+`/cloud` routes. On `moonbit365.com` it preloads the release's
+stylesheets, supporting scripts and frontend module from ESA. For each file,
+a failed preload or a four-second delay starts a request to the same release
+on the application origin. The other hosts load their local release assets.
+Older archives continue
 to use their packaged `index.html`.
 
 After a Browser or Desktop publish, the **Warm the published Cloud frontend**
