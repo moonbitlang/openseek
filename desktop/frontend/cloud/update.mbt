@@ -1644,30 +1644,16 @@ pub fn update(
         conversation.pending is Some(_) else {
         return (state, @cmd.none, None)
       }
-      let configuration = error is ServiceNotConfigured
-      let conversation = if configuration {
-        conversation.fence_history(state.sequence + 1)
-      } else {
-        conversation
-      }
       let next = state.replace(id, {
         ..conversation.clear_progress(),
         sending: false,
         notice: Some(Notice::Failure(error)),
-        history_required: if configuration {
-          false
-        } else {
-          conversation.history_required
-        },
-        pending: if configuration || error is Busy {
+        pending: if error is Busy {
           None
         } else {
           conversation.pending
         },
       })
-      if configuration {
-        return ({ ..next, sequence: state.sequence + 1, }, @cmd.none, None)
-      }
       let (next, command) = if error is Unauthorized {
         ({ ..next, needs_sign_in: true, }, @cmd.none)
       } else {

@@ -141,12 +141,6 @@ async fn send_command(
   ) catch {
     _ => raise @cloud_client.RequestError(Unreachable)
   }
-  if response.code == 503 {
-    let message = data.text()
-    if message.trim() == "server model credentials are not configured" {
-      raise @cloud_client.RequestError(ServiceNotConfigured)
-    }
-  }
   if response.code == 409 {
     // A refusal is definitive regardless of its body encoding.
     let body = data.text()
