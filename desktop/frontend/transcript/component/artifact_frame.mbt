@@ -2,7 +2,10 @@
 const ARTIFACT_FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
 
 ///|
-const ARTIFACT_FRAME_THEME_STYLE = "<style>:root[data-theme=\"light\"]{color-scheme:light}:root[data-theme=\"dark\"]{color-scheme:dark}</style>"
+const ARTIFACT_FRAME_THEME_STYLE = "<style>:root[data-theme=\"light\"]{color-scheme:light}:root[data-theme=\"dark\"]{color-scheme:dark}html{height:auto!important;min-height:0!important;background:transparent}body{background:transparent}</style>"
+
+///|
+const ARTIFACT_FRAME_MAX_HEIGHT : Double = 16000.0
 
 ///|
 fn artifact_theme(dark_mode : Bool) -> String {
@@ -81,16 +84,90 @@ let artifact_frame_followup : String =
   #|};
 
 ///|
-/// Runs inside the frame after the artifact and reports its height.
+/// Runs inside the frame after the artifact and reports its natural content
+/// height (growing and shrinking with dynamic content) so the embedded frame
+/// flows with the surrounding conversation without an inner scrollbar.
 let artifact_frame_resize : String =
-  #|const send = () => parent.postMessage({
-  #|  type: "openseek-artifact-height",
-  #|  height: Math.ceil(document.body?.scrollHeight || 420),
-  #|}, "*");
-  #|addEventListener("load", () => {
-  #|  new ResizeObserver(send).observe(document.body);
-  #|  send();
-  #|});
+  #|const MAX_HEIGHT = 16000;
+  #|const measure = () => {
+  #|  const root = document.documentElement;
+  #|  const body = document.body;
+  #|  if (!root || !body) return 420;
+  #|  const bodyStyle = getComputedStyle(body);
+  #|  const padBottom = parseFloat(bodyStyle.paddingBottom) || 0;
+  #|  const borderBottom = parseFloat(bodyStyle.borderBottomWidth) || 0;
+  #|  const marginBottom = parseFloat(bodyStyle.marginBottom) || 0;
+  #|  const rootRect = root.getBoundingClientRect();
+  #|  let maxBottom = 0;
+  #|  for (const child of body.children) {
+  #|    if (child.tagName === "SCRIPT" || child.tagName === "STYLE") continue;
+  #|    const style = getComputedStyle(child);
+  #|    if (style.display === "none") continue;
+  #|    const rect = child.getBoundingClientRect();
+  #|    if (rect.height <= 0 && rect.width <= 0) continue;
+  #|    const childMb = parseFloat(style.marginBottom) || 0;
+  #|    maxBottom = Math.max(maxBottom, rect.bottom + childMb);
+  #|  }
+  #|  const childrenHeight = maxBottom > 0
+  #|    ? maxBottom - rootRect.top + padBottom + borderBottom + marginBottom
+  #|    : 0;
+  #|  const height = Math.max(rootRect.height, childrenHeight);
+  #|  return Number.isFinite(height) && height > 0 ? Math.ceil(height) : 420;
+  #|};
+  #|let lastSent = 0;
+  #|let pending = 0;
+  #|const sendNow = () => {
+  #|  pending = 0;
+  #|  const height = measure();
+  #|  if (document.documentElement) {
+  #|    document.documentElement.style.overflowY = height > MAX_HEIGHT ? "auto" : "hidden";
+  #|  }
+  #|  if (height === lastSent) return;
+  #|  lastSent = height;
+  #|  parent.postMessage({ type: "openseek-artifact-height", height }, "*");
+  #|};
+  #|const schedule = () => {
+  #|  if (!pending) pending = requestAnimationFrame(sendNow);
+  #|};
+  #|const start = () => {
+  #|  if (!document.body) return;
+  #|  if (typeof ResizeObserver === "function") {
+  #|    const observer = new ResizeObserver(schedule);
+  #|    observer.observe(document.body);
+  #|    if (document.documentElement) observer.observe(document.documentElement);
+  #|  }
+  #|  if (typeof MutationObserver === "function") {
+  #|    new MutationObserver(schedule).observe(document.body, {
+  #|      childList: true,
+  #|      subtree: true,
+  #|      attributes: true,
+  #|      characterData: true,
+  #|    });
+  #|  }
+  #|  addEventListener("resize", schedule);
+  #|  document.fonts?.ready?.then(schedule).catch(() => {});
+  #|  sendNow();
+  #|};
+  #|if (document.readyState === "loading") {
+  #|  addEventListener("DOMContentLoaded", start, { once: true });
+  #|} else {
+  #|  start();
+  #|}
+  #|addEventListener("load", schedule);
+
+///|
+/// Strip an optional leading `<!doctype ...>` so the host's `<!doctype html>`
+/// stays first and keeps every embedded document in Standards Mode.
+fn strip_leading_doctype(content : String) -> String {
+  let without_bom = content.strip_prefix("\u{FEFF}").unwrap_or(content)
+  let trimmed = without_bom.trim_start()
+  if trimmed.to_lower().has_prefix("<!doctype") &&
+    trimmed.find(">") is Some(end) {
+    trimmed[end + 1:].to_owned()
+  } else {
+    without_bom.to_owned()
+  }
+}
 
 ///|
 fn artifact_srcdoc(
@@ -104,10 +181,11 @@ fn artifact_srcdoc(
   let initial_theme = Json::string(theme).stringify()
   let initial_locale = Json::string(locale).stringify()
   let followup = if followup_enabled { artifact_frame_followup } else { "" }
+  "<!doctype html>" +
   "<meta http-equiv=\"Content-Security-Policy\" content=\"\{ARTIFACT_FRAME_POLICY}\"><meta name=\"referrer\" content=\"no-referrer\">" +
   ARTIFACT_FRAME_THEME_STYLE +
   "<script>(() => {\nconst token = \{token};\nconst initialTheme = \{initial_theme};\nconst initialLocale = \{initial_locale};\n\{artifact_frame_bridge}\n\{followup}\n})();</script>" +
-  content +
+  strip_leading_doctype(content) +
   "<script>(() => {\n\{artifact_frame_resize}\n})();</script>"
 }
 
@@ -258,7 +336,9 @@ fn ArtifactFrameMessage::decode(data : @js.Value) -> ArtifactFrameMessage? {
   match string("type") {
     Some("openseek-artifact-height") =>
       number("height").map(height => {
-        ArtifactHeight(height.ceil().clamp(min=64.0, max=2000.0).to_int())
+        ArtifactHeight(
+          height.ceil().clamp(min=64.0, max=ARTIFACT_FRAME_MAX_HEIGHT).to_int(),
+        )
       })
     Some("openseek-artifact-state") => {
       guard number("version") == Some(2.0) && string("token") is Some(token) else {

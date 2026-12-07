@@ -90,7 +90,9 @@ fn artifact_file_view(
         class="chat-artifact-frame",
         title=file.name,
         sandbox="allow-scripts",
-        style=["display:none", "width:100%", "height:420px", "border:0"],
+        style=[
+          "display:none", "width:100%", "height:420px", "border:0", "background:transparent",
+        ],
         attrs=@html.Attrs::build().referrerpolicy("no-referrer"),
       ),
       @html.button(
