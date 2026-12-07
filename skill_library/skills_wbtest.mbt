@@ -600,11 +600,12 @@ async test "uninstall removes registry installs and nothing else" {
 }
 
 ///|
-async test "listing recovers interrupted local skill changes" {
+async test "writes recover interrupted local skill changes while reads stay read-only" {
   let lib = @fs.tmpdir(prefix="skillmarket-")
+  defer @fs.remove(lib, recursive=true)
   // An interrupted upgrade parked the previous complete entry but never made
-  // its staged replacement live. Listing must restore the backup before it
-  // takes a directory snapshot.
+  // its staged replacement live. Lock-free reads ignore control directories
+  // and never mutate the filesystem or create a lock directory.
   @fs.mkdir("\{lib}/.backup/acme-widget", recursive=true)
   @fs.write_text(
     "\{lib}/.backup/acme-widget/SKILL.md",
@@ -634,8 +635,17 @@ async test "listing recovers interrupted local skill changes" {
     "already uninstalled",
     create_mode=CreateOrTruncate,
   )
+  assert_true(installed_skills(library_dir=lib).is_empty())
+  assert_false(@fs.exists(library_lock_dir(lib)))
+  assert_false(@fs.exists("\{lib}/acme-widget"))
+  assert_true(@fs.exists("\{lib}/.backup/acme-widget"))
+  assert_true(@fs.exists("\{lib}/.staging/acme-widget"))
+  assert_true(@fs.exists("\{lib}/.trash/removed-skill"))
+
+  // A subsequent writer physically recovers the backup and cleans leftovers.
+  set_skill_enabled("acme-widget", enabled=true, library_dir=lib)
   guard installed_skills(library_dir=lib) is [recovered] else {
-    fail("the parked skill was not restored")
+    fail("the parked skill was not restored by the writer")
   }
   assert_eq(recovered.id, "acme-widget")
   assert_eq(recovered.description, "recovered")
@@ -645,15 +655,21 @@ async test "listing recovers interrupted local skill changes" {
   assert_false(@fs.exists("\{lib}/.staging/acme-widget"))
   assert_false(@fs.exists("\{lib}/.trash/removed-skill"))
 
-  // If both target and backup exist, the new target was already activated;
-  // recovery keeps it and only removes the obsolete backup.
+  // If both target and backup exist, the new target is already authoritative:
+  // reads return only the live entry without mutating disk, and the next
+  // writer discards the obsolete backup.
   @fs.mkdir("\{lib}/.backup/acme-widget", recursive=true)
   @fs.write_text(
     "\{lib}/.backup/acme-widget/SKILL.md",
     "obsolete backup",
     create_mode=CreateOrTruncate,
   )
-  ignore(installed_skills(library_dir=lib))
+  guard installed_skills(library_dir=lib) is [live] else {
+    fail("obsolete backup must not duplicate the live entry")
+  }
+  assert_eq(live.description, "recovered")
+  assert_true(@fs.exists("\{lib}/.backup/acme-widget"))
+  set_skill_enabled("acme-widget", enabled=true, library_dir=lib)
   assert_true(@fs.exists("\{lib}/acme-widget/SKILL.md"))
   assert_false(@fs.exists("\{lib}/.backup/acme-widget"))
 }
@@ -875,6 +891,7 @@ async test "hand-written directory and flat skills can move without rewriting th
 ///|
 async test "an interrupted disabled update recovers inside the disabled library" {
   let lib = @fs.tmpdir(prefix="skillmarket-recover-disabled-")
+  defer @fs.remove(lib, recursive=true)
   @fs.mkdir("\{lib}/.disabled/.backup/widget", recursive=true)
   @fs.write_text(
     "\{lib}/.disabled/.backup/widget/SKILL.md",
@@ -887,8 +904,16 @@ async test "an interrupted disabled update recovers inside the disabled library"
     "Incomplete",
     create_mode=CreateOrTruncate,
   )
+  assert_true(installed_skills(library_dir=lib).is_empty())
+  assert_false(@fs.exists(library_lock_dir(lib)))
+  assert_false(@fs.exists("\{lib}/widget"))
+  assert_true(@fs.exists("\{lib}/.disabled/.backup/widget"))
+
+  // The next writer physically restores the backup inside `.disabled` and
+  // removes the stale staging directory.
+  set_skill_enabled("widget", enabled=false, library_dir=lib)
   guard installed_skills(library_dir=lib) is [skill] else {
-    fail("the disabled backup must be restored")
+    fail("the disabled backup must be restored by the writer")
   }
   assert_false(skill.enabled)
   assert_false(@fs.exists("\{lib}/widget"))
@@ -896,6 +921,7 @@ async test "an interrupted disabled update recovers inside the disabled library"
     @fs.read_text("\{lib}/.disabled/widget/SKILL.md"),
     "Previous version",
   )
+  assert_eq(read_skill_content("widget", library_dir=lib), "Previous version")
   assert_false(@fs.exists("\{lib}/.disabled/.backup/widget"))
   assert_false(@fs.exists("\{lib}/.disabled/.staging/widget"))
 }

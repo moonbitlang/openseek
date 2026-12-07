@@ -23,6 +23,16 @@ const LockDirectory = ".lock"
 const LockFile = "lock"
 
 ///|
+fn is_control_dir(name : String) -> Bool {
+  name
+  is (StagingDirectory
+  | BackupDirectory
+  | TrashDirectory
+  | DisabledDirectory
+  | LockDirectory)
+}
+
+///|
 /// Advisory lock file placed inside a reserved hidden directory under
 /// `library_dir` (e.g. `~/.openseek/skills/.lock/lock`) so path aliases such
 /// as `/data/skills` and `/data/skills/.` share one lock, read-only parent
@@ -41,11 +51,10 @@ fn library_lock_path(library_dir : String) -> String {
 }
 
 ///|
-/// One process-wide boundary for every view of the skills directory, paired
+/// One process-wide boundary for writers mutating the skills directory, paired
 /// with the cross-process advisory file lock in `with_library_lock`. Writers
-/// hold both while recovering leftovers, staging, and switching the live entry;
-/// readers hold both through their complete directory snapshot, so no client
-/// can observe the short target-to-backup interval.
+/// hold both while recovering leftovers, staging, and switching live entries;
+/// readers are lock-free and never modify the library directory.
 let library_lock : @async.Mutex = Mutex()
 
 ///|
@@ -101,23 +110,29 @@ async fn[T] with_library_lock(
 }
 
 ///|
-/// Serialize access to an existing `library_dir` without creating it or its
-/// lock file. Returns `None` without running `action` when the directory does
-/// not exist yet, so an unlocked reader can never race a concurrent first-time
-/// installer's staging directory.
+/// Check whether `library_dir` exists as a directory without modifying the
+/// filesystem. Missing or non-directory paths return `false`; other access
+/// errors surface as `SkillsError`.
+async fn library_dir_exists(library_dir : String) -> Bool {
+  try @fs.kind(library_dir) catch {
+    @os_error.OsError(NotFound | NotDirectory, ..) => false
+    error => raise SkillsError("cannot access skills library: \{error}")
+  } noraise {
+    kind => kind is Directory
+  }
+}
+
+///|
+/// Serialize writer access to an existing `library_dir` without creating it or
+/// its lock file. Returns `None` without running `action` when the directory
+/// does not exist yet.
 async fn[T] with_existing_library_lock(
   library_dir : String,
   action : async () -> T,
 ) -> T? {
   library_lock.acquire()
   defer library_lock.release()
-  let exists = try @fs.kind(library_dir) catch {
-    @os_error.OsError(NotFound | NotDirectory, ..) => false
-    error => raise SkillsError("cannot access skills library: \{error}")
-  } noraise {
-    kind => kind is Directory
-  }
-  if !exists {
+  if !library_dir_exists(library_dir) {
     return None
   }
   Some(with_acquired_file_lock(library_dir, action))
@@ -180,9 +195,34 @@ async fn SkillLibrary::locate(
 }
 
 ///|
-async fn SkillLibrary::recover_all(self : SkillLibrary) -> Unit {
-  self.recover()
-  self.disabled().recover()
+async fn SkillLibrary::recover_all(self : SkillLibrary) -> Bool {
+  let restored_enabled = self.recover()
+  let restored_disabled = self.disabled().recover()
+  restored_enabled || restored_disabled
+}
+
+///|
+async fn SkillLibrary::has_pending_recovery(self : SkillLibrary) -> Bool {
+  !collect_slug_dirs(self.child(BackupDirectory)).is_empty() ||
+  !collect_slug_dirs(self.child(StagingDirectory)).is_empty() ||
+  !collect_slug_dirs(self.child(TrashDirectory)).is_empty()
+}
+
+///|
+/// Recover interrupted write leftovers under the library lock only when
+/// leftovers are present, avoiding lock acquisition on a clean library.
+/// Returns `true` when at least one parked backup was restored to a visible
+/// location.
+async fn recover_pending_changes(library_dir : String) -> Bool {
+  guard library_dir_exists(library_dir) else { return false }
+  let library : SkillLibrary = { root: Path(library_dir), }
+  guard library.has_pending_recovery() ||
+    library.disabled().has_pending_recovery() else {
+    return false
+  }
+  with_existing_library_lock(library_dir, () => library.recover_all()).unwrap_or(
+    false,
+  )
 }
 
 ///|
@@ -233,10 +273,12 @@ async fn collect_slug_dirs(path : String) -> Array[String] {
 /// - staging: never became live, so discard it;
 /// - trash: uninstall already removed the live path, so finish deleting it.
 ///
+/// Returns `true` when at least one missing target was restored from `.backup`.
 /// The caller holds the library lock. Each action is repeatable, so
 /// cancellation can stop recovery and the next library operation safely
 /// resumes it.
-async fn SkillLibrary::recover(self : SkillLibrary) -> Unit {
+async fn SkillLibrary::recover(self : SkillLibrary) -> Bool {
+  let mut restored = false
   for id in collect_slug_dirs(self.child(BackupDirectory)) {
     let backup = self.backup(id)
     let target = self.target(id)
@@ -252,6 +294,7 @@ async fn SkillLibrary::recover(self : SkillLibrary) -> Unit {
             "cannot restore the backup for skill \{id}: \{error}",
           )
       }
+      restored = true
     }
   }
   for id in collect_slug_dirs(self.child(StagingDirectory)) {
@@ -268,13 +311,15 @@ async fn SkillLibrary::recover(self : SkillLibrary) -> Unit {
         raise SkillsError("cannot clean the uninstalled skill \{id}: \{error}")
     }
   }
+  restored
 }
 
 ///|
 /// Write one complete candidate without changing the live entry: every
 /// archive file below one staged directory, then the provenance sidecar.
 /// Cancellation or an I/O error may leave an incomplete staging directory;
-/// `recover` removes it before any later read or mutation.
+/// lock-free readers ignore `.staging` and `recover` removes it before any
+/// later mutation.
 async fn SkillLibrary::stage(
   self : SkillLibrary,
   id : String,

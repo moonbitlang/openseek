@@ -261,9 +261,45 @@ async test "library aliases share a lock and missing-library reads create no sto
     "---\nname: notes\ndescription: Local note.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
+  // Reading an existing library must not create `.lock/`.
   assert_eq(installed_skills(library_dir="\{lib}/.").length(), 1)
+  assert_eq(
+    read_skill_content("notes", library_dir="\{lib}/."),
+    "---\nname: notes\ndescription: Local note.\n---\nbody",
+  )
+  assert_false(@fs.exists(library_lock_dir(lib)))
+  // Hold the library mutex: lock-free reads still complete immediately within a
+  // bounded wait, while a writer waits until release.
+  library_lock.acquire()
+  let mut locked = true
+  defer (if locked { library_lock.release() })
+  let (listed_count, preview) = @async.with_timeout(2000, () => {
+    (
+      installed_skills(library_dir="\{lib}/.").length(),
+      read_skill_content("notes", library_dir="\{lib}/."),
+    )
+  })
+  assert_eq(listed_count, 1)
+  assert_eq(preview, "---\nname: notes\ndescription: Local note.\n---\nbody")
+  let write_done : @async.Queue[Unit] = Queue(kind=Blocking(1))
+  @async.with_task_group(group => {
+    group.spawn_bg(() => {
+      set_skill_enabled("notes", enabled=false, library_dir="\{lib}/.")
+      write_done.put(())
+    })
+    @async.sleep(40)
+    assert_true(write_done.try_get() is None)
+    library_lock.release()
+    locked = false
+    write_done.get()
+  })
+  guard installed_skills(library_dir=lib) is [disabled] else {
+    fail("expected disabled note after writer completed")
+  }
+  assert_false(disabled.enabled)
   // Discovery skips `.lock` cleanly because it contains no SKILL.md.
   assert_true(@fs.exists(library_lock_path(lib)))
+  set_skill_enabled("notes", enabled=true, library_dir=lib)
   let discovered = @agent_skill.discover_skills(lib)
   assert_eq(discovered.map(skill => skill.name()), ["notes"])
 }
@@ -310,5 +346,86 @@ async test "manual installation clears its startup failure before on_committed r
       }
       assert_eq(retained.enabled, enabled)
     }
+  }
+}
+
+///|
+async test "startup sync recovers parked backups before checking for upgrades" {
+  let lib = @fs.tmpdir(prefix="builtin-sync-recover-")
+  defer @fs.remove(lib, recursive=true)
+  @async.with_task_group() <| group => {
+    guard fake_registry(group, catalog_version="2.0.0") is Some(base) else {
+      return
+    }
+    // Simulate an interrupted upgrade that left v1.0.0 only in `.backup/`.
+    @fs.mkdir("\{lib}/.backup/acme-widget", recursive=true)
+    @fs.write_binary(
+      "\{lib}/.backup/acme-widget/SKILL.md",
+      skill_body,
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      "\{lib}/.backup/acme-widget/.mooncakes.json",
+      (
+        {
+          "kind": "standalone",
+          "module": "acme/widget",
+          "version": "1.0.0",
+          "digest": "sha256:v1",
+        } : Json).stringify(),
+      create_mode=CreateOrTruncate,
+    )
+    let builtins = test_builtins([widget_identity()])
+    let mut notifications = 0
+    assert_eq(
+      builtins.sync(registry=base, library_dir=lib, on_changed=() => {
+        notifications += 1
+      }),
+      1,
+    )
+    // One notification for restoring the parked backup, one for the v2 upgrade.
+    assert_eq(notifications, 2)
+    assert_true(builtins.errors().is_empty())
+    guard installed_skills(library_dir=lib) is [updated] else {
+      fail("expected recovered and upgraded built-in skill")
+    }
+    assert_eq(updated.source, Some("acme/widget@2.0.0"))
+    assert_false(@fs.exists("\{lib}/.backup/acme-widget"))
+
+    // Cleaning stale `.staging` alone does not trigger `on_changed`.
+    @fs.mkdir("\{lib}/.staging/acme-widget", recursive=true)
+    @fs.write_text(
+      "\{lib}/.staging/acme-widget/SKILL.md",
+      "incomplete",
+      create_mode=CreateOrTruncate,
+    )
+    let mut cleanup_notifications = 0
+    assert_eq(
+      builtins.sync(registry=base, library_dir=lib, on_changed=() => {
+        cleanup_notifications += 1
+      }),
+      0,
+    )
+    assert_eq(cleanup_notifications, 0)
+    assert_false(@fs.exists("\{lib}/.staging/acme-widget"))
+
+    // Restoring a parked backup whose version already matches the catalog
+    // still notifies readers without counting as a new install.
+    @fs.mkdir("\{lib}/.backup", recursive=true, allow_existing=true)
+    @fs.rename(
+      "\{lib}/acme-widget",
+      "\{lib}/.backup/acme-widget",
+      replace=false,
+    )
+    let mut restore_notifications = 0
+    assert_eq(
+      builtins.sync(registry=base, library_dir=lib, on_changed=() => {
+        restore_notifications += 1
+      }),
+      0,
+    )
+    assert_eq(restore_notifications, 1)
+    assert_true(@fs.exists("\{lib}/acme-widget/SKILL.md"))
+    assert_false(@fs.exists("\{lib}/.backup/acme-widget"))
   }
 }
