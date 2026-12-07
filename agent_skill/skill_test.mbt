@@ -4,10 +4,11 @@ async fn write_skill(path : String, text : String) -> Unit {
 }
 
 ///|
-async test "discovery reads flat files and SKILL.md directories, sorted" {
+async test "discovery reads SKILL.md directories only, sorted" {
   @vfs.with_tmpdir(prefix="openseek-skills-", dir => {
+    @fs.mkdir("\{dir}/zeta", recursive=true)
     write_skill(
-      "\{dir}/zeta.md",
+      "\{dir}/zeta/SKILL.md",
       (
         #|---
         #|name: zeta-protocol
@@ -26,18 +27,28 @@ async test "discovery reads flat files and SKILL.md directories, sorted" {
         #|Steps.
       ),
     )
-    // No frontmatter at all: still listed under its file stem.
-    write_skill("\{dir}/bare.md", "Just instructions, no header.")
+    // No frontmatter at all: still listed under its directory name.
+    @fs.mkdir("\{dir}/bare", recursive=true)
+    write_skill("\{dir}/bare/SKILL.md", "Just instructions, no header.")
     // A dotted directory name survives intact ("node.js", not "node").
     @fs.mkdir("\{dir}/node.js", recursive=true)
     write_skill("\{dir}/node.js/SKILL.md", "Node skill body.")
-    // A non-skill directory and a stray file are ignored.
+    // Flat .md files, non-skill directories, and stray files are ignored.
+    write_skill(
+      "\{dir}/flat.md",
+      (
+        #|---
+        #|name: flat-ignored
+        #|description: Should not be discovered.
+        #|---
+        #|Flat body.
+      ),
+    )
     @fs.mkdir("\{dir}/not-a-skill", recursive=true)
     write_skill("\{dir}/notes.txt", "not markdown")
     // Disabled entries remain installed, one level below the discovery root.
     @fs.mkdir("\{dir}/.disabled/hidden", recursive=true)
     write_skill("\{dir}/.disabled/hidden/SKILL.md", "Disabled directory skill.")
-    write_skill("\{dir}/.disabled/hidden-flat.md", "Disabled flat skill.")
     let skills = @agent_skill.discover_skills(dir)
     assert_eq(skills.length(), 4)
     let prompt = @agent_skill.skills_prompt_section(skills).unwrap()
@@ -50,10 +61,10 @@ async test "discovery reads flat files and SKILL.md directories, sorted" {
         $|## Skills
         $|
         $|Reusable skills are available. When a task matches one, read its file through mbtx (filename="@builtin/read.mbtx", args=[the file path]) BEFORE doing the work, then follow it. Listed skill files are pre-approved reads even when they sit outside the working directory.
-        $|- bare — (no description) (file: \{dir}/bare.md)
+        $|- bare — (no description) (file: \{dir}/bare/SKILL.md)
         $|- alpha — Alpha steps. (file: \{dir}/alpha/SKILL.md)
         $|- node.js — (no description) (file: \{dir}/node.js/SKILL.md)
-        $|- zeta-protocol — How to zeta. (file: \{dir}/zeta.md)
+        $|- zeta-protocol — How to zeta. (file: \{dir}/zeta/SKILL.md)
       ),
     )
   })
@@ -63,17 +74,19 @@ async test "discovery reads flat files and SKILL.md directories, sorted" {
 async test "a malformed frontmatter never hides the skill" {
   @vfs.with_tmpdir(prefix="openseek-skills-malformed-", dir => {
     // An unclosed header and invalid YAML both list the skill under its
-    // file stem.
+    // directory name.
+    @fs.mkdir("\{dir}/open", recursive=true)
     write_skill(
-      "\{dir}/open.md",
+      "\{dir}/open/SKILL.md",
       (
         #|---
         #|name: not-a-header
         #|Body without a closing fence.
       ),
     )
+    @fs.mkdir("\{dir}/broken", recursive=true)
     write_skill(
-      "\{dir}/broken.md",
+      "\{dir}/broken/SKILL.md",
       (
         #|---
         #|name: [unclosed
@@ -144,24 +157,28 @@ test "frontmatter reads YAML as the registry publishes it" {
 async test "workspace skills shadow same-named global skills on merge" {
   @vfs.with_tmpdir(prefix="openseek-skills-global-", global_dir => {
     @vfs.with_tmpdir(prefix="openseek-skills-workspace-", workspace_dir => {
+      @fs.mkdir("\{global_dir}/deploy", recursive=true)
       write_skill(
-        "\{global_dir}/deploy.md",
+        "\{global_dir}/deploy/SKILL.md",
         (
           #|---
           #|description: Generic deploy steps.
           #|---
         ),
       )
-      write_skill("\{global_dir}/lint.md", "Global lint steps.")
+      @fs.mkdir("\{global_dir}/lint", recursive=true)
+      write_skill("\{global_dir}/lint/SKILL.md", "Global lint steps.")
+      @fs.mkdir("\{workspace_dir}/deploy", recursive=true)
       write_skill(
-        "\{workspace_dir}/deploy.md",
+        "\{workspace_dir}/deploy/SKILL.md",
         (
           #|---
           #|description: This project's deploy steps.
           #|---
         ),
       )
-      write_skill("\{workspace_dir}/triage.md", "Workspace triage steps.")
+      @fs.mkdir("\{workspace_dir}/triage", recursive=true)
+      write_skill("\{workspace_dir}/triage/SKILL.md", "Workspace triage steps.")
       let merged = @agent_skill.merge_skills(
         @agent_skill.discover_skills(global_dir),
         overrides=@agent_skill.discover_skills(workspace_dir),
@@ -170,10 +187,10 @@ async test "workspace skills shadow same-named global skills on merge" {
       // global library; everything stays name-sorted across both sources.
       assert_eq(merged.length(), 3)
       assert_eq(merged[0].name(), "lint")
-      assert_eq(merged[0].path(), "\{global_dir}/lint.md")
+      assert_eq(merged[0].path(), "\{global_dir}/lint/SKILL.md")
       assert_eq(merged[1].name(), "deploy")
       assert_eq(merged[1].description(), "This project's deploy steps.")
-      assert_eq(merged[1].path(), "\{workspace_dir}/deploy.md")
+      assert_eq(merged[1].path(), "\{workspace_dir}/deploy/SKILL.md")
       assert_eq(merged[2].name(), "triage")
     })
   })

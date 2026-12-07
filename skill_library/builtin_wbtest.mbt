@@ -256,8 +256,9 @@ async test "library aliases share a lock and missing-library reads create no sto
   }
   assert_false(open_err.is_empty())
   assert_false(open_err.contains("not a regular file"))
+  @fs.mkdir("\{lib}/notes", recursive=true)
   @fs.write_text(
-    "\{lib}/notes.md",
+    "\{lib}/notes/SKILL.md",
     "---\nname: notes\ndescription: Local note.\n---\nbody",
     create_mode=CreateOrTruncate,
   )

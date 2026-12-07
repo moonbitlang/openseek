@@ -49,9 +49,9 @@ async test "format_skills_summary renders workspace, global, built-in, and disab
   defer @fs.remove(root, recursive=true)
   let ws = "\{root}/ws"
   let lib = "\{root}/global"
-  @fs.mkdir("\{ws}/.openseek/skills", recursive=true)
+  @fs.mkdir("\{ws}/.openseek/skills/deploy", recursive=true)
   @fs.write_text(
-    "\{ws}/.openseek/skills/deploy.md",
+    "\{ws}/.openseek/skills/deploy/SKILL.md",
     "---\nname: deploy\ndescription: Release workflow.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
@@ -89,9 +89,9 @@ async test "format_skills_summary preserves workspace skills when global library
   defer @fs.remove(root, recursive=true)
   let ws = "\{root}/ws"
   let broken_global = "\{root}/global"
-  @fs.mkdir("\{ws}/.openseek/skills", recursive=true)
+  @fs.mkdir("\{ws}/.openseek/skills/deploy", recursive=true)
   @fs.write_text(
-    "\{ws}/.openseek/skills/deploy.md",
+    "\{ws}/.openseek/skills/deploy/SKILL.md",
     "---\nname: deploy\ndescription: Release workflow.\n---\nbody",
     create_mode=CreateOrTruncate,
   )

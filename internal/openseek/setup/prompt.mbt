@@ -255,8 +255,8 @@ fn default_global_skills_dir() -> String? {
 /// The skills this agent has: those of each `--skills-dir`, then the
 /// user-level library (`--global-skills-dir`, defaulting to
 /// `$HOME/.openseek/skills` or `%USERPROFILE%/.openseek/skills` when empty),
-/// then the workspace library under `.openseek/skills`, listing `<name>.md`
-/// files and `<name>/SKILL.md` layouts. A later library shadows a same-named
+/// then the workspace library under `.openseek/skills`, listing
+/// `<name>/SKILL.md` layouts. A later library shadows a same-named
 /// skill of an earlier one, so a project can specialize a shared playbook.
 /// Empty or absent directories hold nothing — and eval harnesses point the
 /// user-level library at a path inside the trial workspace so the developer's

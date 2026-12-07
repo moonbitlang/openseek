@@ -2,9 +2,8 @@
 
 Workspace skills: markdown playbooks the agent pulls into context on demand.
 
-A skill is a markdown file under `.openseek/skills/` — either `<name>.md` or
-`<name>/SKILL.md` for skills that ship companion files — with optional
-frontmatter:
+A skill is a `<name>/SKILL.md` markdown file under `.openseek/skills/` (with
+optional companion files in the same directory) and optional frontmatter:
 
 ```markdown
 ---
@@ -23,7 +22,7 @@ library costs a few listing lines per request, not its full text. Frontmatter
 is YAML, read the way the skill registry validates it when a skill is
 published, so quoted values, comments and block-scalar descriptions list as
 their YAML values. Missing, unclosed or malformed frontmatter falls back to the
-file stem and an empty description; a missing directory is simply an empty
+directory name and an empty description; a missing directory is simply an empty
 library.
 
 Two libraries feed the listing: the user-level (global) one under

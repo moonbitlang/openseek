@@ -350,7 +350,7 @@ tool. This keeps the surface small; revisit if a concrete need appears.
 ## Skills
 
 Reusable markdown playbooks the agent loads on demand. A skill is a
-`<name>.md` file or a `<name>/SKILL.md` directory layout with optional
+`<name>/SKILL.md` directory layout with optional
 `name:`/`description:` frontmatter. Libraries are merged in order: any
 `--skills-dir` given, the global one (`~/.openseek/skills`, or
 `--global-skills-dir`), and the workspace one (`.openseek/skills`), each
@@ -358,7 +358,7 @@ shadowing same-named skills of the ones before it. The system prompt lists each
 skill's name, description, and file path; the agent reads the file before
 applying it. See `agent_skill/README.mbt.md`.
 
-A `<name>/SKILL.md` skill can bring MCP servers in an `mcp.json` beside it, in
+A skill can bring MCP servers in an `mcp.json` beside its `SKILL.md`, in
 the shape `--mcp-config` reads. Skill configurations have these rules:
 
 - Its entries expand variables from the engine's environment, with

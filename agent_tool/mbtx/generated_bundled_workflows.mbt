@@ -1736,9 +1736,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  let entries = @fs.readdir(dir, sort=true) catch { _ => return [] }
           #|  let slugs : Array[String] = []
           #|  for entry in entries {
-          #|    if entry.strip_suffix(".md") is Some(stem) {
-          #|      slugs.push(stem.to_owned())
-          #|    } else if @fs.exists("\{dir}/\{entry}/SKILL.md") {
+          #|    let has_skill = @fs.exists("\{dir}/\{entry}/SKILL.md") catch { _ => false }
+          #|    if has_skill {
           #|      slugs.push(entry)
           #|    }
           #|  }

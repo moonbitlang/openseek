@@ -1,16 +1,17 @@
 // The local skills library: installing a registry skill archive into the
 // engine's global skills directory, listing what is there, and removing what
 // OpenSeek installed. The directory layout deliberately mirrors the engine's
-// `agent_skill` discovery (`<name>.md` flat files and `<name>/SKILL.md`
-// directories, here with the archive's supporting files beside the SKILL.md),
-// and names come from the engine's own frontmatter parser, so hosts show the
-// names the model will see. Entries parked under `.disabled` are also listed,
-// which the engine's one-level discovery does not advertise.
+// `agent_skill` discovery (`<name>/SKILL.md` directories, here with the
+// archive's supporting files beside the SKILL.md), and names come from the
+// engine's own frontmatter parser, so hosts show the names the model will see.
+// Entries parked under `.disabled` are also listed, which the engine's
+// one-level discovery does not advertise.
 
 ///|
 /// The provenance marker written next to an installed SKILL.md. The engine's
-/// discovery only reads `*.md`, so the sidecar never leaks into prompts; its
-/// presence is what makes an entry ours to overwrite or uninstall.
+/// discovery only reads `<name>/SKILL.md`, so the sidecar never leaks into
+/// prompts; its presence is what makes an entry ours to overwrite or
+/// uninstall.
 const SidecarFile = ".mooncakes.json"
 
 ///|
@@ -24,7 +25,7 @@ pub(all) struct RegistrySkillIdentity {
 ///|
 /// One entry of the local skills library.
 pub struct InstalledSkill {
-  /// The library entry (directory or file stem) — the key uninstall/enable take.
+  /// The library directory name — the key uninstall/enable take.
   id : String
   /// Display name from SKILL.md frontmatter, falling back to `id`.
   name : String
@@ -226,7 +227,6 @@ async fn install_skill_impl(
     let location = root.locate(slug)
     let library = location.library
     let target = library.target(slug)
-    let flat_target = library.flat(slug)
     let sidecar = @path.Path(target).join(Path(SidecarFile)).to_string()
     if mode is IfUnchanged(expected) {
       let current = read_installed_source(target).map(source => source.label)
@@ -234,8 +234,8 @@ async fn install_skill_impl(
     }
     // Check ownership after acquiring the library lock:
     // another request may have installed this slug while the network fetch ran.
-    guard !@fs.exists(flat_target) &&
-      (!@fs.exists(target) || @fs.exists(sidecar)) else {
+    let has_sidecar = @fs.exists(sidecar) catch { _ => false }
+    guard !@fs.exists(target) || has_sidecar else {
       raise SkillsError(
         "a skill named \{slug} already exists in your library; not overwriting it",
       )
@@ -255,9 +255,9 @@ async fn install_skill_impl(
 
 ///|
 /// The library's contents, mirroring the engine's discovery rules: every
-/// `<name>.md`, plus every `<name>/SKILL.md`. A missing or unreadable
-/// library is an empty one. Enabled and disabled entries are both included.
-/// Entries with a standalone installation record include their registry source.
+/// `<name>/SKILL.md`. A missing or unreadable library is an empty one.
+/// Enabled and disabled entries are both included. Entries with a standalone
+/// installation record include their registry source.
 pub async fn installed_skills(library_dir? : String) -> Array[InstalledSkill] {
   let library_dir = resolve_library_dir(library_dir)
   with_existing_library_lock(library_dir, () => {
@@ -280,39 +280,25 @@ async fn SkillLibrary::list_entries(
   let skills : Array[InstalledSkill] = []
   for entry in entries {
     let path = self.root.join(Path(entry))
-    if entry is [.. id, .. ".md"] {
-      guard try_read_text(path.to_string()) is Some(text) else { continue }
-      let id = id.to_owned()
-      let (name, description) = @agent_skill.parse_frontmatter(text, id)
-      skills.push({
-        id,
-        name,
-        description,
-        source: None,
-        registry: None,
-        enabled,
-      })
-    } else {
-      guard try_read_text(path.join(Path(SkillFile)).to_string()) is Some(text) else {
-        continue
-      }
-      let (name, description) = @agent_skill.parse_frontmatter(text, entry)
-      let installed_source = {
-        guard try_read_text(path.join(Path(SidecarFile)).to_string())
-          is Some(sidecar) else {
-          None
-        }
-        decode_sidecar(sidecar)
-      }
-      skills.push({
-        id: entry,
-        name,
-        description,
-        source: installed_source.map(source => source.label),
-        registry: installed_source.map(source => source.registry),
-        enabled,
-      })
+    guard try_read_text(path.join(Path(SkillFile)).to_string()) is Some(text) else {
+      continue
     }
+    let (name, description) = @agent_skill.parse_frontmatter(text, entry)
+    let installed_source = {
+      guard try_read_text(path.join(Path(SidecarFile)).to_string())
+        is Some(sidecar) else {
+        None
+      }
+      decode_sidecar(sidecar)
+    }
+    skills.push({
+      id: entry,
+      name,
+      description,
+      source: installed_source.map(source => source.label),
+      registry: installed_source.map(source => source.registry),
+      enabled,
+    })
   }
   skills
 }
@@ -326,15 +312,7 @@ pub async fn read_skill_content(id : String, library_dir? : String) -> String {
       let library : SkillLibrary = { root: Path(library_dir), }
       library.recover_all()
       let location = library.locate(id)
-      let directory_file = location.library.root
-        .join(Path(id))
-        .join(Path(SkillFile))
-        .to_string()
-      let flat_file = location.library.flat(id)
-      let path = {
-        guard @fs.exists(directory_file) else { flat_file }
-        directory_file
-      }
+      let path = location.library.skill_file(id)
       guard try_read_text(path) is Some(content) else {
         raise SkillsError("skill \{id} has no readable SKILL.md")
       }
@@ -389,8 +367,8 @@ pub async fn uninstall_skill(
 
 ///|
 /// Enable or disable an installed entry with a same-filesystem rename. The
-/// complete directory (including supporting files and provenance), or a flat
-/// hand-written .md file, moves together. Repeated requests are idempotent.
+/// complete directory (including supporting files and provenance) moves
+/// together. Repeated requests are idempotent.
 pub async fn set_skill_enabled(
   id : String,
   enabled~ : Bool,
@@ -403,11 +381,7 @@ pub async fn set_skill_enabled(
       let library : SkillLibrary = { root: Path(library_dir), }
       library.recover_all()
       let location = library.locate(id)
-      let entry = if location.library.has_directory_skill(id) {
-        id
-      } else if location.library.has_flat_skill(id) {
-        "\{id}.md"
-      } else {
+      guard location.library.has_skill(id) else {
         raise SkillsError("no skill named \{id} in the library")
       }
       guard location.enabled != enabled else { return }
@@ -422,8 +396,8 @@ pub async fn set_skill_enabled(
       )
       @async.protect_from_cancel(() => {
         @fs.rename(
-          location.library.child(entry),
-          destination.child(entry),
+          location.library.child(id),
+          destination.child(id),
           replace=false,
         ) catch {
           error => raise SkillsError("cannot move skill \{id}: \{error}")

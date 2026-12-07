@@ -61,22 +61,7 @@ pub fn parse_frontmatter(
 }
 
 ///|
-/// The markdown file's stem (`foo` for `dir/foo.md`), used as the fallback
-/// skill name.
-fn file_stem(path : String) -> String {
-  let base = match path.rev_split_once("/") {
-    Some((_, base)) => base
-    None => path
-  }
-  match base.rev_split_once(".") {
-    Some((stem, _)) => "\{stem}"
-    None => "\{base}"
-  }
-}
-
-///|
-/// Discover the skills under `dir`: every `<dir>/<name>.md`, plus every
-/// `<dir>/<name>/SKILL.md` for skills that ship companion files. A missing
+/// Discover the skills under `dir`: every `<dir>/<name>/SKILL.md`. A missing
 /// or unreadable directory is an empty library, never an error — most
 /// workspaces define no skills. Results are sorted by name (MoonBit's
 /// String order: length first, then code units) so the prompt listing is
@@ -85,43 +70,15 @@ pub async fn discover_skills(dir : String) -> Array[Skill] {
   let skills : Array[Skill] = []
   let entries = @fs.readdir(dir) catch { _ => return skills }
   for entry in entries {
-    let entry_path = "\{dir}/\{entry}"
-    if entry.has_suffix(".md") {
-      add_skill_file(skills, entry_path)
-    } else {
-      let nested = "\{entry_path}/SKILL.md"
-      // exists() raises ENOTDIR when entry_path is a plain file; either way
-      // there is no nested skill here.
-      let has_nested = @fs.exists(nested) catch { _ => false }
-      if has_nested {
-        add_skill_file(skills, nested)
-      }
-    }
+    let path = "\{dir}/\{entry}/SKILL.md"
+    // read_text fails with ENOTDIR when entry is a plain file and ENOENT when
+    // the directory has no SKILL.md; either way there is no skill here.
+    let text = @fs.read_text(path) catch { _ => continue }
+    let (name, description) = parse_frontmatter(text, entry)
+    skills.push({ name, description, path, })
   }
   skills.sort_by((a, b) => a.name.compare(b.name))
   skills
-}
-
-///|
-async fn add_skill_file(skills : Array[Skill], path : String) -> Unit {
-  let text = @fs.read_text(path) catch { _ => return }
-  let fallback = match file_stem(path) {
-    "SKILL" => {
-      // For <name>/SKILL.md layouts the directory carries the name — its
-      // full basename, dots included ("node.js" stays "node.js").
-      let parent = match path.rev_split_once("/") {
-        Some((parent, _)) => parent
-        None => path
-      }
-      match parent.rev_split_once("/") {
-        Some((_, name)) => "\{name}"
-        None => "\{parent}"
-      }
-    }
-    stem => stem
-  }
-  let (name, description) = parse_frontmatter(text, fallback)
-  skills.push({ name, description, path, })
 }
 
 ///|

@@ -210,7 +210,7 @@ Two pressure valves shape long turns:
   sessions/<id>/
     openseek_session-<id>.jsonl  # header line + append-only events
     session.lock                 # store coordination file
-.openseek/skills/<name>.md       # workspace skills (shadow global ones)
+.openseek/skills/<name>/SKILL.md # workspace skills (shadow global ones)
 ~/.openseek/skills/              # global skill library (--global-skills-dir)
 ```
 
