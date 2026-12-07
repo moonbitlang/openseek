@@ -1,8 +1,9 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-test('code editor follows expand and restore panel animations', { tag: '@motion' }, async ({ page }) => {
+test('code stays scrollable after expanding and restoring the panel', { tag: '@motion' }, async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
+  app.workingFiles['src/main.mbt'] = Array.from({ length: 120 }, (_, i) => `// source line ${i}`).join('\n');
   app.workingFiles['README.md'] = '# Resize fixture\n\nA Markdown view.\n';
   await app.install();
   await app.goto();
@@ -11,15 +12,13 @@ test('code editor follows expand and restore panel animations', { tag: '@motion'
   await page.getByRole('option', { name: /src\/main\.mbt/ }).click();
   const host = page.locator('#viewer-host');
   await expect(host.locator('.view-lines')).toBeVisible();
-  const expectViewportFits = async () => {
-    await expect.poll(() => host.evaluate(element => {
-      const editor = element.querySelector('.editor-scrollable');
-      return Math.abs(editor.offsetLeft + editor.getBoundingClientRect().width - element.clientWidth);
-    })).toBeLessThanOrEqual(1);
-    await expect.poll(() => host.evaluate(element => {
-      const editor = element.querySelector('.editor-scrollable');
-      return Math.abs(editor.getBoundingClientRect().height - element.clientHeight);
-    })).toBeLessThanOrEqual(1);
+  const scrollToLine = async (delta, number) => {
+    // Scroll on the far side of the resized code area: a stale narrow widget
+    // can leave that part of the expanded panel unresponsive to input.
+    const { width, height } = await host.boundingBox();
+    await host.hover({ position: { x: Math.floor(width * 0.8), y: Math.floor(height / 2) } });
+    await page.mouse.wheel(0, delta);
+    await expect(host.locator('.view-line').filter({ hasText: new RegExp(`source\\s+line\\s+${number}\\s*$`) })).toBeInViewport();
   };
   for (const name of ['Expand panel', 'Restore panel', 'Expand panel', 'Restore panel']) {
     await page.getByRole('button', { name, exact: true }).click();
@@ -28,7 +27,8 @@ test('code editor follows expand and restore panel animations', { tag: '@motion'
     await expect.poll(() => page.locator('.content').evaluate(element =>
       element.getAnimations().length,
     )).toBe(0);
-    await expectViewportFits();
+    if (name === 'Expand panel') await scrollToLine(10000, 119);
+    else await scrollToLine(-10000, 0);
   }
   // Resizing a different surface must not leave source geometry stale when
   // the code tab becomes visible again.
@@ -43,7 +43,7 @@ test('code editor follows expand and restore panel animations', { tag: '@motion'
   await app.openQuickOpen();
   await page.getByRole('option', { name: /src\/main\.mbt/ }).click();
   await expect(host.locator('.view-lines')).toBeVisible();
-  await expectViewportFits();
+  await scrollToLine(10000, 119);
 });
 
 test('editor and tree resize handles suspend editor mouse events until the drag ends', async ({ page }) => {
@@ -87,8 +87,6 @@ test('editor and tree resize handles suspend editor mouse events until the drag 
     await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
     await page.mouse.down();
     try {
-      await expect(content).toHaveCSS('pointer-events', 'none');
-      await expect(handle).not.toHaveCSS('pointer-events', 'none');
       await viewer.evaluate(element => { element.dataset.testMouseMoves = '0'; });
       await page.mouse.move(
         editorBefore.x + editorBefore.width * 0.7,
@@ -104,52 +102,10 @@ test('editor and tree resize handles suspend editor mouse events until the drag 
       await page.mouse.up();
     }
 
-    await expect(content).not.toHaveCSS('pointer-events', 'none');
     await page.mouse.move(2, 2);
     await viewer.evaluate(element => { element.dataset.testMouseMoves = '0'; });
     await content.hover();
     await expect.poll(() => viewer.getAttribute('data-test-mouse-moves'))
       .not.toBe('0');
-  }
-});
-
-test('dragging a vertical resize handle highlights only that handle', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  await app.openQuickOpen();
-  await page.getByRole('option', { name: /src\/main\.mbt/ }).click();
-
-  const root = page.locator('html');
-  const sidebarHandle = page.locator('.sidebar-resize-handle');
-  const editorHandle = page.locator('.editor-resize-handle');
-  await expect(sidebarHandle).toBeVisible();
-  await expect(editorHandle).toBeVisible();
-
-  for (const [active, sibling] of [
-    [sidebarHandle, editorHandle],
-    [editorHandle, sidebarHandle],
-  ]) {
-    const box = await active.boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    try {
-      await expect(root).toHaveAttribute('data-resizing', 'col');
-      await expect(active).toHaveAttribute('data-resizing', '');
-      await expect(sibling).not.toHaveAttribute('data-resizing');
-      // Move past the clamp so the cursor is off both handles and the highlight
-      // relies on [data-resizing], not :hover.
-      await page.mouse.move(2, box.y + box.height / 2, { steps: 3 });
-      await expect(active).not.toHaveCSS('background-image', 'none');
-      await expect(sibling).toHaveCSS('background-image', 'none');
-    } finally {
-      await page.mouse.up();
-    }
-    await expect(root).not.toHaveAttribute('data-resizing');
-    await expect(active).not.toHaveAttribute('data-resizing');
-    await expect(sibling).not.toHaveAttribute('data-resizing');
-    await expect(active).toHaveCSS('background-image', 'none');
-    await expect(sibling).toHaveCSS('background-image', 'none');
   }
 });

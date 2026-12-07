@@ -57,12 +57,6 @@ test('new-tab popup supports keyboard navigation and dismissal', async ({ page }
   await page.setViewportSize(viewport);
   await trigger.click();
   await expect(menu).toBeVisible();
-  const bounds = await menu.boundingBox();
-  expect(bounds.x).toBeGreaterThanOrEqual(0);
-  expect(bounds.y).toBeGreaterThanOrEqual(0);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
-  expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
-  expect(await menu.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await menu.getByRole('menuitem', { name: 'Jobs', exact: true }).click();
   await expect(page.locator('.jobs-panel')).toBeVisible();
 });

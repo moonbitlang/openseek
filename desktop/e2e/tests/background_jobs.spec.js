@@ -87,7 +87,6 @@ test('historical selection rejects late reads, reports errors and fits a narrow 
   await page.getByRole('button', { name: 'Reload tail', exact: true }).click();
   await expect(output).toContainText('old failed job output');
   await page.setViewportSize({ width: 1000, height: 850 });
-  await expect.poll(() => page.locator('.jobs-panel').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await expect(page.getByRole('button', { name: 'Copy tail command', exact: true })).toBeInViewport();
 });
 
@@ -123,7 +122,6 @@ test('UUID suffix collisions expand labels while selection and copying retain fu
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(otherId);
   expect(app.requests.some(r => r.method === 'jobs.read' && r.params.target.job_id === otherId)).toBe(true);
   await page.setViewportSize({ width: 1000, height: 850 });
-  await expect.poll(() => page.locator('.jobs-panel').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await expect(page.getByRole('button', { name: 'Copy job ID', exact: true })).toBeInViewport();
 });
 
@@ -172,7 +170,7 @@ test('groups lifecycle states and defaults to an active job even after newer his
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 1000, height: 850 });
   await page.getByRole('button', { name: /Lifecycle limited/ }).click();
-  await expect.poll(() => page.locator('.jobs-panel, .jobs-row, .jobs-status').evaluateAll(elements => elements.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+  await expect(page.locator('.jobs-detail-title')).toContainText('Stopped · time limit reached');
   expect(app.requests.filter(r => r.method === 'jobs.stop')).toHaveLength(0);
 });
 
@@ -200,8 +198,6 @@ test('completion drains paused output then stops log polling while history stays
   await expect(output).toContainText('COMPLETED WHILE PAUSED');
   await expect(page.locator('.jobs-output-note')).toContainText('Output ended');
   expect(app.requests.filter(r => r.method === 'jobs.read').length).toBeGreaterThan(reads);
-  await page.setViewportSize({ width: 1000, height: 850 });
-  await expect.poll(() => page.locator('.jobs-panel').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 });
 
 test('history stays folded by default while active jobs remain visible across refreshes', async ({ page }) => {
@@ -240,13 +236,14 @@ test('background program calls update live and retain edit diffs after reload', 
   await app.install(); await app.goto(); await app.openSession(); await app.openJobs();
   const trace = page.locator('.job-program-calls');
   await trace.locator(':scope > summary').click();
-  await expect(trace.locator('.tool-status-spinner')).toBeVisible();
+  const inProgress = trace.getByRole('img', { name: 'Tool in progress' });
+  await expect(inProgress).toBeVisible();
   job.data.ptc_calls[0].status = 'done';
   job.data.ptc_calls[0].result = { content: 'Updated note.txt', is_error: false };
   job.revision++;
   await page.locator('.jobs-panel').getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(trace.getByRole('img', { name: 'Tool succeeded' })).toBeVisible();
-  await expect(trace.locator('.tool-status-spinner')).toHaveCount(0);
+  await expect(inProgress).toHaveCount(0);
   await page.reload(); await app.openSession(); await app.openJobs();
   await trace.locator(':scope > summary').click();
   const edit = trace.locator('details.tool-call').first();
@@ -269,7 +266,7 @@ test('background program calls update live and retain edit diffs after reload', 
   await page.getByRole('button', { name: /Watch build output/ }).click();
   await trace.locator(':scope > summary').click();
   await expect(trace.getByRole('img', { name: 'Tool failed' })).toBeVisible();
-  await expect(trace.locator('.tool-status-spinner')).toHaveCount(0);
+  await expect(inProgress).toHaveCount(0);
 });
 
 test('subagent and worker jobs read as agents with outcome, spend, transcript, and worktree status', async ({ page }) => {

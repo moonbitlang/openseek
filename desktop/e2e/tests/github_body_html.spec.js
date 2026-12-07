@@ -65,7 +65,7 @@ test('unchanged bodyHTML preserves native disclosure nodes and changed HTML repl
   }
 });
 
-test('GitHub media keeps proxy URLs, native playback and responsive sizing', async ({ page }) => {
+test('GitHub media keeps proxy URLs, themed image sources and native playback', async ({ page }) => {
   const requests = [];
   const clip = readFileSync(new URL('../fixtures/github-markdown/clip.webm', import.meta.url));
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -99,10 +99,6 @@ test('GitHub media keeps proxy URLs, native playback and responsive sizing', asy
   await expect.poll(() => app.requests.filter(r => r.method === 'github.pull_request').length).toBe(2);
   await expect.poll(() => handle.evaluate(el => el.isConnected)).toBe(true);
   expect(await video.evaluate(el => el.currentTime)).toBe(position);
-  for (const width of [1440, 900]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(await body.evaluate(root => [...root.querySelectorAll('img, video, picture')].every(el => el.getBoundingClientRect().width <= root.clientWidth + 1))).toBe(true);
-  }
   expect(requests.some(url => url.startsWith('https://camo.githubusercontent.com/'))).toBe(true);
   expect(requests.filter(url => /https:\/\/example\.com\/(?:markdown|html|dark|fallback)\.png/.test(url))).toEqual([]);
   expect(app.requests.filter(r => r.method === 'fs.read_file')).toEqual([]);

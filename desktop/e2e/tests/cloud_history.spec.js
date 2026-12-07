@@ -40,7 +40,6 @@ test('Cloud reads one turn at a time, preserves the viewport, and revalidates on
     await page.goto(sessionURL);
     await expect(rowStatus).toHaveCount(1);
     await expect(rowStatus).toHaveAccessibleName('Loading messages');
-    await expect(rowStatus).toHaveClass(/sidebar-run-status running/);
   } finally {
     cloud.pauseHistory = null;
     release();

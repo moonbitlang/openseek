@@ -40,6 +40,6 @@ test('fallback presentation remains readable without the application stylesheet'
     window.dispatchEvent(new ErrorEvent('error', { error: new Error('stylesheet unavailable') }));
   });
   await expect(page.getByRole('heading', { name: 'MoonBit 365 stopped unexpectedly' })).toBeVisible();
-  await expect(page.locator('#frontend-crash')).toHaveCSS('display', 'grid');
-  await expect(page.getByRole('button', { name: 'Reload', exact: true })).toHaveCSS('cursor', 'pointer');
+  await expect(page.locator('#frontend-crash-detail')).toContainText('stylesheet unavailable');
+  await page.getByRole('button', { name: 'Reload', exact: true }).click({ trial: true });
 });

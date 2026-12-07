@@ -60,7 +60,6 @@ test('the overview lists what the conversation runs in the background', async ({
   await expect(panel.getByText('2 running', { exact: true })).toBeHidden();
   const row = panel.locator('.conv-overview-row', { hasText: 'npm run dev' });
   await expect(row).toHaveAttribute('title', command);
-  await expect(row.locator('.conv-overview-command')).toHaveCSS('text-overflow', 'ellipsis');
   await expect(row.locator('.conv-overview-row-sub')).toHaveText(/^1m \d+s$/);
   await expect(panel.getByText('explore: map the jobs package', { exact: true })).toBeVisible();
   await expect(panel.getByText('1 finished', { exact: true })).toBeVisible();

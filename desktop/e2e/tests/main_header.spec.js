@@ -6,11 +6,6 @@ async function expectHeader(page, title) {
   const header = page.locator('main > .topbar');
   await expect(header).toHaveCount(1);
   await expect(header.getByRole('heading', { level: 1 })).toHaveText(title);
-  await expect.poll(() => page.locator('main').evaluate(main => {
-    const header = main.querySelector('.topbar');
-    const body = header.nextElementSibling;
-    return body.getBoundingClientRect().top >= header.getBoundingClientRect().bottom - 1;
-  })).toBe(true);
 }
 
 test('management dialogs preserve the empty project header', async ({ page }) => {

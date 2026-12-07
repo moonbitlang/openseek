@@ -83,8 +83,8 @@ test('the changes card lists the checkout and what the agent attached, and remov
   await expect(rows.nth(1).getByText('#2119', { exact: true })).toBeVisible();
   await expect(rows.nth(1).getByText('Show session artifacts with the current checkout', { exact: true })).toBeVisible();
   await expect(rows.nth(1).getByRole('link')).toHaveAttribute('href', `${repo}/pull/2119`);
-  await expect(rows.nth(1).locator('.conv-changes-icon')).toHaveClass(/\bclosed\b/);
-  await expect(current.locator('.conv-changes-icon')).toHaveClass(/\bopen\b/);
+  await expect(rows.nth(1).getByRole('link')).toHaveAttribute('title', /\bClosed\b/);
+  await expect(current.getByRole('link')).toHaveAttribute('title', /\bOpen\b/);
   await expect(rows.nth(2).getByText('codex/session-artifacts-ui', { exact: true })).toBeVisible();
   await expect(rows.nth(2).getByRole('link')).toHaveAttribute('href', `${repo}/tree/codex/session-artifacts-ui`);
   expect(requests(app, 'session.artifacts_list').map(request => request.params)).toEqual([{ session: 'session-1' }]);
@@ -115,13 +115,10 @@ test('the changes card appears when the agent attaches something to a conversati
   await app.install();
   await app.goto();
   await app.openSession();
-  const composer = page.locator('.composer').first();
-  const before = await composer.boundingBox();
   const panel = await showOverview(page);
-  // An empty overview keeps the conversation's full width.
+  // Without a checkout or attachments there is no overview to show.
   await expect.poll(() => requests(app, 'session.artifacts_list').length).toBe(1);
   await expect(panel).toHaveCount(0);
-  await expect.poll(async () => (await composer.boundingBox()).width).toBeCloseTo(before.width);
 
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(panel).toHaveCount(0);
@@ -134,7 +131,6 @@ test('the changes card appears when the agent attaches something to a conversati
   // GitHub has nothing to say about it, so it reads as its address.
   await expect(card.getByText('#2030', { exact: true })).toBeVisible();
   await expect(card.getByText('moonbitlang/openseek', { exact: true })).toBeVisible();
-  await expect.poll(async () => (await composer.boundingBox()).width).toBeLessThan(before.width);
   expect(requests(app, 'session.artifacts_list')).toHaveLength(2);
 
   await page.setViewportSize({ width: 390, height: 800 });

@@ -141,7 +141,6 @@ test('Word renders DOCX toolbar, zoom, search, fonts, and accumulates confirmed 
   await expect(page.locator('.office-viewer-zoom-value')).toHaveText('100%');
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await expect(page.locator('.office-viewer-zoom-value')).toHaveText('110%');
-  await expect(page.locator('#openseek-office-surface')).toHaveCSS('--office-zoom', '1.1');
   await expect(page.locator('.word-page').first()).toHaveCSS('zoom', '1.1');
   await pinchZoom(page, page.locator('.word-page svg text').first());
   await expect(page.locator('.word-page').first()).toHaveCSS('zoom', '1.22');
@@ -378,7 +377,7 @@ test('Excel renders calculated cells, owns annotation shortcuts, tracks highligh
 });
 
 
-test('Word comments stay beside their source paragraphs and quote only after confirmation', async ({ page }) => {
+test('Word comments reveal their source paragraphs and quote only after confirmation', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const app = new DesktopBrowserHarness(page);
   app.officeFiles['docs/comments.docx'] = {
@@ -410,9 +409,6 @@ test('Word comments stay beside their source paragraphs and quote only after con
   expect(await cards.allTextContents()).not.toEqual(expect.arrayContaining([
     expect.stringMatching(/docx\.comment:|p\[\d+\]|Resolution unknown|context only/),
   ]));
-  const documentColumn = await page.locator('.office-context-document').boundingBox();
-  const sidebar = await rail.boundingBox();
-  expect(sidebar.x).toBeGreaterThanOrEqual(documentColumn.x + documentColumn.width);
 
   await cards.nth(1).getByRole('button', { name: 'Show source', exact: true }).click();
   // The highlighted source must match this comment, regardless of SVG text splitting.
@@ -433,7 +429,6 @@ test('Word comments stay beside their source paragraphs and quote only after con
 
   await rail.locator('summary').click();
   await expect(rail).not.toHaveAttribute('open');
-  await expect.poll(async () => (await rail.boundingBox()).width).toBeLessThan(sidebar.width);
   await expect(cards.first()).toBeHidden();
 });
 

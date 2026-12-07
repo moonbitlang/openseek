@@ -1,18 +1,12 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-// Geometry assertions must not click the tab first: Playwright would scroll
-// the target into view and conceal the product bug.
+// Check the automatic reveal before clicking: Playwright would otherwise
+// scroll the tab into view on the user's behalf.
 async function expectActiveVisible(page) {
-  await expect.poll(() => page.locator('.editor-tabs').evaluate(strip => {
-    const active = strip.querySelector('.editor-tab.active');
-    if (!active) return false;
-    const bounds = strip.getBoundingClientRect();
-    const tab = active.getBoundingClientRect();
-    const close = active.querySelector('.tab-close').getBoundingClientRect();
-    return tab.left >= bounds.left - 1 && tab.right <= bounds.right + 1 &&
-      close.left >= bounds.left - 1 && close.right <= bounds.right + 1;
-  })).toBe(true);
+  const active = page.locator('.editor-tab.active');
+  await expect(active.locator('.tab-name')).toBeInViewport({ ratio: 0.99 });
+  await expect(active.locator('.tab-close')).toBeInViewport({ ratio: 0.99 });
 }
 
 test('active dock tab stays visible when opening, switching, closing and resizing', async ({ page }) => {

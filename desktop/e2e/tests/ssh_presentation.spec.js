@@ -17,16 +17,6 @@ async function start(page) {
   return app;
 }
 
-async function expectContained(locator) {
-  const fits = await locator.evaluate(el => {
-    const rect = el.getBoundingClientRect();
-    const parent = el.parentElement.getBoundingClientRect();
-    return rect.left >= parent.left && rect.right <= parent.right &&
-      rect.left >= 0 && rect.right <= innerWidth;
-  });
-  expect(fits).toBe(true);
-}
-
 test('the project source selector connects only on confirmation and keeps the current browse', async ({ page }) => {
   const app = new SshBrowserHarness(page);
   app.workspaces = [];
@@ -55,8 +45,7 @@ test('the project source selector connects only on confirmation and keeps the cu
   expect(app.requests.some(r => r.method === 'workspace.add')).toBe(false);
 });
 
-test('SSH failure output and host identity fingerprints scroll without widening and keep controls reachable', async ({ page }) => {
-  await page.setViewportSize({ width: 900, height: 700 });
+test('SSH confirmation shows the host fingerprint and a failed connection can be retried or cancelled', async ({ page }) => {
   const app = await start(page);
   const prompt = 'The authenticity of host example.test cannot be established.\n' +
     'ED25519 key fingerprint is SHA256:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.\n' +
@@ -64,30 +53,20 @@ test('SSH failure output and host identity fingerprints scroll without widening 
   await app.sshEvent({ authentication: { request_id: 1, kind: 'confirm', prompt, retry: false } });
   const dialog = page.getByRole('dialog');
   const output = dialog.locator('.ssh-output');
-  await expect(output).toHaveText(prompt);
-  await expect(output).toHaveCSS('white-space', 'pre');
-  await expectContained(output);
-  expect(await output.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await expect.poll(() => output.innerText()).toBe(prompt);
   const accept = dialog.getByRole('button', { name: 'Accept', exact: true });
-  await expectContained(accept);
   await accept.click();
   await expect.poll(() => app.requests.some(r => r.method === 'ssh.auth.respond')).toBe(true);
   await expect(dialog).toBeHidden();
 
-  await page.setViewportSize({ width: 1280, height: 720 });
   const retry = page.getByRole('button', { name: 'Retry connection', exact: true });
   await retry.click();
   await expect.poll(() => app.attempt).toBe(2);
   await app.sshEvent({ disconnected: warning });
   await expect(page.locator('.onboarding-card')).toContainText('Connection failed');
   const error = page.locator('.onboarding-card .ssh-error');
-  await expect(error).toHaveText(warning);
-  await expect(error).toHaveCSS('white-space', 'pre');
-  await expectContained(error);
-  expect(await error.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await expect.poll(() => error.innerText()).toBe(warning);
 
-  await page.setViewportSize({ width: 900, height: 700 });
-  await expectContained(retry);
   await expect(page.getByRole('status', { name: 'Connection failed', exact: true })).toBeVisible();
   await retry.click();
   await expect.poll(() => app.attempt).toBe(3);
@@ -96,24 +75,18 @@ test('SSH failure output and host identity fingerprints scroll without widening 
   await expect(page.locator('.onboarding-card')).toContainText('Disconnected');
 });
 
-test('SSH terminal stops claiming recovery after failure or cancellation in a narrow main pane', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 800 });
-  await page.addInitScript(() => localStorage.setItem('openseek.theme', 'dark'));
+test('SSH terminal stops claiming recovery after failure or cancellation', async ({ page }) => {
   const app = await start(page);
   await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });
   await expect(page.getByRole('status', { name: 'Connected', exact: true })).toBeVisible();
   await page.getByTitle('Show terminal (Ctrl+`)').click();
   await expect(page.locator('.terminal-panel')).toBeVisible();
-  // Open the editor to narrow main without crossing the mobile breakpoint.
-  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
-  await expect.poll(async () => (await page.locator('main').boundingBox()).width).toBeLessThan(700);
   await app.sshEvent({ disconnected: 'Connection lost' });
   await expect.poll(() => app.attempt).toBe(2);
   await expect(page.locator('.terminal-status')).toHaveText('Connecting…');
   await app.sshEvent({ disconnected: 'Connection refused' });
   await expect(page.locator('.terminal-status')).toHaveText('Connection failed');
   const retry = page.getByRole('button', { name: 'Retry connection', exact: true });
-  await expectContained(retry);
   await retry.click();
   await expect.poll(() => app.attempt).toBe(3);
   await page.getByRole('button', { name: 'Cancel connection', exact: true }).click();

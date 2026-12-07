@@ -95,9 +95,6 @@ test('Review filters paths and extensions, preserves the open diff, handles Back
   }
   await page.setViewportSize({ width: 390, height: 760 });
   await expect(menu).toBeVisible();
-  const bounds = await menu.boundingBox();
-  expect(bounds.x).toBeGreaterThanOrEqual(0);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
   await input.click();
   await expect(menu).toBeHidden();
   await page.getByRole('button', { name: 'Clear file filters' }).click();

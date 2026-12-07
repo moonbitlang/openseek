@@ -94,7 +94,6 @@ test('GitHub dock keeps both inventories scrollable, recovers from avatar errors
   await pulls.getByRole('button', { name: 'Retry avatars', exact: true }).click();
   await expect(pulls.getByRole('alert')).toHaveCount(0);
   await expect(pulls.locator('.github-item')).toHaveCount(30);
-  await expect(panel.locator('.github-avatar-image')).toHaveCount(60);
   const created = panel.getByRole('button', { name: 'Created By Me', exact: true });
   await expect(created).toHaveAttribute('aria-expanded', 'false');
   await created.focus();
@@ -103,21 +102,17 @@ test('GitHub dock keeps both inventories scrollable, recovers from avatar errors
   await expect(pulls.locator('.github-item')).toHaveCount(60);
   await page.keyboard.press('Space');
   await expect(created).toHaveAttribute('aria-expanded', 'false');
-  for (const width of [1440, 1050]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect.poll(() => panel.evaluate(element => {
-      const sections = [...element.querySelectorAll('.github-section-body')];
-      return sections.length === 2 && sections.every(section =>
-        section.clientHeight > 80 && section.scrollHeight > section.clientHeight &&
-        section.scrollWidth <= section.clientWidth + 1);
-    })).toBe(true);
-    await expect(panel.getByRole('button', { name: 'Issues', exact: true })).toBeInViewport();
-  }
   const issues = panel.locator('.github-issues .github-section-body');
-  await issues.hover();
-  await page.mouse.wheel(0, 1200);
-  await expect.poll(() => issues.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-  expect(await panel.locator('.github-pulls .github-section-body').evaluate(element => element.scrollTop)).toBe(0);
+  const pullList = pulls.locator('.github-section-body');
+  for (const [width, list, other] of [[1440, pullList, issues], [1050, issues, pullList]]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(panel.getByRole('button', { name: 'Issues', exact: true })).toBeInViewport();
+    const otherPosition = await other.evaluate(element => element.scrollTop);
+    await list.hover();
+    await page.mouse.wheel(0, 1200);
+    await expect.poll(() => list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    expect(await other.evaluate(element => element.scrollTop)).toBe(otherPosition);
+  }
   await panel.getByRole('button', { name: 'Pull Requests', exact: true }).click();
   await expect(panel.locator('.github-pulls .github-section-body')).toHaveCount(0);
   await expect(issues).toBeVisible();

@@ -70,7 +70,7 @@ test('background call snapshots remain historical after reload (full)', async ({
   await expect(nested.getByRole('img', { name: 'Recorded snapshot' })).toBeVisible();
   await expect(nested.getByRole('img', { name: 'Tool succeeded' })).toHaveCount(0);
   await expect(nested.getByRole('img', { name: 'Tool failed' })).toHaveCount(0);
-  await expect(nested.locator('.tool-status-spinner')).toHaveCount(0);
+  await expect(nested.getByRole('img', { name: 'Tool in progress' })).toHaveCount(0);
   const result = outer.locator('details.tool-result').last();
   await result.locator(':scope > summary').click();
   await expect(result).toContainText('Running when this snapshot was recorded. See background job job-1');

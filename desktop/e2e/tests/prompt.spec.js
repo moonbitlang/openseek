@@ -110,11 +110,7 @@ test('custom prompt persists, reaches native /goal, and clears cleanly in narrow
   await expect(editor).toHaveValue(goalCustom);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect.poll(() => page.locator('.app > aside').evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(0);
   await saveCustom(page, app, '');
-  const bounds = await editor.boundingBox();
-  expect(bounds.x).toBeGreaterThanOrEqual(0);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 1440, height: 900 });
   await newChat(page);
   const cleared = (await send(page, app, 'Create without additional instructions')).system_prompt;

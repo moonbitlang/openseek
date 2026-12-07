@@ -10,10 +10,6 @@ client paths. Its repository snapshot also covers changed-file review,
 review progress and navigation, Git Graph keyboard interaction, commit
 expansion, and immutable historical diffs.
 
-Two question-card layout flows also run in WebKit to cover Safari's grid
-sizing, clipping, and narrow-viewport interaction. Shared question state and
-protocol cases run in Chromium and model tests.
-
 `mobile_browser.spec.js` covers the phone layout that browsers and the Android
 client share; it needs no Android build. Its `@webkit-layout` cases also run in
 WebKit.

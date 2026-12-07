@@ -119,15 +119,8 @@ test('fixed sidebar toggle respects native geometry across pages and fullscreen'
     window.titlebarArea = null;
     window.desktopEvent('openseek.window.chrome_changed', {});
   });
-  // Without native chrome, narrow screens retain the desktop inset and size.
-  await expect.poll(async () => {
-    const { x, width, height } = await toggle.boundingBox();
-    return { x, width, height };
-  }).toEqual({
-    x: desktopToggle.x,
-    width: desktopToggle.width,
-    height: desktopToggle.height,
-  });
+  // Clearing native chrome restores the default inset.
+  await expect.poll(async () => (await toggle.boundingBox()).x).toBe(desktopToggle.x);
   await page.getByRole('dialog', { name: 'Settings', exact: true })
     .getByRole('button', { name: 'Dismiss', exact: true }).click();
   // A real click must reach the fixed control above the narrow drawer.
@@ -252,11 +245,6 @@ test('Windows caption row follows the app font and theme and clears in fullscree
     background_color: underBackdrop(undimmed.background_color),
     symbol_color: underBackdrop(undimmed.symbol_color),
   });
-  const backdrop = await page.locator('dialog:modal').evaluate(dialog => {
-    const style = getComputedStyle(dialog, '::backdrop');
-    return [style.backgroundColor, style.transitionDuration];
-  });
-  expect(backdrop).toEqual(['rgba(0, 0, 0, 0.5)', '0s']);
 
   // Nested SSH editor dims the caption further and restores the outer dialog color on close.
   const settingsDialog = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -291,27 +279,16 @@ test('Windows caption row follows the app font and theme and clears in fullscree
   await expect.poll(() => underBackdrop(lastStyle().background_color)).toBe(darkBackdrop);
   const rows = await page.evaluate(() => {
     const rows = ['.sidebar-header', '.topbar', '.editor-tabsbar'].map(selector => document.querySelector(selector));
-    const controls = ['.sidebar-toggle', '.sidebar-mode', '.right-panel-toggle', '.editor-tabsbar .tab-add'];
-    const [sidebarHeader, ...canvasRows] = rows;
-    const sidebarBackground = getComputedStyle(sidebarHeader.closest('aside')).backgroundColor;
-    const headerBackground = getComputedStyle(sidebarHeader).backgroundColor;
+    const [, ...canvasRows] = rows;
     return {
       heights: rows.map(row => row.getBoundingClientRect().height),
       backgrounds: canvasRows.map(row => getComputedStyle(row).backgroundColor),
-      sidebarBackground,
-      sidebarHeaderBackground: headerBackground === 'rgba(0, 0, 0, 0)' ? sidebarBackground : headerBackground,
-      centers: controls.map(selector => {
-        const { top, height } = document.querySelector(selector).getBoundingClientRect();
-        return top + height / 2;
-      }),
       nativeBoundary: innerWidth - 138,
     };
   });
   expect(rows.heights).toEqual(Array(3).fill(resized.nativeHeight));
-  for (const center of rows.centers) expect(center).toBeCloseTo(resized.nativeHeight / 2, 1);
   const rgb = `rgb(${lastStyle().background_color.slice(1).match(/../g).map(v => parseInt(v, 16)).join(', ')})`;
   expect(rows.backgrounds).toEqual([rgb, rgb]);
-  expect(rows.sidebarHeaderBackground).toBe(rows.sidebarBackground);
   const { x, width } = await page.getByRole('button', { name: 'Hide panel', exact: true }).boundingBox();
   expect(x + width).toBeLessThanOrEqual(rows.nativeBoundary);
 

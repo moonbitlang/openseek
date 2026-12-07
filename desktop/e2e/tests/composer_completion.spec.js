@@ -23,7 +23,12 @@ test('$ completion keeps keyboard selection inside the menu', async ({ page }) =
   expect(await list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
   const labels = await rows.locator('.completion-label').allTextContents();
   const selected = list.locator('.completion-item.selected');
-  const inputBounds = await input.boundingBox();
+  const surroundingScroll = () => input.evaluate(el => {
+    const offsets = [];
+    for (let node = el.parentElement; node; node = node.parentElement) offsets.push(node.scrollTop);
+    return offsets;
+  });
+  const initialScroll = await surroundingScroll();
 
   async function expectSelection(index) {
     await expect(selected.locator('.completion-label')).toHaveText(labels[index]);
@@ -51,5 +56,5 @@ test('$ completion keeps keyboard selection inside the menu', async ({ page }) =
     await input.press('ArrowUp');
     await expectSelection(i);
   }
-  expect(await input.boundingBox()).toEqual(inputBounds);
+  expect(await surroundingScroll()).toEqual(initialScroll);
 });

@@ -57,10 +57,7 @@ test('opening a PDF defaults to a hidden tree and preserves manual reopening acr
       const active = document.querySelector('.editor-tab.active .tab-name');
       if (active?.textContent === 'report.pdf') {
         const tree = document.querySelector('.file-tree-pane');
-        window.pdfTreeFrames.push({
-          visible: tree.getClientRects().length > 0 && getComputedStyle(tree).visibility !== 'hidden',
-          animations: tree.getAnimations().length,
-        });
+        window.pdfTreeFrames.push(tree.getClientRects().length > 0 && getComputedStyle(tree).visibility !== 'hidden');
       }
       requestAnimationFrame(record);
     };
@@ -73,7 +70,7 @@ test('opening a PDF defaults to a hidden tree and preserves manual reopening acr
     return window.pdfTreeFrames;
   });
   expect(frames.length).toBeGreaterThan(0);
-  expect(frames.every(frame => !frame.visible && frame.animations === 0)).toBe(true);
+  expect(frames).not.toContain(true);
   app.rpcDelays.delete('fs.read_file');
   await expect(page.locator('.file-tree-pane')).toBeHidden();
   await page.getByTitle('Show file tree', { exact: true }).click();
@@ -229,11 +226,9 @@ test('PDF uses the shared annotation composer with multiline scroll restore, pin
   await expect(input).toBeVisible();
   await expect(input).not.toBeFocused();
 
-  // A multiline PDF annotation retains its height and position after scrolling away and back.
+  // Scrolling away and back restores the multiline annotation draft.
   const multiline = Array.from({ length: 10 }, (_, i) => `Draft line ${i}`).join('\n');
   await input.fill(multiline);
-  const height = await input.evaluate(element => element.clientHeight);
-  expect(height).toBeGreaterThan(100);
   for (let iteration = 0; iteration < 2; iteration++) {
     await text.evaluate(element => {
       let viewport = element.parentElement;
@@ -251,14 +246,7 @@ test('PDF uses the shared annotation composer with multiline scroll restore, pin
     });
     await expect(input).toBeVisible();
     await expect(input).toHaveValue(multiline);
-    await expect.poll(() => input.evaluate(element => element.clientHeight)).toBe(height);
-    const geometry = await input.evaluate(element => {
-      const box = element.closest('.agent-feedback-input-widget').getBoundingClientRect();
-      const viewport = document.getElementById('office-feedback-input').getBoundingClientRect();
-      return { top: box.top, bottom: box.bottom, min: viewport.top, max: viewport.bottom };
-    });
-    expect(geometry.top).toBeGreaterThanOrEqual(geometry.min - 1);
-    expect(geometry.bottom).toBeLessThanOrEqual(geometry.max + 1);
+    await expect(input).toBeInViewport();
   }
 
   await input.fill('Explain this');

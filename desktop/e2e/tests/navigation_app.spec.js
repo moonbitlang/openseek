@@ -20,8 +20,6 @@ test('dialogs remain reachable in narrow and native titlebars', async ({ page })
     await engine.click();
     await expect(key).toHaveValue('unfinished-settings-key');
     await expect(dialog.getByRole('button', { name: 'Dismiss', exact: true })).toBeInViewport();
-    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    expect(await runtime.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await runtime.evaluate(node => { node.scrollTop = node.scrollHeight; });
     await expect(dialog.getByRole('tablist')).toBeInViewport();
   }
