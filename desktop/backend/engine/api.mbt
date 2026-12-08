@@ -39,6 +39,7 @@ pub(all) enum EngineEvent {
   Error(@protocol.AgentErrorPayload)
   Finished(@protocol.FinishedPayload)
   SessionCommit(@protocol.SessionCommitPayload)
+  SessionChanged(@protocol.SessionChangedPayload)
   PredictionReady(@protocol.PredictionReadyPayload)
   /// A running sub-run advanced. Not a lifecycle event and not durable: the
   /// brackets on the raw stream own the sub-run's start and end, and this

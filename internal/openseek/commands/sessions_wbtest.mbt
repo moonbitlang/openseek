@@ -91,7 +91,7 @@ async test "session list json reports titles newest first with husks last" {
         User(UserMessage(Content([Text("  first question\nwith detail  ")]))),
       ),
     )
-    store.set_title(SessionId("older"), "Renamed conversation")
+    ignore(store.set_title(SessionId("older"), "Renamed conversation"))
     let newer : @agent_session.Session = Session(
       SessionId("newer"),
       system_prompt="system",

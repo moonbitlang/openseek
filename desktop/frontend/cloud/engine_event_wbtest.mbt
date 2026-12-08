@@ -311,3 +311,39 @@ test "Cloud retains native notification text until completion and fences it by t
   )
   assert_true(late.conversations["session"].notification_answer is None)
 }
+
+///|
+test "Cloud updates sidebar title from session_title_updated unless a manual rename is in flight" {
+  let (state, stream) = watch_fixture(controls_fixture())
+  let state = watch_snapshot(
+    state,
+    stream,
+    Some("task"),
+    1,
+    state.conversations["session"].control.unwrap(),
+  )
+  let updated = native_event(
+    state,
+    stream,
+    Some("task"),
+    2,
+    @wire.SessionTitleUpdated(title="Generated summary"),
+  )
+  assert_eq(updated.sessions[0].title, Some("Generated summary"))
+  let renaming : Map[String, MetadataSave] = Map([])
+  renaming["session"] = {
+    request: 99,
+    edit: Rename("Manual rename"),
+    navigation: 0,
+    confirming: false,
+  }
+  let pending = { ..updated, metadata_saves: renaming, }
+  let ignored = native_event(
+    pending,
+    stream,
+    Some("task"),
+    3,
+    @wire.SessionTitleUpdated(title="Late generated title"),
+  )
+  assert_eq(ignored.sessions[0].title, Some("Generated summary"))
+}

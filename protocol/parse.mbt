@@ -321,6 +321,12 @@ pub fn parse(line : Json) -> Event? {
         ),
       )
     }
+    "session_title_updated" => {
+      guard text(fields, "title") is Some(title) else { return None }
+      let title = title.trim().to_owned()
+      guard !title.is_empty() else { return None }
+      Some(SessionTitleUpdated(title~))
+    }
     "session_error" => text(fields, "error").map(error => SessionError(error~))
     "workspace_created" =>
       text(fields, "dir").map(dir => WorkspaceCreated(dir~))

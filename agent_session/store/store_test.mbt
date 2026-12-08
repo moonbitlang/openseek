@@ -212,7 +212,7 @@ async test "renaming an initialized session leaves the first prompt unchanged" {
     ),
   )
   assert_eq(store.title(id), Some("original first prompt"))
-  store.set_title(id, "  Renamed conversation  ")
+  assert_true(store.set_title(id, "  Renamed conversation  "))
   assert_eq(store.title(id), Some("Renamed conversation"))
   let listings = store.listings()
   assert_eq(listings.length(), 1)
@@ -237,7 +237,7 @@ async test "fork copies a session's finished turns and title into a new session"
     .append(Terminal(Finished("one")))
     .append(User(UserMessage(Content([Text("second")]))))
   store.create(origin)
-  store.set_title(SessionId("origin"), "Parser fix")
+  assert_true(store.set_title(SessionId("origin"), "Parser fix"))
   let fork = store.fork(
     SessionId("origin"),
     SessionId("fork"),
@@ -344,14 +344,14 @@ async test "session titles reject blank text and missing records" {
   let id : @agent_session.SessionId = SessionId("named")
   store.create(Session(id, system_prompt="system"))
   for title in ["", "   ", "\n\t"] {
-    try store.set_title(id, title) catch {
+    try ignore(store.set_title(id, title)) catch {
       error => assert_true("\{error}".contains("must not be blank"))
     } noraise {
       _ => fail("blank session title accepted")
     }
   }
   let missing : @agent_session.SessionId = SessionId("missing")
-  try store.set_title(missing, "Name") catch {
+  try ignore(store.set_title(missing, "Name")) catch {
     error => assert_true("\{error}".contains("does not exist"))
   } noraise {
     _ => fail("title written for a missing session")
@@ -1231,4 +1231,36 @@ async test "image-only conversations have a nonempty listing preview" {
   ).append(User(UserMessage(Content([Image(image)]))))
   store.create(session)
   assert_eq(store.listings()[0].first_prompt(), "[Image]")
+}
+
+///|
+async test "set_title with expected performs CAS and refuses to overwrite renamed titles" {
+  let store = new_store()
+  defer @fs.remove(store.root(), recursive=true)
+  let id : @agent_session.SessionId = SessionId("cas")
+  store.create(
+    @agent_session.Session(id, system_prompt="system").append(
+      User(UserMessage(Content([Text("raw opening prompt")]))),
+    ),
+  )
+  assert_eq(store.title(id), Some("raw opening prompt"))
+  // Mismatched expected value does not overwrite.
+  assert_false(store.set_title(id, "Wrong expected", expected="something else"))
+  assert_eq(store.title(id), Some("raw opening prompt"))
+  // Matching default title upgrades atomically.
+  assert_true(
+    store.set_title(id, "  Concise summary  ", expected="raw opening prompt"),
+  )
+  assert_eq(store.title(id), Some("Concise summary"))
+  // Manual rename always wins; subsequent CAS against default fails.
+  assert_true(store.set_title(id, "Manual title"))
+  assert_false(
+    store.set_title(id, "Late generated title", expected="raw opening prompt"),
+  )
+  assert_eq(store.title(id), Some("Manual title"))
+  // Absent title accepts CAS even with a non-empty expected string.
+  let empty : @agent_session.SessionId = SessionId("empty")
+  store.create(Session(empty, system_prompt="system"))
+  assert_true(store.set_title(empty, "Generated for empty", expected="unused"))
+  assert_eq(store.title(empty), Some("Generated for empty"))
 }

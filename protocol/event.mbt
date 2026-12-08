@@ -201,6 +201,10 @@ pub(all) enum Event {
     session_root~ : String,
     workspace_root~ : String?,
   )
+  /// The engine persisted an automatically generated display title for this
+  /// session. Controllers refresh their session metadata (or apply the title
+  /// unless the user has manually renamed the session).
+  SessionTitleUpdated(title~ : String)
   SessionError(error~ : String)
   WorkspaceCreated(dir~ : String)
   CommandError(error~ : String)

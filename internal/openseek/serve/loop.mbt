@@ -199,7 +199,18 @@ async fn run_serve(
     ) -> @agent_session.Session {
       records.acquire()
       defer records.release()
+      let had_user = session
+        .events()
+        .iter()
+        .any(event => event.item() is User(_))
       let next = append_locked(item)
+      if item is User(message) && !had_user {
+        ignore(
+          steps.try_put(TitleRequested(message.content())) catch {
+            _ => false
+          },
+        )
+      }
       if item is Terminal(_) {
         close_questions()
       }
@@ -332,6 +343,8 @@ async fn run_serve(
     let pending : Array[PendingWork] = []
     let mut active_work : ActiveWork? = None
     let mut prediction : (Int32, @core_async.Task[Unit])? = None
+    let mut title_task : @core_async.Task[Unit]? = None
+    let mut title_attempted = false
     // Preserve model and thinking mode: disabling thinking changes DeepSeek's
     // cached prefix even when the message array and tool schemas are identical.
     let prediction_client = @client.Client(
@@ -344,13 +357,32 @@ async fn run_serve(
       retry_attempts=1,
       telemetry_headers={ "X-MoonBit-Session-Id": initial_session.id().value() },
     )
+    // Title generation is a standalone tool-free request; disable thinking
+    // where supported to keep latency and token spend low.
+    let title_client = @client.Client(
+      api_key~,
+      auth?,
+      model~,
+      api_url?,
+      thinking=No,
+      reasoning_effort?,
+      retry_attempts=1,
+      telemetry_headers={ "X-MoonBit-Session-Id": initial_session.id().value() },
+    )
     fn cancel_prediction() {
       if prediction is Some((_, task)) {
         prediction = None
         task.cancel()
       }
     }
+    fn cancel_title() {
+      if title_task is Some(task) {
+        title_task = None
+        task.cancel()
+      }
+    }
     defer cancel_prediction()
+    defer cancel_title()
 
     let mut shutting_down = false
     // Auto-continue bookkeeping. A set with "auto": true records a PENDING
@@ -642,6 +674,53 @@ async fn run_serve(
         _ => ()
       }
       match step {
+        TitleRequested(content) =>
+          if !title_attempted && title_task is None && !shutting_down {
+            title_attempted = true
+            let id = initial_session.id()
+            let expected = @session_title.from_prompt(
+              content.text(),
+              has_image=!content.is_text_only(),
+            )
+            let task = group.spawn(no_wait=true, () => {
+              let can_generate = match store {
+                Some(store) =>
+                  match (store.title(id) catch { _ => None }) {
+                    None => true
+                    Some(current) => !expected.is_empty() && current == expected
+                  }
+                None => true
+              }
+              guard can_generate else { return }
+              let generated = try
+                @title_gen.generate(title_client, content)
+              catch {
+                _ => return
+              } noraise {
+                Completed(title=Some(title), ..) => title
+                _ => return
+              }
+              ignore(
+                steps.try_put(TitleDone(title=generated, expected~)) catch {
+                  _ => false
+                },
+              )
+            })
+            title_task = Some(task)
+          }
+        TitleDone(title~, expected~) => {
+          title_task = None
+          let saved = match store {
+            Some(store) =>
+              store.set_title(session.id(), title, expected~) catch {
+                _ => false
+              }
+            None => true
+          }
+          if saved {
+            @emit.emit(SessionTitleUpdated(title~))
+          }
+        }
         PredictionDone(source_sequence, outcome) =>
           if prediction is Some((sequence, _)) && sequence == source_sequence {
             prediction = None
