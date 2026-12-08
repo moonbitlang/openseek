@@ -170,7 +170,7 @@
   background: #59636e;
   color: var(--color-on-accent);
   font-weight: var(--font-weight-control);
-  line-height: calc(24 / 14);
+  line-height: calc(24 / var(--type-ref));
 }
 
 .github-pr-state.open {

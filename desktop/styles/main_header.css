@@ -126,7 +126,7 @@ main {
   --icon-size: var(--icon-sm);
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--font-size-base) * 5 / 14);
+  gap: calc(var(--font-size-base) * 5 / var(--type-ref));
   flex: 0 1 auto;
   min-width: 0;
   white-space: nowrap;

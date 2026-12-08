@@ -587,7 +587,6 @@
 }
 
 .composer-followup .composer-model {
-  --ghost-control-height: var(--composer-control-size);
   color: var(--color-text-secondary);
 }
 

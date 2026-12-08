@@ -31,8 +31,8 @@
 /* Mirrors the pinned VS Code `scmGraph.*` registry with light-dark contrast
    adjustments so every lane stays legible on both canvases. */
 .git-graph-section {
-  /* Rows, graph cells and expanded-file continuations share one geometry. */
-  --git-graph-row-height: calc(1rem * 22 / 14);
+  /* Graph cells and expanded-file continuations use the same 22-unit scale as the row line-height. */
+  --git-graph-row-height: calc(1rem * 22 / var(--type-ref));
   --git-graph-current: light-dark(#1A5CFF, #57A3F8);
   --git-graph-upstream: light-dark(#652D90, #AD80D7);
   --git-graph-base: #EA5C00;
@@ -181,7 +181,7 @@ button.review-section-header:hover,
   overflow: hidden;
   color: var(--color-text-primary);
   font-size: var(--font-size-md);
-  line-height: calc(22 / 14);
+  line-height: calc(22 / var(--type-ref));
   white-space: nowrap;
 }
 
@@ -252,7 +252,7 @@ button.review-section-header:hover,
   background: transparent;
   color: var(--color-text-primary);
   font: inherit;
-  line-height: calc(22 / 14);
+  line-height: calc(22 / var(--type-ref));
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
@@ -1021,7 +1021,7 @@ button.git-history-file.selected {
   flex: 0 0 auto;
   margin: 0 var(--space-5);
   font-weight: var(--font-weight-emphasis);
-  line-height: calc(22 / 14);
+  line-height: calc(22 / var(--type-ref));
 }
 
 .semantic-review-host .semantic-entry-status.added {

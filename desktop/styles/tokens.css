@@ -40,23 +40,25 @@
   /* Keep this root default in sync with DefaultEditorFontSize in
      desktop/frontend/fileeditor/editor_panel.mbt (the pre-settings fallback). */
   --font-size-base: 15px;
-  --font-size-micro: calc(1rem * 10 / 14);
-  --font-size-caption: calc(1rem * 11 / 14);
-  --font-size-xs: calc(1rem * 12 / 14);
-  --font-size-sm: calc(1rem * 13 / 14);
+  /* Nominal sizes are in pixels at the default 15px base. */
+  --type-ref: 15;
+  --font-size-micro: calc(1rem * 10 / var(--type-ref));
+  --font-size-caption: calc(1rem * 11 / var(--type-ref));
+  --font-size-xs: calc(1rem * 12 / var(--type-ref));
+  --font-size-sm: calc(1rem * 13 / var(--type-ref));
   --font-size-md: 1rem;
-  --font-size-emphasis: calc(1rem * 16 / 14);
-  --font-size-lg: calc(1rem * 17 / 14);
-  --font-size-title: calc(1rem * 20 / 14);
-  --font-size-page-title: calc(1rem * 26 / 14);
+  --font-size-emphasis: calc(1rem * 16 / var(--type-ref));
+  --font-size-lg: calc(1rem * 17 / var(--type-ref));
+  --font-size-title: calc(1rem * 20 / var(--type-ref));
+  --font-size-page-title: calc(1rem * 26 / var(--type-ref));
 
-  --space-1: calc(1rem * 2 / 14);
-  --space-2: calc(1rem * 4 / 14);
-  --space-3: calc(1rem * 6 / 14);
-  --space-4: calc(1rem * 8 / 14);
-  --space-5: calc(1rem * 12 / 14);
-  --space-6: calc(1rem * 16 / 14);
-  --space-7: calc(1rem * 24 / 14);
+  --space-1: calc(1rem * 2 / var(--type-ref));
+  --space-2: calc(1rem * 4 / var(--type-ref));
+  --space-3: calc(1rem * 6 / var(--type-ref));
+  --space-4: calc(1rem * 8 / var(--type-ref));
+  --space-5: calc(1rem * 12 / var(--type-ref));
+  --space-6: calc(1rem * 16 / var(--type-ref));
+  --space-7: calc(1rem * 24 / var(--type-ref));
 
   /* Also inherited by editor UI mounted in a body-level overlay. */
   --ui-font-family: var(--font-family-sans);
@@ -74,10 +76,10 @@
   --disclosure-duration: 350ms;
 
   /* Controls pass this scale to .icon through --icon-size. */
-  --icon-xs: calc(var(--font-size-base) * 10 / 14);
-  --icon-sm: calc(var(--font-size-base) * 12 / 14);
+  --icon-xs: calc(var(--font-size-base) * 10 / var(--type-ref));
+  --icon-sm: calc(var(--font-size-base) * 12 / var(--type-ref));
   --icon-md: var(--font-size-base);
-  --icon-lg: calc(var(--font-size-base) * 16 / 14);
+  --icon-lg: calc(var(--font-size-base) * 16 / var(--type-ref));
 
   /* Surfaces and text */
   --color-bg-canvas: light-dark(var(--light-bg-canvas), var(--dark-bg-canvas));

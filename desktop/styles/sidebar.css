@@ -1003,7 +1003,7 @@
 .sidebar-tools {
   display: flex;
   flex-direction: column;
-  gap: calc(1em / 14);
+  gap: calc(1em / var(--type-ref));
   min-width: 0;
   padding: var(--space-3) var(--sidebar-content-inset);
 }
@@ -1017,7 +1017,7 @@
 .sidebar-list-tools {
   display: flex;
   flex-direction: column;
-  gap: calc(1em / 14);
+  gap: calc(1em / var(--type-ref));
   min-width: 0;
 }
 
