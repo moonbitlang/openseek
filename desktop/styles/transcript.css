@@ -961,6 +961,7 @@
 .citation {
   margin-inline-start: 0.1em;
   font-size: inherit;
+  vertical-align: baseline;
   line-height: 0;
 }
 
