@@ -272,6 +272,7 @@ pub fn endpoints(
           Failed(_) => None
         }
         @engine.search_sessions(
+          manager,
           payload,
           moonx=state.moonx_provider(),
           exclude_chat_root?,

@@ -105,7 +105,7 @@ async test "SSH never forwards OpenAI OAuth tokens and local OpenAI OAuth resolv
     assert_true(ssh_model_credentials(manager).is_empty())
 
     // Local run_config picks live cached model & propagates OPENSEEK_PROVIDER + store path.
-    let workspace = attach_run_workspace(dir)
+    let workspace = attach_run_workspace(manager.workspaces, dir)
     let config = run_config(manager, {
       system_prompt: None,
       images: [],

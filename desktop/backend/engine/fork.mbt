@@ -73,13 +73,13 @@ async fn fork_session_in(
   }
   // The fork's prompt names the MCP servers a conversation's engine is given;
   // the user's file is read before the lifecycle lock, as it always is.
-  let mcp_config = resolved_mcp_config()
+  let mcp_config = resolved_mcp_config(manager.workspaces)
   manager.workspace_lifecycle_lock.acquire()
   defer manager.workspace_lifecycle_lock.release()
   let lease = manager.begin_record_read(payload.session)
   defer manager.end_record_read(payload.session, lease)
   let requested = @pathx.Absolute::parse_resource_path(payload.workspace)
-  guard @workspaces.registered_dir(requested) is Some(workspace) else {
+  guard manager.workspaces.registered_dir(requested) is Some(workspace) else {
     raise EngineError("workspace is not a registered workspace")
   }
   let root = @workspaces.store_root(workspace)
@@ -161,7 +161,7 @@ async fn fork_session_in(
       if notice is Some(text) {
         args.push("--notice=\{text}")
       }
-      if @skill_library.global_library_dir() is Some(skills) {
+      if manager.global_skills_dir() is Some(skills) {
         args.append(["--global-skills-dir", skills])
       }
       args.append(
@@ -219,6 +219,7 @@ async fn fork_session_in(
           },
           record_exists=() => @fs.exists(store.session_file(id)),
           worktrees => on_worktree_changed(workspace_token, worktrees),
+          workspaces=manager.workspaces,
         )
       SharedWorktree =>
         @worktree.add_session_to_worktree(
@@ -275,14 +276,10 @@ test "a new worktree's notice lists what was left behind" {
 ///|
 #cfg(not(platform="windows"))
 async test "fork validates its request before spawning and releases its reader lease" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-desktop-fork-"))
   defer @fs.remove(dir, recursive=true)
   let workspace = dir + "/workspace"
-  @sys.set_env_var("HOME", dir + "/home")
+  let workspaces = @workspaces.Registry(home=Path(dir + "/home"))
   @fs.mkdir(dir + "/home/.openseek", recursive=true)
   @fs.mkdir(workspace + "/.openseek", recursive=true)
   @fs.write_text(
@@ -291,7 +288,7 @@ async test "fork validates its request before spawning and releases its reader l
   )
   // A successful /bin/echo spawn gets as far as the identity check. This
   // distinguishes ordinary project placement from a rejected worktree.
-  let manager = new_engine_manager("/bin/echo")
+  let manager = new_engine_manager("/bin/echo", workspaces~)
   let payload : @protocol.SessionForkPayload = {
     session: "source",
     workspace: @pathx.Path(workspace).resolve().resource_path(),

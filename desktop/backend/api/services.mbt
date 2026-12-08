@@ -12,7 +12,7 @@ pub async fn ApiState::start_services(
   self : ApiState,
   group : @async.TaskGroup,
 ) -> Unit {
-  prepare_workspaces()
+  prepare_workspaces(self.manager)
   self.connectors.attach(group)
   self.openai_auth.attach(group)
   group.spawn_bg(no_wait=true, allow_failure=true, () => {

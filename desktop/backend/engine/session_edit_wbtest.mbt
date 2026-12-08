@@ -1,17 +1,16 @@
 ///|
 async test "edit cleanup requires its durable receipt and an unchanged source" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var(test_home_env_name())
-  defer restore_home_env(previous)
   let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-edit-cleanup-"))
   defer @fs.remove(dir, recursive=true)
   let root = @pathx.Path(dir)
-  set_test_home(root.join("global").to_string())
-  let workspace = @pathx.Path(attach_run_workspace(root))
+  let workspaces = @workspaces.Registry(home=root.join("global"))
+  let workspace = @pathx.Path(attach_run_workspace(workspaces, root))
     .resolve()
     .resource_path()
-  let selected = @session_store.ArchivedStore::for_workspace(workspace)
+  let selected = @session_store.ArchivedStore::for_workspace(
+    workspace,
+    workspaces~,
+  )
   let store = @store.SessionStore(selected.root.to_string())
   let source = @agent_session.Session(SessionId("source"), system_prompt="test")
     .append(User(UserMessage(Content([Text("original")]))))
@@ -22,7 +21,7 @@ async test "edit cleanup requires its durable receipt and an unchanged source" {
     system_prompt="test",
   ).append(User(UserMessage(Content([Text("edited")]), submission_id="edit-1")))
   store.create(replacement)
-  let manager = new_engine_manager("openseek")
+  let manager = new_engine_manager("openseek", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let payload : EditReplacement = {
     session: "source",
@@ -65,18 +64,14 @@ async test "edit cleanup requires its durable receipt and an unchanged source" {
 ///|
 #cfg(not(platform="windows"))
 async test "first-message replacement keeps its source's dirty checkout" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let root = worktree_test_root("openseek-first-edit-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   @fsx.ensure_dir(root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let manager = new_engine_manager("openseek")
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let manager = new_engine_manager("openseek", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let created = @worktree.create(
     manager.worktree_host(),
@@ -136,7 +131,7 @@ async test "first-message replacement keeps its source's dirty checkout" {
     is Deleted,
   )
   assert_false(store.exists(SessionId(lost.session)))
-  guard @worktree.list(repo).worktrees is [before_send] else {
+  guard @worktree.list(repo, workspaces~).worktrees is [before_send] else {
     fail("checkout")
   }
   assert_false(before_send.sessions.contains(lost.session))
@@ -162,7 +157,9 @@ async test "first-message replacement keeps its source's dirty checkout" {
     is Deleted,
   )
   assert_true(@fsx.exists(dirty.to_path()))
-  guard @worktree.list(repo).worktrees is [kept] else { fail("checkout") }
+  guard @worktree.list(repo, workspaces~).worktrees is [kept] else {
+    fail("checkout")
+  }
   assert_true(kept.present)
   assert_false(store.exists(SessionId("original")))
   assert_true(store.exists(SessionId(prepared.session)))
@@ -170,18 +167,17 @@ async test "first-message replacement keeps its source's dirty checkout" {
 
 ///|
 async test "single edit waits for the submitted message before deleting its source" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var(test_home_env_name())
-  defer restore_home_env(previous)
   let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-single-edit-"))
   defer @fs.remove(dir, recursive=true)
   let root = @pathx.Path(dir)
-  set_test_home(root.join("global").to_string())
-  let workspace = @pathx.Path(attach_run_workspace(root))
+  let workspaces = @workspaces.Registry(home=root.join("global"))
+  let workspace = @pathx.Path(attach_run_workspace(workspaces, root))
     .resolve()
     .resource_path()
-  let selected = @session_store.ArchivedStore::for_workspace(workspace)
+  let selected = @session_store.ArchivedStore::for_workspace(
+    workspace,
+    workspaces~,
+  )
   let store = @store.SessionStore(selected.root.to_string())
   let source = @agent_session.Session(SessionId("source"), system_prompt="test")
     .append(User(UserMessage(Content([Text("original")]))))
@@ -195,7 +191,7 @@ async test "single edit waits for the submitted message before deleting its sour
     .to_string(),
     custom_prompt,
   )
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let payload : @protocol.SessionEditPayload = {
     session: "source",
@@ -278,18 +274,17 @@ async test "single edit waits for the submitted message before deleting its sour
 
 ///|
 async test "delete_records rolls back the moved family when post-move edit validation fails" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var(test_home_env_name())
-  defer restore_home_env(previous)
   let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-edit-rollback-"))
   defer @fs.remove(dir, recursive=true)
   let root = @pathx.Path(dir)
-  set_test_home(root.join("global").to_string())
-  let workspace = @pathx.Path(attach_run_workspace(root))
+  let workspaces = @workspaces.Registry(home=root.join("global"))
+  let workspace = @pathx.Path(attach_run_workspace(workspaces, root))
     .resolve()
     .resource_path()
-  let selected = @session_store.ArchivedStore::for_workspace(workspace)
+  let selected = @session_store.ArchivedStore::for_workspace(
+    workspace,
+    workspaces~,
+  )
   let store = @store.SessionStore(selected.root.to_string())
   let source = @agent_session.Session(SessionId("source"), system_prompt="test")
     .append(User(UserMessage(Content([Text("original")]))))
@@ -300,7 +295,7 @@ async test "delete_records rolls back the moved family when post-move edit valid
       User(UserMessage(Content([Text("subrun")]))),
     ),
   )
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let family = manager.claim_session_family_move(
     "source",

@@ -15,7 +15,8 @@ pub async fn session_artifacts_update(
   defer manager.workspace_lifecycle_lock.release()
   let lease = manager.begin_record_op(session)
   defer manager.end_record_op(session, lease)
-  guard @session_store.root_of(session) is Some(root) else {
+  guard @session_store.root_of(session, workspaces=manager.workspaces)
+    is Some(root) else {
     raise EngineError("the current session has no durable record")
   }
   let shared = @fsx.FileLock::acquire(
@@ -24,7 +25,8 @@ pub async fn session_artifacts_update(
   defer shared.release()
   // Another host may have archived the record while we waited. Revalidate
   // before the sidecar lock has a chance to recreate its parent directory.
-  guard @session_store.root_of(session) == Some(root) else {
+  guard @session_store.root_of(session, workspaces=manager.workspaces) ==
+    Some(root) else {
     raise EngineError("the current session has no durable record")
   }
   let directory = root.join("sessions").join(session)

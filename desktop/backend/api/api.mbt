@@ -249,7 +249,7 @@ pub fn endpoints(
     @endpoint.Endpoint::sync(@commands.agent_runs, payload => {
       state.hub.runs(known?=payload.known)
     }),
-    Endpoint(@commands.session_list, _ => @engine.list_sessions()),
+    Endpoint(@commands.session_list, _ => @engine.list_sessions(state.manager)),
     Endpoint(@commands.session_snapshot, payload => {
       let files = state.capture_conversation(payload)
       { html: files.html, json: files.json, }
@@ -260,7 +260,9 @@ pub fn endpoints(
     Endpoint(@commands.session_load_archived, payload => {
       @engine.load_archived_session(state.manager, payload)
     }),
-    Endpoint(@commands.session_list_archived, _ => @engine.archived_sessions()),
+    Endpoint(@commands.session_list_archived, _ => {
+      @engine.archived_sessions(state.manager)
+    }),
     Endpoint(@commands.session_archive, payload => {
       let session = payload.canonical_session()
       // The callback runs inside the rename's cancellation shield. Every
@@ -419,7 +421,7 @@ pub fn endpoints(
       // An unreadable registry travels inside the reply, like an attach
       // refusal: the page then shows why it has no workspaces instead of an
       // empty list it would take for a fresh install.
-      let reply = @engine.list_workspaces() catch {
+      let reply = @engine.list_workspaces(state.manager) catch {
         @workspaces.WorkspaceError(message) => WorkspaceError(message)
         @pathx.UnsupportedResourcePath as error => WorkspaceError("\{error}")
         error => raise error
@@ -433,7 +435,7 @@ pub fn endpoints(
       // A refusal travels inside the reply: the local bridge would flatten
       // a raised error to "op ext:openseek/workspace.add failed".
       let chat_root = Some(@host.chat_workspace_root())
-      @engine.attach_workspace(payload.path, workspaces => {
+      @engine.attach_workspace(state.manager, payload.path, workspaces => {
         state.hub.publish(WorkspaceChanged({ workspaces, chat_root, }))
       }) catch {
         @engine.EngineError(message) => WorkspaceError(message)

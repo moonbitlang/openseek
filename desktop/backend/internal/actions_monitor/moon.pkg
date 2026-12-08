@@ -3,6 +3,7 @@ import {
   "moonbitlang/github_workspace/monitor",
   "openseek_desktop/backend/internal/github",
   "openseek_desktop/backend/internal/session_store",
+  "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/protocol",
   "tonyfettes/xlog",
 }

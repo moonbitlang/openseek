@@ -21,7 +21,7 @@ async fn SessionExport::SessionExport(
     raise EngineError("session id is not safe for export")
   }
   let requested = @pathx.Absolute::parse_resource_path(payload.workspace)
-  guard @workspaces.registered_dir(requested) is Some(workspace) else {
+  guard manager.workspaces.registered_dir(requested) is Some(workspace) else {
     raise EngineError("\{payload.workspace} is not a registered workspace")
   }
   let live = @workspaces.store_root(workspace)

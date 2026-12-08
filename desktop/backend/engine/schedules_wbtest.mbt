@@ -306,28 +306,19 @@ async test "schedule changes the user can correct are refused with a reason" {
 async test "a schedule that cannot start does not hold back the others" {
   let root : @pathx.Path = Path(@fs.tmpdir(prefix="schedules-isolated-"))
   defer @fs.remove(root.to_string(), recursive=true)
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
   // Without a home directory no automatic folder can be named.
-  let previous_home = @sys.get_env_var("HOME")
-  let previous_profile = @sys.get_env_var("USERPROFILE")
-  @sys.unset_env_var("HOME")
-  @sys.unset_env_var("USERPROFILE")
-  defer {
-    if previous_home is Some(value) {
-      @sys.set_env_var("HOME", value)
-    }
-    if previous_profile is Some(value) {
-      @sys.set_env_var("USERPROFILE", value)
-    }
-  }
-  let service = Schedules(new_engine_manager("unused"), Some(root))
+  let service = Schedules(
+    new_engine_manager("unused", workspaces=Registry(home=root)),
+    Some(root),
+  )
   ignore(service.list())
   let automatic = schedule_fixture("automatic", 100000, Every(10))
   let automatic = { ..automatic, spec: { ..automatic.spec, workspace: None, }, }
   let project = schedule_fixture("project", 100000, Every(10))
   service.commit({ entries: [automatic, project], runs: [], })
-  let launches = service.take_due(at=100000)
+  let launches = service.take_due(at=100000, resolve_workspace=entry => {
+    schedule_run_workspace_in(None, entry)
+  })
   assert_eq(launches.length(), 1)
   assert_eq(launches[0].0.id, "project")
   let entries = service.list().entries
@@ -367,12 +358,8 @@ async test "schedule sleep gap skips old ticks and corrupt persistence is never 
 async test "scheduled CLI writes bounded-memory logs and settles an independent run" {
   let root : @pathx.Path = Path(@fs.tmpdir(prefix="schedules-cli-"))
   defer @fs.remove(root.to_string(), recursive=true)
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous_home = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.join("home").to_string())
-  defer restore_home_env(previous_home)
-  let workspace = attach_run_workspace(root)
+  let workspaces = @workspaces.Registry(home=root.join("home"))
+  let workspace = attach_run_workspace(workspaces, root)
   let engine = root.join("bin/engine.sh")
   let repository = root.join("repository")
   assert_eq(
@@ -387,6 +374,8 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
       "user.name=Test",
       "-c",
       "user.email=test@example.test",
+      "-c",
+      "commit.gpgsign=false",
       "commit",
       "--quiet",
       "--allow-empty",
@@ -438,6 +427,7 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
   let manager = new_engine_manager(
     engine.to_string(),
     runtime_dir=runtime,
+    workspaces~,
     moonbit=source,
   )
   configure_custom_provider(manager)
@@ -509,7 +499,7 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
   )
   assert_true(@fsx.is_dir(folder.to_path()))
   assert_false(@gitx.is_linked_worktree(folder))
-  assert_true(@workspaces.registered_dir(folder) is Some(_))
+  assert_true(workspaces.registered_dir(folder) is Some(_))
   assert_true(@fsx.read_text(Path(first.1.log_path)).contains("stderr marker"))
   @fsx.write_text(folder.to_path().join("progress.txt"), "keep this progress")
   ignore(service.action({ id: automatic.id, action: Run, }))
@@ -528,12 +518,8 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
 async test "scheduled run Stop and timeout reap CLI processes" {
   let root : @pathx.Path = Path(@fs.tmpdir(prefix="schedules-cancel-"))
   defer @fs.remove(root.to_string(), recursive=true)
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous_home = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.join("home").to_string())
-  defer restore_home_env(previous_home)
-  let workspace = attach_run_workspace(root)
+  let workspaces = @workspaces.Registry(home=root.join("home"))
+  let workspace = attach_run_workspace(workspaces, root)
   let engine = root.join("bin/engine.sh")
   let runtime = root.join("runtime")
   prepare_fake_moonbit_seed(
@@ -550,7 +536,11 @@ async test "scheduled run Stop and timeout reap CLI processes" {
     create_mode=CreateOrTruncate,
   )
   assert_eq(@process.run("chmod", ["+x", engine.to_string()]).exit_code, 0)
-  let manager = new_engine_manager(engine.to_string(), runtime_dir=runtime)
+  let manager = new_engine_manager(
+    engine.to_string(),
+    runtime_dir=runtime,
+    workspaces~,
+  )
   configure_custom_provider(manager)
   let service = Schedules(manager, Some(runtime))
   ignore(service.list())

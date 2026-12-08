@@ -3,6 +3,7 @@ package "openseek_desktop/backend/internal/actions_monitor"
 
 import {
   "moonbitlang/github_workspace/monitor",
+  "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/protocol",
 }
 
@@ -12,7 +13,7 @@ import {
 
 // Types and methods
 type ActionsMonitor
-pub fn ActionsMonitor::ActionsMonitor() -> Self
+pub fn ActionsMonitor::ActionsMonitor(workspaces? : @workspaces.Registry) -> Self
 pub fn ActionsMonitor::set_artifacts(Self, session~ : String, artifacts~ : @protocol.SessionArtifacts) -> Unit
 pub async fn ActionsMonitor::start(Self, notify~ : async (Notice) -> Unit) -> Unit
 pub fn ActionsMonitor::stop_session(Self, session~ : String) -> Unit

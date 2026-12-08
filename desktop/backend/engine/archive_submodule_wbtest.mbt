@@ -5,13 +5,9 @@
 ///|
 #cfg(not(platform="windows"))
 async test "archive deletes a submodule checkout that git worktree remove refuses" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-sub-archive-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   @fsx.ensure_dir(root.join("global").to_path())
   let dep = root.join("dep")
   prepare_git_repo(dep)
@@ -35,8 +31,8 @@ async test "archive deletes a submodule checkout that git worktree remove refuse
       "commit", "-q", "-am", "add submodule",
     ]),
   )
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let manager = new_engine_manager("openseek")
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let manager = new_engine_manager("openseek", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   // A dirty checkout still confirms first, and the confirmed force retry
   // must delete the checkout even though plain `git worktree remove`
@@ -91,7 +87,7 @@ async test "archive deletes a submodule checkout that git worktree remove refuse
   assert_false(@fsx.exists(clean_checkout.to_path()))
   // Recovery references and placements survive, and git's worktree bookkeeping is
   // pruned rather than left stale.
-  guard @worktree.list(repo).worktrees is [first, second] else {
+  guard @worktree.list(repo, workspaces~).worktrees is [first, second] else {
     fail("both worktree placements must survive archive")
   }
   assert_eq(first.branch, None)
@@ -110,18 +106,14 @@ async test "archive deletes a submodule checkout that git worktree remove refuse
 ///|
 #cfg(not(platform="windows"))
 async test "worktree deletion refuses a replaced checkout" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-replaced-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   @fsx.ensure_dir(root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let manager = new_engine_manager("openseek")
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let manager = new_engine_manager("openseek", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   ignore(
     @worktree.create(
@@ -170,5 +162,5 @@ async test "worktree deletion refuses a replaced checkout" {
   assert_true(archive_detail != "no error")
   // The unrelated repository survives untouched, registry entry and all.
   assert_true(@fsx.is_dir(target.join(".git").to_path()))
-  assert_eq(@worktree.list(repo).worktrees.length(), 1)
+  assert_eq(@worktree.list(repo, workspaces~).worktrees.length(), 1)
 }

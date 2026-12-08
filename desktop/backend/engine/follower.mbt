@@ -1013,22 +1013,18 @@ async test "abrupt EOF leaves a failed drain for a later caller to retry" {
 ///|
 #cfg(not(platform="windows"))
 async test "workspace detach drains an orphaned pending follower before commit" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let dir = @fs.tmpdir(prefix="openseek-detach-orphan-follower-")
   defer @fs.remove(dir, recursive=true)
   let global_root : @pathx.Absolute = @pathx.Path(dir + "/global").resolve()
   let workspace : @pathx.Absolute = @pathx.Path(dir + "/workspace").resolve()
+  let workspaces = @workspaces.Registry(home=global_root.to_path())
   let root = @workspaces.store_root(workspace)
   let engine_path = dir + "/engine.sh"
   let session = "s-detach-orphan"
-  @sys.set_env_var("HOME", global_root.to_string())
-  defer restore_home_env(previous)
   @fsx.ensure_dir(workspace.to_path())
-  ignore(attach_workspace(workspace.to_string(), _ => ()))
+  let manager = new_engine_manager(engine_path, workspaces~)
+  ignore(attach_workspace(manager, workspace.to_string(), _ => ()))
   write_session_record(root, session, [])
-  let manager = new_engine_manager(engine_path)
   let sessions : Map[String, SessionSlot] = Map([])
   manager.pump = Serving(sessions~)
   let emitted : Array[EngineEvent] = []

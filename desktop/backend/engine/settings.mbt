@@ -290,8 +290,8 @@ async fn EngineManager::settings_snapshot(
 }
 
 ///|
-fn custom_prompt_path() -> @pathx.Path raise {
-  guard @workspaces.global_store_root() is Some(root) else {
+fn custom_prompt_path(workspaces : @workspaces.Registry) -> @pathx.Path raise {
+  guard workspaces.global_store_root() is Some(root) else {
     raise EngineError(
       "cannot resolve the host user directory for prompt settings",
     )
@@ -300,8 +300,8 @@ fn custom_prompt_path() -> @pathx.Path raise {
 }
 
 ///|
-async fn load_custom_prompt() -> String {
-  @fsx.read_text_if_exists(custom_prompt_path()).unwrap_or("")
+async fn load_custom_prompt(workspaces : @workspaces.Registry) -> String {
+  @fsx.read_text_if_exists(custom_prompt_path(workspaces)).unwrap_or("")
 }
 
 ///|
@@ -314,7 +314,7 @@ pub async fn settings_status(
   settings_status_payload(
     load_engine_settings(manager.runtime_dir),
     manager.settings_revision,
-    custom_prompt=load_custom_prompt(),
+    custom_prompt=load_custom_prompt(manager.workspaces),
     account_session=manager.account_session,
     openai_oauth_signed_in=is_openai_oauth_signed_in(manager.runtime_dir),
   )
@@ -332,7 +332,7 @@ pub async fn settings_status_changed(
   settings_status_payload(
     load_engine_settings(manager.runtime_dir),
     manager.settings_revision,
-    custom_prompt=load_custom_prompt(),
+    custom_prompt=load_custom_prompt(manager.workspaces),
     account_session=manager.account_session,
     openai_oauth_signed_in=is_openai_oauth_signed_in(manager.runtime_dir),
   )
@@ -375,7 +375,7 @@ pub async fn update_settings(
   // failed read that suppresses its revision and broadcast.
   let text = match custom_prompt {
     Some(text) => text
-    None => load_custom_prompt()
+    None => load_custom_prompt(manager.workspaces)
   }
   let raw = current.raw
   if prompt_source is Some(value) {
@@ -449,7 +449,7 @@ pub async fn update_settings(
   raw.remove("wsl")
   raw["version"] = Json(EngineSettingsVersion.to_double())
   if custom_prompt is Some(_) {
-    let path = custom_prompt_path()
+    let path = custom_prompt_path(manager.workspaces)
     @fsx.ensure_dir(path.dirname())
     @openseek/atomic_file.write_text_atomic(path.to_string(), text)
   } else {
@@ -728,16 +728,8 @@ async fn with_settings_dir(
   defer (if previous_key is Some(value) { @sys.set_env_var("DEEPSEEK", value) })
   let dir : @pathx.Path = Path(@fs.tmpdir(prefix="openseek-settings-"))
   defer (@fs.remove(dir.to_string(), recursive=true) catch { _ => () })
-  let previous_home = @sys.get_env_var("HOME")
-  let previous_profile = @sys.get_env_var("USERPROFILE")
-  @sys.set_env_var("HOME", dir.to_string())
-  @sys.set_env_var("USERPROFILE", dir.to_string())
-  defer restore_home_env(previous_home)
-  defer (match previous_profile {
-    Some(value) => @sys.set_env_var("USERPROFILE", value)
-    None => @sys.unset_env_var("USERPROFILE")
-  })
-  body(dir, new_engine_manager("openseek", runtime_dir=dir))
+  let workspaces = @workspaces.Registry(home=dir)
+  body(dir, new_engine_manager("openseek", runtime_dir=dir, workspaces~))
 }
 
 ///|
@@ -750,14 +742,18 @@ async test "host prompt settings preserve literal text and publish only committe
       committed.push(status.revision)
     })
     assert_eq(saved.custom_prompt, custom)
-    assert_eq(@fsx.read_text(custom_prompt_path()), custom)
+    assert_eq(@fsx.read_text(custom_prompt_path(manager.workspaces)), custom)
     assert_false(@fsx.exists(settings_file(dir)))
     for source in ["custom", "builtin_moonbit_guide", "custom"] {
       let selected = update_settings(manager, empty, prompt_source=source)
       assert_eq(selected.prompt_source, source)
       assert_eq(selected.custom_prompt, custom)
     }
-    let another = new_engine_manager("openseek", runtime_dir=dir)
+    let another = new_engine_manager(
+      "openseek",
+      runtime_dir=dir,
+      workspaces=manager.workspaces,
+    )
     assert_eq(settings_status(another).custom_prompt, custom)
     assert_eq(settings_status(another).prompt_source, "custom")
     assert_eq(
@@ -780,9 +776,9 @@ async test "host prompt settings preserve literal text and publish only committe
     }
     assert_true(rejected)
     assert_eq(manager.settings_revision, revision)
-    assert_eq(@fsx.read_text(custom_prompt_path()), "")
-    @fs.remove(custom_prompt_path().to_string())
-    @fs.mkdir(custom_prompt_path().to_string())
+    assert_eq(@fsx.read_text(custom_prompt_path(manager.workspaces)), "")
+    @fs.remove(custom_prompt_path(manager.workspaces).to_string())
+    @fs.mkdir(custom_prompt_path(manager.workspaces).to_string())
     let failed = try {
       ignore(
         update_settings(
@@ -1135,13 +1131,8 @@ async test "run config resolves the endpoint from the stored provider" {
   with_settings_dir((dir, manager) => {
     // A run needs a workspace before it can resolve anything else. This test
     // is about the endpoint the stored provider yields, so any attached
-    // directory serves; HOME locates the registry. Save and restore inside
-    // the body: the fixture holds the ambient-environment lock, so this is the
-    // only scope where the variable is ours.
-    let previous_home = @sys.get_env_var(test_home_env_name())
-    defer restore_home_env(previous_home)
-    set_test_home(dir.join("global").to_string())
-    let workspace = attach_run_workspace(dir)
+    // directory serves.
+    let workspace = attach_run_workspace(manager.workspaces, dir)
     let _ = update_settings(manager, {
       provider: Some("deepseek"),
       providers: Some({
@@ -1287,11 +1278,14 @@ async test "the GLM env fallback reads as a usable key" {
 
 ///|
 async test "MoonBit 365 proxy resolves account session and rejects manual keys" {
-  with_settings_dir((dir, _unused) => {
+  with_settings_dir((dir, base_manager) => {
     let session : Ref[ProxyAccount?] = Ref(None)
-    let manager = new_engine_manager("openseek", runtime_dir=dir, account_session=() => {
-      session.val
-    })
+    let manager = new_engine_manager(
+      "openseek",
+      runtime_dir=dir,
+      workspaces=base_manager.workspaces,
+      account_session=() => session.val,
+    )
     let signed_out = update_settings(manager, {
       provider: Some("moonbit365"),
       providers: None,
@@ -1355,10 +1349,7 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
       endpoint.web_search_url,
       Some("https://moonbit365.com/v1/deepseek/tools/search"),
     )
-    let previous_home = @sys.get_env_var(test_home_env_name())
-    defer restore_home_env(previous_home)
-    set_test_home(dir.join("global").to_string())
-    let workspace = attach_run_workspace(dir)
+    let workspace = attach_run_workspace(manager.workspaces, dir)
     let flash_run = run_config(manager, {
       system_prompt: None,
       images: [],

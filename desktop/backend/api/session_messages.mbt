@@ -66,7 +66,7 @@ fn ApiState::session_tools(self : ApiState) -> Array[@mcp.Tool] {
       },
       call: call => {
         let page : @session_catalog.ListPage = @json.from_json(call.arguments)
-        [Text(page.page(@engine.list_sessions()).stringify())]
+        [Text(page.page(@engine.list_sessions(self.manager)).stringify())]
       },
     },
     {

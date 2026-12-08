@@ -351,7 +351,7 @@ async fn serve_config(
   // directories a run may work in.
   let hinted : @pathx.Absolute? = if workspace is Some(path) {
     let absolute = @pathx.Absolute::parse_resource_path(path)
-    match @workspaces.registered_dir(absolute) {
+    match manager.workspaces.registered_dir(absolute) {
       Some(dir) => Some(dir)
       None => raise EngineError("\{path} is not a registered workspace")
     }
@@ -365,7 +365,8 @@ async fn serve_config(
   // rather than have the host invent a directory.
   let dir = if hinted is Some(dir) {
     dir
-  } else if @session_store.workspace_of(session) is Some(dir) {
+  } else if @session_store.workspace_of(session, workspaces=manager.workspaces)
+    is Some(dir) {
     dir
   } else {
     raise EngineError(
@@ -651,15 +652,13 @@ async test "run config ignores OPENSEEK_API_URL in favor of the settings" {
   } else {
     @sys.unset_env_var("OPENSEEK_API_URL")
   })
-  let previous_home = @sys.get_env_var(test_home_env_name())
-  defer restore_home_env(previous_home)
   // A run needs a workspace before the endpoint matters; attach one so this
   // test fails only for the reason it is named after.
   let root : @pathx.Path = Path(@fs.tmpdir(prefix="openseek-config-endpoint-"))
   defer @fs.remove(root.to_string(), recursive=true)
-  set_test_home(root.join("home").to_string())
-  let workspace = attach_run_workspace(root)
-  let manager = new_engine_manager("openseek", runtime_dir=root)
+  let workspaces = @workspaces.Registry(home=root.join("home"))
+  let workspace = attach_run_workspace(workspaces, root)
+  let manager = new_engine_manager("openseek", runtime_dir=root, workspaces~)
   // The BYOK configuration: the official provider with its key.
   let _ = update_settings(manager, {
     provider: Some("deepseek"),
@@ -735,7 +734,6 @@ async test "run config rejects a blank session" {
 async test "host chooses durable placement from workspace state" {
   ambient_env_test_lock.acquire()
   defer ambient_env_test_lock.release()
-  let previous_home = @sys.get_env_var(test_home_env_name())
   // BYOK: the default provider needs a key. Set one here so placement — not
   // endpoint resolution — is what this test can fail for, regardless of the
   // ambient environment.
@@ -754,12 +752,7 @@ async test "host chooses durable placement from workspace state" {
   let global_root = home + "/.openseek"
   let workspace = dir + "/workspace"
   let workspace_resource = @pathx.Path(workspace).resolve().resource_path()
-  set_test_home(home)
-  defer (if previous_home is Some(value) {
-    @sys.set_env_var(test_home_env_name(), value)
-  } else {
-    @sys.unset_env_var(test_home_env_name())
-  })
+  let workspaces = @workspaces.Registry(home=Path(home))
   @fsx.ensure_dir(Path(global_root))
   @fsx.ensure_dir(Path(workspace + "/.openseek/sessions/s-workspace"))
   @fs.write_text(
@@ -767,7 +760,7 @@ async test "host chooses durable placement from workspace state" {
     ({ "workspaces": [workspace] } : Json).stringify(),
     create_mode=CreateOrTruncate,
   )
-  let manager = new_engine_manager("openseek")
+  let manager = new_engine_manager("openseek", workspaces~)
   let config = run_config(manager, {
     system_prompt: None,
     images: [],
