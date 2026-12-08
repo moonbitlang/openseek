@@ -17,6 +17,7 @@
   line-height: var(--editor-line-height, 21px);
   tab-size: 4;
 }
+
 .editor-diff-row {
   --diff-row-tint: transparent;
   display: grid;
@@ -24,18 +25,22 @@
   grid-column: 1 / -1;
   min-height: 1lh;
 }
+
 .editor-diff-row.added {
   --diff-row-tint: var(--vscode-diffEditor-insertedLineBackground, #9ccc2c33);
 }
+
 .editor-diff-row.removed {
   --diff-row-tint: var(--vscode-diffEditor-removedLineBackground, #ff000033);
 }
+
 .editor-diff-row,
 .editor-diff-gutter {
   /* Compose translucent change colors over an opaque surface so horizontally
      scrolled code never shows through the pinned numbers and signs. */
   background: linear-gradient(var(--diff-row-tint), var(--diff-row-tint)), var(--vscode-editor-background);
 }
+
 .editor-diff-gutter {
   display: grid;
   grid-template-columns: subgrid;
@@ -47,22 +52,25 @@
   user-select: none;
   white-space: pre;
 }
+
 .editor-diff-number {
   min-width: 3ch;
   text-align: right;
-  font-variant-numeric: tabular-nums;
   color: var(--vscode-editorLineNumber-foreground);
 }
+
 .editor-diff-sign {
   min-width: 1ch;
   text-align: center;
 }
+
 .editor-diff-source {
   padding-right: 12px;
   font: inherit;
   white-space: pre;
   overflow-wrap: normal;
 }
+
 .editor-diff-row.gap .editor-diff-source {
   color: var(--vscode-editorLineNumber-foreground);
   user-select: none;

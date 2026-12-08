@@ -349,7 +349,6 @@
 .search-result-line {
   padding-right: var(--space-4);
   color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 

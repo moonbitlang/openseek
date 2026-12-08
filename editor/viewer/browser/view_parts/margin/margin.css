@@ -31,7 +31,6 @@
    sized inline (left/width) by `LineNumbersOverlay`. */
 .margin-view-overlays .line-numbers {
   bottom: 0;
-  font-variant-numeric: tabular-nums;
   position: absolute;
   text-align: right;
   display: inline-block;
@@ -39,8 +38,7 @@
   box-sizing: border-box;
   cursor: default;
   color: var(--vscode-editorLineNumber-foreground);
-  font: var(--editor-font-size) / var(--editor-line-height)
-    var(--editor-font-family);
+  font: var(--editor-font-size) / var(--editor-line-height) var(--editor-font-family);
   user-select: none;
 }
 

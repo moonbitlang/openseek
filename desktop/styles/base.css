@@ -129,7 +129,6 @@ textarea {
   background: var(--color-bg-subtle);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
   line-height: calc(18 / 12);
   text-align: center;
 }

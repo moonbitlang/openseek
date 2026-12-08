@@ -429,7 +429,6 @@
   gap: var(--space-4);
   margin-top: var(--space-2);
   font-weight: var(--font-weight-emphasis);
-  font-variant-numeric: tabular-nums;
 }
 
 .github-additions,

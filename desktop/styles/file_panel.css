@@ -949,7 +949,6 @@
   justify-content: center;
   min-width: 38px;
   font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
 }
 
 .office-viewer-zoom-value:disabled {
@@ -1013,7 +1012,6 @@
 .breadcrumb-picker-count {
   margin-left: auto;
   color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .breadcrumb-picker-loading {
