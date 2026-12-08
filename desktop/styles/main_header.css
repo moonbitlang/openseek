@@ -112,10 +112,9 @@ main {
 
 .topbar-title {
   margin: 0;
-  margin-inline-end: auto;
+  flex: 1 1 0;
   font-weight: inherit;
   min-width: 0;
-  max-width: 52%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -128,8 +127,8 @@ main {
   display: inline-flex;
   align-items: center;
   gap: calc(var(--font-size-base) * 5 / 14);
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 28%;
   white-space: nowrap;
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
@@ -218,8 +217,6 @@ main > .conversation-load-state {
 
 /* The main pane can be narrow even in a wide window with the editor open.
    Keep SSH recovery controls reachable before secondary header metadata. */
-.topbar:has(.ssh-context) .topbar-title { flex: 1 1 0; }
-
 @container main-pane (max-width: 700px) {
   .topbar:has(.ssh-context) .topbar-workspace,
   .topbar:has(.ssh-context) .pill,

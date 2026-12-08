@@ -58,9 +58,6 @@
     transform: translateX(-100%);
   }
 
-  .topbar-title {
-    max-width: 38%;
-  }
   .topbar-workspace,
   .topbar .pill {
     display: none;
