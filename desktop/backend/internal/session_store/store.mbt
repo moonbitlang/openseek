@@ -53,9 +53,11 @@ pub fn deleting_root(root : @pathx.Absolute) -> @pathx.Absolute {
 /// Correlation and stale-client defenses must search all of them: request
 /// hints are optional and cannot be trusted to identify where an existing
 /// record lives.
-pub async fn known_roots() -> Array[@pathx.Absolute] {
+pub async fn known_roots(
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> Array[@pathx.Absolute] {
   [
-    for path in @workspaces.registered() => @workspaces.store_root(path)
+    for path in workspaces.registered() => @workspaces.store_root(path)
   ]
 }
 
@@ -93,9 +95,12 @@ async fn record_present(record : @pathx.Absolute) -> Bool {
 /// `None` when no attached workspace holds the record; raises when a store
 /// could not be inspected, since the stores after it cannot settle whether
 /// the unreadable one holds the record.
-pub async fn workspace_of(session : String) -> @pathx.Absolute? {
+pub async fn workspace_of(
+  session : String,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> @pathx.Absolute? {
   guard safe_session_id(session) else { return None }
-  for workspace in @workspaces.registered() {
+  for workspace in workspaces.registered() {
     let record = @workspaces.store_root(workspace)
       .join("sessions")
       .join(session)
@@ -111,8 +116,11 @@ pub async fn workspace_of(session : String) -> @pathx.Absolute? {
 /// store of the registered workspace that claims it. `None` when no attached
 /// workspace holds the record — the client must name the workspace, or attach
 /// it, rather than have the host guess a store.
-pub async fn root_of(session : String) -> @pathx.Absolute? {
-  workspace_of(session).map(@workspaces.store_root)
+pub async fn root_of(
+  session : String,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> @pathx.Absolute? {
+  workspace_of(session, workspaces~).map(@workspaces.store_root)
 }
 
 ///|
@@ -128,9 +136,12 @@ pub struct ArchivedStore {
 }
 
 ///|
-pub async fn ArchivedStore::for_workspace(workspace : String) -> ArchivedStore {
+pub async fn ArchivedStore::for_workspace(
+  workspace : String,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> ArchivedStore {
   let path = @pathx.Absolute::parse_resource_path(workspace)
-  guard @workspaces.registered_dir(path) is Some(registered) else {
+  guard workspaces.registered_dir(path) is Some(registered) else {
     raise StoreError("\{workspace} is not a registered workspace")
   }
   {
@@ -143,9 +154,12 @@ pub async fn ArchivedStore::for_workspace(workspace : String) -> ArchivedStore {
 ///|
 /// The store root whose archived `sessions/<id>` holds this conversation's
 /// durable record.
-pub async fn archived_root_of(session : String) -> @pathx.Absolute? {
+pub async fn archived_root_of(
+  session : String,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> @pathx.Absolute? {
   guard !session.is_empty() else { return None }
-  for root in known_roots() {
+  for root in known_roots(workspaces~) {
     if record_present(archived_root(root).join("sessions").join(session)) {
       return Some(root)
     }
@@ -159,9 +173,12 @@ pub async fn archived_root_of(session : String) -> @pathx.Absolute? {
 /// record where it actually lives: a stale client can name a conversation long
 /// after its workspace detached, and the session id alone says nothing about
 /// which store owns it.
-pub async fn live_root_of(session : String) -> @pathx.Absolute? {
+pub async fn live_root_of(
+  session : String,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> @pathx.Absolute? {
   guard !session.is_empty() else { return None }
-  for root in known_roots() {
+  for root in known_roots(workspaces~) {
     if record_present(root.join("sessions").join(session)) {
       return Some(root)
     }
@@ -170,8 +187,11 @@ pub async fn live_root_of(session : String) -> @pathx.Absolute? {
 }
 
 ///|
-pub async fn ensure_not_archived(session : String) -> Unit {
-  if archived_root_of(session) is Some(_) {
+pub async fn ensure_not_archived(
+  session : String,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> Unit {
+  if archived_root_of(session, workspaces~) is Some(_) {
     raise StoreError("session is archived; unarchive it first")
   }
 }

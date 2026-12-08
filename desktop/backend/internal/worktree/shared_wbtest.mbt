@@ -90,8 +90,11 @@ async test "a record with a member's id in another project holds nothing" {
     // conversation that happens to carry the same id.
     let elsewhere = repo.join("../elsewhere").normalize()
     @fsx.ensure_dir(shared_fixture_record(elsewhere, "second").to_path())
-    ignore(@workspaces.add(elsewhere.to_string(), _ => ()))
-    assert_true(@session_store.workspace_of("second") is Some(_))
+    ignore(host.workspaces.add(elsewhere.to_string(), _ => ()))
+    assert_true(
+      @session_store.workspace_of("second", workspaces=host.workspaces)
+      is Some(_),
+    )
     assert_eq(first.archive_checkout(host, false), None)
     assert_false(@fsx.exists(checkout.to_path()))
   })
@@ -191,7 +194,7 @@ async test "a bound conversation holds a checkout only once it starts" {
     @fsx.ensure_dir(shared_fixture_record(repo, "first").to_path())
     // A slot in the running pump is a start in flight: its record is about
     // to exist, and its engine's cwd is this directory.
-    let starting = test_host(live=["unstarted"])
+    let starting = test_host(host.workspaces, live=["unstarted"])
     assert_eq(first.archive_checkout(starting, false), None)
     assert_true(@fsx.is_dir(checkout.to_path()))
     // Bound but neither started nor starting, it pins nothing.
@@ -231,7 +234,11 @@ async test "removing a shared worktree drains every bound conversation" {
     let created = create(host, repo, WorktreeOwner::openseek("first"), _ => ())
     bind_shared_fixture(repo, created.name, ["first", "second"])
     let drained : Array[String] = []
-    ignore(remove(test_host(drained~), repo, created.name, false, _ => ()))
+    ignore(
+      remove(test_host(host.workspaces, drained~), repo, created.name, false, _ => {
+        ()
+      }),
+    )
     assert_eq(drained, ["first", "second"])
     assert_false(@fsx.exists(worktree_dir(repo, created.name).to_path()))
     assert_eq(read_worktrees_unlocked(repo).length(), 0)

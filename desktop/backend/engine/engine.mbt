@@ -921,6 +921,7 @@ pub fn EngineManager::worktree_host(
   self : EngineManager,
 ) -> @worktree.WorktreeHost {
   {
+    workspaces: Registry(),
     lifecycle_lock: self.workspace_lifecycle_lock,
     session_is_live: session => {
       self.pump is Serving(sessions~) && sessions.get(session) is Some(_)
