@@ -104,7 +104,6 @@ fn ViewerServices::markdown_services(
   options : MarkdownViewerOptions,
 ) -> @markdown_viewer.MarkdownViewerServices {
   MarkdownViewerServices(
-    diago_renderer=self.inner.diago_renderer(),
     localization=self.code_services().localization(),
     languages=self.languages(),
     markers=Decorations(self.marker_decorations()),

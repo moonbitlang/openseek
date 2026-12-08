@@ -56,7 +56,6 @@ fn MarkdownSemanticDomLifetime::dispose(
 /// root Viewer; this value owns only presentation DOM, the retained same-parse
 /// projection, and listeners whose lifetime is one model attachment.
 struct MarkdownDocumentView {
-  diago_renderer : @diago.DiagoRenderer
   localization : @localization.Localization
   root : @rdom.Element
   viewport : @rdom.Element
@@ -89,7 +88,6 @@ fn markdown_document_root_class(show_unused : Bool) -> String {
 
 ///|
 pub fn MarkdownDocumentView::MarkdownDocumentView(
-  diago_renderer~ : @diago.DiagoRenderer,
   localization~ : @localization.Localization = Localization(),
   source : String,
   source_model_version : Int32,
@@ -140,11 +138,10 @@ pub fn MarkdownDocumentView::MarkdownDocumentView(
   root.append_child(overlay_mount.as_node())
   let (rendered, diagram_viewports) = render_markdown_document_presentation(
     source, language_id, base_uri, resource_kind, theme, article, on_size_changed,
-    localization, diago_renderer,
+    localization,
   )
   let view : MarkdownDocumentView = {
     localization,
-    diago_renderer,
     root,
     viewport,
     article,
@@ -234,7 +231,6 @@ fn render_markdown_document_presentation(
   article : @rdom.Element,
   on_size_changed : () -> Unit,
   localization : @localization.Localization,
-  diago_renderer : @diago.DiagoRenderer,
 ) -> (@browser_markdown.RenderedMarkdown, @diagram_viewport.DiagramViewports) {
   let mut diagram_viewports_slot : @diagram_viewport.DiagramViewports? = None
   let on_rendered_size_changed = () => {
@@ -246,7 +242,6 @@ fn render_markdown_document_presentation(
   }
   let rendered = render_markdown_document(
     source, language_id, base_uri, resource_kind, theme, article, on_rendered_size_changed,
-    diago_renderer,
   )
   let diagram_viewports = @diagram_viewport.DiagramViewports(
     article,
@@ -266,7 +261,6 @@ fn render_markdown_document(
   theme : String,
   article : @rdom.Element,
   on_size_changed : () -> Unit,
-  diago_renderer : @diago.DiagoRenderer,
 ) -> @browser_markdown.RenderedMarkdown {
   // Keep sanitized links as native anchors. Desktop captures ordinary clicks
   // and routes them to its dock, while Chromium retains modified and middle
@@ -274,7 +268,6 @@ fn render_markdown_document(
   @browser_markdown.render_markdown(
     source,
     options=MarkdownRenderOptions(
-      diago_renderer~,
       language_id~,
       base_uri~,
       code_block_renderer=(code_block, active_language_id) => {
@@ -537,7 +530,6 @@ pub fn MarkdownDocumentView::replace_source(
     self.article,
     self.on_size_changed,
     self.localization,
-    self.diago_renderer,
   )
   self.rendered = rendered
   self.diagram_viewports = diagram_viewports

@@ -1,8 +1,0 @@
-import {
-  "moonbit-community/diago/fonts/canvas" @diago_canvas,
-  "moonbit-community/diago/svg_compile" @diago_svg,
-  "moonbit-community/rabbita/js",
-  "moonbit-community/rabbita/dom" @rdom,
-}
-
-supported_targets = "js"

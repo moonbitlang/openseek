@@ -9,7 +9,6 @@ import {
   "moonbitlang/editor/internal/viewer/contrib/hover",
   "moonbitlang/editor/internal/viewer/ui/scrollbar",
   "moonbitlang/editor/language",
-  "moonbitlang/editor/viewer/browser/diago",
   "moonbitlang/editor/viewer/common/localization",
   "moonbitlang/editor/viewer/common/markers",
   "moonbitlang/editor/viewer/common/model",
@@ -63,7 +62,7 @@ pub struct ContentHoverWidget {
   mut rendered_hover : RenderedContentHover?
   // private fields
 }
-pub fn ContentHoverWidget::ContentHoverWidget(diago_renderer~ : @diago.DiagoRenderer, localization? : @localization.Localization, ContentHoverWidgetHost) -> Self
+pub fn ContentHoverWidget::ContentHoverWidget(localization? : @localization.Localization, ContentHoverWidgetHost) -> Self
 pub fn ContentHoverWidget::content_widget_handle(Self) -> @view.ContentWidgetHandle
 pub fn ContentHoverWidget::dispose(Self) -> Unit
 pub fn ContentHoverWidget::go_to_bottom(Self) -> Unit
@@ -107,7 +106,7 @@ pub(all) enum EditorEvent {
 }
 
 type MarkdownDocumentHoverBridge
-pub fn MarkdownDocumentHoverBridge::MarkdownDocumentHoverBridge(diago_renderer~ : @diago.DiagoRenderer, @markdown_document.MarkdownDocumentView, @model.TextModel, @hover.ContentHoverComputer, @markers.MarkerDecorationsHandle, Int32, () -> Bool, (async () -> Unit noraise) -> Unit) -> Self
+pub fn MarkdownDocumentHoverBridge::MarkdownDocumentHoverBridge(@markdown_document.MarkdownDocumentView, @model.TextModel, @hover.ContentHoverComputer, @markers.MarkerDecorationsHandle, Int32, () -> Bool, (async () -> Unit noraise) -> Unit) -> Self
 pub fn MarkdownDocumentHoverBridge::activate(Self) -> Unit
 pub fn MarkdownDocumentHoverBridge::after_projection_replaced(Self) -> Unit
 pub fn MarkdownDocumentHoverBridge::before_projection_replaced(Self) -> Unit

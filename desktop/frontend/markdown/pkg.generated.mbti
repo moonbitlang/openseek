@@ -5,15 +5,12 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
-  "moonbitlang/editor/viewer/browser/diago",
   "moonbitlang/openseek/workspace_file_ref",
   "openseek_desktop/frontend/i18n",
 }
 
 // Values
 pub fn copy_button(locale? : @i18n.Locale, String, class~ : String, title~ : String, label~ : String) -> @html.Html
-
-pub let diago_renderer : @diago.DiagoRenderer
 
 pub fn linkified_text_nodes(String) -> Array[@html.Html]
 

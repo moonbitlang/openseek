@@ -136,7 +136,6 @@ fn CodeEditorWidget::ensure_content_hover_widget(
       }
       guard self.current_code_view() is Some(view) else { return None }
       let widget = @hover_browser.ContentHoverWidget(
-        diago_renderer=self.services.diago_renderer,
         localization=self.services.localization,
         {
           // Monaco's `ContentHoverWidget` retains the editor and measures its

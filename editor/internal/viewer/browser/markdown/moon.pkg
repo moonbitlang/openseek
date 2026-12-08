@@ -1,5 +1,6 @@
 import {
-  "moonbitlang/editor/viewer/browser/diago",
+  "moonbit-community/diago/fonts/canvas" @diago_canvas,
+  "moonbit-community/diago/svg_compile" @diago_svg,
   "moonbit-community/graphviz/layout/text" @graphviz_text,
   "moonbit-community/graphviz/text/canvas" @graphviz_canvas,
   "moonbit-community/uml/api" @uml,

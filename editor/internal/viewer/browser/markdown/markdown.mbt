@@ -9,7 +9,6 @@ pub(all) enum MermaidTheme {
 ///|
 /// Browser policy and callbacks for one synchronous Markdown render.
 pub(all) struct MarkdownRenderOptions {
-  diago_renderer : @diago.DiagoRenderer
   language_id : String?
   base_uri : @base_common.Uri?
   action_handler : ((String) -> Unit)?
@@ -26,7 +25,6 @@ pub(all) struct MarkdownRenderOptions {
 /// runs during synchronous Markdown conversion; image loads and successful
 /// Mermaid commits may invoke the size callback later.
 pub fn MarkdownRenderOptions::MarkdownRenderOptions(
-  diago_renderer~ : @diago.DiagoRenderer = DiagoRenderer(),
   language_id? : String,
   base_uri? : @base_common.Uri,
   action_handler? : (String) -> Unit,
@@ -38,7 +36,6 @@ pub fn MarkdownRenderOptions::MarkdownRenderOptions(
   mermaid_theme? : MermaidTheme,
 ) -> MarkdownRenderOptions {
   {
-    diago_renderer,
     language_id,
     base_uri,
     action_handler,
@@ -118,7 +115,7 @@ fn render_markdown_with_mermaid_loader(
     language_id?=options.language_id,
     code_block_renderer?=options.code_block_renderer,
     render_math=(tex, display) => @math.render(tex, display~),
-    render_diago_svg=source => options.diago_renderer.render(source),
+    render_diago_svg=render_diago_diagram_svg,
     render_uml_svg=render_uml_diagram_svg,
   )
   let element = match target {

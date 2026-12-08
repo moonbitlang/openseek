@@ -6,7 +6,6 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/internal/viewer/markdown",
-  "moonbitlang/editor/viewer/browser/diago",
   "moonbitlang/editor/viewer/common/localization",
 }
 
@@ -16,7 +15,7 @@ import {
 
 // Types and methods
 type MarkdownDocumentView
-pub fn MarkdownDocumentView::MarkdownDocumentView(diago_renderer~ : @diago.DiagoRenderer, localization? : @localization.Localization, String, Int32, String, @common.Uri, @markdown.MarkdownResourceKind, String, () -> Unit, (Bool) -> Unit, () -> Unit, show_unused? : Bool) -> Self
+pub fn MarkdownDocumentView::MarkdownDocumentView(localization? : @localization.Localization, String, Int32, String, @common.Uri, @markdown.MarkdownResourceKind, String, () -> Unit, (Bool) -> Unit, () -> Unit, show_unused? : Bool) -> Self
 pub fn MarkdownDocumentView::append_projected_range_spans(Self, @common.OffsetRange, String) -> Array[@dom.Element]
 pub fn MarkdownDocumentView::apply_marker_unused_visibility(Self, Bool) -> Unit
 pub fn MarkdownDocumentView::apply_theme(Self, String) -> Unit

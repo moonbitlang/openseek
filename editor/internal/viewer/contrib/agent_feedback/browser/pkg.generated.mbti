@@ -5,7 +5,6 @@ import {
   "moonbit-community/rabbita/dom",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/internal/viewer/contrib/agent_feedback",
-  "moonbitlang/editor/viewer/browser/diago",
   "moonbitlang/editor/viewer/common/localization",
 }
 
@@ -30,7 +29,7 @@ pub fn AgentFeedbackEditorInputContribution::AgentFeedbackEditorInputContributio
 pub fn AgentFeedbackEditorInputContribution::reset_model_state(Self) -> Unit
 
 type AgentFeedbackEditorWidget
-pub fn AgentFeedbackEditorWidget::AgentFeedbackEditorWidget(diago_renderer? : @diago.DiagoRenderer, localization? : @localization.Localization, AgentFeedbackEditorWidgetHost, String, Array[@agent_feedback.SessionEditorComment], Map[String, String], focused_reply? : String) -> Self
+pub fn AgentFeedbackEditorWidget::AgentFeedbackEditorWidget(localization? : @localization.Localization, AgentFeedbackEditorWidgetHost, String, Array[@agent_feedback.SessionEditorComment], Map[String, String], focused_reply? : String) -> Self
 pub fn AgentFeedbackEditorWidget::anchor_line(Self) -> Int32
 pub fn AgentFeedbackEditorWidget::collapse(Self) -> Unit
 pub fn AgentFeedbackEditorWidget::comment_ids(Self) -> Array[String]

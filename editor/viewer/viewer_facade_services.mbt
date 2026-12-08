@@ -11,7 +11,6 @@ struct ViewerServices {
 /// file path for Peek labels, or `None` to retain the default resource label.
 /// It is evaluated when results render so hosts can consult the live workspace.
 pub fn ViewerServices::ViewerServices(
-  diago_renderer~ : DiagoRenderer = DiagoRenderer(),
   localization~ : @localization.Localization = Localization(),
   languages? : @languages.LanguageHandle,
   markers? : @markers.MarkerDecorationsSource,
@@ -24,7 +23,6 @@ pub fn ViewerServices::ViewerServices(
 ) -> ViewerServices {
   {
     inner: CodeEditorServices(
-      diago_renderer~,
       localization~,
       languages?,
       markers?,

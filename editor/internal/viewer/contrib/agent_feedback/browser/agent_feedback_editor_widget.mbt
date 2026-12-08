@@ -46,7 +46,6 @@ pub(all) struct AgentFeedbackEditorWidgetHost {
 
 ///|
 struct AgentFeedbackEditorWidget {
-  diago_renderer : @diago.DiagoRenderer
   localization : @localization.Localization
   host : AgentFeedbackEditorWidgetHost
   id : String
@@ -74,7 +73,6 @@ struct AgentFeedbackEditorWidget {
 /// into a reply composer that had it before a rebuild
 /// (`IReplyDraftState.focusedCommentId`).
 pub fn AgentFeedbackEditorWidget::AgentFeedbackEditorWidget(
-  diago_renderer~ : @diago.DiagoRenderer = DiagoRenderer(),
   localization~ : @localization.Localization = Localization(),
   host : AgentFeedbackEditorWidgetHost,
   id : String,
@@ -110,7 +108,6 @@ pub fn AgentFeedbackEditorWidget::AgentFeedbackEditorWidget(
   arrow.set_attribute("class", "agent-feedback-widget-arrow")
   root.append_child(arrow.as_node())
   let widget : AgentFeedbackEditorWidget = {
-    diago_renderer,
     localization,
     host,
     id,
@@ -774,11 +771,7 @@ fn AgentFeedbackEditorWidget::render_markdown_target(
   if self.disposed {
     return
   }
-  let rendered = @browser_markdown.render_markdown(
-    markdown,
-    options=MarkdownRenderOptions(diago_renderer=self.diago_renderer),
-    target~,
-  )
+  let rendered = @browser_markdown.render_markdown(markdown, target~)
   self.markdown_disposables.set(key, rendered.dispose)
 }
 

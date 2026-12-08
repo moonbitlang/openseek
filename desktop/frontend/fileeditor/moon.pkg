@@ -1,5 +1,4 @@
 import {
-  "openseek_desktop/frontend/markdown",
   "openseek_desktop/frontend/action_menu",
   "moonbit-community/rui",
   "moonbit-community/rabbita/dialog",

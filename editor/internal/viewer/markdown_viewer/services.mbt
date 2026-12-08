@@ -2,7 +2,6 @@
 /// The service capabilities used by the standalone Markdown surface. This
 /// package owns no CodeEditorWidget and does not import its service façade.
 struct MarkdownViewerServices {
-  diago_renderer : @diago.DiagoRenderer
   localization : @localization.Localization
   languages : @languages.LanguageHandle
   marker_decorations : @markers.MarkerDecorationsHandle
@@ -23,7 +22,6 @@ struct MarkdownViewerServices {
 /// omitted marker services are created and released by this bundle. Feedback
 /// requires a supplied handle with the resource enabled by the host.
 pub fn MarkdownViewerServices::MarkdownViewerServices(
-  diago_renderer~ : @diago.DiagoRenderer = DiagoRenderer(),
   localization~ : @localization.Localization = Localization(),
   languages? : @languages.LanguageHandle,
   markers? : @markers.MarkerDecorationsSource,
@@ -61,7 +59,6 @@ pub fn MarkdownViewerServices::MarkdownViewerServices(
     Some(Decorations(decorations)) => (decorations, None, None)
   }
   {
-    diago_renderer,
     localization,
     languages,
     marker_decorations,

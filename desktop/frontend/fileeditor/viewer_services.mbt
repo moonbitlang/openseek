@@ -33,7 +33,6 @@ fn DesktopViewerServices::DesktopViewerServices(
     on_navigation_error,
   )
   let viewer_services = @viewer.ViewerServices(
-    diago_renderer=@markdown.diago_renderer,
     localization=viewer_localization,
     markers=@markers.MarkerStore(markers.marker_service_handle()),
     agent_feedback=feedback.agent_feedback_handle(),
