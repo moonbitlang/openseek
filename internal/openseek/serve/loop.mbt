@@ -194,22 +194,22 @@ async fn run_serve(
       }
       session
     }
+    let mut has_user_message = for event in initial_session.events() {
+      if event.item() is User(_) {
+        break true
+      }
+    } nobreak {
+      false
+    }
     async fn append_session_item(
       item : @agent_session.SessionItem,
     ) -> @agent_session.Session {
       records.acquire()
       defer records.release()
-      let had_user = session
-        .events()
-        .iter()
-        .any(event => event.item() is User(_))
       let next = append_locked(item)
-      if item is User(message) && !had_user {
-        ignore(
-          steps.try_put(TitleRequested(message.content())) catch {
-            _ => false
-          },
-        )
+      if item is User(message) && !has_user_message {
+        has_user_message = true
+        ignore(steps.try_put(TitleRequested(message.content())))
       }
       if item is Terminal(_) {
         close_questions()
@@ -344,7 +344,6 @@ async fn run_serve(
     let mut active_work : ActiveWork? = None
     let mut prediction : (Int32, @core_async.Task[Unit])? = None
     let mut title_task : @core_async.Task[Unit]? = None
-    let mut title_attempted = false
     // Preserve model and thinking mode: disabling thinking changes DeepSeek's
     // cached prefix even when the message array and tool schemas are identical.
     let prediction_client = @client.Client(
@@ -675,8 +674,7 @@ async fn run_serve(
       }
       match step {
         TitleRequested(content) =>
-          if !title_attempted && title_task is None && !shutting_down {
-            title_attempted = true
+          if title_task is None && !shutting_down {
             let id = initial_session.id()
             let expected = @session_title.from_prompt(
               content.text(),
@@ -698,11 +696,7 @@ async fn run_serve(
                 Completed(title=Some(title), ..) => title
                 _ => return
               }
-              ignore(
-                steps.try_put(TitleDone(title=generated, expected~)) catch {
-                  _ => false
-                },
-              )
+              ignore(steps.try_put(TitleDone(title=generated, expected~)))
             })
             title_task = Some(task)
           }
