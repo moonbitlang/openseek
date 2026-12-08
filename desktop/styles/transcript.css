@@ -658,9 +658,10 @@
   --markdown-quote-border: var(--color-border);
   --markdown-quote-background: transparent;
   --markdown-quote-color: var(--color-text-secondary);
-  --markdown-code-padding: 10px 13px;
+  --markdown-block-radius: var(--radius-surface);
+  --markdown-code-padding: 12px 14px;
   --markdown-code-border: 1px solid var(--color-border);
-  --markdown-code-radius: 6px;
+  --markdown-code-radius: var(--markdown-block-radius);
   --markdown-code-background: var(--color-bg-surface);
   --markdown-code-font: var(--font-family-mono);
   --markdown-code-size: var(--font-size-sm);
@@ -711,20 +712,46 @@
   display: flex;
   pointer-events: none;
 }
-.chat-code-copy.button {
-  --icon-size: var(--icon-lg);
+.chat-code-language {
+  margin-inline-end: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-control);
+  line-height: 1.2;
+  color: var(--color-text-muted);
+}
+.chat-code-copy {
+  --icon-size: var(--icon-md);
   display: grid;
   place-items: center;
   width: 26px;
   height: 26px;
   padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
   line-height: 1;
+  cursor: pointer;
+  transition: color 120ms ease, opacity 120ms ease;
+}
+.chat-code-copy:hover:not(:disabled) {
+  background-image: var(--hover-layer);
+  color: var(--color-text-primary);
+}
+.chat-code-block:not(:has(> pre)) > .chat-code-toolbar .chat-code-language {
+  display: none;
+}
+.chat-code-block:not(:has(> pre)) > .chat-code-toolbar .chat-code-copy {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease;
 }
-.chat-code-block:hover > .chat-code-toolbar .chat-code-copy,
-.chat-code-copy:focus-visible {
+.chat-code-block:not(:has(> pre)):hover > .chat-code-toolbar .chat-code-copy,
+.chat-code-block:not(:has(> pre)) .chat-code-copy:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
@@ -739,30 +766,30 @@
 [data-copy-state="copied"] .copy-button-check {
   display: inline-flex;
 }
-/* Put the control beside the first line, without adding a toolbar row. The
-   source scrolls in its own column so long lines cannot cover the button.
-   Rendered diagrams retain their own frame and controls. */
+/* Fenced code blocks use a slim header strip above the scrollable source.
+   Rendered diagrams retain their own frame and corner controls. */
 .msg-content.markdown .chat-code-block:has(> pre) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--color-border);
-  border-radius: var(--markdown-code-radius, 6px);
+  border-radius: var(--markdown-block-radius);
   background: var(--color-bg-surface);
+  overflow: hidden;
 }
 .msg-content.markdown .chat-code-block:has(> pre) > .chat-code-toolbar {
   position: static;
-  grid-column: 2;
-  grid-row: 1;
-  align-self: start;
-  margin-bottom: 0;
-  padding: 4px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding: 5px 8px 5px 14px;
+  border-bottom: 1px solid var(--color-border);
+  pointer-events: auto;
 }
 .msg-content.markdown .chat-code-block > pre {
-  grid-column: 1;
-  grid-row: 1;
   min-width: 0;
   margin: 0;
   border: none;
+  border-radius: 0;
   background: transparent;
 }
 .msg-content.markdown :is(.chat-mermaid, .chat-diago) > pre {
@@ -804,6 +831,12 @@
   border: 1px solid var(--color-border);
   box-shadow: none;
 }
+.msg-content.markdown :is(
+  .moonbit-viewer-markdown-diagram-viewport,
+  :where([role="region"]) > table
+) {
+  border-radius: var(--markdown-block-radius);
+}
 .msg-content.markdown
   .chat-markdown-diagram:not(
     .moonbit-viewer-markdown-diagram-viewport
@@ -812,7 +845,7 @@
   padding: 12px;
   overflow: auto;
   border: 1px solid var(--color-border);
-  border-radius: var(--markdown-code-radius, 6px);
+  border-radius: var(--markdown-block-radius);
   background: var(--color-bg-surface);
 }
 .msg-content.markdown
@@ -1111,7 +1144,7 @@
   margin: 0.65em 0;
   padding: 7px 10px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface, 9px);
+  border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
   color: inherit;
   text-align: left;

@@ -77,7 +77,7 @@
   padding: var(--markdown-code-padding, 12px 16px);
   overflow: auto;
   border: var(--markdown-code-border, 0);
-  border-radius: var(--markdown-code-radius, 6px);
+  border-radius: var(--markdown-block-radius, var(--markdown-code-radius, 6px));
   background: var(--markdown-code-background, color-mix(in srgb, currentColor 7%, transparent));
   color: inherit;
   font-size: var(--markdown-code-size, var(--editor-font-size, 13px));
@@ -121,7 +121,7 @@
   width: 100%;
   table-layout: auto;
   border: 1px solid var(--markdown-border, var(--vscode-widget-border, rgb(128 128 128 / 30%)));
-  border-radius: 4px;
+  border-radius: var(--markdown-block-radius, 4px);
   border-collapse: separate;
   border-spacing: 0;
   overflow: hidden;

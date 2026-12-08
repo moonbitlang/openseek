@@ -210,6 +210,12 @@ fn code_block(
       None => ()
     }
   }
+  let language_label = code_block_language_label(block)
+  let toolbar : Array[@html.Html] = []
+  if !language_label.is_empty() {
+    toolbar.push(@html.span(class="chat-code-language", language_label))
+  }
+  toolbar.push(code_copy_button(locale~, source))
   @html.div(
     class="chat-code-block",
     attrs=match block.info_string {
@@ -217,7 +223,7 @@ fn code_block(
       None => @html.Attrs::build()
     },
     [
-      @html.div(class="chat-code-toolbar", [code_copy_button(locale~, source)]),
+      @html.div(class="chat-code-toolbar", toolbar),
       code_block_body(block, source, language, render_diagrams=!user_preview),
     ],
   )
@@ -289,6 +295,18 @@ fn code_block_body(
   }
   let code_class = if language.is_empty() { "" } else { "language-" + language }
   @html.pre([@html.code(class=code_class, source)])
+}
+
+///|
+fn code_block_language_label(block : @cmark.CodeBlock) -> String {
+  match block.info_string {
+    Some(info) =>
+      match @cmark.CodeBlock::language_of_info_string(info.v) {
+        Some((language, _)) => language
+        None => ""
+      }
+    None => ""
+  }
 }
 
 ///|

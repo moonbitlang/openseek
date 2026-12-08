@@ -897,7 +897,7 @@ button.archived-chat-open:hover .archived-chat-title {
   padding: var(--space-5) var(--space-5);
   overflow: auto;
   border: 1px solid var(--color-border);
-  border-radius: var(--markdown-code-radius, 6px);
+  border-radius: var(--markdown-block-radius, var(--radius-surface));
   background: var(--color-bg-subtle);
   color: var(--color-text-primary);
   white-space: pre;

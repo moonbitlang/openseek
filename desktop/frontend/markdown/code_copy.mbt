@@ -6,7 +6,7 @@ fn code_copy_button(
   copy_button(
     locale~,
     source,
-    class="button secondary chat-code-copy",
+    class="chat-code-copy",
     title=match locale {
       SimplifiedChinese => "复制代码"
       TraditionalChinese => "複製程式碼"
