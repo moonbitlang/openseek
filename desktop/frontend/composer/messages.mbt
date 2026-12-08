@@ -85,6 +85,7 @@ priv enum UiMessage {
   OneFile
   BranchLabel
   CreatePullRequest
+  OpenExternalBrowser
   NotCounted
   NoChanges
   ChangesLabel
@@ -672,5 +673,10 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, DismissPrivacyNoticeHint) => "关闭此提示"
     (TraditionalChinese, DismissPrivacyNoticeHint) => "關閉此提示"
     (Japanese, DismissPrivacyNoticeHint) => "この通知を閉じる"
+    (English, OpenExternalBrowser) => "Open in system browser"
+    (Spanish, OpenExternalBrowser) => "Abrir en el navegador del sistema"
+    (SimplifiedChinese, OpenExternalBrowser) => "在系统浏览器中打开"
+    (TraditionalChinese, OpenExternalBrowser) => "在系統瀏覽器中開啟"
+    (Japanese, OpenExternalBrowser) => "システムブラウザーで開く"
   }
 }

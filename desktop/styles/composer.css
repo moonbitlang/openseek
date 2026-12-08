@@ -649,13 +649,28 @@
   line-height: var(--line-height-normal);
   z-index: var(--z-menu);
 }
-.composer-git-row,
-.composer-git-link {
+.composer-git-row {
   display: flex;
   align-items: center;
   gap: var(--space-4);
   width: 100%;
   padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+}
+.composer-git-link-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+}
+.composer-git-link {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
   border-radius: var(--radius-control);
   color: var(--color-text-secondary);
   text-decoration: none;
@@ -690,8 +705,17 @@
   --icon-size: var(--icon-sm);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex: none;
+  align-self: stretch;
+  width: calc(var(--icon-sm) + 2 * var(--space-4));
+  border-radius: var(--radius-control);
   color: var(--color-text-muted);
+  text-decoration: none;
+}
+.composer-git-out:hover {
+  background-image: var(--hover-layer);
+  color: var(--color-text-primary);
 }
 .composer-git-rule {
   height: 1px;

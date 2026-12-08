@@ -301,7 +301,6 @@ fn GitPopoverLink::render(
   locale~ : @i18n.Locale = English,
   self : GitPopoverLink,
 ) -> @html.Html {
-  ignore(locale)
   let children : Array[@html.Html] = [
     @html.span(class="composer-git-glyph \{self.tone}", self.glyph),
     @html.span(class="composer-git-value", self.label),
@@ -309,14 +308,24 @@ fn GitPopoverLink::render(
   if self.note is Some(note) {
     children.push(@html.span(class="composer-git-note", note))
   }
-  children.push(
-    @html.span(class="composer-git-out", @icons.icon(@icons.icon_link_external)),
-  )
-  @html.a(
-    class="composer-git-link",
-    href=self.href,
-    target=Blank,
-    rel="noopener noreferrer",
-    children,
-  )
+  let external_label = ui(locale, OpenExternalBrowser)
+  @html.div(class="composer-git-link-row", [
+    @html.a(
+      class="composer-git-link",
+      href=self.href,
+      target=Blank,
+      rel="noopener noreferrer",
+      children,
+    ),
+    @html.a(
+      class="composer-git-out",
+      href=self.href,
+      target=Blank,
+      rel="noopener noreferrer",
+      escape=true,
+      title=external_label,
+      attrs=@html.Attrs::build().aria_label(external_label),
+      @icons.icon(@icons.icon_link_external),
+    ),
+  ])
 }
