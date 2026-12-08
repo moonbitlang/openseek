@@ -133,14 +133,18 @@ const WebArchives = {
   },
 };
 
-const UiFontArchives = [
-  ["google-sans-flex", "5.3.2", "375b7ad901e7d73317ffe6943644aa59b1123d2a45334c4ef6b1fb2acfd39d0b"],
-  ["noto-sans-sc", "5.3.1", "95a11c5bbacd9995d94fc8cf964ee687307aacf20957ca6a4a16077519388163"],
-].map(([name, version, sha]) => {
-  const path = `@fontsource-variable/${name}`;
+function uiFontArchive(path, version, sha, styles = ["index.css"]) {
+  const name = path.split("/")[1];
   const filename = `${name}-${version}.tgz`;
-  return { name, path, filename, sha, url: `https://registry.npmjs.org/${path}/-/${filename}` };
-});
+  return { name, path, filename, sha, styles, url: `https://registry.npmjs.org/${path}/-/${filename}` };
+}
+
+const UiFontArchives = [
+  uiFontArchive("@fontsource-variable/google-sans-flex", "5.3.2", "375b7ad901e7d73317ffe6943644aa59b1123d2a45334c4ef6b1fb2acfd39d0b"),
+  uiFontArchive("@fontsource-variable/noto-sans-sc", "5.3.1", "95a11c5bbacd9995d94fc8cf964ee687307aacf20957ca6a4a16077519388163"),
+  uiFontArchive("@fontsource/ibm-plex-mono", "5.3.2", "e73bc289e7aa6fce40fd3b2fae6fe7e2d8c1d3398993eecbf2c7f4d7f45ce4a2",
+    ["400.css", "500.css", "600.css", "700.css"]),
+];
 
 class Build {
   constructor(command, argv) {
@@ -295,15 +299,15 @@ class Build {
     // Keep package imports out of app.css so dev can load its source directly;
     // both hosts use this font bundle with Fontsource's weights and Unicode ranges.
     const uiFontsEntry = join(work, "ui-fonts.css");
-    await writeFile(uiFontsEntry, UiFontArchives.map(({ path }) =>
-      `@import "./${path}/index.css";`).join("\n"));
+    await writeFile(uiFontsEntry, UiFontArchives.flatMap(({ path, styles }) =>
+      styles.map(style => `@import "./${path}/${style}";`)).join("\n"));
     for (const [entry, name] of [
       [uiFontsEntry, "ui-fonts.css"],
       [join(this.desktop, "app.css"), "app.css"],
       [join(this.desktop, "frontend/build/viewer.css"), "viewer.css"],
     ]) {
       await this.commandRun(esbuildBinary, [entry, "--bundle", "--external:*.ttf",
-        "--loader:.woff2=file", "--asset-names=fonts/ui/[name]-[hash]",
+        "--loader:.woff2=file", "--loader:.woff=file", "--asset-names=fonts/ui/[name]-[hash]",
         "--loader:.png=dataurl", `--outfile=${join(output, name)}`]);
     }
     const fontLicenses = join(output, "fonts", "LICENSES");
