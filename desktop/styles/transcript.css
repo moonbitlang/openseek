@@ -958,34 +958,33 @@
   color: var(--color-text-secondary);
 }
 
-.msg-content.markdown .citation {
-  display: inline;
-  vertical-align: baseline;
-  font-size: inherit;
+.citation {
+  margin-inline-start: 0.1em;
+  font-size: 0.75em;
   line-height: 0;
 }
 
-.msg-content.markdown .citation-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.55em;
-  min-height: 1.55em;
-  margin: 0 0.15em;
-  padding: 0 0.35em;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-inline);
-  background: var(--color-bg-subtle);
-  color: var(--color-text-secondary);
-  font-size: 0.75em;
-  font-weight: 500;
-  line-height: 1.4;
+.citation > .citation-link {
+  color: var(--color-accent);
+  font-family: var(--font-family-sans);
+  font-size: inherit;
   text-decoration: none;
-  vertical-align: 0.15em;
 }
 
-.msg-content.markdown :is(a, button).citation-link:hover {
-  color: var(--color-accent);
+.citation > .citation-link::before {
+  content: "[";
+}
+
+.citation > .citation-link::after {
+  content: "]";
+}
+
+.citation > .citation-note {
+  color: var(--color-text-muted);
+}
+
+.citation > :is(a, button).citation-link:is(:hover, :focus-visible) {
+  text-decoration: underline;
 }
 
 .citation-sources {
