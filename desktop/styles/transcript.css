@@ -960,7 +960,7 @@
 
 .citation {
   margin-inline-start: 0.1em;
-  font-size: 0.75em;
+  font-size: inherit;
   line-height: 0;
 }
 
