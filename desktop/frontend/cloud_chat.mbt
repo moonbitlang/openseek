@@ -272,7 +272,7 @@ fn update_cloud(
     changes = refreshed
     file_commands.push(cmd)
   }
-  if message is @cloud.Listed(epoch, request, _) &&
+  if message is @cloud.Listed(epoch, request, ..) &&
     epoch == cloud.epoch &&
     request == before.list_request &&
     model.account is Some(auth) &&
