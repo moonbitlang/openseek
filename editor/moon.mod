@@ -24,7 +24,7 @@ import {
   "moonbit-community/moondiff@0.1.5",
   "moonbit-community/prettyprinter@0.4.12",
   "moonbit-community/casefold@0.1.7",
-  "moonbit-community/diago@0.6.0",
+  "moonbit-community/diago@0.6.1",
   "moonbitlang/async@0.22.11",
   "moonbit-community/rabbita@0.18.0",
   "moonbitlang/x@0.5.10",

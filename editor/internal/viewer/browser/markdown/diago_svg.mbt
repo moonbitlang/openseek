@@ -55,49 +55,27 @@ pub fn render_diago_diagram_svg(source : String) -> String? {
       MonoItalic => "italic \{size}px \{mono_css}"
     }
   })
-  let diagram = @diago.compile_diagram(
-    source,
-    options=@diago.CompileOptions::new().with_measurer(Some(measurer)),
-  ) catch {
-    _ => return None
-  }
-  if diagram.shapes.is_empty() {
-    return Some("")
-  }
-  // The core renderer takes resolved options separately from the diagram.
-  let c = diagram.config.unwrap_or(@diago_diagram.Config::new())
-  let theme = @diago_svg.SvgConfig::with_theme(c.theme_id.unwrap_or(0))
-  let padding = c.pad.unwrap_or(theme.padding)
-  // Identical sources can be mounted before and after web fonts finish loading.
-  let salt = "\{c.salt.unwrap_or("")}|\{sans.join(",")}|\{mono.join(",")}"
-  let config = theme
-    .with_padding(padding)
-    .with_render_options(
-      c.dark_theme_id,
-      c.theme_overrides,
-      c.dark_theme_overrides,
-      c.center.unwrap_or(false),
-      c.sketch.unwrap_or(false),
-      c.scale,
-      c.no_xml_tag.unwrap_or(false),
-      Some(salt),
-      c.omit_version.unwrap_or(false),
+  try {
+    let diagram = @diago.compile_diagram(
+      source,
+      options=@diago.CompileOptions::new().with_measurer(Some(measurer)),
     )
-  let svg = @diago_svg.render(
-    diagram.with_render_hash_config(
-      config.theme_id,
-      config.dark_theme_id,
-      config.sketch,
-    ),
-    config.with_measurer(Some(measurer)),
-    fonts=face => {
-      match face {
-        MonoRegular | MonoBold | MonoItalic => Some(CssFamily(mono))
-        _ => Some(CssFamily(sans))
-      }
-    },
-  ) catch {
-    _ => return None
+    // Identical sources can be mounted before and after web fonts finish loading.
+    let source_salt = diagram.config.bind(c => c.salt).unwrap_or("")
+    let config = @diago_pipeline.resolve_svg_config(
+      diagram.config,
+      salt=Some("\{source_salt}|\{sans.join(",")}|\{mono.join(",")}"),
+      measurer=Some(measurer),
+    )
+    Some(
+      @diago_pipeline.render_svg(diagram, config, fonts=face => {
+        match face {
+          MonoRegular | MonoBold | MonoItalic => Some(CssFamily(mono))
+          _ => Some(CssFamily(sans))
+        }
+      }),
+    )
+  } catch {
+    _ => None
   }
-  Some(svg)
 }
