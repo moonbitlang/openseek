@@ -123,6 +123,7 @@ priv struct MarkdownDiagramViewportLifetime {
   on_size_changed : () -> Unit
   schedule_frame : (() -> Unit) -> () -> Unit
   fill_container : Bool
+  pan_mode_default : Bool
   localization : @localization.Localization
   controls_container : ((@rdom.Element) -> @rdom.Element?)?
   controllers : Array[MarkdownDiagramViewport]
@@ -182,6 +183,7 @@ pub fn DiagramViewports::DiagramViewports(
   target : @rdom.Element,
   on_size_changed : () -> Unit,
   fill_container~ : Bool = false,
+  pan_mode_default~ : Bool = false,
   localization~ : @localization.Localization = Localization(),
   controls_container? : (@rdom.Element) -> @rdom.Element?,
 ) -> DiagramViewports {
@@ -194,6 +196,7 @@ pub fn DiagramViewports::DiagramViewports(
     on_size_changed,
     schedule_frame,
     fill_container,
+    pan_mode_default,
     localization,
     controls_container,
     controllers: [],
@@ -239,6 +242,7 @@ fn MarkdownDiagramViewportLifetime::refresh(
         self.on_size_changed,
         self.schedule_frame,
         self.fill_container,
+        self.pan_mode_default,
         self.localization,
         self.controls_container,
       ) {
@@ -333,6 +337,7 @@ fn mount_diagram_viewport(
   on_size_changed : () -> Unit,
   schedule_frame : (() -> Unit) -> () -> Unit,
   fill_container : Bool,
+  pan_mode_default : Bool,
   localization : @localization.Localization,
   controls_container : ((@rdom.Element) -> @rdom.Element?)?,
 ) -> DiagramViewportMountResult {
@@ -344,7 +349,7 @@ fn mount_diagram_viewport(
   ) => {
     result = mount_diagram_viewport_in_environment(
       wrapper, svg, fallback_target, owner_document, owner_window, on_size_changed,
-      schedule_frame, fill_container, localization, controls_container,
+      schedule_frame, fill_container, pan_mode_default, localization, controls_container,
     )
   })
   if found {
@@ -364,6 +369,7 @@ fn mount_diagram_viewport_in_environment(
   on_size_changed : () -> Unit,
   schedule_frame : (() -> Unit) -> () -> Unit,
   fill_container : Bool,
+  pan_mode_default : Bool,
   localization : @localization.Localization,
   controls_container : ((@rdom.Element) -> @rdom.Element?)?,
 ) -> DiagramViewportMountResult {
@@ -382,8 +388,9 @@ fn mount_diagram_viewport_in_environment(
     owner_document,
     "moonbit-viewer-markdown-diagram-pan",
     "codicon-move",
-    pressed=false,
+    pressed=pan_mode_default,
   )
+  set_element_class_active(pan_button, "active", pan_mode_default)
   let zoom_out_button = create_diagram_button(
     owner_document, "moonbit-viewer-markdown-diagram-zoom-out", "codicon-zoom-out",
   )
@@ -435,7 +442,7 @@ fn mount_diagram_viewport_in_environment(
     last_svg_height: 0.0,
     custom_height: None,
     has_interacted: false,
-    pan_mode_enabled: false,
+    pan_mode_enabled: pan_mode_default,
     is_panning: false,
     has_dragged: false,
     pan_pointer_id: None,

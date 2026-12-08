@@ -54,11 +54,11 @@ main:has(> .conv-overview) {
    own padding instead, so its scrollbar stays at the pane's right edge,
    outside the rail. */
 @container main-pane (width >=900px) {
-  main:has(> .conv-overview)> :not(.topbar, .transcript, .conv-overview) {
+  main:has(> .conv-overview)> :not(.topbar, .transcript, .transcript-stage, .conv-overview) {
     margin-inline-end: var(--conv-overview-width);
   }
 
-  main:has(> .conv-overview)>.transcript {
+  main:has(> .conv-overview) .transcript {
     padding-inline-end: calc(var(--transcript-padding-inline) + var(--conv-overview-width));
   }
 

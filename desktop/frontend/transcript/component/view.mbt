@@ -1400,15 +1400,13 @@ fn transcript_view(
     input,
     stream~,
     pinned~,
-    overview~,
-    overview_emit~,
     on_jump_latest~,
   )
   // Nothing in the app reads the session back from the DOM: the component is
   // created per conversation. The attribute is a test hook only: a draft
   // rotation has no other visible signal (`rabbita_dom.spec.js`, "new-chat
   // project title filters and switches registered projects").
-  @html.section(
+  let scroller = @html.section(
     attrs=@action_menu.transcript_context_attrs()
       .id("transcript")
       .class("transcript")
@@ -1425,6 +1423,8 @@ fn transcript_view(
       ),
     children,
   )
+  let rail = overview_rail(locale~, input, overview~, overview_emit~)
+  @html.div(class="transcript-stage", [scroller, rail])
 }
 
 ///|

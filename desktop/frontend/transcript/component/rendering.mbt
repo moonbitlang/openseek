@@ -298,11 +298,6 @@ fn TranscriptSectionKey::wire(self : TranscriptSectionKey) -> String {
 }
 
 ///|
-fn TranscriptSectionKey::overview() -> TranscriptSectionKey {
-  { value: "overview", }
-}
-
-///|
 /// A stream is scoped by both channel and session because separate devices
 /// may legitimately use the same session id.
 fn TranscriptSectionKey::stream(input : Input) -> TranscriptSectionKey {
@@ -617,6 +612,33 @@ fn keyed_stream(
 }
 
 ///|
+/// Build the left-gutter conversation overview rail rendered as a non-scrolling
+/// overlay sibling of `#transcript` inside `.transcript-stage`.
+fn overview_rail(
+  locale~ : @i18n.Locale = English,
+  input : Input,
+  overview~ : @transcript_overview.State,
+  overview_emit~ : @cmd.Emit[@transcript_overview.Msg],
+) -> @html.Html {
+  let visible_items = input.items.map(row => row.item)
+  @transcript_overview.rail(
+    locale~,
+    @transcript_overview.entries(visible_items, minimal=input.minimal, display=text => {
+      if @command_context.parse(text) is Some(shell) {
+        return "$ \{shell.command}"
+      }
+      match @mention_context.parse(text) {
+        Some(message) => message.display_text()
+        None => text
+      }
+    }),
+    overview,
+    overview_emit,
+    clock=ms => clock_label(locale~, ms),
+  )
+}
+
+///|
 /// The keyed direct children of `#transcript`. The stream key includes channel
 /// and session, so switching conversations replaces the entire stream instead
 /// of reusing rows whose durable sequence numbers happen to match.
@@ -625,33 +647,9 @@ fn section_children(
   input : Input,
   stream~ : Map[String, @html.Html],
   pinned~ : Bool,
-  overview~ : @transcript_overview.State,
-  overview_emit~ : @cmd.Emit[@transcript_overview.Msg],
   on_jump_latest~ : @cmd.Cmd,
 ) -> Map[String, @html.Html] {
-  let visible_items = input.items.map(row => row.item)
   let children : Map[String, @html.Html] = Map([])
-  // The overview rail leads the scroller: sticky-top only works from the
-  // content's head, and rendering it unconditionally gives it a stable key (it
-  // hides itself below two turns).
-  children.set(
-    TranscriptSectionKey::overview().wire(),
-    @transcript_overview.rail(
-      locale~,
-      @transcript_overview.entries(visible_items, minimal=input.minimal, display=text => {
-        if @command_context.parse(text) is Some(shell) {
-          return "$ \{shell.command}"
-        }
-        match @mention_context.parse(text) {
-          Some(message) => message.display_text()
-          None => text
-        }
-      }),
-      overview,
-      overview_emit,
-      clock=ms => clock_label(locale~, ms),
-    ),
-  )
   if input.loading_older_history {
     children.set(
       "older-history",

@@ -1086,6 +1086,7 @@ fn TranscriptDomMount::replace(self : Self, next : @dom.Element?) -> Unit {
       @diagram_viewport.DiagramViewports(
         element,
         self.on_size_changed,
+        pan_mode_default=true,
         localization=self.localization,
         controls_container=wrapper => {
           wrapper

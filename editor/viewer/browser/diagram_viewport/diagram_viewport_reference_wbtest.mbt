@@ -2226,11 +2226,13 @@ test "controls_container mounts controls into an in-target host and cleans up on
     diagram_viewport_test_child_classes_raw(slot),
     "moonbit-viewer-markdown-diagram-controls",
   )
-  diagram_viewport_event(viewports.lifetime, 0, "zoomIn", "click") |> ignore
+  diagram_viewport_event(viewports.lifetime, 0, "zoomInButton", "click")
+  |> ignore
   assert_true(diagram_viewport_test_scale(viewports.lifetime, 0) > 1.0)
   // Detaching the mounted controls causes refresh to re-mount cleanly.
   @base_browser.remove_element(viewports.lifetime.controllers[0].controls)
   viewports.refresh()
+  diagram_viewport_test_flush_frame(harness)
   assert_eq(
     diagram_viewport_test_child_classes_raw(slot),
     "moonbit-viewer-markdown-diagram-controls",
@@ -2249,9 +2251,69 @@ test "controls_container falls back to wrapper when host is outside target" {
     Some(outside)
   })
   defer viewports.dispose()
+  diagram_viewport_test_flush_frame(harness)
   assert_eq(
     diagram_viewport_test_child_classes(viewports.lifetime, 0),
     "moonbit-viewer-markdown-diagram-content|moonbit-viewer-markdown-diagram-controls|moonbit-viewer-markdown-diagram-resize-handle",
   )
   assert_eq(diagram_viewport_test_child_classes_raw(outside), "")
+}
+
+///|
+test "pan_mode_default enables pan mode on mount and can still be toggled off" {
+  let harness = install_diagram_viewport_test_dom()
+  defer harness.dispose()
+  let target = diagram_viewport_test_target(harness, "one")
+  let viewports = DiagramViewports(target, () => (), pan_mode_default=true)
+  defer viewports.dispose()
+  diagram_viewport_test_flush_frame(harness)
+  assert_eq(
+    diagram_viewport_test_attribute(
+      viewports.lifetime,
+      0,
+      "panButton",
+      "aria-pressed",
+    ),
+    "true",
+  )
+  assert_true(
+    diagram_viewport_test_class_contains(
+      viewports.lifetime,
+      0,
+      "panButton",
+      "active",
+    ),
+  )
+  assert_eq(
+    @base_browser.element_style_value(
+      viewports.lifetime.controllers[0].wrapper,
+      "cursor",
+    ),
+    "grab",
+  )
+  diagram_viewport_event(viewports.lifetime, 0, "panButton", "click") |> ignore
+  assert_eq(
+    diagram_viewport_test_attribute(
+      viewports.lifetime,
+      0,
+      "panButton",
+      "aria-pressed",
+    ),
+    "false",
+  )
+  assert_false(
+    diagram_viewport_test_class_contains(
+      viewports.lifetime,
+      0,
+      "panButton",
+      "active",
+    ),
+  )
+  assert_eq(
+    @base_browser.element_style_value(
+      viewports.lifetime.controllers[0].wrapper,
+      "cursor",
+    ),
+    "default",
+  )
 }

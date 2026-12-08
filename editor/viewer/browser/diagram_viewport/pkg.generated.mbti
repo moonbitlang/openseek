@@ -12,7 +12,7 @@ import {
 
 // Types and methods
 type DiagramViewports
-pub fn DiagramViewports::DiagramViewports(@dom.Element, () -> Unit, fill_container? : Bool, localization? : @localization.Localization, controls_container? : (@dom.Element) -> @dom.Element?) -> Self
+pub fn DiagramViewports::DiagramViewports(@dom.Element, () -> Unit, fill_container? : Bool, pan_mode_default? : Bool, localization? : @localization.Localization, controls_container? : (@dom.Element) -> @dom.Element?) -> Self
 pub fn DiagramViewports::dispose(Self) -> Unit
 pub fn DiagramViewports::refresh(Self) -> Unit
 
