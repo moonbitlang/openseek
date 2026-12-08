@@ -86,7 +86,7 @@ async test "cancelled registration reads its device credential and revokes it" {
       cleanup.skip_request_body()
       cleanup.send_response(204, "No Content")
       cleanup.end_response()
-      @async.handle_cancellation(() => operation.wait()) |> ignore
+      operation.wait()
       assert_true(store.account() is Some({ token: "ts_secret", .. }))
       assert_true(store.desired_connector() is None)
     })

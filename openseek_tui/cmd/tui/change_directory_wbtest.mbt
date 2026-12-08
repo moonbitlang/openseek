@@ -101,11 +101,13 @@ async test "a ! command runs in the -C directory" {
   @vfs.with_tmpdir(prefix="openseek-tui-chdir-shell-", root => {
     let dir = @fs.realpath(root)
     let messages = @async.Queue(kind=Unbounded)
-    run_shell_command("pwd", messages, id=1, cwd=dir)
-    guard messages.get() is CommandResult(Ok(output), ..) else {
-      fail("expected the command's output")
-    }
-    assert_true(output.text.contains(dir))
-    assert_true(@env.current_dir() != Some(dir))
+    @async.with_task_group(group => {
+      let _ = spawn_shell_command(group, "pwd", messages, id=1, cwd=dir)
+      guard messages.get() is CommandResult(Ok(output), ..) else {
+        fail("expected the command's output")
+      }
+      assert_true(output.text.contains(dir))
+      assert_true(@env.current_dir() != Some(dir))
+    })
   })
 }

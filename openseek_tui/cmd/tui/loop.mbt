@@ -212,30 +212,35 @@ fn engine_env(
 /// which picks `sh`/`powershell.exe` per platform and captures merged output but
 /// skips the agent-only command policy), then posts the raw result back to the
 /// message loop, which renders it and sends it into the conversation (see
-/// `CommandResult` in `update`). A Ctrl-C cancels the child and reports that
-/// instead; nothing is sent for a cancelled command. `id` is the command's
-/// (`ShellCommand::id`), and names it in whichever report this makes.
-async fn run_shell_command(
+/// `CommandResult` in `update`).
+///
+/// The command runs in its own cancellable task while a sibling task waits on
+/// it, so a Ctrl-C (`task.cancel()`) cancels only the command: `task.wait()`
+/// raises `@async.WaitedTaskAlreadyCancelled` to the waiter, which reports
+/// `CommandCancelled` (nothing is sent for a cancelled command). A whole-group
+/// shutdown cancels both tasks, so the waiter exits quietly without posting a
+/// spurious cancellation. `id` is the command's (`ShellCommand::id`), and names
+/// it in whichever report this makes.
+fn spawn_shell_command(
+  group : @async.TaskGroup,
   command : String,
   messages : @async.Queue[Msg],
   id~ : Int32,
   cwd? : String,
-) -> Unit {
-  let outcome : Result[@command_context.ShellOutput, Error]? = @async.handle_cancellation(() => {
-      try @command_context.collect_shell_output(command, cwd?) catch {
-        error => Err(error)
-      } noraise {
-        output => Ok(output)
-      }
-    },
-  )
-  guard outcome is Some(result) else {
-    // Cancelled (cancellation bypasses `catch`): report it, so the command
-    // line survives as a "(cancelled)" card.
-    messages.try_put(CommandCancelled(command~, id~)) |> ignore
-    return
-  }
-  messages.put(CommandResult(command~, id~, result))
+) -> @async.Task[@command_context.ShellOutput] {
+  let task = group.spawn(no_wait=true, allow_failure=true, () => {
+    @command_context.collect_shell_output(command, cwd?)
+  })
+  group.spawn_bg(no_wait=true, () => {
+    try task.wait() catch {
+      @async.WaitedTaskAlreadyCancelled =>
+        messages.put(CommandCancelled(command~, id~))
+      error => messages.put(CommandResult(command~, id~, Err(error)))
+    } noraise {
+      output => messages.put(CommandResult(command~, id~, Ok(output)))
+    }
+  })
+  task
 }
 
 ///|
@@ -938,7 +943,8 @@ async fn run_message_loop(
   // its stdin; a `!` shell command is a local task, kept in `command_tasks`
   // under its id so an interrupt can cancel it directly.
   let engine = EngineClient(state.config, messages, library_dir?)
-  let command_tasks : Map[Int32, @async.Task[Unit]] = Map([])
+  let command_tasks : Map[Int32, @async.Task[@command_context.ShellOutput]] = Map([],
+  )
   outer~: for ;; {
     // Apply every message already enqueued before deciding anything further:
     // `read_event` resets the composer before its UiInput reaches this queue,
@@ -965,9 +971,13 @@ async fn run_message_loop(
         AppendItem(item) => ui.append_item(item)
         StartAgent(run_id~, task) => engine.prompt(group, run_id, task)
         RunCommand(id~, command) =>
-          command_tasks[id] = group.spawn(no_wait=true) <| () => {
-            run_shell_command(command, messages, id~, cwd=state.config.cwd)
-          }
+          command_tasks[id] = spawn_shell_command(
+            group,
+            command,
+            messages,
+            id~,
+            cwd=state.config.cwd,
+          )
         // Absent once the command has reported: a repeated Ctrl-C then has
         // nothing left to cancel.
         CancelCommand(id~) =>
@@ -1697,19 +1707,21 @@ async test "a finished shell command starts the turn that answers it" {
   let state = drain_test_state()
   let id = enter_command(state, "echo hello")
   let messages = @async.Queue(kind=Unbounded)
-  run_shell_command("echo hello", messages, id~)
-  let cmds = update(state, messages.get())
-  // The card is the message's only echo: the prompt itself is not shown.
-  guard cmds is [AppendItem(ToolCall(_)), StartAgent(text, ..)] else {
-    fail("expected a command card and the turn on its output")
-  }
-  assert_true(text.contains("<command>\necho hello\n</command>"))
-  assert_true(text.contains("hello"))
-  assert_true(state.run is Running(_))
-  assert_eq(state.commands.length(), 0)
-  // It is an engine turn: steering reaches it.
-  let cmds = update(state, UiInput(Steer(Prompt("and then?"))))
-  assert_true(cmds is [SteerAgent("and then?")])
+  @async.with_task_group(group => {
+    let _ = spawn_shell_command(group, "echo hello", messages, id~)
+    let cmds = update(state, messages.get())
+    // The card is the message's only echo: the prompt itself is not shown.
+    guard cmds is [AppendItem(ToolCall(_)), StartAgent(text, ..)] else {
+      fail("expected a command card and the turn on its output")
+    }
+    assert_true(text.contains("<command>\necho hello\n</command>"))
+    assert_true(text.contains("hello"))
+    assert_true(state.run is Running(_))
+    assert_eq(state.commands.length(), 0)
+    // It is an engine turn: steering reaches it.
+    let cmds = update(state, UiInput(Steer(Prompt("and then?"))))
+    assert_true(cmds is [SteerAgent("and then?")])
+  })
 }
 
 ///|
@@ -1766,13 +1778,15 @@ async test "a shell command that finishes while being interrupted starts no turn
   let id = enter_command(state, "echo hello")
   let _ = update(state, UiInput(Interrupt))
   let messages = @async.Queue(kind=Unbounded)
-  run_shell_command("echo hello", messages, id~)
-  let cmds = update(state, messages.get())
-  guard cmds is [AppendItem(ToolCall(_))] else {
-    fail("expected only the command card")
-  }
-  assert_true(state.run is Idle)
-  assert_eq(state.held_outputs.length(), 0)
+  @async.with_task_group(group => {
+    let _ = spawn_shell_command(group, "echo hello", messages, id~)
+    let cmds = update(state, messages.get())
+    guard cmds is [AppendItem(ToolCall(_))] else {
+      fail("expected only the command card")
+    }
+    assert_true(state.run is Idle)
+    assert_eq(state.held_outputs.length(), 0)
+  })
 }
 
 ///|
@@ -2257,32 +2271,36 @@ fn append_items(
 }
 
 ///|
-/// Cancellation bypasses `catch` under async 0.22, so these two check that a
-/// Ctrl-C is still reported: the handlers moved to `handle_cancellation`.
+/// Ctrl-C cancels only the command task; the sibling waiter catches
+/// `WaitedTaskAlreadyCancelled` and reports `CommandCancelled`.
 async test "a cancelled shell command reports its cancellation" {
   let messages : @async.Queue[Msg] = Queue(kind=Unbounded)
   @async.with_task_group(group => {
-    let task = group.spawn(() => run_shell_command("sleep 10", messages, id=7))
+    let task = spawn_shell_command(group, "sleep 10", messages, id=7)
     @async.sleep(200)
     task.cancel()
+    guard messages.get() is CommandCancelled(command~, id=7) else {
+      fail("expected CommandCancelled")
+    }
+    assert_eq(command, "sleep 10")
   })
-  guard messages.try_get() is Some(CommandCancelled(command~, id=7)) else {
-    fail("expected CommandCancelled")
-  }
-  assert_eq(command, "sleep 10")
 }
 
 ///|
 async test "a shell command runs locally and posts its output" {
   let messages = @async.Queue(kind=Unbounded)
+  let mut posted : Msg? = None
   // `echo` is the same on POSIX `sh` and Windows PowerShell, so the platform
   // shell `@command_context.collect_shell_output` picks runs this on either.
-  run_shell_command("echo hello", messages, id=1)
+  @async.with_task_group(group => {
+    let _ = spawn_shell_command(group, "echo hello", messages, id=1)
+    posted = Some(messages.get())
+  })
   // The only message is the local command result: a completed tool item titled
   // with the command, its stdout as a dimmed detail line. Nothing is sent to the
   // engine.
-  let item = match messages.get() {
-    CommandResult(command~, result, ..) => {
+  let item = match posted {
+    Some(CommandResult(command~, result, ..)) => {
       assert_eq(command, "echo hello")
       command_item(command, result)
     }
