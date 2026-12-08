@@ -251,15 +251,22 @@ export class CloudHarness {
         if (request.method === 'account.session') return this.accountSignedIn ? { session: this.account() } : {};
         if (request.method === 'auth.connect') {
           const authorization = this.authorization;
-          if (authorization) await authorization.promise;
-          if (this.authorizationError) throw new Error(this.authorizationError);
+          if (authorization) {
+            const settled = await authorization.promise;
+            if (settled?.status || settled?.error) return settled;
+          }
+          if (this.authorizationError) {
+            return typeof this.authorizationError === 'string'
+              ? { error: this.authorizationError }
+              : this.authorizationError;
+          }
           this.accountSignedIn = true;
           return { connected: false, server_url: authOrigin, user: { login: 'octocat', avatar_url: '' } };
         }
         if (request.method === 'auth.cancel') {
           const authorization = this.authorization;
           if (this.pauseAuthorizationCancel) await this.pauseAuthorizationCancel;
-          authorization?.reject(new Error('the sign-in was cancelled'));
+          authorization?.resolve({ status: 'cancelled' });
           return { connected: false, server_url: authOrigin };
         }
         if (request.method === 'auth.disconnect') { this.accountSignedIn = false; return { connected: false, server_url: authOrigin }; }

@@ -292,6 +292,24 @@ pub impl @json.FromJson for AttachmentSource
 pub impl @json.ToJson for AttachmentSource
 
 #derive(Eq, @debug.Debug)
+pub(all) enum AuthActionReply {
+  AuthStatus(AuthStatusPayload)
+  AuthError(String)
+}
+pub impl @json.FromJson for AuthActionReply
+pub impl @json.ToJson for AuthActionReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AuthConnectReply {
+  Connected(AuthStatusPayload)
+  Cancelled
+  TimedOut
+  Failed(String)
+}
+pub impl @json.FromJson for AuthConnectReply
+pub impl @json.ToJson for AuthConnectReply
+
+#derive(Eq, @debug.Debug)
 pub(all) struct AuthDevicePayload {
   id : String
   name : String
