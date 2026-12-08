@@ -256,37 +256,28 @@ test "state.json encoding is canonical and parsing validates schema" {
   )
   assert_eq(@agent_skill.State::parse(empty), State())
   // Invalid JSON, bad schema, and unsupported versions raise typed errors.
-  let bad_json = try {
-    ignore(@agent_skill.State::parse("{not json"))
-    false
-  } catch {
-    InvalidJson(_) => true
-    _ => false
-  }
-  assert_true(bad_json)
+  assert_true(
+    @test.expect_error(() => @agent_skill.State::parse("{not json"))
+    is InvalidJson(_),
+  )
   for
     malformed in [
       "[]", "{}", "{\"version\":\"1\",\"skills\":{}}", "{\"version\":1.5,\"skills\":{}}",
       "{\"version\":1}", "{\"version\":1,\"skills\":[]}", "{\"version\":1,\"skills\":{\"a\":false}}",
       "{\"version\":1,\"skills\":{\"a\":{}}}", "{\"version\":1,\"skills\":{\"a\":{\"enabled\":\"no\"}}}",
     ] {
-    let rejected = try {
-      ignore(@agent_skill.State::parse(malformed))
-      false
-    } catch {
-      InvalidSchema(_) => true
-      _ => false
-    }
-    assert_true(rejected, msg="expected InvalidSchema for \{malformed}")
+    let rejected = @test.expect_error(() => @agent_skill.State::parse(malformed))
+    assert_true(
+      rejected is InvalidSchema(_),
+      msg="expected InvalidSchema for \{malformed}",
+    )
   }
-  let bad_version = try {
-    ignore(@agent_skill.State::parse("{\"version\":2,\"skills\":{}}"))
-    false
-  } catch {
-    UnsupportedVersion(2) => true
-    _ => false
-  }
-  assert_true(bad_version)
+  assert_true(
+    @test.expect_error(() => {
+      @agent_skill.State::parse("{\"version\":2,\"skills\":{}}")
+    })
+    is UnsupportedVersion(2),
+  )
 }
 
 ///|
@@ -294,15 +285,12 @@ async test "discover_skills filters entries disabled in state.json and degrades 
   @vfs.with_tmpdir(prefix="openseek-skills-state-", dir => {
     // Directory skill whose frontmatter name differs from its directory id ("zeta").
     @fs.mkdir("\{dir}/zeta", recursive=true)
-    write_skill(
-      "\{dir}/zeta/SKILL.md",
-      (
-        #|---
-        #|name: zeta-protocol
-        #|description: How to zeta.
-        #|---
-        #|Body.
-      ),
+    write_skill("\{dir}/zeta/SKILL.md") <| (
+      #|---
+      #|name: zeta-protocol
+      #|description: How to zeta.
+      #|---
+      #|Body.
     )
     @fs.mkdir("\{dir}/keep", recursive=true)
     write_skill("\{dir}/keep/SKILL.md", "Keep me.")
