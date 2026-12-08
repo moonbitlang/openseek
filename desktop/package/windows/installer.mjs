@@ -59,7 +59,7 @@ export async function packageWindowsInstaller({ desktop, config, product, target
     await build(generated, [...new Set(["app", ...targets])]);
     const script = join(work, `.${name}.installer.nsi`);
     await writeFile(script, customizeInstaller(await readFile(script, "utf8")));
-    await run("makensis", ["/V2", script]);
+    await run("makensis", ["/V2", "/INPUTCHARSET", "UTF8", script]);
     await mkdir(dist, { recursive: true });
     await rename(join(work, `.${name}.staging-setup.exe`), join(dist, `${name}-setup.exe`));
     if (targets.includes("zip")) await rename(join(work, `${name}.zip`), join(dist, `${name}.zip`));
