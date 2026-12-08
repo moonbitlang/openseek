@@ -74,18 +74,21 @@ fn unlisted_conversation_label(
       return title
     }
   }
-  let task = conv.task.trim().to_owned()
-  if task.is_empty() {
-    // The live draft text is component-local, so the root knows only that it
-    // exists. Keep the row's pre-submit label truthful without mirroring the
-    // text on every key; the durable User item supplies the real title.
-    if conv.composer_draft_present {
-      shell_text(locale, NewChatLabel)
-    } else {
-      "MoonBit 365"
+  if conv.shell_commands is [first, ..] {
+    let command = first.command.trim().to_owned()
+    if !command.is_empty() {
+      return "$ \{command}"
     }
+  }
+  let draft_title = user_display_text(
+      @composer.Draft::{ images: [], task: conv.task, mentions: conv.mentions, }.prompt(),
+    )
+    .trim()
+    .to_owned()
+  if draft_title.is_empty() {
+    shell_text(locale, NewChatLabel)
   } else {
-    task
+    draft_title
   }
 }
 
@@ -186,11 +189,10 @@ fn session_item_label(item : @transcript.SessionListItem) -> String {
 
 ///|
 /// One group's conversation inputs: the app-run-only (unlisted) conversations
-/// newest first, then the store's durable sessions in list order — the same
-/// ordering the flat sidebar always had, applied per group. A fresh chat on
-/// screen is represented by its active project instead of a redundant "New
-/// chat" child row. An off-screen unsent draft still gets a row so it remains
-/// recoverable, and a submitted conversation appears immediately while its
+/// that have begun, newest first, then the store's durable sessions in list
+/// order — the same ordering the flat sidebar always had, applied per group.
+/// Unsent drafts live at their workspace's compose entry and never manufacture
+/// sidebar child rows; a submitted conversation appears immediately while its
 /// first turn is starting.
 fn Model::push_group_component_inputs(
   self : Model,
@@ -200,7 +202,6 @@ fn Model::push_group_component_inputs(
   listed~ : (String) -> Bool,
   archived~ : (String) -> Bool,
 ) -> Unit {
-  let composing = self.composing_new_chat()
   // Every row in this group shares the group's store placement; it becomes
   // the `root` half of each conversation's component id.
   let root = workspace.path
@@ -211,20 +212,8 @@ fn Model::push_group_component_inputs(
       conv.project() != workspace ||
       listed(conv.session_id) ||
       archived(conv.session_id) ||
-      @transcript.subrun_parent(conv.session_id) is Some(_) {
-      continue
-    }
-    let worth_keeping = conv.worth_keeping()
-    let on_screen = self.screen is Chat &&
-      conv.device == self.focused &&
-      conv.session_id == self.active_session
-    // The new-chat page belongs to the highlighted project until it becomes
-    // real work. Do not manufacture a selected child row merely because its
-    // client-local session id already exists.
-    if composing && on_screen {
-      continue
-    }
-    if !worth_keeping {
+      @transcript.subrun_parent(conv.session_id) is Some(_) ||
+      !conv.has_begun() {
       continue
     }
     // A fresh worktree conversation knows its binding locally; once the

@@ -690,7 +690,7 @@ test('deleting a live chat asks the host what goes with it and confirms once', a
   await expect(stored).toHaveCount(0);
   await expect(page.getByText('Browser result', { exact: true })).toHaveCount(0);
   await expect(page.getByText('This destination no longer exists or is no longer attached.')).toHaveCount(0);
-  await expect(page).toHaveURL(/\/chat\/new$/);
+  await expect(page).toHaveURL(/\/chat\/draft\/%2Fworkspace$/);
   expect(sent('session.archive')).toEqual([]);
 });
 

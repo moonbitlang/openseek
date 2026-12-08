@@ -719,10 +719,8 @@ priv struct Conversation {
   images : Array[@composer.Image]
   // Whether the component-local composer currently holds unsent writing.
   // Only empty/non-empty transitions update this flag; the text itself stays
-  // outside the root Model. It keeps a fresh conversation reachable when the
-  // user switches away without putting every keystroke through root update.
-  // Once exposed in a draft URL, clearing its content keeps its identity.
-  draft_addressed : Bool
+  // outside the root Model. It lets each workspace retain its single unsent
+  // draft across navigation without putting every keystroke through root update.
   composer_draft_present : Bool
   // Where this conversation's run stands; see `RunPhase`. Replaces the old
   // `running`/`active_run_id`/`status` trio, whose redundant encodings could
@@ -2741,7 +2739,6 @@ fn empty_conversation(
     task: "",
     images: [],
     mentions: [],
-    draft_addressed: false,
     composer_draft_present: false,
     workflows: [],
     run: NoRun(ended=None),
@@ -4257,6 +4254,26 @@ fn Model::conversation_is_new_chat(self : Model, conv : Conversation) -> Bool {
 }
 
 ///|
+/// The single unsent draft conversation for `workspace` on `channel`, if one
+/// exists. Each workspace owns at most one draft; returning to that workspace's
+/// compose entry or draft route reuses it until its first turn begins.
+fn Model::workspace_draft(
+  self : Model,
+  channel : @interop.ChannelId,
+  workspace : @common.Uri,
+) -> Conversation? {
+  self.conversations
+  .rev_iter()
+  .find_first(conv => {
+    conv.device == channel &&
+    conv.project() == workspace &&
+    conv.sync is Synced &&
+    self.loading_conversation != Some({ channel, session: conv.session_id, }) &&
+    self.conversation_is_new_chat(conv)
+  })
+}
+
+///|
 /// Replace (or add) the entry sharing `conv`'s session id, copy-on-write —
 /// prior model snapshots keep their own conversations array. A turn that
 /// starts in the conversation on screen, from this client or another, locks
@@ -4488,14 +4505,12 @@ fn Model::activate(
 /// The goal halves count because `/goal` moves the user's text out of `task`:
 /// without them a fresh conversation looks abandoned while holding the only
 /// copy of a goal, and activating a neighbour would prune it away.
-/// Whether this conversation is worth keeping once focus moves elsewhere:
-/// it has begun, or it still holds writing that was never sent.
-///
-/// Retention and the sidebar row ask this same question, and have to. Keeping
-/// one the list cannot reach does not save the draft, it strands it — the
-/// conversation lives on in memory with no way back to it.
+/// Whether this conversation is worth keeping in memory once focus moves
+/// elsewhere: it has begun, or it still holds unsent draft content for its
+/// workspace. Empty drafts are dropped on leave and recreated when that
+/// workspace's draft is revisited.
 fn Conversation::worth_keeping(self : Conversation) -> Bool {
-  self.has_begun() || self.draft_addressed || !self.draft_empty()
+  self.has_begun() || !self.draft_empty()
 }
 
 ///|

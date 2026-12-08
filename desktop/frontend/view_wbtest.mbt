@@ -175,3 +175,59 @@ test "a conversation with a ! command in flight has begun and is kept" {
   assert_true(running.has_begun())
   assert_false(running.draft_empty())
 }
+
+///|
+test "unsent workspace drafts never appear as sidebar rows even when off screen" {
+  let workspace = @interop.ChannelId::Local.test_project()
+  let other = @interop.ChannelId::Local.test_resource("/other-project")
+  let base = test_model()
+    .with_dev(dev => {
+      ..dev,
+      projects: [workspace, other],
+      active_project: Some(workspace),
+    })
+    .replace_conversation({
+      ..test_conversation(),
+      task: "Unsent draft in project A",
+      composer_draft_present: true,
+    })
+    .replace_conversation({
+      ..empty_conversation(Local, "other-draft", other),
+      mentions: [{ ref_: File(path="src/main.mbt"), range: None, }],
+    })
+  // Switch to the other project so project A's draft is off screen.
+  let switched = base.activate(Local, "other-draft", other)
+  assert_true(switched.find_conversation(Local, "desktop-test") is Some(_))
+  let entries = switched.work_overview_entries(switched.dev())
+  for entry in entries {
+    if entry is @section.Project(project) {
+      assert_true(project.conversations.is_empty())
+    }
+  }
+}
+
+///|
+test "unlisted conversation labels never fall back to the product name" {
+  let empty = test_conversation()
+  assert_eq(unlisted_conversation_label(locale=English, empty), "New chat")
+  assert_eq(
+    unlisted_conversation_label(locale=SimplifiedChinese, empty),
+    "新建对话",
+  )
+  let shell_running = {
+    ..empty,
+    shell_commands: [{ id: "sub-1", command: "moon test", }],
+  }
+  assert_eq(
+    unlisted_conversation_label(locale=English, shell_running),
+    "$ moon test",
+  )
+  let mention_only = {
+    ..empty,
+    mentions: [{ ref_: File(path="src/main.mbt"), range: None, }],
+  }
+  assert_eq(
+    unlisted_conversation_label(locale=English, mention_only),
+    "@src/main.mbt",
+  )
+}

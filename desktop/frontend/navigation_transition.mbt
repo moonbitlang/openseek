@@ -22,11 +22,11 @@ fn NavigationObservation::write(
   } else if navigation.location is None && desktop {
     Replace(location)
   } else if self.session_rotated &&
-    navigation.location is Some({ target: Chat | ChatNew, .. }) {
+    navigation.location is Some({ target: Chat | ChatNew | ChatDraft(_), .. }) {
     Replace(location)
   } else if navigation.location is Some(current) &&
     current != location &&
-    current.target is (Session(id) | ChatDraft(id)) &&
+    current.target is Session(id) &&
     self.retired.contains(id) {
     Replace(location)
   } else {

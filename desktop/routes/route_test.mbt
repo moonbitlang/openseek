@@ -48,7 +48,8 @@ test "work targets roundtrip without interpreting encoded separators" {
     Chat,
     ChatNew,
     Session("s?x#%/中文"),
-    ChatDraft("draft-1"),
+    ChatDraft("/Users/alice/unicode"),
+    ChatDraft("C:\\work\\中文 project"),
   ]
   for target in targets {
     let location : @routes.Location = { device: Some("d_1"), target, }

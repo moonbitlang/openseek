@@ -23,6 +23,7 @@ test('archived chats live in Settings with filter, read-only open, restore and d
   const app = fixture(page);
   await app.install();
   await app.goto();
+  await expect(page).toHaveURL(/\/device\/device-a\/chat\/draft\/%2Fworkspace$/);
   const workUrl = page.url();
   const archived = await openArchivedChats(page);
   const archivedRow = title => archived.locator('.archived-chat-row').filter({ hasText: title });

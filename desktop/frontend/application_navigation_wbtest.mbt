@@ -170,13 +170,25 @@ test "allocated drafts cannot overtake a newer navigation intent" {
 }
 
 ///|
-test "blank new entries gain a stable draft identity only after content" {
+test "workspace drafts share one route per workspace and drop empty husks on leave" {
   let dispatch = test_dispatch()
-  let (_, blank) = update(dispatch, ToggleSidebar, {
-    ..test_model(),
+  let workspace = @interop.ChannelId::Local.test_project()
+  let other_workspace = @interop.ChannelId::Local.test_resource(
+    "/other-project",
+  )
+  let base = {
+    ..test_model().with_dev(dev => {
+      ..dev,
+      projects: [workspace, other_workspace],
+      active_project: Some(workspace),
+    }),
     is_desktop: true,
-  })
-  assert_true(blank.navigation.location is Some({ target: ChatNew, .. }))
+  }
+  let (_, blank) = update(dispatch, ToggleSidebar, base)
+  assert_true(
+    blank.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == workspace.path,
+  )
   let (_, duplicate) = update(dispatch, NewChat, blank)
   assert_true(duplicate.navigation == blank.navigation)
   assert_eq(duplicate.active_session, blank.active_session)
@@ -190,9 +202,41 @@ test "blank new entries gain a stable draft identity only after content" {
   let (_, draft) = update(dispatch, action, blank)
   let (_, repeated) = update(dispatch, action, blank)
   assert_true(draft.navigation == repeated.navigation)
-  assert_true(
-    draft.navigation.location is Some({ target: ChatDraft("desktop-test"), .. }),
+  assert_true(draft.navigation.location == blank.navigation.location)
+  // Re-triggering NewChat while on this workspace's draft reuses it in place.
+  let (_, still_same) = update(dispatch, NewChat, draft)
+  assert_eq(still_same.active_session, draft.active_session)
+  assert_true(still_same.navigation == draft.navigation)
+  // Switching to another workspace's draft keeps the first workspace's non-empty
+  // draft in memory and addresses the second workspace separately.
+  let (_, switching) = update(
+    dispatch,
+    NewChatIn(Local, Some(other_workspace)),
+    draft,
   )
+  let (_, other_draft) = update(
+    dispatch,
+    SessionRotated({ channel: Local, session: "other-draft", }),
+    switching,
+  )
+  assert_true(
+    other_draft.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == other_workspace.path,
+  )
+  assert_true(other_draft.find_conversation(Local, "desktop-test") is Some(_))
+  // Returning to the first workspace reuses its draft without rotating.
+  let (_, returned) = update(
+    dispatch,
+    NewChatIn(Local, Some(workspace)),
+    other_draft,
+  )
+  assert_eq(returned.active_session, "desktop-test")
+  assert_true(
+    returned.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == workspace.path,
+  )
+  // Clearing the draft keeps its workspace route on screen, and leaving drops
+  // the empty husk instead of stranding an empty conversation in memory.
   let (_, cleared) = update(
     dispatch,
     ComposerAction(
@@ -202,26 +246,27 @@ test "blank new entries gain a stable draft identity only after content" {
         cleared_source=None,
       ),
     ),
-    draft,
+    returned,
   )
-  assert_true(cleared.navigation.location == draft.navigation.location)
+  assert_true(cleared.navigation.location == returned.navigation.location)
   assert_true(
-    cleared.active_conversation() is Some(conv) && conv.worth_keeping(),
+    cleared.active_conversation() is Some(conv) && !conv.worth_keeping(),
   )
-  let (_, other) = update(
+  let (_, left) = update(
     dispatch,
     SessionRotated({ channel: Local, session: "other", }),
     cleared,
   )
-  assert_true(other.find_conversation(Local, "desktop-test") is Some(_))
+  assert_true(left.find_conversation(Local, "desktop-test") is None)
 }
 
 ///|
-test "expired draft replaces its entry with a fresh new page" {
+test "unknown workspace draft route falls back to the active workspace draft" {
   let dispatch = test_dispatch()
-  let expired : @routes.Location = {
+  let workspace = @interop.ChannelId::Local.test_project()
+  let unknown : @routes.Location = {
     device: Some("local"),
-    target: ChatDraft("expired"),
+    target: ChatDraft("/not-registered"),
   }
   let base = {
     ..test_model(),
@@ -229,17 +274,51 @@ test "expired draft replaces its entry with a fresh new page" {
     conversations: test_model().conversations.map(conv => {
       ..conv,
       task: "Keep existing input",
-      draft_addressed: true,
     }),
     navigation: {
       ..AppNavigation::empty(),
-      location: Some(expired),
+      location: Some(unknown),
+      phase: Waiting,
+    },
+  }
+  let (_, resolved) = activate_navigation(dispatch, base)
+  assert_true(resolved.navigation.phase is Active)
+  assert_true(
+    resolved.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == workspace.path,
+  )
+  assert_eq(resolved.active_session, "desktop-test")
+  assert_true(
+    resolved.active_conversation() is Some(conv) &&
+    conv.task == "Keep existing input",
+  )
+}
+
+///|
+test "workspace draft route creates a fresh draft on reload when none is cached" {
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_project()
+  let other = @interop.ChannelId::Local.test_resource("/other-project")
+  let base = {
+    ..test_model().with_dev(dev => {
+      ..dev,
+      projects: [workspace, other],
+      active_project: Some(workspace),
+    }),
+    is_desktop: true,
+    conversations: test_model().conversations.map(conv => {
+      ..conv,
+      task: "Keep workspace A draft",
+    }),
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({ device: Some("local"), target: ChatDraft(other.path), }),
       phase: Waiting,
     },
   }
   let (_, pending) = activate_navigation(dispatch, base)
-  assert_true(pending.navigation.location is Some({ target: ChatNew, .. }))
   assert_true(pending.navigation.phase is PreparingNew)
+  assert_eq(pending.dev().active_project, Some(other))
   let (_, fresh) = update(
     dispatch,
     Navigation(
@@ -251,13 +330,15 @@ test "expired draft replaces its entry with a fresh new page" {
     pending,
   )
   assert_true(fresh.navigation.phase is Active)
-  assert_true(fresh.navigation.location is Some({ target: ChatNew, .. }))
+  assert_true(
+    fresh.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == other.path,
+  )
   assert_eq(fresh.active_session, "fresh")
-  assert_true(fresh.host_selection() is Some({ session: "fresh", .. }))
   assert_true(fresh.active_conversation() is Some(conv) && conv.draft_empty())
   assert_true(
     fresh.find_conversation(Local, "desktop-test") is Some(conv) &&
-    conv.task == "Keep existing input",
+    conv.task == "Keep workspace A draft",
   )
 }
 
@@ -363,7 +444,9 @@ fn announce_deletion(model : Model, key : ArchiveRecordKey) -> Model {
 
 ///|
 fn shows_new_draft(model : Model) -> Bool {
-  model.navigation.location is Some({ target: ChatNew, .. }) &&
+  let workspace = @interop.ChannelId::Local.test_project().path
+  model.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+  path == workspace &&
   model.navigation.phase is Active &&
   model.navigation_location() == model.navigation.location
 }

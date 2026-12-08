@@ -136,8 +136,9 @@ fn activate_navigation(
     return (@cmd.none, model)
   }
   // Session inventory can arrive before the workspace snapshot identifies
-  // retired standalone chats. Resolve their ownership before restoring a URL.
-  if location.target is (Session(_) | ChatDraft(_)) {
+  // retired standalone chats or registered projects. Resolve project ownership
+  // before restoring a URL.
+  if location.target is (Session(_) | ChatDraft(_) | ChatNew) {
     match dev.project_catalog {
       None => return (@cmd.none, model)
       Some(Err(message)) =>
@@ -155,41 +156,58 @@ fn activate_navigation(
     Cloud | CloudSession(..) | CloudDraft(..) => (@cmd.none, model, Active)
     Chat => return replace_with_new_navigation(dispatch, model, ChatNew)
     ChatNew =>
-      if model.active_conversation() is Some(conv) &&
-        !conv.has_begun() &&
-        !conv.draft_addressed &&
-        conv.draft_empty() &&
-        model.loading_conversation is None {
-        (
-          @cmd.none,
-          model
-          .activate(model.focused, conv.session_id, conv.project())
-          .with_active_project(Some(conv.project())),
-          Active,
-        )
-      } else if dev.target_project() is None {
-        (@cmd.none, model, Active)
-      } else {
-        let next = model.request_new_navigation()
-        (
-          rotate_session(dispatch, next.focused, next.navigation.revision),
-          next,
-          PreparingNew,
-        )
+      match dev.target_project() {
+        Some(project) =>
+          return replace_with_new_navigation(
+            dispatch,
+            model,
+            ChatDraft(project.path),
+          )
+        None => (@cmd.none, model, Active)
       }
-    ChatDraft(id) =>
-      if model.find_conversation(model.focused, id) is Some(conv) {
-        (
-          @cmd.none,
-          {
-            ..model.activate(model.focused, id, conv.project()),
-            screen: Chat,
-            loading_conversation: None,
-          }.with_active_project(Some(conv.project())),
-          Active,
-        )
-      } else {
-        return replace_with_new_navigation(dispatch, model, ChatNew)
+    ChatDraft(workspace) =>
+      match
+        dev.projects
+        .iter()
+        .find_first(project => {
+          project.path == workspace && !dev.is_chat_workspace(project)
+        }) {
+        Some(project) =>
+          if model.workspace_draft(model.focused, project) is Some(draft) {
+            (
+              @cmd.none,
+              {
+                ..model.activate(model.focused, draft.session_id, project),
+                screen: Chat,
+                loading_conversation: None,
+                conversation_load_failure: None,
+              }.with_active_project(Some(project)),
+              Active,
+            )
+          } else {
+            let next = model
+              .with_active_project(Some(project))
+              .request_new_navigation()
+            (
+              rotate_session(dispatch, next.focused, next.navigation.revision),
+              {
+                ..next,
+                selected_conversation: None,
+                loading_conversation: None,
+              },
+              PreparingNew,
+            )
+          }
+        None =>
+          match dev.target_project() {
+            Some(fallback) =>
+              return replace_with_new_navigation(
+                dispatch,
+                model,
+                ChatDraft(fallback.path),
+              )
+            None => return replace_with_new_navigation(dispatch, model, ChatNew)
+          }
       }
     Session(id) =>
       if model.find_conversation(model.focused, id) is Some(conv) {
