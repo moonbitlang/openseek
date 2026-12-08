@@ -38,14 +38,7 @@ async test "a session lookup raises when a store cannot be inspected" {
   defer @fs.remove(dir, recursive=true)
   let root : @pathx.Path = Path(dir)
   let windows = @async.platform is Windows
-  let variable = if windows { "USERPROFILE" } else { "HOME" }
-  let previous_home = @sys.get_env_var(variable)
-  @sys.set_env_var(variable, root.join("home").to_string())
-  defer (if previous_home is Some(value) {
-    @sys.set_env_var(variable, value)
-  } else {
-    @sys.unset_env_var(variable)
-  })
+  let workspaces = @workspaces.Registry(home=root.join("home"))
   // The first store is a file where a directory belongs; the second holds
   // the record. The lookup has to pass the first to find it.
   let hollow = root.join("hollow")
@@ -55,36 +48,51 @@ async test "a session lookup raises when a store cannot be inspected" {
   let sessions = project.join(".openseek/sessions")
   @fsx.ensure_dir(sessions.join("chat"))
   @fsx.ensure_dir(project.join(".openseek/archived/sessions/shelved"))
-  ignore(@workspaces.add(hollow.to_string(), _ => ()))
-  guard @workspaces.add(project.to_string(), _ => ()) is [_, owner] else {
+  ignore(workspaces.add(hollow.to_string(), _ => ()))
+  guard workspaces.add(project.to_string(), _ => ()) is [_, owner] else {
     fail("expected both workspaces to be registered")
   }
   let store = @workspaces.store_root(owner)
-  assert_eq(@session_store.workspace_of("chat"), Some(owner))
-  assert_eq(@session_store.live_root_of("chat"), Some(store))
-  assert_eq(@session_store.archived_root_of("shelved"), Some(store))
-  assert_eq(@session_store.workspace_of("absent"), None)
-  assert_eq(@session_store.live_root_of("absent"), None)
-  assert_eq(@session_store.archived_root_of("absent"), None)
+  assert_eq(@session_store.workspace_of("chat", workspaces~), Some(owner))
+  assert_eq(@session_store.live_root_of("chat", workspaces~), Some(store))
+  assert_eq(
+    @session_store.archived_root_of("shelved", workspaces~),
+    Some(store),
+  )
+  assert_eq(@session_store.workspace_of("absent", workspaces~), None)
+  assert_eq(@session_store.live_root_of("absent", workspaces~), None)
+  assert_eq(@session_store.archived_root_of("absent", workspaces~), None)
   let overlong = "n".repeat(300)
   assert_true(
-    lookup_refused(() => ignore(@session_store.workspace_of(overlong))),
-  )
-  assert_true(lookup_refused(() => ignore(@session_store.root_of(overlong))))
-  assert_true(
-    lookup_refused(() => ignore(@session_store.live_root_of(overlong))),
+    lookup_refused(() => {
+      ignore(@session_store.workspace_of(overlong, workspaces~))
+    }),
   )
   assert_true(
-    lookup_refused(() => ignore(@session_store.archived_root_of(overlong))),
+    lookup_refused(() => ignore(@session_store.root_of(overlong, workspaces~))),
+  )
+  assert_true(
+    lookup_refused(() => {
+      ignore(@session_store.live_root_of(overlong, workspaces~))
+    }),
+  )
+  assert_true(
+    lookup_refused(() => {
+      ignore(@session_store.archived_root_of(overlong, workspaces~))
+    }),
   )
   if !windows {
     let cycle = sessions.join("cycle")
     @fs.symlink(cycle.to_string(), target=cycle.to_string())
     assert_true(
-      lookup_refused(() => ignore(@session_store.workspace_of("cycle"))),
+      lookup_refused(() => {
+        ignore(@session_store.workspace_of("cycle", workspaces~))
+      }),
     )
     assert_true(
-      lookup_refused(() => ignore(@session_store.live_root_of("cycle"))),
+      lookup_refused(() => {
+        ignore(@session_store.live_root_of("cycle", workspaces~))
+      }),
     )
   }
 }

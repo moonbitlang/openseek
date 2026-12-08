@@ -43,7 +43,10 @@ pub async fn edit_session(
     on_created~,
     on_worktree_changed~,
   )
-  let selected = @session_store.ArchivedStore::for_workspace(payload.workspace)
+  let selected = @session_store.ArchivedStore::for_workspace(
+    payload.workspace,
+    workspaces=manager.workspaces,
+  )
   let store = @store.SessionStore(selected.root.to_string())
   let submission_id = @uuid.mint()
   start({
@@ -140,7 +143,10 @@ async fn prepare_session_edit(
   defer manager.workspace_lifecycle_lock.release()
   let lease = manager.begin_record_read(payload.session)
   defer manager.end_record_read(payload.session, lease)
-  let selected = @session_store.ArchivedStore::for_workspace(payload.workspace)
+  let selected = @session_store.ArchivedStore::for_workspace(
+    payload.workspace,
+    workspaces=manager.workspaces,
+  )
   ignore(@session_record.read_document(selected.root, payload.session))
   let session = "desktop-" + @uuid.mint()
   let store = @store.SessionStore(selected.root.to_string())

@@ -3,6 +3,7 @@ package "openseek_desktop/backend/internal/files"
 
 import {
   "moonbitlang/moon_workspace/types",
+  "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/protocol",
 }
 
@@ -17,7 +18,7 @@ pub async fn capture(@protocol.ReadFilePayload) -> (String, Bytes)
 
 pub async fn create_directory(@protocol.CreateDirectoryPayload) -> @protocol.BrowseDirectoryReply
 
-pub async fn import_attachment(@protocol.PrepareAttachmentPayload) -> @protocol.ImportAttachmentReply
+pub async fn import_attachment(@protocol.PrepareAttachmentPayload, workspaces? : @workspaces.Registry) -> @protocol.ImportAttachmentReply
 
 pub async fn materialize_semantic_selection(@protocol.MaterializeSemanticSelectionPayload) -> @protocol.MaterializeSemanticSelectionReply
 
@@ -27,7 +28,7 @@ pub async fn read_directory(@protocol.ReadDirPayload) -> @protocol.ReadDirReply
 
 pub async fn read_file(@protocol.ReadFilePayload) -> @protocol.ReadFileReply
 
-pub async fn stage_attachments(@protocol.StageAttachmentsPayload) -> @protocol.EmptyReply
+pub async fn stage_attachments(@protocol.StageAttachmentsPayload, workspaces? : @workspaces.Registry) -> @protocol.EmptyReply
 
 pub async fn stat_files(@protocol.StatFilesPayload) -> @protocol.StatFilesReply
 

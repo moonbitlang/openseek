@@ -30,8 +30,10 @@ priv struct McpState {
 /// Where the desktop looks for the user's MCP server configuration, or
 /// `None` when the host has no home directory to look in. The user writes
 /// the file by hand; the host only reads it.
-fn mcp_config_path() -> @pathx.Absolute? raise @workspaces.WorkspaceError {
-  guard @workspaces.global_store_root() is Some(root) else { return None }
+fn mcp_config_path(
+  workspaces : @workspaces.Registry,
+) -> @pathx.Absolute? raise @workspaces.WorkspaceError {
+  guard workspaces.global_store_root() is Some(root) else { return None }
   Some(root.join("mcp.json"))
 }
 
@@ -65,8 +67,8 @@ priv struct McpConfig {
 /// `OPENSEEK_MCP_CONFIG` inherited from the launching shell in effect exactly
 /// as it is for the CLI. Called before the workspace lifecycle lock is taken,
 /// never under it.
-async fn resolved_mcp_config() -> McpConfig? {
-  guard mcp_config_path() is Some(path) else { return None }
+async fn resolved_mcp_config(workspaces : @workspaces.Registry) -> McpConfig? {
+  guard mcp_config_path(workspaces) is Some(path) else { return None }
   let text = @fsx.read_text_if_exists(path.to_path()) catch {
     error => return Some({ path, revision: ReadFailed("\{error}"), })
   }
@@ -87,23 +89,19 @@ fn mcp_config_fingerprint(config : McpConfig?) -> String {
 
 ///|
 async test "an absent MCP configuration names nothing; a present one is read" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous_home = @sys.get_env_var(test_home_env_name())
-  defer restore_home_env(previous_home)
   let root : @pathx.Path = Path(
     @fs.realpath(@fs.tmpdir(prefix="openseek-mcp-config-")),
   )
   defer @fs.remove(root.to_string(), recursive=true)
-  set_test_home(root.to_string())
-  assert_true(resolved_mcp_config() is None)
-  guard mcp_config_path() is Some(path) else {
+  let workspaces = @workspaces.Registry(home=root)
+  assert_true(resolved_mcp_config(workspaces) is None)
+  guard mcp_config_path(workspaces) is Some(path) else {
     fail("a home directory should place the MCP configuration")
   }
   assert_eq(path.to_string(), root.join(".openseek/mcp.json").to_string())
   @fsx.ensure_dir(path.to_path().dirname())
   @fsx.write_text(path.to_path(), "{\"mcpServers\": {}}")
-  guard resolved_mcp_config() is Some(empty) else {
+  guard resolved_mcp_config(workspaces) is Some(empty) else {
     fail("a present file should be resolved")
   }
   assert_eq(empty.path, path)
@@ -112,10 +110,10 @@ async test "an absent MCP configuration names nothing; a present one is read" {
   // and any edit is another.
   assert_eq(
     mcp_config_fingerprint(Some(empty)),
-    mcp_config_fingerprint(resolved_mcp_config()),
+    mcp_config_fingerprint(resolved_mcp_config(workspaces)),
   )
   @fsx.write_text(path.to_path(), "{\"mcpServers\": {\"a\": {}}}")
-  let edited = resolved_mcp_config()
+  let edited = resolved_mcp_config(workspaces)
   assert_true(
     mcp_config_fingerprint(Some(empty)) != mcp_config_fingerprint(edited),
   )
@@ -126,19 +124,15 @@ async test "an absent MCP configuration names nothing; a present one is read" {
 
 ///|
 async test "an unreadable MCP configuration is carried, not treated as absent" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous_home = @sys.get_env_var(test_home_env_name())
-  defer restore_home_env(previous_home)
   let root : @pathx.Path = Path(
     @fs.realpath(@fs.tmpdir(prefix="openseek-mcp-config-unreadable-")),
   )
   defer @fs.remove(root.to_string(), recursive=true)
-  set_test_home(root.to_string())
+  let workspaces = @workspaces.Registry(home=root)
   // A directory where the file belongs exists but can never be read as one,
   // on every platform and regardless of the user's permissions.
   @fsx.ensure_dir(root.join(".openseek/mcp.json"))
-  guard resolved_mcp_config() is Some(config) else {
+  guard resolved_mcp_config(workspaces) is Some(config) else {
     fail("a configuration that exists but cannot be read must not be dropped")
   }
   assert_true(config.revision is ReadFailed(_))

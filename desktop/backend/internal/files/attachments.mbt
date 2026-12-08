@@ -26,8 +26,10 @@ fn is_document_attachment(name : String) -> Bool {
 async fn attachment_workspace(
   session : String,
   workspace : String,
+  workspaces~ : @workspaces.Registry = Registry(),
 ) -> @pathx.Absolute {
-  guard @work_dir.resolve_in_workspace(session, ".", workspace~) is Some(root) else {
+  guard @work_dir.resolve_in_workspace(session, ".", workspace~, workspaces~)
+    is Some(root) else {
     raise InvalidRequest("this conversation has no accessible workspace")
   }
   @pathx.Path(@fs.realpath(root.to_string())).resolve()
@@ -139,8 +141,13 @@ async fn ensure_attachment_directory(
 ///|
 pub async fn import_attachment(
   payload : @protocol.PrepareAttachmentPayload,
+  workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.ImportAttachmentReply {
-  let root = attachment_workspace(payload.session, payload.workspace)
+  let root = attachment_workspace(
+    payload.session,
+    payload.workspace,
+    workspaces~,
+  )
   let file = load_attachment(payload.source)
   guard is_document_attachment(file.name) else {
     raise InvalidRequest("only documents are imported into the workspace")
@@ -154,6 +161,7 @@ pub async fn import_attachment(
       payload.session,
       directory,
       workspace=payload.workspace,
+      workspaces~,
     )
     is Some(_) else {
     raise InvalidRequest("attachment directory escapes the workspace")
@@ -171,8 +179,13 @@ pub async fn import_attachment(
 /// relative references. Existing originals make retries idempotent.
 pub async fn stage_attachments(
   payload : @protocol.StageAttachmentsPayload,
+  workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.EmptyReply {
-  let root = attachment_workspace(payload.session, payload.workspace)
+  let root = attachment_workspace(
+    payload.session,
+    payload.workspace,
+    workspaces~,
+  )
   let source_root = @pathx.Absolute::parse_resource_path(payload.source_root)
   let source_root = @pathx.Path(@fs.realpath(source_root.to_string())).resolve()
   for relative in payload.paths {

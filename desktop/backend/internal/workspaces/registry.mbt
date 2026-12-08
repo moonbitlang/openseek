@@ -43,20 +43,22 @@ let workspace_registry_lock : @async.Mutex = Mutex()
 /// The registry file: `<global session root>/workspaces.json`. That root
 /// holds no conversations of its own — every durable record lives in the
 /// store of the workspace this file registers.
-fn workspaces_file() -> @pathx.Absolute? raise WorkspaceError {
-  global_store_root().map(root => root.join(WorkspacesFile))
+fn Registry::workspaces_file(
+  self : Registry,
+) -> @pathx.Absolute? raise WorkspaceError {
+  self.global_store_root().map(root => root.join(WorkspacesFile))
 }
 
 ///|
 /// The cross-process half of a registry mutation, taken after
-/// `workspace_registry_lock` and before the registry is read: a list read
+/// `self.lock` and before the registry is read: a list read
 /// before another process released this lock is exactly the stale snapshot
 /// whose write-back would erase that process's entry. Unlike a read, which
 /// finds no workspaces where there is no session root to hold a registry, a
 /// mutation with nowhere to persist has to say so rather than succeed against
 /// nothing.
-async fn lock_registry_file() -> @fsx.FileLock {
-  guard workspaces_file() is Some(file) else {
+async fn Registry::lock_registry_file(self : Registry) -> @fsx.FileLock {
+  guard self.workspaces_file() is Some(file) else {
     raise WorkspaceError("cannot determine a session root: HOME is unavailable")
   }
   @fsx.FileLock::acquire(file.to_path()) catch {
@@ -84,7 +86,7 @@ async fn canonical_path(dir : @pathx.Absolute) -> @pathx.Absolute {
 /// marker of its own, means every add or remove rewrites it along with the
 /// list, so neither half can drift and a detached default workspace can
 /// never be resurrected by the next launch.
-priv struct Registry {
+priv struct RegistryData {
   workspaces : Array[@pathx.Absolute]
   initialized : Bool
 }
@@ -100,9 +102,9 @@ priv struct Registry {
 /// canonicalize on read, so a registry written before symlink resolution (or
 /// edited by hand) collapses aliases of one physical directory into its
 /// first spelling.
-async fn read_registry_unlocked() -> Registry {
-  let uninitialized : Registry = { workspaces: [], initialized: false, }
-  guard workspaces_file() is Some(file) else { return uninitialized }
+async fn Registry::read_registry_unlocked(self : Registry) -> RegistryData {
+  let uninitialized : RegistryData = { workspaces: [], initialized: false, }
+  guard self.workspaces_file() is Some(file) else { return uninitialized }
   let text = @fsx.read_text(file.to_path()) catch {
     @os_error.OsError(NotFound | NotDirectory, ..) => return uninitialized
     error =>
@@ -145,18 +147,21 @@ async fn read_registry_unlocked() -> Registry {
 }
 
 ///|
-pub async fn registered() -> Array[@pathx.Absolute] {
-  workspace_registry_lock.acquire()
-  defer workspace_registry_lock.release()
-  read_registry_unlocked().workspaces
+pub async fn Registry::registered(self : Registry) -> Array[@pathx.Absolute] {
+  self.lock.acquire()
+  defer self.lock.release()
+  self.read_registry_unlocked().workspaces
 }
 
 ///|
 /// Save the registry. Atomic, so the readers that take no lock — another host
 /// process, the next launch after a crash — never observe a truncated list
 /// and read it as "no workspaces attached".
-async fn write_registry(registry : Registry) -> Unit {
-  guard global_store_root() is Some(root) else {
+async fn Registry::write_registry(
+  self : Registry,
+  registry : RegistryData,
+) -> Unit {
+  guard self.global_store_root() is Some(root) else {
     raise WorkspaceError("cannot determine a session root: HOME is unavailable")
   }
   @fsx.ensure_dir(root.to_path()) catch {
@@ -196,9 +201,13 @@ const WorkspaceDirName = "OpenSeek"
 /// directly under the home directory. A Documents folder that cannot be
 /// inspected is not a missing one: it raises rather than quietly moving the
 /// default workspace to a second location.
-async fn default_workspace_dir() -> @pathx.Path? {
-  guard @home.dir() is Some(home) else { return None }
-  let parent : @pathx.Path = if @userdirs.documents_dir() is Some(documents) &&
+async fn Registry::default_workspace_dir(self : Registry) -> @pathx.Path? {
+  guard self.home_dir() is Some(home) else { return None }
+  let documents = match self.documents_dir {
+    Some(dir) => Some(dir)
+    None => @userdirs.documents_dir()
+  }
+  let parent : @pathx.Path = if documents is Some(documents) &&
     inspected_is_dir(documents) {
     documents
   } else {
@@ -211,12 +220,13 @@ async fn default_workspace_dir() -> @pathx.Path? {
 /// The default workspace's canonical path, when it is attached right now.
 /// `None` when the platform cannot name it, or when the user has detached it
 /// since — a decision every later launch respects.
-pub async fn default_workspace() -> @pathx.Absolute? {
-  guard default_workspace_dir() is Some(dir) && dir.to_absolute() is Some(dir) else {
+pub async fn Registry::default_workspace(self : Registry) -> @pathx.Absolute? {
+  guard self.default_workspace_dir() is Some(dir) &&
+    dir.to_absolute() is Some(dir) else {
     return None
   }
   let canonical = canonical_path(dir)
-  guard registered().contains(canonical) else { return None }
+  guard self.registered().contains(canonical) else { return None }
   Some(canonical)
 }
 
@@ -231,14 +241,15 @@ pub async fn default_workspace() -> @pathx.Absolute? {
 /// The host calls this before it serves any client, so the first
 /// `workspace.list` a page sees already carries the default. There is
 /// deliberately no commit broadcast: nothing is connected yet to receive one.
-pub async fn initialize() -> @pathx.Absolute? {
-  workspace_registry_lock.acquire()
-  defer workspace_registry_lock.release()
-  let shared = lock_registry_file()
+pub async fn Registry::initialize(self : Registry) -> @pathx.Absolute? {
+  self.lock.acquire()
+  defer self.lock.release()
+  let shared = self.lock_registry_file()
   defer shared.release()
-  let registry = read_registry_unlocked()
+  let registry = self.read_registry_unlocked()
   guard !registry.initialized else { return None }
-  guard default_workspace_dir() is Some(dir) && dir.to_absolute() is Some(dir) else {
+  guard self.default_workspace_dir() is Some(dir) &&
+    dir.to_absolute() is Some(dir) else {
     raise WorkspaceError("cannot determine the default workspace directory")
   }
   @fsx.ensure_dir(dir.to_path()) catch {
@@ -257,7 +268,7 @@ pub async fn initialize() -> @pathx.Absolute? {
   // leaves the registry uninitialized, so the next launch simply repeats the
   // whole idempotent step.
   @async.protect_from_cancel(() => {
-    write_registry({ workspaces: paths, initialized: true, })
+    self.write_registry({ workspaces: paths, initialized: true, })
   })
   Some(canonical)
 }
@@ -268,7 +279,8 @@ pub async fn initialize() -> @pathx.Absolute? {
 /// an already-registered directory is a no-op. A git repository gets the
 /// in-project session store added to `.git/info/exclude`, so attaching a
 /// project never dirties its status.
-pub async fn add(
+pub async fn Registry::add(
+  self : Registry,
   path : String,
   on_committed : (Array[@pathx.Absolute]) -> Unit raise,
 ) -> Array[@pathx.Absolute] {
@@ -279,7 +291,7 @@ pub async fn add(
   guard !path.any(ch => ch.is_control()) else {
     raise WorkspaceError("workspace path contains control characters")
   }
-  let dir = expanded_path(path)
+  let dir = self.expanded_path(path)
   guard inspected_is_dir(dir.to_path()) else {
     raise WorkspaceError("\{dir.0} is not a directory")
   }
@@ -296,11 +308,11 @@ pub async fn add(
   // Best-effort ancillary work is deliberately before the durable commit:
   // cancellation here changes no registry state and needs no invalidation.
   exclude_from_git(dir, ".openseek")
-  workspace_registry_lock.acquire()
-  defer workspace_registry_lock.release()
-  let shared = lock_registry_file()
+  self.lock.acquire()
+  defer self.lock.release()
+  let shared = self.lock_registry_file()
   defer shared.release()
-  let registry = read_registry_unlocked()
+  let registry = self.read_registry_unlocked()
   let paths = registry.workspaces
   // The write and broadcast callback are one finite, cancellation-shielded
   // linearization point while the lock is held. Once disk changes, every
@@ -309,7 +321,7 @@ pub async fn add(
   @async.protect_from_cancel(() => {
     if !paths.contains(canonical) {
       paths.push(canonical)
-      write_registry({ ..registry, workspaces: paths, })
+      self.write_registry({ ..registry, workspaces: paths, })
     }
     on_committed(paths)
   })
@@ -320,22 +332,23 @@ pub async fn add(
 /// Drop `path` from the registry and return the updated list. Only the
 /// registry entry goes away — the directory and any sessions inside it are
 /// untouched, so re-adding the workspace brings its conversations back.
-pub async fn remove(
+pub async fn Registry::remove(
+  self : Registry,
   path : String,
   on_committed : (Array[@pathx.Absolute]) -> Unit raise,
 ) -> Array[@pathx.Absolute] {
-  let target = canonical_path(expanded_path(path))
-  workspace_registry_lock.acquire()
-  defer workspace_registry_lock.release()
-  let shared = lock_registry_file()
+  let target = canonical_path(self.expanded_path(path))
+  self.lock.acquire()
+  defer self.lock.release()
+  let shared = self.lock_registry_file()
   defer shared.release()
-  let registry = read_registry_unlocked()
+  let registry = self.read_registry_unlocked()
   let paths = registry.workspaces.filter(p => p != target)
   @async.protect_from_cancel(() => {
     // `initialized` is rewritten untouched: detaching the default workspace
     // is a decision, not a reset, so the next launch must not attach it
     // again.
-    write_registry({ ..registry, workspaces: paths, })
+    self.write_registry({ ..registry, workspaces: paths, })
     on_committed(paths)
   })
   paths
@@ -344,18 +357,21 @@ pub async fn remove(
 ///|
 /// Expand and absolutize a user-supplied workspace path: `~` becomes the home
 /// directory, a relative path resolves against the process cwd.
-pub fn expanded_path(path : String) -> @pathx.Absolute raise WorkspaceError {
+pub fn Registry::expanded_path(
+  self : Registry,
+  path : String,
+) -> @pathx.Absolute raise WorkspaceError {
   let trimmed = path.trim().to_owned()
   guard !trimmed.is_empty() else {
     raise WorkspaceError("workspace path must not be empty")
   }
   let expanded : @pathx.Path = if trimmed == "~" {
-    guard @home.dir() is Some(home) else {
+    guard self.home_dir() is Some(home) else {
       raise WorkspaceError("no home directory to expand ~ against")
     }
     home
   } else if trimmed is ['~', '/', .. rest] {
-    guard @home.dir() is Some(home) else {
+    guard self.home_dir() is Some(home) else {
       raise WorkspaceError("no home directory to expand ~ against")
     }
     home.join(rest.to_owned())
@@ -378,9 +394,12 @@ pub fn expanded_path(path : String) -> @pathx.Absolute raise WorkspaceError {
 /// which directories the webview may reach. The hint canonicalizes before
 /// the comparison, so a client still holding an attach-time symlink spelling
 /// keeps matching the registry's physical one.
-pub async fn registered_dir(path : @pathx.Absolute) -> @pathx.Absolute? {
+pub async fn Registry::registered_dir(
+  self : Registry,
+  path : @pathx.Absolute,
+) -> @pathx.Absolute? {
   let canonical = canonical_path(path)
-  if registered().contains(canonical) {
+  if self.registered().contains(canonical) {
     Some(canonical)
   } else {
     None
@@ -461,7 +480,8 @@ async test "workspace identity follows symlinks and survives deletion" {
 ///|
 /// Index a host-created task folder for session discovery. This is a plain
 /// directory, so no Git project or worktree checks apply.
-pub async fn register_task_directory(
+pub async fn Registry::register_task_directory(
+  self : Registry,
   dir : @pathx.Absolute,
   on_committed? : (Array[@pathx.Absolute]) -> Unit raise,
 ) -> Unit {
@@ -469,16 +489,16 @@ pub async fn register_task_directory(
     raise WorkspaceError("Task working directory is unavailable")
   }
   let canonical = canonical_path(dir)
-  workspace_registry_lock.acquire()
-  defer workspace_registry_lock.release()
-  let shared = lock_registry_file()
+  self.lock.acquire()
+  defer self.lock.release()
+  let shared = self.lock_registry_file()
   defer shared.release()
-  let registry = read_registry_unlocked()
+  let registry = self.read_registry_unlocked()
   let paths = registry.workspaces.copy()
   @async.protect_from_cancel(() => {
     if !paths.contains(canonical) {
       paths.push(canonical)
-      write_registry({ ..registry, workspaces: paths, })
+      self.write_registry({ ..registry, workspaces: paths, })
     }
     if on_committed is Some(notify) {
       notify(paths)

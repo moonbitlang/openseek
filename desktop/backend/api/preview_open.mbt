@@ -24,7 +24,11 @@ fn ApiState::preview_tool(self : ApiState, account? : String) -> @mcp.Tool {
           Cloud(account~, session=call.session, path=args.path)
         }
         None => {
-          guard @work_dir.session_cwd(call.session) is Some(workspace) else {
+          guard @work_dir.session_cwd(
+              call.session,
+              workspaces=self.manager.workspaces(),
+            )
+            is Some(workspace) else {
             raise @mcp.ToolError("this conversation has no available workspace")
           }
           Local(

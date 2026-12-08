@@ -7,12 +7,17 @@
 /// layer translates it into its transport error shape.
 pub suberror AuthError {
   AuthError(String)
+  SignInCancelled
+  SignInTimedOut
 }
 
 ///|
 pub impl Show for AuthError with fn output(self, logger) {
   match self {
     AuthError(message) => logger.write_string(message)
+    SignInCancelled => logger.write_string("the sign-in was cancelled")
+    SignInTimedOut =>
+      logger.write_string("sign-in timed out waiting for the browser")
   }
 }
 

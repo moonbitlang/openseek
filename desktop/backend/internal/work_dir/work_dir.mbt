@@ -118,8 +118,11 @@ pub async fn resolve_host_workspace_authorization(
 /// anywhere. `None` when no registered workspace claims the session or a
 /// bound checkout is missing. Callers reject every unavailable root instead
 /// of moving the run elsewhere.
-pub async fn of_session(session : String) -> @pathx.Path? {
-  guard @session_store.workspace_of(session) is Some(workspace) else {
+pub async fn of_session(
+  session : String,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> @pathx.Path? {
+  guard @session_store.workspace_of(session, workspaces~) is Some(workspace) else {
     return None
   }
   // A session bound to one of the workspace's worktrees works in that
@@ -134,8 +137,11 @@ pub async fn of_session(session : String) -> @pathx.Path? {
 /// directory is known, or a bound checkout is missing. A pure function of the
 /// session id, so it answers even for a resumed conversation the frontend
 /// loaded without a live `cwd`.
-pub async fn session_cwd(session : String) -> @pathx.Absolute? {
-  guard of_session(session) is Some(dir) else { return None }
+pub async fn session_cwd(
+  session : String,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> @pathx.Absolute? {
+  guard of_session(session, workspaces~) is Some(dir) else { return None }
   // `session_workspace_dir` is assembled from the absolute home directory.
   // Keep the validation here so that callers never regain the old `""`
   // sentinel or an unclassified string.
@@ -149,8 +155,9 @@ pub async fn session_cwd(session : String) -> @pathx.Absolute? {
 pub async fn session_review_base(
   session : String,
   workspace : @pathx.Absolute,
+  workspaces~ : @workspaces.Registry = Registry(),
 ) -> String? {
-  guard @workspaces.registered_dir(workspace) is Some(workspace) else {
+  guard workspaces.registered_dir(workspace) is Some(workspace) else {
     return None
   }
   @worktree.tree_base(workspace, session)
@@ -169,12 +176,13 @@ pub async fn resolve_in_workspace(
   session : String,
   relative : String,
   workspace? : String,
+  workspaces~ : @workspaces.Registry = Registry(),
 ) -> @pathx.Absolute? {
   let root = if workspace is Some(workspace) {
     let workspace = @pathx.Absolute::parse_resource_path(workspace) catch {
       InvalidResourcePath => return None
     }
-    if @workspaces.registered_dir(workspace) is Some(dir) {
+    if workspaces.registered_dir(workspace) is Some(dir) {
       // A session bound to a worktree still roots in that checkout.
       @worktree.tree_dir(dir, session).map(root => root.to_path())
     } else {
@@ -182,7 +190,7 @@ pub async fn resolve_in_workspace(
       host_workspace_authorizations.resolve(session, workspace)
     }
   } else {
-    of_session(session)
+    of_session(session, workspaces~)
   }
   guard root is Some(root) else { return None }
   guard root.to_absolute() is Some(root) else { return None }
@@ -225,7 +233,10 @@ async fn real_contains(
 /// clients use — VS Code's `getWorkspaceFolder` picks the innermost folder).
 /// `None` for a relative path or anything outside every registered
 /// workspace, which ops routed by path alone must refuse.
-pub async fn attached_workspace_dir(path : @pathx.Absolute) -> @pathx.Absolute? {
+pub async fn attached_workspace_dir(
+  path : @pathx.Absolute,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> @pathx.Absolute? {
   // LSP/navigation paths may contain `.` or `..`. Clean them with the host's
   // filesystem rules before selecting the deepest workspace or worktree, so
   // equivalent spellings are classified by their actual lexical location.
@@ -233,7 +244,7 @@ pub async fn attached_workspace_dir(path : @pathx.Absolute) -> @pathx.Absolute? 
     return None
   }
   let mut best : @pathx.Absolute? = None
-  for workspace in @workspaces.registered() {
+  for workspace in workspaces.registered() {
     guard workspace.contains(resolved_absolute) else { continue }
     if best is Some(current) && current.0.length() >= workspace.0.length() {
       continue

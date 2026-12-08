@@ -65,7 +65,6 @@ pub(all) enum Message {
   WaitingBrowser
   ConnectGitHub
   Cancel
-  Problem
   CheckingUpdate
   UpToDate
   DeepseekHint

@@ -71,7 +71,7 @@ async fn EngineManager::sweep_archived_deletions_in(
 
 ///|
 async fn EngineManager::sweep_archived_deletions(self : EngineManager) -> Unit {
-  for root in @session_store.known_roots() {
+  for root in @session_store.known_roots(workspaces=self.workspaces) {
     self.sweep_archived_deletions_in(root)
   }
 }
@@ -170,7 +170,8 @@ async fn EngineManager::claim_session_family_move(
     // `from_workspace` runs before this lock is acquired. Detach uses the
     // same lock, so repeat the registration check here and keep the selected
     // store stable until the record and pending-operation claims are visible.
-    guard @workspaces.registered_dir(selected.workspace) is Some(registered) &&
+    guard manager.workspaces.registered_dir(selected.workspace)
+      is Some(registered) &&
       @workspaces.store_root(registered) == selected.root else {
       raise EngineError(
         "\{selected.workspace_token} is not a registered workspace",
@@ -189,9 +190,9 @@ async fn EngineManager::claim_session_family_move(
       None
     }
   } else if archived {
-    @session_store.archived_root_of(session)
+    @session_store.archived_root_of(session, workspaces=manager.workspaces)
   } else {
-    @session_store.live_root_of(session)
+    @session_store.live_root_of(session, workspaces=manager.workspaces)
   }
   guard root is Some(root) else {
     if archived {
@@ -207,10 +208,11 @@ async fn EngineManager::claim_session_family_move(
     // archived twin is not "missing" — the stale client just resyncs; and a
     // conversation whose workspace detached needs that workspace re-attached,
     // not a hunt for a lost record.
-    if @session_store.archived_root_of(session) is Some(_) {
+    if @session_store.archived_root_of(session, workspaces=manager.workspaces)
+      is Some(_) {
       raise EngineError("this conversation is already archived")
     }
-    guard @workspaces.global_store_root() is Some(_) else {
+    guard manager.workspaces.global_store_root() is Some(_) else {
       raise EngineError("cannot determine a session root: HOME is unavailable")
     }
     raise EngineError(
@@ -232,7 +234,7 @@ async fn EngineManager::claim_session_family_move(
     (Some(selected.workspace), selected.workspace_token)
   } else {
     let mut workspace : @pathx.Absolute? = None
-    for project in @workspaces.registered() {
+    for project in manager.workspaces.registered() {
       if @workspaces.store_root(project) == root {
         workspace = Some(project)
         break
@@ -396,8 +398,10 @@ async fn move_session_family(
 ///|
 /// The archived conversations, one group per session store — the same reply
 /// shape as `list_sessions`, listing each store's `archived` twin instead.
-pub async fn archived_sessions() -> @protocol.SessionsReply {
-  session_listing_groups(archived=true)
+pub async fn archived_sessions(
+  manager : EngineManager,
+) -> @protocol.SessionsReply {
+  session_listing_groups(manager.workspaces, archived=true)
 }
 
 ///|
@@ -433,7 +437,7 @@ pub async fn archive_session(
   // Listing is intentionally outside the record-move lease. Once the
   // irreversible rename is durably published, a slow/cancelled list reply
   // must not hold the conversation unavailable or suppress session.changed.
-  Archived(archived_sessions())
+  Archived(archived_sessions(manager))
 }
 
 ///|
@@ -492,7 +496,7 @@ pub async fn unarchive_session(
 ) -> @protocol.SessionsReply {
   let session = checked_session_id(session)
   unarchive_session_commit(manager, session, on_committed)
-  archived_sessions()
+  archived_sessions(manager)
 }
 
 ///|
@@ -531,7 +535,7 @@ pub async fn delete_archived_session(
   )
   // Like archive/unarchive, listing happens after the finite commit section:
   // cancellation of a slow reply cannot undo or conceal the published delete.
-  archived_sessions()
+  archived_sessions(manager)
 }
 
 ///|
@@ -545,7 +549,10 @@ async fn delete_archived_session_commit(
   on_committed : (String, String) -> Unit,
   on_worktree_changed? : (String, Array[@protocol.WorktreeInfo]) -> Unit,
 ) -> Unit {
-  let selected = @session_store.ArchivedStore::for_workspace(workspace)
+  let selected = @session_store.ArchivedStore::for_workspace(
+    workspace,
+    workspaces=manager.workspaces,
+  )
   let family = manager.claim_session_family_move(
     session,
     archived=true,
@@ -585,7 +592,10 @@ pub async fn delete_session(
   on_worktree_changed? : (String, Array[@protocol.WorktreeInfo]) -> Unit,
 ) -> @protocol.SessionDeleteReply {
   let session = checked_session_id(session)
-  let selected = @session_store.ArchivedStore::for_workspace(workspace)
+  let selected = @session_store.ArchivedStore::for_workspace(
+    workspace,
+    workspaces=manager.workspaces,
+  )
   let family = manager.claim_session_family_move(
     session,
     archived=false,
@@ -676,7 +686,10 @@ pub async fn delete_session_check(
   workspace : String,
 ) -> @protocol.SessionDeleteCheckReply {
   let session = checked_session_id(session)
-  let selected = @session_store.ArchivedStore::for_workspace(workspace)
+  let selected = @session_store.ArchivedStore::for_workspace(
+    workspace,
+    workspaces=manager.workspaces,
+  )
   {
     checkout: @worktree.WorktreeOwner::openseek(session).checkout_removal(
       manager.worktree_host(),
@@ -790,60 +803,23 @@ async fn move_session_record(
 }
 
 ///|
-/// Serializes every test that reads or writes `HOME`, which decides where the
-/// registry, the legacy global store, the default workspace, and global skills
-/// live. It is process-wide, so a test that moves it is not isolated from a
-/// test that merely reads it.
-///
-/// Holding this lock is also how a test gets a disposable `HOME`, so the
-/// default workspace it attaches lands in its own temporary tree instead of
-/// the developer's real one.
-///
-/// The other ambient variable the tests touch, `OPENSEEK_API_URL`, needs no
-/// lock: the host always writes it explicitly into a child's environment, so
-/// nothing reads the ambient value except the test that set it.
+/// Serializes tests that temporarily mutate process-wide environment variables
+/// (such as provider API keys, model overrides, or MCP grant variables).
+/// Home-directory paths (workspace registry, global store, custom prompt, MCP
+/// config, schedules, global skills) are injected via `@workspaces.Registry`
+/// and no longer touch `HOME` or `USERPROFILE`.
 let ambient_env_test_lock : @async.Mutex = Mutex()
-
-///|
-#cfg(platform="windows")
-fn test_home_env_name() -> String {
-  "USERPROFILE"
-}
-
-///|
-#cfg(not(platform="windows"))
-fn test_home_env_name() -> String {
-  "HOME"
-}
-
-///|
-fn set_test_home(value : String) -> Unit {
-  @sys.set_env_var(test_home_env_name(), value)
-}
-
-///|
-fn restore_home_env(previous : String?) -> Unit {
-  if previous is Some(value) {
-    @sys.set_env_var(test_home_env_name(), value)
-  } else {
-    @sys.unset_env_var(test_home_env_name())
-  }
-}
 
 ///|
 #cfg(not(platform="windows"))
 async test "archive refuses a durable record while the pump is stopped" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.tmpdir(prefix="openseek-archive-stopped-")
   defer @fs.remove(dir, recursive=true)
-  @sys.set_env_var("HOME", dir + "/global")
-  ignore(attach_run_workspace(Path(dir)))
+  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
+  ignore(attach_run_workspace(workspaces, Path(dir)))
   let store = dir + "/ws/.openseek"
   @fsx.ensure_dir(Path(store + "/sessions/s-stopped"))
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   let committed = Ref(false)
   let detail = try {
     ignore(
@@ -865,21 +841,16 @@ async test "archive refuses a durable record while the pump is stopped" {
 ///|
 #cfg(not(platform="windows"))
 async test "archive publishes its move before a cancelled listing reply" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.tmpdir(prefix="openseek-archive-commit-")
   defer @fs.remove(dir, recursive=true)
   let root : @pathx.Path = Path(dir)
   // The listing this test cancels is per registered workspace, so the
-  // conversation needs a real attached one; the env root now only locates the
-  // registry that `attach_run_workspace` writes.
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  ignore(attach_run_workspace(root))
+  // conversation needs a real attached one.
+  let workspaces = @workspaces.Registry(home=root.join("global"))
+  ignore(attach_run_workspace(workspaces, root))
   let store = root.join("ws/.openseek")
   @fsx.ensure_dir(store.join("sessions/s-commit"))
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let committed = Ref(false)
   @async.with_task_group(group => {
@@ -913,14 +884,10 @@ async test "archive publishes its move before a cancelled listing reply" {
 ///|
 #cfg(not(platform="windows"))
 async test "archive and restore move a subagent session family together" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.tmpdir(prefix="openseek-archive-family-")
   defer @fs.remove(dir, recursive=true)
-  @sys.set_env_var("HOME", dir + "/global")
-  ignore(attach_run_workspace(Path(dir)))
+  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
+  ignore(attach_run_workspace(workspaces, Path(dir)))
   let store = dir + "/ws/.openseek"
   let live = store + "/sessions/"
   let archived = store + "/archived/sessions/"
@@ -933,7 +900,7 @@ async test "archive and restore move a subagent session family together" {
   // swept into the family.
   @fsx.ensure_dir(Path(live + "chat-sr-x"))
   @fsx.ensure_dir(Path(live + "other"))
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let archived_events : Array[String] = []
   assert_true(
@@ -974,16 +941,12 @@ async test "archive and restore move a subagent session family together" {
 ///|
 #cfg(not(platform="windows"))
 async test "permanent deletion removes one archived session family only" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.tmpdir(prefix="openseek-archive-delete-family-")
   defer @fs.remove(dir, recursive=true)
   let home = dir + "/home"
   let global_root = home + "/.openseek"
   let workspace = dir + "/workspace"
-  @sys.set_env_var("HOME", home)
+  let workspaces = @workspaces.Registry(home=Path(home))
   @fsx.ensure_dir(Path(global_root))
   @fs.write_text(
     global_root + "/workspaces.json",
@@ -998,9 +961,9 @@ async test "permanent deletion removes one archived session family only" {
     @fs.write_text(archived + session_id + "/scratch/marker.txt", "retained")
   }
   @fsx.ensure_dir(Path(archived + "other"))
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
-  let registered = @workspaces.registered()
+  let registered = workspaces.registered()
   assert_eq(registered.length(), 1)
   let deleted : Array[String] = []
   delete_archived_session_commit(
@@ -1025,16 +988,12 @@ async test "permanent deletion removes one archived session family only" {
 ///|
 #cfg(not(platform="windows"))
 async test "permanent deletion uses the selected archived store" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.tmpdir(prefix="openseek-archive-delete-selected-store-")
   defer @fs.remove(dir, recursive=true)
   let home = dir + "/home"
   let global_root = home + "/.openseek"
   let workspace = dir + "/workspace"
-  @sys.set_env_var("HOME", home)
+  let workspaces = @workspaces.Registry(home=Path(home))
   @fsx.ensure_dir(Path(global_root + "/sessions/chat"))
   @fsx.ensure_dir(Path(global_root + "/archived/sessions/chat"))
   @fsx.ensure_dir(Path(workspace + "/.openseek/archived/sessions/chat"))
@@ -1043,9 +1002,9 @@ async test "permanent deletion uses the selected archived store" {
     ({ "workspaces": [workspace] } : Json).stringify(),
     create_mode=CreateOrTruncate,
   )
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
-  let registered = @workspaces.registered()
+  let registered = workspaces.registered()
   assert_eq(registered.length(), 1)
   let workspace_token = registered[0].resource_path()
   let deleted_workspaces : Array[String] = []
@@ -1063,16 +1022,12 @@ async test "permanent deletion uses the selected archived store" {
 ///|
 #cfg(not(platform="windows"))
 async test "permanent deletion refuses a live twin in the selected store" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.tmpdir(prefix="openseek-archive-delete-live-twin-")
   defer @fs.remove(dir, recursive=true)
   let home = dir + "/home"
   let global_root = home + "/.openseek"
   let workspace = dir + "/workspace"
-  @sys.set_env_var("HOME", home)
+  let workspaces = @workspaces.Registry(home=Path(home))
   @fsx.ensure_dir(Path(global_root))
   @fsx.ensure_dir(Path(workspace + "/.openseek/sessions/chat"))
   @fsx.ensure_dir(Path(workspace + "/.openseek/archived/sessions/chat"))
@@ -1081,7 +1036,7 @@ async test "permanent deletion refuses a live twin in the selected store" {
     ({ "workspaces": [workspace] } : Json).stringify(),
     create_mode=CreateOrTruncate,
   )
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let detail = try {
     delete_archived_session_commit(
@@ -1105,21 +1060,17 @@ async test "permanent deletion refuses a live twin in the selected store" {
 ///|
 #cfg(not(platform="windows"))
 async test "startup sweep erases condemned records" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.tmpdir(prefix="openseek-archive-delete-sweep-")
   defer @fs.remove(dir, recursive=true)
-  @sys.set_env_var("HOME", dir + "/global")
-  ignore(attach_run_workspace(Path(dir)))
+  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
+  ignore(attach_run_workspace(workspaces, Path(dir)))
   let store = dir + "/ws/.openseek"
   // A leading dot is a valid session id; the sweep must include hidden
   // entries instead of silently stranding this leftover.
   @fsx.ensure_dir(Path(store + "/archived/deleting/.chat/events"))
   @fsx.ensure_dir(Path(store + "/archived/deleting/chat-sr-1"))
   @fsx.ensure_dir(Path(store + "/archived/sessions/other"))
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   manager.sweep_archived_deletions()
   assert_false(@fsx.exists(Path(store + "/archived/deleting/.chat")))
   assert_false(@fsx.exists(Path(store + "/archived/deleting/chat-sr-1")))
@@ -1129,16 +1080,12 @@ async test "startup sweep erases condemned records" {
 ///|
 #cfg(not(platform="windows"))
 async test "selected archived store is revalidated after detachment" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.tmpdir(prefix="openseek-archive-delete-detached-selection-")
   defer @fs.remove(dir, recursive=true)
   let home = dir + "/home"
   let global_root = home + "/.openseek"
   let workspace = @pathx.Path(dir + "/workspace").resolve()
-  @sys.set_env_var("HOME", home)
+  let workspaces = @workspaces.Registry(home=Path(home))
   @fsx.ensure_dir(Path(global_root))
   @fsx.ensure_dir(workspace.join(".openseek/archived/sessions/chat").to_path())
   @fs.write_text(
@@ -1146,10 +1093,13 @@ async test "selected archived store is revalidated after detachment" {
     ({ "workspaces": [workspace.to_string()] } : Json).stringify(),
     create_mode=CreateOrTruncate,
   )
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let workspace_token = workspace.resource_path()
-  let selected = @session_store.ArchivedStore::for_workspace(workspace_token)
+  let selected = @session_store.ArchivedStore::for_workspace(
+    workspace_token,
+    workspaces~,
+  )
   ignore(detach_workspace(manager, workspace_token, _ => ()))
   let detail = try {
     let family = manager.claim_session_family_move(
@@ -1172,18 +1122,14 @@ async test "selected archived store is revalidated after detachment" {
 ///|
 #cfg(not(platform="windows"))
 async test "a claimed child prevents a partial family archive" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.tmpdir(prefix="openseek-archive-family-busy-")
   defer @fs.remove(dir, recursive=true)
-  @sys.set_env_var("HOME", dir + "/global")
-  ignore(attach_run_workspace(Path(dir)))
+  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
+  ignore(attach_run_workspace(workspaces, Path(dir)))
   let store = dir + "/ws/.openseek"
   @fsx.ensure_dir(Path(store + "/sessions/chat"))
   @fsx.ensure_dir(Path(store + "/sessions/chat-sr-1"))
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   let sessions : Map[String, SessionSlot] = Map([])
   manager.pump = Serving(sessions~)
   let child_claim = slot_for(sessions, "chat-sr-1").claim(

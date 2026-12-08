@@ -30,6 +30,7 @@ async test "a fork gets its own checkout at the source's HEAD, without its uncom
       },
       record_exists=() => true,
       rows => published.push(rows),
+      workspaces=host.workspaces,
     )
     guard seen is [NewWorktree(dir~, uncommitted~, omitted~)] else {
       fail("the record is created once, in a new worktree")
@@ -72,6 +73,7 @@ async test "a fork gets its own checkout at the source's HEAD, without its uncom
       checkout => in_root = checkout is WorkspaceRoot(dir) && dir == repo,
       record_exists=() => true,
       rows => published.push(rows),
+      workspaces=host.workspaces,
     )
     assert_true(in_root)
     assert_eq(published.length(), 1)
@@ -97,6 +99,7 @@ async test "a fork whose record was not written leaves no worktree behind" {
         },
         record_exists=() => false,
         rows => published.push(rows),
+        workspaces=host.workspaces,
       )
       false
     } catch {
@@ -130,6 +133,7 @@ async test "a fork whose record was not written leaves no worktree behind" {
         _ => raise WorktreeError("the writer failed after the record"),
         record_exists=() => true,
         rows => published.push(rows),
+        workspaces=host.workspaces,
       )
       false
     } catch {
@@ -161,6 +165,7 @@ async test "a source whose checkout is gone is refused before anything is made" 
         _ => asked = true,
         record_exists=() => false,
         _ => (),
+        workspaces=host.workspaces,
       )
       None
     } catch {
@@ -179,13 +184,11 @@ async test "a source whose checkout is gone is refused before anything is made" 
 ///|
 #cfg(not(platform="windows"))
 async test "a fork provisions the submodules of its own commit" {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-fork-submodules-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let dependency = root.join("dependency")
   prepare_git_repo(dependency)
   let repo = root.join("repo")
@@ -209,10 +212,13 @@ async test "a fork provisions the submodules of its own commit" {
       "commit", "-q", "-am", "add submodule",
     ]),
   )
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let created = create(test_host(), repo, WorktreeOwner::openseek("first"), _ => {
-    ()
-  })
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let created = create(
+    test_host(workspaces),
+    repo,
+    WorktreeOwner::openseek("first"),
+    _ => (),
+  )
   // The source removes the submodule the main checkout still has
   // initialized; its HEAD is what the fork is made from.
   let source = worktree_dir(repo, created.name)
@@ -226,6 +232,7 @@ async test "a fork provisions the submodules of its own commit" {
     checkout => made.push(checkout.dir()),
     record_exists=() => true,
     _ => (),
+    workspaces~,
   )
   guard made is [dir] else { fail("the fork's record must be created") }
   assert_eq(@gitx.run(dir, ["rev-parse", "HEAD"]), head)

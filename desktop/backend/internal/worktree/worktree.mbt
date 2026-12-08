@@ -39,6 +39,7 @@ impl Show for WorktreeError with fn output(self, logger) {
 /// record: such an operation removes the checkout and then settles the
 /// placement, and a checkout created or repaired in between would outlive it.
 pub(all) struct WorktreeHost {
+  workspaces : @workspaces.Registry
   lifecycle_lock : @async.Mutex
   session_is_live : (String) -> Bool
   session_is_moving : (String) -> Bool
@@ -381,12 +382,13 @@ fn missing_checkout_refusal(name : String) -> String {
 /// Find this owner's registry row while `worktree_registry_lock` is held.
 async fn WorktreeOwner::binding_unlocked(
   self : WorktreeOwner,
+  workspaces : @workspaces.Registry,
   workspace? : @pathx.Absolute,
 ) -> (@pathx.Absolute, WorktreeEntry)? {
   let workspaces = match (workspace, self) {
     (Some(workspace), _) => [workspace]
     (None, OpenSeekSession(session)) =>
-      match @session_store.workspace_of(session) {
+      match @session_store.workspace_of(session, workspaces~) {
         Some(workspace) => [workspace]
         None => []
       }
@@ -431,7 +433,8 @@ pub async fn WorktreeOwner::checkout_removal(
 ) -> @protocol.CheckoutRemoval? {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  guard self.binding_unlocked(workspace?) is Some((workspace, _)) else {
+  guard self.binding_unlocked(host.workspaces, workspace?)
+    is Some((workspace, _)) else {
     return None
   }
   let shared = lock_worktrees_file(workspace)
@@ -528,7 +531,8 @@ pub async fn WorktreeOwner::archive_checkout(
 ) -> @protocol.ArchiveNeedsForceReply? {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  guard self.binding_unlocked(workspace?) is Some((workspace, _)) else {
+  guard self.binding_unlocked(host.workspaces, workspace?)
+    is Some((workspace, _)) else {
     return None
   }
   // Another host adding a fork to this worktree holds this lock from the
@@ -742,6 +746,7 @@ pub async fn add_session_to_new_worktree(
   create_record : async (ForkCheckout) -> Unit,
   record_exists~ : async () -> Bool,
   on_committed : (Array[@protocol.WorktreeInfo]) -> Unit,
+  workspaces~ : @workspaces.Registry,
 ) -> Unit {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
@@ -768,7 +773,7 @@ pub async fn add_session_to_new_worktree(
     status,
     limit=ForkUncommittedListLimit,
   )
-  let workspace_settings = @workspaces.settings(workspace.resource_path())
+  let workspace_settings = workspaces.settings(workspace.resource_path())
   let name = fresh_worktree_name(workspace, entries)
   guard @entropy.random_hex(16) is Some(salt) else {
     raise WorktreeError("no OS entropy available to identify a worktree")
@@ -970,8 +975,11 @@ async fn require_main_worktree(dir : @pathx.Absolute) -> Unit {
 /// The worktrees of a registered workspace. Read-only: a worktree whose
 /// directory was deleted outside the app reports `present: false` here and
 /// is cleaned up by `remove_worktree`, never by listing.
-pub async fn list(workspace : @pathx.Absolute) -> @protocol.WorktreesReply {
-  guard @workspaces.registered_dir(workspace) is Some(dir) else {
+pub async fn list(
+  workspace : @pathx.Absolute,
+  workspaces~ : @workspaces.Registry,
+) -> @protocol.WorktreesReply {
+  guard workspaces.registered_dir(workspace) is Some(dir) else {
     raise WorktreeError("\{workspace} is not a registered workspace")
   }
   worktree_registry_lock.acquire()
@@ -1061,7 +1069,7 @@ pub async fn create(
   // Registration is checked under the lifecycle lock, which detachment also
   // holds: a workspace can no longer slip out of the registry between this
   // check and the registry commit below.
-  guard @workspaces.registered_dir(workspace) is Some(dir) else {
+  guard host.workspaces.registered_dir(workspace) is Some(dir) else {
     raise WorktreeError("\{workspace} is not a registered workspace")
   }
   require_main_worktree(dir)
@@ -1070,7 +1078,7 @@ pub async fn create(
   // unlock, otherwise leaving a published, provisioning-locked checkout.
   ignore(worktree_listing(dir))
   let OpenSeekSession(session) = owner
-  @session_store.ensure_not_archived(session)
+  @session_store.ensure_not_archived(session, workspaces=host.workspaces)
   // The claim is taken under this same lifecycle lock, so the operation
   // that holds it either has not started or is not finished.
   guard !(host.session_is_moving)(session) else {
@@ -1079,7 +1087,7 @@ pub async fn create(
   // Snapshot this workspace's setting once for the lifecycle operation. A
   // concurrent page edit applies to the next create or repair instead of
   // changing this checkout halfway through.
-  let workspace_settings = @workspaces.settings(dir.resource_path())
+  let workspace_settings = host.workspaces.settings(dir.resource_path())
   let checkout_submodules = workspace_settings.checkout_submodules
   let submodule_checkout_timeout_seconds = workspace_settings.submodule_checkout_timeout_seconds
   worktree_registry_lock.acquire()
@@ -1128,10 +1136,14 @@ pub async fn create(
       "this conversation is already starting; a worktree binds before its first prompt",
     )
   }
-  let global_record : @pathx.Absolute? = @workspaces.global_store_root().map(root => {
-    root.join("sessions").join(session)
-  })
-  let has_history = if @session_store.workspace_of(session) is Some(_) {
+  let global_record : @pathx.Absolute? = host.workspaces
+    .global_store_root()
+    .map(root => root.join("sessions").join(session))
+  let has_history = if @session_store.workspace_of(
+      session,
+      workspaces=host.workspaces,
+    )
+    is Some(_) {
     true
   } else if global_record is Some(record) {
     @fsx.is_dir(record.to_path()) catch {
@@ -1145,7 +1157,7 @@ pub async fn create(
       "this conversation already has history; a worktree binds a new one",
     )
   }
-  for path in @workspaces.registered() {
+  for path in host.workspaces.registered() {
     guard path.0 != dir.to_string() else { continue }
     for entry in read_worktrees_unlocked(path) {
       if entry.belongs_to(owner) {
@@ -1354,7 +1366,7 @@ pub async fn remove(
   // a checkout from an already-detached workspace.
   host.lifecycle_lock.acquire()
   defer host.lifecycle_lock.release()
-  guard @workspaces.registered_dir(workspace) is Some(dir) else {
+  guard host.workspaces.registered_dir(workspace) is Some(dir) else {
     raise WorktreeError("\{workspace} is not a registered workspace")
   }
   let entry = {
@@ -1414,8 +1426,7 @@ pub async fn remove(
 }
 
 // Tests. The lifecycle tests exercise the real git binary (like the CLI's
-// subtask lifecycle tests); the environment-dependent ones serialize on
-// `worktree_env_test_lock` because they redirect HOME.
+// subtask lifecycle tests) against isolated workspace registries.
 
 ///|
 /// A fixture root in the tmpdir's physical spelling. The workspace registry
@@ -1427,20 +1438,10 @@ async fn worktree_test_root(prefix : String) -> @pathx.Absolute {
 }
 
 ///|
-/// Tests that redirect HOME or USERPROFILE share the process environment,
-/// so they run one at a time.
+/// Serializes git-spawning tests against the `PATH`-shimming test in
+/// `recovery_wbtest.mbt`, which temporarily prepends a fake `git` binary.
 #cfg(not(platform="windows"))
-let worktree_env_test_lock : @async.Mutex = Mutex()
-
-///|
-#cfg(not(platform="windows"))
-fn restore_home_env(previous : String?) -> Unit {
-  if previous is Some(value) {
-    @sys.set_env_var("HOME", value)
-  } else {
-    @sys.unset_env_var("HOME")
-  }
-}
+let git_path_test_lock : @async.Mutex = Mutex()
 
 ///|
 /// A host with no engine behind it: `live` names the conversations the pump
@@ -1448,10 +1449,12 @@ fn restore_home_env(previous : String?) -> Unit {
 /// `drained` instead of closing a process.
 #cfg(not(platform="windows"))
 fn test_host(
+  workspaces : @workspaces.Registry,
   live~ : Array[String] = [],
   drained~ : Array[String] = [],
 ) -> WorktreeHost {
   {
+    workspaces,
     lifecycle_lock: Mutex(),
     session_is_live: session => live.contains(session),
     session_is_moving: _ => false,
@@ -1588,20 +1591,18 @@ async fn prepare_git_repo(dir : @pathx.Absolute) -> Unit {
 ///|
 #cfg(not(platform="windows"))
 async test "attach refuses a linked worktree, keeps main and non-git attachable" {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-attach-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
   ignore(
     @gitx.run(repo, ["worktree", "add", "-q", root.join("linked").to_string()]),
   )
   let detail = try {
-    ignore(@workspaces.add(root.join("linked").to_string(), _ => ()))
+    ignore(workspaces.add(root.join("linked").to_string(), _ => ()))
     "no error"
   } catch {
     WorktreeError(detail) => detail
@@ -1611,29 +1612,27 @@ async test "attach refuses a linked worktree, keeps main and non-git attachable"
   // The main checkout, one of its subdirectories, and a plain directory all
   // stay attachable — in particular the guard must not misfire on paths whose
   // `.git` is elsewhere for other reasons.
-  assert_true(@workspaces.add(repo.to_string(), _ => ()).contains(repo))
+  assert_true(workspaces.add(repo.to_string(), _ => ()).contains(repo))
   let sub = repo.join("sub")
   @fsx.ensure_dir(sub.to_path())
-  assert_true(@workspaces.add(sub.to_string(), _ => ()).contains(sub))
+  assert_true(workspaces.add(sub.to_string(), _ => ()).contains(sub))
   let plain = root.join("plain")
   @fsx.ensure_dir(plain.to_path())
-  assert_true(@workspaces.add(plain.to_string(), _ => ()).contains(plain))
+  assert_true(workspaces.add(plain.to_string(), _ => ()).contains(plain))
 }
 
 ///|
 #cfg(not(platform="windows"))
 async test "worktree create provisions detached checkout, recovery ref, registry, exclusion" {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-create-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host()
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let host = test_host(workspaces)
   let committed : Ref[Int32] = Ref(-1)
   let reply = create(
     host,
@@ -1682,7 +1681,7 @@ async test "worktree create provisions detached checkout, recovery ref, registry
   let exclude = @fsx.read_text(repo.join(".git/info/exclude").to_path())
   assert_true(exclude.contains(".worktrees/"))
   assert_true(exclude.contains(".openseek/"))
-  guard list(repo).worktrees is [listed] else {
+  guard list(repo, workspaces~).worktrees is [listed] else {
     fail("expected one listed worktree")
   }
   assert_eq(listed.name, "fix-auth")
@@ -1692,17 +1691,15 @@ async test "worktree create provisions detached checkout, recovery ref, registry
 ///|
 #cfg(not(platform="windows"))
 async test "explicit registry removal can prune a vanished worktree" {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-release-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host()
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let host = test_host(workspaces)
   ignore(
     create(host, repo, WorktreeOwner::openseek("s-release"), _ => (), name="wt"),
   )
@@ -1719,17 +1716,15 @@ async test "explicit registry removal can prune a vanished worktree" {
 ///|
 #cfg(not(platform="windows"))
 async test "worktree names are host-generated and skip surviving references" {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-autoname-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host()
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let host = test_host(workspaces)
   let first = create(host, repo, WorktreeOwner::openseek("s-1"), _ => ())
   assert_eq(first.name, "wt-1")
   // The session is the idempotency key: a replay (a retry after a lost
@@ -1743,7 +1738,7 @@ async test "worktree names are host-generated and skip surviving references" {
   ignore(remove(host, repo, "wt-1", false, _ => ()))
   let third = create(host, repo, WorktreeOwner::openseek("s-3"), _ => ())
   assert_eq(third.name, "wt-3")
-  guard list(repo).worktrees is [a, b] else {
+  guard list(repo, workspaces~).worktrees is [a, b] else {
     fail("expected two registered worktrees")
   }
   assert_eq(a.name, "wt-2")
@@ -1766,35 +1761,28 @@ async test "worktree names are host-generated and skip surviving references" {
 ///|
 #cfg(not(platform="windows"))
 async test "worktree remove prunes an externally deleted checkout" {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-prune-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host()
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let host = test_host(workspaces)
   ignore(
     create(host, repo, WorktreeOwner::openseek("s-gone"), _ => (), name="gone"),
   )
   @fs.remove(repo.join(".worktrees/gone").to_string(), recursive=true)
-  guard list(repo).worktrees is [listed] else {
+  guard list(repo, workspaces~).worktrees is [listed] else {
     fail("expected the deleted worktree to stay listed")
   }
   assert_false(listed.present)
   ignore(remove(host, repo, "gone", false, _ => ()))
-  assert_eq(list(repo).worktrees.length(), 0)
+  assert_eq(list(repo, workspaces~).worktrees.length(), 0)
   assert_false(
     @gitx.run(repo, ["worktree", "list", "--porcelain"]).contains(
       ".worktrees/gone",
     ),
   )
 }
-
-///|
-/// Mark the platform-gated import alias as used: this binding is `_`-prefixed
-/// (never warned about) and its body is never evaluated.
-let _unused_imports : Unit = ignore(@sys.get_env_var)

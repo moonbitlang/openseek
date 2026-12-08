@@ -3,9 +3,9 @@ name: Desktop release
 run-name: Desktop stable v${{ github.event_name == 'schedule' && 'daily' || inputs.version }} by @${{ github.actor }}
 
 on:
-  # Runs once a day at 14:00 in Asia/Shanghai.
+  # Runs once a day at 13:00 in Asia/Shanghai.
   schedule:
-    - cron: "0 6 * * *"
+    - cron: "0 5 * * *"
   workflow_dispatch:
     inputs:
       version:

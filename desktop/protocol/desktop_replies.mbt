@@ -984,6 +984,87 @@ pub(all) enum WorkspacesReply {
 }
 
 ///|
+/// Result of `auth.connect`. Success keeps the `AuthStatusPayload` shape;
+/// expected outcomes (`cancelled`, `timed_out`) and failures (`error`) ride in
+/// the reply body so the local bridge cannot flatten raised errors and callers
+/// do not parse error text.
+#derive(Debug, Eq)
+pub(all) enum AuthConnectReply {
+  Connected(AuthStatusPayload)
+  Cancelled
+  TimedOut
+  Failed(String)
+}
+
+///|
+pub impl ToJson for AuthConnectReply with fn to_json(self) {
+  match self {
+    Connected(status) => status.to_json()
+    Cancelled => { "status": "cancelled" }
+    TimedOut => { "status": "timed_out" }
+    Failed(message) => { "error": message }
+  }
+}
+
+///|
+pub impl FromJson for AuthConnectReply with fn from_json(json, path) {
+  guard json is Object(fields) else {
+    raise JsonDecodeError((path, "expected an auth connect reply"))
+  }
+  match fields.get("status") {
+    Some(String("cancelled")) => return Cancelled
+    Some(String("timed_out")) => return TimedOut
+    Some(_) =>
+      raise JsonDecodeError(
+        (path.add_key("status"), "expected cancelled or timed_out"),
+      )
+    None => ()
+  }
+  match fields.get("error") {
+    Some(String(message)) => Failed(message)
+    Some(_) =>
+      raise JsonDecodeError(
+        (path.add_key("error"), "auth error must be a string"),
+      )
+    None => Connected(@json.from_json(json, path~))
+  }
+}
+
+///|
+/// Result of an account or remote-access mutation (`auth.disconnect`,
+/// `remote.access_set`). Success keeps the `AuthStatusPayload` shape; a
+/// command-level failure rides in the reply body as `{error:"..."}` so the
+/// local bridge cannot flatten it to `op ext:openseek/<method> failed`.
+#derive(Debug, Eq)
+pub(all) enum AuthActionReply {
+  AuthStatus(AuthStatusPayload)
+  AuthError(String)
+}
+
+///|
+pub impl ToJson for AuthActionReply with fn to_json(self) {
+  match self {
+    AuthStatus(status) => status.to_json()
+    AuthError(message) => { "error": message }
+  }
+}
+
+///|
+pub impl FromJson for AuthActionReply with fn from_json(json, path) {
+  guard json is Object(fields) else {
+    raise JsonDecodeError((path, "expected an auth action reply"))
+  }
+  match fields.get("error") {
+    Some(String(message)) => AuthError(message)
+    Some(_) =>
+      raise JsonDecodeError(
+        (path.add_key("error"), "auth error must be a string"),
+      )
+    None => AuthStatus(@json.from_json(json, path~))
+  }
+}
+
+///|
 pub impl ToJson for WorkspacesReply with fn to_json(self) {
   match self {
     Workspaces(workspaces, chat_root~) => {

@@ -49,9 +49,9 @@ pub let app_toggle_maximized : Command[@protocol.EmptyPayload, @protocol.EmptyRe
 
 pub let auth_cancel : Command[@protocol.EmptyPayload, @protocol.AuthStatusPayload]
 
-pub let auth_connect : Command[@protocol.EmptyPayload, @protocol.AuthStatusPayload]
+pub let auth_connect : Command[@protocol.EmptyPayload, @protocol.AuthConnectReply]
 
-pub let auth_disconnect : Command[@protocol.EmptyPayload, @protocol.AuthStatusPayload]
+pub let auth_disconnect : Command[@protocol.EmptyPayload, @protocol.AuthActionReply]
 
 pub let auth_status : Command[@protocol.EmptyPayload, @protocol.AuthStatusPayload]
 
@@ -213,7 +213,7 @@ pub let openai_auth_status : Command[@protocol.EmptyPayload, @protocol.OpenAIOAu
 
 pub let pattern_repair : Command[@protocol.PatternRepairPayload, @protocol.PatternRepairReply]
 
-pub let remote_access_set : Command[@protocol.RemoteAccessPayload, @protocol.AuthStatusPayload]
+pub let remote_access_set : Command[@protocol.RemoteAccessPayload, @protocol.AuthActionReply]
 
 pub let schedules_action : Command[@protocol.ScheduleActionPayload, @protocol.ScheduleChangeReply]
 

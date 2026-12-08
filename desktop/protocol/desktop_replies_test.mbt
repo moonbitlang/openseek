@@ -810,6 +810,77 @@ test "workspace replies keep success compatible and carry refusals" {
 }
 
 ///|
+test "auth connect replies encode status, cancellation, timeout, and errors" {
+  let status : @protocol.AuthStatusPayload = {
+    connected: false,
+    server_url: Some("https://moonbit365.com"),
+    managed_by_env: None,
+    user: None,
+    device: None,
+  }
+  let cases : Array[(@protocol.AuthConnectReply, Json)] = [
+    (
+      Connected(status),
+      { "connected": false, "server_url": "https://moonbit365.com" },
+    ),
+    (Cancelled, { "status": "cancelled" }),
+    (TimedOut, { "status": "timed_out" }),
+    (Failed("could not open browser"), { "error": "could not open browser" }),
+  ]
+  for entry in cases {
+    let (reply, expected_json) = entry
+    @debug.assert_eq(ToJson::to_json(reply), expected_json)
+    let decoded : @protocol.AuthConnectReply = @json.from_json(expected_json)
+    @debug.assert_eq(decoded, reply)
+  }
+  for bad in ([{ "status": "unknown" }, { "error": 1 }] : Array[Json]) {
+    let rejected = try {
+      let _ : @protocol.AuthConnectReply = @json.from_json(bad)
+      false
+    } catch {
+      JsonDecodeError(_) => true
+    }
+    assert_true(rejected)
+  }
+}
+
+///|
+test "auth action replies keep status shape and carry errors" {
+  let success : @protocol.AuthActionReply = AuthStatus({
+    connected: false,
+    server_url: Some("https://moonbit365.com"),
+    managed_by_env: None,
+    user: None,
+    device: None,
+  })
+  @debug.assert_eq(ToJson::to_json(success), {
+    "connected": false,
+    "server_url": "https://moonbit365.com",
+  })
+  let decoded : @protocol.AuthActionReply = @json.from_json(
+    ToJson::to_json(success),
+  )
+  @debug.assert_eq(decoded, success)
+  let refusal : @protocol.AuthActionReply = AuthError(
+    "remote access is managed by the environment",
+  )
+  @debug.assert_eq(ToJson::to_json(refusal), {
+    "error": "remote access is managed by the environment",
+  })
+  let decoded_refusal : @protocol.AuthActionReply = @json.from_json(
+    ToJson::to_json(refusal),
+  )
+  @debug.assert_eq(decoded_refusal, refusal)
+  let non_string_error_rejected = try {
+    let _ : @protocol.AuthActionReply = @json.from_json({ "error": 1 })
+    false
+  } catch {
+    JsonDecodeError(_) => true
+  }
+  assert_true(non_string_error_rejected)
+}
+
+///|
 test "worktree creation results keep success compatible and carry refusals" {
   let created : @protocol.WorktreeCreateResult = WorktreeCreatedReply({
     name: "wt-1",

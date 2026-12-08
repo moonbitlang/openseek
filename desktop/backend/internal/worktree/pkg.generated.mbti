@@ -5,11 +5,12 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/debug",
   "moonbitlang/moon_workspace/pathx",
+  "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/protocol",
 }
 
 // Values
-pub async fn add_session_to_new_worktree(@pathx.Absolute, session~ : String, worktree_of~ : String, async (ForkCheckout) -> Unit, record_exists~ : async () -> Bool, (Array[@protocol.WorktreeInfo]) -> Unit) -> Unit
+pub async fn add_session_to_new_worktree(@pathx.Absolute, session~ : String, worktree_of~ : String, async (ForkCheckout) -> Unit, record_exists~ : async () -> Bool, (Array[@protocol.WorktreeInfo]) -> Unit, workspaces~ : @workspaces.Registry) -> Unit
 
 pub async fn add_session_to_worktree(@pathx.Absolute, session~ : String, worktree_of~ : String, async (@pathx.Absolute) -> Unit, record_exists~ : async () -> Bool, (Array[@protocol.WorktreeInfo]) -> Unit) -> Unit
 
@@ -17,7 +18,7 @@ pub async fn create(WorktreeHost, @pathx.Absolute, WorktreeOwner, (Array[@protoc
 
 pub async fn drop_placements(@pathx.Absolute, Array[String]) -> Array[@protocol.WorktreeInfo]?
 
-pub async fn list(@pathx.Absolute) -> @protocol.WorktreesReply
+pub async fn list(@pathx.Absolute, workspaces~ : @workspaces.Registry) -> @protocol.WorktreesReply
 
 pub async fn owner_dir(@pathx.Absolute, @pathx.Absolute) -> @pathx.Absolute
 
@@ -43,6 +44,7 @@ pub enum ForkCheckout {
 pub fn ForkCheckout::dir(Self) -> @pathx.Absolute
 
 pub(all) struct WorktreeHost {
+  workspaces : @workspaces.Registry
   lifecycle_lock : @async.Mutex
   session_is_live : (String) -> Bool
   session_is_moving : (String) -> Bool

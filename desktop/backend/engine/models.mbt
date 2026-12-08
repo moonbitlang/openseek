@@ -160,10 +160,7 @@ test "custom model normalization enforces bounds, duplicates, and cap" {
 ///|
 async test "saved custom models persist and route runs through the custom endpoint" {
   with_settings_dir((dir, manager) => {
-    let previous_home = @sys.get_env_var(test_home_env_name())
-    defer restore_home_env(previous_home)
-    set_test_home(dir.join("global").to_string())
-    let workspace = attach_run_workspace(dir)
+    let workspace = attach_run_workspace(manager.workspaces, dir)
     let saved = update_settings(
       manager,
       {

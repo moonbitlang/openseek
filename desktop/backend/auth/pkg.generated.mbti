@@ -13,6 +13,8 @@ pub const AccountOrigin : String = "https://moonbit365.com"
 // Errors
 pub suberror AuthError {
   AuthError(String)
+  SignInCancelled
+  SignInTimedOut
 }
 pub impl Show for AuthError
 

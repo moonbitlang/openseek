@@ -51,7 +51,8 @@ class ExportHarness extends DesktopBrowserHarness {
         },
         'auth.connect': async () => {
           if (this.pendingSignIn) await this.pendingSignIn;
-          if (this.signInError || this.signInCancelled) throw new Error(this.signInError || 'the sign-in was cancelled');
+          if (this.signInError) return { error: this.signInError };
+          if (this.signInCancelled) return { status: 'cancelled' };
           this.accountSignedIn = true;
           return { connected: false };
         },

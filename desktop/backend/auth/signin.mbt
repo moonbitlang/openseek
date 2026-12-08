@@ -75,8 +75,8 @@ pub async fn AuthStore::sign_in(self : AuthStore, server_url~ : String) -> Unit 
   ])
   let (one_time_code, browser) = match outcome {
     GotCode(code, conn) => (code, conn)
-    TimedOut => raise AuthError("sign-in timed out waiting for the browser")
-    CancelledByUser => raise AuthError("the sign-in was cancelled")
+    TimedOut => raise SignInTimedOut
+    CancelledByUser => raise SignInCancelled
   }
   // Keep the loopback page open until the account credential is committed.
   defer browser.close()
@@ -105,7 +105,7 @@ pub async fn AuthStore::sign_in(self : AuthStore, server_url~ : String) -> Unit 
   if (self.sign_in_abort.try_get() catch { _ => None }) is Some(_) ||
     @async.is_being_cancelled() {
     @async.protect_from_cancel(() => session.revoke_after_cancelled_exchange())
-    raise AuthError("the sign-in was cancelled")
+    raise SignInCancelled
   }
 
   self.commit_session(session)

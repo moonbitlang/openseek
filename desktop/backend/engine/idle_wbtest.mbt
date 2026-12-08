@@ -365,15 +365,13 @@ async test "a command sent while the reaper asks about jobs keeps its engine" {
 /// tail is not replayed and the new engine's first commit is not skipped.
 #cfg(not(platform="windows"))
 async test "a conversation resumes on a fresh engine after an idle stop" {
+  ambient_env_test_lock.acquire()
+  defer ambient_env_test_lock.release()
   let dir = @fs.tmpdir(prefix="openseek-idle-reap-")
   defer @fs.remove(dir, recursive=true)
   let root : @pathx.Path = Path(dir)
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous_home = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.join("home").to_string())
-  defer restore_home_env(previous_home)
-  let workspace = attach_run_workspace(root)
+  let workspaces = @workspaces.Registry(home=root.join("home"))
+  let workspace = attach_run_workspace(workspaces, root)
   let engine = root.join("bin/engine.sh")
   let runtime = root.join("runtime")
   prepare_fake_moonbit_seed(
@@ -393,7 +391,11 @@ async test "a conversation resumes on a fresh engine after an idle stop" {
     create_mode=CreateOrTruncate,
   )
   assert_eq(@process.run("chmod", ["+x", engine.to_string()]).exit_code, 0)
-  let actor = new_engine_actor(engine.to_string(), runtime_dir=runtime)
+  let actor = new_engine_actor(
+    engine.to_string(),
+    runtime_dir=runtime,
+    workspaces~,
+  )
   let manager = actor.manager()
   configure_custom_provider(manager)
   let emitted : Array[EngineEvent] = []

@@ -125,7 +125,7 @@ async fn Schedules::run_cli(
   if spec.workspace is None {
     let directory = @pathx.Absolute::parse_resource_path(run.workspace)
     @fsx.ensure_dir(directory.to_path())
-    @workspaces.register_task_directory(directory, on_committed=paths => {
+    self.manager.workspaces.register_task_directory(directory, on_committed=paths => {
       if on_workspaces is Some(notify) {
         notify(paths.map(path => path.resource_path()))
       }
@@ -146,6 +146,7 @@ async fn Schedules::run_cli(
     config,
     self.manager.runtime_dir,
     host_mcp?=self.manager.mcp.server,
+    global_skills_dir?=self.manager.global_skills_dir(),
     source=self.manager.moonbit,
   )
   let args = ["run", "--session=\{run.session}", "--dir=.", "--approval=never"]
@@ -155,7 +156,7 @@ async fn Schedules::run_cli(
   // A scheduled run uses the same MCP servers a conversation does.
   args.append(
     engine_mcp_args(
-      config?=resolved_mcp_config(),
+      config?=resolved_mcp_config(self.manager.workspaces),
       skills_dir?=self.manager.skills_dir,
       env~,
       host_mcp=self.manager.mcp.server is Some(_),

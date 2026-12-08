@@ -9,7 +9,7 @@ pub async fn import_session(
   manager.workspace_lifecycle_lock.acquire()
   defer manager.workspace_lifecycle_lock.release()
   let requested = @pathx.Absolute::parse_resource_path(payload.workspace)
-  guard @workspaces.registered_dir(requested) is Some(workspace) else {
+  guard manager.workspaces.registered_dir(requested) is Some(workspace) else {
     raise EngineError("workspace is not a registered workspace")
   }
   let root = @workspaces.store_root(workspace)

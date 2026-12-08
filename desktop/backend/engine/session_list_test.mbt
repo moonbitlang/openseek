@@ -2,17 +2,8 @@
 async test "live and archived listings read stores without an engine executable" {
   let dir = @fs.tmpdir(prefix="openseek-direct-list-")
   defer @fs.remove(dir, recursive=true)
-  let home_variable = if @async.platform is Windows {
-    "USERPROFILE"
-  } else {
-    "HOME"
-  }
-  let previous = @sys.get_env_var(home_variable)
-  @sys.set_env_var(home_variable, dir)
-  defer (match previous {
-    Some(value) => @sys.set_env_var(home_variable, value)
-    None => @sys.unset_env_var(home_variable)
-  })
+  let workspaces = @workspaces.Registry(home=Path(dir))
+  let manager = @engine.new_engine_actor("unused", workspaces~).manager()
   let workspace = dir + "/project"
   let broken = dir + "/broken"
   let empty = dir + "/empty"
@@ -76,7 +67,7 @@ async test "live and archived listings read stores without an engine executable"
     " ",
     create_mode=CreateOrTruncate,
   )
-  let reply = @engine.list_sessions()
+  let reply = @engine.list_sessions(manager)
   assert_eq(reply.groups.length(), 3)
   let group = reply.groups[0]
   assert_eq(group.error, "")
@@ -96,11 +87,11 @@ async test "live and archived listings read stores without an engine executable"
   assert_eq(reply.groups[1].sessions.length(), 0)
   assert_eq(reply.groups[2].error, "")
   assert_eq(reply.groups[2].sessions.length(), 0)
-  let archived = @engine.archived_sessions()
+  let archived = @engine.archived_sessions(manager)
   assert_eq(archived.groups[0].error, "")
   assert_eq(archived.groups[0].sessions.length(), 1)
   assert_eq(archived.groups[0].sessions[0].title, Some("Archived title"))
-  let title_hits = @engine.search_sessions({
+  let title_hits = @engine.search_sessions(manager, {
     query: "  EXPLICIT  ",
     include_archived: false,
     generation: None,
@@ -113,28 +104,28 @@ async test "live and archived listings read stores without an engine executable"
   assert_eq(title_hits.errors.length(), 1)
   assert_false(title_hits.has_more)
   // Without a MoonxProvider, search_sessions runs title-only.
-  let body_only = @engine.search_sessions({
+  let body_only = @engine.search_sessions(manager, {
     query: "original",
     include_archived: false,
     generation: None,
     limit: None,
   })
   assert_eq(body_only.hits.length(), 0)
-  let id_only = @engine.search_sessions({
+  let id_only = @engine.search_sessions(manager, {
     query: "renamed",
     include_archived: false,
     generation: None,
     limit: None,
   })
   assert_eq(id_only.hits.length(), 0)
-  let live_only = @engine.search_sessions({
+  let live_only = @engine.search_sessions(manager, {
     query: "Archived title",
     include_archived: false,
     generation: None,
     limit: None,
   })
   assert_eq(live_only.hits.length(), 0)
-  let with_archived = @engine.search_sessions({
+  let with_archived = @engine.search_sessions(manager, {
     query: "Archived title",
     include_archived: true,
     generation: None,
@@ -142,7 +133,7 @@ async test "live and archived listings read stores without an engine executable"
   })
   assert_eq(with_archived.hits.length(), 1)
   assert_true(with_archived.hits[0].archived)
-  let blank = @engine.search_sessions({
+  let blank = @engine.search_sessions(manager, {
     query: "  ",
     include_archived: true,
     generation: None,
@@ -154,7 +145,7 @@ async test "live and archived listings read stores without an engine executable"
   // visible after Desktop has already listed the same session.
   store.set_title(SessionId("renamed"), "Updated title")
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "explicit",
       include_archived: false,
       generation: None,
@@ -163,7 +154,7 @@ async test "live and archived listings read stores without an engine executable"
     0,
   )
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "updated title",
       include_archived: false,
       generation: None,
@@ -177,7 +168,7 @@ async test "live and archived listings read stores without an engine executable"
     ),
   )
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "rewritten",
       include_archived: false,
       generation: None,
@@ -186,7 +177,7 @@ async test "live and archived listings read stores without an engine executable"
     0,
   )
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "first line",
       include_archived: false,
       generation: None,
@@ -199,7 +190,7 @@ async test "live and archived listings read stores without an engine executable"
     workspace + "/.openseek/archived/sessions/prompt",
   )
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "first line",
       include_archived: false,
       generation: None,
@@ -207,7 +198,7 @@ async test "live and archived listings read stores without an engine executable"
     }).hits.length(),
     0,
   )
-  let moved = @engine.search_sessions({
+  let moved = @engine.search_sessions(manager, {
     query: "first line",
     include_archived: true,
     generation: None,
@@ -219,7 +210,7 @@ async test "live and archived listings read stores without an engine executable"
   let recreated = @agent_session.Session(SessionId("prompt"), system_prompt="")
   store.create(recreated.append(User(UserMessage(Content([Text("Before")])))))
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "before",
       include_archived: false,
       generation: None,
@@ -230,7 +221,7 @@ async test "live and archived listings read stores without an engine executable"
   // A same-ID transcript replacement preserves the saved title.
   store.create(recreated.append(User(UserMessage(Content([Text("After!")])))))
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "before",
       include_archived: false,
       generation: None,
@@ -239,7 +230,7 @@ async test "live and archived listings read stores without an engine executable"
     1,
   )
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "after!",
       include_archived: false,
       generation: None,
@@ -248,7 +239,7 @@ async test "live and archived listings read stores without an engine executable"
     0,
   )
   @fs.remove(store.session_file(SessionId("prompt")))
-  let husks = @engine.list_sessions().groups[0].sessions
+  let husks = @engine.list_sessions(manager).groups[0].sessions
   guard husks.iter().find_first(row => row.id == "prompt") is Some(husk) else {
     fail("expected the session directory to remain visible")
   }
@@ -257,14 +248,16 @@ async test "live and archived listings read stores without an engine executable"
   @fs.remove(workspace + "/.openseek/sessions/prompt", recursive=true)
   store.create(recreated.append(User(UserMessage(Content([Text("")])))))
   let titles = Map::from_array(
-    @engine.list_sessions().groups[0].sessions.map(row => (row.id, row.title)),
+    @engine.list_sessions(manager).groups[0].sessions.map(row => {
+      (row.id, row.title)
+    }),
   )
   assert_eq(titles.get("prompt"), Some(Some("")))
   store.create(
     recreated.append(User(UserMessage(Content([Text("Recovered")])))),
   )
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "recovered",
       include_archived: false,
       generation: None,
@@ -274,7 +267,7 @@ async test "live and archived listings read stores without an engine executable"
   )
   @fs.remove(workspace + "/.openseek/sessions/prompt", recursive=true)
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "recovered",
       include_archived: false,
       generation: None,
@@ -286,7 +279,7 @@ async test "live and archived listings read stores without an engine executable"
     recreated.append(User(UserMessage(Content([Text("New session")])))),
   )
   assert_eq(
-    @engine.search_sessions({
+    @engine.search_sessions(manager, {
       query: "new session",
       include_archived: false,
       generation: None,
@@ -301,17 +294,8 @@ async test "live and archived listings read stores without an engine executable"
 async fn verify_engine_body_search() -> Unit {
   let dir = @fs.tmpdir(prefix="openseek-engine-body-search-")
   defer @fs.remove(dir, recursive=true)
-  let home_variable = if @async.platform is Windows {
-    "USERPROFILE"
-  } else {
-    "HOME"
-  }
-  let previous = @sys.get_env_var(home_variable)
-  @sys.set_env_var(home_variable, dir)
-  defer (match previous {
-    Some(value) => @sys.set_env_var(home_variable, value)
-    None => @sys.unset_env_var(home_variable)
-  })
+  let workspaces = @workspaces.Registry(home=Path(dir))
+  let manager = @engine.new_engine_actor("unused", workspaces~).manager()
   let workspace = dir + "/project"
   let retired_root = dir + "/retired_chats"
   let retired_chat = retired_root + "/managed"
@@ -359,6 +343,7 @@ async fn verify_engine_body_search() -> Unit {
     source=External,
   )
   let reply = @engine.search_sessions(
+    manager,
     {
       query: "ceramic gasket",
       include_archived: false,
@@ -388,6 +373,7 @@ async fn verify_engine_body_search() -> Unit {
   assert_true(both_hit.excerpt is Some(_))
   // With include_archived=true, archived body match is included too.
   let with_archived = @engine.search_sessions(
+    manager,
     {
       query: "ceramic gasket",
       include_archived: true,
@@ -411,6 +397,7 @@ async fn verify_engine_body_search() -> Unit {
     ),
   )
   let degraded = @engine.search_sessions(
+    manager,
     {
       query: "ceramic gasket",
       include_archived: false,

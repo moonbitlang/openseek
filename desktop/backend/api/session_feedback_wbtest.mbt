@@ -2,16 +2,10 @@
 async test "feedback uploads metadata and both complete files from one conversation snapshot" {
   let root = @pathx.Path(@fs.realpath(@fs.tmpdir(prefix="seekmoon-feedback-"))).resolve()
   defer @fs.remove(root.to_string(), recursive=true)
-  let variable = if @async.platform is Windows { "USERPROFILE" } else { "HOME" }
-  let previous = @sys.get_env_var(variable)
-  @sys.set_env_var(variable, root.to_string())
-  defer (match previous {
-    Some(value) => @sys.set_env_var(variable, value)
-    None => @sys.unset_env_var(variable)
-  })
+  let workspaces = @workspaces.Registry(home=root.to_path())
   let workspace = root.join("project")
   @fs.mkdir(workspace.to_string())
-  ignore(@workspaces.add(workspace.to_string(), _ => ()))
+  ignore(workspaces.add(workspace.to_string(), _ => ()))
   let record_dir = @workspaces.store_root(workspace).join("sessions/session-1")
   @fs.mkdir(record_dir.to_string(), recursive=true)
   let records = StringBuilder()
@@ -48,10 +42,12 @@ async test "feedback uploads metadata and both complete files from one conversat
   defer server.close()
   let origin = "http://127.0.0.1:\{server.local_addr().port}"
   @fs.write_text(root.join("auth.json").to_string(), share_account_fixture())
-  let state = ApiState(
+  let state = new_api_state(
     engine="unused",
     resources~,
     auth=@auth.AuthStore::load(runtime_dir=root.to_path()),
+    workspaces~,
+    global_skills_dir=root.join(".openseek/skills").to_path(),
   )
   let metadata : @protocol.FeedbackMetadata = {
     message: "  界面闪烁\nagain  ",
@@ -191,4 +187,77 @@ async test "feedback uploads metadata and both complete files from one conversat
   }
   assert_false(state.auth_store().signed_in())
   assert_true(state.submit_feedback(payload) is SignInRequired)
+}
+
+///|
+async test "isolated ApiState resolves attached workspace for preview_open and attachments" {
+  let root = @pathx.Path(
+    @fs.realpath(@fs.tmpdir(prefix="seekmoon-api-isolated-")),
+  ).resolve()
+  defer @fs.remove(root.to_string(), recursive=true)
+  let workspaces = @workspaces.Registry(home=root.join("home").to_path())
+  let workspace = root.join("project")
+  @fs.mkdir(workspace.to_string())
+  ignore(workspaces.add(workspace.to_string(), _ => ()))
+  let session_dir = @workspaces.store_root(workspace).join("sessions/s-iso")
+  @fs.mkdir(session_dir.to_string(), recursive=true)
+  @fs.write_text(
+    session_dir.join("openseek_session-s-iso.jsonl").to_string(),
+    "{\"version\":1,\"id\":\"s-iso\",\"system_prompt\":\"\"}\n",
+  )
+  let state = new_api_state(
+    engine="unused",
+    workspaces~,
+    global_skills_dir=root.join("home/.openseek/skills").to_path(),
+  )
+  let requests : @async.Queue[@protocol.PreviewOpenRequest] = Queue(
+    kind=Blocking(4),
+  )
+  let subscription = state.subscribe(
+    requests,
+    map=event => {
+      match event {
+        PreviewOpen(request) => Some(request)
+        _ => None
+      }
+    },
+    on_lag=sub => sub.close(),
+  )
+  defer subscription.close()
+  let preview = state.preview_tool()
+  ignore(
+    (preview.call)({ session: "s-iso", arguments: { "path": "report.pdf" }, }),
+  )
+  assert_eq(
+    requests.try_get(),
+    Some(
+      Local(
+        session="s-iso",
+        workspace=workspace.resource_path(),
+        path="report.pdf",
+      ),
+    ),
+  )
+  let source_doc = root.join("note.pdf")
+  @fs.write_text(source_doc.to_string(), "%PDF-1.4\n")
+  let imported = @files.import_attachment(
+    {
+      session: "s-iso",
+      workspace: workspace.resource_path(),
+      source: AttachmentPath(source_doc.resource_path()),
+    },
+    workspaces=state.manager.workspaces(),
+  )
+  assert_true(imported.path.has_prefix(".openseek/attachments/"))
+  ignore(
+    @files.stage_attachments(
+      {
+        session: "s-iso",
+        workspace: workspace.resource_path(),
+        source_root: workspace.resource_path(),
+        paths: [imported.path],
+      },
+      workspaces=state.manager.workspaces(),
+    ),
+  )
 }

@@ -22,9 +22,11 @@
 /// working directories under `<Documents>/OpenSeek/<session id>` are left
 /// exactly where they are — they already sit inside the default workspace, so
 /// the agent's past output stays visible and reachable.
-pub async fn migrate_global_store() -> Int32 {
-  guard @workspaces.global_store_root() is Some(global) else { return 0 }
-  guard @workspaces.default_workspace() is Some(workspace) else { return 0 }
+pub async fn migrate_global_store(manager : EngineManager) -> Int32 {
+  guard manager.workspaces.global_store_root() is Some(global) else { return 0 }
+  guard manager.workspaces.default_workspace() is Some(workspace) else {
+    return 0
+  }
   let destination = @workspaces.store_root(workspace)
   // An explicitly resolved global root can name the destination store itself.
   // Moving records onto themselves is not a migration.

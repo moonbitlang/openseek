@@ -56,6 +56,35 @@ pub fn ApiState::ApiState(
   cloud_browser? : (String) -> @mcp.Tool,
   on_finished? : (@protocol.FinishedPayload) -> Unit,
 ) -> ApiState {
+  new_api_state(
+    engine~,
+    runtime_dir?,
+    executable?,
+    auth?,
+    app_version~,
+    console_url?,
+    resources~,
+    host_mcp?,
+    cloud_browser?,
+    on_finished?,
+  )
+}
+
+///|
+fn new_api_state(
+  engine~ : String,
+  runtime_dir? : @pathx.Path,
+  executable? : String,
+  auth? : @auth.AuthStore,
+  app_version~ : String = "development",
+  console_url? : String,
+  resources~ : @host.HostResources = @host.HostResources::from_path(),
+  host_mcp? : @mcp.Server,
+  cloud_browser? : (String) -> @mcp.Tool,
+  on_finished? : (@protocol.FinishedPayload) -> Unit,
+  workspaces? : @workspaces.Registry,
+  global_skills_dir? : @pathx.Path,
+) -> ApiState {
   let auth_store = match auth {
     Some(store) => store
     None => @auth.AuthStore::empty()
@@ -64,6 +93,8 @@ pub fn ApiState::ApiState(
     engine,
     runtime_dir?,
     host_mcp?,
+    global_skills_dir?,
+    workspaces?,
     moonbit=resources.moonbit,
     skills_dir?=resources.skills,
     account_session=() => {
@@ -85,6 +116,7 @@ pub fn ApiState::ApiState(
       executable?,
       app_version~,
       resources~,
+      global_skills_dir?,
     ),
     hub: Hub(),
     auth: auth_store,
@@ -95,7 +127,9 @@ pub fn ApiState::ApiState(
     cloud_browser,
     cloud_clients: Map([]),
     messages: Service(),
-    actions_monitor: ActionsMonitor(),
+    actions_monitor: ActionsMonitor(
+      workspaces=engine_actor.manager().workspaces(),
+    ),
     on_finished,
   }
 }
@@ -249,7 +283,7 @@ pub fn endpoints(
     @endpoint.Endpoint::sync(@commands.agent_runs, payload => {
       state.hub.runs(known?=payload.known)
     }),
-    Endpoint(@commands.session_list, _ => @engine.list_sessions()),
+    Endpoint(@commands.session_list, _ => @engine.list_sessions(state.manager)),
     Endpoint(@commands.session_snapshot, payload => {
       let files = state.capture_conversation(payload)
       { html: files.html, json: files.json, }
@@ -260,7 +294,9 @@ pub fn endpoints(
     Endpoint(@commands.session_load_archived, payload => {
       @engine.load_archived_session(state.manager, payload)
     }),
-    Endpoint(@commands.session_list_archived, _ => @engine.archived_sessions()),
+    Endpoint(@commands.session_list_archived, _ => {
+      @engine.archived_sessions(state.manager)
+    }),
     Endpoint(@commands.session_archive, payload => {
       let session = payload.canonical_session()
       // The callback runs inside the rename's cancellation shield. Every
@@ -287,12 +323,15 @@ pub fn endpoints(
         start=start => {
           if !payload.attachment_paths.is_empty() {
             ignore(
-              @files.stage_attachments({
-                session: start.session,
-                workspace: payload.workspace,
-                source_root: payload.workspace,
-                paths: payload.attachment_paths,
-              }),
+              @files.stage_attachments(
+                {
+                  session: start.session,
+                  workspace: payload.workspace,
+                  source_root: payload.workspace,
+                  paths: payload.attachment_paths,
+                },
+                workspaces=state.manager.workspaces(),
+              ),
             )
           }
           ignore(@engine.start_run(state.sink(), state.manager, start))
@@ -321,7 +360,10 @@ pub fn endpoints(
       )
     }),
     Endpoint(@commands.session_artifacts_list, payload => {
-      @session_store.list_artifacts(payload.session)
+      @session_store.list_artifacts(
+        payload.session,
+        workspaces=state.manager.workspaces(),
+      )
     }),
     Endpoint(@commands.session_artifacts_remove, payload => {
       state.save_session_artifacts(payload.session, artifacts => {
@@ -419,7 +461,7 @@ pub fn endpoints(
       // An unreadable registry travels inside the reply, like an attach
       // refusal: the page then shows why it has no workspaces instead of an
       // empty list it would take for a fresh install.
-      let reply = @engine.list_workspaces() catch {
+      let reply = @engine.list_workspaces(state.manager) catch {
         @workspaces.WorkspaceError(message) => WorkspaceError(message)
         @pathx.UnsupportedResourcePath as error => WorkspaceError("\{error}")
         error => raise error
@@ -433,7 +475,7 @@ pub fn endpoints(
       // A refusal travels inside the reply: the local bridge would flatten
       // a raised error to "op ext:openseek/workspace.add failed".
       let chat_root = Some(@host.chat_workspace_root())
-      @engine.attach_workspace(payload.path, workspaces => {
+      @engine.attach_workspace(state.manager, payload.path, workspaces => {
         state.hub.publish(WorkspaceChanged({ workspaces, chat_root, }))
       }) catch {
         @engine.EngineError(message) => WorkspaceError(message)
@@ -454,7 +496,7 @@ pub fn endpoints(
       }
     }),
     Endpoint(@commands.workspace_settings_get, payload => {
-      @workspaces.settings(payload.workspace)
+      state.manager.workspaces().settings(payload.workspace)
     }),
     Endpoint(@commands.workspace_settings_set, payload => {
       // The store commit and its broadcast are one shielded linearization
@@ -462,7 +504,9 @@ pub fn endpoints(
       let worktree_mode = payload.worktree_mode
       let checkout_submodules = payload.checkout_submodules
       let submodule_checkout_timeout_seconds = payload.submodule_checkout_timeout_seconds
-      @workspaces.update_settings(
+      state.manager
+      .workspaces()
+      .update_settings(
         payload.workspace,
         settings => state.hub.publish(WorkspaceSettingsChanged(settings)),
         worktree_mode?,
@@ -471,7 +515,10 @@ pub fn endpoints(
       )
     }),
     Endpoint(@commands.worktree_list, payload => {
-      @worktree.list(@pathx.Absolute::parse_resource_path(payload.workspace))
+      @worktree.list(
+        @pathx.Absolute::parse_resource_path(payload.workspace),
+        workspaces=state.manager.workspaces(),
+      )
     }),
     Endpoint(@commands.worktree_create, payload => {
       let owner = @worktree.WorktreeOwner::openseek(payload.session)

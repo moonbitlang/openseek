@@ -117,9 +117,13 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
     assert_false(
       client.call_tool(name="artifacts_attach", arguments=branch).is_error,
     )
-    let snapshot = @session_store.list_artifacts("one")
+    let workspaces = state.manager().workspaces()
+    let snapshot = @session_store.list_artifacts("one", workspaces~)
     assert_eq(snapshot.artifacts.length(), 2)
-    assert_eq(@session_store.list_artifacts("two").artifacts.length(), 0)
+    assert_eq(
+      @session_store.list_artifacts("two", workspaces~).artifacts.length(),
+      0,
+    )
     guard notifications.try_get() is Some(changed) else {
       fail("no notification after attach")
     }
@@ -143,7 +147,7 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
       assert_true(
         client.call_tool(name="artifacts_attach", arguments=invalid).is_error,
       )
-      assert_true(@session_store.list_artifacts("one") == snapshot)
+      assert_true(@session_store.list_artifacts("one", workspaces~) == snapshot)
       assert_true(notifications.try_get() is None)
     }
     // Neither detach nor the previous replacement tool is exposed to agents.
@@ -155,7 +159,7 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
       }
     }
     let restarted = @api.ApiState(engine="unused")
-    assert_true(@session_store.list_artifacts("one") == snapshot)
+    assert_true(@session_store.list_artifacts("one", workspaces~) == snapshot)
     assert_false(
       client.call_tool(name="artifacts_attach", arguments=second).is_error,
     )
@@ -201,7 +205,7 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
     })
     ignore(left.wait())
     ignore(right.wait())
-    let concurrent = @session_store.list_artifacts("one")
+    let concurrent = @session_store.list_artifacts("one", workspaces~)
     assert_eq(concurrent.artifacts.length(), 4)
     assert_true(
       concurrent.artifacts.contains(third) &&
@@ -254,7 +258,7 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
       _ => fail("an archived session was recreated")
     }
     ignore(@engine.unarchive_session(actor.manager(), "two", (_, _) => ()))
-    assert_true(@session_store.list_artifacts("two") == two)
+    assert_true(@session_store.list_artifacts("two", workspaces~) == two)
     // Hold the cross-host archive commit boundary while a second manager
     // starts an attach. Move the record under that lock, as archive does, then
     // let the writer resume: it must revalidate before creating any sidecar.
@@ -292,7 +296,7 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
     assert_true(@async.with_timeout(3000, () => pending.wait()))
     assert_false(@fs.exists(live.to_string()))
     ignore(@engine.unarchive_session(actor.manager(), "two", (_, _) => ()))
-    assert_true(@session_store.list_artifacts("two") == two)
+    assert_true(@session_store.list_artifacts("two", workspaces~) == two)
     // I/O failure must not masquerade as an empty list.
     let file = workspace.join(".openseek/sessions/one/artifacts.json")
     @fs.remove(file.to_string())

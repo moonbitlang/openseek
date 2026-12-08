@@ -933,11 +933,15 @@ fn remote_access_settings(
       .unwrap_or(false)
     let online = remote_access.map(status => status.connected).unwrap_or(false)
     if !signed_in && !managed {
+      let account_error = account.error.map(failure => failure.text(locale))
       rows.push(
         @ui.form_row(
           @settings.text(locale, Account),
           settings_sign_in_controls(dispatch, account, true, locale),
-          desc=@settings.text(locale, RemoteAccessSignInRequired),
+          desc=account_error.unwrap_or(
+            @settings.text(locale, RemoteAccessSignInRequired),
+          ),
+          desc_invalid=account_error is Some(_),
         ),
       )
     }
@@ -956,7 +960,9 @@ fn remote_access_settings(
             ),
           ]
         },
-        desc=if managed {
+        desc=if remote_access_error is Some(message) {
+          message
+        } else if managed {
           @settings.text(locale, EnvironmentRelay)
         } else if online {
           @settings.text(locale, OnlineRelay)
@@ -965,6 +971,7 @@ fn remote_access_settings(
         } else {
           @settings.text(locale, Off)
         },
+        desc_invalid=remote_access_error is Some(_),
       ),
     )
     if remote_access is Some({ device_url: Some(url), .. }) {
@@ -982,20 +989,6 @@ fn remote_access_settings(
       )
     }
   }
-  if !signed_in && account.error is Some(failure) {
-    rows.push(
-      @ui.form_row(
-        @settings.text(locale, Problem),
-        [],
-        desc=failure.text(locale),
-        desc_invalid=true,
-      ),
-    )
-  }
-  if remote_access_error is Some(message) {
-    rows.push(@ui.form_row(@settings.text(locale, Problem), [], desc=message))
-  }
-
   @ui.form_section(@settings.text(locale, RemoteAccess), rows)
 }
 

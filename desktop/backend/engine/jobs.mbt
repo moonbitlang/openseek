@@ -1,19 +1,22 @@
 ///|
 /// Locate the exact store selected by the conversation, including archives.
-async fn jobs_directory(scope : @protocol.JobsScope) -> String {
+async fn jobs_directory(
+  workspaces : @workspaces.Registry,
+  scope : @protocol.JobsScope,
+) -> String {
   guard @session_store.safe_session_id(scope.session) else {
     raise EngineError("invalid session id")
   }
   let root = match scope.workspace {
     Some(hint) => {
-      let store = @session_store.ArchivedStore::for_workspace(hint)
+      let store = @session_store.ArchivedStore::for_workspace(hint, workspaces~)
       store.root
     }
     None => {
       let root = if scope.archived {
-        @session_store.archived_root_of(scope.session)
+        @session_store.archived_root_of(scope.session, workspaces~)
       } else {
-        @session_store.root_of(scope.session)
+        @session_store.root_of(scope.session, workspaces~)
       }
       guard root is Some(root) else {
         raise EngineError("no attached workspace holds this conversation")
@@ -169,7 +172,7 @@ pub async fn list_jobs(
   let scope = payload.scope
   let guard_record = manager.begin_record_read(scope.session)
   defer manager.end_record_read(scope.session, guard_record)
-  let directory = jobs_directory(scope)
+  let directory = jobs_directory(manager.workspaces, scope)
   let errors : Array[String] = []
   let records : Map[String, @wire.JobRecord] = Map([])
   let mut refresh_failed = false
@@ -452,7 +455,7 @@ pub async fn read_job(
   let scope = payload.target.scope
   let record_guard = manager.begin_record_read(scope.session)
   defer manager.end_record_read(scope.session, record_guard)
-  let directory = jobs_directory(scope)
+  let directory = jobs_directory(manager.workspaces, scope)
   let job = read_job_record(
     directory,
     payload.target.generation,
@@ -534,7 +537,7 @@ pub async fn stop_job(
 ) -> @protocol.JobStopReply {
   let record_guard = manager.begin_record_read(target.scope.session)
   defer manager.end_record_read(target.scope.session, record_guard)
-  let directory = jobs_directory(target.scope)
+  let directory = jobs_directory(manager.workspaces, target.scope)
   guard manager.jobs_engine(target.scope, directory) is Some(engine) else {
     raise EngineError("job controls require its current live engine")
   }
