@@ -70,11 +70,14 @@ test "metadata completion fences inventory reads issued before the PATCH complet
   assert_eq(saved.sessions[0].title, Some("Manual title"))
   assert_true(saved.metadata_saves.is_empty())
   assert_true(saved.list_request > old_list)
-  let late = metadata_update(saved, Listed(2, old_list, initial.sessions))
+  let late = metadata_update(
+    saved,
+    Listed(2, old_list, initial.sessions, allow_shell=false),
+  )
   assert_eq(late.sessions[0].title, Some("Manual title"))
   let current = metadata_update(
     saved,
-    Listed(2, saved.list_request, saved.sessions),
+    Listed(2, saved.list_request, saved.sessions, allow_shell=false),
   )
   assert_eq(current.sessions[0].title, Some("Manual title"))
 }
@@ -201,7 +204,10 @@ test "archive and restore block sending until the owning PATCH completes" {
   )
   assert_false(restored.is_archived("a"))
   assert_true(restored.can_send("a"))
-  let late = metadata_update(restored, Listed(2, old_list, archived.sessions))
+  let late = metadata_update(
+    restored,
+    Listed(2, old_list, archived.sessions, allow_shell=false),
+  )
   assert_false(late.is_archived("a"))
   assert_true(late.retired.is_empty())
   assert_true(late.conversations.contains("a"))
@@ -368,7 +374,7 @@ test "externally archived inventory fences pending history through restoration" 
   })
   let archived = metadata_update(
     created,
-    Listed(2, created.list_request, sessions),
+    Listed(2, created.list_request, sessions, allow_shell=false),
   )
   let old_history = Loaded(2, "a", old_request, {
     prediction: None,
@@ -431,6 +437,7 @@ test "externally archived inventory fences pending history through restoration" 
         archived: true,
         generating: false,
       }),
+      allow_shell=false,
     ),
   )
   assert_eq(

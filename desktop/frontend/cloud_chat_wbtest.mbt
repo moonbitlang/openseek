@@ -410,7 +410,12 @@ test "same-account sign-out retires old composer actions, while the new entry ca
   let (_, signed_in) = update(
     test_dispatch(),
     CloudAction(
-      @cloud.Listed(epoch, signed_in.cloud.list_request, model.cloud.sessions),
+      @cloud.Listed(
+        epoch,
+        signed_in.cloud.list_request,
+        model.cloud.sessions,
+        allow_shell=false,
+      ),
     ),
     signed_in,
   )

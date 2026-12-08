@@ -32,9 +32,10 @@ export function settledResponse(page, predicate) {
 }
 
 export class CloudHarness {
-  constructor(page, { desktop = false, cached = true } = {}) {
+  constructor(page, { desktop = false, cached = true, allowShell = false } = {}) {
     this.page = page;
     this.desktop = desktop;
+    this.allowShell = allowShell;
     this.cached = cached;
     this.accountSignedIn = cached;
     this.device = new DesktopBrowserHarness(page);
@@ -425,7 +426,7 @@ export class CloudHarness {
       if (this.pauseList) await this.pauseList;
       const status = this.listStatus;
       if (status === 401) this.listStatus = 200;
-      return json({ sessions: this.sessionIds.map(id => ({ id, title: this.titles.get(id) ?? null, pull_requests: (this.device.sessionArtifacts[id] ?? []).filter(a => a.type === 'pull_request').map(a => a.url), updated_at: 1000, generating: this.generating.has(id), archived: this.archived.has(id), approval: this.approvals.get(id) ?? 'ask', model: 'deepseek-flash', thinking: 'high', ...this.sessionSettings.get(id) })) }, status);
+      return json({ allow_shell: this.allowShell, sessions: this.sessionIds.map(id => ({ id, title: this.titles.get(id) ?? null, pull_requests: (this.device.sessionArtifacts[id] ?? []).filter(a => a.type === 'pull_request').map(a => a.url), updated_at: 1000, generating: this.generating.has(id), archived: this.archived.has(id), approval: this.approvals.get(id) ?? 'ask', model: 'deepseek-flash', thinking: 'high', ...this.sessionSettings.get(id) })) }, status);
     }
     if (request.method() === 'PATCH' && /^\/v1\/sessions\/[^/]+$/.test(path)) {
       const body = request.postDataJSON();
