@@ -155,7 +155,7 @@ fn shell_not_started(
   }
   let restore = conv.task.is_blank() && !conv.composer_draft_present
   model
-  .replace_conversation({
+  .reconcile_reverted_draft({
     ..conv,
     shell_commands: conv.shell_commands.filter(other => other.id != id),
     task: if restore {

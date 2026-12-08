@@ -2518,7 +2518,9 @@ fn update_msg(
             {
               device: model.console.page_device,
               target: match
-                model.focused_device().bind(dev => dev.target_project()) {
+                model
+                .focused_device()
+                .bind(dev => dev.registered_draft_project()) {
                 Some(project) => ChatDraft(project.path)
                 None => ChatNew
               },
@@ -4535,6 +4537,51 @@ fn update_msg(
 }
 
 ///|
+/// Place `next` back into `conversations`. If a rejected first submission or
+/// `!` command reverted `next` to an unsent draft while another draft already
+/// owns the same workspace, fold the recovered content into that single
+/// workspace draft and drop the orphaned duplicate so nothing is stranded.
+fn Model::reconcile_reverted_draft(self : Model, next : Conversation) -> Model {
+  guard self.conversation_is_new_chat(next) &&
+    self.workspace_draft(next.device, next.project()) is Some(existing) &&
+    existing.session_id != next.session_id else {
+    return self.replace_conversation(next)
+  }
+  let merged = existing.restore_submission(
+    next.task,
+    next.mentions,
+    next.images,
+  )
+  let merged = {
+    ..merged,
+    composer_draft_present: existing.composer_draft_present ||
+    next.composer_draft_present ||
+    !next.task.is_blank() ||
+    !next.mentions.is_empty() ||
+    !next.images.is_empty(),
+  }
+  let conversations = self.conversations
+    .filter(item => {
+      !(item.device == next.device && item.session_id == next.session_id)
+    })
+    .map(item => {
+      if item.device == next.device && item.session_id == existing.session_id {
+        merged
+      } else {
+        item
+      }
+    })
+  let base = { ..self, conversations, }
+  if self.focused == next.device &&
+    self.active_session == next.session_id &&
+    !self.cloud_selected() {
+    base.activate(next.device, existing.session_id, existing.project())
+  } else {
+    base
+  }
+}
+
+///|
 /// Settle one definitively refused initial prompt: restore its draft and
 /// placement state, and report the refusal. Nothing durable will ever carry
 /// it — the prompt was refused before anything was written — so it is a toast
@@ -4559,7 +4606,7 @@ fn Model::reject_start(
     rejected
   }
   let (notice, updated) = self
-    .replace_conversation(next)
+    .reconcile_reverted_draft(next)
     .notify_error(dispatch, message)
   if updated.device_state(channel) is Some(dev) {
     // A checkout deleted outside the app cannot publish a registry

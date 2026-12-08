@@ -157,6 +157,24 @@ test('workspace draft routes stay stable, avoid sidebar rows, and preserve draft
   await expect(page.locator('#task')).toHaveValue('Draft in project A');
 });
 
+test('cold-loading a secondary workspace draft waits for delayed workspace catalog', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.workspaces = ['/project-a', '/project-b'];
+  app.liveSessions = [];
+  app.sessionGroups = () => ({ groups: app.workspaces.map(workspace => ({ workspace, name: workspace, session_root: workspace + '/.openseek', sessions: [], error: '' })) });
+  app.rpcDelays.set('workspace.list', 400);
+  await app.install();
+  const draftB = path('chat/draft/%2Fproject-b');
+  await page.goto(draftB);
+  await expect(page.locator('#task')).toBeEditable();
+  await expect(page).toHaveURL(new RegExp(draftB + '$'));
+  await expect(page.locator('.topbar-workspace')).toContainText('project-b');
+  await page.reload();
+  await expect(page.locator('#task')).toBeEditable();
+  await expect(page).toHaveURL(new RegExp(draftB + '$'));
+  await expect(page.locator('.topbar-workspace')).toContainText('project-b');
+});
+
 test('history restores the project before creating the next conversation', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.workspaces = ['/project-a', '/project-b'];

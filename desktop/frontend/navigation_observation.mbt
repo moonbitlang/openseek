@@ -7,6 +7,7 @@ priv struct NavigationObservation {
   session_rotated : Bool
   explicit : Bool
   repeat_visit : Bool
+  detached_draft : Bool
   retired : Array[String]
   promotion : (@routes.Location, @routes.Location)?
   durable : Array[(@routes.Location, @routes.Location)]
@@ -152,26 +153,43 @@ fn observe_navigation(
     _ => []
   }
   let durable : Array[(@routes.Location, @routes.Location)] = []
-  for conv in next.conversations {
-    if next.route_device(conv.device) is Some(device) &&
-      conv.has_begun() &&
-      previous.find_conversation(conv.device, conv.session_id) is Some(old) &&
-      !old.has_begun() {
-      durable.push(
-        (
-          { device: Some(device), target: ChatDraft(conv.project().path), },
-          { device: Some(device), target: Session(conv.session_id), },
-        ),
-      )
-    }
+  if previous.active_conversation() is Some(old) &&
+    !old.has_begun() &&
+    next.find_conversation(old.device, old.session_id) is Some(conv) &&
+    conv.has_begun() &&
+    next.route_device(conv.device) is Some(device) {
+    durable.push(
+      (
+        { device: Some(device), target: ChatDraft(conv.project().path), },
+        { device: Some(device), target: Session(conv.session_id), },
+      ),
+    )
+  }
+  let projected = next.navigation_location()
+  let detached_draft = match next.navigation.location {
+    Some({ target: ChatDraft(workspace), .. }) if next.navigation.phase
+      is Active &&
+      next.focused_device() is Some(dev) &&
+      dev.project_catalog is Some(Ok(_)) &&
+      !dev.projects.any(project => {
+        project.path == workspace && !dev.is_chat_workspace(project)
+      }) =>
+      match projected {
+        Some({ target: Session(_), .. }) => true
+        Some({ target: ChatNew, .. }) =>
+          dev.projects.is_empty() && next.pending_project_adoption is None
+        _ => false
+      }
+    _ => false
   }
   {
-    location: next.navigation_location(),
+    location: projected,
     user_visit: message.is_navigation_visit() || cloud_opened,
     session_rotated: message is SessionRotated(_),
     explicit,
     repeat_visit: message
     is (Ssh(Open) | OpenSession(_, _) | OpenSessionHere(_)),
+    detached_draft,
     retired,
     promotion,
     durable,

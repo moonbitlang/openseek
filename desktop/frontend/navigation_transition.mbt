@@ -22,7 +22,16 @@ fn NavigationObservation::write(
   } else if navigation.location is None && desktop {
     Replace(location)
   } else if self.session_rotated &&
-    navigation.location is Some({ target: Chat | ChatNew | ChatDraft(_), .. }) {
+    navigation.location is Some({ target: Chat | ChatNew, .. }) {
+    Replace(location)
+  } else if self.session_rotated &&
+    navigation.phase is Active &&
+    navigation.location is Some({ target: ChatDraft(_), .. }) &&
+    location.target is ChatDraft(_) {
+    Replace(location)
+  } else if self.detached_draft &&
+    navigation.location is Some(current) &&
+    current != location {
     Replace(location)
   } else if navigation.location is Some(current) &&
     current != location &&

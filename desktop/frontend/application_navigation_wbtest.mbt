@@ -350,6 +350,7 @@ test "blank draft addressing does not turn an explicit visit into replacement" {
     session_rotated: false,
     explicit: false,
     repeat_visit: false,
+    detached_draft: false,
     retired: [],
     promotion: None,
     durable: [],
@@ -364,6 +365,229 @@ test "blank draft addressing does not turn an explicit visit into replacement" {
   assert_false(
     { ..observed, session_rotated: true, }.addresses_blank(navigation),
   )
+}
+
+///|
+test "startup rotation before project catalog arrives preserves requested draft route" {
+  let dispatch = test_dispatch()
+  let proj_a = @interop.ChannelId::Local.test_resource("/project-a")
+  let proj_b = @interop.ChannelId::Local.test_resource("/project-b")
+  let waiting = {
+    ..test_model().with_dev(dev => {
+      ..dev,
+      projects: [],
+      active_project: None,
+      project_catalog: None,
+    }),
+    conversations: [],
+    active_session: "",
+    selected_conversation: None,
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({ device: Some("local"), target: ChatDraft(proj_b.path), }),
+      phase: Waiting,
+    },
+  }
+  // An early startup rotation before workspace.list returns must not overwrite
+  // the requested project B draft route with ChatNew.
+  let (_, after_rotation) = update(
+    dispatch,
+    SessionRotated({ channel: Local, session: "early-startup", }),
+    waiting,
+  )
+  assert_true(
+    after_rotation.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == proj_b.path,
+  )
+  assert_true(after_rotation.navigation.phase is Waiting)
+  // Once the catalog arrives, activation targets project B instead of project A.
+  let (_, loaded) = update_dev(
+    dispatch,
+    ProjectsLoaded(
+      [proj_a, proj_b],
+      connection_generation=0,
+      request_generation=0,
+      chat_root=None,
+    ),
+    after_rotation,
+  )
+  assert_true(
+    loaded.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == proj_b.path,
+  )
+  assert_eq(loaded.dev().active_project, Some(proj_b))
+}
+
+///|
+test "background conversation start in the same workspace does not promote visible draft route" {
+  let workspace = @interop.ChannelId::Local.test_project()
+  let bg = empty_conversation(Local, "background-session", workspace)
+  let previous = {
+    ..test_model(),
+    conversations: [test_conversation(), bg],
+    active_session: "desktop-test",
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({
+        device: Some("local"),
+        target: ChatDraft(workspace.path),
+      }),
+      phase: Active,
+    },
+  }
+  let next = previous.replace_conversation({
+    ..bg,
+    messages: [
+      {
+        kind: User(content=Content([Text("From another client")])),
+        ts: None,
+        sequence: Some(1),
+      },
+    ],
+  })
+  let observed = observe_navigation(
+    FromDevice(Local, BridgeReady),
+    previous,
+    next,
+  )
+  assert_true(observed.durable.is_empty())
+}
+
+///|
+test "rejected first prompt folds into the workspace's newer draft instead of stranding" {
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_project()
+  let starting = {
+    ..test_conversation(),
+    run: Starting(submission_id="sub-1"),
+    pending_prompt: Some({
+      submission_id: "sub-1",
+      draft: "First prompt",
+      mentions: [],
+      images: [],
+    }),
+  }
+  let newer = {
+    ..empty_conversation(Local, "desktop-newer", workspace),
+    task: "Second draft",
+    composer_draft_present: true,
+  }
+  let model = {
+    ..test_model(),
+    conversations: [starting, newer],
+    active_session: newer.session_id,
+  }
+  let (_, rejected) = model.reject_start(
+    dispatch,
+    Local,
+    starting.session_id,
+    "sub-1",
+    "host refused start",
+  )
+  assert_true(rejected.find_conversation(Local, starting.session_id) is None)
+  guard rejected.workspace_draft(Local, workspace) is Some(single) else {
+    fail("expected single workspace draft")
+  }
+  assert_eq(single.session_id, newer.session_id)
+  assert_eq(single.task, "First prompt\n\nSecond draft")
+  assert_true(single.composer_draft_present)
+}
+
+///|
+test "missing draft redirect ignores stale detached active_project without recursing" {
+  let dispatch = test_dispatch()
+  let detached = @interop.ChannelId::Local.test_resource("/detached")
+  let surviving = @interop.ChannelId::Local.test_resource("/surviving")
+  let with_surviving = {
+    ..test_model().with_dev(dev => {
+      ..dev,
+      projects: [surviving],
+      active_project: Some(detached),
+    }),
+    conversations: [],
+    active_session: "",
+    selected_conversation: None,
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({
+        device: Some("local"),
+        target: ChatDraft(detached.path),
+      }),
+      phase: Waiting,
+    },
+  }
+  let (_, redirected) = activate_navigation(dispatch, with_surviving)
+  assert_true(
+    redirected.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == surviving.path,
+  )
+  let with_none = {
+    ..with_surviving.with_dev(dev => { ..dev, projects: [], }),
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({
+        device: Some("local"),
+        target: ChatDraft(detached.path),
+      }),
+      phase: Waiting,
+    },
+  }
+  let (_, onboarding) = activate_navigation(dispatch, with_none)
+  assert_true(onboarding.navigation.location is Some({ target: ChatNew, .. }))
+  assert_true(onboarding.navigation.phase is Active)
+}
+
+///|
+test "detaching a draft's workspace reconciles the URL to the fallback session or ChatNew" {
+  let dispatch = test_dispatch()
+  let proj_a = @interop.ChannelId::Local.test_resource("/project-a")
+  let proj_b = @interop.ChannelId::Local.test_resource("/project-b")
+  let session_b : @transcript.SessionListItem = {
+    id: "session-b",
+    title: Some("B"),
+    workspace: proj_b,
+    workspace_name: proj_b.path,
+    updated_at_ms: Some(10.0),
+    model_settings: None,
+    pull_requests: [],
+  }
+  let base = {
+    ..test_model()
+    .with_dev(dev => {
+      ..dev,
+      projects: [proj_a, proj_b],
+      active_project: Some(proj_a),
+      sessions: [session_b],
+    })
+    .replace_conversation({
+      ..test_conversation(),
+      workspace: Project(root=proj_a),
+    }),
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({ device: Some("local"), target: ChatDraft(proj_a.path), }),
+      phase: Active,
+    },
+  }
+  let (_, fell_back) = update_dev(
+    dispatch,
+    ProjectsChanged([proj_b], chat_root=None),
+    base,
+  )
+  assert_eq(fell_back.active_session, "session-b")
+  assert_true(
+    fell_back.navigation.location is Some({ target: Session("session-b"), .. }),
+  )
+  // Detaching the final project with no fallback sessions moves to ChatNew.
+  let only_a = {
+    ..base.with_dev(dev => { ..dev, projects: [proj_a], sessions: [], }),
+  }
+  let (_, emptied) = update_dev(
+    dispatch,
+    ProjectsChanged([], chat_root=None),
+    only_a,
+  )
+  assert_true(emptied.navigation.location is Some({ target: ChatNew, .. }))
 }
 
 ///|

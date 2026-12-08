@@ -3200,6 +3200,19 @@ fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
 }
 
 ///|
+/// The registered, non-chat project a workspace draft route may target:
+/// `active_project` only when it is still registered, otherwise the first
+/// registered work project.
+fn DeviceState::registered_draft_project(self : DeviceState) -> @common.Uri? {
+  if self.active_project is Some(project) &&
+    self.projects.contains(project) &&
+    !self.is_chat_workspace(project) {
+    return Some(project)
+  }
+  self.projects.iter().find_first(project => !self.is_chat_workspace(project))
+}
+
+///|
 /// The focused device's roster name — the console banner's subject.
 fn Model::focused_device_name(self : Model) -> String {
   roster_device_name(self.focused, self.console.roster)

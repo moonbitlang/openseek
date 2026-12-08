@@ -156,7 +156,7 @@ fn activate_navigation(
     Cloud | CloudSession(..) | CloudDraft(..) => (@cmd.none, model, Active)
     Chat => return replace_with_new_navigation(dispatch, model, ChatNew)
     ChatNew =>
-      match dev.target_project() {
+      match dev.registered_draft_project() {
         Some(project) =>
           return replace_with_new_navigation(
             dispatch,
@@ -199,14 +199,21 @@ fn activate_navigation(
             )
           }
         None =>
-          match dev.target_project() {
-            Some(fallback) =>
+          match dev.registered_draft_project() {
+            Some(fallback) if fallback.path != workspace =>
               return replace_with_new_navigation(
                 dispatch,
                 model,
                 ChatDraft(fallback.path),
               )
-            None => return replace_with_new_navigation(dispatch, model, ChatNew)
+            _ => {
+              let (write, next) = navigation_visit(
+                model,
+                { device: location.device, target: ChatNew, },
+                replace=true,
+              )
+              return (write, next)
+            }
           }
       }
     Session(id) =>
