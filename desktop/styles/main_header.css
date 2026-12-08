@@ -112,9 +112,11 @@ main {
 
 .topbar-title {
   margin: 0;
+  margin-inline-end: auto;
   flex: 1 1 0;
   font-weight: inherit;
   min-width: 0;
+  max-width: 24rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
