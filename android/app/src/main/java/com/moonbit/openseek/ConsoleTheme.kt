@@ -2,10 +2,14 @@ package com.moonbit.openseek
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 
 // Aligned with desktop/styles/palette-light.css and palette-dark.css.
 internal object MoonBitColors {
@@ -87,6 +91,36 @@ private val DarkColorScheme = darkColorScheme(
     onError = Color(0xFF2A1B1B),
 )
 
+private val CenteredPlatformStyle = PlatformTextStyle(includeFontPadding = false)
+private val CenteredLineHeightStyle = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.None,
+)
+
+private fun TextStyle.centered(): TextStyle = copy(
+    platformStyle = CenteredPlatformStyle,
+    lineHeightStyle = CenteredLineHeightStyle,
+)
+
+private val DefaultTypography = Typography()
+private val MoonBitTypography = Typography(
+    displayLarge = DefaultTypography.displayLarge.centered(),
+    displayMedium = DefaultTypography.displayMedium.centered(),
+    displaySmall = DefaultTypography.displaySmall.centered(),
+    headlineLarge = DefaultTypography.headlineLarge.centered(),
+    headlineMedium = DefaultTypography.headlineMedium.centered(),
+    headlineSmall = DefaultTypography.headlineSmall.centered(),
+    titleLarge = DefaultTypography.titleLarge.centered(),
+    titleMedium = DefaultTypography.titleMedium.centered(),
+    titleSmall = DefaultTypography.titleSmall.centered(),
+    bodyLarge = DefaultTypography.bodyLarge.centered(),
+    bodyMedium = DefaultTypography.bodyMedium.centered(),
+    bodySmall = DefaultTypography.bodySmall.centered(),
+    labelLarge = DefaultTypography.labelLarge.centered(),
+    labelMedium = DefaultTypography.labelMedium.centered(),
+    labelSmall = DefaultTypography.labelSmall.centered(),
+)
+
 @Composable
 internal fun isConsoleDarkTheme(themeOverride: String): Boolean = when (themeOverride) {
     "dark" -> true
@@ -101,6 +135,7 @@ internal fun MoonBitTheme(
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+        typography = MoonBitTypography,
         content = content,
     )
 }

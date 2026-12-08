@@ -2,6 +2,7 @@
 :root {
     --android-chat-canvas: var(--color-bg-canvas, Canvas);
     --android-surface: var(--color-bg-surface, Canvas);
+    --android-grouped-bg: light-dark(#f4f4f6, #141414);
     --android-edge: color-mix(in srgb, var(--color-text-primary) 12%, transparent);
     --android-shadow: 0 2px 10px rgb(0 0 0 / 8%);
 }
@@ -149,25 +150,82 @@ main > .composer #composer-followup-select {
     border-radius: 14px;
 }
 :is(#settings-dialog, #management-dialog) .settings-tab-panel {
-    padding: 12px 16px 24px;
+    padding: 16px 16px 28px;
 }
+:is(#settings-dialog, #management-dialog) .settings-tab-panel > .form-layout {
+    gap: 20px;
+}
+:is(#settings-dialog, #management-dialog) .settings-tab-panel .form-section {
+    gap: 10px;
+}
+:is(#settings-dialog, #management-dialog) .settings-tab-panel .form-section-card {
+    background: var(--color-bg-canvas);
+    border: 1px solid var(--android-edge);
+    border-radius: 20px;
+    padding: 4px 16px;
+}
+:is(#settings-dialog, #management-dialog) .settings-tab-panel .settings-profile {
+    background: var(--color-bg-canvas);
+    border: 1px solid var(--android-edge);
+    border-radius: 20px;
+    padding: 16px;
+}
+/* Keep mobile settings rows cleanly stacked and left-aligned rather than shrinking toward center. */
 :is(#settings-dialog, #management-dialog) .settings-tab-panel .form-row {
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 16px;
-    padding: 12px 14px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px 0;
+}
+:is(#settings-dialog, #management-dialog) .settings-tab-panel .form-row-text {
+    width: 100%;
+    text-align: start;
 }
 :is(#settings-dialog, #management-dialog) .settings-tab-panel .form-row :is(input:not([type=checkbox]), textarea) {
     font-size: max(16px, 1em);
 }
 :is(#settings-dialog, #management-dialog) .form-row-controls {
+    width: 100%;
     min-width: 0;
     max-width: 100%;
+    justify-content: flex-start;
     flex-wrap: wrap;
 }
-:is(#settings-dialog, #skills-dialog, #management-dialog) .form-section-body,
+/* Equal-width segmented controls with strictly centered option text. */
+:is(#settings-dialog, #management-dialog) .settings-segmented {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    width: 100%;
+    padding: 3px;
+    border-radius: 14px;
+}
+:is(#settings-dialog, #management-dialog) .settings-segmented .segmented-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: 11px;
+    font-size: 14px;
+    line-height: 1.2;
+}
+/* Center text inside action buttons and ensure mobile touch target height. */
+:is(#settings-dialog, #management-dialog) .settings-tab-panel :is(button[data-slot="button"], a.button, .setting-select-button) {
+    min-height: 44px;
+    border-radius: 14px;
+}
+:is(#settings-dialog, #management-dialog) .settings-tab-panel :is(button[data-slot="button"], a.button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+:is(#settings-dialog, #management-dialog) .form-section-body,
 :is(#skills-dialog, #management-dialog) .skill-row {
-    border-radius: 16px;
+    border-radius: 18px;
 }
 :is(#settings-dialog, #management-dialog) #settings-panel-account .form-row-controls:has(.console-avatar) {
     align-items: center;
@@ -180,17 +238,18 @@ main > .composer #composer-followup-select {
     border-radius: 50%;
     object-fit: cover;
 }
-#settings-panel-archived-chats .archived-chat-row {
+:is(#settings-panel-data, #settings-panel-archived-chats) .archived-chat-row {
     flex-wrap: wrap;
     row-gap: 8px;
 }
-#settings-panel-archived-chats .archived-chat-actions button {
+:is(#settings-panel-data, #settings-panel-archived-chats) .archived-chat-actions button {
     min-height: 44px;
 }
 
-/* Hosted-only settings sections keep their Web editors beneath the native TopAppBar. */
+/* Hosted-only settings sections keep their Web editors beneath the native TopAppBar on the same grouped canvas. */
 html[data-android-settings-bar] :is(#settings-dialog, #management-dialog) {
     grid-template-rows: 56px minmax(0, 1fr);
+    background: var(--android-grouped-bg) !important;
 }
 html[data-android-settings-bar] :is(#settings-dialog, #management-dialog) :is([data-slot="dialog-header"], [data-slot="dialog-close"], form:has(> [data-slot="dialog-close"])) {
     visibility: hidden;

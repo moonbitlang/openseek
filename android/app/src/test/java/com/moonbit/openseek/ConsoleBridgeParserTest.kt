@@ -63,16 +63,32 @@ class ConsoleBridgeParserTest {
               "event": "panel",
               "mode": "settings",
               "data": {
-                "title": "General",
-                "section": "settings-panel-general",
+                "title": "MCP",
+                "section": "settings-panel-connectors",
+                "heading": "Cloud Connectors",
                 "close": "c-1",
                 "theme": "light",
-                "overview": true,
+                "overview": false,
                 "hosted": false,
                 "identity": {"name": "alice", "avatar": null},
-                "sections": [{"id": "s-1", "sourceID": "settings-tab-general", "label": "General", "kind": "button", "selected": true, "disabled": false, "danger": false}],
+                "sections": [{"id": "s-1", "sourceID": "settings-tab-general", "label": "General", "kind": "button", "selected": false, "disabled": false, "danger": false}],
                 "actions": [],
-                "rows": [],
+                "rows": [
+                  {
+                    "id": "r-1",
+                    "title": "GitHub",
+                    "detail": "Connect account",
+                    "values": [],
+                    "avatar": null,
+                    "statuses": [
+                      {"text": "ABCD-1234", "kind": "code"},
+                      {"text": "Connected", "kind": "success"}
+                    ],
+                    "controls": [
+                      {"id": "b-1", "sourceID": "", "label": "Authorize", "kind": "link", "selected": false, "disabled": false, "danger": false}
+                    ]
+                  }
+                ],
                 "alerts": [],
                 "picker": null
               }
@@ -80,9 +96,14 @@ class ConsoleBridgeParserTest {
         """.trimIndent()
         val settingsEvent = ConsoleBridgeParser.parse(settingsRaw) as ConsoleBridgeEvent.Panel
         val settings = (settingsEvent.panel as ConsolePanel.Settings).page
-        assertTrue(settings.overview)
+        assertFalse(settings.overview)
         assertFalse(settings.showsWebContent)
-        assertEquals("General", settings.title)
+        assertEquals("MCP", settings.title)
+        assertEquals("Cloud Connectors", settings.heading)
+        assertEquals(2, settings.rows[0].statuses.size)
+        assertEquals(SettingsStatus.Kind.CODE, settings.rows[0].statuses[0].kind)
+        assertEquals(SettingsStatus.Kind.SUCCESS, settings.rows[0].statuses[1].kind)
+        assertEquals("link", settings.rows[0].controls[0].kind)
 
         val skillsRaw = """
             {

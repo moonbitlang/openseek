@@ -86,12 +86,20 @@ internal data class SettingsControl(
     val danger: Boolean,
 )
 
+internal data class SettingsStatus(
+    val text: String,
+    val kind: Kind,
+) {
+    enum class Kind { STATUS, SUCCESS, ERROR, CODE }
+}
+
 internal data class SettingsRow(
     val id: String,
     val title: String,
     val detail: String,
     val values: List<String>,
     val avatar: String?,
+    val statuses: List<SettingsStatus> = emptyList(),
     val controls: List<SettingsControl>,
 )
 
@@ -115,13 +123,19 @@ internal data class ConsoleSettings(
     val rows: List<SettingsRow>,
     val alerts: List<String>,
     val picker: SettingsChoices?,
+    val heading: String? = null,
 ) {
     val showsWebContent: Boolean get() = hosted && !overview
 
     val accountPreferences: List<SettingsRow>
         get() {
-            if (section != "settings-panel-account") return emptyList()
-            val accountTab = sections.firstOrNull { it.sourceId == "settings-tab-account" } ?: return emptyList()
+            if (hosted) return emptyList()
+            val tabId = when (section) {
+                "settings-panel-general" -> "settings-tab-general"
+                "settings-panel-account" -> "settings-tab-account"
+                else -> return emptyList()
+            }
+            val accountTab = sections.firstOrNull { it.sourceId == tabId } ?: return emptyList()
             if (rows.firstOrNull()?.title != accountTab.label) return emptyList()
             return rows.drop(1).filter { row ->
                 row.controls.any { it.kind == "toggle" } ||
@@ -322,6 +336,15 @@ internal object ConsoleBridgeParser {
                     detail = row.optString("detail"),
                     values = row.optJSONArray("values").toStringList(),
                     avatar = row.optStringOrNull("avatar"),
+                    statuses = row.optJSONArray("statuses").mapObjects { status ->
+                        val kind = when (status.optString("kind")) {
+                            "code" -> SettingsStatus.Kind.CODE
+                            "error" -> SettingsStatus.Kind.ERROR
+                            "success" -> SettingsStatus.Kind.SUCCESS
+                            else -> SettingsStatus.Kind.STATUS
+                        }
+                        SettingsStatus(text = status.optString("text"), kind = kind)
+                    },
                     controls = row.optJSONArray("controls").mapObjects(::parseControl),
                 )
             },
@@ -333,6 +356,7 @@ internal object ConsoleBridgeParser {
                     options = picker.optJSONArray("options").mapObjects(::parseControl),
                 )
             },
+            heading = obj.optStringOrNull("heading"),
         )
     }
 

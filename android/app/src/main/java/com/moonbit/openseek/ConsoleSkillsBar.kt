@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -107,9 +108,11 @@ internal fun ConsoleSkillsBarOverlay(
                                 enabled = !tab.disabled,
                                 onClick = { onAction(tab.id) },
                                 shape = SegmentedButtonDefaults.itemShape(index = index, count = page.tabs.size),
+                                icon = {},
                                 label = {
                                     Text(
                                         text = tab.label,
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )

@@ -190,17 +190,19 @@
             label: b.title && b.matches('[role=option]')
                 ? b.title
                 : (labelOf(b) || b.getAttribute('aria-label') || b.title || ''),
-            kind: b.matches('[role=switch]')
-                ? 'toggle'
-                : b.matches('[aria-haspopup=listbox]')
-                    ? 'picker'
-                    : b.hasAttribute('aria-pressed')
-                        ? 'segment'
-                        : 'button',
+            kind: b.matches('a[href]')
+                ? 'link'
+                : b.matches('[role=switch]')
+                    ? 'toggle'
+                    : b.matches('[aria-haspopup=listbox]')
+                        ? 'picker'
+                        : b.hasAttribute('aria-pressed')
+                            ? 'segment'
+                            : 'button',
             selected: ['aria-selected', 'aria-checked', 'aria-pressed']
                 .some(attr => b.getAttribute(attr) === 'true'),
-            disabled: Boolean(b.disabled),
-            danger: b.classList.contains('danger'),
+            disabled: b.disabled === true,
+            danger: b.matches('.danger, [data-variant="destructive"]'),
         });
 
         function loginGate() {
@@ -368,8 +370,8 @@
             if (!dialog) return null;
             if (selectAccount) {
                 selectAccount = false;
-                const preferred = dialog.querySelector('#settings-tab-account:enabled') ||
-                    dialog.querySelector('#settings-tab-general:enabled');
+                const preferred = dialog.querySelector('#settings-tab-general:enabled') ||
+                    dialog.querySelector('#settings-tab-account:enabled');
                 if (preferred && preferred.getAttribute('aria-selected') !== 'true') preferred.click();
             }
             const tab = dialog.querySelector('.settings-tab[aria-selected="true"]');
@@ -420,6 +422,16 @@
                     detail: labelOf(row.querySelector('.form-row-description:not(.form-row-controls *)')),
                     values: texts,
                     avatar: safeHttpsUrl(img?.getAttribute('src')),
+                    statuses: connectors ? Array.from(controls?.querySelectorAll('.form-row-status') || [], el => ({
+                        text: labelOf(el),
+                        kind: el.matches('code')
+                            ? 'code'
+                            : el.matches('.danger')
+                                ? 'error'
+                                : el.matches('.success')
+                                    ? 'success'
+                                    : 'status',
+                    })) : [],
                     controls: Array.from(controls?.querySelectorAll('button:not([role=option]),a.button[href]') || [], buttonData),
                 };
             });
@@ -428,6 +440,7 @@
             return {
                 ...page,
                 hosted: false,
+                heading: connectors ? labelOf(section.querySelector('.form-section-header h2')) || null : null,
                 actions: Array.from(section.querySelectorAll('.form-section-actions button'), buttonData),
                 rows,
                 alerts: Array.from(section.querySelectorAll('[role=alert]'))
