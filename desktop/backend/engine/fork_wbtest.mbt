@@ -35,14 +35,10 @@ async test "failed source prompt reads leave edits and forks uncreated" {
 ///|
 #cfg(not(platform="windows"))
 async test "a committed fork succeeds even when its title cannot be saved" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-fork-title-failure-"))
   defer @fs.remove(dir, recursive=true)
   let workspace = dir + "/workspace"
-  @sys.set_env_var("HOME", dir + "/home")
+  let workspaces = @workspaces.Registry(home=Path(dir + "/home"))
   @fs.mkdir(dir + "/home/.openseek", recursive=true)
   @fs.mkdir(workspace + "/.openseek", recursive=true)
   @fs.write_text(
@@ -69,7 +65,7 @@ async test "a committed fork succeeds even when its title cannot be saved" {
     $|printf '%s\{newline}' "$fork"
   @fs.write_text(engine, script)
   assert_eq(@process.run("chmod", ["+x", engine]).exit_code, 0)
-  let manager = new_engine_manager(engine)
+  let manager = new_engine_manager(engine, workspaces~)
   let reply = fork_session(
     manager,
     {
@@ -197,21 +193,17 @@ async fn with_worktree_fork_fixture(
     @pathx.Absolute,
   ) -> Unit,
 ) -> Unit {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-fork-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   @fsx.ensure_dir(root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
+  ignore(workspaces.add(repo.to_string(), _ => ()))
   let engine = root.join("engine.sh").to_string()
   @fs.write_text(engine, worktree_fork_engine_script())
   assert_eq(@process.run("chmod", ["+x", engine]).exit_code, 0)
-  let manager = new_engine_manager(engine)
+  let manager = new_engine_manager(engine, workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let created = @worktree.create(
     manager.worktree_host(),
@@ -242,7 +234,7 @@ async test "a fork of a worktree conversation works in a checkout of its own" {
     @fsx.write_text(checkout.join("draft.txt").to_path(), "uncommitted")
     // The user's MCP file, which the engine must read to name its servers in
     // the fork's prompt.
-    guard mcp_config_path() is Some(mcp_path) else {
+    guard mcp_config_path(manager.workspaces) is Some(mcp_path) else {
       fail("the fixture has a home directory")
     }
     @fsx.write_text(mcp_path.to_path(), "{\"mcpServers\": {}}")
@@ -388,7 +380,7 @@ async test "a fork is committed exactly when its record was written" {
 
     // The engine refused before writing anything: no fork, no worktree.
     assert_true(fork_with("fails-before") is None)
-    guard @worktree.list(repo).worktrees is [row] else {
+    guard @worktree.list(repo, workspaces=manager.workspaces).worktrees is [row] else {
       fail("a refused fork must leave only the source's worktree")
     }
     assert_eq(row.sessions, ["s-src"])
@@ -539,7 +531,7 @@ async test "a side chat is a numbered member of its conversation's family" {
       is Deleted,
     )
     assert_true(@fsx.is_dir(checkout.to_path()))
-    guard @worktree.list(repo).worktrees is [row] else {
+    guard @worktree.list(repo, workspaces=manager.workspaces).worktrees is [row] else {
       fail("the worktree row must survive a closed side chat")
     }
     assert_eq(row.sessions, ["s-src", second.session])

@@ -3,11 +3,12 @@
 /// skips its `artifacts.json` sidecar: title search reads only titles and would
 /// otherwise touch every session's sidecars.
 async fn session_listing_groups(
+  workspaces : @workspaces.Registry,
   archived~ : Bool,
   models~ : Bool = true,
   artifacts~ : Bool = true,
 ) -> @protocol.SessionsReply {
-  let workspaces = @workspaces.registered()
+  let workspaces = workspaces.registered()
   let groups : Array[@protocol.SessionGroup] = []
   for workspace in workspaces {
     let root = @workspaces.store_root(workspace)

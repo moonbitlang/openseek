@@ -1,5 +1,6 @@
 ///|
 struct ActionsMonitor {
+  workspaces : @workspaces.Registry
   changed : @async.Queue[Unit]
   sessions : Map[String, SessionWatch]
 }
@@ -12,8 +13,10 @@ priv struct SessionWatch {
 }
 
 ///|
-pub fn ActionsMonitor::ActionsMonitor() -> ActionsMonitor {
-  { changed: Queue(kind=DiscardOldest(1)), sessions: {}, }
+pub fn ActionsMonitor::ActionsMonitor(
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> ActionsMonitor {
+  { workspaces, changed: Queue(kind=DiscardOldest(1)), sessions: {}, }
 }
 
 ///|
@@ -119,7 +122,10 @@ pub async fn ActionsMonitor::start(
         // A different Desktop host may have detached or archived the session
         // while the GitHub query was in flight.
         let saved : Result[Set[String], Error] = try {
-          let artifacts = @session_store.list_artifacts(session)
+          let artifacts = @session_store.list_artifacts(
+            session,
+            workspaces=self.workspaces,
+          )
           Ok(
             Set::from_array(
               artifacts.artifacts.filter_map(a => {

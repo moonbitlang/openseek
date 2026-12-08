@@ -62,70 +62,73 @@ async fn stage_worktree_placements(
 ///|
 #cfg(not(platform="windows"))
 async test "session workspace dir follows the worktree mapping while it exists" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-seam-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let ws = root.join("ws")
   @fsx.ensure_dir(ws.join(".openseek/sessions/s-wt").to_path())
   @fsx.ensure_dir(ws.join(".openseek/sessions/s-plain").to_path())
-  ignore(@workspaces.add(ws.to_string(), _ => ()))
+  ignore(workspaces.add(ws.to_string(), _ => ()))
   guard ws.to_uri_path() is Some(ws_resource) else {
     fail("workspace fixture could not be represented as a frontend resource")
   }
   stage_worktree_placements(ws, [("wt", "openseek/wt", Some("s-wt"))])
   @fsx.ensure_dir(ws.join(".worktrees/wt").to_path())
   assert_eq(
-    @work_dir.of_session("s-wt").map(dir => dir.to_string()),
+    @work_dir.of_session("s-wt", workspaces~).map(dir => dir.to_string()),
     Some(ws.join(".worktrees/wt").to_string()),
   )
   assert_eq(
-    @work_dir.of_session("s-plain").map(dir => dir.to_string()),
+    @work_dir.of_session("s-plain", workspaces~).map(dir => dir.to_string()),
     Some(ws.to_string()),
   )
   // The workspace hint refines to the worktree too — the FS bridge sends the
   // hint on every op.
   assert_eq(
-    @work_dir.resolve_in_workspace("s-wt", "src", workspace=ws_resource).map(dir => {
-      dir.to_string()
-    }),
+    @work_dir.resolve_in_workspace(
+      "s-wt",
+      "src",
+      workspace=ws_resource,
+      workspaces~,
+    ).map(dir => dir.to_string()),
     Some(ws.join(".worktrees/wt/src").to_string()),
   )
   // Before its first prompt, a workspace-root conversation has no durable
   // session record. Its registered resource root is enough to establish the
   // directory ownership used by Files, Terminal, and language operations.
   assert_eq(
-    @work_dir.resolve_in_workspace("desktop-fresh", "", workspace=ws_resource).map(dir => {
-        dir.to_string()
-      },
-    ),
+    @work_dir.resolve_in_workspace(
+      "desktop-fresh",
+      "",
+      workspace=ws_resource,
+      workspaces~,
+    ).map(dir => dir.to_string()),
     Some(ws.to_string()),
   )
   // Deleting the checkout retains the binding but removes the usable root:
   // every session-scoped operation refuses until Repair recreates it.
   @fs.remove(ws.join(".worktrees/wt").to_string(), recursive=true)
-  assert_true(@work_dir.of_session("s-wt") is None)
+  assert_true(@work_dir.of_session("s-wt", workspaces~) is None)
   assert_true(
-    @work_dir.resolve_in_workspace("s-wt", "", workspace=ws_resource) is None,
+    @work_dir.resolve_in_workspace(
+      "s-wt",
+      "",
+      workspace=ws_resource,
+      workspaces~,
+    )
+    is None,
   )
 }
 
 ///|
 #cfg(not(platform="windows"))
 async test "attached workspace dir resolves registered worktree paths" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-attached-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let ws = root.join("ws")
   @fsx.ensure_dir(ws.to_path())
-  ignore(@workspaces.add(ws.to_string(), _ => ()))
+  ignore(workspaces.add(ws.to_string(), _ => ()))
   stage_worktree_placements(ws, [("wt", "openseek/wt", None)])
   @fsx.ensure_dir(ws.join(".worktrees/wt/src").to_path())
   @fsx.ensure_dir(ws.join(".worktrees/stray").to_path())
@@ -144,24 +147,30 @@ async test "attached workspace dir resolves registered worktree paths" {
   }
   // A registered worktree path answers from the worktree root.
   assert_eq(
-    @work_dir.attached_workspace_dir(worktree_file).map(dir => dir.to_string()),
+    @work_dir.attached_workspace_dir(worktree_file, workspaces~).map(dir => {
+      dir.to_string()
+    }),
     Some(ws.join(".worktrees/wt").to_string()),
   )
   // An unregistered `.worktrees` path (a subtask slice) and a main-tree path
   // keep resolving to the workspace root.
   assert_eq(
-    @work_dir.attached_workspace_dir(stray_file).map(dir => dir.to_string()),
+    @work_dir.attached_workspace_dir(stray_file, workspaces~).map(dir => {
+      dir.to_string()
+    }),
     Some(ws.to_string()),
   )
   assert_eq(
-    @work_dir.attached_workspace_dir(workspace_file).map(dir => dir.to_string()),
+    @work_dir.attached_workspace_dir(workspace_file, workspaces~).map(dir => {
+      dir.to_string()
+    }),
     Some(ws.to_string()),
   )
   // Dot segments are cleaned before choosing the deepest owning tree. Although
   // its spelling enters a registered worktree, this file physically belongs to
   // the main workspace after `../..` is resolved.
   assert_eq(
-    @work_dir.attached_workspace_dir(dot_segment_file).map(dir => {
+    @work_dir.attached_workspace_dir(dot_segment_file, workspaces~).map(dir => {
       dir.to_string()
     }),
     Some(ws.to_string()),
@@ -173,11 +182,9 @@ async test "attached workspace dir resolves registered worktree paths" {
 async test "a bound session routes every start through its checkout" {
   ambient_env_test_lock.acquire()
   defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-route-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   // BYOK: the default provider needs a key. Set one here so worktree
   // routing — not endpoint resolution — is what this test can fail for.
   let previous_key = @sys.get_env_var("DEEPSEEK")
@@ -189,10 +196,10 @@ async test "a bound session routes every start through its checkout" {
   })
   let ws = root.join("ws")
   @fsx.ensure_dir(ws.join(".worktrees/wt").to_path())
-  ignore(@workspaces.add(ws.to_string(), _ => ()))
+  ignore(workspaces.add(ws.to_string(), _ => ()))
   // Creation is the binding; the start path only READS the registry.
   stage_worktree_placements(ws, [("wt", "openseek/wt", Some("s-bind"))])
-  let manager = new_engine_manager("openseek")
+  let manager = new_engine_manager("openseek", workspaces~)
   let first = run_config(manager, {
     system_prompt: None,
     images: [],
@@ -245,13 +252,11 @@ async test "a bound session routes every start through its checkout" {
 async test "worktree remove refuses a running conversation without unmapping it" {
   ambient_env_test_lock.acquire()
   defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-busy-")
   defer @fs.remove(root.to_string(), recursive=true)
   let engine = root.join("bin/engine.sh")
   let runtime = root.join("runtime")
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let ws = root.join("ws")
   @fsx.ensure_dir(ws.join(".worktrees/wt").to_path())
   prepare_fake_moonbit_seed(
@@ -271,13 +276,14 @@ async test "worktree remove refuses a running conversation without unmapping it"
   let actor = new_engine_actor(
     engine.to_string(),
     runtime_dir=runtime.to_path(),
+    workspaces~,
   )
   let manager = actor.manager()
   configure_custom_provider(manager)
   let sink = EventSink(_ => ())
   @async.with_task_group(group => {
     serve_until_pumping(actor, manager, sink, group~)
-    ignore(@workspaces.add(ws.to_string(), _ => ()))
+    ignore(workspaces.add(ws.to_string(), _ => ()))
     stage_worktree_placements(ws, [("wt", "openseek/wt", Some("s-wt-run"))])
     let reply = start_run(
       sink,
@@ -304,7 +310,7 @@ async test "worktree remove refuses a running conversation without unmapping it"
     assert_true(detail.contains("still running"))
     assert_false(committed.val)
     assert_true(@fsx.is_dir(ws.join(".worktrees/wt").to_path()))
-    guard @worktree.list(ws).worktrees is [info] else {
+    guard @worktree.list(ws, workspaces~).worktrees is [info] else {
       fail("expected the worktree to stay registered")
     }
     assert_eq(info.sessions, ["s-wt-run"])
@@ -317,11 +323,9 @@ async test "worktree remove refuses a running conversation without unmapping it"
 async test "a deleted checkout refuses runs and repairs to the last OpenSeek save point" {
   ambient_env_test_lock.acquire()
   defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-vanished-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   // BYOK: the default provider needs a key. Set one here so the vanished
   // checkout's refusal — not endpoint resolution — is what this test can
   // fail for.
@@ -334,7 +338,7 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
   })
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
+  ignore(workspaces.add(repo.to_string(), _ => ()))
   @fsx.write_text(repo.join("kept.txt").to_path(), "saved work")
   ignore(@gitx.run(repo, ["add", "kept.txt"]))
   ignore(
@@ -343,7 +347,7 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
       "commit", "-q", "-m", "saved work",
     ]),
   )
-  let manager = new_engine_manager("openseek")
+  let manager = new_engine_manager("openseek", workspaces~)
   let created = @worktree.create(
     manager.worktree_host(),
     repo,
@@ -370,7 +374,7 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
   @fsx.ensure_dir(
     @workspaces.store_root(repo).join("sessions").join("s-vanish").to_path(),
   )
-  guard @worktree.list(repo).worktrees is [gone] else {
+  guard @worktree.list(repo, workspaces~).worktrees is [gone] else {
     fail("the registry row must survive an external deletion")
   }
   assert_false(gone.present)
@@ -379,10 +383,15 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
   // main checkout: file/terminal resolution returns no root, and a run names
   // the missing worktree.
   assert_true(@worktree.tree_dir(repo, "s-vanish") is None)
-  assert_true(@work_dir.of_session("s-vanish") is None)
-  assert_true(@work_dir.session_cwd("s-vanish") is None)
+  assert_true(@work_dir.of_session("s-vanish", workspaces~) is None)
+  assert_true(@work_dir.session_cwd("s-vanish", workspaces~) is None)
   assert_true(
-    @work_dir.resolve_in_workspace("s-vanish", "", workspace=repo.to_string())
+    @work_dir.resolve_in_workspace(
+      "s-vanish",
+      "",
+      workspace=repo.to_string(),
+      workspaces~,
+    )
     is None,
   )
   let refusal = try {
@@ -486,18 +495,14 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
 ///|
 #cfg(not(platform="windows"))
 async test "archive keeps worktree placement for explicit repair after unarchive" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-archive-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   @fsx.ensure_dir(root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let manager = new_engine_manager("openseek")
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let manager = new_engine_manager("openseek", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   ignore(
     @worktree.create(
@@ -566,7 +571,7 @@ async test "archive keeps worktree placement for explicit repair after unarchive
       .to_path(),
     ),
   )
-  guard @worktree.list(repo).worktrees is [retained] else {
+  guard @worktree.list(repo, workspaces~).worktrees is [retained] else {
     fail("archived worktree placement was not retained")
   }
   assert_eq(retained.sessions, ["s-arc"])
@@ -581,7 +586,12 @@ async test "archive keeps worktree placement for explicit repair after unarchive
   )
   assert_true(@worktree.tree_dir(repo, "s-arc") is None)
   assert_true(
-    @work_dir.resolve_in_workspace("s-arc", "", workspace=repo.to_string())
+    @work_dir.resolve_in_workspace(
+      "s-arc",
+      "",
+      workspace=repo.to_string(),
+      workspaces~,
+    )
     is None,
   )
   let repaired = @worktree.create(
@@ -606,7 +616,7 @@ async test "archive keeps worktree placement for explicit repair after unarchive
   )
   assert_true(archive_session(manager, "s-arc2", (_, _) => ()) is Archived(_))
   assert_false(@fsx.exists(repo.join(".worktrees/wt-2").to_path()))
-  guard @worktree.list(repo).worktrees is [first, second] else {
+  guard @worktree.list(repo, workspaces~).worktrees is [first, second] else {
     fail("both worktree placements must survive archive")
   }
   assert_true(first.present)
@@ -643,18 +653,14 @@ async fn join_worktree_row(
 ///|
 #cfg(not(platform="windows"))
 async test "conversations archived together take their shared checkout with them" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-shared-archive-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   @fsx.ensure_dir(root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let manager = new_engine_manager("openseek")
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let manager = new_engine_manager("openseek", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let created = @worktree.create(
     manager.worktree_host(),
@@ -685,7 +691,7 @@ async test "conversations archived together take their shared checkout with them
     assert_false(@fsx.exists(sessions.join(session).to_path()))
   }
   // Both keep their placement, so either returns to the same worktree.
-  guard @worktree.list(repo).worktrees is [row] else {
+  guard @worktree.list(repo, workspaces~).worktrees is [row] else {
     fail("the shared row must survive its members' archive")
   }
   assert_eq(row.sessions, ["s-one", "s-two"])
@@ -698,18 +704,14 @@ async test "conversations archived together take their shared checkout with them
 /// here stands in for that host partway through archiving `s-two`.
 #cfg(not(platform="windows"))
 async test "an archive waits for another host's archive of a conversation sharing its checkout" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-two-hosts-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   @fsx.ensure_dir(root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let manager = new_engine_manager("openseek")
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let manager = new_engine_manager("openseek", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let created = @worktree.create(
     manager.worktree_host(),
@@ -748,18 +750,14 @@ async test "an archive waits for another host's archive of a conversation sharin
 ///|
 #cfg(not(platform="windows"))
 async test "permanent archived deletion drops placement but keeps files and branch" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
-  defer restore_home_env(previous)
   let root = worktree_test_root("openseek-archive-delete-worktree-")
   defer @fs.remove(root.to_string(), recursive=true)
   let global = root.join("global")
   let workspace = root.join("workspace")
-  @sys.set_env_var("HOME", global.to_string())
+  let workspaces = @workspaces.Registry(home=global.to_path())
   prepare_git_repo(workspace)
   ignore(@gitx.run(workspace, ["branch", "openseek/chat"]))
-  ignore(@workspaces.add(workspace.to_string(), _ => ()))
+  ignore(workspaces.add(workspace.to_string(), _ => ()))
   @fs.write_text(
     workspace.join("project-note.txt").to_string(),
     "keep me",
@@ -774,7 +772,7 @@ async test "permanent archived deletion drops placement but keeps files and bran
     ],
     base=@gitx.run(workspace, ["rev-parse", "HEAD"]),
   )
-  let manager = new_engine_manager("unused")
+  let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let mut worktree_changed = false
   let committed_infos : Array[@protocol.WorktreeInfo] = []
@@ -791,7 +789,7 @@ async test "permanent archived deletion drops placement but keeps files and bran
       }
     },
   )
-  let entries = @worktree.list(workspace).worktrees
+  let entries = @worktree.list(workspace, workspaces~).worktrees
   assert_eq(entries.length(), 1)
   assert_eq(entries[0].sessions, ["other"])
   assert_true(worktree_changed)
@@ -808,18 +806,14 @@ async test "permanent archived deletion drops placement but keeps files and bran
 ///|
 #cfg(not(platform="windows"))
 async test "deleting a live conversation skips the archive and drops its placement" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-live-delete-worktree-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   @fsx.ensure_dir(root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let manager = new_engine_manager("openseek")
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let manager = new_engine_manager("openseek", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   ignore(
     @worktree.create(
@@ -935,7 +929,7 @@ async test "deleting a live conversation skips the archive and drops its placeme
   }
   assert_true(@fsx.is_dir(live.join("other").to_path()))
   assert_false(@fsx.exists(repo.join(".worktrees/wt-1").to_path()))
-  assert_true(@worktree.list(repo).worktrees.is_empty())
+  assert_true(@worktree.list(repo, workspaces~).worktrees.is_empty())
   assert_false(
     @gitx.run(repo, [
       "for-each-ref", "--format=%(refname)", "refs/openseek/worktrees/",
@@ -971,22 +965,18 @@ async test "deleting a live conversation skips the archive and drops its placeme
     }
   })
   assert_false(@fsx.exists(repo.join(".worktrees").join(shared.name).to_path()))
-  assert_true(@worktree.list(repo).worktrees.is_empty())
+  assert_true(@worktree.list(repo, workspaces~).worktrees.is_empty())
   assert_true(manager.record_guards.is_empty())
 }
 
 ///|
 #cfg(not(platform="windows"))
 async test "deleting a live conversation leaves a same-id checkout in another project" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-live-delete-same-id-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   @fsx.ensure_dir(root.join("global").to_path())
-  let manager = new_engine_manager("openseek")
+  let manager = new_engine_manager("openseek", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   // Two projects each hold a conversation with the same id. Only the first
   // one's runs in a worktree, and the first registered project is the one an
@@ -995,7 +985,7 @@ async test "deleting a live conversation leaves a same-id checkout in another pr
   let second = root.join("second")
   for repo in [first, second] {
     prepare_git_repo(repo)
-    ignore(@workspaces.add(repo.to_string(), _ => ()))
+    ignore(workspaces.add(repo.to_string(), _ => ()))
   }
   ignore(
     @worktree.create(
@@ -1045,7 +1035,7 @@ async test "deleting a live conversation leaves a same-id checkout in another pr
       @workspaces.store_root(first).join("sessions").join("chat").to_path(),
     ),
   )
-  guard @worktree.list(first).worktrees is [kept] else {
+  guard @worktree.list(first, workspaces~).worktrees is [kept] else {
     fail("the other project's placement must survive")
   }
   assert_true(kept.present)
@@ -1054,18 +1044,14 @@ async test "deleting a live conversation leaves a same-id checkout in another pr
 ///|
 #cfg(not(platform="windows"))
 async test "a worktree is not created or repaired while its conversation is moving" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let root = worktree_test_root("openseek-worktree-moving-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   @fsx.ensure_dir(root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let manager = new_engine_manager("openseek")
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let manager = new_engine_manager("openseek", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let owner = @worktree.WorktreeOwner::openseek("chat")
   ignore(@worktree.create(manager.worktree_host(), repo, owner, _ => ()))

@@ -723,11 +723,15 @@ priv enum PumpState {
 /// across conversation switches — that avoids a respawn-and-replay on each
 /// one — until the idle reaper (idle.mbt) stops it; the durable session is
 /// what makes stopping it safe.
+
+///|
 struct EngineManager {
   engine : String
   moonbit : @moonbit.ToolchainSource
   runtime_dir : @pathx.Path?
   skills_dir : @pathx.Path?
+  global_skills_dir : @pathx.Path?
+  workspaces : @workspaces.Registry
   // Active MoonBit 365 account session for the hosted DeepSeek proxy provider,
   // supplied by the host's AuthStore.
   account_session : () -> ProxyAccount?
@@ -917,11 +921,24 @@ fn EngineManager::serving(
 /// worktree package as one value. Everything else about a checkout — the
 /// registry, git, the placement rules — is that package's own business, and
 /// nothing there may reach into the pump.
+pub fn EngineManager::workspaces(self : EngineManager) -> @workspaces.Registry {
+  self.workspaces
+}
+
+///|
+fn EngineManager::global_skills_dir(self : EngineManager) -> String? {
+  match self.global_skills_dir {
+    Some(dir) => Some(dir.to_string())
+    None => @skill_library.global_library_dir()
+  }
+}
+
+///|
 pub fn EngineManager::worktree_host(
   self : EngineManager,
 ) -> @worktree.WorktreeHost {
   {
-    workspaces: Registry(),
+    workspaces: self.workspaces,
     lifecycle_lock: self.workspace_lifecycle_lock,
     session_is_live: session => {
       self.pump is Serving(sessions~) && sessions.get(session) is Some(_)
@@ -1070,6 +1087,8 @@ fn new_engine_manager(
   runtime_dir? : @pathx.Path,
   host_mcp? : @mcp.Server,
   skills_dir? : @pathx.Path,
+  global_skills_dir? : @pathx.Path,
+  workspaces~ : @workspaces.Registry = Registry(),
   moonbit~ : @moonbit.ToolchainSource = DesktopBundle,
   account_session~ : () -> ProxyAccount? = () => None,
 ) -> EngineManager {
@@ -1077,6 +1096,8 @@ fn new_engine_manager(
     engine,
     runtime_dir,
     skills_dir,
+    global_skills_dir,
+    workspaces,
     account_session,
     moonbit,
     mcp: { server: host_mcp, current_engine_id: None, errors: Map([]), },
@@ -1098,15 +1119,20 @@ pub fn new_engine_actor(
   runtime_dir? : @pathx.Path,
   host_mcp? : @mcp.Server,
   skills_dir? : @pathx.Path,
+  global_skills_dir? : @pathx.Path,
+  workspaces? : @workspaces.Registry,
   moonbit~ : @moonbit.ToolchainSource = DesktopBundle,
   account_session~ : () -> ProxyAccount? = () => None,
 ) -> EngineActor {
+  let workspaces = workspaces.unwrap_or_else(() => Registry())
   {
     manager: new_engine_manager(
       engine,
       runtime_dir?,
       host_mcp?,
       skills_dir?,
+      global_skills_dir?,
+      workspaces~,
       moonbit~,
       account_session~,
     ),
@@ -1439,6 +1465,7 @@ async fn engine_process_env(
   config : RunConfig,
   runtime_dir : @pathx.Path?,
   host_mcp? : @mcp.Server,
+  global_skills_dir? : String,
   source~ : @moonbit.ToolchainSource = DesktopBundle,
 ) -> Map[String, String] {
   // Build a complete environment and pass it with `inherit_env=false`.
@@ -1484,8 +1511,10 @@ async fn engine_process_env(
   // The desktop host owns the Skills panel's library writes, so every serve
   // engine gets the same resolved global library instead of falling back to
   // whatever HOME means inside that engine host.
-  if @skill_library.global_library_dir() is Some(dir) {
+  if global_skills_dir is Some(dir) {
     env["OPENSEEK_GLOBAL_SKILLS_DIR"] = dir
+  } else {
+    env.remove("OPENSEEK_GLOBAL_SKILLS_DIR")
   }
   // The official endpoint leaves `api_url` unset; an `OPENSEEK_API_URL`
   // exported in the parent shell must not leak through and redirect the
@@ -1607,6 +1636,7 @@ async fn start_serve_engine(
     config,
     manager.runtime_dir,
     host_mcp?=manager.mcp.server,
+    global_skills_dir?=manager.global_skills_dir(),
     source=manager.moonbit,
   )
   let program = config.engine
@@ -3157,6 +3187,29 @@ async test "native engine env has one authoritative bundled moon path" {
   defer @sys.unset_env_var("OPENSEEK_CONTEXT_WINDOW")
   let builtin = engine_process_env(config, Some(runtime), source~)
   assert_true(builtin.get("OPENSEEK_CONTEXT_WINDOW") is None)
+  // An explicit global skills directory overrides ambient HOME and
+  // OPENSEEK_GLOBAL_SKILLS_DIR independently from the workspace registry.
+  let explicit = new_engine_manager(
+    engine.to_string(),
+    workspaces=Registry(home=root.join("isolated-home")),
+    global_skills_dir=root.join("custom-skills"),
+  )
+  assert_eq(
+    explicit.global_skills_dir(),
+    Some(root.join("custom-skills").to_string()),
+  )
+  let skills_env = engine_process_env(
+    config,
+    Some(runtime),
+    global_skills_dir?=explicit.global_skills_dir(),
+    source~,
+  )
+  assert_eq(
+    skills_env.get("OPENSEEK_GLOBAL_SKILLS_DIR"),
+    Some(root.join("custom-skills").to_string()),
+  )
+  let no_skills_env = engine_process_env(config, Some(runtime), source~)
+  assert_eq(no_skills_env.get("OPENSEEK_GLOBAL_SKILLS_DIR"), None)
   @debug.assert_eq(engine_process_args(config), [
     "serve", "--session=s-env", "--dir", ".", "--approval", "ask",
   ])

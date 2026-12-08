@@ -19,7 +19,7 @@ pub async fn start_run(
   // Read the user's MCP configuration before the lifecycle lock, never under
   // it: the lock serializes every conversation's placement, and a slow home
   // directory must not hold all of them up.
-  let mcp_config = resolved_mcp_config()
+  let mcp_config = resolved_mcp_config(manager.workspaces)
   manager.workspace_lifecycle_lock.acquire()
   let mut placement_locked = true
   defer (if placement_locked { manager.workspace_lifecycle_lock.release() })
@@ -37,7 +37,7 @@ pub async fn start_run(
   let record_guard = manager.begin_record_op(key)
   defer manager.end_record_op(key, record_guard)
   let config = run_config(manager, payload, mcp_config?)
-  @session_store.ensure_not_archived(key)
+  @session_store.ensure_not_archived(key, workspaces=manager.workspaces)
   let sessions = manager.serving()
   let slot = slot_for(sessions, key)
   // Busy-ness is a property of the handle, not of admission: a condemned
@@ -212,14 +212,14 @@ async fn submit_compaction(
   // Read the user's MCP configuration before the lifecycle lock, never under
   // it: the lock serializes every conversation's placement, and a slow home
   // directory must not hold all of them up.
-  let mcp_config = resolved_mcp_config()
+  let mcp_config = resolved_mcp_config(manager.workspaces)
   manager.workspace_lifecycle_lock.acquire()
   let mut placement_locked = true
   defer (if placement_locked { manager.workspace_lifecycle_lock.release() })
   let session = payload.session.trim().to_owned()
   let record_guard = manager.begin_record_op(session)
   defer manager.end_record_op(session, record_guard)
-  @session_store.ensure_not_archived(session)
+  @session_store.ensure_not_archived(session, workspaces=manager.workspaces)
   let sessions = manager.serving()
   let slot = slot_for(sessions, session)
   // Claim before anything else — even with a live engine. A start between
@@ -401,7 +401,7 @@ async fn submit_session_command(
   // Read the user's MCP configuration before the lifecycle lock, never under
   // it: the lock serializes every conversation's placement, and a slow home
   // directory must not hold all of them up.
-  let mcp_config = resolved_mcp_config()
+  let mcp_config = resolved_mcp_config(manager.workspaces)
   manager.workspace_lifecycle_lock.acquire()
   let mut placement_locked = true
   defer (if placement_locked { manager.workspace_lifecycle_lock.release() })
@@ -414,7 +414,7 @@ async fn submit_session_command(
   }
   let record_guard = manager.begin_record_op(session)
   defer manager.end_record_op(session, record_guard)
-  @session_store.ensure_not_archived(session)
+  @session_store.ensure_not_archived(session, workspaces=manager.workspaces)
   let sessions = manager.serving()
   let slot = slot_for(sessions, session)
   // Claim before looking at the engine, exactly as submit_compaction does: this op
@@ -651,8 +651,8 @@ async fn engine_stdout(manager : EngineManager, args : Array[String]) -> String 
 /// in-project store, in registration order. A group whose listing fails
 /// reports the failure in its `error` field rather than failing the whole
 /// reply.
-pub async fn list_sessions() -> @protocol.SessionsReply {
-  session_listing_groups(archived=false)
+pub async fn list_sessions(manager : EngineManager) -> @protocol.SessionsReply {
+  session_listing_groups(manager.workspaces, archived=false)
 }
 
 ///|
@@ -670,7 +670,7 @@ pub async fn rename_session(
   }
   guard !title.is_empty() else { raise EngineError("title must not be empty") }
   let requested = @pathx.Absolute::parse_resource_path(payload.workspace)
-  guard @workspaces.registered_dir(requested) is Some(workspace) else {
+  guard manager.workspaces.registered_dir(requested) is Some(workspace) else {
     raise EngineError("workspace is not a registered workspace")
   }
   manager.workspace_lifecycle_lock.acquire()
@@ -706,12 +706,12 @@ pub async fn load_session(
   // store, which could return a different history for the same session id.
   let root = if payload.workspace is Some(hint) && !hint.is_blank() {
     let absolute = @pathx.Absolute::parse_resource_path(hint)
-    guard @workspaces.registered_dir(absolute) is Some(workspace) else {
+    guard manager.workspaces.registered_dir(absolute) is Some(workspace) else {
       raise EngineError("\{hint} is not a registered workspace")
     }
     Some(@workspaces.store_root(workspace))
   } else {
-    @session_store.root_of(session)
+    @session_store.root_of(session, workspaces=manager.workspaces)
   }
   guard root is Some(root) else {
     raise EngineError(
@@ -730,7 +730,8 @@ pub async fn load_session(
   // that was never written: say so, rather than reporting this store's
   // emptiness for a conversation that does have durable content elsewhere.
   if !@fsx.is_dir(root.join("sessions").join(session).to_path()) &&
-    @session_store.archived_root_of(session) is Some(_) {
+    @session_store.archived_root_of(session, workspaces=manager.workspaces)
+    is Some(_) {
     raise EngineError("this conversation is archived; unarchive it first")
   }
   let document = @session_record.read_document(root, session) catch {
@@ -795,15 +796,18 @@ pub async fn load_archived_session(
   // store, matching the placement rules of the archived index.
   let root = if payload.workspace is Some(hint) && !hint.is_blank() {
     let absolute = @pathx.Absolute::parse_resource_path(hint)
-    guard @workspaces.registered_dir(absolute) is Some(workspace) else {
+    guard manager.workspaces.registered_dir(absolute) is Some(workspace) else {
       raise EngineError("\{hint} is not a registered workspace")
     }
     Some(@session_store.archived_root(@workspaces.store_root(workspace)))
   } else {
-    @session_store.archived_root_of(session).map(@session_store.archived_root)
+    @session_store.archived_root_of(session, workspaces=manager.workspaces).map(
+      @session_store.archived_root,
+    )
   }
   guard root is Some(root) else {
-    if @session_store.live_root_of(session) is Some(_) {
+    if @session_store.live_root_of(session, workspaces=manager.workspaces)
+      is Some(_) {
       raise EngineError("this conversation is not archived")
     }
     raise EngineError(
@@ -811,7 +815,8 @@ pub async fn load_archived_session(
     )
   }
   if !@fsx.is_dir(root.join("sessions").join(session).to_path()) {
-    if @session_store.live_root_of(session) is Some(_) {
+    if @session_store.live_root_of(session, workspaces=manager.workspaces)
+      is Some(_) {
       raise EngineError("this conversation is not archived")
     }
     raise EngineError("no archived record for this conversation")
@@ -853,20 +858,23 @@ async fn follower_snapshot(
 }
 
 ///|
-pub async fn list_workspaces() -> @protocol.WorkspacesReply {
+pub async fn list_workspaces(
+  manager : EngineManager,
+) -> @protocol.WorkspacesReply {
   Workspaces(
-    @workspaces.registered().map(path => path.resource_path()),
+    manager.workspaces.registered().map(path => path.resource_path()),
     chat_root=None,
   )
 }
 
 ///|
 pub async fn attach_workspace(
+  manager : EngineManager,
   path : String,
   on_committed : (Array[String]) -> Unit,
 ) -> @protocol.WorkspacesReply {
   let absolute = @pathx.Absolute::parse_resource_path(path)
-  let paths = @workspaces.add(absolute.0, paths => {
+  let paths = manager.workspaces.add(absolute.0, paths => {
     on_committed(paths.map(path => path.resource_path()))
   })
   Workspaces(paths.map(path => path.resource_path()), chat_root=None)
@@ -881,9 +889,9 @@ pub async fn detach_workspace(
   let absolute = @pathx.Absolute::parse_resource_path(path)
   manager.workspace_lifecycle_lock.acquire()
   defer manager.workspace_lifecycle_lock.release()
-  let workspace = @workspaces.expanded_path(absolute.0)
+  let workspace = manager.workspaces.expanded_path(absolute.0)
   manager.close_engines_for_workspace(workspace)
-  let paths = @workspaces.remove(absolute.0, paths => {
+  let paths = manager.workspaces.remove(absolute.0, paths => {
     on_committed(paths.map(path => path.resource_path()))
   })
   Workspaces(paths.map(path => path.resource_path()), chat_root=None)
@@ -932,14 +940,17 @@ fn commit_terminal_sh() -> String {
 
 ///|
 /// A workspace fixture for the run tests: `<root>/ws` attached as the only
-/// registered workspace, with the registry under the test's disposable HOME.
+/// registered workspace in `workspaces`.
 /// Every run belongs to a workspace now, so a test that starts one registers
 /// a real directory rather than relying on the removed scratch fallback.
 /// Returns the path to send as the start payload's workspace hint.
-async fn attach_run_workspace(root : @pathx.Path) -> String {
+async fn attach_run_workspace(
+  workspaces : @workspaces.Registry,
+  root : @pathx.Path,
+) -> String {
   let workspace = root.join("ws")
   @fsx.ensure_dir(workspace)
-  guard @workspaces.global_store_root() is Some(global) else {
+  guard workspaces.global_store_root() is Some(global) else {
     fail("expected a global store under HOME")
   }
   @fsx.ensure_dir(global.to_path())
@@ -1016,17 +1027,13 @@ fn test_start_payload(
 ///|
 #cfg(not(platform="windows"))
 async test "start echoes the client submission id in Started" {
+  ambient_env_test_lock.acquire()
+  defer ambient_env_test_lock.release()
   let dir = @fs.tmpdir(prefix="openseek-start-submission-")
   defer @fs.remove(dir, recursive=true)
   let root : @pathx.Path = Path(dir)
-  // A run is handed the global skills library under `HOME`. Own it, so this
-  // test neither races one that moves `HOME` nor reads the developer's own.
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous_home = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.join("home").to_string())
-  defer restore_home_env(previous_home)
-  let workspace = attach_run_workspace(root)
+  let workspaces = @workspaces.Registry(home=root.join("home"))
+  let workspace = attach_run_workspace(workspaces, root)
   let engine = root.join("bin/engine.sh")
   let seed = root.join("bin/toolchains/moonbit/macos-arm64")
   let runtime = root.join("runtime")
@@ -1056,6 +1063,7 @@ async test "start echoes the client submission id in Started" {
   let actor = new_engine_actor(
     engine.to_string(),
     runtime_dir=runtime,
+    workspaces~,
     moonbit=source,
   )
   let manager = actor.manager()
@@ -1107,17 +1115,13 @@ async test "start echoes the client submission id in Started" {
 /// must not arrive when it does not.
 #cfg(not(platform="windows"))
 async test "native commands share writer delivery and preserve turn ownership" {
+  ambient_env_test_lock.acquire()
+  defer ambient_env_test_lock.release()
   let dir = @fs.tmpdir(prefix="openseek-goal-ack-")
   defer @fs.remove(dir, recursive=true)
   let root : @pathx.Path = Path(dir)
-  // A run is handed the global skills library under `HOME`. Own it, so this
-  // test neither races one that moves `HOME` nor reads the developer's own.
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous_home = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.join("home").to_string())
-  defer restore_home_env(previous_home)
-  let workspace = attach_run_workspace(root)
+  let workspaces = @workspaces.Registry(home=root.join("home"))
+  let workspace = attach_run_workspace(workspaces, root)
   let engine = root.join("bin/engine.sh")
   let seed = root.join("bin/toolchains/moonbit/macos-arm64")
   let runtime = root.join("runtime")
@@ -1136,7 +1140,11 @@ async test "native commands share writer delivery and preserve turn ownership" {
     create_mode=CreateOrTruncate,
   )
   assert_eq(@process.run("chmod", ["+x", engine.to_string()]).exit_code, 0)
-  let actor = new_engine_actor(engine.to_string(), runtime_dir=runtime)
+  let actor = new_engine_actor(
+    engine.to_string(),
+    runtime_dir=runtime,
+    workspaces~,
+  )
   let manager = actor.manager()
   configure_custom_provider(manager)
   let session = "s-" + mint_run_id()
@@ -1346,17 +1354,13 @@ async test "a discarded command answers its sender" {
 ///|
 #cfg(not(platform="windows"))
 async test "setup failure retires the writer before an immediate next start" {
+  ambient_env_test_lock.acquire()
+  defer ambient_env_test_lock.release()
   let dir = @fs.tmpdir(prefix="openseek-setup-failed-seam-")
   defer @fs.remove(dir, recursive=true)
   let root : @pathx.Path = Path(dir)
-  // A run is handed the global skills library under `HOME`. Own it, so this
-  // test neither races one that moves `HOME` nor reads the developer's own.
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous_home = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.join("home").to_string())
-  defer restore_home_env(previous_home)
-  let workspace = attach_run_workspace(root)
+  let workspaces = @workspaces.Registry(home=root.join("home"))
+  let workspace = attach_run_workspace(workspaces, root)
   let engine = root.join("bin/engine.sh")
   let seed = root.join("bin/toolchains/moonbit/macos-arm64")
   let runtime = root.join("runtime")
@@ -1374,7 +1378,11 @@ async test "setup failure retires the writer before an immediate next start" {
     create_mode=CreateOrTruncate,
   )
   assert_eq(@process.run("chmod", ["+x", engine.to_string()]).exit_code, 0)
-  let actor = new_engine_actor(engine.to_string(), runtime_dir=runtime)
+  let actor = new_engine_actor(
+    engine.to_string(),
+    runtime_dir=runtime,
+    workspaces~,
+  )
   let manager = actor.manager()
   configure_custom_provider(manager)
   let emitted : Array[EngineEvent] = []
@@ -1455,17 +1463,13 @@ async test "setup failure retires the writer before an immediate next start" {
 /// whether the writer's failure or the consumer's EOF gets there first.
 #cfg(not(platform="windows"))
 async test "a prompt bigger than the pipe still settles exactly once" {
+  ambient_env_test_lock.acquire()
+  defer ambient_env_test_lock.release()
   let dir = @fs.tmpdir(prefix="openseek-backpressured-command-")
   defer @fs.remove(dir, recursive=true)
   let root : @pathx.Path = Path(dir)
-  // A run is handed the global skills library under `HOME`. Own it, so this
-  // test neither races one that moves `HOME` nor reads the developer's own.
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous_home = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.join("home").to_string())
-  defer restore_home_env(previous_home)
-  let workspace = attach_run_workspace(root)
+  let workspaces = @workspaces.Registry(home=root.join("home"))
+  let workspace = attach_run_workspace(workspaces, root)
   let engine = root.join("bin/engine.sh")
   let seed = root.join("bin/toolchains/moonbit/macos-arm64")
   let runtime = root.join("runtime")
@@ -1483,7 +1487,11 @@ async test "a prompt bigger than the pipe still settles exactly once" {
     create_mode=CreateOrTruncate,
   )
   assert_eq(@process.run("chmod", ["+x", engine.to_string()]).exit_code, 0)
-  let actor = new_engine_actor(engine.to_string(), runtime_dir=runtime)
+  let actor = new_engine_actor(
+    engine.to_string(),
+    runtime_dir=runtime,
+    workspaces~,
+  )
   let manager = actor.manager()
   configure_custom_provider(manager)
   let emitted : Array[EngineEvent] = []
@@ -1538,13 +1546,11 @@ async test "named session retries after its first prompt creates no record" {
   let dir = @fs.tmpdir(prefix="openseek-first-prompt-retry-")
   defer @fs.remove(dir, recursive=true)
   let root : @pathx.Path = Path(dir)
-  let previous_home = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.join("home").to_string())
-  defer restore_home_env(previous_home)
+  let workspaces = @workspaces.Registry(home=root.join("home"))
   let engine = root.join("bin/engine.sh")
   let seed = root.join("bin/toolchains/moonbit/macos-arm64")
   let runtime = root.join("runtime")
-  let workspace = attach_run_workspace(root)
+  let workspace = attach_run_workspace(workspaces, root)
   // The conversation's record lives in its workspace's in-project store.
   let store = root.join("ws/.openseek")
   let count = root.join("serve-count")
@@ -1565,7 +1571,11 @@ async test "named session retries after its first prompt creates no record" {
     create_mode=CreateOrTruncate,
   )
   assert_eq(@process.run("chmod", ["+x", engine.to_string()]).exit_code, 0)
-  let actor = new_engine_actor(engine.to_string(), runtime_dir=runtime)
+  let actor = new_engine_actor(
+    engine.to_string(),
+    runtime_dir=runtime,
+    workspaces~,
+  )
   let manager = actor.manager()
   configure_custom_provider(manager)
   let emitted : Array[EngineEvent] = []
@@ -1638,16 +1648,12 @@ async test "named session retries after its first prompt creates no record" {
 ///|
 #cfg(not(platform="windows"))
 async test "session load preserves a future item without hiding known events" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let dir = @fs.tmpdir(prefix="openseek-load-future-item-")
   defer @fs.remove(dir, recursive=true)
-  @sys.set_env_var("HOME", dir + "/global")
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
   // A hint-less load resolves the store from where the record actually
   // lives, so the record goes in an attached workspace's own store.
-  ignore(attach_run_workspace(Path(dir)))
+  ignore(attach_run_workspace(workspaces, Path(dir)))
   write_session_record(
     @pathx.Path(dir + "/ws/.openseek").resolve(),
     "s-future",
@@ -1659,10 +1665,10 @@ async test "session load preserves a future item without hiding known events" {
   )
   // The engine path is never resolved: an idle conversation's transcript is
   // read in this process.
-  let reply = load_session(new_engine_manager(dir + "/engine.sh"), {
-    session: "s-future",
-    workspace: None,
-  })
+  let reply = load_session(
+    new_engine_manager(dir + "/engine.sh", workspaces~),
+    { session: "s-future", workspace: None, },
+  )
   guard reply.session.events is Some(events) else {
     fail("expected session events")
   }
@@ -1674,16 +1680,12 @@ async test "session load preserves a future item without hiding known events" {
 ///|
 #cfg(not(platform="windows"))
 async test "archived session load reads without restoring the record" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let dir = @fs.tmpdir(prefix="openseek-load-archived-")
   defer @fs.remove(dir, recursive=true)
-  @sys.set_env_var("HOME", dir + "/global")
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
   // A hint-less load resolves the store from where the record actually
   // lives, so the record goes in an attached workspace's own store.
-  ignore(attach_run_workspace(Path(dir)))
+  ignore(attach_run_workspace(workspaces, Path(dir)))
   let store = dir + "/ws/.openseek"
   write_session_record(
     @pathx.Path(store + "/archived").resolve(),
@@ -1693,7 +1695,7 @@ async test "archived session load reads without restoring the record" {
       "{\"sequence\":2,\"item\":{\"kind\":\"assistant\",\"payload\":{\"content\":\"answer\"}}}",
     ],
   )
-  let manager = new_engine_manager(dir + "/engine.sh")
+  let manager = new_engine_manager(dir + "/engine.sh", workspaces~)
   let reply = load_archived_session(manager, {
     session: "s-archived",
     workspace: None,
@@ -1711,15 +1713,11 @@ async test "archived session load reads without restoring the record" {
 ///|
 #cfg(not(platform="windows"))
 async test "load rejects a detached workspace hint instead of probing global" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   let dir = @fs.tmpdir(prefix="openseek-load-detached-")
   defer @fs.remove(dir, recursive=true)
   let marker = dir + "/engine-ran"
   let engine = dir + "/engine.sh"
-  @sys.set_env_var("HOME", dir)
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=Path(dir))
   @fsx.ensure_dir(Path(dir + "/sessions/s-detached"))
   @fs.write_text(
     engine,
@@ -1727,7 +1725,7 @@ async test "load rejects a detached workspace hint instead of probing global" {
     create_mode=CreateOrTruncate,
   )
   assert_eq(@process.run("chmod", ["+x", engine]).exit_code, 0)
-  let manager = new_engine_manager(engine)
+  let manager = new_engine_manager(engine, workspaces~)
   let detail = try {
     ignore(
       load_session(manager, {
@@ -1749,7 +1747,6 @@ async test "load rejects a detached workspace hint instead of probing global" {
 async test "workspace detach refuses a running conversation without hiding it" {
   ambient_env_test_lock.acquire()
   defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   // The registry canonicalizes workspace paths, so build the fixture from
   // the tmpdir's physical spelling (`/tmp` is a symlink on macOS).
   let root : @pathx.Path = Path(
@@ -1760,8 +1757,7 @@ async test "workspace detach refuses a running conversation without hiding it" {
   let workspace = root.join("workspace")
   let engine = root.join("bin/engine.sh")
   let runtime = root.join("runtime")
-  @sys.set_env_var("HOME", global_store.to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=global_store)
   @fsx.ensure_dir(workspace)
   prepare_fake_moonbit_seed(
     root.join("bin/toolchains/moonbit/macos-arm64"),
@@ -1777,13 +1773,17 @@ async test "workspace detach refuses a running conversation without hiding it" {
     create_mode=CreateOrTruncate,
   )
   assert_eq(@process.run("chmod", ["+x", engine.to_string()]).exit_code, 0)
-  let actor = new_engine_actor(engine.to_string(), runtime_dir=runtime)
+  let actor = new_engine_actor(
+    engine.to_string(),
+    runtime_dir=runtime,
+    workspaces~,
+  )
   let manager = actor.manager()
   configure_custom_provider(manager)
   let sink = EventSink(_ => ())
   @async.with_task_group(group => {
     serve_until_pumping(actor, manager, sink, group~)
-    ignore(attach_workspace(workspace.to_string(), _ => ()))
+    ignore(attach_workspace(manager, workspace.to_string(), _ => ()))
     let reply = start_run(
       sink,
       manager,
@@ -1811,7 +1811,7 @@ async test "workspace detach refuses a running conversation without hiding it" {
     guard workspace.to_absolute() is Some(workspace_path) else {
       fail("expected an absolute workspace fixture")
     }
-    assert_true(@workspaces.registered().contains(workspace_path))
+    assert_true(workspaces.registered().contains(workspace_path))
     group.return_immediately()
   })
 }
@@ -1821,7 +1821,6 @@ async test "workspace detach refuses a running conversation without hiding it" {
 async test "workspace detach drains an idle writer and its follower first" {
   ambient_env_test_lock.acquire()
   defer ambient_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
   // The registry canonicalizes workspace paths, so build the fixture from
   // the tmpdir's physical spelling (`/tmp` is a symlink on macOS).
   let root : @pathx.Path = Path(
@@ -1833,8 +1832,7 @@ async test "workspace detach drains an idle writer and its follower first" {
   let engine = root.join("bin/engine.sh")
   let runtime = root.join("runtime")
   let exited = root.join("writer-exited")
-  @sys.set_env_var("HOME", global_store.to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=global_store)
   @fsx.ensure_dir(workspace)
   prepare_fake_moonbit_seed(
     root.join("bin/toolchains/moonbit/macos-arm64"),
@@ -1850,14 +1848,18 @@ async test "workspace detach drains an idle writer and its follower first" {
     create_mode=CreateOrTruncate,
   )
   assert_eq(@process.run("chmod", ["+x", engine.to_string()]).exit_code, 0)
-  let actor = new_engine_actor(engine.to_string(), runtime_dir=runtime)
+  let actor = new_engine_actor(
+    engine.to_string(),
+    runtime_dir=runtime,
+    workspaces~,
+  )
   let manager = actor.manager()
   configure_custom_provider(manager)
   let events : Array[EngineEvent] = []
   let sink = EventSink(event => events.push(event))
   @async.with_task_group(group => {
     serve_until_pumping(actor, manager, sink, group~)
-    ignore(attach_workspace(workspace.to_string(), _ => ()))
+    ignore(attach_workspace(manager, workspace.to_string(), _ => ()))
     let reply = start_run(
       sink,
       manager,

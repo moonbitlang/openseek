@@ -3,7 +3,7 @@
 /// `ApiState::start_services` runs this before it starts anything that can
 /// serve a client, so the first `workspace.list` a page sees already reflects
 /// it.
-async fn prepare_workspaces() -> Unit {
+async fn prepare_workspaces(manager : @engine.EngineManager) -> Unit {
   // A fresh install has no workspaces at all. Attach the default one before
   // anything can serve a workspace list, so the first page to connect
   // already has somewhere to work. This runs exactly once per registry: a
@@ -34,7 +34,7 @@ async fn prepare_workspaces() -> Unit {
   // Conversations the desktop used to keep in the global store predate
   // workspaces owning every record. Move them into the default workspace so
   // they stay listed; a failure leaves them where they are for a later launch.
-  let migrated = @engine.migrate_global_store() catch {
+  let migrated = @engine.migrate_global_store(manager) catch {
     error => {
       if @xlog.error() is Some(event) {
         event

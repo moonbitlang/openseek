@@ -31,6 +31,7 @@ fn session_hit_key(
 /// in `errors` and `cli/rg`/toolchain failures in `body_error` alongside any
 /// usable matches rather than collapsing into an empty result.
 pub async fn search_sessions(
+  manager : EngineManager,
   payload : @protocol.SessionSearchPayload,
   moonx? : @moonbit.MoonxProvider,
   exclude_chat_root? : String,
@@ -52,9 +53,11 @@ pub async fn search_sessions(
     .unwrap_or(DefaultSessionSearchLimit)
     .max(1)
     .min(MaxSessionSearchLimit)
-  let workspaces = @workspaces.registered().filter(workspace => {
-    !is_excluded_chat_workspace(workspace.resource_path(), exclude_chat_root)
-  })
+  let workspaces = manager.workspaces
+    .registered()
+    .filter(workspace => {
+      !is_excluded_chat_workspace(workspace.resource_path(), exclude_chat_root)
+    })
   let hits_by_key : Map[String, @protocol.SessionSearchHit] = Map([])
   let metadata : Map[String, (String, Double?)] = Map([])
   let body_stores : Array[@search.SessionSearchStore] = []

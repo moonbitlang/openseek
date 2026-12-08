@@ -27,13 +27,13 @@ async test "import loads through the normal session API and joins the selected w
     )
     assert_eq(created, [session_id])
     assert_true(
-      @worktree.list(repo).worktrees is [row] &&
+      @worktree.list(repo, workspaces=manager.workspaces).worktrees is [row] &&
       row.sessions.contains(session_id),
     )
     assert_eq(@worktree.run_dir(repo, session_id), checkout)
     assert_true(store.exists(SessionId(session_id)))
     assert_true(
-      list_sessions().groups.any(group => {
+      list_sessions(manager).groups.any(group => {
         group.sessions.any(row => row.id == session_id)
       }),
     )
@@ -43,7 +43,10 @@ async test "import loads through the normal session API and joins the selected w
     })
     assert_eq(loaded.session.id, Some(session_id))
     assert_true(loaded.session.events is Some(events) && events.length() == 4)
-    let restarted = new_engine_manager("engine-must-not-run")
+    let restarted = new_engine_manager(
+      "engine-must-not-run",
+      workspaces=manager.workspaces,
+    )
     assert_eq(
       load_session(restarted, {
         session: session_id,
@@ -63,7 +66,10 @@ async test "import loads through the normal session API and joins the selected w
       User(UserMessage(Content([Text("Continue here")]))),
     )
     assert_eq(continued.last_sequence(), 5)
-    let fresh = new_engine_manager("engine-must-not-run")
+    let fresh = new_engine_manager(
+      "engine-must-not-run",
+      workspaces=manager.workspaces,
+    )
     let reloaded = load_session(fresh, {
       session: session_id,
       workspace: Some(workspace),

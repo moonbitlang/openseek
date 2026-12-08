@@ -1,7 +1,5 @@
-// Tests for the one-time relocation out of the global store. HOME decides
-// where both the default workspace and the global store land, so they take
-// `ambient_env_test_lock` alongside every other environment-mutating test in
-// this package.
+// Tests for the one-time relocation out of the global store using isolated
+// workspace registries.
 
 ///|
 #cfg(not(platform="windows"))
@@ -18,18 +16,18 @@ async fn seed_record(record : @pathx.Absolute, content : String) -> Unit {
 /// already had.
 #cfg(not(platform="windows"))
 async test "the migration relocates live and archived records one by one" {
-  ambient_env_test_lock.acquire()
-  defer ambient_env_test_lock.release()
   let dir = @fs.tmpdir(prefix="openseek-migrate-global-")
   defer @fs.remove(dir, recursive=true)
   let root : @pathx.Path = Path(dir)
-  let previous_home = @sys.get_env_var("HOME")
-  @sys.set_env_var("HOME", root.join("home").to_string())
-  defer restore_home_env(previous_home)
-  guard @workspaces.initialize() is Some(workspace) else {
+  let workspaces = @workspaces.Registry(
+    home=root.join("home"),
+    documents_dir=root.join("home/Documents"),
+  )
+  let manager = new_engine_manager("unused", workspaces~)
+  guard workspaces.initialize() is Some(workspace) else {
     fail("expected the default workspace to be attached")
   }
-  guard @workspaces.global_store_root() is Some(global) else {
+  guard workspaces.global_store_root() is Some(global) else {
     fail("expected a global store root")
   }
   let destination = @workspaces.store_root(workspace)
@@ -52,7 +50,7 @@ async test "the migration relocates live and archived records one by one" {
   @fsx.ensure_dir(
     @session_store.deleting_root(global).join("condemned").to_path(),
   )
-  assert_eq(migrate_global_store(), 2)
+  assert_eq(migrate_global_store(manager), 2)
   assert_eq(
     @fsx.read_text(destination.join("sessions/live-1/events/1.jsonl").to_path()),
     "live\n",
@@ -87,7 +85,7 @@ async test "the migration relocates live and archived records one by one" {
   // Nothing is left of a migration in the destination store.
   assert_false(@fsx.exists(destination.join(StagingDirName).to_path()))
   // A second launch finds nothing to do rather than repeating itself.
-  assert_eq(migrate_global_store(), 0)
+  assert_eq(migrate_global_store(manager), 0)
 }
 
 ///|

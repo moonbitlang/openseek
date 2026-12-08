@@ -191,7 +191,7 @@ pub async fn Schedules::save(
     let spec : @protocol.ScheduleSpec = @json.from_json(payload.spec.to_json())
     if spec.workspace is Some(workspace) {
       let path = @pathx.Absolute::parse_resource_path(workspace)
-      guard @workspaces.registered_dir(path) is Some(_) else {
+      guard self.manager.workspaces.registered_dir(path) is Some(_) else {
         return Refused(UnattachedProject)
       }
     }
@@ -356,6 +356,7 @@ fn schedule_due(entry : @protocol.ScheduleEntry, now : Int64) -> Bool {
 async fn Schedules::take_due(
   self : Schedules,
   at? : Int64,
+  resolve_workspace? : (@protocol.ScheduleEntry) -> String raise,
 ) -> Array[(@protocol.ScheduleEntry, @protocol.ScheduleRun)] {
   @async.protect_from_cancel(() => {
     self.lock.acquire()
@@ -411,7 +412,12 @@ async fn Schedules::take_due(
       guard skipped is None else { continue }
       // A schedule that cannot start is skipped on its own; the others
       // still launch on this tick.
-      let workspace = schedule_run_workspace(entry) catch {
+      let workspace = try {
+        match resolve_workspace {
+          Some(resolve) => resolve(entry)
+          None => schedule_run_workspace(self.manager.workspaces, entry)
+        }
+      } catch {
         error => {
           if @xlog.warn() is Some(event) {
             event
@@ -456,11 +462,22 @@ async fn Schedules::take_due(
 ///|
 /// The directory a run of `entry` works in: its attached project, or the
 /// automatic folder the host keeps for it under the user's home.
-fn schedule_run_workspace(entry : @protocol.ScheduleEntry) -> String raise {
+fn schedule_run_workspace(
+  workspaces : @workspaces.Registry,
+  entry : @protocol.ScheduleEntry,
+) -> String raise {
+  schedule_run_workspace_in(workspaces.home_dir(), entry)
+}
+
+///|
+fn schedule_run_workspace_in(
+  home : @pathx.Path?,
+  entry : @protocol.ScheduleEntry,
+) -> String raise {
   if entry.spec.workspace is Some(workspace) {
     return workspace
   }
-  guard @home.dir() is Some(home) else {
+  guard home is Some(home) else {
     raise EngineError("Automatic tasks need an available home directory")
   }
   home
