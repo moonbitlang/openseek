@@ -123,14 +123,14 @@ main {
 }
 
 .topbar-workspace {
-  --icon-size: var(--icon-sm);
+  --icon-size: var(--icon-md);
   display: inline-flex;
   align-items: center;
   gap: calc(var(--font-size-base) * 5 / var(--type-ref));
   flex: 0 1 auto;
   min-width: 0;
   white-space: nowrap;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
   color: var(--color-text-muted);
 }
 
