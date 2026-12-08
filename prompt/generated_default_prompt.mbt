@@ -128,7 +128,6 @@ fn default_prompt() -> String {
     #|  mut sources : Int32
     #|  mut tests : Int32
     #|  mut manifests : Int32
-    #|  mut pub_fns : Int32
     #|}
     #|
     #|///|
@@ -150,12 +149,7 @@ fn default_prompt() -> String {
     #|        match classify(name) {
     #|          Some(Manifest) => self.manifests += 1
     #|          Some(Test) => self.tests += 1
-    #|          Some(Source) => {
-    #|            self.sources += 1
-    #|            for line in @fs.read_text(path).split("\n") {
-    #|              if line =~ re"^pub[[:space:]]+fn[[:space:]]" { self.pub_fns += 1 }
-    #|            }
-    #|          }
+    #|          Some(Source) => self.sources += 1
     #|          None => ()
     #|        }
     #|      _ => ()
@@ -170,11 +164,11 @@ fn default_prompt() -> String {
     #|    [dir] => (dir, None)
     #|    _ => (".", None)
     #|  }
-    #|  let inv : Inventory = { sources: 0, tests: 0, manifests: 0, pub_fns: 0 }
+    #|  let inv : Inventory = { sources: 0, tests: 0, manifests: 0 }
     #|  inv.scan(root)
     #|  let report : Json = {
     #|    "root": Json(root), "sources": Json(inv.sources), "tests": Json(inv.tests),
-    #|    "manifests": Json(inv.manifests), "pub_fns": Json(inv.pub_fns),
+    #|    "manifests": Json(inv.manifests),
     #|  }
     #|  if out_path is Some(path) {
     #|    @fs.write_text(path, report.stringify(), create_mode=CreateOrTruncate)
@@ -202,9 +196,6 @@ fn default_prompt() -> String {
     #|
     #|///|
     #|fn main {
-    #|  let mut errors = 0
-    #|  let mut warnings = 0
-    #|  let mut exit_code = 0
     #|  @async.with_task_group(group => {
     #|    let proc = @process.spawn(
     #|      group,
@@ -213,6 +204,8 @@ fn default_prompt() -> String {
     #|      extra_env={ "NO_COLOR": "1" },
     #|      stdin=Empty, stdout=Collect, stderr=Inherit,
     #|    )
+    #|    let mut errors = 0
+    #|    let mut warnings = 0
     #|    while proc.stdout.text.read_line() is Some(line) {
     #|      let diag = @json.parse(line) catch { _ => continue }
     #|      match diag {
@@ -230,16 +223,16 @@ fn default_prompt() -> String {
     #|        _ => ()
     #|      }
     #|    }
-    #|    exit_code = proc.wait()
+    #|    let exit_code = proc.wait()
+    #|    let summary =
+    #|      $|errors: \{errors}
+    #|      $|warnings: \{warnings}
+    #|      $|exit: \{exit_code}
+    #|    println(summary)
+    #|    if exit_code != 0 && errors == 0 {
+    #|      raise BuildFailed(exit_code)
+    #|    }
     #|  })
-    #|  let summary =
-    #|    $|errors: \{errors}
-    #|    $|warnings: \{warnings}
-    #|    $|exit: \{exit_code}
-    #|  println(summary)
-    #|  if exit_code != 0 && errors == 0 {
-    #|    raise BuildFailed(exit_code)
-    #|  }
     #|}
     #|```
     #|
