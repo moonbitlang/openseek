@@ -47,7 +47,7 @@ fn connect_remote(
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      try {
+      let reply = try {
         // auth.connect reuses a stored account. Clear the rejected credential
         // before opening sign-in, leaving a newer host account alone.
         if rejected_token is Some(token) &&
@@ -58,42 +58,42 @@ fn connect_remote(
           ).session
           is Some(account) &&
           account.token == token {
-          @interop.bridge_request(
-            Local,
-            @commands.auth_disconnect,
-            @protocol.NoPayload,
-          )
-          |> ignore
+          if @interop.bridge_request(
+              Local,
+              @commands.auth_disconnect,
+              @protocol.NoPayload,
+            )
+            is AuthError(message) {
+            scheduler.add(
+              dispatch(AccountLoaded(epoch, Err(Diagnostic(message)))),
+            )
+            return
+          }
         }
         @interop.bridge_request(
           Local,
           @commands.auth_connect,
           @protocol.NoPayload,
         )
-        |> ignore
       } catch {
         error => {
-          // These are the existing auth.connect failure messages. Translate
-          // expected outcomes at the host boundary and keep other diagnostics.
-          let message = @interop.bridge_error_text(error)
           scheduler.add(
             dispatch(
-              match message {
-                "the sign-in was cancelled" => AccountLoginCancelled(epoch)
-                "sign-in timed out waiting for the browser" =>
-                  AccountLoginTimedOut(epoch)
-                _ =>
-                  AccountLoaded(
-                    epoch,
-                    Err(Bridge(@interop.bridge_problem(error))),
-                  )
-              },
+              AccountLoaded(epoch, Err(Bridge(@interop.bridge_problem(error)))),
             ),
           )
           return
         }
       }
-      scheduler.add(fetch_account(dispatch, true, epoch))
+      match reply {
+        Connected(_) => scheduler.add(fetch_account(dispatch, true, epoch))
+        Cancelled => scheduler.add(dispatch(AccountLoginCancelled(epoch)))
+        TimedOut => scheduler.add(dispatch(AccountLoginTimedOut(epoch)))
+        Failed(message) =>
+          scheduler.add(
+            dispatch(AccountLoaded(epoch, Err(Diagnostic(message)))),
+          )
+      }
     })
     |> ignore
   })
@@ -130,7 +130,7 @@ fn cancel_remote(dispatch : @cmd.Emit[Msg], epoch : Int32) -> @cmd.Cmd {
 fn disconnect_remote(dispatch : @cmd.Emit[Msg], epoch : Int32) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let _ = @interop.bridge_request(
+      let reply = @interop.bridge_request(
         Local,
         @commands.auth_disconnect,
         @protocol.EmptyPayload::NoPayload,
@@ -144,7 +144,13 @@ fn disconnect_remote(dispatch : @cmd.Emit[Msg], epoch : Int32) -> @cmd.Cmd {
           return
         }
       }
-      scheduler.add(dispatch(AccountLoaded(epoch, Ok(None))))
+      match reply {
+        AuthStatus(_) => scheduler.add(dispatch(AccountLoaded(epoch, Ok(None))))
+        AuthError(message) =>
+          scheduler.add(
+            dispatch(AccountLoaded(epoch, Err(Diagnostic(message)))),
+          )
+      }
     })
     |> ignore
   })
@@ -154,7 +160,7 @@ fn disconnect_remote(dispatch : @cmd.Emit[Msg], epoch : Int32) -> @cmd.Cmd {
 fn set_remote_access(dispatch : @cmd.Emit[Msg], enabled : Bool) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let status = @interop.bridge_request(Local, @commands.remote_access_set, @protocol.RemoteAccessPayload::{
+      let reply = @interop.bridge_request(Local, @commands.remote_access_set, @protocol.RemoteAccessPayload::{
         enabled,
       }) catch {
         error => {
@@ -164,9 +170,14 @@ fn set_remote_access(dispatch : @cmd.Emit[Msg], enabled : Bool) -> @cmd.Cmd {
           return
         }
       }
-      scheduler.add(
-        dispatch(RemoteStatusLoaded(RemoteAccess::from_status(status))),
-      )
+      match reply {
+        AuthStatus(status) =>
+          scheduler.add(
+            dispatch(RemoteStatusLoaded(RemoteAccess::from_status(status))),
+          )
+        AuthError(message) =>
+          scheduler.add(dispatch(RemoteAccessSetFailed(message)))
+      }
     })
     |> ignore
   })

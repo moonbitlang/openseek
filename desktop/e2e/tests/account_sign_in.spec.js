@@ -40,9 +40,10 @@ test('desktop sign-in from sidebar and Settings handles cancel, timeout, and ret
   const signIn = account.getByRole('button', { name: 'Sign in', exact: true });
   const cancel = account.getByRole('button', { name: 'Cancel', exact: true });
   cloud.authorization = null;
-  cloud.authorizationError = 'sign-in timed out waiting for the browser';
+  cloud.authorizationError = { status: 'timed_out' };
   await signIn.click();
-  await expect(account.getByRole('alert')).toBeVisible();
+  await expect(account.getByRole('alert')).toHaveText("Sign-in wasn't completed. Try again.");
+  await expect(account.getByText('Problem', { exact: true })).toHaveCount(0);
   await expect(signIn).toBeEnabled();
   cloud.authorizationError = null;
 

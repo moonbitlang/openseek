@@ -57,7 +57,6 @@ pub(all) enum Message {
   WaitingBrowser
   ConnectGitHub
   Cancel
-  Problem
   CheckingUpdate
   UpToDate
   DeepseekHint
@@ -691,11 +690,6 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, Cancel) => "取消"
     (TraditionalChinese, Cancel) => "取消"
     (Japanese, Cancel) => "キャンセル"
-    (English, Problem) => "Problem"
-    (Spanish, Problem) => "Problema"
-    (SimplifiedChinese, Problem) => "问题"
-    (TraditionalChinese, Problem) => "問題"
-    (Japanese, Problem) => "問題"
     (English, CheckingUpdate) => "Checking…"
     (Spanish, CheckingUpdate) => "Comprobando…"
     (SimplifiedChinese, CheckingUpdate) => "正在检查…"

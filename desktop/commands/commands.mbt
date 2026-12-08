@@ -243,13 +243,13 @@ pub let auth_status : Command[
 ///|
 pub let auth_connect : Command[
   @protocol.EmptyPayload,
-  @protocol.AuthStatusPayload,
+  @protocol.AuthConnectReply,
 ] = Command("auth.connect")
 
 ///|
 pub let auth_disconnect : Command[
   @protocol.EmptyPayload,
-  @protocol.AuthStatusPayload,
+  @protocol.AuthActionReply,
 ] = Command("auth.disconnect")
 
 ///|
@@ -886,7 +886,7 @@ pub let account_session : Command[
 ///|
 pub let remote_access_set : Command[
   @protocol.RemoteAccessPayload,
-  @protocol.AuthStatusPayload,
+  @protocol.AuthActionReply,
 ] = Command("remote.access_set")
 
 ///|
