@@ -3094,8 +3094,8 @@ async test "native engine env has one authoritative bundled moon path" {
   assert_eq(env["DEEPSEEK"], "k")
   assert_eq(env.get("OPENSEEK_TELEMETRY_HEADERS"), None)
   assert_eq(env.get("OPENSEEK_WEB_SEARCH_URL"), None)
-  let proxy_url = "https://seekmoon.moonbitlang.com/v1/deepseek/chat/completions"
-  let search_url = "https://seekmoon.moonbitlang.com/v1/deepseek/tools/search"
+  let proxy_url = "https://example.test/v1/deepseek/chat/completions"
+  let search_url = "https://example.test/v1/deepseek/tools/search"
   let m365_env = engine_process_env(
     {
       ..config,

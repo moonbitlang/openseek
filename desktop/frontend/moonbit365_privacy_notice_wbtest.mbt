@@ -8,9 +8,7 @@ fn moonbit365_host_settings(signed_in~ : Bool) -> HostSettings {
         "moonbit365",
         {
           api_url: if signed_in {
-            Some(
-              "https://seekmoon.moonbitlang.com/v1/deepseek/chat/completions",
-            )
+            Some("https://example.test/v1/deepseek/chat/completions")
           } else {
             None
           },
