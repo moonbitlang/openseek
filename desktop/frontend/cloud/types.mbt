@@ -301,6 +301,7 @@ pub(all) struct State {
   conversations : Map[String, Conversation]
   sequence : Int32
   list_request : Int32
+  allow_shell : Bool
   list_status : SessionListStatus
   deletions : Map[String, Int32]
   metadata_saves : Map[String, MetadataSave]
@@ -323,6 +324,7 @@ pub fn State::empty() -> State {
     conversations: Map([]),
     sequence: 0,
     list_request: 0,
+    allow_shell: false,
     list_status: Idle,
     deletions: {},
     metadata_saves: {},
@@ -356,7 +358,7 @@ pub(all) enum Msg {
     @composer.Draft,
     Array[@protocol.AttachmentSource],
   )
-  Listed(Int32, Int32, Array[Session])
+  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool)
   CachedCatalog(Int32, Array[@protocol.CloudHistoryCacheEntry])
   ListFailed(Int32, Int32, Failure)
   Created(Int32, Int32, String)

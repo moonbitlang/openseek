@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { CloudHarness, sessionA } from './support/cloud_harness.js';
+import { CloudHarness, authOrigin, sessionA } from './support/cloud_harness.js';
 import { CloudTerminalHarness } from './support/cloud_terminal_harness.js';
 
 const show = page => page.getByRole('button', { name: 'Show terminal (Ctrl+`)', exact: true });
@@ -8,13 +8,36 @@ const input = page => page.locator('.terminal-instance:visible .xterm-helper-tex
 const creations = cloud => cloud.requests.filter(request => request.method === 'POST' && request.path === '/v1/sessions');
 
 async function setup(page, options) {
-  const cloud = new CloudHarness(page, options);
+  const cloud = new CloudHarness(page, { allowShell: true, ...options });
   const terminal = new CloudTerminalHarness(page);
   await cloud.install();
   await terminal.install();
   await cloud.goto();
   return { cloud, terminal };
 }
+
+test('Cloud hides the terminal button for an account without Shell access', async ({ page }) => {
+  const { cloud } = await setup(page, { allowShell: false });
+  await cloud.open();
+  await expect(show(page)).toHaveCount(0);
+  await cloud.create();
+  await expect(show(page)).toHaveCount(0);
+});
+
+test('a Cloud draft shows its terminal button only after Shell permission arrives', async ({ page }) => {
+  const cloud = new CloudHarness(page, { allowShell: true });
+  let release;
+  cloud.pauseList = new Promise(resolve => { release = resolve; });
+  await cloud.install();
+  await page.goto(authOrigin + '/cloud');
+  try {
+    await cloud.create();
+    await expect(show(page)).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(show(page)).toBeVisible();
+});
 
 test('Cloud terminal authenticates before RPC and reuses xterm input, resize and output acknowledgements', async ({ page }) => {
   const { cloud, terminal } = await setup(page);

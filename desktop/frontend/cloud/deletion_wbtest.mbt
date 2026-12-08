@@ -68,7 +68,7 @@ test "deletion retires history and late list or poll responses" {
   assert_false(removed.needs_sign_in)
   let (listed, _, _) = update(
     removed,
-    Listed(2, removed.list_request, initial.sessions),
+    Listed(2, removed.list_request, initial.sessions, allow_shell=false),
     _ => @cmd.none,
     token="fixture",
     navigation=0,
@@ -228,7 +228,7 @@ test "history 404 and authoritative list absence converge on retirement" {
   assert_false(missing.needs_sign_in)
   let (refreshed, _, _) = update(
     state,
-    Listed(2, state.list_request, []),
+    Listed(2, state.list_request, [], allow_shell=false),
     _ => @cmd.none,
     token="fixture",
     navigation=0,
@@ -277,7 +277,12 @@ test "a newly accepted generating list disables deletion despite earlier idle hi
   assert_true(state.can_delete("a"))
   let (running, _, _) = update(
     state,
-    Listed(2, state.list_request, [{ ..state.sessions[0], generating: true, }]),
+    Listed(
+      2,
+      state.list_request,
+      [{ ..state.sessions[0], generating: true, }],
+      allow_shell=false,
+    ),
     _ => @cmd.none,
     token="fixture",
     navigation=0,

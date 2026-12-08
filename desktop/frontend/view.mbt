@@ -2362,6 +2362,7 @@ fn view(
         @html.nothing
       },
       if !model.narrow &&
+        model.cloud.allow_shell &&
         model.account is Some(_) &&
         !model.cloud_archived() &&
         (

@@ -5,8 +5,9 @@ pub using @cloud_client {cloud_origin}
 using @cloud_client {check_status, request}
 
 ///|
-async fn list_sessions(token : String) -> Array[Session] {
-  decode_sessions(request(cloud_origin, "/v1/sessions", Get, token~))
+async fn list_sessions(token : String) -> (Array[Session], Bool) {
+  let reply = request(cloud_origin, "/v1/sessions", Get, token~)
+  (decode_sessions(reply), reply is { "allow_shell": True, .. })
 }
 
 ///|

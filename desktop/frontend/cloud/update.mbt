@@ -46,7 +46,10 @@ fn State::list(
       },
     },
     run(emit, () => {
-      Listed(self.epoch, request, list_sessions(token)) catch {
+      try {
+        let (sessions, allow_shell) = list_sessions(token)
+        Listed(self.epoch, request, sessions, allow_shell~)
+      } catch {
         @cloud_client.RequestError(error) =>
           ListFailed(self.epoch, request, error)
         _ => ListFailed(self.epoch, request, Unreachable)
@@ -486,7 +489,7 @@ pub fn update(
       let (next, command) = state.list(token, emit)
       (next, command, None)
     }
-    Listed(epoch, request, sessions) => {
+    Listed(epoch, request, sessions, allow_shell~) => {
       guard epoch == state.epoch &&
         request == state.list_request &&
         token is Some(_) else {
@@ -522,6 +525,7 @@ pub fn update(
         {
           ..next,
           sessions,
+          allow_shell,
           metadata_saves,
           cached_sessions: [],
           cached_catalog_pending: false,
