@@ -52,7 +52,7 @@
   padding: var(--space-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-surface);
-  background: var(--color-bg-surface);
+  background: var(--color-bg-elevated);
   box-shadow: var(--shadow-overlay);
   white-space: nowrap;
   transform: translate(-50%, -100%);

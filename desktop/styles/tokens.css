@@ -84,9 +84,9 @@
   /* Surfaces and text */
   --color-bg-canvas: light-dark(var(--light-bg-canvas), var(--dark-bg-canvas));
   --color-bg-select: light-dark(var(--light-bg-select), var(--dark-bg-select));
-  --color-bg-select-option: light-dark(
-    var(--light-bg-select-option),
-    var(--dark-bg-select-option)
+  --color-bg-elevated: light-dark(
+    var(--light-bg-elevated),
+    var(--dark-bg-elevated)
   );
   --color-bg-surface: light-dark(var(--light-bg-surface), var(--dark-bg-surface));
   --color-bg-content: light-dark(var(--light-bg-content), var(--dark-bg-content));

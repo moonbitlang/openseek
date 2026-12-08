@@ -47,10 +47,6 @@
   overscroll-behavior: contain none;
 }
 
-.menu-surface.custom-select-menu {
-  background: var(--color-bg-select-option);
-}
-
 .custom-select-menu:popover-open,
 .custom-select-group,
 .menu-surface[data-slot="select-content"] > [data-slot="select-viewport"] {

@@ -227,7 +227,7 @@ h2 {
 }
 
 .settings-segmented .segmented-option:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
-  background: var(--color-bg-select-option);
+  background: var(--color-bg-elevated);
   color: var(--color-text-primary);
   font-weight: var(--font-weight-control);
   box-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.35)),
