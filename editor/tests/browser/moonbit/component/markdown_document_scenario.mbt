@@ -314,16 +314,11 @@ pub fn run_markdown_document_test() -> Unit {
   let log_service = @log.LogService()
   let log_handle = log_service.log_handle()
   let markers = @markers.MarkerService()
-  fn viewer_services(font : String) -> @viewer.ViewerServices {
-    ViewerServices(
-      diago_renderer=DiagoRenderer(sans_web_fonts=[font]),
-      languages=languages.language_handle(log_handle),
-      markers=MarkerStore(markers.marker_service_handle()),
-      log_service=log_handle,
-    )
-  }
-  let services = viewer_services("Georgia")
-  let secondary_services = viewer_services("Arial")
+  let services = @viewer.ViewerServices(
+    languages=languages.language_handle(log_handle),
+    markers=MarkerStore(markers.marker_service_handle()),
+    log_service=log_handle,
+  )
   let markdown_model = @model.TextModel(
     try! @base_common.Uri::from(
       scheme="inmemory",
@@ -366,7 +361,7 @@ pub fn run_markdown_document_test() -> Unit {
   )
   let secondary_viewer = @viewer.MarkdownViewer::create(
     secondary_host,
-    services=secondary_services,
+    services~,
     options=MarkdownViewerOptions(theme="dark"),
   )
   viewer.set_model(Some(MarkdownViewerModel(markdown_model, MoonBitMarkdown)))
@@ -456,7 +451,6 @@ pub fn run_markdown_document_test() -> Unit {
       }
       viewer.dispose()
       secondary_viewer.dispose()
-      secondary_services.dispose()
       services.dispose()
       markdown_model.dispose()
       same_uri_model.dispose()

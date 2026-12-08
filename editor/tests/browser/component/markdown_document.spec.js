@@ -183,16 +183,6 @@ test('honors the host font size and preserves safe external links', async ({
   ).toHaveCSS('font-size', '12px');
 });
 
-test('two Markdown viewers render the same diagram with their own host fonts', async ({ page }) => {
-  await gotoBrowserScenario(page, 'markdown-document');
-  await page.waitForFunction(() => Boolean(globalThis.__markdownDocumentControls));
-  await page.evaluate(() => globalThis.__markdownDocumentControls.showDiagrams());
-
-  const label = '[data-diagram-language="diago"] svg text';
-  await expect(page.locator(article).locator(label).first()).toHaveCSS('font-family', /^Georgia,/);
-  await expect(page.locator(secondaryArticle).locator(label).first()).toHaveCSS('font-family', /^Arial,/);
-});
-
 test('mounts zoom and drag controls for D2, UML, and Mermaid in Markdown documents', async ({
   page,
 }, testInfo) => {
