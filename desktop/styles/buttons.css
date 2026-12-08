@@ -137,7 +137,7 @@ a.button:not(.compact) {
 
 /* Square icon-only action button (`@ui.icon_button`). */
 .icon-button {
-  --icon-button-size: calc(var(--font-size-base) * 30 / 14);
+  --icon-button-size: calc(var(--font-size-base) * 30 / var(--type-ref));
   display: grid;
   place-items: center;
   width: var(--icon-button-size);
@@ -157,7 +157,7 @@ a.button:not(.compact) {
   }
 
   &.icon-button-compact {
-    --icon-button-size: calc(var(--font-size-base) * 24 / 14);
+    --icon-button-size: calc(var(--font-size-base) * 24 / var(--type-ref));
   }
 }
 

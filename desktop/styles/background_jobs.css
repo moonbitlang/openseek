@@ -209,7 +209,6 @@
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
 }
 
 .jobs-command {
@@ -221,7 +220,6 @@
 
 .jobs-row-meta {
   line-height: 1.5;
-  font-variant-numeric: tabular-nums;
 }
 
 .jobs-status {

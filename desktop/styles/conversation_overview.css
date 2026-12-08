@@ -42,6 +42,7 @@ main:has(> .conv-overview) {
     padding: var(--space-5) 0;
     border-bottom: 1px solid var(--color-divider);
   }
+
   .conv-overview-card:last-child {
     border-bottom: 0;
   }
@@ -52,14 +53,13 @@ main:has(> .conv-overview) {
    The transcript keeps the pane's full width and gives the column from its
    own padding instead, so its scrollbar stays at the pane's right edge,
    outside the rail. */
-@container main-pane (width >= 900px) {
-  main:has(> .conv-overview) > :not(.topbar, .transcript, .conv-overview) {
+@container main-pane (width >=900px) {
+  main:has(> .conv-overview)> :not(.topbar, .transcript, .transcript-stage, .conv-overview) {
     margin-inline-end: var(--conv-overview-width);
   }
-  main:has(> .conv-overview) > .transcript {
-    padding-inline-end: calc(
-      var(--transcript-padding-inline) + var(--conv-overview-width)
-    );
+
+  main:has(> .conv-overview) .transcript {
+    padding-inline-end: calc(var(--transcript-padding-inline) + var(--conv-overview-width));
   }
 
   /* The rail hangs from the transcript row, as tall as its cards and at
@@ -109,17 +109,20 @@ main:has(> .conv-overview) {
   font-weight: var(--font-weight-control);
   cursor: pointer;
 }
+
 /* The disclosure chevrons of the cards and of the changes card's folds. */
-.conv-overview-card-title > .icon,
-.conv-changes-fold > .icon {
+.conv-overview-card-title>.icon,
+.conv-changes-fold>.icon {
   transform: rotate(-90deg);
   transition: transform var(--drawer-duration) var(--drawer-easing);
 }
-.conv-overview-card-title.open > .icon,
-.conv-changes-fold.open > .icon {
+
+.conv-overview-card-title.open>.icon,
+.conv-changes-fold.open>.icon {
   transform: none;
 }
-.conv-overview-card-title > .icon {
+
+.conv-overview-card-title>.icon {
   color: var(--color-text-muted);
 }
 
@@ -152,14 +155,17 @@ main:has(> .conv-overview) {
   color: var(--color-text-muted);
   cursor: pointer;
 }
+
 .conv-overview-mini:hover:not(:disabled) {
   background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
+
 .conv-overview-mini.active {
   background: var(--color-accent-soft);
   color: var(--color-accent);
 }
+
 .conv-overview-mini:disabled {
   opacity: 0.5;
   cursor: default;
@@ -179,7 +185,8 @@ main:has(> .conv-overview) {
   min-width: 0;
   color: var(--color-text-primary);
 }
-.conv-overview-row > .icon {
+
+.conv-overview-row>.icon {
   color: var(--color-text-muted);
 }
 
@@ -194,9 +201,9 @@ main:has(> .conv-overview) {
 .conv-overview-row-sub {
   color: var(--color-text-muted);
 }
-.conv-overview-row > .conv-overview-row-sub {
+
+.conv-overview-row>.conv-overview-row-sub {
   flex: none;
-  font-variant-numeric: tabular-nums;
 }
 
 .conv-overview-command {
@@ -234,6 +241,7 @@ main:has(> .conv-overview) {
   color: var(--color-text-primary);
   text-decoration: none;
 }
+
 a.conv-changes-link:hover {
   background: var(--color-hover-subtle);
 }
@@ -247,6 +255,7 @@ a.conv-changes-link:hover {
   overflow: hidden;
   white-space: nowrap;
 }
+
 .conv-changes-error .conv-changes-text {
   flex-direction: column;
   gap: 0;
@@ -255,7 +264,6 @@ a.conv-changes-link:hover {
 .conv-changes-number {
   flex: none;
   color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .conv-changes-name {
@@ -263,6 +271,7 @@ a.conv-changes-link:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .conv-changes-name.branch {
   font-family: var(--font-family-mono);
 }
@@ -271,14 +280,16 @@ a.conv-changes-link:hover {
   display: flex;
   flex: none;
   gap: var(--space-2);
-  font-variant-numeric: tabular-nums;
 }
+
 .conv-changes-diff .added {
   color: var(--color-success);
 }
+
 .conv-changes-diff .removed {
   color: var(--color-danger);
 }
+
 .conv-changes-diff .partial {
   color: var(--color-text-muted);
 }
@@ -286,20 +297,22 @@ a.conv-changes-link:hover {
 .conv-changes-remove {
   opacity: 0;
 }
+
 .conv-changes-row:hover .conv-changes-remove,
 .conv-changes-remove:focus-visible {
   opacity: 1;
 }
+
 .conv-changes-row:hover .conv-changes-remove:disabled {
   opacity: 0.5;
 }
 
-.conv-changes-error > .run-dot {
+.conv-changes-error>.run-dot {
   flex: none;
   margin-inline: var(--space-2);
 }
 
-.conv-changes-text > .conv-overview-row-sub {
+.conv-changes-text>.conv-overview-row-sub {
   flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
@@ -313,10 +326,12 @@ a.conv-changes-link:hover {
   text-align: start;
   cursor: pointer;
 }
+
 .conv-changes-fold:hover {
   background: var(--color-hover-subtle);
 }
-.conv-changes-fold > .icon {
+
+.conv-changes-fold>.icon {
   --icon-size: var(--icon-sm);
   flex: none;
   color: var(--color-text-muted);

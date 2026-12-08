@@ -9,7 +9,7 @@
   --rui-foreground: var(--color-text-primary) !important;
   --rui-card: var(--color-bg-canvas) !important;
   --rui-card-foreground: var(--color-text-primary) !important;
-  --rui-popover: var(--color-bg-canvas) !important;
+  --rui-popover: var(--color-bg-elevated) !important;
   --rui-popover-foreground: var(--color-text-primary) !important;
   --rui-primary: var(--color-accent) !important;
   --rui-primary-foreground: var(--color-on-accent) !important;
@@ -117,11 +117,31 @@
   border-radius: var(--radius-control) !important;
 }
 
+/* Align RUI floating popups with the app's menu surface chrome. */
+:is(
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="context-menu-content"]
+) {
+  padding: var(--space-2) !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: calc(var(--radius-control) + var(--space-2)) !important;
+  box-shadow: var(--shadow-surface) !important;
+}
+
+[data-slot="popover-content"] {
+  gap: var(--space-2) !important;
+}
+
+[data-slot="popover-content"] > [data-slot="separator"] {
+  width: auto !important;
+  margin-inline: calc(-1 * var(--space-2));
+}
+
 /* Opt-in to the shared menu styles without changing RUI's popup or navigation. */
 .menu-surface[data-slot="select-content"] {
   --rui-radius: calc(var(--radius-control) + var(--menu-surface-padding));
   --rui-border: var(--color-border);
-  --rui-popover: var(--color-bg-select-option);
   box-shadow: var(--shadow-surface) !important;
 }
 
@@ -148,6 +168,7 @@
 }
 
 [data-slot="dialog"] {
+  background: var(--color-bg-canvas) !important;
   border-radius: var(--radius-modal) !important;
 }
 

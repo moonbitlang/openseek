@@ -1,14 +1,13 @@
-// The rail's render: a vertical strip of ticks in the transcript's left
-// gutter, one per user turn. Sticky inside the scroller with zero height —
-// the same trick as the jump-latest button — so it never adds scroll length.
+// The rail's render: a vertical strip of dots in the transcript's left
+// gutter, one per user turn. Mounted as a non-scrolling overlay sibling of
+// `#transcript` inside `.transcript-stage`, so it stays pinned to the
+// viewport without entering the scroll flow.
 
 ///|
-/// One tick per entry, the active turn highlighted, the hovered tick showing
-/// a preview of the prompt and its answer. Always rendered as the scroller's
-/// first child (a stable position keeps the vdom from rebuilding the stream
-/// when it appears); below two turns it hides itself — a rail with one stop
-/// is noise. `clock` formats an entry's send stamp; the caller owns the
-/// locale format, and an empty label drops the time row.
+/// One dot per entry, the active turn highlighted, the hovered dot showing
+/// a preview of the prompt and its answer. Below two turns it hides itself —
+/// a rail with one stop is noise. `clock` formats an entry's send stamp; the
+/// caller owns the locale format, and an empty label drops the time row.
 pub fn rail(
   locale~ : @i18n.Locale = English,
   entries : Array[Entry],
@@ -29,7 +28,7 @@ pub fn rail(
       tick_class += " failed"
     }
     // The mark is a color, so the label carries the same fact in words: a
-    // reader who cannot see the difference between two 7px dashes still hears
+    // reader who cannot see the color difference between two dots still hears
     // which turns hit errors while arrowing the rail.
     let label = if entry.failed {
       match locale {
@@ -104,29 +103,25 @@ const PREVIEW_RESERVE : Double = 207
 
 ///|
 /// Whether this tick's preview must open upward, and the tick edge it hangs
-/// from, measured where the answer lives — the tick's real position against
-/// its scroller at enter time. A turn count cannot answer the flip:
-/// available room depends on the viewport and the rail's position, not on
-/// how many turns there are. Flip only when a downward preview cannot fit
+/// from, measured against the overlay nav (which spans the transcript stage's
+/// full height) at enter time. Flip only when a downward preview cannot fit
 /// AND up has more room than down, so a pane too short in both directions
 /// keeps the default. The anchor is the flip's hanging edge — top down,
 /// bottom up — relative to the nav the popover renders in.
 fn preview_measure(event : @dom.MouseEvent) -> (Bool, Double) {
   guard event.target().to_element() is Some(tick) else { return (false, 0) }
-  guard tick.closest(".transcript") is Some(scroller) else { return (false, 0) }
   guard tick.closest(".transcript-overview") is Some(nav) else {
     return (false, 0)
   }
   let tick_rect = tick.get_bounding_client_rect()
-  let scroller_rect = scroller.get_bounding_client_rect()
-  let nav_top = nav.get_bounding_client_rect().get_top()
-  let below = scroller_rect.get_bottom() - tick_rect.get_bottom()
-  let above = tick_rect.get_top() - scroller_rect.get_top()
+  let nav_rect = nav.get_bounding_client_rect()
+  let below = nav_rect.get_bottom() - tick_rect.get_bottom()
+  let above = tick_rect.get_top() - nav_rect.get_top()
   let flip = below < PREVIEW_RESERVE && above > below
   let anchor = if flip {
-    tick_rect.get_bottom() - nav_top
+    tick_rect.get_bottom() - nav_rect.get_top()
   } else {
-    tick_rect.get_top() - nav_top
+    tick_rect.get_top() - nav_rect.get_top()
   }
   (flip, anchor)
 }

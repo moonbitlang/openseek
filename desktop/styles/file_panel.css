@@ -112,7 +112,7 @@
   align-items: center;
   flex: 0 0 auto;
   height: var(--topbar-height);
-  padding: 0 var(--panel-toggle-reserved-width) 0 calc(var(--font-size-base) * 12 / 14);
+  padding: 0 var(--panel-toggle-reserved-width) 0 calc(var(--font-size-base) * 12 / var(--type-ref));
   box-shadow: var(--titlebar-section-divider);
   background: var(--color-bg-canvas);
 }
@@ -423,7 +423,7 @@
 }
 
 .tab-action {
-  --icon-button-size: calc(var(--font-size-base) * 26 / 14);
+  --icon-button-size: calc(var(--font-size-base) * 26 / var(--type-ref));
 }
 
 .tab-action,
@@ -949,7 +949,6 @@
   justify-content: center;
   min-width: 38px;
   font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
 }
 
 .office-viewer-zoom-value:disabled {
@@ -1013,7 +1012,6 @@
 .breadcrumb-picker-count {
   margin-left: auto;
   color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .breadcrumb-picker-loading {

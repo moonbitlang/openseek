@@ -1,6 +1,6 @@
 :root {
   --light-bg-canvas: #ffffff;
-  --light-bg-select-option: var(--light-bg-canvas);
+  --light-bg-elevated: var(--light-bg-canvas);
   --light-bg-surface: #fafafa;
   --light-bg-content: #f2f2f2;
   --light-bg-subtle: color-mix(in srgb, var(--light-bg-surface) 94.8%, black);

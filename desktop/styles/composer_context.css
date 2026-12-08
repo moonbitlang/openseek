@@ -1,9 +1,11 @@
 .composer-goal.hidden {
   display: none;
 }
+
 .composer-preview-text {
   flex: 1;
 }
+
 .composer-goal-action {
   flex: none;
   display: inline-flex;
@@ -17,10 +19,12 @@
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
+
 .composer-goal-action:hover:where(:not(:disabled)) {
   background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
+
 .composer-goal.editing .composer-goal-action {
   color: var(--color-accent);
 }
@@ -211,7 +215,7 @@
   transform: rotate(45deg) translateY(-2px);
 }
 
-.composer-context-disclosure[open] > .composer-context-summary::after {
+.composer-context-disclosure[open]>.composer-context-summary::after {
   transform: rotate(225deg) translate(-2px, -1px);
 }
 
@@ -453,15 +457,19 @@
     margin: var(--space-4) auto;
     padding: 1rem;
   }
+
   .user-question-response {
     flex-wrap: wrap;
   }
+
   .user-question-input {
     flex-basis: 100%;
   }
+
   .user-question-footer {
     margin-left: auto;
   }
+
   .user-question-answer {
     /* Keep mobile text large enough to avoid focus zoom, while honoring
        larger application font settings. */
@@ -492,7 +500,6 @@
   min-width: 36px;
   text-align: center;
   font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
 }
 

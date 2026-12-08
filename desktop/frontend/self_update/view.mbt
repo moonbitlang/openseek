@@ -10,7 +10,7 @@ pub fn State::settings_controls(
   let controls : Array[@html.Html] = []
   let actions : Array[@html.Html] = []
   match self {
-    Unknown => ()
+    Unknown | Available(installable=false, ..) => ()
     Checking =>
       controls.push(
         @html.span(
@@ -22,33 +22,13 @@ pub fn State::settings_controls(
       controls.push(
         @html.span(class="update-status", @settings.text(locale, UpToDate)),
       )
-    Available(version~, installable~) =>
-      if installable {
-        actions.push(
-          @rui.button(
-            on_click=dispatch(ActionClicked),
-            @settings.text(locale, UpdateTo(version)),
-          ),
-        )
-      } else {
-        controls.push(
-          @html.span(
-            class="update-status",
-            @settings.text(locale, CannotInstallUpdate(version)),
-          ),
-        )
-        actions.push(
-          @ui.button_link(
-            variant=Secondary,
-            class="setting-link",
-            href=@downloads.ReleasesUrl,
-            escape=true,
-            target=Blank,
-            rel="noopener",
-            @sidebar_messages.text(locale, DownloadApps),
-          ),
-        )
-      }
+    Available(version~, installable=true) =>
+      actions.push(
+        @rui.button(
+          on_click=dispatch(ActionClicked),
+          @settings.text(locale, UpdateTo(version)),
+        ),
+      )
     ManualUpdate(version~, message~, ..) => {
       if message is Some(notice) {
         controls.push(@html.span(class="update-status", notice))

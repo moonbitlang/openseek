@@ -3,7 +3,7 @@
   --dark-composer-bg: #303030;
   --dark-composer-border: #434343;
   --dark-composer-placeholder: #979797;
-  --dark-bg-select-option: #303030;
+  --dark-bg-elevated: #303030;
   --dark-bg-surface: #1f1f1f;
   --dark-bg-content: #252525;
   --dark-bg-subtle: color-mix(in srgb, var(--dark-bg-surface) 94.8%, white);

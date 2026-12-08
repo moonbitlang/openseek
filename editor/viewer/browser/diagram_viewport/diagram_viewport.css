@@ -50,7 +50,7 @@
   margin-bottom: 1.15em;
   overflow: hidden;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--markdown-block-radius, 8px);
   background: var(
     --vscode-editorWidget-background,
     var(--vscode-editor-background)
@@ -131,7 +131,7 @@
   pointer-events: auto;
   border: 1px solid
     var(--vscode-editorWidget-border, var(--vscode-widget-border, transparent));
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   color: var(--vscode-editorWidget-foreground, var(--vscode-editor-foreground));
   background: var(
     --vscode-editorWidget-background,

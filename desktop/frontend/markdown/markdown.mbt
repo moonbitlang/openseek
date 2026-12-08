@@ -210,6 +210,17 @@ fn code_block(
       None => ()
     }
   }
+  let language_label = code_block_language_label(block)
+  let toolbar : Array[@html.Html] = []
+  if !language_label.is_empty() {
+    toolbar.push(@html.span(class="chat-code-language", language_label))
+  }
+  if !user_preview && is_diagram_language(language) {
+    toolbar.push(
+      @html.div(class="chat-diagram-controls-slot", ([] : Array[@html.Html])),
+    )
+  }
+  toolbar.push(code_copy_button(locale~, source))
   @html.div(
     class="chat-code-block",
     attrs=match block.info_string {
@@ -217,7 +228,7 @@ fn code_block(
       None => @html.Attrs::build()
     },
     [
-      @html.div(class="chat-code-toolbar", [code_copy_button(locale~, source)]),
+      @html.div(class="chat-code-toolbar", toolbar),
       code_block_body(block, source, language, render_diagrams=!user_preview),
     ],
   )
@@ -238,11 +249,7 @@ fn code_block_body(
   // cmark also parses unfinished fences as code blocks. Only compile closed
   // diagrams, so each growing prefix stays source, including saved messages
   // whose author never supplied a closing fence.
-  let diagram = language == "mermaid" ||
-    language == "d2" ||
-    language == "diago" ||
-    language == "uml" ||
-    language == "plantuml"
+  let diagram = is_diagram_language(language)
   if diagram &&
     (!render_diagrams || block.layout is Fenced({ closing_fence: None, .. })) {
     return @html.pre(@html.code(class="language-\{language}", source))
@@ -289,6 +296,27 @@ fn code_block_body(
   }
   let code_class = if language.is_empty() { "" } else { "language-" + language }
   @html.pre([@html.code(class=code_class, source)])
+}
+
+///|
+fn is_diagram_language(language : String) -> Bool {
+  language == "mermaid" ||
+  language == "d2" ||
+  language == "diago" ||
+  language == "uml" ||
+  language == "plantuml"
+}
+
+///|
+fn code_block_language_label(block : @cmark.CodeBlock) -> String {
+  match block.info_string {
+    Some(info) =>
+      match @cmark.CodeBlock::language_of_info_string(info.v) {
+        Some((language, _)) => language
+        None => ""
+      }
+    None => ""
+  }
 }
 
 ///|
@@ -470,8 +498,29 @@ fn MarkdownRender::list(
   }
   let class = if list.tight { "tight" } else { "" }
   match list.ty {
-    Ordered(start, _) => @html.ol(class~, start~, items)
+    Ordered(start, _) =>
+      @html.ol(
+        class~,
+        start~,
+        style=["--list-digits: \{ordered_list_digits(start, items.length())}"],
+        items,
+      )
     Unordered(_) => @html.ul(class~, items)
+  }
+}
+
+///|
+/// Widest decimal marker length in an ordered list so CSS can size its
+/// `padding-inline-start` gutter without clipping multi-digit outside markers
+/// under `content-visibility: auto`.
+fn ordered_list_digits(start : Int32, count : Int32) -> Int32 {
+  let end = if count > 0 { start + count - 1 } else { start }
+  let start_len = start.to_string().length()
+  let end_len = end.to_string().length()
+  if end_len > start_len {
+    end_len
+  } else {
+    start_len
   }
 }
 

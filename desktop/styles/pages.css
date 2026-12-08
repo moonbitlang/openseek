@@ -17,10 +17,12 @@
   border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
 }
+
 .gate-card h2 {
   margin: 0;
   font-size: var(--font-size-lg);
 }
+
 .gate-card p {
   margin: 0;
   color: var(--color-text-secondary);
@@ -114,13 +116,13 @@ h2 {
   --settings-tab-weight: 600;
 }
 
-.settings-tab > .icon {
+.settings-tab>.icon {
   --icon-size: 1.2rem;
   opacity: 0.72;
   flex-shrink: 0;
 }
 
-.settings-tab[aria-selected="true"] > .icon {
+.settings-tab[aria-selected="true"]>.icon {
   opacity: 1;
 }
 
@@ -138,7 +140,7 @@ h2 {
   padding: 1.25rem 1.75rem 1.75rem;
 }
 
-.settings-tab-panel > .form-layout {
+.settings-tab-panel>.form-layout {
   width: 100%;
   max-width: none;
 }
@@ -227,7 +229,7 @@ h2 {
 }
 
 .settings-segmented .segmented-option:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
-  background: var(--color-bg-select-option);
+  background: var(--color-bg-elevated);
   color: var(--color-text-primary);
   font-weight: var(--font-weight-control);
   box-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.35)),
@@ -247,7 +249,6 @@ h2 {
 .settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
   --app-input-width: 8rem;
   text-align: end;
-  font-variant-numeric: tabular-nums;
 }
 
 .settings-tab-panel .form-row.stack input.setting-input,
@@ -294,6 +295,7 @@ h2 {
 }
 
 @media (max-width: 760px) {
+
   .settings-tab-panel .form-row:not(.stack) .setting-select-button,
   .settings-tab-panel .form-row:not(.stack) input.setting-input,
   .settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
@@ -321,10 +323,10 @@ h2 {
   }
 }
 
-.form-section-body .form-row + .setup-guide:not([hidden]),
-.setup-modal-form .form-row + .setup-guide:not([hidden]),
-.form-section-body .setup-guide + .form-row,
-.setup-modal-form .setup-guide + .form-row {
+.form-section-body .form-row+.setup-guide:not([hidden]),
+.setup-modal-form .form-row+.setup-guide:not([hidden]),
+.form-section-body .setup-guide+.form-row,
+.setup-modal-form .setup-guide+.form-row {
   border-top: 1px solid color-mix(in srgb, var(--color-divider) 42%, transparent);
 }
 
@@ -354,7 +356,7 @@ h2 {
   color: var(--color-text-muted);
 }
 
-.prompt-save-bar > [data-slot="button"] {
+.prompt-save-bar>[data-slot="button"] {
   flex: none;
   /* RUI resets margins inline; the save action stays at the trailing edge. */
   margin-inline-start: auto !important;
@@ -363,7 +365,7 @@ h2 {
 /* ---------- archived chats (a Settings page) ---------- */
 /* Titles do not wrap, so the page's and each group's columns must not grow to
    a long title's width; the title truncates and the actions stay in view. */
-.archived-chats-page > .dialog-page-content {
+.archived-chats-page>.dialog-page-content {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
 }
@@ -404,7 +406,7 @@ h2 {
   padding: 0.625rem 0;
 }
 
-.archived-chat-row + .archived-chat-row {
+.archived-chat-row+.archived-chat-row {
   border-top: 1px solid color-mix(in srgb, var(--color-divider) 48%, transparent);
 }
 
@@ -505,7 +507,7 @@ button.archived-chat-open:hover .archived-chat-title {
   max-width: 100%;
 }
 
-.api-key-actions > .form-row-status {
+.api-key-actions>.form-row-status {
   flex: 1 1 8rem;
   text-align: end;
   overflow-wrap: anywhere;
@@ -519,7 +521,10 @@ button.archived-chat-open:hover .archived-chat-title {
   container: skills / inline-size;
 }
 
-.skills-context, .skills-toolbar, .skills-results-meta, .skill-footer {
+.skills-context,
+.skills-toolbar,
+.skills-results-meta,
+.skill-footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -527,14 +532,19 @@ button.archived-chat-open:hover .archived-chat-title {
   min-width: 0;
 }
 
-.skills-toolbar [data-slot="tabs-list"][data-variant="line"] > .skills-tab[aria-selected]::after {
+.skills-toolbar [data-slot="tabs-list"][data-variant="line"]>.skills-tab[aria-selected]::after {
   inset-inline: var(--space-3);
   bottom: 0;
 }
 
-.skills-tab-count { color: var(--color-text-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
-.skills-toolbar .search-field { flex: 1 1 12rem; }
-.skills-toolbar > .setting-select { width: min(100%, 11em); }
+.skills-toolbar .search-field {
+  flex: 1 1 12rem;
+}
+
+.skills-toolbar>.setting-select {
+  width: min(100%, 11em);
+}
+
 .skills-results-region {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -552,13 +562,26 @@ button.archived-chat-open:hover .archived-chat-title {
   border-block-end-color: var(--color-seam);
 }
 
-.skills-results { min-height: 0; overflow: auto; padding: 2px 2px var(--space-5); }
+.skills-results {
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 2px var(--space-5);
+}
 
-.skills-results .skills-notice { margin-bottom: var(--space-4); }
-.skills-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.skills-results .skills-notice {
+  margin-bottom: var(--space-4);
+}
+
+.skills-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
 
 @container skills (max-width: 42rem) {
-  .skills-grid { grid-template-columns: minmax(0, 1fr); }
+  .skills-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .skill-row {
@@ -572,14 +595,26 @@ button.archived-chat-open:hover .archived-chat-title {
   border-radius: var(--radius-surface);
 }
 
-.skill-footer { justify-content: space-between; align-self: end; }
-.skill-row > .skill-header .skill-menu-trigger,
-.skill-footer > .skill-actions,
-.skill-footer > .skill-action {
+.skill-footer {
+  justify-content: space-between;
+  align-self: end;
+}
+
+.skill-row>.skill-header .skill-menu-trigger,
+.skill-footer>.skill-actions,
+.skill-footer>.skill-action {
   position: relative;
 }
-.skill-footer > .skill-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
-.skill-footer > .skill-meta { flex: 1 1 3rem; }
+
+.skill-footer>.skill-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+.skill-footer>.skill-meta {
+  flex: 1 1 3rem;
+}
 
 .skill-header {
   display: flex;
@@ -627,7 +662,8 @@ button.archived-chat-open:hover .archived-chat-title {
   overflow-wrap: anywhere;
 }
 
-.skill-name, .skill-footer .skill-meta {
+.skill-name,
+.skill-footer .skill-meta {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -683,7 +719,7 @@ button.archived-chat-open:hover .archived-chat-title {
   flex-shrink: 0;
 }
 
-.skill-menu-trigger > .icon {
+.skill-menu-trigger>.icon {
   transform: rotate(90deg);
 }
 
@@ -713,7 +749,7 @@ button.archived-chat-open:hover .archived-chat-title {
   background: color-mix(in srgb, var(--color-success) 10%, var(--color-bg-surface));
 }
 
-.skill-update-badge > .icon {
+.skill-update-badge>.icon {
   width: 12px;
   height: 12px;
 }
@@ -813,11 +849,11 @@ button.archived-chat-open:hover .archived-chat-title {
   white-space: pre-wrap;
 }
 
-.skill-detail-page > * + * {
+.skill-detail-page>*+* {
   margin-top: var(--space-7);
 }
 
-.skill-detail-header > * + * {
+.skill-detail-header>*+* {
   margin-top: var(--space-4);
 }
 
@@ -860,11 +896,11 @@ button.archived-chat-open:hover .archived-chat-title {
   font-size: var(--font-size-xs);
 }
 
-.skill-preview-markdown > :first-child {
+.skill-preview-markdown> :first-child {
   margin-top: 0;
 }
 
-.skill-preview-markdown > :last-child {
+.skill-preview-markdown> :last-child {
   margin-bottom: 0;
 }
 
@@ -880,9 +916,17 @@ button.archived-chat-open:hover .archived-chat-title {
   color: var(--color-text-primary);
 }
 
-.skill-preview-markdown h1 { font-size: 1.3em; }
-.skill-preview-markdown h2 { font-size: 1.18em; }
-.skill-preview-markdown h3 { font-size: 1.08em; }
+.skill-preview-markdown h1 {
+  font-size: 1.3em;
+}
+
+.skill-preview-markdown h2 {
+  font-size: 1.18em;
+}
+
+.skill-preview-markdown h3 {
+  font-size: 1.08em;
+}
 
 .skill-preview-markdown ul,
 .skill-preview-markdown ol {
@@ -890,14 +934,16 @@ button.archived-chat-open:hover .archived-chat-title {
   padding-left: 1.5em;
 }
 
-.skill-preview-markdown li { margin: 0.2em 0; }
+.skill-preview-markdown li {
+  margin: 0.2em 0;
+}
 
 .skill-preview-markdown pre {
   margin: 0.55em 0;
   padding: var(--space-5) var(--space-5);
   overflow: auto;
   border: 1px solid var(--color-border);
-  border-radius: var(--markdown-code-radius, 6px);
+  border-radius: var(--markdown-block-radius, var(--radius-surface));
   background: var(--color-bg-subtle);
   color: var(--color-text-primary);
   white-space: pre;
@@ -949,11 +995,26 @@ button.archived-chat-open:hover .archived-chat-title {
   }
 }
 
-.skills-results .skills-empty { padding-block: var(--space-5); }
-.skill-detail-page { overflow-wrap: anywhere; }
-.skill-detail-description { color: var(--color-text-secondary); }
-.skill-detail-header .skill-header, .skill-detail-header .skill-actions { flex-wrap: wrap; }
-.skill-detail-header .skill-title { flex-basis: 12rem; }
+.skills-results .skills-empty {
+  padding-block: var(--space-5);
+}
+
+.skill-detail-page {
+  overflow-wrap: anywhere;
+}
+
+.skill-detail-description {
+  color: var(--color-text-secondary);
+}
+
+.skill-detail-header .skill-header,
+.skill-detail-header .skill-actions {
+  flex-wrap: wrap;
+}
+
+.skill-detail-header .skill-title {
+  flex-basis: 12rem;
+}
 
 .pill {
   border: 1px solid transparent;
@@ -1016,7 +1077,6 @@ dialog.schedules-dialog {
 .schedules-summary-count {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
 }
 
 .schedules-bar-actions {
@@ -1041,7 +1101,6 @@ dialog.schedules-dialog {
   color: var(--color-accent);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-control);
-  font-variant-numeric: tabular-nums;
 }
 
 .schedules-live-dot {
@@ -1090,7 +1149,6 @@ dialog.schedules-dialog {
 .schedules-section-count {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
 }
 
 .schedules-list {
@@ -1112,7 +1170,7 @@ dialog.schedules-dialog {
   padding: var(--space-5) var(--space-5);
 }
 
-.schedule-row + .schedule-row {
+.schedule-row+.schedule-row {
   border-top: 1px solid color-mix(in srgb, var(--color-divider) 55%, transparent);
 }
 
@@ -1149,7 +1207,6 @@ dialog.schedules-dialog {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   line-height: 1.4;
-  font-variant-numeric: tabular-nums;
 }
 
 .schedule-meta-item {
@@ -1268,7 +1325,6 @@ dialog.schedules-dialog {
 .schedule-run-time {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
 }
 
 .schedule-log {
@@ -1357,7 +1413,6 @@ dialog.schedules-dialog {
   --app-input-width: 7rem;
   --rui-control-font-size: var(--font-size-sm);
   text-align: end;
-  font-variant-numeric: tabular-nums;
 }
 
 .schedule-form .form-row:not(.stack) .schedule-select {
@@ -1393,6 +1448,7 @@ dialog.schedules-dialog {
 }
 
 @container schedules-content (max-width: 30rem) {
+
   .schedules-bar,
   .schedules-form-footer {
     padding: var(--space-4) var(--space-5);

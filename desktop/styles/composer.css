@@ -1,4 +1,3 @@
-
 .composer {
   --composer-padding-inline: var(--conversation-padding-inline);
   --conversation-inline-inset: var(--composer-padding-inline);
@@ -101,10 +100,8 @@
 .composer-inner {
   --composer-inset: var(--space-2);
   /* The hover fill follows the frame's corner at the button's inset. */
-  --composer-control-radius: max(
-    0px,
-    calc(var(--radius-composer) - var(--composer-inset) - var(--composer-border-width))
-  );
+  --composer-control-radius: max(0px,
+      calc(var(--radius-composer) - var(--composer-inset) - var(--composer-border-width)));
   --composer-control-size: 2.25rem;
   background-color: var(--color-composer-bg);
   border-color: var(--color-composer-border);
@@ -117,13 +114,15 @@
 
 /* Fixed columns: the attachment slot collapses when attaching is unavailable,
    and the draft must keep the flexible column regardless. */
-.composer-inner > .composer-add {
+.composer-inner>.composer-add {
   grid-column: 1;
 }
-.composer-inner > .composer-input {
+
+.composer-inner>.composer-input {
   grid-column: 2;
 }
-.composer-inner > .composer-actions {
+
+.composer-inner>.composer-actions {
   grid-column: 3;
 }
 
@@ -133,15 +132,17 @@
   .composer-inner:has(> .composer-actions :is(.stop-button, .composer-followup:not(:empty))) {
     row-gap: var(--space-3);
 
-    & > .composer-input {
+    &>.composer-input {
       grid-column: 1 / -1;
       grid-row: 1;
       padding-inline: var(--space-3);
     }
-    & > .composer-add {
+
+    &>.composer-add {
       grid-row: 2;
     }
-    & > .composer-actions {
+
+    &>.composer-actions {
       grid-column: 2 / -1;
       grid-row: 2;
       justify-self: end;
@@ -150,8 +151,7 @@
     }
   }
 
-  .content.terminal-open
-    .composer-inner:has(> .composer-actions :is(.stop-button, .composer-followup:not(:empty))) {
+  .content.terminal-open .composer-inner:has(> .composer-actions :is(.stop-button, .composer-followup:not(:empty))) {
     grid-template-rows: minmax(var(--composer-control-size), 1fr) auto;
     min-height: 6.25rem;
 
@@ -174,7 +174,7 @@
 }
 
 /* Keep comfortable left inset when no attachment button precedes the draft. */
-.composer-inner:has(> .composer-add:empty) > .composer-input {
+.composer-inner:has(> .composer-add:empty)>.composer-input {
   padding-inline-start: var(--space-3);
 }
 
@@ -183,9 +183,7 @@
 .content.terminal-open .composer-inner {
   flex: 0 1 auto;
   grid-template-rows: minmax(var(--composer-control-size), 1fr);
-  min-height: calc(
-    var(--composer-control-size) + 2 * var(--composer-inset) + 2 * var(--composer-border-width)
-  );
+  min-height: calc(var(--composer-control-size) + 2 * var(--composer-inset) + 2 * var(--composer-border-width));
   width: 100%;
 }
 
@@ -206,18 +204,18 @@
   flex: none;
 }
 
-.content.terminal-open .composer-input > .mention-tray {
+.content.terminal-open .composer-input>.mention-tray {
   flex: none;
   flex-wrap: nowrap;
   overflow-x: auto;
   overflow-y: hidden;
 }
 
-.content.terminal-open .composer-input > .mention-tray .mention-chip {
+.content.terminal-open .composer-input>.mention-tray .mention-chip {
   flex: none;
 }
 
-.content.terminal-open .composer-input > textarea {
+.content.terminal-open .composer-input>textarea {
   flex: 0 1 auto;
 }
 
@@ -227,9 +225,11 @@
   flex-wrap: wrap;
   gap: var(--space-3);
 }
+
 .mention-tray:empty {
   display: none;
 }
+
 .mention-chip {
   display: inline-flex;
   align-items: center;
@@ -242,6 +242,7 @@
   color: var(--color-accent);
   font-size: var(--font-size-sm);
 }
+
 /* Wraps the glyph+label: a plain span for a chip with no jump target, or
    a reset `<button>` (same layout) for one that opens the editor panel
    at a resolved location. */
@@ -252,6 +253,7 @@
   gap: var(--space-2);
   min-width: 0;
 }
+
 .mention-jump {
   border: none;
   background: transparent;
@@ -261,21 +263,25 @@
   font: inherit;
   cursor: pointer;
 }
+
 .mention-jump:hover .mention-label {
   text-decoration: underline;
 }
+
 .mention-glyph {
   flex: none;
   font-family: var(--font-family-sans);
   font-weight: var(--font-weight-emphasis);
   opacity: 0.75;
 }
+
 .mention-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-family-sans);
 }
+
 .mention-remove {
   --icon-size: var(--icon-sm);
   flex: none;
@@ -293,13 +299,16 @@
   line-height: var(--line-height-tight);
   cursor: pointer;
 }
+
 .mention-remove:hover:not(:disabled) {
   background-image: var(--hover-layer);
 }
+
 /* Sent mentions have no remove button, so their padding is symmetric. */
 .user-bubble .mention-tray {
   margin: 0 0 var(--space-3);
 }
+
 .user-bubble .mention-chip {
   padding: var(--space-1) var(--space-4);
 }
@@ -312,25 +321,30 @@
   overflow: hidden;
   z-index: 20;
 }
+
 .completion-hint {
   padding: var(--space-2) var(--space-4) var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-heading);
 }
+
 .completion-list {
   max-height: 240px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
 .completion-item {
   display: flex;
   align-items: baseline;
   font-size: var(--font-size-sm);
 }
+
 .completion-label {
   flex: none;
 }
+
 .completion-detail {
   flex: 1;
   min-width: 0;
@@ -340,6 +354,7 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
+
 .completion-empty {
   padding: var(--space-4) var(--space-4);
   color: var(--color-text-muted);
@@ -352,10 +367,12 @@
   display: inline-flex;
   align-items: center;
 }
+
 .composer-notice-text {
   flex: 1;
   min-width: 0;
 }
+
 .composer-notice-btn {
   flex: none;
   border-color: var(--color-border);
@@ -365,6 +382,7 @@
   font-size: var(--font-size-sm);
   white-space: nowrap;
 }
+
 .composer-notice-btn:not(:disabled):hover {
   background-image: var(--hover-layer);
 }
@@ -373,14 +391,17 @@
   color: var(--color-text-primary);
   font-weight: var(--font-weight-emphasis);
 }
+
 .composer-approval-full {
   display: block;
 }
+
 .composer-approval-question {
   display: flex;
   align-items: center;
   gap: var(--space-4);
 }
+
 /* viewer_theme.css supplies source-token colors. Keep the complete program
    scrollable so approvals never hide part of the proposed operation. */
 .composer-approval-body {
@@ -396,9 +417,11 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
 .composer-approval-message {
   font-family: inherit;
 }
+
 .composer-approval-action {
   flex: none;
   padding: var(--space-2) var(--space-5);
@@ -407,16 +430,19 @@
   font-size: var(--font-size-sm);
   white-space: nowrap;
 }
+
 .composer-approval-action:not(:disabled):hover {
   background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
+
 /* Refusing permission is not a destructive action; distinguish allow by weight
    rather than giving refusal a danger color. */
 .composer-approval-allow {
   color: var(--color-text-primary);
   font-weight: var(--font-weight-control);
 }
+
 .composer-approval-state {
   flex: none;
   color: var(--color-text-secondary);
@@ -428,10 +454,12 @@
 .queued-inputs {
   border-radius: var(--radius-surface);
 }
+
 .pending-steer-icon {
   color: var(--color-text-secondary);
   flex: none;
 }
+
 .pending-steer-state {
   flex: none;
   color: var(--color-text-muted);
@@ -442,21 +470,25 @@
   flex: none;
   color: var(--color-text-secondary);
 }
+
 .queued-input-state {
   flex: none;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   white-space: nowrap;
 }
+
 .queued-input-state.pending {
   animation: caretBlink 1.4s steps(1) infinite;
 }
+
 .queued-input-actions {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--space-1);
 }
+
 .queued-input-action {
   --icon-size: var(--icon-lg);
   display: inline-flex;
@@ -475,10 +507,12 @@
     --queued-action-hover-color: var(--color-danger);
   }
 }
+
 .queued-input-action:hover:where(:not(:disabled)) {
   background-image: var(--hover-layer);
   color: var(--queued-action-hover-color, var(--color-text-primary));
 }
+
 .queued-input-action.active {
   background-color: var(--color-hover-subtle);
   color: var(--color-accent);
@@ -499,11 +533,9 @@
   letter-spacing: normal;
 }
 
-.composer-input > textarea {
-  --composer-input-padding-block: max(
-    0px,
-    calc((var(--composer-control-size) - 1lh) / 2)
-  );
+.composer-input>textarea {
+  --composer-input-padding-block: max(0px,
+      calc((var(--composer-control-size) - 1lh) / 2));
   min-height: var(--composer-control-size);
   padding: var(--composer-input-padding-block) 0;
   background-color: transparent;
@@ -562,7 +594,7 @@
   flex: none;
 }
 
-:is(.composer-add, .composer-actions) > .icon-button {
+:is(.composer-add, .composer-actions)>.icon-button {
   --icon-button-size: var(--composer-control-size);
   border-radius: var(--composer-control-radius);
   color: light-dark(var(--color-text-secondary), var(--color-text-primary));
@@ -587,7 +619,6 @@
 }
 
 .composer-followup .composer-model {
-  --ghost-control-height: var(--composer-control-size);
   color: var(--color-text-secondary);
 }
 
@@ -597,6 +628,7 @@
   min-width: 0;
   flex: 0 1 auto;
 }
+
 .composer-git-button {
   /* `.composer-git` is the shrinking flex item; follow its assigned width so
      the button label cannot overflow while its popover stays unclipped. */
@@ -604,13 +636,14 @@
   max-width: 220px;
   min-width: 0;
   overflow: hidden;
-  font-variant-numeric: tabular-nums;
 }
+
 .composer-git-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 /* Size the icon span, not the SVG inside it: `.icon` is a sized flex box
    whose SVG fills it, so shrinking only the SVG leaves it parked at the box's
    top edge instead of on the text's centre line. */
@@ -620,19 +653,23 @@
   align-items: center;
   flex: none;
 }
+
 /* Glyph color represents CI status, not the pull request's lifecycle state. */
 .composer-git-button.passed .composer-git-glyph,
 .composer-git-glyph.passed {
   color: var(--color-success);
 }
+
 .composer-git-button.failed .composer-git-glyph,
 .composer-git-glyph.failed {
   color: var(--color-danger);
 }
+
 .composer-git-button.pending .composer-git-glyph,
 .composer-git-glyph.pending {
   color: var(--color-warning);
 }
+
 .composer-git-button.none .composer-git-glyph,
 .composer-git-glyph.none {
   color: var(--color-text-muted);
@@ -649,6 +686,7 @@
   line-height: var(--line-height-normal);
   z-index: var(--z-menu);
 }
+
 .composer-git-row {
   display: flex;
   align-items: center;
@@ -675,14 +713,17 @@
   color: var(--color-text-secondary);
   text-decoration: none;
 }
+
 .composer-git-link:hover {
   background-image: var(--hover-layer);
 }
+
 .composer-git-key {
   flex: none;
   width: 62px;
   color: var(--color-text-muted);
 }
+
 .composer-git-value {
   flex: 0 1 auto;
   min-width: 0;
@@ -691,6 +732,7 @@
   white-space: nowrap;
   color: var(--color-text-primary);
 }
+
 .composer-git-note {
   flex: 0 1 auto;
   min-width: 0;
@@ -701,6 +743,7 @@
   text-align: right;
   color: var(--color-text-muted);
 }
+
 .composer-git-out {
   --icon-size: var(--icon-sm);
   display: inline-flex;
@@ -717,27 +760,32 @@
   background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
+
 .composer-git-rule {
   height: 1px;
   margin: var(--space-2) var(--space-4);
   background: var(--color-divider);
 }
+
 .composer-git-diff {
   display: inline-flex;
   gap: var(--space-3);
   flex: none;
 }
+
 .composer-git-clean {
   color: var(--color-text-muted);
 }
+
 .composer-diff-added,
 .composer-diff-removed {
   flex: none;
-  font-variant-numeric: tabular-nums;
 }
+
 .composer-diff-added {
   color: var(--color-success);
 }
+
 .composer-diff-removed {
   color: var(--color-danger);
 }
@@ -748,20 +796,24 @@
   display: inline-flex;
   flex: 0 1 auto;
 }
+
 .composer-model {
   max-width: 220px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .composer-model-glyph,
 .composer-model-chevron {
   flex: none;
   color: var(--color-text-muted);
 }
+
 .composer-model-glyph {
   --icon-size: var(--icon-md);
 }
+
 .composer-model-glyph,
 .composer-model-label {
   display: inline-flex;
@@ -769,11 +821,13 @@
   height: 100%;
   line-height: 1;
 }
+
 .composer-model-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .composer-model-chevron {
   width: 5px;
   height: 5px;
@@ -813,12 +867,14 @@
   height: 72px;
   flex: 0 0 72px;
 }
+
 .composer-image img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   border-radius: var(--radius-surface);
 }
+
 .composer-image-remove {
   position: absolute;
   top: 2px;
@@ -834,6 +890,7 @@
   color: var(--color-text-primary);
   cursor: pointer;
 }
+
 .composer-image-remove svg {
   width: 14px;
   height: 14px;
@@ -843,13 +900,16 @@
   display: inline-flex;
   flex: none;
 }
+
 .composer-add:empty {
   display: none;
 }
+
 .composer-image-notice {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
+
 .composer-image-notice.error {
   color: var(--color-danger);
 }
@@ -864,13 +924,16 @@
   border-radius: var(--radius-control);
   font-size: var(--font-size-sm);
 }
+
 .composer-attachment-name {
   font-weight: var(--font-weight-emphasis);
   overflow-wrap: anywhere;
 }
+
 .composer-attachment-question {
   color: var(--color-text-muted);
 }
+
 .composer-attachment-actions {
   display: flex;
   flex-wrap: wrap;
@@ -953,7 +1016,9 @@
   display: flex;
 }
 
-.changes-popup-header, .changes-popup-heading, .changes-popup-footer,
+.changes-popup-header,
+.changes-popup-heading,
+.changes-popup-footer,
 .changes-excerpt-header {
   display: flex;
   align-items: center;
@@ -968,7 +1033,8 @@
   font-size: var(--font-size-emphasis);
 }
 
-.changes-popup-subtitle, .changes-directory {
+.changes-popup-subtitle,
+.changes-directory {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
@@ -1003,7 +1069,7 @@
   cursor: pointer;
 }
 
-.changes-file-header > .changes-chevron {
+.changes-file-header>.changes-chevron {
   /* Align with the filename's line box, not the two-line path block. */
   height: 1lh;
 }
@@ -1019,14 +1085,10 @@
   gap: var(--space-2);
 }
 
-.changes-file-path > * {
+.changes-file-path>* {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.changes-count {
-  font-variant-numeric: tabular-nums;
 }
 
 .changes-count.added {
@@ -1056,7 +1118,10 @@
   font-weight: var(--font-weight-emphasis);
 }
 
-.changes-open, .changes-remove, .changes-close, .changes-popup-footer button {
+.changes-open,
+.changes-remove,
+.changes-close,
+.changes-popup-footer button {
   border: 0;
   background: none;
   cursor: pointer;
@@ -1069,7 +1134,8 @@
   white-space: nowrap;
 }
 
-.changes-remove, .changes-close {
+.changes-remove,
+.changes-close {
   display: inline-flex;
   flex: none;
 }
@@ -1120,17 +1186,17 @@
   column-gap: var(--space-4);
 }
 
-.composer-input.shell-mode > .mention-tray {
+.composer-input.shell-mode>.mention-tray {
   grid-column: 1 / -1;
 }
 
-.composer-input.shell-mode > .mention-tray:empty {
+.composer-input.shell-mode>.mention-tray:empty {
   display: none;
 }
 
 /* A textarea cannot style individual characters. Clip two background layers
    to its glyphs to color the leading !; local attachment follows text scrolling. */
-.composer-input.shell-mode > textarea {
+.composer-input.shell-mode>textarea {
   font-family: var(--font-family-mono);
   color: transparent;
   caret-color: var(--color-text-primary);
@@ -1144,7 +1210,7 @@
   background-clip: text;
 }
 
-.composer-input.shell-mode > textarea::selection {
+.composer-input.shell-mode>textarea::selection {
   color: var(--color-text-primary);
 }
 
@@ -1168,4 +1234,3 @@
 .shell-command-state {
   color: var(--color-text-muted);
 }
-
