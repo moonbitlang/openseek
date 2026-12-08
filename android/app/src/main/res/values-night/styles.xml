@@ -2,12 +2,12 @@
 <resources>
     <!-- WebView reports prefers-color-scheme from this theme's isLightTheme, so
          the frontend's System appearance follows Android's night mode. The
-         background matches the frontend's dark theme-color. -->
+         background matches the frontend's dark canvas. -->
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:colorAccent">#4263EB</item>
+        <item name="android:colorAccent">#315FE5</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowBackground">#16181D</item>
+        <item name="android:windowBackground">#191919</item>
     </style>
 </resources>

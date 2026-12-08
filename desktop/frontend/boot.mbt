@@ -540,7 +540,8 @@ fn main {
     .bind(value => (@js.Cast::into(value) : String?))
     .unwrap_or("")
   let android = user_agent.contains(" SeekMoonAndroid/")
-  let native_sidebar = user_agent.contains(" SeekMoonIOS/")
+  let native_sidebar = user_agent.contains(" SeekMoonIOS/") ||
+    user_agent.contains(" SeekMoonNativeNav/")
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
   let mobile = !desktop && (android || user_agent.contains("Mobi"))

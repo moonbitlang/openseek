@@ -10,6 +10,7 @@ import java.net.URI
 internal object ConsoleOrigin {
     const val HOST = "moonbit365.com"
     const val ORIGIN = "https://$HOST"
+    const val HOME_URL = "$ORIGIN/cloud"
     const val ASSET_PATH = "/console/android/"
     const val ENTRY_URL = "${ORIGIN}${ASSET_PATH}index.html"
 
@@ -23,6 +24,18 @@ internal object ConsoleOrigin {
      */
     fun servesDocument(path: String?): Boolean =
         path != null && (path == "/cloud" || path.startsWith("/cloud/") || path.startsWith("/device/"))
+
+    fun isPage(raw: String?): Boolean = runCatching {
+        val uri = URI(requireNotNull(raw))
+        contains(raw) && servesDocument(uri.path)
+    }.getOrDefault(false)
+
+    /** Returns an origin-relative path without query or fragment if [raw] is a restorable console page. */
+    fun restorableUrl(raw: String?): String? = runCatching {
+        val uri = URI(requireNotNull(raw))
+        if (!contains(raw) || !servesDocument(uri.path)) return null
+        ORIGIN + uri.rawPath
+    }.getOrNull()
 
     fun contains(raw: String?): Boolean = runCatching {
         val uri = URI(requireNotNull(raw))

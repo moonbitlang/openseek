@@ -64,7 +64,13 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
                         }
                     }.isSuccess
                     file.delete()
-                    activity.runOnUiThread { toast(if (saved) "Download saved" else "Unable to save the download") }
+                    activity.runOnUiThread {
+                        toast(
+                            activity.getString(
+                                if (saved) R.string.download_saved else R.string.download_save_failed
+                            )
+                        )
+                    }
                 }
             } else {
                 staging.execute { file.delete() }
@@ -179,7 +185,7 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
                     if (download.failed) download.file.delete()
                     activity.runOnUiThread {
                         if (download.failed) {
-                            toast("Unable to read the download")
+                            toast(activity.getString(R.string.download_read_failed))
                         } else if (activity.isDestroyed) {
                             staging.execute { download.file.delete() }
                         } else {
@@ -191,7 +197,7 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
             }
             else -> {
                 receiving.remove(id)?.let { download -> staging.execute { download.file.delete() } }
-                toast("Unable to read the download")
+                toast(activity.getString(R.string.download_read_failed))
             }
         }
     }
@@ -215,7 +221,7 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
         } catch (_: ActivityNotFoundException) {
             awaiting = null
             staging.execute { download.file.delete() }
-            toast("No app can save this download")
+            toast(activity.getString(R.string.download_no_app))
             next()
         }
     }

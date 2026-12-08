@@ -38,4 +38,21 @@ class BrowserSignInTest {
         assertNull(flow.answer("$complete?code=%bad%&state=$state"))
         assertNull(flow.answer(null))
     }
+
+    @Test fun emailAndGithubMethodsWrapAccountStartReturnTo() {
+        val email = BrowserSignIn("https://relay.test", "com.example.app", SignInMethod.EMAIL)
+        assertTrue(email.startUri.startsWith("https://relay.test/v2/auth/login?"))
+        val emailQuery = params(email.startUri)
+        assertEquals("select_account", emailQuery["prompt"])
+        val decodedEmailReturn = java.net.URLDecoder.decode(emailQuery["return_to"], "UTF-8")
+        assertTrue(decodedEmailReturn.startsWith("/v2/auth/account/start?"))
+        assertTrue(decodedEmailReturn.contains("scheme=com.example.app"))
+
+        val github = BrowserSignIn("https://relay.test", "com.example.app", SignInMethod.GITHUB)
+        assertTrue(github.startUri.startsWith("https://relay.test/v2/auth/github?"))
+        val githubQuery = params(github.startUri)
+        assertEquals("select_account", githubQuery["prompt"])
+        val decodedGithubReturn = java.net.URLDecoder.decode(githubQuery["return_to"], "UTF-8")
+        assertTrue(decodedGithubReturn.startsWith("/v2/auth/account/start?"))
+    }
 }
