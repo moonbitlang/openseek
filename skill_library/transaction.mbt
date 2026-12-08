@@ -124,10 +124,45 @@ async fn[T] with_existing_library_lock(
 }
 
 ///|
-/// Paths and recovery rules for one skills library. The hidden directories
-/// themselves encode state; no separate transaction record is needed.
-priv struct SkillLibrary {
+/// A handle to one local skills library directory. Hidden control directories
+/// below `root` encode transactional state; no separate transaction record is
+/// needed.
+struct SkillLibrary {
   root : @path.Path
+}
+
+///|
+/// Open a handle to the skills library rooted at `root`.
+pub fn SkillLibrary::SkillLibrary(root : String) -> SkillLibrary {
+  { root: Path(root), }
+}
+
+///|
+/// Resolve the global skills library from `OPENSEEK_GLOBAL_SKILLS_DIR` or the
+/// user's home directory.
+pub fn SkillLibrary::global() -> SkillLibrary raise {
+  guard global_library_dir() is Some(dir) else {
+    raise SkillsError(
+      "cannot locate the skills library; set OPENSEEK_GLOBAL_SKILLS_DIR",
+    )
+  }
+  SkillLibrary(dir)
+}
+
+///|
+async fn[T] SkillLibrary::with_lock(
+  self : SkillLibrary,
+  action : async () -> T,
+) -> T {
+  with_library_lock(self.root.to_string(), action)
+}
+
+///|
+async fn[T] SkillLibrary::with_existing_lock(
+  self : SkillLibrary,
+  action : async () -> T,
+) -> T? {
+  with_existing_library_lock(self.root.to_string(), action)
 }
 
 ///|
@@ -298,7 +333,7 @@ async fn SkillLibrary::stage(
 async fn SkillLibrary::activate(
   self : SkillLibrary,
   id : String,
-  on_committed~ : () -> Unit,
+  on_committed? : () -> Unit,
 ) -> Unit {
   let target = self.target(id)
   let staging = self.staging(id)
@@ -329,7 +364,9 @@ async fn SkillLibrary::activate(
         raise SkillsError("cannot activate skill \{id}: \{move_error}")
       }
     }
-    on_committed()
+    if on_committed is Some(callback) {
+      callback()
+    }
   })
   if upgrading {
     // The new target is already authoritative. Cleanup failure is recoverable

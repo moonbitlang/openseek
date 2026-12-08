@@ -44,7 +44,7 @@ pub async fn content(
 pub async fn installed_content(
   payload : @protocol.UninstallSkillPayload,
 ) -> @protocol.SkillContentReply {
-  let content = @skill_library.read_skill_content(payload.id) catch {
+  let content = @skill_library.SkillLibrary::global().read_content(payload.id) catch {
     error => return SkillContentError("\{error}")
   }
   SkillContent(content)
@@ -54,16 +54,27 @@ pub async fn installed_content(
 /// Install a registry skill. A successful manual install also clears that
 /// skill's built-in sync failure before `on_committed` notifies clients.
 pub async fn install(
-  builtins : @skill_library.BuiltinSkills,
+  builtins : @skill_library.BuiltinSkills?,
   payload : @protocol.InstallSkillPayload,
   on_committed : () -> Unit,
 ) -> @protocol.InstallSkillReply {
-  let installed = builtins.install(
-    module_name=payload.module_name,
-    version=payload.version,
-    on_committed~,
-  ) catch {
-    error => return SkillInstallError("\{error}")
+  let installed = match builtins {
+    Some(builtins) =>
+      builtins.install(
+        module_name=payload.module_name,
+        version=payload.version,
+        on_committed~,
+      ) catch {
+        error => return SkillInstallError("\{error}")
+      }
+    None =>
+      @skill_library.SkillLibrary::global().install(
+        module_name=payload.module_name,
+        version=payload.version,
+        on_committed~,
+      ) catch {
+        error => return SkillInstallError("\{error}")
+      }
   }
   SkillInstalled(to_protocol_skill(installed))
 }
@@ -88,21 +99,25 @@ fn to_protocol_skill(
 ///|
 /// The library's skills, with every built-in skill that failed to sync.
 pub async fn installed(
-  builtins : @skill_library.BuiltinSkills,
+  builtins : @skill_library.BuiltinSkills?,
 ) -> @protocol.InstalledSkillsReply {
-  let skills = @skill_library.installed_skills() catch {
+  let skills = @skill_library.SkillLibrary::global().installed() catch {
     error => return InstalledSkillsError("\{error}")
   }
   InstalledSkills(
     [
       for skill in skills => to_protocol_skill(skill)
     ],
-    builtin_errors=builtins
-      .errors()
-      .map(error => {
-        registry: { module_name: error.registry.module_name, },
-        message: error.message,
-      }),
+    builtin_errors=match builtins {
+      Some(builtins) =>
+        builtins
+        .errors()
+        .map(error => {
+          registry: { module_name: error.registry.module_name, },
+          message: error.message,
+        })
+      None => []
+    },
   )
 }
 
@@ -111,7 +126,7 @@ pub async fn uninstall(
   payload : @protocol.UninstallSkillPayload,
   on_committed : () -> Unit,
 ) -> @protocol.UninstallSkillReply {
-  @skill_library.uninstall_skill(payload.id, on_committed~) catch {
+  @skill_library.SkillLibrary::global().uninstall(payload.id, on_committed~) catch {
     error => return SkillUninstallError("\{error}")
   }
   SkillUninstalled
@@ -122,7 +137,7 @@ pub async fn set_enabled(
   payload : @protocol.SetSkillEnabledPayload,
   on_committed : () -> Unit,
 ) -> @protocol.SetSkillEnabledReply {
-  @skill_library.set_skill_enabled(
+  @skill_library.SkillLibrary::global().set_enabled(
     payload.id,
     enabled=payload.enabled,
     on_committed~,

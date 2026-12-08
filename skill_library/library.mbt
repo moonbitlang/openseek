@@ -76,24 +76,6 @@ pub fn global_library_dir() -> String? {
 }
 
 ///|
-fn library_dir_from_env() -> String raise SkillsError {
-  guard global_library_dir() is Some(dir) else {
-    raise SkillsError(
-      "cannot locate the skills library; set OPENSEEK_GLOBAL_SKILLS_DIR",
-    )
-  }
-  dir
-}
-
-///|
-fn resolve_library_dir(library_dir : String?) -> String raise SkillsError {
-  match library_dir {
-    Some(dir) => dir
-    None => library_dir_from_env()
-  }
-}
-
-///|
 /// Whether `name` is a safe single path segment for the library — lowercase
 /// `[a-z0-9-]`, at most 64 chars. `slugify` produces these; the check is a
 /// final guard that the derived slug is non-empty and in range before it
@@ -195,13 +177,13 @@ priv enum InstallMode {
 /// installed is — that is a reinstall or an upgrade. `on_committed` runs after
 /// the complete staged directory becomes live, while the library lock and
 /// cancellation shield are still held.
-async fn install_skill_impl(
+async fn SkillLibrary::install_impl(
+  self : SkillLibrary,
   module_name~ : String,
   version~ : String,
   registry~ : String,
-  library_dir~ : String,
   mode~ : InstallMode = Replace,
-  on_committed~ : () -> Unit,
+  on_committed? : () -> Unit,
 ) -> InstalledSkill? {
   let entry = skill_reference(module_name, version)
   let slug = slugify(module_name)
@@ -221,10 +203,9 @@ async fn install_skill_impl(
     "version": version,
     "digest": digest,
   }
-  with_library_lock(library_dir, () => {
-    let root : SkillLibrary = { root: Path(library_dir), }
-    root.recover_all()
-    let location = root.locate(slug)
+  self.with_lock(() => {
+    self.recover_all()
+    let location = self.locate(slug)
     let library = location.library
     let target = library.target(slug)
     let sidecar = @path.Path(target).join(Path(SidecarFile)).to_string()
@@ -246,7 +227,7 @@ async fn install_skill_impl(
       )
     }
     library.stage(slug, skill.files, provenance.stringify())
-    library.activate(slug, on_committed~)
+    library.activate(slug, on_committed?)
     Some({
       id: slug,
       name,
@@ -259,21 +240,39 @@ async fn install_skill_impl(
 }
 
 ///|
+/// Download one registry skill archive and install it into this library as
+/// `<slug>/`. Existing entries installed by OpenSeek are upgraded in place,
+/// preserving their enabled state; hand-written entries are never overwritten.
+/// `on_committed` runs after the staged directory becomes live, while the
+/// library lock and cancellation shield are still held.
+pub async fn SkillLibrary::install(
+  self : SkillLibrary,
+  module_name~ : String,
+  version~ : String,
+  registry~ : String = DefaultRegistry,
+  on_committed? : () -> Unit,
+) -> InstalledSkill {
+  self.install_impl(module_name~, version~, registry~, on_committed?).unwrap()
+}
+
+///|
 /// The library's contents, mirroring the engine's discovery rules: every
 /// `<name>/SKILL.md`. A missing or unreadable library is an empty one.
 /// Enabled and disabled entries are both included. Entries with a standalone
 /// installation record include their registry source.
-pub async fn installed_skills(library_dir? : String) -> Array[InstalledSkill] {
-  let library_dir = resolve_library_dir(library_dir)
-  with_existing_library_lock(library_dir, () => {
-    let library : SkillLibrary = { root: Path(library_dir), }
-    library.recover_all()
-    let skills = library.list_entries(enabled=true)
-    skills.append(library.disabled().list_entries(enabled=false))
+pub async fn SkillLibrary::installed(
+  self : SkillLibrary,
+) -> Array[InstalledSkill] {
+  self
+  .with_existing_lock(() => {
+    self.recover_all()
+    let skills = self.list_entries(enabled=true)
+    skills.append(self.disabled().list_entries(enabled=false))
     // Keep one stable order across enabled and disabled entries.
     skills.sort_by((a, b) => a.name.compare(b.name))
     skills
-  }).unwrap_or([])
+  })
+  .unwrap_or([])
 }
 
 ///|
@@ -301,13 +300,14 @@ async fn SkillLibrary::list_entries(
 
 ///|
 /// Read an installed skill without exposing the library root to callers.
-pub async fn read_skill_content(id : String, library_dir? : String) -> String {
+pub async fn SkillLibrary::read_content(
+  self : SkillLibrary,
+  id : String,
+) -> String {
   guard valid_skill_id(id) else { raise SkillsError("invalid skill id: \{id}") }
-  let library_dir = resolve_library_dir(library_dir)
-  guard with_existing_library_lock(library_dir, () => {
-      let library : SkillLibrary = { root: Path(library_dir), }
-      library.recover_all()
-      let location = library.locate(id)
+  guard self.with_existing_lock(() => {
+      self.recover_all()
+      let location = self.locate(id)
       let path = location.library.skill_file(id)
       let content = @fs.read_text(path) catch {
         @os_error.OsError(NotFound | NotDirectory, ..) =>
@@ -330,17 +330,15 @@ pub async fn read_skill_content(id : String, library_dir? : String) -> String {
 /// are removable — a hand-written skill is the user's file, not ours to
 /// delete. `on_committed` runs after the live directory moves under `.trash`,
 /// before any best-effort physical deletion.
-pub async fn uninstall_skill(
+pub async fn SkillLibrary::uninstall(
+  self : SkillLibrary,
   id : String,
-  library_dir? : String,
   on_committed? : () -> Unit,
 ) -> Unit {
-  let library_dir = resolve_library_dir(library_dir)
   guard valid_slug(id) else { raise SkillsError("invalid skill id: \{id}") }
-  guard with_existing_library_lock(library_dir, () => {
-      let library : SkillLibrary = { root: Path(library_dir), }
-      library.recover_all()
-      let location = library.locate(id)
+  guard self.with_existing_lock(() => {
+      self.recover_all()
+      let location = self.locate(id)
       let target = location.library.target(id)
       guard @fs.exists(target) else {
         raise SkillsError("no skill named \{id} in the library")
@@ -367,25 +365,23 @@ pub async fn uninstall_skill(
 /// Enable or disable an installed entry with a same-filesystem rename. The
 /// complete directory (including supporting files and provenance) moves
 /// together. Repeated requests are idempotent.
-pub async fn set_skill_enabled(
+pub async fn SkillLibrary::set_enabled(
+  self : SkillLibrary,
   id : String,
   enabled~ : Bool,
-  library_dir? : String,
   on_committed? : () -> Unit,
 ) -> Unit {
   guard valid_skill_id(id) else { raise SkillsError("invalid skill id: \{id}") }
-  let library_dir = resolve_library_dir(library_dir)
-  guard with_existing_library_lock(library_dir, () => {
-      let library : SkillLibrary = { root: Path(library_dir), }
-      library.recover_all()
-      let location = library.locate(id)
+  guard self.with_existing_lock(() => {
+      self.recover_all()
+      let location = self.locate(id)
       guard location.library.has_skill(id) else {
         raise SkillsError("no skill named \{id} in the library")
       }
       guard location.enabled != enabled else { return }
       let destination = {
-        guard enabled else { library.disabled() }
-        library
+        guard enabled else { self.disabled() }
+        self
       }
       @fs.mkdir(
         destination.root.to_string(),

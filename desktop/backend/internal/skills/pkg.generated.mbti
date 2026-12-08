@@ -11,9 +11,9 @@ pub async fn catalog() -> @protocol.SkillsCatalogReply
 
 pub async fn content(@protocol.InstallSkillPayload) -> @protocol.SkillContentReply
 
-pub async fn install(@skill_library.BuiltinSkills, @protocol.InstallSkillPayload, () -> Unit) -> @protocol.InstallSkillReply
+pub async fn install(@skill_library.BuiltinSkills?, @protocol.InstallSkillPayload, () -> Unit) -> @protocol.InstallSkillReply
 
-pub async fn installed(@skill_library.BuiltinSkills) -> @protocol.InstalledSkillsReply
+pub async fn installed(@skill_library.BuiltinSkills?) -> @protocol.InstalledSkillsReply
 
 pub async fn installed_content(@protocol.UninstallSkillPayload) -> @protocol.SkillContentReply
 

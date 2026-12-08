@@ -34,17 +34,19 @@ pub(all) struct BuiltinSkillError {
 }
 
 ///|
-/// Tracks the built-in skills managed by an OpenSeek host and any sync errors
-/// encountered while installing or updating them.
+/// Tracks the built-in skills managed by an OpenSeek host for one library and
+/// any sync errors encountered while installing or updating them.
 struct BuiltinSkills {
+  library : SkillLibrary
   entries : Array[RegistrySkillIdentity]
   mut errors : Array[BuiltinSkillError]
 }
 
 ///|
-/// Create a built-in skills tracker for OpenSeek's default built-in catalog.
-pub fn BuiltinSkills::BuiltinSkills() -> BuiltinSkills {
-  { entries: builtin_catalog.iter().collect(), errors: [], }
+/// Create a built-in skills tracker for OpenSeek's default built-in catalog
+/// bound to `library`.
+pub fn BuiltinSkills::BuiltinSkills(library : SkillLibrary) -> BuiltinSkills {
+  { library, entries: builtin_catalog.iter().collect(), errors: [], }
 }
 
 ///|
@@ -91,49 +93,35 @@ fn installed_source(
 }
 
 ///|
-/// Install a registry skill and clear any recorded built-in sync failure for
-/// that skill before `on_committed` runs.
+/// Install a registry skill into this tracker's library and clear any recorded
+/// built-in sync failure for that skill before `on_committed` runs.
 pub async fn BuiltinSkills::install(
   self : BuiltinSkills,
   module_name~ : String,
   version~ : String,
   registry~ : String = DefaultRegistry,
-  library_dir? : String,
   on_committed? : () -> Unit,
 ) -> InstalledSkill {
-  let library_dir = resolve_library_dir(library_dir)
-  install_skill_impl(module_name~, version~, registry~, library_dir~, on_committed=() => {
+  self.library.install(module_name~, version~, registry~, on_committed=() => {
     self.clear_error(module_name~)
     if on_committed is Some(callback) {
       callback()
     }
-  }).unwrap()
+  })
 }
 
 ///|
-/// Run one built-in skills sync pass and return the number of committed
-/// installs or updates. `on_changed` fires on both committed updates and newly
-/// recorded sync errors so UI hosts can invalidate their view.
+/// Run one built-in skills sync pass against this tracker's library and return
+/// the number of committed installs or updates. `on_changed` fires on both
+/// committed updates and newly recorded sync errors so UI hosts can invalidate
+/// their view.
 pub async fn BuiltinSkills::sync(
   self : BuiltinSkills,
   registry~ : String = DefaultRegistry,
-  library_dir? : String,
   on_changed? : () -> Unit,
 ) -> Int32 {
   guard !self.entries.is_empty() else { return 0 }
-  let library_dir = match library_dir {
-    Some(dir) => dir
-    None =>
-      library_dir_from_env() catch {
-        error => {
-          for identity in self.entries {
-            self.record_error(identity, error, on_changed)
-          }
-          return 0
-        }
-      }
-  }
-  let before = installed_skills(library_dir~) catch {
+  let before = self.library.installed() catch {
     error => {
       for identity in self.entries {
         self.record_error(identity, error, on_changed)
@@ -143,7 +131,7 @@ pub async fn BuiltinSkills::sync(
   }
   let catalog = fetch_catalog(registry~) catch {
     error => {
-      let current = installed_skills(library_dir~) catch { _ => before }
+      let current = self.library.installed() catch { _ => before }
       for identity in self.entries {
         if installed_source(current, identity) ==
           installed_source(before, identity) {
@@ -169,11 +157,10 @@ pub async fn BuiltinSkills::sync(
         continue
       }
       ignore(
-        install_skill_impl(
+        self.library.install_impl(
           module_name=identity.module_name,
           version=skill.version,
           registry~,
-          library_dir~,
           mode=IfUnchanged(expected),
           on_committed=() => {
             self.clear_error(module_name=identity.module_name)
@@ -186,7 +173,7 @@ pub async fn BuiltinSkills::sync(
       )
     } catch {
       error => {
-        let current = installed_skills(library_dir~) catch { _ => before }
+        let current = self.library.installed() catch { _ => before }
         if installed_source(current, identity) == expected {
           self.record_error(identity, error, on_changed)
         }

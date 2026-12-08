@@ -66,10 +66,9 @@ async test "format_skills_summary renders workspace, global, built-in, and disab
     "{\"kind\":\"standalone\",\"module\":\"moonbitlang/typst\",\"version\":\"1.0.0\"}",
     create_mode=CreateOrTruncate,
   )
-  @skill_library.set_skill_enabled(
+  @skill_library.SkillLibrary(lib).set_enabled(
     "moonbitlang-typst",
     enabled=false,
-    library_dir=lib,
   )
   let summary = format_skills_summary(cwd=ws, library_dir=lib)
   inspect(
