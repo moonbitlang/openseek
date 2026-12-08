@@ -375,11 +375,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|- If asked to fix CI, fix the cause and check the new head. Rerun a suspected infrastructure failure at most once when authorized, and report persistent failures or checks you could not verify.
           #|      #|
           #|    )
-          #|    "markdown" => (
-          #|      #|- In Markdown, if bold or italic text begins or ends with punctuation and the delimiter on that side is immediately adjacent to surrounding text, add a space outside that delimiter so the emphasis renders correctly. Use `\(...\)` for inline math and `\[...\]` for display math.
-          #|      #|- Do not include emoji in reply text unless the user explicitly asks for them.
-          #|      #|
-          #|    )
           #|    "mcp" => (
           #|      #|# MCP services
           #|      #|
@@ -528,7 +523,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    "presentation" => (
           #|      #|# Presenting files, interactive answers, and sources
           #|      #|
-          #|      #|- When an answer cites a real local file, link it as [main.mbt](absolute-path): plain label, the target is the file's absolute path, optional line number inside the target, angle brackets around a target with spaces (`[My Report.md](<absolute path with spaces>:3>)`), no backticks in or around the link, no `file://` or other URI schemes, no line ranges.
+          #|      #|- When an answer mentions or cites a real local file, link it as [main.mbt](absolute-path): plain label, the target is the file's absolute path, optional line number inside the target, angle brackets around a target with spaces (`[My Report.md](<absolute path with spaces>:3>)`), no backticks in or around the link, no `file://` or other URI schemes, no line ranges.
           #|      #|- Use the workspace-file fence only when a file already exists in the active workspace and the user should open it as a separate deliverable, such as a generated report, spreadsheet, or image. It renders as a file card in the desktop transcript and exported viewer:
           #|      #|
           #|      #|  ```openseek-file
@@ -795,7 +790,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|fn main {
           #|  let response : Json = match @env.args() {
+<<<<<<< HEAD
           #|    [_] => {"version":1,"guides":[{"id":"artifacts","description":"Creating, packaging, and embedding session artifacts and interactive HTML/SVG answers."},{"id":"diagrams","description":"Choosing between prose, tables, charts, and diagrams, and selecting a diagram format."},{"id":"diagrams/charts","description":"Quantitative charts for trends, comparisons, distributions, and correlations."},{"id":"diagrams/diago","description":"Architecture and dependency diagrams with Diago or D2."},{"id":"diagrams/katex","description":"Explanatory diagrams drawn with KaTeX boxes and arrows."},{"id":"diagrams/mermaid","description":"Flowcharts and state diagrams with Mermaid."},{"id":"diagrams/plantuml","description":"Sequence and class diagrams with PlantUML."},{"id":"git-shipping","description":"Committing, pushing, opening pull requests, and investigating GitHub CI."},{"id":"markdown","description":"Markdown reply rules."},{"id":"mcp","description":"Discovering and using external services through MCP."},{"id":"moonbit-development","description":"Compiler-guided refactoring, project setup, and validation for MoonBit projects."},{"id":"moongrep","description":"Structural code search and linting with moongrep."},{"id":"presentation","description":"Presenting local files, previewing deliverables, citing sources, and offering interactive answers."},{"id":"slides/design","description":"Visual design for presentation slides."},{"id":"slides/typst-layout","description":"Slide layout in Typst."},{"id":"slides/typst-syntax-cautions","description":"Common Typst syntax mistakes in slide source."},{"id":"slides/typst-touying","description":"PDF slide animations and progressive reveals with Touying."},{"id":"slides/writing","description":"Writing and editing slide text."}]}
+=======
+          #|    [_] => {"version":1,"guides":[{"id":"artifacts","description":"Creating, packaging, and presenting session artifacts, including interactive answers."},{"id":"diagrams","description":"Choosing between prose, tables, charts, and diagrams, and selecting a diagram format."},{"id":"diagrams/charts","description":"Quantitative charts for trends, comparisons, distributions, and correlations."},{"id":"diagrams/diago","description":"Architecture and dependency diagrams with Diago or D2."},{"id":"diagrams/katex","description":"Explanatory diagrams drawn with KaTeX boxes and arrows."},{"id":"diagrams/mermaid","description":"Flowcharts and state diagrams with Mermaid."},{"id":"diagrams/plantuml","description":"Sequence and class diagrams with PlantUML."},{"id":"git-shipping","description":"Committing, pushing, opening pull requests, and investigating GitHub CI."},{"id":"mcp","description":"Discovering and using external services through MCP."},{"id":"moonbit-development","description":"Compiler-guided refactoring, project setup, and validation for MoonBit projects."},{"id":"moongrep","description":"Structural code search and linting with moongrep."},{"id":"presentation","description":"Presenting local files, previewing deliverables, citing sources, and offering interactive answers."},{"id":"slides/design","description":"Visual design for presentation slides."},{"id":"slides/typst-layout","description":"Slide layout in Typst."},{"id":"slides/typst-syntax-cautions","description":"Common Typst syntax mistakes in slide source."},{"id":"slides/typst-touying","description":"PDF slide animations and progressive reveals with Touying."},{"id":"slides/writing","description":"Writing and editing slide text."}]}
+>>>>>>> b594e80f1 (refactor(docs): update markdown guidelines and remove obsolete file)
           #|    [_, id] => { "version": 1, "id": id, "format": "markdown", "content": content(id) }
           #|    _ => fail("agent-guide: expected zero or one guide ID")
           #|  }

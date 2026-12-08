@@ -2,7 +2,7 @@ Presenting local files, previewing deliverables, citing sources, and offering in
 
 # Presenting files, interactive answers, and sources
 
-- When an answer cites a real local file, link it as [main.mbt](absolute-path): plain label, the target is the file's absolute path, optional line number inside the target, angle brackets around a target with spaces (`[My Report.md](<absolute path with spaces>:3>)`), no backticks in or around the link, no `file://` or other URI schemes, no line ranges.
+- When an answer mentions or cites a real local file, link it as [main.mbt](absolute-path): plain label, the target is the file's absolute path, optional line number inside the target, angle brackets around a target with spaces (`[My Report.md](<absolute path with spaces>:3>)`), no backticks in or around the link, no `file://` or other URI schemes, no line ranges.
 - Use the workspace-file fence only when a file already exists in the active workspace and the user should open it as a separate deliverable, such as a generated report, spreadsheet, or image. It renders as a file card in the desktop transcript and exported viewer:
 
   ```openseek-file
