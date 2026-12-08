@@ -40,11 +40,20 @@ pub async fn content(
 }
 
 ///|
+fn resolve_library(library_dir : String?) -> @skill_library.SkillLibrary raise {
+  match library_dir {
+    Some(dir) => SkillLibrary(dir)
+    None => @skill_library.SkillLibrary::global()
+  }
+}
+
+///|
 /// The SKILL.md of a skill already in the library.
 pub async fn installed_content(
   payload : @protocol.UninstallSkillPayload,
+  library_dir? : String,
 ) -> @protocol.SkillContentReply {
-  let content = @skill_library.SkillLibrary::global().read_content(payload.id) catch {
+  let content = resolve_library(library_dir).read_content(payload.id) catch {
     error => return SkillContentError("\{error}")
   }
   SkillContent(content)
@@ -57,6 +66,7 @@ pub async fn install(
   builtins : @skill_library.BuiltinSkills?,
   payload : @protocol.InstallSkillPayload,
   on_committed : () -> Unit,
+  library_dir? : String,
 ) -> @protocol.InstallSkillReply {
   let installed = match builtins {
     Some(builtins) =>
@@ -68,7 +78,7 @@ pub async fn install(
         error => return SkillInstallError("\{error}")
       }
     None =>
-      @skill_library.SkillLibrary::global().install(
+      resolve_library(library_dir).install(
         module_name=payload.module_name,
         version=payload.version,
         on_committed~,
@@ -100,8 +110,9 @@ fn to_protocol_skill(
 /// The library's skills, with every built-in skill that failed to sync.
 pub async fn installed(
   builtins : @skill_library.BuiltinSkills?,
+  library_dir? : String,
 ) -> @protocol.InstalledSkillsReply {
-  let skills = @skill_library.SkillLibrary::global().installed() catch {
+  let skills = resolve_library(library_dir).installed() catch {
     error => return InstalledSkillsError("\{error}")
   }
   InstalledSkills(
@@ -125,8 +136,9 @@ pub async fn installed(
 pub async fn uninstall(
   payload : @protocol.UninstallSkillPayload,
   on_committed : () -> Unit,
+  library_dir? : String,
 ) -> @protocol.UninstallSkillReply {
-  @skill_library.SkillLibrary::global().uninstall(payload.id, on_committed~) catch {
+  resolve_library(library_dir).uninstall(payload.id, on_committed~) catch {
     error => return SkillUninstallError("\{error}")
   }
   SkillUninstalled
@@ -136,8 +148,9 @@ pub async fn uninstall(
 pub async fn set_enabled(
   payload : @protocol.SetSkillEnabledPayload,
   on_committed : () -> Unit,
+  library_dir? : String,
 ) -> @protocol.SetSkillEnabledReply {
-  @skill_library.SkillLibrary::global().set_enabled(
+  resolve_library(library_dir).set_enabled(
     payload.id,
     enabled=payload.enabled,
     on_committed~,

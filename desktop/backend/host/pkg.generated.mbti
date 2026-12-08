@@ -23,7 +23,7 @@ pub fn endpoints(HostState, HostConnection, @engine.EngineManager, () -> Unit) -
 
 pub async fn frontend_entry_path(@resources.Resources) -> String
 
-pub fn new_host_state(String, runtime_dir? : @pathx.Path, executable? : String, app_version? : String, resources? : HostResources) -> HostState
+pub fn new_host_state(String, runtime_dir? : @pathx.Path, executable? : String, app_version? : String, resources? : HostResources, global_skills_dir? : @pathx.Path) -> HostState
 
 pub async fn open_path_preview(@protocol.OpenPathPayload) -> @protocol.OpenPathReply
 

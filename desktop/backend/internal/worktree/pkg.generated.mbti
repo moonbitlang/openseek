@@ -10,7 +10,7 @@ import {
 }
 
 // Values
-pub async fn add_session_to_new_worktree(@pathx.Absolute, session~ : String, worktree_of~ : String, async (ForkCheckout) -> Unit, record_exists~ : async () -> Bool, (Array[@protocol.WorktreeInfo]) -> Unit, workspaces? : @workspaces.Registry) -> Unit
+pub async fn add_session_to_new_worktree(@pathx.Absolute, session~ : String, worktree_of~ : String, async (ForkCheckout) -> Unit, record_exists~ : async () -> Bool, (Array[@protocol.WorktreeInfo]) -> Unit, workspaces~ : @workspaces.Registry) -> Unit
 
 pub async fn add_session_to_worktree(@pathx.Absolute, session~ : String, worktree_of~ : String, async (@pathx.Absolute) -> Unit, record_exists~ : async () -> Bool, (Array[@protocol.WorktreeInfo]) -> Unit) -> Unit
 
@@ -18,7 +18,7 @@ pub async fn create(WorktreeHost, @pathx.Absolute, WorktreeOwner, (Array[@protoc
 
 pub async fn drop_placements(@pathx.Absolute, Array[String]) -> Array[@protocol.WorktreeInfo]?
 
-pub async fn list(@pathx.Absolute, workspaces? : @workspaces.Registry) -> @protocol.WorktreesReply
+pub async fn list(@pathx.Absolute, workspaces~ : @workspaces.Registry) -> @protocol.WorktreesReply
 
 pub async fn owner_dir(@pathx.Absolute, @pathx.Absolute) -> @pathx.Absolute
 

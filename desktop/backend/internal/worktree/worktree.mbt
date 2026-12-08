@@ -746,7 +746,7 @@ pub async fn add_session_to_new_worktree(
   create_record : async (ForkCheckout) -> Unit,
   record_exists~ : async () -> Bool,
   on_committed : (Array[@protocol.WorktreeInfo]) -> Unit,
-  workspaces~ : @workspaces.Registry = Registry(),
+  workspaces~ : @workspaces.Registry,
 ) -> Unit {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
@@ -977,7 +977,7 @@ async fn require_main_worktree(dir : @pathx.Absolute) -> Unit {
 /// is cleaned up by `remove_worktree`, never by listing.
 pub async fn list(
   workspace : @pathx.Absolute,
-  workspaces~ : @workspaces.Registry = Registry(),
+  workspaces~ : @workspaces.Registry,
 ) -> @protocol.WorktreesReply {
   guard workspaces.registered_dir(workspace) is Some(dir) else {
     raise WorktreeError("\{workspace} is not a registered workspace")

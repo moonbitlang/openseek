@@ -8,31 +8,9 @@ import {
 }
 
 // Values
-pub async fn add(String, (Array[@pathx.Absolute]) -> Unit raise) -> Array[@pathx.Absolute]
-
-pub async fn default_workspace() -> @pathx.Absolute?
-
 pub async fn exclude_from_git(@pathx.Absolute, String) -> Unit
 
-pub fn expanded_path(String) -> @pathx.Absolute raise WorkspaceError
-
-pub fn global_store_root() -> @pathx.Absolute? raise WorkspaceError
-
-pub async fn initialize() -> @pathx.Absolute?
-
-pub async fn register_task_directory(@pathx.Absolute, on_committed? : (Array[@pathx.Absolute]) -> Unit raise) -> Unit
-
-pub async fn registered() -> Array[@pathx.Absolute]
-
-pub async fn registered_dir(@pathx.Absolute) -> @pathx.Absolute?
-
-pub async fn remove(String, (Array[@pathx.Absolute]) -> Unit raise) -> Array[@pathx.Absolute]
-
-pub async fn settings(String) -> @protocol.WorkspaceSettingsPayload
-
 pub fn store_root(@pathx.Absolute) -> @pathx.Absolute
-
-pub async fn update_settings(String, (@protocol.WorkspaceSettingsPayload) -> Unit, worktree_mode? : Bool, checkout_submodules? : Bool, submodule_checkout_timeout_seconds? : Int32) -> @protocol.WorkspaceSettingsPayload
 
 // Errors
 #derive(@debug.Debug)

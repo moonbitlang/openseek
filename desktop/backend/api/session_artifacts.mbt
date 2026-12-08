@@ -15,7 +15,12 @@ fn ApiState::artifact_tools(self : ApiState) -> Array[@mcp.Tool] {
         }
         [
           Text(
-            @session_store.list_artifacts(call.session).to_json().stringify(),
+            @session_store.list_artifacts(
+              call.session,
+              workspaces=self.manager.workspaces(),
+            )
+            .to_json()
+            .stringify(),
           ),
         ]
       },
