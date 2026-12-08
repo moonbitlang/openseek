@@ -107,9 +107,12 @@ async fn write_settings(
 /// One workspace's desktop-owned settings. Only a registered workspace may
 /// be read: op payloads name a workspace, but the registry — host state —
 /// decides which directories the webview may reach.
-pub async fn settings(workspace : String) -> @protocol.WorkspaceSettingsPayload {
+pub async fn Registry::settings(
+  self : Registry,
+  workspace : String,
+) -> @protocol.WorkspaceSettingsPayload {
   let absolute = @pathx.Absolute::parse_resource_path(workspace)
-  guard registered_dir(absolute) is Some(dir) else {
+  guard self.registered_dir(absolute) is Some(dir) else {
     raise WorkspaceError("\{workspace} is not a registered workspace")
   }
   settings_lock.acquire()
@@ -123,7 +126,8 @@ pub async fn settings(workspace : String) -> @protocol.WorkspaceSettingsPayload 
 /// cancellation-shielded linearization point under the lock — the
 /// `workspaces.json` pattern — so every client learns of commits in the
 /// same total order even if the requester disconnects before its reply.
-pub async fn update_settings(
+pub async fn Registry::update_settings(
+  self : Registry,
   workspace : String,
   on_committed : (@protocol.WorkspaceSettingsPayload) -> Unit,
   worktree_mode? : Bool,
@@ -131,7 +135,7 @@ pub async fn update_settings(
   submodule_checkout_timeout_seconds? : Int32,
 ) -> @protocol.WorkspaceSettingsPayload {
   let absolute = @pathx.Absolute::parse_resource_path(workspace)
-  guard registered_dir(absolute) is Some(dir) else {
+  guard self.registered_dir(absolute) is Some(dir) else {
     raise WorkspaceError("\{workspace} is not a registered workspace")
   }
   update_registered_settings(

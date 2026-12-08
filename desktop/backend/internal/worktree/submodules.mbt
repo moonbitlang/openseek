@@ -77,8 +77,8 @@ test "gitlink paths preserve exact names and deduplicate conflict stages" {
 ///|
 #cfg(not(platform="windows"))
 async test "submodule checkout stops at its hard timeout" {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-sub-timeout-")
   defer @fs.remove(root.to_string(), recursive=true)
   let dependency = root.join("dependency")
@@ -120,13 +120,11 @@ async test "submodule checkout stops at its hard timeout" {
 ///|
 #cfg(not(platform="windows"))
 async test "worktree lifecycle mirrors initialized submodules" {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-submodules-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let required = root.join("required")
   let optional = root.join("optional")
   prepare_git_repo(required)
@@ -167,8 +165,8 @@ async test "worktree lifecycle mirrors initialized submodules" {
   ignore(
     @gitx.run(repo, ["submodule", "deinit", "--force", "--", "deps/optional"]),
   )
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host()
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let host = test_host(workspaces)
   let created = create(
     host,
     repo,
@@ -224,7 +222,7 @@ async test "worktree lifecycle mirrors initialized submodules" {
   // This workspace setting leaves even an initialized main-checkout
   // submodule untouched in subsequent worktrees.
   ignore(
-    @workspaces.update_settings(
+    workspaces.update_settings(
       repo.to_string(),
       _ => (),
       checkout_submodules=false,

@@ -1,6 +1,6 @@
-// Lifecycle regressions share the package's ambient HOME lock and registry
-// fixtures. Private access is needed to inspect recovery refs and exercise
-// rollback ownership without publishing those implementation details.
+// Lifecycle regressions use isolated workspace registries. Private access is
+// needed to inspect recovery refs and exercise rollback ownership without
+// publishing those implementation details.
 
 ///|
 #cfg(not(platform="windows"))
@@ -65,17 +65,15 @@ async fn remove_refusal(
 async fn with_recovery_fixture(
   body : async (@pathx.Absolute, WorktreeHost) -> Unit,
 ) -> Unit {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-recovery-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let repo = root.join("repo with 空间")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  body(repo, test_host())
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  body(repo, test_host(workspaces))
 }
 
 ///|
@@ -327,17 +325,15 @@ async test "repair restores the OpenSeek save point without touching other workt
 ///|
 #cfg(not(platform="windows"))
 async test "worktree create names the holder in every refusal" {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-refuse-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host()
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let host = test_host(workspaces)
   assert_true(
     create_refusal(host, root.join("unregistered"), "s", "x").contains(
       "not a registered workspace",
@@ -358,7 +354,7 @@ async test "worktree create names the holder in every refusal" {
   // The session must be new EVERYWHERE: history in the global store, a
   // binding in another workspace's registry, and an in-flight first turn
   // all refuse — any of them would fork the conversation's routing.
-  guard @workspaces.global_store_root() is Some(global) else {
+  guard workspaces.global_store_root() is Some(global) else {
     fail("expected a global store under HOME")
   }
   @fsx.ensure_dir(global.join("sessions/s-global").to_path())
@@ -367,7 +363,7 @@ async test "worktree create names the holder in every refusal" {
   )
   let elsewhere = root.join("elsewhere")
   @fsx.ensure_dir(elsewhere.to_path())
-  ignore(@workspaces.add(elsewhere.to_string(), _ => ()))
+  ignore(workspaces.add(elsewhere.to_string(), _ => ()))
   write_worktrees(elsewhere, [
     {
       name: "wt-e",
@@ -384,7 +380,7 @@ async test "worktree create names the holder in every refusal" {
   // A conversation the host already holds a slot for is mid-first-turn; its
   // durable record has not landed yet, so only the host can say so.
   assert_true(
-    create_refusal(test_host(live=["s-live"]), repo, "s-live", "x").contains(
+    create_refusal(test_host(workspaces, live=["s-live"]), repo, "s-live", "x").contains(
       "already starting",
     ),
   )
@@ -402,7 +398,7 @@ async test "worktree create names the holder in every refusal" {
   // worktree registered before the attach guard existed is refused too.
   let plain = root.join("plain")
   @fsx.ensure_dir(plain.to_path())
-  ignore(@workspaces.add(plain.to_string(), _ => ()))
+  ignore(workspaces.add(plain.to_string(), _ => ()))
   assert_true(
     create_refusal(host, plain, "s", "x").contains("not a git repository"),
   )
@@ -410,7 +406,7 @@ async test "worktree create names the holder in every refusal" {
   // the checkout would land inside it as untracked noise at the wrong depth.
   let sub = repo.join("sub")
   @fsx.ensure_dir(sub.to_path())
-  ignore(@workspaces.add(sub.to_string(), _ => ()))
+  ignore(workspaces.add(sub.to_string(), _ => ()))
   assert_true(
     create_refusal(host, sub, "s-sub", "x").contains("repository subdirectory"),
   )
@@ -419,17 +415,15 @@ async test "worktree create names the holder in every refusal" {
 ///|
 #cfg(not(platform="windows"))
 async test "worktree remove enforces the dirty check and keeps recovery references" {
-  worktree_env_test_lock.acquire()
-  defer worktree_env_test_lock.release()
-  let previous = @sys.get_env_var("HOME")
+  git_path_test_lock.acquire()
+  defer git_path_test_lock.release()
   let root = worktree_test_root("openseek-worktree-remove-")
   defer @fs.remove(root.to_string(), recursive=true)
-  @sys.set_env_var("HOME", root.join("global").to_string())
-  defer restore_home_env(previous)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
   let repo = root.join("repo")
   prepare_git_repo(repo)
-  ignore(@workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host()
+  ignore(workspaces.add(repo.to_string(), _ => ()))
+  let host = test_host(workspaces)
   assert_true(
     remove_refusal(host, repo, "nope", false).contains("no worktree named"),
   )
@@ -444,7 +438,7 @@ async test "worktree remove enforces the dirty check and keeps recovery referenc
   assert_true(
     remove_refusal(host, repo, "w1", false).contains("uncommitted changes"),
   )
-  assert_eq(list(repo).worktrees.length(), 1)
+  assert_eq(list(repo, workspaces~).worktrees.length(), 1)
   guard read_worktrees_unlocked(repo) is [w1_entry] else {
     fail("missing first row")
   }
@@ -481,7 +475,7 @@ async test "worktree remove enforces the dirty check and keeps recovery referenc
     @gitx.run(repo, ["rev-parse", w2_entry.checkout.revision()]),
     committed_head,
   )
-  assert_eq(list(repo).worktrees.length(), 0)
+  assert_eq(list(repo, workspaces~).worktrees.length(), 0)
   assert_true(
     @gitx.probe(repo, [
       "show-ref",
@@ -494,9 +488,31 @@ async test "worktree remove enforces the dirty check and keeps recovery referenc
 }
 
 ///|
-#cfg(not(platform="windows"))
 async test "unsupported Git worktree listing refuses creation before publication" {
-  with_recovery_fixture((repo, host) => {
+  if @async.platform is Windows {
+    return
+  }
+  with_git_path_lock(() => {
+    let root = worktree_test_root("openseek-worktree-recovery-")
+    defer @fs.remove(root.to_string(), recursive=true)
+    let workspaces = @workspaces.Registry(home=root.join("global").to_path())
+    let repo = root.join("repo with 空间")
+    @fsx.ensure_dir(repo.to_path())
+    ignore(@gitx.run(repo, ["init", "-q"]))
+    ignore(
+      @gitx.run(repo, [
+        "-c", "user.email=test@example.com", "-c", "user.name=test", "-c", "commit.gpgsign=false",
+        "commit", "--allow-empty", "-q", "-m", "init",
+      ]),
+    )
+    ignore(workspaces.add(repo.to_string(), _ => ()))
+    let host : WorktreeHost = {
+      workspaces,
+      lifecycle_lock: Mutex(),
+      session_is_live: _ => false,
+      session_is_moving: _ => false,
+      drain_sessions: _ => (),
+    }
     let result = @processx.collect_output_no_stdin("/bin/sh", [
       "-c", "command -v git",
     ])
@@ -509,9 +525,12 @@ async test "unsupported Git worktree listing refuses creation before publication
     let bin = repo.join("fixture-bin")
     @fsx.ensure_dir(bin.to_path())
     let shim = bin.join("git")
+    let escaped_repo = repo.to_string().replace_all(old="'", new="'\\''")
     @fsx.write_text(
       shim.to_path(),
-      "#!/bin/sh\nif [ \"$1 $2 $3 $4\" = 'worktree list --porcelain -z' ]; then printf '%s\\n' \"error: unknown switch z\" >&2; exit 129; fi\nexec '" +
+      "#!/bin/sh\nif [ \"$PWD\" = '" +
+      escaped_repo +
+      "' ] && [ \"$1 $2 $3 $4\" = 'worktree list --porcelain -z' ]; then printf '%s\\n' \"error: unknown switch z\" >&2; exit 129; fi\nexec '" +
       git.replace_all(old="'", new="'\\''") +
       "' \"$@\"\n",
     )

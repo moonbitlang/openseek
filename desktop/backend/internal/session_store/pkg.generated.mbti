@@ -4,33 +4,34 @@ package "openseek_desktop/backend/internal/session_store"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/moon_workspace/pathx",
+  "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/protocol",
 }
 
 // Values
 pub fn archived_root(@pathx.Absolute) -> @pathx.Absolute
 
-pub async fn archived_root_of(String) -> @pathx.Absolute?
+pub async fn archived_root_of(String, workspaces? : @workspaces.Registry) -> @pathx.Absolute?
 
 pub fn deleting_root(@pathx.Absolute) -> @pathx.Absolute
 
-pub async fn ensure_not_archived(String) -> Unit
+pub async fn ensure_not_archived(String, workspaces? : @workspaces.Registry) -> Unit
 
 pub async fn family_in(@pathx.Absolute, String) -> Array[String]
 
-pub async fn known_roots() -> Array[@pathx.Absolute]
+pub async fn known_roots(workspaces? : @workspaces.Registry) -> Array[@pathx.Absolute]
 
-pub async fn list_artifacts(String) -> @protocol.SessionArtifacts
+pub async fn list_artifacts(String, workspaces? : @workspaces.Registry) -> @protocol.SessionArtifacts
 
-pub async fn live_root_of(String) -> @pathx.Absolute?
+pub async fn live_root_of(String, workspaces? : @workspaces.Registry) -> @pathx.Absolute?
 
 pub async fn read_artifacts(@pathx.Absolute) -> @protocol.SessionArtifacts
 
-pub async fn root_of(String) -> @pathx.Absolute?
+pub async fn root_of(String, workspaces? : @workspaces.Registry) -> @pathx.Absolute?
 
 pub fn safe_session_id(String) -> Bool
 
-pub async fn workspace_of(String) -> @pathx.Absolute?
+pub async fn workspace_of(String, workspaces? : @workspaces.Registry) -> @pathx.Absolute?
 
 // Errors
 #derive(@debug.Debug)
@@ -44,7 +45,7 @@ pub struct ArchivedStore {
   workspace : @pathx.Absolute
   workspace_token : String
 }
-pub async fn ArchivedStore::for_workspace(String) -> Self
+pub async fn ArchivedStore::for_workspace(String, workspaces? : @workspaces.Registry) -> Self
 
 // Type aliases
 

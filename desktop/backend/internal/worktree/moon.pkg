@@ -1,5 +1,4 @@
 import {
-  "moonbitlang/core/env" @sys,
   "openseek_desktop/backend/entropy",
   "openseek_desktop/backend/internal/fsx",
   "moonbitlang/openseek/atomic_file" @openseek/atomic_file,
@@ -16,6 +15,7 @@ import {
 }
 
 import {
+  "moonbitlang/core/env" @sys,
   "openseek_desktop/backend/internal/processx",
 } for "wbtest"
 

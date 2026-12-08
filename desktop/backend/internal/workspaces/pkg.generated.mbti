@@ -41,6 +41,20 @@ pub suberror WorkspaceError {
 }
 
 // Types and methods
+type Registry
+pub fn Registry::Registry(home? : @pathx.Path, documents_dir? : @pathx.Path) -> Self
+pub async fn Registry::add(Self, String, (Array[@pathx.Absolute]) -> Unit raise) -> Array[@pathx.Absolute]
+pub async fn Registry::default_workspace(Self) -> @pathx.Absolute?
+pub fn Registry::expanded_path(Self, String) -> @pathx.Absolute raise WorkspaceError
+pub fn Registry::global_store_root(Self) -> @pathx.Absolute? raise WorkspaceError
+pub fn Registry::home_dir(Self) -> @pathx.Path?
+pub async fn Registry::initialize(Self) -> @pathx.Absolute?
+pub async fn Registry::register_task_directory(Self, @pathx.Absolute, on_committed? : (Array[@pathx.Absolute]) -> Unit raise) -> Unit
+pub async fn Registry::registered(Self) -> Array[@pathx.Absolute]
+pub async fn Registry::registered_dir(Self, @pathx.Absolute) -> @pathx.Absolute?
+pub async fn Registry::remove(Self, String, (Array[@pathx.Absolute]) -> Unit raise) -> Array[@pathx.Absolute]
+pub async fn Registry::settings(Self, String) -> @protocol.WorkspaceSettingsPayload
+pub async fn Registry::update_settings(Self, String, (@protocol.WorkspaceSettingsPayload) -> Unit, worktree_mode? : Bool, checkout_submodules? : Bool, submodule_checkout_timeout_seconds? : Int32) -> @protocol.WorkspaceSettingsPayload
 
 // Type aliases
 
