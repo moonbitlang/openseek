@@ -353,6 +353,25 @@ fn join_carry(parts : Array[Bytes], tail : BytesView) -> Bytes {
 }
 
 ///|
+/// Locate the first invalid sequence after strict decoding has failed.
+fn malformed_utf8_suffix(line : BytesView) -> BytesView {
+  for rest = line {
+    let width = match rest {
+      [0x00..<=0x7f, .. tail] => continue tail
+      [0xc2..<=0xdf, ..] => 2
+      [0xe0..<=0xef, ..] => 3
+      [0xf0..<=0xf4, ..] => 4
+      _ => break rest
+    }
+    guard rest.length() >= width else { break rest }
+    ignore(@utf8.decode(rest[:width])) catch {
+      _ => break rest
+    }
+    continue rest[width:]
+  }
+}
+
+///|
 /// Fold one complete line in, returning the event it committed. The header
 /// line and blank padding commit nothing; a line this build cannot read at all
 /// is a defect in the record, not something to skip past.
@@ -366,13 +385,12 @@ fn Tail::consume(
   // the unterminated-tail path below, could turn a line cut mid-character into
   // a plausible-looking event.
   let text = @utf8.decode(line) catch {
-    // `Malformed` carries the whole suffix from the offending byte onward, and
-    // one line can be hundreds of kilobytes — say where it went wrong, and show
-    // only the bytes that did.
-    Malformed(rest) =>
+    _ => {
+      let rest = malformed_utf8_suffix(line)
       raise Unreadable(
         "the session record holds a line that is not UTF-8 at byte \{line.length() - rest.length()}: \{@debug.Repr(if rest.length() > 4 { rest[:4] } else { rest })}",
       )
+    }
   }
   let text = text.trim()
   if text.is_empty() {
