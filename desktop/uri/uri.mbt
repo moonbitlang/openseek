@@ -22,7 +22,7 @@ pub fn encode_component(text : StringView) -> String {
 /// ```
 pub fn decode_component(text : StringView) -> String {
   @percent.decode(text) catch {
-    Malformed(_) => text.to_owned()
+    _ => text.to_owned()
   }
 }
 

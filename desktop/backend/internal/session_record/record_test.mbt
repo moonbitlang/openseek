@@ -238,6 +238,23 @@ async test "a line that is not UTF-8 is refused, not silently mangled" {
 }
 
 ///|
+async test "invalid UTF-8 reports the lead byte after multibyte text" {
+  let (root, path) = record_fixture("s-utf8")
+  // Valid two-, three-, and four-byte characters precede a truncated sequence.
+  @fsx.write_bytes(path, b"\xc2\xa2\xe2\x82\xac\xf0\x9f\x98\x80\xe2\x82\n")
+  assert_eq(
+    unreadable_detail(root, "s-utf8"),
+    "the session record holds a line that is not UTF-8 at byte 9: <BytesView: [0xe2, 0x82]>",
+  )
+  // This sequence has the expected width but encodes a surrogate.
+  @fsx.write_bytes(path, b"a\xed\xa0\x80\n")
+  assert_eq(
+    unreadable_detail(root, "s-utf8"),
+    "the session record holds a line that is not UTF-8 at byte 1: <BytesView: [0xed, 0xa0, 0x80]>",
+  )
+}
+
+///|
 async test "a poll waits for the writer to finish committing" {
   let (root, path) = record_fixture("s-12")
   write_record(path, header_line("s-12") + event_line(1, "one"))
